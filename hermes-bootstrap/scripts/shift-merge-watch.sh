@@ -56,16 +56,39 @@ while IFS=$'\t' read -r number sha branch title; do
   new_lines+=("$number"$'\t'"$sha"$'\t'"$branch"$'\t'"$title")
 done <<<"$merged"
 
+# Owner instructions that do not come with a merge: a comment that mentions the
+# bot, or a PR closed without merging that has human feedback. Empty (and so
+# silent) when there are none or when gh fails; acknowledged by key.
+requests_out="$(SHIFT_STATE_DIR="$STATE_DIR" bash "$(dirname "${BASH_SOURCE[0]}")/shift-review-requests.sh" 2>/dev/null || true)"
+
+# Request keys get a first-seen time in the same pending file, so an interrupted
+# step 0b is retried every hour (stdout alone would not change) and gives up
+# after MAX_ROUNDS. Keys that are no longer listed, because they were answered
+# elsewhere or aged out, are dropped; an acknowledgement removes its own key.
+request_keys="$(grep -oE '^- (comment|closed):[0-9]+' <<<"$requests_out" | sed 's/^- //' || true)"
+tmp_pending="$(mktemp)"
+grep -vE '^(comment|closed):' "$PENDING" > "$tmp_pending" || true
+while IFS= read -r key; do
+  [[ -n "$key" ]] || continue
+  first="$(grep -m1 "^${key}"$'\t' "$PENDING" | cut -f2 || true)"
+  printf '%s\t%s\n' "$key" "${first:-$now}" >> "$tmp_pending"
+done <<<"$request_keys"
+mv "$tmp_pending" "$PENDING"
+
 echo "STATUS=OK"
 [[ -n "$persist_out" ]] && echo "$persist_out"
 echo "PENDING_MERGED_PRS:"
 if [[ ${#new_lines[@]} -eq 0 ]]; then
   echo "- (none)"
-  exit 0
+else
+  printf '%s\n' "${new_lines[@]}" | sort -n | while IFS=$'\t' read -r number sha branch title; do
+    echo "- #$number $sha $branch — $title"
+  done
 fi
-printf '%s\n' "${new_lines[@]}" | sort -n | while IFS=$'\t' read -r number sha branch title; do
-  echo "- #$number $sha $branch — $title"
-done
+[[ -n "$requests_out" ]] && echo "$requests_out"
+
+# Nothing pending (merged or requested): stay idle, with no retry marker.
+[[ ${#new_lines[@]} -gt 0 || -n "$request_keys" ]] || exit 0
 
 oldest="$(sort -n -k2 "$PENDING" | head -1 | cut -f2)"
 round=$(( (now - oldest) / 3600 ))
