@@ -65,7 +65,14 @@ while IFS=$'\t' read -r number state title closed_at; do
     closed_epoch="$(date -u -d "$closed_at" +%s 2>/dev/null || echo 0)"
     key="closed:$number"
     if (( closed_epoch >= cutoff )) && [[ -n "$owner_feedback" ]] && ! grep -qx "$key" "$SEEN"; then
-      lines+=("- $key #$number closed without merging — $title")
+      # A CODEOWNER commenting does not prove a CODEOWNER closed it: an author
+      # can close their own PR afterwards. The latest closing actor must be an
+      # owner, read from the issue timeline; if it cannot be read, fail closed.
+      closer="$(gh api "repos/$REPO/issues/$number/events" --paginate 2>/dev/null \
+        | jq -rs '[.[][] | select(.event == "closed")] | last | .actor.login // empty' 2>/dev/null)" || closer=""
+      if [[ -n "$closer" ]] && is_owner "$closer"; then
+        lines+=("- $key #$number closed without merging by $closer — $title")
+      fi
     fi
   fi
 done < <(jq -r '.[] | [.number, .state, .title, (.closedAt // "")] | @tsv' <<<"$prs")

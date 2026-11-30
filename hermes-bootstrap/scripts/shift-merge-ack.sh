@@ -18,6 +18,9 @@ for number in "$@"; do
   # Review requests from shift-review-requests.sh are acknowledged by key.
   if [[ "$number" =~ ^(comment|closed):[0-9]+$ ]]; then
     grep -qx "$number" "$SEEN" || echo "$number" >> "$SEEN"
+    tmp="$(mktemp)"
+    grep -v "^${number}"$'\t' "$PENDING" > "$tmp" || true
+    mv "$tmp" "$PENDING"
     echo "acknowledged $number"
     continue
   fi

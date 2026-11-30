@@ -80,6 +80,8 @@ check "requests are acknowledged by key" has "$SKILL" 'shift-merge-ack\.sh (comm
 check "a rejected PR is not reopened or merged by the agent" has "$SKILL" 'never (reopen|merge)'
 check "only CODEOWNERS may instruct the bot" has "$SKILL" 'only (a )?CODEOWNERS?'
 check "the owner list is read from main, not from the PR" has "$SKILL" 'CODEOWNERS[^.]*main'
+check "a watcher change is live only after a new image and install-loop" has "$SKILL" 'new image[^.]*install-loop\.sh'
+check "the report does not claim an undeployed behavior is active" has "$SKILL" 'instead of claiming the new behavior is active'
 check "the requests step does not need a merged PR" has "$SKILL" 'even when no PR merged'
 
 [[ $failures -eq 0 ]] && echo "all passed" || { echo "$failures failed" >&2; exit 1; }
