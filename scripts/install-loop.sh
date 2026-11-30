@@ -12,6 +12,11 @@
 set -euo pipefail
 
 export HERMES_HOME="${HERMES_HOME:-/opt/data}"
+# Everything written here belongs to the agent. The image stays USER root, so a
+# root caller re-runs this script as hermes.
+if [[ "$(id -u)" -eq 0 ]] && id hermes >/dev/null 2>&1; then
+  exec runuser -u hermes -- env HOME="$HERMES_HOME" bash "${BASH_SOURCE[0]}" "$@"
+fi
 export HOME="${HOME:-$HERMES_HOME}"
 REPO="${SHIFT_REPO_FULL_NAME:-Nevtep/shift-desoc}"
 REPO_DIR="${SHIFT_REPO_DIR:-/workspace/shift}"
@@ -115,10 +120,13 @@ upsert "Shift merge watcher" "$WATCH_SCHEDULE" shift-merge-watch.sh "$WATCH_PROM
   "${watch_skills[@]}"
 watch_id="$UPSERT_ID"
 
-cat > "$STATE_DIR/jobs.env" <<EOF
+# Replaced by rename: an earlier root run may have left a file hermes cannot
+# open for writing.
+cat > "$STATE_DIR/jobs.env.next" <<EOF
 DEV_LOOP_JOB_ID=$dev_id
 MERGE_WATCH_JOB_ID=$watch_id
 EOF
+mv -f "$STATE_DIR/jobs.env.next" "$STATE_DIR/jobs.env"
 echo "jobs.env: DEV_LOOP_JOB_ID=$dev_id MERGE_WATCH_JOB_ID=$watch_id"
 
 hermes cron list

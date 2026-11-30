@@ -67,7 +67,7 @@ check "acknowledge waits for the Engram save" sec_has "$SKILL" "4. Acknowledge" 
 # shared memory budget leaves room for the jobs that do use it.
 check "merge watcher snapshots Hermes memory before handing over" has "$ROOT/hermes-bootstrap/scripts/shift-merge-watch.sh" 'shift-memory-snapshot\.sh'
 check "skill reports pruned memory entries" has "$SKILL" 'memory-pruned\.log'
-check "bootstrap links hermes into /opt/data/bin" has "$ROOT/scripts/bootstrap.sh" 'ln -sfn /opt/hermes/\.venv/bin/hermes "\$HERMES_HOME/bin/hermes"'
+check "bootstrap links hermes into /opt/data/bin" has "$ROOT/scripts/bootstrap.sh" 'ln -sfn /opt/hermes/bin/hermes "\$HERMES_HOME/bin/hermes"'
 check "managed config raises memory_char_limit" has "$ROOT/hermes-bootstrap/managed-keys.yaml" 'memory_char_limit: *[4-9][0-9]{3}'
 
 [[ $failures -eq 0 ]] && echo "all passed" || { echo "$failures failed" >&2; exit 1; }

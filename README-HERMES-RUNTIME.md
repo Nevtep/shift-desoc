@@ -31,11 +31,15 @@ docker compose --env-file .env.hermes -f docker-compose.hermes.yml run --rm init
 
 ## 3. One-time authentication
 
+The image stays `USER root`, so a Compose `exec`, or a `run` that overrides the
+entrypoint, starts as root unless it names a user, and leaves files on
+`/opt/data` that the agent cannot write. Always pass `-u hermes` / `--user hermes`.
+
 Open a shell using the persistent Hermes data volume:
 
 ```bash
 docker compose --env-file .env.hermes -f docker-compose.hermes.yml run --rm -it \
-  --entrypoint bash gateway
+  --user hermes --entrypoint bash gateway
 ```
 
 Inside:
@@ -54,7 +58,7 @@ exit
 
 ```bash
 docker compose --env-file .env.hermes -f docker-compose.hermes.yml run --rm \
-  --entrypoint /bin/bash gateway /opt/shift-hermes/scripts/install-loop.sh
+  --user hermes --entrypoint /bin/bash gateway /opt/shift-hermes/scripts/install-loop.sh
 ```
 
 Creates or updates two jobs (idempotent, ids written to `/opt/data/shift/jobs.env`):
@@ -125,13 +129,13 @@ Dashboard: http://127.0.0.1:9119 (basic auth: `HERMES_DASHBOARD_USERNAME` /
 ## 6. Verify
 
 ```bash
-docker compose --env-file .env.hermes -f docker-compose.hermes.yml exec gateway \
+docker compose --env-file .env.hermes -f docker-compose.hermes.yml exec -u hermes gateway \
   /opt/shift-hermes/scripts/doctor.sh
 
-docker compose --env-file .env.hermes -f docker-compose.hermes.yml exec gateway \
+docker compose --env-file .env.hermes -f docker-compose.hermes.yml exec -u hermes gateway \
   hermes cron list
 
-docker compose --env-file .env.hermes -f docker-compose.hermes.yml exec gateway \
+docker compose --env-file .env.hermes -f docker-compose.hermes.yml exec -u hermes gateway \
   hermes journey
 ```
 
@@ -140,7 +144,7 @@ docker compose --env-file .env.hermes -f docker-compose.hermes.yml exec gateway 
 Job ids are in `/opt/data/shift/jobs.env` (or `hermes cron list`), then:
 
 ```bash
-docker compose --env-file .env.hermes -f docker-compose.hermes.yml exec gateway \
+docker compose --env-file .env.hermes -f docker-compose.hermes.yml exec -u hermes gateway \
   hermes cron run <JOB_ID>
 ```
 

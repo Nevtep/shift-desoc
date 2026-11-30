@@ -12,9 +12,10 @@ mkdir -p "$HERMES_HOME" "$HOME" "$HERMES_HOME/skills" /workspace
 chmod 700 "$HERMES_HOME" "$HOME" || true
 
 # The agent terminal PATH includes $HERMES_HOME/bin but not the Hermes venv, so
-# skills and cron runs can call `hermes` (e.g. to trigger the dev loop).
+# skills and cron runs can call `hermes` (e.g. to trigger the dev loop). The
+# target is the image's shim, which drops root callers to the hermes user.
 mkdir -p "$HERMES_HOME/bin"
-ln -sfn /opt/hermes/.venv/bin/hermes "$HERMES_HOME/bin/hermes"
+ln -sfn /opt/hermes/bin/hermes "$HERMES_HOME/bin/hermes"
 
 # Seed configuration once. The image's stage2 hook has already written a
 # default config.yaml by now, so a marker (not file existence) decides whether
