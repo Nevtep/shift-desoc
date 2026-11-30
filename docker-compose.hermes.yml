@@ -158,9 +158,11 @@ services:
 
     healthcheck:
       # Lightweight local check; `status --deep` calls OpenRouter on every run.
+      # Healthchecks run as root: use the image's shim, which drops to the
+      # hermes user, so no log is created or rotated as root.
       test:
         - CMD
-        - /opt/hermes/.venv/bin/hermes
+        - /opt/hermes/bin/hermes
         - status
       interval: 5m
       timeout: 30s
