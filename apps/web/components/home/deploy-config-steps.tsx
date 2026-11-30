@@ -42,13 +42,13 @@ function shortenAddress(addr: string): string {
 }
 
 const AUTHORITY_OPTIONS = [
-  { mode: "admin_managed", titleKey: "authorityAdminManaged", descKey: "authorityAdminManagedDesc", recommended: false },
   {
     mode: "governance_managed",
     titleKey: "authorityGovernanceManaged",
     descKey: "authorityGovernanceManagedDesc",
     recommended: true
-  }
+  },
+  { mode: "admin_managed", titleKey: "authorityAdminManaged", descKey: "authorityAdminManagedDesc", recommended: false }
 ] as const;
 
 type Props = {
