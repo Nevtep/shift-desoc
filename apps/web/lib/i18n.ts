@@ -122,7 +122,7 @@ const dictionaries = {
       createTitle: "Crea tu comunidad",
       createBody:
         "Configura tu comunidad y sigue los pasos guiados. Te pediremos confirmar algunas acciones desde tu wallet.",
-      txExplorer: "Ver transaccion en explorador",
+      txExplorer: "Ver en explorador",
       onboardingTitle: "Crea tu comunidad en Shift",
       onboardingBody:
         "Shift es una plataforma modular de gobernanza para comunidades descentralizadas. Este asistente te guia para desplegar tu comunidad con herramientas de gobernanza, verificacion y economia colaborativa.",
@@ -535,7 +535,7 @@ const dictionaries = {
       simulateDeploy: "Simular deploy (modo diseno)"
     },
     deploySteps: {
-      txExplorer: "Ver transaccion en explorador",
+      txExplorer: "Ver en explorador",
       preflight: "Preflight",
       deployLayers: "Desplegar capas",
       wireRegistry: "Conectar registro",
@@ -812,7 +812,7 @@ const dictionaries = {
       createTitle: "Create your community",
       createBody:
         "Configure your community and follow the guided steps. You will be asked to confirm some actions from your wallet.",
-      txExplorer: "View transaction on block explorer",
+      txExplorer: "View on explorer",
       onboardingTitle: "Create your community on Shift",
       onboardingBody:
         "Shift is a modular governance platform for decentralized communities. This guided flow helps you deploy your community with governance, verification, and collaborative economy tools.",
@@ -1225,7 +1225,7 @@ const dictionaries = {
       simulateDeploy: "Simulate deploy (design mode)"
     },
     deploySteps: {
-      txExplorer: "View transaction on block explorer",
+      txExplorer: "View on explorer",
       preflight: "Preflight",
       deployLayers: "Deploy Layers",
       wireRegistry: "Wire Registry",

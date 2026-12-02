@@ -80,20 +80,22 @@ function TxItem({
           <span className="text-xs font-medium text-muted-foreground">{index + 1}</span>
         )}
       </span>
-      <span className={done ? "font-medium text-primary" : inProgress ? "font-medium text-foreground" : "text-muted-foreground"}>
-        {baseLabel} {index + 1} {t.of} {total}
-        {done ? ` — ${t.confirmed}` : inProgress ? ` — ${t.confirming}` : ` — ${t.pending}`}
-      </span>
-      {done && txHash && txUrl ? (
-        <a
-          href={txUrl(txHash)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="ml-auto text-xs text-primary underline underline-offset-2 hover:text-primary/80"
-        >
-          {t.txExplorer}
-        </a>
-      ) : null}
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className={done ? "font-medium text-primary" : inProgress ? "font-medium text-foreground" : "text-muted-foreground"}>
+          {baseLabel} {index + 1} {t.of} {total}
+          {done ? ` — ${t.confirmed}` : inProgress ? ` — ${t.confirming}` : ` — ${t.pending}`}
+        </span>
+        {done && txHash && txUrl ? (
+          <a
+            href={txUrl(txHash)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs text-primary underline underline-offset-2 hover:text-primary/80"
+          >
+            {t.txExplorer}
+          </a>
+        ) : null}
+      </div>
     </div>
   );
 }

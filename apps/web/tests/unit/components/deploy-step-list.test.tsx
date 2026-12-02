@@ -72,6 +72,20 @@ describe("DeployStepList per-transaction explorer links", () => {
     expect(hrefs).toEqual([h(1), h(2), h(3)].map(txUrl));
   });
 
+  it("uses the short link text and places the link under the row text, not beside it", async () => {
+    const steps = deployStackWithHashes([h(1)], 5);
+    renderWithProviders(<DeployStepList steps={steps} txUrl={(hash) => `https://explorer.test/tx/${hash}`} />);
+
+    const link = await screen.findByRole("link", { name: /^(Ver en explorador|View on explorer)$/ });
+    const column = link.parentElement as HTMLElement;
+    expect(column.children[0]).not.toBe(link);
+    expect(column.children[0]).toHaveTextContent(/confirm/i);
+    expect(link).toBe(column.lastElementChild);
+    const row = column.parentElement as HTMLElement;
+    expect(row.contains(link)).toBe(true);
+    expect(link.parentElement).not.toBe(row);
+  });
+
   it("renders no link for pending or in-progress transactions", async () => {
     renderWithProviders(
       <DeployStepList steps={deployStackWithHashes([h(1)], 4)} txUrl={(hash) => `https://explorer.test/tx/${hash}`} />
