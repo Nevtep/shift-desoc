@@ -535,6 +535,7 @@ const dictionaries = {
       simulateDeploy: "Simular deploy (modo diseno)"
     },
     deploySteps: {
+      txExplorer: "Ver transaccion en explorador",
       preflight: "Preflight",
       deployLayers: "Desplegar capas",
       wireRegistry: "Conectar registro",
@@ -1224,6 +1225,7 @@ const dictionaries = {
       simulateDeploy: "Simulate deploy (design mode)"
     },
     deploySteps: {
+      txExplorer: "View transaction on block explorer",
       preflight: "Preflight",
       deployLayers: "Deploy Layers",
       wireRegistry: "Wire Registry",

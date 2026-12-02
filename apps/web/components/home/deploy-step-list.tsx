@@ -9,6 +9,8 @@ type Props = {
   steps: DeploymentStepState[];
   betweenTxListAndStepper?: React.ReactNode;
   authorityMode?: AuthorityMode | "";
+  /** Builds the explorer URL for a confirmed transaction hash. */
+  txUrl?: (txHash: `0x${string}`) => string;
 };
 
 function TxItem({
@@ -18,6 +20,8 @@ function TxItem({
   isCurrent,
   stepKey,
   authorityMode,
+  txHash,
+  txUrl,
   t
 }: {
   index: number;
@@ -26,6 +30,8 @@ function TxItem({
   isCurrent: boolean;
   stepKey: string;
   authorityMode?: AuthorityMode | "";
+  txHash?: `0x${string}`;
+  txUrl?: (txHash: `0x${string}`) => string;
   t: ReturnType<typeof getI18n>["deploySteps"];
 }) {
   const SHORT_LABELS: Record<string, string> = {
@@ -78,11 +84,21 @@ function TxItem({
         {baseLabel} {index + 1} {t.of} {total}
         {done ? ` — ${t.confirmed}` : inProgress ? ` — ${t.confirming}` : ` — ${t.pending}`}
       </span>
+      {done && txHash && txUrl ? (
+        <a
+          href={txUrl(txHash)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ml-auto text-xs text-primary underline underline-offset-2 hover:text-primary/80"
+        >
+          {t.txExplorer}
+        </a>
+      ) : null}
     </div>
   );
 }
 
-export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode }: Props) {
+export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, txUrl }: Props) {
   const t = getI18n().deploySteps;
   const SHORT_LABELS: Record<string, string> = {
     PRECHECKS: t.preflight,
@@ -133,6 +149,8 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode }
                 isCurrent={currentStep.status === "running"}
                 stepKey={currentStep.key}
                 authorityMode={authorityMode}
+                txHash={currentStep.txHashes?.[i]}
+                txUrl={txUrl}
                 t={t}
               />
             ))}
