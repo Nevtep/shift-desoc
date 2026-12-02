@@ -5,12 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useChainId, useSwitchChain } from "wagmi";
 import type { CommunityDeploymentConfig } from "../../lib/deploy/config";
 import type { PreflightAssessment } from "../../lib/deploy/types";
+import { getStableTokenOptions } from "../../lib/deploy/stable-tokens";
 import { getI18n } from "../../lib/i18n";
-
-const STABLE_TOKENS_BY_CHAIN: Record<number, { label: string; address: string }[]> = {
-  84532: [{ label: "USDC (Base Sepolia)", address: "0x036CbD53842c5426634e7929541eC2318f3dCF7e" }],
-  8453: [{ label: "USDC (Base)", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" }]
-};
 
 function weiToEth(wei: bigint): string {
   const eth = Number(wei) / 1e18;
@@ -101,13 +97,21 @@ export function DeployConfigSteps({
   // Network the wallet is on (from preflight); falls back to the app chain before the first preflight.
   const chainId = preflight?.chainId ?? configChainId;
   const { switchChain, isPending: isSwitchingChain, error: switchChainError } = useSwitchChain();
-  const tokenOptions = STABLE_TOKENS_BY_CHAIN[chainId] ?? STABLE_TOKENS_BY_CHAIN[84532];
+  const tokenOptions = getStableTokenOptions(chainId);
   const currentStep = CONFIG_STEPS[stepIndex];
   const isFirstStep = stepIndex === 0;
   const isLastStep = stepIndex === CONFIG_STEPS.length - 1;
   const isPreflightStep = currentStep.key === "ready";
   const walletAddr = connectedAddress ?? preflight?.connectedAddress;
   const likelyMock = isLikelyMockAddress(walletAddr);
+
+  // A single currency is the only choice: keep it selected, following chain changes.
+  const onlyTokenAddress = tokenOptions.length === 1 ? tokenOptions[0].address : null;
+  useEffect(() => {
+    if (onlyTokenAddress && value.treasuryStableToken !== onlyTokenAddress) {
+      onChange({ ...value, treasuryStableToken: onlyTokenAddress, supportedTokensCsv: onlyTokenAddress });
+    }
+  }, [onlyTokenAddress, value, onChange]);
 
   useEffect(() => {
     if (isPreflightStep) void runPreflight();
@@ -396,7 +400,7 @@ export function DeployConfigSteps({
       {currentStep.key === "authority" && !value.authorityMode ? (
         <p className="text-sm text-destructive">{t.selectAuthorityMode}</p>
       ) : null}
-      {validationErrors.length > 0 && currentStep.key === "currency" ? (
+      {currentStep.key === "currency" && !value.treasuryStableToken.trim() ? (
         <p className="text-sm text-destructive">{t.selectCurrency}</p>
       ) : null}
 
