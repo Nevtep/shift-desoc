@@ -177,6 +177,9 @@ describe("DeployWizard", () => {
     const governance = screen.getByRole("radio", { name: /Governance-managed/i });
     expect(admin).not.toBeChecked();
     expect(governance).not.toBeChecked();
+    const radios = screen.getAllByRole("radio");
+    expect(radios[0]).toBe(governance);
+    expect(radios[1]).toBe(admin);
     expect(screen.getByText(/Recommended/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Next$/i })).toBeDisabled();
 
