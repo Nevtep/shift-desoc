@@ -3,7 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccount, useChainId } from "wagmi";
 import { parseAbiItem } from "viem";
+import type { GraphQLClient } from "graphql-request";
+import { useGraphQLClient } from "../app/providers";
 import { getContractAddress } from "../lib/contracts";
+import {
+  CommunitiesByCreatorQuery,
+  type CommunitiesByCreatorQueryResult
+} from "../lib/graphql/queries";
 import { listSessions } from "../lib/deploy/session-store";
 import {
   readPersistentCache,
@@ -15,7 +21,12 @@ const COMMUNITY_REGISTERED_EVENT = parseAbiItem(
   "event CommunityRegistered(uint256 indexed communityId, string name, address indexed creator, uint256 parentCommunityId)"
 );
 
-const LOOKBACK_BLOCKS = 200_000n;
+// The indexer is the primary source; the RPC scan is only the fallback for when it is unreachable, so its
+// window stays small.
+const LOOKBACK_BLOCKS = 20_000n;
+const INDEXER_PAGE_SIZE = 100;
+// Safety bound on pagination: a wallet never creates anywhere near this many communities.
+const INDEXER_MAX_PAGES = 10;
 const CHUNK_SIZE_BLOCKS = 10_000n;
 const MIN_CHUNK_SIZE_BLOCKS = 250n;
 const DISCOVERY_CACHE_TTL_MS = 45_000;
@@ -90,12 +101,49 @@ async function getLogsChunkedByCreator(
   return logs;
 }
 
+async function fetchCommunityIdsFromIndexer(
+  client: Pick<GraphQLClient, "request">,
+  deployerAddress: `0x${string}`,
+  chainId: number,
+  control: ScanControl
+): Promise<number[]> {
+  const ids: number[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < INDEXER_MAX_PAGES; page += 1) {
+    if (control.cancelled) throw new DiscoveryCancelledError();
+    const result: CommunitiesByCreatorQueryResult = await client.request<CommunitiesByCreatorQueryResult>(
+      CommunitiesByCreatorQuery,
+      { creator: deployerAddress.toLowerCase(), chainId, limit: INDEXER_PAGE_SIZE, after }
+    );
+    for (const node of result.communities.nodes) {
+      const numericId = Number(node.id);
+      if (!ids.includes(numericId)) ids.push(numericId);
+    }
+    const { hasNextPage, endCursor } = result.communities.pageInfo;
+    if (!hasNextPage || !endCursor) break;
+    after = endCursor;
+  }
+  return ids;
+}
+
 async function fetchCommunityIdsByCreator(
+  graphqlClient: Pick<GraphQLClient, "request">,
   publicClient: CachedPublicClient,
   deployerAddress: `0x${string}`,
   chainId: number,
   control: ScanControl
 ): Promise<number[]> {
+  try {
+    // An answer from the indexer is authoritative, empty included: no RPC request is made.
+    return await fetchCommunityIdsFromIndexer(graphqlClient, deployerAddress, chainId, control);
+  } catch (error) {
+    if (error instanceof DiscoveryCancelledError) throw error;
+    console.warn("[useMyDeployedCommunities] Indexer unavailable, scanning the chain", {
+      chainId,
+      error: String(error)
+    });
+  }
+
   if (!publicClient.raw) return [];
 
   const cacheKey = `community-discovery:${chainId}:${deployerAddress.toLowerCase()}`;
@@ -147,6 +195,7 @@ export function useMyDeployedCommunities() {
   const { address, status } = useAccount();
   const chainId = useChainId();
   const publicClient = useCachedPublicClient();
+  const graphqlClient = useGraphQLClient();
   const [chainIds, setChainIds] = useState<number[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const inFlightRef = useRef(false);
@@ -228,7 +277,7 @@ export function useMyDeployedCommunities() {
       }, DISCOVERY_DEADLINE_MS);
     });
 
-    const scan = fetchCommunityIdsByCreator(publicClient, address, chainId, control)
+    const scan = fetchCommunityIdsByCreator(graphqlClient, publicClient, address, chainId, control)
       .then(onScanDone, onScanFailed)
       .finally(() => {
         clearTimeout(deadlineTimer);
@@ -245,7 +294,7 @@ export function useMyDeployedCommunities() {
       setChainIds(getCompletedCommunityIdsFromSessions(address, chainId));
     }
     setIsLoading(false);
-  }, [address, chainId, clearRetryTimer, publicClient, status]);
+  }, [address, chainId, clearRetryTimer, graphqlClient, publicClient, status]);
 
   refetchRef.current = refetch;
 
