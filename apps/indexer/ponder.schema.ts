@@ -9,6 +9,7 @@ export const communities = schema.table("communities", (t) => ({
   name: t.text().notNull(),
   metadataUri: t.text(),
   parentCommunityId: t.integer().notNull(),
+  creator: t.text().notNull(),
   createdAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
