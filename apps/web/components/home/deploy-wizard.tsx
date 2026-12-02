@@ -41,14 +41,6 @@ function getTxExplorerUrl(chainId: number, txHash: `0x${string}`): string {
   return `${base}/tx/${txHash}`;
 }
 
-function getLatestTxHash(steps: { txHashes?: `0x${string}`[] }[]): `0x${string}` | null {
-  for (let i = steps.length - 1; i >= 0; i--) {
-    const hashes = steps[i]?.txHashes;
-    if (hashes?.length) return hashes[hashes.length - 1];
-  }
-  return null;
-}
-
 function loadDraft(address?: `0x${string}`, chainId?: number): CommunityDeploymentConfig | null {
   if (!address || !chainId || typeof window === "undefined") return null;
   try {
@@ -374,21 +366,7 @@ export function DeployWizard({ options }: Props) {
                 <DeployStepList
                   steps={session?.steps ?? []}
                   authorityMode={session?.deploymentConfig?.authorityMode}
-                  betweenTxListAndStepper={
-                    (() => {
-                      const latestHash = getLatestTxHash(session?.steps ?? []);
-                      return latestHash ? (
-                        <a
-                          href={getTxExplorerUrl(chainId, latestHash)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-block text-center text-sm text-primary underline underline-offset-2 hover:text-primary/80"
-                        >
-                          {t.txExplorer}
-                        </a>
-                      ) : null;
-                    })()
-                  }
+                  txUrl={(hash) => getTxExplorerUrl(chainId, hash)}
                 />
                 <button
                   type="button"
