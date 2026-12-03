@@ -33,7 +33,7 @@ export function AccessSummary({ inspection, loading }: { inspection: AccessInspe
   const problems = inspection.rows.filter((row) => row.status !== "pass");
 
   return (
-    <section className="card space-y-3">
+    <section className="card min-w-0 space-y-3">
       <h2 className="text-lg font-semibold">Role &amp; access verification</h2>
       <p className="text-sm">
         Access wiring: <span data-testid="access-overall" className={overallClass}>{overallLabel}</span>
@@ -52,9 +52,9 @@ export function AccessSummary({ inspection, loading }: { inspection: AccessInspe
       </p>
       <ul className="space-y-1" data-testid="access-holders">
         {inspection.holders.map((holder) => (
-          <li key={holder.key} data-testid={`access-holder-${holder.key}`} className="text-xs">
+          <li key={holder.key} data-testid={`access-holder-${holder.key}`} className="break-words text-xs">
             <span className="font-medium">{holder.label}</span>{" "}
-            {holder.address ? <span className="font-mono">{holder.address}</span> : null}{" "}
+            {holder.address ? <span className="break-all font-mono">{holder.address}</span> : null}{" "}
             {holder.state === "address_only" ? null : (
               <span>{loading ? "checking" : HOLDER_LABEL[holder.state]}</span>
             )}
@@ -68,9 +68,9 @@ export function AccessSummary({ inspection, loading }: { inspection: AccessInspe
       {!loading && problems.length > 0 ? (
         <ul className="space-y-1">
           {problems.map((row) => (
-            <li key={`${row.targetKey}:${row.signature}`} className="rounded-lg border border-border px-3 py-1 text-xs">
+            <li key={`${row.targetKey}:${row.signature}`} className="break-words rounded-lg border border-border px-3 py-1 text-xs">
               <span className="font-medium">{row.targetKey}</span> {formatModuleAddress(row.target)}{" "}
-              <span className="font-mono">{row.signature}</span>{" "}
+              <span className="break-all font-mono">{row.signature}</span>{" "}
               <span className={SIGNAL_CLASS[row.status]}>
                 {SIGNAL_LABEL[row.status]} (expected role {row.expectedRole ?? "?"}, actual {row.actualRole ?? "?"})
               </span>
