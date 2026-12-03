@@ -47,6 +47,10 @@ class DiscoveryCancelledError extends Error {
 
 type ScanControl = { cancelled: boolean };
 
+// `viaFallback` is true when the indexer failed and the (bounded) RPC scan answered instead. That answer can be
+// incomplete, so the indexer is still retried afterwards.
+type DiscoveryResult = { ids: number[]; viaFallback: boolean };
+
 function isPayloadTooLargeError(error: unknown): boolean {
   const message = String(error ?? "").toLowerCase();
   return message.includes("413") || message.includes("content too large") || message.includes("payload too large");
@@ -132,24 +136,27 @@ async function fetchCommunityIdsByCreator(
   deployerAddress: `0x${string}`,
   chainId: number,
   control: ScanControl
-): Promise<number[]> {
+): Promise<DiscoveryResult> {
   try {
     // An answer from the indexer is authoritative, empty included: no RPC request is made.
-    return await fetchCommunityIdsFromIndexer(graphqlClient, deployerAddress, chainId, control);
+    const ids = await fetchCommunityIdsFromIndexer(graphqlClient, deployerAddress, chainId, control);
+    return { ids, viaFallback: false };
   } catch (error) {
     if (error instanceof DiscoveryCancelledError) throw error;
+    // The indexer request can fail after the hook went away (a timeout): do not start RPC traffic for nobody.
+    if (control.cancelled) throw new DiscoveryCancelledError();
     console.warn("[useMyDeployedCommunities] Indexer unavailable, scanning the chain", {
       chainId,
       error: String(error)
     });
   }
 
-  if (!publicClient.raw) return [];
+  if (!publicClient.raw) return { ids: [], viaFallback: true };
 
   const cacheKey = `community-discovery:${chainId}:${deployerAddress.toLowerCase()}`;
   const cachedIds = readPersistentCache<number[]>(cacheKey);
   if (cachedIds && cachedIds.length > 0) {
-    return cachedIds;
+    return { ids: cachedIds, viaFallback: true };
   }
 
   const toBlock = await publicClient.getBlockNumber(5_000);
@@ -170,7 +177,7 @@ async function fetchCommunityIdsByCreator(
     writePersistentCache(cacheKey, ids, DISCOVERY_CACHE_TTL_MS);
   }
 
-  return ids;
+  return { ids, viaFallback: true };
 }
 
 function getCompletedCommunityIdsFromSessions(
@@ -237,17 +244,34 @@ export function useMyDeployedCommunities() {
     const control: ScanControl = { cancelled: false };
     activeScanRef.current = control;
 
-    const onScanDone = (fromChain: number[]) => {
+    // One bounded retry per entry in DISCOVERY_RETRY_DELAYS_MS, then stop.
+    const scheduleRetry = () => {
+      const delay = DISCOVERY_RETRY_DELAYS_MS[retryAttemptRef.current];
+      if (delay === undefined) return;
+      retryAttemptRef.current += 1;
+      retryTimerRef.current = setTimeout(() => {
+        retryTimerRef.current = null;
+        void refetchRef.current({ silent: true });
+      }, delay);
+    };
+
+    const onScanDone = ({ ids: fromChain, viaFallback }: DiscoveryResult) => {
       if (activeScanRef.current !== control) return;
       const fromSessions = getCompletedCommunityIdsFromSessions(address, chainId);
       const merged = [...new Set([...fromChain, ...fromSessions])];
       setChainIds(merged);
-      retryAttemptRef.current = 0;
       writePersistentCache(
         `community-discovery:${chainId}:${address.toLowerCase()}`,
         merged,
         DISCOVERY_CACHE_TTL_MS
       );
+      if (viaFallback) {
+        // The RPC window is short: communities older than it stay missing until the indexer answers, so its
+        // failure keeps the retry budget instead of resetting it.
+        scheduleRetry();
+      } else {
+        retryAttemptRef.current = 0;
+      }
     };
 
     const onScanFailed = (error: unknown) => {
@@ -258,14 +282,7 @@ export function useMyDeployedCommunities() {
         error: String(error)
       });
       setChainIds(getCompletedCommunityIdsFromSessions(address, chainId));
-      const delay = DISCOVERY_RETRY_DELAYS_MS[retryAttemptRef.current];
-      if (delay !== undefined) {
-        retryAttemptRef.current += 1;
-        retryTimerRef.current = setTimeout(() => {
-          retryTimerRef.current = null;
-          void refetchRef.current({ silent: true });
-        }, delay);
-      }
+      scheduleRetry();
     };
 
     let deadlineTimer: ReturnType<typeof setTimeout> | undefined;

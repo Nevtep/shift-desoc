@@ -345,6 +345,67 @@ describe("useMyDeployedCommunities discovery deadline", () => {
       expect(result.current.isLoading).toBe(false);
     });
 
+    it("starts no RPC fallback when the hook unmounts while the indexer request is pending", async () => {
+      // The indexer request outlives the component and then fails with a plain error (a timeout).
+      graphqlState.request.mockImplementation(
+        () => new Promise((_, reject) => setTimeout(() => reject(new Error("indexer timeout")), 5_000))
+      );
+
+      const { unmount } = renderHook(() => useMyDeployedCommunities(), { wrapper: TestWrapper });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      unmount();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+
+      expect(clientState.getBlockNumber).not.toHaveBeenCalled();
+      expect(clientState.getLogs).not.toHaveBeenCalled();
+    });
+
+    it("keeps retrying the indexer after the RPC fallback succeeds, even with an empty list", async () => {
+      // Older than the 20,000-block window: only the indexer knows about community 42.
+      graphqlState.request
+        .mockRejectedValueOnce(new Error("indexer down"))
+        .mockResolvedValue(indexerPage([42]));
+      clientState.getLogs.mockResolvedValue([]);
+
+      const { result } = renderHook(() => useMyDeployedCommunities(), { wrapper: TestWrapper });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(result.current.communityIds).toEqual([7]);
+      expect(result.current.isLoading).toBe(false);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(DISCOVERY_RETRY_DELAYS_MS[0] + 100);
+      });
+      expect([...result.current.communityIds].sort((a, b) => a - b)).toEqual([7, 42]);
+    });
+
+    it("keeps the indexer retries bounded when only the RPC fallback ever succeeds", async () => {
+      clientState.getLogs.mockResolvedValue([{ args: { communityId: 42n } }]);
+
+      const { result } = renderHook(() => useMyDeployedCommunities(), { wrapper: TestWrapper });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect([...result.current.communityIds].sort((a, b) => a - b)).toEqual([7, 42]);
+
+      const total = DISCOVERY_RETRY_DELAYS_MS.reduce((sum, delay) => sum + delay, 0);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(total + 5_000);
+      });
+      const callsAfterRetries = graphqlState.request.mock.calls.length;
+      expect(callsAfterRetries).toBe(1 + DISCOVERY_RETRY_DELAYS_MS.length);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600_000);
+      });
+      expect(graphqlState.request.mock.calls.length).toBe(callsAfterRetries);
+    });
+
     it("does not query the indexer when the wallet is disconnected", async () => {
       mockWagmiHooks({ connected: false });
 
