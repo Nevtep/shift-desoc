@@ -27,8 +27,9 @@ describe("DeployStepList finalize rows", () => {
   it("governance-managed keeps grant timelock then revoke deployer rows", async () => {
     renderWithProviders(<DeployStepList steps={finalizeRunning("governance_managed")} authorityMode="governance_managed" />);
 
-    expect(await screen.findByText(/Grant timelock admin role 1 of 2/i)).toBeInTheDocument();
-    expect(screen.getByText(/Revoke deployer admin role 2 of 2/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Grant timelock admin role 1 of 3/i)).toBeInTheDocument();
+    expect(screen.getByText(/Revoke bootstrap coordinator admin role 2 of 3/i)).toBeInTheDocument();
+    expect(screen.getByText(/Revoke deployer admin role 3 of 3/i)).toBeInTheDocument();
   });
 });
 
@@ -92,5 +93,48 @@ describe("DeployStepList per-transaction explorer links", () => {
     );
     await screen.findAllByRole("link");
     expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
+});
+
+describe("DeployStepList planned transactions (steps 3 and 4)", () => {
+  function configureRunning(confirmed: number) {
+    let steps = createInitialSteps("governance_managed");
+    for (const key of ["PRECHECKS", "DEPLOY_STACK"] as const) steps = transitionStep(steps, key, "succeeded");
+    return transitionStep(steps, "CONFIGURE_ACCESS_PERMISSIONS", "running", { confirmedTxCount: confirmed });
+  }
+
+  it("shows the full step 3 plan with contract, function and purpose before the first signature", async () => {
+    renderWithProviders(<DeployStepList steps={configureRunning(0)} authorityMode="governance_managed" />);
+
+    expect(await screen.findByText("CommunityRegistry.bootstrapCommunity")).toBeInTheDocument();
+    expect(screen.getByText("BootstrapCoordinator.bootstrapAccessAndRuntime")).toBeInTheDocument();
+    expect(screen.getByText(/Bootstrap community registry 1 of 2/i)).toBeInTheDocument();
+    expect(screen.getByText(/Apply access-role wiring 2 of 2/i)).toBeInTheDocument();
+    expect(screen.getAllByTestId("planned-tx-purpose")).toHaveLength(2);
+    for (const purpose of screen.getAllByTestId("planned-tx-purpose")) expect(purpose.textContent?.length).toBeGreaterThan(10);
+  });
+
+  it("never grows the count past the plan, even if more transactions confirm than planned", async () => {
+    renderWithProviders(<DeployStepList steps={configureRunning(2)} authorityMode="governance_managed" />);
+
+    expect(await screen.findByText(/Apply access-role wiring 2 of 2/i)).toBeInTheDocument();
+    expect(screen.queryByText(/ 3 of /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ of 3/)).not.toBeInTheDocument();
+  });
+
+  it("shows contract and function for each step 4 transaction", async () => {
+    renderWithProviders(<DeployStepList steps={finalizeRunning("governance_managed")} authorityMode="governance_managed" />);
+
+    expect(await screen.findAllByText("AccessManager.revokeRole")).toHaveLength(2);
+    expect(screen.getByText("AccessManager.grantRole")).toBeInTheDocument();
+  });
+
+  it("does not add contract rows to the deploy-layer step", async () => {
+    let steps = transitionStep(createInitialSteps("admin_managed"), "PRECHECKS", "succeeded");
+    steps = transitionStep(steps, "DEPLOY_STACK", "running");
+    renderWithProviders(<DeployStepList steps={steps} authorityMode="admin_managed" />);
+
+    await screen.findAllByText(/Layer deployment/i);
+    expect(screen.queryAllByTestId("planned-tx-purpose")).toHaveLength(0);
   });
 });

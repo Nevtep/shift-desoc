@@ -2,7 +2,7 @@
 
 import { Check, Loader2 } from "lucide-react";
 import type { AuthorityMode, DeploymentStepState } from "../../lib/deploy/types";
-import { STEP_META, WIZARD_STEP_ORDER } from "../../lib/deploy/wizard-machine";
+import { STEP_META, WIZARD_STEP_ORDER, getPlannedTransactions, type PlannedTransaction } from "../../lib/deploy/wizard-machine";
 import { getI18n } from "../../lib/i18n";
 
 type Props = {
@@ -22,6 +22,7 @@ function TxItem({
   authorityMode,
   txHash,
   txUrl,
+  planned,
   t
 }: {
   index: number;
@@ -32,6 +33,7 @@ function TxItem({
   authorityMode?: AuthorityMode | "";
   txHash?: `0x${string}`;
   txUrl?: (txHash: `0x${string}`) => string;
+  planned?: PlannedTransaction;
   t: ReturnType<typeof getI18n>["deploySteps"];
 }) {
   const SHORT_LABELS: Record<string, string> = {
@@ -46,20 +48,16 @@ function TxItem({
     CONFIGURE_ACCESS_PERMISSIONS: t.permissionWiring,
     FINALIZE_AUTHORITY_MODE: t.adminHandoff
   };
-  const ACCESS_WIRING_LABELS = [t.bootstrapRegistry, t.applyWiring, t.postWiring];
-  // Admin-managed only revokes the bootstrap coordinator; Governance-managed grants, then revokes.
-  const HANDOFF_LABELS =
-    authorityMode === "admin_managed" ? [t.revokeBootstrap] : [t.grantTimelock, t.revokeDeployer, t.revokeBootstrap];
+  const PLANNED_LABELS: Record<PlannedTransaction["id"], string> = {
+    bootstrapCommunity: t.bootstrapRegistry,
+    bootstrapAccessAndRuntime: t.applyWiring,
+    grantTimelockAdmin: t.grantTimelock,
+    revokeCoordinatorAdmin: t.revokeBootstrap,
+    revokeDeployerAdmin: t.revokeDeployer
+  };
   const done = index < confirmed;
   const inProgress = isCurrent && index === confirmed;
-  const baseLabel =
-    stepKey === "DEPLOY_STACK"
-      ? TX_LABELS[stepKey] ?? t.transaction
-      : stepKey === "CONFIGURE_ACCESS_PERMISSIONS"
-        ? ACCESS_WIRING_LABELS[Math.min(index, ACCESS_WIRING_LABELS.length - 1)] ?? TX_LABELS[stepKey] ?? t.transaction
-        : stepKey === "FINALIZE_AUTHORITY_MODE"
-          ? HANDOFF_LABELS[index] ?? TX_LABELS[stepKey] ?? t.transaction
-      : TX_LABELS[stepKey] ?? t.transaction;
+  const baseLabel = planned ? PLANNED_LABELS[planned.id] : stepKey === "DEPLOY_STACK" ? t.layerDeployment : TX_LABELS[stepKey] ?? t.transaction;
 
   return (
     <div
@@ -85,6 +83,16 @@ function TxItem({
           {baseLabel} {index + 1} {t.of} {total}
           {done ? ` — ${t.confirmed}` : inProgress ? ` — ${t.confirming}` : ` — ${t.pending}`}
         </span>
+        {planned ? (
+          <>
+            <span className="font-mono text-xs text-muted-foreground">
+              {planned.contract}.{planned.functionName}
+            </span>
+            <span data-testid="planned-tx-purpose" className="text-xs text-muted-foreground/90">
+              {t.plannedPurpose[planned.id]}
+            </span>
+          </>
+        ) : null}
         {done && txHash && txUrl ? (
           <a
             href={txUrl(txHash)}
@@ -122,10 +130,14 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
   const idx = currentIdx < 0 ? order.length - 1 : Math.max(0, currentIdx);
 
   const currentStep = order[idx];
+  // Steps 3 and 4 have a fixed plan known before the first signature; the total never grows past it.
+  const plannedTxs = currentStep ? getPlannedTransactions(currentStep.key, authorityMode) : [];
   const currentStepTxSlots =
-    currentStep?.status === "running"
-      ? Math.max(currentStep.expectedTxCount, currentStep.confirmedTxCount + 1)
-      : currentStep?.expectedTxCount ?? 0;
+    plannedTxs.length > 0
+      ? plannedTxs.length
+      : currentStep?.status === "running"
+        ? Math.max(currentStep.expectedTxCount, currentStep.confirmedTxCount + 1)
+        : currentStep?.expectedTxCount ?? 0;
   const hasTxList =
     currentStep && currentStepTxSlots > 0 && currentStep.status === "running";
 
@@ -153,6 +165,7 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
                 authorityMode={authorityMode}
                 txHash={currentStep.txHashes?.[i]}
                 txUrl={txUrl}
+                planned={plannedTxs[i]}
                 t={t}
               />
             ))}
