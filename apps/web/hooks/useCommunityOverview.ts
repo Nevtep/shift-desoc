@@ -24,12 +24,21 @@ import { ZERO_ADDRESS } from "../lib/community-overview/constants";
 import type { Abi } from "viem";
 import { evaluateAccessInspection, type AccessReadResults } from "../lib/community-overview/access-inspection";
 import { evaluateHandoffVerification } from "../lib/community-overview/handoff-verification";
+import { readCommunityCreator } from "../lib/community-overview/community-creator";
 import { readAccessResults } from "../lib/community-overview/access-reads";
 
 // The BootstrapCoordinator is shared infra with an env-backed address; unset or invalid means no probe (unknown).
 function resolveBootstrapCoordinator(chainId: number) {
   try {
     return getContractAddress("bootstrapCoordinator", chainId);
+  } catch {
+    return null;
+  }
+}
+
+function resolveCommunityRegistry(chainId: number) {
+  try {
+    return getContractAddress("communityRegistry", chainId);
   } catch {
     return null;
   }
@@ -254,7 +263,14 @@ export function useCommunityOverview(communityId: number) {
       }
       setAccessLoading(true);
       try {
-        const reads = await readAccessResults(publicClient, modules, connectedWallet, resolveBootstrapCoordinator(chainId));
+        const formerAdmin = await readCommunityCreator(publicClient, resolveCommunityRegistry(chainId), communityId);
+        const reads = await readAccessResults(
+          publicClient,
+          modules,
+          connectedWallet,
+          resolveBootstrapCoordinator(chainId),
+          formerAdmin
+        );
         if (!cancelled) setAccessReads({ key: contextKey, modules, reads });
       } catch {
         if (!cancelled) setAccessReads({ key: contextKey, modules, reads: null });

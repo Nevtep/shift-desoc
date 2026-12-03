@@ -118,3 +118,34 @@ describe("bootstrap coordinator read", () => {
     expect(none?.bootstrapHasAdmin).toBeNull();
   });
 });
+
+describe("former admin (community creator) read", () => {
+  const CREATOR = addr(55);
+  const withCreator = (hasAdmin: boolean | "throw") => ({
+    readContract: async (call: { functionName: string; args?: readonly unknown[] }) => {
+      if (call.functionName === "hasRole" && call.args?.[1] === CREATOR) {
+        if (hasAdmin === "throw") throw new Error("rpc down");
+        return [hasAdmin, 0];
+      }
+      return client().readContract(call);
+    },
+    getBytecode: async () => "0x6000" as `0x${string}`
+  });
+
+  it("reads hasRole(ADMIN) for the creator independently of the connected wallet", async () => {
+    const held = await readAccessResults(withCreator(true) as never, modules(), WALLET, null, CREATOR);
+    expect(held?.formerAdmin).toBe(CREATOR);
+    expect(held?.formerAdminHasAdmin).toBe(true);
+    expect(held?.connectedWalletHasAdmin).toBe(false);
+    expect((await readAccessResults(withCreator(false) as never, modules(), null, null, CREATOR))?.formerAdminHasAdmin).toBe(false);
+    expect((await readAccessResults(withCreator("throw") as never, modules(), null, null, CREATOR))?.formerAdminHasAdmin).toBeNull();
+  });
+
+  it("leaves the probe unread when no creator is known or it is the zero address", async () => {
+    for (const creator of [null, "0x0000000000000000000000000000000000000000" as `0x${string}`]) {
+      const r = await readAccessResults(withCreator(true) as never, modules(), null, null, creator);
+      expect(r?.formerAdmin).toBeNull();
+      expect(r?.formerAdminHasAdmin).toBeNull();
+    }
+  });
+});

@@ -9,6 +9,7 @@ import type { CommunityModules } from "../../../hooks/useCommunityModules";
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
 const TIMELOCK = addr(2);
 const WALLET = addr(77);
+const CREATOR = addr(55);
 
 function modules(): CommunityModules {
   const m: Record<string, `0x${string}`> = { accessManager: addr(1), timelock: TIMELOCK, engagementsManager: addr(9) };
@@ -17,7 +18,7 @@ function modules(): CommunityModules {
   return m as CommunityModules;
 }
 
-function reads(opts: { timelockAdmin: boolean | null; walletAdmin: boolean | null; bootstrapAdmin?: boolean | null }): AccessReadResults {
+function reads(opts: { timelockAdmin: boolean | null; walletAdmin: boolean | null; bootstrapAdmin?: boolean | null; creator?: `0x${string}` | null; walletHoldsAdmin?: boolean | null }): AccessReadResults {
   const functionRoles: AccessReadResults["functionRoles"] = {};
   ACCESS_WIRING_CHECKS.forEach((c, i) => {
     functionRoles[i] = BigInt(c.role === "ADMIN" ? 0 : c.role);
@@ -27,7 +28,9 @@ function reads(opts: { timelockAdmin: boolean | null; walletAdmin: boolean | nul
     functionRoles,
     timelockHasRole: { "0": opts.timelockAdmin },
     connectedWallet: WALLET,
-    connectedWalletHasAdmin: opts.walletAdmin,
+    connectedWalletHasAdmin: opts.walletHoldsAdmin === undefined ? false : opts.walletHoldsAdmin,
+    formerAdmin: opts.creator === undefined ? CREATOR : opts.creator,
+    formerAdminHasAdmin: opts.creator === null ? null : opts.walletAdmin,
     bootstrapCoordinator: addr(88),
     bootstrapHasAdmin: opts.bootstrapAdmin === undefined ? false : opts.bootstrapAdmin
   };
@@ -59,11 +62,31 @@ describe("evaluateHandoffVerification", () => {
     expect(state(h, "formerAdmin")).toBe("fail");
   });
 
+  it("probes the real community creator, not the connected wallet", () => {
+    const h = handoff(reads({ timelockAdmin: true, walletAdmin: true, walletHoldsAdmin: false }));
+    expect(h.status).toBe("failed");
+    expect(state(h, "formerAdmin")).toBe("fail");
+    expect(h.checks.find((c) => c.key === "formerAdmin")!.detail).toBe(CREATOR);
+  });
+
+  it("ignores the connected wallet entirely for the former-admin check", () => {
+    const h = handoff(reads({ timelockAdmin: true, walletAdmin: false, walletHoldsAdmin: true }));
+    expect(state(h, "formerAdmin")).toBe("pass");
+    expect(h.status).toBe("complete");
+    expect(handoff(reads({ timelockAdmin: true, walletAdmin: false }), null).status).toBe("complete");
+  });
+
+  it("is unknown when the creator cannot be read, even if the wallet lacks ADMIN", () => {
+    const h = handoff(reads({ timelockAdmin: true, walletAdmin: false, creator: null }));
+    expect(state(h, "formerAdmin")).toBe("unknown");
+    expect(h.checks.find((c) => c.key === "formerAdmin")!.detail).toBeNull();
+    expect(h.status).toBe("unknown");
+  });
+
   it("never passes unreadable probes: they are unknown", () => {
     const h = handoff(reads({ timelockAdmin: true, walletAdmin: null }));
     expect(h.status).toBe("unknown");
     expect(state(h, "formerAdmin")).toBe("unknown");
-    expect(handoff(reads({ timelockAdmin: true, walletAdmin: false }), null).status).toBe("unknown");
     expect(handoff(null).status).toBe("unknown");
     expect(state(handoff(null), "timelockAdmin")).toBe("unknown");
   });

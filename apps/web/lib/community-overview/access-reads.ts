@@ -44,7 +44,8 @@ export async function readAccessResults(
   client: ReadClient,
   modules: CommunityModules | null,
   connectedWallet: Address | null = null,
-  bootstrapCoordinator: Address | null = null
+  bootstrapCoordinator: Address | null = null,
+  formerAdmin: Address | null = null
 ): Promise<AccessReadResults | null> {
   const accessManager = modules?.accessManager;
   const timelock = modules?.timelock;
@@ -114,6 +115,10 @@ export async function readAccessResults(
   const connectedWalletHasAdmin =
     connectedWallet && adminRole !== null ? await readHasRole(adminRole, connectedWallet) : null;
 
+  const formerAdminAddress = formerAdmin && formerAdmin.toLowerCase() !== ZERO_ADDRESS ? formerAdmin : null;
+  const formerAdminHasAdmin =
+    formerAdminAddress && adminRole !== null ? await readHasRole(adminRole, formerAdminAddress) : null;
+
   const bootstrapAddress =
     bootstrapCoordinator && bootstrapCoordinator.toLowerCase() !== ZERO_ADDRESS ? bootstrapCoordinator : null;
   const bootstrapHasAdmin =
@@ -125,6 +130,8 @@ export async function readAccessResults(
     timelockHasRole,
     connectedWallet,
     connectedWalletHasAdmin,
+    formerAdmin: formerAdminAddress,
+    formerAdminHasAdmin,
     bootstrapCoordinator: bootstrapAddress,
     bootstrapHasAdmin
   };

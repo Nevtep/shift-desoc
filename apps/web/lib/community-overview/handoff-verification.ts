@@ -27,7 +27,7 @@ function negative(holdsAdmin: boolean | null): HandoffCheckState {
 /**
  * Handoff evidence derived from the same chain-only reads as the access inspection, mirroring
  * scripts/verify-handoff-admin-role.ts: the timelock must hold ADMIN while the former staging admin
- * (connected wallet) and the bootstrap coordinator must not. Any unreadable probe is "unknown".
+ * (the community creator from CommunityRegistered, never the connected wallet) and the bootstrap coordinator must not. Any unreadable probe is "unknown".
  */
 export function evaluateHandoffVerification(inspection: AccessInspection, reads: AccessReadResults | null): HandoffVerification {
   const adminRows = inspection.rows.filter((_, index) => ACCESS_WIRING_CHECKS[index]?.role === "ADMIN");
@@ -38,8 +38,8 @@ export function evaluateHandoffVerification(inspection: AccessInspection, reads:
       : "unknown";
   const restrictedProblems = adminRows.filter((r) => r.status !== "pass").length;
 
-  const wallet = inspection.holders.find((h) => h.key === "connectedWallet");
-  const walletHolds = wallet?.state === "holds_admin" ? true : wallet?.state === "no_admin" ? false : null;
+  const formerAdminAddress = reads?.formerAdmin ?? null;
+  const formerAdminHolds = formerAdminAddress ? (reads?.formerAdminHasAdmin ?? null) : null;
 
   const bootstrapAddress = reads?.bootstrapCoordinator ?? null;
   const bootstrapHolds = bootstrapAddress ? (reads?.bootstrapHasAdmin ?? null) : null;
@@ -62,9 +62,9 @@ export function evaluateHandoffVerification(inspection: AccessInspection, reads:
     {
       key: "formerAdmin",
       kind: "negative",
-      label: "Former staging admin (connected wallet) does not hold ADMIN",
-      state: negative(walletHolds),
-      detail: wallet?.address ?? null
+      label: "Former staging admin (community creator) does not hold ADMIN",
+      state: negative(formerAdminHolds),
+      detail: formerAdminAddress
     },
     {
       key: "bootstrapCoordinator",
