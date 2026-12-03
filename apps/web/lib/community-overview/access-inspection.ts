@@ -128,6 +128,10 @@ export type AccessReadResults = {
   connectedWallet?: Address | null;
   /** whether connectedWallet holds ADMIN; null when the read failed or was not performed */
   connectedWalletHasAdmin?: boolean | null;
+  /** BootstrapCoordinator address the ADMIN read was made for (null when no address source is configured) */
+  bootstrapCoordinator?: Address | null;
+  /** whether bootstrapCoordinator holds ADMIN; null when the read failed or was not performed */
+  bootstrapHasAdmin?: boolean | null;
 };
 
 export type AccessHolderState = "holds_admin" | "no_admin" | "unavailable" | "not_checked" | "address_only";

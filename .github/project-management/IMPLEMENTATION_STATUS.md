@@ -316,3 +316,8 @@ Run this update process whenever contracts, indexer handlers, or manager flows c
 - Modules with a run-scoped fallback (marketplace, positionManager, engagements, credentialManager, investmentCohortManager, revenueRouter) keep their previous behavior; `countingMultiChoice` is not required (SHI-172 Option B).
 - Tests: `apps/web/tests/unit/lib/deploy/onchain-verification-snapshot.test.ts`, `apps/web/tests/unit/hooks/use-deploy-wizard-execution.test.tsx`.
 - QA (Base Sepolia): deploy a community with MetaMask and Rabby after SHI-168/SHI-169; "Verificar" must finish. On a community with no registered modules it must show the incomplete-wiring message, not a call to `0x0…0`.
+
+## 2026-12-03 Tactical Update (SHI-21 Governance Handoff Verification)
+
+- Added a "Governance handoff verification" section to the community overview (`apps/web/components/communities/overview/handoff-verification.tsx`, `apps/web/lib/community-overview/handoff-verification.ts`), derived from the SHI-16 chain-only access reads plus an optional `hasRole(ADMIN, bootstrapCoordinator)` read when `NEXT_PUBLIC_BOOTSTRAP_COORDINATOR` is configured.
+- Positive checks (timelock holds ADMIN; ADMIN-gated selectors verified) and negative checks (connected wallet as staging-admin stand-in, BootstrapCoordinator) mirror `scripts/verify-handoff-admin-role.ts`. Lingering ADMIN on a former holder is a failure state; Admin-managed communities report "Handoff not performed"; any unreadable or unconfigured probe is `unknown`, so `Handoff complete` requires every probe to be readable. The deployer address has no browser source other than the connected wallet.
