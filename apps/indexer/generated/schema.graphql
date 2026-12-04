@@ -58,6 +58,7 @@ type communities {
   name: String!
   metadataUri: String
   parentCommunityId: Int!
+  creator: String!
   createdAt: String!
 }
 
@@ -114,6 +115,16 @@ input communitiesFilter {
   parentCommunityId_lt: Int
   parentCommunityId_gte: Int
   parentCommunityId_lte: Int
+  creator: String
+  creator_not: String
+  creator_in: [String]
+  creator_not_in: [String]
+  creator_contains: String
+  creator_not_contains: String
+  creator_starts_with: String
+  creator_ends_with: String
+  creator_not_starts_with: String
+  creator_not_ends_with: String
   createdAt: String
   createdAt_not: String
   createdAt_in: [String]

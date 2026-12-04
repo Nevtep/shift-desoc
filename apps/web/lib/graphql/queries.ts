@@ -34,6 +34,36 @@ export type CommunitiesQueryResult = {
   };
 };
 
+export const CommunitiesByCreatorQuery = /* GraphQL */ `
+  query CommunitiesByCreator($creator: String!, $chainId: Int!, $limit: Int = 100, $after: String) {
+    communities: communitiess(
+      where: { creator: $creator, chainId: $chainId }
+      orderBy: "createdAt"
+      orderDirection: "desc"
+      after: $after
+      limit: $limit
+    ) {
+      nodes: items {
+        id
+      }
+      pageInfo {
+        endCursor
+        hasNextPage
+      }
+    }
+  }
+`;
+
+export type CommunitiesByCreatorQueryResult = {
+  communities: {
+    nodes: Array<{ id: number }>;
+    pageInfo: {
+      endCursor?: string | null;
+      hasNextPage: boolean;
+    };
+  };
+};
+
 export const RequestsQuery = /* GraphQL */ `
   query Requests($communityId: Int, $limit: Int = 20, $after: String) {
     requests: requestss(

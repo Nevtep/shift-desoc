@@ -18,6 +18,7 @@ import {
   unmappedEmitterAlerts,
 } from "../ponder.schema";
 
+import { projectCommunityRegistered } from "./communities/projection";
 import { projectTokenIssued } from "./engagements/sbt-projection";
 import { correlateEngagementSbts } from "./engagements/sbt-correlation";
 import {
@@ -604,27 +605,7 @@ const resolveOrAlert = async (
 };
 
 ponder.on("CommunityRegistry:CommunityRegistered", async ({ event, context }) => {
-  const createdAt = toDate(event.block.timestamp);
-  const communityId = Number(event.args.communityId);
-  const payload = {
-    chainId: context.network.chainId,
-    name: event.args.name,
-    metadataUri: null,
-    parentCommunityId: Number(event.args.parentCommunityId),
-    createdAt,
-  };
-
-  await context.db
-    .insert(communities)
-    .values({
-      id: communityId,
-      ...payload,
-    })
-    .onConflictDoNothing();
-
-  await context.db
-    .update(communities, { id: communityId })
-    .set(payload);
+  await projectCommunityRegistered(context, event);
 });
 
 ponder.on("CommunityRegistry:CommunityMetadataURIUpdated", async ({ event, context }) => {

@@ -3,7 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccount, useChainId } from "wagmi";
 import { parseAbiItem } from "viem";
+import type { GraphQLClient } from "graphql-request";
+import { useGraphQLClient } from "../app/providers";
 import { getContractAddress } from "../lib/contracts";
+import {
+  CommunitiesByCreatorQuery,
+  type CommunitiesByCreatorQueryResult
+} from "../lib/graphql/queries";
 import { listSessions } from "../lib/deploy/session-store";
 import {
   readPersistentCache,
@@ -15,7 +21,12 @@ const COMMUNITY_REGISTERED_EVENT = parseAbiItem(
   "event CommunityRegistered(uint256 indexed communityId, string name, address indexed creator, uint256 parentCommunityId)"
 );
 
-const LOOKBACK_BLOCKS = 200_000n;
+// The indexer is the primary source; the RPC scan is only the fallback for when it is unreachable, so its
+// window stays small.
+const LOOKBACK_BLOCKS = 20_000n;
+const INDEXER_PAGE_SIZE = 100;
+// Safety bound on pagination: a wallet never creates anywhere near this many communities.
+const INDEXER_MAX_PAGES = 10;
 const CHUNK_SIZE_BLOCKS = 10_000n;
 const MIN_CHUNK_SIZE_BLOCKS = 250n;
 const DISCOVERY_CACHE_TTL_MS = 45_000;
@@ -35,6 +46,10 @@ class DiscoveryCancelledError extends Error {
 }
 
 type ScanControl = { cancelled: boolean };
+
+// `viaFallback` is true when the indexer failed and the (bounded) RPC scan answered instead. That answer can be
+// incomplete, so the indexer is still retried afterwards.
+type DiscoveryResult = { ids: number[]; viaFallback: boolean };
 
 function isPayloadTooLargeError(error: unknown): boolean {
   const message = String(error ?? "").toLowerCase();
@@ -90,18 +105,58 @@ async function getLogsChunkedByCreator(
   return logs;
 }
 
-async function fetchCommunityIdsByCreator(
-  publicClient: CachedPublicClient,
+async function fetchCommunityIdsFromIndexer(
+  client: Pick<GraphQLClient, "request">,
   deployerAddress: `0x${string}`,
   chainId: number,
   control: ScanControl
 ): Promise<number[]> {
-  if (!publicClient.raw) return [];
+  const ids: number[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < INDEXER_MAX_PAGES; page += 1) {
+    if (control.cancelled) throw new DiscoveryCancelledError();
+    const result: CommunitiesByCreatorQueryResult = await client.request<CommunitiesByCreatorQueryResult>(
+      CommunitiesByCreatorQuery,
+      { creator: deployerAddress.toLowerCase(), chainId, limit: INDEXER_PAGE_SIZE, after }
+    );
+    for (const node of result.communities.nodes) {
+      const numericId = Number(node.id);
+      if (!ids.includes(numericId)) ids.push(numericId);
+    }
+    const { hasNextPage, endCursor } = result.communities.pageInfo;
+    if (!hasNextPage || !endCursor) break;
+    after = endCursor;
+  }
+  return ids;
+}
+
+async function fetchCommunityIdsByCreator(
+  graphqlClient: Pick<GraphQLClient, "request">,
+  publicClient: CachedPublicClient,
+  deployerAddress: `0x${string}`,
+  chainId: number,
+  control: ScanControl
+): Promise<DiscoveryResult> {
+  try {
+    // An answer from the indexer is authoritative, empty included: no RPC request is made.
+    const ids = await fetchCommunityIdsFromIndexer(graphqlClient, deployerAddress, chainId, control);
+    return { ids, viaFallback: false };
+  } catch (error) {
+    if (error instanceof DiscoveryCancelledError) throw error;
+    // The indexer request can fail after the hook went away (a timeout): do not start RPC traffic for nobody.
+    if (control.cancelled) throw new DiscoveryCancelledError();
+    console.warn("[useMyDeployedCommunities] Indexer unavailable, scanning the chain", {
+      chainId,
+      error: String(error)
+    });
+  }
+
+  if (!publicClient.raw) return { ids: [], viaFallback: true };
 
   const cacheKey = `community-discovery:${chainId}:${deployerAddress.toLowerCase()}`;
   const cachedIds = readPersistentCache<number[]>(cacheKey);
   if (cachedIds && cachedIds.length > 0) {
-    return cachedIds;
+    return { ids: cachedIds, viaFallback: true };
   }
 
   const toBlock = await publicClient.getBlockNumber(5_000);
@@ -122,7 +177,7 @@ async function fetchCommunityIdsByCreator(
     writePersistentCache(cacheKey, ids, DISCOVERY_CACHE_TTL_MS);
   }
 
-  return ids;
+  return { ids, viaFallback: true };
 }
 
 function getCompletedCommunityIdsFromSessions(
@@ -147,6 +202,7 @@ export function useMyDeployedCommunities() {
   const { address, status } = useAccount();
   const chainId = useChainId();
   const publicClient = useCachedPublicClient();
+  const graphqlClient = useGraphQLClient();
   const [chainIds, setChainIds] = useState<number[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const inFlightRef = useRef(false);
@@ -188,17 +244,34 @@ export function useMyDeployedCommunities() {
     const control: ScanControl = { cancelled: false };
     activeScanRef.current = control;
 
-    const onScanDone = (fromChain: number[]) => {
+    // One bounded retry per entry in DISCOVERY_RETRY_DELAYS_MS, then stop.
+    const scheduleRetry = () => {
+      const delay = DISCOVERY_RETRY_DELAYS_MS[retryAttemptRef.current];
+      if (delay === undefined) return;
+      retryAttemptRef.current += 1;
+      retryTimerRef.current = setTimeout(() => {
+        retryTimerRef.current = null;
+        void refetchRef.current({ silent: true });
+      }, delay);
+    };
+
+    const onScanDone = ({ ids: fromChain, viaFallback }: DiscoveryResult) => {
       if (activeScanRef.current !== control) return;
       const fromSessions = getCompletedCommunityIdsFromSessions(address, chainId);
       const merged = [...new Set([...fromChain, ...fromSessions])];
       setChainIds(merged);
-      retryAttemptRef.current = 0;
       writePersistentCache(
         `community-discovery:${chainId}:${address.toLowerCase()}`,
         merged,
         DISCOVERY_CACHE_TTL_MS
       );
+      if (viaFallback) {
+        // The RPC window is short: communities older than it stay missing until the indexer answers, so its
+        // failure keeps the retry budget instead of resetting it.
+        scheduleRetry();
+      } else {
+        retryAttemptRef.current = 0;
+      }
     };
 
     const onScanFailed = (error: unknown) => {
@@ -209,14 +282,7 @@ export function useMyDeployedCommunities() {
         error: String(error)
       });
       setChainIds(getCompletedCommunityIdsFromSessions(address, chainId));
-      const delay = DISCOVERY_RETRY_DELAYS_MS[retryAttemptRef.current];
-      if (delay !== undefined) {
-        retryAttemptRef.current += 1;
-        retryTimerRef.current = setTimeout(() => {
-          retryTimerRef.current = null;
-          void refetchRef.current({ silent: true });
-        }, delay);
-      }
+      scheduleRetry();
     };
 
     let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
@@ -228,7 +294,7 @@ export function useMyDeployedCommunities() {
       }, DISCOVERY_DEADLINE_MS);
     });
 
-    const scan = fetchCommunityIdsByCreator(publicClient, address, chainId, control)
+    const scan = fetchCommunityIdsByCreator(graphqlClient, publicClient, address, chainId, control)
       .then(onScanDone, onScanFailed)
       .finally(() => {
         clearTimeout(deadlineTimer);
@@ -245,7 +311,7 @@ export function useMyDeployedCommunities() {
       setChainIds(getCompletedCommunityIdsFromSessions(address, chainId));
     }
     setIsLoading(false);
-  }, [address, chainId, clearRetryTimer, publicClient, status]);
+  }, [address, chainId, clearRetryTimer, graphqlClient, publicClient, status]);
 
   refetchRef.current = refetch;
 
