@@ -85,10 +85,10 @@ function TxItem({
         </span>
         {planned ? (
           <>
-            <span className="font-mono text-xs text-muted-foreground">
+            <span className="break-all font-mono text-xs text-muted-foreground">
               {planned.contract}.{planned.functionName}
             </span>
-            <span data-testid="planned-tx-purpose" className="text-xs text-muted-foreground/90">
+            <span data-testid="planned-tx-purpose" className="break-words text-xs text-muted-foreground/90">
               {t.plannedPurpose[planned.id]}
             </span>
           </>

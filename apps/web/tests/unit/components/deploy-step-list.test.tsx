@@ -114,6 +114,16 @@ describe("DeployStepList planned transactions (steps 3 and 4)", () => {
     for (const purpose of screen.getAllByTestId("planned-tx-purpose")) expect(purpose.textContent?.length).toBeGreaterThan(10);
   });
 
+  it("lets the long contract.function name break inside its card instead of overflowing on the right", async () => {
+    renderWithProviders(<DeployStepList steps={configureRunning(0)} authorityMode="governance_managed" />);
+
+    const name = await screen.findByText("BootstrapCoordinator.bootstrapAccessAndRuntime");
+    expect(name.className).toMatch(/break-all|break-words/);
+    expect(name.parentElement?.className).toMatch(/min-w-0/);
+    const purpose = screen.getAllByTestId("planned-tx-purpose")[0];
+    expect(purpose.className).toMatch(/break-words/);
+  });
+
   it("never grows the count past the plan, even if more transactions confirm than planned", async () => {
     renderWithProviders(<DeployStepList steps={configureRunning(2)} authorityMode="governance_managed" />);
 
