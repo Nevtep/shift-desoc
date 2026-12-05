@@ -546,7 +546,13 @@ const dictionaries = {
       adminHandoff: "Transferencia de admin",
       bootstrapRegistry: "Inicializar registro comunitario",
       applyWiring: "Aplicar conexion de roles de acceso",
-      postWiring: "Ejecutar configuracion posterior",
+      plannedPurpose: {
+        bootstrapCommunity: "Registra la comunidad y conecta los modulos en el registro.",
+        bootstrapAccessAndRuntime: "Aplica roles de acceso e inicializa el runtime en una sola transaccion.",
+        grantTimelockAdmin: "Da el rol admin del AccessManager al timelock de la comunidad.",
+        revokeCoordinatorAdmin: "Quita el rol admin temporal del coordinador bootstrap.",
+        revokeDeployerAdmin: "Quita el rol admin de tu billetera de deploy."
+      },
       grantTimelock: "Conceder rol admin a timelock",
       revokeDeployer: "Revocar rol admin del deployer",
       revokeBootstrap: "Revocar rol admin del coordinador bootstrap",
@@ -1236,7 +1242,13 @@ const dictionaries = {
       adminHandoff: "Admin handoff",
       bootstrapRegistry: "Bootstrap community registry",
       applyWiring: "Apply access-role wiring",
-      postWiring: "Run post-wiring setup",
+      plannedPurpose: {
+        bootstrapCommunity: "Registers the community and wires its modules in the registry.",
+        bootstrapAccessAndRuntime: "Applies access roles and initializes the runtime in one transaction.",
+        grantTimelockAdmin: "Gives the AccessManager admin role to the community timelock.",
+        revokeCoordinatorAdmin: "Removes the temporary admin role from the bootstrap coordinator.",
+        revokeDeployerAdmin: "Removes the admin role from your deployer wallet."
+      },
       grantTimelock: "Grant timelock admin role",
       revokeDeployer: "Revoke deployer admin role",
       revokeBootstrap: "Revoke bootstrap coordinator admin role",

@@ -316,3 +316,11 @@ Run this update process whenever contracts, indexer handlers, or manager flows c
 - Modules with a run-scoped fallback (marketplace, positionManager, engagements, credentialManager, investmentCohortManager, revenueRouter) keep their previous behavior; `countingMultiChoice` is not required (SHI-172 Option B).
 - Tests: `apps/web/tests/unit/lib/deploy/onchain-verification-snapshot.test.ts`, `apps/web/tests/unit/hooks/use-deploy-wizard-execution.test.tsx`.
 - QA (Base Sepolia): deploy a community with MetaMask and Rabby after SHI-168/SHI-169; "Verificar" must finish. On a community with no registered modules it must show the incomplete-wiring message, not a call to `0x0…0`.
+
+## 2026-12-03 Tactical Update (SHI-147 Deploy Wizard Shows The Real Planned Transactions For Steps 3 And 4)
+
+- The legacy multi-transaction registration path was already removed by SHI-182. On current main, step 3 (`CONFIGURE_ACCESS_PERMISSIONS`) sends `CommunityRegistry.bootstrapCommunity` then `BootstrapCoordinator.bootstrapAccessAndRuntime`; step 4 (`FINALIZE_AUTHORITY_MODE`) sends `AccessManager.grantRole` (timelock), `revokeRole` (coordinator) and `revokeRole` (deployer) in governance-managed mode, and only `revokeRole` (coordinator) in admin-managed mode.
+- The remaining defect was in the UI/metadata: step 4 declared 2 (governance) / 0 (admin) transactions, the list grew with `confirmed + 1` while running, and a stale generic "post-wiring" row and "Additional setup transactions may run" subtitle remained.
+- `getPlannedTransactions` (`apps/web/lib/deploy/wizard-machine.ts`) is now the single source for the planned list (contract, function) and for `expectedTxCount` of steps 3 and 4. `DeployStepList` renders the fixed list with contract, function and a one-line purpose (`deploySteps.plannedPurpose` in `apps/web/lib/i18n.ts`) and never grows past it. No contract, indexer or deploy-order change.
+- Tests: `apps/web/tests/unit/lib/deploy/wizard-machine.test.ts`, `apps/web/tests/unit/components/deploy-step-list.test.tsx`, `apps/web/tests/unit/lib/deploy/factory-step-executor.test.ts` (transactions sent equal the plan).
+- QA (Base Sepolia): run the wizard to steps 3 and 4; before signing, check the total (2 for step 3; 3 or 1 for step 4) and the contract.function and purpose of each row; sign them all and confirm the count never grows.
