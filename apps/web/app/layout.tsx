@@ -10,6 +10,7 @@ import { getEnv } from "@shift/shared";
 import { ShiftProviders } from "./providers";
 import { NavGovernanceDropdown } from "../components/layout/nav-governance-dropdown";
 import { LanguageSelector } from "../components/layout/language-selector";
+import { NavMobileMenu } from "../components/layout/nav-mobile-menu";
 import { SiteBackground } from "../components/layout/site-background";
 import { WalletConnectClient } from "../components/wallet/wallet-connect-client";
 import { getI18n, LOCALE_COOKIE_KEY, sanitizeLocale } from "../lib/i18n";
@@ -60,7 +61,7 @@ export default async function RootLayout({
         <ShiftProviders graphqlUrl={graphqlUrl} apiBaseUrl={apiBaseUrl}>
           <div className="relative flex min-h-screen flex-col">
             <SiteBackground />
-            <header className="border-b border-border bg-background/80 backdrop-blur">
+            <header className="relative z-40 border-b border-border bg-background/80 backdrop-blur">
               <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:gap-4 sm:px-6 sm:py-4 text-sm">
                 <Link
                   href="/"
@@ -76,8 +77,8 @@ export default async function RootLayout({
                     className="h-11 w-auto max-h-[5.125rem] object-contain object-left sm:h-12 md:h-14 lg:h-[4.75rem] xl:h-[5.125rem]"
                   />
                 </Link>
-                <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-3 sm:gap-4">
-                  <nav className="flex flex-wrap items-center gap-4 font-bold text-primary">
+                <div className="flex min-w-0 flex-1 items-center justify-end gap-3 sm:gap-4">
+                  <nav className="hidden flex-wrap items-center gap-4 font-bold text-primary md:flex">
                     <Link
                       className="cursor-pointer transition-colors hover:text-primaryDark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       href="/communities"
@@ -104,8 +105,11 @@ export default async function RootLayout({
                       {t.navProfile}
                     </Link>
                   </nav>
-                  <LanguageSelector />
+                  <div className="hidden md:block">
+                    <LanguageSelector />
+                  </div>
                   <WalletConnectClient showAddress />
+                  <NavMobileMenu />
                 </div>
               </div>
             </header>
