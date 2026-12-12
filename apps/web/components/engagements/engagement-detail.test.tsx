@@ -1,11 +1,50 @@
 import { HttpResponse, graphql } from "msw";
 import { screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EngagementDetail } from "./engagement-detail";
 import { server } from "../../tests/unit/server";
 import { mockWagmiHooks, renderWithProviders } from "../../tests/unit/utils";
 import { fixtures } from "../../tests/unit/mocks/fixtures";
+import { buildMockedHooks } from "../../tests/unit/mocks/wagmiMock";
+import type { ChainEngagement } from "../../lib/engagements/chain-state";
+
+const h = vi.hoisted(() => ({ chain: { current: null as ChainEngagement | null }, voted: { current: false as boolean | undefined } }));
+
+vi.mock("../../hooks/useEngagementChainState", () => ({
+  useEngagementChainState: () => ({ chain: h.chain.current, isLoading: false, isError: false })
+}));
+
+vi.mock("wagmi", async () => {
+  const actual = await vi.importActual<typeof import("wagmi")>("wagmi");
+  return {
+    ...actual,
+    useAccount: () => buildMockedHooks().account,
+    useChainId: () => buildMockedHooks().chainId,
+    useWriteContract: () => buildMockedHooks().writeContract,
+    useReadContract: () => ({ data: h.voted.current, isLoading: false, isError: false }),
+    usePublicClient: () => undefined
+  };
+});
+
+const chainFor = (jurors: string[], over: Partial<ChainEngagement> = {}): ChainEngagement => ({
+  valuableActionId: 1,
+  participant: "0xabc1230000000000000000000000000000000000",
+  evidenceCid: "cid",
+  status: "PENDING",
+  createdAt: new Date(0),
+  verifyDeadline: new Date(Date.now() + 3_600_000),
+  jurors,
+  approvals: 0,
+  rejections: 0,
+  resolved: false,
+  ...over
+});
+
+beforeEach(() => {
+  h.chain.current = chainFor([fixtures.engagementJurors[0].juror]);
+  h.voted.current = false;
+});
 
 describe("EngagementDetail", () => {
   it("renders metadata, evidence, and juror table", async () => {
@@ -20,6 +59,7 @@ describe("EngagementDetail", () => {
   });
 
   it("shows a not-indexed-yet state when the projection has no row", async () => {
+    h.chain.current = null;
     mockWagmiHooks({ connected: true });
     renderWithProviders(<EngagementDetail engagementId="84532:999" />);
 
@@ -58,7 +98,39 @@ describe("EngagementDetail", () => {
     mockWagmiHooks({ connected: true, address: "0x9999999999999999999999999999999999999999" });
     renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
 
-    expect(await screen.findByText(/You are not assigned as a juror/i)).toBeInTheDocument();
+    expect(await screen.findByText(/not an assigned juror/i)).toBeInTheDocument();
+  });
+
+  describe("SHI-151 blocked states mirror the contract guards", () => {
+    const juror = fixtures.engagementJurors[0].juror as `0x${string}`;
+    const participant = fixtures.engagement.participant as `0x${string}`;
+
+    async function blocked(account: `0x${string}`, text: RegExp) {
+      mockWagmiHooks({ connected: true, address: account });
+      renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Submit verification/i })).toBeDisabled();
+    }
+
+    it("blocks the participant", async () => {
+      h.chain.current = chainFor([juror, fixtures.engagement.participant]);
+      await blocked(participant, /cannot verify their own engagement/i);
+    });
+
+    it("blocks a juror who already voted", async () => {
+      h.voted.current = true;
+      await blocked(juror, /already voted/i);
+    });
+
+    it("blocks after the verification deadline", async () => {
+      h.chain.current = chainFor([juror], { verifyDeadline: new Date(Date.now() - 1000) });
+      await blocked(juror, /verification window has ended/i);
+    });
+
+    it("does not claim eligibility when the chain read is unavailable", async () => {
+      h.chain.current = null;
+      await blocked(juror, /Could not check on-chain/i);
+    });
   });
 
   describe("verify gating by indexer status", () => {
