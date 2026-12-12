@@ -1134,10 +1134,6 @@ export async function wireCommunityRoles(
   await (await timelock.grantRole(executorRole, addresses.governor, txOverrides)).wait();
   await (await timelock.grantRole(cancellerRole, addresses.governor, txOverrides)).wait();
 
-  if ((await governor.multiCounter()) === ethers.ZeroAddress) {
-    console.warn("⚠️ Governor multiCounter is unset. Initialize via governance proposal execution.");
-  }
-
   try {
     await (await verifierPowerToken["initializeCommunity(string)"](config.vptMetadataURI, txOverrides)).wait();
   } catch {
