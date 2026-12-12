@@ -592,6 +592,37 @@ export const communityRoles = schema.table("community_roles", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+export const paramChanges = schema.table("param_changes", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  paramKey: t.text().notNull(), // bytes32 key, lowercase hex
+  kind: t.text().notNull(), // uint | bool | addressArray
+  value: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  txHash: t.text().notNull(),
+  timestamp: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const voteDelegations = schema.table("vote_delegations", (t) => ({
+  id: t.text().primaryKey(), // communityId:delegator
+  communityId: t.integer().notNull(),
+  delegator: t.text().notNull(),
+  delegatee: t.text().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const delegateVotes = schema.table("delegate_votes", (t) => ({
+  id: t.text().primaryKey(), // communityId:delegate
+  communityId: t.integer().notNull(),
+  delegate: t.text().notNull(),
+  votes: t.bigint().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const schemaTables = {
   communities,
   requests,
@@ -619,6 +650,9 @@ export const schemaTables = {
   credentials,
   credentialApplications,
   communityRoles,
+  paramChanges,
+  voteDelegations,
+  delegateVotes,
   membershipInvites,
   housingUnits,
   housingReservations,
