@@ -600,6 +600,10 @@ const dictionaries = {
       applyWiring: "Aplicar conexion de roles de acceso",
       admitFounder: "Admitir al fundador y autorizar invitaciones",
       initializeCommunity: "Inicializar la comunidad",
+      grantTimelockProposer: "Permitir al Governor proponer en el timelock",
+      grantTimelockExecutor: "Permitir al Governor ejecutar en el timelock",
+      grantTimelockCanceller: "Permitir al Governor cancelar en el timelock",
+      renounceTimelockAdmin: "Renunciar al admin del timelock",
       registerInvites: "Registrar el contrato de invitaciones",
       plannedPurpose: {
         bootstrapCommunity: "Registra la comunidad y conecta los modulos en el registro.",
@@ -607,6 +611,10 @@ const dictionaries = {
         bootstrapMembership: "Define el curso de miembro, te admite como primer miembro y autoriza las invitaciones.",
         bootstrapInitialization: "Entrega los tokens de membresia iniciales, define los verificadores y activa la accion valiosa inicial.",
         setExtensionModule: "Registra el contrato de invitaciones para que el indexador lo descubra.",
+        grantTimelockProposer: "Da al Governor el rol PROPOSER del timelock para encolar propuestas aprobadas.",
+        grantTimelockExecutor: "Da al Governor el rol EXECUTOR del timelock para ejecutar propuestas encoladas.",
+        grantTimelockCanceller: "Da al Governor el rol CANCELLER del timelock para cancelar operaciones.",
+        renounceTimelockAdmin: "Tu billetera renuncia al rol admin del timelock; solo el propio timelock lo conserva.",
         grantTimelockAdmin: "Da el rol admin del AccessManager al timelock de la comunidad.",
         revokeCoordinatorAdmin: "Quita el rol admin temporal del coordinador bootstrap.",
         revokeDeployerAdmin: "Quita el rol admin de tu billetera de deploy."
@@ -1356,6 +1364,10 @@ const dictionaries = {
       applyWiring: "Apply access-role wiring",
       admitFounder: "Admit the founder and authorize invitations",
       initializeCommunity: "Initialize the community",
+      grantTimelockProposer: "Let the Governor propose on the timelock",
+      grantTimelockExecutor: "Let the Governor execute on the timelock",
+      grantTimelockCanceller: "Let the Governor cancel on the timelock",
+      renounceTimelockAdmin: "Renounce the timelock admin role",
       registerInvites: "Register the invitations contract",
       plannedPurpose: {
         bootstrapCommunity: "Registers the community and wires its modules in the registry.",
@@ -1363,6 +1375,10 @@ const dictionaries = {
         bootstrapMembership: "Defines the member course, admits you as the first member and authorizes invitations.",
         bootstrapInitialization: "Mints the initial membership tokens, sets the verifier roster and activates the starter valuable action.",
         setExtensionModule: "Registers the invitations contract so the indexer can discover it.",
+        grantTimelockProposer: "Gives the Governor the timelock PROPOSER role so approved proposals can be queued.",
+        grantTimelockExecutor: "Gives the Governor the timelock EXECUTOR role so queued proposals can be executed.",
+        grantTimelockCanceller: "Gives the Governor the timelock CANCELLER role so operations can be cancelled.",
+        renounceTimelockAdmin: "Your wallet renounces the timelock admin role; only the timelock itself keeps it.",
         grantTimelockAdmin: "Gives the AccessManager admin role to the community timelock.",
         revokeCoordinatorAdmin: "Removes the temporary admin role from the bootstrap coordinator.",
         revokeDeployerAdmin: "Removes the admin role from your deployer wallet."

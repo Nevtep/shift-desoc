@@ -17,6 +17,8 @@ function validConfig() {
   };
 }
 
+const GOVERNOR_READY = { governorProposer: true, governorExecutor: true, governorCanceller: true, deployerTimelockAdmin: false };
+
 describe("useDeployWizard execution flow", () => {
   it("executes step sequence and completes when verification passes", async () => {
     mockWagmiHooks({
@@ -67,7 +69,7 @@ describe("useDeployWizard execution flow", () => {
             },
             marketplaceActive: true,
             revenueTreasurySet: true,
-            authority: { deployer: false, timelock: true, bootstrapCoordinator: false }
+            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
           })
         }),
       { wrapper: TestWrapper }
@@ -173,7 +175,7 @@ describe("useDeployWizard execution flow", () => {
               },
               marketplaceActive: verificationCallCount > 1,
               revenueTreasurySet: verificationCallCount > 1,
-              authority: { deployer: false, timelock: verificationCallCount > 1, bootstrapCoordinator: false }
+              authority: { deployer: false, timelock: verificationCallCount > 1, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
             };
           }
         }),
@@ -279,7 +281,7 @@ describe("useDeployWizard execution flow", () => {
             },
             marketplaceActive: true,
             revenueTreasurySet: true,
-            authority: { deployer: false, timelock: true, bootstrapCoordinator: false }
+            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
           })
         }),
       { wrapper: TestWrapper }

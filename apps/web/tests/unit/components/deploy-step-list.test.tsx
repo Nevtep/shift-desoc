@@ -27,9 +27,11 @@ describe("DeployStepList finalize rows", () => {
   it("governance-managed keeps grant timelock then revoke deployer rows", async () => {
     renderWithProviders(<DeployStepList steps={finalizeRunning("governance_managed")} authorityMode="governance_managed" />);
 
-    expect(await screen.findByText(/Grant timelock admin role 1 of 3/i)).toBeInTheDocument();
-    expect(screen.getByText(/Revoke bootstrap coordinator admin role 2 of 3/i)).toBeInTheDocument();
-    expect(screen.getByText(/Revoke deployer admin role 3 of 3/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Let the Governor propose on the timelock 1 of 7/i)).toBeInTheDocument();
+    expect(screen.getByText(/Renounce the timelock admin role 4 of 7/i)).toBeInTheDocument();
+    expect(screen.getByText(/Grant timelock admin role 5 of 7/i)).toBeInTheDocument();
+    expect(screen.getByText(/Revoke bootstrap coordinator admin role 6 of 7/i)).toBeInTheDocument();
+    expect(screen.getByText(/Revoke deployer admin role 7 of 7/i)).toBeInTheDocument();
   });
 });
 

@@ -7,6 +7,7 @@ import type { StepExecutor, StepExecutionResult, WriteContractAsync } from "./st
 import {
   ACCESS_MANAGED_AUTHORITY_ABI,
   BOOTSTRAP_COORDINATOR_ABI,
+  SHIFT_TIMELOCK_ABI,
   COMMUNITY_REGISTRY_ABI,
   MARKETPLACE_ABI,
   PARAM_CONTROLLER_ABI,
@@ -2666,6 +2667,22 @@ async function executeConfigureAccessPermissions(
   return { txHashes };
 }
 
+async function readTimelockRole(
+  publicClient: PublicClient,
+  timelock: `0x${string}`,
+  role: `0x${string}`,
+  account: `0x${string}`
+): Promise<boolean> {
+  return Boolean(
+    await publicClient.readContract({
+      address: timelock,
+      abi: SHIFT_TIMELOCK_ABI,
+      functionName: "hasRole",
+      args: [role, account]
+    })
+  );
+}
+
 async function executeGovernanceManagedFinalization(
   params: {
     publicClient: PublicClient;
@@ -2723,6 +2740,40 @@ async function executeGovernanceManagedFinalization(
       `Invalid AccessManager at ${accessManager}. The stored run address is stale, unavailable on RPC, or not a ShiftAccessManager. Re-run DEPLOY_STACK to refresh addresses.`
     );
   });
+
+  // SHI-179: the community Governor must be able to propose, execute and cancel through the TimelockController,
+  // and the deployer must not keep the timelock's DEFAULT_ADMIN_ROLE. Every step is guarded by a fresh on-chain
+  // role read, so a resume never duplicates a grant and nothing is renounced before all grants are confirmed.
+  const governor = runAddresses.governor;
+  for (const roleGetter of ["PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE"] as const) {
+    const roleId = (await publicClient.readContract({
+      address: timelock,
+      abi: SHIFT_TIMELOCK_ABI,
+      functionName: roleGetter
+    })) as `0x${string}`;
+    const governorHolds = await readTimelockRole(publicClient, timelock, roleId, governor);
+    if (!governorHolds) {
+      await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
+        address: timelock,
+        abi: SHIFT_TIMELOCK_ABI,
+        functionName: "grantRole",
+        args: [roleId, governor]
+      }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+    }
+  }
+  const timelockAdminRole = (await publicClient.readContract({
+    address: timelock,
+    abi: SHIFT_TIMELOCK_ABI,
+    functionName: "DEFAULT_ADMIN_ROLE"
+  })) as `0x${string}`;
+  if (await readTimelockRole(publicClient, timelock, timelockAdminRole, handoffFrom)) {
+    await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
+      address: timelock,
+      abi: SHIFT_TIMELOCK_ABI,
+      functionName: "renounceRole",
+      args: [timelockAdminRole, handoffFrom]
+    }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+  }
 
   const timelockHasAdmin = ((await publicClient.readContract({
     address: accessManager,
