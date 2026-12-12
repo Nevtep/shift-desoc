@@ -34,6 +34,7 @@ export function OverviewHeader({ header }: { header: OverviewHeaderState }) {
         )}
         <Link className="btn-outline" href={`/communities/${header.communityId}/verifiers` as Route}>Verifiers</Link>
         <Link className="btn-outline" href={`/communities/${header.communityId}/credentials` as Route}>Credentials</Link>
+        <Link className="btn-outline" href={`/communities/${header.communityId}/positions` as Route}>Positions</Link>
         {header.actions.viewParameters.enabled ? (
           <Link className="btn-outline" href={header.actions.viewParameters.href as Route}>View parameters</Link>
         ) : (
