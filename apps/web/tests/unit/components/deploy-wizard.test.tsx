@@ -188,6 +188,9 @@ describe("DeployWizard", () => {
     expect(screen.getByRole("button", { name: /^Next$/i })).toBeEnabled();
 
     await userEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+    // Founders step is optional for admin-managed communities.
+    expect(screen.getByRole("button", { name: /^Next$/i })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: /^Next$/i }));
     expect(await screen.findByText(/Authority mode: Admin-managed/i)).toBeInTheDocument();
   });
   it("returns to the first sub-step with an empty usable form when the connected account changes", async () => {

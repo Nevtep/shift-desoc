@@ -10,6 +10,7 @@ import Link from "next/link";
 import {
   createDefaultDeploymentConfig,
   validateDeploymentConfig,
+  validateFounderSetup,
   type CommunityDeploymentConfig
 } from "../../lib/deploy/config";
 import { useDeployResume } from "../../hooks/useDeployResume";
@@ -81,6 +82,7 @@ export function DeployWizard({ options }: Props) {
   const { hasCommunities, isLoading: isLoadingMyCommunities, refetch: refetchMyCommunities } = useMyDeployedCommunities();
   const [config, setConfig] = useState<CommunityDeploymentConfig>(() => createDefaultDeploymentConfig());
   const [isResuming, setIsResuming] = useState(false);
+  const [resumeBlocked, setResumeBlocked] = useState(false);
   const [completedDismissed, setCompletedDismissed] = useState(false);
   const [wizardExpanded, setWizardExpanded] = useState(false);
   const [wizardClosed, setWizardClosed] = useState(false);
@@ -172,6 +174,7 @@ export function DeployWizard({ options }: Props) {
 
       // Resume should continue execution from the first incomplete step.
       const validation = validateDeploymentConfig(resumeConfig);
+      setResumeBlocked(resumed.status !== "completed" && validateFounderSetup(resumeConfig).length > 0);
       if (resumed.status !== "completed" && validation.isValid) {
         deployDebugLog("[DeployWizard]", "Starting run() from resumed session", {
           resumedSessionId: resumed.sessionId,
@@ -340,6 +343,9 @@ export function DeployWizard({ options }: Props) {
                     </button>
                   </div>
                 ) : null}
+                {resumeBlocked ? (
+                  <p role="alert" className="text-sm text-destructive">{t.resumeBlockedConfig}</p>
+                ) : null}
                 {[error, resumeError].map((raw, index) => {
                   if (!raw) return null;
                   const described = describeDeployError(raw);
@@ -438,6 +444,9 @@ export function DeployWizard({ options }: Props) {
                       {isResuming ? t.resuming : t.resume}
                     </button>
                   </div>
+                ) : null}
+                {resumeBlocked ? (
+                  <p role="alert" className="text-sm text-destructive">{t.resumeBlockedConfig}</p>
                 ) : null}
                 {[error, resumeError].map((raw, index) => {
                   if (!raw) return null;

@@ -18,13 +18,55 @@ export const MANAGER_CAPABILITY_ROUTE_KEYS = {
 export type ManagerCapabilityRouteKey =
   (typeof MANAGER_CAPABILITY_ROUTE_KEYS)[keyof typeof MANAGER_CAPABILITY_ROUTE_KEYS];
 
-const MANAGER_CAPABILITY_ROUTE_PATHS: Record<ManagerCapabilityRouteKey, string> = {
-  marketplace: "/marketplace",
-  marketplaceOffers: "/marketplace/offers",
-  marketplaceOfferDetail: "/marketplace/offers/[offerId]",
-  housing: "/housing",
-  housingReservations: "/housing/reservations",
-  housingReservationDetail: "/housing/reservations/[reservationId]"
+export type ManagerCapabilityRouteEntry = {
+  path: string;
+  /** "placeholder" pages exist but do not operate yet; the route guard test lists them. */
+  status: "operable" | "placeholder";
+  overviewSection: OverviewSectionKey;
+  requiredEvidence: string;
+};
+
+/**
+ * Single registry for the global marketplace/housing routes. Availability
+ * (enabled / comingSoon) is derived from `status`; there is no second table.
+ */
+export const MANAGER_CAPABILITY_ROUTES: Record<ManagerCapabilityRouteKey, ManagerCapabilityRouteEntry> = {
+  marketplace: {
+    path: "/marketplace",
+    status: "placeholder",
+    overviewSection: "economy",
+    requiredEvidence: "Marketplace read models and Manager operator flows are not deployed."
+  },
+  marketplaceOffers: {
+    path: "/marketplace/offers",
+    status: "placeholder",
+    overviewSection: "commerce",
+    requiredEvidence: "Offer listing, creation, and detail read models are not deployed."
+  },
+  marketplaceOfferDetail: {
+    path: "/marketplace/offers/[offerId]",
+    status: "placeholder",
+    overviewSection: "commerce",
+    requiredEvidence: "Offer metadata, pricing, verification stats, and settlement history are not deployed."
+  },
+  housing: {
+    path: "/housing",
+    status: "placeholder",
+    overviewSection: "economy",
+    requiredEvidence: "Housing availability and reservation read models are not deployed."
+  },
+  housingReservations: {
+    path: "/housing/reservations",
+    status: "placeholder",
+    overviewSection: "economy",
+    requiredEvidence: "Reservation listing and operational state read models are not deployed."
+  },
+  housingReservationDetail: {
+    path: "/housing/reservations/[reservationId]",
+    status: "placeholder",
+    overviewSection: "economy",
+    requiredEvidence: "Reservation timeline, payment events, and dispute status are not deployed."
+  }
 };
 
 export function communityBasePath(communityId: number | string): string {
@@ -36,7 +78,7 @@ export function communityValuableActionsPath(communityId: number | string): stri
 }
 
 export function managerCapabilityRoutePath(key: ManagerCapabilityRouteKey): string {
-  return MANAGER_CAPABILITY_ROUTE_PATHS[key];
+  return MANAGER_CAPABILITY_ROUTES[key].path;
 }
 
 export function buildOverviewRoutes(communityId: number | string) {
@@ -44,7 +86,8 @@ export function buildOverviewRoutes(communityId: number | string) {
   return {
     actions: {
       viewParameters: `${base}/parameters`,
-      editParameters: `${base}/parameters/edit`,
+      // Parameter changes are submitted from the parameters page itself.
+      editParameters: `${base}/parameters`,
       valuableActions: communityValuableActionsPath(communityId)
     },
     previews: {

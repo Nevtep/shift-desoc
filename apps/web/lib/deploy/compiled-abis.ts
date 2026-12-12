@@ -3,6 +3,7 @@ import type { Abi } from "viem";
 import bootstrapCoordinatorArtifact from "../../abis/BootstrapCoordinator.json" assert { type: "json" };
 import communityRegistryArtifact from "../../abis/CommunityRegistry.json" assert { type: "json" };
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
+import membershipTokenArtifact from "../../abis/MembershipTokenERC20Votes.json" assert { type: "json" };
 import paramControllerArtifact from "../../abis/ParamController.json" assert { type: "json" };
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import shiftAccessManagerArtifact from "../../abis/ShiftAccessManager.json" assert { type: "json" };
@@ -14,6 +15,7 @@ import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" 
 // Single ABI source for the deploy wizard: the artifacts generated from the Solidity
 // sources by `pnpm forge:build` (scripts/copy-web-abis.js). Never declare an inline ABI.
 export const COMMUNITY_REGISTRY_ABI = communityRegistryArtifact.abi as Abi;
+export const MEMBERSHIP_TOKEN_ABI = membershipTokenArtifact.abi as Abi;
 export const PARAM_CONTROLLER_ABI = paramControllerArtifact.abi as Abi;
 export const SHIFT_ACCESS_MANAGER_ABI = shiftAccessManagerArtifact.abi as Abi;
 export const SHIFT_TIMELOCK_ABI = shiftTimelockArtifact.abi as Abi;
@@ -28,6 +30,7 @@ export const ACCESS_MANAGED_AUTHORITY_ABI = valuableActionRegistryArtifact.abi a
 
 export const COMPILED_ABIS = {
   COMMUNITY_REGISTRY_ABI,
+  MEMBERSHIP_TOKEN_ABI,
   PARAM_CONTROLLER_ABI,
   SHIFT_ACCESS_MANAGER_ABI,
   SHIFT_TIMELOCK_ABI,
