@@ -304,6 +304,41 @@ function decodeGovernanceDeploymentFromReceipt(
   return null;
 }
 
+type VerificationCore = {
+  verifierPowerToken: `0x${string}`;
+  verifierElection: `0x${string}`;
+  verifierManager: `0x${string}`;
+  valuableActionRegistry: `0x${string}`;
+  valuableActionSBT: `0x${string}`;
+};
+
+function decodeVerificationCoreFromReceipt(
+  factoryAbi: Abi,
+  receipt: { logs?: Array<{ data: `0x${string}`; topics: readonly `0x${string}`[] }> },
+): VerificationCore | null {
+  for (const rawLog of receipt.logs ?? []) {
+    try {
+      const decoded = decodeEventLog({
+        abi: factoryAbi,
+        data: rawLog.data,
+        topics: rawLog.topics as [`0x${string}`, ...`0x${string}`[]],
+      });
+      if (decoded.eventName !== "VerificationCoreDeployed") continue;
+      const args = decoded.args as unknown as Record<string, unknown>;
+      return {
+        verifierPowerToken: requireAddressArg(args.verifierPowerToken, "verification.core.verifierPowerToken"),
+        verifierElection: requireAddressArg(args.verifierElection, "verification.core.verifierElection"),
+        verifierManager: requireAddressArg(args.verifierManager, "verification.core.verifierManager"),
+        valuableActionRegistry: requireAddressArg(args.valuableActionRegistry, "verification.core.valuableActionRegistry"),
+        valuableActionSBT: requireAddressArg(args.valuableActionSBT, "verification.core.valuableActionSBT"),
+      };
+    } catch {
+      // Ignore unrelated logs.
+    }
+  }
+  return null;
+}
+
 function decodeVerificationDeploymentFromReceipt(
   factoryAbi: Abi,
   receipt: { logs?: Array<{ data: `0x${string}`; topics: readonly `0x${string}`[] }> },
@@ -1334,23 +1369,65 @@ async function executeDeployStackWithFactories(
     }
 
     if (!verification) {
+    // The layer deploys in two transactions so each stays well under the EIP-7825 gas cap (see SHI-150).
+    // The core addresses are published right away so a resume after the first transaction skips it.
+    let core: VerificationCore | undefined;
+    if (
+      accessManagerFromPriorDeployProgress &&
+      hasAddresses(runAddresses, [
+        "verifierPowerToken",
+        "verifierElection",
+        "verifierManager",
+        "valuableActionRegistry",
+        "valuableActionSBT",
+      ])
+    ) {
+      core = {
+        verifierPowerToken: requireAddressArg(runAddresses.verifierPowerToken, "run.verifierPowerToken"),
+        verifierElection: requireAddressArg(runAddresses.verifierElection, "run.verifierElection"),
+        verifierManager: requireAddressArg(runAddresses.verifierManager, "run.verifierManager"),
+        valuableActionRegistry: requireAddressArg(runAddresses.valuableActionRegistry, "run.valuableActionRegistry"),
+        valuableActionSBT: requireAddressArg(runAddresses.valuableActionSBT, "run.valuableActionSBT"),
+      };
+    } else {
+      const coreResult = await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
+        address: factories.verification,
+        abi: artifacts.verificationAbi,
+        functionName: "deployCore",
+        args: [
+          nextCommunityId,
+          accessManager,
+          sharedInfra.communityRegistry,
+          governance.timelock,
+          sharedInfra.paramController,
+          "ipfs://shift/vpt",
+          artifacts.creationCodes.verifierPowerToken,
+          artifacts.creationCodes.verifierElection,
+          artifacts.creationCodes.verifierManager,
+          artifacts.creationCodes.valuableActionRegistry,
+          artifacts.creationCodes.valuableActionSBT,
+        ],
+      }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+      const decodedCore = decodeVerificationCoreFromReceipt(
+        artifacts.verificationAbi,
+        coreResult.receipt as { logs?: Array<{ data: `0x${string}`; topics: readonly `0x${string}`[] }> },
+      );
+      if (!decodedCore) {
+        throw new Error("Verification core deployment did not emit VerificationCoreDeployed.");
+      }
+      core = decodedCore;
+      publishAddresses({ ...core });
+    }
+
     const verificationDeployResult = await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
       address: factories.verification,
       abi: artifacts.verificationAbi,
-      functionName: "deployLayer",
+      functionName: "deployOperations",
       args: [
         nextCommunityId,
         accessManager,
-        sharedInfra.communityRegistry,
-        governance.timelock,
-        sharedInfra.paramController,
         governance.membershipToken,
-        "ipfs://shift/vpt",
-        artifacts.creationCodes.verifierPowerToken,
-        artifacts.creationCodes.verifierElection,
-        artifacts.creationCodes.verifierManager,
-        artifacts.creationCodes.valuableActionRegistry,
-        artifacts.creationCodes.valuableActionSBT,
+        core,
         artifacts.creationCodes.engagements,
         artifacts.creationCodes.positionManager,
         artifacts.creationCodes.credentialManager,
