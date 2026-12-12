@@ -34,6 +34,8 @@ const dictionaries = {
       navDrafts: "Borradores",
       navProposals: "Propuestas",
       governanceMenuAria: "Menu de gobernanza",
+      menuOpenAria: "Abrir menu",
+      menuCloseAria: "Cerrar menu",
       languageMenuAria: "Cambiar idioma",
       missingEnv:
         "Falta GRAPHQL_URL o INDEXER_API_URL. Actualiza .env para apuntar al indexer de Base Sepolia.",
@@ -733,6 +735,8 @@ const dictionaries = {
       navDrafts: "Drafts",
       navProposals: "Proposals",
       governanceMenuAria: "Governance menu",
+      menuOpenAria: "Open menu",
+      menuCloseAria: "Close menu",
       languageMenuAria: "Change language",
       missingEnv: "Missing GRAPHQL_URL or INDEXER_API_URL. Update .env to point at the Base Sepolia indexer.",
       footerTitle: "Shift meta-governance",
