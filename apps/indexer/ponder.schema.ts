@@ -298,6 +298,39 @@ export const revenueConfig = schema.table("revenue_config", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** Marketplace offers; price details live on-chain (getOffer), basePrice is only known from OfferUpdated. */
+export const marketplaceOffers = schema.table("marketplace_offers", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  offerId: t.bigint().notNull(),
+  seller: t.text().notNull(),
+  kind: t.integer().notNull(),
+  productContract: t.text().notNull(),
+  productId: t.bigint().notNull(),
+  active: t.boolean().notNull(),
+  basePrice: t.bigint(),
+  createdAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Marketplace orders with their escrow lifecycle status. */
+export const marketplaceOrders = schema.table("marketplace_orders", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  orderId: t.bigint().notNull(),
+  offerId: t.bigint().notNull(),
+  buyer: t.text().notNull(),
+  seller: t.text().notNull(),
+  paymentToken: t.text().notNull(),
+  amount: t.bigint().notNull(),
+  status: t.text().notNull(),
+  disputeId: t.bigint(),
+  createdAt: t.timestamp({ withTimezone: true }).notNull(),
+  fulfilledAt: t.timestamp({ withTimezone: true }),
+  settledAt: t.timestamp({ withTimezone: true }),
+  txHash: t.text().notNull(),
+}));
+
 export const jurorAssignments = schema.table("juror_assignments", (t) => ({
   id: t.text().primaryKey(),
   communityId: t.integer().notNull(),
@@ -357,6 +390,80 @@ export const communityMembers = schema.table("community_members", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** CredentialManager courses (SHI-103): one row per (community, course). */
+export const credentialCourses = schema.table("credential_courses", (t) => ({
+  id: t.text().primaryKey(), // communityId:courseId
+  communityId: t.integer().notNull(),
+  courseId: t.text().notNull(), // bytes32, lowercase
+  verifier: t.text().notNull(),
+  active: t.boolean().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Issued CREDENTIAL SBTs (SHI-103): one row per (community, tokenId); revocation keeps the row. */
+export const credentials = schema.table("credentials", (t) => ({
+  id: t.text().primaryKey(), // communityId:tokenId
+  communityId: t.integer().notNull(),
+  tokenId: t.bigint().notNull(),
+  appId: t.bigint().notNull(),
+  courseId: t.text().notNull(),
+  holder: t.text().notNull(),
+  status: t.text().notNull(), // issued | revoked
+  issuedAt: t.timestamp({ withTimezone: true }).notNull(),
+  issuedTxHash: t.text().notNull(),
+  issuedBlock: t.bigint().notNull(),
+  revokedAt: t.timestamp({ withTimezone: true }),
+  revokedTxHash: t.text(),
+  revocationReason: t.text(),
+  updatedAtBlock: t.bigint().notNull(),
+}));
+
+/** PositionManager position types (SHI-104): one row per (community, roleTypeId). */
+export const positionTypes = schema.table("position_types", (t) => ({
+  id: t.text().primaryKey(), // communityId:roleTypeId
+  communityId: t.integer().notNull(),
+  roleTypeId: t.text().notNull(), // bytes32, lowercase
+  points: t.integer().notNull(),
+  active: t.boolean().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Position applications (SHI-104; the apply/review UI is SHI-217): one row per (community, appId). */
+export const positionApplications = schema.table("position_applications", (t) => ({
+  id: t.text().primaryKey(), // communityId:appId
+  communityId: t.integer().notNull(),
+  appId: t.bigint().notNull(),
+  applicant: t.text().notNull(),
+  roleTypeId: t.text().notNull(),
+  status: t.text().notNull(), // pending | approved
+  positionTokenId: t.bigint(),
+  appliedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+}));
+
+/** POSITION SBTs (SHI-104): one row per (community, positionTokenId); a SUCCESS close links the derived ROLE token. */
+export const positions = schema.table("positions", (t) => ({
+  id: t.text().primaryKey(), // communityId:positionTokenId
+  communityId: t.integer().notNull(),
+  positionTokenId: t.bigint().notNull(),
+  appId: t.bigint().notNull(),
+  holder: t.text().notNull(),
+  roleTypeId: t.text(), // null when the application was not indexed
+  status: t.text().notNull(), // assigned | closed
+  outcome: t.text(), // SUCCESS | NEUTRAL | NEGATIVE
+  roleTokenId: t.bigint(),
+  assignedAt: t.timestamp({ withTimezone: true }).notNull(),
+  assignedTxHash: t.text().notNull(),
+  closedAt: t.timestamp({ withTimezone: true }),
+  closedTxHash: t.text(),
+  updatedAtBlock: t.bigint().notNull(),
+}));
+
 /** MembershipInvites invitations (SHI-211): one row per (community, invitee), latest invitation wins. */
 export const membershipInvites = schema.table("membership_invites", (t) => ({
   id: t.text().primaryKey(),
@@ -405,8 +512,15 @@ export const schemaTables = {
   revenueTokens,
   revenueConfig,
   communityMembers,
+  positionTypes,
+  positionApplications,
+  positions,
+  credentialCourses,
+  credentials,
   communityRoles,
   membershipInvites,
+  marketplaceOffers,
+  marketplaceOrders,
   jurorAssignments,
   verifiers,
   verifierEvents,
