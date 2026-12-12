@@ -56,7 +56,7 @@ contract VerifierManagerTest is Test {
         // Deploy contracts
         accessManager = new AccessManager(governance);
         vpt = new VerifierPowerToken1155(address(accessManager), BASE_URI, COMMUNITY_ID_1);
-        verifierElection = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID_1);
+        verifierElection = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID_1, address(0xE1EC), address(0xE1EC1));
         registry = new MockCommunityRegistry();
         paramController = new ParamController(governance);
         vm.prank(governance);
