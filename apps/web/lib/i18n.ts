@@ -425,6 +425,61 @@ const dictionaries = {
         degradedHint: "El indexador puede ir detrás de la cadena; el estado en cadena puede ser más reciente que esta vista."
       }
     },
+    verifiers: {
+      metaTitle: "Verificadores | Shift DeSoc",
+      metaDescription: "Roster de verificadores de la comunidad: poder VPT, bans e historial.",
+      badge: "Verificación",
+      title: "Verificadores de la comunidad",
+      subtitle: "Quién verifica los engagements, cuánto poder VPT tiene cada uno y quién está vetado. Solo lectura.",
+      back: "Volver a la comunidad",
+      loading: "Cargando verificadores...",
+      loadFailed: "No se pudo cargar el roster de verificadores.",
+      retry: "Reintentar",
+      summary: { verifiers: "Verificadores", eligible: "Elegibles", banned: "Vetados", totalPower: "Poder total" },
+      table: { address: "Dirección", power: "Poder VPT", share: "Participación", status: "Estado", detail: "Historial" },
+      status: { ACTIVE: "Activo", BANNED: "Vetado", NOT_ELIGIBLE: "No elegible" },
+      statusHint: {
+        ACTIVE: "Tiene poder VPT y puede ser sorteado como jurado.",
+        BANNED: "Vetado: no puede ser jurado aunque conserve o recupere poder.",
+        NOT_ELIGIBLE: "Tuvo poder VPT antes pero hoy tiene 0."
+      },
+      empty: {
+        title: "Todavía no hay verificadores",
+        withRequired: "Todavía no hay verificadores. Los engagements no se pueden enviar hasta que haya al menos {n} verificadores elegibles.",
+        withoutRequired: "Todavía no hay verificadores. Los engagements no se pueden enviar hasta que haya suficientes verificadores elegibles para el tamaño de panel de las acciones valiosas activas."
+      },
+      shortfall: "Hay {have} verificadores elegibles y las acciones activas piden paneles de hasta {n}. Los envíos revertirán con InsufficientVerifiers.",
+      source: { label: "Fuente", indexer: "Indexador", sourceNote: "Datos del indexador; el poder en cadena (balanceOf del token VPT) es la fuente de verdad." },
+      readiness: {
+        label: "Preparación del indexador",
+        status: { healthy: "al día", lagging: "atrasado", unavailable: "no disponible" },
+        blocksBehind: "bloques de retraso",
+        healthyHint: "Las vistas indexadas reflejan la cadena.",
+        degradedHint: "El indexador puede ir detrás de la cadena; el roster puede no incluir los últimos cambios."
+      },
+      detail: {
+        metaTitle: "Verificador | Shift DeSoc",
+        title: "Verificador",
+        backToRoster: "Volver al roster",
+        notFound: "El indexador no tiene eventos para este verificador.",
+        currentPower: "Poder actual",
+        banReason: "Motivo del veto (CID)",
+        history: "Historial",
+        historyEmpty: "Sin eventos.",
+        reason: "Motivo (CID)",
+        tx: "Transacción",
+        kind: {
+          GRANTED: "Poder otorgado",
+          REVOKED: "Poder revocado",
+          POWER_ADJUSTED: "Poder ajustado",
+          SET_UPDATED: "Conjunto actualizado",
+          BANNED: "Vetado",
+          UNBANNED: "Veto levantado"
+        },
+        amount: "Cantidad",
+        change: "Cambio"
+      }
+    },
     marketplacePage: {
       metaTitle: "Marketplace | Shift DeSoc",
       metaDescription:
@@ -599,12 +654,22 @@ const dictionaries = {
       bootstrapRegistry: "Inicializar registro comunitario",
       applyWiring: "Aplicar conexion de roles de acceso",
       admitFounder: "Admitir al fundador y autorizar invitaciones",
+      initializeCommunity: "Inicializar la comunidad",
+      grantTimelockProposer: "Permitir al Governor proponer en el timelock",
+      grantTimelockExecutor: "Permitir al Governor ejecutar en el timelock",
+      grantTimelockCanceller: "Permitir al Governor cancelar en el timelock",
+      renounceTimelockAdmin: "Renunciar al admin del timelock",
       registerInvites: "Registrar el contrato de invitaciones",
       plannedPurpose: {
         bootstrapCommunity: "Registra la comunidad y conecta los modulos en el registro.",
         bootstrapAccessAndRuntime: "Aplica roles de acceso e inicializa el runtime en una sola transaccion.",
         bootstrapMembership: "Define el curso de miembro, te admite como primer miembro y autoriza las invitaciones.",
+        bootstrapInitialization: "Entrega los tokens de membresia iniciales, define los verificadores y activa la accion valiosa inicial.",
         setExtensionModule: "Registra el contrato de invitaciones para que el indexador lo descubra.",
+        grantTimelockProposer: "Da al Governor el rol PROPOSER del timelock para encolar propuestas aprobadas.",
+        grantTimelockExecutor: "Da al Governor el rol EXECUTOR del timelock para ejecutar propuestas encoladas.",
+        grantTimelockCanceller: "Da al Governor el rol CANCELLER del timelock para cancelar operaciones.",
+        renounceTimelockAdmin: "Tu billetera renuncia al rol admin del timelock; solo el propio timelock lo conserva.",
         grantTimelockAdmin: "Da el rol admin del AccessManager al timelock de la comunidad.",
         revokeCoordinatorAdmin: "Quita el rol admin temporal del coordinador bootstrap.",
         revokeDeployerAdmin: "Quita el rol admin de tu billetera de deploy."
@@ -616,7 +681,9 @@ const dictionaries = {
       of: "de",
       confirmed: "confirmada",
       confirming: "confirmando...",
-      pending: "pendiente"
+      pending: "pendiente",
+      failed: "fallo",
+      resumeRetriesThis: "Reanudar reintentara esta transaccion."
     },
     verification: {
       checking: "Verificando...",
@@ -689,6 +756,18 @@ const dictionaries = {
       readinessHumanExecutable: "Lista para ejecutarse en la ventana actual del timelock.",
       readinessHumanQueued: "En cola de timelock: esperando la ventana de ejecucion.",
       readinessHumanPending: "Estamos siguiendo el estado de esta propuesta.",
+      executionPanelTitle: "Poner en cola y ejecutar",
+      queueButton: "Poner en cola",
+      executeButton: "Ejecutar",
+      executionWaitUntil: "Se podra ejecutar a partir del bloque con marca de tiempo {eta}.",
+      executionNone: "Esta propuesta ya no admite poner en cola ni ejecutar.",
+      executionUnknown: "No se pudo leer el estado on-chain de la propuesta. Intenta de nuevo.",
+      executionConnect: "Conecta una billetera para poner en cola o ejecutar.",
+      executionMissingData: "Faltan o son inconsistentes las acciones de la propuesta. No se envia nada.",
+      executionHashMismatch: "Las acciones no coinciden con el id de la propuesta on-chain. No se envia nada.",
+      executionSimulationFailed: "La simulacion fallo, no se envio la transaccion: {reason}",
+      executionSent: "Transaccion confirmada: {hash}",
+      executionIndexerBehind: "El indexador puede ir atrasado; el estado mostrado se lee directo de la cadena.",
       readinessTechnical: "Diagnostico tecnico (indexer, cadena, ETA)",
       readinessQueued: "En cola",
       readinessExecutable: "Ejecutable ahora",
@@ -1177,6 +1256,61 @@ const dictionaries = {
         degradedHint: "The indexer may be behind the chain; on-chain state can be newer than this view."
       }
     },
+    verifiers: {
+      metaTitle: "Verifiers | Shift DeSoc",
+      metaDescription: "Community verifier roster: VPT power, bans and history.",
+      badge: "Verification",
+      title: "Community verifiers",
+      subtitle: "Who verifies engagements, how much VPT power each one holds and who is banned. Read-only.",
+      back: "Back to community",
+      loading: "Loading verifiers...",
+      loadFailed: "Failed to load the verifier roster.",
+      retry: "Retry",
+      summary: { verifiers: "Verifiers", eligible: "Eligible", banned: "Banned", totalPower: "Total power" },
+      table: { address: "Address", power: "VPT power", share: "Share", status: "Status", detail: "History" },
+      status: { ACTIVE: "Active", BANNED: "Banned", NOT_ELIGIBLE: "Not eligible" },
+      statusHint: {
+        ACTIVE: "Holds VPT power and can be drawn as a juror.",
+        BANNED: "Banned: cannot be a juror even if it keeps or regains power.",
+        NOT_ELIGIBLE: "Held VPT power before but holds 0 now."
+      },
+      empty: {
+        title: "No verifiers yet",
+        withRequired: "No verifiers yet. Engagements cannot be submitted until at least {n} verifiers are eligible.",
+        withoutRequired: "No verifiers yet. Engagements cannot be submitted until enough verifiers are eligible for the panel size of the active Valuable Actions."
+      },
+      shortfall: "{have} verifiers are eligible and active actions ask for panels of up to {n}. Submissions will revert with InsufficientVerifiers.",
+      source: { label: "Source", indexer: "Indexer", sourceNote: "Indexer data; on-chain power (the VPT token balanceOf) is the source of truth." },
+      readiness: {
+        label: "Indexer readiness",
+        status: { healthy: "healthy", lagging: "lagging", unavailable: "unavailable" },
+        blocksBehind: "blocks behind",
+        healthyHint: "Indexed views reflect the chain.",
+        degradedHint: "The indexer may be behind the chain; the roster may miss the latest changes."
+      },
+      detail: {
+        metaTitle: "Verifier | Shift DeSoc",
+        title: "Verifier",
+        backToRoster: "Back to roster",
+        notFound: "The indexer has no events for this verifier.",
+        currentPower: "Current power",
+        banReason: "Ban reason (CID)",
+        history: "History",
+        historyEmpty: "No events.",
+        reason: "Reason (CID)",
+        tx: "Transaction",
+        kind: {
+          GRANTED: "Power granted",
+          REVOKED: "Power revoked",
+          POWER_ADJUSTED: "Power adjusted",
+          SET_UPDATED: "Set updated",
+          BANNED: "Banned",
+          UNBANNED: "Ban lifted"
+        },
+        amount: "Amount",
+        change: "Change"
+      }
+    },
     marketplacePage: {
       metaTitle: "Marketplace | Shift DeSoc",
       metaDescription:
@@ -1351,12 +1485,22 @@ const dictionaries = {
       bootstrapRegistry: "Bootstrap community registry",
       applyWiring: "Apply access-role wiring",
       admitFounder: "Admit the founder and authorize invitations",
+      initializeCommunity: "Initialize the community",
+      grantTimelockProposer: "Let the Governor propose on the timelock",
+      grantTimelockExecutor: "Let the Governor execute on the timelock",
+      grantTimelockCanceller: "Let the Governor cancel on the timelock",
+      renounceTimelockAdmin: "Renounce the timelock admin role",
       registerInvites: "Register the invitations contract",
       plannedPurpose: {
         bootstrapCommunity: "Registers the community and wires its modules in the registry.",
         bootstrapAccessAndRuntime: "Applies access roles and initializes the runtime in one transaction.",
         bootstrapMembership: "Defines the member course, admits you as the first member and authorizes invitations.",
+        bootstrapInitialization: "Mints the initial membership tokens, sets the verifier roster and activates the starter valuable action.",
         setExtensionModule: "Registers the invitations contract so the indexer can discover it.",
+        grantTimelockProposer: "Gives the Governor the timelock PROPOSER role so approved proposals can be queued.",
+        grantTimelockExecutor: "Gives the Governor the timelock EXECUTOR role so queued proposals can be executed.",
+        grantTimelockCanceller: "Gives the Governor the timelock CANCELLER role so operations can be cancelled.",
+        renounceTimelockAdmin: "Your wallet renounces the timelock admin role; only the timelock itself keeps it.",
         grantTimelockAdmin: "Gives the AccessManager admin role to the community timelock.",
         revokeCoordinatorAdmin: "Removes the temporary admin role from the bootstrap coordinator.",
         revokeDeployerAdmin: "Removes the admin role from your deployer wallet."
@@ -1368,7 +1512,9 @@ const dictionaries = {
       of: "of",
       confirmed: "confirmed",
       confirming: "confirming...",
-      pending: "pending"
+      pending: "pending",
+      failed: "failed",
+      resumeRetriesThis: "Resume will retry this transaction."
     },
     verification: {
       checking: "Checking...",
@@ -1441,6 +1587,18 @@ const dictionaries = {
       readinessHumanExecutable: "Executable now within the current timelock window.",
       readinessHumanQueued: "Queued on timelock: waiting for the execution window.",
       readinessHumanPending: "We are still tracking the status of this proposal.",
+      executionPanelTitle: "Queue and execute",
+      queueButton: "Queue",
+      executeButton: "Execute",
+      executionWaitUntil: "It can be executed from timestamp {eta}.",
+      executionNone: "This proposal can no longer be queued or executed.",
+      executionUnknown: "Could not read the proposal's on-chain state. Try again.",
+      executionConnect: "Connect a wallet to queue or execute.",
+      executionMissingData: "The proposal actions are missing or inconsistent. Nothing is sent.",
+      executionHashMismatch: "The actions do not match the on-chain proposal id. Nothing is sent.",
+      executionSimulationFailed: "Simulation failed, the transaction was not sent: {reason}",
+      executionSent: "Transaction confirmed: {hash}",
+      executionIndexerBehind: "The indexer may be behind; the state shown is read straight from the chain.",
       readinessTechnical: "Technical diagnostics (indexer, chain, ETA)",
       readinessQueued: "Queued",
       readinessExecutable: "Executable now",

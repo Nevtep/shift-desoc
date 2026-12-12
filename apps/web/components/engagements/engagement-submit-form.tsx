@@ -7,6 +7,7 @@ import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
 import { extractSubmittedEngagementId } from "../../lib/engagements/submit-receipt";
 import { EngagementSubmissionTracker } from "./engagement-submission-tracker";
+import { SubmitEligibilityNotice, useSubmitEligibility } from "./engagement-submit-eligibility";
 
 type SubmitFormProps = {
   /** Overrides for the post-submit indexer polling (tests). */
@@ -35,7 +36,6 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
   const publicClient = usePublicClient();
 
   const isConnected = status === "connected";
-  const disabled = !isConnected || isPending || isUploading;
 
   const communityIdNum = Number(communityId);
   const { modules } = useCommunityModules({
@@ -44,6 +44,14 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
     enabled: true
   });
   const engagementsAddress = modules?.engagementsManager;
+  const eligibility = useSubmitEligibility({
+    engagements: engagementsAddress,
+    registry: modules?.valuableActionRegistry,
+    participant: address,
+    typeId: Number(typeId),
+    refreshKey: submission
+  });
+  const disabled = !isConnected || isPending || isUploading || eligibility?.ok === false;
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -201,6 +209,7 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
           {isPending || isUploading ? "Submitting..." : "Submit engagement"}
         </button>
         {!isConnected ? <span className="text-xs text-destructive">Connect a wallet to submit.</span> : null}
+        <SubmitEligibilityNotice eligibility={eligibility} />
         {error ? <span className="text-xs text-destructive">{error.message ?? "Transaction failed"}</span> : null}
         {formError ? (
           <span role="alert" className="text-xs text-destructive">

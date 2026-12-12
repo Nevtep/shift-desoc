@@ -1,5 +1,6 @@
 import type { Address } from "viem";
 
+import { parseInitialMembers, parseInitialVerifiers } from "./initialization";
 import { AUTHORITY_MODES, type AuthorityMode } from "./types";
 
 export type CommunityDeploymentConfig = {
@@ -11,6 +12,12 @@ export type CommunityDeploymentConfig = {
   supportedTokensCsv: string;
   /** Post-deploy authority outcome. Empty until the admin chooses; required to start. */
   authorityMode: AuthorityMode | "";
+  /** Optional (SHI-203): `0xaddr[:amount]` entries that receive membership tokens (auto-delegated) at bootstrap. */
+  initialMembersCsv?: string;
+  /** Optional (SHI-203): comma-separated addresses seeded as the initial verifier roster (weight 1 each). */
+  initialVerifiersCsv?: string;
+  /** Optional (SHI-203): activate the recommended starter valuable action at bootstrap. */
+  includeStarterAction?: boolean;
 };
 
 export type DeploymentConfigValidation = {
@@ -33,7 +40,10 @@ export function createDefaultDeploymentConfig(connectedAddress?: `0x${string}`):
     treasuryVault: fallback,
     treasuryStableToken: "",
     supportedTokensCsv: "",
-    authorityMode: ""
+    authorityMode: "",
+    initialMembersCsv: "",
+    initialVerifiersCsv: "",
+    includeStarterAction: false
   };
 }
 
@@ -69,6 +79,23 @@ export function validateDeploymentConfig(config: CommunityDeploymentConfig): Dep
     } else if (tokens.some((token) => !isAddress(token))) {
       errors.push("Supported tokens must be valid comma-separated 0x addresses.");
     }
+  }
+
+  const members = parseInitialMembers(config.initialMembersCsv);
+  const verifiers = parseInitialVerifiers(config.initialVerifiersCsv);
+  if (members.errors.length > 0) {
+    errors.push("Initial members must be 0x addresses, optionally followed by :amount (whole tokens).");
+  }
+  if (verifiers.errors.length > 0) {
+    errors.push("Initial verifiers must be comma-separated 0x addresses.");
+  }
+  const memberAddresses = members.entries.map((entry) => entry.address.toLowerCase());
+  const verifierAddresses = verifiers.addresses.map((address) => address.toLowerCase());
+  if (
+    new Set(memberAddresses).size !== memberAddresses.length ||
+    new Set(verifierAddresses).size !== verifierAddresses.length
+  ) {
+    errors.push("Initial members and verifiers must not repeat an address.");
   }
 
   return {

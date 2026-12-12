@@ -22,6 +22,7 @@ import { DeployConfigSteps } from "./deploy-config-steps";
 import { DeployStepList } from "./deploy-step-list";
 import { DeployVerificationResults } from "./deploy-verification-results";
 import { OnboardingConnectStep } from "./onboarding-connect-step";
+import { hasInitialization } from "../../lib/deploy/initialization";
 import { getI18n } from "../../lib/i18n";
 
 type Props = {
@@ -385,6 +386,7 @@ export function DeployWizard({ options }: Props) {
                   }
                 />
                 <DeployStepList
+                  hasInitialization={hasInitialization(session?.deploymentConfig)}
                   steps={session?.steps ?? []}
                   authorityMode={session?.deploymentConfig?.authorityMode}
                   txUrl={(hash) => getTxExplorerUrl(chainId, hash)}
@@ -429,7 +431,7 @@ export function DeployWizard({ options }: Props) {
                   ) : null}
                 </div>
               </div>
-              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} />
+              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} />
             </div>
           ) : (
             <>
@@ -488,7 +490,7 @@ export function DeployWizard({ options }: Props) {
                   setWizardExpanded(false);
                 }}
               />
-              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} />
+              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} />
             </>
           )}
           {!isDeploying && !isCompleted && verificationResults.length > 0 ? (
