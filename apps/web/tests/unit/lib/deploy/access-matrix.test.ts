@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { ACCESS_MATRIX, accessMatrixRows, accessRoleId } from "../../../../lib/deploy/access-matrix";
+import { listCrucialFlowsCatalog, listGuidedTemplates } from "../../../../lib/actions/guided-templates";
 import { Roles } from "../../../../../../scripts/roles";
 
 const ROOT = path.resolve(__dirname, "../../../../../../");
@@ -107,5 +108,27 @@ describe("access matrix registry", () => {
       admin.set(r.targetKey, (admin.get(r.targetKey) ?? new Set()).add(r.signature));
     }
     for (const [target, sigs] of admin) expect(allowed.get(target), target).toEqual(sigs);
+  });
+
+  it("every guided template and crucial flow targets an ADMIN-role function of the matrix", () => {
+    const admin = new Set(accessMatrixRows().filter((r) => r.role === "ADMIN").map((r) => `${r.targetKey}|${r.signature}`));
+    for (const t of listGuidedTemplates()) expect(admin.has(`${t.targetId}|${t.signature}`), t.id).toBe(true);
+    const matrixTargets = new Set(ACCESS_MATRIX.entries.map((e) => e.target));
+    // paramController / communityRegistry flows are governed outside the AccessManager matrix.
+    for (const f of listCrucialFlowsCatalog().filter((x) => matrixTargets.has(x.targetKey))) expect(admin.has(`${f.targetKey}|${f.signature}`), f.flowId).toBe(true);
+  });
+
+  it("no consumer keeps a hand-copied signature list", () => {
+    const consumers = [
+      "apps/web/lib/deploy/factory-step-executor.ts",
+      "apps/web/lib/community-overview/access-inspection.ts",
+      "apps/web/scripts/verify-access-wiring.mjs",
+      "scripts/hardhat/community-deploy-lib.ts"
+    ];
+    for (const file of consumers) {
+      // Direct ethers calls such as contract["fn(args)"](...) are method invocations, not matrix copies.
+      const src = read(file).replace(/\["[^"]+"\]\(/g, "[]( ");
+      for (const row of accessMatrixRows()) expect(src.includes(`"${row.signature}"`), `${file} copies ${row.signature}`).toBe(false);
+    }
   });
 });

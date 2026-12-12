@@ -2,7 +2,7 @@
 
 ## Scope
 - Feature: 010-wizard-permission-parity
-- Canonical source: apps/web/lib/deploy/factory-step-executor.ts selectorRoleAssignments
+- Canonical source: apps/web/lib/deploy/access-matrix.json (single source, see docs/EN/guides/Access-Role-Matrix.md)
 - Validation baseline: apps/web/abis/*.json
 - Authority-mode scope: this report describes the `Governance-managed` staging profile where `ADMIN_ROLE` is handed to Timelock after deploy.
 

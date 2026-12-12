@@ -9,11 +9,11 @@ Branch claude/imp-shi-233-role-matrix-c10b00 (PR against ia/develop). Runner: `p
 - S5 Docs EN and ES name the single place to edit when adding a restricted function.
 
 ## Tasks
-- T1 (S3) Snapshot fixture of the current effective matrix per consumer + this document. Inline.
-- T2 (S1,S4) Registry JSON + typed module + guard tests (ABI, Solidity restricted scan, role ids, snapshot equivalence). Inline.
-- T3 (S2) Web consumers: executor, access-inspection, verify-access-wiring.mjs, permission-matrix / allowlist generator. Inline.
-- T4 (S2) Hardhat `wireCommunityRoles` reads the registry. Inline.
-- T5 (S5) Docs EN/ES. Inline.
+- T1 (S3) Snapshot fixture of the current effective matrix per consumer + this document. Inline. Done (feb994a).
+- T2 (S1,S4) Registry JSON + typed module + guard tests (ABI, Solidity restricted scan, role ids, snapshot equivalence, allowlist, guided templates, no-copy). Inline. Done.
+- T3 (S2) Web consumers: executor, access-inspection, verify-access-wiring.mjs, permission-matrix / allowlist generator. Inline. Done.
+- T4 (S2) Hardhat `wireCommunityRoles` reads the registry (scripts/hardhat/access-matrix.ts); hardhat deploy tests pass. Inline. Done.
+- T5 (S5) Docs EN/ES (docs/{EN,ES}/guides/Access-Role-Matrix.md). Inline. Done.
 - T6 Independent verification pass over the diff; fix findings. PR, merge, Linear Done.
 
 ## Log
@@ -23,3 +23,5 @@ Branch claude/imp-shi-233-role-matrix-c10b00 (PR against ia/develop). Runner: `p
   - `CredentialManager.grantCredential` (SHI-210) is wired by the executor but missing from the verify script and the inspection.
   - hardhat wires `VerifierManager.selectJurorsExcluding` (CALLER role) and `HousingManager.setParamController` (ADMIN) but the wizard executor does not. Union adopted: the registry carries them, so the wizard now wires them too (selectJurorsExcluding moves from the default ADMIN role to the CALLER role; role GRANT to commerceDisputes is a separate matter, not in scope).
   - Restricted functions in no matrix: `CommerceDisputes.setJuryConfig`, all `DraftsManager` restricted functions, all `CommunityToken` restricted functions. They fall back to the AccessManager default (ADMIN_ROLE) today; wiring them is a policy decision, so they go into the registry `unwired` list with a reason, not into `entries`.
+- L3 Deleted: ~150 hand-copied signature lines in the executor (`selectorRoleAssignments` + duplicated ROLES table), the 79-line `ACCESS_WIRING_CHECKS` and `CHECKS` copies, ~150 lines of hardhat `setRole` selector lists, and the regex parser of the executor source in `permission-matrix.ts`. Regenerated tracked artifacts: allowlist profile (+`housingManager.setParamController`, 58 -> 59), specs/010 timelock-surface (+setParamController, +createElection which the committed artifact lacked), permission-matrix.json (source file/line now the registry).
+- L4 Unwired restricted functions (CommerceDisputes.setJuryConfig, DraftsManager.*, CommunityToken.*) are recorded under `unwired`; wiring them is a policy decision for a follow-up. Role grants are intentionally not part of the matrix (CommerceDisputes still lacks the VERIFIER_MANAGER_CALLER_ROLE grant in the wizard `roleGrants`; hardhat grants it).

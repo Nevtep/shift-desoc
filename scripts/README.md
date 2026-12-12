@@ -40,7 +40,7 @@ Hardhat implementations:
 - `scripts/generate-wallets.sh` — local wallet generation helper.
 
 ### Web Deploy Wiring Verification
-- `apps/web/scripts/verify-access-wiring.mjs` — verifies AccessManager selector-role mappings and Timelock role viability from explicit wizard/session addresses (no community deployments JSON read required).
+- `apps/web/scripts/verify-access-wiring.mjs` — verifies AccessManager selector-role mappings (read from `apps/web/lib/deploy/access-matrix.json`, the single source) and Timelock role viability from explicit wizard/session addresses (no community deployments JSON read required).
 
 Example:
 
