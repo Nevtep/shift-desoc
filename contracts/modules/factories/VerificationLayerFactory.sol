@@ -20,7 +20,6 @@ contract VerificationLayerFactory {
         address verifierElection;
         address verifierManager;
         address valuableActionRegistry;
-        address valuableActionSBT;
     }
 
     mapping(address => Deployment) public lastDeploymentByCaller;
@@ -31,8 +30,7 @@ contract VerificationLayerFactory {
         address verifierPowerToken,
         address verifierElection,
         address verifierManager,
-        address valuableActionRegistry,
-        address valuableActionSBT
+        address valuableActionRegistry
     );
 
     event VerificationLayerDeployed(
@@ -48,7 +46,7 @@ contract VerificationLayerFactory {
         address credentialManager
     );
 
-    /// @notice First transaction: verifier power, election, verifier manager, action registry and SBT.
+    /// @notice First transaction: verifier power, election, verifier manager and action registry.
     /// @dev The layer is split in two transactions so each stays well under the EIP-7825 per-transaction gas cap
     ///      (16,777,216). A Foundry test pins the gas budget of each one.
     function deployCore(
@@ -61,8 +59,7 @@ contract VerificationLayerFactory {
         bytes calldata verifierPowerTokenCreationCode,
         bytes calldata verifierElectionCreationCode,
         bytes calldata verifierManagerCreationCode,
-        bytes calldata valuableActionRegistryCreationCode,
-        bytes calldata valuableActionSBTCreationCode
+        bytes calldata valuableActionRegistryCreationCode
     ) external returns (CoreDeployment memory core) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (accessManager == address(0)) revert Errors.ZeroAddress();
@@ -90,28 +87,24 @@ contract VerificationLayerFactory {
             abi.encode(accessManager, communityRegistry, timelock, communityId)
         );
 
-        core.valuableActionSBT = _deployWithArgs(
-            valuableActionSBTCreationCode,
-            abi.encode(accessManager, communityId)
-        );
-
         emit VerificationCoreDeployed(
             msg.sender,
             communityId,
             core.verifierPowerToken,
             core.verifierElection,
             core.verifierManager,
-            core.valuableActionRegistry,
-            core.valuableActionSBT
+            core.valuableActionRegistry
         );
     }
 
-    /// @notice Second transaction: engagements, positions and credentials on top of the core layer.
+    /// @notice Second transaction: action SBT, engagements, positions and credentials on top of the core layer.
+    /// @dev The SBT lives here (not in the core) to balance gas: the core carries the four largest verification modules.
     function deployOperations(
         uint256 communityId,
         address accessManager,
         address membershipToken,
         CoreDeployment calldata core,
+        bytes calldata valuableActionSBTCreationCode,
         bytes calldata engagementsCreationCode,
         bytes calldata positionManagerCreationCode,
         bytes calldata credentialManagerCreationCode
@@ -121,13 +114,15 @@ contract VerificationLayerFactory {
         if (membershipToken == address(0)) revert Errors.ZeroAddress();
         if (core.verifierManager == address(0)) revert Errors.ZeroAddress();
         if (core.valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
-        if (core.valuableActionSBT == address(0)) revert Errors.ZeroAddress();
 
         deployment.verifierPowerToken = core.verifierPowerToken;
         deployment.verifierElection = core.verifierElection;
         deployment.verifierManager = core.verifierManager;
         deployment.valuableActionRegistry = core.valuableActionRegistry;
-        deployment.valuableActionSBT = core.valuableActionSBT;
+        deployment.valuableActionSBT = _deployWithArgs(
+            valuableActionSBTCreationCode,
+            abi.encode(accessManager, communityId)
+        );
 
         deployment.engagements = _deployWithArgs(
             engagementsCreationCode,
@@ -135,7 +130,7 @@ contract VerificationLayerFactory {
                 accessManager,
                 core.valuableActionRegistry,
                 core.verifierManager,
-                core.valuableActionSBT,
+                deployment.valuableActionSBT,
                 membershipToken,
                 communityId
             )
@@ -143,12 +138,12 @@ contract VerificationLayerFactory {
 
         deployment.positionManager = _deployWithArgs(
             positionManagerCreationCode,
-            abi.encode(accessManager, core.valuableActionRegistry, core.valuableActionSBT, communityId)
+            abi.encode(accessManager, core.valuableActionRegistry, deployment.valuableActionSBT, communityId)
         );
 
         deployment.credentialManager = _deployWithArgs(
             credentialManagerCreationCode,
-            abi.encode(accessManager, core.valuableActionRegistry, core.valuableActionSBT, communityId)
+            abi.encode(accessManager, core.valuableActionRegistry, deployment.valuableActionSBT, communityId)
         );
 
         lastDeploymentByCaller[msg.sender] = deployment;

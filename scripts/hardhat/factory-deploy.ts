@@ -351,7 +351,6 @@ async function main() {
     verificationCreationCodes[1],
     verificationCreationCodes[2],
     verificationCreationCodes[3],
-    verificationCreationCodes[4],
   ] as const;
   // The layer deploys in two transactions to stay under the EIP-7825 gas cap (SHI-150).
   // A static call in the same state yields the same CREATE addresses the real call will produce.
@@ -365,6 +364,7 @@ async function main() {
       accessManagerAddress,
       governance.membershipToken,
       verificationCore,
+      verificationCreationCodes[4],
       verificationCreationCodes[5],
       verificationCreationCodes[6],
       verificationCreationCodes[7],

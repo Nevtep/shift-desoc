@@ -303,7 +303,6 @@ type VerificationCore = {
   verifierElection: `0x${string}`;
   verifierManager: `0x${string}`;
   valuableActionRegistry: `0x${string}`;
-  valuableActionSBT: `0x${string}`;
 };
 
 function decodeVerificationCoreFromReceipt(
@@ -324,7 +323,6 @@ function decodeVerificationCoreFromReceipt(
         verifierElection: requireAddressArg(args.verifierElection, "verification.core.verifierElection"),
         verifierManager: requireAddressArg(args.verifierManager, "verification.core.verifierManager"),
         valuableActionRegistry: requireAddressArg(args.valuableActionRegistry, "verification.core.valuableActionRegistry"),
-        valuableActionSBT: requireAddressArg(args.valuableActionSBT, "verification.core.valuableActionSBT"),
       };
     } catch {
       // Ignore unrelated logs.
@@ -1378,7 +1376,6 @@ async function executeDeployStackWithFactories(
         "verifierElection",
         "verifierManager",
         "valuableActionRegistry",
-        "valuableActionSBT",
       ])
     ) {
       core = {
@@ -1386,7 +1383,6 @@ async function executeDeployStackWithFactories(
         verifierElection: requireAddressArg(runAddresses.verifierElection, "run.verifierElection"),
         verifierManager: requireAddressArg(runAddresses.verifierManager, "run.verifierManager"),
         valuableActionRegistry: requireAddressArg(runAddresses.valuableActionRegistry, "run.valuableActionRegistry"),
-        valuableActionSBT: requireAddressArg(runAddresses.valuableActionSBT, "run.valuableActionSBT"),
       };
     } else {
       const coreResult = await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
@@ -1404,7 +1400,6 @@ async function executeDeployStackWithFactories(
           artifacts.creationCodes.verifierElection,
           artifacts.creationCodes.verifierManager,
           artifacts.creationCodes.valuableActionRegistry,
-          artifacts.creationCodes.valuableActionSBT,
         ],
       }, connectedAddress, consumeNonce(), context.onTxConfirmed);
       const decodedCore = decodeVerificationCoreFromReceipt(
@@ -1427,6 +1422,7 @@ async function executeDeployStackWithFactories(
         accessManager,
         governance.membershipToken,
         core,
+        artifacts.creationCodes.valuableActionSBT,
         artifacts.creationCodes.engagements,
         artifacts.creationCodes.positionManager,
         artifacts.creationCodes.credentialManager,
