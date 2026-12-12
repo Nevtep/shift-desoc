@@ -98,12 +98,36 @@ contract VerifierManager is IVerifierManager, AccessManaged {
         return _selectJurors(engagementId, panelSize, seed, useWeighting, excluded);
     }
 
+    /// @notice Like `selectJurors` but excludes several addresses (used for appeal panels, SHI-131)
+    /// @param selectionId Key under which the selection is stored (engagement id, or a derived appeal key)
+    function selectJurorsExcluding(
+        uint256 selectionId,
+        uint256 panelSize,
+        uint256 seed,
+        bool useWeighting,
+        address[] calldata excluded
+    ) external restricted returns (address[] memory selectedJurors) {
+        return _selectJurors(selectionId, panelSize, seed, useWeighting, excluded);
+    }
+
     function _selectJurors(
         uint256 engagementId,
         uint256 panelSize,
         uint256 seed,
         bool useWeighting,
         address excluded
+    ) internal returns (address[] memory) {
+        address[] memory list = new address[](excluded == address(0) ? 0 : 1);
+        if (excluded != address(0)) list[0] = excluded;
+        return _selectJurors(engagementId, panelSize, seed, useWeighting, list);
+    }
+
+    function _selectJurors(
+        uint256 engagementId,
+        uint256 panelSize,
+        uint256 seed,
+        bool useWeighting,
+        address[] memory excluded
     ) internal returns (address[] memory selectedJurors) {
         if (panelSize == 0) revert Errors.InvalidInput("Panel size cannot be zero");
         if (selections[engagementId].completed) {
@@ -350,17 +374,24 @@ contract VerifierManager is IVerifierManager, AccessManaged {
         return (selected, selectedPowers);
     }
 
-    /// @notice Drop `excluded` from the eligible pool so size checks and selection see the post-exclusion set
+    /// @notice Drop every address in `excluded` from the eligible pool so size checks and selection see the post-exclusion set
     function _withoutExcluded(
         address[] memory verifiers,
         uint256[] memory powers,
-        address excluded
+        address[] memory excluded
     ) internal pure returns (address[] memory filteredVerifiers, uint256[] memory filteredPowers) {
-        if (excluded == address(0)) return (verifiers, powers);
+        if (excluded.length == 0) return (verifiers, powers);
 
+        bool[] memory drop = new bool[](verifiers.length);
         uint256 kept = 0;
         for (uint256 i = 0; i < verifiers.length; i++) {
-            if (verifiers[i] != excluded) kept++;
+            for (uint256 j = 0; j < excluded.length; j++) {
+                if (verifiers[i] == excluded[j]) {
+                    drop[i] = true;
+                    break;
+                }
+            }
+            if (!drop[i]) kept++;
         }
         if (kept == verifiers.length) return (verifiers, powers);
 
@@ -368,7 +399,7 @@ contract VerifierManager is IVerifierManager, AccessManaged {
         filteredPowers = new uint256[](kept);
         uint256 idx = 0;
         for (uint256 i = 0; i < verifiers.length; i++) {
-            if (verifiers[i] == excluded) continue;
+            if (drop[i]) continue;
             filteredVerifiers[idx] = verifiers[i];
             filteredPowers[idx] = powers[i];
             idx++;
