@@ -2287,6 +2287,7 @@ async function executeConfigureAccessPermissions(
       role: adminRole,
       signatures: [
         "setVerifierSet(address[],uint256[],string)",
+        "createElection(uint8,uint64,uint64,uint64,string)",
         "banVerifiers(address[],string)",
         "unbanVerifier(address,string)",
         "adjustVerifierPower(address,uint256,string)"
