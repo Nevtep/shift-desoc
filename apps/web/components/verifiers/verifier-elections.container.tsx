@@ -6,6 +6,8 @@ import type { Route } from "next";
 import { useApiQuery } from "../../hooks/useApiQuery";
 import { describeSetUpdate, type SetUpdateDto } from "../../lib/verifiers/elections";
 import { getElectionsI18n } from "../../lib/i18n-elections";
+import type { ElectionDto } from "../../lib/verifiers/election-actions";
+import { ElectionActionsContainer } from "./election-actions-panel";
 
 export function VerifierElectionsContainer({ communityId }: { communityId: number }) {
   const t = getElectionsI18n();
@@ -15,8 +17,15 @@ export function VerifierElectionsContainer({ communityId }: { communityId: numbe
     enabled: Number.isFinite(communityId) && communityId > 0
   });
 
+  const electionsQuery = useApiQuery<{ items: ElectionDto[] }>(["community-elections", communityId], `/communities/${communityId}/elections`, {
+    staleTime: 15_000,
+    retry: false,
+    enabled: Number.isFinite(communityId) && communityId > 0
+  });
+
   return (
     <div className="space-y-4">
+      <ElectionActionsContainer communityId={communityId} elections={electionsQuery.data?.items ?? []} />
       <p className="card p-3 text-sm text-muted-foreground">{t.notice}</p>
       <section className="card space-y-3" aria-label="verifier-set-updates">
         <h2 className="text-xl font-semibold text-primary">{t.history}</h2>
