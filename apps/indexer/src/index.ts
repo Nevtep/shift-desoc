@@ -1,4 +1,5 @@
 import { and, count, desc, eq, graphql, max, or, sql } from "@ponder/core";
+import { readDb } from "./db/read";
 import {
   engagements,
   engagementAppeals,
@@ -1557,7 +1558,7 @@ ponder.on("ValuableActionRegistry:ValuableActionCreated", async ({ event, contex
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
+  const currentRows = await readDb(context.db).select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
   const current = asValuableActionProjection(currentRows[0]);
   const va = event.args.valuableAction as any;
   const next = reduceValuableActionLifecycle(current, {
@@ -1586,7 +1587,7 @@ ponder.on("ValuableActionRegistry:ValuableActionUpdated", async ({ event, contex
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
+  const currentRows = await readDb(context.db).select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
   const current = asValuableActionProjection(currentRows[0]);
   const va = event.args.valuableAction as any;
   const next = reduceValuableActionLifecycle(current, {
@@ -1615,7 +1616,7 @@ ponder.on("ValuableActionRegistry:ValuableActionActivated", async ({ event, cont
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
+  const currentRows = await readDb(context.db).select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
   const current = asValuableActionProjection(currentRows[0]);
   const next = reduceValuableActionLifecycle(current, {
     kind: "activated",
@@ -1640,7 +1641,7 @@ ponder.on("ValuableActionRegistry:ValuableActionDeactivated", async ({ event, co
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
+  const currentRows = await readDb(context.db).select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
   const current = asValuableActionProjection(currentRows[0]);
   const next = reduceValuableActionLifecycle(current, {
     kind: "deactivated",

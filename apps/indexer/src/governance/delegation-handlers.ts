@@ -1,4 +1,5 @@
 import { and, desc, eq } from "@ponder/core";
+import { readDb } from "../db/read";
 import { ponder } from "@/generated";
 
 import { delegateVotes, voteDelegations } from "../../ponder.schema";
@@ -12,7 +13,7 @@ ponder.on("MembershipTokenERC20Votes:DelegateChanged", async ({ event, context }
   const resolved = await resolveOrAlert(context, event, "MembershipTokenERC20Votes");
   if (!resolved) return;
   const id = buildDelegationId(resolved.communityId, String(event.args.delegator));
-  const rows = await context.db.select().from(voteDelegations).where(eq(voteDelegations.id, id)).limit(1);
+  const rows = await readDb(context.db).select().from(voteDelegations).where(eq(voteDelegations.id, id)).limit(1);
   const current: DelegationState | null = rows[0]
     ? { communityId: rows[0].communityId, delegator: rows[0].delegator, delegatee: rows[0].delegatee, updatedAtBlock: rows[0].updatedAtBlock, lastEventTxHash: rows[0].lastEventTxHash }
     : null;
@@ -33,7 +34,7 @@ ponder.on("MembershipTokenERC20Votes:DelegateVotesChanged", async ({ event, cont
   const resolved = await resolveOrAlert(context, event, "MembershipTokenERC20Votes");
   if (!resolved) return;
   const id = buildDelegationId(resolved.communityId, String(event.args.delegate));
-  const rows = await context.db.select().from(delegateVotes).where(eq(delegateVotes.id, id)).limit(1);
+  const rows = await readDb(context.db).select().from(delegateVotes).where(eq(delegateVotes.id, id)).limit(1);
   const current: DelegateVotesState | null = rows[0]
     ? { communityId: rows[0].communityId, delegate: rows[0].delegate, votes: rows[0].votes, updatedAtBlock: rows[0].updatedAtBlock, lastEventTxHash: rows[0].lastEventTxHash }
     : null;

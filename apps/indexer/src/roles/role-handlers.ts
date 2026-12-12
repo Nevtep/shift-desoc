@@ -1,4 +1,5 @@
 import { and, desc, eq } from "@ponder/core";
+import { readDb } from "../db/read";
 import { ponder } from "@/generated";
 
 import { communityRoles } from "../../ponder.schema";
@@ -13,7 +14,7 @@ const meta = (event: any) => ({
 
 const applyRole = async (context: any, event: any, build: RoleEvent) => {
   const id = buildRoleId(build.communityId, build.source, build.roleKey, build.account);
-  const rows = await context.db.select().from(communityRoles).where(eq(communityRoles.id, id)).limit(1);
+  const rows = await readDb(context.db).select().from(communityRoles).where(eq(communityRoles.id, id)).limit(1);
   const row = rows[0];
   const current: RoleState | null = row
     ? {
