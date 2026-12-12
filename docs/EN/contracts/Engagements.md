@@ -347,3 +347,13 @@ IVerifierManager(verifierManager).updatePerformance(engagementId, jurors, succes
 ---
 
 The Engagements contract represents the operational core of Shift DeSoc's one-shot work verification system, implementing sophisticated privacy-preserving voting with reputation-based quality assurance. Its dual-layer approach ensures both transparency and accountability while maintaining a smooth user experience and robust economic incentives.
+
+## Appeal resolution (SHI-131)
+
+- **Who/when**: only the participant, once per engagement, for a `Rejected` engagement (including one rejected by `resolveExpired`), within `APPEAL_WINDOW` (7 days from `resolvedAt`). Revoked/Approved/Pending engagements are not appealable.
+- **Panel**: `submitAppeal` commits a seed block like the original jury (SHI-190); the permissionless `selectAppealJurors(appealId)` draws a **fresh panel** of the action's `panelSize` through `VerifierManager.selectJurorsExcluding`, excluding the participant and every original juror (stored under `2^128 + appealId` so it never collides with engagement ids). Quorum is the action's `jurorsMin`; the voting window is the action's `verifyWindow`, starting at the draw. Emits `AppealJurorsAssigned`.
+- **Votes**: `voteAppeal(appealId, approve)` (assigned appeal jurors only, one vote each, `AppealVoted`). `jurorsMin` approvals resolve the appeal as `Approved`; `panel - jurorsMin + 1` rejections resolve it as `Rejected`. `resolveExpiredAppeal` closes an appeal past its deadline as `Rejected`.
+- **Outcome**: a win moves the engagement `Rejected -> Approved` with the same effects as a normal approval (membership reward, cooldown, typed SBT; shared `_applyApprovalEffects`), emits `EngagementResolved(Approved)` then `AppealResolved(appealId, Approved)`. A loss is final (`AppealResolved(.., Rejected)`). Double resolution reverts.
+- **Original jurors**: no automatic fraud report when an appeal overturns the verdict; the votes and `AppealResolved` are the on-chain evidence for governance review.
+- **Wiring**: `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` must be granted to `VERIFIER_MANAGER_CALLER_ROLE` (done in `community-deploy-lib.ts`; the wizard's selector list needs it too).
+- **Read**: `getAppeal(appealId)`, `appealOf(engagementId)`.
