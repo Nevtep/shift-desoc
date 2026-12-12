@@ -298,6 +298,32 @@ export const revenueConfig = schema.table("revenue_config", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** Housing units (HousingManager); the on-chain unit owns metadata and capacity. */
+export const housingUnits = schema.table("housing_units", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  unitId: t.bigint().notNull(),
+  owner: t.text().notNull(),
+  basePrice: t.bigint().notNull(),
+  active: t.boolean().notNull(),
+  stakedBacking: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Housing reservations created through the Marketplace. */
+export const housingReservations = schema.table("housing_reservations", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  reservationId: t.bigint().notNull(),
+  unitId: t.bigint().notNull(),
+  orderId: t.bigint().notNull(),
+  guest: t.text().notNull(),
+  checkInDate: t.bigint().notNull(),
+  checkOutDate: t.bigint().notNull(),
+  status: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 /** Marketplace offers; price details live on-chain (getOffer), basePrice is only known from OfferUpdated. */
 export const marketplaceOffers = schema.table("marketplace_offers", (t) => ({
   id: t.text().primaryKey(),
@@ -329,6 +355,19 @@ export const marketplaceOrders = schema.table("marketplace_orders", (t) => ({
   fulfilledAt: t.timestamp({ withTimezone: true }),
   settledAt: t.timestamp({ withTimezone: true }),
   txHash: t.text().notNull(),
+}));
+
+/** Project shells created through ProjectFactory. */
+export const projects = schema.table("projects", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  projectId: t.bigint().notNull(),
+  creator: t.text().notNull(),
+  cid: t.text().notNull(),
+  token1155: t.text().notNull(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  createdAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
 /** CommerceDisputes disputes (marketplace orders and housing reservations) with jury progress. */
@@ -566,8 +605,11 @@ export const schemaTables = {
   credentials,
   communityRoles,
   membershipInvites,
+  housingUnits,
+  housingReservations,
   marketplaceOffers,
   marketplaceOrders,
+  projects,
   commerceDisputes,
   jurorAssignments,
   jurorSelections,
