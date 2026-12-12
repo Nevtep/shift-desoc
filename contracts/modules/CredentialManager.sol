@@ -61,6 +61,12 @@ contract CredentialManager is AccessManaged {
     mapping(uint256 => bytes) public issuanceMetadata;
     mapping(uint256 => bytes) public revocationMetadata;
 
+    /// @notice Course whose active credential defines community membership (no voting power attached).
+    bytes32 public constant MEMBER_COURSE = bytes32("community-member");
+
+    /// @notice Active credential token per course and holder (0 when none or revoked).
+    mapping(bytes32 => mapping(address => uint256)) public credentialTokenId;
+
     uint256 public nextAppId = 1;
 
     /*//////////////////////////////////////////////////////////////
@@ -125,6 +131,31 @@ contract CredentialManager is AccessManaged {
     }
 
     function approveApplication(uint256 appId) external restricted returns (uint256 tokenId) {
+        tokenId = _approve(appId);
+    }
+
+    /// @notice Issue a credential without a prior application (invitations, bootstrap admission).
+    /// @dev Same approver role as `approveApplication`. If the applicant already has a pending
+    ///      application for the course it is resolved instead of leaving a dangling request.
+    function grantCredential(bytes32 courseId, address applicant) external restricted returns (uint256 tokenId) {
+        if (applicant == address(0)) revert Errors.ZeroAddress();
+        if (!courses[courseId].exists) revert Errors.InvalidInput("Unknown courseId");
+
+        uint256 appId = pendingApplicationId[courseId][applicant];
+        if (appId == 0) {
+            appId = nextAppId++;
+            applications[appId] = CredentialApplication({
+                applicant: applicant,
+                courseId: courseId,
+                status: STATUS_PENDING,
+                tokenId: 0
+            });
+            emit CredentialApplied(appId, applicant, courseId, communityId);
+        }
+        tokenId = _approve(appId);
+    }
+
+    function _approve(uint256 appId) internal returns (uint256 tokenId) {
         CredentialApplication storage application = applications[appId];
         if (application.status != STATUS_PENDING) revert Errors.InvalidInput("Application not pending");
         if (application.applicant == address(0)) revert Errors.InvalidInput("Application not found");
@@ -146,6 +177,7 @@ contract CredentialManager is AccessManaged {
         application.status = STATUS_APPROVED;
         application.tokenId = tokenId;
         hasCredential[application.courseId][application.applicant] = true;
+        credentialTokenId[application.courseId][application.applicant] = tokenId;
         pendingApplicationId[application.courseId][application.applicant] = 0;
         applicationIdByToken[tokenId] = appId;
         issuanceMetadata[tokenId] = metadata;
@@ -176,12 +208,28 @@ contract CredentialManager is AccessManaged {
         }
 
         address owner = sbt.ownerOf(tokenId);
+        // Only clear the holder's active credential if it is this very token, so a revoked token can never
+        // erase a credential issued later; clearing it also lets the holder apply again.
+        if (credentialTokenId[courseId][owner] == tokenId) {
+            credentialTokenId[courseId][owner] = 0;
+            hasCredential[courseId][owner] = false;
+        }
         emit CredentialRevoked(tokenId, courseId, owner, metadata);
     }
 
     /*//////////////////////////////////////////////////////////////
                                    VIEWS
     //////////////////////////////////////////////////////////////*/
+    /// @notice True when `account` holds an active (not revoked) Community Member credential.
+    function isMember(address account) external view returns (bool) {
+        return credentialTokenId[MEMBER_COURSE][account] != 0;
+    }
+
+    /// @notice Token id of the account's active Community Member credential, 0 if not a member.
+    function memberTokenId(address account) external view returns (uint256) {
+        return credentialTokenId[MEMBER_COURSE][account];
+    }
+
     function getCourse(bytes32 courseId) external view returns (Course memory) {
         return courses[courseId];
     }

@@ -127,8 +127,9 @@ contract CredentialManagerTest is Test {
         accessManager.grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, address(registry), 0);
         accessManager.grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, address(manager), 0);
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(manager), 0);
-        bytes4[] memory credentialApproverSelectors = new bytes4[](1);
+        bytes4[] memory credentialApproverSelectors = new bytes4[](2);
         credentialApproverSelectors[0] = manager.approveApplication.selector;
+        credentialApproverSelectors[1] = manager.grantCredential.selector;
         accessManager.setTargetFunctionRole(
             address(manager),
             credentialApproverSelectors,
@@ -255,4 +256,109 @@ contract CredentialManagerTest is Test {
         manager.revokeCredential(tokenId, bytes32("other"), "bad");
     }
 
+
+    bytes32 constant MEMBER_COURSE = bytes32("community-member");
+
+    function _admitMember(address who) internal returns (uint256 tokenId) {
+        vm.prank(who);
+        uint256 appId = manager.applyForCredential(MEMBER_COURSE, "");
+        vm.prank(verifier);
+        tokenId = manager.approveApplication(appId);
+    }
+
+    function testIsMemberFollowsTheMemberCredential() public {
+        vm.prank(governance);
+        manager.defineCourse(MEMBER_COURSE, verifier, true);
+
+        assertFalse(manager.isMember(user));
+        assertEq(manager.memberTokenId(user), 0);
+
+        uint256 tokenId = _admitMember(user);
+        assertTrue(manager.isMember(user));
+        assertEq(manager.memberTokenId(user), tokenId);
+        assertFalse(manager.isMember(makeAddr("stranger")));
+    }
+
+    function testOtherCoursesDoNotMakeAMember() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(COURSE_ID, "");
+        vm.prank(verifier);
+        manager.approveApplication(appId);
+
+        assertFalse(manager.isMember(user));
+    }
+
+    function testRevokedMemberIsNoLongerMemberAndCanApplyAgain() public {
+        vm.prank(governance);
+        manager.defineCourse(MEMBER_COURSE, verifier, true);
+        uint256 tokenId = _admitMember(user);
+
+        vm.prank(governance);
+        manager.revokeCredential(tokenId, MEMBER_COURSE, "left");
+        assertFalse(manager.isMember(user));
+        assertEq(manager.memberTokenId(user), 0);
+        assertFalse(manager.hasCredential(MEMBER_COURSE, user));
+
+        uint256 newToken = _admitMember(user);
+        assertTrue(newToken != tokenId);
+        assertTrue(manager.isMember(user));
+        assertEq(manager.memberTokenId(user), newToken);
+    }
+
+    function testRevokingAnOldTokenDoesNotClearTheNewCredential() public {
+        vm.prank(governance);
+        manager.defineCourse(MEMBER_COURSE, verifier, true);
+        uint256 first = _admitMember(user);
+        vm.prank(governance);
+        manager.revokeCredential(first, MEMBER_COURSE, "x");
+        uint256 second = _admitMember(user);
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Credential already closed"));
+        vm.prank(governance);
+        manager.revokeCredential(first, MEMBER_COURSE, "again");
+        assertEq(manager.memberTokenId(user), second);
+        assertTrue(manager.isMember(user));
+    }
+
+    function testGrantCredentialIssuesWithoutApplication() public {
+        vm.prank(governance);
+        manager.defineCourse(MEMBER_COURSE, verifier, true);
+
+        vm.prank(verifier);
+        uint256 tokenId = manager.grantCredential(MEMBER_COURSE, user);
+        assertTrue(manager.isMember(user));
+        assertEq(manager.memberTokenId(user), tokenId);
+        assertEq(manager.getApplication(manager.applicationIdByToken(tokenId)).status, 2);
+    }
+
+    function testGrantCredentialResolvesAPendingApplication() public {
+        vm.prank(governance);
+        manager.defineCourse(MEMBER_COURSE, verifier, true);
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(MEMBER_COURSE, "");
+
+        vm.prank(verifier);
+        uint256 tokenId = manager.grantCredential(MEMBER_COURSE, user);
+        assertEq(manager.applicationIdByToken(tokenId), appId);
+        assertEq(manager.pendingApplicationId(MEMBER_COURSE, user), 0);
+    }
+
+    function testGrantCredentialIsApproverOnlyAndRejectsDuplicates() public {
+        vm.prank(governance);
+        manager.defineCourse(MEMBER_COURSE, verifier, true);
+
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
+        vm.prank(user);
+        manager.grantCredential(MEMBER_COURSE, user);
+
+        vm.prank(verifier);
+        manager.grantCredential(MEMBER_COURSE, user);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Credential already issued"));
+        vm.prank(verifier);
+        manager.grantCredential(MEMBER_COURSE, user);
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.ZeroAddress.selector));
+        vm.prank(verifier);
+        manager.grantCredential(MEMBER_COURSE, address(0));
+    }
 }
