@@ -427,6 +427,48 @@ export const fraudReports = schema.table("fraud_reports", (t) => ({
   reportedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** VerifierElection elections (SHI-216/225): one row per (community, electionId). */
+export const verifierElections = schema.table("verifier_elections", (t) => ({
+  id: t.text().primaryKey(), // communityId:electionId
+  communityId: t.integer().notNull(),
+  electionId: t.bigint().notNull(),
+  seats: t.integer().notNull(),
+  applyEnd: t.bigint().notNull(), // unix seconds
+  voteEnd: t.bigint().notNull(),
+  termDuration: t.bigint().notNull(),
+  snapshot: t.bigint().notNull(), // membership votes timepoint
+  metadataCid: t.text().notNull(),
+  finalized: t.boolean().notNull(),
+  winners: t.text().notNull(), // JSON array of lowercase addresses
+  termEnd: t.bigint(),
+  createdAtBlock: t.bigint().notNull(),
+  createdTxHash: t.text().notNull(),
+  createdAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+}));
+
+export const electionCandidates = schema.table("election_candidates", (t) => ({
+  id: t.text().primaryKey(), // communityId:electionId:candidate
+  communityId: t.integer().notNull(),
+  electionId: t.bigint().notNull(),
+  candidate: t.text().notNull(),
+  platformCid: t.text().notNull(),
+  tally: t.bigint().notNull(),
+  appliedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+}));
+
+export const electionVotes = schema.table("election_votes", (t) => ({
+  id: t.text().primaryKey(), // communityId:electionId:voter
+  communityId: t.integer().notNull(),
+  electionId: t.bigint().notNull(),
+  voter: t.text().notNull(),
+  candidate: t.text().notNull(),
+  weight: t.bigint().notNull(),
+  castAt: t.timestamp({ withTimezone: true }).notNull(),
+  txHash: t.text().notNull(),
+}));
+
 export const emitterMappingWindows = schema.table("emitter_mapping_windows", (t) => ({
   id: t.text().primaryKey(),
   chainId: t.integer().notNull(),
@@ -661,6 +703,9 @@ export const schemaTables = {
   projects,
   commerceDisputes,
   jurorAssignments,
+  verifierElections,
+  electionCandidates,
+  electionVotes,
   jurorSelections,
   fraudReports,
   verifiers,
