@@ -11,6 +11,6 @@ describe("community overview unimplemented CTA guard", () => {
 
     expect(screen.queryByRole("link", { name: /Verification/i })).toBeNull();
     expect(screen.getByRole("link", { name: /Economy/i }).getAttribute("href")).toBe("/communities/9/economy");
-    expect(screen.queryByRole("link", { name: /Commerce/i })).toBeNull();
+    expect(screen.getByRole("link", { name: /Commerce/i }).getAttribute("href")).toBe("/communities/9/commerce");
   });
 });
