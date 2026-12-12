@@ -9,6 +9,7 @@ import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "./useCommunityModule
 import { mapCanCallToDirectAuthority } from "./useValuableActionAuthorityMode";
 import { SHIFT_ACCESS_MANAGER_ABI } from "../lib/deploy/compiled-abis";
 import type { VerifierAdminAuthority } from "../components/verifiers/verifier-admin-panel";
+import { buildModuleCallProposalHref, persistModuleCallDraft } from "../lib/admin/module-call";
 import type { VerifierElectionCall } from "../lib/verifiers/admin";
 
 const FUNCTIONS = ["setVerifierSet", "adjustVerifierPower", "banVerifiers", "unbanVerifier"] as const;
@@ -110,4 +111,25 @@ export function useVerifierElectionExecutor(communityId: number) {
   );
 
   return useMemo(() => ({ execute, chainId }), [execute, chainId]);
+}
+
+/**
+ * Governance path for VerifierElection changes: stores the exact call as a `module_call` proposal draft
+ * for the proposal builder. Available only when the community has a governor.
+ */
+export function useVerifierGovernanceProposal(communityId: number) {
+  const chainId = useChainId();
+  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const available = Boolean(modules?.governor);
+  const prepare = useCallback(
+    (call: VerifierElectionCall, summary: string) =>
+      persistModuleCallDraft(communityId, {
+        targetId: "verifierElection",
+        functionName: call.functionName,
+        args: [...call.args],
+        summary: summary.split("\n")[0]
+      }),
+    [communityId]
+  );
+  return { available, href: buildModuleCallProposalHref(communityId) as string, prepare };
 }

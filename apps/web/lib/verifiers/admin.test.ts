@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildVerifierCall,
   computeVerifierDiff,
+  describeVerifierCall,
   explainVerifierRevert,
   panelShortfall,
   parseAddressInput,
@@ -120,5 +121,45 @@ describe("explainVerifierRevert", () => {
     expect(explainVerifierRevert({ shortMessage: "User rejected the request." })).toMatch(/cancelled/i);
     expect(explainVerifierRevert(new Error("execution reverted: Banned verifier"))).toBe("Banned verifier");
     expect(explainVerifierRevert(new Error("AccessManagedUnauthorized(0xabc)"))).toMatch(/not authorized/i);
+  });
+});
+
+describe("describeVerifierCall", () => {
+  const A = "0x" + "a".repeat(40);
+  const B = "0x" + "b".repeat(40);
+
+  it("encodes every canonical call against the VerifierElection ABI", async () => {
+    const { encodeFunctionData } = await import("viem");
+    const { COMMUNITY_MODULE_ABIS } = await import("../../hooks/useCommunityModules");
+    const calls = [
+      buildVerifierCall({ kind: "setSet", set: [{ address: A, power: 5n }], reason: "r" }),
+      buildVerifierCall({ kind: "adjust", address: A, power: 7n, reason: "r" }),
+      buildVerifierCall({ kind: "ban", addresses: [A, B], reason: "r" }),
+      buildVerifierCall({ kind: "unban", address: A, reason: "r" })
+    ];
+    for (const call of calls) {
+      expect(() =>
+        encodeFunctionData({ abi: COMMUNITY_MODULE_ABIS.verifierElection, functionName: call.functionName, args: call.args as never })
+      ).not.toThrow();
+    }
+  });
+
+  it("warns that setVerifierSet replaces the whole set and lists the diff", () => {
+    const diff = computeVerifierDiff([{ address: A, power: 1n }], [{ address: B, power: 2n }]);
+    const text = describeVerifierCall(
+      buildVerifierCall({ kind: "setSet", set: [{ address: B, power: 2n }], reason: "rotate" }),
+      diff
+    );
+    expect(text).toContain("Replace the whole verifier set");
+    expect(text).toContain("Added: 0xbbbb");
+    expect(text).toContain("Removed: 0xaaaa");
+    expect(text).toContain("Reason: rotate");
+  });
+
+  it("describes adjust, revoke, ban and unban", () => {
+    expect(describeVerifierCall(buildVerifierCall({ kind: "adjust", address: A, power: 9n, reason: "x" }))).toContain("Set voting power of 0xaaaa");
+    expect(describeVerifierCall(buildVerifierCall({ kind: "revoke", address: A, reason: "x" }))).toContain("Revoke voting power");
+    expect(describeVerifierCall(buildVerifierCall({ kind: "ban", addresses: [A, B], reason: "x" }))).toContain("Ban 2 verifiers");
+    expect(describeVerifierCall(buildVerifierCall({ kind: "unban", address: A, reason: "x" }))).toContain("Unban verifier 0xaaaa");
   });
 });

@@ -143,3 +143,53 @@ describe("VerifierAdminPanel set editor", () => {
     expect(screen.getByText(/leaves 1 eligible verifiers.*up to 3/i)).toBeInTheDocument();
   });
 });
+
+describe("VerifierAdminPanel governance-managed mode", () => {
+  const denied: VerifierAdminAuthority = {
+    setVerifierSet: "unauthorized", adjustVerifierPower: "unauthorized", banVerifiers: "unauthorized", unbanVerifier: "unauthorized"
+  };
+
+  it("prefills a governance proposal instead of executing when the wallet cannot call directly", async () => {
+    const prepare = vi.fn().mockReturnValue(true);
+    const { execute } = setup({ authority: denied, proposal: { available: true, href: "/communities/1/governance/proposals/new?template=module_call", prepare } });
+    reason("rotate");
+    fireEvent.click(within(screen.getByTestId(`verifier-row-${A}`)).getByRole("button", { name: "Revoke power" }));
+    await waitFor(() => expect(prepare).toHaveBeenCalledTimes(1));
+    const [call, summary] = prepare.mock.calls[0];
+    expect(call).toEqual({ functionName: "adjustVerifierPower", args: [A, 0n, "rotate"] });
+    expect(summary).toContain("Revoke voting power");
+    expect(execute).not.toHaveBeenCalled();
+    expect(await screen.findByRole("link", { name: "Open the proposal builder" })).toHaveAttribute(
+      "href",
+      "/communities/1/governance/proposals/new?template=module_call"
+    );
+  });
+
+  it("labels the full-set action as a proposal and keeps the removal confirmation", () => {
+    setup({ authority: denied, proposal: { available: true, href: "/x", prepare: vi.fn() } });
+    expect(screen.getByRole("button", { name: "Create governance proposal" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Apply changes" })).not.toBeInTheDocument();
+  });
+
+  it("stays disabled with the authority reason when no governance path exists", () => {
+    setup({ authority: denied, proposal: { available: false, href: "/x", prepare: vi.fn() } });
+    expect(within(screen.getByTestId(`verifier-row-${A}`)).getByRole("button", { name: "Revoke power" })).toBeDisabled();
+  });
+
+  it("still executes directly when the wallet is authorized, even if governance is available", async () => {
+    const prepare = vi.fn();
+    const { execute } = setup({ proposal: { available: true, href: "/x", prepare } });
+    reason();
+    fireEvent.click(within(screen.getByTestId(`verifier-row-${A}`)).getByRole("button", { name: "Revoke power" }));
+    await waitFor(() => expect(execute).toHaveBeenCalled());
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it("reports when the draft cannot be stored", async () => {
+    const prepare = vi.fn().mockReturnValue(false);
+    setup({ authority: denied, proposal: { available: true, href: "/x", prepare } });
+    reason();
+    fireEvent.click(within(screen.getByTestId(`verifier-row-${A}`)).getByRole("button", { name: "Revoke power" }));
+    expect(await screen.findByText(/could not be prepared/i)).toBeInTheDocument();
+  });
+});

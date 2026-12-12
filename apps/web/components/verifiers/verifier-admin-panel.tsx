@@ -7,6 +7,7 @@ import { getI18n } from "../../lib/i18n";
 import {
   buildVerifierCall,
   computeVerifierDiff,
+  describeVerifierCall,
   explainVerifierRevert,
   panelShortfall,
   parseAddressInput,
@@ -32,13 +33,22 @@ export type VerifierAdminPanelProps = {
   chainId: number;
   /** Sends the call (simulate, sign, wait for the receipt); rejects with the wallet/revert error. */
   execute: (call: VerifierElectionCall) => Promise<{ txHash: string }>;
+  /**
+   * Governance path for wallets that cannot call directly. `prepare` stores the call as a proposal draft
+   * (false when storage is unavailable); `available` is false when the community has no governor.
+   */
+  proposal?: {
+    available: boolean;
+    href: string;
+    prepare: (call: VerifierElectionCall, summary: string) => boolean;
+  };
 };
 
-type Feedback = { kind: "sending" } | { kind: "confirmed"; txHash: string } | { kind: "error"; message: string } | null;
+type Feedback = { kind: "sending" } | { kind: "proposal"; href: string } | { kind: "confirmed"; txHash: string } | { kind: "error"; message: string } | null;
 
 const parsePower = (value: string): bigint | null => (/^\d+$/.test(value.trim()) ? BigInt(value.trim()) : null);
 
-export function VerifierAdminPanel({ roster, requiredVerifiers, authority, chainId, execute }: VerifierAdminPanelProps) {
+export function VerifierAdminPanel({ roster, requiredVerifiers, authority, chainId, execute, proposal }: VerifierAdminPanelProps) {
   const t = getI18n().verifiers.admin;
   const active = useMemo(() => roster.filter((r) => r.status === "ACTIVE"), [roster]);
   const banned = useMemo(() => roster.filter((r) => r.status === "BANNED"), [roster]);
@@ -77,6 +87,12 @@ export function VerifierAdminPanel({ roster, requiredVerifiers, authority, chain
       setFeedback({ kind: "error", message: err instanceof Error ? err.message : String(err) });
       return;
     }
+    if (authority[call.functionName] !== "verified") {
+      // Not directly authorized: hand the exact call to the governance proposal builder.
+      const saved = proposal?.available && proposal.prepare(call, describeVerifierCall(call, diff));
+      setFeedback(saved && proposal ? { kind: "proposal", href: proposal.href } : { kind: "error", message: t.proposalFailed });
+      return;
+    }
     setFeedback({ kind: "sending" });
     try {
       const { txHash } = await execute(call);
@@ -86,7 +102,9 @@ export function VerifierAdminPanel({ roster, requiredVerifiers, authority, chain
     }
   };
 
-  const can = (fn: keyof VerifierAdminAuthority) => authority[fn] === "verified";
+  const governance = proposal?.available === true;
+  const direct = (fn: keyof VerifierAdminAuthority) => authority[fn] === "verified";
+  const can = (fn: keyof VerifierAdminAuthority) => direct(fn) || (governance && authority[fn] !== "unknown");
   const blockedReason = (fn: keyof VerifierAdminAuthority) => {
     const status = authority[fn];
     return status === "verified" ? null : t.authority[status];
@@ -301,11 +319,19 @@ export function VerifierAdminPanel({ roster, requiredVerifiers, authority, chain
           disabled={applyDisabled}
           onClick={() => void send({ kind: "setSet", set: desired, reason })}
         >
-          {t.apply}
+          {direct("setVerifierSet") || !governance ? t.apply : t.createProposal}
         </button>
       </div>
 
       {feedback?.kind === "sending" ? <p className="text-sm text-muted-foreground">{t.sending}</p> : null}
+      {feedback?.kind === "proposal" ? (
+        <p role="status" className="text-sm text-emerald-700">
+          {t.proposalReady}{" "}
+          <a className="underline" href={feedback.href}>
+            {t.openProposalBuilder}
+          </a>
+        </p>
+      ) : null}
       {feedback?.kind === "error" ? <p role="alert" className="text-sm text-red-700">{feedback.message}</p> : null}
       {feedback?.kind === "confirmed" ? (
         <p role="status" className="text-sm text-emerald-700">
