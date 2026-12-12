@@ -24,9 +24,9 @@
     "verifierElection": [],
     "verifierPowerToken": []
   },
-  "profileHash": "fef3c8f48102d48cb5d3c23d318638ab7c4f65781dcd1a2aad677fe3f8545e51",
+  "profileHash": "f64bc61a8475a9c580c17fe6bc969daf13dd8da2a21b42eab60b463b28eaaabe",
   "profileId": "base-sepolia-v1",
-  "signatureCount": 58,
+  "signatureCount": 59,
   "skippedTargets": [],
   "targetCount": 15
 }

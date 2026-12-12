@@ -4,6 +4,7 @@ import { getAddress } from "viem";
 
 import { buildInitializationPlan, hasInitialization } from "./initialization";
 import type { StepExecutor, StepExecutionResult, WriteContractAsync } from "./step-executor-types";
+import { ACCESS_MATRIX, accessRoleId, type AccessRoleName } from "./access-matrix";
 import {
   ACCESS_MANAGED_AUTHORITY_ABI,
   BOOTSTRAP_COORDINATOR_ABI,
@@ -90,22 +91,11 @@ function isNonZeroAddress(value: unknown): value is `0x${string}` {
 
 
 const ACCESS_MANAGED_UNAUTHORIZED_SELECTOR = "0x068ca9d8";
-const VPT_ELECTION_POWER_ROLE = 1001n;
-const ROLES = {
-  COHORT_REVENUE_ROUTER_ROLE: 1n,
-  COHORT_INVESTMENT_RECORDER_ROLE: 2n,
-  VALUABLE_ACTION_REGISTRY_ISSUER_ROLE: 3n,
-  VALUABLE_ACTION_SBT_MANAGER_ROLE: 4n,
-  VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE: 17n,
-  REVENUE_ROUTER_DISTRIBUTOR_ROLE: 6n,
-  REVENUE_ROUTER_POSITION_MANAGER_ROLE: 7n,
-  MEMBERSHIP_TOKEN_MINTER_ROLE: 11n,
-  MEMBERSHIP_TOKEN_GOVERNANCE_ROLE: 12n,
-  VERIFIER_MANAGER_CALLER_ROLE: 15n,
-  CREDENTIAL_MANAGER_APPROVER_ROLE: 16n,
-  COMMERCE_DISPUTES_CALLER_ROLE: 13n,
-  HOUSING_MARKETPLACE_CALLER_ROLE: 14n
-} as const;
+// Role ids come from the canonical access matrix registry (SHI-233).
+const ROLES = Object.fromEntries(
+  Object.keys(ACCESS_MATRIX.roles).map((name) => [name, accessRoleId(name)])
+) as Record<AccessRoleName, bigint>;
+const VPT_ELECTION_POWER_ROLE = ROLES.VPT_ELECTION_POWER_ROLE;
 
 const BASE_DEPLOY_FALLBACK_GAS = 900000n;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -2244,211 +2234,34 @@ async function executeConfigureAccessPermissions(
     );
   }
 
-  const selectorRoleAssignments = [
-    {
-      target: valuableActionRegistry,
-      role: adminRole,
-      signatures: [
-        "setValuableActionSBT(address)",
-        "setIssuancePaused(bool)",
-        "setIssuanceModule(address,bool)",
-        "setCommunityNarrowing(bool)",
-        "setCommunityIssuanceModule(address,bool)",
-        "addFounder(address)",
-        "proposeValuableAction((uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64),bytes32)",
-        "activateFromGovernance(uint256,bytes32)",
-        "update(uint256,(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64))",
-        "deactivate(uint256)"
-      ]
-    },
-    {
-      target: valuableActionRegistry,
-      role: ROLES.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE,
-      signatures: ["setModerator(address,bool)"]
-    },
-    {
-      target: valuableActionRegistry,
-      role: ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE,
-      signatures: [
-        "issueEngagement(address,uint8,bytes32,bytes)",
-        "issuePosition(address,bytes32,uint32,bytes)",
-        "issueInvestment(address,uint256,uint32,bytes)",
-        "closePositionToken(uint256,uint8)",
-        "issueRoleFromPosition(address,bytes32,uint32,uint64,uint64,uint8,bytes)"
-      ]
-    },
-    {
-      target: engagements,
-      role: adminRole,
-      signatures: ["revoke(uint256)", "updateContracts(address,address)"]
-    },
-    {
-      target: verifierElection,
-      role: adminRole,
-      signatures: [
-        "setVerifierSet(address[],uint256[],string)",
-        "createElection(uint8,uint64,uint64,uint64,string)",
-        "banVerifiers(address[],string)",
-        "unbanVerifier(address,string)",
-        "adjustVerifierPower(address,uint256,string)"
-      ]
-    },
-    {
-      target: verifierManager,
-      role: ROLES.VERIFIER_MANAGER_CALLER_ROLE,
-      signatures: ["selectJurors(uint256,uint256,uint256,bool,address)", "reportFraud(uint256,address[],string)"]
-    },
-    {
-      target: verifierPowerToken,
-      role: adminRole,
-      signatures: ["initializeCommunity(string)", "adminTransfer(address,address,uint256,string)", "setURI(string)"]
-    },
-    {
-      target: verifierPowerToken,
-      role: VPT_ELECTION_POWER_ROLE,
-      signatures: [
-        "mint(address,uint256,string)",
-        "burn(address,uint256,string)",
-        "batchMint(address[],uint256[],string)",
-        "batchBurn(address[],uint256[],string)"
-      ]
-    },
-    {
-      target: revenueRouter,
-      role: adminRole,
-      signatures: [
-        "setCommunityTreasury(address)",
-        "setSupportedToken(address,bool)",
-        "setParamController(address)",
-        "setCohortRegistry(address)"
-      ]
-    },
-    {
-      target: revenueRouter,
-      role: ROLES.REVENUE_ROUTER_POSITION_MANAGER_ROLE,
-      signatures: ["registerPosition(uint256)", "unregisterPosition(uint256)"]
-    },
-    {
-      target: revenueRouter,
-      role: ROLES.REVENUE_ROUTER_DISTRIBUTOR_ROLE,
-      signatures: ["routeRevenue(address,uint256)"]
-    },
-    {
-      target: positionManager,
-      role: adminRole,
-      signatures: [
-        "setRevenueRouter(address)",
-        "definePositionType(bytes32,uint32,bool)",
-        "approveApplication(uint256,bytes)",
-        "closePosition(uint256,uint8,bytes)"
-      ]
-    },
-    {
-      target: cohortRegistry,
-      role: adminRole,
-      signatures: ["createCohort(uint16,uint32,bytes32,uint64,uint64,bool)", "setCohortActive(uint256,bool)"]
-    },
-    {
-      target: cohortRegistry,
-      role: ROLES.COHORT_REVENUE_ROUTER_ROLE,
-      signatures: ["markRecovered(uint256,uint256)"]
-    },
-    {
-      target: cohortRegistry,
-      role: ROLES.COHORT_INVESTMENT_RECORDER_ROLE,
-      signatures: ["addInvestment(uint256,address,uint256,uint256)"]
-    },
-    {
-      target: investmentCohortManager,
-      role: adminRole,
-      signatures: [
-        "createCohort(uint16,uint32,bytes32,uint64,uint64,bool)",
-        "setCohortActive(uint256,bool)",
-        "issueInvestment(address,uint256,uint32,bytes)"
-      ]
-    },
-    {
-      target: credentialManager,
-      role: adminRole,
-      signatures: [
-        "defineCourse(bytes32,address,bool)",
-        "setCourseActive(bytes32,bool)",
-        "revokeCredential(uint256,bytes32,bytes)"
-      ]
-    },
-    {
-      target: credentialManager,
-      role: ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE,
-      signatures: ["approveApplication(uint256)", "grantCredential(bytes32,address)"]
-    },
-    {
-      target: treasuryAdapter,
-      role: adminRole,
-      signatures: [
-        "setTokenAllowed(address,bool)",
-        "setCapBps(address,uint16)",
-        "setDestinationAllowed(address,bool)",
-        "setVaultAdapterAllowed(address,bool)"
-      ]
-    },
-    {
-      target: marketplace,
-      role: adminRole,
-      signatures: [
-        "setCommunityActive(bool)",
-        "setCommunityToken(address)",
-        "setCommerceDisputes(address)",
-        "setRevenueRouter(address)"
-      ]
-    },
-    {
-      target: membershipToken,
-      role: ROLES.MEMBERSHIP_TOKEN_MINTER_ROLE,
-      signatures: ["mint(address,uint256,string)", "batchMint(address[],uint256[],string)"]
-    },
-    {
-      target: membershipToken,
-      role: ROLES.MEMBERSHIP_TOKEN_GOVERNANCE_ROLE,
-      signatures: ["emergencyBurn(address,uint256)"]
-    },
-    {
-      target: valuableActionSBT,
-      role: ROLES.VALUABLE_ACTION_SBT_MANAGER_ROLE,
-      signatures: [
-        "mintEngagement(address,uint8,bytes32,bytes)",
-        "mintPosition(address,bytes32,uint32,bytes)",
-        "mintRoleFromPosition(address,bytes32,uint32,uint64,uint64,uint8,bytes)",
-        "mintInvestment(address,uint256,uint32,bytes)",
-        "setEndedAt(uint256,uint64)",
-        "closePositionToken(uint256,uint8)",
-        "updateTokenURI(uint256,string)"
-      ]
-    },
-    {
-      target: commerceDisputes,
-      role: adminRole,
-      signatures: [
-        "setDisputeReceiver(address)",
-        "finalizeDispute(uint256,uint8)",
-        "cancelDispute(uint256)"
-      ]
-    },
-    {
-      target: commerceDisputes,
-      role: ROLES.COMMERCE_DISPUTES_CALLER_ROLE,
-      signatures: ["openDispute(uint8,uint256,address,address,uint256,string)"]
-    },
-    {
-      target: housingManager,
-      role: adminRole,
-      signatures: ["createUnit(address,string,uint256,uint256,uint256)"]
-    },
-    {
-      target: housingManager,
-      role: ROLES.HOUSING_MARKETPLACE_CALLER_ROLE,
-      signatures: ["consume(uint256,address,bytes,uint256)", "onOrderSettled(uint256,uint256,uint8)"]
-    }
-  ] as const;
+  // Canonical matrix: apps/web/lib/deploy/access-matrix.json (SHI-233). Add restricted functions there only.
+  const matrixTargets: Record<string, `0x${string}`> = {
+    valuableActionRegistry,
+    engagements,
+    verifierElection,
+    verifierManager,
+    verifierPowerToken,
+    revenueRouter,
+    positionManager,
+    cohortRegistry,
+    investmentCohortManager,
+    credentialManager,
+    treasuryAdapter,
+    marketplace,
+    membershipToken,
+    valuableActionSBT,
+    commerceDisputes,
+    housingManager
+  };
+  const selectorRoleAssignments = ACCESS_MATRIX.entries.map((entry) => {
+    const target = matrixTargets[entry.target];
+    if (!target) throw new Error(`Access matrix target ${entry.target} has no deployed address in the wizard run.`);
+    return {
+      target,
+      role: entry.role === "ADMIN" ? adminRole : accessRoleId(entry.role),
+      signatures: entry.signatures
+    };
+  });
 
   const roleGrants = [
     { role: VPT_ELECTION_POWER_ROLE, account: verifierElection as `0x${string}`, executionDelay: 0 },

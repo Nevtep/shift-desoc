@@ -66,6 +66,7 @@ const ROOT = process.cwd();
 const FEATURE_DIR = path.join(ROOT, "specs/010-wizard-permission-parity");
 const CONTRACTS_DIR = path.join(FEATURE_DIR, "contracts");
 const SOURCE_FILE = path.join(ROOT, "apps/web/lib/deploy/factory-step-executor.ts");
+const ACCESS_MATRIX_FILE = path.join(ROOT, "apps/web/lib/deploy/access-matrix.json");
 const ABI_DIR = path.join(ROOT, "apps/web/abis");
 const OUTPUT_DIR = path.join(ROOT, "apps/web/lib/actions/allowlists");
 
@@ -279,7 +280,7 @@ function buildProfileFromSurface(contracts: Array<{ contractName: string; target
   return {
     profileId: "base-sepolia-v1",
     source: {
-      wiringFile: "apps/web/lib/deploy/factory-step-executor.ts",
+      wiringFile: "apps/web/lib/deploy/access-matrix.json",
       selectionRule: "ADMIN_ROLE signatures with verified Timelock handoff",
       generatedAt: "1970-01-01T00:00:00.000Z",
       generatorVersion: "2"
@@ -302,11 +303,8 @@ function extractOverloadNames(abiArtifact: unknown): string[] {
     .sort((a, b) => a.localeCompare(b));
 }
 
-function countIgnoredNonAdminAssignments(
-  source: string,
-  extractor: (sourceText: string) => Array<{ roleExpression: string }>
-): number {
-  return extractor(source).filter((assignment) => assignment.roleExpression !== "adminRole").length;
+function countIgnoredNonAdminAssignments(assignments: Array<{ roleExpression: string }>): number {
+  return assignments.filter((assignment) => assignment.roleExpression !== "adminRole").length;
 }
 
 function buildFailureArtifact(failures: PermissionMatrixFailure[]): { version: string; failures: PermissionMatrixFailure[] } {
@@ -332,9 +330,12 @@ async function main() {
   );
 
   const sourceRaw = await readFile(SOURCE_FILE, "utf8");
+  const assignments = permissionMatrixModule.accessMatrixAssignments(
+    ((await loadJson(ACCESS_MATRIX_FILE)) as { entries: Array<{ target: string; role: string; signatures: string[] }> }).entries
+  ) as Array<{ roleExpression: string }>;
   const matrix = permissionMatrixModule.buildPermissionMatrix(
-    sourceRaw,
-    "apps/web/lib/deploy/factory-step-executor.ts"
+    assignments,
+    permissionMatrixModule.ACCESS_MATRIX_SOURCE_FILE
   ) as {
     entries: PermissionMatrixEntry[];
     collisions: PermissionMatrixFailure[];
@@ -405,10 +406,7 @@ async function main() {
     profileHash,
     targetCount: profile.targets.length,
     signatureCount,
-    ignoredNonAdminAssignments: countIgnoredNonAdminAssignments(
-      sourceRaw,
-      permissionMatrixModule.extractSelectorRoleAssignments as (sourceText: string) => Array<{ roleExpression: string }>
-    ),
+    ignoredNonAdminAssignments: countIgnoredNonAdminAssignments(assignments),
     skippedTargets: matrix.unknownTargets,
     overloadNames,
     abiValidationFailures: flattenFailureMessages(failures)

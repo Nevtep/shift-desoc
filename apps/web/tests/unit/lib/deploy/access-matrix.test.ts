@@ -30,7 +30,7 @@ const HARDHAT_ONLY_ADDED = [
 
 describe("access matrix registry", () => {
   it("keeps the wizard executor's effective matrix and only adds the Hardhat-only selectors", () => {
-    const expected = new Set([...snapshot.executor.map((r) => r.replace(/^(\w+)\|/, "$1|")), ...HARDHAT_ONLY_ADDED]);
+    const expected = new Set([...snapshot.executor, ...HARDHAT_ONLY_ADDED]);
     expect(matrixSet()).toEqual(expected);
   });
 
@@ -95,5 +95,17 @@ describe("access matrix registry", () => {
   it("unwired entries never overlap the wired matrix", () => {
     const wired = new Set(accessMatrixRows().map((r) => `${r.targetKey}|${r.signature}`));
     for (const u of ACCESS_MATRIX.unwired) expect(wired.has(`${u.target}|${u.signature}`)).toBe(false);
+  });
+
+  it("the committed draft-composer allowlist carries every ADMIN-role signature of the matrix", () => {
+    const profile = JSON.parse(read("apps/web/lib/actions/allowlists/base-sepolia-v1.json")) as {
+      targets: { targetId: string; signatures: string[] }[];
+    };
+    const allowed = new Map(profile.targets.map((t) => [t.targetId, new Set(t.signatures)]));
+    const admin = new Map<string, Set<string>>();
+    for (const r of accessMatrixRows().filter((x) => x.role === "ADMIN")) {
+      admin.set(r.targetKey, (admin.get(r.targetKey) ?? new Set()).add(r.signature));
+    }
+    for (const [target, sigs] of admin) expect(allowed.get(target), target).toEqual(sigs);
   });
 });
