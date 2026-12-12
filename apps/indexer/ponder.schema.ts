@@ -167,6 +167,38 @@ export const valuableActions = schema.table("valuable_actions", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+export const verifiers = schema.table("verifiers", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  verifier: t.text().notNull(),
+  // Net VPT balance derived from VerifierGranted/VerifierRevoked (the token roster is canonical, SHI-135).
+  power: t.bigint().notNull(),
+  isBanned: t.boolean().notNull(),
+  banReasonCid: t.text(),
+  lastEventName: t.text().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  lastEventBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const verifierEvents = schema.table("verifier_events", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  // Null for community-wide events (SET_UPDATED).
+  verifier: t.text(),
+  kind: t.text().notNull(),
+  amount: t.bigint(),
+  oldPower: t.bigint(),
+  newPower: t.bigint(),
+  verifierCount: t.bigint(),
+  totalPower: t.bigint(),
+  reasonCid: t.text(),
+  txHash: t.text().notNull(),
+  logIndex: t.integer().notNull(),
+  blockNumber: t.bigint().notNull(),
+  occurredAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const cohorts = schema.table("cohorts", (t) => ({
   id: t.text().primaryKey(),
   communityId: t.integer().notNull(),
@@ -259,6 +291,8 @@ export const schemaTables = {
   cohorts,
   cohortInvestments,
   jurorAssignments,
+  verifiers,
+  verifierEvents,
   emitterMappingWindows,
   emitterMappingActive,
   unmappedEmitterAlerts,
