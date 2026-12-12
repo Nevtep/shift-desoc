@@ -53,7 +53,7 @@ const TARGET_DEFINITIONS: Record<ActionTargetId, ActionTargetDefinition> = {
   credentialManager: {
     id: "credentialManager",
     label: "CredentialManager",
-    description: "Credential course management and credential revocation",
+    description: "Credential type management and credential revocation",
     abi: credentialManagerArtifact.abi as Abi
   },
   draftsManager: {

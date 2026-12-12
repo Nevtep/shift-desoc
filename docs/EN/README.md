@@ -48,7 +48,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 - [VerifierElection.md](./contracts/VerifierElection.md) — Verifier governance and elections
 - [VerifierManager.md](./contracts/VerifierManager.md) — M-of-N juror selection
 - [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — Multi-type Soulbound tokens (5 types)
-- [CredentialManager.md](./contracts/CredentialManager.md) — Course credentials issuance
+- [CredentialManager.md](./contracts/CredentialManager.md) — Credential issuance
 - [PositionManager.md](./contracts/PositionManager.md) — Ongoing position lifecycle
 - [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Investment cohort coordination
 
@@ -96,7 +96,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 4. [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — SBT issuance (5 types)
 
 ### Managing Credentials & Positions
-1. [CredentialManager.md](./contracts/CredentialManager.md) — Course credential flow
+1. [CredentialManager.md](./contracts/CredentialManager.md) — Credential flow
 2. [PositionManager.md](./contracts/PositionManager.md) — Ongoing position lifecycle
 3. [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Investment coordination
 
@@ -131,7 +131,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 |------|-----------|---------|
 | WORK | Engagements | Completed one-shot contributions |
 | ROLE | PositionManager | Successfully completed positions |
-| CREDENTIAL | CredentialManager | Course/training certifications |
+| CREDENTIAL | CredentialManager | Training certifications and credentials |
 | POSITION | PositionManager | Active ongoing roles |
 | INVESTMENT | InvestmentCohortManager | Investment participation |
 

@@ -164,7 +164,7 @@ function getPastVotes(account, blockNumber) → uint256
 |----------|-----|
 | **ValuableActionRegistry** | Capa de políticas y definiciones para todas las acciones valiosas |
 | **Engagements** | Presentación de compromisos de trabajo y verificación M-de-N |
-| **CredentialManager** | Aplicaciones de certificaciones con alcance de curso |
+| **CredentialManager** | Aplicaciones de certificaciones con alcance de tipo de credencial |
 | **PositionManager** | Ciclo de vida de posiciones con SBT de ROL al éxito |
 | **VerifierPowerToken1155** | Poder de verificador no transferible por comunidad |
 | **VerifierElection** | Gestión de conjunto de verificadores controlada por gobernanza |
@@ -216,7 +216,7 @@ Verificación de compromisos de trabajo únicos con votación de jurados M-de-N.
 
 ### CredentialManager (Certificaciones)
 
-Aplicaciones de certificaciones de cursos con aprobación de verificador designado.
+Aplicaciones de certificaciones por tipo de credencial con aprobación de verificador designado.
 
 **Funciones Clave**:
 ```solidity
@@ -226,7 +226,7 @@ function approveApplication(appId) → tokenId  // Acuña SBT CREDENTIAL
 function revokeCredential(tokenId, courseId, reason) — Solo gobernanza
 ```
 
-**Ciclo de Vida**: `Definir Curso → Aplicar → Verificador Aprueba → SBT CREDENTIAL Acuñado`
+**Ciclo de Vida**: `Definir Tipo de Credencial → Aplicar → Verificador Aprueba → SBT CREDENTIAL Acuñado`
 
 ### PositionManager
 
@@ -275,7 +275,7 @@ Tokens soulbound representando todas las contribuciones verificadas.
 enum TokenKind {
     WORK,        // Compromiso de trabajo único completado
     ROLE,        // Rol pasado certificado (de cierre de Posición)
-    CREDENTIAL,  // Certificación de curso/formación
+    CREDENTIAL,  // Certificación o formación completada
     POSITION,    // Rol activo en curso
     INVESTMENT   // Membresía de cohorte de inversión
 }

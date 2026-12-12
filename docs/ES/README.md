@@ -46,7 +46,7 @@
 - [VerifierElection.md](./contracts/VerifierElection.md) — Gobernanza y elecciones de verificadores
 - [VerifierManager.md](./contracts/VerifierManager.md) — Selección de jurados M-de-N
 - [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — Tokens Soulbound multi-tipo (5 tipos)
-- [CredentialManager.md](./contracts/CredentialManager.md) — Emisión de certificaciones de cursos
+- [CredentialManager.md](./contracts/CredentialManager.md) — Emisión de certificaciones
 - [PositionManager.md](./contracts/PositionManager.md) — Ciclo de vida de posiciones
 - [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Coordinación de cohortes de inversión
 
@@ -88,7 +88,7 @@
 4. [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — Emisión de SBT (5 tipos)
 
 ### Gestionando Certificaciones y Posiciones
-1. [CredentialManager.md](./contracts/CredentialManager.md) — Flujo de certificaciones de cursos
+1. [CredentialManager.md](./contracts/CredentialManager.md) — Flujo de certificaciones
 2. [PositionManager.md](./contracts/PositionManager.md) — Ciclo de vida de posiciones
 3. [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Coordinación de inversiones
 
@@ -123,7 +123,7 @@
 |------|-------------|-----------|
 | WORK | Engagements | Compromisos de trabajo completados |
 | ROLE | PositionManager | Posiciones completadas exitosamente |
-| CREDENTIAL | CredentialManager | Certificaciones de cursos/formación |
+| CREDENTIAL | CredentialManager | Certificaciones y formación |
 | POSITION | PositionManager | Roles activos en curso |
 | INVESTMENT | InvestmentCohortManager | Participación en inversiones |
 

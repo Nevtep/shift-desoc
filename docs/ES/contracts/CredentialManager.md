@@ -1,8 +1,8 @@
 # Contrato CredentialManager (Gestor de Certificaciones)
 
-> **Emisión de certificaciones de cursos con aprobación de verificador designado**
+> **Emisión de certificaciones con aprobación de verificador designado**
 
-El contrato CredentialManager maneja la definición de cursos y el proceso de aplicación para certificaciones que resultan en SBTs de tipo CREDENTIAL.
+El contrato CredentialManager maneja la definición de tipos de credencial y el proceso de aplicación para certificaciones que resultan en SBTs de tipo CREDENTIAL.
 
 ---
 
@@ -20,14 +20,14 @@ El contrato CredentialManager maneja la definición de cursos y el proceso de ap
 
 ## Propósito
 
-CredentialManager implementa el flujo de certificación de cursos:
+CredentialManager implementa el flujo de certificación de tipos de credencial:
 
-1. Gobernanza/moderador define cursos disponibles
+1. Gobernanza/moderador define tipos de credencial disponibles
 2. Participante aplica con evidencia de completación
 3. Verificador designado aprueba la aplicación
 4. Sistema acuña SBT CREDENTIAL
 
-A diferencia de Engagements (verificación M-de-N), las certificaciones usan un **verificador único designado** por curso.
+A diferencia de Engagements (verificación M-de-N), las certificaciones usan un **verificador único designado** por tipo de credencial.
 
 ---
 
@@ -92,7 +92,7 @@ enum ApplicationStatus {
 
 ## Flujos de Trabajo
 
-### Flujo 1: Definición de Curso
+### Flujo 1: Definición de Tipo de credencial
 
 ```solidity
 function defineCourse(
@@ -118,7 +118,7 @@ function defineCourse(
 }
 ```
 
-**Permisos**: Solo gobernanza o moderadores de la comunidad pueden definir cursos.
+**Permisos**: Solo gobernanza o moderadores de la comunidad pueden definir tipos de credencial.
 
 ### Flujo 2: Aplicación
 
@@ -261,7 +261,20 @@ Ser miembro es tener una **credencial "Community Member" activa** (course id `co
 - **Ingreso por solicitud**: la wallet llama `applyForCredential("community-member")` y un moderador llama `approveApplication`.
 - **Ingreso por invitación**: un miembro llama `MembershipInvites.invite(wallet)` y el invitado `accept()`. Las invitaciones vencen (`MEMBER_INVITE_TTL`, 7 días por defecto), cada miembro tiene un límite de invitaciones pendientes (`MEMBER_MAX_PENDING_INVITES`, 5 por defecto), ambos leídos de ParamController, y la invitación pierde validez si el invitador deja de ser miembro.
 
-## Gestión de Cursos
+### Alta de miembros al desplegar (SHI-236)
+
+Una comunidad recién desplegada debe tener ya a sus primeros miembros. Mientras el deployer conserva `ADMIN_ROLE` del AccessManager (antes de cualquier traspaso a gobernanza, en ambos modos de autoridad) el flujo de deploy:
+
+1. define el tipo de credencial `community-member` (`defineCourse`, verificador = fundador),
+2. toma prestado `CREDENTIAL_MANAGER_APPROVER_ROLE`, llama a `grantCredential` para el deployer y cada wallet fundadora, y devuelve el rol.
+
+Los scripts lo hacen en `ensureCommunityMembers` (`scripts/hardhat/community-deploy-lib.ts`); el wizard lo hace con `BootstrapCoordinator.bootstrapMembership` (una llamada por wallet, idempotente). La verificación comprueba que el tipo existe y que el deployer es miembro.
+
+**Arreglar una comunidad desplegada antes de SHI-236**: ejecutá `scripts/hardhat/backfill-community-members.ts` (`MEMBERS=0xA,0xB`). Si el firmante conserva ADMIN envía las transacciones; si la comunidad es gobernada solo imprime el payload de una propuesta del Governor (definir el tipo, dar el rol aprobador al timelock, `grantCredential` por wallet, revocar el rol).
+
+> Nomenclatura: la UI y la documentación dicen **tipo de credencial**. Los identificadores on-chain conservan el nombre original `course` (`defineCourse`, `courseId`, `MEMBER_COURSE`, `setCourseActive`).
+
+## Gestión de Tipos de credencial
 
 ### Actualizar Verificador
 
@@ -280,7 +293,7 @@ function updateCourseVerifier(
 }
 ```
 
-### Activar/Desactivar Curso
+### Activar/Desactivar Tipo de credencial
 
 ```solidity
 function setCourseActive(
@@ -380,9 +393,9 @@ event CredentialRevoked(
 
 | Rol | Permisos |
 |-----|----------|
-| `ANYONE` | Aplicar a cursos activos |
-| `COURSE_VERIFIER` | Aprobar/rechazar aplicaciones de su curso |
-| `MODERATOR` | Definir cursos, activar/desactivar |
+| `ANYONE` | Aplicar a tipos de credencial activos |
+| `COURSE_VERIFIER` | Aprobar/rechazar aplicaciones de su tipo de credencial |
+| `MODERATOR` | Definir tipos de credencial, activar/desactivar |
 | `GOVERNANCE` | Todas las operaciones, revocar credenciales |
 
 ---
@@ -483,14 +496,14 @@ CredentialManager
 | Vector | Mitigación |
 |--------|------------|
 | Credencial duplicada | Verificación pre-aplicación |
-| Aplicación spam | Una aplicación pendiente por curso |
+| Aplicación spam | Una aplicación pendiente por tipo de credencial |
 | Verificador malicioso | Revocación por gobernanza |
 | Suplantación | Solo verificador designado puede aprobar |
 
 ### Invariantes
 
-1. Un holder solo puede tener una credencial por curso
+1. Un holder solo puede tener una credencial por tipo de credencial
 2. Solo el verificador designado puede aprobar/rechazar
 3. Solo gobernanza puede revocar credenciales
-4. Cursos inactivos no aceptan aplicaciones
+4. Tipos de credencial inactivos no aceptan aplicaciones
 5. Aplicaciones rechazadas pueden reaplicar después

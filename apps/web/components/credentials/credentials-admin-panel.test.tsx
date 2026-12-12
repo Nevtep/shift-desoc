@@ -84,11 +84,11 @@ describe("CredentialsAdminPanel", () => {
     expect(screen.getByTestId("credential-10")).toBeInTheDocument();
   });
 
-  it("defines a course and toggles activation", async () => {
+  it("defines a credential type and toggles activation", async () => {
     const { execute } = setup();
-    fireEvent.change(screen.getByLabelText("Course name"), { target: { value: "rust-201" } });
+    fireEvent.change(screen.getByLabelText("Credential type name"), { target: { value: "rust-201" } });
     fireEvent.change(screen.getByLabelText("Verifier wallet"), { target: { value: V } });
-    fireEvent.click(screen.getByRole("button", { name: "Define course" }));
+    fireEvent.click(screen.getByRole("button", { name: "Define credential type" }));
     await waitFor(() =>
       expect(execute).toHaveBeenCalledWith({ functionName: "defineCourse", args: [courseIdFromLabel("rust-201"), V, true] })
     );
@@ -117,7 +117,7 @@ describe("CredentialsAdminPanel", () => {
 
   it("shows an empty state", () => {
     setup({ courses: [], credentials: [] });
-    expect(screen.getByText("No courses defined yet.")).toBeInTheDocument();
+    expect(screen.getByText("No credential types defined yet.")).toBeInTheDocument();
     expect(screen.getByText("No credentials have been issued yet.")).toBeInTheDocument();
   });
 });

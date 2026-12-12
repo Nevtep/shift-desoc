@@ -204,7 +204,7 @@ function getPastVotes(account, blockNumber) → uint256
 |----------|------|
 | **ValuableActionRegistry** | Policy and definition layer for all valuable actions |
 | **Engagements** | One-shot work submission and M-of-N verification |
-| **CredentialManager** | Course-scoped credential applications |
+| **CredentialManager** | Credential-type-scoped credential applications |
 | **PositionManager** | Position lifecycle with ROLE SBT on success |
 | **VerifierPowerToken1155** | Non-transferable verifier power per community |
 | **VerifierElection** | Governance-controlled verifier set management |
@@ -256,7 +256,7 @@ One-shot work verification with M-of-N juror voting.
 
 ### CredentialManager
 
-Course-scoped credential applications with designated verifier approval.
+Credential applications scoped to a credential type, with designated verifier approval.
 
 **Key Functions**:
 ```solidity
@@ -266,7 +266,7 @@ function approveApplication(appId) → tokenId  // Mints CREDENTIAL SBT
 function revokeCredential(tokenId, courseId, reason) — Governance only
 ```
 
-**Lifecycle**: `Define Course → Apply → Verifier Approves → CREDENTIAL SBT Minted`
+**Lifecycle**: `Define Credential Type → Apply → Verifier Approves → CREDENTIAL SBT Minted`
 
 ### PositionManager
 
@@ -315,7 +315,7 @@ Soulbound tokens representing all verified contributions.
 enum TokenKind {
     WORK,        // One-shot work completion
     ROLE,        // Certified past role (from Position closure)
-    CREDENTIAL,  // Course/training completion
+    CREDENTIAL,  // Training or certification completion
     POSITION,    // Active ongoing role
     INVESTMENT   // Investment cohort membership
 }

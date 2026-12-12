@@ -131,7 +131,7 @@ Non-transferable tokens representing verified contributions, credentials, and pa
 enum TokenKind {
     WORK,        // One-shot task completion (bounties, deliverables)
     ROLE,        // Certified past role (from Position closure with SUCCESS)
-    CREDENTIAL,  // Course/training completion
+    CREDENTIAL,  // Training or certification completion
     POSITION,    // Active ongoing role (participates in revenue)
     INVESTMENT   // Investment cohort membership
 }
@@ -342,7 +342,7 @@ function getPositionShare(uint256 tokenId) returns (uint256) {
 │                                                                  │
 │  Credential Issuance                                             │
 │  ──────────────────                                              │
-│  Applicant → Course → Verifier Approves → CREDENTIAL SBT         │
+│  Applicant → Credential type → Verifier Approves → CREDENTIAL SBT         │
 │                                                                  │
 │  Position Lifecycle                                              │
 │  ─────────────────                                               │
