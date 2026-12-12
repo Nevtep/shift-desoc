@@ -24,6 +24,7 @@ import { ZERO_ADDRESS } from "../lib/community-overview/constants";
 import type { Abi } from "viem";
 import { evaluateAccessInspection, type AccessReadResults } from "../lib/community-overview/access-inspection";
 import { evaluateHandoffVerification } from "../lib/community-overview/handoff-verification";
+import { useOptionalApiBaseUrl } from "../app/providers";
 import { readCommunityCreator } from "../lib/community-overview/community-creator";
 import { readAccessResults } from "../lib/community-overview/access-reads";
 
@@ -31,14 +32,6 @@ import { readAccessResults } from "../lib/community-overview/access-reads";
 function resolveBootstrapCoordinator(chainId: number) {
   try {
     return getContractAddress("bootstrapCoordinator", chainId);
-  } catch {
-    return null;
-  }
-}
-
-function resolveCommunityRegistry(chainId: number) {
-  try {
-    return getContractAddress("communityRegistry", chainId);
   } catch {
     return null;
   }
@@ -204,6 +197,7 @@ export function useCommunityOverview(communityId: number) {
   const account = useAccount();
   const { modules, isLoading: modulesLoading } = useCommunityModules({ communityId, chainId, enabled: Boolean(communityId) });
   const publicClient = useCachedPublicClient();
+  const apiBaseUrl = useOptionalApiBaseUrl();
   const connectedWallet = account.status === "connected" ? (account.address ?? null) : null;
 
   const [bytecodes, setBytecodes] = useState<Partial<Record<keyof CommunityModules, string | null>>>({});
@@ -262,7 +256,7 @@ export function useCommunityOverview(communityId: number) {
       }
       setAccessLoading(true);
       try {
-        const formerAdmin = await readCommunityCreator(publicClient, resolveCommunityRegistry(chainId), communityId);
+        const formerAdmin = await readCommunityCreator(apiBaseUrl, communityId);
         const reads = await readAccessResults(
           publicClient,
           modules,
@@ -282,7 +276,7 @@ export function useCommunityOverview(communityId: number) {
     return () => {
       cancelled = true;
     };
-  }, [modules, publicClient, connectedWallet, contextKey]);
+  }, [modules, publicClient, connectedWallet, contextKey, apiBaseUrl]);
 
   useEffect(() => {
     let cancelled = false;
