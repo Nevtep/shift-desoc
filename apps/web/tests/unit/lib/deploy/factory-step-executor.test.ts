@@ -4,6 +4,7 @@ import { encodeAbiParameters, encodeEventTopics } from "viem";
 
 import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
+import { getPlannedTransactions } from "../../../../lib/deploy/wizard-machine";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
 function expectedModules(): Record<string, string> {
@@ -701,6 +702,16 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
     delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
 
+  it("SHI-147: the transactions sent match the planned list for each authority mode", async () => {
+    for (const mode of ["admin_managed", "governance_managed"] as const) {
+      const { executor, writeContractAsync } = setup({ [DEPLOYER]: true, [COORDINATOR]: true, [TIMELOCK]: false });
+      await executor("FINALIZE_AUTHORITY_MODE", sessionFor(mode), makeContext());
+      const sent = writeContractAsync.mock.calls.map(([c]) => c.functionName);
+      expect(sent).toEqual(getPlannedTransactions("FINALIZE_AUTHORITY_MODE", mode).map((tx) => tx.functionName));
+    }
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+  });
+
   it("fails closed without sending transactions when no authority mode was persisted", async () => {
     const { executor, writeContractAsync } = setup({ [DEPLOYER]: true });
     await expect(executor("FINALIZE_AUTHORITY_MODE", sessionFor(undefined), makeContext())).rejects.toThrow(
@@ -788,6 +799,19 @@ describe("SHI-182: one registration path, community id only from this session's 
     expect(result.communityId).toBe(6);
     const reads = publicClient.readContract.mock.calls.map(([call]: any[]) => call.functionName);
     expect(reads).not.toContain("nextCommunityId");
+  });
+
+  it("SHI-147: a fresh CONFIGURE_ACCESS_PERMISSIONS sends exactly the planned transactions", async () => {
+    const { executor, writeContractAsync, publicClient } = chain();
+    publicClient.waitForTransactionReceipt = vi.fn().mockResolvedValue(registrationReceipt(6n));
+    const session = makeSession();
+    session.communityId = undefined;
+
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", session, makeContext());
+
+    expect(writeContractAsync.mock.calls.map(([c]) => c.functionName)).toEqual(
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS").map((tx) => tx.functionName)
+    );
   });
 
   it("recovers the community id from the prior receipt, ignoring a counter that is ahead", async () => {

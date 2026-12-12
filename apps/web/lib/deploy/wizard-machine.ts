@@ -8,6 +8,39 @@ export const WIZARD_STEP_ORDER: StepKey[] = [
   "VERIFY_DEPLOYMENT"
 ];
 
+export type PlannedTransactionId =
+  | "bootstrapCommunity"
+  | "bootstrapAccessAndRuntime"
+  | "grantTimelockAdmin"
+  | "revokeCoordinatorAdmin"
+  | "revokeDeployerAdmin";
+
+export type PlannedTransaction = {
+  id: PlannedTransactionId;
+  contract: string;
+  functionName: string;
+};
+
+const PLAN_BOOTSTRAP_COMMUNITY: PlannedTransaction = { id: "bootstrapCommunity", contract: "CommunityRegistry", functionName: "bootstrapCommunity" };
+const PLAN_BOOTSTRAP_ACCESS: PlannedTransaction = { id: "bootstrapAccessAndRuntime", contract: "BootstrapCoordinator", functionName: "bootstrapAccessAndRuntime" };
+const PLAN_GRANT_TIMELOCK: PlannedTransaction = { id: "grantTimelockAdmin", contract: "AccessManager", functionName: "grantRole" };
+const PLAN_REVOKE_COORDINATOR: PlannedTransaction = { id: "revokeCoordinatorAdmin", contract: "AccessManager", functionName: "revokeRole" };
+const PLAN_REVOKE_DEPLOYER: PlannedTransaction = { id: "revokeDeployerAdmin", contract: "AccessManager", functionName: "revokeRole" };
+
+/**
+ * Transactions a fresh run of steps 3 and 4 sends, in order. Known before the first signature, so the
+ * UI can show a fixed total instead of discovering transactions while the executor runs.
+ */
+export function getPlannedTransactions(key: StepKey, authorityMode?: AuthorityMode | ""): PlannedTransaction[] {
+  if (key === "CONFIGURE_ACCESS_PERMISSIONS") return [PLAN_BOOTSTRAP_COMMUNITY, PLAN_BOOTSTRAP_ACCESS];
+  if (key === "FINALIZE_AUTHORITY_MODE") {
+    return authorityMode === "admin_managed"
+      ? [PLAN_REVOKE_COORDINATOR]
+      : [PLAN_GRANT_TIMELOCK, PLAN_REVOKE_COORDINATOR, PLAN_REVOKE_DEPLOYER];
+  }
+  return [];
+}
+
 export const STEP_META: Record<StepKey, { name: string; purpose: string; expectedTxCount: number }> = {
   PRECHECKS: {
     name: "Preflight",
@@ -21,13 +54,13 @@ export const STEP_META: Record<StepKey, { name: string; purpose: string; expecte
   },
   CONFIGURE_ACCESS_PERMISSIONS: {
     name: "Wire Registry And Permissions",
-    purpose: "Bootstrap registry wiring and apply access roles. Additional setup transactions may run if defaults are missing.",
-    expectedTxCount: 2
+    purpose: "Bootstrap the community registry, then apply access roles and runtime setup in one coordinator transaction.",
+    expectedTxCount: getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS").length
   },
   FINALIZE_AUTHORITY_MODE: {
     name: "Handoff Admin To Timelock",
     purpose: "Transfer admin authority from bootstrap wallet to timelock governance.",
-    expectedTxCount: 2
+    expectedTxCount: getPlannedTransactions("FINALIZE_AUTHORITY_MODE", "governance_managed").length
   },
   VERIFY_DEPLOYMENT: {
     name: "Verify Community Deployment",
@@ -39,7 +72,7 @@ export const STEP_META: Record<StepKey, { name: string; purpose: string; expecte
 const ADMIN_MANAGED_FINALIZE_META = {
   name: "Keep Admin-Managed Authority",
   purpose: "Keep the deployer as acting admin and revoke the deploy-time bootstrap coordinator.",
-  expectedTxCount: 0
+  expectedTxCount: getPlannedTransactions("FINALIZE_AUTHORITY_MODE", "admin_managed").length
 };
 
 /** Step metadata for a step; FINALIZE_AUTHORITY_MODE depends on the selected authority mode. */
