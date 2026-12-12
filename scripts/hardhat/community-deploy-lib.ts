@@ -1080,6 +1080,9 @@ export async function wireCommunityRoles(
     await mintFounderTokens(addresses, config.founderAddress, config.initialMembershipTokens);
   }
 
+  // SHI-236: the deployer and the founder are real members (member SBT) while the deployer still holds ADMIN.
+  await ensureCommunityMembers(addresses, [deployer, config.founderAddress], config.founderAddress);
+
   if (authorityMode === "governance-managed") {
     await handoffCommunityToGovernance(addresses);
   } else {
@@ -1087,6 +1090,60 @@ export async function wireCommunityRoles(
   }
 
   return authorityMode;
+}
+
+/**
+ * SHI-236: defines the `community-member` credential type (verifier = `verifier`) and mints the member SBT to every
+ * wallet in `members` that is not a member yet. Requires the signer to hold AccessManager ADMIN_ROLE (to define the
+ * type and borrow the approver role), so it must run before any governance handoff. Idempotent.
+ */
+export async function ensureCommunityMembers(
+  addresses: CommunityStackAddresses,
+  members: string[],
+  verifier: string,
+): Promise<void> {
+  await syncDeploymentSignerNonce();
+  const signer = await getDeploymentSigner();
+  const signerAddress = await signer.getAddress();
+  const txOverrides = getTxOverrides();
+  const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager, signer);
+  const credentialManager = await ethers.getContractAt("CredentialManager", addresses.credentialManager, signer);
+
+  const adminRole = await accessManager.ADMIN_ROLE();
+  const [signerIsAdmin] = await accessManager.hasRole(adminRole, signerAddress);
+  if (!signerIsAdmin) {
+    throw new Error(
+      "Member bootstrap requires the signer to hold AccessManager ADMIN_ROLE; this community looks already handed off. " +
+        "Use scripts/hardhat/backfill-community-members.ts for the governance proposal.",
+    );
+  }
+
+  const memberCourse = await credentialManager.MEMBER_COURSE();
+  if (!(await credentialManager.getCourse(memberCourse)).exists) {
+    await (await credentialManager.defineCourse(memberCourse, verifier, true, txOverrides)).wait();
+  }
+
+  const unique = [...new Set(members.map((member) => ethers.getAddress(member)))];
+  const pending: string[] = [];
+  for (const member of unique) {
+    if (!(await credentialManager.isMember(member))) pending.push(member);
+  }
+  if (pending.length === 0) return;
+
+  const approverRole = accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE");
+  const [hadApprover] = await accessManager.hasRole(approverRole, signerAddress);
+  if (!hadApprover) {
+    await (await accessManager.grantRole(approverRole, signerAddress, 0, txOverrides)).wait();
+  }
+  try {
+    for (const member of pending) {
+      await (await credentialManager.grantCredential(memberCourse, member, txOverrides)).wait();
+    }
+  } finally {
+    if (!hadApprover) {
+      await (await accessManager.revokeRole(approverRole, signerAddress, txOverrides)).wait();
+    }
+  }
 }
 
 /**
@@ -1244,6 +1301,16 @@ export async function verifyCommunityDeployment(
   }
 
   const deployer = deployerAddress ?? (await ethers.getSigners())[0].address;
+
+  // SHI-236: the member credential type exists and the deployer holds the member SBT.
+  const credentialManager = await ethers.getContractAt("CredentialManager", addresses.credentialManager);
+  if (!(await credentialManager.getCourse(await credentialManager.MEMBER_COURSE())).exists) {
+    throw new Error("CredentialManager is missing the community-member credential type");
+  }
+  if (!(await credentialManager.isMember(deployer))) {
+    throw new Error("Deployer wallet does not hold the community-member SBT");
+  }
+
   const adminRole = await accessManager.ADMIN_ROLE();
   const [deployerIsAdmin] = await accessManager.hasRole(adminRole, deployer);
   const [timelockIsAdmin] = await accessManager.hasRole(adminRole, addresses.timelock);
