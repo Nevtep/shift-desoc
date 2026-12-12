@@ -68,17 +68,19 @@ contract MockGovernor {
         return proposalId;
     }
     
+    bytes32 public lastOptionsHash;
+
     function proposeMultiChoice(
-        address[] memory,
-        uint256[] memory,
-        bytes[] memory,
-        string memory,
-        uint8 _numOptions
+        address[][] calldata t,
+        uint256[][] calldata v,
+        bytes[][] calldata c,
+        string calldata
     ) external returns (uint256 proposalId) {
         proposalId = _nextProposalId++;
         proposalExists[proposalId] = true;
         isMultiChoice[proposalId] = true;
-        numOptions[proposalId] = _numOptions;
+        numOptions[proposalId] = uint8(t.length);
+        lastOptionsHash = keccak256(abi.encode(t, v, c));
         return proposalId;
     }
 }
@@ -868,7 +870,7 @@ contract DraftsManagerTest is Test {
         emit ProposalEscalated(draftId, 1, false, 0);
         
         vm.prank(user1);
-        uint256 proposalId = draftsManager.escalateToProposal(draftId, false, 0, PROPOSAL_DESC);
+        uint256 proposalId = draftsManager.escalateToProposal(draftId, false, PROPOSAL_DESC);
         
         assertEq(proposalId, 1);
         
@@ -877,49 +879,90 @@ contract DraftsManagerTest is Test {
         assertEq(storedProposalId, proposalId);
     }
     
-    function testEscalateToProposalMultiChoice() public {
+    function _threeOptionBundles() internal view returns (DraftsManager.ActionBundle[] memory o) {
+        o = new DraftsManager.ActionBundle[](3);
+        uint256[3] memory sizes = [uint256(2), 3, 1];
+        for (uint256 i = 0; i < 3; i++) {
+            o[i].targets = new address[](sizes[i]);
+            o[i].values = new uint256[](sizes[i]);
+            o[i].calldatas = new bytes[](sizes[i]);
+            for (uint256 j = 0; j < sizes[i]; j++) {
+                o[i].targets[j] = address(uint160(0x900 + i * 10 + j));
+                o[i].calldatas[j] = abi.encodeWithSignature("f(uint256)", i * 10 + j);
+            }
+        }
+    }
+
+    function testEscalateMultiChoiceDraftForwardsNestedBundles() public {
+        DraftsManager.ActionBundle[] memory o = _threeOptionBundles();
+        address[][] memory t = new address[][](3);
+        uint256[][] memory v = new uint256[][](3);
+        bytes[][] memory c = new bytes[][](3);
+        for (uint256 i = 0; i < 3; i++) {
+            t[i] = o[i].targets;
+            v[i] = o[i].values;
+            c[i] = o[i].calldatas;
+        }
+
         vm.prank(user1);
-        uint256 draftId = draftsManager.createDraft(REQUEST_ID, testActions, VERSION_CID);
-        
-        // Complete review process
-        vm.prank(user1);
-        draftsManager.submitForReview(draftId);
-        
-        vm.prank(reviewer1);
-        draftsManager.submitReview(draftId, DraftsManager.ReviewType.SUPPORT, REVIEW_CID);
-        vm.prank(reviewer2);
-        draftsManager.submitReview(draftId, DraftsManager.ReviewType.SUPPORT, REVIEW_CID);
-        vm.prank(reviewer3);
-        draftsManager.submitReview(draftId, DraftsManager.ReviewType.SUPPORT, REVIEW_CID);
-        
-        vm.warp(block.timestamp + 3 days + 1);
-        
-        vm.prank(user1);
-        draftsManager.finalizeForProposal(draftId);
-        
+        uint256 draftId = draftsManager.createMultiChoiceDraft(REQUEST_ID, o, VERSION_CID);
+        assertEq(draftsManager.getOptionsCount(draftId), 3);
+        assertEq(draftsManager.getOptionsHash(draftId), keccak256(abi.encode(t, v, c)));
+        assertEq(draftsManager.getOption(draftId, 1).targets.length, 3);
+
+        _completeReviewProcess(draftId);
+
         vm.expectEmit(true, true, true, true);
         emit ProposalEscalated(draftId, 1, true, 3);
-        
         vm.prank(user1);
-        uint256 proposalId = draftsManager.escalateToProposal(draftId, true, 3, PROPOSAL_DESC);
-        
+        uint256 proposalId = draftsManager.escalateToProposal(draftId, true, PROPOSAL_DESC);
+
         assertEq(proposalId, 1);
         assertTrue(governor.isMultiChoice(proposalId));
         assertEq(governor.numOptions(proposalId), 3);
+        assertEq(governor.lastOptionsHash(), keccak256(abi.encode(t, v, c)));
     }
-    
-    function testEscalateToProposalInvalidOptionsReverts() public {
+
+    function testCreateMultiChoiceDraftRejectsInvalidOptions() public {
+        DraftsManager.ActionBundle[] memory one = new DraftsManager.ActionBundle[](1);
+        one[0] = _threeOptionBundles()[0];
         vm.prank(user1);
-        uint256 draftId = draftsManager.createDraft(REQUEST_ID, testActions, VERSION_CID);
-        
-        // Complete review process quickly
-        _completeReviewProcess(draftId);
-        
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Multi-choice requires 2 to 10 options"));
+        draftsManager.createMultiChoiceDraft(REQUEST_ID, one, VERSION_CID);
+
+        DraftsManager.ActionBundle[] memory empty = _threeOptionBundles();
+        empty[1].targets = new address[](0);
+        empty[1].values = new uint256[](0);
+        empty[1].calldatas = new bytes[](0);
         vm.prank(user1);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Multi-choice requires at least 2 options"));
-        draftsManager.escalateToProposal(draftId, true, 1, PROPOSAL_DESC);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Invalid option bundle"));
+        draftsManager.createMultiChoiceDraft(REQUEST_ID, empty, VERSION_CID);
+
+        DraftsManager.ActionBundle[] memory misaligned = _threeOptionBundles();
+        misaligned[2].values = new uint256[](2);
+        vm.prank(user1);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Invalid option bundle"));
+        draftsManager.createMultiChoiceDraft(REQUEST_ID, misaligned, VERSION_CID);
     }
-    
+
+    function testDraftKindMustMatchProposalType() public {
+        // Binary draft cannot be escalated as multi-choice.
+        vm.prank(user1);
+        uint256 binaryDraft = draftsManager.createDraft(REQUEST_ID, testActions, VERSION_CID);
+        _completeReviewProcess(binaryDraft);
+        vm.prank(user1);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Draft kind does not match proposal type"));
+        draftsManager.escalateToProposal(binaryDraft, true, PROPOSAL_DESC);
+
+        // Multi-choice draft cannot be escalated as a flat binary batch.
+        vm.prank(user1);
+        uint256 mcDraft = draftsManager.createMultiChoiceDraft(REQUEST_ID, _threeOptionBundles(), VERSION_CID);
+        _completeReviewProcess(mcDraft);
+        vm.prank(user1);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Draft kind does not match proposal type"));
+        draftsManager.escalateToProposal(mcDraft, false, PROPOSAL_DESC);
+    }
+
     /* ======== OUTCOME UPDATE TESTS ======== */
     
     function testUpdateProposalOutcome() public {
@@ -929,7 +972,7 @@ contract DraftsManagerTest is Test {
         _completeReviewProcess(draftId);
         
         vm.prank(user1);
-        uint256 proposalId = draftsManager.escalateToProposal(draftId, false, 0, PROPOSAL_DESC);
+        uint256 proposalId = draftsManager.escalateToProposal(draftId, false, PROPOSAL_DESC);
         
         vm.expectEmit(true, true, true, true);
         emit ProposalOutcomeUpdated(draftId, proposalId, DraftsManager.DraftStatus.WON);
@@ -948,7 +991,7 @@ contract DraftsManagerTest is Test {
         _completeReviewProcess(draftId);
         
         vm.prank(user1);
-        draftsManager.escalateToProposal(draftId, false, 0, PROPOSAL_DESC);
+        draftsManager.escalateToProposal(draftId, false, PROPOSAL_DESC);
         
         vm.prank(user1);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Outcome must be WON or LOST"));
@@ -975,7 +1018,7 @@ contract DraftsManagerTest is Test {
         _completeReviewProcess(draftId);
 
         vm.prank(user1);
-        draftsManager.escalateToProposal(draftId, false, 0, PROPOSAL_DESC);
+        draftsManager.escalateToProposal(draftId, false, PROPOSAL_DESC);
 
         vm.prank(user2);
         draftsManager.updateProposalOutcome(draftId, DraftsManager.DraftStatus.LOST);
@@ -1155,7 +1198,7 @@ contract DraftsManagerTest is Test {
         
         // 8. Escalate to proposal
         vm.prank(user2); // Contributor can escalate
-        uint256 proposalId = draftsManager.escalateToProposal(draftId, false, 0, PROPOSAL_DESC);
+        uint256 proposalId = draftsManager.escalateToProposal(draftId, false, PROPOSAL_DESC);
         
         // 9. Update outcome
         vm.prank(timelock);
@@ -1197,6 +1240,6 @@ contract DraftsManagerTest is Test {
         _completeReviewProcess(draftId);
 
         vm.prank(user1);
-        draftsManager.escalateToProposal(draftId, false, 0, PROPOSAL_DESC);
+        draftsManager.escalateToProposal(draftId, false, PROPOSAL_DESC);
     }
 }
