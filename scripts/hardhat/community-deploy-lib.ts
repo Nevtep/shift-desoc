@@ -974,6 +974,12 @@ export async function wireCommunityRoles(
   const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager, signer);
 
   const adminRole = await accessManager.ADMIN_ROLE();
+  const [signerIsAdmin] = await accessManager.hasRole(adminRole, deployer);
+  if (!signerIsAdmin) {
+    throw new Error(
+      "Role wiring requires the signer to hold AccessManager ADMIN_ROLE; this community looks already handed off to governance.",
+    );
+  }
 
   const timelock = await ethers.getContractAt("ShiftTimelockController", addresses.timelock, signer);
   const governor = await ethers.getContractAt("ShiftGovernor", addresses.governor, signer);
@@ -1247,9 +1253,12 @@ export async function mintFounderTokens(
   if (!hadMinter) {
     await (await accessManager.grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer, 0, txOverrides)).wait();
   }
-  await (await membershipToken.mint(founderAddress, amount, "Founder bootstrap", txOverrides)).wait();
-  if (!hadMinter) {
-    await (await accessManager.revokeRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer, txOverrides)).wait();
+  try {
+    await (await membershipToken.mint(founderAddress, amount, "Founder bootstrap", txOverrides)).wait();
+  } finally {
+    if (!hadMinter) {
+      await (await accessManager.revokeRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer, txOverrides)).wait();
+    }
   }
 }
 
