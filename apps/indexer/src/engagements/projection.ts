@@ -1,7 +1,7 @@
 import { eq } from "@ponder/core";
-import { readDb } from "../db/read";
 
 import { engagementAppeals, engagements } from "../../ponder.schema";
+import { findRow } from "../store/find-row";
 
 // Indexer vocabulary; index matches Types.EngagementStatus (Pending, Approved, Rejected, Revoked).
 export const engagementStatuses = ["PENDING", "APPROVED", "REJECTED", "REVOKED"] as const;
@@ -152,8 +152,8 @@ export type AppealResolvedInput = {
  */
 export async function projectAppealResolved(db: Db, input: AppealResolvedInput) {
   const id = buildAppealProjectionId(input.communityId, input.appealId);
-  const rows = await readDb(db).select().from(engagementAppeals).where(eq(engagementAppeals.id, id)).limit(1);
-  if (rows.length === 0) return false;
+  const existing = await findRow(db, engagementAppeals, id);
+  if (!existing) return false;
   await db.update(engagementAppeals, { id }).set({
     status: engagementStatuses[input.statusIndex] ?? engagementStatuses[0],
     resolvedAt: input.resolvedAt,

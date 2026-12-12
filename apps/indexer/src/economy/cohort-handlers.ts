@@ -5,14 +5,10 @@ import { cohortInvestments, cohorts } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "./api-utils";
 import { buildCohortId, reduceCohort, type CohortEvent, type CohortState } from "./cohorts";
+import { findRow } from "../store/find-row";
 
 const loadCohort = async (context: any, communityId: number, cohortId: number): Promise<CohortState | null> => {
-  const rows = await context.db
-    .select()
-    .from(cohorts)
-    .where(eq(cohorts.id, buildCohortId(communityId, cohortId)))
-    .limit(1);
-  const row = rows[0];
+  const row = await findRow(context.db, cohorts, buildCohortId(communityId, cohortId));
   if (!row) return null;
   return {
     communityId: row.communityId,

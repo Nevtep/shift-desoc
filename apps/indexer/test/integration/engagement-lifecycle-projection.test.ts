@@ -9,7 +9,7 @@ import {
   projectEngagementSubmitted,
 } from "../../src/engagements/projection";
 
-// Minimal in-memory stand-in for Ponder's context.db (insert/update/select used by the projection).
+// Minimal in-memory stand-in for Ponder's context.db (find/insert/update, the real Ponder 0.7 indexing-store surface).
 const createDb = () => {
   const tables = new Map<unknown, Map<string, Record<string, unknown>>>([
     [engagements, new Map()],
@@ -40,18 +40,8 @@ const createDb = () => {
         },
       };
     },
-    select() {
-      return {
-        from(table: unknown) {
-          return {
-            where(expr: { queryChunks: any[] }) {
-              const id = expr.queryChunks.find((c) => c && typeof c === "object" && typeof c.value === "string" && !("name" in c))?.value;
-              return { limit: async () => (rows(table).has(id) ? [rows(table).get(id)] : []) };
-            },
-          };
-        },
-      };
-    },
+    // Real Ponder 0.7 store surface: find/insert/update/delete/sql. No select() (a regression guard).
+    find: async (table: unknown, key: { id: string }) => rows(table).get(key.id) ?? null,
     snapshot: () =>
       JSON.stringify([...tables.values()].map((t) => [...t.entries()]), (_k, v) => (typeof v === "bigint" ? `${v}n` : v)),
   };
