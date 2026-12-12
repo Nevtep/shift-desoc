@@ -331,20 +331,31 @@ async function main() {
     await getCreationCode("CredentialManager"),
   ];
 
-  await sendTxWithProgress("VerificationLayerFactory.deployLayer", () =>
-    verificationFactory.deployLayer(
+  const coreArgs = [
+    nextCommunityId,
+    accessManagerAddress,
+    shared.communityRegistry,
+    governance.timelock,
+    shared.paramController,
+    config.vptMetadataURI,
+    verificationCreationCodes[0],
+    verificationCreationCodes[1],
+    verificationCreationCodes[2],
+    verificationCreationCodes[3],
+    verificationCreationCodes[4],
+  ] as const;
+  // The layer deploys in two transactions to stay under the EIP-7825 gas cap (SHI-150).
+  // A static call in the same state yields the same CREATE addresses the real call will produce.
+  const verificationCore = await verificationFactory.deployCore.staticCall(...coreArgs);
+  await sendTxWithProgress("VerificationLayerFactory.deployCore", () =>
+    verificationFactory.deployCore(...coreArgs, txOverrides)
+  );
+  await sendTxWithProgress("VerificationLayerFactory.deployOperations", () =>
+    verificationFactory.deployOperations(
       nextCommunityId,
       accessManagerAddress,
-      shared.communityRegistry,
-      governance.timelock,
-      shared.paramController,
       governance.membershipToken,
-      config.vptMetadataURI,
-      verificationCreationCodes[0],
-      verificationCreationCodes[1],
-      verificationCreationCodes[2],
-      verificationCreationCodes[3],
-      verificationCreationCodes[4],
+      verificationCore,
       verificationCreationCodes[5],
       verificationCreationCodes[6],
       verificationCreationCodes[7],

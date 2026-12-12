@@ -199,6 +199,38 @@ export const verifierEvents = schema.table("verifier_events", (t) => ({
   occurredAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+export const cohorts = schema.table("cohorts", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  cohortId: t.integer().notNull(),
+  targetRoiBps: t.integer().notNull(),
+  priorityWeight: t.integer().notNull(),
+  termsHash: t.text().notNull(),
+  active: t.boolean().notNull(),
+  completed: t.boolean().notNull(),
+  investedTotal: t.bigint().notNull(),
+  recoveredTotal: t.bigint().notNull(),
+  createdAtBlock: t.bigint().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventName: t.text().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  createdAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** One row per investment SBT issued through InvestmentCohortManager (also feeds SHI-108). */
+export const cohortInvestments = schema.table("cohort_investments", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  cohortId: t.integer().notNull(),
+  tokenId: t.text().notNull(),
+  investor: t.text().notNull(),
+  weight: t.integer().notNull(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  issuedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const jurorAssignments = schema.table("juror_assignments", (t) => ({
   id: t.text().primaryKey(),
   communityId: t.integer().notNull(),
@@ -256,6 +288,8 @@ export const schemaTables = {
   proposalVotes,
   engagements,
   valuableActions,
+  cohorts,
+  cohortInvestments,
   jurorAssignments,
   verifiers,
   verifierEvents,

@@ -108,9 +108,11 @@ describe("DeployStepList planned transactions (steps 3 and 4)", () => {
 
     expect(await screen.findByText("CommunityRegistry.bootstrapCommunity")).toBeInTheDocument();
     expect(screen.getByText("BootstrapCoordinator.bootstrapAccessAndRuntime")).toBeInTheDocument();
-    expect(screen.getByText(/Bootstrap community registry 1 of 2/i)).toBeInTheDocument();
-    expect(screen.getByText(/Apply access-role wiring 2 of 2/i)).toBeInTheDocument();
-    expect(screen.getAllByTestId("planned-tx-purpose")).toHaveLength(2);
+    expect(screen.getByText(/Bootstrap community registry 1 of 4/i)).toBeInTheDocument();
+    expect(screen.getByText(/Apply access-role wiring 2 of 4/i)).toBeInTheDocument();
+    expect(screen.getByText("BootstrapCoordinator.bootstrapMembership")).toBeInTheDocument();
+    expect(screen.getByText("CommunityRegistry.setExtensionModule")).toBeInTheDocument();
+    expect(screen.getAllByTestId("planned-tx-purpose")).toHaveLength(4);
     for (const purpose of screen.getAllByTestId("planned-tx-purpose")) expect(purpose.textContent?.length).toBeGreaterThan(10);
   });
 
@@ -125,11 +127,11 @@ describe("DeployStepList planned transactions (steps 3 and 4)", () => {
   });
 
   it("never grows the count past the plan, even if more transactions confirm than planned", async () => {
-    renderWithProviders(<DeployStepList steps={configureRunning(2)} authorityMode="governance_managed" />);
+    renderWithProviders(<DeployStepList steps={configureRunning(4)} authorityMode="governance_managed" />);
 
-    expect(await screen.findByText(/Apply access-role wiring 2 of 2/i)).toBeInTheDocument();
-    expect(screen.queryByText(/ 3 of /)).not.toBeInTheDocument();
-    expect(screen.queryByText(/ of 3/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Register the invitations contract 4 of 4/i)).toBeInTheDocument();
+    expect(screen.queryByText(/ 5 of /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ of 5/)).not.toBeInTheDocument();
   });
 
   it("shows contract and function for each step 4 transaction", async () => {

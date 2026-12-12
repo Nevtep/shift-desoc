@@ -51,6 +51,8 @@ function TxItem({
   const PLANNED_LABELS: Record<PlannedTransaction["id"], string> = {
     bootstrapCommunity: t.bootstrapRegistry,
     bootstrapAccessAndRuntime: t.applyWiring,
+    bootstrapMembership: t.admitFounder,
+    setExtensionModule: t.registerInvites,
     grantTimelockAdmin: t.grantTimelock,
     revokeCoordinatorAdmin: t.revokeBootstrap,
     revokeDeployerAdmin: t.revokeDeployer

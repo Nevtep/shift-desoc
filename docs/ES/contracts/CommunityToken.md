@@ -287,3 +287,12 @@ function investIdleFunds(address yieldProtocol, uint256 amount)
 - Gestión de roles de procesador de pagos autorizado
 
 El CommunityToken proporciona la infraestructura económica estable requerida para el ecosistema Shift DeSoc, permitiendo pagos confiables a trabajadores, gestión de tesorería transparente y liquidez garantizada para todos los participantes.
+
+## Modo de respaldo (SHI-186)
+
+El modo de respaldo se elige una sola vez al desplegar y es inmutable (`backingMode()`): `SingleAsset` (el activo del constructor, p. ej. USDC) o `Unbacked` (activo = `address(0)`; la factory acepta `treasuryStableToken == address(0)` para esto).
+
+- `SingleAsset`: `mint`/`redeem` 1:1 contra la reserva; `mintTo` (MINTER_ROLE) exige que quien llama deposite 1:1, así la reserva nunca se diluye.
+- `Unbacked`: `mint`, `redeem`, tesorería y retiros de emergencia revierten con `NotBacked`; `mintTo` emite libremente. `getBackingRatio`, `getAvailableTreasuryBalance` y `calculateRedemption` devuelven 0.
+
+Una moneda sin respaldo no se puede comprar ni canjear y no puede tocar depósitos de otros. Respaldo parcial/canasta y oráculos quedan fuera de alcance. Base Sepolia mantiene la política de redeploy limpio (sin migración).

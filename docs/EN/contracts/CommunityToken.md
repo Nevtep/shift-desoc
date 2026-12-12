@@ -599,3 +599,16 @@ function mintBatch(address[] calldata recipients, uint256[] calldata amounts)
 - Emergency cross-chain reserve sharing
 
 The CommunityToken provides the stable financial foundation that enables all other Shift DeSoc economic activities while maintaining the programmability and transparency benefits of blockchain-based systems.
+
+## Backing mode (SHI-186)
+
+The backing mode is chosen once at deploy and is immutable (`backingMode()`): `SingleAsset` (the constructor asset, e.g. USDC) or `Unbacked` (constructor asset = `address(0)`; the factory accepts `treasuryStableToken == address(0)` for this).
+
+| Function | SingleAsset | Unbacked |
+| --- | --- | --- |
+| `mint` / `redeem` | 1:1 against the reserve | reverts `NotBacked` |
+| `depositToTreasury`, `withdrawFromTreasury`, emergency withdrawals | enabled | revert `NotBacked` |
+| `mintTo` (MINTER_ROLE) | caller must fund it with a 1:1 deposit (never dilutes the reserve) | free issuance |
+| `getBackingRatio` / `getAvailableTreasuryBalance` / `calculateRedemption` | normal | 0 |
+
+Unbacked tokens (for example a non-purchasable currency such as LogOS Lumens) therefore cannot be bought or redeemed, and cannot touch any other holder's deposits. Basket or partial backing and price oracles are out of scope. Base Sepolia keeps the clean-redeploy policy (no migration).

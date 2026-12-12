@@ -223,10 +223,12 @@ function normalizeCommerceDeployment(raw: unknown): {
 function normalizeCoordinationDeployment(raw: unknown): {
   requestHub: `0x${string}`;
   draftsManager: `0x${string}`;
+  membershipInvites: `0x${string}`;
 } {
   return {
     requestHub: pickAddress(raw, "requestHub", 0, "coordination.requestHub"),
     draftsManager: pickAddress(raw, "draftsManager", 1, "coordination.draftsManager"),
+    membershipInvites: pickAddress(raw, "membershipInvites", 2, "coordination.membershipInvites"),
   };
 }
 
@@ -296,6 +298,41 @@ function decodeGovernanceDeploymentFromReceipt(
         timelock: requireAddressArg(args.timelock, "governance.event.timelock"),
         governor: requireAddressArg(args.governor, "governance.event.governor"),
         countingMultiChoice: requireAddressArg(args.countingMultiChoice, "governance.event.countingMultiChoice"),
+      };
+    } catch {
+      // Ignore unrelated logs.
+    }
+  }
+  return null;
+}
+
+type VerificationCore = {
+  verifierPowerToken: `0x${string}`;
+  verifierElection: `0x${string}`;
+  verifierManager: `0x${string}`;
+  valuableActionRegistry: `0x${string}`;
+  valuableActionSBT: `0x${string}`;
+};
+
+function decodeVerificationCoreFromReceipt(
+  factoryAbi: Abi,
+  receipt: { logs?: Array<{ data: `0x${string}`; topics: readonly `0x${string}`[] }> },
+): VerificationCore | null {
+  for (const rawLog of receipt.logs ?? []) {
+    try {
+      const decoded = decodeEventLog({
+        abi: factoryAbi,
+        data: rawLog.data,
+        topics: rawLog.topics as [`0x${string}`, ...`0x${string}`[]],
+      });
+      if (decoded.eventName !== "VerificationCoreDeployed") continue;
+      const args = decoded.args as unknown as Record<string, unknown>;
+      return {
+        verifierPowerToken: requireAddressArg(args.verifierPowerToken, "verification.core.verifierPowerToken"),
+        verifierElection: requireAddressArg(args.verifierElection, "verification.core.verifierElection"),
+        verifierManager: requireAddressArg(args.verifierManager, "verification.core.verifierManager"),
+        valuableActionRegistry: requireAddressArg(args.valuableActionRegistry, "verification.core.valuableActionRegistry"),
+        valuableActionSBT: requireAddressArg(args.valuableActionSBT, "verification.core.valuableActionSBT"),
       };
     } catch {
       // Ignore unrelated logs.
@@ -399,6 +436,7 @@ function decodeCoordinationDeploymentFromReceipt(
 ): {
   requestHub: `0x${string}`;
   draftsManager: `0x${string}`;
+  membershipInvites: `0x${string}`;
 } | null {
   const logs = Array.isArray(receipt.logs) ? receipt.logs : [];
   for (const log of logs) {
@@ -412,10 +450,12 @@ function decodeCoordinationDeploymentFromReceipt(
       const args = decoded.args as {
         requestHub?: unknown;
         draftsManager?: unknown;
+        membershipInvites?: unknown;
       };
       return {
         requestHub: requireAddressArg(args.requestHub, "coordination.requestHub"),
         draftsManager: requireAddressArg(args.draftsManager, "coordination.draftsManager"),
+        membershipInvites: requireAddressArg(args.membershipInvites, "coordination.membershipInvites"),
       };
     } catch {
       // Ignore unrelated logs.
@@ -901,6 +941,7 @@ let factoryArtifactsPromise: Promise<{
     projectFactory: `0x${string}`;
     requestHub: `0x${string}`;
     draftsManager: `0x${string}`;
+    membershipInvites: `0x${string}`;
     shiftAccessManager: `0x${string}`;
   };
 }> | null = null;
@@ -936,6 +977,7 @@ async function loadFactoryArtifacts() {
         projectFactory,
         requestHub,
         draftsManager,
+        membershipInvites,
         shiftAccessManager,
       ] = await Promise.all([
         import("./bundled-contracts/GovernanceLayerFactory.json"),
@@ -965,6 +1007,7 @@ async function loadFactoryArtifacts() {
         import("./bundled-contracts/ProjectFactory.json"),
         import("./bundled-contracts/RequestHub.json"),
         import("./bundled-contracts/DraftsManager.json"),
+        import("./bundled-contracts/MembershipInvites.json"),
         import("./bundled-contracts/ShiftAccessManager.json"),
       ]);
 
@@ -997,6 +1040,7 @@ async function loadFactoryArtifacts() {
           projectFactory: projectFactory.bytecode as `0x${string}`,
           requestHub: requestHub.bytecode as `0x${string}`,
           draftsManager: draftsManager.bytecode as `0x${string}`,
+          membershipInvites: membershipInvites.bytecode as `0x${string}`,
           shiftAccessManager: shiftAccessManager.bytecode as `0x${string}`,
         },
       };
@@ -1334,23 +1378,65 @@ async function executeDeployStackWithFactories(
     }
 
     if (!verification) {
+    // The layer deploys in two transactions so each stays well under the EIP-7825 gas cap (see SHI-150).
+    // The core addresses are published right away so a resume after the first transaction skips it.
+    let core: VerificationCore | undefined;
+    if (
+      accessManagerFromPriorDeployProgress &&
+      hasAddresses(runAddresses, [
+        "verifierPowerToken",
+        "verifierElection",
+        "verifierManager",
+        "valuableActionRegistry",
+        "valuableActionSBT",
+      ])
+    ) {
+      core = {
+        verifierPowerToken: requireAddressArg(runAddresses.verifierPowerToken, "run.verifierPowerToken"),
+        verifierElection: requireAddressArg(runAddresses.verifierElection, "run.verifierElection"),
+        verifierManager: requireAddressArg(runAddresses.verifierManager, "run.verifierManager"),
+        valuableActionRegistry: requireAddressArg(runAddresses.valuableActionRegistry, "run.valuableActionRegistry"),
+        valuableActionSBT: requireAddressArg(runAddresses.valuableActionSBT, "run.valuableActionSBT"),
+      };
+    } else {
+      const coreResult = await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
+        address: factories.verification,
+        abi: artifacts.verificationAbi,
+        functionName: "deployCore",
+        args: [
+          nextCommunityId,
+          accessManager,
+          sharedInfra.communityRegistry,
+          governance.timelock,
+          sharedInfra.paramController,
+          "ipfs://shift/vpt",
+          artifacts.creationCodes.verifierPowerToken,
+          artifacts.creationCodes.verifierElection,
+          artifacts.creationCodes.verifierManager,
+          artifacts.creationCodes.valuableActionRegistry,
+          artifacts.creationCodes.valuableActionSBT,
+        ],
+      }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+      const decodedCore = decodeVerificationCoreFromReceipt(
+        artifacts.verificationAbi,
+        coreResult.receipt as { logs?: Array<{ data: `0x${string}`; topics: readonly `0x${string}`[] }> },
+      );
+      if (!decodedCore) {
+        throw new Error("Verification core deployment did not emit VerificationCoreDeployed.");
+      }
+      core = decodedCore;
+      publishAddresses({ ...core });
+    }
+
     const verificationDeployResult = await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
       address: factories.verification,
       abi: artifacts.verificationAbi,
-      functionName: "deployLayer",
+      functionName: "deployOperations",
       args: [
         nextCommunityId,
         accessManager,
-        sharedInfra.communityRegistry,
-        governance.timelock,
-        sharedInfra.paramController,
         governance.membershipToken,
-        "ipfs://shift/vpt",
-        artifacts.creationCodes.verifierPowerToken,
-        artifacts.creationCodes.verifierElection,
-        artifacts.creationCodes.verifierManager,
-        artifacts.creationCodes.valuableActionRegistry,
-        artifacts.creationCodes.valuableActionSBT,
+        core,
         artifacts.creationCodes.engagements,
         artifacts.creationCodes.positionManager,
         artifacts.creationCodes.credentialManager,
@@ -1516,13 +1602,13 @@ async function executeDeployStackWithFactories(
 
   if (
     accessManagerFromPriorDeployProgress &&
-    hasAddresses(runAddresses, ["commerceDisputes", "marketplace", "housingManager"])
+    hasAddresses(runAddresses, ["commerceDisputes", "marketplace", "housingManager", "projectFactory"])
   ) {
     commerce = {
       commerceDisputes: requireAddressArg(runAddresses.commerceDisputes, "run.commerceDisputes"),
       marketplace: requireAddressArg(runAddresses.marketplace, "run.marketplace"),
       housingManager: requireAddressArg(runAddresses.housingManager, "run.housingManager"),
-      projectFactory: ZERO_ADDRESS as `0x${string}`,
+      projectFactory: requireAddressArg(runAddresses.projectFactory, "run.projectFactory"),
     };
   } else {
     if (accessManagerFromPriorDeployProgress && wasAddressTouchedInPriorTx(factories.commerce)) {
@@ -1541,6 +1627,7 @@ async function executeDeployStackWithFactories(
         publishAddresses({
           commerceDisputes: commerce.commerceDisputes,
           housingManager: commerce.housingManager,
+          projectFactory: commerce.projectFactory,
         });
       } catch {
         // Fall through to normal deploy path.
@@ -1583,6 +1670,7 @@ async function executeDeployStackWithFactories(
       commerceDisputes: commerce.commerceDisputes,
       marketplace: commerce.marketplace,
       housingManager: commerce.housingManager,
+      projectFactory: commerce.projectFactory,
     });
     console.log("[DeployWizard] Commerce layer deployed", {
       commerceDisputes: commerce.commerceDisputes,
@@ -1597,13 +1685,18 @@ async function executeDeployStackWithFactories(
     | {
       requestHub: `0x${string}`;
       draftsManager: `0x${string}`;
+      membershipInvites: `0x${string}`;
     }
     | undefined;
 
-  if (accessManagerFromPriorDeployProgress && hasAddresses(runAddresses, ["requestHub", "draftsManager"])) {
+  if (
+    accessManagerFromPriorDeployProgress &&
+    hasAddresses(runAddresses, ["requestHub", "draftsManager", "membershipInvites"])
+  ) {
     coordination = {
       requestHub: requireAddressArg(runAddresses.requestHub, "run.requestHub"),
       draftsManager: requireAddressArg(runAddresses.draftsManager, "run.draftsManager"),
+      membershipInvites: requireAddressArg(runAddresses.membershipInvites, "run.membershipInvites"),
     };
   } else {
     if (accessManagerFromPriorDeployProgress && wasAddressTouchedInPriorTx(factories.coordination)) {
@@ -1622,6 +1715,7 @@ async function executeDeployStackWithFactories(
         publishAddresses({
           requestHub: coordination.requestHub,
           draftsManager: coordination.draftsManager,
+          membershipInvites: coordination.membershipInvites,
         });
       } catch {
         // Fall through to normal deploy path.
@@ -1639,8 +1733,11 @@ async function executeDeployStackWithFactories(
         verification.valuableActionRegistry,
         governance.governor,
         accessManager,
+        verification.credentialManager,
+        sharedInfra.paramController,
         artifacts.creationCodes.requestHub,
         artifacts.creationCodes.draftsManager,
+        artifacts.creationCodes.membershipInvites,
       ],
     }, connectedAddress, consumeNonce(), context.onTxConfirmed);
 
@@ -1662,10 +1759,12 @@ async function executeDeployStackWithFactories(
     publishAddresses({
       requestHub: coordination.requestHub,
       draftsManager: coordination.draftsManager,
+      membershipInvites: coordination.membershipInvites,
     });
     console.log("[DeployWizard] Coordination layer deployed", {
       requestHub: coordination.requestHub,
       draftsManager: coordination.draftsManager,
+      membershipInvites: coordination.membershipInvites,
     });
     }
   }
@@ -1679,6 +1778,7 @@ async function executeDeployStackWithFactories(
     timelock: governance.timelock,
     requestHub: coordination.requestHub,
     draftsManager: coordination.draftsManager,
+    membershipInvites: coordination.membershipInvites,
     engagements: verification.engagements,
     positionManager: verification.positionManager,
     credentialManager: verification.credentialManager,
@@ -1695,6 +1795,7 @@ async function executeDeployStackWithFactories(
     commerceDisputes: commerce.commerceDisputes,
     marketplace: commerce.marketplace,
     housingManager: commerce.housingManager,
+    projectFactory: commerce.projectFactory,
   };
   publishAddresses(deploymentAddresses);
 
@@ -2507,6 +2608,31 @@ async function executeConfigureAccessPermissions(
         verifierMetadataURI: "ipfs://shift/vpt"
       }
     ]
+  });
+
+  // SHI-210: admit the founder as the first community member and let MembershipInvites admit invitees.
+  const membershipInvites = requireAddressArg(hydratedRunAddresses.membershipInvites, "run.membershipInvites");
+  await executeRestrictedWrite({
+    address: bootstrapCoordinator,
+    abi: BOOTSTRAP_COORDINATOR_ABI,
+    functionName: "bootstrapMembership",
+    args: [
+      accessManager,
+      {
+        credentialManager,
+        membershipInvites,
+        founder,
+        approverRole: Number(ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE),
+      },
+    ],
+  });
+
+  // Registered as an extension module so the indexer discovers the contract through ModuleAddressUpdated.
+  await executeRestrictedWrite({
+    address: resolveSharedInfra(context.preflight).communityRegistry,
+    abi: COMMUNITY_REGISTRY_ABI,
+    functionName: "setExtensionModule",
+    args: [BigInt(communityId), keccak256(stringToBytes("membershipInvites")), membershipInvites],
   });
 
   return { txHashes };

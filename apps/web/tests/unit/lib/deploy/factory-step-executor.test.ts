@@ -34,6 +34,7 @@ function expectedModules(): Record<string, string> {
     commerceDisputes: a.commerceDisputes,
     marketplace: a.marketplace,
     housingManager: a.housingManager,
+    projectFactory: a.projectFactory,
   };
 }
 
@@ -84,6 +85,7 @@ function makeSession() {
       timelock: "0x1000000000000000000000000000000000000005",
       requestHub: "0x1000000000000000000000000000000000000006",
       draftsManager: "0x1000000000000000000000000000000000000007",
+      membershipInvites: "0x1000000000000000000000000000000000000031",
       engagements: "0x1000000000000000000000000000000000000008",
       valuableActionRegistry: "0x1000000000000000000000000000000000000009",
       verifierPowerToken: "0x1000000000000000000000000000000000000010",
@@ -99,7 +101,8 @@ function makeSession() {
       revenueRouter: "0x1000000000000000000000000000000000000016",
       commerceDisputes: "0x1000000000000000000000000000000000000031",
       marketplace: "0x1000000000000000000000000000000000000017",
-      housingManager: "0x1000000000000000000000000000000000000032"
+      housingManager: "0x1000000000000000000000000000000000000032",
+      projectFactory: "0x1000000000000000000000000000000000000033"
     },
     steps: []
   } as any;
@@ -284,7 +287,7 @@ describe("factory-step-executor strict staging guards", () => {
     const result = await executor("CONFIGURE_ACCESS_PERMISSIONS", makeSession(), makeContext());
 
     expect(result.communityId).toBe(1);
-    expect(result.txHashes?.length ?? 0).toBe(2);
+    expect(result.txHashes?.length ?? 0).toBe(4);
     expect(writeContractAsync).toHaveBeenCalled();
 
     const bootstrapCall = writeContractAsync.mock.calls.find(
@@ -873,6 +876,19 @@ describe("SHI-182: one registration path, community id only from this session's 
         session.deploymentConfig = { authorityMode: mode };
 
         await expect(executor("FINALIZE_AUTHORITY_MODE", session, makeContext())).rejects.toThrow(/modules not registered \(.*governor/);
+        expect(writeContractAsync).not.toHaveBeenCalled();
+      });
+
+      it(`${mode}: SHI-172 blocks completion when the persisted projectFactory is not registered`, async () => {
+        const zero = "0x0000000000000000000000000000000000000000";
+        const expected = expectedModules();
+        const { executor, writeContractAsync } = finalizeChain({
+          modules: new Proxy({}, { get: (_t, key) => (key === "projectFactory" ? zero : expected[key as string]) }),
+        });
+        const session = makeSession();
+        session.deploymentConfig = { authorityMode: mode };
+
+        await expect(executor("FINALIZE_AUTHORITY_MODE", session, makeContext())).rejects.toThrow(/modules not registered \(.*projectFactory/);
         expect(writeContractAsync).not.toHaveBeenCalled();
       });
 

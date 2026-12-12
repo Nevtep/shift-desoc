@@ -114,5 +114,6 @@ export default createConfig({
     HousingManager: makeFactoryContract("HousingManager.json"),
     CommerceDisputes: makeFactoryContract("CommerceDisputes.json"),
     ProjectFactory: makeFactoryContract("ProjectFactory.json"),
+    MembershipInvites: makeFactoryContract("MembershipInvites.json"),
   },
 });

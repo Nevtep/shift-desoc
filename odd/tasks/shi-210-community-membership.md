@@ -12,8 +12,10 @@ Branch feat/SHI-210/community-membership. Runner: forge test. Delivery: ask-on-r
 ## Tasks
 - T1 (S1-S3) CredentialManager views, revocation coherence, grantCredential + tests. Route inline. Done.
 - T2 (S4) MembershipInvites + tests. Route inline. Done.
-- T3 (S6) Role selectors + docs EN/ES. Done. Wizard course/admission wiring: deferred to SHI-211.
+- T3 (S6) Role selectors + docs EN/ES. Done.
+- T4 (S6) Bootstrap: `BootstrapCoordinator.bootstrapMembership` (course, invites approver role, founder admission), `CoordinationLayerFactory` deploys MembershipInvites, `CommunityRegistry.setExtensionModule` announces it through `ModuleAddressUpdated`, wizard sends 2 extra planned txs, indexer registers the `MembershipInvites` contract. Done.
 
 ## Log
 - L1 2026-12-12 Source: Linear SHI-210; membership design agreed with the owner: credential SBT only, no voting power, join by request or invitation.
 - L2 Foundry full suite 556 passed. Risk: item 2/3 (new approver role, ABI consumed by others).
+- L3 Discovery decision: the CommunityRegistry struct is unchanged; `extensionModules[communityId][key]` + `setExtensionModule` (community admin) emit the existing ModuleAddressUpdated event the indexer already uses as factory. Indexer key MEMBERSHIP_INVITES. Course verifier = founder. Coordinator borrows the approver role during the call and revokes it. Risk: item 2/3 (roles, registry ABI, factory ABI). forge 561+ passing, web 486 passing.
