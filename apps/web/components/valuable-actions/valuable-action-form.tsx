@@ -232,7 +232,7 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
             className="input"
             value={referenceLinks}
             onChange={(e) => setReferenceLinks(e.target.value)}
-            placeholder={"https://docs.shift.dev/protocol/evidence\nhttps://community.xyz/rules"}
+            placeholder={"https://example.org/evidence\nhttps://example.org/community-rules"}
           />
         </label>
       </section>
