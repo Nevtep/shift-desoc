@@ -133,6 +133,8 @@ Juror selection seed uses `block.timestamp`, `block.prevrandao`, and `engagement
 
 **Mitigation**: Use a commit-reveal scheme or VRF (Chainlink VRF / RANDAO) for jury selection randomness.
 
+**Status (SHI-190, fixed)**: `Engagements.submit` now commits to a future block (`jurySeedBlock`); the jury is drawn by a permissionless `selectJurors(engagementId)` seeded with that block's hash, and `VerifierManager` no longer mixes current-block data. Residual trust: the L2 sequencer.
+
 ---
 
 ### M-2. `Engagements._countActiveEngagements` is O(n) and grows unbounded
