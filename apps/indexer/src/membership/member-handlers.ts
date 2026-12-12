@@ -1,10 +1,11 @@
 import { and, desc, eq, max } from "@ponder/core";
 import { ponder } from "@/generated";
 
-import { communityMembers, credentialCourses, credentials, membershipInvites } from "../../ponder.schema";
+import { communityMembers, credentialApplications, credentialCourses, credentials, membershipInvites } from "../../ponder.schema";
 import {
   projectCourseActivation,
   projectCourseDefined,
+  projectCredentialApplied,
   projectCredentialIssued,
   projectCredentialRevoked,
 } from "../credentials/projection";
@@ -55,9 +56,16 @@ const applyMember = async (context: any, event: any, communityId: number, accoun
 };
 
 ponder.on("CredentialManager:CredentialApplied", async ({ event, context }) => {
-  if (!isMemberCourse(String(event.args.courseId))) return;
   const resolved = await resolveOrAlert(context, event, "CredentialManager");
   if (!resolved) return;
+  await projectCredentialApplied(context.db, {
+    communityId: resolved.communityId,
+    appId: BigInt(event.args.appId),
+    applicant: String(event.args.applicant),
+    courseId: String(event.args.courseId),
+    ...credentialMeta(event),
+  });
+  if (!isMemberCourse(String(event.args.courseId))) return;
   const account = String(event.args.applicant);
   await applyMember(context, event, resolved.communityId, account, () => ({
     kind: "applied", communityId: resolved.communityId, account, appId: BigInt(event.args.appId), ...meta(event),
@@ -240,6 +248,27 @@ ponder.get("/communities/:communityId/credentials", async (c) => {
     .from(credentials)
     .where(and(...conditions))
     .orderBy(desc(credentials.updatedAtBlock))
+    .limit(limit)
+    .offset(offset);
+  return c.json(serialize({ communityId, items: rows, nextOffset: offset + rows.length }));
+});
+
+ponder.get("/communities/:communityId/credential-applications", async (c) => {
+  const communityId = parseCommunityId(c.req.param("communityId"));
+  if (!communityId) return c.json({ error: "invalid community id" }, 400);
+  const applicant = c.req.query("applicant")?.toLowerCase();
+  const status = c.req.query("status");
+  if (applicant && !/^0x[0-9a-f]{40}$/.test(applicant)) return c.json({ error: "invalid applicant" }, 400);
+  if (status && !["pending", "approved"].includes(status)) return c.json({ error: "invalid status" }, 400);
+  const { limit, offset } = parsePage(c.req.query("limit"), c.req.query("offset"));
+  const conditions = [eq(credentialApplications.communityId, communityId)];
+  if (applicant) conditions.push(eq(credentialApplications.applicant, applicant));
+  if (status) conditions.push(eq(credentialApplications.status, status));
+  const rows = await c.db
+    .select()
+    .from(credentialApplications)
+    .where(and(...conditions))
+    .orderBy(desc(credentialApplications.appId))
     .limit(limit)
     .offset(offset);
   return c.json(serialize({ communityId, items: rows, nextOffset: offset + rows.length }));
