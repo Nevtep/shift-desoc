@@ -3,7 +3,8 @@
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useChainId, useSwitchChain } from "wagmi";
-import type { CommunityDeploymentConfig } from "../../lib/deploy/config";
+import { validateFounderSetup, type CommunityDeploymentConfig } from "../../lib/deploy/config";
+import { parseFounderWallets } from "../../lib/deploy/initialization";
 import type { PreflightAssessment } from "../../lib/deploy/types";
 import { getStableTokenOptions } from "../../lib/deploy/stable-tokens";
 import { getI18n } from "../../lib/i18n";
@@ -89,6 +90,7 @@ export function DeployConfigSteps({
     { key: "description", title: t.stepDescriptionTitle, description: t.stepDescriptionDesc },
     { key: "currency", title: t.stepCurrencyTitle, description: t.stepCurrencyDesc },
     { key: "authority", title: t.stepAuthorityTitle, description: t.stepAuthorityDesc },
+    { key: "founders", title: t.stepFoundersTitle, description: t.stepFoundersDesc },
     { key: "ready", title: t.stepReadyTitle, description: t.stepReadyDesc }
   ] as const;
   const [stepIndex, setStepIndex] = useState(0);
@@ -126,11 +128,13 @@ export function DeployConfigSteps({
     }
   }, [runPreflight]);
 
+  const founderErrors = validateFounderSetup(value);
   const canGoNext = (() => {
     if (stepIndex === 0) return value.communityName.trim().length > 0;
     if (stepIndex === 1) return value.communityDescription.trim().length > 0;
     if (stepIndex === 2) return value.treasuryStableToken.trim().length > 0;
     if (stepIndex === 3) return Boolean(value.authorityMode);
+    if (stepIndex === 4) return founderErrors.length === 0;
     return false;
   })();
   const preflightPassed = !preflight || preflight.blockingReasons.length === 0;
@@ -274,6 +278,45 @@ export function DeployConfigSteps({
           </div>
         )}
 
+        {currentStep.key === "founders" && (
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground">{t.foundersHelp}</p>
+            <label className="block space-y-2">
+              <span className="text-sm font-medium">{t.labelFounderWallets}</span>
+              <textarea
+                id="founder-wallets"
+                className="min-h-20 w-full rounded-xl border border-border bg-background px-4 py-3 font-mono text-xs focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
+                value={value.founderWalletsCsv ?? ""}
+                onChange={(e) => updateField(value, onChange, "founderWalletsCsv", e.target.value)}
+                placeholder={t.placeholderFounderWallets}
+                aria-label={t.labelFounderWallets}
+              />
+            </label>
+            <label className="block space-y-2">
+              <span className="text-sm font-medium">{t.labelInitialAmount}</span>
+              <input
+                id="initial-token-amount"
+                type="text"
+                inputMode="numeric"
+                className="w-full rounded-xl border border-border bg-background px-4 py-3 focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
+                value={value.initialTokenAmount ?? ""}
+                onChange={(e) => updateField(value, onChange, "initialTokenAmount", e.target.value)}
+                placeholder="100"
+                aria-label={t.labelInitialAmount}
+              />
+            </label>
+            {founderErrors.length > 0 ? (
+              <p className="text-xs text-destructive">
+                {value.authorityMode === "governance_managed" &&
+                !(value.founderWalletsCsv ?? "").trim() &&
+                !(value.initialTokenAmount ?? "").trim()
+                  ? t.foundersRequiredGovernance
+                  : t.foundersInvalid}
+              </p>
+            ) : null}
+          </div>
+        )}
+
         {currentStep.key === "ready" && (
           <div className="space-y-4 rounded-xl border border-border bg-muted/20 p-4">
             <p className="text-sm">
@@ -284,6 +327,13 @@ export function DeployConfigSteps({
                   ? t.authorityGovernanceManaged
                   : "—"}
             </p>
+            {(value.initialTokenAmount ?? "").trim() ? (
+              <p className="text-sm">
+                {t.foundersSummary
+                  .replace("{count}", String(parseFounderWallets(value.founderWalletsCsv).addresses.length))
+                  .replace("{amount}", (value.initialTokenAmount ?? "").trim())}
+              </p>
+            ) : null}
             {!preflight && !isRefreshing ? (
               <p className="text-sm text-muted-foreground">{t.checking}</p>
             ) : (

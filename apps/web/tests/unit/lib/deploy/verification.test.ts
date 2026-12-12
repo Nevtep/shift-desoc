@@ -83,7 +83,8 @@ describe("verification parity", () => {
         vaSbtManagerRegistry: true
       },
       marketplaceActive: true,
-      revenueTreasurySet: true
+      revenueTreasurySet: true,
+      membershipTokenSupply: 10n ** 18n
     };
     const pick = (checks: ReturnType<typeof evaluateVerificationSnapshot>) =>
       Object.fromEntries(checks.filter((c) => c.key.startsWith("AUTHORITY_")).map((c) => [c.key, c]));
@@ -165,6 +166,32 @@ describe("verification parity", () => {
       expect(a.AUTHORITY_DEPLOYER_ADMIN.passed).toBe(false);
       expect(a.AUTHORITY_DEPLOYER_ADMIN.failureReason).toMatch(/deployer/i);
       expect(allVerificationChecksPassed(checks)).toBe(false);
+    });
+
+    it("SHI-231: governance_managed requires governance power to exist (MembershipToken totalSupply > 0)", () => {
+      const authority = { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: governorReady };
+      const pickPower = (supply: bigint | undefined) =>
+        evaluateVerificationSnapshot({ ...base, authority, membershipTokenSupply: supply }, "governance_managed");
+
+      const minted = pickPower(10n ** 20n);
+      expect(minted.find((c) => c.key === "FOUNDER_VOTING_POWER")?.passed).toBe(true);
+      expect(allVerificationChecksPassed(minted)).toBe(true);
+
+      for (const supply of [0n, undefined]) {
+        const checks = pickPower(supply);
+        const check = checks.find((c) => c.key === "FOUNDER_VOTING_POWER");
+        expect(check?.passed).toBe(false);
+        expect(check?.failureReason).toMatch(/total supply|could not be read/i);
+        expect(allVerificationChecksPassed(checks)).toBe(false);
+      }
+    });
+
+    it("SHI-231: admin_managed does not require founder voting power", () => {
+      const checks = evaluateVerificationSnapshot(
+        { ...base, authority: { deployer: true, timelock: false, bootstrapCoordinator: false }, membershipTokenSupply: 0n },
+        "admin_managed"
+      );
+      expect(checks.some((c) => c.key === "FOUNDER_VOTING_POWER")).toBe(false);
     });
 
     it("a lingering bootstrap coordinator ADMIN fails either mode", () => {

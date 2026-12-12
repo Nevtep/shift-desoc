@@ -98,7 +98,8 @@ export async function mockReadVerificationSnapshot(
       vaSbtManagerRegistry: true
     },
     marketplaceActive: true,
-    revenueTreasurySet: true
+    revenueTreasurySet: true,
+    membershipTokenSupply: 10n ** 18n
   };
 }
 

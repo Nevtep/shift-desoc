@@ -139,6 +139,11 @@ function batchMint(
 - **Recompensas Masivas**: Contrato Engagements acuña tokens para múltiples compromisos aprobados
 - **Optimización de Gas**: Costos de transacción reducidos para múltiples destinatarios
 
+
+### Bootstrap de fundadores en el wizard de despliegue (SHI-231)
+
+El wizard de despliegue del Manager tiene un paso **Fundadores y tokens iniciales**. Recoge las wallets fundadoras y una cantidad inicial (tokens enteros). La wallet de despliegue siempre recibe la misma cantidad. `BootstrapCoordinator.bootstrapInitialization` las acuña en un solo `batchMint` mientras el coordinador aun tiene `ADMIN_ROLE` (con un rol minter temporal que se restaura enseguida), por lo que la acuñacion ocurre siempre antes del traspaso de autoridad. Quien recibe tokens por primera vez se auto-delega en `_update`, asi que no hace falta una transaccion `delegate` aparte y los votos cuentan de inmediato para el snapshot del governor. Ver la [guia de fundadores del wizard](../guides/Deploy-Wizard-Founders.md).
+
 ## 🛡️ Características de Seguridad
 
 ### Control de Acceso Estricto
