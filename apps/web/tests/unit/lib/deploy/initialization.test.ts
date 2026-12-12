@@ -4,6 +4,7 @@ import { createDefaultDeploymentConfig, validateDeploymentConfig } from "../../.
 import {
   STARTER_VALUABLE_ACTION,
   buildInitializationPlan,
+  parseInitialTokenAmount,
   hasInitialization,
 } from "../../../../lib/deploy/initialization";
 
@@ -131,6 +132,19 @@ describe("SHI-231 founders and initial token amount", () => {
     const many = Array.from({ length: 51 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, "0")}`).join(",");
     expect(validateDeploymentConfig(config({ founderWalletsCsv: many, initialTokenAmount: "1" })).errors).toContain(
       "At most 50 founder wallets are allowed.",
+    );
+  });
+
+  it("rejects the zero address as a founder and amounts too large to mint", () => {
+    const zero = "0x0000000000000000000000000000000000000000";
+    expect(validateDeploymentConfig(config({ founderWalletsCsv: zero, initialTokenAmount: "1" })).errors).toContain(
+      "Founder wallets must be comma-separated 0x addresses.",
+    );
+    expect(parseInitialTokenAmount("1".repeat(30))).toBeNull();
+    expect(parseInitialTokenAmount("1000000")).toBe(1_000_000n * 10n ** 18n);
+    // MembershipToken MAX_SUPPLY is 100M tokens: the whole batch (deployer + founders) must fit.
+    expect(validateDeploymentConfig(config({ founderWalletsCsv: `${B},${C}`, initialTokenAmount: "40000000" })).errors).toContain(
+      "Founders plus the deployer would exceed the 100,000,000 token supply cap.",
     );
   });
 });

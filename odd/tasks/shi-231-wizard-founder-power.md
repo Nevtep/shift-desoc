@@ -21,12 +21,12 @@ Mirror: Engram project `shift-desoc`, topic `odd/shi-231-wizard-founder-power/ta
 
 ## Tasks
 
-- T1 (S1, S2, S5): config fields, validation, plan merge, `hasInitialization`. Inline. Commit: pending
-- T2 (S3, S5): executor feeds deployer + founders into `bootstrapInitialization`; planned-tx test. Inline. Commit: pending
-- T3 (S2, S7): founders wizard step + EN/ES i18n. Inline. Commit: pending
-- T4 (S6): verification check + access-inspection test. Inline. Commit: pending
-- T5 (S4, S7): docs EN/ES. Inline. Commit: pending
-- T6: independent verification pass (high risk: authority/role wiring), fixes, PR. Pending
+- [x] T1 (S1, S2, S5): config fields, validation, plan merge, `hasInitialization`. Inline. Done (see git log)
+- [x] T2 (S3, S5): executor feeds deployer + founders into `bootstrapInitialization`; planned-tx test. Inline. Done (see git log)
+- [x] T3 (S2, S7): founders wizard step + EN/ES i18n. Inline. Done (see git log)
+- [x] T4 (S6): verification check + access-inspection test. Inline. Done (see git log)
+- [x] T5 (S4, S7): docs EN/ES. Inline. Done (see git log)
+- [x] T6: independent verification pass done; fixes: zero-address founder, amount cap vs MAX_SUPPLY (100M), visible message when a legacy saved session lacks founders. PR pending
 
 ## Checks
 
@@ -40,3 +40,5 @@ None.
 
 - L1 (2026-12-12) user request: "Implement Linear SHI-231 'Wizard: founder wallets and a mandatory initial governance token amount at community deploy' ... the deployer wallet always receives the same initial amount too. The deploy sequence must mint the MembershipToken founder power (prefer a single `batchMint`) BEFORE the authority handoff ... handle delegation if the governor snapshot needs it."
 - L2 Finding: SHI-203 already ships `bootstrapInitialization` (single batchMint, temp role, auto-delegation in `_update`), so this is a web-only change reusing that path.
+
+- L3 Independent review (read-only subagent): no findings on the authority/handoff path; 3 real findings fixed (zero-address founder, supply-cap validation, silent resume block for legacy sessions).

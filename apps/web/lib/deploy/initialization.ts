@@ -4,6 +4,8 @@ import type { CommunityDeploymentConfig } from "./config";
 
 const ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
 const TOKEN_UNIT = 10n ** 18n;
+/** MembershipTokenERC20Votes.MAX_SUPPLY, in whole tokens. */
+export const MAX_MEMBERSHIP_SUPPLY_TOKENS = 100_000_000n;
 
 /**
  * Recommended first valuable action (SHI-203): a one-shot contribution a member can submit and a verifier
@@ -72,9 +74,9 @@ export function parseInitialMembers(csv: string | undefined): ParsedMembers {
 /** SHI-231: required initial amount, in whole tokens. Returns null when missing, zero or not a whole number. */
 export function parseInitialTokenAmount(text: string | undefined): bigint | null {
   const trimmed = (text ?? "").trim();
-  if (!/^\d+$/.test(trimmed)) return null;
+  if (!/^\d{1,9}$/.test(trimmed)) return null;
   const amount = BigInt(trimmed);
-  return amount > 0n ? amount * TOKEN_UNIT : null;
+  return amount > 0n && amount <= MAX_MEMBERSHIP_SUPPLY_TOKENS ? amount * TOKEN_UNIT : null;
 }
 
 /** SHI-231: founder wallets (comma/newline separated 0x addresses), deduplicated case-insensitively. */
@@ -83,7 +85,7 @@ export function parseFounderWallets(csv: string | undefined): { addresses: Addre
   const errors: string[] = [];
   const seen = new Set<string>();
   for (const raw of splitList(csv)) {
-    if (!ADDRESS_REGEX.test(raw)) {
+    if (!ADDRESS_REGEX.test(raw) || /^0x0{40}$/i.test(raw)) {
       errors.push(raw);
       continue;
     }

@@ -1,6 +1,6 @@
 import type { Address } from "viem";
 
-import { parseFounderWallets, parseInitialMembers, parseInitialTokenAmount, parseInitialVerifiers } from "./initialization";
+import { MAX_MEMBERSHIP_SUPPLY_TOKENS, parseFounderWallets, parseInitialMembers, parseInitialTokenAmount, parseInitialVerifiers } from "./initialization";
 import { AUTHORITY_MODES, type AuthorityMode } from "./types";
 
 export type CommunityDeploymentConfig = {
@@ -67,6 +67,10 @@ export function validateFounderSetup(config: CommunityDeploymentConfig): string[
   }
   if (founders.addresses.length > MAX_FOUNDERS) {
     errors.push(`At most ${MAX_FOUNDERS} founder wallets are allowed.`);
+  }
+  const perWallet = parseInitialTokenAmount(config.initialTokenAmount);
+  if (perWallet !== null && (BigInt(founders.addresses.length) + 1n) * (perWallet / 10n ** 18n) > MAX_MEMBERSHIP_SUPPLY_TOKENS) {
+    errors.push("Founders plus the deployer would exceed the 100,000,000 token supply cap.");
   }
   if (!hasAmount && (governanceManaged || founders.addresses.length > 0 || (config.initialTokenAmount ?? "").trim())) {
     errors.push("Initial token amount must be a whole number greater than zero.");
