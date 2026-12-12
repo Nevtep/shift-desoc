@@ -217,6 +217,15 @@ function revokeCredential(uint256 tokenId, bytes32 courseId, bytes calldata reas
 }
 ```
 
+## 👥 Community Membership
+
+Membership in a community is holding an **active Community Member credential** (course id `community-member`, `CredentialManager.MEMBER_COURSE`). It carries no voting power: governance power is still earned through verified work.
+
+- `isMember(address)` / `memberTokenId(address)`: on-chain membership check for apps. Revoking the credential makes `isMember` false and lets the wallet apply again.
+- `grantCredential(courseId, applicant)` (approver role): issues a credential without a prior application, resolving any pending one. Used by invitations and bootstrap admission.
+- **Join by request**: the wallet calls `applyForCredential("community-member")` and a moderator calls `approveApplication`.
+- **Join by invitation**: `MembershipInvites.invite(wallet)` by a member, then `accept()` by the invitee. Invites expire (`MEMBER_INVITE_TTL`, default 7 days), each member has a pending-invite limit (`MEMBER_MAX_PENDING_INVITES`, default 5), both read from ParamController, and an invite dies if the inviter loses membership.
+
 ## 🛡️ Security Features
 
 ### Access Control
