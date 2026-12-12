@@ -225,8 +225,38 @@ function sortUnique(values: string[]): string[] {
   return [...new Set(values)].sort((a, b) => a.localeCompare(b));
 }
 
+/**
+ * Setters the Timelock may call on shared policy contracts even though the deploy wiring never assigns them
+ * to ADMIN_ROLE (ParamController authorizes the community timelock through `onlyAuthorized`, SHI-102).
+ * Only validated group setters are listed; the raw key/value setters would bypass their invariants.
+ */
+const SUPPLEMENTAL_TIMELOCK_SIGNATURES: Record<string, { contractName: string; signatures: string[] }> = {
+  paramController: {
+    contractName: "ParamController",
+    signatures: [
+      "setCohortParams(uint256,uint256,uint8)",
+      "setEligibilityParams(uint256,uint256,uint256,uint256)",
+      "setGovernanceParams(uint256,uint256,uint256,uint256)",
+      "setRevenuePolicy(uint256,uint16,uint16,uint8,uint16)",
+      "setVerifierParams(uint256,uint256,uint256,uint256,bool,uint256,uint256)"
+    ]
+  }
+};
+
+function withSupplementalSignatures(
+  contracts: Array<{ contractName: string; targetKey: string; signatures: string[] }>
+): Array<{ contractName: string; targetKey: string; signatures: string[] }> {
+  const merged = contracts.map((contract) => ({ ...contract, signatures: [...contract.signatures] }));
+  for (const [targetKey, extra] of Object.entries(SUPPLEMENTAL_TIMELOCK_SIGNATURES)) {
+    const existing = merged.find((contract) => contract.targetKey === targetKey);
+    if (existing) existing.signatures.push(...extra.signatures);
+    else merged.push({ contractName: extra.contractName, targetKey, signatures: [...extra.signatures] });
+  }
+  return merged;
+}
+
 function buildProfileFromSurface(contracts: Array<{ contractName: string; targetKey: string; signatures: string[] }>): TimelockAllowlistProfile {
-  const targets = contracts
+  const targets = withSupplementalSignatures(contracts)
     .map((contract) => ({
       targetId: contract.targetKey,
       contractName: contract.contractName,
