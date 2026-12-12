@@ -52,6 +52,27 @@ export function createDefaultDeploymentConfig(connectedAddress?: `0x${string}`):
   };
 }
 
+/** SHI-231 founder rules, shared by the full validation and the wizard founders step. */
+export function validateFounderSetup(config: CommunityDeploymentConfig): string[] {
+  const errors: string[] = [];
+  const founders = parseFounderWallets(config.founderWalletsCsv);
+  const hasAmount = parseInitialTokenAmount(config.initialTokenAmount) !== null;
+  const governanceManaged = config.authorityMode === "governance_managed";
+  if (founders.errors.length > 0) {
+    errors.push("Founder wallets must be comma-separated 0x addresses.");
+  }
+  if (founders.addresses.length > MAX_FOUNDERS) {
+    errors.push(`At most ${MAX_FOUNDERS} founder wallets are allowed.`);
+  }
+  if (!hasAmount && (governanceManaged || founders.addresses.length > 0 || (config.initialTokenAmount ?? "").trim())) {
+    errors.push("Initial token amount must be a whole number greater than zero.");
+  }
+  if (governanceManaged && founders.addresses.length === 0 && founders.errors.length === 0) {
+    errors.push("At least one founder wallet is required.");
+  }
+  return errors;
+}
+
 export function validateDeploymentConfig(config: CommunityDeploymentConfig): DeploymentConfigValidation {
   const errors: string[] = [];
 
@@ -86,21 +107,7 @@ export function validateDeploymentConfig(config: CommunityDeploymentConfig): Dep
     }
   }
 
-  const founders = parseFounderWallets(config.founderWalletsCsv);
-  const hasAmount = parseInitialTokenAmount(config.initialTokenAmount) !== null;
-  const governanceManaged = config.authorityMode === "governance_managed";
-  if (founders.errors.length > 0) {
-    errors.push("Founder wallets must be comma-separated 0x addresses.");
-  }
-  if (founders.addresses.length > MAX_FOUNDERS) {
-    errors.push(`At most ${MAX_FOUNDERS} founder wallets are allowed.`);
-  }
-  if (!hasAmount && (governanceManaged || founders.addresses.length > 0 || (config.initialTokenAmount ?? "").trim())) {
-    errors.push("Initial token amount must be a whole number greater than zero.");
-  }
-  if (governanceManaged && founders.addresses.length === 0 && founders.errors.length === 0) {
-    errors.push("At least one founder wallet is required.");
-  }
+  errors.push(...validateFounderSetup(config));
 
   const members = parseInitialMembers(config.initialMembersCsv);
   const verifiers = parseInitialVerifiers(config.initialVerifiersCsv);
