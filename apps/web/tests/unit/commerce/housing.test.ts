@@ -34,3 +34,17 @@ describe("housing helpers", () => {
     expect(reservationActions({ status: "checked_in", isGuest: false, now: 100, checkIn: 50 })).toEqual([]);
   });
 });
+
+import { refundPreview } from "../../../lib/commerce/housing";
+
+describe("housing refund preview", () => {
+  it("applies the refund bps to the reservation total", () => {
+    expect(refundPreview(1000n, 10_000n)).toEqual({ refund: 1000n, retained: 0n });
+    expect(refundPreview(1000n, 5_000n)).toEqual({ refund: 500n, retained: 500n });
+    expect(refundPreview(1000n, 0n)).toEqual({ refund: 0n, retained: 1000n });
+  });
+
+  it("clamps bps above 100%", () => {
+    expect(refundPreview(1000n, 20_000n)).toEqual({ refund: 1000n, retained: 0n });
+  });
+});
