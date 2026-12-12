@@ -125,6 +125,49 @@ export function buildVerifierCall(action: VerifierAdminAction): VerifierElection
   }
 }
 
+const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+
+/**
+ * Human-readable proposal text for a VerifierElection call: a one-line headline, the diff for
+ * full-set replacements, and the reason. Used as the governance proposal title and body.
+ */
+export function describeVerifierCall(call: VerifierElectionCall, diff?: VerifierDiff): string {
+  const reason = String(call.args[call.args.length - 1] ?? "");
+  const lines: string[] = [];
+  switch (call.functionName) {
+    case "setVerifierSet": {
+      const addresses = call.args[0] as string[];
+      lines.push(`Replace the whole verifier set with ${addresses.length} verifier(s).`);
+      lines.push("Anyone currently eligible who is not listed loses all voting power.");
+      if (diff) {
+        const list = (kind: VerifierDiffRow["kind"]) => diff.rows.filter((r) => r.kind === kind);
+        for (const [label, kind] of [["Added", "added"], ["Changed", "changed"], ["Removed", "removed"]] as const) {
+          const rows = list(kind);
+          if (rows.length) {
+            lines.push(`${label}: ${rows.map((r) => (kind === "changed" ? `${short(r.address)} (${r.oldPower} -> ${r.newPower})` : kind === "added" ? `${short(r.address)} (${r.newPower})` : short(r.address))).join(", ")}`);
+          }
+        }
+      }
+      break;
+    }
+    case "adjustVerifierPower": {
+      const [address, power] = call.args as [string, bigint];
+      lines.push(power === 0n ? `Revoke voting power of ${short(address)}.` : `Set voting power of ${short(address)} to ${power}.`);
+      break;
+    }
+    case "banVerifiers": {
+      const addresses = call.args[0] as string[];
+      lines.push(`Ban ${addresses.length} verifier${addresses.length === 1 ? "" : "s"}: ${addresses.map(short).join(", ")}.`);
+      break;
+    }
+    case "unbanVerifier":
+      lines.push(`Unban verifier ${short(call.args[0] as string)}.`);
+      break;
+  }
+  lines.push(`Reason: ${reason}`);
+  return lines.join("\n");
+}
+
 export function explainVerifierRevert(err: unknown): string {
   const short = (err as { shortMessage?: unknown } | null)?.shortMessage;
   const message = typeof short === "string" && short ? short : err instanceof Error ? err.message : String(err);
