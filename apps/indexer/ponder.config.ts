@@ -117,5 +117,7 @@ export default createConfig({
     CommunityToken: makeFactoryContract("CommunityToken.json"),
     MembershipInvites: makeFactoryContract("MembershipInvites.json"),
     ShiftAccessManager: makeFactoryContract("ShiftAccessManager.json"),
+    ParamController: makeFactoryContract("ParamController.json"),
+    MembershipTokenERC20Votes: makeFactoryContract("MembershipTokenERC20Votes.json"),
   },
 });
