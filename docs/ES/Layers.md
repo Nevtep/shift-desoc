@@ -105,7 +105,7 @@ Orquestador de gobernanza que soporta propuestas binarias y multi-opción.
 function propose(targets, values, calldatas, description) → proposalId
 
 // Propuesta multi-opción (innovación Shift)
-function proposeMultiChoice(targets, values, calldatas, description, numOptions) → proposalId
+function proposeMultiChoice(targets[][], values[][], calldatas[][], description) → proposalId  // un bundle de acciones por opción (2..10); solo se ejecuta el bundle ganador
 
 // Votación
 function castVote(proposalId, support)

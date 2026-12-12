@@ -145,7 +145,7 @@ Governance orchestrator supporting both binary and multi-choice proposals.
 function propose(targets, values, calldatas, description) → proposalId
 
 // Multi-choice proposal (Shift innovation)
-function proposeMultiChoice(targets, values, calldatas, description, numOptions) → proposalId
+function proposeMultiChoice(targets[][], values[][], calldatas[][], description) → proposalId  // one action bundle per option (2..10); only the winning bundle executes
 
 // Voting
 function castVote(proposalId, support)
