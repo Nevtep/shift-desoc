@@ -159,6 +159,21 @@ const dictionaries = {
       viewParameters: "Ver parámetros",
       editParameters: "Editar parámetros"
     },
+    verificationHub: {
+      title: "Verificación",
+      subtitle: "Acciones valiosas, engagements, verificadores, elecciones, credenciales y posiciones de esta comunidad.",
+      deployed: "Desplegado",
+      notDeployed: "No desplegado en esta comunidad",
+      open: "Abrir",
+      bodies: {
+        valuableActions: "Define qué trabajo cuenta como valioso y sus parámetros de verificación.",
+        engagements: "Envía y revisa engagements ligados a acciones valiosas.",
+        verifiers: "Consulta el panel de verificadores, su poder y su estado.",
+        elections: "Participa en las elecciones que designan a los verificadores.",
+        credentials: "Credenciales emitidas por verificación de trabajo.",
+        positions: "Posiciones y su ciclo de vida dentro de la comunidad."
+      }
+    },
     communityNav: {
       ariaLabel: "Navegación de la comunidad",
       overview: "Resumen",
@@ -188,8 +203,10 @@ const dictionaries = {
         engagements: "Engagements",
         verifiers: "Verificadores",
         credentials: "Credenciales",
+        elections: "Elecciones",
         positions: "Posiciones",
         cohorts: "Cohortes",
+        investments: "Inversiones",
         revenue: "Ingresos",
         treasury: "Tesorería",
         token: "Token",
@@ -548,114 +565,19 @@ const dictionaries = {
     },
     marketplacePage: {
       metaTitle: "Marketplace | Shift DeSoc",
-      metaDescription:
-        "Revisa el alcance actual de marketplace y el estado no operable de ofertas y housing en Shift.",
+      metaDescription: "Elige una comunidad para abrir su marketplace de ofertas.",
       badge: "Economía colaborativa",
       title: "Marketplace en Shift",
-      subtitle:
-        "El marketplace organiza el alcance económico comunitario, pero las superficies operativas de Offers y Housing todavía no están habilitadas en Manager.",
-      card1Title: "Ofertas",
-      card1Body: "Servicios y productos publicados por comunidades y participantes.",
-      card2Title: "Housing",
-      card2Body: "Disponibilidad y reservas en flujos de convivencia y coordinación residencial.",
-      card3Title: "Evolución modular",
-      card3Body: "Nuevos verticales del marketplace se integran gradualmente en este hub.",
-      offersTitle: "Ofertas",
-      offersBody: "La ruta de ofertas todavía no es operable en Manager y permanece en estado próximamente.",
-      housingTitle: "Housing",
-      housingBody: "La ruta de housing todavía no es operable en Manager y permanece en estado próximamente.",
-      openSection: "Próximamente",
-      statusNotice:
-        "Marketplace sigue en estado no operable en Manager. Usa esta vista solo como referencia de alcance y estado actual.",
-      infoTitle: "Sobre esta vista",
-      infoIntro:
-        "Marketplace mantiene el contexto del dominio, pero las rutas operativas quedan bloqueadas hasta que existan read models y superficies reales en indexer + Manager.",
-      infoMoreSummary: "Alcance actual y próximos pasos",
-      infoLi1: "Offers y Housing siguen sin disponibilidad operativa en Manager hoy.",
-      infoLi2: "La capacidad on-chain existe, pero la cobertura real de indexer y Manager todavía es insuficiente.",
-      infoLi3: "No trates estas rutas como flujos vivos hasta que haya datos y acciones reales habilitadas.",
-      infoLi4: "Mantén validación cruzada con detalle on-chain cuando la operación sea crítica."
-    },
-    offersPage: {
-      metaTitle: "Ofertas | Shift DeSoc",
-      metaDescription:
-        "Revisa la ruta placeholder de ofertas y el estado actual de integración pendiente en Shift.",
-      badge: "Mercado de ofertas",
-      title: "Ofertas en Shift",
-      subtitle:
-        "Esta ruta todavía no es operable en Manager. El catálogo real depende de read models e integración que aún no están entregados.",
-      card1Title: "Catálogo comunitario",
-      card1Body: "Ofertas publicadas por comunidades y participantes bajo reglas modulares.",
-      card2Title: "Trazabilidad económica",
-      card2Body: "Cada oferta puede enlazar distribución, cohortes y tesorería según el módulo activo.",
-      card3Title: "Estado de integración",
-      card3Body: "La grilla final se habilita conforme maduran eventos y consultas del indexer.",
-      ctaCreate: "Crear oferta (próximamente)",
-      ctaBack: "Volver a marketplace",
-      statusNotice:
-        "Offers permanece en estado placeholder: no hay lectura operativa ni creación disponible en Manager todavía.",
-      infoTitle: "Sobre esta vista",
-      infoIntro:
-        "La vista existe para mantener el contrato de navegación, no para representar un flujo operable hoy.",
-      infoMoreSummary: "Alcance y validación",
-      infoLi1: "El contenido definitivo depende de eventos del módulo marketplace.",
-      infoLi2: "Puede haber desfase entre transacción y visibilidad en esta pantalla.",
-      infoLi3: "No uses esta vista como si ya existiera un flujo activo de ofertas.",
-      infoLi4: "Verifica operaciones críticas en explorador y contratos."
+      subtitle: "Las ofertas viven en cada comunidad. Elige una para ver sus ofertas y administrarlas.",
+      openAction: "Abrir marketplace"
     },
     housingPage: {
-      metaTitle: "Housing | Shift DeSoc",
-      metaDescription:
-        "Revisa el estado actual del hub de housing no operable y su alcance pendiente dentro de Shift.",
-      badge: "Coordinación residencial",
-      title: "Housing en Shift",
-      subtitle:
-        "Housing conserva el contexto residencial del protocolo, pero la experiencia operativa todavía no está habilitada en Manager.",
-      card1Title: "Disponibilidad",
-      card1Body: "Visualiza el estado general de espacios habilitados por comunidad.",
-      card2Title: "Reservas",
-      card2Body: "El histórico y estado de reservas permanecen bloqueados hasta que exista cobertura real en Manager.",
-      card3Title: "Integración modular",
-      card3Body: "El detalle crece con la evolución de marketplace e indexación de housing.",
-      ctaReservations: "Ver reservas (próximamente)",
-      ctaBack: "Volver a marketplace",
-      statusNotice:
-        "Housing sigue en estado no operable en Manager. La navegación se mantiene, pero la reserva y lectura real todavía no están listas.",
-      infoTitle: "Sobre esta vista",
-      infoIntro:
-        "Housing todavía no debe interpretarse como hub operativo; hoy funciona solo como señalización honesta del alcance pendiente.",
-      infoMoreSummary: "Cobertura y límites",
-      infoLi1: "Las reservas visibles dependen de indexación y permisos de cada comunidad.",
-      infoLi2: "Puede existir retraso breve entre escritura on-chain y lectura aquí.",
-      infoLi3: "No trates este hub como superficie viva mientras la integración siga pendiente.",
-      infoLi4: "Confirma datos críticos con fuentes on-chain."
-    },
-    housingReservationsPage: {
-      metaTitle: "Reservas Housing | Shift DeSoc",
-      metaDescription:
-        "Revisa la ruta placeholder de reservas de housing y su estado actual no operable en Shift.",
-      badge: "Reservas activas",
-      title: "Reservas de Housing",
-      subtitle:
-        "Esta ruta todavía no ofrece seguimiento operativo real en Manager; la lectura final depende de integración pendiente.",
-      card1Title: "Estado de reserva",
-      card1Body: "El seguimiento de reservas activas, confirmadas o cerradas permanece pendiente hasta que exista lectura real en Manager.",
-      card2Title: "Disponibilidad",
-      card2Body: "Cruza ocupación y capacidad para decisiones de coordinación residencial.",
-      card3Title: "Operación continua",
-      card3Body: "Esta vista se vuelve más rica conforme avanza la integración de eventos.",
-      ctaBackHousing: "Volver a housing",
-      ctaBackMarketplace: "Volver a marketplace",
-      statusNotice:
-        "Reservas de Housing permanece en estado placeholder: todavía no hay un panel operable de reservas en Manager.",
-      infoTitle: "Sobre esta vista",
-      infoIntro:
-        "La ruta existe como contenedor de navegación, pero todavía no representa una superficie operativa confiable.",
-      infoMoreSummary: "Sincronización y trazabilidad",
-      infoLi1: "La información final proviene de eventos y estados on-chain de housing.",
-      infoLi2: "Puede haber rezago temporal entre ejecución y aparición en listado.",
-      infoLi3: "No uses esta pantalla como si ya hubiera seguimiento activo de reservas.",
-      infoLi4: "Para auditoría, valida también en explorador de bloques."
+      metaTitle: "Vivienda | Shift DeSoc",
+      metaDescription: "Elige una comunidad para abrir su vivienda y reservas.",
+      badge: "Economía colaborativa",
+      title: "Vivienda en Shift",
+      subtitle: "La vivienda y sus reservas viven en cada comunidad. Elige una para ver su disponibilidad.",
+      openAction: "Abrir vivienda"
     },
     deployConfig: {
       stepNameTitle: "Nombre de la comunidad",
@@ -1065,6 +987,21 @@ const dictionaries = {
       viewParameters: "View parameters",
       editParameters: "Edit parameters"
     },
+    verificationHub: {
+      title: "Verification",
+      subtitle: "Valuable actions, engagements, verifiers, elections, credentials and positions for this community.",
+      deployed: "Deployed",
+      notDeployed: "Not deployed in this community",
+      open: "Open",
+      bodies: {
+        valuableActions: "Define which work counts as valuable and its verification parameters.",
+        engagements: "Submit and review engagements tied to valuable actions.",
+        verifiers: "Check the verifier panel, their power and their status.",
+        elections: "Take part in the elections that appoint verifiers.",
+        credentials: "Credentials issued from verified work.",
+        positions: "Positions and their lifecycle inside the community."
+      }
+    },
     communityNav: {
       ariaLabel: "Community navigation",
       overview: "Overview",
@@ -1094,8 +1031,10 @@ const dictionaries = {
         engagements: "Engagements",
         verifiers: "Verifiers",
         credentials: "Credentials",
+        elections: "Elections",
         positions: "Positions",
         cohorts: "Cohorts",
+        investments: "Investments",
         revenue: "Revenue",
         treasury: "Treasury",
         token: "Token",
@@ -1454,114 +1393,19 @@ const dictionaries = {
     },
     marketplacePage: {
       metaTitle: "Marketplace | Shift DeSoc",
-      metaDescription:
-        "Review the current marketplace scope and the non-operable offers and housing state in Shift.",
+      metaDescription: "Pick a community to open its offers marketplace.",
       badge: "Collaborative economy",
       title: "Marketplace on Shift",
-      subtitle:
-        "Marketplace preserves the economic domain context, but the Offers and Housing operator surfaces are not yet enabled in Manager.",
-      card1Title: "Offers",
-      card1Body: "Services and products published by communities and participants.",
-      card2Title: "Housing",
-      card2Body: "Availability and reservations for community housing coordination flows.",
-      card3Title: "Modular evolution",
-      card3Body: "New marketplace verticals will integrate progressively into this hub.",
-      offersTitle: "Offers",
-      offersBody: "The offers route is not yet operable in Manager and remains in coming-soon state.",
-      housingTitle: "Housing",
-      housingBody: "The housing route is not yet operable in Manager and remains in coming-soon state.",
-      openSection: "Coming soon",
-      statusNotice:
-        "Marketplace remains non-operable in Manager. Use this page only as a truthful scope and status reference.",
-      infoTitle: "About this view",
-      infoIntro:
-        "Marketplace keeps the domain context visible, but operator routes stay gated until real read models and Manager surfaces exist.",
-      infoMoreSummary: "Current scope and next steps",
-      infoLi1: "Offers and Housing are still unavailable as live Manager operator routes today.",
-      infoLi2: "On-chain capability exists, but current indexer and Manager coverage is still insufficient.",
-      infoLi3: "Do not treat these routes as live workflows until real data and actions are enabled.",
-      infoLi4: "Keep cross-checking on-chain details for critical operations."
-    },
-    offersPage: {
-      metaTitle: "Offers | Shift DeSoc",
-      metaDescription:
-        "Review the placeholder offers route and its current pending integration state in Shift.",
-      badge: "Offers marketplace",
-      title: "Offers on Shift",
-      subtitle:
-        "This route is not yet operable in Manager. The real catalog depends on read models and integration that have not shipped yet.",
-      card1Title: "Community catalog",
-      card1Body: "Offers published by communities and participants under modular rules.",
-      card2Title: "Economic traceability",
-      card2Body: "Each offer can connect distributions, cohorts, and treasury routing.",
-      card3Title: "Integration status",
-      card3Body: "The final grid unlocks progressively as indexer coverage matures.",
-      ctaCreate: "Create offer (coming soon)",
-      ctaBack: "Back to marketplace",
-      statusNotice:
-        "Offers remains a placeholder route: there is no operable read surface or creation flow in Manager yet.",
-      infoTitle: "About this view",
-      infoIntro:
-        "This route exists to preserve navigation contract, not to represent a live workflow today.",
-      infoMoreSummary: "Scope and validation",
-      infoLi1: "Final content depends on events emitted by marketplace modules.",
-      infoLi2: "There can be lag between transaction confirmation and visibility here.",
-      infoLi3: "Do not use this view as if an active offers workflow already exists.",
-      infoLi4: "Validate critical operations against explorer and contracts."
+      subtitle: "Offers live inside each community. Pick one to browse and manage its offers.",
+      openAction: "Open marketplace"
     },
     housingPage: {
       metaTitle: "Housing | Shift DeSoc",
-      metaDescription:
-        "Review the current non-operable housing hub and its pending scope in Shift.",
-      badge: "Residential coordination",
+      metaDescription: "Pick a community to open its housing and reservations.",
+      badge: "Collaborative economy",
       title: "Housing on Shift",
-      subtitle:
-        "Housing keeps the residential protocol context visible, but the operational experience is not enabled in Manager yet.",
-      card1Title: "Availability",
-      card1Body: "See high-level status of spaces enabled by each community.",
-      card2Title: "Reservations",
-      card2Body: "Reservation history and operational state remain unavailable until real Manager coverage exists.",
-      card3Title: "Modular integration",
-      card3Body: "Detail expands as marketplace and housing indexing mature.",
-      ctaReservations: "View reservations (coming soon)",
-      ctaBack: "Back to marketplace",
-      statusNotice:
-        "Housing remains non-operable in Manager. Navigation stays visible, but real reservation and read flows are not ready yet.",
-      infoTitle: "About this view",
-      infoIntro:
-        "Housing should not be interpreted as an operational hub yet; today it only signals honest pending scope.",
-      infoMoreSummary: "Coverage and limits",
-      infoLi1: "Visible reservations depend on indexer sync and community enablement.",
-      infoLi2: "Slight lag may occur between on-chain writes and updates here.",
-      infoLi3: "Do not treat this hub as a live surface while integration is still pending.",
-      infoLi4: "Verify critical data against on-chain sources."
-    },
-    housingReservationsPage: {
-      metaTitle: "Housing Reservations | Shift DeSoc",
-      metaDescription:
-        "Review the placeholder housing reservations route and its current non-operable state in Shift.",
-      badge: "Active reservations",
-      title: "Housing Reservations",
-      subtitle:
-        "This route does not yet provide real reservation operations in Manager; final read support still depends on pending integration.",
-      card1Title: "Reservation status",
-      card1Body: "Active, confirmed, and closed reservation tracking remains unavailable until real Manager reads exist.",
-      card2Title: "Availability",
-      card2Body: "Combine occupancy and capacity signals for residential coordination.",
-      card3Title: "Continuous operations",
-      card3Body: "This view grows richer as housing event integration advances.",
-      ctaBackHousing: "Back to housing",
-      ctaBackMarketplace: "Back to marketplace",
-      statusNotice:
-        "Housing Reservations remains a placeholder route: there is no operable reservations panel in Manager yet.",
-      infoTitle: "About this view",
-      infoIntro:
-        "The route exists as a navigation container, but it does not yet represent a reliable live operating surface.",
-      infoMoreSummary: "Sync and traceability",
-      infoLi1: "Final values come from housing on-chain events and states.",
-      infoLi2: "Short lag may happen between execution and feed visibility.",
-      infoLi3: "Do not use this page as if active reservation tracking already exists.",
-      infoLi4: "For audits, validate in block explorer as well."
+      subtitle: "Housing and its reservations live inside each community. Pick one to see its availability.",
+      openAction: "Open housing"
     },
     deployConfig: {
       stepNameTitle: "Community name",
