@@ -1,9 +1,11 @@
-import { and, count, desc, eq, graphql, max } from "@ponder/core";
+import { and, count, desc, eq, graphql, max, or, sql } from "@ponder/core";
 import {
   engagements,
   engagementAppeals,
   engagementSbts,
   valuableActions,
+  verifiers,
+  verifierEvents,
   comments,
   communities,
   draftReviews,
@@ -12,6 +14,11 @@ import {
   emitterMappingActive,
   emitterMappingWindows,
   jurorAssignments,
+  verifierElections,
+  electionCandidates,
+  electionVotes,
+  jurorSelections,
+  fraudReports,
   proposalVotes,
   proposals,
   requests,
@@ -20,6 +27,7 @@ import {
 
 import { projectCommunityRegistered } from "./communities/projection";
 import { projectTokenIssued } from "./engagements/sbt-projection";
+import { parsePersonFilters } from "./engagements/person-filter";
 import { correlateEngagementSbts } from "./engagements/sbt-correlation";
 import {
   projectAppealResolved,
@@ -33,18 +41,38 @@ import {
   fetchChainHeadBlock,
   fetchIndexedBlock,
 } from "./engagements/readiness";
+import { buildSetUpdatesResponse } from "./verifiers/elections";
+import {
+  buildElectionsResponse,
+  projectCandidateApplied,
+  projectElectionCreated,
+  projectElectionFinalized,
+  projectElectionVoteCast,
+} from "./verifiers/election-lifecycle";
+import { serialize } from "./economy/api-utils";
+import { buildFraudReportsResponse, projectFraudReport, projectJurorSelection } from "./verifiers/fraud";
+import {
+  projectVerifierGranted,
+  projectVerifierPowerAdjusted,
+  projectVerifierRevoked,
+  projectVerifierSetUpdated,
+  projectVerifierUnbanned,
+  projectVerifiersBanned,
+} from "./verifiers/projection";
+import { buildRosterResponse } from "./verifiers/roster";
 import { keccak256, toBytes, type Address } from "viem";
 import { ponder } from "@/generated";
 import { contractModuleKeyAllowlists } from "./discovery/module-key-allowlists";
 import { applyModuleAddressUpdate } from "./discovery/mapping-windows";
 import { normalizeModuleKey } from "./discovery/module-keys";
 import { resolveCommunityFromEmitter } from "./discovery/resolve-community-from-emitter";
-import { writeUnmappedEmitterTelemetry } from "./discovery/unmapped-emitter-telemetry";
+import { getEventMeta, resolveOrAlert } from "./discovery/resolve-or-alert";
 import {
   reduceValuableActionLifecycle,
   toValuableActionProjectionId,
   type ValuableActionProjectionState,
 } from "./valuable-actions/projection";
+import { findRow } from "./store/find-row";
 
 // --- API ROUTES (Hono via Ponder) -------------------------------------------------
 
@@ -74,6 +102,16 @@ ponder.get("/communities", async (c) => {
     .offset(offset);
 
   return c.json({ items: rows, nextOffset: offset + rows.length });
+});
+
+// Single community (SHI-206): the Manager reads `creator` here instead of scanning CommunityRegistered logs.
+ponder.get("/communities/:communityId", async (c) => {
+  const id = Number(c.req.param("communityId"));
+  if (!Number.isInteger(id) || id <= 0) return c.json({ error: "invalid community id" }, 400);
+  const rows = await c.db.select().from(communities).where(eq(communities.id, id)).limit(1);
+  const row = rows[0];
+  if (!row) return c.json({ community: null }, 404);
+  return c.json({ community: row });
 });
 
 ponder.get("/requests", async (c) => {
@@ -210,10 +248,49 @@ ponder.get("/engagements", async (c) => {
   const { limit, offset } = parsePagination(c.req.query("limit"), c.req.query("offset"));
   const communityId = toNumberOrNull(c.req.query("communityId"));
 
+  // Additive person filters (SHI-192): participant, juror (+ pendingReview), status. Without them the response is unchanged.
+  const person = parsePersonFilters({
+    participant: c.req.query("participant"),
+    juror: c.req.query("juror"),
+    pendingReview: c.req.query("pendingReview"),
+    status: c.req.query("status"),
+  });
+  if (!person.ok) return c.json({ error: person.error }, 400);
+
+  let assigned: Array<{ communityId: number; engagementId: number }> | undefined;
+  if (person.juror) {
+    const assignments = await c.db
+      .select()
+      .from(jurorAssignments)
+      .where(
+        combineAnd([
+          sql`lower(${jurorAssignments.juror}) = ${person.juror}`,
+          communityId ? eq(jurorAssignments.communityId, communityId) : undefined,
+          person.pendingReview ? sql`${jurorAssignments.decision} is null` : undefined,
+        ])
+      );
+    assigned = assignments.map((a) => ({ communityId: a.communityId, engagementId: a.engagementId }));
+    if (assigned.length === 0) return c.json({ items: [], nextOffset: offset });
+  }
+
   const rows = await c.db
     .select()
     .from(engagements)
-    .where(combineAnd([communityId ? eq(engagements.communityId, communityId) : undefined]))
+    .where(
+      combineAnd([
+        communityId ? eq(engagements.communityId, communityId) : undefined,
+        person.participant ? sql`lower(${engagements.participant}) = ${person.participant}` : undefined,
+        person.status ? eq(engagements.status, person.status) : undefined,
+        person.pendingReview ? eq(engagements.status, "PENDING") : undefined,
+        assigned
+          ? or(
+              ...assigned.map((a) =>
+                and(eq(engagements.communityId, a.communityId), eq(engagements.engagementId, a.engagementId))
+              )
+            )
+          : undefined,
+      ])
+    )
     .orderBy(desc(engagements.submittedAt))
     .limit(limit)
     .offset(offset);
@@ -378,6 +455,115 @@ ponder.get("/communities/:communityId/engagements/readiness", async (c) => {
   return c.json(deriveEngagementReadiness({ indexedBlock, chainHeadBlock, latestActivityAt }));
 });
 
+ponder.get("/communities/:communityId/verifiers", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) {
+    return c.json({ error: "invalid community id" }, 400);
+  }
+  const rows = await c.db.select().from(verifiers).where(eq(verifiers.communityId, communityId));
+  return c.json(buildRosterResponse(communityId, rows));
+});
+
+ponder.get("/communities/:communityId/elections", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) return c.json({ error: "invalid community id" }, 400);
+  const [elections, candidates, votes] = await Promise.all([
+    c.db.select().from(verifierElections).where(eq(verifierElections.communityId, communityId)),
+    c.db.select().from(electionCandidates).where(eq(electionCandidates.communityId, communityId)),
+    c.db.select({ electionId: electionVotes.electionId }).from(electionVotes).where(eq(electionVotes.communityId, communityId)),
+  ]);
+  return c.json(serialize(buildElectionsResponse(communityId, elections, candidates, votes, BigInt(Math.floor(Date.now() / 1000)))));
+});
+
+ponder.get("/communities/:communityId/verifier-set-updates", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) return c.json({ error: "invalid community id" }, 400);
+  const rows = await c.db
+    .select()
+    .from(verifierEvents)
+    .where(and(eq(verifierEvents.communityId, communityId), eq(verifierEvents.kind, "SET_UPDATED")));
+  return c.json(serialize(buildSetUpdatesResponse(communityId, rows)));
+});
+
+ponder.get("/communities/:communityId/verifiers/readiness", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) {
+    return c.json({ error: "invalid community id" }, 400);
+  }
+
+  const network = process.env.PONDER_NETWORK === "base" ? "base" : "base_sepolia";
+  const rpcUrl =
+    network === "base"
+      ? (process.env.RPC_BASE ?? "https://mainnet.base.org")
+      : (process.env.RPC_BASE_SEPOLIA ?? "https://sepolia.base.org");
+
+  const [activity, indexedBlock, chainHeadBlock] = await Promise.all([
+    c.db
+      .select({ occurredAt: max(verifierEvents.occurredAt) })
+      .from(verifierEvents)
+      .where(eq(verifierEvents.communityId, communityId)),
+    fetchIndexedBlock(new URL("/status", c.req.url).toString(), network),
+    fetchChainHeadBlock(rpcUrl),
+  ]);
+
+  const latestActivityAt = activity[0]?.occurredAt instanceof Date ? activity[0].occurredAt : null;
+  return c.json(deriveEngagementReadiness({ indexedBlock, chainHeadBlock, latestActivityAt }));
+});
+
+ponder.get("/communities/:communityId/fraud-reports", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) return c.json({ error: "invalid community id" }, 400);
+  const engagementParam = c.req.query("engagementId");
+  const engagementId = engagementParam === undefined ? null : Number(engagementParam);
+  if (engagementId !== null && (!Number.isInteger(engagementId) || engagementId < 0)) return c.json({ error: "invalid engagement id" }, 400);
+  const conditions = [eq(fraudReports.communityId, communityId)];
+  if (engagementId !== null) conditions.push(eq(fraudReports.engagementId, engagementId));
+  const [reports, roster] = await Promise.all([
+    c.db.select().from(fraudReports).where(and(...conditions)),
+    c.db.select().from(verifiers).where(eq(verifiers.communityId, communityId)),
+  ]);
+  return c.json(serialize(buildFraudReportsResponse(communityId, reports, roster)));
+});
+
+ponder.get("/communities/:communityId/engagements/:engagementId/jury", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  const engagementId = Number(c.req.param("engagementId"));
+  if (!Number.isInteger(communityId) || communityId <= 0 || !Number.isInteger(engagementId) || engagementId < 0) {
+    return c.json({ error: "invalid identifiers" }, 400);
+  }
+  const [selection, jurors] = await Promise.all([
+    c.db.select().from(jurorSelections).where(eq(jurorSelections.id, `${communityId}:${engagementId}`)).limit(1),
+    c.db
+      .select()
+      .from(jurorAssignments)
+      .where(and(eq(jurorAssignments.communityId, communityId), eq(jurorAssignments.engagementId, engagementId)))
+      .orderBy(desc(jurorAssignments.weight)),
+  ]);
+  return c.json(serialize({ communityId, engagementId, selection: selection[0] ?? null, jurors }));
+});
+
+ponder.get("/communities/:communityId/verifiers/:address", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  const address = c.req.param("address").toLowerCase();
+  if (!Number.isFinite(communityId) || communityId <= 0 || !/^0x[0-9a-f]{40}$/.test(address)) {
+    return c.json({ error: "invalid identifiers" }, 400);
+  }
+
+  const [rows, history] = await Promise.all([
+    c.db.select().from(verifiers).where(eq(verifiers.id, `${communityId}:${address}`)).limit(1),
+    c.db
+      .select()
+      .from(verifierEvents)
+      .where(and(eq(verifierEvents.communityId, communityId), eq(verifierEvents.verifier, address)))
+      .orderBy(desc(verifierEvents.blockNumber), desc(verifierEvents.logIndex))
+      .limit(200),
+  ]);
+  if (rows.length === 0 && history.length === 0) return c.json({ error: "not found" }, 404);
+
+  const [item] = buildRosterResponse(communityId, rows).items;
+  return c.json({ communityId, verifier: address, item: item ?? null, history });
+});
+
 ponder.get("/communities/:communityId/valuable-actions/:actionId/authority", async (c) => {
   const communityId = Number(c.req.param("communityId"));
   const actionId = Number(c.req.param("actionId"));
@@ -529,80 +715,6 @@ async function upsertValuableActionProjection({
     });
 }
 
-const getEventMeta = (event: any) => ({
-  emitterAddress: String(event?.log?.address ?? "").toLowerCase(),
-  blockNumber: BigInt(event?.block?.number ?? 0n),
-  logIndex: Number(event?.log?.logIndex ?? 0),
-  txHash: String(event?.transaction?.hash ?? ""),
-  timestamp: toDate(BigInt(event.block.timestamp)),
-  eventName: String(event?.name ?? "unknown"),
-});
-
-const resolveOrAlert = async (
-  context: any,
-  event: any,
-  contractName: keyof typeof contractModuleKeyAllowlists
-) => {
-  const meta = getEventMeta(event);
-  const expectedModuleKeys = contractModuleKeyAllowlists[contractName];
-  const resolved = await resolveCommunityFromEmitter({
-    db: context.db,
-    emitterAddress: meta.emitterAddress,
-    blockNumber: meta.blockNumber,
-    expectedModuleKeys,
-  });
-
-  if (resolved) {
-    return resolved;
-  }
-
-  // Recovery path for events that emit communityId directly.
-  // This seeds mapping windows on first-seen module emitters and avoids deterministic drops.
-  const communityIdFromEvent = Number(event?.args?.communityId);
-  if (
-    Number.isFinite(communityIdFromEvent) &&
-    communityIdFromEvent > 0 &&
-    expectedModuleKeys &&
-    expectedModuleKeys.length === 1
-  ) {
-    const moduleKey = String(expectedModuleKeys[0]);
-    await applyModuleAddressUpdate(
-      {
-        db: context.db,
-        network: context.network,
-      },
-      {
-        communityId: communityIdFromEvent,
-        moduleKey,
-        oldAddress: "0x0000000000000000000000000000000000000000",
-        newAddress: meta.emitterAddress,
-        blockNumber: meta.blockNumber,
-        logIndex: meta.logIndex,
-        txHash: meta.txHash,
-        timestamp: meta.timestamp,
-      }
-    );
-
-    return {
-      communityId: communityIdFromEvent,
-      moduleKey,
-    };
-  }
-
-  await writeUnmappedEmitterTelemetry({
-    db: context.db,
-    chainId: context.network.chainId,
-    emitterAddress: meta.emitterAddress,
-    moduleKeyHint: expectedModuleKeys?.join(",") ?? undefined,
-    eventName: meta.eventName,
-    blockNumber: meta.blockNumber,
-    txHash: meta.txHash,
-    logIndex: meta.logIndex,
-    timestamp: meta.timestamp,
-  });
-
-  return null;
-};
 
 ponder.on("CommunityRegistry:CommunityRegistered", async ({ event, context }) => {
   await projectCommunityRegistered(context, event);
@@ -1016,49 +1128,43 @@ ponder.on("ShiftGovernor:MultiChoiceProposalCreated", async ({ event, context })
   const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
   if (!resolved) return;
 
-  const createdAt = toDate(event.block.timestamp);
-  const proposalKey = buildProposalId(resolved.communityId, event.args.proposalId);
-  const descriptionHash = keccak256(toBytes(event.args.description));
+  // The standard ProposalCreated of the same transaction already inserted the envelope row.
   const options = Array.from({ length: Number(event.args.numOptions) }, (_, i) => i);
-
-  await context.db
-    .insert(proposals)
-    .values({
-      id: proposalKey,
-      proposalId: event.args.proposalId.toString(),
-      communityId: resolved.communityId,
-      proposer: event.args.proposer,
-      descriptionCid: event.args.description,
-      descriptionHash,
-      targets: event.args.targets,
-      values: event.args.values.map((val) => val.toString()),
-      calldatas: event.args.calldatas,
-      state: "Active",
-      createdAt,
-      queuedAt: null,
-      executedAt: null,
-      multiChoiceOptions: options,
-    })
-    .onConflictDoUpdate({
-      proposer: event.args.proposer,
-      descriptionCid: event.args.description,
-      descriptionHash,
-      targets: event.args.targets,
-      values: event.args.values.map((val) => val.toString()),
-      calldatas: event.args.calldatas,
-      state: "Active",
-      multiChoiceOptions: options,
-    });
-});
-
-ponder.on("CountingMultiChoice:MultiChoiceEnabled", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "CountingMultiChoice");
-  if (!resolved) return;
-
-  const options = Array.from({ length: Number(event.args.options) }, (_, i) => i);
   await context.db
     .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
     .set({ multiChoiceOptions: options });
+});
+
+ponder.on("ShiftGovernor:MultiChoiceOptionsCommitted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
+  if (!resolved) return;
+
+  const bundles = event.args.targets.map((targets, i) => ({
+    targets: [...targets],
+    values: event.args.values[i].map((val) => val.toString()),
+    calldatas: [...event.args.calldatas[i]],
+  }));
+  await context.db
+    .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
+    .set({ multiChoiceBundles: bundles, multiChoiceOptionsHash: event.args.optionsHash });
+});
+
+ponder.on("ShiftGovernor:MultiChoiceWinnerSelected", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
+  if (!resolved) return;
+
+  await context.db
+    .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
+    .set({ multiChoiceWinner: Number(event.args.winnerIndex) });
+});
+
+ponder.on("ShiftGovernor:ProposalCanceled", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
+  if (!resolved) return;
+
+  await context.db
+    .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
+    .set({ state: "Canceled" });
 });
 
 ponder.on("ShiftGovernor:ProposalQueued", async ({ event, context }) => {
@@ -1081,15 +1187,6 @@ ponder.on("ShiftGovernor:ProposalExecuted", async ({ event, context }) => {
     .set({ state: "Executed", executedAt });
 });
 
-ponder.on("CountingMultiChoice:ProposalCanceled", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "CountingMultiChoice");
-  if (!resolved) return;
-
-  await context.db
-    .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
-    .set({ state: "Canceled" });
-});
-
 ponder.on("ShiftGovernor:VoteCast", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
   if (!resolved) return;
@@ -1109,27 +1206,6 @@ ponder.on("ShiftGovernor:VoteCast", async ({ event, context }) => {
       castAt,
     })
     .onConflictDoUpdate({ weight: event.args.weight, optionIndex: Number(event.args.support), castAt });
-});
-
-ponder.on("CountingMultiChoice:VoteCastMulti", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "CountingMultiChoice");
-  if (!resolved) return;
-
-  const castAt = toDate(event.block.timestamp);
-  const id = buildVoteId(resolved.communityId, event.args.proposalId, event.args.voter);
-
-  await context.db
-    .insert(proposalVotes)
-    .values({
-      id,
-      communityId: resolved.communityId,
-      proposalId: event.args.proposalId.toString(),
-      voter: event.args.voter,
-      weight: event.args.totalWeight,
-      optionIndex: null,
-      castAt,
-    })
-    .onConflictDoUpdate({ weight: event.args.totalWeight, optionIndex: null, castAt });
 });
 
 ponder.on("ShiftGovernor:MultiChoiceVoteCast", async ({ event, context }) => {
@@ -1169,6 +1245,11 @@ ponder.on("Engagements:EngagementSubmitted", async ({ event, context }) => {
   });
 });
 
+const verifierMeta = (event: any) => {
+  const meta = getEventMeta(event);
+  return { txHash: meta.txHash, logIndex: meta.logIndex, blockNumber: meta.blockNumber, occurredAt: meta.timestamp };
+};
+
 ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "VerifierManager");
   if (!resolved) return;
@@ -1196,6 +1277,152 @@ ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
       })
       .onConflictDoUpdate({ weight: powers[i], decision: null, decidedAt: null });
   }
+
+  await projectJurorSelection(context.db, {
+    communityId: resolved.communityId,
+    engagementId,
+    jurors,
+    powers,
+    seed: BigInt(event.args.seed),
+    weighted: Boolean(event.args.weighted),
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierManager:FraudReported", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierManager");
+  if (!resolved) return;
+  await projectFraudReport(context.db, {
+    communityId: resolved.communityId,
+    engagementId: Number(event.args.engagementId),
+    offenders: [...(event.args.offenders as readonly string[])],
+    evidenceCid: String(event.args.evidenceCID),
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierPowerToken1155:VerifierGranted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierPowerToken1155");
+  if (!resolved) return;
+  await projectVerifierGranted(context.db, {
+    communityId: resolved.communityId,
+    verifier: event.args.to,
+    amount: event.args.amount,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierPowerToken1155:VerifierRevoked", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierPowerToken1155");
+  if (!resolved) return;
+  await projectVerifierRevoked(context.db, {
+    communityId: resolved.communityId,
+    verifier: event.args.from,
+    amount: event.args.amount,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:VerifierPowerAdjusted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectVerifierPowerAdjusted(context.db, {
+    communityId: resolved.communityId,
+    verifier: event.args.verifier,
+    oldPower: event.args.oldPower,
+    newPower: event.args.newPower,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:VerifierSetUpdated", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectVerifierSetUpdated(context.db, {
+    communityId: resolved.communityId,
+    verifierCount: event.args.verifierCount,
+    totalPower: event.args.totalPower,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:VerifiersBanned", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectVerifiersBanned(context.db, {
+    communityId: resolved.communityId,
+    offenders: [...event.args.offenders] as string[],
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:ElectionCreated", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectElectionCreated(context.db, {
+    communityId: resolved.communityId,
+    electionId: BigInt(event.args.electionId),
+    seats: Number(event.args.seats),
+    applyEnd: BigInt(event.args.applyEnd),
+    voteEnd: BigInt(event.args.voteEnd),
+    termDuration: BigInt(event.args.termDuration),
+    snapshot: BigInt(event.args.snapshot),
+    metadataCid: String(event.args.metadataCID),
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:CandidateApplied", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectCandidateApplied(context.db, {
+    communityId: resolved.communityId,
+    electionId: BigInt(event.args.electionId),
+    candidate: event.args.candidate,
+    platformCid: String(event.args.platformCID),
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:ElectionVoteCast", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectElectionVoteCast(context.db, {
+    communityId: resolved.communityId,
+    electionId: BigInt(event.args.electionId),
+    voter: event.args.voter,
+    candidate: event.args.candidate,
+    weight: BigInt(event.args.weight),
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:ElectionFinalized", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectElectionFinalized(context.db, {
+    communityId: resolved.communityId,
+    electionId: BigInt(event.args.electionId),
+    winners: [...(event.args.winners as readonly string[])],
+    termEnd: BigInt(event.args.termEnd),
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:VerifierUnbanned", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectVerifierUnbanned(context.db, {
+    communityId: resolved.communityId,
+    verifier: event.args.verifier,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
 });
 
 ponder.on("Engagements:JurorsAssigned", async ({ event, context }) => {
@@ -1218,6 +1445,19 @@ ponder.on("Engagements:JurorsAssigned", async ({ event, context }) => {
         decidedAt: null,
       })
       .onConflictDoNothing();
+  }
+});
+
+ponder.on("Engagements:JurorsNonParticipation", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Engagements");
+  if (!resolved) return;
+
+  const engagementId = Number(event.args.engagementId);
+  const decidedAt = toDate(event.block.timestamp);
+  for (const juror of event.args.jurors as Address[]) {
+    await context.db
+      .update(jurorAssignments, { id: buildJurorAssignmentId(resolved.communityId, engagementId, juror) })
+      .set({ decision: "NO_VOTE", decidedAt });
   }
 });
 
@@ -1298,7 +1538,8 @@ ponder.on("ValuableActionSBT:TokenIssued", async ({ event, context }) => {
   });
 });
 
-// The contract declares AppealResolved but never emits it today; kept so the projection is ready.
+// AppealResolved is emitted by Engagements.voteAppeal / resolveExpiredAppeal (SHI-131). A winning appeal also emits
+// EngagementResolved(Approved), which updates the engagement row.
 ponder.on("Engagements:AppealResolved", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "Engagements");
   if (!resolved) return;
@@ -1317,8 +1558,7 @@ ponder.on("ValuableActionRegistry:ValuableActionCreated", async ({ event, contex
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
-  const current = asValuableActionProjection(currentRows[0]);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
   const va = event.args.valuableAction as any;
   const next = reduceValuableActionLifecycle(current, {
     kind: "created",
@@ -1346,8 +1586,7 @@ ponder.on("ValuableActionRegistry:ValuableActionUpdated", async ({ event, contex
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
-  const current = asValuableActionProjection(currentRows[0]);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
   const va = event.args.valuableAction as any;
   const next = reduceValuableActionLifecycle(current, {
     kind: "updated",
@@ -1375,8 +1614,7 @@ ponder.on("ValuableActionRegistry:ValuableActionActivated", async ({ event, cont
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
-  const current = asValuableActionProjection(currentRows[0]);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
   const next = reduceValuableActionLifecycle(current, {
     kind: "activated",
     communityId: resolved.communityId,
@@ -1400,8 +1638,7 @@ ponder.on("ValuableActionRegistry:ValuableActionDeactivated", async ({ event, co
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
-  const current = asValuableActionProjection(currentRows[0]);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
   const next = reduceValuableActionLifecycle(current, {
     kind: "deactivated",
     communityId: resolved.communityId,

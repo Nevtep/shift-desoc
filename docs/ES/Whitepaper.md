@@ -616,7 +616,7 @@ Shift implementa un pipeline completo: **Coordinación Comunitaria → Verificac
 
 **ShiftGovernor**: Governor de OpenZeppelin + extensión de votación multi-opción para toma de decisiones matizada
 
-**CountingMultiChoice**: Módulo de conteo personalizado para votos de múltiples opciones ponderadas en propuestas complejas
+**Multi-opción nativa**: ShiftGovernor cuenta votos ponderados de múltiples opciones en propuestas complejas, con un bundle por opción y ejecución solo del ganador
 
 **TimelockController**: Retrasos de ejecución para decisiones de gobernanza con capacidades de anulación de emergencia
 
@@ -877,7 +877,7 @@ ROI Total para Inversores: $375,000 ($75,000 ganancia)
 
 **Entregables**:
 
-- ShiftGovernor + CountingMultiChoice completamente funcional
+- ShiftGovernor (multi-opción nativa) completamente funcional
 - Integración RequestHub → DraftsManager → Gobernanza
 - MembershipToken con delegación de votos
 - TimelockController con controles de emergencia

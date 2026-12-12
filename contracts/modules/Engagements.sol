@@ -42,6 +42,9 @@ contract Engagements is AccessManaged {
         uint32 approvalsCount;     // Appeal approvals
         uint32 rejectionsCount;    // Appeal rejections
         bool resolved;             // Appeal resolved
+        mapping(address => bool) hasVoted; // Whether an appeal juror has voted
+        uint64 seedBlock;          // Block whose hash seeds the appeal panel draw
+        uint64 deadline;           // Appeal voting deadline (set when the panel is drawn)
     }
 
     /// @notice Core contracts
@@ -62,10 +65,28 @@ contract Engagements is AccessManaged {
     mapping(address => mapping(uint256 => uint256)) public activeEngagementCounts; // participant => typeId => active pending count
     mapping(uint256 => uint256[]) public engagementsByParticipant; // participant address hash => engagement IDs
     mapping(uint256 => uint256[]) public pendingEngagements; // typeId => pending engagement IDs
+    mapping(uint256 => uint64) public jurySeedBlock; // engagementId => block whose hash seeds the jury draw
+    mapping(uint256 => uint256) public engagementSbtId; // engagementId => minted engagement SBT (0 when none)
+    mapping(address => uint32) public nonParticipationCount; // juror => expired engagements where they never voted
+    mapping(uint256 => uint64) public resolvedAt; // engagementId => timestamp of the first resolution
+    mapping(uint256 => uint256) public appealOf; // engagementId => appealId (one appeal per engagement)
+
+    /// @notice Window after a rejection during which the participant may appeal (SHI-131)
+    uint64 public constant APPEAL_WINDOW = 7 days;
+    /// @dev Appeal panels are tracked in VerifierManager under APPEAL_SELECTION_BASE + appealId so they never
+    ///      collide with engagement ids
+    uint256 internal constant APPEAL_SELECTION_BASE = 1 << 128;
+
+    /// @notice Blocks between submission and the block whose hash seeds the jury draw
+    uint64 public constant JUROR_SEED_DELAY = 2;
+    /// @notice Number of recent blocks for which blockhash() is available
+    uint64 public constant BLOCKHASH_WINDOW = 256;
 
     /// @notice Events for engagement lifecycle
     event EngagementSubmitted(uint256 indexed engagementId, uint256 indexed typeId, address indexed participant, string evidenceCID);
+    event JurySeedCommitted(uint256 indexed engagementId, uint64 seedBlock);
     event JurorsAssigned(uint256 indexed engagementId, address[] jurors);
+    event JurorsNonParticipation(uint256 indexed engagementId, address[] jurors);
     event EngagementVerified(uint256 indexed engagementId, address indexed verifier, bool approve);
     event EngagementResolved(
         uint256 indexed engagementId,
@@ -74,8 +95,17 @@ contract Engagements is AccessManaged {
         uint32 finalRejections
     );
     event EngagementRevoked(uint256 indexed engagementId, address indexed revoker);
+    event EngagementRevocationEffects(
+        uint256 indexed engagementId,
+        address indexed participant,
+        uint256 sbtTokenId,
+        bool sbtClosed,
+        uint256 membershipRewardIssued
+    );
     event AppealSubmitted(uint256 indexed appealId, uint256 indexed engagementId, address indexed appellant, string reason);
     event AppealResolved(uint256 indexed appealId, Types.EngagementStatus status);
+    event AppealJurorsAssigned(uint256 indexed appealId, uint256 indexed engagementId, address[] jurors);
+    event AppealVoted(uint256 indexed appealId, address indexed juror, bool approve);
     event CooldownUpdated(address indexed participant, uint256 indexed typeId, uint64 nextAllowed);
     event FraudReportOutcome(
         uint256 indexed engagementId,
@@ -166,26 +196,14 @@ contract Engagements is AccessManaged {
         // Set verification deadline from ValuableActionRegistry
         engagement.verifyDeadline = uint64(block.timestamp + action.verifyWindow);
 
-        // Assign juror panel via VerifierManager using registry parameters
+        // Juror selection is deferred (SHI-190): commit to a future block whose hash seeds the draw.
         if (verifierManager == address(0) || verifierManager.code.length == 0) {
             revert Errors.InvalidInput("VerifierManager unavailable");
         }
+        uint64 seedBlock = uint64(block.number) + JUROR_SEED_DELAY;
+        jurySeedBlock[engagementId] = seedBlock;
+        emit JurySeedCommitted(engagementId, seedBlock);
 
-        address[] memory selectedJurors = IVerifierManager(verifierManager).selectJurors(
-            engagementId,
-            action.panelSize,
-            uint256(keccak256(abi.encode(block.timestamp, block.prevrandao, engagementId))),
-            false, // Use community configuration for weighting
-            msg.sender // The participant can never sit on their own panel
-        );
-
-        if (selectedJurors.length < action.jurorsMin) {
-            revert Errors.InvalidInput("Insufficient jurors selected");
-        }
-
-        engagement.jurors = selectedJurors;
-        emit JurorsAssigned(engagementId, selectedJurors);
-        
         // Track pending engagements
         pendingEngagements[typeId].push(engagementId);
         engagementsByParticipant[uint256(uint160(msg.sender))].push(engagementId);
@@ -194,19 +212,45 @@ contract Engagements is AccessManaged {
         emit EngagementSubmitted(engagementId, typeId, msg.sender, evidenceCID);
     }
 
-    /// @notice Assign jurors to an engagement (called by VerifierManager)
-    /// @param engagementId Engagement to assign jurors to
-    /// @param jurors Array of selected juror addresses
-    function assignJurors(uint256 engagementId, address[] calldata jurors) external {
-        if (msg.sender != verifierManager) revert Errors.NotAuthorized(msg.sender);
+    /// @notice Draw the jury for a pending engagement once its committed seed block has been mined
+    /// @dev Permissionless. The seed is `blockhash(jurySeedBlock)`, a block that did not exist when the
+    ///      participant submitted, so neither the participant nor the caller can steer or retry the draw.
+    ///      If the seed block's hash is no longer available (> 256 blocks old) the commitment is re-armed.
+    /// @param engagementId Engagement waiting for jurors
+    function selectJurors(uint256 engagementId) external {
         if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
-        
+
         Engagement storage engagement = engagements[engagementId];
         if (engagement.status != Types.EngagementStatus.Pending) revert Errors.InvalidInput("Engagement not pending");
-        if (jurors.length == 0) revert Errors.InvalidInput("No jurors provided");
+        if (engagement.jurors.length != 0) revert Errors.InvalidInput("Jurors already assigned");
 
-        engagement.jurors = jurors;
-        emit JurorsAssigned(engagementId, jurors);
+        uint64 seedBlock = jurySeedBlock[engagementId];
+        if (block.number <= seedBlock) revert Errors.InvalidInput("Seed block not reached");
+
+        if (block.number - seedBlock > BLOCKHASH_WINDOW) {
+            uint64 newSeedBlock = uint64(block.number) + JUROR_SEED_DELAY;
+            jurySeedBlock[engagementId] = newSeedBlock;
+            emit JurySeedCommitted(engagementId, newSeedBlock);
+            return;
+        }
+
+        Types.ValuableAction memory action = actionRegistry.getValuableAction(engagement.typeId);
+        address[] memory selectedJurors = IVerifierManager(verifierManager).selectJurors(
+            engagementId,
+            action.panelSize,
+            uint256(keccak256(abi.encode(blockhash(seedBlock), engagementId, communityId))),
+            false, // Use community configuration for weighting
+            engagement.participant // The participant can never sit on their own panel
+        );
+
+        if (selectedJurors.length < action.jurorsMin) {
+            revert Errors.InvalidInput("Insufficient jurors selected");
+        }
+
+        engagement.jurors = selectedJurors;
+        // The verification window starts when the jury exists, not while it was waiting for its seed.
+        engagement.verifyDeadline = uint64(block.timestamp + action.verifyWindow);
+        emit JurorsAssigned(engagementId, selectedJurors);
     }
 
     /// @notice Submit verification vote as assigned juror
@@ -254,10 +298,13 @@ contract Engagements is AccessManaged {
         if (engagement.status != Types.EngagementStatus.Pending) revert Errors.InvalidInput("Engagement not pending");
         if (block.timestamp <= engagement.verifyDeadline) revert Errors.InvalidInput("Verification deadline not reached");
 
+        _recordNonParticipation(engagementId);
         _resolveEngagement(engagementId, Types.EngagementStatus.Rejected);
     }
 
-    /// @notice Submit appeal for rejected engagement
+    /// @notice Submit appeal for a rejected engagement (participant only, once, within APPEAL_WINDOW)
+    /// @dev The appeal panel is drawn later by `selectAppealJurors`, seeded by a future block hash like the
+    ///      original jury (SHI-190). The panel excludes the participant and every original juror.
     /// @param engagementId Original engagement ID
     /// @param reason Reason for appeal
     /// @return appealId Created appeal ID
@@ -268,37 +315,167 @@ contract Engagements is AccessManaged {
         if (engagement.participant != msg.sender) revert Errors.NotAuthorized(msg.sender);
         if (engagement.status != Types.EngagementStatus.Rejected) revert Errors.InvalidInput("Can only appeal rejected engagements");
         if (bytes(reason).length == 0) revert Errors.InvalidInput("Appeal reason cannot be empty");
-
-        // Check if action type allows appeals (revocable field)
-        // This would check ValuableActionRegistry.getValuableAction(typeId).revocable
+        if (appealOf[engagementId] != 0) revert Errors.InvalidInput("Engagement already appealed");
+        if (block.timestamp > resolvedAt[engagementId] + APPEAL_WINDOW) revert Errors.InvalidInput("Appeal window closed");
 
         appealId = ++lastAppealId;
+        appealOf[engagementId] = appealId;
         Appeal storage appeal = appeals[appealId];
         appeal.engagementId = engagementId;
         appeal.appellant = msg.sender;
         appeal.appealReason = reason;
         appeal.createdAt = uint64(block.timestamp);
         appeal.status = Types.EngagementStatus.Pending;
+        appeal.seedBlock = uint64(block.number) + JUROR_SEED_DELAY;
 
         emit AppealSubmitted(appealId, engagementId, msg.sender, reason);
     }
 
-    /// @notice Revoke engagement (governance only, for revocable action types)
+    /// @notice Draw the appeal panel once the committed seed block has been mined (permissionless)
+    /// @dev Same re-arm behaviour as `selectJurors`. Panel size and quorum come from the action type.
+    function selectAppealJurors(uint256 appealId) external {
+        if (appealId == 0 || appealId > lastAppealId) revert Errors.InvalidInput("Invalid appeal ID");
+        Appeal storage appeal = appeals[appealId];
+        if (appeal.resolved) revert Errors.InvalidInput("Appeal already resolved");
+        if (appeal.jurors.length != 0) revert Errors.InvalidInput("Jurors already assigned");
+        if (block.number <= appeal.seedBlock) revert Errors.InvalidInput("Seed block not reached");
+
+        if (block.number - appeal.seedBlock > BLOCKHASH_WINDOW) {
+            appeal.seedBlock = uint64(block.number) + JUROR_SEED_DELAY;
+            return;
+        }
+
+        Engagement storage engagement = engagements[appeal.engagementId];
+        Types.ValuableAction memory action = actionRegistry.getValuableAction(engagement.typeId);
+
+        address[] memory excluded = new address[](engagement.jurors.length + 1);
+        for (uint256 i = 0; i < engagement.jurors.length; i++) excluded[i] = engagement.jurors[i];
+        excluded[engagement.jurors.length] = engagement.participant;
+
+        address[] memory selected = IVerifierManager(verifierManager).selectJurorsExcluding(
+            APPEAL_SELECTION_BASE + appealId,
+            action.panelSize,
+            uint256(keccak256(abi.encode(blockhash(appeal.seedBlock), appealId, communityId))),
+            false,
+            excluded
+        );
+        if (selected.length < action.jurorsMin) revert Errors.InvalidInput("Insufficient jurors selected");
+
+        appeal.jurors = selected;
+        appeal.deadline = uint64(block.timestamp + action.verifyWindow);
+        emit AppealJurorsAssigned(appealId, appeal.engagementId, selected);
+    }
+
+    /// @notice Vote on an appeal as an assigned appeal juror
+    function voteAppeal(uint256 appealId, bool approve) external {
+        if (appealId == 0 || appealId > lastAppealId) revert Errors.InvalidInput("Invalid appeal ID");
+        Appeal storage appeal = appeals[appealId];
+        if (appeal.resolved) revert Errors.InvalidInput("Appeal already resolved");
+
+        bool isAssigned = false;
+        for (uint256 i = 0; i < appeal.jurors.length; i++) {
+            if (appeal.jurors[i] == msg.sender) {
+                isAssigned = true;
+                break;
+            }
+        }
+        if (!isAssigned) revert Errors.NotAuthorized(msg.sender);
+        if (block.timestamp > appeal.deadline) revert Errors.InvalidInput("Appeal deadline passed");
+        if (appeal.hasVoted[msg.sender]) revert Errors.InvalidInput("Juror already voted");
+
+        appeal.hasVoted[msg.sender] = true;
+        appeal.votes[msg.sender] = approve;
+        if (approve) appeal.approvalsCount++;
+        else appeal.rejectionsCount++;
+        emit AppealVoted(appealId, msg.sender, approve);
+
+        uint32 required = actionRegistry.getValuableAction(engagements[appeal.engagementId].typeId).jurorsMin;
+        uint32 requiredRejections = uint32(appeal.jurors.length) - required + 1;
+        if (appeal.approvalsCount >= required) {
+            _resolveAppeal(appealId, Types.EngagementStatus.Approved);
+        } else if (appeal.rejectionsCount >= requiredRejections) {
+            _resolveAppeal(appealId, Types.EngagementStatus.Rejected);
+        }
+    }
+
+    /// @notice Close an appeal whose voting deadline passed without quorum; the rejection stands (final)
+    function resolveExpiredAppeal(uint256 appealId) external {
+        if (appealId == 0 || appealId > lastAppealId) revert Errors.InvalidInput("Invalid appeal ID");
+        Appeal storage appeal = appeals[appealId];
+        if (appeal.resolved) revert Errors.InvalidInput("Appeal already resolved");
+        if (appeal.jurors.length == 0) revert Errors.InvalidInput("Appeal panel not drawn");
+        if (block.timestamp <= appeal.deadline) revert Errors.InvalidInput("Appeal deadline not reached");
+        _resolveAppeal(appealId, Types.EngagementStatus.Rejected);
+    }
+
+    /// @notice Get appeal details
+    function getAppeal(uint256 appealId) external view returns (
+        uint256 engagementId,
+        address appellant,
+        string memory appealReason,
+        Types.EngagementStatus status,
+        uint64 createdAt,
+        uint64 deadline,
+        address[] memory jurors,
+        uint32 approvalsCount,
+        uint32 rejectionsCount,
+        bool resolved
+    ) {
+        if (appealId == 0 || appealId > lastAppealId) revert Errors.InvalidInput("Invalid appeal ID");
+        Appeal storage a = appeals[appealId];
+        return (a.engagementId, a.appellant, a.appealReason, a.status, a.createdAt, a.deadline, a.jurors,
+            a.approvalsCount, a.rejectionsCount, a.resolved);
+    }
+
+    function _resolveAppeal(uint256 appealId, Types.EngagementStatus outcome) internal {
+        Appeal storage appeal = appeals[appealId];
+        appeal.resolved = true;
+        appeal.status = outcome;
+
+        if (outcome == Types.EngagementStatus.Approved) {
+            Engagement storage engagement = engagements[appeal.engagementId];
+            engagement.status = Types.EngagementStatus.Approved;
+            _applyApprovalEffects(appeal.engagementId);
+            emit EngagementResolved(appeal.engagementId, Types.EngagementStatus.Approved, engagement.approvalsCount, engagement.rejectionsCount);
+        }
+        emit AppealResolved(appealId, outcome);
+    }
+
+    /// @notice Revoke an approved engagement (governance only, for revocable action types)
+    /// @dev Defined side effects (SHI-54):
+    ///      - status becomes Revoked (terminal; the engagement stays resolved);
+    ///      - the typed engagement SBT stays soulbound but is closed (`endedAt` stamped) so consumers can
+    ///        tell it no longer counts; if closing fails the revocation still succeeds and `sbtClosed` is false;
+    ///      - the cooldown set at approval is kept, so a revoked engagement cannot be farmed again immediately;
+    ///      - membership tokens already minted are NOT clawed back automatically (they may be delegated or
+    ///        spent); `EngagementRevocationEffects` reports the amount so governance can decide a separate
+    ///        `emergencyBurn`;
+    ///      - active-engagement counters were released at approval and are untouched.
     /// @param engagementId Engagement to revoke
     function revoke(uint256 engagementId) external restricted {
         if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
-        
+
         Engagement storage engagement = engagements[engagementId];
-        if (engagement.resolved && engagement.status == Types.EngagementStatus.Approved) {
-            // Check if action type allows revocation
-            // This would check ValuableActionRegistry.getValuableAction(engagement.typeId).revocable
-            
-            engagement.status = Types.EngagementStatus.Revoked;
-            
-            // Revocation currently updates status only; token-side penalties are governance-driven.
-            
-            emit EngagementRevoked(engagementId, msg.sender);
+        if (!engagement.resolved || engagement.status != Types.EngagementStatus.Approved) {
+            revert Errors.InvalidInput("Only approved engagements can be revoked");
         }
+        Types.ValuableAction memory action = actionRegistry.getValuableAction(engagement.typeId);
+        if (!action.revocable) revert Errors.InvalidInput("Action type is not revocable");
+
+        engagement.status = Types.EngagementStatus.Revoked;
+
+        uint256 tokenId = engagementSbtId[engagementId];
+        bool sbtClosed = false;
+        if (tokenId != 0 && valuableActionSBT != address(0)) {
+            try IValuableActionSBT(valuableActionSBT).setEndedAt(tokenId, uint64(block.timestamp)) {
+                sbtClosed = true;
+            } catch {
+                sbtClosed = false;
+            }
+        }
+
+        emit EngagementRevoked(engagementId, msg.sender);
+        emit EngagementRevocationEffects(engagementId, engagement.participant, tokenId, sbtClosed, action.membershipTokenReward);
     }
 
     /// @notice Internal function to resolve engagement
@@ -314,58 +491,9 @@ contract Engagements is AccessManaged {
             _reportVerificationResults(engagementId, status);
         }
 
+        resolvedAt[engagementId] = uint64(block.timestamp);
         if (status == Types.EngagementStatus.Approved) {
-            // Get ValuableAction data for rewards and cooldown
-            Types.ValuableAction memory valuableAction = actionRegistry.getValuableAction(engagement.typeId);
-            
-            // Set cooldown for participant based on action configuration
-            if (valuableAction.cooldownPeriod > 0) {
-                participantCooldowns[engagement.participant][engagement.typeId] = uint64(block.timestamp + valuableAction.cooldownPeriod);
-            }
-            
-            // Mint MembershipTokens for governance participation
-            if (membershipToken != address(0) && valuableAction.membershipTokenReward > 0) {
-                string memory reason = string(abi.encodePacked(
-                    "ValuableAction #", 
-                    _uint2str(engagement.typeId), 
-                    " completion - Engagement #", 
-                    _uint2str(engagementId)
-                ));
-                
-                MembershipTokenERC20Votes(membershipToken).mint(
-                    engagement.participant, 
-                    valuableAction.membershipTokenReward,
-                    reason
-                );
-            }
-            
-            // Mint typed engagement SBT
-            if (valuableActionSBT != address(0)) {
-                uint256 participantPoints = valuableAction.membershipTokenReward > 0 
-                    ? valuableAction.membershipTokenReward 
-                    : 10; // Default 10 points
-
-                bytes memory metadata = abi.encodePacked(
-                    "{\"type\":\"engagement\",\"id\":", 
-                    _uint2str(engagementId),
-                    ",\"valuableAction\":", 
-                    _uint2str(engagement.typeId),
-                    ",\"points\":", 
-                    _uint2str(participantPoints),
-                    ",\"timestamp\":", 
-                    _uint2str(block.timestamp),
-                    "}"
-                );
-
-                IValuableActionSBT(valuableActionSBT).mintEngagement(
-                    engagement.participant,
-                    _mapCategoryToSubtype(valuableAction.category),
-                    bytes32(engagement.typeId),
-                    metadata
-                );
-            }
-            
-            emit CooldownUpdated(engagement.participant, engagement.typeId, participantCooldowns[engagement.participant][engagement.typeId]);
+            _applyApprovalEffects(engagementId);
         }
 
         // Remove from pending engagements
@@ -376,6 +504,87 @@ contract Engagements is AccessManaged {
         }
 
         emit EngagementResolved(engagementId, status, engagement.approvalsCount, engagement.rejectionsCount);
+    }
+
+    /// @dev Cooldown, membership reward and typed SBT for an approved engagement; shared by the normal
+    ///      approval path and by a successful appeal
+    function _applyApprovalEffects(uint256 engagementId) internal {
+        Engagement storage engagement = engagements[engagementId];
+        // Get ValuableAction data for rewards and cooldown
+        Types.ValuableAction memory valuableAction = actionRegistry.getValuableAction(engagement.typeId);
+        
+        // Set cooldown for participant based on action configuration
+        if (valuableAction.cooldownPeriod > 0) {
+            participantCooldowns[engagement.participant][engagement.typeId] = uint64(block.timestamp + valuableAction.cooldownPeriod);
+        }
+        
+        // Mint MembershipTokens for governance participation
+        if (membershipToken != address(0) && valuableAction.membershipTokenReward > 0) {
+            string memory reason = string(abi.encodePacked(
+                "ValuableAction #", 
+                _uint2str(engagement.typeId), 
+                " completion - Engagement #", 
+                _uint2str(engagementId)
+            ));
+            
+            MembershipTokenERC20Votes(membershipToken).mint(
+                engagement.participant, 
+                valuableAction.membershipTokenReward,
+                reason
+            );
+        }
+        
+        // Mint typed engagement SBT
+        if (valuableActionSBT != address(0)) {
+            uint256 participantPoints = valuableAction.membershipTokenReward > 0 
+                ? valuableAction.membershipTokenReward 
+                : 10; // Default 10 points
+
+            bytes memory metadata = abi.encodePacked(
+                "{\"type\":\"engagement\",\"id\":", 
+                _uint2str(engagementId),
+                ",\"valuableAction\":", 
+                _uint2str(engagement.typeId),
+                ",\"points\":", 
+                _uint2str(participantPoints),
+                ",\"timestamp\":", 
+                _uint2str(block.timestamp),
+                "}"
+            );
+
+            engagementSbtId[engagementId] = IValuableActionSBT(valuableActionSBT).mintEngagement(
+                engagement.participant,
+                _mapCategoryToSubtype(valuableAction.category),
+                bytes32(engagement.typeId),
+                metadata
+            );
+        }
+        
+        emit CooldownUpdated(engagement.participant, engagement.typeId, participantCooldowns[engagement.participant][engagement.typeId]);
+    }
+
+    /// @dev Jurors who never voted by the deadline are recorded (count + event) for governance review.
+    ///      Partial approvals at expiry do not change the outcome: without quorum the engagement is Rejected
+    ///      and the participant may appeal. Incorrect voting is handled separately by fraud reports.
+    function _recordNonParticipation(uint256 engagementId) internal {
+        Engagement storage engagement = engagements[engagementId];
+        uint256 total = engagement.jurors.length;
+        if (total == 0) return;
+
+        address[] memory silent = new address[](total);
+        uint256 count = 0;
+        for (uint256 i = 0; i < total; i++) {
+            address juror = engagement.jurors[i];
+            if (engagement.hasVoted[juror]) continue;
+            silent[count++] = juror;
+            nonParticipationCount[juror]++;
+        }
+        if (count == 0) return;
+
+        assembly ("memory-safe") {
+            mstore(silent, count)
+        }
+        emit JurorsNonParticipation(engagementId, silent);
     }
 
     /// @notice Report verification results and potential fraud to VerifierManager

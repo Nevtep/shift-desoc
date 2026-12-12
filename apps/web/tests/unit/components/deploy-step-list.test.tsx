@@ -27,8 +27,11 @@ describe("DeployStepList finalize rows", () => {
   it("governance-managed keeps grant timelock then revoke deployer rows", async () => {
     renderWithProviders(<DeployStepList steps={finalizeRunning("governance_managed")} authorityMode="governance_managed" />);
 
-    expect(await screen.findByText(/Grant timelock admin role 1 of 2/i)).toBeInTheDocument();
-    expect(screen.getByText(/Revoke deployer admin role 2 of 2/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Let the Governor propose on the timelock 1 of 7/i)).toBeInTheDocument();
+    expect(screen.getByText(/Renounce the timelock admin role 4 of 7/i)).toBeInTheDocument();
+    expect(screen.getByText(/Grant timelock admin role 5 of 7/i)).toBeInTheDocument();
+    expect(screen.getByText(/Revoke bootstrap coordinator admin role 6 of 7/i)).toBeInTheDocument();
+    expect(screen.getByText(/Revoke deployer admin role 7 of 7/i)).toBeInTheDocument();
   });
 });
 
@@ -92,5 +95,77 @@ describe("DeployStepList per-transaction explorer links", () => {
     );
     await screen.findAllByRole("link");
     expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
+});
+
+describe("DeployStepList planned transactions (steps 3 and 4)", () => {
+  function configureRunning(confirmed: number) {
+    let steps = createInitialSteps("governance_managed");
+    for (const key of ["PRECHECKS", "DEPLOY_STACK"] as const) steps = transitionStep(steps, key, "succeeded");
+    return transitionStep(steps, "CONFIGURE_ACCESS_PERMISSIONS", "running", { confirmedTxCount: confirmed });
+  }
+
+  it("shows the full step 3 plan with contract, function and purpose before the first signature", async () => {
+    renderWithProviders(<DeployStepList steps={configureRunning(0)} authorityMode="governance_managed" />);
+
+    expect(await screen.findByText("CommunityRegistry.bootstrapCommunity")).toBeInTheDocument();
+    expect(screen.getByText("BootstrapCoordinator.bootstrapAccessAndRuntime")).toBeInTheDocument();
+    expect(screen.getByText(/Bootstrap community registry 1 of 4/i)).toBeInTheDocument();
+    expect(screen.getByText(/Apply access-role wiring 2 of 4/i)).toBeInTheDocument();
+    expect(screen.getByText("BootstrapCoordinator.bootstrapMembership")).toBeInTheDocument();
+    expect(screen.getByText("CommunityRegistry.setExtensionModule")).toBeInTheDocument();
+    expect(screen.getAllByTestId("planned-tx-purpose")).toHaveLength(4);
+    for (const purpose of screen.getAllByTestId("planned-tx-purpose")) expect(purpose.textContent?.length).toBeGreaterThan(10);
+  });
+
+  it("lets the long contract.function name break inside its card instead of overflowing on the right", async () => {
+    renderWithProviders(<DeployStepList steps={configureRunning(0)} authorityMode="governance_managed" />);
+
+    const name = await screen.findByText("BootstrapCoordinator.bootstrapAccessAndRuntime");
+    expect(name.className).toMatch(/break-all|break-words/);
+    expect(name.parentElement?.className).toMatch(/min-w-0/);
+    const purpose = screen.getAllByTestId("planned-tx-purpose")[0];
+    expect(purpose.className).toMatch(/break-words/);
+  });
+
+  it("never grows the count past the plan, even if more transactions confirm than planned", async () => {
+    renderWithProviders(<DeployStepList steps={configureRunning(4)} authorityMode="governance_managed" />);
+
+    expect(await screen.findByText(/Register the invitations contract 4 of 4/i)).toBeInTheDocument();
+    expect(screen.queryByText(/ 5 of /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ of 5/)).not.toBeInTheDocument();
+  });
+
+  it("shows contract and function for each step 4 transaction", async () => {
+    renderWithProviders(<DeployStepList steps={finalizeRunning("governance_managed")} authorityMode="governance_managed" />);
+
+    expect(await screen.findAllByText("AccessManager.revokeRole")).toHaveLength(2);
+    expect(screen.getByText("AccessManager.grantRole")).toBeInTheDocument();
+  });
+
+  it("does not add contract rows to the deploy-layer step", async () => {
+    let steps = transitionStep(createInitialSteps("admin_managed"), "PRECHECKS", "succeeded");
+    steps = transitionStep(steps, "DEPLOY_STACK", "running");
+    renderWithProviders(<DeployStepList steps={steps} authorityMode="admin_managed" />);
+
+    await screen.findAllByText(/Layer deployment/i);
+    expect(screen.queryAllByTestId("planned-tx-purpose")).toHaveLength(0);
+  });
+});
+
+describe("DeployStepList failed sub-transaction (SHI-176)", () => {
+  it("marks the transaction that failed and says Resume retries it", async () => {
+    let steps = createInitialSteps("admin_managed");
+    steps = applyAuthorityModeToSteps(steps, "admin_managed");
+    for (const key of ["PRECHECKS", "DEPLOY_STACK"] as const) steps = transitionStep(steps, key, "succeeded");
+    steps = transitionStep(steps, "CONFIGURE_ACCESS_PERMISSIONS", "failed", { failureReason: "reverted" });
+    steps = steps.map((step) =>
+      step.key === "CONFIGURE_ACCESS_PERMISSIONS" ? { ...step, confirmedTxCount: 1 } : step
+    );
+
+    renderWithProviders(<DeployStepList steps={steps} authorityMode="admin_managed" />);
+
+    expect(await screen.findByText(/Apply access-role wiring 2 of 4 — failed/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Resume will retry this transaction/i)).toHaveLength(1);
   });
 });

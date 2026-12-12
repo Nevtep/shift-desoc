@@ -6,7 +6,21 @@ import { describe, expect, it, vi } from "vitest";
 import { EngagementDetail } from "./engagement-detail";
 import { server } from "../../tests/unit/server";
 import { fixtures } from "../../tests/unit/mocks/fixtures";
+import { buildMockedHooks } from "../../tests/unit/mocks/wagmiMock";
 import { mockWagmiHooks, renderWithProviders } from "../../tests/unit/utils";
+
+const w = vi.hoisted(() => ({ write: vi.fn(), simulate: vi.fn() }));
+
+vi.mock("wagmi", async () => {
+  const actual = await vi.importActual<typeof import("wagmi")>("wagmi");
+  return {
+    ...actual,
+    useAccount: () => buildMockedHooks().account,
+    useChainId: () => buildMockedHooks().chainId,
+    useWriteContract: () => ({ writeContractAsync: w.write, isPending: false, error: null }),
+    usePublicClient: () => ({ simulateContract: w.simulate })
+  };
+});
 
 vi.mock("../../hooks/useCommunityModules", async () => {
   const json = await import("../../abis/Engagements.json");
@@ -103,14 +117,14 @@ describe("EngagementDetail appeals", () => {
     txHash: "0xappealtx"
   };
 
-  it("lists appeals with reason and tx, and states that resolution is not available on-chain", async () => {
+  it("lists appeals with reason and tx, and explains that appeals stay pending until resolved", async () => {
     mockWagmiHooks({ connected: true, address: participant });
     serve(rejected, [pendingAppeal]);
     renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
 
     expect(await screen.findByText("The evidence was misread")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /0xappealtx/i }).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Appeal resolution is not available on-chain yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/An appeal stays pending until a fresh panel/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Submit appeal/i })).not.toBeInTheDocument();
   });
 
@@ -119,12 +133,30 @@ describe("EngagementDetail appeals", () => {
     serve(rejected);
     renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
 
+    w.write.mockReset().mockResolvedValue("0xappealtx2");
+    w.simulate.mockReset().mockResolvedValue({});
     const button = await screen.findByRole("button", { name: /Submit appeal/i });
     expect(button).toBeDisabled();
     await userEvent.type(screen.getByLabelText(/Appeal reason/i), "Please re-review");
     expect(button).toBeEnabled();
     await userEvent.click(button);
     expect(await screen.findByText(/Appeal submitted/i)).toBeInTheDocument();
+    expect(w.simulate.mock.calls[0][0]).toMatchObject({ functionName: "submitAppeal" });
+    expect(w.simulate.mock.invocationCallOrder[0]).toBeLessThan(w.write.mock.invocationCallOrder[0]);
+  });
+
+  it("does not send when the simulation reverts and shows a readable reason", async () => {
+    mockWagmiHooks({ connected: true, address: participant });
+    serve(rejected);
+    w.write.mockReset();
+    w.simulate.mockReset().mockRejectedValue(new Error("execution reverted: Appeal window closed"));
+    renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
+
+    await screen.findByRole("button", { name: /Submit appeal/i });
+    await userEvent.type(screen.getByLabelText(/Appeal reason/i), "Please re-review");
+    await userEvent.click(screen.getByRole("button", { name: /Submit appeal/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/cannot be appealed/i);
+    expect(w.write).not.toHaveBeenCalled();
   });
 
   it("hides the appeal action from other wallets and for non-rejected engagements", async () => {

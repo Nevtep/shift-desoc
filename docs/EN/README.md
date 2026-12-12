@@ -38,7 +38,6 @@ The canonical product is the contract system itself. The web admin and indexer s
 
 #### Layer 2: Democratic Governance (4 contracts)
 - [ShiftGovernor.md](./contracts/ShiftGovernor.md) — Multi-choice governance engine
-- [CountingMultiChoice.md](./contracts/CountingMultiChoice.md) — Weighted voting mechanism
 - [MembershipTokenERC20Votes.md](./contracts/MembershipTokenERC20Votes.md) — Merit-based governance tokens
 - TimelockController (OpenZeppelin) — Execution delays and protection
 
@@ -88,7 +87,6 @@ The canonical product is the contract system itself. The web admin and indexer s
 
 ### Implementing Governance
 1. [ShiftGovernor.md](./contracts/ShiftGovernor.md) — Core governance engine
-2. [CountingMultiChoice.md](./contracts/CountingMultiChoice.md) — Voting mechanism
 3. [MembershipTokenERC20Votes.md](./contracts/MembershipTokenERC20Votes.md) — Governance tokens
 
 ### Building Work Verification
@@ -122,7 +120,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 | Layer | Contracts |
 |-------|-----------|
 | **Coordination** | CommunityRegistry, RequestHub, DraftsManager, ParamController |
-| **Governance** | ShiftGovernor, CountingMultiChoice, MembershipTokenERC20Votes, TimelockController |
+| **Governance** | ShiftGovernor (native multi-choice), MembershipTokenERC20Votes, TimelockController |
 | **Verification** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, PositionManager, InvestmentCohortManager |
 | **Economic** | CommunityToken, CohortRegistry, RevenueRouter, TreasuryAdapter |
 | **Commerce** | Marketplace, CommerceDisputes, HousingManager |

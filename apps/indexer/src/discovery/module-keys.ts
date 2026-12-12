@@ -27,6 +27,8 @@ export const moduleKeys = {
   HOUSING_MANAGER: "HOUSING_MANAGER",
   COMMERCE_DISPUTES: "COMMERCE_DISPUTES",
   PROJECT_FACTORY: "PROJECT_FACTORY",
+  MEMBERSHIP_INVITES: "MEMBERSHIP_INVITES",
+  COMMUNITY_TOKEN: "COMMUNITY_TOKEN",
 } as const;
 
 const canonicalByName: Record<string, string> = {
@@ -78,6 +80,10 @@ const canonicalByName: Record<string, string> = {
   commerceDisputes: moduleKeys.COMMERCE_DISPUTES,
   PROJECT_FACTORY: moduleKeys.PROJECT_FACTORY,
   projectFactory: moduleKeys.PROJECT_FACTORY,
+  MEMBERSHIP_INVITES: moduleKeys.MEMBERSHIP_INVITES,
+  membershipInvites: moduleKeys.MEMBERSHIP_INVITES,
+  COMMUNITY_TOKEN: moduleKeys.COMMUNITY_TOKEN,
+  communityToken: moduleKeys.COMMUNITY_TOKEN,
 };
 
 const knownHexKeyMap: Record<string, string> = {
@@ -105,6 +111,8 @@ const knownHexKeyMap: Record<string, string> = {
   [keccak256(toBytes("housingManager")).toLowerCase()]: moduleKeys.HOUSING_MANAGER,
   [keccak256(toBytes("commerceDisputes")).toLowerCase()]: moduleKeys.COMMERCE_DISPUTES,
   [keccak256(toBytes("projectFactory")).toLowerCase()]: moduleKeys.PROJECT_FACTORY,
+  [keccak256(toBytes("membershipInvites")).toLowerCase()]: moduleKeys.MEMBERSHIP_INVITES,
+  [keccak256(toBytes("communityToken")).toLowerCase()]: moduleKeys.COMMUNITY_TOKEN,
 };
 
 export const normalizeModuleKey = (value: string): string => {

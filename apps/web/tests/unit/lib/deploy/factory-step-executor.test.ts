@@ -4,6 +4,7 @@ import { encodeAbiParameters, encodeEventTopics } from "viem";
 
 import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
+import { getPlannedTransactions } from "../../../../lib/deploy/wizard-machine";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
 function expectedModules(): Record<string, string> {
@@ -33,6 +34,7 @@ function expectedModules(): Record<string, string> {
     commerceDisputes: a.commerceDisputes,
     marketplace: a.marketplace,
     housingManager: a.housingManager,
+    projectFactory: a.projectFactory,
   };
 }
 
@@ -83,6 +85,7 @@ function makeSession() {
       timelock: "0x1000000000000000000000000000000000000005",
       requestHub: "0x1000000000000000000000000000000000000006",
       draftsManager: "0x1000000000000000000000000000000000000007",
+      membershipInvites: "0x1000000000000000000000000000000000000031",
       engagements: "0x1000000000000000000000000000000000000008",
       valuableActionRegistry: "0x1000000000000000000000000000000000000009",
       verifierPowerToken: "0x1000000000000000000000000000000000000010",
@@ -98,7 +101,8 @@ function makeSession() {
       revenueRouter: "0x1000000000000000000000000000000000000016",
       commerceDisputes: "0x1000000000000000000000000000000000000031",
       marketplace: "0x1000000000000000000000000000000000000017",
-      housingManager: "0x1000000000000000000000000000000000000032"
+      housingManager: "0x1000000000000000000000000000000000000032",
+      projectFactory: "0x1000000000000000000000000000000000000033"
     },
     steps: []
   } as any;
@@ -283,7 +287,7 @@ describe("factory-step-executor strict staging guards", () => {
     const result = await executor("CONFIGURE_ACCESS_PERMISSIONS", makeSession(), makeContext());
 
     expect(result.communityId).toBe(1);
-    expect(result.txHashes?.length ?? 0).toBe(2);
+    expect(result.txHashes?.length ?? 0).toBe(4);
     expect(writeContractAsync).toHaveBeenCalled();
 
     const bootstrapCall = writeContractAsync.mock.calls.find(
@@ -489,9 +493,14 @@ describe("factory-step-executor strict staging guards", () => {
   it("uses run-scoped addresses for FINALIZE_AUTHORITY_MODE without static lookup", async () => {
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
-      readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
+      readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const wired = wiringReads(functionName);
         if (wired !== undefined) return wired;
+        // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
+        if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
+          if (functionName === "hasRole") return String(args?.[1]).toLowerCase() !== "0xabc1230000000000000000000000000000000000";
+          return `0x${"11".repeat(32)}`;
+        }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
         if (functionName === "hasRole") {
@@ -528,9 +537,14 @@ describe("factory-step-executor strict staging guards", () => {
 
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(5n),
-      readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
+      readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const wired = wiringReads(functionName);
         if (wired !== undefined) return wired;
+        // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
+        if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
+          if (functionName === "hasRole") return String(args?.[1]).toLowerCase() !== "0xabc1230000000000000000000000000000000000";
+          return `0x${"11".repeat(32)}`;
+        }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
         if (functionName === "hasRole") {
@@ -593,14 +607,30 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
     return session;
   }
 
-  /** holders: lowercase address -> hasRole before revokes; revoked addresses flip to false. */
-  function setup(holders: Record<string, boolean>) {
+  const TIMELOCK_ROLE_IDS: Record<string, string> = {
+    PROPOSER_ROLE: `0x${"11".repeat(32)}`,
+    EXECUTOR_ROLE: `0x${"22".repeat(32)}`,
+    CANCELLER_ROLE: `0x${"33".repeat(32)}`,
+    DEFAULT_ADMIN_ROLE: `0x${"00".repeat(32)}`
+  };
+
+  /**
+   * holders: lowercase address -> AccessManager ADMIN hasRole before revokes; revoked addresses flip to false.
+   * timelockHolders: `${roleName}:${lowercase account}` -> TimelockController hasRole (plain bool, like OZ).
+   */
+  function setup(holders: Record<string, boolean>, timelockHolders: Record<string, boolean> = {}) {
     const state = { ...holders };
+    const timelockState = { ...timelockHolders };
+    const roleName = (id: unknown) => Object.keys(TIMELOCK_ROLE_IDS).find((name) => TIMELOCK_ROLE_IDS[name] === id) ?? String(id);
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(5n),
-      readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
+      readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const wired = wiringReads(functionName);
         if (wired !== undefined) return wired;
+        if (address?.toLowerCase() === TIMELOCK && functionName in TIMELOCK_ROLE_IDS) return TIMELOCK_ROLE_IDS[functionName];
+        if (address?.toLowerCase() === TIMELOCK && functionName === "hasRole") {
+          return Boolean(timelockState[`${roleName(args?.[0])}:${String(args?.[1]).toLowerCase()}`]);
+        }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "authority") return ACCESS_MANAGER;
         if (functionName === "hasRole") return [Boolean(state[String(args?.[1]).toLowerCase()]), 0];
@@ -613,8 +643,14 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
     } as any;
     const writeContractAsync = vi.fn(async (call: any) => {
       const target = String(call.args[1]).toLowerCase();
-      if (call.functionName === "revokeRole") state[target] = false;
-      if (call.functionName === "grantRole") state[target] = true;
+      if (String(call.address).toLowerCase() === TIMELOCK) {
+        const key = `${roleName(call.args[0])}:${target}`;
+        if (call.functionName === "grantRole") timelockState[key] = true;
+        if (call.functionName === "renounceRole") timelockState[key] = false;
+      } else {
+        if (call.functionName === "revokeRole") state[target] = false;
+        if (call.functionName === "grantRole") state[target] = true;
+      }
       return `0x${(writeContractAsync.mock.calls.length).toString(16).padStart(64, "0")}`;
     });
     const executor = createFactoryDeployStepExecutor({
@@ -684,20 +720,66 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
     delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
 
-  it("governance_managed: grants timelock, revokes coordinator then deployer (same calls as the legacy handoff)", async () => {
-    const { executor, writeContractAsync } = setup({
-      [DEPLOYER]: true,
-      [COORDINATOR]: true,
-      [TIMELOCK]: false
-    });
+  it("SHI-179 governance_managed: governor gets the timelock roles, deployer renounces timelock admin, then the AccessManager handoff", async () => {
+    const { executor, writeContractAsync } = setup(
+      { [DEPLOYER]: true, [COORDINATOR]: true, [TIMELOCK]: false },
+      { [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: true }
+    );
     const result = await executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext());
-    expect(result.txHashes ?? []).toHaveLength(3);
-    const calls = writeContractAsync.mock.calls.map(([c]) => [c.functionName, String(c.args[1]).toLowerCase()]);
+    expect(result.txHashes ?? []).toHaveLength(7);
+    const calls = writeContractAsync.mock.calls.map(([c]) => [
+      c.functionName,
+      String(c.address).toLowerCase(),
+      String(c.args[1]).toLowerCase()
+    ]);
+    const GOVERNOR = String(makeSession().deploymentAddresses?.governor).toLowerCase();
+    expect(calls).toEqual([
+      ["grantRole", TIMELOCK, GOVERNOR],
+      ["grantRole", TIMELOCK, GOVERNOR],
+      ["grantRole", TIMELOCK, GOVERNOR],
+      ["renounceRole", TIMELOCK, DEPLOYER],
+      ["grantRole", ACCESS_MANAGER, TIMELOCK],
+      ["revokeRole", ACCESS_MANAGER, COORDINATOR],
+      ["revokeRole", ACCESS_MANAGER, DEPLOYER]
+    ]);
+    expect(writeContractAsync.mock.calls.slice(0, 3).map(([c]) => c.args[0])).toEqual([
+      TIMELOCK_ROLE_IDS.PROPOSER_ROLE,
+      TIMELOCK_ROLE_IDS.EXECUTOR_ROLE,
+      TIMELOCK_ROLE_IDS.CANCELLER_ROLE
+    ]);
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+  });
+
+  it("SHI-179 governance_managed: resume skips timelock grants that already hold and never duplicates them", async () => {
+    const GOVERNOR = String(makeSession().deploymentAddresses?.governor).toLowerCase();
+    const { executor, writeContractAsync } = setup(
+      { [DEPLOYER]: true, [COORDINATOR]: false, [TIMELOCK]: true },
+      {
+        [`PROPOSER_ROLE:${GOVERNOR}`]: true,
+        [`EXECUTOR_ROLE:${GOVERNOR}`]: true,
+        [`CANCELLER_ROLE:${GOVERNOR}`]: false,
+        [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: false
+      }
+    );
+    await executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext());
+    const calls = writeContractAsync.mock.calls.map(([c]) => [c.functionName, String(c.address).toLowerCase()]);
     expect(calls).toEqual([
       ["grantRole", TIMELOCK],
-      ["revokeRole", COORDINATOR],
-      ["revokeRole", DEPLOYER]
+      ["revokeRole", ACCESS_MANAGER]
     ]);
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+  });
+
+  it("SHI-147: the transactions sent match the planned list for each authority mode", async () => {
+    for (const mode of ["admin_managed", "governance_managed"] as const) {
+      const { executor, writeContractAsync } = setup(
+        { [DEPLOYER]: true, [COORDINATOR]: true, [TIMELOCK]: false },
+        { [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: true }
+      );
+      await executor("FINALIZE_AUTHORITY_MODE", sessionFor(mode), makeContext());
+      const sent = writeContractAsync.mock.calls.map(([c]) => c.functionName);
+      expect(sent).toEqual(getPlannedTransactions("FINALIZE_AUTHORITY_MODE", mode).map((tx) => tx.functionName));
+    }
     delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
 
@@ -790,6 +872,49 @@ describe("SHI-182: one registration path, community id only from this session's 
     expect(reads).not.toContain("nextCommunityId");
   });
 
+  it("SHI-147: a fresh CONFIGURE_ACCESS_PERMISSIONS sends exactly the planned transactions", async () => {
+    const { executor, writeContractAsync, publicClient } = chain();
+    publicClient.waitForTransactionReceipt = vi.fn().mockResolvedValue(registrationReceipt(6n));
+    const session = makeSession();
+    session.communityId = undefined;
+
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", session, makeContext());
+
+    expect(writeContractAsync.mock.calls.map(([c]) => c.functionName)).toEqual(
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS").map((tx) => tx.functionName)
+    );
+  });
+
+  it("SHI-203: a filled initialization form adds one planned bootstrapInitialization transaction with the parsed config", async () => {
+    const member = "0x4444444444444444444444444444444444444444";
+    const verifier = "0x5555555555555555555555555555555555555555";
+    const { executor, writeContractAsync, publicClient } = chain();
+    publicClient.waitForTransactionReceipt = vi.fn().mockResolvedValue(registrationReceipt(6n));
+    const session = makeSession();
+    session.communityId = undefined;
+    const context = makeContext();
+    Object.assign(context.config, {
+      initialMembersCsv: `${member}:25`,
+      initialVerifiersCsv: verifier,
+      includeStarterAction: true
+    });
+
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", session, context);
+
+    const sent = writeContractAsync.mock.calls.map(([c]) => c);
+    expect(sent.map((c) => c.functionName)).toEqual(
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { initialization: true }).map((tx) => tx.functionName)
+    );
+    const init = sent.find((c) => c.functionName === "bootstrapInitialization");
+    const cfg = init.args[1];
+    expect(cfg.communityId).toBe(6n);
+    expect(cfg.members).toEqual([member]);
+    expect(cfg.memberAmounts).toEqual([25n * 10n ** 18n]);
+    expect(cfg.verifiers).toEqual([verifier]);
+    expect(cfg.verifierWeights).toEqual([1n]);
+    expect(cfg.actions).toHaveLength(1);
+  });
+
   it("recovers the community id from the prior receipt, ignoring a counter that is ahead", async () => {
     const { executor, writeContractAsync } = chain({ receipt: registrationReceipt(6n) });
 
@@ -849,6 +974,19 @@ describe("SHI-182: one registration path, community id only from this session's 
         session.deploymentConfig = { authorityMode: mode };
 
         await expect(executor("FINALIZE_AUTHORITY_MODE", session, makeContext())).rejects.toThrow(/modules not registered \(.*governor/);
+        expect(writeContractAsync).not.toHaveBeenCalled();
+      });
+
+      it(`${mode}: SHI-172 blocks completion when the persisted projectFactory is not registered`, async () => {
+        const zero = "0x0000000000000000000000000000000000000000";
+        const expected = expectedModules();
+        const { executor, writeContractAsync } = finalizeChain({
+          modules: new Proxy({}, { get: (_t, key) => (key === "projectFactory" ? zero : expected[key as string]) }),
+        });
+        const session = makeSession();
+        session.deploymentConfig = { authorityMode: mode };
+
+        await expect(executor("FINALIZE_AUTHORITY_MODE", session, makeContext())).rejects.toThrow(/modules not registered \(.*projectFactory/);
         expect(writeContractAsync).not.toHaveBeenCalled();
       });
 

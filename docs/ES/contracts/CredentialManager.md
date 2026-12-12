@@ -252,6 +252,15 @@ function revokeCredential(
 
 ---
 
+## Membresía de la Comunidad
+
+Ser miembro es tener una **credencial "Community Member" activa** (course id `community-member`, `CredentialManager.MEMBER_COURSE`). No otorga poder de voto: el poder de gobernanza se sigue ganando con trabajo verificado.
+
+- `isMember(address)` / `memberTokenId(address)`: chequeo on-chain de membresía para las apps. Al revocar la credencial `isMember` pasa a falso y la wallet puede volver a aplicar.
+- `grantCredential(courseId, applicant)` (rol aprobador): emite una credencial sin solicitud previa y resuelve la pendiente si existe. Lo usan las invitaciones y la admisión en el bootstrap.
+- **Ingreso por solicitud**: la wallet llama `applyForCredential("community-member")` y un moderador llama `approveApplication`.
+- **Ingreso por invitación**: un miembro llama `MembershipInvites.invite(wallet)` y el invitado `accept()`. Las invitaciones vencen (`MEMBER_INVITE_TTL`, 7 días por defecto), cada miembro tiene un límite de invitaciones pendientes (`MEMBER_MAX_PENDING_INVITES`, 5 por defecto), ambos leídos de ParamController, y la invitación pierde validez si el invitador deja de ser miembro.
+
 ## Gestión de Cursos
 
 ### Actualizar Verificador

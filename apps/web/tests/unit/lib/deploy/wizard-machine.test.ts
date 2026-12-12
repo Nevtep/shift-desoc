@@ -5,6 +5,7 @@ import {
   createInitialSession,
   createInitialSteps,
   firstIncompleteStep,
+  getPlannedTransactions,
   isCreatedState,
   nextRunnableStep,
   recordStepTx,
@@ -28,11 +29,11 @@ describe("wizard-machine", () => {
       steps.find((s) => s.key === "FINALIZE_AUTHORITY_MODE")!;
     const governance = find(createInitialSteps("governance_managed"));
     const admin = find(createInitialSteps("admin_managed"));
-    expect(governance.expectedTxCount).toBe(2);
+    expect(governance.expectedTxCount).toBe(7);
     expect(governance.name).toBe("Handoff Admin To Timelock");
-    expect(admin.expectedTxCount).toBe(0);
+    expect(admin.expectedTxCount).toBe(1);
     expect(admin.name).toBe("Keep Admin-Managed Authority");
-    expect(find(createInitialSteps()).expectedTxCount).toBe(2);
+    expect(find(createInitialSteps()).expectedTxCount).toBe(7);
   });
 
   it("re-applies the mode to existing steps without touching progress", () => {
@@ -40,7 +41,7 @@ describe("wizard-machine", () => {
     steps = transitionStep(steps, "PRECHECKS", "succeeded");
     const next = applyAuthorityModeToSteps(steps, "admin_managed");
     expect(next.find((s) => s.key === "PRECHECKS")?.status).toBe("succeeded");
-    expect(next.find((s) => s.key === "FINALIZE_AUTHORITY_MODE")?.expectedTxCount).toBe(0);
+    expect(next.find((s) => s.key === "FINALIZE_AUTHORITY_MODE")?.expectedTxCount).toBe(1);
   });
 
   it("tracks tx confirmations per step", () => {
@@ -65,5 +66,48 @@ describe("wizard-machine", () => {
     session.communityId = 1;
     session.steps = transitionStep(session.steps, "VERIFY_DEPLOYMENT", "succeeded");
     expect(isCreatedState(session)).toBe(true);
+  });
+});
+
+describe("planned transactions for steps 3 and 4", () => {
+  const sig = (key: Parameters<typeof getPlannedTransactions>[0], mode?: Parameters<typeof getPlannedTransactions>[1]) =>
+    getPlannedTransactions(key, mode).map((tx) => `${tx.contract}.${tx.functionName}`);
+
+  it("lists the registry bootstrap, the coordinator wiring and the membership setup for step 3", () => {
+    expect(sig("CONFIGURE_ACCESS_PERMISSIONS")).toEqual([
+      "CommunityRegistry.bootstrapCommunity",
+      "BootstrapCoordinator.bootstrapAccessAndRuntime",
+      "BootstrapCoordinator.bootstrapMembership",
+      "CommunityRegistry.setExtensionModule"
+    ]);
+  });
+
+  it("lists the Governor timelock roles, the timelock admin renounce, then grant, coordinator revoke and deployer revoke for governance-managed step 4", () => {
+    expect(sig("FINALIZE_AUTHORITY_MODE", "governance_managed")).toEqual([
+      "TimelockController.grantRole",
+      "TimelockController.grantRole",
+      "TimelockController.grantRole",
+      "TimelockController.renounceRole",
+      "AccessManager.grantRole",
+      "AccessManager.revokeRole",
+      "AccessManager.revokeRole"
+    ]);
+  });
+
+  it("lists only the coordinator revoke for admin-managed step 4", () => {
+    expect(sig("FINALIZE_AUTHORITY_MODE", "admin_managed")).toEqual(["AccessManager.revokeRole"]);
+  });
+
+  it("keeps expectedTxCount equal to the planned list length and never plans other steps", () => {
+    for (const mode of ["governance_managed", "admin_managed"] as const) {
+      for (const step of createInitialSteps(mode)) {
+        const planned = getPlannedTransactions(step.key, mode);
+        if (step.key === "CONFIGURE_ACCESS_PERMISSIONS" || step.key === "FINALIZE_AUTHORITY_MODE") {
+          expect(step.expectedTxCount).toBe(planned.length);
+        } else {
+          expect(planned).toEqual([]);
+        }
+      }
+    }
   });
 });

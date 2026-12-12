@@ -116,3 +116,9 @@ contract HousingManager {
         - Automated revenue routing and maintenance splits.
         - Extended cancellation policy schedules.
 - Opt-in location sharing and contact details
+
+## Guest cancellation and community refund policy (SHI-226)
+
+`cancelReservation(reservationId)` lets the guest cancel a `PENDING` reservation before `checkInDate`. It frees the dates, unwinds the Marketplace escrow through `Marketplace.cancelFromProduct`, and emits `ReservationCancelled(reservationId, refundAmount)` (plus `ReservationRefunded` when the refund is non-zero). After check-in starts, for non-guests, or on a second attempt it reverts. Settlement (`settleOrder`) stays seller-only and rejects cancelled orders.
+
+Refund policy lives in ParamController keyed by `communityId` (wired with the restricted `setParamController`): `HOUSING_CANCEL_CUTOFF` (seconds before check-in; at or before it the refund is 100%) and `HOUSING_CANCEL_LATE_REFUND_BPS` (refund after the cutoff, 0..10000). The seller receives the non-refunded remainder through the normal seller/RevenueRouter path. With no ParamController or a zero cutoff, the previous unit/default tiers apply (`getCancellationRefundBps`).

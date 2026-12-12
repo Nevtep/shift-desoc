@@ -11,6 +11,24 @@ export type CreateShiftConfigOptions = {
   env?: ShiftEnv;
 };
 
+export type BaseSepoliaRpcInput = {
+  env?: Pick<ShiftEnv, "RPC_BASE_SEPOLIA" | "NEXT_PUBLIC_RPC_BASE_SEPOLIA">;
+  isBrowser: boolean;
+  /** Public chain endpoint used when nothing is configured. */
+  fallback?: string;
+};
+
+/**
+ * Base Sepolia RPC endpoint (SHI-205). Browsers can only see `NEXT_PUBLIC_*` values, so the dedicated
+ * client variable (a domain-restricted key) wins there; server rendering prefers the private
+ * `RPC_BASE_SEPOLIA`. The public endpoint is the last resort (it rate-limits and rejects ranges).
+ */
+export function resolveBaseSepoliaRpcUrl({ env, isBrowser, fallback }: BaseSepoliaRpcInput): string | undefined {
+  const client = env?.NEXT_PUBLIC_RPC_BASE_SEPOLIA ?? process.env.NEXT_PUBLIC_RPC_BASE_SEPOLIA;
+  const server = env?.RPC_BASE_SEPOLIA ?? process.env.RPC_BASE_SEPOLIA;
+  return (isBrowser ? (client ?? server) : (server ?? client)) ?? fallback;
+}
+
 export function createShiftConfig({ env }: CreateShiftConfigOptions = {}): WagmiConfig {
   const isBrowser = typeof window !== "undefined";
 
@@ -29,11 +47,7 @@ export function createShiftConfig({ env }: CreateShiftConfigOptions = {}): Wagmi
       const publicRpc = (chain.rpcUrls as { public?: { http?: readonly string[] } }).public?.http?.[0];
 
       if (chain.id === baseSepolia.id) {
-        const url =
-          env?.RPC_BASE_SEPOLIA ??
-          process.env.RPC_BASE_SEPOLIA ??
-          publicRpc ??
-          defaultRpc;
+        const url = resolveBaseSepoliaRpcUrl({ env, isBrowser, fallback: publicRpc ?? defaultRpc });
         if (!url) {
           throw new Error("RPC URL missing for Base Sepolia chain");
         }
@@ -68,6 +82,8 @@ export function createShiftConfig({ env }: CreateShiftConfigOptions = {}): Wagmi
     chains,
     transports,
     connectors: connectors as unknown as typeof connectors,
+    // Coalesce the many small contract reads a page issues (one per list row) into a single multicall eth_call.
+    batch: { multicall: { wait: 16 } },
     // Enable SSR-safe hydration so wagmi defers setState to effects instead of render.
     ssr: true
   });

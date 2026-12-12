@@ -1,5 +1,6 @@
 "use client";
 
+import { EngagementJuryContainer } from "../fraud/engagement-jury.container";
 import Link from "next/link";
 import type { Route } from "next";
 import { formatDistanceToNow } from "date-fns";
@@ -18,11 +19,14 @@ import {
   type ChainEngagement,
   type EngagementProvenance
 } from "../../lib/engagements/chain-state";
+import { evaluateVoteEligibility, VOTE_BLOCK_MESSAGES } from "../../lib/engagements/vote-eligibility";
 import { EngagementLifecycle } from "./engagement-lifecycle";
+import { EngagementRevokeContainer } from "./engagement-revoke";
+import { EngagementResolveExpired } from "./engagement-resolve-expired";
 import { EngagementReadinessBanner } from "./engagement-readiness-banner";
 import { engagementStatusLabel, isEngagementVotable } from "../../lib/engagements/engagement-status";
 import { parseEngagementRef } from "../../lib/engagements/engagement-id";
-import { useAccount, useChainId, useWriteContract } from "wagmi";
+import { useAccount, useChainId, useReadContract, useWriteContract } from "wagmi";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -148,6 +152,14 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
 
       <EngagementLifecycle engagement={engagement} appeals={data?.appeals?.items ?? []} />
 
+      <EngagementRevokeContainer communityId={engagement.communityId} engagementId={engagement.engagementId} status={engagement.status} />
+
+      <EngagementResolveExpired
+        communityId={engagement.communityId}
+        engagementId={engagement.engagementId}
+        status={engagement.status}
+      />
+
       <section className="space-y-3">
         <h2 className="text-lg font-medium">Evidence</h2>
         {isManifestLoading ? (
@@ -203,6 +215,8 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
           <p className="text-sm text-muted-foreground">Juror assignments will appear once selection occurs.</p>
         )}
       </section>
+
+      <EngagementJuryContainer communityId={engagement.communityId} engagementId={engagement.engagementId} />
     </div>
   );
 }
@@ -231,19 +245,35 @@ function VerifyEngagementForm({
   const [actionError, setActionError] = useState<string | null>(null);
 
   const isConnected = status === "connected";
+  const { chain, isError: chainReadFailed } = useEngagementChainState({
+    communityId,
+    engagementId,
+    enabled: isConnected && isEngagementVotable(engagementStatus)
+  });
+  const votedRead = useReadContract({
+    address: engagementsAddress,
+    abi: COMMUNITY_MODULE_ABIS.engagements,
+    functionName: "hasJurorVoted",
+    args: [BigInt(engagementId), (address ?? "0x0000000000000000000000000000000000000000") as `0x${string}`],
+    query: { enabled: isConnected && Boolean(engagementsAddress) && Boolean(address) }
+  });
+  const eligibility = evaluateVoteEligibility({
+    account: isConnected ? address : undefined,
+    chain: chainReadFailed ? null : chain,
+    hasVoted: typeof votedRead.data === "boolean" ? votedRead.data : undefined,
+    nowMs: Date.now()
+  });
   const jurorAssignment = useMemo(() => {
     if (!address) return null;
     return assignments.find((a) => a.juror.toLowerCase() === address.toLowerCase()) ?? null;
   }, [address, assignments]);
-
-  const alreadyDecided = Boolean(jurorAssignment?.decision);
-  const isEligible = isConnected && Boolean(jurorAssignment) && !alreadyDecided && isEngagementVotable(engagementStatus);
+  const isEligible = eligibility.ok && isEngagementVotable(engagementStatus);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSuccess(null);
-    if (!jurorAssignment) {
-      setActionError("You are not assigned as a juror for this engagement.");
+    if (!eligibility.ok) {
+      setActionError(VOTE_BLOCK_MESSAGES[eligibility.reason]);
       return;
     }
     if (!engagementsAddress) {
@@ -306,12 +336,10 @@ function VerifyEngagementForm({
         >
           {isPending ? "Submitting..." : "Submit verification"}
         </button>
-        {!isConnected ? <span className="text-xs text-destructive">Connect a wallet to verify.</span> : null}
-        {isConnected && !jurorAssignment ? (
-          <span className="text-xs text-destructive">You are not assigned as a juror for this engagement.</span>
-        ) : null}
-        {alreadyDecided ? (
-          <span className="text-xs text-muted-foreground">Decision already submitted.</span>
+        {!eligibility.ok && isEngagementVotable(engagementStatus) ? (
+          <span role="status" className="text-xs text-destructive">
+            {VOTE_BLOCK_MESSAGES[eligibility.reason]}
+          </span>
         ) : null}
         {error ? <span className="text-xs text-destructive">{error.message ?? "Transaction failed"}</span> : null}
         {success ? <span className="text-xs text-emerald-600">{success}</span> : null}

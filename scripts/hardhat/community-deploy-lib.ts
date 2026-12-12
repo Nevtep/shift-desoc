@@ -635,7 +635,6 @@ export async function registerAndConfigureCommunity(
     ["membershipToken", moduleAddresses.membershipToken],
     ["governor", moduleAddresses.governor],
     ["timelock", moduleAddresses.timelock],
-    ["countingMultiChoice", moduleAddresses.countingMultiChoice],
     ["requestHub", moduleAddresses.requestHub],
     ["draftsManager", moduleAddresses.draftsManager],
     ["engagementsManager", moduleAddresses.engagementsManager],
@@ -708,7 +707,8 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     await timelock.getAddress(),
   );
 
-  const countingMultiChoice = await deploy<any>("CountingMultiChoice", await governor.getAddress());
+  // Multi-choice counting is native to ShiftGovernor: no external counter is deployed (field stays zero).
+  const countingMultiChoiceAddress = ethers.ZeroAddress;
 
   const verifierPowerToken = await deploy<any>("VerifierPowerToken1155", accessManagerAddress, "", nextCommunityId);
   const verifierElection = await deploy<any>(
@@ -716,6 +716,8 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     accessManagerAddress,
     await verifierPowerToken.getAddress(),
     nextCommunityId,
+    shared.paramController,
+    shared.communityRegistry,
   );
   const verifierManager = await deploy<any>(
     "VerifierManager",
@@ -821,7 +823,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     membershipToken: await membershipToken.getAddress(),
     governor: await governor.getAddress(),
     timelock: await timelock.getAddress(),
-    countingMultiChoice: await countingMultiChoice.getAddress(),
+    countingMultiChoice: countingMultiChoiceAddress,
     requestHub: await requestHub.getAddress(),
     draftsManager: await draftsManager.getAddress(),
     engagementsManager: await engagements.getAddress(),
@@ -863,7 +865,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     membershipToken: await membershipToken.getAddress(),
     timelock: await timelock.getAddress(),
     governor: await governor.getAddress(),
-    countingMultiChoice: await countingMultiChoice.getAddress(),
+    countingMultiChoice: countingMultiChoiceAddress,
     verifierPowerToken: await verifierPowerToken.getAddress(),
     verifierElection: await verifierElection.getAddress(),
     verifierManager: await verifierManager.getAddress(),
@@ -986,13 +988,17 @@ export async function wireCommunityRoles(
     verifierElection.interface.getFunction("banVerifiers").selector,
     verifierElection.interface.getFunction("unbanVerifier").selector,
     verifierElection.interface.getFunction("adjustVerifierPower").selector,
+    verifierElection.interface.getFunction("createElection").selector,
   ], adminRole);
 
   await setRole(addresses.verifierManager, [
     verifierManager.interface.getFunction("selectJurors").selector,
     verifierManager.interface.getFunction("reportFraud").selector,
+    verifierManager.interface.getFunction("selectJurorsExcluding").selector,
   ], Roles.VERIFIER_MANAGER_CALLER_ROLE);
   await grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, addresses.engagements);
+  // SHI-51: CommerceDisputes draws its jury panels through VerifierManager.selectJurorsExcluding
+  if (addresses.commerceDisputes) await grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, addresses.commerceDisputes);
 
   await setRole(addresses.verifierPowerToken, [
     verifierPowerToken.interface.getFunction("mint").selector,
@@ -1036,6 +1042,7 @@ export async function wireCommunityRoles(
   ], adminRole);
   await setRole(addresses.credentialManager, [
     credentialManager.interface.getFunction("approveApplication").selector,
+    credentialManager.interface.getFunction("grantCredential").selector,
   ], Roles.CREDENTIAL_MANAGER_APPROVER_ROLE);
 
   await setRole(addresses.revenueRouter, [
@@ -1095,7 +1102,10 @@ export async function wireCommunityRoles(
   ], Roles.COMMERCE_DISPUTES_CALLER_ROLE);
   await grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, addresses.marketplace);
 
-  await setRole(addresses.housingManager, [housingManager.interface.getFunction("createUnit").selector], adminRole);
+  await setRole(addresses.housingManager, [
+    housingManager.interface.getFunction("createUnit").selector,
+    housingManager.interface.getFunction("setParamController").selector,
+  ], adminRole);
   await setRole(addresses.housingManager, [
     housingManager.interface.getFunction("consume").selector,
     housingManager.interface.getFunction("onOrderSettled").selector,
@@ -1123,10 +1133,6 @@ export async function wireCommunityRoles(
   await (await timelock.grantRole(proposerRole, addresses.governor, txOverrides)).wait();
   await (await timelock.grantRole(executorRole, addresses.governor, txOverrides)).wait();
   await (await timelock.grantRole(cancellerRole, addresses.governor, txOverrides)).wait();
-
-  if ((await governor.multiCounter()) === ethers.ZeroAddress) {
-    console.warn("⚠️ Governor multiCounter is unset. Initialize via governance proposal execution.");
-  }
 
   try {
     await (await verifierPowerToken["initializeCommunity(string)"](config.vptMetadataURI, txOverrides)).wait();

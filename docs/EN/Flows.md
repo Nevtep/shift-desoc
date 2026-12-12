@@ -37,7 +37,7 @@ Allowlist regeneration workflow:
 
 Both modes produce the same DraftsManager action bundle format (`targets`, `values`, `calldatas`, `actionsHash`), so execution semantics remain unchanged once a draft is escalated and timelocked.
 
-When a draft is ready for a vote, it escalates to ShiftGovernor as a formal proposal. The system reads voting thresholds and quorum requirements from ParamController, ensuring consistent rules across all proposals. Members vote using their MembershipToken balance (earned through verified work contributions). For complex decisions with multiple options, the CountingMultiChoice module enables weighted voting across alternatives.
+When a draft is ready for a vote, it escalates to ShiftGovernor as a formal proposal. The system reads voting thresholds and quorum requirements from ParamController, ensuring consistent rules across all proposals. Members vote using their MembershipToken balance (earned through verified work contributions). For complex decisions with multiple options, ShiftGovernor natively supports weighted voting across alternatives (one action bundle per option, winner-only execution).
 
 If the proposal passes, it doesn't execute immediately. Instead, it enters a queue in TimelockController with a mandatory delay period. This gives the community time to prepare for changes and provides a safety window to catch any issues. Only after the delay does the Timelock execute the approved actions, calling the target contracts with the community-approved parameters.
 
@@ -50,7 +50,6 @@ sequenceDiagram
     participant DM as DraftsManager
     participant PC as ParamController
     participant SG as ShiftGovernor
-    participant CM as CountingMultiChoice
     participant TL as TimelockController
     participant TG as Target Module
 
@@ -64,7 +63,7 @@ sequenceDiagram
     
     loop Voting Period
         M->>SG: castVote / castVoteMulti
-        SG->>CM: record weights (multi-choice)
+        SG->>SG: record weights (multi-choice)
     end
     
     SG->>TL: queue(proposalId)
@@ -72,7 +71,7 @@ sequenceDiagram
     TL->>TG: execute(calldata)
 ```
 
-- References: [Architecture](docs/EN/Architecture.md), [ShiftGovernor](docs/EN/contracts/ShiftGovernor.md), [CountingMultiChoice](docs/EN/contracts/CountingMultiChoice.md), [DraftsManager](docs/EN/contracts/DraftsManager.md), [ParamController](docs/EN/contracts/ParamController.md).
+- References: [Architecture](docs/EN/Architecture.md), [ShiftGovernor](docs/EN/contracts/ShiftGovernor.md), [DraftsManager](docs/EN/contracts/DraftsManager.md), [ParamController](docs/EN/contracts/ParamController.md).
 
 ---
 
@@ -189,7 +188,7 @@ Verifiers are the quality gatekeepers of a community. Unlike systems where anyon
 
 **Community Voting**: Once applications close, the voting period begins. Community members use their governance tokens to vote for candidates they trust to fairly evaluate work submissions. The election can support various voting mechanisms depending on how it was configured.
 
-**Finalizing Results and Granting Power**: When voting concludes, the election is finalized and the winning candidates are identified. A new governance proposal then mints VerifierPowerTokens (VPT) to the winners. These tokens are non-transferable—they represent a community grant of trust, not a tradeable asset.
+**Finalizing Results and Granting Power**: When voting concludes, the election is finalized and the winning candidates are identified. Anyone can then call `finalize`, which mints VerifierPowerTokens (VPT) to the winners through the same effect as `setVerifierSet`. These tokens are non-transferable—they represent a community grant of trust, not a tradeable asset.
 
 **Ongoing Accountability**: Verifiers serve for their elected term, during which they're called to serve on verification panels based on their VPT balance. If a verifier consistently makes poor judgments or violates community standards, governance can propose to remove them and burn their VPT. When terms expire, new elections can refresh the verifier roster.
 
@@ -204,20 +203,18 @@ sequenceDiagram
     participant VM as VerifierManager
 
     SG->>TL: queue(createElection proposal)
-    TL->>VE: createElection(seats, term, rules)
+    TL->>VE: createElection(seats, windows, term, metadataCID)
     
     loop Application Period
-        C->>VE: apply(platform, qualifications)
+        C->>VE: applyAsCandidate(electionId, platformCID)
     end
     
     loop Voting Period
-        V->>VE: vote(electionId, candidates[])
+        V->>VE: vote(electionId, candidate)
     end
     
-    VE->>VE: finalizeElection()
-    VE->>SG: propose(mint VPT to winners)
-    SG->>TL: queue(mint proposal)
-    TL->>VPT: mint(winners[], communityId, power[])
+    Note over VE: anyone calls finalize(electionId) after the voting window
+    VE->>VPT: mint VPT to winners (same effect as setVerifierSet)
     
     Note over VM,VPT: Juror selection uses VPT balances
     
@@ -397,6 +394,8 @@ For communities operating shared housing or co-living spaces, the HousingManager
 **Listing and Availability**: Hosts list their available units with pricing rules, availability calendars, and booking terms. The system calculates pricing based on dates, duration, and any dynamic rules the community has configured.
 
 **The Booking Process**: Guests browse available units and request quotes for their desired dates. When they book, payment is escrowed according to the module's rules. This protects both parties: guests know their funds are secure until their stay, and hosts know payment will be released upon successful completion.
+
+**Cancellation**: Before check-in a guest can cancel; the refund follows the community policy in ParamController (full refund before the cutoff, a configured percentage after it) and the host keeps the remainder. Settlement stays host-only.
 
 **Check-in and Stay**: Guests check in at the start of their reservation, beginning their stay period. The system tracks the reservation status throughout.
 

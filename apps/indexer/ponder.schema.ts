@@ -87,6 +87,10 @@ export const proposals = schema.table("proposals", (t) => ({
   queuedAt: t.timestamp({ withTimezone: true }),
   executedAt: t.timestamp({ withTimezone: true }),
   multiChoiceOptions: t.jsonb().$type<number[] | null>(),
+  /** Nested option bundles (one { targets, values, calldatas } per option); null for binary proposals. */
+  multiChoiceBundles: t.jsonb().$type<Array<{ targets: string[]; values: string[]; calldatas: string[] }> | null>(),
+  multiChoiceOptionsHash: t.text(),
+  multiChoiceWinner: t.integer(),
 }));
 
 export const proposalVotes = schema.table("proposal_votes", (t) => ({
@@ -163,6 +167,229 @@ export const valuableActions = schema.table("valuable_actions", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+export const verifiers = schema.table("verifiers", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  verifier: t.text().notNull(),
+  // Net VPT balance derived from VerifierGranted/VerifierRevoked (the token roster is canonical, SHI-135).
+  power: t.bigint().notNull(),
+  isBanned: t.boolean().notNull(),
+  banReasonCid: t.text(),
+  lastEventName: t.text().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  lastEventBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const verifierEvents = schema.table("verifier_events", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  // Null for community-wide events (SET_UPDATED).
+  verifier: t.text(),
+  kind: t.text().notNull(),
+  amount: t.bigint(),
+  oldPower: t.bigint(),
+  newPower: t.bigint(),
+  verifierCount: t.bigint(),
+  totalPower: t.bigint(),
+  reasonCid: t.text(),
+  txHash: t.text().notNull(),
+  logIndex: t.integer().notNull(),
+  blockNumber: t.bigint().notNull(),
+  occurredAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const cohorts = schema.table("cohorts", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  cohortId: t.integer().notNull(),
+  targetRoiBps: t.integer().notNull(),
+  priorityWeight: t.integer().notNull(),
+  termsHash: t.text().notNull(),
+  active: t.boolean().notNull(),
+  completed: t.boolean().notNull(),
+  investedTotal: t.bigint().notNull(),
+  recoveredTotal: t.bigint().notNull(),
+  createdAtBlock: t.bigint().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventName: t.text().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  createdAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** One row per investment SBT issued through InvestmentCohortManager (also feeds SHI-108). */
+export const cohortInvestments = schema.table("cohort_investments", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  cohortId: t.integer().notNull(),
+  tokenId: t.text().notNull(),
+  investor: t.text().notNull(),
+  weight: t.integer().notNull(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  issuedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** One row per CommunityToken event; a/b/c hold the numeric args in declaration order. */
+export const communityTokenEvents = schema.table("community_token_events", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(),
+  account: t.text(),
+  a: t.bigint().notNull(),
+  b: t.bigint().notNull(),
+  c: t.bigint().notNull(),
+  note: t.text(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Current TreasuryAdapter policy per (kind, target); the last PolicyUpdated wins. */
+export const treasuryPolicies = schema.table("treasury_policies", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(),
+  target: t.text().notNull(),
+  value: t.bigint().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  txHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Safe-ready transactions the adapter validated and built (TxBuilt). */
+export const treasuryTxBuilds = schema.table("treasury_tx_builds", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  txKind: t.text().notNull(),
+  target: t.text().notNull(),
+  value: t.bigint().notNull(),
+  dataHash: t.text().notNull(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** One row per RevenueRouter allocation/distribution event. */
+export const revenueEvents = schema.table("revenue_events", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(),
+  token: t.text().notNull(),
+  amount: t.bigint().notNull(),
+  extra: t.bigint(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const revenueTokens = schema.table("revenue_tokens", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  token: t.text().notNull(),
+  supported: t.boolean().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const revenueConfig = schema.table("revenue_config", (t) => ({
+  communityId: t.integer().primaryKey(),
+  treasury: t.text(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Housing units (HousingManager); the on-chain unit owns metadata and capacity. */
+export const housingUnits = schema.table("housing_units", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  unitId: t.bigint().notNull(),
+  owner: t.text().notNull(),
+  basePrice: t.bigint().notNull(),
+  active: t.boolean().notNull(),
+  stakedBacking: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Housing reservations created through the Marketplace. */
+export const housingReservations = schema.table("housing_reservations", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  reservationId: t.bigint().notNull(),
+  unitId: t.bigint().notNull(),
+  orderId: t.bigint().notNull(),
+  guest: t.text().notNull(),
+  checkInDate: t.bigint().notNull(),
+  checkOutDate: t.bigint().notNull(),
+  status: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Marketplace offers; price details live on-chain (getOffer), basePrice is only known from OfferUpdated. */
+export const marketplaceOffers = schema.table("marketplace_offers", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  offerId: t.bigint().notNull(),
+  seller: t.text().notNull(),
+  kind: t.integer().notNull(),
+  productContract: t.text().notNull(),
+  productId: t.bigint().notNull(),
+  active: t.boolean().notNull(),
+  basePrice: t.bigint(),
+  createdAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Marketplace orders with their escrow lifecycle status. */
+export const marketplaceOrders = schema.table("marketplace_orders", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  orderId: t.bigint().notNull(),
+  offerId: t.bigint().notNull(),
+  buyer: t.text().notNull(),
+  seller: t.text().notNull(),
+  paymentToken: t.text().notNull(),
+  amount: t.bigint().notNull(),
+  status: t.text().notNull(),
+  disputeId: t.bigint(),
+  createdAt: t.timestamp({ withTimezone: true }).notNull(),
+  fulfilledAt: t.timestamp({ withTimezone: true }),
+  settledAt: t.timestamp({ withTimezone: true }),
+  txHash: t.text().notNull(),
+}));
+
+/** Project shells created through ProjectFactory. */
+export const projects = schema.table("projects", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  projectId: t.bigint().notNull(),
+  creator: t.text().notNull(),
+  cid: t.text().notNull(),
+  token1155: t.text().notNull(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  createdAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** CommerceDisputes disputes (marketplace orders and housing reservations) with jury progress. */
+export const commerceDisputes = schema.table("commerce_disputes", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  disputeId: t.bigint().notNull(),
+  disputeType: t.text().notNull(),
+  relatedId: t.bigint().notNull(),
+  buyer: t.text().notNull(),
+  seller: t.text().notNull(),
+  amount: t.bigint().notNull(),
+  status: t.text().notNull(),
+  outcome: t.text().notNull(),
+  jurors: t.text(),
+  juryDeadline: t.bigint(),
+  refundVotes: t.integer().notNull(),
+  payoutVotes: t.integer().notNull(),
+  openedAt: t.timestamp({ withTimezone: true }).notNull(),
+  resolvedAt: t.timestamp({ withTimezone: true }),
+}));
+
 export const jurorAssignments = schema.table("juror_assignments", (t) => ({
   id: t.text().primaryKey(),
   communityId: t.integer().notNull(),
@@ -171,6 +398,75 @@ export const jurorAssignments = schema.table("juror_assignments", (t) => ({
   weight: t.bigint(),
   decision: t.text(),
   decidedAt: t.timestamp({ withTimezone: true }),
+}));
+
+/** VerifierManager juror selections (SHI-106): one row per (community, engagement); the latest selection wins. */
+export const jurorSelections = schema.table("juror_selections", (t) => ({
+  id: t.text().primaryKey(), // communityId:engagementId
+  communityId: t.integer().notNull(),
+  engagementId: t.integer().notNull(),
+  seed: t.text().notNull(), // uint256 as decimal text
+  weighted: t.boolean().notNull(),
+  jurorCount: t.integer().notNull(),
+  totalPower: t.bigint().notNull(),
+  selectedAtBlock: t.bigint().notNull(),
+  selectedTxHash: t.text().notNull(),
+  selectedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** VerifierManager.FraudReported (SHI-106): one row per report; offenders is a JSON array of lowercase addresses. */
+export const fraudReports = schema.table("fraud_reports", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  engagementId: t.integer().notNull(),
+  offenders: t.text().notNull(),
+  evidenceCid: t.text().notNull(),
+  reportedAtBlock: t.bigint().notNull(),
+  txHash: t.text().notNull(),
+  logIndex: t.integer().notNull(),
+  reportedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** VerifierElection elections (SHI-216/225): one row per (community, electionId). */
+export const verifierElections = schema.table("verifier_elections", (t) => ({
+  id: t.text().primaryKey(), // communityId:electionId
+  communityId: t.integer().notNull(),
+  electionId: t.bigint().notNull(),
+  seats: t.integer().notNull(),
+  applyEnd: t.bigint().notNull(), // unix seconds
+  voteEnd: t.bigint().notNull(),
+  termDuration: t.bigint().notNull(),
+  snapshot: t.bigint().notNull(), // membership votes timepoint
+  metadataCid: t.text().notNull(),
+  finalized: t.boolean().notNull(),
+  winners: t.text().notNull(), // JSON array of lowercase addresses
+  termEnd: t.bigint(),
+  createdAtBlock: t.bigint().notNull(),
+  createdTxHash: t.text().notNull(),
+  createdAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+}));
+
+export const electionCandidates = schema.table("election_candidates", (t) => ({
+  id: t.text().primaryKey(), // communityId:electionId:candidate
+  communityId: t.integer().notNull(),
+  electionId: t.bigint().notNull(),
+  candidate: t.text().notNull(),
+  platformCid: t.text().notNull(),
+  tally: t.bigint().notNull(),
+  appliedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+}));
+
+export const electionVotes = schema.table("election_votes", (t) => ({
+  id: t.text().primaryKey(), // communityId:electionId:voter
+  communityId: t.integer().notNull(),
+  electionId: t.bigint().notNull(),
+  voter: t.text().notNull(),
+  candidate: t.text().notNull(),
+  weight: t.bigint().notNull(),
+  castAt: t.timestamp({ withTimezone: true }).notNull(),
+  txHash: t.text().notNull(),
 }));
 
 export const emitterMappingWindows = schema.table("emitter_mapping_windows", (t) => ({
@@ -209,6 +505,166 @@ export const unmappedEmitterAlerts = schema.table("unmapped_emitter_alerts", (t)
   observedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** Community membership (SHI-211): one row per (community, wallet) for the community-member course. */
+export const communityMembers = schema.table("community_members", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  account: t.text().notNull(),
+  status: t.text().notNull(), // requested | member | revoked
+  appId: t.bigint(),
+  tokenId: t.bigint(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** CredentialManager courses (SHI-103): one row per (community, course). */
+export const credentialCourses = schema.table("credential_courses", (t) => ({
+  id: t.text().primaryKey(), // communityId:courseId
+  communityId: t.integer().notNull(),
+  courseId: t.text().notNull(), // bytes32, lowercase
+  verifier: t.text().notNull(),
+  active: t.boolean().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Issued CREDENTIAL SBTs (SHI-103): one row per (community, tokenId); revocation keeps the row. */
+export const credentials = schema.table("credentials", (t) => ({
+  id: t.text().primaryKey(), // communityId:tokenId
+  communityId: t.integer().notNull(),
+  tokenId: t.bigint().notNull(),
+  appId: t.bigint().notNull(),
+  courseId: t.text().notNull(),
+  holder: t.text().notNull(),
+  status: t.text().notNull(), // issued | revoked
+  issuedAt: t.timestamp({ withTimezone: true }).notNull(),
+  issuedTxHash: t.text().notNull(),
+  issuedBlock: t.bigint().notNull(),
+  revokedAt: t.timestamp({ withTimezone: true }),
+  revokedTxHash: t.text(),
+  revocationReason: t.text(),
+  updatedAtBlock: t.bigint().notNull(),
+}));
+
+/** PositionManager position types (SHI-104): one row per (community, roleTypeId). */
+export const positionTypes = schema.table("position_types", (t) => ({
+  id: t.text().primaryKey(), // communityId:roleTypeId
+  communityId: t.integer().notNull(),
+  roleTypeId: t.text().notNull(), // bytes32, lowercase
+  points: t.integer().notNull(),
+  active: t.boolean().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Position applications (SHI-104; the apply/review UI is SHI-217): one row per (community, appId). */
+export const positionApplications = schema.table("position_applications", (t) => ({
+  id: t.text().primaryKey(), // communityId:appId
+  communityId: t.integer().notNull(),
+  appId: t.bigint().notNull(),
+  applicant: t.text().notNull(),
+  roleTypeId: t.text().notNull(),
+  status: t.text().notNull(), // pending | approved
+  positionTokenId: t.bigint(),
+  appliedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+}));
+
+/** CredentialManager applications (SHI-217): one row per (community, appId); pending until CredentialIssued carries the same appId. */
+export const credentialApplications = schema.table("credential_applications", (t) => ({
+  id: t.text().primaryKey(), // communityId:appId
+  communityId: t.integer().notNull(),
+  appId: t.bigint().notNull(),
+  applicant: t.text().notNull(),
+  courseId: t.text().notNull(),
+  status: t.text().notNull(), // pending | approved
+  tokenId: t.bigint(),
+  appliedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+}));
+
+/** POSITION SBTs (SHI-104): one row per (community, positionTokenId); a SUCCESS close links the derived ROLE token. */
+export const positions = schema.table("positions", (t) => ({
+  id: t.text().primaryKey(), // communityId:positionTokenId
+  communityId: t.integer().notNull(),
+  positionTokenId: t.bigint().notNull(),
+  appId: t.bigint().notNull(),
+  holder: t.text().notNull(),
+  roleTypeId: t.text(), // null when the application was not indexed
+  status: t.text().notNull(), // assigned | closed
+  outcome: t.text(), // SUCCESS | NEUTRAL | NEGATIVE
+  roleTokenId: t.bigint(),
+  assignedAt: t.timestamp({ withTimezone: true }).notNull(),
+  assignedTxHash: t.text().notNull(),
+  closedAt: t.timestamp({ withTimezone: true }),
+  closedTxHash: t.text(),
+  updatedAtBlock: t.bigint().notNull(),
+}));
+
+/** MembershipInvites invitations (SHI-211): one row per (community, invitee), latest invitation wins. */
+export const membershipInvites = schema.table("membership_invites", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  invitee: t.text().notNull(),
+  inviter: t.text().notNull(),
+  status: t.text().notNull(), // open | accepted | cancelled
+  expiresAt: t.bigint().notNull(),
+  tokenId: t.bigint(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Role assignments (SHI-212): AccessManager roles and CommunityRegistry community roles per community. */
+export const communityRoles = schema.table("community_roles", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  source: t.text().notNull(), // access | community
+  roleKey: t.text().notNull(),
+  account: t.text().notNull(),
+  active: t.boolean().notNull(),
+  delay: t.integer().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const paramChanges = schema.table("param_changes", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  paramKey: t.text().notNull(), // bytes32 key, lowercase hex
+  kind: t.text().notNull(), // uint | bool | addressArray
+  value: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  txHash: t.text().notNull(),
+  timestamp: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const voteDelegations = schema.table("vote_delegations", (t) => ({
+  id: t.text().primaryKey(), // communityId:delegator
+  communityId: t.integer().notNull(),
+  delegator: t.text().notNull(),
+  delegatee: t.text().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const delegateVotes = schema.table("delegate_votes", (t) => ({
+  id: t.text().primaryKey(), // communityId:delegate
+  communityId: t.integer().notNull(),
+  delegate: t.text().notNull(),
+  votes: t.bigint().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const schemaTables = {
   communities,
   requests,
@@ -220,7 +676,40 @@ export const schemaTables = {
   proposalVotes,
   engagements,
   valuableActions,
+  cohorts,
+  cohortInvestments,
+  communityTokenEvents,
+  treasuryPolicies,
+  treasuryTxBuilds,
+  revenueEvents,
+  revenueTokens,
+  revenueConfig,
+  communityMembers,
+  positionTypes,
+  positionApplications,
+  positions,
+  credentialCourses,
+  credentials,
+  credentialApplications,
+  communityRoles,
+  paramChanges,
+  voteDelegations,
+  delegateVotes,
+  membershipInvites,
+  housingUnits,
+  housingReservations,
+  marketplaceOffers,
+  marketplaceOrders,
+  projects,
+  commerceDisputes,
   jurorAssignments,
+  verifierElections,
+  electionCandidates,
+  electionVotes,
+  jurorSelections,
+  fraudReports,
+  verifiers,
+  verifierEvents,
   emitterMappingWindows,
   emitterMappingActive,
   unmappedEmitterAlerts,

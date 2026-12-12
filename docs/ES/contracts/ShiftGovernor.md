@@ -8,7 +8,7 @@ ShiftGovernor sirve como el **motor de toma de decisiones democrático** de las 
 
 - Gestionar la creación de propuestas, votación y ejecución segura a través de timelock
 - Soportar tanto votación binaria (sí/no) como multi-opción (distribución de preferencias)
-- Integrarse perfectamente con CountingMultiChoice para recuento avanzado de votos
+- Contar votos multi-opción de forma nativa, sin contrato contador externo
 - Coordinarse con MembershipTokenERC20Votes para poder de voto basado en méritos
 - Proporcionar interfaces limpias para aplicaciones frontend de gobernanza
 
@@ -41,30 +41,23 @@ function castVoteMultiChoice(
 
 ### Implementación Multi-Opción
 
-#### Creación de Propuestas
+La multi-opción es nativa de `ShiftGovernor`: no hay contador externo ni flag en el wizard. Cada propuesta elige su tipo al crearse.
 
 ```solidity
 function proposeMultiChoice(
-    address[] memory targets,
-    uint256[] memory values,
-    bytes[] memory calldatas,
-    string memory description,
-    uint8 numOptions
-) public returns (uint256 proposalId) {
-    proposalId = propose(targets, values, calldatas, description);
-    _numOptions[proposalId] = numOptions;
-
-    if (multiCounter != address(0)) {
-        ICountingMultiChoice(multiCounter).enableMulti(proposalId, numOptions);
-    }
-}
+    address[][] calldata targets,   // un bundle de acciones por opción (2..10 opciones)
+    uint256[][] calldata values,
+    bytes[][] calldata calldatas,
+    string calldata description
+) external returns (uint256 proposalId);
 ```
 
-**Características Clave**:
+**Características clave**:
 
-- Extiende las propuestas estándar de OpenZeppelin con capacidad multi-opción
-- Mantiene total compatibilidad con la infraestructura Governor existente
-- Separación limpia entre creación de propuestas y conteo de votos
+- La propuesta OpenZeppelin es una única acción "sobre" no ejecutable `multiChoiceEnvelope(bytes32 optionsHash)` dirigida al Governor, por lo que el ciclo de vida estándar, el timelock y la indexación siguen funcionando.
+- Los bundles de cada opción se guardan on-chain y se comprometen con `optionsHash`; se rechazan los bundles que apuntan al propio Governor.
+- El ganador se congela al encolar; solo el bundle ganador se programa y ejecuta a través del timelock.
+- `castVoteMultiChoice(proposalId, weights, reason)` reparte el poder de voto del snapshot; los pesos deben sumar exactamente 1e18 y cada votante vota una sola vez.
 
 ## ⚙️ Flujo de Trabajo de Gobernanza
 
@@ -134,16 +127,10 @@ contract ShiftGovernor is Governor, GovernorSettings, GovernorCountingSimple,
 }
 ```
 
-### Control de Acceso Multi-Opción
+### Validación Multi-Opción
 
-```solidity
-modifier onlyMultiCounter() {
-    if (msg.sender != multiCounter) {
-        revert Errors.UnauthorizedAccess(msg.sender, "Multi counter only");
-    }
-    _;
-}
-```
+- Entre 2 y 10 opciones, bundles alineados y no vacíos, sin destinos cero ni el propio Governor.
+- Votar en modo equivocado (binario en multi-opción o al revés) revierte con `WrongVotingMode`.
 
 ### Validación de Parámetros
 
@@ -153,26 +140,9 @@ modifier onlyMultiCounter() {
 
 ## 🔄 Integración de Sistemas
 
-### Con CountingMultiChoice
+### Conteo multi-opción
 
-```solidity
-// ShiftGovernor delega el conteo multi-opción a un contrato especializado
-function _countVote(
-    uint256 proposalId,
-    address account,
-    uint8 support,
-    uint256 weight,
-    bytes memory params
-) internal virtual override returns (uint256) {
-    if (_isMultiChoice(proposalId) && multiCounter != address(0)) {
-        return ICountingMultiChoice(multiCounter).countVote(
-            proposalId, account, support, weight, params
-        );
-    }
-
-    return super._countVote(proposalId, account, support, weight, params);
-}
-```
+El conteo es interno a `ShiftGovernor` (`_countVote`, `_quorumReached` y `_voteSucceeded` se sobrescriben para propuestas multi-opción). No se despliega ningún contador y `CommunityRegistry.countingMultiChoice` queda en cero.
 
 ### Con MembershipTokenERC20Votes
 
@@ -304,29 +274,11 @@ event MultiChoiceVoteCast(address indexed voter, uint256 indexed proposalId, uin
 function setVotingDelay(uint256 newVotingDelay) public override onlyGovernance
 function setVotingPeriod(uint256 newVotingPeriod) public override onlyGovernance
 function setProposalThreshold(uint256 newProposalThreshold) public override onlyGovernance
-
-// Gestión del módulo multi-opción
-function setMultiCounter(address _multiCounter) external onlyGovernance
 ```
 
 ### Análisis de Votación
 
-```solidity
-// Las métricas de participación están disponibles a través de CountingMultiChoice
-function getVotingAnalytics(uint256 proposalId) external view returns (
-    uint256 totalVotes,
-    uint256 participationRate,
-    uint256[] memory optionTotals,
-    bool quorumReached
-) {
-    if (_isMultiChoice(proposalId)) {
-        return ICountingMultiChoice(multiCounter).getProposalAnalytics(proposalId);
-    }
-
-    // Retornar análisis de votación binaria
-    return _getBinaryVotingAnalytics(proposalId);
-}
-```
+Los totales por opción, el ganador y la participación se leen de las vistas nativas del Governor: `getMultiChoiceTotals`, `getVoterMultiChoiceWeights` y `getWinningOption`.
 
 ### Integración de Timelock
 

@@ -8,6 +8,7 @@
       "getCohortWeight"
     ],
     "commerceDisputes": [],
+    "communityRegistry": [],
     "credentialManager": [],
     "engagements": [],
     "housingManager": [
@@ -15,6 +16,7 @@
     ],
     "investmentCohortManager": [],
     "marketplace": [],
+    "paramController": [],
     "positionManager": [],
     "revenueRouter": [],
     "treasuryAdapter": [],
@@ -22,9 +24,9 @@
     "verifierElection": [],
     "verifierPowerToken": []
   },
-  "profileHash": "3daf023ed729ac3ebd43326b8b2ae0f0e8402c25a2decb9f3b656929936548f4",
+  "profileHash": "fef3c8f48102d48cb5d3c23d318638ab7c4f65781dcd1a2aad677fe3f8545e51",
   "profileId": "base-sepolia-v1",
-  "signatureCount": 47,
+  "signatureCount": 58,
   "skippedTargets": [],
-  "targetCount": 13
+  "targetCount": 15
 }

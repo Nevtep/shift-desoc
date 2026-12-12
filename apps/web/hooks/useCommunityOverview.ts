@@ -19,10 +19,23 @@ import type {
   OverviewHeaderState,
   ParameterSummaryItem
 } from "../lib/community-overview/types";
+import { getContractAddress } from "../lib/contracts";
 import { ZERO_ADDRESS } from "../lib/community-overview/constants";
 import type { Abi } from "viem";
 import { evaluateAccessInspection, type AccessReadResults } from "../lib/community-overview/access-inspection";
+import { evaluateHandoffVerification } from "../lib/community-overview/handoff-verification";
+import { useOptionalApiBaseUrl } from "../app/providers";
+import { readCommunityCreator } from "../lib/community-overview/community-creator";
 import { readAccessResults } from "../lib/community-overview/access-reads";
+
+// The BootstrapCoordinator is shared infra with an env-backed address; unset or invalid means no probe (unknown).
+function resolveBootstrapCoordinator(chainId: number) {
+  try {
+    return getContractAddress("bootstrapCoordinator", chainId);
+  } catch {
+    return null;
+  }
+}
 
 export type OverviewGovernanceParams = {
   debateWindow: bigint;
@@ -58,7 +71,6 @@ const MODULE_DEFS: Array<{ key: keyof CommunityModules; label: string; moduleKey
   { key: "membershipToken", label: "MembershipTokenERC20Votes", moduleKey: "membershipToken" },
   { key: "governor", label: "Governor", moduleKey: "governor" },
   { key: "timelock", label: "Timelock", moduleKey: "timelock" },
-  { key: "countingMultiChoice", label: "CountingMultiChoice", moduleKey: "countingMultiChoice" },
   { key: "requestHub", label: "RequestHub", moduleKey: "requestHub" },
   { key: "draftsManager", label: "DraftsManager", moduleKey: "draftsManager" },
   { key: "engagementsManager", label: "Engagements", moduleKey: "engagements" },
@@ -185,6 +197,7 @@ export function useCommunityOverview(communityId: number) {
   const account = useAccount();
   const { modules, isLoading: modulesLoading } = useCommunityModules({ communityId, chainId, enabled: Boolean(communityId) });
   const publicClient = useCachedPublicClient();
+  const apiBaseUrl = useOptionalApiBaseUrl();
   const connectedWallet = account.status === "connected" ? (account.address ?? null) : null;
 
   const [bytecodes, setBytecodes] = useState<Partial<Record<keyof CommunityModules, string | null>>>({});
@@ -243,7 +256,14 @@ export function useCommunityOverview(communityId: number) {
       }
       setAccessLoading(true);
       try {
-        const reads = await readAccessResults(publicClient, modules, connectedWallet);
+        const formerAdmin = await readCommunityCreator(apiBaseUrl, communityId);
+        const reads = await readAccessResults(
+          publicClient,
+          modules,
+          connectedWallet,
+          resolveBootstrapCoordinator(chainId),
+          formerAdmin
+        );
         if (!cancelled) setAccessReads({ key: contextKey, modules, reads });
       } catch {
         if (!cancelled) setAccessReads({ key: contextKey, modules, reads: null });
@@ -256,7 +276,7 @@ export function useCommunityOverview(communityId: number) {
     return () => {
       cancelled = true;
     };
-  }, [modules, publicClient, connectedWallet, contextKey]);
+  }, [modules, publicClient, connectedWallet, contextKey, apiBaseUrl]);
 
   useEffect(() => {
     let cancelled = false;
@@ -345,6 +365,14 @@ export function useCommunityOverview(communityId: number) {
       ),
     [modules, accessReads, connectedWallet, contextKey]
   );
+  const accessReadsForContext = useMemo(
+    () => (accessReads && accessReads.modules === modules && accessReads.key === contextKey ? accessReads.reads : null),
+    [modules, accessReads, contextKey]
+  );
+  const handoffVerification = useMemo(
+    () => evaluateHandoffVerification(accessInspection, accessReadsForContext),
+    [accessInspection, accessReadsForContext]
+  );
   const parameterItems = useMemo(() => buildParameterSummaryItems(params), [params]);
 
   const newestTimestamp = useMemo(() => {
@@ -374,6 +402,7 @@ export function useCommunityOverview(communityId: number) {
     moduleItems,
     parameterItems,
     accessInspection,
+    handoffVerification,
     accessLoading:
       accessLoading ||
       modulesLoading ||

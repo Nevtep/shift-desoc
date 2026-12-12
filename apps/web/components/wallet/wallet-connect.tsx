@@ -190,7 +190,7 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
   }
 
   return (
-    <div ref={containerRef} className="relative flex items-center gap-2">
+    <div ref={containerRef} className="flex items-center gap-2 md:relative">
       {showChainWarning ? (
         <span className="text-[11px] text-destructive">Switch to Base Sepolia</span>
       ) : null}
@@ -220,7 +220,7 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
       </button>
       {isOpen && (
         <div
-          className="absolute right-0 top-full z-50 mt-2 min-w-[420px] rounded-[8px] border border-border bg-background py-2 shadow-lg"
+          className="absolute inset-x-4 top-full z-50 mt-2 rounded-[8px] border border-border bg-background py-2 shadow-lg md:inset-x-auto md:right-0 md:min-w-[420px]"
           role="menu"
         >
           <div className="border-b border-border px-4 py-3">

@@ -455,6 +455,21 @@ contract CommunityRegistry {
         emit ModuleAddressUpdated(communityId, moduleKey, oldAddress, moduleAddress);
     }
 
+    /// @notice Modules that are not part of the fixed `Community` struct (e.g. MembershipInvites): community => key => address.
+    mapping(uint256 => mapping(bytes32 => address)) public extensionModules;
+
+    /// @notice Register an extension module so indexers discover it through `ModuleAddressUpdated`.
+    /// @dev Keeps the `Community` struct and `getCommunityModules` ABI unchanged (SHI-210).
+    function setExtensionModule(uint256 communityId, bytes32 moduleKey, address moduleAddress) external {
+        _requireValidCommunity(communityId);
+        _requireCommunityAdmin(communityId);
+        if (moduleKey == bytes32(0)) revert Errors.InvalidInput("Missing module key");
+
+        address oldAddress = extensionModules[communityId][moduleKey];
+        extensionModules[communityId][moduleKey] = moduleAddress;
+        emit ModuleAddressUpdated(communityId, moduleKey, oldAddress, moduleAddress);
+    }
+
     /// @notice Set multiple module addresses at once
     /// @param communityId Community ID
     /// @param modules ModuleAddresses struct with all module addresses

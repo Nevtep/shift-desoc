@@ -63,7 +63,7 @@ The Manager route `/communities/[communityId]` is the canonical community-scoped
 
 **Contract suite (24 contracts, libraries/interfaces excluded):**
 - **Core Infrastructure**: CommunityRegistry, ParamController
-- **Governance**: ShiftGovernor, TimelockController, CountingMultiChoice, MembershipTokenERC20Votes
+- **Governance**: ShiftGovernor (native multi-choice counting), TimelockController, MembershipTokenERC20Votes
 - **Verification & Reputation**: VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, PositionManager
 - **Economic Layer**: CommunityToken, CohortRegistry, RevenueRouter, TreasuryAdapter, InvestmentCohortManager
 - **Commerce & Coordination Modules**: RequestHub, DraftsManager, CommerceDisputes, Marketplace, HousingManager, ProjectFactory
@@ -117,7 +117,7 @@ For step-by-step lifecycle walkthroughs, see [docs/EN/Flows.md](docs/EN/Flows.md
 │                                 GOVERNANCE LAYER                                            │
 ├─────────────────────────────────────────────────────────────────────────────────────────────┤
 │ ┌──────────────────┐  ┌───────────────────┐ ┌──────────────────┐  ┌───────────────────────┐ │
-│ │  ShiftGovernor   │◄─┤CountingMultiChoice├─┤MembershipToken   │◄─┤    TimelockController │ │
+│ │  ShiftGovernor   │◄─┤  (no counter)     ├─┤MembershipToken   │◄─┤    TimelockController │ │
 │ │- Binary Voting   │  │- Multi-choice     │ │- Base Eligibility│  │- Execution Delays     │ │
 │ │- Multi-choice    │  │- Weight Distrib   │ │- Delegation      │  │- Emergency Actions    │ │
 │ │- Proposal Queue  │  │- Result Calc      │ │- SBT Enhancement │  │- Upgrade Protection   │ │
@@ -130,7 +130,6 @@ For step-by-step lifecycle walkthroughs, see [docs/EN/Flows.md](docs/EN/Flows.md
 
 **Core Components**:
 - **ShiftGovernor**: OpenZeppelin Governor with multi-choice voting extensions
-- **CountingMultiChoice**: Weighted multi-option vote counting mechanism
 - **MembershipTokenERC20Votes**: Pure merit-based governance tokens
 - **TimelockController**: Execution delays and emergency override protection
 
@@ -492,65 +491,18 @@ contract ValuableActionEconomicEngine {
 }
 ```
 
-### **Founder Verification System**
+### **Founder Whitelist (Bootstrap)**
 
-Critical security mechanism for community bootstrap phase:
+The bootstrap founder mechanism in the contracts is intentionally small. There is no founder application, endorsement, stake or expiry flow on-chain. `ValuableActionRegistry` (one registry per community) keeps a flat whitelist:
 
 ```solidity
-contract FounderVerificationSystem {
-    struct FounderApplication {
-        address applicant;
-        uint256 communityId;
-        string profileCID;          // IPFS: detailed founder profile
-        string businessPlanCID;     // IPFS: community business plan
-        uint256 initialStake;       // USDC committed to community
-        address[] endorsers;        // Existing founder endorsements
-        uint64 applicationDate;
-        bool approved;
-    }
-
-    function applyForFounderStatus(
-        uint256 communityId,
-        string calldata profileCID,
-        string calldata businessPlanCID,
-        address[] calldata endorsers
-    ) external payable returns (uint256 applicationId) {
-        require(msg.value >= minimumFounderStake, "Insufficient founder stake");
-        require(endorsers.length >= minimumEndorsements, "Insufficient endorsements");
-
-        // Create application for community review
-        applications[applicationId] = FounderApplication({
-            applicant: msg.sender,
-            communityId: communityId,
-            profileCID: profileCID,
-            businessPlanCID: businessPlanCID,
-            initialStake: msg.value,
-            endorsers: endorsers,
-            applicationDate: uint64(block.timestamp),
-            approved: false
-        });
-
-        emit FounderApplicationSubmitted(applicationId, msg.sender, communityId);
-    }
-
-    function approveFounder(uint256 applicationId) external {
-        require(msg.sender == communityGovernance, "Only community governance");
-
-        FounderApplication storage app = applications[applicationId];
-        app.approved = true;
-
-        // Grant special privileges
-        founderWhitelist[app.applicant][app.communityId] = true;
-        communityFounders[app.communityId].push(app.applicant);
-
-        // Time-limited privileges (prevents permanent power concentration)
-        founderExpirationTime[app.applicant][app.communityId] =
-            block.timestamp + founderPrivilegeWindow;
-
-        emit FounderApproved(applicationId, app.applicant, app.communityId);
-    }
-}
+// contracts/modules/ValuableActionRegistry.sol
+function addFounder(address founder) external restricted;      // authority-gated (AccessManager)
+function founderWhitelist(address founder) external view returns (bool);
+function getCommunityFounders() external view returns (address[] memory);
 ```
+
+Founders are added by the authority holder during bootstrap (the BootstrapCoordinator while it holds temporary admin, then the community's governance path). Membership itself is a separate concept: it is the Community Member credential, not the founder whitelist.
 
 ### **VPT Integration Benefits**
 

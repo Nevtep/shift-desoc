@@ -15,7 +15,25 @@ contract VerificationLayerFactory {
         address credentialManager;
     }
 
+    struct CoreDeployment {
+        address verifierPowerToken;
+        address verifierElection;
+        address verifierManager;
+        address valuableActionRegistry;
+        address valuableActionSBT;
+    }
+
     mapping(address => Deployment) public lastDeploymentByCaller;
+
+    event VerificationCoreDeployed(
+        address indexed caller,
+        uint256 indexed communityId,
+        address verifierPowerToken,
+        address verifierElection,
+        address verifierManager,
+        address valuableActionRegistry,
+        address valuableActionSBT
+    );
 
     event VerificationLayerDeployed(
         address indexed caller,
@@ -30,62 +48,94 @@ contract VerificationLayerFactory {
         address credentialManager
     );
 
-    function deployLayer(
+    /// @notice First transaction: verifier power, election, verifier manager, action registry and SBT.
+    /// @dev The layer is split in two transactions so each stays well under the EIP-7825 per-transaction gas cap
+    ///      (16,777,216). A Foundry test pins the gas budget of each one.
+    function deployCore(
         uint256 communityId,
         address accessManager,
         address communityRegistry,
         address timelock,
         address paramController,
-        address membershipToken,
         string calldata vptMetadataURI,
         bytes calldata verifierPowerTokenCreationCode,
         bytes calldata verifierElectionCreationCode,
         bytes calldata verifierManagerCreationCode,
         bytes calldata valuableActionRegistryCreationCode,
-        bytes calldata valuableActionSBTCreationCode,
+        bytes calldata valuableActionSBTCreationCode
+    ) external returns (CoreDeployment memory core) {
+        if (communityId == 0) revert Errors.InvalidInput("communityId required");
+        if (accessManager == address(0)) revert Errors.ZeroAddress();
+        if (communityRegistry == address(0)) revert Errors.ZeroAddress();
+        if (timelock == address(0)) revert Errors.ZeroAddress();
+        if (paramController == address(0)) revert Errors.ZeroAddress();
+
+        core.verifierPowerToken = _deployWithArgs(
+            verifierPowerTokenCreationCode,
+            abi.encode(accessManager, vptMetadataURI, communityId)
+        );
+
+        core.verifierElection = _deployWithArgs(
+            verifierElectionCreationCode,
+            abi.encode(accessManager, core.verifierPowerToken, communityId, paramController, communityRegistry)
+        );
+
+        core.verifierManager = _deployWithArgs(
+            verifierManagerCreationCode,
+            abi.encode(accessManager, core.verifierElection, paramController, communityId)
+        );
+
+        core.valuableActionRegistry = _deployWithArgs(
+            valuableActionRegistryCreationCode,
+            abi.encode(accessManager, communityRegistry, timelock, communityId)
+        );
+
+        core.valuableActionSBT = _deployWithArgs(
+            valuableActionSBTCreationCode,
+            abi.encode(accessManager, communityId)
+        );
+
+        emit VerificationCoreDeployed(
+            msg.sender,
+            communityId,
+            core.verifierPowerToken,
+            core.verifierElection,
+            core.verifierManager,
+            core.valuableActionRegistry,
+            core.valuableActionSBT
+        );
+    }
+
+    /// @notice Second transaction: engagements, positions and credentials on top of the core layer.
+    function deployOperations(
+        uint256 communityId,
+        address accessManager,
+        address membershipToken,
+        CoreDeployment calldata core,
         bytes calldata engagementsCreationCode,
         bytes calldata positionManagerCreationCode,
         bytes calldata credentialManagerCreationCode
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (accessManager == address(0)) revert Errors.ZeroAddress();
-        if (communityRegistry == address(0)) revert Errors.ZeroAddress();
-        if (timelock == address(0)) revert Errors.ZeroAddress();
-        if (paramController == address(0)) revert Errors.ZeroAddress();
         if (membershipToken == address(0)) revert Errors.ZeroAddress();
+        if (core.verifierManager == address(0)) revert Errors.ZeroAddress();
+        if (core.valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
+        if (core.valuableActionSBT == address(0)) revert Errors.ZeroAddress();
 
-        deployment.verifierPowerToken = _deployWithArgs(
-            verifierPowerTokenCreationCode,
-            abi.encode(accessManager, vptMetadataURI, communityId)
-        );
-
-        deployment.verifierElection = _deployWithArgs(
-            verifierElectionCreationCode,
-            abi.encode(accessManager, deployment.verifierPowerToken, communityId)
-        );
-
-        deployment.verifierManager = _deployWithArgs(
-            verifierManagerCreationCode,
-            abi.encode(accessManager, deployment.verifierElection, paramController, communityId)
-        );
-
-        deployment.valuableActionRegistry = _deployWithArgs(
-            valuableActionRegistryCreationCode,
-            abi.encode(accessManager, communityRegistry, timelock, communityId)
-        );
-
-        deployment.valuableActionSBT = _deployWithArgs(
-            valuableActionSBTCreationCode,
-            abi.encode(accessManager, communityId)
-        );
+        deployment.verifierPowerToken = core.verifierPowerToken;
+        deployment.verifierElection = core.verifierElection;
+        deployment.verifierManager = core.verifierManager;
+        deployment.valuableActionRegistry = core.valuableActionRegistry;
+        deployment.valuableActionSBT = core.valuableActionSBT;
 
         deployment.engagements = _deployWithArgs(
             engagementsCreationCode,
             abi.encode(
                 accessManager,
-                deployment.valuableActionRegistry,
-                deployment.verifierManager,
-                deployment.valuableActionSBT,
+                core.valuableActionRegistry,
+                core.verifierManager,
+                core.valuableActionSBT,
                 membershipToken,
                 communityId
             )
@@ -93,12 +143,12 @@ contract VerificationLayerFactory {
 
         deployment.positionManager = _deployWithArgs(
             positionManagerCreationCode,
-            abi.encode(accessManager, deployment.valuableActionRegistry, deployment.valuableActionSBT, communityId)
+            abi.encode(accessManager, core.valuableActionRegistry, core.valuableActionSBT, communityId)
         );
 
         deployment.credentialManager = _deployWithArgs(
             credentialManagerCreationCode,
-            abi.encode(accessManager, deployment.valuableActionRegistry, deployment.valuableActionSBT, communityId)
+            abi.encode(accessManager, core.valuableActionRegistry, core.valuableActionSBT, communityId)
         );
 
         lastDeploymentByCaller[msg.sender] = deployment;

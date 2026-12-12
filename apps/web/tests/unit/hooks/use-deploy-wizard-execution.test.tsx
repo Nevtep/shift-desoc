@@ -17,6 +17,8 @@ function validConfig() {
   };
 }
 
+const GOVERNOR_READY = { governorProposer: true, governorExecutor: true, governorCanceller: true, deployerTimelockAdmin: false };
+
 describe("useDeployWizard execution flow", () => {
   it("executes step sequence and completes when verification passes", async () => {
     mockWagmiHooks({
@@ -67,7 +69,7 @@ describe("useDeployWizard execution flow", () => {
             },
             marketplaceActive: true,
             revenueTreasurySet: true,
-            authority: { deployer: false, timelock: true, bootstrapCoordinator: false }
+            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
           })
         }),
       { wrapper: TestWrapper }
@@ -173,7 +175,7 @@ describe("useDeployWizard execution flow", () => {
               },
               marketplaceActive: verificationCallCount > 1,
               revenueTreasurySet: verificationCallCount > 1,
-              authority: { deployer: false, timelock: verificationCallCount > 1, bootstrapCoordinator: false }
+              authority: { deployer: false, timelock: verificationCallCount > 1, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
             };
           }
         }),
@@ -279,7 +281,7 @@ describe("useDeployWizard execution flow", () => {
             },
             marketplaceActive: true,
             revenueTreasurySet: true,
-            authority: { deployer: false, timelock: true, bootstrapCoordinator: false }
+            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
           })
         }),
       { wrapper: TestWrapper }
@@ -386,7 +388,7 @@ describe("useDeployWizard execution flow", () => {
     });
 
     const finalize = seen.find((entry) => entry.step === "FINALIZE_AUTHORITY_MODE");
-    expect(finalize).toEqual({ step: "FINALIZE_AUTHORITY_MODE", mode: "admin_managed", expected: 0 });
+    expect(finalize).toEqual({ step: "FINALIZE_AUTHORITY_MODE", mode: "admin_managed", expected: 1 });
     expect(seen.map((e) => e.step)).not.toContain("DEPLOY_STACK");
     expect(result.current.session?.status).toBe("completed");
     expect(result.current.session?.deploymentConfig?.authorityMode).toBe("admin_managed");

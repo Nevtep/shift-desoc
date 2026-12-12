@@ -447,14 +447,11 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
     function testNoPathwayBypassesTheTimelock() public {
         // Governor-only functions cannot be reached by an EOA or by the Governor calling itself.
         vm.expectRevert(abi.encodeWithSelector(IGovernor.GovernorOnlyExecutor.selector, deployer));
-        governor.setCountingMulti(address(0x1234));
+        governor.setVotingDelay(1);
 
         vm.prank(address(governor));
         vm.expectRevert(abi.encodeWithSelector(IGovernor.GovernorOnlyExecutor.selector, address(governor)));
-        governor.setCountingMulti(address(0x1234));
-
-        vm.expectRevert(abi.encodeWithSelector(IGovernor.GovernorOnlyExecutor.selector, deployer));
-        governor.initCountingMulti(address(0x1234));
+        governor.setVotingDelay(1);
 
         vm.expectRevert(abi.encodeWithSelector(IGovernor.GovernorOnlyExecutor.selector, deployer));
         governor.updateTimelock(TimelockController(payable(address(0x1234))));

@@ -55,7 +55,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 ```
 ┌────────────────────────────────────────────────────────────────┐
 │                        CORE LAYER                              │
-│   ShiftGovernor  ←→  CountingMultiChoice                       │
+│   ShiftGovernor (native multi-choice)                     │
 │   (OZ Governor + multi-choice voting + community Timelock)       │
 └─────────────┬──────────────────────────────────────────────────┘
               │
@@ -98,7 +98,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 ### 3.1 Governance System
 
-**Contracts**: `ShiftGovernor`, `CountingMultiChoice`
+**Contracts**: `ShiftGovernor`
 
 #### Features
 

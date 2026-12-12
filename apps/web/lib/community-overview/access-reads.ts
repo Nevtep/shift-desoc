@@ -43,7 +43,9 @@ async function hasContractCode(client: ReadClient, address: Address): Promise<bo
 export async function readAccessResults(
   client: ReadClient,
   modules: CommunityModules | null,
-  connectedWallet: Address | null = null
+  connectedWallet: Address | null = null,
+  bootstrapCoordinator: Address | null = null,
+  formerAdmin: Address | null = null
 ): Promise<AccessReadResults | null> {
   const accessManager = modules?.accessManager;
   const timelock = modules?.timelock;
@@ -113,5 +115,24 @@ export async function readAccessResults(
   const connectedWalletHasAdmin =
     connectedWallet && adminRole !== null ? await readHasRole(adminRole, connectedWallet) : null;
 
-  return { adminRole, functionRoles, timelockHasRole, connectedWallet, connectedWalletHasAdmin };
+  const formerAdminAddress = formerAdmin && formerAdmin.toLowerCase() !== ZERO_ADDRESS ? formerAdmin : null;
+  const formerAdminHasAdmin =
+    formerAdminAddress && adminRole !== null ? await readHasRole(adminRole, formerAdminAddress) : null;
+
+  const bootstrapAddress =
+    bootstrapCoordinator && bootstrapCoordinator.toLowerCase() !== ZERO_ADDRESS ? bootstrapCoordinator : null;
+  const bootstrapHasAdmin =
+    bootstrapAddress && adminRole !== null ? await readHasRole(adminRole, bootstrapAddress) : null;
+
+  return {
+    adminRole,
+    functionRoles,
+    timelockHasRole,
+    connectedWallet,
+    connectedWalletHasAdmin,
+    formerAdmin: formerAdminAddress,
+    formerAdminHasAdmin,
+    bootstrapCoordinator: bootstrapAddress,
+    bootstrapHasAdmin
+  };
 }

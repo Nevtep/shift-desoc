@@ -305,6 +305,8 @@ function getVerifierVote(uint256 engagementId, address verifier)
 
 ### Selección de Panel
 
+**Semilla comprometida (SHI-190).** `submit` no sortea el jurado: guarda `jurySeedBlock = block.number + JUROR_SEED_DELAY` (2) y emite `JurySeedCommitted`. Cuando `block.number > jurySeedBlock`, cualquiera llama a `selectJurors(engagementId)`: la semilla es `keccak256(blockhash(jurySeedBlock), engagementId, communityId)`, el participante queda excluido y la ventana de verificación (`verifyDeadline`) arranca en ese momento. Ni el participante ni quien ejecuta el sorteo pueden predecir ni reintentar un jurado conveniente. Si el hash del bloque ya no está disponible (más de 256 bloques), la llamada re-arma el compromiso. Confianza residual: el secuenciador de la L2.
+
 ```solidity
 // Engagements solicita panel de VerifierManager
 address[] memory panel = verifierManager.selectPanel(
@@ -447,3 +449,27 @@ Engagements
 | Salario | Pago único al aprobar | Participación en ingresos |
 | SBT | WORK (inmediato) | POSITION → ROLE (al cerrar) |
 | Apelación | Sí (panel nuevo) | Via gobernanza |
+
+## Resolución de apelaciones (SHI-131)
+
+- **Quién/cuándo**: solo el participante, una vez por compromiso, sobre un compromiso `Rejected` (incluido el rechazado por `resolveExpired`), dentro de `APPEAL_WINDOW` (7 días desde `resolvedAt`).
+- **Panel**: `submitAppeal` compromete un bloque semilla (como en SHI-190); `selectAppealJurors(appealId)` (sin permisos) sortea un **panel nuevo** del `panelSize` de la acción vía `VerifierManager.selectJurorsExcluding`, excluyendo al participante y a todos los jurados originales. Quórum = `jurorsMin`; ventana de votación = `verifyWindow`, desde el sorteo. Emite `AppealJurorsAssigned`.
+- **Votos**: `voteAppeal(appealId, approve)` (solo jurados de la apelación, un voto cada uno, `AppealVoted`). `jurorsMin` aprobaciones resuelven como `Approved`; `panel - jurorsMin + 1` rechazos como `Rejected`. `resolveExpiredAppeal` cierra como `Rejected` una apelación vencida.
+- **Resultado**: si gana, el compromiso pasa de `Rejected` a `Approved` con los mismos efectos que una aprobación normal (recompensa de membresía, cooldown, SBT) y se emiten `EngagementResolved(Approved)` y `AppealResolved`. Si pierde, es final. No hay doble resolución.
+- **Jurados originales**: no hay reporte de fraude automático al revertirse el veredicto; los votos y `AppealResolved` son la evidencia para revisión de gobernanza.
+- **Cableado**: el selector `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` debe tener `VERIFIER_MANAGER_CALLER_ROLE`.
+
+## Timeout de verificación y no participación (SHI-133)
+
+- **No participación** = jurado asignado que no votó antes de `verifyDeadline`. Cuando `resolveExpired` cierra un compromiso, cada jurado silencioso suma a `nonParticipationCount[juror]` y se emite `JurorsNonParticipation` (el indexer lo proyecta como decisión `NO_VOTE`). Las resoluciones por quórum no registran a nadie. Es visibilidad para la revisión de gobernanza; no hay penalización automática.
+- **Aprobaciones parciales al vencer** quedan en el registro pero no cambian el resultado: sin quórum el compromiso queda `Rejected` y el participante puede apelar (SHI-131).
+- **`assignJurors` eliminado**: no tenía llamadores y un panel menor que `jurorsMin` rompía `verify`. El panel solo se fija con `selectJurors`.
+
+## Efectos de la revocación (SHI-54)
+
+`revoke(engagementId)` (solo gobernanza) ahora tiene comportamiento explícito:
+
+- Solo se puede revocar un compromiso `Approved` y resuelto de una acción `revocable` (si no, revierte). La revocación es terminal.
+- El estado pasa a `Revoked`; el SBT del compromiso sigue siendo soulbound pero se **cierra** (`setEndedAt`). Si el cierre falla, la revocación igual se aplica y `sbtClosed` es false.
+- El cooldown fijado al aprobar se **mantiene**; los contadores de compromisos activos no se tocan.
+- Los tokens de membresía ya emitidos **no** se recuperan automáticamente; `EngagementRevocationEffects` informa el monto para que gobernanza decida un `emergencyBurn` aparte.

@@ -192,7 +192,6 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     await getCreationCode("MembershipTokenERC20Votes"),
     await getCreationCode("ShiftTimelockController"),
     await getCreationCode("ShiftGovernor"),
-    await getCreationCode("CountingMultiChoice"),
   ];
 
   const governanceTx = await governanceFactory.deployLayer(
@@ -222,26 +221,35 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     await getCreationCode("CredentialManager"),
   ];
 
-  const verificationTx = await verificationFactory.deployLayer(
+  const coreArgs = [
     nextCommunityId,
     accessManagerAddress,
     shared.communityRegistry,
     governance.timelock,
     shared.paramController,
-    governance.membershipToken,
     config.vptMetadataURI,
     verificationCreationCodes[0],
     verificationCreationCodes[1],
     verificationCreationCodes[2],
     verificationCreationCodes[3],
     verificationCreationCodes[4],
-    verificationCreationCodes[5],
-    verificationCreationCodes[6],
-    verificationCreationCodes[7],
-    txOverrides,
-  );
-  const verificationReceipt = await verificationTx.wait();
-  addGas(deployGasByContract, "verificationLayer.deployLayer", verificationReceipt.gasUsed);
+  ] as const;
+  const verificationCore = await verificationFactory.deployCore.staticCall(...coreArgs);
+  const verificationCoreReceipt = await (await verificationFactory.deployCore(...coreArgs, txOverrides)).wait();
+  addGas(deployGasByContract, "verificationLayer.deployCore", verificationCoreReceipt.gasUsed);
+  const verificationReceipt = await (
+    await verificationFactory.deployOperations(
+      nextCommunityId,
+      accessManagerAddress,
+      governance.membershipToken,
+      verificationCore,
+      verificationCreationCodes[5],
+      verificationCreationCodes[6],
+      verificationCreationCodes[7],
+      txOverrides,
+    )
+  ).wait();
+  addGas(deployGasByContract, "verificationLayer.deployOperations", verificationReceipt.gasUsed);
   const verification = await verificationFactory.lastDeploymentByCaller(deployer.address);
 
   const economicCreationCodes = [

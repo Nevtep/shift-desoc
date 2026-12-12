@@ -318,3 +318,13 @@ if (oldPower > newPower) {
 ---
 
 El contrato VerifierElection establece **gobernanza de verificadores democrática** que prioriza el control comunitario y la responsabilidad social sobre las barreras económicas, habilitando sistemas de verificación de trabajo sostenibles y equitativos.
+
+## Ciclo de elecciones (SHI-225)
+
+`createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)` (restringida, gobernanza) abre una elección y toma un snapshot del reloj del token de membresía. Las reglas viven en ParamController (`ELECTION_MAX_SEATS`, `ELECTION_MIN_WINDOW`, `ELECTION_MIN_CANDIDATE_VOTES`; 0 las desactiva).
+
+- `applyAsCandidate(electionId, platformCID)`: dentro de la ventana de postulación, una vez por dirección, sin estar vetado, con votos del snapshot >= mínimo.
+- `vote(electionId, candidate)`: tras cerrar las postulaciones y antes de `voteEnd`; un voto por votante; el peso son los votos de membresía del votante en el snapshot (los miembros deben delegar para contar).
+- `finalize(electionId)`: cualquiera, tras `voteEnd`. Los `seats` candidatos con más votos (empate: quien se postuló antes; se omiten vetados y candidatos sin votos) reciben 1 VPT mediante el mismo efecto que `setVerifierSet`, que reemplaza todo el roster. Sin ganadores elegibles el roster no cambia.
+
+Eventos: `ElectionCreated`, `CandidateApplied`, `ElectionVoteCast`, `ElectionFinalized`. Vistas: `getElection`, `getCandidates`, `tally`, `hasVoted`. El constructor recibe `(manager, vpt, communityId, paramController, communityRegistry)`; el token de membresía se lee del registry.

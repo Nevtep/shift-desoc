@@ -390,3 +390,9 @@ function getMemberHousingAnalytics(address member) external view returns (
 ---
 
 _Esta documentación describe la visión futura para la gestión de co-vivienda comunitaria y generación de ingresos de propiedades dentro del ecosistema Shift DeSoc._
+
+## Cancelación del huésped y política de reembolso de la comunidad (SHI-226)
+
+`cancelReservation(reservationId)` permite al huésped cancelar una reserva `PENDING` antes de `checkInDate`. Libera las fechas, deshace el escrow del Marketplace mediante `Marketplace.cancelFromProduct` y emite `ReservationCancelled(reservationId, refundAmount)` (y `ReservationRefunded` si el reembolso es mayor que cero). Revierte tras iniciar el check-in, para quien no sea el huésped o en un segundo intento. La liquidación (`settleOrder`) sigue siendo solo del vendedor y rechaza órdenes canceladas.
+
+La política vive en ParamController por `communityId` (conectado con `setParamController`, restringido): `HOUSING_CANCEL_CUTOFF` (segundos antes del check-in; en o antes de ese límite el reembolso es 100%) y `HOUSING_CANCEL_LATE_REFUND_BPS` (reembolso después del límite, 0..10000). El vendedor recibe el resto por la ruta normal vendedor/RevenueRouter. Sin ParamController o con límite cero se aplican los tramos anteriores (`getCancellationRefundBps`).

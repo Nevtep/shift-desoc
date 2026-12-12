@@ -19,7 +19,6 @@ const SOURCES = [
   "contracts/tokens/MembershipTokenERC20Votes.sol",
   "contracts/core/ShiftTimelockController.sol",
   "contracts/core/ShiftGovernor.sol",
-  "contracts/core/CountingMultiChoice.sol",
   "contracts/tokens/VerifierPowerToken1155.sol",
   "contracts/modules/VerifierElection.sol",
   "contracts/modules/VerifierManager.sol",
@@ -39,6 +38,7 @@ const SOURCES = [
   "contracts/modules/ProjectFactory.sol",
   "contracts/modules/RequestHub.sol",
   "contracts/modules/DraftsManager.sol",
+  "contracts/modules/MembershipInvites.sol",
   "contracts/core/ShiftAccessManager.sol",
 ];
 

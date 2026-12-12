@@ -25,6 +25,17 @@
       "targetId": "commerceDisputes"
     },
     {
+      "contractName": "CommunityRegistry",
+      "signatures": [
+        "grantCommunityRole(uint256,address,bytes32)",
+        "revokeCommunityRole(uint256,address,bytes32)",
+        "setCommunityStatus(uint256,bool)",
+        "updateCommunityMetadataURI(uint256,string)",
+        "updateParentCommunity(uint256,uint256)"
+      ],
+      "targetId": "communityRegistry"
+    },
+    {
       "contractName": "CredentialManager",
       "signatures": [
         "defineCourse(bytes32,address,bool)",
@@ -66,6 +77,17 @@
         "setRevenueRouter(address)"
       ],
       "targetId": "marketplace"
+    },
+    {
+      "contractName": "ParamController",
+      "signatures": [
+        "setCohortParams(uint256,uint256,uint8)",
+        "setEligibilityParams(uint256,uint256,uint256,uint256)",
+        "setGovernanceParams(uint256,uint256,uint256,uint256)",
+        "setRevenuePolicy(uint256,uint16,uint16,uint8,uint16)",
+        "setVerifierParams(uint256,uint256,uint256,uint256,bool,uint256,uint256)"
+      ],
+      "targetId": "paramController"
     },
     {
       "contractName": "PositionManager",
@@ -118,6 +140,7 @@
       "signatures": [
         "adjustVerifierPower(address,uint256,string)",
         "banVerifiers(address[],string)",
+        "createElection(uint8,uint64,uint64,uint64,string)",
         "setVerifierSet(address[],uint256[],string)",
         "unbanVerifier(address,string)"
       ],

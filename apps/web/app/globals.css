@@ -129,3 +129,16 @@ h1, h2, h3, h4, h5, h6 {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   }
 }
+
+/* Mobile: form controls never overflow their card; stack action rows. */
+@media (max-width: 640px) {
+  form input:not([type="checkbox"]):not([type="radio"]),
+  form select,
+  form textarea,
+  .card input:not([type="checkbox"]):not([type="radio"]),
+  .card-tight input:not([type="checkbox"]):not([type="radio"]),
+  .card-tight select {
+    max-width: 100%;
+    min-width: 0;
+  }
+}

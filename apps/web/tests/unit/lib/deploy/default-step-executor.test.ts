@@ -34,6 +34,7 @@ function expectedModules(): Record<string, string> {
     commerceDisputes: a.commerceDisputes,
     marketplace: a.marketplace,
     housingManager: a.housingManager,
+    projectFactory: a.projectFactory,
   };
 }
 
@@ -84,6 +85,7 @@ function makeSession() {
       timelock: "0x1000000000000000000000000000000000000005",
       requestHub: "0x1000000000000000000000000000000000000006",
       draftsManager: "0x1000000000000000000000000000000000000007",
+      membershipInvites: "0x1000000000000000000000000000000000000031",
       engagements: "0x1000000000000000000000000000000000000008",
       positionManager: "0x1000000000000000000000000000000000000018",
       credentialManager: "0x1000000000000000000000000000000000000028",
@@ -99,7 +101,8 @@ function makeSession() {
       revenueRouter: "0x1000000000000000000000000000000000000016",
       commerceDisputes: "0x1000000000000000000000000000000000000031",
       marketplace: "0x1000000000000000000000000000000000000017",
-      housingManager: "0x1000000000000000000000000000000000000032"
+      housingManager: "0x1000000000000000000000000000000000000032",
+      projectFactory: "0x1000000000000000000000000000000000000033"
     },
     steps: []
   } as any;
@@ -234,9 +237,14 @@ describe("factory-step-executor strict staging guards", () => {
   it("uses run-scoped addresses for FINALIZE_AUTHORITY_MODE without static lookup", async () => {
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
-      readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
+      readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const wired = wiringReads(functionName);
         if (wired !== undefined) return wired;
+        // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
+        if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
+          if (functionName === "hasRole") return String(args?.[1]).toLowerCase() !== "0xabc1230000000000000000000000000000000000";
+          return `0x${"11".repeat(32)}`;
+        }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "hasRole") {
           const account = args?.[1] as string;
@@ -272,9 +280,14 @@ describe("factory-step-executor strict staging guards", () => {
 
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(5n),
-      readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
+      readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const wired = wiringReads(functionName);
         if (wired !== undefined) return wired;
+        // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
+        if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
+          if (functionName === "hasRole") return String(args?.[1]).toLowerCase() !== "0xabc1230000000000000000000000000000000000";
+          return `0x${"11".repeat(32)}`;
+        }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "hasRole") {
           const account = String(args?.[1] ?? "").toLowerCase();

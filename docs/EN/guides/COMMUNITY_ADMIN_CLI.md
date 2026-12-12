@@ -309,7 +309,6 @@ The following contracts are **shared across all communities** (keyed by `communi
 ✅ CommunityRegistry  
 ✅ ParamController  
 ✅ ShiftGovernor (shared, but each community gets its own governance instance via ID)  
-✅ CountingMultiChoice  
 ✅ RequestHub  
 ✅ DraftsManager  
 ✅ ValuableActionRegistry  

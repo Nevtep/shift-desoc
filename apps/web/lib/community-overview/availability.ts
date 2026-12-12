@@ -38,8 +38,8 @@ const IMPLEMENTED_SECTIONS: Record<SectionTabState["key"], boolean> = {
   coordination: true,
   governance: true,
   verification: false,
-  economy: false,
-  commerce: false
+  economy: true,
+  commerce: true
 };
 
 const LABEL_MAP: Record<SectionTabState["key"], string> = {

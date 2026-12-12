@@ -117,20 +117,13 @@ enum EngagementStatus {
    engagement.verifyDeadline = uint64(block.timestamp + action.verifyWindow);
    ```
 
-3. **Automatic Juror Selection** (Integration with VerifierManager):
-   ```solidity
-   if (verifierManager != address(0) && verifierManager.code.length > 0) {
-       try IVerifierManager(verifierManager).selectJurors(engagementId, communityId, randomSeed)
-       returns (address[] memory selectedJurors, uint256[] memory selectedPowers) {
-           engagement.jurors = selectedJurors;
-           emit JurorsAssigned(engagementId, selectedJurors);
-       } catch {
-           // Graceful degradation: allow manual juror assignment
-       }
-   }
-   ```
+3. **Committed seed block** (SHI-190): `submit` does not draw the jury. It stores `jurySeedBlock = block.number + JUROR_SEED_DELAY` (2) and emits `JurySeedCommitted(engagementId, seedBlock)`. The engagement stays `Pending` with no jurors.
 
-**Key Innovation**: Defensive integration with VerifierManager ensures the system continues functioning even if the verifier selection fails.
+4. **Jury draw** (`selectJurors(engagementId)`, permissionless): once `block.number > jurySeedBlock`, anyone can call it. The seed is `keccak256(blockhash(jurySeedBlock), engagementId, communityId)` and is passed to `VerifierManager.selectJurors`, which excludes the participant and applies the community weighting. The verification window (`verifyDeadline`) restarts at this moment and `JurorsAssigned` is emitted.
+
+   - The submitter cannot know `blockhash(jurySeedBlock)` when submitting, and the caller of `selectJurors` cannot change it, so nobody can predict or retry their way into a convenient jury.
+   - If the seed block is more than 256 blocks old its hash is unavailable; the call re-arms the commitment (new `JurySeedCommitted`) instead of drawing.
+   - Residual trust: the L2 sequencer/proposer that produces the seed block. A VRF would remove it at a per-request cost; the commit-on-future-block scheme costs one extra transaction and no external dependency.
 
 ### Verification Process
 
@@ -354,3 +347,29 @@ IVerifierManager(verifierManager).updatePerformance(engagementId, jurors, succes
 ---
 
 The Engagements contract represents the operational core of Shift DeSoc's one-shot work verification system, implementing sophisticated privacy-preserving voting with reputation-based quality assurance. Its dual-layer approach ensures both transparency and accountability while maintaining a smooth user experience and robust economic incentives.
+
+## Appeal resolution (SHI-131)
+
+- **Who/when**: only the participant, once per engagement, for a `Rejected` engagement (including one rejected by `resolveExpired`), within `APPEAL_WINDOW` (7 days from `resolvedAt`). Revoked/Approved/Pending engagements are not appealable.
+- **Panel**: `submitAppeal` commits a seed block like the original jury (SHI-190); the permissionless `selectAppealJurors(appealId)` draws a **fresh panel** of the action's `panelSize` through `VerifierManager.selectJurorsExcluding`, excluding the participant and every original juror (stored under `2^128 + appealId` so it never collides with engagement ids). Quorum is the action's `jurorsMin`; the voting window is the action's `verifyWindow`, starting at the draw. Emits `AppealJurorsAssigned`.
+- **Votes**: `voteAppeal(appealId, approve)` (assigned appeal jurors only, one vote each, `AppealVoted`). `jurorsMin` approvals resolve the appeal as `Approved`; `panel - jurorsMin + 1` rejections resolve it as `Rejected`. `resolveExpiredAppeal` closes an appeal past its deadline as `Rejected`.
+- **Outcome**: a win moves the engagement `Rejected -> Approved` with the same effects as a normal approval (membership reward, cooldown, typed SBT; shared `_applyApprovalEffects`), emits `EngagementResolved(Approved)` then `AppealResolved(appealId, Approved)`. A loss is final (`AppealResolved(.., Rejected)`). Double resolution reverts.
+- **Original jurors**: no automatic fraud report when an appeal overturns the verdict; the votes and `AppealResolved` are the on-chain evidence for governance review.
+- **Wiring**: `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` must be granted to `VERIFIER_MANAGER_CALLER_ROLE` (done in `community-deploy-lib.ts`; the wizard's selector list needs it too).
+- **Read**: `getAppeal(appealId)`, `appealOf(engagementId)`.
+
+## Verification timeout and non-participation (SHI-133)
+
+- **Non-participation** = an assigned juror who never voted by `verifyDeadline`. When `resolveExpired` closes an engagement, every silent juror gets `nonParticipationCount[juror]++` and the engagement emits `JurorsNonParticipation(engagementId, jurors)` (indexed as decision `NO_VOTE`). Quorum resolutions do not record anyone: jurors who had no chance to vote are not penalised. The record is visibility for governance review; there is no automatic penalty (incorrect voting stays a separate `reportFraud` path).
+- **Partial approvals at expiry** are reflected in the record (`approvalsCount`/`rejectionsCount` in `EngagementResolved`) but not in the outcome: without quorum the engagement is `Rejected` and the participant may appeal (SHI-131).
+- **`assignJurors` removed**: it had no caller and a replaced panel smaller than `jurorsMin` would underflow `verify`. The panel is only set by `selectJurors`, which enforces `jurorsMin`.
+
+## Revocation side effects (SHI-54)
+
+`revoke(engagementId)` (governance only) now has explicit behavior:
+
+- Only an `Approved`, resolved engagement of a `revocable` action type can be revoked (otherwise it reverts; it no longer silently does nothing). Revocation is terminal.
+- Status becomes `Revoked`; the typed engagement SBT stays soulbound but is **closed** (`setEndedAt`) so consumers can tell it no longer counts. If closing fails the revocation still succeeds and `EngagementRevocationEffects.sbtClosed` is false.
+- The cooldown set at approval is **kept** (a revoked engagement cannot be farmed again immediately); active-engagement counters were released at approval and are untouched.
+- Membership tokens already minted are **not** clawed back automatically (they may be delegated or spent). `EngagementRevocationEffects(engagementId, participant, sbtTokenId, sbtClosed, membershipRewardIssued)` reports the amount so governance can decide a separate `MembershipToken.emergencyBurn`.
+- `engagementSbtId(engagementId)` exposes the SBT minted at approval.
