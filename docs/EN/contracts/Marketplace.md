@@ -99,6 +99,12 @@ contract Marketplace {
 - ❌ No fee collection or revenue distribution
 - ❌ No dispute resolution or escrow systems
 
+## Refunds and settlement (implemented behaviour)
+
+- **Settlement:** `settleOrder(orderId)` is callable only by the offer's seller (`OnlySeller`), only for `FULFILLED` orders, and only after `DISPUTE_WINDOW` (3 days) has passed since `markOrderFulfilled`. Funds route through `RevenueRouter`.
+- **Refunds:** there is no direct refund function. The only refund path is a dispute: the buyer calls `openOrderDispute(orderId, evidenceURI)` on a `FULFILLED` order inside the dispute window, `CommerceDisputes` resolves it (jury or admin fallback), and `onDisputeResolved(disputeId, 2)` marks the order `REFUNDED` and returns escrow to the buyer (`OrderRefunded`). Outcome `1` pays the seller (`OrderSettled`).
+- **No pre-fulfilment cancel:** an `ESCROWED` order can only move forward (seller marks fulfilled); the buyer cannot cancel or refund before delivery.
+
 ## 🛡️ Planned Security Features
 
 ### Payment Security

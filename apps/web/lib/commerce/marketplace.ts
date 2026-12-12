@@ -68,6 +68,7 @@ export function orderActions(input: { status: OrderStatus; isBuyer: boolean; isS
   const out: OrderAction[] = [];
   if (input.status === "escrowed" && input.isSeller) out.push("fulfill");
   if (input.status === "fulfilled" && input.isBuyer && input.canOpenDispute) out.push("dispute");
-  if (input.status === "fulfilled" && input.canSettle) out.push("settle");
+  // Marketplace.settleOrder is seller-only (reverts OnlySeller).
+  if (input.status === "fulfilled" && input.isSeller && input.canSettle) out.push("settle");
   return out;
 }

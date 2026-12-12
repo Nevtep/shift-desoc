@@ -201,6 +201,10 @@ export function MarketplacePanel({ communityId }: { communityId: number }) {
                   {t.disputeDeadline}: {new Date(disputeDeadline(Math.floor(new Date(o.fulfilledAt).getTime() / 1000)) * 1000).toISOString()}
                 </p>
               ) : null}
+              {o.buyer === me && (o.status === "escrowed" || o.status === "fulfilled") ? <p data-testid={`refund-path-${o.orderId}`}>{t.refundPath}</p> : null}
+              {o.status === "disputed" ? <p>{t.refundDisputed}</p> : null}
+              {o.status === "refunded" ? <p>{t.refundDone}</p> : null}
+              {o.status === "fulfilled" && o.seller !== me && flags[o.orderId]?.canSettle ? <p>{t.settleSellerOnly}</p> : null}
               {actions.includes("dispute") ? (
                 <input aria-label={t.evidenceURI} placeholder={t.evidenceURI} value={evidence[o.orderId] ?? ""} onChange={(e) => setEvidence({ ...evidence, [o.orderId]: e.target.value })} />
               ) : null}

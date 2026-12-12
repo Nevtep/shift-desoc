@@ -41,6 +41,10 @@ const m = {
     walletDisconnected: "Conectá tu wallet.",
     notDeployed: "El marketplace no está desplegado en esta comunidad.",
     inactiveCommunity: "El marketplace está inactivo en esta comunidad.",
+    refundPath: "Un reembolso solo ocurre si abrís una disputa dentro de la ventana de 3 días tras la entrega y el resultado es reembolso al comprador.",
+    refundDisputed: "Disputa en curso: el resultado define si se reembolsa o se paga al vendedor.",
+    refundDone: "Orden reembolsada al comprador.",
+    settleSellerOnly: "Solo el vendedor puede liquidar la orden tras la ventana de disputa.",
   },
   en: {
     title: "Marketplace",
@@ -82,6 +86,10 @@ const m = {
     walletDisconnected: "Connect your wallet.",
     notDeployed: "The marketplace is not deployed for this community.",
     inactiveCommunity: "The marketplace is inactive for this community.",
+    refundPath: "A refund only happens if you open a dispute within the 3-day window after delivery and the outcome is refund to the buyer.",
+    refundDisputed: "Dispute in progress: the outcome decides whether the buyer is refunded or the seller is paid.",
+    refundDone: "Order refunded to the buyer.",
+    settleSellerOnly: "Only the seller can settle the order after the dispute window.",
   },
 } as const;
 
