@@ -9,6 +9,8 @@ type Props = {
   steps: DeploymentStepState[];
   betweenTxListAndStepper?: React.ReactNode;
   authorityMode?: AuthorityMode | "";
+  /** True when the admin filled the initialization form, so one more transaction is planned (SHI-203). */
+  hasInitialization?: boolean;
   /** Builds the explorer URL for a confirmed transaction hash. */
   txUrl?: (txHash: `0x${string}`) => string;
 };
@@ -52,6 +54,7 @@ function TxItem({
     bootstrapCommunity: t.bootstrapRegistry,
     bootstrapAccessAndRuntime: t.applyWiring,
     bootstrapMembership: t.admitFounder,
+    bootstrapInitialization: t.initializeCommunity,
     setExtensionModule: t.registerInvites,
     grantTimelockAdmin: t.grantTimelock,
     revokeCoordinatorAdmin: t.revokeBootstrap,
@@ -110,7 +113,7 @@ function TxItem({
   );
 }
 
-export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, txUrl }: Props) {
+export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, hasInitialization, txUrl }: Props) {
   const t = getI18n().deploySteps;
   const SHORT_LABELS: Record<string, string> = {
     PRECHECKS: t.preflight,
@@ -133,7 +136,7 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
 
   const currentStep = order[idx];
   // Steps 3 and 4 have a fixed plan known before the first signature; the total never grows past it.
-  const plannedTxs = currentStep ? getPlannedTransactions(currentStep.key, authorityMode) : [];
+  const plannedTxs = currentStep ? getPlannedTransactions(currentStep.key, authorityMode, { initialization: hasInitialization }) : [];
   const currentStepTxSlots =
     plannedTxs.length > 0
       ? plannedTxs.length

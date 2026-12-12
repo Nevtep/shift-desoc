@@ -2,6 +2,7 @@ import type { Abi, PublicClient } from "viem";
 import { decodeEventLog, encodeDeployData, encodeFunctionData, keccak256, stringToBytes } from "viem";
 import { getAddress } from "viem";
 
+import { buildInitializationPlan, hasInitialization } from "./initialization";
 import type { StepExecutor, StepExecutionResult, WriteContractAsync } from "./step-executor-types";
 import {
   ACCESS_MANAGED_AUTHORITY_ABI,
@@ -2626,6 +2627,33 @@ async function executeConfigureAccessPermissions(
       },
     ],
   });
+
+  // SHI-203: optional initial members (auto-delegated), verifier roster and starter valuable action, applied
+  // while the coordinator still holds ADMIN_ROLE. Skipped (and not planned) when the admin left the form empty.
+  const initialization = buildInitializationPlan(context.config);
+  if (hasInitialization(context.config)) {
+    await executeRestrictedWrite({
+      address: bootstrapCoordinator,
+      abi: BOOTSTRAP_COORDINATOR_ABI,
+      functionName: "bootstrapInitialization",
+      args: [
+        accessManager,
+        {
+          communityId: BigInt(communityId),
+          membershipToken: requireAddressArg(hydratedRunAddresses.membershipToken, "run.membershipToken"),
+          members: initialization.members,
+          memberAmounts: initialization.memberAmounts,
+          memberReason: "community bootstrap",
+          verifierElection: requireAddressArg(hydratedRunAddresses.verifierElection, "run.verifierElection"),
+          verifiers: initialization.verifiers,
+          verifierWeights: initialization.verifierWeights,
+          verifierReason: "community bootstrap",
+          valuableActionRegistry,
+          actions: initialization.actions,
+        },
+      ],
+    });
+  }
 
   // Registered as an extension module so the indexer discovers the contract through ModuleAddressUpdated.
   await executeRestrictedWrite({
