@@ -12,6 +12,7 @@ export type PlannedTransactionId =
   | "bootstrapCommunity"
   | "bootstrapAccessAndRuntime"
   | "bootstrapMembership"
+  | "admitFounderMember"
   | "bootstrapInitialization"
   | "setExtensionModule"
   | "grantTimelockProposer"
@@ -31,6 +32,7 @@ export type PlannedTransaction = {
 const PLAN_BOOTSTRAP_COMMUNITY: PlannedTransaction = { id: "bootstrapCommunity", contract: "CommunityRegistry", functionName: "bootstrapCommunity" };
 const PLAN_BOOTSTRAP_ACCESS: PlannedTransaction = { id: "bootstrapAccessAndRuntime", contract: "BootstrapCoordinator", functionName: "bootstrapAccessAndRuntime" };
 const PLAN_BOOTSTRAP_MEMBERSHIP: PlannedTransaction = { id: "bootstrapMembership", contract: "BootstrapCoordinator", functionName: "bootstrapMembership" };
+const PLAN_ADMIT_FOUNDER: PlannedTransaction = { id: "admitFounderMember", contract: "BootstrapCoordinator", functionName: "bootstrapMembership" };
 const PLAN_BOOTSTRAP_INITIALIZATION: PlannedTransaction = { id: "bootstrapInitialization", contract: "BootstrapCoordinator", functionName: "bootstrapInitialization" };
 const PLAN_EXTENSION_MODULE: PlannedTransaction = { id: "setExtensionModule", contract: "CommunityRegistry", functionName: "setExtensionModule" };
 const PLAN_TIMELOCK_PROPOSER: PlannedTransaction = { id: "grantTimelockProposer", contract: "TimelockController", functionName: "grantRole" };
@@ -48,7 +50,7 @@ const PLAN_REVOKE_DEPLOYER: PlannedTransaction = { id: "revokeDeployerAdmin", co
 export function getPlannedTransactions(
   key: StepKey,
   authorityMode?: AuthorityMode | "",
-  options?: { initialization?: boolean }
+  options?: { initialization?: boolean; founderAdmissions?: number }
 ): PlannedTransaction[] {
   if (key === "CONFIGURE_ACCESS_PERMISSIONS") {
     // The initialization transaction (SHI-203) is planned only when the admin filled the initialization form.
@@ -56,6 +58,8 @@ export function getPlannedTransactions(
       PLAN_BOOTSTRAP_COMMUNITY,
       PLAN_BOOTSTRAP_ACCESS,
       PLAN_BOOTSTRAP_MEMBERSHIP,
+      // SHI-236: every founder other than the deployer is admitted as a member with one more call each.
+      ...Array.from({ length: options?.founderAdmissions ?? 0 }, () => PLAN_ADMIT_FOUNDER),
       ...(options?.initialization ? [PLAN_BOOTSTRAP_INITIALIZATION] : []),
       PLAN_EXTENSION_MODULE
     ];

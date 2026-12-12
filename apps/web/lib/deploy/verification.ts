@@ -31,6 +31,8 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   TIMELOCK_GOVERNOR_EXECUTOR: "Governor holds Timelock EXECUTOR_ROLE",
   TIMELOCK_GOVERNOR_CANCELLER: "Governor holds Timelock CANCELLER_ROLE",
   TIMELOCK_DEPLOYER_ADMIN: "Deployer does not hold Timelock DEFAULT_ADMIN_ROLE",
+  MEMBER_CREDENTIAL_TYPE_DEFINED: "CredentialManager has the community-member credential type",
+  MEMBER_DEPLOYER_IS_MEMBER: "Deployer wallet holds the community-member SBT",
   FOUNDER_VOTING_POWER: "MembershipToken has minted governance power (total supply > 0)"
 };
 
@@ -253,7 +255,28 @@ export function evaluateVerificationSnapshot(
       failureReason: snapshot.revenueTreasurySet ? undefined : "RevenueRouter treasury is not set"
     }
   ];
-  return authorityMode ? [...baseChecks, ...evaluateAuthorityChecks(snapshot, authorityMode)] : baseChecks;
+  const checks = snapshot.membership
+    ? [
+        ...baseChecks,
+        {
+          key: "MEMBER_CREDENTIAL_TYPE_DEFINED" as const,
+          label: CHECK_LABELS.MEMBER_CREDENTIAL_TYPE_DEFINED,
+          passed: snapshot.membership.typeDefined,
+          failureReason: snapshot.membership.typeDefined
+            ? undefined
+            : "CredentialManager is missing the community-member credential type"
+        },
+        {
+          key: "MEMBER_DEPLOYER_IS_MEMBER" as const,
+          label: CHECK_LABELS.MEMBER_DEPLOYER_IS_MEMBER,
+          passed: snapshot.membership.deployerIsMember,
+          failureReason: snapshot.membership.deployerIsMember
+            ? undefined
+            : "Deployer wallet is not a community member (no community-member SBT)"
+        }
+      ]
+    : baseChecks;
+  return authorityMode ? [...checks, ...evaluateAuthorityChecks(snapshot, authorityMode)] : checks;
 }
 
 export function allVerificationChecksPassed(results: VerificationCheckResult[]): boolean {

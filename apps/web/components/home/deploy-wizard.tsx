@@ -23,7 +23,7 @@ import { DeployConfigSteps } from "./deploy-config-steps";
 import { DeployStepList } from "./deploy-step-list";
 import { DeployVerificationResults } from "./deploy-verification-results";
 import { OnboardingConnectStep } from "./onboarding-connect-step";
-import { hasInitialization } from "../../lib/deploy/initialization";
+import { countFounderAdmissions, hasInitialization } from "../../lib/deploy/initialization";
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getI18n } from "../../lib/i18n";
 
@@ -381,7 +381,7 @@ export function DeployWizard({ options }: Props) {
                   }
                 />
                 <DeployStepList
-                  hasInitialization={hasInitialization(session?.deploymentConfig)}
+                  hasInitialization={hasInitialization(session?.deploymentConfig)} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)}
                   steps={session?.steps ?? []}
                   authorityMode={session?.deploymentConfig?.authorityMode}
                   txUrl={(hash) => txExplorerUrl(chainId, hash)}
@@ -426,7 +426,7 @@ export function DeployWizard({ options }: Props) {
                   ) : null}
                 </div>
               </div>
-              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} />
+              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)} />
             </div>
           ) : (
             <>
@@ -488,7 +488,7 @@ export function DeployWizard({ options }: Props) {
                   setWizardExpanded(false);
                 }}
               />
-              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} />
+              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)} />
             </>
           )}
           {!isDeploying && !isCompleted && verificationResults.length > 0 ? (

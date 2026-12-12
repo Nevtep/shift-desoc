@@ -89,4 +89,29 @@ describe("readVerificationSnapshot registry module checks", () => {
     expect(snapshot.vptInitialized).toBe(true);
     expect(snapshot.marketplaceActive).toBe(true);
   });
+
+  it("SHI-236: reads the member type and the deployer membership when the deployer is probed", async () => {
+    const deployer = addr(0xd1);
+    const publicClient = {
+      readContract: vi.fn(async ({ functionName, args }: any) => {
+        if (functionName === "getCommunityModules") return FULL_MODULES;
+        if (functionName === "authority") return ACCESS_MANAGER;
+        if (functionName === "hasRole") return [false, 0];
+        if (functionName === "communityInitialized" || functionName === "communityActive") return true;
+        if (functionName === "communityTreasuries") return addr(0x99);
+        if (functionName === "MEMBER_COURSE") return "0x".padEnd(66, "0");
+        if (functionName === "getCourse") return { verifier: deployer, active: true, exists: true };
+        if (functionName === "isMember") return args[0] === deployer;
+        throw new Error(`unexpected ${functionName}`);
+      })
+    } as any;
+
+    const snapshot = await readVerificationSnapshot(publicClient, 84532, 11, { timelock: addr(0x66) } as any, {
+      deployer,
+      timelock: addr(0x66)
+    });
+
+    expect(snapshot.membership).toEqual({ typeDefined: true, deployerIsMember: true });
+  });
 });
+

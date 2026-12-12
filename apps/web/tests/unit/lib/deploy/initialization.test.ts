@@ -6,6 +6,7 @@ import {
   buildInitializationPlan,
   parseInitialTokenAmount,
   hasInitialization,
+  countFounderAdmissions,
 } from "../../../../lib/deploy/initialization";
 
 const A = "0x1111111111111111111111111111111111111111";
@@ -146,5 +147,12 @@ describe("SHI-231 founders and initial token amount", () => {
     expect(validateDeploymentConfig(config({ founderWalletsCsv: `${B},${C}`, initialTokenAmount: "40000000" })).errors).toContain(
       "Founders plus the deployer would exceed the 100,000,000 token supply cap.",
     );
+  });
+});
+
+describe("SHI-236 founder admissions", () => {
+  it("counts founder wallets other than the deployer, deduplicated", () => {
+    expect(countFounderAdmissions(config({ founderWalletsCsv: `${A},${B},${C},${B}` }), A as `0x${string}`)).toBe(2);
+    expect(countFounderAdmissions(config({ founderWalletsCsv: "" }), A as `0x${string}`)).toBe(0);
   });
 });
