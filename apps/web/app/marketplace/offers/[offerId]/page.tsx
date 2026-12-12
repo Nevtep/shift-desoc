@@ -1,5 +1,9 @@
+import { cookies } from "next/headers";
+
 import { getManagerCapabilityMetadata } from "../../../../lib/community-overview/availability";
 import { MANAGER_CAPABILITY_ROUTE_KEYS } from "../../../../lib/community-overview/routes";
+import { defaultLocale, LOCALE_COOKIE_KEY, sanitizeLocale } from "../../../../lib/i18n";
+import { getDraftsRequestsI18n } from "../../../../lib/i18n-drafts-requests";
 
 export const metadata = {
   title: "Offer Detail (Coming Soon) | Shift"
@@ -13,6 +17,9 @@ type PageProps = {
 
 export default async function OfferDetailPage({ params }: PageProps) {
   const { offerId } = await params;
+  const cookieStore = await cookies();
+  const rawLocale = cookieStore.get(LOCALE_COOKIE_KEY)?.value;
+  const t = getDraftsRequestsI18n(rawLocale ? sanitizeLocale(rawLocale) : defaultLocale).pages;
   const capability = getManagerCapabilityMetadata(MANAGER_CAPABILITY_ROUTE_KEYS.MARKETPLACE_OFFER_DETAIL);
 
   return (
@@ -22,26 +29,23 @@ export default async function OfferDetailPage({ params }: PageProps) {
       data-capability-state={capability.status}
     >
       <header className="space-y-2">
-        <p className="text-xs uppercase tracking-wide text-muted-foreground">Offer</p>
-        <h1 className="text-3xl font-semibold">Offer {offerId}</h1>
+        <p className="text-xs uppercase tracking-wide text-muted-foreground">{t.offerEyebrow}</p>
+        <h1 className="text-3xl font-semibold">{t.offerHeading(offerId)}</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
-          This detail route is still a placeholder in Manager. Offer metadata, pricing, and verification
-          stats are not yet operable here.
+          {t.offerDescription}
         </p>
       </header>
       <section className="space-y-4">
         <div className="card">
-          <h2 className="text-lg font-medium">Current status</h2>
+          <h2 className="text-lg font-medium">{t.currentStatus}</h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            Order, reservation, and settlement history remain unavailable until marketplace projections
-            and read models are delivered.
+            {t.offerStatusBody}
           </p>
         </div>
         <div className="card">
-          <h2 className="text-lg font-medium">What is still gated</h2>
+          <h2 className="text-lg font-medium">{t.stillGated}</h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            Dispute timelines, related actions, and offer-specific operations stay blocked here until the
-            marketplace and disputes surfaces are implemented.
+            {t.offerGatedBody}
           </p>
         </div>
       </section>

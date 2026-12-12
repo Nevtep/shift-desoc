@@ -1,4 +1,5 @@
 import type { PreflightAssessment } from "../../lib/deploy/types";
+import { getChromeI18n } from "../../lib/i18n-chrome";
 
 type Props = {
   assessment: PreflightAssessment | null;
@@ -9,45 +10,46 @@ function weiToEth(wei: bigint): string {
 }
 
 export function DeployPreflight({ assessment }: Props) {
+  const c = getChromeI18n().deployPreflight;
   if (!assessment) {
-    return <p className="text-sm text-muted-foreground">Run preflight to validate requirements.</p>;
+    return <p className="text-sm text-muted-foreground">{c.runPrompt}</p>;
   }
 
   const { funding, sharedInfra } = assessment;
   const sharedInfraStatusLabel = assessment.supportedNetwork
-    ? (sharedInfra.isUsable ? "ready" : "missing / invalid")
-    : "skipped (switch network)";
+    ? (sharedInfra.isUsable ? c.sharedReady : c.sharedMissing)
+    : c.sharedSkipped;
   const paramControllerProbe = sharedInfra.paramController;
   const communityRegistryProbe = sharedInfra.communityRegistry;
 
   return (
     <section className="card space-y-3">
-      <h3 className="text-base font-semibold">Preflight</h3>
+      <h3 className="text-base font-semibold">{c.title}</h3>
       <div className="grid gap-2 text-sm sm:grid-cols-2">
         <p>
-          Wallet: {assessment.walletConnected ? "connected" : "disconnected"}
+          {c.wallet}: {assessment.walletConnected ? c.connected : c.disconnected}
         </p>
         <p>
-          Network: {assessment.supportedNetwork ? "supported" : "unsupported"}
+          {c.network}: {assessment.supportedNetwork ? c.supported : c.unsupported}
         </p>
         <p>
-          Shared infra: {sharedInfraStatusLabel}
+          {c.sharedInfra}: {sharedInfraStatusLabel}
         </p>
         <p>
-          Funds: {funding.isSufficient ? "sufficient" : "insufficient"}
+          {c.funds}: {funding.isSufficient ? c.sufficient : c.insufficient}
         </p>
       </div>
       <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
-        <p>Required: {weiToEth(funding.requiredWei)} ETH</p>
-        <p>Current: {weiToEth(funding.currentBalanceWei)} ETH</p>
+        <p>{c.required}: {weiToEth(funding.requiredWei)} ETH</p>
+        <p>{c.current}: {weiToEth(funding.currentBalanceWei)} ETH</p>
       </div>
       <div className="card-tight space-y-1 text-xs text-muted-foreground">
-        <p className="font-medium text-foreground">Shared infra details</p>
+        <p className="font-medium text-foreground">{c.sharedDetails}</p>
         <p>
-          ParamController: {paramControllerProbe?.address ?? "not resolved"} ({paramControllerProbe?.abiProbePassed ? "probe ok" : "probe failed"})
+          ParamController: {paramControllerProbe?.address ?? c.notResolved} ({paramControllerProbe?.abiProbePassed ? c.probeOk : c.probeFailed})
         </p>
         <p>
-          CommunityRegistry: {communityRegistryProbe?.address ?? "not resolved"} ({communityRegistryProbe?.abiProbePassed ? "probe ok" : "probe failed"})
+          CommunityRegistry: {communityRegistryProbe?.address ?? c.notResolved} ({communityRegistryProbe?.abiProbePassed ? c.probeOk : c.probeFailed})
         </p>
       </div>
       {assessment.blockingReasons.length > 0 ? (
@@ -57,7 +59,7 @@ export function DeployPreflight({ assessment }: Props) {
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-emerald-600">All deployment prerequisites passed.</p>
+        <p className="text-sm text-emerald-600">{c.allPassed}</p>
       )}
     </section>
   );

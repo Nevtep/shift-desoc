@@ -5,6 +5,7 @@ import { usePublicClient } from "wagmi";
 
 import { COMMUNITY_MODULE_ABIS } from "../../hooks/useCommunityModules";
 import { evaluateSubmitEligibility, type SubmitEligibility } from "../../lib/engagements/submit-eligibility";
+import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 
 /**
  * Reads the participant's cooldown and active engagement count for the action and mirrors the contract's
@@ -58,11 +59,12 @@ export function useSubmitEligibility(params: {
 
 export function SubmitEligibilityNotice({ eligibility }: { eligibility: SubmitEligibility | null }) {
   if (!eligibility || eligibility.ok) return null;
+  const t = getEngagementsUiI18n().submit;
   return (
     <span role="status" className="text-xs text-destructive">
       {eligibility.reason === "cooldown"
-        ? `You are in cooldown for this action until ${new Date(Number(eligibility.until) * 1000).toLocaleString()}.`
-        : `You already have ${eligibility.active.toString()} of ${eligibility.max.toString()} allowed pending engagements for this action.`}
+        ? t.cooldown(new Date(Number(eligibility.until) * 1000).toLocaleString())
+        : t.maxActive(eligibility.active.toString(), eligibility.max.toString())}
     </span>
   );
 }

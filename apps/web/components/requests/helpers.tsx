@@ -1,25 +1,29 @@
+import { getDraftsRequestsI18n } from "../../lib/i18n-drafts-requests";
+
 export function statusBadge(status: string) {
+  const t = getDraftsRequestsI18n().requestDetail;
   switch (status) {
     case "OPEN_DEBATE":
-      return { label: "Open for debate", className: "bg-emerald-100 text-emerald-800" };
+      return { label: t.statusOpenDebate, className: "bg-emerald-100 text-emerald-800" };
     case "FROZEN":
-      return { label: "Frozen", className: "bg-amber-100 text-amber-800" };
+      return { label: t.statusFrozen, className: "bg-amber-100 text-amber-800" };
     case "ARCHIVED":
-      return { label: "Archived", className: "bg-slate-200 text-slate-700" };
+      return { label: t.statusArchived, className: "bg-slate-200 text-slate-700" };
     default:
       return { label: status, className: "bg-slate-100 text-slate-700" };
   }
 }
 
 export function formatDate(value?: string | number | Date | null) {
-  if (value === null || value === undefined) return "Unknown";
+  const unknownLabel = getDraftsRequestsI18n().requestDetail.unknown;
+  if (value === null || value === undefined) return unknownLabel;
 
   if (value instanceof Date) {
     if (!Number.isNaN(value.valueOf())) return value.toLocaleString();
   }
 
   if (typeof value === "string") {
-    if (!value.trim()) return "Unknown";
+    if (!value.trim()) return unknownLabel;
     const iso = new Date(value);
     if (!Number.isNaN(iso.valueOf())) return iso.toLocaleString();
   }
@@ -30,7 +34,7 @@ export function formatDate(value?: string | number | Date | null) {
     if (!Number.isNaN(d.valueOf())) return d.toLocaleString();
   }
 
-  return "Unknown";
+  return unknownLabel;
 }
 
 export function shortAddress(addr?: string) {

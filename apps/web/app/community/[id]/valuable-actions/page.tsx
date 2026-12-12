@@ -6,6 +6,8 @@ import { useAccount } from "wagmi";
 
 import { ValuableActionAdminPanel } from "../../../../components/valuable-actions/valuable-action-admin-panel";
 import { ValuableActionDetail } from "../../../../components/valuable-actions/valuable-action-detail";
+import { getChainName, getDefaultChainId } from "../../../../lib/chains/registry";
+import { getEngagementsUiI18n } from "../../../../lib/i18n-engagements-ui";
 import { ValuableActionList } from "../../../../components/valuable-actions/valuable-action-list";
 import { ValuableActionReadinessBanner } from "../../../../components/valuable-actions/valuable-action-readiness-banner";
 import { useValuableActionBoundary } from "../../../../hooks/useValuableActionBoundary";
@@ -13,6 +15,7 @@ import { useValuableActionCatalog } from "../../../../hooks/useValuableActionCat
 import { useValuableActionReadiness } from "../../../../hooks/useValuableActionReadiness";
 
 export default function CommunityValuableActionsPage() {
+  const t = getEngagementsUiI18n().valuableActions;
   const [selectedActionId, setSelectedActionId] = useState<number | null>(null);
   const params = useParams<{ id: string }>();
   const account = useAccount();
@@ -39,8 +42,8 @@ export default function CommunityValuableActionsPage() {
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-6 py-10">
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold">Valuable Actions</h1>
-        <p className="text-xs text-muted-foreground">Community #{communityId} · Base Sepolia · staging</p>
+        <h1 className="text-2xl font-semibold">{t.pageTitle}</h1>
+        <p className="text-xs text-muted-foreground">{t.pageSubtitle(communityId, getChainName(getDefaultChainId()))}</p>
       </header>
       <ValuableActionReadinessBanner readiness={readiness.readiness} />
       <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">

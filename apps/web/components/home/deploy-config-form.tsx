@@ -1,4 +1,5 @@
 import type { CommunityDeploymentConfig } from "../../lib/deploy/config";
+import { getChromeI18n } from "../../lib/i18n-chrome";
 
 type Props = {
   value: CommunityDeploymentConfig;
@@ -20,26 +21,27 @@ function updateField(
 }
 
 export function DeployConfigForm({ value, deployerAddress, validationErrors, onChange }: Props) {
+  const c = getChromeI18n().deployForm;
   return (
     <section className="card space-y-3">
-      <h3 className="text-base font-semibold">Deployment Configuration</h3>
+      <h3 className="text-base font-semibold">{c.title}</h3>
       <p className="text-sm text-muted-foreground">
-        Configure the community before starting deployment. Start deploy is enabled only after required fields are valid.
+        {c.intro}
       </p>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm">
-          <span>Community name</span>
+          <span>{c.communityName}</span>
           <input
             className="w-full rounded border border-border bg-background px-2 py-1.5"
             value={value.communityName}
             onChange={(event) => updateField(value, onChange, "communityName", event.target.value)}
-            placeholder="Shift Builders Collective"
+            placeholder={c.communityNamePlaceholder}
           />
         </label>
 
         <label className="space-y-1 text-sm">
-          <span>Treasury vault address</span>
+          <span>{c.treasuryVault}</span>
           <input
             className="w-full rounded border border-border bg-background px-2 py-1.5 font-mono text-xs"
             value={value.treasuryVault}
@@ -49,17 +51,17 @@ export function DeployConfigForm({ value, deployerAddress, validationErrors, onC
         </label>
 
         <label className="space-y-1 text-sm sm:col-span-2">
-          <span>Community description</span>
+          <span>{c.communityDescription}</span>
           <textarea
             className="min-h-20 w-full rounded border border-border bg-background px-2 py-1.5"
             value={value.communityDescription}
             onChange={(event) => updateField(value, onChange, "communityDescription", event.target.value)}
-            placeholder="Short purpose and operating model for this community"
+            placeholder={c.communityDescriptionPlaceholder}
           />
         </label>
 
         <label className="space-y-1 text-sm sm:col-span-2">
-          <span>Community metadata URI (optional)</span>
+          <span>{c.metadataUri}</span>
           <input
             className="w-full rounded border border-border bg-background px-2 py-1.5"
             value={value.communityMetadataUri}
@@ -69,7 +71,7 @@ export function DeployConfigForm({ value, deployerAddress, validationErrors, onC
         </label>
 
         <label className="space-y-1 text-sm">
-          <span>Treasury stable token address</span>
+          <span>{c.stableToken}</span>
           <input
             className="w-full rounded border border-border bg-background px-2 py-1.5 font-mono text-xs"
             value={value.treasuryStableToken}
@@ -79,7 +81,7 @@ export function DeployConfigForm({ value, deployerAddress, validationErrors, onC
         </label>
 
         <label className="space-y-1 text-sm">
-          <span>Supported tokens (comma separated)</span>
+          <span>{c.supportedTokens}</span>
           <input
             className="w-full rounded border border-border bg-background px-2 py-1.5 font-mono text-xs"
             value={value.supportedTokensCsv}
@@ -89,13 +91,12 @@ export function DeployConfigForm({ value, deployerAddress, validationErrors, onC
         </label>
 
         <fieldset className="space-y-2 rounded border border-border p-3 sm:col-span-2">
-          <legend className="px-1 text-sm font-medium">Initial community setup (optional)</legend>
+          <legend className="px-1 text-sm font-medium">{c.initialSetup}</legend>
           <p className="text-xs text-muted-foreground">
-            Applied in one extra transaction while the bootstrap coordinator still has admin. Leave empty to start with
-            an empty but valid community.
+            {c.initialSetupHint}
           </p>
           <label className="space-y-1 text-sm">
-            <span>Initial members (0xaddress[:tokens], comma separated)</span>
+            <span>{c.initialMembers}</span>
             <input
               className="w-full rounded border border-border bg-background px-2 py-1.5 font-mono text-xs"
               value={value.initialMembersCsv ?? ""}
@@ -104,7 +105,7 @@ export function DeployConfigForm({ value, deployerAddress, validationErrors, onC
             />
           </label>
           <label className="space-y-1 text-sm">
-            <span>Initial verifiers (comma separated)</span>
+            <span>{c.initialVerifiers}</span>
             <input
               className="w-full rounded border border-border bg-background px-2 py-1.5 font-mono text-xs"
               value={value.initialVerifiersCsv ?? ""}
@@ -118,12 +119,12 @@ export function DeployConfigForm({ value, deployerAddress, validationErrors, onC
               checked={Boolean(value.includeStarterAction)}
               onChange={(event) => onChange({ ...value, includeStarterAction: event.target.checked })}
             />
-            <span>Activate a starter valuable action (community contribution, 10 membership tokens)</span>
+            <span>{c.starterAction}</span>
           </label>
         </fieldset>
       </div>
 
-      <p className="text-xs text-muted-foreground">Deployer wallet: {deployerAddress ?? "Not connected"}</p>
+      <p className="text-xs text-muted-foreground">{c.deployerWallet}: {deployerAddress ?? c.notConnected}</p>
 
       {validationErrors.length > 0 ? (
         <ul className="list-disc space-y-1 pl-5 text-xs text-destructive">
@@ -132,7 +133,7 @@ export function DeployConfigForm({ value, deployerAddress, validationErrors, onC
           ))}
         </ul>
       ) : (
-        <p className="text-xs text-emerald-600">Configuration looks valid.</p>
+        <p className="text-xs text-emerald-600">{c.looksValid}</p>
       )}
     </section>
   );

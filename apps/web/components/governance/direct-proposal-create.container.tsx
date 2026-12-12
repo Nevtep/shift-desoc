@@ -1,5 +1,6 @@
 "use client";
 
+import { getDefaultChainId } from "../../lib/chains/registry";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { encodeFunctionData, keccak256, stringToHex, type Address } from "viem";
@@ -94,7 +95,7 @@ export function DirectProposalCreateContainer({
   const submitLock = useRef({ current: false });
   const valuableActionTemplateApplied = useRef(false);
 
-  const expectedChainId = Number(process.env.NEXT_PUBLIC_CHAIN_ID || "84532");
+  const expectedChainId = getDefaultChainId();
   const targetIds = useMemo(() => listActionTargetIds(), []);
   const moduleAddressMap = useMemo(() => toModuleAddressMap(modules), [modules]);
 

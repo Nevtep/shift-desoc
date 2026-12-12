@@ -1,4 +1,5 @@
 import type { Abi, PublicClient } from "viem";
+import { assertChainEnabled } from "../chains/registry";
 import { decodeEventLog, encodeDeployData, encodeFunctionData, keccak256, stringToBytes } from "viem";
 import { getAddress } from "viem";
 
@@ -27,7 +28,6 @@ import type {
   PreflightAssessment,
 } from "./types";
 
-const STRICT_STAGING_CHAIN_ID = 84532;
 const UNSUPPORTED_MODE_ENV_FLAGS = [
   "NEXT_PUBLIC_SHIFT_ENABLE_BACKFILL",
   "NEXT_PUBLIC_SHIFT_ENABLE_MIXED_MODE"
@@ -467,11 +467,9 @@ function hasAddresses(
 }
 
 function assertStrictStagingMode(chainId: number): void {
-  if (chainId !== STRICT_STAGING_CHAIN_ID) {
-    throw new Error(
-      `Strict staging mode only supports Base Sepolia (${STRICT_STAGING_CHAIN_ID}). Received chainId=${chainId}.`,
-    );
-  }
+  // Strict mode only acts on chains this deployment explicitly enables (Base Sepolia by default;
+  // production chains such as Base mainnet require NEXT_PUBLIC_CHAIN_IDS to list them).
+  assertChainEnabled(chainId);
 
   const enabledUnsupportedFlags = UNSUPPORTED_MODE_ENV_FLAGS.filter((flag) => {
     const value = process.env[flag];

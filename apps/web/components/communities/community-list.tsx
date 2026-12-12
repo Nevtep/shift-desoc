@@ -8,14 +8,9 @@ import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
 import { useMyDeployedCommunities } from "../../hooks/useMyDeployedCommunities";
 import { CommunitiesQuery, type CommunitiesQueryResult } from "../../lib/graphql/queries";
 import type { CommunityNode } from "../../lib/graphql/queries";
+import { getChain } from "../../lib/chains/registry";
 import { getClientLocale, getI18n } from "../../lib/i18n";
-
-const CHAIN_LABELS: Record<number, string> = {
-  84532: "Base Sepolia",
-  8453: "Base",
-  11155111: "Ethereum Sepolia",
-  1: "Ethereum"
-};
+import { getChromeI18n } from "../../lib/i18n-chrome";
 
 function formatIndexedDate(iso: string, localeCode: string): string {
   try {
@@ -38,8 +33,8 @@ function CommunityGrid({ communities }: { communities: CommunityNode[] }) {
   return (
     <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
       {communities.map((community) => {
-        const chainLabel = CHAIN_LABELS[community.chainId] ?? `${t.chain} ${community.chainId}`;
-        const displayName = community.name?.trim() || `Community ${community.id}`;
+        const chainLabel = getChain(community.chainId)?.name ?? `${t.chain} ${community.chainId}`;
+        const displayName = community.name?.trim() || getChromeI18n().communityList.fallbackName(community.id);
         const dateLabel = formatIndexedDate(community.createdAt, locale);
 
         return (

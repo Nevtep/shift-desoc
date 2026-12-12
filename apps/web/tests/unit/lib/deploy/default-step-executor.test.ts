@@ -150,7 +150,7 @@ describe("factory-step-executor strict staging guards", () => {
         chainId: 1,
         preflight: {} as any
       })
-    ).rejects.toThrow("Strict staging mode only supports Base Sepolia");
+    ).rejects.toThrow("is not enabled for this deployment");
   });
 
   it("rejects unsupported mode environment flags", async () => {
