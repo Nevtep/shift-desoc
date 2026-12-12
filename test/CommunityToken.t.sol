@@ -124,18 +124,56 @@ contract CommunityTokenTest is Test {
         assertEq(communityToken.maxSupply(), MAX_SUPPLY);
     }
 
-    function testConstructorZeroUSDCReverts() public {
-        vm.expectRevert(abi.encodeWithSelector(Errors.ZeroAddress.selector));
-        new CommunityToken(
+    function testConstructorZeroAssetDeploysUnbackedToken() public {
+        CommunityToken t = _deployUnbacked();
+        assertEq(uint8(t.backingMode()), uint8(CommunityToken.BackingMode.Unbacked));
+        assertEq(uint8(communityToken.backingMode()), uint8(CommunityToken.BackingMode.SingleAsset));
+    }
+
+    function _deployUnbacked() internal returns (CommunityToken t) {
+        t = new CommunityToken(
             address(0),
             COMMUNITY_ID,
-            "Test Community Token",
-            "TCT",
+            "Lumens",
+            "LUM",
             treasury,
             MAX_SUPPLY,
             address(paramController),
             address(accessManager)
         );
+        bytes4[] memory sel = new bytes4[](1);
+        sel[0] = t.mintTo.selector;
+        uint64 role = t.MINTER_ROLE();
+        vm.prank(admin);
+        accessManager.setTargetFunctionRole(address(t), sel, role);
+    }
+
+    function testUnbackedMintToIssuesWithoutDeposit() public {
+        CommunityToken t = _deployUnbacked();
+        vm.prank(minter);
+        t.mintTo(user1, 1000e18);
+        assertEq(t.balanceOf(user1), 1000e18);
+        assertEq(t.getBackingRatio(), 0);
+        assertEq(t.getAvailableTreasuryBalance(), 0);
+    }
+
+    function testUnbackedCannotBeBoughtRedeemedOrFunded() public {
+        CommunityToken t = _deployUnbacked();
+        vm.startPrank(user1);
+        vm.expectRevert(CommunityToken.NotBacked.selector);
+        t.mint(1e18);
+        vm.expectRevert(CommunityToken.NotBacked.selector);
+        t.redeem(1e18);
+        vm.expectRevert(CommunityToken.NotBacked.selector);
+        t.depositToTreasury(1e18);
+        vm.stopPrank();
+    }
+
+    function testBackedMintToRequiresDeposit() public {
+        vm.prank(minter);
+        vm.expectRevert();
+        communityToken.mintTo(user1, 1000e18); // no allowance / funds: cannot dilute the reserve
+        assertEq(communityToken.totalSupply(), 0);
     }
 
     function testConstructorZeroTreasuryReverts() public {
@@ -240,11 +278,16 @@ contract CommunityTokenTest is Test {
     function testMintTo() public {
         uint256 amount = 5000e18;
         
+        usdc.mint(minter, amount);
+        vm.prank(minter);
+        usdc.approve(address(communityToken), amount);
+
         vm.prank(minter);
         vm.expectEmit(true, true, true, true);
-        emit TokensMinted(user1, 0, amount);
+        emit TokensMinted(user1, amount, amount);
         
         communityToken.mintTo(user1, amount);
+        assertEq(usdc.balanceOf(address(communityToken)), amount);
 
         assertEq(communityToken.balanceOf(user1), amount);
         assertEq(communityToken.totalSupply(), amount);
@@ -742,6 +785,9 @@ contract CommunityTokenTest is Test {
 
         // 4. Mint additional tokens via governance (with backing)
         uint256 govMintAmount = 500e18; // Reduced to ensure sufficient backing
+        usdc.mint(minter, govMintAmount);
+        vm.prank(minter);
+        usdc.approve(address(communityToken), govMintAmount);
         vm.prank(minter);
         communityToken.mintTo(user3, govMintAmount);
 

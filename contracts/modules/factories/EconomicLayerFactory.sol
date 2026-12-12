@@ -47,7 +47,7 @@ contract EconomicLayerFactory {
         if (communityRegistry == address(0)) revert Errors.ZeroAddress();
         if (valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
         if (valuableActionSBT == address(0)) revert Errors.ZeroAddress();
-        if (treasuryStableToken == address(0)) revert Errors.ZeroAddress();
+        // treasuryStableToken == address(0) deploys an Unbacked community token (SHI-186)
         if (treasuryVault == address(0)) revert Errors.ZeroAddress();
 
         deployment.cohortRegistry = _deployWithArgs(cohortRegistryCreationCode, abi.encode(accessManager, communityId));

@@ -133,6 +133,8 @@ Juror selection seed uses `block.timestamp`, `block.prevrandao`, and `engagement
 
 **Mitigation**: Use a commit-reveal scheme or VRF (Chainlink VRF / RANDAO) for jury selection randomness.
 
+**Status (SHI-190, fixed)**: `Engagements.submit` now commits to a future block (`jurySeedBlock`); the jury is drawn by a permissionless `selectJurors(engagementId)` seeded with that block's hash, and `VerifierManager` no longer mixes current-block data. Residual trust: the L2 sequencer.
+
 ---
 
 ### M-2. `Engagements._countActiveEngagements` is O(n) and grows unbounded
@@ -184,6 +186,8 @@ O(n) iteration where n = number of nights. A 365-night booking iterates 365 time
 `mintTo()` mints tokens without USDC deposit. **Owner confirmed this is intentional** — governance deposits USDC separately, and temporary under-collateralization is accepted. However, this means the `getBackingRatio()` can drop below 100% between mint and deposit, and `redeem()` could fail for users during that window.
 
 **Operational safeguard**: Always bundle `depositToTreasury()` + `mintTo()` in the same governance proposal/batch.
+
+**Status (SHI-186)**: superseded. In `SingleAsset` mode `mintTo` now pulls a 1:1 deposit from the caller; `Unbacked` tokens have no reserve at all.
 
 ---
 

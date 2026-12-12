@@ -38,7 +38,7 @@ const IMPLEMENTED_SECTIONS: Record<SectionTabState["key"], boolean> = {
   coordination: true,
   governance: true,
   verification: false,
-  economy: false,
+  economy: true,
   commerce: false
 };
 

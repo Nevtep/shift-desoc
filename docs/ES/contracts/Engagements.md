@@ -305,6 +305,8 @@ function getVerifierVote(uint256 engagementId, address verifier)
 
 ### Selección de Panel
 
+**Semilla comprometida (SHI-190).** `submit` no sortea el jurado: guarda `jurySeedBlock = block.number + JUROR_SEED_DELAY` (2) y emite `JurySeedCommitted`. Cuando `block.number > jurySeedBlock`, cualquiera llama a `selectJurors(engagementId)`: la semilla es `keccak256(blockhash(jurySeedBlock), engagementId, communityId)`, el participante queda excluido y la ventana de verificación (`verifyDeadline`) arranca en ese momento. Ni el participante ni quien ejecuta el sorteo pueden predecir ni reintentar un jurado conveniente. Si el hash del bloque ya no está disponible (más de 256 bloques), la llamada re-arma el compromiso. Confianza residual: el secuenciador de la L2.
+
 ```solidity
 // Engagements solicita panel de VerifierManager
 address[] memory panel = verifierManager.selectPanel(
