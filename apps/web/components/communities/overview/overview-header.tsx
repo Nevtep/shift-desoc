@@ -31,7 +31,7 @@ export function OverviewHeader({ header }: { header: OverviewHeaderState }) {
           <Link className="btn-outline" href={header.actions.valuableActions.href as Route}>{t.valuableActions}</Link>
         ) : (
           <button className="btn-outline" disabled>
-            {t.valuableActions}{header.actions.valuableActions.comingSoon ? ` (${t.comingSoon})` : ""}
+            {t.valuableActions}
           </button>
         )}
         <Link className="btn-outline" href={`/communities/${header.communityId}/verifiers` as Route}>{t.verifiers}</Link>
@@ -42,14 +42,14 @@ export function OverviewHeader({ header }: { header: OverviewHeaderState }) {
           <Link className="btn-outline" href={header.actions.viewParameters.href as Route}>{t.viewParameters}</Link>
         ) : (
           <button className="btn-outline" disabled>
-            {t.viewParameters}{header.actions.viewParameters.comingSoon ? ` (${t.comingSoon})` : ""}
+            {t.viewParameters}
           </button>
         )}
         {header.actions.editParameters.enabled ? (
           <Link className="btn-secondary" href={header.actions.editParameters.href as Route}>{t.editParameters}</Link>
         ) : (
           <button className="btn-secondary" disabled>
-            {t.editParameters}{header.actions.editParameters.comingSoon ? ` (${t.comingSoon})` : ""}
+            {t.editParameters}
           </button>
         )}
       </div>

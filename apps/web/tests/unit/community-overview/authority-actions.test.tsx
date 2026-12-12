@@ -12,13 +12,10 @@ describe("community overview authority actions", () => {
     });
 
     expect(header.actions.viewParameters.enabled).toBe(true);
-    expect(header.actions.viewParameters.comingSoon).toBe(false);
     expect(header.actions.viewParameters.href).toBe("/communities/1/parameters");
     expect(header.actions.editParameters.enabled).toBe(false);
-    expect(header.actions.editParameters.comingSoon).toBe(false);
     expect(header.actions.editParameters.href).toBe("/communities/1/parameters");
     expect(header.actions.valuableActions.enabled).toBe(true);
-    expect(header.actions.valuableActions.comingSoon).toBe(false);
   });
 
   it("enables edit parameters when authorized", () => {
@@ -30,6 +27,5 @@ describe("community overview authority actions", () => {
     });
 
     expect(header.actions.editParameters.enabled).toBe(true);
-    expect(header.actions.editParameters.comingSoon).toBe(false);
   });
 });

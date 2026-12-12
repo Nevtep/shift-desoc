@@ -24,8 +24,8 @@ const pageMatchers = collectPageRoutes(appDir).map(
 );
 
 describe("community navigation route guard", () => {
-  it.each(COMMUNITY_NAV_ITEMS.filter((item) => item.implemented).map((item) => [item.key, item] as const))(
-    "%s is marked implemented and its route has a page file",
+  it.each(COMMUNITY_NAV_ITEMS.map((item) => [item.key, item] as const))(
+    "%s route has a page file",
     (_key, item) => {
       const [pathname] = item.path(7).split("?");
       expect(pageMatchers.some((re) => re.test(pathname)), `no app page for ${pathname}`).toBe(true);

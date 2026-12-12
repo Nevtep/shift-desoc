@@ -156,8 +156,7 @@ const dictionaries = {
       credentials: "Credenciales",
       positions: "Posiciones",
       viewParameters: "Ver parámetros",
-      editParameters: "Editar parámetros",
-      comingSoon: "Próximamente"
+      editParameters: "Editar parámetros"
     },
     communityNav: {
       ariaLabel: "Navegación de la comunidad",
@@ -1053,8 +1052,7 @@ const dictionaries = {
       credentials: "Credentials",
       positions: "Positions",
       viewParameters: "View parameters",
-      editParameters: "Edit parameters",
-      comingSoon: "Coming soon"
+      editParameters: "Edit parameters"
     },
     communityNav: {
       ariaLabel: "Community navigation",

@@ -19,13 +19,13 @@ describe("CommunitySectionNavView", () => {
     expect(screen.queryByText("Commerce")).toBeNull();
   });
 
-  it("shows coming-soon items as non-links and never renders unavailable ones", () => {
+  it("shows loading items as non-links and never renders unavailable ones", () => {
     const sections = [
       {
         key: "commerce" as const,
         visible: true,
         items: [
-          { key: "marketplace", section: "commerce" as const, status: "comingSoon" as const, href: null },
+          { key: "marketplace", section: "commerce" as const, status: "loading" as const, href: null },
           { key: "housing", section: "commerce" as const, status: "unavailable" as const, href: null }
         ]
       }
