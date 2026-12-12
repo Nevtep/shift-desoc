@@ -17,6 +17,7 @@ import { useDeployWizard, type UseDeployWizardOptions } from "../../hooks/useDep
 import { useMyDeployedCommunities } from "../../hooks/useMyDeployedCommunities";
 import { WalletConnect } from "../wallet/wallet-connect";
 import { deployDebugLog } from "../../lib/deploy/debug-log";
+import { describeDeployError } from "../../lib/deploy/describe-deploy-error";
 import { DeployConfigSteps } from "./deploy-config-steps";
 import { DeployStepList } from "./deploy-step-list";
 import { DeployVerificationResults } from "./deploy-verification-results";
@@ -349,8 +350,28 @@ export function DeployWizard({ options }: Props) {
                     </button>
                   </div>
                 ) : null}
-                {error ? <p className="text-sm text-destructive">{error}</p> : null}
-                {resumeError ? <p className="text-sm text-destructive">{resumeError}</p> : null}
+                {[error, resumeError].map((raw, index) => {
+                  if (!raw) return null;
+                  const described = describeDeployError(raw);
+                  return (
+                    <div key={index} className="space-y-2 text-sm text-destructive">
+                      <p>{t.errors[described.key]}</p>
+                      {described.detail ? (
+                        <details className="text-xs text-muted-foreground">
+                          <summary className="cursor-pointer">{t.errors.details}</summary>
+                          <p className="mt-1 break-words">{described.detail}</p>
+                          <button
+                            type="button"
+                            className="mt-1 underline"
+                            onClick={() => void navigator.clipboard?.writeText(described.detail)}
+                          >
+                            {t.errors.copy}
+                          </button>
+                        </details>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="mt-8 flex w-full flex-col items-center gap-8">
@@ -427,8 +448,28 @@ export function DeployWizard({ options }: Props) {
                     </button>
                   </div>
                 ) : null}
-                {error ? <p className="text-sm text-destructive">{error}</p> : null}
-                {resumeError ? <p className="text-sm text-destructive">{resumeError}</p> : null}
+                {[error, resumeError].map((raw, index) => {
+                  if (!raw) return null;
+                  const described = describeDeployError(raw);
+                  return (
+                    <div key={index} className="space-y-2 text-sm text-destructive">
+                      <p>{t.errors[described.key]}</p>
+                      {described.detail ? (
+                        <details className="text-xs text-muted-foreground">
+                          <summary className="cursor-pointer">{t.errors.details}</summary>
+                          <p className="mt-1 break-words">{described.detail}</p>
+                          <button
+                            type="button"
+                            className="mt-1 underline"
+                            onClick={() => void navigator.clipboard?.writeText(described.detail)}
+                          >
+                            {t.errors.copy}
+                          </button>
+                        </details>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
               <DeployConfigSteps
                 key={`${chainId}:${address?.toLowerCase() ?? ""}`}

@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+
+import { describeDeployError } from "../../../../lib/deploy/describe-deploy-error";
+
+const BYTECODE = `0x${"60806040".repeat(400)}`;
+
+const gasDump = `The contract function "deployLayer" reverted with the following reason: RPC 0x14a34 Custom eth_sendRawTransaction: gas limit too high Contract Call: address: 0x8e5ee579484ac74d18C69309978F6Cbd697D2ab function: deployLayer(uint256 communityId, bytes engagementsCreationCode) args: (13, ${BYTECODE}) sender: 0x640DB3c444f30ecF506A2Af2F2D1A81FbcC90f8f Docs: https://viem.sh/docs/contract/writeContract Version: viem@2.43.1`;
+
+describe("describeDeployError", () => {
+  it.each([
+    [gasDump, "gasLimit"],
+    ["User rejected the request. Details: MetaMask Tx Signature: User denied transaction signature.", "userRejected"],
+    ["The user rejected the request.", "userRejected"],
+    ["insufficient funds for gas * price + value", "insufficientFunds"],
+    ["nonce too low: next nonce 5, tx nonce 4", "nonce"],
+    ["replacement transaction underpriced", "nonce"],
+    ['The current chain of the wallet (id: 1) does not match the target chain for the transaction (id: 84532)', "chainMismatch"],
+    ["something unexpected " + BYTECODE, "generic"],
+  ])("maps %#", (raw, key) => {
+    expect(describeDeployError(raw).key).toBe(key);
+  });
+
+  it("accepts Error objects and reads the cause chain", () => {
+    const inner = new Error("RPC Custom eth_sendRawTransaction: gas limit too high");
+    const outer = new Error("The contract function reverted", { cause: inner });
+    expect(describeDeployError(outer).key).toBe("gasLimit");
+  });
+
+  it("never exposes call arguments or long hex in the detail", () => {
+    const { detail } = describeDeployError(gasDump);
+    expect(detail).not.toMatch(/CreationCode/);
+    expect(detail).not.toMatch(/0x[0-9a-fA-F]{80,}/);
+    expect(detail.length).toBeLessThanOrEqual(600);
+    expect(detail).toMatch(/gas limit too high/);
+  });
+});
