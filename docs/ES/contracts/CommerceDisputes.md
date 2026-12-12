@@ -396,3 +396,13 @@ CommerceDisputes proporciona **infraestructura esencial para comercio confiable*
 **Visión a Largo Plazo:** Resolución de disputas completamente autónoma con revisión de evidencia asistida por IA y supervisión de gobernanza
 
 Este contrato demuestra cómo la **tecnología blockchain habilita comercio sin confianza** reemplazando servicios de escrow centralizados con mecanismos de resolución de disputas transparentes y programables que se alinean con los valores comunitarios.
+
+## Camino con jurado (SHI-51)
+
+Las disputas de comercio mantienen resultados deterministas (`REFUND_BUYER` o `PAY_SELLER`, sin divisiones) y siguen separadas de la verificación de Engagements.
+
+1. Gobernanza habilita el camino con `setJuryConfig(verifierManager, panelSize, window)` (panel impar; `address(0)` lo desactiva). CommerceDisputes necesita `VERIFIER_MANAGER_CALLER_ROLE` sobre `selectJurorsExcluding`.
+2. Cualquiera llama `requestJury(disputeId)`: compromete un bloque semilla futuro.
+3. Pasado ese bloque, cualquiera llama `drawJury(disputeId)`: el panel sale del hash del bloque comprometido, excluye a comprador y vendedor y emite `DisputeJurorsAssigned`.
+4. Los jurados llaman `castVote`; el primer resultado con mayoría estricta finaliza la disputa (`DisputeResolved` y callback al receptor).
+5. Respaldo: `finalizeDispute` (admin) es el único camino si no hubo jurado y tras el vencimiento de un jurado sin mayoría; mientras vota el jurado revierte `JuryInProgress`.

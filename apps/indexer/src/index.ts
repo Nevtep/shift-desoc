@@ -88,6 +88,16 @@ ponder.get("/communities", async (c) => {
   return c.json({ items: rows, nextOffset: offset + rows.length });
 });
 
+// Single community (SHI-206): the Manager reads `creator` here instead of scanning CommunityRegistered logs.
+ponder.get("/communities/:communityId", async (c) => {
+  const id = Number(c.req.param("communityId"));
+  if (!Number.isInteger(id) || id <= 0) return c.json({ error: "invalid community id" }, 400);
+  const rows = await c.db.select().from(communities).where(eq(communities.id, id)).limit(1);
+  const row = rows[0];
+  if (!row) return c.json({ community: null }, 404);
+  return c.json({ community: row });
+});
+
 ponder.get("/requests", async (c) => {
   const { limit, offset } = parsePagination(c.req.query("limit"), c.req.query("offset"));
   const communityId = toNumberOrNull(c.req.query("communityId"));
@@ -1291,6 +1301,19 @@ ponder.on("Engagements:JurorsAssigned", async ({ event, context }) => {
         decidedAt: null,
       })
       .onConflictDoNothing();
+  }
+});
+
+ponder.on("Engagements:JurorsNonParticipation", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Engagements");
+  if (!resolved) return;
+
+  const engagementId = Number(event.args.engagementId);
+  const decidedAt = toDate(event.block.timestamp);
+  for (const juror of event.args.jurors as Address[]) {
+    await context.db
+      .update(jurorAssignments, { id: buildJurorAssignmentId(resolved.communityId, engagementId, juror) })
+      .set({ decision: "NO_VOTE", decidedAt });
   }
 });
 

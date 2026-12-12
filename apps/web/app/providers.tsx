@@ -32,6 +32,11 @@ export function useGraphQLClient() {
   return client;
 }
 
+/** Like useApiBaseUrl but null outside <ShiftProviders> (hooks that degrade to "unknown"). */
+export function useOptionalApiBaseUrl(): string | null {
+  return useContext(ApiBaseUrlContext);
+}
+
 export function useApiBaseUrl() {
   const baseUrl = useContext(ApiBaseUrlContext);
   if (!baseUrl) {

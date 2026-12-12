@@ -68,6 +68,17 @@
       "targetId": "marketplace"
     },
     {
+      "contractName": "ParamController",
+      "signatures": [
+        "setCohortParams(uint256,uint256,uint8)",
+        "setEligibilityParams(uint256,uint256,uint256,uint256)",
+        "setGovernanceParams(uint256,uint256,uint256,uint256)",
+        "setRevenuePolicy(uint256,uint16,uint16,uint8,uint16)",
+        "setVerifierParams(uint256,uint256,uint256,uint256,bool,uint256,uint256)"
+      ],
+      "targetId": "paramController"
+    },
+    {
       "contractName": "PositionManager",
       "signatures": [
         "approveApplication(uint256,bytes)",
