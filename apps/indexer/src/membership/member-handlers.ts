@@ -1,4 +1,5 @@
 import { and, desc, eq, max } from "@ponder/core";
+import { readDb } from "../db/read";
 import { ponder } from "@/generated";
 
 import { communityMembers, credentialApplications, credentialCourses, credentials, membershipInvites } from "../../ponder.schema";
@@ -47,7 +48,7 @@ const saveMember = async (context: any, state: MemberState, event: any) => {
 };
 
 const applyMember = async (context: any, event: any, communityId: number, account: string, build: () => MemberEvent) => {
-  const rows = await context.db.select().from(communityMembers).where(eq(communityMembers.id, buildMemberId(communityId, account))).limit(1);
+  const rows = await readDb(context.db).select().from(communityMembers).where(eq(communityMembers.id, buildMemberId(communityId, account))).limit(1);
   const row = rows[0];
   const current: MemberState | null = row
     ? { communityId, account: row.account, status: row.status, appId: row.appId, tokenId: row.tokenId, updatedAtBlock: row.updatedAtBlock, lastEventTxHash: row.lastEventTxHash }
@@ -135,7 +136,7 @@ ponder.on("CredentialManager:CourseActivationUpdated", async ({ event, context }
 
 const applyInvite = async (context: any, event: any, communityId: number, invitee: string, build: () => InviteEvent) => {
   const id = buildInviteId(communityId, invitee);
-  const rows = await context.db.select().from(membershipInvites).where(eq(membershipInvites.id, id)).limit(1);
+  const rows = await readDb(context.db).select().from(membershipInvites).where(eq(membershipInvites.id, id)).limit(1);
   const row = rows[0];
   const current: InviteState | null = row
     ? { communityId, invitee: row.invitee, inviter: row.inviter, status: row.status, expiresAt: row.expiresAt, tokenId: row.tokenId, updatedAtBlock: row.updatedAtBlock, lastEventTxHash: row.lastEventTxHash }
