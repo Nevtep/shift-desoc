@@ -19,18 +19,23 @@ describe("CredentialsContainer", () => {
       http.get(`${apiBaseUrl}/communities/3/credential-courses`, () =>
         HttpResponse.json({ items: [{ id: `3:${course}`, communityId: 3, courseId: course, verifier: "0x" + "b".repeat(40), active: true }] })
       ),
-      http.get(`${apiBaseUrl}/communities/3/credentials/readiness`, () => HttpResponse.json({}))
+      http.get(`${apiBaseUrl}/communities/3/credentials/readiness`, () => HttpResponse.json({})),
+      http.get(`${apiBaseUrl}/communities/3/credential-applications`, () =>
+        HttpResponse.json({ items: [{ id: "3:4", appId: "4", applicant: "0x" + "c".repeat(40), courseId: course, status: "pending" }] })
+      )
     );
     renderWithProviders(<CredentialsContainer communityId={3} />);
     expect(await screen.findByTestId("credential-9")).toBeInTheDocument();
     expect(screen.getByTestId(`course-${course}`)).toBeInTheDocument();
+    expect(screen.getByTestId("credential-application-4")).toBeInTheDocument();
   });
 
   it("shows an honest error when the indexer is down", async () => {
     server.use(
       http.get(`${apiBaseUrl}/communities/3/credentials`, () => HttpResponse.json({ error: "x" }, { status: 500 })),
       http.get(`${apiBaseUrl}/communities/3/credential-courses`, () => HttpResponse.json({ items: [] })),
-      http.get(`${apiBaseUrl}/communities/3/credentials/readiness`, () => HttpResponse.json({}))
+      http.get(`${apiBaseUrl}/communities/3/credentials/readiness`, () => HttpResponse.json({})),
+      http.get(`${apiBaseUrl}/communities/3/credential-applications`, () => HttpResponse.json({ items: [] }))
     );
     renderWithProviders(<CredentialsContainer communityId={3} />);
     expect(await screen.findByRole("alert")).toHaveTextContent(/indexer could not be read/);
