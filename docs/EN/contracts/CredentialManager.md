@@ -1,24 +1,24 @@
 # CredentialManager Contract
 
-The CredentialManager contract handles course-scoped credential applications with designated verifier approval and governance-only revocation. It manages the complete lifecycle from course definition through credential issuance.
+The CredentialManager contract handles credential type-scoped credential applications with designated verifier approval and governance-only revocation. It manages the complete lifecycle from credential type definition through credential issuance.
 
 ## 🎯 Purpose & Role
 
 The CredentialManager serves as the **credential issuance engine** that:
 
-- Allows governance/moderators to define courses and training programs
-- Enables community members to apply for credentials upon course completion
+- Allows governance/moderators to define credential types and training programs
+- Enables community members to apply for credentials upon credential type completion
 - Coordinates with designated verifiers (e.g., instructors) for approval
 - Issues CREDENTIAL subtype SBTs via ValuableActionRegistry
 - Supports governance-only revocation for misconduct
 
-Unlike Engagements (which uses M-of-N juror panels), CredentialManager uses **single designated verifiers** per course—typically the instructor or certifying authority.
+Unlike Engagements (which uses M-of-N juror panels), CredentialManager uses **single designated verifiers** per credential type—typically the instructor or certifying authority.
 
 ## 🏗️ Core Architecture
 
-### Course Definition
+### Credential type Definition
 
-Courses represent certifiable programs that can issue credentials:
+Credential types represent certifiable programs that can issue credentials:
 
 ```solidity
 struct Course {
@@ -30,10 +30,10 @@ struct Course {
 ```
 
 **Key Properties**:
-- Each course has exactly one designated verifier
-- Courses are identified by `bytes32 courseId` (hash of course name/identifier)
-- Governance or moderators can activate/deactivate courses
-- Course parameters are immutable after creation
+- Each credential type has exactly one designated verifier
+- Credential types are identified by `bytes32 courseId` (hash of credential type name/identifier)
+- Governance or moderators can activate/deactivate credential types
+- Credential type parameters are immutable after creation
 
 ### Credential Application
 
@@ -58,20 +58,20 @@ struct CredentialApplication {
 
 ## ⚙️ Key Functions & Logic
 
-### Course Management
+### Credential type Management
 
 #### `defineCourse(bytes32 courseId, uint256 communityId, address verifier, bool active)`
 
-**Purpose**: Create a new course that can issue credentials.
+**Purpose**: Create a new credential type that can issue credentials.
 
 **Access**: Governance or moderators only.
 
 **Process**:
-1. Validate courseId is not empty
+1. Validate credential typeId is not empty
 2. Validate communityId is valid
 3. Validate verifier address is not zero
-4. Ensure course doesn't already exist
-5. Store course configuration
+4. Ensure credential type doesn't already exist
+5. Store credential type configuration
 
 ```solidity
 function defineCourse(bytes32 courseId, uint256 communityId, address verifier, bool active)
@@ -95,7 +95,7 @@ function defineCourse(bytes32 courseId, uint256 communityId, address verifier, b
 
 #### `setCourseActive(bytes32 courseId, bool active)`
 
-**Purpose**: Enable or disable new applications for a course.
+**Purpose**: Enable or disable new applications for a credential type.
 
 **Access**: Governance or moderators only.
 
@@ -103,12 +103,12 @@ function defineCourse(bytes32 courseId, uint256 communityId, address verifier, b
 
 #### `applyForCredential(bytes32 courseId, bytes calldata evidence)`
 
-**Purpose**: Submit an application for course credential.
+**Purpose**: Submit an application for credential type credential.
 
 **Returns**: `appId` - Application identifier
 
 **Validations**:
-- Course must exist and be active
+- Credential type must exist and be active
 - Applicant must not already have this credential
 - Applicant must not have a pending application
 
@@ -144,7 +144,7 @@ function applyForCredential(bytes32 courseId, bytes calldata evidence)
 
 **Returns**: `tokenId` - Minted SBT token ID
 
-**Access**: Course verifier or governance only.
+**Access**: Credential type verifier or governance only.
 
 ```solidity
 function approveApplication(uint256 appId) external returns (uint256 tokenId) {
@@ -187,7 +187,7 @@ function approveApplication(uint256 appId) external returns (uint256 tokenId) {
 
 **Process**:
 1. Validate token is a CREDENTIAL type
-2. Validate token matches the specified course
+2. Validate token matches the specified credential type
 3. Validate token hasn't already been closed
 4. Mark token as ended via SBT contract
 5. Update application status to REVOKED
@@ -219,12 +219,25 @@ function revokeCredential(uint256 tokenId, bytes32 courseId, bytes calldata reas
 
 ## 👥 Community Membership
 
-Membership in a community is holding an **active Community Member credential** (course id `community-member`, `CredentialManager.MEMBER_COURSE`). It carries no voting power: governance power is still earned through verified work.
+Membership in a community is holding an **active Community Member credential** (credential type id `community-member`, `CredentialManager.MEMBER_COURSE`). It carries no voting power: governance power is still earned through verified work.
 
 - `isMember(address)` / `memberTokenId(address)`: on-chain membership check for apps. Revoking the credential makes `isMember` false and lets the wallet apply again.
 - `grantCredential(courseId, applicant)` (approver role): issues a credential without a prior application, resolving any pending one. Used by invitations and bootstrap admission.
 - **Join by request**: the wallet calls `applyForCredential("community-member")` and a moderator calls `approveApplication`.
 - **Join by invitation**: `MembershipInvites.invite(wallet)` by a member, then `accept()` by the invitee. Invites expire (`MEMBER_INVITE_TTL`, default 7 days), each member has a pending-invite limit (`MEMBER_MAX_PENDING_INVITES`, default 5), both read from ParamController, and an invite dies if the inviter loses membership.
+
+### Member bootstrap at deploy time (SHI-236)
+
+A freshly deployed community must already have its first members. While the deployer still holds AccessManager `ADMIN_ROLE` (before any governance handoff, in both authority modes) the deploy flow:
+
+1. defines the `community-member` credential type (`defineCourse`, verifier = founder),
+2. borrows `CREDENTIAL_MANAGER_APPROVER_ROLE`, calls `grantCredential` for the deployer and for every founder wallet, and gives the role back.
+
+Scripts do it in `ensureCommunityMembers` (`scripts/hardhat/community-deploy-lib.ts`); the wizard does it through `BootstrapCoordinator.bootstrapMembership` (one call per wallet, idempotent). Verification asserts that the type exists and the deployer is a member.
+
+**Fixing a community deployed before SHI-236**: run `scripts/hardhat/backfill-community-members.ts` (`MEMBERS=0xA,0xB`). If the signer still holds ADMIN it sends the transactions; if the community is governance-managed it only prints a Governor proposal payload (define the type, grant the approver role to the timelock, `grantCredential` per wallet, revoke the role).
+
+> Naming: the UI and docs say **credential type**. On-chain identifiers keep the original `course` naming (`defineCourse`, `courseId`, `MEMBER_COURSE`, `setCourseActive`).
 
 ## 🛡️ Security Features
 
@@ -243,11 +256,11 @@ Membership in a community is holding an **active Community Member credential** (
 
 - Cannot apply if already holding the credential
 - Cannot apply if application already pending
-- Cannot define course if courseId already exists
+- Cannot define credential type if credential typeId already exists
 
 ### Immutability
 
-- Course parameters cannot be changed after creation
+- Credential type parameters cannot be changed after creation
 - Issued credentials are permanent (revocation marks end, doesn't delete)
 - Application history preserved for audit trail
 
@@ -312,11 +325,11 @@ event CredentialRevoked(
 
 ### Querying
 
-- `getCourse(bytes32 courseId)` — Get course configuration
+- `getCourse(bytes32 courseId)` — Get credential type configuration
 - `getApplication(uint256 appId)` — Get application details
 - `hasCredential[courseId][user]` — Check if user holds credential
 - `pendingApplicationId[courseId][user]` — Check for pending application
 
 ---
 
-The CredentialManager provides a streamlined path from course completion to verifiable on-chain credentials, enabling communities to certify training, skills, and achievements with designated authority approval and full audit trails.
+The CredentialManager provides a streamlined path from credential type completion to verifiable on-chain credentials, enabling communities to certify training, skills, and achievements with designated authority approval and full audit trails.

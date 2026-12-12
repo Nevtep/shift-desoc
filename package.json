@@ -27,6 +27,7 @@
     "deploy:community-stack:factory": "npx hardhat run scripts/hardhat/factory-deploy.ts",
     "deploy:wire-community": "npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts",
     "deploy:verify-community": "npx hardhat run scripts/hardhat/verify-community-deployment.ts",
+    "deploy:backfill-members": "npx hardhat run scripts/hardhat/backfill-community-members.ts",
     "forge:test": "forge test -vvv",
     "forge:build": "forge build && node scripts/copy-ponder-abis.js && node scripts/copy-web-abis.js",
     "forge:cov": "forge coverage --report lcov --ir-minimum",

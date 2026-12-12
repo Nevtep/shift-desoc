@@ -3,7 +3,7 @@ import { assertChainEnabled } from "../chains/registry";
 import { decodeEventLog, encodeDeployData, encodeFunctionData, keccak256, stringToBytes } from "viem";
 import { getAddress } from "viem";
 
-import { buildInitializationPlan, hasInitialization } from "./initialization";
+import { buildInitializationPlan, founderAdmissionAddresses, hasInitialization } from "./initialization";
 import type { StepExecutor, StepExecutionResult, WriteContractAsync } from "./step-executor-types";
 import { ACCESS_MATRIX, accessRoleId, type AccessRoleName } from "./access-matrix";
 import {
@@ -2440,6 +2440,25 @@ async function executeConfigureAccessPermissions(
       },
     ],
   });
+
+  // SHI-236: every founder wallet becomes a member too, still before the coordinator's ADMIN is revoked.
+  // bootstrapMembership is idempotent, so the type, the invites role and earlier members are left as they are.
+  for (const founderWallet of founderAdmissionAddresses(context.config, founder)) {
+    await executeRestrictedWrite({
+      address: bootstrapCoordinator,
+      abi: BOOTSTRAP_COORDINATOR_ABI,
+      functionName: "bootstrapMembership",
+      args: [
+        accessManager,
+        {
+          credentialManager,
+          membershipInvites,
+          founder: founderWallet,
+          approverRole: Number(ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE),
+        },
+      ],
+    });
+  }
 
   // SHI-203: optional initial members (auto-delegated), verifier roster and starter valuable action, applied
   // while the coordinator still holds ADMIN_ROLE. Skipped (and not planned) when the admin left the form empty.

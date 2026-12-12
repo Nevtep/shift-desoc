@@ -82,6 +82,19 @@ describe("planned transactions for steps 3 and 4", () => {
     ]);
   });
 
+  it("SHI-236: plans one extra bootstrapMembership per additional founder, right after the first", () => {
+    expect(
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { founderAdmissions: 2 }).map((tx) => tx.functionName)
+    ).toEqual([
+      "bootstrapCommunity",
+      "bootstrapAccessAndRuntime",
+      "bootstrapMembership",
+      "bootstrapMembership",
+      "bootstrapMembership",
+      "setExtensionModule"
+    ]);
+  });
+
   it("lists the Governor timelock roles, the timelock admin renounce, then grant, coordinator revoke and deployer revoke for governance-managed step 4", () => {
     expect(sig("FINALIZE_AUTHORITY_MODE", "governance_managed")).toEqual([
       "TimelockController.grantRole",

@@ -135,7 +135,7 @@ Tokens soulbound que representan todas las contribuciones verificadas:
 enum TokenKind {
     WORK,        // Compromiso de trabajo único completado
     ROLE,        // Rol pasado certificado (de cierre de Posición)
-    CREDENTIAL,  // Certificación de curso/formación
+    CREDENTIAL,  // Certificación o formación completada
     POSITION,    // Rol activo en curso
     INVESTMENT   // Membresía de cohorte de inversión
 }

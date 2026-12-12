@@ -25,7 +25,7 @@ export type CourseDto = {
 
 const COURSE_LABEL_MAX = 31;
 
-/** Course ids are bytes32 text (e.g. "community-member"), the same encoding the contract uses. */
+/** Credential type ids are bytes32 text (e.g. "community-member"), the same encoding the contract uses. */
 export const courseIdFromLabel = (label: string): Hex => stringToHex(label.trim(), { size: 32 });
 
 export function courseLabel(courseId: string): string {
@@ -72,7 +72,7 @@ export function buildCredentialCall(action: CredentialAdminAction): CredentialMa
     }
     case "defineCourse": {
       const problem = validateCourseLabel(action.label);
-      if (problem) throw new Error(`Course name is ${problem.replace("_", " ")}.`);
+      if (problem) throw new Error(`Credential type name is ${problem.replace("_", " ")}.`);
       return { functionName: "defineCourse", args: [courseIdFromLabel(action.label), requireAddress(action.verifier), action.active] };
     }
     case "setActive":

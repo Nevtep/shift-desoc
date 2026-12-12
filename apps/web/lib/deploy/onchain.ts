@@ -5,12 +5,14 @@ import accessManagerArtifact from "../../abis/ShiftAccessManager.json" assert { 
 import communityRegistryArtifact from "../../abis/CommunityRegistry.json" assert { type: "json" };
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
+import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
 import { ACCESS_MANAGED_AUTHORITY_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI } from "./compiled-abis";
 import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
 
 const communityRegistryAbi = communityRegistryArtifact.abi as Abi;
 const accessManagerAbi = accessManagerArtifact.abi as Abi;
+const credentialManagerAbi = credentialManagerArtifact.abi as Abi;
 const verifierPowerTokenAbi = verifierPowerTokenArtifact.abi as Abi;
 const marketplaceAbi = marketplaceArtifact.abi as Abi;
 const revenueRouterAbi = revenueRouterArtifact.abi as Abi;
@@ -363,6 +365,33 @@ export async function readVerificationSnapshot(
     authority = await readAuthorityAdminHolders(publicClient, accessManager, { ...authorityProbe, timelock, governor });
   }
 
+  // SHI-236: the member credential type exists and the deployer holds the member SBT (fail closed when unreadable).
+  let membership: VerificationSnapshot["membership"];
+  if (authorityProbe) {
+    try {
+      const memberCourse = await publicClient.readContract({
+        address: credentialManager,
+        abi: credentialManagerAbi,
+        functionName: "MEMBER_COURSE"
+      });
+      const course = (await publicClient.readContract({
+        address: credentialManager,
+        abi: credentialManagerAbi,
+        functionName: "getCourse",
+        args: [memberCourse]
+      })) as { exists: boolean };
+      const isMember = await publicClient.readContract({
+        address: credentialManager,
+        abi: credentialManagerAbi,
+        functionName: "isMember",
+        args: [authorityProbe.deployer]
+      });
+      membership = { typeDefined: Boolean(course.exists), deployerIsMember: Boolean(isMember) };
+    } catch {
+      membership = { typeDefined: false, deployerIsMember: false };
+    }
+  }
+
   // SHI-231: governance power must exist before the handoff; read it when the run-scoped token is known.
   let membershipTokenSupply: bigint | undefined;
   if (deploymentAddresses?.membershipToken) {
@@ -382,6 +411,7 @@ export async function readVerificationSnapshot(
     communityId,
     ...(authority ? { authority } : {}),
     ...(membershipTokenSupply !== undefined ? { membershipTokenSupply } : {}),
+    ...(membership ? { membership } : {}),
     modules: {
       valuableActionRegistryMatches:
         valuableActionRegistry.toLowerCase() !== "0x0000000000000000000000000000000000000000"

@@ -950,15 +950,47 @@ describe("SHI-182: one registration path, community id only from this session's 
 
     const sent = writeContractAsync.mock.calls.map(([c]) => c);
     expect(sent.map((c) => c.functionName)).toEqual(
-      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", "governance_managed", { initialization: true }).map(
-        (tx) => tx.functionName
-      )
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", "governance_managed", {
+        initialization: true,
+        founderAdmissions: 2
+      }).map((tx) => tx.functionName)
     );
     const inits = sent.filter((c) => c.functionName === "bootstrapInitialization");
     expect(inits).toHaveLength(1);
     const cfg = inits[0].args[1];
     expect(cfg.members).toEqual([session.deployerAddress, founderA, founderB]);
     expect(cfg.memberAmounts).toEqual([1000n * 10n ** 18n, 1000n * 10n ** 18n, 1000n * 10n ** 18n]);
+  });
+
+  it("SHI-236: admits the deployer and every founder as members (one bootstrapMembership each) before the handoff", async () => {
+    const founderA = "0x4444444444444444444444444444444444444444";
+    const founderB = "0x5555555555555555555555555555555555555555";
+    const { executor, writeContractAsync, publicClient } = chain();
+    publicClient.waitForTransactionReceipt = vi.fn().mockResolvedValue(registrationReceipt(6n));
+    const session = makeSession();
+    session.communityId = undefined;
+    const context = makeContext();
+    // the deployer listed as a founder must not be admitted twice
+    Object.assign(context.config, {
+      founderWalletsCsv: `${founderA},${session.deployerAddress},${founderB}`,
+      initialTokenAmount: "1000"
+    });
+
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", session, context);
+
+    const sent = writeContractAsync.mock.calls.map(([c]) => c);
+    const admissions = sent.filter((c) => c.functionName === "bootstrapMembership");
+    expect(admissions.map((c) => c.args[1].founder.toLowerCase())).toEqual(
+      [session.deployerAddress, founderA, founderB].map((a) => a.toLowerCase())
+    );
+    expect(sent.map((c) => c.functionName)).toEqual(
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { initialization: true, founderAdmissions: 2 }).map(
+        (tx) => tx.functionName
+      )
+    );
+    expect(sent.findIndex((c) => c.functionName === "bootstrapInitialization")).toBeGreaterThan(
+      sent.map((c) => c.functionName).lastIndexOf("bootstrapMembership")
+    );
   });
 
   it("recovers the community id from the prior receipt, ignoring a counter that is ahead", async () => {

@@ -222,3 +222,42 @@ describe("verification parity", () => {
     });
   });
 });
+
+describe("SHI-236 member checks", () => {
+  const base = {
+    communityId: 1,
+    modules: { valuableActionRegistryMatches: true },
+    vptInitialized: true,
+    roles: {
+      rrPositionManager: true,
+      verifierManagerCallerEngagements: true,
+      rrDistributor: true,
+      commerceDisputesCaller: true,
+      cohortRevenueRouter: true,
+      housingMarketplaceCaller: true,
+      cohortInvestmentRecorder: true,
+      vaIssuerRequestHub: true,
+      vaIssuerPositionManager: true,
+      vaIssuerInvestmentCohortManager: true,
+      vaIssuerCredentialManager: true,
+      membershipMinterEngagements: true,
+      vaSbtManagerRegistry: true
+    },
+    marketplaceActive: true,
+    revenueTreasurySet: true
+  };
+
+  it("passes when the member type is defined and the deployer is a member", () => {
+    const checks = evaluateVerificationSnapshot({ ...base, membership: { typeDefined: true, deployerIsMember: true } });
+    expect(checks.filter((c) => c.key.startsWith("MEMBER_"))).toHaveLength(2);
+    expect(allVerificationChecksPassed(checks)).toBe(true);
+  });
+
+  it("fails with a clear reason when the type is missing or the deployer is not a member", () => {
+    const checks = evaluateVerificationSnapshot({ ...base, membership: { typeDefined: false, deployerIsMember: false } });
+    expect(allVerificationChecksPassed(checks)).toBe(false);
+    expect(checks.find((c) => c.key === "MEMBER_CREDENTIAL_TYPE_DEFINED")?.failureReason).toMatch(/community-member/);
+    expect(checks.find((c) => c.key === "MEMBER_DEPLOYER_IS_MEMBER")?.failureReason).toMatch(/not a community member/i);
+  });
+});
+

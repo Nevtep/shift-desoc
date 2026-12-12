@@ -11,6 +11,8 @@ type Props = {
   authorityMode?: AuthorityMode | "";
   /** True when the admin filled the initialization form, so one more transaction is planned (SHI-203). */
   hasInitialization?: boolean;
+  /** SHI-236: founder wallets other than the deployer; each needs one more admission transaction. */
+  founderAdmissions?: number;
   /** Builds the explorer URL for a confirmed transaction hash. */
   txUrl?: (txHash: `0x${string}`) => string;
 };
@@ -57,6 +59,7 @@ function TxItem({
     bootstrapCommunity: t.bootstrapRegistry,
     bootstrapAccessAndRuntime: t.applyWiring,
     bootstrapMembership: t.admitFounder,
+    admitFounderMember: t.admitFounderMember,
     bootstrapInitialization: t.initializeCommunity,
     setExtensionModule: t.registerInvites,
     grantTimelockProposer: t.grantTimelockProposer,
@@ -124,7 +127,7 @@ function TxItem({
   );
 }
 
-export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, hasInitialization, txUrl }: Props) {
+export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, hasInitialization, founderAdmissions, txUrl }: Props) {
   const t = getI18n().deploySteps;
   const SHORT_LABELS: Record<string, string> = {
     PRECHECKS: t.preflight,
@@ -147,7 +150,7 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
 
   const currentStep = order[idx];
   // Steps 3 and 4 have a fixed plan known before the first signature; the total never grows past it.
-  const plannedTxs = currentStep ? getPlannedTransactions(currentStep.key, authorityMode, { initialization: hasInitialization }) : [];
+  const plannedTxs = currentStep ? getPlannedTransactions(currentStep.key, authorityMode, { initialization: hasInitialization, founderAdmissions }) : [];
   const currentStepTxSlots =
     plannedTxs.length > 0
       ? plannedTxs.length

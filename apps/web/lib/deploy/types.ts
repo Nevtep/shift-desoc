@@ -16,6 +16,8 @@ export type StepStatus = "pending" | "running" | "succeeded" | "failed" | "skipp
 export type WizardStatus = "idle" | "preflight-blocked" | "in-progress" | "failed" | "completed";
 
 export type VerificationCheckKey =
+  | "MEMBER_CREDENTIAL_TYPE_DEFINED"
+  | "MEMBER_DEPLOYER_IS_MEMBER"
   | "MODULE_WIRING_VALUABLE_ACTION_REGISTRY"
   | "VPT_COMMUNITY_INITIALIZED"
   | "ROLE_RR_POSITION_MANAGER"
@@ -195,6 +197,8 @@ export type VerificationSnapshot = {
   revenueTreasurySet: boolean;
   /** MembershipToken totalSupply when readable (SHI-231); governance-managed needs it above zero. */
   membershipTokenSupply?: bigint;
+  /** SHI-236: `community-member` credential type defined, and the deployer holds the member SBT. Read with the authority probe. */
+  membership?: { typeDefined: boolean; deployerIsMember: boolean };
   /** Present only when the reader was given the wallets to probe (mode-aware verification). */
   authority?: AuthorityAdminHolders;
 };

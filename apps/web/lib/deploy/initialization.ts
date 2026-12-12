@@ -96,6 +96,17 @@ export function parseFounderWallets(csv: string | undefined): { addresses: Addre
   return { addresses, errors };
 }
 
+/** SHI-236: founder wallets that need their own member admission (the deployer is admitted by the first call). */
+export function founderAdmissionAddresses(config: Partial<CommunityDeploymentConfig>, deployer?: Address): Address[] {
+  return parseFounderWallets(config.founderWalletsCsv).addresses.filter(
+    (address) => !deployer || address.toLowerCase() !== deployer.toLowerCase()
+  );
+}
+
+export function countFounderAdmissions(config: Partial<CommunityDeploymentConfig> | undefined, deployer?: Address): number {
+  return config ? founderAdmissionAddresses(config, deployer).length : 0;
+}
+
 export function parseInitialVerifiers(csv: string | undefined): { addresses: Address[]; errors: string[] } {
   const addresses: Address[] = [];
   const errors: string[] = [];
