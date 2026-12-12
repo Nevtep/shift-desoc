@@ -326,7 +326,7 @@ function decodeVerificationCoreFromReceipt(
         topics: rawLog.topics as [`0x${string}`, ...`0x${string}`[]],
       });
       if (decoded.eventName !== "VerificationCoreDeployed") continue;
-      const args = decoded.args as Record<string, unknown>;
+      const args = decoded.args as unknown as Record<string, unknown>;
       return {
         verifierPowerToken: requireAddressArg(args.verifierPowerToken, "verification.core.verifierPowerToken"),
         verifierElection: requireAddressArg(args.verifierElection, "verification.core.verifierElection"),

@@ -375,21 +375,12 @@ contract VerifierManager is IVerifierManager, AccessManaged {
         }
     }
 
-    /// @notice Build a stronger, domain-separated entropy seed for juror selection
+    /// @notice Domain-separate the caller-provided seed
+    /// @dev The seed must already carry unpredictable entropy committed before the draw (Engagements
+    ///      derives it from the hash of a future block). Mixing current-block data here would let the
+    ///      transaction sender grind the draw by choosing when to execute it.
     function _deriveEntropySeed(uint256 seed, uint256 engagementId) internal view returns (uint256) {
-        return uint256(
-            keccak256(
-                abi.encode(
-                    seed,
-                    engagementId,
-                    communityId,
-                    block.prevrandao,
-                    blockhash(block.number - 1),
-                    address(this),
-                    msg.sender
-                )
-            )
-        );
+        return uint256(keccak256(abi.encode(seed, engagementId, communityId, address(this))));
     }
 
 }

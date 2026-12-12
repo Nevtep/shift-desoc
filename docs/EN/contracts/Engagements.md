@@ -117,20 +117,13 @@ enum EngagementStatus {
    engagement.verifyDeadline = uint64(block.timestamp + action.verifyWindow);
    ```
 
-3. **Automatic Juror Selection** (Integration with VerifierManager):
-   ```solidity
-   if (verifierManager != address(0) && verifierManager.code.length > 0) {
-       try IVerifierManager(verifierManager).selectJurors(engagementId, communityId, randomSeed)
-       returns (address[] memory selectedJurors, uint256[] memory selectedPowers) {
-           engagement.jurors = selectedJurors;
-           emit JurorsAssigned(engagementId, selectedJurors);
-       } catch {
-           // Graceful degradation: allow manual juror assignment
-       }
-   }
-   ```
+3. **Committed seed block** (SHI-190): `submit` does not draw the jury. It stores `jurySeedBlock = block.number + JUROR_SEED_DELAY` (2) and emits `JurySeedCommitted(engagementId, seedBlock)`. The engagement stays `Pending` with no jurors.
 
-**Key Innovation**: Defensive integration with VerifierManager ensures the system continues functioning even if the verifier selection fails.
+4. **Jury draw** (`selectJurors(engagementId)`, permissionless): once `block.number > jurySeedBlock`, anyone can call it. The seed is `keccak256(blockhash(jurySeedBlock), engagementId, communityId)` and is passed to `VerifierManager.selectJurors`, which excludes the participant and applies the community weighting. The verification window (`verifyDeadline`) restarts at this moment and `JurorsAssigned` is emitted.
+
+   - The submitter cannot know `blockhash(jurySeedBlock)` when submitting, and the caller of `selectJurors` cannot change it, so nobody can predict or retry their way into a convenient jury.
+   - If the seed block is more than 256 blocks old its hash is unavailable; the call re-arms the commitment (new `JurySeedCommitted`) instead of drawing.
+   - Residual trust: the L2 sequencer/proposer that produces the seed block. A VRF would remove it at a per-request cost; the commit-on-future-block scheme costs one extra transaction and no external dependency.
 
 ### Verification Process
 
