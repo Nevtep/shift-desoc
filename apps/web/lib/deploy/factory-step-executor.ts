@@ -2275,7 +2275,7 @@ async function executeConfigureAccessPermissions(
     {
       target: credentialManager,
       role: ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE,
-      signatures: ["approveApplication(uint256)"]
+      signatures: ["approveApplication(uint256)", "grantCredential(bytes32,address)"]
     },
     {
       target: treasuryAdapter,

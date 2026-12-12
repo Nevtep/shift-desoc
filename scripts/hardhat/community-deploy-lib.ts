@@ -1036,6 +1036,7 @@ export async function wireCommunityRoles(
   ], adminRole);
   await setRole(addresses.credentialManager, [
     credentialManager.interface.getFunction("approveApplication").selector,
+    credentialManager.interface.getFunction("grantCredential").selector,
   ], Roles.CREDENTIAL_MANAGER_APPROVER_ROLE);
 
   await setRole(addresses.revenueRouter, [
