@@ -121,13 +121,13 @@ export function buildOverviewHeaderState(args: {
       },
       viewParameters: {
         href: routes.actions.viewParameters,
-        enabled: false,
-        comingSoon: true
+        enabled: true,
+        comingSoon: false
       },
       editParameters: {
         href: routes.actions.editParameters,
         enabled: args.canEdit,
-        comingSoon: !args.canEdit
+        comingSoon: false
       }
     }
   };

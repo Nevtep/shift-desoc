@@ -145,6 +145,20 @@ const dictionaries = {
       onboardingConnecting: "Conectando...",
       close: "Cerrar"
     },
+    overviewHeader: {
+      community: "Comunidad",
+      indexer: "Indexer",
+      lastChecked: "Última verificación",
+      health: { synced: "sincronizado", lagging: "con retraso", error: "error", unknown: "desconocido" },
+      valuableActions: "Acciones valiosas",
+      verifiers: "Verificadores",
+      elections: "Elecciones",
+      credentials: "Credenciales",
+      positions: "Posiciones",
+      viewParameters: "Ver parámetros",
+      editParameters: "Editar parámetros",
+      comingSoon: "Próximamente"
+    },
     communityNav: {
       ariaLabel: "Navegación de la comunidad",
       overview: "Resumen",
@@ -1027,6 +1041,20 @@ const dictionaries = {
       onboardingConnectionCancelled: "Connection cancelled.",
       onboardingConnecting: "Connecting...",
       close: "Close"
+    },
+    overviewHeader: {
+      community: "Community",
+      indexer: "Indexer",
+      lastChecked: "Last checked",
+      health: { synced: "synced", lagging: "lagging", error: "error", unknown: "unknown" },
+      valuableActions: "Valuable actions",
+      verifiers: "Verifiers",
+      elections: "Elections",
+      credentials: "Credentials",
+      positions: "Positions",
+      viewParameters: "View parameters",
+      editParameters: "Edit parameters",
+      comingSoon: "Coming soon"
     },
     communityNav: {
       ariaLabel: "Community navigation",

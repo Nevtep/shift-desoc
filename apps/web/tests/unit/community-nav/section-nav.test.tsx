@@ -20,7 +20,16 @@ describe("CommunitySectionNavView", () => {
   });
 
   it("shows coming-soon items as non-links and never renders unavailable ones", () => {
-    const sections = buildCommunityNavigation(7, { marketplace: A });
+    const sections = [
+      {
+        key: "commerce" as const,
+        visible: true,
+        items: [
+          { key: "marketplace", section: "commerce" as const, status: "comingSoon" as const, href: null },
+          { key: "housing", section: "commerce" as const, status: "unavailable" as const, href: null }
+        ]
+      }
+    ];
     render(<CommunitySectionNavView communityId={7} sections={sections} />);
 
     expect(screen.getByText(/Marketplace/)).toHaveAttribute("aria-disabled", "true");

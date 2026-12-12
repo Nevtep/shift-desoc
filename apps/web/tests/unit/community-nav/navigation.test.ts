@@ -49,9 +49,36 @@ describe("community navigation model", () => {
     expect(item(nav, "drafts")).toMatchObject({ status: "unavailable", href: null });
   });
 
-  it("shows comingSoon (no href) for modules whose Manager route is not built yet", () => {
-    const nav = buildCommunityNavigation(7, { marketplace: A });
-    expect(item(nav, "marketplace")).toMatchObject({ status: "comingSoon", href: null });
+  it("links every shipped Manager page to its real route", () => {
+    const all = {
+      engagementsManager: A, verifierManager: A, credentialManager: A, positionManager: A,
+      cohortRegistry: A, revenueRouter: A, treasuryAdapter: A, communityToken: A,
+      marketplace: A, housingManager: A, commerceDisputes: A, projectFactory: A
+    };
+    const nav = buildCommunityNavigation(7, all);
+    const expected: Record<string, string> = {
+      engagements: "/engagements?communityId=7",
+      verifiers: "/communities/7/verifiers",
+      credentials: "/communities/7/credentials",
+      positions: "/communities/7/positions",
+      cohorts: "/communities/7/economy/cohorts",
+      revenue: "/communities/7/economy/revenue",
+      treasury: "/communities/7/economy/treasury",
+      token: "/communities/7/economy/token",
+      marketplace: "/communities/7/commerce/marketplace",
+      housing: "/communities/7/commerce/housing",
+      disputes: "/communities/7/commerce/disputes",
+      projects: "/communities/7/projects"
+    };
+    for (const [key, href] of Object.entries(expected)) {
+      expect(item(nav, key)).toMatchObject({ status: "available", href });
+    }
+  });
+
+  it("still hides a shipped item when the community lacks its module", () => {
+    const nav = buildCommunityNavigation(7, { requestHub: A });
+    expect(item(nav, "marketplace")).toMatchObject({ status: "unavailable", href: null });
+    expect(item(nav, "engagements")).toMatchObject({ status: "unavailable", href: null });
   });
 
   it("reports loading for every item while modules are unknown", () => {

@@ -7,7 +7,8 @@ import { communityBasePath, communityValuableActionsPath } from "./routes";
  *
  * To add a Manager page: flip `implemented` to true on its item (or add a new
  * item), and give it a `path` builder when it does not live under
- * `/communities/[id]/<section>/...`. The item is shown as a link only when the
+ * `/communities/[id]/<section>/...`. The route guard test fails when an
+ * implemented item points to a route without a page file under `app/`. The item is shown as a link only when the
  * community actually has the modules in `requires`; otherwise it renders as
  * "unavailable" so there are no dead links.
  */
@@ -50,20 +51,20 @@ export const COMMUNITY_NAV_ITEMS: NavItemDefinition[] = [
   { key: "invitations", section: "members", requires: ["credentialManager"], implemented: true, path: scoped("/members/invitations") },
 
   { key: "valuableActions", section: "verification", requires: ["valuableActionRegistry"], implemented: true, path: communityValuableActionsPath },
-  { key: "engagements", section: "verification", requires: ["engagementsManager"], implemented: false, path: scoped("/verification/engagements") },
-  { key: "verifiers", section: "verification", requires: ["verifierManager"], implemented: false, path: scoped("/verification/verifiers") },
-  { key: "credentials", section: "verification", requires: ["credentialManager"], implemented: false, path: scoped("/verification/credentials") },
-  { key: "positions", section: "verification", requires: ["positionManager"], implemented: false, path: scoped("/verification/positions") },
+  { key: "engagements", section: "verification", requires: ["engagementsManager"], implemented: true, path: (id) => `/engagements?communityId=${id}` },
+  { key: "verifiers", section: "verification", requires: ["verifierManager"], implemented: true, path: scoped("/verifiers") },
+  { key: "credentials", section: "verification", requires: ["credentialManager"], implemented: true, path: scoped("/credentials") },
+  { key: "positions", section: "verification", requires: ["positionManager"], implemented: true, path: scoped("/positions") },
 
-  { key: "cohorts", section: "economy", requires: ["cohortRegistry"], implemented: false, path: scoped("/economy/cohorts") },
-  { key: "revenue", section: "economy", requires: ["revenueRouter"], implemented: false, path: scoped("/economy/revenue") },
-  { key: "treasury", section: "economy", requires: ["treasuryAdapter"], implemented: false, path: scoped("/economy/treasury") },
-  { key: "token", section: "economy", requires: ["communityToken"], implemented: false, path: scoped("/economy/token") },
+  { key: "cohorts", section: "economy", requires: ["cohortRegistry"], implemented: true, path: scoped("/economy/cohorts") },
+  { key: "revenue", section: "economy", requires: ["revenueRouter"], implemented: true, path: scoped("/economy/revenue") },
+  { key: "treasury", section: "economy", requires: ["treasuryAdapter"], implemented: true, path: scoped("/economy/treasury") },
+  { key: "token", section: "economy", requires: ["communityToken"], implemented: true, path: scoped("/economy/token") },
 
-  { key: "marketplace", section: "commerce", requires: ["marketplace"], implemented: false, path: scoped("/commerce/marketplace") },
-  { key: "housing", section: "commerce", requires: ["housingManager"], implemented: false, path: scoped("/commerce/housing") },
-  { key: "disputes", section: "commerce", requires: ["commerceDisputes"], implemented: false, path: scoped("/commerce/disputes") },
-  { key: "projects", section: "commerce", requires: ["projectFactory"], implemented: false, path: scoped("/commerce/projects") }
+  { key: "marketplace", section: "commerce", requires: ["marketplace"], implemented: true, path: scoped("/commerce/marketplace") },
+  { key: "housing", section: "commerce", requires: ["housingManager"], implemented: true, path: scoped("/commerce/housing") },
+  { key: "disputes", section: "commerce", requires: ["commerceDisputes"], implemented: true, path: scoped("/commerce/disputes") },
+  { key: "projects", section: "commerce", requires: ["projectFactory"], implemented: true, path: scoped("/projects") }
 ];
 
 export type CommunityNavItem = {

@@ -44,7 +44,8 @@ export function buildOverviewRoutes(communityId: number | string) {
   return {
     actions: {
       viewParameters: `${base}/parameters`,
-      editParameters: `${base}/parameters/edit`,
+      // Parameter changes are submitted from the parameters page itself.
+      editParameters: `${base}/parameters`,
       valuableActions: communityValuableActionsPath(communityId)
     },
     previews: {
