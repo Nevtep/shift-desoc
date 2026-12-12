@@ -27,6 +27,7 @@ export function HousingPanel({ communityId }: { communityId: number }) {
   const [dates, setDates] = useState<Record<string, { in: string; out: string }>>({});
   const [stake, setStake] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
+  const [messageIsError, setMessageIsError] = useState(false);
   const [refunds, setRefunds] = useState<Record<string, { refund: bigint; retained: bigint; bps: bigint } | "unavailable">>({});
 
   useEffect(() => {
@@ -57,9 +58,11 @@ export function HousingPanel({ communityId }: { communityId: number }) {
       setMessage(null);
       try {
         await fn();
+        setMessageIsError(false);
         setMessage(t.submitted);
         void refetch();
       } catch {
+        setMessageIsError(true);
         setMessage(t.failed);
       }
     },
@@ -196,7 +199,7 @@ export function HousingPanel({ communityId }: { communityId: number }) {
           );
         })}
       </section>
-      {message ? <p role="status">{message}</p> : null}
+      {message ? <p role={messageIsError ? "alert" : "status"}>{message}</p> : null}
     </div>
   );
 }

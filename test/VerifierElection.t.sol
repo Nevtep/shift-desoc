@@ -32,7 +32,7 @@ contract VerifierElectionTest is Test {
     function setUp() public {
         accessManager = new AccessManager(verifier1); // temporary admin; updated below
         vpt = new VerifierPowerToken1155(address(accessManager), BASE_URI, COMMUNITY_ID_1);
-        verifierElection = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID_1);
+        verifierElection = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID_1, address(0xE1EC), address(0xE1EC1));
         
         vm.startPrank(verifier1);
         accessManager.grantRole(accessManager.ADMIN_ROLE(), timelock, 0);
@@ -71,15 +71,15 @@ contract VerifierElectionTest is Test {
     
     function testConstructorZeroTimelockReverts() public {
         vm.expectRevert(Errors.ZeroAddress.selector);
-        new VerifierElection(address(0), address(vpt), COMMUNITY_ID_1);
+        new VerifierElection(address(0), address(vpt), COMMUNITY_ID_1, address(0xE1EC), address(0xE1EC1));
     }
     
     function testConstructorZeroVPTReverts() public {
         vm.expectRevert(Errors.ZeroAddress.selector);
-        new VerifierElection(address(accessManager), address(0), COMMUNITY_ID_1);
+        new VerifierElection(address(accessManager), address(0), COMMUNITY_ID_1, address(0xE1EC), address(0xE1EC1));
 
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Invalid communityId"));
-        new VerifierElection(address(accessManager), address(vpt), 0);
+        new VerifierElection(address(accessManager), address(vpt), 0, address(0xE1EC), address(0xE1EC1));
     }
     
     /*//////////////////////////////////////////////////////////////

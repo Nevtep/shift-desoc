@@ -188,7 +188,7 @@ Verifiers are the quality gatekeepers of a community. Unlike systems where anyon
 
 **Community Voting**: Once applications close, the voting period begins. Community members use their governance tokens to vote for candidates they trust to fairly evaluate work submissions. The election can support various voting mechanisms depending on how it was configured.
 
-**Finalizing Results and Granting Power**: When voting concludes, the election is finalized and the winning candidates are identified. A new governance proposal then mints VerifierPowerTokens (VPT) to the winners. These tokens are non-transferable—they represent a community grant of trust, not a tradeable asset.
+**Finalizing Results and Granting Power**: When voting concludes, the election is finalized and the winning candidates are identified. Anyone can then call `finalize`, which mints VerifierPowerTokens (VPT) to the winners through the same effect as `setVerifierSet`. These tokens are non-transferable—they represent a community grant of trust, not a tradeable asset.
 
 **Ongoing Accountability**: Verifiers serve for their elected term, during which they're called to serve on verification panels based on their VPT balance. If a verifier consistently makes poor judgments or violates community standards, governance can propose to remove them and burn their VPT. When terms expire, new elections can refresh the verifier roster.
 
@@ -203,20 +203,18 @@ sequenceDiagram
     participant VM as VerifierManager
 
     SG->>TL: queue(createElection proposal)
-    TL->>VE: createElection(seats, term, rules)
+    TL->>VE: createElection(seats, windows, term, metadataCID)
     
     loop Application Period
-        C->>VE: apply(platform, qualifications)
+        C->>VE: applyAsCandidate(electionId, platformCID)
     end
     
     loop Voting Period
-        V->>VE: vote(electionId, candidates[])
+        V->>VE: vote(electionId, candidate)
     end
     
-    VE->>VE: finalizeElection()
-    VE->>SG: propose(mint VPT to winners)
-    SG->>TL: queue(mint proposal)
-    TL->>VPT: mint(winners[], communityId, power[])
+    Note over VE: anyone calls finalize(electionId) after the voting window
+    VE->>VPT: mint VPT to winners (same effect as setVerifierSet)
     
     Note over VM,VPT: Juror selection uses VPT balances
     

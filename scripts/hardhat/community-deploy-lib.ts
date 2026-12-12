@@ -716,6 +716,8 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     accessManagerAddress,
     await verifierPowerToken.getAddress(),
     nextCommunityId,
+    shared.paramController,
+    shared.communityRegistry,
   );
   const verifierManager = await deploy<any>(
     "VerifierManager",
@@ -986,6 +988,7 @@ export async function wireCommunityRoles(
     verifierElection.interface.getFunction("banVerifiers").selector,
     verifierElection.interface.getFunction("unbanVerifier").selector,
     verifierElection.interface.getFunction("adjustVerifierPower").selector,
+    verifierElection.interface.getFunction("createElection").selector,
   ], adminRole);
 
   await setRole(addresses.verifierManager, [

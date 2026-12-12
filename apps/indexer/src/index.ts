@@ -14,6 +14,9 @@ import {
   emitterMappingActive,
   emitterMappingWindows,
   jurorAssignments,
+  verifierElections,
+  electionCandidates,
+  electionVotes,
   jurorSelections,
   fraudReports,
   proposalVotes,
@@ -39,6 +42,13 @@ import {
   fetchIndexedBlock,
 } from "./engagements/readiness";
 import { buildSetUpdatesResponse } from "./verifiers/elections";
+import {
+  buildElectionsResponse,
+  projectCandidateApplied,
+  projectElectionCreated,
+  projectElectionFinalized,
+  projectElectionVoteCast,
+} from "./verifiers/election-lifecycle";
 import { serialize } from "./economy/api-utils";
 import { buildFraudReportsResponse, projectFraudReport, projectJurorSelection } from "./verifiers/fraud";
 import {
@@ -451,6 +461,17 @@ ponder.get("/communities/:communityId/verifiers", async (c) => {
   }
   const rows = await c.db.select().from(verifiers).where(eq(verifiers.communityId, communityId));
   return c.json(buildRosterResponse(communityId, rows));
+});
+
+ponder.get("/communities/:communityId/elections", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) return c.json({ error: "invalid community id" }, 400);
+  const [elections, candidates, votes] = await Promise.all([
+    c.db.select().from(verifierElections).where(eq(verifierElections.communityId, communityId)),
+    c.db.select().from(electionCandidates).where(eq(electionCandidates.communityId, communityId)),
+    c.db.select({ electionId: electionVotes.electionId }).from(electionVotes).where(eq(electionVotes.communityId, communityId)),
+  ]);
+  return c.json(serialize(buildElectionsResponse(communityId, elections, candidates, votes, BigInt(Math.floor(Date.now() / 1000)))));
 });
 
 ponder.get("/communities/:communityId/verifier-set-updates", async (c) => {
@@ -1335,6 +1356,59 @@ ponder.on("VerifierElection:VerifiersBanned", async ({ event, context }) => {
     communityId: resolved.communityId,
     offenders: [...event.args.offenders] as string[],
     reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:ElectionCreated", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectElectionCreated(context.db, {
+    communityId: resolved.communityId,
+    electionId: BigInt(event.args.electionId),
+    seats: Number(event.args.seats),
+    applyEnd: BigInt(event.args.applyEnd),
+    voteEnd: BigInt(event.args.voteEnd),
+    termDuration: BigInt(event.args.termDuration),
+    snapshot: BigInt(event.args.snapshot),
+    metadataCid: String(event.args.metadataCID),
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:CandidateApplied", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectCandidateApplied(context.db, {
+    communityId: resolved.communityId,
+    electionId: BigInt(event.args.electionId),
+    candidate: event.args.candidate,
+    platformCid: String(event.args.platformCID),
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:ElectionVoteCast", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectElectionVoteCast(context.db, {
+    communityId: resolved.communityId,
+    electionId: BigInt(event.args.electionId),
+    voter: event.args.voter,
+    candidate: event.args.candidate,
+    weight: BigInt(event.args.weight),
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:ElectionFinalized", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectElectionFinalized(context.db, {
+    communityId: resolved.communityId,
+    electionId: BigInt(event.args.electionId),
+    winners: [...(event.args.winners as readonly string[])],
+    termEnd: BigInt(event.args.termEnd),
     ...verifierMeta(event),
   });
 });

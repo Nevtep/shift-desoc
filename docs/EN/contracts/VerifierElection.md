@@ -322,3 +322,13 @@ The VerifierElection contract establishes **democratic verifier governance** tha
 2. `getVerifierSet()`, `getEligibleVerifiers()`, `getCommunityStats()` here and `getCommunityVerifiers(0,50)` on the VPT all list `newWallet`; totals equal `vpt.totalSupply()`.
 3. Submit engagements until the wallet is selected as juror (or panel size == eligible count).
 4. `adjustVerifierPower(newWallet, 0)` removes it from all views; ban → unban → re-grant restores it only after the re-grant.
+
+## Election lifecycle (SHI-225)
+
+`createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)` (restricted, governance) opens an election and snapshots the membership token clock. Rules live in ParamController (`ELECTION_MAX_SEATS`, `ELECTION_MIN_WINDOW`, `ELECTION_MIN_CANDIDATE_VOTES`; 0 disables each).
+
+- `applyAsCandidate(electionId, platformCID)`: inside the application window, once per address, not banned, snapshot votes >= minimum.
+- `vote(electionId, candidate)`: after applications close and before `voteEnd`; one vote per voter; weight is the voter's membership votes at the snapshot (members must delegate to count).
+- `finalize(electionId)`: anyone, after `voteEnd`. Top `seats` candidates by tally (ties: earlier applicant; banned and zero-vote candidates skipped) receive 1 VPT through the same effect as `setVerifierSet`, which replaces the whole roster. With no eligible winner the roster is unchanged.
+
+Events: `ElectionCreated`, `CandidateApplied`, `ElectionVoteCast`, `ElectionFinalized`. Views: `getElection`, `getCandidates`, `tally`, `hasVoted`. The constructor takes `(manager, vpt, communityId, paramController, communityRegistry)`; the membership token is read from the registry.

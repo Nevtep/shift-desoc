@@ -146,8 +146,8 @@ export function CredentialsAdminPanel({ courses, credentials, authority, chainId
         <div className="grid gap-2 md:grid-cols-3">
           <div>
             <label className="text-sm" htmlFor="course-name">{t.courseNameLabel}</label>
-            <input id="course-name" className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm" value={courseName} onChange={(e) => setCourseName(e.target.value)} />
-            <p className="text-xs text-muted-foreground">{t.courseNameHint}</p>
+            <input id="course-name" aria-describedby="course-name-hint" className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm" value={courseName} onChange={(e) => setCourseName(e.target.value)} />
+            <p id="course-name-hint" className="text-xs text-muted-foreground">{t.courseNameHint}</p>
           </div>
           <div>
             <label className="text-sm" htmlFor="course-verifier">{t.courseVerifierLabel}</label>
@@ -208,8 +208,8 @@ export function CredentialsAdminPanel({ courses, credentials, authority, chainId
           </div>
           <div>
             <label className="text-sm" htmlFor="revoke-reason">{t.reasonLabel}</label>
-            <input id="revoke-reason" className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm" value={reason} onChange={(e) => setReason(e.target.value)} />
-            {reasonError ? <p role="alert" className="text-sm text-red-700">{reasonError}</p> : null}
+            <input id="revoke-reason" aria-invalid={reasonError ? true : undefined} aria-describedby={reasonError ? "revoke-reason-error" : undefined} className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm" value={reason} onChange={(e) => setReason(e.target.value)} />
+            {reasonError ? <p id="revoke-reason-error" role="alert" className="text-sm text-red-700">{reasonError}</p> : null}
           </div>
         </div>
         {visible.length === 0 ? <p className="text-sm text-muted-foreground">{t.recordsEmpty}</p> : null}
