@@ -12,6 +12,7 @@ export type PlannedTransactionId =
   | "bootstrapCommunity"
   | "bootstrapAccessAndRuntime"
   | "bootstrapMembership"
+  | "bootstrapInitialization"
   | "setExtensionModule"
   | "grantTimelockAdmin"
   | "revokeCoordinatorAdmin"
@@ -26,6 +27,7 @@ export type PlannedTransaction = {
 const PLAN_BOOTSTRAP_COMMUNITY: PlannedTransaction = { id: "bootstrapCommunity", contract: "CommunityRegistry", functionName: "bootstrapCommunity" };
 const PLAN_BOOTSTRAP_ACCESS: PlannedTransaction = { id: "bootstrapAccessAndRuntime", contract: "BootstrapCoordinator", functionName: "bootstrapAccessAndRuntime" };
 const PLAN_BOOTSTRAP_MEMBERSHIP: PlannedTransaction = { id: "bootstrapMembership", contract: "BootstrapCoordinator", functionName: "bootstrapMembership" };
+const PLAN_BOOTSTRAP_INITIALIZATION: PlannedTransaction = { id: "bootstrapInitialization", contract: "BootstrapCoordinator", functionName: "bootstrapInitialization" };
 const PLAN_EXTENSION_MODULE: PlannedTransaction = { id: "setExtensionModule", contract: "CommunityRegistry", functionName: "setExtensionModule" };
 const PLAN_GRANT_TIMELOCK: PlannedTransaction = { id: "grantTimelockAdmin", contract: "AccessManager", functionName: "grantRole" };
 const PLAN_REVOKE_COORDINATOR: PlannedTransaction = { id: "revokeCoordinatorAdmin", contract: "AccessManager", functionName: "revokeRole" };
@@ -35,8 +37,21 @@ const PLAN_REVOKE_DEPLOYER: PlannedTransaction = { id: "revokeDeployerAdmin", co
  * Transactions a fresh run of steps 3 and 4 sends, in order. Known before the first signature, so the
  * UI can show a fixed total instead of discovering transactions while the executor runs.
  */
-export function getPlannedTransactions(key: StepKey, authorityMode?: AuthorityMode | ""): PlannedTransaction[] {
-  if (key === "CONFIGURE_ACCESS_PERMISSIONS") return [PLAN_BOOTSTRAP_COMMUNITY, PLAN_BOOTSTRAP_ACCESS, PLAN_BOOTSTRAP_MEMBERSHIP, PLAN_EXTENSION_MODULE];
+export function getPlannedTransactions(
+  key: StepKey,
+  authorityMode?: AuthorityMode | "",
+  options?: { initialization?: boolean }
+): PlannedTransaction[] {
+  if (key === "CONFIGURE_ACCESS_PERMISSIONS") {
+    // The initialization transaction (SHI-203) is planned only when the admin filled the initialization form.
+    return [
+      PLAN_BOOTSTRAP_COMMUNITY,
+      PLAN_BOOTSTRAP_ACCESS,
+      PLAN_BOOTSTRAP_MEMBERSHIP,
+      ...(options?.initialization ? [PLAN_BOOTSTRAP_INITIALIZATION] : []),
+      PLAN_EXTENSION_MODULE
+    ];
+  }
   if (key === "FINALIZE_AUTHORITY_MODE") {
     return authorityMode === "admin_managed"
       ? [PLAN_REVOKE_COORDINATOR]

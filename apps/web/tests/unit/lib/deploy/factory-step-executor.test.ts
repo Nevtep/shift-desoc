@@ -817,6 +817,36 @@ describe("SHI-182: one registration path, community id only from this session's 
     );
   });
 
+  it("SHI-203: a filled initialization form adds one planned bootstrapInitialization transaction with the parsed config", async () => {
+    const member = "0x4444444444444444444444444444444444444444";
+    const verifier = "0x5555555555555555555555555555555555555555";
+    const { executor, writeContractAsync, publicClient } = chain();
+    publicClient.waitForTransactionReceipt = vi.fn().mockResolvedValue(registrationReceipt(6n));
+    const session = makeSession();
+    session.communityId = undefined;
+    const context = makeContext();
+    Object.assign(context.config, {
+      initialMembersCsv: `${member}:25`,
+      initialVerifiersCsv: verifier,
+      includeStarterAction: true
+    });
+
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", session, context);
+
+    const sent = writeContractAsync.mock.calls.map(([c]) => c);
+    expect(sent.map((c) => c.functionName)).toEqual(
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { initialization: true }).map((tx) => tx.functionName)
+    );
+    const init = sent.find((c) => c.functionName === "bootstrapInitialization");
+    const cfg = init.args[1];
+    expect(cfg.communityId).toBe(6n);
+    expect(cfg.members).toEqual([member]);
+    expect(cfg.memberAmounts).toEqual([25n * 10n ** 18n]);
+    expect(cfg.verifiers).toEqual([verifier]);
+    expect(cfg.verifierWeights).toEqual([1n]);
+    expect(cfg.actions).toHaveLength(1);
+  });
+
   it("recovers the community id from the prior receipt, ignoring a counter that is ahead", async () => {
     const { executor, writeContractAsync } = chain({ receipt: registrationReceipt(6n) });
 
