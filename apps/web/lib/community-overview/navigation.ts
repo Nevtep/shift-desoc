@@ -51,9 +51,11 @@ export const COMMUNITY_NAV_ITEMS: NavItemDefinition[] = [
   { key: "engagements", section: "verification", requires: ["engagementsManager"], path: (id) => `/engagements?communityId=${id}` },
   { key: "verifiers", section: "verification", requires: ["verifierManager"], path: scoped("/verifiers") },
   { key: "credentials", section: "verification", requires: ["credentialManager"], path: scoped("/credentials") },
+  { key: "elections", section: "verification", requires: ["verifierElection"], path: scoped("/verification/elections") },
   { key: "positions", section: "verification", requires: ["positionManager"], path: scoped("/positions") },
 
   { key: "cohorts", section: "economy", requires: ["cohortRegistry"], path: scoped("/economy/cohorts") },
+  { key: "investments", section: "economy", requires: ["investmentCohortManager"], path: scoped("/economy/investments") },
   { key: "revenue", section: "economy", requires: ["revenueRouter"], path: scoped("/economy/revenue") },
   { key: "treasury", section: "economy", requires: ["treasuryAdapter"], path: scoped("/economy/treasury") },
   { key: "token", section: "economy", requires: ["communityToken"], path: scoped("/economy/token") },

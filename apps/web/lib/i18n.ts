@@ -159,6 +159,21 @@ const dictionaries = {
       viewParameters: "Ver parámetros",
       editParameters: "Editar parámetros"
     },
+    verificationHub: {
+      title: "Verificación",
+      subtitle: "Acciones valiosas, engagements, verificadores, elecciones, credenciales y posiciones de esta comunidad.",
+      deployed: "Desplegado",
+      notDeployed: "No desplegado en esta comunidad",
+      open: "Abrir",
+      bodies: {
+        valuableActions: "Define qué trabajo cuenta como valioso y sus parámetros de verificación.",
+        engagements: "Envía y revisa engagements ligados a acciones valiosas.",
+        verifiers: "Consulta el panel de verificadores, su poder y su estado.",
+        elections: "Participa en las elecciones que designan a los verificadores.",
+        credentials: "Credenciales emitidas por verificación de trabajo.",
+        positions: "Posiciones y su ciclo de vida dentro de la comunidad."
+      }
+    },
     communityNav: {
       ariaLabel: "Navegación de la comunidad",
       overview: "Resumen",
@@ -188,8 +203,10 @@ const dictionaries = {
         engagements: "Engagements",
         verifiers: "Verificadores",
         credentials: "Credenciales",
+        elections: "Elecciones",
         positions: "Posiciones",
         cohorts: "Cohortes",
+        investments: "Inversiones",
         revenue: "Ingresos",
         treasury: "Tesorería",
         token: "Token",
@@ -1065,6 +1082,21 @@ const dictionaries = {
       viewParameters: "View parameters",
       editParameters: "Edit parameters"
     },
+    verificationHub: {
+      title: "Verification",
+      subtitle: "Valuable actions, engagements, verifiers, elections, credentials and positions for this community.",
+      deployed: "Deployed",
+      notDeployed: "Not deployed in this community",
+      open: "Open",
+      bodies: {
+        valuableActions: "Define which work counts as valuable and its verification parameters.",
+        engagements: "Submit and review engagements tied to valuable actions.",
+        verifiers: "Check the verifier panel, their power and their status.",
+        elections: "Take part in the elections that appoint verifiers.",
+        credentials: "Credentials issued from verified work.",
+        positions: "Positions and their lifecycle inside the community."
+      }
+    },
     communityNav: {
       ariaLabel: "Community navigation",
       overview: "Overview",
@@ -1094,8 +1126,10 @@ const dictionaries = {
         engagements: "Engagements",
         verifiers: "Verifiers",
         credentials: "Credentials",
+        elections: "Elections",
         positions: "Positions",
         cohorts: "Cohorts",
+        investments: "Investments",
         revenue: "Revenue",
         treasury: "Treasury",
         token: "Token",
