@@ -357,6 +357,36 @@ export const communityMembers = schema.table("community_members", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** CredentialManager courses (SHI-103): one row per (community, course). */
+export const credentialCourses = schema.table("credential_courses", (t) => ({
+  id: t.text().primaryKey(), // communityId:courseId
+  communityId: t.integer().notNull(),
+  courseId: t.text().notNull(), // bytes32, lowercase
+  verifier: t.text().notNull(),
+  active: t.boolean().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Issued CREDENTIAL SBTs (SHI-103): one row per (community, tokenId); revocation keeps the row. */
+export const credentials = schema.table("credentials", (t) => ({
+  id: t.text().primaryKey(), // communityId:tokenId
+  communityId: t.integer().notNull(),
+  tokenId: t.bigint().notNull(),
+  appId: t.bigint().notNull(),
+  courseId: t.text().notNull(),
+  holder: t.text().notNull(),
+  status: t.text().notNull(), // issued | revoked
+  issuedAt: t.timestamp({ withTimezone: true }).notNull(),
+  issuedTxHash: t.text().notNull(),
+  issuedBlock: t.bigint().notNull(),
+  revokedAt: t.timestamp({ withTimezone: true }),
+  revokedTxHash: t.text(),
+  revocationReason: t.text(),
+  updatedAtBlock: t.bigint().notNull(),
+}));
+
 /** MembershipInvites invitations (SHI-211): one row per (community, invitee), latest invitation wins. */
 export const membershipInvites = schema.table("membership_invites", (t) => ({
   id: t.text().primaryKey(),
@@ -405,6 +435,8 @@ export const schemaTables = {
   revenueTokens,
   revenueConfig,
   communityMembers,
+  credentialCourses,
+  credentials,
   communityRoles,
   membershipInvites,
   jurorAssignments,
