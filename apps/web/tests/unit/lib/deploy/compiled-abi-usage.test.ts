@@ -60,7 +60,7 @@ function makeSession() {
     deploymentAddresses: Object.fromEntries(
       [
         "communityRegistry", "paramController", "accessManager", "membershipToken", "governor", "timelock",
-        "requestHub", "draftsManager", "engagements", "valuableActionRegistry", "verifierPowerToken",
+        "requestHub", "draftsManager", "membershipInvites", "engagements", "valuableActionRegistry", "verifierPowerToken",
         "verifierElection", "verifierManager", "valuableActionSBT", "positionManager", "credentialManager",
         "cohortRegistry", "investmentCohortManager", "treasuryAdapter", "communityToken", "revenueRouter",
         "commerceDisputes", "marketplace", "housingManager",
@@ -157,7 +157,8 @@ describe("registry wiring step uses the compiled CommunityRegistry/ParamControll
     const { writes } = await runStep3(async () => ({}));
 
     const registryWrites = writes.filter((w) => w.address.toLowerCase() === "0x00000000000000000000000000000000000000a1");
-    expect(registryWrites.map((w) => w.functionName)).toEqual(["bootstrapCommunity"]);
+    // SHI-210: the only other registry write is the extension-module registration of MembershipInvites.
+    expect(registryWrites.map((w) => w.functionName)).toEqual(["bootstrapCommunity", "setExtensionModule"]);
     expect(writes.some((w) => w.functionName === "setRevenuePolicy")).toBe(false);
 
     const data = encodeFunctionData({
@@ -214,6 +215,8 @@ describe("every function the executor calls exists in the compiled ABI", () => {
  */
 const EXPECTED_SIGNATURES: Record<string, string> = {
   "ACCESS_MANAGED_AUTHORITY_ABI.authority": "authority()",
+  "BOOTSTRAP_COORDINATOR_ABI.bootstrapMembership": "bootstrapMembership(address,(address,address,address,uint64))",
+  "COMMUNITY_REGISTRY_ABI.setExtensionModule": "setExtensionModule(uint256,bytes32,address)",
   "BOOTSTRAP_COORDINATOR_ABI.bootstrapAccessAndRuntime": "bootstrapAccessAndRuntime(address,(address,bytes4[],uint64)[],(uint64,address,uint32)[],(uint256,address,address,address,address,address,address,address,address,address,address,address[],uint16,string))",
   "COMMUNITY_REGISTRY_ABI.bootstrapCommunity": "bootstrapCommunity(string,string,string,uint256,(uint256,uint256,uint256,bool,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint16,uint16,uint8,uint16),(address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address))",
   "COMMUNITY_REGISTRY_ABI.getCommunityModules": "getCommunityModules(uint256)",

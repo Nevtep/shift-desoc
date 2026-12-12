@@ -11,6 +11,8 @@ export const WIZARD_STEP_ORDER: StepKey[] = [
 export type PlannedTransactionId =
   | "bootstrapCommunity"
   | "bootstrapAccessAndRuntime"
+  | "bootstrapMembership"
+  | "setExtensionModule"
   | "grantTimelockAdmin"
   | "revokeCoordinatorAdmin"
   | "revokeDeployerAdmin";
@@ -23,6 +25,8 @@ export type PlannedTransaction = {
 
 const PLAN_BOOTSTRAP_COMMUNITY: PlannedTransaction = { id: "bootstrapCommunity", contract: "CommunityRegistry", functionName: "bootstrapCommunity" };
 const PLAN_BOOTSTRAP_ACCESS: PlannedTransaction = { id: "bootstrapAccessAndRuntime", contract: "BootstrapCoordinator", functionName: "bootstrapAccessAndRuntime" };
+const PLAN_BOOTSTRAP_MEMBERSHIP: PlannedTransaction = { id: "bootstrapMembership", contract: "BootstrapCoordinator", functionName: "bootstrapMembership" };
+const PLAN_EXTENSION_MODULE: PlannedTransaction = { id: "setExtensionModule", contract: "CommunityRegistry", functionName: "setExtensionModule" };
 const PLAN_GRANT_TIMELOCK: PlannedTransaction = { id: "grantTimelockAdmin", contract: "AccessManager", functionName: "grantRole" };
 const PLAN_REVOKE_COORDINATOR: PlannedTransaction = { id: "revokeCoordinatorAdmin", contract: "AccessManager", functionName: "revokeRole" };
 const PLAN_REVOKE_DEPLOYER: PlannedTransaction = { id: "revokeDeployerAdmin", contract: "AccessManager", functionName: "revokeRole" };
@@ -32,7 +36,7 @@ const PLAN_REVOKE_DEPLOYER: PlannedTransaction = { id: "revokeDeployerAdmin", co
  * UI can show a fixed total instead of discovering transactions while the executor runs.
  */
 export function getPlannedTransactions(key: StepKey, authorityMode?: AuthorityMode | ""): PlannedTransaction[] {
-  if (key === "CONFIGURE_ACCESS_PERMISSIONS") return [PLAN_BOOTSTRAP_COMMUNITY, PLAN_BOOTSTRAP_ACCESS];
+  if (key === "CONFIGURE_ACCESS_PERMISSIONS") return [PLAN_BOOTSTRAP_COMMUNITY, PLAN_BOOTSTRAP_ACCESS, PLAN_BOOTSTRAP_MEMBERSHIP, PLAN_EXTENSION_MODULE];
   if (key === "FINALIZE_AUTHORITY_MODE") {
     return authorityMode === "admin_managed"
       ? [PLAN_REVOKE_COORDINATOR]

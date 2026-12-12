@@ -84,6 +84,7 @@ function makeSession() {
       timelock: "0x1000000000000000000000000000000000000005",
       requestHub: "0x1000000000000000000000000000000000000006",
       draftsManager: "0x1000000000000000000000000000000000000007",
+      membershipInvites: "0x1000000000000000000000000000000000000031",
       engagements: "0x1000000000000000000000000000000000000008",
       valuableActionRegistry: "0x1000000000000000000000000000000000000009",
       verifierPowerToken: "0x1000000000000000000000000000000000000010",
@@ -284,7 +285,7 @@ describe("factory-step-executor strict staging guards", () => {
     const result = await executor("CONFIGURE_ACCESS_PERMISSIONS", makeSession(), makeContext());
 
     expect(result.communityId).toBe(1);
-    expect(result.txHashes?.length ?? 0).toBe(2);
+    expect(result.txHashes?.length ?? 0).toBe(4);
     expect(writeContractAsync).toHaveBeenCalled();
 
     const bootstrapCall = writeContractAsync.mock.calls.find(

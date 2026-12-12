@@ -559,9 +559,13 @@ const dictionaries = {
       adminHandoff: "Transferencia de admin",
       bootstrapRegistry: "Inicializar registro comunitario",
       applyWiring: "Aplicar conexion de roles de acceso",
+      admitFounder: "Admitir al fundador y autorizar invitaciones",
+      registerInvites: "Registrar el contrato de invitaciones",
       plannedPurpose: {
         bootstrapCommunity: "Registra la comunidad y conecta los modulos en el registro.",
         bootstrapAccessAndRuntime: "Aplica roles de acceso e inicializa el runtime en una sola transaccion.",
+        bootstrapMembership: "Define el curso de miembro, te admite como primer miembro y autoriza las invitaciones.",
+        setExtensionModule: "Registra el contrato de invitaciones para que el indexador lo descubra.",
         grantTimelockAdmin: "Da el rol admin del AccessManager al timelock de la comunidad.",
         revokeCoordinatorAdmin: "Quita el rol admin temporal del coordinador bootstrap.",
         revokeDeployerAdmin: "Quita el rol admin de tu billetera de deploy."
@@ -1268,9 +1272,13 @@ const dictionaries = {
       adminHandoff: "Admin handoff",
       bootstrapRegistry: "Bootstrap community registry",
       applyWiring: "Apply access-role wiring",
+      admitFounder: "Admit the founder and authorize invitations",
+      registerInvites: "Register the invitations contract",
       plannedPurpose: {
         bootstrapCommunity: "Registers the community and wires its modules in the registry.",
         bootstrapAccessAndRuntime: "Applies access roles and initializes the runtime in one transaction.",
+        bootstrapMembership: "Defines the member course, admits you as the first member and authorizes invitations.",
+        setExtensionModule: "Registers the invitations contract so the indexer can discover it.",
         grantTimelockAdmin: "Gives the AccessManager admin role to the community timelock.",
         revokeCoordinatorAdmin: "Removes the temporary admin role from the bootstrap coordinator.",
         revokeDeployerAdmin: "Removes the admin role from your deployer wallet."

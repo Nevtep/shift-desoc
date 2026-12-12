@@ -38,6 +38,7 @@ const SOURCES = [
   "contracts/modules/ProjectFactory.sol",
   "contracts/modules/RequestHub.sol",
   "contracts/modules/DraftsManager.sol",
+  "contracts/modules/MembershipInvites.sol",
   "contracts/core/ShiftAccessManager.sol",
 ];
 
