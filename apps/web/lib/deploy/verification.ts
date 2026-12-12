@@ -30,7 +30,6 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   TIMELOCK_GOVERNOR_PROPOSER: "Governor holds Timelock PROPOSER_ROLE",
   TIMELOCK_GOVERNOR_EXECUTOR: "Governor holds Timelock EXECUTOR_ROLE",
   TIMELOCK_GOVERNOR_CANCELLER: "Governor holds Timelock CANCELLER_ROLE",
-  FOUNDER_VOTING_POWER: "MembershipToken has minted governance power (total supply > 0)",
   TIMELOCK_DEPLOYER_ADMIN: "Deployer does not hold Timelock DEFAULT_ADMIN_ROLE",
   FOUNDER_VOTING_POWER: "MembershipToken has minted governance power (total supply > 0)"
 };
