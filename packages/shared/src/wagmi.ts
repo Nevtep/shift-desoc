@@ -68,6 +68,8 @@ export function createShiftConfig({ env }: CreateShiftConfigOptions = {}): Wagmi
     chains,
     transports,
     connectors: connectors as unknown as typeof connectors,
+    // Coalesce the many small contract reads a page issues (one per list row) into a single multicall eth_call.
+    batch: { multicall: { wait: 16 } },
     // Enable SSR-safe hydration so wagmi defers setState to effects instead of render.
     ssr: true
   });

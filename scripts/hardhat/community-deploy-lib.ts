@@ -991,6 +991,7 @@ export async function wireCommunityRoles(
   await setRole(addresses.verifierManager, [
     verifierManager.interface.getFunction("selectJurors").selector,
     verifierManager.interface.getFunction("reportFraud").selector,
+    verifierManager.interface.getFunction("selectJurorsExcluding").selector,
   ], Roles.VERIFIER_MANAGER_CALLER_ROLE);
   await grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, addresses.engagements);
 

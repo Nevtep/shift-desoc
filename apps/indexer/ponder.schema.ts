@@ -231,6 +231,33 @@ export const cohortInvestments = schema.table("cohort_investments", (t) => ({
   issuedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** One row per RevenueRouter allocation/distribution event. */
+export const revenueEvents = schema.table("revenue_events", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(),
+  token: t.text().notNull(),
+  amount: t.bigint().notNull(),
+  extra: t.bigint(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const revenueTokens = schema.table("revenue_tokens", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  token: t.text().notNull(),
+  supported: t.boolean().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const revenueConfig = schema.table("revenue_config", (t) => ({
+  communityId: t.integer().primaryKey(),
+  treasury: t.text(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const jurorAssignments = schema.table("juror_assignments", (t) => ({
   id: t.text().primaryKey(),
   communityId: t.integer().notNull(),
@@ -304,6 +331,20 @@ export const membershipInvites = schema.table("membership_invites", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** Role assignments (SHI-212): AccessManager roles and CommunityRegistry community roles per community. */
+export const communityRoles = schema.table("community_roles", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  source: t.text().notNull(), // access | community
+  roleKey: t.text().notNull(),
+  account: t.text().notNull(),
+  active: t.boolean().notNull(),
+  delay: t.integer().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const schemaTables = {
   communities,
   requests,
@@ -317,7 +358,11 @@ export const schemaTables = {
   valuableActions,
   cohorts,
   cohortInvestments,
+  revenueEvents,
+  revenueTokens,
+  revenueConfig,
   communityMembers,
+  communityRoles,
   membershipInvites,
   jurorAssignments,
   verifiers,
