@@ -32,3 +32,29 @@ export function previewRedemption(tokenAmount: bigint, feeBps: bigint, backed: b
   const fee = (tokenAmount * feeBps) / 10000n;
   return { gross: tokenAmount, fee, net: tokenAmount - fee };
 }
+
+/** Mirrors CommunityToken.EMERGENCY_DELAY (7 days). */
+export const EMERGENCY_DELAY_SECONDS = 7 * 86_400;
+
+export type EmergencyRequest = { requestId: string; amount: string; requester: string; requestedAt: number; executed: boolean };
+
+/** Folds indexed emergency events into one row per request, newest request first. */
+export function deriveEmergencyRequests(events: TokenEventDto[]): EmergencyRequest[] {
+  const byId = new Map<string, EmergencyRequest>();
+  for (const e of events) {
+    if (e.kind === "emergencyRequested") {
+      byId.set(e.a, { requestId: e.a, amount: e.b, requester: e.account ?? "", requestedAt: Math.floor(Date.parse(e.at) / 1000), executed: false });
+    }
+  }
+  for (const e of events) {
+    if (e.kind === "emergencyExecuted") {
+      const row = byId.get(e.a);
+      if (row) row.executed = true;
+    }
+  }
+  return [...byId.values()].sort((x, y) => Number(BigInt(y.requestId) - BigInt(x.requestId)));
+}
+
+export function emergencyTimeRemaining(requestedAt: number, now: number): number {
+  return Math.max(0, requestedAt + EMERGENCY_DELAY_SECONDS - now);
+}
