@@ -199,6 +199,31 @@ export const cohortInvestments = schema.table("cohort_investments", (t) => ({
   issuedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** Current TreasuryAdapter policy per (kind, target); the last PolicyUpdated wins. */
+export const treasuryPolicies = schema.table("treasury_policies", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(),
+  target: t.text().notNull(),
+  value: t.bigint().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  txHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Safe-ready transactions the adapter validated and built (TxBuilt). */
+export const treasuryTxBuilds = schema.table("treasury_tx_builds", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  txKind: t.text().notNull(),
+  target: t.text().notNull(),
+  value: t.bigint().notNull(),
+  dataHash: t.text().notNull(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const jurorAssignments = schema.table("juror_assignments", (t) => ({
   id: t.text().primaryKey(),
   communityId: t.integer().notNull(),
@@ -258,6 +283,8 @@ export const schemaTables = {
   valuableActions,
   cohorts,
   cohortInvestments,
+  treasuryPolicies,
+  treasuryTxBuilds,
   jurorAssignments,
   emitterMappingWindows,
   emitterMappingActive,
