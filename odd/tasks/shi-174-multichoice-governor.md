@@ -22,3 +22,6 @@ Risk: item 2/3/4 (governance authority, public ABI, execution ordering) -> high.
 
 ## Log
 - L1 2026-12-12 Source: Linear SHI-174 (full text is the spec). Owner decision: Option B, per-proposal type, no wizard flag.
+- L2 2026-12-12 T1-T4 done. T1 1913bec, T3 7406931, T2 65bc752, T4 1da9af6 + docs commit. Foundry full suite: 539 passed. Web unit: 485 passed. Indexer check:events passed (check:compat needs COMMUNITY_REGISTRY_ADDRESS, not run).
+- L3 Risk: item 2/3/4 (governor voting and execution, public ABI change, indexer event contracts). Native assess: risk high, review_due=high_risk. Review consent is the user's; left pending (not started autonomously).
+- L4 Follow-ups: factories/Governor must be redeployed on Base Sepolia once together with SHI-210 (single gas-conservative redeploy); indexer needs a reindex because proposals gained multiChoiceBundles/multiChoiceOptionsHash/multiChoiceWinner.
