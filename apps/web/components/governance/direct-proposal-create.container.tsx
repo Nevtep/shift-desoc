@@ -22,6 +22,7 @@ import {
 } from "../../lib/valuable-actions/governance";
 import { getAllowlistedSignatureSet } from "../../lib/actions/allowlist";
 import { readGovernanceDraft } from "../../lib/valuable-actions/draft-persistence";
+import { moduleCallDraftKey, parseCallDraft } from "../../lib/admin/module-call";
 import {
   buildTargetAvailability,
   type CommunityModuleAddressMap,
@@ -64,9 +65,12 @@ type ValuableActionTemplateContext = {
 export function DirectProposalCreateContainer({
   communityId,
   valuableActionTemplate,
+  moduleCallTemplate = false,
 }: {
   communityId: number;
   valuableActionTemplate?: ValuableActionTemplateContext;
+  /** Prefill from the generic module-call draft saved by the Manager admin screens. */
+  moduleCallTemplate?: boolean;
 }) {
   const router = useRouter();
   const chainId = useChainId();
@@ -368,6 +372,51 @@ export function DirectProposalCreateContainer({
       valuableActionTemplateApplied.current = true;
     }
   }, [chainId, communityId, moduleAddressMap, publicClient, valuableActionTemplate]);
+
+  const moduleCallApplied = useRef(false);
+  useEffect(() => {
+    if (!moduleCallTemplate || moduleCallApplied.current || typeof window === "undefined") return;
+    const draft = parseCallDraft(readGovernanceDraft(moduleCallDraftKey(communityId)));
+    if (!draft) {
+      setStatusMessage("Module call template selected, but no prepared call was found. Prepare it from the admin screen.");
+      moduleCallApplied.current = true;
+      return;
+    }
+    const targetAddress = resolveActionTarget(draft.targetId);
+    if (!targetAddress) return; // modules still loading
+    try {
+      const definition = getTargetDefinition(draft.targetId);
+      const item = definition.abi.find((entry) => entry.type === "function" && entry.name === draft.functionName) as
+        | { inputs: Array<{ type: string }> }
+        | undefined;
+      if (!item) throw new Error(`Unknown function ${draft.functionName}`);
+      const signature = `${draft.functionName}(${item.inputs.map((input) => input.type).join(",")})`;
+      const calldata = encodeFunctionData({ abi: definition.abi, functionName: draft.functionName, args: draft.args });
+      setActions((prev) =>
+        prev.some((a) => a.calldata === calldata && a.target === targetAddress)
+          ? prev
+          : [
+              ...prev,
+              {
+                targetId: draft.targetId,
+                target: targetAddress,
+                value: 0n,
+                calldata,
+                targetLabel: definition.label,
+                functionSignature: signature,
+                argsPreview: draft.args.map((arg) => String(arg)),
+              },
+            ]
+      );
+      setTitle(draft.summary);
+      setSummary(draft.summary);
+      setStatusMessage("Prepared module call loaded.");
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Unable to load the prepared module call.");
+    }
+    moduleCallApplied.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chainId, communityId, moduleAddressMap, moduleCallTemplate]);
 
   function resolveActionTarget(targetId: ActionTargetId): Address | null {
     try {
