@@ -7,6 +7,16 @@ import { server } from "../../tests/unit/server";
 import { mockWagmiHooks, renderWithProviders } from "../../tests/unit/utils";
 import { fixtures } from "../../tests/unit/mocks/fixtures";
 
+// The wallet-vs-contract check has its own tests (engagement-verify-eligibility.test.tsx);
+// here only the wiring of its verdict into the form is exercised.
+const eligibility = vi.hoisted(() => ({
+  current: { allowed: false, reason: "not_connected" } as { allowed: boolean; reason: string | null }
+}));
+vi.mock("../../hooks/useVerifyEligibility", () => ({
+  useVerifyEligibility: (_c: number, _e: number, status: string) =>
+    status.toUpperCase() === "PENDING" ? eligibility.current : { allowed: false, reason: "not_pending" }
+}));
+
 describe("EngagementDetail", () => {
   it("renders metadata, evidence, and juror table", async () => {
     mockWagmiHooks({ connected: true });
@@ -46,6 +56,7 @@ describe("EngagementDetail", () => {
   });
 
   it("gates verification when disconnected", async () => {
+    eligibility.current = { allowed: false, reason: "not_connected" };
     mockWagmiHooks({ connected: false });
     renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
 
@@ -55,6 +66,7 @@ describe("EngagementDetail", () => {
   });
 
   it("shows juror warning when connected but not assigned", async () => {
+    eligibility.current = { allowed: false, reason: "not_juror" };
     mockWagmiHooks({ connected: true, address: "0x9999999999999999999999999999999999999999" });
     renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
 
@@ -78,6 +90,7 @@ describe("EngagementDetail", () => {
     }
 
     it("enables verification for an assigned juror while PENDING", async () => {
+      eligibility.current = { allowed: true, reason: null };
       mockWagmiHooks({ connected: true, address: juror });
       useStatus("PENDING");
       renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);

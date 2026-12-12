@@ -407,6 +407,16 @@ const dictionaries = {
       infoLi3: "Si no ves un envío reciente, espera al próximo ciclo de indexación.",
       infoLi4: "Para auditoría crítica, verifica transacciones y CIDs en herramientas externas."
     },
+    engagementVerify: {
+      checking: "Verificando en cadena si esta billetera puede votar...",
+      checkFailed: "No se pudo hacer la verificación en cadena, por eso el voto está deshabilitado. Recargá para reintentar.",
+      isParticipant: "Enviaste este engagement, así que no podés verificarlo vos mismo.",
+      notJuror: "No estás asignado como jurado de este engagement.",
+      notPending: "Este engagement ya no está pendiente, así que no se puede verificar.",
+      deadlinePassed: "La ventana de verificación terminó.",
+      alreadyVoted: "Ya votaste en este engagement.",
+      notConnected: "Conectá una billetera para verificar."
+    },
     engagementList: {
       loading: "Cargando engagements...",
       loadFailed: "No se pudieron cargar los engagements.",
@@ -1237,6 +1247,16 @@ const dictionaries = {
       infoLi2: "State can change due to juror validation and downstream resolution.",
       infoLi3: "If you do not see a recent submission, wait for the next indexing cycle.",
       infoLi4: "For critical audits, verify transactions and CIDs with external tools."
+    },
+    engagementVerify: {
+      checking: "Checking on-chain whether this wallet can vote...",
+      checkFailed: "The on-chain check could not be done, so voting is disabled. Reload to try again.",
+      isParticipant: "You submitted this engagement, so you cannot verify it yourself.",
+      notJuror: "You are not assigned as a juror for this engagement.",
+      notPending: "This engagement is no longer pending, so it can no longer be verified.",
+      deadlinePassed: "The verification window has ended.",
+      alreadyVoted: "You already voted on this engagement.",
+      notConnected: "Connect a wallet to verify."
     },
     engagementList: {
       loading: "Loading engagements...",

@@ -29,6 +29,9 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { communityProposalsPath } from "../../lib/governance/community-scoped-routes";
 import { useToast } from "../ui/toaster";
+import { useVerifyEligibility } from "../../hooks/useVerifyEligibility";
+import { getI18n } from "../../lib/i18n";
+import type { VerifyBlockReason } from "../../lib/engagements/verify-eligibility";
 
 export type EngagementDetailProps = {
   engagementId: string;
@@ -175,7 +178,6 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
           engagementId={engagement.engagementId}
           communityId={engagement.communityId}
           engagementStatus={engagement.status}
-          assignments={jurorAssignments}
         />
       </section>
 
@@ -216,20 +218,39 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
 
 type JurorAssignment = EngagementJurorAssignment;
 
-function VerifyEngagementForm({
+function verifyBlockedMessage(reason: VerifyBlockReason): string {
+  const t = getI18n().engagementVerify;
+  switch (reason) {
+    case "not_connected":
+      return t.notConnected;
+    case "checking":
+      return t.checking;
+    case "check_failed":
+      return t.checkFailed;
+    case "is_participant":
+      return t.isParticipant;
+    case "not_juror":
+      return t.notJuror;
+    case "not_pending":
+      return t.notPending;
+    case "deadline_passed":
+      return t.deadlinePassed;
+    case "already_voted":
+      return t.alreadyVoted;
+  }
+}
+
+export function VerifyEngagementForm({
   engagementId,
   communityId,
-  engagementStatus,
-  assignments
+  engagementStatus
 }: {
   engagementId: number;
   communityId: number;
   engagementStatus: string;
-  assignments: JurorAssignment[];
 }) {
   const router = useRouter();
   const chainId = useChainId();
-  const { status, address } = useAccount();
   const { writeContractAsync, isPending, error } = useWriteContract();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: true });
   const engagementsAddress = modules?.engagementsManager;
@@ -237,22 +258,14 @@ function VerifyEngagementForm({
   const [success, setSuccess] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const isConnected = status === "connected";
-  const jurorAssignment = useMemo(() => {
-    if (!address) return null;
-    return assignments.find((a) => a.juror.toLowerCase() === address.toLowerCase()) ?? null;
-  }, [address, assignments]);
-
-  const alreadyDecided = Boolean(jurorAssignment?.decision);
-  const isEligible = isConnected && Boolean(jurorAssignment) && !alreadyDecided && isEngagementVotable(engagementStatus);
+  const eligibility = useVerifyEligibility(communityId, engagementId, engagementStatus);
+  const blockedMessage = eligibility.allowed ? null : verifyBlockedMessage(eligibility.reason);
+  const isEligible = eligibility.allowed;
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSuccess(null);
-    if (!jurorAssignment) {
-      setActionError("You are not assigned as a juror for this engagement.");
-      return;
-    }
+    if (!isEligible) return;
     if (!engagementsAddress) {
       setActionError("Engagements module is not registered for this community.");
       return;
@@ -277,7 +290,7 @@ function VerifyEngagementForm({
       <div className="flex items-center justify-between gap-2">
         <div className="space-y-1">
           <h3 className="text-base font-semibold">Verify Engagement</h3>
-          <p className="text-sm text-muted-foreground">Only assigned jurors can verify on-chain.</p>
+          <p className="text-sm text-muted-foreground">Only assigned jurors can verify on-chain. This wallet is checked against the contract first.</p>
         </div>
         <span className="text-xs text-muted-foreground">Engagement {engagementId}</span>
       </div>
@@ -313,12 +326,10 @@ function VerifyEngagementForm({
         >
           {isPending ? "Submitting..." : "Submit verification"}
         </button>
-        {!isConnected ? <span className="text-xs text-destructive">Connect a wallet to verify.</span> : null}
-        {isConnected && !jurorAssignment ? (
-          <span className="text-xs text-destructive">You are not assigned as a juror for this engagement.</span>
-        ) : null}
-        {alreadyDecided ? (
-          <span className="text-xs text-muted-foreground">Decision already submitted.</span>
+        {blockedMessage ? (
+          <span role="status" className="text-xs text-destructive">
+            {blockedMessage}
+          </span>
         ) : null}
         {error ? <span className="text-xs text-destructive">{error.message ?? "Transaction failed"}</span> : null}
         {success ? <span className="text-xs text-emerald-600">{success}</span> : null}
