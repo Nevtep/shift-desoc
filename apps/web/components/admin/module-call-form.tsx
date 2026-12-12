@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { encodeFunctionData, type Abi } from "viem";
 import { useAccount, usePublicClient, useWriteContract } from "wagmi";
 
@@ -55,6 +55,7 @@ type Props = {
  */
 export function ModuleCallForm(props: Props) {
   const { communityId, targetId, target, accessManager, abi, functionName, fields, labels } = props;
+  const uid = useId();
   const account = useAccount();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
@@ -146,6 +147,7 @@ export function ModuleCallForm(props: Props) {
               <select
                 className="w-full rounded-md border px-2 py-1"
                 value={values[field.name]}
+                aria-describedby={field.help ? `${uid}-${field.name}-help` : undefined}
                 onChange={(e) => setValues((v) => ({ ...v, [field.name]: e.target.value }))}
               >
                 <option value="true">true</option>
@@ -156,10 +158,11 @@ export function ModuleCallForm(props: Props) {
                 className="w-full rounded-md border px-2 py-1"
                 value={values[field.name]}
                 placeholder={field.placeholder}
+                aria-describedby={field.help ? `${uid}-${field.name}-help` : undefined}
                 onChange={(e) => setValues((v) => ({ ...v, [field.name]: e.target.value }))}
               />
             )}
-            {field.help ? <span className="block text-xs text-muted-foreground">{field.help}</span> : null}
+            {field.help ? <span id={`${uid}-${field.name}-help`} className="block text-xs text-muted-foreground">{field.help}</span> : null}
           </label>
         ))}
       </div>
@@ -174,7 +177,7 @@ export function ModuleCallForm(props: Props) {
         ) : null}
       </div>
       {message ? (
-        <p role="status" className={message.kind === "ok" ? "text-sm text-green-700" : "text-sm text-red-700"}>
+        <p role={message.kind === "ok" ? "status" : "alert"} className={message.kind === "ok" ? "text-sm text-green-700" : "text-sm text-red-700"}>
           {message.text}
         </p>
       ) : null}

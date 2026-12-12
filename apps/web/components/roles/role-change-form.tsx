@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { encodeFunctionData, type Abi } from "viem";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
@@ -39,6 +39,7 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
   const [roleKey, setRoleKey] = useState(initial?.roleKey ?? (source === "access" ? "3" : COMMUNITY_ROLE_HASHES.moderator));
+  const reasonId = useId();
   const [holder, setHolder] = useState(initial?.account ?? "");
   const [delay, setDelay] = useState("0");
   const [confirmed, setConfirmed] = useState(false);
@@ -137,7 +138,7 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
         </label>
         <label className="space-y-1 text-sm">
           <span className="font-medium">{t.accountLabel}</span>
-          <input className="w-full rounded-md border px-2 py-1 font-mono" value={holder} placeholder="0x…" onChange={(e) => setHolder(e.target.value.trim())} />
+          <input className="w-full rounded-md border px-2 py-1 font-mono" value={holder} placeholder="0x…" aria-invalid={reason ? true : undefined} aria-describedby={reason ? reasonId : undefined} onChange={(e) => setHolder(e.target.value.trim())} />
         </label>
         {source === "access" && action === "grant" ? (
           <label className="space-y-1 text-sm">
@@ -146,7 +147,7 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
           </label>
         ) : null}
       </div>
-      {reason ? <p role="alert" className="text-sm text-red-700">{reason}</p> : null}
+      {reason ? <p id={reasonId} role="alert" className="text-sm text-red-700">{reason}</p> : null}
       {assessment.ok && assessment.needsConfirmation ? (
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
@@ -156,7 +157,7 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
       <button type="submit" className="btn-primary" disabled={!assessment.ok || busy || account.status !== "connected" || !target}>
         {action === "grant" ? t.grant : t.revoke}
       </button>
-      {status ? <p role="status" className={status.kind === "error" ? "text-sm text-red-700" : "text-sm"}>{status.text}</p> : null}
+      {status ? <p role={status.kind === "error" ? "alert" : "status"} className={status.kind === "error" ? "text-sm text-red-700" : "text-sm"}>{status.text}</p> : null}
       {fallback ? (
         <div className="space-y-1 text-xs" data-testid="governance-fallback">
           <p>{t.governanceHint}</p>

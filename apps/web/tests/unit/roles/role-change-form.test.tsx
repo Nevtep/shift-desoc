@@ -59,6 +59,6 @@ describe("RoleChangeForm", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /Revocar|Revoke/ }));
     expect(simulate).not.toHaveBeenCalled();
-    expect(await screen.findByRole("status")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
 });
