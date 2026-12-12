@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { encodeAbiParameters, stringToHex } from "viem";
 
-import { credentialCourses, credentials } from "../../ponder.schema";
+import { credentialApplications, credentialCourses, credentials } from "../../ponder.schema";
 import {
   buildCourseKey,
   buildCredentialId,
@@ -17,6 +17,7 @@ const createDb = () => {
   const tables = new Map<unknown, Map<string, Record<string, unknown>>>([
     [credentials, new Map()],
     [credentialCourses, new Map()],
+    [credentialApplications, new Map()],
   ]);
   const rows = (table: unknown) => tables.get(table)!;
   const db: any = {

@@ -1,6 +1,6 @@
 import { decodeAbiParameters, hexToString, type Hex } from "viem";
 
-import { credentialCourses, credentials } from "../../ponder.schema";
+import { credentialApplications, credentialCourses, credentials } from "../../ponder.schema";
 
 // `db` is Ponder's context.db; typed loosely like the other projection helpers in this indexer.
 type Db = any;
@@ -8,6 +8,7 @@ type Db = any;
 export type CredentialMeta = { txHash: string; blockNumber: bigint; occurredAt: Date };
 
 export const buildCredentialId = (communityId: number, tokenId: bigint) => `${communityId}:${tokenId}`;
+export const buildCredentialApplicationId = (communityId: number, appId: bigint) => `${communityId}:${appId}`;
 export const buildCourseKey = (communityId: number, courseId: string) => `${communityId}:${courseId.toLowerCase()}`;
 
 /** `revokeCredential` stores abi.encode(courseId, reason) as the event metadata. */
@@ -50,10 +51,39 @@ export async function projectCourseActivation(
     .set({ active: input.active, updatedAtBlock: input.blockNumber, lastEventTxHash: input.txHash, updatedAt: input.occurredAt });
 }
 
+export async function projectCredentialApplied(
+  db: Db,
+  input: { communityId: number; appId: bigint; applicant: string; courseId: string } & CredentialMeta
+) {
+  // onConflictDoNothing: a replay must not reset an application that was already approved.
+  await db
+    .insert(credentialApplications)
+    .values({
+      id: buildCredentialApplicationId(input.communityId, input.appId),
+      communityId: input.communityId,
+      appId: input.appId,
+      applicant: input.applicant.toLowerCase(),
+      courseId: input.courseId.toLowerCase(),
+      status: "pending",
+      tokenId: null,
+      appliedAt: input.occurredAt,
+      updatedAtBlock: input.blockNumber,
+      lastEventTxHash: input.txHash,
+    })
+    .onConflictDoNothing();
+}
+
 export async function projectCredentialIssued(
   db: Db,
   input: { communityId: number; tokenId: bigint; appId: bigint; holder: string; courseId: string } & CredentialMeta
 ) {
+  const applicationKey = buildCredentialApplicationId(input.communityId, input.appId);
+  const application = await db.find(credentialApplications, { id: applicationKey });
+  if (application && application.status === "pending") {
+    await db
+      .update(credentialApplications, { id: applicationKey })
+      .set({ status: "approved", tokenId: input.tokenId, updatedAtBlock: input.blockNumber, lastEventTxHash: input.txHash });
+  }
   // A replay never resurrects a credential that was already revoked.
   await db
     .insert(credentials)

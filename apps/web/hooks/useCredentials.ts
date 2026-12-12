@@ -47,3 +47,13 @@ export function useCredentialsReadiness(communityId: number) {
   );
   return { ...query, readiness, enabled };
 }
+
+export type CredentialApplicationDto = { id: string; appId: string; applicant: string; courseId: string; status: "pending" | "approved" };
+
+export function useCredentialApplications(communityId: number) {
+  return useApiQuery<{ items: CredentialApplicationDto[] }>(
+    ["credential-applications", communityId],
+    `/communities/${communityId}/credential-applications?limit=200`,
+    { staleTime: 15_000, retry: false, enabled: valid(communityId) }
+  );
+}
