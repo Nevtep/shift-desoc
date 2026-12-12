@@ -1,5 +1,6 @@
 import { getParamsI18n } from "../../../../lib/i18n-params";
 import { getServerLocale } from "../../../../lib/server-locale";
+import { ParamHistoryPanel } from "../../../../components/params/param-history-panel";
 import { ParamsPanel } from "../../../../components/params/params-panel";
 
 export const metadata = { title: "Parameters | Shift" };
@@ -15,6 +16,7 @@ export default async function CommunityParametersPage({ params }: PageParams) {
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
       <h1 className="text-2xl font-semibold">{t.title}</h1>
       <ParamsPanel communityId={safeId} />
+      <ParamHistoryPanel communityId={safeId} />
     </main>
   );
 }
