@@ -245,6 +245,33 @@ export const unmappedEmitterAlerts = schema.table("unmapped_emitter_alerts", (t)
   observedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** Community membership (SHI-211): one row per (community, wallet) for the community-member course. */
+export const communityMembers = schema.table("community_members", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  account: t.text().notNull(),
+  status: t.text().notNull(), // requested | member | revoked
+  appId: t.bigint(),
+  tokenId: t.bigint(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** MembershipInvites invitations (SHI-211): one row per (community, invitee), latest invitation wins. */
+export const membershipInvites = schema.table("membership_invites", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  invitee: t.text().notNull(),
+  inviter: t.text().notNull(),
+  status: t.text().notNull(), // open | accepted | cancelled
+  expiresAt: t.bigint().notNull(),
+  tokenId: t.bigint(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const schemaTables = {
   communities,
   requests,
@@ -258,6 +285,8 @@ export const schemaTables = {
   valuableActions,
   cohorts,
   cohortInvestments,
+  communityMembers,
+  membershipInvites,
   jurorAssignments,
   emitterMappingWindows,
   emitterMappingActive,
