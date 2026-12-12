@@ -177,20 +177,18 @@ sequenceDiagram
     participant VM as VerifierManager
 
     SG->>TL: queue(propuesta crearElección)
-    TL->>VE: createElection(asientos, mandato, reglas)
+    TL->>VE: createElection(asientos, ventanas, mandato, metadataCID)
     
     loop Período de Aplicación
-        C->>VE: apply(plataforma, calificaciones)
+        C->>VE: applyAsCandidate(electionId, platformCID)
     end
     
     loop Período de Votación
-        V->>VE: vote(electionId, candidatos[])
+        V->>VE: vote(electionId, candidato)
     end
     
-    VE->>VE: finalizeElection()
-    VE->>SG: propose(mintear VPT a ganadores)
-    SG->>TL: queue(propuesta mint)
-    TL->>VPT: mint(ganadores[], communityId, poder[])
+    Note over VE: cualquiera llama finalize(electionId) tras la ventana de votación
+    VE->>VPT: mint VPT a ganadores (mismo efecto que setVerifierSet)
     
     Note over VM,VPT: Selección de jurados usa saldos VPT
     

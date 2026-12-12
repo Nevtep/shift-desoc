@@ -140,6 +140,7 @@
       "signatures": [
         "adjustVerifierPower(address,uint256,string)",
         "banVerifiers(address[],string)",
+        "createElection(uint8,uint64,uint64,uint64,string)",
         "setVerifierSet(address[],uint256[],string)",
         "unbanVerifier(address,string)"
       ],

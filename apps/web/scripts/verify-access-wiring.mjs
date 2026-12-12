@@ -73,6 +73,7 @@ const CHECKS = [
   { targetKey: "engagements", signature: "updateContracts(address,address)", role: "ADMIN" },
 
   { targetKey: "verifierElection", signature: "setVerifierSet(address[],uint256[],string)", role: "ADMIN" },
+  { targetKey: "verifierElection", signature: "createElection(uint8,uint64,uint64,uint64,string)", role: "ADMIN" },
   { targetKey: "verifierElection", signature: "banVerifiers(address[],string)", role: "ADMIN" },
   { targetKey: "verifierElection", signature: "unbanVerifier(address,string)", role: "ADMIN" },
   { targetKey: "verifierElection", signature: "adjustVerifierPower(address,uint256,string)", role: "ADMIN" },

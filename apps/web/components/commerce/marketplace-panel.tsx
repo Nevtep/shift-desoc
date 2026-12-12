@@ -29,6 +29,7 @@ export function MarketplacePanel({ communityId }: { communityId: number }) {
   const [flags, setFlags] = useState<Record<string, { canOpenDispute: boolean; canSettle: boolean }>>({});
   const [evidence, setEvidence] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
+  const [messageIsError, setMessageIsError] = useState(false);
   const [form, setForm] = useState({ basePrice: "", pricingCurrency: "", acceptToken: true, acceptStable: false, discountBps: "0", stablecoin: "", metadataURI: "" });
 
   useEffect(() => {
@@ -78,10 +79,12 @@ export function MarketplacePanel({ communityId }: { communityId: number }) {
       setMessage(null);
       try {
         await fn();
+        setMessageIsError(false);
         setMessage(t.submitted);
         void refetchOffers();
         void refetchOrders();
       } catch {
+        setMessageIsError(true);
         setMessage(t.failed);
       }
     },
@@ -217,7 +220,7 @@ export function MarketplacePanel({ communityId }: { communityId: number }) {
           );
         })}
       </section>
-      {message ? <p role="status">{message}</p> : null}
+      {message ? <p role={messageIsError ? "alert" : "status"}>{message}</p> : null}
     </div>
   );
 }

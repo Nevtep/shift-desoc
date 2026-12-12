@@ -77,7 +77,7 @@ contract VerificationLayerFactory {
 
         core.verifierElection = _deployWithArgs(
             verifierElectionCreationCode,
-            abi.encode(accessManager, core.verifierPowerToken, communityId)
+            abi.encode(accessManager, core.verifierPowerToken, communityId, paramController, communityRegistry)
         );
 
         core.verifierManager = _deployWithArgs(

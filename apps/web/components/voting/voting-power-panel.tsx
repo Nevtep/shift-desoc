@@ -8,6 +8,7 @@ import { MEMBERSHIP_TOKEN_ABI, useVotingPower } from "../../hooks/useVotingPower
 import { getVotingI18n } from "../../lib/i18n-voting";
 import { assessDelegation, formatVotes, parseDelegatee } from "../../lib/voting/voting";
 import { TxButton } from "../members/tx-button";
+import { DelegationsPanel } from "./delegations-panel";
 
 export function VotingPowerPanel({ communityId }: { communityId: number }) {
   const t = getVotingI18n();
@@ -50,6 +51,7 @@ export function VotingPowerPanel({ communityId }: { communityId: number }) {
         {other && !parsed.ok ? <p role="alert" className="text-xs text-red-700">{t.invalidAddress}</p> : null}
         <TxButton {...common} functionName="delegate" args={[parsed.ok ? parsed.value : undefined]} label={t.delegateOther} disabled={!parsed.ok} />
       </div>
+      <DelegationsPanel communityId={communityId} decimals={data.decimals} account={address} chainDelegatee={data.delegatee.toLowerCase() === "0x0000000000000000000000000000000000000000" ? null : data.delegatee} />
     </div>
   );
 }
