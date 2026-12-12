@@ -4,6 +4,7 @@ import { ModuleSummary } from "./module-summary";
 import { OverviewHeader } from "./overview-header";
 import { OverviewState } from "./overview-state";
 import { AccessSummary } from "./access-summary";
+import { HandoffVerification } from "./handoff-verification";
 import { ParameterSummary } from "./parameter-summary";
 import { useCommunityOverview } from "../../../hooks/useCommunityOverview";
 import { useCommunityOverviewActivity } from "../../../hooks/useCommunityOverviewActivity";
@@ -36,6 +37,7 @@ export function CommunityOverviewPage({ communityId }: { communityId: number }) 
           <ParameterSummary items={overview.parameterItems} />
         </div>
         <AccessSummary inspection={overview.accessInspection} loading={overview.accessLoading} />
+        <HandoffVerification handoff={overview.handoffVerification} loading={overview.accessLoading} />
       </TechnicalDetail>
     </main>
   );
