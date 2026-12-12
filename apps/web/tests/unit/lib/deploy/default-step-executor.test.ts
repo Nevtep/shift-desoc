@@ -34,6 +34,7 @@ function expectedModules(): Record<string, string> {
     commerceDisputes: a.commerceDisputes,
     marketplace: a.marketplace,
     housingManager: a.housingManager,
+    projectFactory: a.projectFactory,
   };
 }
 
@@ -100,7 +101,8 @@ function makeSession() {
       revenueRouter: "0x1000000000000000000000000000000000000016",
       commerceDisputes: "0x1000000000000000000000000000000000000031",
       marketplace: "0x1000000000000000000000000000000000000017",
-      housingManager: "0x1000000000000000000000000000000000000032"
+      housingManager: "0x1000000000000000000000000000000000000032",
+      projectFactory: "0x1000000000000000000000000000000000000033"
     },
     steps: []
   } as any;
