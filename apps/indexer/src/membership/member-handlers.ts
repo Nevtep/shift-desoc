@@ -1,7 +1,14 @@
-import { and, desc, eq } from "@ponder/core";
+import { and, desc, eq, max } from "@ponder/core";
 import { ponder } from "@/generated";
 
-import { communityMembers, membershipInvites } from "../../ponder.schema";
+import { communityMembers, credentialCourses, credentials, membershipInvites } from "../../ponder.schema";
+import {
+  projectCourseActivation,
+  projectCourseDefined,
+  projectCredentialIssued,
+  projectCredentialRevoked,
+} from "../credentials/projection";
+import { deriveEngagementReadiness, fetchChainHeadBlock, fetchIndexedBlock } from "../engagements/readiness";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-utils";
 import {
@@ -20,6 +27,8 @@ const meta = (event: any) => ({
   blockNumber: BigInt(event.block.number),
   txHash: String(event.transaction.hash),
 });
+
+const credentialMeta = (event: any) => ({ ...meta(event), occurredAt: toDate(BigInt(event.block.timestamp)) });
 
 const saveMember = async (context: any, state: MemberState, event: any) => {
   const values = {
@@ -55,10 +64,20 @@ ponder.on("CredentialManager:CredentialApplied", async ({ event, context }) => {
   }));
 });
 
+// Ponder allows one handler per event: the credential projection (every course) and the
+// community-member projection (member course only) share these handlers.
 ponder.on("CredentialManager:CredentialIssued", async ({ event, context }) => {
-  if (!isMemberCourse(String(event.args.courseId))) return;
   const resolved = await resolveOrAlert(context, event, "CredentialManager");
   if (!resolved) return;
+  await projectCredentialIssued(context.db, {
+    communityId: resolved.communityId,
+    tokenId: BigInt(event.args.tokenId),
+    appId: BigInt(event.args.appId),
+    holder: String(event.args.applicant),
+    courseId: String(event.args.courseId),
+    ...credentialMeta(event),
+  });
+  if (!isMemberCourse(String(event.args.courseId))) return;
   const account = String(event.args.applicant);
   await applyMember(context, event, resolved.communityId, account, () => ({
     kind: "issued", communityId: resolved.communityId, account, tokenId: BigInt(event.args.tokenId), ...meta(event),
@@ -66,13 +85,42 @@ ponder.on("CredentialManager:CredentialIssued", async ({ event, context }) => {
 });
 
 ponder.on("CredentialManager:CredentialRevoked", async ({ event, context }) => {
-  if (!isMemberCourse(String(event.args.courseId))) return;
   const resolved = await resolveOrAlert(context, event, "CredentialManager");
   if (!resolved) return;
+  await projectCredentialRevoked(context.db, {
+    communityId: resolved.communityId,
+    tokenId: BigInt(event.args.tokenId),
+    metadata: String(event.args.metadata),
+    ...credentialMeta(event),
+  });
+  if (!isMemberCourse(String(event.args.courseId))) return;
   const account = String(event.args.applicant);
   await applyMember(context, event, resolved.communityId, account, () => ({
     kind: "revoked", communityId: resolved.communityId, account, tokenId: BigInt(event.args.tokenId), ...meta(event),
   }));
+});
+
+ponder.on("CredentialManager:CourseDefined", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "CredentialManager");
+  if (!resolved) return;
+  await projectCourseDefined(context.db, {
+    communityId: resolved.communityId,
+    courseId: String(event.args.courseId),
+    verifier: String(event.args.verifier),
+    active: Boolean(event.args.active),
+    ...credentialMeta(event),
+  });
+});
+
+ponder.on("CredentialManager:CourseActivationUpdated", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "CredentialManager");
+  if (!resolved) return;
+  await projectCourseActivation(context.db, {
+    communityId: resolved.communityId,
+    courseId: String(event.args.courseId),
+    active: Boolean(event.args.active),
+    ...credentialMeta(event),
+  });
 });
 
 // --- invitations ------------------------------------------------------------------
@@ -169,4 +217,58 @@ ponder.get("/communities/:communityId/invites", async (c) => {
     .limit(limit)
     .offset(offset);
   return c.json(serialize({ communityId, items: rows, nextOffset: offset + rows.length }));
+});
+
+const COURSE_ID_RE = /^0x[0-9a-fA-F]{64}$/;
+
+ponder.get("/communities/:communityId/credentials", async (c) => {
+  const communityId = parseCommunityId(c.req.param("communityId"));
+  if (!communityId) return c.json({ error: "invalid community id" }, 400);
+  const holder = c.req.query("holder")?.toLowerCase();
+  const courseId = c.req.query("courseId")?.toLowerCase();
+  const status = c.req.query("status");
+  if (holder && !/^0x[0-9a-f]{40}$/.test(holder)) return c.json({ error: "invalid holder" }, 400);
+  if (courseId && !COURSE_ID_RE.test(courseId)) return c.json({ error: "invalid courseId" }, 400);
+  if (status && !["issued", "revoked"].includes(status)) return c.json({ error: "invalid status" }, 400);
+  const { limit, offset } = parsePage(c.req.query("limit"), c.req.query("offset"));
+  const conditions = [eq(credentials.communityId, communityId)];
+  if (holder) conditions.push(eq(credentials.holder, holder));
+  if (courseId) conditions.push(eq(credentials.courseId, courseId));
+  if (status) conditions.push(eq(credentials.status, status));
+  const rows = await c.db
+    .select()
+    .from(credentials)
+    .where(and(...conditions))
+    .orderBy(desc(credentials.updatedAtBlock))
+    .limit(limit)
+    .offset(offset);
+  return c.json(serialize({ communityId, items: rows, nextOffset: offset + rows.length }));
+});
+
+ponder.get("/communities/:communityId/credential-courses", async (c) => {
+  const communityId = parseCommunityId(c.req.param("communityId"));
+  if (!communityId) return c.json({ error: "invalid community id" }, 400);
+  const rows = await c.db
+    .select()
+    .from(credentialCourses)
+    .where(eq(credentialCourses.communityId, communityId))
+    .orderBy(desc(credentialCourses.updatedAtBlock));
+  return c.json(serialize({ communityId, items: rows }));
+});
+
+ponder.get("/communities/:communityId/credentials/readiness", async (c) => {
+  const communityId = parseCommunityId(c.req.param("communityId"));
+  if (!communityId) return c.json({ error: "invalid community id" }, 400);
+  const network = process.env.PONDER_NETWORK === "base" ? "base" : "base_sepolia";
+  const rpcUrl =
+    network === "base"
+      ? (process.env.RPC_BASE ?? "https://mainnet.base.org")
+      : (process.env.RPC_BASE_SEPOLIA ?? "https://sepolia.base.org");
+  const [activity, indexedBlock, chainHeadBlock] = await Promise.all([
+    c.db.select({ at: max(credentials.issuedAt) }).from(credentials).where(eq(credentials.communityId, communityId)),
+    fetchIndexedBlock(new URL("/status", c.req.url).toString(), network),
+    fetchChainHeadBlock(rpcUrl),
+  ]);
+  const latestActivityAt = activity[0]?.at instanceof Date ? activity[0].at : null;
+  return c.json(deriveEngagementReadiness({ indexedBlock, chainHeadBlock, latestActivityAt }));
 });
