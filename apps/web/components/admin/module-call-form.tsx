@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import type { Abi } from "viem";
+import { encodeFunctionData, type Abi } from "viem";
 import { useAccount, usePublicClient, useWriteContract } from "wagmi";
 
 import { useModuleCallAuthority } from "../../hooks/useModuleCallAuthority";
@@ -27,11 +27,14 @@ export type ModuleCallFormLabels = {
   draftSaved: string;
   draftFailed: string;
   governanceLink: string;
+  /** Shown with the raw calldata when the module has no governance builder target. */
+  manualProposal?: string;
 };
 
 type Props = {
   communityId: number;
-  targetId: ActionTargetId;
+  /** Governance builder target; omit when the module is not in the proposal allowlist (calldata is shown instead). */
+  targetId?: ActionTargetId;
   target?: string;
   accessManager?: string;
   abi: Abi;
@@ -103,6 +106,12 @@ export function ModuleCallForm(props: Props) {
       } finally {
         setBusy(false);
       }
+      return;
+    }
+
+    if (!targetId) {
+      const data = encodeFunctionData({ abi, functionName, args } as never);
+      setMessage({ kind: "ok", text: `${labels.manualProposal ?? ""} target=${target} data=${data}`.trim() });
       return;
     }
 
