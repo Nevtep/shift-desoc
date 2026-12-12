@@ -331,6 +331,19 @@ export const marketplaceOrders = schema.table("marketplace_orders", (t) => ({
   txHash: t.text().notNull(),
 }));
 
+/** Project shells created through ProjectFactory. */
+export const projects = schema.table("projects", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  projectId: t.bigint().notNull(),
+  creator: t.text().notNull(),
+  cid: t.text().notNull(),
+  token1155: t.text().notNull(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  createdAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const jurorAssignments = schema.table("juror_assignments", (t) => ({
   id: t.text().primaryKey(),
   communityId: t.integer().notNull(),
@@ -521,6 +534,7 @@ export const schemaTables = {
   membershipInvites,
   marketplaceOffers,
   marketplaceOrders,
+  projects,
   jurorAssignments,
   verifiers,
   verifierEvents,
