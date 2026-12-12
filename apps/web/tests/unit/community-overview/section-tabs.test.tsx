@@ -14,6 +14,6 @@ describe("community overview section tabs", () => {
     expect(screen.getByText("Governance")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Verification/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Economy/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Commerce/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Commerce/i })).toBeInTheDocument();
   });
 });

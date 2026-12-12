@@ -25,6 +25,17 @@
       "targetId": "commerceDisputes"
     },
     {
+      "contractName": "CommunityRegistry",
+      "signatures": [
+        "grantCommunityRole(uint256,address,bytes32)",
+        "revokeCommunityRole(uint256,address,bytes32)",
+        "setCommunityStatus(uint256,bool)",
+        "updateCommunityMetadataURI(uint256,string)",
+        "updateParentCommunity(uint256,uint256)"
+      ],
+      "targetId": "communityRegistry"
+    },
+    {
       "contractName": "CredentialManager",
       "signatures": [
         "defineCourse(bytes32,address,bool)",

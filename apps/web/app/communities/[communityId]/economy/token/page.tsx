@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Route } from "next";
 
+import { TokenMemberPanel } from "../../../../../components/economy/token-member-panel";
 import { CommunityTokenPanel } from "../../../../../components/economy/community-token-panel";
 
 export const metadata = { title: "Community token | Shift" };
@@ -19,6 +20,7 @@ export default async function CommunityTokenPage({ params }: PageParams) {
           ← Economy
         </Link>
       </header>
+      <TokenMemberPanel communityId={safeId} />
       <CommunityTokenPanel communityId={safeId} />
     </main>
   );

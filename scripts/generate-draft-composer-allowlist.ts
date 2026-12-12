@@ -231,6 +231,18 @@ function sortUnique(values: string[]): string[] {
  * Only validated group setters are listed; the raw key/value setters would bypass their invariants.
  */
 const SUPPLEMENTAL_TIMELOCK_SIGNATURES: Record<string, { contractName: string; signatures: string[] }> = {
+  // Post-creation registry changes: metadata/parent are timelock-only, status and community roles are
+  // community-admin calls that the timelock can make once it is an admin (SHI-215, SHI-212 fallback).
+  communityRegistry: {
+    contractName: "CommunityRegistry",
+    signatures: [
+      "grantCommunityRole(uint256,address,bytes32)",
+      "revokeCommunityRole(uint256,address,bytes32)",
+      "setCommunityStatus(uint256,bool)",
+      "updateCommunityMetadataURI(uint256,string)",
+      "updateParentCommunity(uint256,uint256)"
+    ]
+  },
   paramController: {
     contractName: "ParamController",
     signatures: [
