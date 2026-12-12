@@ -157,3 +157,9 @@
 - 2026-01-11: DraftsManager constructor now requires timelock; admin/config updates are timelock-gated with events; deployment script needs timelock param; docs aligned.
 - 2026-01-03: Terminology alignment (Engagements replace Claims for work verification), added InvestmentCohortManager/PositionManager/CredentialManager pointers; clarified commerce separation wording.
 - 2025-12-22: Marked as living doc; remove outdated deployment guides; staging-only context.
+
+## 2026-12-12 docs alignment (SHI-222)
+
+- Founder flow: `docs/EN|ES/Architecture.md` described a `FounderVerificationSystem` (applications, endorsements, stake, expiry) that does not exist in `contracts/`. Replaced with the real `ValuableActionRegistry` whitelist (`addFounder`, `founderWhitelist`, `getCommunityFounders`). Decision: fix the doc; no contract issue (the flat whitelist is the intended bootstrap mechanism).
+- CommunityToken: `docs/EN|ES/Tokenomics.md` now describe the real `mint`/`redeem`/`mintTo` (backed vs Unbacked, fee from ParamController, max supply, fee-on-transfer safe).
+- Governance: `Layers.md` (EN/ES) uses the SHI-174 `proposeMultiChoice` nested-bundle signature.
