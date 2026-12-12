@@ -25,6 +25,7 @@ export const contractModuleKeyAllowlists: Record<string, readonly ModuleKey[]> =
   CommerceDisputes: [moduleKeys.COMMERCE_DISPUTES],
   ProjectFactory: [moduleKeys.PROJECT_FACTORY],
   MembershipInvites: [moduleKeys.MEMBERSHIP_INVITES],
+  CommunityToken: [moduleKeys.COMMUNITY_TOKEN],
 };
 
 export const isAllowedModuleKey = (contractName: string, moduleKey: string) => {
