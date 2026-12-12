@@ -63,7 +63,7 @@ The Manager route `/communities/[communityId]` is the canonical community-scoped
 
 **Contract suite (24 contracts, libraries/interfaces excluded):**
 - **Core Infrastructure**: CommunityRegistry, ParamController
-- **Governance**: ShiftGovernor, TimelockController, CountingMultiChoice, MembershipTokenERC20Votes
+- **Governance**: ShiftGovernor (native multi-choice counting), TimelockController, MembershipTokenERC20Votes
 - **Verification & Reputation**: VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, PositionManager
 - **Economic Layer**: CommunityToken, CohortRegistry, RevenueRouter, TreasuryAdapter, InvestmentCohortManager
 - **Commerce & Coordination Modules**: RequestHub, DraftsManager, CommerceDisputes, Marketplace, HousingManager, ProjectFactory
@@ -117,7 +117,7 @@ For step-by-step lifecycle walkthroughs, see [docs/EN/Flows.md](docs/EN/Flows.md
 │                                 GOVERNANCE LAYER                                            │
 ├─────────────────────────────────────────────────────────────────────────────────────────────┤
 │ ┌──────────────────┐  ┌───────────────────┐ ┌──────────────────┐  ┌───────────────────────┐ │
-│ │  ShiftGovernor   │◄─┤CountingMultiChoice├─┤MembershipToken   │◄─┤    TimelockController │ │
+│ │  ShiftGovernor   │◄─┤  (no counter)     ├─┤MembershipToken   │◄─┤    TimelockController │ │
 │ │- Binary Voting   │  │- Multi-choice     │ │- Base Eligibility│  │- Execution Delays     │ │
 │ │- Multi-choice    │  │- Weight Distrib   │ │- Delegation      │  │- Emergency Actions    │ │
 │ │- Proposal Queue  │  │- Result Calc      │ │- SBT Enhancement │  │- Upgrade Protection   │ │
@@ -130,7 +130,6 @@ For step-by-step lifecycle walkthroughs, see [docs/EN/Flows.md](docs/EN/Flows.md
 
 **Core Components**:
 - **ShiftGovernor**: OpenZeppelin Governor with multi-choice voting extensions
-- **CountingMultiChoice**: Weighted multi-option vote counting mechanism
 - **MembershipTokenERC20Votes**: Pure merit-based governance tokens
 - **TimelockController**: Execution delays and emergency override protection
 

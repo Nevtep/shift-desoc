@@ -37,7 +37,7 @@ Allowlist regeneration workflow:
 
 Both modes produce the same DraftsManager action bundle format (`targets`, `values`, `calldatas`, `actionsHash`), so execution semantics remain unchanged once a draft is escalated and timelocked.
 
-When a draft is ready for a vote, it escalates to ShiftGovernor as a formal proposal. The system reads voting thresholds and quorum requirements from ParamController, ensuring consistent rules across all proposals. Members vote using their MembershipToken balance (earned through verified work contributions). For complex decisions with multiple options, the CountingMultiChoice module enables weighted voting across alternatives.
+When a draft is ready for a vote, it escalates to ShiftGovernor as a formal proposal. The system reads voting thresholds and quorum requirements from ParamController, ensuring consistent rules across all proposals. Members vote using their MembershipToken balance (earned through verified work contributions). For complex decisions with multiple options, ShiftGovernor natively supports weighted voting across alternatives (one action bundle per option, winner-only execution).
 
 If the proposal passes, it doesn't execute immediately. Instead, it enters a queue in TimelockController with a mandatory delay period. This gives the community time to prepare for changes and provides a safety window to catch any issues. Only after the delay does the Timelock execute the approved actions, calling the target contracts with the community-approved parameters.
 
@@ -50,7 +50,6 @@ sequenceDiagram
     participant DM as DraftsManager
     participant PC as ParamController
     participant SG as ShiftGovernor
-    participant CM as CountingMultiChoice
     participant TL as TimelockController
     participant TG as Target Module
 
@@ -64,7 +63,7 @@ sequenceDiagram
     
     loop Voting Period
         M->>SG: castVote / castVoteMulti
-        SG->>CM: record weights (multi-choice)
+        SG->>SG: record weights (multi-choice)
     end
     
     SG->>TL: queue(proposalId)
@@ -72,7 +71,7 @@ sequenceDiagram
     TL->>TG: execute(calldata)
 ```
 
-- References: [Architecture](docs/EN/Architecture.md), [ShiftGovernor](docs/EN/contracts/ShiftGovernor.md), [CountingMultiChoice](docs/EN/contracts/CountingMultiChoice.md), [DraftsManager](docs/EN/contracts/DraftsManager.md), [ParamController](docs/EN/contracts/ParamController.md).
+- References: [Architecture](docs/EN/Architecture.md), [ShiftGovernor](docs/EN/contracts/ShiftGovernor.md), [DraftsManager](docs/EN/contracts/DraftsManager.md), [ParamController](docs/EN/contracts/ParamController.md).
 
 ---
 

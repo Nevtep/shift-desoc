@@ -78,7 +78,6 @@ const MODULE_DEFS: Array<{ key: keyof CommunityModules; label: string; moduleKey
   { key: "membershipToken", label: "MembershipTokenERC20Votes", moduleKey: "membershipToken" },
   { key: "governor", label: "Governor", moduleKey: "governor" },
   { key: "timelock", label: "Timelock", moduleKey: "timelock" },
-  { key: "countingMultiChoice", label: "CountingMultiChoice", moduleKey: "countingMultiChoice" },
   { key: "requestHub", label: "RequestHub", moduleKey: "requestHub" },
   { key: "draftsManager", label: "DraftsManager", moduleKey: "draftsManager" },
   { key: "engagementsManager", label: "Engagements", moduleKey: "engagements" },

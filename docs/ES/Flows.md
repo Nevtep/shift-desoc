@@ -14,7 +14,7 @@ La gobernanza en Shift sigue un camino deliberado desde la discusión abierta ha
 
 Una vez que la discusión madura, los contribuidores pueden formalizarla en una propuesta borrador usando DraftsManager. Un borrador agrupa las acciones on-chain específicas necesarias para implementar la idea—qué contratos llamar, con qué parámetros. Los borradores pueden pasar por múltiples versiones mientras la comunidad refina el enfoque, con cada versión guardada para transparencia.
 
-Cuando un borrador está listo para votación, escala a ShiftGovernor como propuesta formal. El sistema lee umbrales de votación y requisitos de quórum de ParamController, asegurando reglas consistentes en todas las propuestas. Los miembros votan usando su saldo de MembershipToken (ganado a través de contribuciones de trabajo verificadas). Para decisiones complejas con múltiples opciones, el módulo CountingMultiChoice permite votación ponderada entre alternativas.
+Cuando un borrador está listo para votación, escala a ShiftGovernor como propuesta formal. El sistema lee umbrales de votación y requisitos de quórum de ParamController, asegurando reglas consistentes en todas las propuestas. Los miembros votan usando su saldo de MembershipToken (ganado a través de contribuciones de trabajo verificadas). Para decisiones complejas con múltiples opciones, ShiftGovernor soporta nativamente votación ponderada entre alternativas (un bundle de acciones por opción, solo se ejecuta el ganador).
 
 Si la propuesta pasa, no se ejecuta inmediatamente. En su lugar, entra a una cola en TimelockController con un período de espera obligatorio. Esto da tiempo a la comunidad para prepararse para los cambios y proporciona una ventana de seguridad para detectar cualquier problema. Solo después del período de espera el Timelock ejecuta las acciones aprobadas, llamando a los contratos objetivo con los parámetros aprobados por la comunidad.
 
@@ -27,7 +27,6 @@ sequenceDiagram
     participant DM as DraftsManager
     participant PC as ParamController
     participant SG as ShiftGovernor
-    participant CM as CountingMultiChoice
     participant TL as TimelockController
     participant TG as Módulo Destino
 
@@ -40,7 +39,7 @@ sequenceDiagram
     
     loop Período de Votación
         M->>SG: castVote / castVoteMulti
-        SG->>CM: registrar pesos (multi-opción)
+        SG->>SG: registrar pesos (multi-opción)
     end
     
     SG->>TL: queue(proposalId)
@@ -48,7 +47,7 @@ sequenceDiagram
     TL->>TG: execute(calldata)
 ```
 
-- Referencias: [Arquitectura](docs/ES/Architecture.md), [ShiftGovernor](docs/ES/contracts/ShiftGovernor.md), [CountingMultiChoice](docs/ES/contracts/CountingMultiChoice.md), [DraftsManager](docs/ES/contracts/DraftsManager.md), [ParamController](docs/ES/contracts/ParamController.md).
+- Referencias: [Arquitectura](docs/ES/Architecture.md), [ShiftGovernor](docs/ES/contracts/ShiftGovernor.md), [DraftsManager](docs/ES/contracts/DraftsManager.md), [ParamController](docs/ES/contracts/ParamController.md).
 
 ---
 

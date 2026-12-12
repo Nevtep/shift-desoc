@@ -6,7 +6,6 @@ export const contractModuleKeyAllowlists: Record<string, readonly ModuleKey[]> =
   RequestHub: [moduleKeys.REQUEST_HUB],
   DraftsManager: [moduleKeys.DRAFTS_MANAGER],
   ShiftGovernor: [moduleKeys.SHIFT_GOVERNOR],
-  CountingMultiChoice: [moduleKeys.COUNTING_MULTI_CHOICE],
   Engagements: [moduleKeys.ENGAGEMENTS],
   VerifierPowerToken1155: [moduleKeys.VERIFIER_POWER_TOKEN],
   VerifierElection: [moduleKeys.VERIFIER_ELECTION],

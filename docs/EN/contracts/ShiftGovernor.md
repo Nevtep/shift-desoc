@@ -8,7 +8,7 @@ ShiftGovernor serves as the **democratic decision-making engine** of Shift DeSoc
 
 - Managing proposal creation, voting, and secure execution through timelock
 - Supporting both binary (yes/no) and multi-choice (preference distribution) voting
-- Integrating seamlessly with CountingMultiChoice for advanced vote tallying
+- Counting multi-choice votes natively (no external counter contract)
 - Coordinating with MembershipTokenERC20Votes for merit-based voting power
 - Providing clean interfaces for frontend governance applications
 
@@ -41,30 +41,24 @@ function castVoteMultiChoice(
 
 ### Multi-Choice Implementation
 
+Multi-choice is native to `ShiftGovernor`: there is no external counter contract and no wizard flag. Each proposal chooses its type at creation.
+
 #### Proposal Creation
 
 ```solidity
 function proposeMultiChoice(
-    address[] memory targets,
-    uint256[] memory values,
-    bytes[] memory calldatas,
-    string memory description,
-    uint8 numOptions
-) public returns (uint256 proposalId) {
-    proposalId = propose(targets, values, calldatas, description);
-    _numOptions[proposalId] = numOptions;
-
-    if (multiCounter != address(0)) {
-        ICountingMultiChoice(multiCounter).enableMulti(proposalId, numOptions);
-    }
-}
+    address[][] calldata targets,   // one action bundle per option (2..10 options)
+    uint256[][] calldata values,
+    bytes[][] calldata calldatas,
+    string calldata description
+) external returns (uint256 proposalId);
 ```
 
 **Key Features**:
 
-- Extends standard OpenZeppelin proposals with multi-option capability
-- Maintains full compatibility with existing Governor infrastructure
-- Clean separation between proposal creation and vote counting
+- The OpenZeppelin proposal is a single non-executable envelope action `multiChoiceEnvelope(bytes32 optionsHash)` targeting the Governor, so the standard lifecycle, timelock and indexing keep working.
+- Option bundles are stored on-chain and committed by `optionsHash`; self-targeted bundles are rejected.
+- The winner is frozen when the proposal is queued; only the winning bundle is scheduled and executed through the timelock.
 
 ## ⚙️ Governance Workflow
 
@@ -127,30 +121,20 @@ function _executor() internal view override returns (address) {
 
 ### Multi-Choice Voting Implementation
 
-The core innovation is `castVoteMultiChoice()` which allows preference distribution:
+`castVoteMultiChoice()` distributes the voter's snapshot power across options:
 
 ```solidity
 function castVoteMultiChoice(
     uint256 proposalId,
-    uint256[] calldata weights,
+    uint256[] calldata weights,   // one weight per option, must sum to exactly 1e18
     string calldata reason
-) external {
-    // Validation
-    if (multiCounter == address(0)) revert Errors.MultiChoiceNotEnabled(proposalId);
-    if (state(proposalId) != ProposalState.Active) revert Errors.ProposalNotActive(proposalId, uint8(state(proposalId)));
-
-    // Get voter's power from MembershipToken
-    uint256 weight = getVotes(_msgSender(), proposalSnapshot(proposalId));
-    if (weight == 0) revert Errors.InsufficientVotingPower(_msgSender(), 1, 0);
-
-    // Cast vote via CountingMultiChoice
-    uint256 weightUsed = ICountingMultiChoice(multiCounter).castVoteMulti(
-        proposalId, _msgSender(), weight, weights, reason
-    );
-
-    emit MultiChoiceVoteCast(proposalId, _msgSender(), weights, weightUsed, reason);
-}
+) external;
 ```
+
+- Weights are scaled to the voter's power at the proposal snapshot; rounding remainder goes to the largest weight (lowest index on ties), so credited weight equals voting power.
+- A voter can vote once; participation counts once toward quorum.
+- Binary `castVote` on a multi-choice proposal (and the reverse) reverts with `WrongVotingMode`.
+- Winner: highest total weight, lowest index on ties; reverts `NoMultiChoiceWinner` with no participation.
 
 ### Voting Power Source
 
@@ -160,10 +144,7 @@ function castVoteMultiChoice(
 
 ### Vote Counting Integration
 
-ShiftGovernor delegates actual vote counting to CountingMultiChoice contract, maintaining clean separation of concerns:
-
-- **ShiftGovernor**: Proposal lifecycle, security, OpenZeppelin compatibility
-- **CountingMultiChoice**: Vote tallying, weight distribution, result calculation
+ShiftGovernor counts both binary and multi-choice votes itself, keeping one source of truth for proposal state, quorum and outcome.
 
 ## 🔧 Configuration & Parameters
 
@@ -190,9 +171,12 @@ constructor(address token, address timelock)
 ### Multi-Choice State
 
 ```solidity
-mapping(uint256 => uint8) private _numOptions;  // Tracks options per proposal
-address public multiCounter;                    // CountingMultiChoice address
+uint256 public constant MAX_OPTIONS = 10;
+mapping(uint256 => MultiChoice) private _multi;  // bundles, hash, totals, frozen winner
 ```
+
+Views: `isMultiChoice`, `numOptionsOf`, `optionsHashOf`, `multiChoiceOption`, `getMultiChoiceTotals`, `getVoterMultiChoiceWeights`, `getWinningOption`.
+Events: `MultiChoiceProposalCreated`, `MultiChoiceOptionsCommitted`, `MultiChoiceVoteCast`, `MultiChoiceWinnerSelected`.
 
 ### Runtime Configuration
 
@@ -208,33 +192,12 @@ function initCountingMulti(address counter) external
 
 ### Access Control
 
-```solidity
-// Only governance can update the multi-choice counter
-function setCountingMulti(address counter) external onlyGovernance
-
-// One-time initialization to prevent unauthorized changes
-function initCountingMulti(address counter) external {
-    require(multiCounter == address(0), "Already initialized");
-}
-```
+Multi-choice has no privileged setter: there is no counter address to swap. Proposal parameters (`setVotingDelay`, `setVotingPeriod`, `setProposalThreshold`) remain governance-only through the timelock.
 
 ### Input Validation
 
-```solidity
-// Multi-choice proposals must have at least 2 options
-function proposeMultiChoice(..., uint8 numOptions) public returns (uint256) {
-    if (numOptions < 2) revert Errors.InvalidOptionsCount(numOptions);
-}
-
-// Voting requires active proposal and voting power
-function castVoteMultiChoice(...) external {
-    if (multiCounter == address(0)) revert Errors.MultiChoiceNotEnabled(proposalId);
-    if (state(proposalId) != ProposalState.Active) revert Errors.ProposalNotActive(proposalId, uint8(state(proposalId)));
-
-    uint256 weight = getVotes(_msgSender(), proposalSnapshot(proposalId));
-    if (weight == 0) revert Errors.InsufficientVotingPower(_msgSender(), 1, 0);
-}
-```
+- `proposeMultiChoice` requires 2 to 10 options with aligned, non-empty bundles, no zero targets and no self-targeted calls.
+- `castVoteMultiChoice` requires an active proposal, non-zero snapshot power and weights summing to exactly 1e18.
 
 ### Inherited Security
 
@@ -274,16 +237,9 @@ event MultiCounterUpdated(address indexed oldCounter, address indexed newCounter
 
 ## � Integration Architecture
 
-### CountingMultiChoice Integration
+### Multi-Choice Counting
 
-```solidity
-// ShiftGovernor delegates vote counting to specialized contract
-function castVoteMultiChoice(...) external {
-    uint256 weightUsed = ICountingMultiChoice(multiCounter).castVoteMulti(
-        proposalId, _msgSender(), weight, weights, reason
-    );
-}
-```
+Counting is internal to `ShiftGovernor` (`_countVote`, `_quorumReached` and `_voteSucceeded` are overridden for multi-choice proposals). No separate counter is deployed and `CommunityRegistry.countingMultiChoice` stays zero.
 
 ### MembershipToken Integration
 
@@ -306,7 +262,6 @@ function _executor() internal view override returns (address) {
 **Clean Separation**: Each contract has focused responsibilities:
 
 - **ShiftGovernor**: Proposal lifecycle and OpenZeppelin compatibility
-- **CountingMultiChoice**: Vote tallying and multi-option logic
 - **MembershipToken**: Merit-based voting power distribution
 - **TimelockController**: Secure execution with delays
 

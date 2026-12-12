@@ -51,7 +51,7 @@ New work in this repository follows the active gentle-ai ODD + RDD workflow desc
 │   ├── project-management/         # → Status reports & architecture analysis
 │   └── deployment/                 # → Network deployment guides
 ├── 📄 contracts/                   # → Smart contract implementations
-│   ├── core/                       # → Governance (ShiftGovernor, CountingMultiChoice)
+│   ├── core/                       # → Governance (ShiftGovernor)
 │   ├── modules/                    # → Community coordination & work verification
 │   └── tokens/                     # → MembershipToken & CommunityToken
 ├── 📄 docs/                        # → Business & technical documentation
@@ -71,7 +71,6 @@ New work in this repository follows the active gentle-ai ODD + RDD workflow desc
 ### **Democratic Governance Engine** ✅ Production Ready
 
 - **ShiftGovernor**: Multi-choice voting beyond binary decisions
-- **CountingMultiChoice**: Weighted voting across multiple options
 - **MembershipToken**: Merit-based governance tokens (work → voting power)
 
 ### **Work Verification System** ✅ Production Ready
@@ -267,7 +266,7 @@ Shift DeSoc enables **meta-governance for any organizational structure**:
 **Phase 1-6 COMPLETED** - All core systems production-ready:
 
 - ✅ Community coordination infrastructure (RequestHub, DraftsManager, CommunityRegistry, ParamController)
-- ✅ Multi-choice governance engine (ShiftGovernor, CountingMultiChoice, Timelock, MembershipToken)
+- ✅ Multi-choice governance engine (ShiftGovernor with native multi-choice, Timelock, MembershipToken)
 - ✅ Work verification & merit system (ValuableActionRegistry, Engagements, VPT system, ValuableActionSBT)
 - ✅ Economic distribution & treasury management (CommunityToken, RevenueRouter, CohortRegistry, TreasuryAdapter)
 - ✅ Community modules (Marketplace, ProjectFactory, HousingManager, CommerceDisputes)

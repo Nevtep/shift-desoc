@@ -87,6 +87,10 @@ export const proposals = schema.table("proposals", (t) => ({
   queuedAt: t.timestamp({ withTimezone: true }),
   executedAt: t.timestamp({ withTimezone: true }),
   multiChoiceOptions: t.jsonb().$type<number[] | null>(),
+  /** Nested option bundles (one { targets, values, calldatas } per option); null for binary proposals. */
+  multiChoiceBundles: t.jsonb().$type<Array<{ targets: string[]; values: string[]; calldatas: string[] }> | null>(),
+  multiChoiceOptionsHash: t.text(),
+  multiChoiceWinner: t.integer(),
 }));
 
 export const proposalVotes = schema.table("proposal_votes", (t) => ({

@@ -882,7 +882,6 @@ let factoryArtifactsPromise: Promise<{
     membershipToken: `0x${string}`;
     timelock: `0x${string}`;
     governor: `0x${string}`;
-    countingMultiChoice: `0x${string}`;
     verifierPowerToken: `0x${string}`;
     verifierElection: `0x${string}`;
     verifierManager: `0x${string}`;
@@ -918,7 +917,6 @@ async function loadFactoryArtifacts() {
         membershipToken,
         timelock,
         governor,
-        countingMultiChoice,
         verifierPowerToken,
         verifierElection,
         verifierManager,
@@ -948,7 +946,6 @@ async function loadFactoryArtifacts() {
         import("./bundled-contracts/MembershipTokenERC20Votes.json"),
         import("./bundled-contracts/ShiftTimelockController.json"),
         import("./bundled-contracts/ShiftGovernor.json"),
-        import("./bundled-contracts/CountingMultiChoice.json"),
         import("./bundled-contracts/VerifierPowerToken1155.json"),
         import("./bundled-contracts/VerifierElection.json"),
         import("./bundled-contracts/VerifierManager.json"),
@@ -981,7 +978,6 @@ async function loadFactoryArtifacts() {
           membershipToken: membershipToken.bytecode as `0x${string}`,
           timelock: timelock.bytecode as `0x${string}`,
           governor: governor.bytecode as `0x${string}`,
-          countingMultiChoice: countingMultiChoice.bytecode as `0x${string}`,
           verifierPowerToken: verifierPowerToken.bytecode as `0x${string}`,
           verifierElection: verifierElection.bytecode as `0x${string}`,
           verifierManager: verifierManager.bytecode as `0x${string}`,
@@ -1239,7 +1235,6 @@ async function executeDeployStackWithFactories(
         artifacts.creationCodes.membershipToken,
         artifacts.creationCodes.timelock,
         artifacts.creationCodes.governor,
-        artifacts.creationCodes.countingMultiChoice,
       ],
     }, connectedAddress, consumeNonce(), context.onTxConfirmed);
 

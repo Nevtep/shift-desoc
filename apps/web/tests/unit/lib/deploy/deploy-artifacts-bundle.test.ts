@@ -16,7 +16,6 @@ const EXPECTED_CONTRACTS = [
   "MembershipTokenERC20Votes",
   "ShiftTimelockController",
   "ShiftGovernor",
-  "CountingMultiChoice",
   "VerifierPowerToken1155",
   "VerifierElection",
   "VerifierManager",

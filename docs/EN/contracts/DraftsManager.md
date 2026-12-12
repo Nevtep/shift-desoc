@@ -120,10 +120,16 @@ function finalizeForProposal(uint256 draftId) external
 ```solidity
 function escalateToProposal(
     uint256 draftId,
-    bool multiChoice,
-    uint8 numOptions,
+    bool multiChoice,   // must match the draft kind
     string calldata description
 ) external returns (uint256 proposalId)
+
+// Multi-choice drafts carry one complete action bundle per option (2..10)
+function createMultiChoiceDraft(
+    uint256 requestId,
+    ActionBundle[] calldata options,
+    string calldata versionCID
+) external returns (uint256 draftId)
 ```
 
 **Seamless governance integration**:
@@ -211,15 +217,9 @@ uint256 draftId = draftsManager.createDraft(
 ### ShiftGovernor Integration
 
 ```solidity
-// Direct proposal creation
+// Direct proposal creation: options are forwarded as nested arrays
 if (multiChoice) {
-    proposalId = IGovernorLike(governor).proposeMultiChoice(
-        draft.actions.targets,
-        draft.actions.values,
-        draft.actions.calldatas,
-        description,
-        numOptions
-    );
+    proposalId = IGovernorLike(governor).proposeMultiChoice(targets, values, calldatas, description);
 }
 ```
 
@@ -299,7 +299,7 @@ draftsManager.submitForReview(draftId);
 
 // 5. Governance escalation
 draftsManager.finalizeForProposal(draftId);
-uint256 proposalId = draftsManager.escalateToProposal(draftId, false, 0, description);
+uint256 proposalId = draftsManager.escalateToProposal(draftId, false, description);
 
 // 6. Outcome tracking
 draftsManager.updateProposalOutcome(draftId, DraftStatus.WON);

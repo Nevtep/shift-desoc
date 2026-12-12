@@ -98,7 +98,6 @@ export default createConfig({
     RequestHub: makeFactoryContract("RequestHub.json"),
     DraftsManager: makeFactoryContract("DraftsManager.json"),
     ShiftGovernor: makeFactoryContract("ShiftGovernor.json"),
-    CountingMultiChoice: makeFactoryContract("CountingMultiChoice.json"),
     Engagements: makeFactoryContract("Engagements.json"),
     VerifierManager: makeFactoryContract("VerifierManager.json"),
     ValuableActionRegistry: makeFactoryContract("ValuableActionRegistry.json"),

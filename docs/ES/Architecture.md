@@ -1188,7 +1188,7 @@ _Esta arquitectura está diseñada para evolucionar con las necesidades de la co
 │ CAPA DE GOBERNANZA │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │ ┌─────────────────┐ ┌──────────────────┐ ┌─────────────────────────┐ │
-│ │ ShiftGovernor │◄───┤CountingMultiChoice├────┤ MembershipToken │ │
+│ │ ShiftGovernor │◄───┤   (sin contador)  ├────┤ MembershipToken │ │
 │ │ - Propuestas │ │ - Multi-opción │ │ - Poder de Voto │ │
 │ │ - Ejecución │ │ - Dist. Peso │ │ - Delegación │ │
 │ │ - Timelock │ │ - Resultados │ │ - Snapshots │ │
@@ -1250,7 +1250,7 @@ _Esta arquitectura está diseñada para evolucionar con las necesidades de la co
 1. **Creación**: Miembro comunitario crea propuesta con múltiples opciones
 2. **Período de Debate**: Discusión comunitaria sobre opciones
 3. **Período de Votación**: Los miembros distribuyen peso de voto a través de opciones
-4. **Conteo de Resultados**: CountingMultiChoice calcula opción ganadora
+4. **Conteo de Resultados**: ShiftGovernor calcula la opción ganadora y congela el resultado al encolar
 5. **Cola Timelock**: Propuesta aprobada entra en cola de timelock
 6. **Ejecución**: Después del retraso, la propuesta se ejecuta automáticamente
 
@@ -1282,7 +1282,7 @@ _Esta arquitectura está diseñada para evolucionar con las necesidades de la co
 **Propósito**: Gobernanza avanzada con soporte multi-opción y integración timelock
 
 **Características Clave**:
-- Extensión de OpenZeppelin Governor con CountingMultiChoice personalizado
+- Extensión de OpenZeppelin Governor con conteo multi-opción nativo
 - Integración Timelock para ejecución segura de propuestas
 - Soporte para propuestas tanto binarias como multi-opción
 - Thresholds de quorum configurables por comunidad
