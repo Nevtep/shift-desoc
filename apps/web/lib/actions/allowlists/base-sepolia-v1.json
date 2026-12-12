@@ -4,7 +4,7 @@
     "generatedAt": "1970-01-01T00:00:00.000Z",
     "generatorVersion": "2",
     "selectionRule": "ADMIN_ROLE signatures with verified Timelock handoff",
-    "wiringFile": "apps/web/lib/deploy/factory-step-executor.ts"
+    "wiringFile": "apps/web/lib/deploy/access-matrix.json"
   },
   "targets": [
     {
@@ -55,7 +55,8 @@
     {
       "contractName": "HousingManager",
       "signatures": [
-        "createUnit(address,string,uint256,uint256,uint256)"
+        "createUnit(address,string,uint256,uint256,uint256)",
+        "setParamController(address)"
       ],
       "targetId": "housingManager"
     },

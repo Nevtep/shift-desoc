@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import hre from "hardhat";
 import { Roles } from "../roles";
+import { accessRoleId, roleWiringPlan } from "./access-matrix";
 
 const { ethers, network } = hre;
 
@@ -250,7 +251,7 @@ export type CommunityModuleAddresses = {
 };
 
 const DEPLOYMENTS_DIR = path.join(process.cwd(), "deployments");
-const VPT_ELECTION_POWER_ROLE = 1001n;
+const VPT_ELECTION_POWER_ROLE = accessRoleId("VPT_ELECTION_POWER_ROLE");
 const STRICT_STAGING_NETWORKS = new Set(["base_sepolia", "hardhat"]);
 const LEGACY_MODE_ENV_FLAGS = [
   "SHIFT_ENABLE_LEGACY_DEPLOY",
@@ -984,19 +985,11 @@ export async function wireCommunityRoles(
   const timelock = await ethers.getContractAt("ShiftTimelockController", addresses.timelock, signer);
   const governor = await ethers.getContractAt("ShiftGovernor", addresses.governor, signer);
   const verifierPowerToken = await ethers.getContractAt("VerifierPowerToken1155", addresses.verifierPowerToken, signer);
-  const verifierElection = await ethers.getContractAt("VerifierElection", addresses.verifierElection, signer);
-  const verifierManager = await ethers.getContractAt("VerifierManager", addresses.verifierManager, signer);
   const valuableActionRegistry = await ethers.getContractAt("ValuableActionRegistry", addresses.valuableActionRegistry, signer);
-  const valuableActionSBT = await ethers.getContractAt("ValuableActionSBT", addresses.valuableActionSBT, signer);
-  const engagements = await ethers.getContractAt("Engagements", addresses.engagements, signer);
   const positionManager = await ethers.getContractAt("PositionManager", addresses.positionManager, signer);
-  const credentialManager = await ethers.getContractAt("CredentialManager", addresses.credentialManager, signer);
-  const cohortRegistry = await ethers.getContractAt("CohortRegistry", addresses.cohortRegistry, signer);
-  const investmentCohortManager = await ethers.getContractAt("InvestmentCohortManager", addresses.investmentCohortManager, signer);
   const revenueRouter = await ethers.getContractAt("RevenueRouter", addresses.revenueRouter, signer);
   const treasuryAdapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter, signer);
   const marketplace = await ethers.getContractAt("Marketplace", addresses.marketplace, signer);
-  const housingManager = await ethers.getContractAt("HousingManager", addresses.housingManager, signer);
   const commerceDisputes = await ethers.getContractAt("CommerceDisputes", addresses.commerceDisputes, signer);
   const membershipToken = await ethers.getContractAt("MembershipTokenERC20Votes", addresses.membershipToken, signer);
 
@@ -1011,132 +1004,26 @@ export async function wireCommunityRoles(
 
   // The timelock receives AccessManager ADMIN_ROLE only at handoff time (Admin-managed -> Governance-managed).
 
-  await setRole(addresses.valuableActionRegistry, [
-    valuableActionRegistry.interface.getFunction("setValuableActionSBT").selector,
-    valuableActionRegistry.interface.getFunction("setIssuancePaused").selector,
-    valuableActionRegistry.interface.getFunction("setIssuanceModule").selector,
-    valuableActionRegistry.interface.getFunction("setCommunityNarrowing").selector,
-    valuableActionRegistry.interface.getFunction("setCommunityIssuanceModule").selector,
-    valuableActionRegistry.interface.getFunction("addFounder").selector,
-    valuableActionRegistry.interface.getFunction("proposeValuableAction").selector,
-    valuableActionRegistry.interface.getFunction("activateFromGovernance").selector,
-    valuableActionRegistry.interface.getFunction("update").selector,
-    valuableActionRegistry.interface.getFunction("deactivate").selector,
-  ], adminRole);
+  // Canonical matrix: apps/web/lib/deploy/access-matrix.json (SHI-233). Every signature is resolved against the
+  // compiled ABI, so a stale entry fails here instead of silently wiring nothing.
+  for (const step of roleWiringPlan(addresses as unknown as Record<string, string | undefined>, adminRole)) {
+    const iface = (await ethers.getContractFactory(step.contract)).interface;
+    await setRole(step.target, step.signatures.map((signature) => iface.getFunction(signature)!.selector), step.role);
+  }
 
-  await setRole(addresses.valuableActionRegistry, [
-    valuableActionRegistry.interface.getFunction("setModerator").selector,
-  ], Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE);
-
-  await setRole(addresses.valuableActionRegistry, [
-    valuableActionRegistry.interface.getFunction("issueEngagement").selector,
-    valuableActionRegistry.interface.getFunction("issuePosition").selector,
-    valuableActionRegistry.interface.getFunction("issueInvestment").selector,
-    valuableActionRegistry.interface.getFunction("closePositionToken").selector,
-    valuableActionRegistry.interface.getFunction("issueRoleFromPosition").selector,
-  ], Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE);
-
-  await setRole(addresses.engagements, [
-    engagements.interface.getFunction("revoke").selector,
-    engagements.interface.getFunction("updateContracts").selector,
-  ], adminRole);
-
-  await setRole(addresses.verifierElection, [
-    verifierElection.interface.getFunction("setVerifierSet").selector,
-    verifierElection.interface.getFunction("banVerifiers").selector,
-    verifierElection.interface.getFunction("unbanVerifier").selector,
-    verifierElection.interface.getFunction("adjustVerifierPower").selector,
-    verifierElection.interface.getFunction("createElection").selector,
-  ], adminRole);
-
-  await setRole(addresses.verifierManager, [
-    verifierManager.interface.getFunction("selectJurors").selector,
-    verifierManager.interface.getFunction("reportFraud").selector,
-    verifierManager.interface.getFunction("selectJurorsExcluding").selector,
-  ], Roles.VERIFIER_MANAGER_CALLER_ROLE);
   await grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, addresses.engagements);
   // SHI-51: CommerceDisputes draws its jury panels through VerifierManager.selectJurorsExcluding
   if (addresses.commerceDisputes) await grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, addresses.commerceDisputes);
 
-  await setRole(addresses.verifierPowerToken, [
-    verifierPowerToken.interface.getFunction("mint").selector,
-    verifierPowerToken.interface.getFunction("burn").selector,
-    verifierPowerToken.interface.getFunction("batchMint").selector,
-    verifierPowerToken.interface.getFunction("batchBurn").selector,
-  ], VPT_ELECTION_POWER_ROLE);
-  await setRole(addresses.verifierPowerToken, [
-    verifierPowerToken.interface.getFunction("initializeCommunity").selector,
-    verifierPowerToken.interface.getFunction("adminTransfer").selector,
-    verifierPowerToken.interface.getFunction("setURI").selector,
-  ], adminRole);
   await grantRole(VPT_ELECTION_POWER_ROLE, addresses.verifierElection);
 
-  await setRole(addresses.cohortRegistry, [
-    cohortRegistry.interface.getFunction("createCohort").selector,
-    cohortRegistry.interface.getFunction("setCohortActive").selector,
-  ], adminRole);
-  await setRole(addresses.cohortRegistry, [cohortRegistry.interface.getFunction("markRecovered").selector], Roles.COHORT_REVENUE_ROUTER_ROLE);
-  await setRole(addresses.cohortRegistry, [cohortRegistry.interface.getFunction("addInvestment").selector], Roles.COHORT_INVESTMENT_RECORDER_ROLE);
   await grantRole(Roles.COHORT_REVENUE_ROUTER_ROLE, addresses.revenueRouter);
   await grantRole(Roles.COHORT_INVESTMENT_RECORDER_ROLE, addresses.investmentCohortManager);
 
-  await setRole(addresses.investmentCohortManager, [
-    investmentCohortManager.interface.getFunction("createCohort").selector,
-    investmentCohortManager.interface.getFunction("setCohortActive").selector,
-    investmentCohortManager.interface.getFunction("issueInvestment").selector,
-  ], adminRole);
-
-  await setRole(addresses.positionManager, [
-    positionManager.interface.getFunction("setRevenueRouter").selector,
-    positionManager.interface.getFunction("definePositionType").selector,
-    positionManager.interface.getFunction("approveApplication").selector,
-    positionManager.interface.getFunction("closePosition").selector,
-  ], adminRole);
-
-  await setRole(addresses.credentialManager, [
-    credentialManager.interface.getFunction("defineCourse").selector,
-    credentialManager.interface.getFunction("setCourseActive").selector,
-    credentialManager.interface.getFunction("revokeCredential").selector,
-  ], adminRole);
-  await setRole(addresses.credentialManager, [
-    credentialManager.interface.getFunction("approveApplication").selector,
-    credentialManager.interface.getFunction("grantCredential").selector,
-  ], Roles.CREDENTIAL_MANAGER_APPROVER_ROLE);
-
-  await setRole(addresses.revenueRouter, [
-    revenueRouter.interface.getFunction("setCommunityTreasury").selector,
-    revenueRouter.interface.getFunction("setSupportedToken").selector,
-    revenueRouter.interface.getFunction("setParamController").selector,
-    revenueRouter.interface.getFunction("setCohortRegistry").selector,
-  ], adminRole);
-  await setRole(addresses.revenueRouter, [
-    revenueRouter.interface.getFunction("registerPosition").selector,
-    revenueRouter.interface.getFunction("unregisterPosition").selector,
-  ], Roles.REVENUE_ROUTER_POSITION_MANAGER_ROLE);
-  await setRole(addresses.revenueRouter, [
-    revenueRouter.interface.getFunction("routeRevenue").selector,
-  ], Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
   await grantRole(Roles.REVENUE_ROUTER_POSITION_MANAGER_ROLE, addresses.positionManager);
   await grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, addresses.marketplace);
 
-  await setRole(addresses.membershipToken, [
-    membershipToken.interface.getFunction("mint").selector,
-    membershipToken.interface.getFunction("batchMint").selector,
-  ], Roles.MEMBERSHIP_TOKEN_MINTER_ROLE);
-  await setRole(addresses.membershipToken, [
-    membershipToken.interface.getFunction("emergencyBurn").selector,
-  ], Roles.MEMBERSHIP_TOKEN_GOVERNANCE_ROLE);
   await grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, addresses.engagements);
-
-  await setRole(addresses.valuableActionSBT, [
-    valuableActionSBT.interface.getFunction("mintEngagement").selector,
-    valuableActionSBT.interface.getFunction("mintPosition").selector,
-    valuableActionSBT.interface.getFunction("mintRoleFromPosition").selector,
-    valuableActionSBT.interface.getFunction("mintInvestment").selector,
-    valuableActionSBT.interface.getFunction("setEndedAt").selector,
-    valuableActionSBT.interface.getFunction("closePositionToken").selector,
-    valuableActionSBT.interface.getFunction("updateTokenURI").selector,
-  ], Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE);
 
   await grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, addresses.valuableActionRegistry);
   await grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, addresses.engagements);
@@ -1150,39 +1037,9 @@ export async function wireCommunityRoles(
   await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.credentialManager);
   await grantRole(Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE, addresses.timelock);
 
-  await setRole(addresses.commerceDisputes, [
-    commerceDisputes.interface.getFunction("setDisputeReceiver").selector,
-    commerceDisputes.interface.getFunction("finalizeDispute").selector,
-    commerceDisputes.interface.getFunction("cancelDispute").selector,
-  ], adminRole);
-  await setRole(addresses.commerceDisputes, [
-    commerceDisputes.interface.getFunction("openDispute").selector,
-  ], Roles.COMMERCE_DISPUTES_CALLER_ROLE);
   await grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, addresses.marketplace);
 
-  await setRole(addresses.housingManager, [
-    housingManager.interface.getFunction("createUnit").selector,
-    housingManager.interface.getFunction("setParamController").selector,
-  ], adminRole);
-  await setRole(addresses.housingManager, [
-    housingManager.interface.getFunction("consume").selector,
-    housingManager.interface.getFunction("onOrderSettled").selector,
-  ], Roles.HOUSING_MARKETPLACE_CALLER_ROLE);
   await grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, addresses.marketplace);
-
-  await setRole(addresses.marketplace, [
-    marketplace.interface.getFunction("setCommunityActive").selector,
-    marketplace.interface.getFunction("setCommunityToken").selector,
-    marketplace.interface.getFunction("setCommerceDisputes").selector,
-    marketplace.interface.getFunction("setRevenueRouter").selector,
-  ], adminRole);
-
-  await setRole(addresses.treasuryAdapter, [
-    treasuryAdapter.interface.getFunction("setTokenAllowed").selector,
-    treasuryAdapter.interface.getFunction("setDestinationAllowed").selector,
-    treasuryAdapter.interface.getFunction("setVaultAdapterAllowed").selector,
-    treasuryAdapter.interface.getFunction("setCapBps").selector,
-  ], adminRole);
 
   const proposerRole = await timelock.PROPOSER_ROLE();
   const executorRole = await timelock.EXECUTOR_ROLE();

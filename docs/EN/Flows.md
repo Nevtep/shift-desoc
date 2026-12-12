@@ -19,7 +19,7 @@ In the web app, draft composition now has two explicit modes:
 - **Expert mode (separate route)** for raw ABI action editing when custom calldata is required.
 
 Composer safety and authority rules are strict:
-- **Expert mode is exact-signature allowlist only**. The function list is loaded from a committed profile generated from canonical AccessManager wiring (`selectorRoleAssignments`) and ABI-verified signatures.
+- **Expert mode is exact-signature allowlist only**. The function list is loaded from a committed profile generated from the canonical access matrix registry (`apps/web/lib/deploy/access-matrix.json`, see `guides/Access-Role-Matrix.md`) and ABI-verified signatures.
 - **Guided mode is SAFE-only**. It only exposes governance-safe templates and never exposes excluded non-governance actions.
 - **Targets are always visible** in expert mode, but disabled with an explicit reason when the community module is missing or when there are zero allowlisted functions.
 - **Bundle hashing is deterministic** in strict queue order using `keccak256(encodePacked(address[] targets, uint256[] values, bytes[] calldatas))`.

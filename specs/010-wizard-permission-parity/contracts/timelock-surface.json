@@ -55,10 +55,12 @@
     {
       "contractName": "HousingManager",
       "selectors": [
-        "0x28793bff"
+        "0x28793bff",
+        "0xb807a2e6"
       ],
       "signatures": [
-        "createUnit(address,string,uint256,uint256,uint256)"
+        "createUnit(address,string,uint256,uint256,uint256)",
+        "setParamController(address)"
       ],
       "targetKey": "housingManager"
     },
