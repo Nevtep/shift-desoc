@@ -62,3 +62,10 @@ export function reservationActions(input: { status: ReservationStatus; isGuest: 
   if (input.status === "checked_in") return ["checkOut"];
   return [];
 }
+
+/** Mirrors HousingManager.getCancellationRefundBps: refund share of the total, in bps (10000 = 100%). */
+export function refundPreview(total: bigint, refundBps: bigint): { refund: bigint; retained: bigint } {
+  const bps = refundBps > 10_000n ? 10_000n : refundBps < 0n ? 0n : refundBps;
+  const refund = (total * bps) / 10_000n;
+  return { refund, retained: total - refund };
+}

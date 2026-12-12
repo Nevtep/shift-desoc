@@ -30,6 +30,12 @@ const h = {
     failed: "La transacción falló",
     walletDisconnected: "Conectá tu wallet.",
     notDeployed: "El co-housing no está desplegado en esta comunidad.",
+    refundIfCancelled: "Reembolso según la política de la unidad",
+    refundRetained: "retenido",
+    refundNoCancel: "El contrato no permite cancelar una reserva por cuenta propia: el reembolso se resuelve mediante una disputa del pedido en el marketplace.",
+    refundRefunded: "Esta reserva fue reembolsada y las fechas quedaron libres.",
+    refundUnavailable: "No hay reembolso disponible (la fecha de check-in ya pasó).",
+    openOrders: "Ir al marketplace",
   },
   en: {
     title: "Co-housing",
@@ -60,6 +66,12 @@ const h = {
     failed: "Transaction failed",
     walletDisconnected: "Connect your wallet.",
     notDeployed: "Co-housing is not deployed for this community.",
+    refundIfCancelled: "Refund under the unit's policy",
+    refundRetained: "retained",
+    refundNoCancel: "The contract has no guest-initiated cancel: a refund is resolved through a marketplace order dispute.",
+    refundRefunded: "This reservation was refunded and the dates are free again.",
+    refundUnavailable: "No refund available (check-in date has passed).",
+    openOrders: "Go to marketplace",
   },
 } as const;
 

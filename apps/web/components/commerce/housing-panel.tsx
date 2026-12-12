@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { erc20Abi, formatUnits, type Abi } from "viem";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
@@ -8,7 +8,7 @@ import housingArtifact from "../../abis/HousingManager.json" assert { type: "jso
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { useHousingData } from "../../hooks/useHousingData";
-import { dateToUnix, encodeStayParams, reservationActions, stayQuote, validateStay, type ReservationDto, type UnitDto } from "../../lib/commerce/housing";
+import { dateToUnix, encodeStayParams, refundPreview, reservationActions, stayQuote, validateStay, type ReservationDto, type UnitDto } from "../../lib/commerce/housing";
 import { getHousingI18n } from "../../lib/i18n-commerce-housing";
 
 const HOUSING_ABI = housingArtifact.abi as Abi;
@@ -27,6 +27,30 @@ export function HousingPanel({ communityId }: { communityId: number }) {
   const [dates, setDates] = useState<Record<string, { in: string; out: string }>>({});
   const [stake, setStake] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
+  const [refunds, setRefunds] = useState<Record<string, { refund: bigint; retained: bigint; bps: bigint } | "unavailable">>({});
+
+  useEffect(() => {
+    if (!housing || !client || !data || !address) return;
+    let cancelled = false;
+    (async () => {
+      const next: typeof refunds = {};
+      for (const r of data.reservations.filter((x) => x.status === "pending" && x.guest === address.toLowerCase())) {
+        try {
+          const [res, bps] = await Promise.all([
+            client.readContract({ address: housing, abi: HOUSING_ABI, functionName: "getReservation", args: [BigInt(r.reservationId)] } as never) as Promise<{ totalPrice: bigint }>,
+            client.readContract({ address: housing, abi: HOUSING_ABI, functionName: "getCancellationRefundBps", args: [BigInt(r.reservationId)] } as never) as Promise<bigint>,
+          ]);
+          next[r.reservationId] = { ...refundPreview(res.totalPrice, bps), bps };
+        } catch {
+          next[r.reservationId] = "unavailable";
+        }
+      }
+      if (!cancelled) setRefunds(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [housing, client, data, address]);
 
   const run = useCallback(
     async (fn: () => Promise<unknown>) => {
@@ -155,6 +179,14 @@ export function HousingPanel({ communityId }: { communityId: number }) {
               <p>
                 #{r.reservationId} · unit {r.unitId} · {t.status[r.status]} · {new Date(Number(r.checkInDate) * 1000).toISOString().slice(0, 10)} → {new Date(Number(r.checkOutDate) * 1000).toISOString().slice(0, 10)}
               </p>
+              {refunds[r.reservationId] === "unavailable" ? <p data-testid={`refund-unavailable-${r.reservationId}`}>{t.refundUnavailable}</p> : null}
+              {refunds[r.reservationId] && refunds[r.reservationId] !== "unavailable" ? (
+                <p data-testid={`refund-preview-${r.reservationId}`}>
+                  {t.refundIfCancelled}: {formatUnits((refunds[r.reservationId] as { refund: bigint }).refund, 6)} ({String((refunds[r.reservationId] as { bps: bigint }).bps / 100n)}%) · {formatUnits((refunds[r.reservationId] as { retained: bigint }).retained, 6)} {t.refundRetained}
+                </p>
+              ) : null}
+              {r.status === "pending" && r.guest === me ? <p>{t.refundNoCancel}</p> : null}
+              {r.status === "refunded" ? <p>{t.refundRefunded}</p> : null}
               {actions.map((a) => (
                 <button key={a} type="button" onClick={() => reservationAction(r, a)}>
                   {a === "checkIn" ? t.doCheckIn : t.doCheckOut}
