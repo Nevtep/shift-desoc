@@ -2,6 +2,8 @@ import hre from "hardhat";
 import {
   CommunityDeployConfig,
   defaultCommunityDeployConfig,
+  parseHandoffFlag,
+  parseInitialMembershipTokens,
   deployCommunityStack,
   deploySharedInfraIfMissing,
 } from "./community-deploy-lib";
@@ -52,7 +54,8 @@ function buildConfig(founder: string): CommunityDeployConfig {
     supportedTokens: parseAddresses(process.env.SUPPORTED_TOKENS).length
       ? parseAddresses(process.env.SUPPORTED_TOKENS)
       : base.supportedTokens,
-    initialMembershipTokens: BigInt(process.env.INITIAL_MEMBERSHIP_TOKENS || "0"),
+    initialMembershipTokens: parseInitialMembershipTokens(process.env.INITIAL_MEMBERSHIP_TOKENS),
+    handoffToGovernance: parseHandoffFlag(process.env.HANDOFF_TO_GOVERNANCE),
     proposalThreshold: BigInt(process.env.PROPOSAL_THRESHOLD || "0"),
     votingDelay: Number(process.env.VOTING_DELAY || base.votingDelay),
     votingPeriod: Number(process.env.VOTING_PERIOD || base.votingPeriod),

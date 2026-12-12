@@ -4,6 +4,10 @@ import {
   CommunityDeployConfig,
   CommunityStackAddresses,
   defaultCommunityDeployConfig,
+  parseHandoffFlag,
+  parseInitialMembershipTokens,
+  resolveAuthorityMode,
+  adminManagedHandoffInstructions,
   deploySharedInfraIfMissing,
   loadDeploymentFile,
   registerAndConfigureCommunity,
@@ -262,7 +266,8 @@ async function main() {
     supportedTokens: parseAddresses(process.env.SUPPORTED_TOKENS).length
       ? parseAddresses(process.env.SUPPORTED_TOKENS)
       : base.supportedTokens,
-    initialMembershipTokens: BigInt(process.env.INITIAL_MEMBERSHIP_TOKENS || "0"),
+    initialMembershipTokens: parseInitialMembershipTokens(process.env.INITIAL_MEMBERSHIP_TOKENS),
+    handoffToGovernance: parseHandoffFlag(process.env.HANDOFF_TO_GOVERNANCE),
     proposalThreshold: BigInt(process.env.PROPOSAL_THRESHOLD || "0"),
     votingDelay: Number(process.env.VOTING_DELAY || base.votingDelay),
     votingPeriod: Number(process.env.VOTING_PERIOD || base.votingPeriod),
@@ -281,6 +286,10 @@ async function main() {
     ),
     vptMetadataURI: process.env.VPT_METADATA_URI || base.vptMetadataURI,
   };
+
+  // Fail early (before any gas is spent) when a governance handoff is requested without founder power.
+  const authorityMode = resolveAuthorityMode(config);
+  console.log(`[deploy] authority mode after wiring: ${authorityMode}`);
 
   const shared = await deploySharedInfraIfMissing();
   const communityRegistry = await ethers.getContractAt("CommunityRegistry", shared.communityRegistry);

@@ -2,6 +2,9 @@ import hre from "hardhat";
 import {
   CommunityDeployConfig,
   defaultCommunityDeployConfig,
+  parseHandoffFlag,
+  parseInitialMembershipTokens,
+  resolveAuthorityMode,
   deployCommunityStack,
 } from "./community-deploy-lib";
 
@@ -52,7 +55,8 @@ async function main() {
     supportedTokens: parseAddresses(process.env.SUPPORTED_TOKENS).length
       ? parseAddresses(process.env.SUPPORTED_TOKENS)
       : base.supportedTokens,
-    initialMembershipTokens: BigInt(process.env.INITIAL_MEMBERSHIP_TOKENS || "0"),
+    initialMembershipTokens: parseInitialMembershipTokens(process.env.INITIAL_MEMBERSHIP_TOKENS),
+    handoffToGovernance: parseHandoffFlag(process.env.HANDOFF_TO_GOVERNANCE),
     proposalThreshold: BigInt(process.env.PROPOSAL_THRESHOLD || "0"),
     votingDelay: Number(process.env.VOTING_DELAY || base.votingDelay),
     votingPeriod: Number(process.env.VOTING_PERIOD || base.votingPeriod),
@@ -78,6 +82,7 @@ async function main() {
   const totalGasUsed = await sumGasUsedBetween(startBlock, endBlock);
 
   console.log(`✅ Community stack deployed (communityId=${result.communityId})`);
+  console.log(`ℹ️  Next: post-deploy-role-wiring.ts will leave the community ${resolveAuthorityMode(config)} (INITIAL_MEMBERSHIP_TOKENS=${config.initialMembershipTokens.toString()}).`);
   console.log(`⛽ Total gas used (script scope): ${totalGasUsed.toString()}`);
 }
 

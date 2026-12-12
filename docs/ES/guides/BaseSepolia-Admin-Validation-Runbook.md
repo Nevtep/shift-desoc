@@ -41,6 +41,40 @@ Aprobado: todos los comandos terminan con código 0. Registrar los códigos de s
 
 Cada fila: superficie (ruta del Manager) | acción | evidencia | criterio de aprobación.
 
+### 2.0 Despliegue con los scripts (administrada por admin vs gobernada)
+
+Todos los scripts de despliegue (`deploy-community-stack.ts`, `post-deploy-role-wiring.ts`, `factory-deploy.ts`, `deploy-hardhat-staged.ts`, `benchmark-community-gas.ts`) comparten una regla, controlada por `INITIAL_MEMBERSHIP_TOKENS` (monto en wei) y el opcional `HANDOFF_TO_GOVERNANCE`:
+
+| `INITIAL_MEMBERSHIP_TOKENS` | Resultado tras `post-deploy-role-wiring.ts` |
+|---|---|
+| sin definir o `0` | **Administrada por admin**: el deployer conserva `ADMIN_ROLE` del AccessManager y `DEFAULT_ADMIN_ROLE` del timelock; sin traspaso; el script imprime cómo traspasar después |
+| `> 0` | Se mintea primero al fundador (`FOUNDER_ADDRESS`, por defecto el deployer) y luego se traspasa a **gobernada** |
+| `0` + `HANDOFF_TO_GOVERNANCE=true` | Falla de inmediato con un error claro (traspasar sin poder de voto dejaría la comunidad sin nadie que pueda gobernarla) |
+
+Desplegar en modo administrada por admin (el deployer conserva el admin; recomendado para validar antes de traspasar):
+
+```bash
+npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
+npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
+npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_sepolia   # informa "admin-managed"
+```
+
+Desplegar directamente en modo gobernada (el fundador se mintea antes del traspaso):
+
+```bash
+INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
+INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
+npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_sepolia   # informa "governance-managed"
+```
+
+Traspasar más tarde una comunidad administrada por admin (mintea primero el poder del fundador; se niega mientras `totalSupply` sea 0):
+
+```bash
+INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/handoff-community-governance.ts --network base_sepolia
+```
+
+`verify-community-deployment.ts` acepta ambas fases y rechaza estados ambiguos (el deployer y el timelock tienen admin a la vez, o ninguno, o una comunidad gobernada con supply 0).
+
 ### 2.1 Despliegue y traspaso (administrada por admin → gobernada)
 
 | Paso | Superficie | Acción | Evidencia | Aprobado |

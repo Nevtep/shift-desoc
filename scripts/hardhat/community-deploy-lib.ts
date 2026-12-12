@@ -62,6 +62,12 @@ export type CommunityDeployConfig = {
   treasuryStableToken: string;
   supportedTokens: string[];
   initialMembershipTokens: bigint;
+  /**
+   * Explicit handoff choice. `undefined` = automatic: hand off to governance only when
+   * `initialMembershipTokens > 0`. `true` requires founder power (fails early otherwise);
+   * `false` keeps the community Admin-managed even when founder tokens are minted.
+   */
+  handoffToGovernance?: boolean;
   proposalThreshold: bigint;
   votingDelay: number;
   votingPeriod: number;
@@ -301,6 +307,48 @@ export function defaultCommunityDeployConfig(founderAddress: string): CommunityD
     spilloverSplitBpsTreasury: 5000,
     vptMetadataURI: "ipfs://shift/vpt",
   };
+}
+
+export type AuthorityMode = "admin-managed" | "governance-managed";
+
+export function parseInitialMembershipTokens(raw: string | undefined): bigint {
+  const value = (raw ?? "").trim();
+  return value === "" ? 0n : BigInt(value);
+}
+
+export function parseHandoffFlag(raw: string | undefined): boolean | undefined {
+  const value = (raw ?? "").trim().toLowerCase();
+  if (value === "") return undefined;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  throw new Error(`HANDOFF_TO_GOVERNANCE must be "true" or "false" (got "${raw}")`);
+}
+
+/**
+ * Single source of truth for the authority lifecycle phase a deploy should end in.
+ * Throws early (before any transaction) when a handoff is requested without founder power.
+ */
+export function resolveAuthorityMode(
+  config: Pick<CommunityDeployConfig, "initialMembershipTokens" | "handoffToGovernance">,
+): AuthorityMode {
+  const hasFounderPower = config.initialMembershipTokens > 0n;
+  if (config.handoffToGovernance === true && !hasFounderPower) {
+    throw new Error(
+      "HANDOFF_TO_GOVERNANCE=true requires INITIAL_MEMBERSHIP_TOKENS > 0: handing off to governance with zero " +
+        "voting power would leave the community without any usable admin. Set INITIAL_MEMBERSHIP_TOKENS, or leave " +
+        "the community Admin-managed and hand off later with scripts/hardhat/handoff-community-governance.ts.",
+    );
+  }
+  if (config.handoffToGovernance === false) return "admin-managed";
+  return hasFounderPower ? "governance-managed" : "admin-managed";
+}
+
+export function adminManagedHandoffInstructions(network: string): string {
+  return [
+    "ℹ️  Community left ADMIN-MANAGED: the deployer keeps AccessManager ADMIN_ROLE and no governance handoff was performed.",
+    "   To hand off later (mints founder voting power first, then hands off):",
+    `   INITIAL_MEMBERSHIP_TOKENS=<amount in wei> npx hardhat run scripts/hardhat/handoff-community-governance.ts --network ${network}`,
+  ].join("\n");
 }
 
 function networkName(): string {
@@ -676,6 +724,9 @@ export async function registerAndConfigureCommunity(
 
 export async function deployCommunityStack(config: CommunityDeployConfig): Promise<{ communityId: number; addresses: CommunityStackAddresses }> {
   assertStrictStagingMode(networkName());
+  // Fail on an invalid authority configuration before spending any gas.
+  resolveAuthorityMode(config);
+  await syncDeploymentSignerNonce();
   const signer = await getDeploymentSigner();
   const deployer = await signer.getAddress();
   const txOverrides = getTxOverrides();
@@ -913,8 +964,9 @@ export async function wireCommunityRoles(
   communityId: number,
   addresses: CommunityStackAddresses,
   config: CommunityDeployConfig,
-): Promise<void> {
+): Promise<AuthorityMode> {
   assertStrictStagingMode(networkName());
+  const authorityMode = resolveAuthorityMode(config);
   await syncDeploymentSignerNonce();
   const signer = await getDeploymentSigner();
   const deployer = await signer.getAddress();
@@ -922,6 +974,12 @@ export async function wireCommunityRoles(
   const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager, signer);
 
   const adminRole = await accessManager.ADMIN_ROLE();
+  const [signerIsAdmin] = await accessManager.hasRole(adminRole, deployer);
+  if (!signerIsAdmin) {
+    throw new Error(
+      "Role wiring requires the signer to hold AccessManager ADMIN_ROLE; this community looks already handed off to governance.",
+    );
+  }
 
   const timelock = await ethers.getContractAt("ShiftTimelockController", addresses.timelock, signer);
   const governor = await ethers.getContractAt("ShiftGovernor", addresses.governor, signer);
@@ -951,7 +1009,7 @@ export async function wireCommunityRoles(
     if (!hasRole) await (await accessManager.grantRole(roleId, account, 0, txOverrides)).wait();
   };
 
-  await grantRole(adminRole, addresses.timelock);
+  // The timelock receives AccessManager ADMIN_ROLE only at handoff time (Admin-managed -> Governance-managed).
 
   await setRole(addresses.valuableActionRegistry, [
     valuableActionRegistry.interface.getFunction("setValuableActionSBT").selector,
@@ -1129,7 +1187,6 @@ export async function wireCommunityRoles(
   const proposerRole = await timelock.PROPOSER_ROLE();
   const executorRole = await timelock.EXECUTOR_ROLE();
   const cancellerRole = await timelock.CANCELLER_ROLE();
-  const defaultAdminRole = await timelock.DEFAULT_ADMIN_ROLE();
   await (await timelock.grantRole(proposerRole, addresses.governor, txOverrides)).wait();
   await (await timelock.grantRole(executorRole, addresses.governor, txOverrides)).wait();
   await (await timelock.grantRole(cancellerRole, addresses.governor, txOverrides)).wait();
@@ -1161,16 +1218,85 @@ export async function wireCommunityRoles(
   await (await marketplace.setCommunityActive(true, txOverrides)).wait();
   await (await marketplace.setCommunityToken(addresses.communityToken, txOverrides)).wait();
 
+  // Founder power is minted BEFORE any handoff so governance never takes over a community with zero votes.
   if (config.initialMembershipTokens > 0n) {
-    await grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer);
-    await (await membershipToken.mint(config.founderAddress, config.initialMembershipTokens, "Founder bootstrap", txOverrides)).wait();
-    await (await accessManager.revokeRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer, txOverrides)).wait();
+    await mintFounderTokens(addresses, config.founderAddress, config.initialMembershipTokens);
   }
 
-  const [deployerHasAdminBeforeRevoke] = await accessManager.hasRole(adminRole, deployer);
-  if (deployerHasAdminBeforeRevoke) {
-    await (await accessManager.revokeRole(adminRole, deployer, txOverrides)).wait();
+  if (authorityMode === "governance-managed") {
+    await handoffCommunityToGovernance(addresses);
+  } else {
+    console.log(adminManagedHandoffInstructions(networkName()));
   }
+
+  return authorityMode;
+}
+
+/**
+ * Mints founder voting power. Requires the signer to still hold AccessManager ADMIN_ROLE (Admin-managed phase).
+ * Temporarily grants the signer the minter role and revokes it afterwards.
+ */
+export async function mintFounderTokens(
+  addresses: CommunityStackAddresses,
+  founderAddress: string,
+  amount: bigint,
+): Promise<void> {
+  if (amount <= 0n) throw new Error("mintFounderTokens: amount must be greater than 0");
+  await syncDeploymentSignerNonce();
+  const signer = await getDeploymentSigner();
+  const deployer = await signer.getAddress();
+  const txOverrides = getTxOverrides();
+  const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager, signer);
+  const membershipToken = await ethers.getContractAt("MembershipTokenERC20Votes", addresses.membershipToken, signer);
+
+  const [hadMinter] = await accessManager.hasRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer);
+  if (!hadMinter) {
+    await (await accessManager.grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer, 0, txOverrides)).wait();
+  }
+  try {
+    await (await membershipToken.mint(founderAddress, amount, "Founder bootstrap", txOverrides)).wait();
+  } finally {
+    if (!hadMinter) {
+      await (await accessManager.revokeRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer, txOverrides)).wait();
+    }
+  }
+}
+
+/**
+ * Admin-managed -> Governance-managed handoff: grants the timelock AccessManager ADMIN_ROLE, revokes the
+ * signer's ADMIN_ROLE and renounces its timelock DEFAULT_ADMIN_ROLE. Refuses when the community has no
+ * founder voting power (totalSupply == 0), which would leave nobody able to govern.
+ */
+export async function handoffCommunityToGovernance(addresses: CommunityStackAddresses): Promise<void> {
+  assertStrictStagingMode(networkName());
+  await syncDeploymentSignerNonce();
+  const signer = await getDeploymentSigner();
+  const deployer = await signer.getAddress();
+  const txOverrides = getTxOverrides();
+  const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager, signer);
+  const timelock = await ethers.getContractAt("ShiftTimelockController", addresses.timelock, signer);
+  const membershipToken = await ethers.getContractAt("MembershipTokenERC20Votes", addresses.membershipToken, signer);
+  const adminRole = await accessManager.ADMIN_ROLE();
+  const defaultAdminRole = await timelock.DEFAULT_ADMIN_ROLE();
+
+  if ((await membershipToken.totalSupply()) === 0n) {
+    throw new Error(
+      "Refusing governance handoff: MembershipToken totalSupply is 0, so the founder has no voting power. " +
+        "Mint founder power first (INITIAL_MEMBERSHIP_TOKENS > 0), then run the handoff.",
+    );
+  }
+
+  const [deployerIsAdmin] = await accessManager.hasRole(adminRole, deployer);
+  if (!deployerIsAdmin) {
+    throw new Error("Handoff requires the signer to hold AccessManager ADMIN_ROLE (community already handed off?)");
+  }
+
+  const [timelockAlreadyAdmin] = await accessManager.hasRole(adminRole, addresses.timelock);
+  if (!timelockAlreadyAdmin) {
+    await (await accessManager.grantRole(adminRole, addresses.timelock, 0, txOverrides)).wait();
+  }
+
+  await (await accessManager.revokeRole(adminRole, deployer, txOverrides)).wait();
 
   let deployerHasAdminAfterRevoke = true;
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -1192,13 +1318,25 @@ export async function wireCommunityRoles(
     throw new Error("AccessManager handoff failed: timelock missing admin role");
   }
 
-  await (await timelock.renounceRole(defaultAdminRole, deployer, txOverrides)).wait();
+  if (await timelock.hasRole(defaultAdminRole, deployer)) {
+    await (await timelock.renounceRole(defaultAdminRole, deployer, txOverrides)).wait();
+  }
   if (await timelock.hasRole(defaultAdminRole, deployer)) {
     throw new Error("Timelock handoff failed: deployer still has DEFAULT_ADMIN_ROLE");
   }
 }
 
-export async function verifyCommunityDeployment(communityId: number, addresses: CommunityStackAddresses): Promise<void> {
+/**
+ * Verifies module wiring and the authority lifecycle phase. Both phases are valid:
+ * - admin-managed: the deployer holds AccessManager ADMIN_ROLE and the timelock does not yet.
+ * - governance-managed: the timelock holds ADMIN_ROLE, the deployer holds no admin role, and founder voting power exists.
+ * Any other combination (e.g. both or neither hold admin) is rejected as ambiguous.
+ */
+export async function verifyCommunityDeployment(
+  communityId: number,
+  addresses: CommunityStackAddresses,
+  deployerAddress?: string,
+): Promise<AuthorityMode> {
   assertStrictStagingMode(networkName());
   const accessManager = await ethers.getContractAt("AccessManager", addresses.accessManager);
   const verifierPowerToken = await ethers.getContractAt("VerifierPowerToken1155", addresses.verifierPowerToken);
@@ -1247,4 +1385,27 @@ export async function verifyCommunityDeployment(communityId: number, addresses: 
   if ((await revenueRouter.communityTreasuries()).toLowerCase() === ethers.ZeroAddress) {
     throw new Error("RevenueRouter treasury is not set");
   }
+
+  const deployer = deployerAddress ?? (await ethers.getSigners())[0].address;
+  const adminRole = await accessManager.ADMIN_ROLE();
+  const [deployerIsAdmin] = await accessManager.hasRole(adminRole, deployer);
+  const [timelockIsAdmin] = await accessManager.hasRole(adminRole, addresses.timelock);
+  const membershipToken = await ethers.getContractAt("MembershipTokenERC20Votes", addresses.membershipToken);
+  const totalSupply = await membershipToken.totalSupply();
+
+  if (deployerIsAdmin && timelockIsAdmin) {
+    throw new Error("Ambiguous authority state: both deployer and timelock hold AccessManager ADMIN_ROLE");
+  }
+  if (deployerIsAdmin) {
+    console.log("ℹ️  Authority mode: ADMIN-MANAGED (deployer holds ADMIN_ROLE; governance handoff pending)");
+    return "admin-managed";
+  }
+  if (timelockIsAdmin) {
+    if (totalSupply === 0n) {
+      throw new Error("Governance-managed community has MembershipToken totalSupply 0: nobody can govern it");
+    }
+    console.log("ℹ️  Authority mode: GOVERNANCE-MANAGED (timelock holds ADMIN_ROLE, founder voting power exists)");
+    return "governance-managed";
+  }
+  throw new Error("Invalid authority state: neither the deployer nor the timelock holds AccessManager ADMIN_ROLE");
 }

@@ -89,6 +89,16 @@ async function main() {
     );
   }
 
+  const membershipTokenAddress = deployment.addresses.membershipToken;
+  if (membershipTokenAddress) {
+    const membershipToken = await ethers.getContractAt("MembershipTokenERC20Votes", membershipTokenAddress, signer);
+    if ((await membershipToken.totalSupply()) === 0n) {
+      throw new Error(
+        "Refusing handoff: MembershipToken totalSupply is 0 (no founder voting power). Mint founder tokens first.",
+      );
+    }
+  }
+
   if (!before.timelock.hasAdmin) {
     const tx = await accessManager.grantRole(adminRole, timelockAddress, 0, txOpts());
     await tx.wait();
