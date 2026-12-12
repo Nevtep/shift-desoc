@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildWalletSbtsResponse } from "../../src/profile/sbts";
+import { buildWalletProfileResponse, buildWalletSbtsResponse } from "../../src/profile/sbts";
 
 const W = "0x" + "a".repeat(40);
 const COURSE = "0x" + Buffer.from("solidity-101").toString("hex").padEnd(64, "0");
@@ -58,7 +58,39 @@ describe("buildWalletSbtsResponse", () => {
 
   it("is empty for a wallet with no SBTs", () => {
     expect(buildWalletSbtsResponse(3, W, { sbts: [], credentials: [], positions: [] })).toEqual({
-      communityId: 3, address: W, counts: { WORK: 0, CREDENTIAL: 0, POSITION: 0, ROLE: 0, INVESTMENT: 0 }, items: [],
+      communityId: 3, address: W, counts: { WORK: 0, CREDENTIAL: 0, POSITION: 0, ROLE: 0, INVESTMENT: 0 }, totalPoints: 0, items: [],
     });
+  });
+});
+
+const types = [{ id: `3:${ROLE}`, communityId: 3, roleTypeId: ROLE, points: 25, active: true, updatedAtBlock: 1n, lastEventTxHash: "0xt", updatedAt: d(1) }];
+
+describe("points and cross-community profile", () => {
+  it("carries role-type points on POSITION and ROLE tokens and totals the active ones", () => {
+    const res = buildWalletSbtsResponse(3, W, { sbts: sbts as any, credentials: creds as any, positions: positions as any, positionTypes: types as any });
+    const pos22 = res.items.find((i) => i.kind === "POSITION" && i.tokenId === "22")!;
+    const pos20 = res.items.find((i) => i.kind === "POSITION" && i.tokenId === "20")!;
+    expect(pos22.points).toBe(25);
+    expect(res.items.find((i) => i.kind === "ROLE")!.points).toBe(25);
+    expect(res.items.find((i) => i.kind === "WORK")!.points).toBeNull();
+    // active tokens only: POSITION 22 and ROLE 21; the closed position 20 does not count.
+    expect(pos20.status).toBe("closed");
+    expect(res.totalPoints).toBe(50);
+  });
+
+  it("groups a wallet's SBTs per community with counts and points", () => {
+    const other = { ...sbts[0], id: "9:1", communityId: 9, tokenId: 1 };
+    const profile = buildWalletProfileResponse(W, {
+      sbts: [...sbts, other] as any, credentials: creds as any, positions: positions as any, positionTypes: types as any,
+    });
+    expect(profile.address).toBe(W);
+    expect(profile.communities.map((c) => c.communityId)).toEqual([3, 9]);
+    expect(profile.communities[0]).toMatchObject({ totalPoints: 50, counts: { WORK: 1, CREDENTIAL: 1, POSITION: 1, ROLE: 1, INVESTMENT: 1 } });
+    expect(profile.communities[1]).toMatchObject({ totalPoints: 0, counts: { WORK: 1 } });
+    expect(profile.items.every((i) => typeof i.communityId === "number")).toBe(true);
+  });
+
+  it("is empty for a wallet with nothing indexed", () => {
+    expect(buildWalletProfileResponse(W, { sbts: [], credentials: [], positions: [], positionTypes: [] })).toEqual({ address: W, communities: [], items: [] });
   });
 });

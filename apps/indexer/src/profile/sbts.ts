@@ -1,11 +1,14 @@
 import { hexToString, type Hex } from "viem";
 
-import type { credentials, engagementSbts, positions } from "../../ponder.schema";
+import type { credentials, engagementSbts, positions, positionTypes } from "../../ponder.schema";
 
 const KINDS = ["WORK", "CREDENTIAL", "POSITION", "ROLE", "INVESTMENT"] as const;
 export type SbtKind = (typeof KINDS)[number];
 
 export type WalletSbt = {
+  communityId: number;
+  /** Points only where the indexer knows them (position types); null for WORK/CREDENTIAL/INVESTMENT. */
+  points: number | null;
   kind: SbtKind;
   tokenId: string;
   status: "active" | "revoked" | "closed";
@@ -21,6 +24,9 @@ export type WalletSbt = {
 type SbtRow = typeof engagementSbts.$inferSelect;
 type CredentialRow = typeof credentials.$inferSelect;
 type PositionRow = typeof positions.$inferSelect;
+type PositionTypeRow = typeof positionTypes.$inferSelect;
+
+export type WalletSbtRows = { sbts: SbtRow[]; credentials: CredentialRow[]; positions: PositionRow[]; positionTypes?: PositionTypeRow[] };
 
 /** bytes32 text ids ("community-member"); anything that is not printable text stays null. */
 function textLabel(id: string | null): string | null {
@@ -40,8 +46,10 @@ function textLabel(id: string | null): string | null {
 export function buildWalletSbtsResponse(
   communityId: number,
   address: string,
-  rows: { sbts: SbtRow[]; credentials: CredentialRow[]; positions: PositionRow[] }
+  rows: WalletSbtRows
 ) {
+  const pointsByRole = new Map((rows.positionTypes ?? []).map((p) => [p.roleTypeId.toLowerCase(), p.points]));
+  const pointsFor = (roleTypeId: string | null) => (roleTypeId ? (pointsByRole.get(roleTypeId.toLowerCase()) ?? null) : null);
   const items = new Map<string, WalletSbt>();
   const key = (kind: SbtKind, tokenId: string) => `${kind}:${tokenId}`;
   const upsert = (item: WalletSbt) => {
@@ -50,7 +58,7 @@ export function buildWalletSbtsResponse(
     items.set(k, existing ? { ...existing, ...item, issuedAt: existing.issuedAt, txHash: existing.txHash ?? item.txHash } : item);
   };
   const base = (kind: SbtKind, tokenId: string, issuedAt: Date, txHash: string | null): WalletSbt => ({
-    kind, tokenId, status: "active", label: null, outcome: null, detail: null, linkedTokenId: null, issuedAt, endedAt: null, txHash,
+    communityId, points: null, kind, tokenId, status: "active", label: null, outcome: null, detail: null, linkedTokenId: null, issuedAt, endedAt: null, txHash,
   });
 
   for (const row of rows.sbts) {
@@ -72,6 +80,7 @@ export function buildWalletSbtsResponse(
       ...base("POSITION", String(row.positionTokenId), row.assignedAt, row.assignedTxHash),
       status: closed ? "closed" : "active",
       label: textLabel(row.roleTypeId),
+      points: pointsFor(row.roleTypeId),
       outcome: row.outcome,
       endedAt: closed ? row.closedAt : null,
     });
@@ -79,6 +88,7 @@ export function buildWalletSbtsResponse(
       upsert({
         ...base("ROLE", String(row.roleTokenId), row.closedAt ?? row.assignedAt, row.closedTxHash),
         label: textLabel(row.roleTypeId),
+        points: pointsFor(row.roleTypeId),
         linkedTokenId: String(row.positionTokenId),
       });
     }
@@ -86,5 +96,24 @@ export function buildWalletSbtsResponse(
 
   const list = [...items.values()].sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime());
   const counts = Object.fromEntries(KINDS.map((k) => [k, list.filter((i) => i.kind === k && i.status === "active").length])) as Record<SbtKind, number>;
-  return { communityId, address, counts, items: list };
+  const totalPoints = list.filter((i) => i.status === "active").reduce((sum, i) => sum + (i.points ?? 0), 0);
+  return { communityId, address, counts, totalPoints, items: list };
+}
+
+/** All of a wallet's SBTs across communities: one summary per community plus the flat typed list. */
+export function buildWalletProfileResponse(address: string, rows: WalletSbtRows) {
+  const ids = [...new Set([...rows.sbts.map((r) => r.communityId), ...rows.credentials.map((r) => r.communityId), ...rows.positions.map((r) => r.communityId)])].sort((a, b) => a - b);
+  const perCommunity = ids.map((id) =>
+    buildWalletSbtsResponse(id, address, {
+      sbts: rows.sbts.filter((r) => r.communityId === id),
+      credentials: rows.credentials.filter((r) => r.communityId === id),
+      positions: rows.positions.filter((r) => r.communityId === id),
+      positionTypes: (rows.positionTypes ?? []).filter((r) => r.communityId === id),
+    })
+  );
+  return {
+    address,
+    communities: perCommunity.map(({ communityId, counts, totalPoints }) => ({ communityId, counts, totalPoints })),
+    items: perCommunity.flatMap((c) => c.items),
+  };
 }

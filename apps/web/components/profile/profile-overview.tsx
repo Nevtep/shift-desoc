@@ -18,6 +18,7 @@ import {
   type RequestsQueryResult
 } from "../../lib/graphql/queries";
 import { getI18n } from "../../lib/i18n";
+import { WalletSbtSummary } from "./wallet-sbt-summary";
 
 type ProfileOverviewProps = {
   allowlistProfileId: string;
@@ -194,6 +195,8 @@ export function ProfileOverview({
           </div>
         )}
       </section>
+
+      {isConnected && address ? <WalletSbtSummary address={address} /> : null}
 
       <section className="space-y-4">
         <h2 className="text-xl font-semibold text-primary">{t.communitiesTitle}</h2>

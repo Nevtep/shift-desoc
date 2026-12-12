@@ -2,6 +2,8 @@ export const SBT_KIND_ORDER = ["WORK", "ROLE", "CREDENTIAL", "POSITION", "INVEST
 export type SbtKind = (typeof SBT_KIND_ORDER)[number];
 
 export type WalletSbtDto = {
+  communityId?: number;
+  points?: number | null;
   kind: SbtKind;
   tokenId: string;
   status: "active" | "revoked" | "closed";
@@ -35,3 +37,9 @@ export function describeSbtStatus(sbt: WalletSbtDto): string {
 export function groupSbtsByKind(items: WalletSbtDto[]): Array<{ kind: SbtKind; items: WalletSbtDto[] }> {
   return SBT_KIND_ORDER.map((kind) => ({ kind, items: items.filter((i) => i.kind === kind) })).filter((g) => g.items.length > 0);
 }
+
+export type WalletProfileDto = {
+  address: string;
+  communities: Array<{ communityId: number; counts: Record<SbtKind, number>; totalPoints: number }>;
+  items: WalletSbtDto[];
+};
