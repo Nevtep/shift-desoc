@@ -13,7 +13,9 @@ function validConfig() {
     treasuryVault: "0x1111111111111111111111111111111111111111",
     treasuryStableToken: "0x2222222222222222222222222222222222222222",
     supportedTokensCsv: "0x2222222222222222222222222222222222222222",
-    authorityMode: "governance_managed" as const
+    authorityMode: "governance_managed" as const,
+    founderWalletsCsv: "0x3333333333333333333333333333333333333333",
+    initialTokenAmount: "100"
   };
 }
 
@@ -68,6 +70,7 @@ describe("useDeployWizard execution flow", () => {
               vaSbtManagerRegistry: true
             },
             marketplaceActive: true,
+            membershipTokenSupply: 10n ** 18n,
             revenueTreasurySet: true,
             authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
           })
@@ -174,6 +177,7 @@ describe("useDeployWizard execution flow", () => {
                 vaSbtManagerRegistry: verificationCallCount > 1
               },
               marketplaceActive: verificationCallCount > 1,
+              membershipTokenSupply: 10n ** 18n,
               revenueTreasurySet: verificationCallCount > 1,
               authority: { deployer: false, timelock: verificationCallCount > 1, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
             };
@@ -280,6 +284,7 @@ describe("useDeployWizard execution flow", () => {
               vaSbtManagerRegistry: true
             },
             marketplaceActive: true,
+            membershipTokenSupply: 10n ** 18n,
             revenueTreasurySet: true,
             authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
           })
@@ -365,6 +370,7 @@ describe("useDeployWizard execution flow", () => {
               vaSbtManagerRegistry: true
             },
             marketplaceActive: true,
+            membershipTokenSupply: 10n ** 18n,
             revenueTreasurySet: true,
             authority: { deployer: true, timelock: false, bootstrapCoordinator: false }
           })
@@ -420,6 +426,7 @@ describe("useDeployWizard execution flow", () => {
           vaSbtManagerRegistry: true
         },
         marketplaceActive: true,
+        membershipTokenSupply: 10n ** 18n,
         revenueTreasurySet: true,
         authority: holders
       };

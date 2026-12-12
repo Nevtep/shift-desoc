@@ -12,6 +12,10 @@ export type CommunityDeploymentConfig = {
   supportedTokensCsv: string;
   /** Post-deploy authority outcome. Empty until the admin chooses; required to start. */
   authorityMode: AuthorityMode | "";
+  /** SHI-231: founder wallets (0x addresses) that receive `initialTokenAmount` governance tokens at bootstrap. */
+  founderWalletsCsv?: string;
+  /** SHI-231: whole-token amount minted to the deployer and to every founder. Required for governance-managed. */
+  initialTokenAmount?: string;
   /** Optional (SHI-203): `0xaddr[:amount]` entries that receive membership tokens (auto-delegated) at bootstrap. */
   initialMembersCsv?: string;
   /** Optional (SHI-203): comma-separated addresses seeded as the initial verifier roster (weight 1 each). */

@@ -6,7 +6,7 @@ import communityRegistryArtifact from "../../abis/CommunityRegistry.json" assert
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
-import { ACCESS_MANAGED_AUTHORITY_ABI, SHIFT_TIMELOCK_ABI } from "./compiled-abis";
+import { ACCESS_MANAGED_AUTHORITY_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI } from "./compiled-abis";
 import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
 
 const communityRegistryAbi = communityRegistryArtifact.abi as Abi;
@@ -363,9 +363,25 @@ export async function readVerificationSnapshot(
     authority = await readAuthorityAdminHolders(publicClient, accessManager, { ...authorityProbe, timelock, governor });
   }
 
+  // SHI-231: governance power must exist before the handoff; read it when the run-scoped token is known.
+  let membershipTokenSupply: bigint | undefined;
+  if (deploymentAddresses?.membershipToken) {
+    try {
+      const supply = await publicClient.readContract({
+        address: deploymentAddresses.membershipToken,
+        abi: MEMBERSHIP_TOKEN_ABI,
+        functionName: "totalSupply"
+      });
+      if (typeof supply === "bigint") membershipTokenSupply = supply;
+    } catch {
+      membershipTokenSupply = undefined;
+    }
+  }
+
   return {
     communityId,
     ...(authority ? { authority } : {}),
+    ...(membershipTokenSupply !== undefined ? { membershipTokenSupply } : {}),
     modules: {
       valuableActionRegistryMatches:
         valuableActionRegistry.toLowerCase() !== "0x0000000000000000000000000000000000000000"
