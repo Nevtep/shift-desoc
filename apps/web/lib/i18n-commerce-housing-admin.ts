@@ -1,0 +1,56 @@
+import { getClientLocale, type AppLocale } from "./i18n";
+
+const a = {
+  es: {
+    title: "Administración de co-housing",
+    createUnit: "Crear unidad",
+    unitOwner: "Anfitrión (address)",
+    metadataURI: "URI de metadatos",
+    basePrice: "Precio por noche (unidades base)",
+    capacity: "Capacidad (huéspedes)",
+    cancellationBps: "Política de cancelación (bps, 0 = por defecto)",
+    submit: "Enviar",
+    submitGov: "Preparar propuesta",
+    units: "Unidades",
+    noUnits: "No hay unidades.",
+    createOffer: "Publicar oferta de reserva",
+    offerHint: "Publica la oferta HOUSING en el marketplace; el anfitrión de la unidad debe firmarla.",
+    reservations: "Reservas",
+    noReservations: "No hay reservas.",
+    summary: "Resumen",
+    activeUnits: "Unidades activas",
+    totalStaked: "Respaldo total",
+    submitted: "Transacción enviada",
+    failed: "La transacción falló",
+    walletDisconnected: "Conectá tu wallet.",
+    notDeployed: "El co-housing no está desplegado en esta comunidad.",
+  },
+  en: {
+    title: "Co-housing admin",
+    createUnit: "Create unit",
+    unitOwner: "Host (address)",
+    metadataURI: "Metadata URI",
+    basePrice: "Price per night (base units)",
+    capacity: "Capacity (guests)",
+    cancellationBps: "Cancellation policy (bps, 0 = default)",
+    submit: "Submit",
+    submitGov: "Prepare proposal",
+    units: "Units",
+    noUnits: "No units.",
+    createOffer: "Publish booking offer",
+    offerHint: "Publishes the HOUSING offer in the marketplace; the unit host must sign it.",
+    reservations: "Reservations",
+    noReservations: "No reservations.",
+    summary: "Summary",
+    activeUnits: "Active units",
+    totalStaked: "Total staked",
+    submitted: "Transaction submitted",
+    failed: "Transaction failed",
+    walletDisconnected: "Connect your wallet.",
+    notDeployed: "Co-housing is not deployed for this community.",
+  },
+} as const;
+
+export function getHousingAdminI18n(locale: AppLocale = getClientLocale()) {
+  return a[locale];
+}
