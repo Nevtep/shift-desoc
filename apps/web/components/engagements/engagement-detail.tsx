@@ -1,5 +1,6 @@
 "use client";
 
+import { EngagementJuryContainer } from "../fraud/engagement-jury.container";
 import Link from "next/link";
 import type { Route } from "next";
 import { formatDistanceToNow } from "date-fns";
@@ -214,6 +215,8 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
           <p className="text-sm text-muted-foreground">Juror assignments will appear once selection occurs.</p>
         )}
       </section>
+
+      <EngagementJuryContainer communityId={engagement.communityId} engagementId={engagement.engagementId} />
     </div>
   );
 }

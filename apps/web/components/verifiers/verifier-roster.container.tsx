@@ -1,5 +1,6 @@
 "use client";
 
+import { CommunityFraudReports } from "../fraud/community-fraud-reports";
 import { VerifierAdminPanel } from "./verifier-admin-panel";
 import { VerifierRoster } from "./verifier-roster";
 import { useRequiredVerifiers, useVerifierRoster } from "../../hooks/useVerifiers";
@@ -15,6 +16,7 @@ export function VerifierRosterContainer({ communityId }: { communityId: number }
   return (
     <div className="space-y-8">
       <VerifierRoster communityId={communityId} requiredVerifiers={required} />
+      <CommunityFraudReports communityId={communityId} />
       {roster.data ? (
         <VerifierAdminPanel
           roster={roster.data.items}

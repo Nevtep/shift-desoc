@@ -14,6 +14,8 @@ import {
   emitterMappingActive,
   emitterMappingWindows,
   jurorAssignments,
+  jurorSelections,
+  fraudReports,
   proposalVotes,
   proposals,
   requests,
@@ -36,6 +38,8 @@ import {
   fetchChainHeadBlock,
   fetchIndexedBlock,
 } from "./engagements/readiness";
+import { serialize } from "./economy/api-utils";
+import { buildFraudReportsResponse, projectFraudReport, projectJurorSelection } from "./verifiers/fraud";
 import {
   projectVerifierGranted,
   projectVerifierPowerAdjusted,
@@ -471,6 +475,38 @@ ponder.get("/communities/:communityId/verifiers/readiness", async (c) => {
 
   const latestActivityAt = activity[0]?.occurredAt instanceof Date ? activity[0].occurredAt : null;
   return c.json(deriveEngagementReadiness({ indexedBlock, chainHeadBlock, latestActivityAt }));
+});
+
+ponder.get("/communities/:communityId/fraud-reports", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) return c.json({ error: "invalid community id" }, 400);
+  const engagementParam = c.req.query("engagementId");
+  const engagementId = engagementParam === undefined ? null : Number(engagementParam);
+  if (engagementId !== null && (!Number.isInteger(engagementId) || engagementId < 0)) return c.json({ error: "invalid engagement id" }, 400);
+  const conditions = [eq(fraudReports.communityId, communityId)];
+  if (engagementId !== null) conditions.push(eq(fraudReports.engagementId, engagementId));
+  const [reports, roster] = await Promise.all([
+    c.db.select().from(fraudReports).where(and(...conditions)),
+    c.db.select().from(verifiers).where(eq(verifiers.communityId, communityId)),
+  ]);
+  return c.json(serialize(buildFraudReportsResponse(communityId, reports, roster)));
+});
+
+ponder.get("/communities/:communityId/engagements/:engagementId/jury", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  const engagementId = Number(c.req.param("engagementId"));
+  if (!Number.isInteger(communityId) || communityId <= 0 || !Number.isInteger(engagementId) || engagementId < 0) {
+    return c.json({ error: "invalid identifiers" }, 400);
+  }
+  const [selection, jurors] = await Promise.all([
+    c.db.select().from(jurorSelections).where(eq(jurorSelections.id, `${communityId}:${engagementId}`)).limit(1),
+    c.db
+      .select()
+      .from(jurorAssignments)
+      .where(and(eq(jurorAssignments.communityId, communityId), eq(jurorAssignments.engagementId, engagementId)))
+      .orderBy(desc(jurorAssignments.weight)),
+  ]);
+  return c.json(serialize({ communityId, engagementId, selection: selection[0] ?? null, jurors }));
 });
 
 ponder.get("/communities/:communityId/verifiers/:address", async (c) => {
@@ -1176,6 +1212,11 @@ ponder.on("Engagements:EngagementSubmitted", async ({ event, context }) => {
   });
 });
 
+const verifierMeta = (event: any) => {
+  const meta = getEventMeta(event);
+  return { txHash: meta.txHash, logIndex: meta.logIndex, blockNumber: meta.blockNumber, occurredAt: meta.timestamp };
+};
+
 ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "VerifierManager");
   if (!resolved) return;
@@ -1203,12 +1244,29 @@ ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
       })
       .onConflictDoUpdate({ weight: powers[i], decision: null, decidedAt: null });
   }
+
+  await projectJurorSelection(context.db, {
+    communityId: resolved.communityId,
+    engagementId,
+    jurors,
+    powers,
+    seed: BigInt(event.args.seed),
+    weighted: Boolean(event.args.weighted),
+    ...verifierMeta(event),
+  });
 });
 
-const verifierMeta = (event: any) => {
-  const meta = getEventMeta(event);
-  return { txHash: meta.txHash, logIndex: meta.logIndex, blockNumber: meta.blockNumber, occurredAt: meta.timestamp };
-};
+ponder.on("VerifierManager:FraudReported", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierManager");
+  if (!resolved) return;
+  await projectFraudReport(context.db, {
+    communityId: resolved.communityId,
+    engagementId: Number(event.args.engagementId),
+    offenders: [...(event.args.offenders as readonly string[])],
+    evidenceCid: String(event.args.evidenceCID),
+    ...verifierMeta(event),
+  });
+});
 
 ponder.on("VerifierPowerToken1155:VerifierGranted", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "VerifierPowerToken1155");
