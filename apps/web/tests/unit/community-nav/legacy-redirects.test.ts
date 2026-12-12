@@ -11,7 +11,7 @@ describe("legacy route redirects", () => {
     expect(byDestination["/requests"]).toBe("/communities/:communityId/coordination/requests");
     expect(byDestination["/drafts"]).toBe("/communities/:communityId/coordination/drafts");
     expect(byDestination["/governance/proposals"]).toBe("/communities/:communityId/governance/proposals");
-    for (const r of redirects.filter((r) => r.has)) expect(r.has[0]).toMatchObject({ type: "query", key: "communityId" });
+    for (const r of redirects.filter((r) => r.has)) expect(r.has![0]).toMatchObject({ type: "query", key: "communityId" });
   });
 
   it("forwards global marketplace and housing with communityId to the scoped commerce page", async () => {
