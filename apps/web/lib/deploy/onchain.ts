@@ -6,8 +6,8 @@ import communityRegistryArtifact from "../../abis/CommunityRegistry.json" assert
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
-import { ACCESS_MANAGED_AUTHORITY_ABI } from "./compiled-abis";
-import type { AuthorityAdminHolders, DeploymentRunAddresses, VerificationSnapshot } from "./types";
+import { ACCESS_MANAGED_AUTHORITY_ABI, SHIFT_TIMELOCK_ABI } from "./compiled-abis";
+import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
 
 const communityRegistryAbi = communityRegistryArtifact.abi as Abi;
 const accessManagerAbi = accessManagerArtifact.abi as Abi;
@@ -37,9 +37,43 @@ export type AuthorityProbeTargets = {
   deployer: `0x${string}`;
   timelock: `0x${string}`;
   bootstrapCoordinator?: `0x${string}`;
+  /** Community Governor: probed for the TimelockController PROPOSER/EXECUTOR/CANCELLER roles (SHI-179). */
+  governor?: `0x${string}`;
 };
 
 /** Canonical ADMIN_ROLE holder probe shared by wizard verification (mirrors verify-handoff-admin-role.ts). */
+async function readTimelockRoleHolders(
+  publicClient: PublicClient,
+  timelock: `0x${string}`,
+  governor: `0x${string}`,
+  deployer: `0x${string}`
+): Promise<TimelockRoleHolders> {
+  const roleId = async (name: "PROPOSER_ROLE" | "EXECUTOR_ROLE" | "CANCELLER_ROLE" | "DEFAULT_ADMIN_ROLE") =>
+    (await publicClient.readContract({ address: timelock, abi: SHIFT_TIMELOCK_ABI, functionName: name })) as `0x${string}`;
+  const holds = async (role: `0x${string}`, account: `0x${string}`) =>
+    Boolean(
+      await publicClient.readContract({
+        address: timelock,
+        abi: SHIFT_TIMELOCK_ABI,
+        functionName: "hasRole",
+        args: [role, account]
+      })
+    );
+  const [proposer, executor, canceller, admin] = await Promise.all([
+    roleId("PROPOSER_ROLE"),
+    roleId("EXECUTOR_ROLE"),
+    roleId("CANCELLER_ROLE"),
+    roleId("DEFAULT_ADMIN_ROLE")
+  ]);
+  const [governorProposer, governorExecutor, governorCanceller, deployerTimelockAdmin] = await Promise.all([
+    holds(proposer, governor),
+    holds(executor, governor),
+    holds(canceller, governor),
+    holds(admin, deployer)
+  ]);
+  return { governorProposer, governorExecutor, governorCanceller, deployerTimelockAdmin };
+}
+
 export async function readAuthorityAdminHolders(
   publicClient: PublicClient,
   accessManager: `0x${string}`,
@@ -59,7 +93,17 @@ export async function readAuthorityAdminHolders(
     hasAdmin(targets.timelock),
     targets.bootstrapCoordinator ? hasAdmin(targets.bootstrapCoordinator) : Promise.resolve(undefined)
   ]);
-  return { deployer, timelock, ...(bootstrapCoordinator === undefined ? {} : { bootstrapCoordinator }) };
+  const timelockRoles = targets.governor
+    ? await readTimelockRoleHolders(publicClient, targets.timelock, targets.governor, targets.deployer).catch(
+        () => undefined
+      )
+    : undefined;
+  return {
+    deployer,
+    timelock,
+    ...(bootstrapCoordinator === undefined ? {} : { bootstrapCoordinator }),
+    ...(timelockRoles ? { timelockRoles } : {})
+  };
 }
 
 export async function readVerificationSnapshot(
@@ -315,7 +359,8 @@ export async function readVerificationSnapshot(
     if (!timelock) {
       throw new Error("Missing timelock address (run-scoped) for authority-mode verification.");
     }
-    authority = await readAuthorityAdminHolders(publicClient, accessManager, { ...authorityProbe, timelock });
+    const governor = authorityProbe.governor ?? deploymentAddresses?.governor;
+    authority = await readAuthorityAdminHolders(publicClient, accessManager, { ...authorityProbe, timelock, governor });
   }
 
   return {

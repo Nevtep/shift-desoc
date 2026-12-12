@@ -167,6 +167,38 @@ export const valuableActions = schema.table("valuable_actions", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+export const verifiers = schema.table("verifiers", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  verifier: t.text().notNull(),
+  // Net VPT balance derived from VerifierGranted/VerifierRevoked (the token roster is canonical, SHI-135).
+  power: t.bigint().notNull(),
+  isBanned: t.boolean().notNull(),
+  banReasonCid: t.text(),
+  lastEventName: t.text().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  lastEventBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const verifierEvents = schema.table("verifier_events", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  // Null for community-wide events (SET_UPDATED).
+  verifier: t.text(),
+  kind: t.text().notNull(),
+  amount: t.bigint(),
+  oldPower: t.bigint(),
+  newPower: t.bigint(),
+  verifierCount: t.bigint(),
+  totalPower: t.bigint(),
+  reasonCid: t.text(),
+  txHash: t.text().notNull(),
+  logIndex: t.integer().notNull(),
+  blockNumber: t.bigint().notNull(),
+  occurredAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const cohorts = schema.table("cohorts", (t) => ({
   id: t.text().primaryKey(),
   communityId: t.integer().notNull(),
@@ -197,6 +229,33 @@ export const cohortInvestments = schema.table("cohort_investments", (t) => ({
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
   issuedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** One row per RevenueRouter allocation/distribution event. */
+export const revenueEvents = schema.table("revenue_events", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(),
+  token: t.text().notNull(),
+  amount: t.bigint().notNull(),
+  extra: t.bigint(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const revenueTokens = schema.table("revenue_tokens", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  token: t.text().notNull(),
+  supported: t.boolean().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const revenueConfig = schema.table("revenue_config", (t) => ({
+  communityId: t.integer().primaryKey(),
+  treasury: t.text(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
 export const jurorAssignments = schema.table("juror_assignments", (t) => ({
@@ -245,6 +304,47 @@ export const unmappedEmitterAlerts = schema.table("unmapped_emitter_alerts", (t)
   observedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** Community membership (SHI-211): one row per (community, wallet) for the community-member course. */
+export const communityMembers = schema.table("community_members", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  account: t.text().notNull(),
+  status: t.text().notNull(), // requested | member | revoked
+  appId: t.bigint(),
+  tokenId: t.bigint(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** MembershipInvites invitations (SHI-211): one row per (community, invitee), latest invitation wins. */
+export const membershipInvites = schema.table("membership_invites", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  invitee: t.text().notNull(),
+  inviter: t.text().notNull(),
+  status: t.text().notNull(), // open | accepted | cancelled
+  expiresAt: t.bigint().notNull(),
+  tokenId: t.bigint(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Role assignments (SHI-212): AccessManager roles and CommunityRegistry community roles per community. */
+export const communityRoles = schema.table("community_roles", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  source: t.text().notNull(), // access | community
+  roleKey: t.text().notNull(),
+  account: t.text().notNull(),
+  active: t.boolean().notNull(),
+  delay: t.integer().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const schemaTables = {
   communities,
   requests,
@@ -258,7 +358,15 @@ export const schemaTables = {
   valuableActions,
   cohorts,
   cohortInvestments,
+  revenueEvents,
+  revenueTokens,
+  revenueConfig,
+  communityMembers,
+  communityRoles,
+  membershipInvites,
   jurorAssignments,
+  verifiers,
+  verifierEvents,
   emitterMappingWindows,
   emitterMappingActive,
   unmappedEmitterAlerts,

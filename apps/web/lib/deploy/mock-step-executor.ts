@@ -106,5 +106,15 @@ export async function mockReadVerificationSnapshot(
 export function mockAuthorityHolders(mode: AuthorityMode): AuthorityAdminHolders {
   return mode === "admin_managed"
     ? { deployer: true, timelock: false, bootstrapCoordinator: false }
-    : { deployer: false, timelock: true, bootstrapCoordinator: false };
+    : {
+        deployer: false,
+        timelock: true,
+        bootstrapCoordinator: false,
+        timelockRoles: {
+          governorProposer: true,
+          governorExecutor: true,
+          governorCanceller: true,
+          deployerTimelockAdmin: false
+        }
+      };
 }

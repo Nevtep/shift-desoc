@@ -12,7 +12,12 @@ export type PlannedTransactionId =
   | "bootstrapCommunity"
   | "bootstrapAccessAndRuntime"
   | "bootstrapMembership"
+  | "bootstrapInitialization"
   | "setExtensionModule"
+  | "grantTimelockProposer"
+  | "grantTimelockExecutor"
+  | "grantTimelockCanceller"
+  | "renounceTimelockAdmin"
   | "grantTimelockAdmin"
   | "revokeCoordinatorAdmin"
   | "revokeDeployerAdmin";
@@ -26,7 +31,12 @@ export type PlannedTransaction = {
 const PLAN_BOOTSTRAP_COMMUNITY: PlannedTransaction = { id: "bootstrapCommunity", contract: "CommunityRegistry", functionName: "bootstrapCommunity" };
 const PLAN_BOOTSTRAP_ACCESS: PlannedTransaction = { id: "bootstrapAccessAndRuntime", contract: "BootstrapCoordinator", functionName: "bootstrapAccessAndRuntime" };
 const PLAN_BOOTSTRAP_MEMBERSHIP: PlannedTransaction = { id: "bootstrapMembership", contract: "BootstrapCoordinator", functionName: "bootstrapMembership" };
+const PLAN_BOOTSTRAP_INITIALIZATION: PlannedTransaction = { id: "bootstrapInitialization", contract: "BootstrapCoordinator", functionName: "bootstrapInitialization" };
 const PLAN_EXTENSION_MODULE: PlannedTransaction = { id: "setExtensionModule", contract: "CommunityRegistry", functionName: "setExtensionModule" };
+const PLAN_TIMELOCK_PROPOSER: PlannedTransaction = { id: "grantTimelockProposer", contract: "TimelockController", functionName: "grantRole" };
+const PLAN_TIMELOCK_EXECUTOR: PlannedTransaction = { id: "grantTimelockExecutor", contract: "TimelockController", functionName: "grantRole" };
+const PLAN_TIMELOCK_CANCELLER: PlannedTransaction = { id: "grantTimelockCanceller", contract: "TimelockController", functionName: "grantRole" };
+const PLAN_TIMELOCK_RENOUNCE: PlannedTransaction = { id: "renounceTimelockAdmin", contract: "TimelockController", functionName: "renounceRole" };
 const PLAN_GRANT_TIMELOCK: PlannedTransaction = { id: "grantTimelockAdmin", contract: "AccessManager", functionName: "grantRole" };
 const PLAN_REVOKE_COORDINATOR: PlannedTransaction = { id: "revokeCoordinatorAdmin", contract: "AccessManager", functionName: "revokeRole" };
 const PLAN_REVOKE_DEPLOYER: PlannedTransaction = { id: "revokeDeployerAdmin", contract: "AccessManager", functionName: "revokeRole" };
@@ -35,12 +45,33 @@ const PLAN_REVOKE_DEPLOYER: PlannedTransaction = { id: "revokeDeployerAdmin", co
  * Transactions a fresh run of steps 3 and 4 sends, in order. Known before the first signature, so the
  * UI can show a fixed total instead of discovering transactions while the executor runs.
  */
-export function getPlannedTransactions(key: StepKey, authorityMode?: AuthorityMode | ""): PlannedTransaction[] {
-  if (key === "CONFIGURE_ACCESS_PERMISSIONS") return [PLAN_BOOTSTRAP_COMMUNITY, PLAN_BOOTSTRAP_ACCESS, PLAN_BOOTSTRAP_MEMBERSHIP, PLAN_EXTENSION_MODULE];
+export function getPlannedTransactions(
+  key: StepKey,
+  authorityMode?: AuthorityMode | "",
+  options?: { initialization?: boolean }
+): PlannedTransaction[] {
+  if (key === "CONFIGURE_ACCESS_PERMISSIONS") {
+    // The initialization transaction (SHI-203) is planned only when the admin filled the initialization form.
+    return [
+      PLAN_BOOTSTRAP_COMMUNITY,
+      PLAN_BOOTSTRAP_ACCESS,
+      PLAN_BOOTSTRAP_MEMBERSHIP,
+      ...(options?.initialization ? [PLAN_BOOTSTRAP_INITIALIZATION] : []),
+      PLAN_EXTENSION_MODULE
+    ];
+  }
   if (key === "FINALIZE_AUTHORITY_MODE") {
     return authorityMode === "admin_managed"
       ? [PLAN_REVOKE_COORDINATOR]
-      : [PLAN_GRANT_TIMELOCK, PLAN_REVOKE_COORDINATOR, PLAN_REVOKE_DEPLOYER];
+      : [
+          PLAN_TIMELOCK_PROPOSER,
+          PLAN_TIMELOCK_EXECUTOR,
+          PLAN_TIMELOCK_CANCELLER,
+          PLAN_TIMELOCK_RENOUNCE,
+          PLAN_GRANT_TIMELOCK,
+          PLAN_REVOKE_COORDINATOR,
+          PLAN_REVOKE_DEPLOYER
+        ];
   }
   return [];
 }

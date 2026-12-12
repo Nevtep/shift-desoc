@@ -78,18 +78,20 @@ Para prevenir plutocracia, la gobernanza puede establecer:
 
 CommunityToken es un stablecoin respaldado por USDC con transparencia completa.
 
-```solidity
-// Acuñación: Depositar USDC, obtener CommunityToken
-function mint(uint256 usdcAmount) external {
-    USDC.transferFrom(msg.sender, address(this), usdcAmount);
-    _mint(msg.sender, usdcAmount);
-}
+Un CommunityToken respaldado (creado con una dirección USDC) se acuña y redime 1:1 contra USDC. Un token desplegado sin activo de respaldo es `Unbacked`: `mint` y `redeem` revierten y los tokens los emite la autoridad con `mintTo`.
 
-// Redención: Quemar CommunityToken, obtener USDC
-function redeem(uint256 tokenAmount) external {
-    _burn(msg.sender, tokenAmount);
-    USDC.transfer(msg.sender, tokenAmount);
-}
+```solidity
+// Acuñación: depositar USDC, obtener CommunityToken (solo respaldado, sin pausa, respeta maxSupply)
+function mint(uint256 usdcAmount) external returns (uint256 tokensAmount);
+//  - tokensAmount == USDC realmente recibido (seguro con tokens con comisión); revierte sobre maxSupply
+
+// Redención: quemar CommunityToken, obtener USDC menos la comisión de redención
+function redeem(uint256 tokenAmount) external returns (uint256 usdcAmount);
+//  - comisión = tokenAmount * redemptionFeeBps / 10000, leída de ParamController; va a la tesorería
+//  - revierte si las reservas son menores que tokenAmount
+
+// Emisión con autoridad: restringida; en modo SingleAsset quien llama deposita el USDC equivalente
+function mintTo(address to, uint256 amount) external;
 ```
 
 ### Casos de Uso

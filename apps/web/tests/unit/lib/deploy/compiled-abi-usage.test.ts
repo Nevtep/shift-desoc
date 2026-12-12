@@ -215,6 +215,8 @@ describe("every function the executor calls exists in the compiled ABI", () => {
  */
 const EXPECTED_SIGNATURES: Record<string, string> = {
   "ACCESS_MANAGED_AUTHORITY_ABI.authority": "authority()",
+  "BOOTSTRAP_COORDINATOR_ABI.bootstrapInitialization":
+    "bootstrapInitialization(address,(uint256,address,address[],uint256[],string,address,address[],uint256[],string,address,(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64)[]))",
   "BOOTSTRAP_COORDINATOR_ABI.bootstrapMembership": "bootstrapMembership(address,(address,address,address,uint64))",
   "COMMUNITY_REGISTRY_ABI.setExtensionModule": "setExtensionModule(uint256,bytes32,address)",
   "BOOTSTRAP_COORDINATOR_ABI.bootstrapAccessAndRuntime": "bootstrapAccessAndRuntime(address,(address,bytes4[],uint64)[],(uint64,address,uint32)[],(uint256,address,address,address,address,address,address,address,address,address,address,address[],uint16,string))",
@@ -222,6 +224,10 @@ const EXPECTED_SIGNATURES: Record<string, string> = {
   "COMMUNITY_REGISTRY_ABI.getCommunityModules": "getCommunityModules(uint256)",
   "COMMUNITY_REGISTRY_ABI.nextCommunityId": "nextCommunityId()",
   "PARAM_CONTROLLER_ABI.getRevenuePolicy": "getRevenuePolicy(uint256)",
+  "SHIFT_TIMELOCK_ABI.DEFAULT_ADMIN_ROLE": "DEFAULT_ADMIN_ROLE()",
+  "SHIFT_TIMELOCK_ABI.grantRole": "grantRole(bytes32,address)",
+  "SHIFT_TIMELOCK_ABI.hasRole": "hasRole(bytes32,address)",
+  "SHIFT_TIMELOCK_ABI.renounceRole": "renounceRole(bytes32,address)",
   "SHIFT_ACCESS_MANAGER_ABI.ADMIN_ROLE": "ADMIN_ROLE()",
   "SHIFT_ACCESS_MANAGER_ABI.grantRole": "grantRole(uint64,address,uint32)",
   "SHIFT_ACCESS_MANAGER_ABI.hasRole": "hasRole(uint64,address)",

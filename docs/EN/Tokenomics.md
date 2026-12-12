@@ -87,23 +87,20 @@ CommunityToken is a 1:1 USDC-backed programmable currency for transparent commun
 
 ### Mint/Redeem Mechanism
 
-```solidity
-// Mint: Deposit USDC, receive CommunityToken
-function mint(uint256 usdcAmount) external returns (uint256 tokensIssued) {
-    USDC.transferFrom(msg.sender, address(this), usdcAmount);
-    _mint(msg.sender, usdcAmount);
-    return usdcAmount;
-}
+Backed CommunityTokens (created with a USDC address) mint and redeem 1:1 against USDC. A token deployed without a backing asset is `Unbacked`: `mint` and `redeem` revert and tokens are issued by authority through `mintTo`.
 
-// Redeem: Burn CommunityToken, receive USDC (minus optional fee)
-function redeem(uint256 tokenAmount) external returns (uint256 usdcRedeemed) {
-    uint256 fee = tokenAmount * redemptionFeeBps / 10000;
-    uint256 usdcAmount = tokenAmount - fee;
-    _burn(msg.sender, tokenAmount);
-    USDC.transfer(msg.sender, usdcAmount);
-    if (fee > 0) USDC.transfer(treasury, fee);
-    return usdcAmount;
-}
+```solidity
+// Mint: deposit USDC, receive CommunityToken (backed tokens only, not paused, max supply enforced)
+function mint(uint256 usdcAmount) external returns (uint256 tokensAmount);
+//  - tokensAmount == USDC actually received (fee-on-transfer safe); reverts above maxSupply
+
+// Redeem: burn CommunityToken, receive USDC minus the redemption fee
+function redeem(uint256 tokenAmount) external returns (uint256 usdcAmount);
+//  - fee = tokenAmount * redemptionFeeBps / 10000, read from ParamController; fee goes to treasury
+//  - reverts when reserves are below tokenAmount
+
+// Authority issuance: restricted; in SingleAsset mode the caller deposits the matching USDC
+function mintTo(address to, uint256 amount) external;
 ```
 
 ### Use Cases
