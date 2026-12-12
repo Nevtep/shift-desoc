@@ -397,6 +397,8 @@ For communities operating shared housing or co-living spaces, the HousingManager
 
 **The Booking Process**: Guests browse available units and request quotes for their desired dates. When they book, payment is escrowed according to the module's rules. This protects both parties: guests know their funds are secure until their stay, and hosts know payment will be released upon successful completion.
 
+**Cancellation**: Before check-in a guest can cancel; the refund follows the community policy in ParamController (full refund before the cutoff, a configured percentage after it) and the host keeps the remainder. Settlement stays host-only.
+
 **Check-in and Stay**: Guests check in at the start of their reservation, beginning their stay period. The system tracks the reservation status throughout.
 
 **Settlement and Disputes**: Upon checkout, the standard path is automatic settlement—the host receives their share of the payment (minus any platform fees), routed through the RevenueRouter. If issues arose during the stay, the guest can open a dispute through CommerceDisputes before checkout. As with marketplace transactions, dispute outcomes are binary: either the guest receives a refund, or the host receives payment.

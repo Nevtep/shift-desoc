@@ -28,6 +28,14 @@ import {Errors} from "../libs/Errors.sol";
  * - Staking: Investors lock USDC to back units (tracked separately from UnitToken)
  * - Discounts: Community members (ValuableActionSBT holders) get lower rates
  */
+interface IHousingParams {
+    function getUint256(uint256 communityId, bytes32 key) external view returns (uint256);
+}
+
+interface IHousingMarketplace {
+    function cancelFromProduct(uint256 resourceId, uint256 refundBps) external returns (uint256 refundAmount);
+}
+
 contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, ReentrancyGuard {
     uint256 public immutable communityId;
 
@@ -97,6 +105,17 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
 
     // Stablecoin for investor staking
     address public stablecoin;
+
+    // Community policy source (ParamController); unset = built-in default tiers
+    IHousingParams public paramController;
+
+    // Marketplace that created each reservation (recorded in consume)
+    mapping(uint256 => address) public reservationMarketplace;
+
+    bytes32 public constant HOUSING_CANCEL_CUTOFF = keccak256("HOUSING_CANCEL_CUTOFF");
+    bytes32 public constant HOUSING_CANCEL_LATE_REFUND_BPS = keccak256("HOUSING_CANCEL_LATE_REFUND_BPS");
+
+    event ParamControllerSet(address paramController);
 
     // ============ Events ============
 
@@ -329,6 +348,8 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
             checkedOutAt: 0
         });
 
+        reservationMarketplace[resourceId] = msg.sender;
+
         emit ReservationCreated(resourceId, productId, 0, buyer, checkInTime, checkOutTime);
     }
 
@@ -394,12 +415,60 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
     }
 
     /**
+     * @notice Set the community policy source (ParamController)
+     */
+    function setParamController(address _paramController) external restricted {
+        paramController = IHousingParams(_paramController);
+        emit ParamControllerSet(_paramController);
+    }
+
+    /**
+     * @notice Guest cancels a reservation before check-in and is refunded per the community policy
+     * @dev Frees the dates and unwinds the Marketplace escrow; settlement stays seller-only
+     */
+    function cancelReservation(uint256 reservationId) external nonReentrant reservationExists(reservationId) {
+        Reservation storage reservation = reservations[reservationId];
+
+        if (msg.sender != reservation.guest) revert OnlyGuest();
+        if (reservation.status != ReservationStatus.PENDING) {
+            revert InvalidStatus(reservation.status, ReservationStatus.PENDING);
+        }
+        if (block.timestamp >= reservation.checkInDate) {
+            revert Errors.InvalidInput("Check-in already started");
+        }
+
+        uint256 refundBps = getCancellationRefundBps(reservationId);
+
+        reservation.status = ReservationStatus.CANCELLED;
+        _markAvailable(reservation.unitId, reservation.checkInDate, reservation.checkOutDate);
+
+        uint256 refundAmount = IHousingMarketplace(reservationMarketplace[reservationId]).cancelFromProduct(
+            reservationId, refundBps
+        );
+
+        emit ReservationCancelled(reservationId, refundAmount);
+        if (refundAmount > 0) emit ReservationRefunded(reservationId);
+    }
+
+    /**
      * @notice Calculate cancellation refund based on policy
      * @dev Returns refund amount in BPS (10000 = 100%)
      */
     function getCancellationRefundBps(uint256 reservationId) public view returns (uint256 refundBps) {
         Reservation storage reservation = reservations[reservationId];
         Unit storage unit = units[reservation.unitId];
+
+        if (block.timestamp >= reservation.checkInDate) return 0;
+
+        // Community policy (ParamController, keyed by communityId): full refund before the cutoff, partial after
+        if (address(paramController) != address(0)) {
+            uint256 cutoff = paramController.getUint256(communityId, HOUSING_CANCEL_CUTOFF);
+            if (cutoff > 0) {
+                if (reservation.checkInDate - block.timestamp >= cutoff) return BPS_DENOMINATOR;
+                uint256 lateBps = paramController.getUint256(communityId, HOUSING_CANCEL_LATE_REFUND_BPS);
+                return lateBps > BPS_DENOMINATOR ? BPS_DENOMINATOR : lateBps;
+            }
+        }
 
         // If custom policy set, use it
         if (unit.cancellationPolicyBps > 0) {
