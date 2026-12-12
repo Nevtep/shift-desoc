@@ -32,6 +32,7 @@ export function OverviewHeader({ header }: { header: OverviewHeaderState }) {
             Valuable actions{header.actions.valuableActions.comingSoon ? " (Coming soon)" : ""}
           </button>
         )}
+        <Link className="btn-outline" href={`/communities/${header.communityId}/verifiers` as Route}>Verifiers</Link>
         {header.actions.viewParameters.enabled ? (
           <Link className="btn-outline" href={header.actions.viewParameters.href as Route}>View parameters</Link>
         ) : (

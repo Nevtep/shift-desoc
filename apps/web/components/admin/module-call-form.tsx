@@ -40,6 +40,8 @@ type Props = {
   /** Maps parsed field values to contract arguments. */
   buildArgs: (values: Record<string, unknown>) => unknown[];
   summary: (values: Record<string, unknown>) => string;
+  /** Function is not `restricted` on-chain (e.g. holder claims): no AccessManager check, always direct. */
+  unrestricted?: boolean;
   labels: ModuleCallFormLabels;
   onSuccess?: (hash: string) => void;
 };
@@ -60,15 +62,18 @@ export function ModuleCallForm(props: Props) {
   const [draftReady, setDraftReady] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const authority = useModuleCallAuthority({
+  const checked = useModuleCallAuthority({
     walletAddress: account.address,
     target,
     accessManager,
     abi,
     functionName,
     publicClient: publicClient as never,
-    enabled: account.status === "connected" && Boolean(target),
+    enabled: account.status === "connected" && Boolean(target) && !props.unrestricted,
   });
+  const authority = props.unrestricted
+    ? { status: "verified" as const, hasDirectWrite: true, isChecking: false }
+    : checked;
 
   const disabledReason = useMemo(() => {
     if (!target) return labels.moduleMissing;

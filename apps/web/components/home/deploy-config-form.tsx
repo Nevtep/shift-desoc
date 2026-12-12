@@ -87,6 +87,40 @@ export function DeployConfigForm({ value, deployerAddress, validationErrors, onC
             placeholder="0xTokenA,0xTokenB"
           />
         </label>
+
+        <fieldset className="space-y-2 rounded border border-border p-3 sm:col-span-2">
+          <legend className="px-1 text-sm font-medium">Initial community setup (optional)</legend>
+          <p className="text-xs text-muted-foreground">
+            Applied in one extra transaction while the bootstrap coordinator still has admin. Leave empty to start with
+            an empty but valid community.
+          </p>
+          <label className="space-y-1 text-sm">
+            <span>Initial members (0xaddress[:tokens], comma separated)</span>
+            <input
+              className="w-full rounded border border-border bg-background px-2 py-1.5 font-mono text-xs"
+              value={value.initialMembersCsv ?? ""}
+              onChange={(event) => updateField(value, onChange, "initialMembersCsv", event.target.value)}
+              placeholder="0xMember1:100,0xMember2:50"
+            />
+          </label>
+          <label className="space-y-1 text-sm">
+            <span>Initial verifiers (comma separated)</span>
+            <input
+              className="w-full rounded border border-border bg-background px-2 py-1.5 font-mono text-xs"
+              value={value.initialVerifiersCsv ?? ""}
+              onChange={(event) => updateField(value, onChange, "initialVerifiersCsv", event.target.value)}
+              placeholder="0xVerifier1,0xVerifier2,0xVerifier3"
+            />
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={Boolean(value.includeStarterAction)}
+              onChange={(event) => onChange({ ...value, includeStarterAction: event.target.checked })}
+            />
+            <span>Activate a starter valuable action (community contribution, 10 membership tokens)</span>
+          </label>
+        </fieldset>
       </div>
 
       <p className="text-xs text-muted-foreground">Deployer wallet: {deployerAddress ?? "Not connected"}</p>

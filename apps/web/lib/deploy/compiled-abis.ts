@@ -6,6 +6,7 @@ import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "js
 import paramControllerArtifact from "../../abis/ParamController.json" assert { type: "json" };
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import shiftAccessManagerArtifact from "../../abis/ShiftAccessManager.json" assert { type: "json" };
+import shiftTimelockArtifact from "../../abis/ShiftTimelockController.json" assert { type: "json" };
 import treasuryAdapterArtifact from "../../abis/TreasuryAdapter.json" assert { type: "json" };
 import valuableActionRegistryArtifact from "../../abis/ValuableActionRegistry.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
@@ -15,6 +16,7 @@ import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" 
 export const COMMUNITY_REGISTRY_ABI = communityRegistryArtifact.abi as Abi;
 export const PARAM_CONTROLLER_ABI = paramControllerArtifact.abi as Abi;
 export const SHIFT_ACCESS_MANAGER_ABI = shiftAccessManagerArtifact.abi as Abi;
+export const SHIFT_TIMELOCK_ABI = shiftTimelockArtifact.abi as Abi;
 export const VERIFIER_POWER_TOKEN_ABI = verifierPowerTokenArtifact.abi as Abi;
 export const VALUABLE_ACTION_REGISTRY_ABI = valuableActionRegistryArtifact.abi as Abi;
 export const REVENUE_ROUTER_ABI = revenueRouterArtifact.abi as Abi;
@@ -28,6 +30,7 @@ export const COMPILED_ABIS = {
   COMMUNITY_REGISTRY_ABI,
   PARAM_CONTROLLER_ABI,
   SHIFT_ACCESS_MANAGER_ABI,
+  SHIFT_TIMELOCK_ABI,
   VERIFIER_POWER_TOKEN_ABI,
   VALUABLE_ACTION_REGISTRY_ABI,
   REVENUE_ROUTER_ABI,

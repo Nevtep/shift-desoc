@@ -1,0 +1,145 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { VerifierAdminPanel, type VerifierAdminAuthority } from "./verifier-admin-panel";
+import type { VerifierRosterItem } from "../../lib/verifiers/roster";
+
+const A = "0x" + "a".repeat(40);
+const B = "0x" + "b".repeat(40);
+const C = "0x" + "c".repeat(40);
+const D = "0x" + "d".repeat(40);
+
+const item = (verifier: string, power: string, status: VerifierRosterItem["status"]): VerifierRosterItem => ({
+  verifier, power, status, shareBps: 0, banReasonCid: null,
+  lastEventName: "x", lastEventTxHash: "0x1", lastEventBlock: "1", updatedAt: "2026-01-01T00:00:00.000Z"
+});
+
+const allowed: VerifierAdminAuthority = {
+  setVerifierSet: "verified", adjustVerifierPower: "verified", banVerifiers: "verified", unbanVerifier: "verified"
+};
+
+function setup(overrides: Partial<React.ComponentProps<typeof VerifierAdminPanel>> = {}) {
+  const execute = vi.fn().mockResolvedValue({ txHash: "0xabc" });
+  render(
+    <VerifierAdminPanel
+      roster={[item(A, "100", "ACTIVE"), item(B, "100", "ACTIVE"), item(C, "0", "BANNED")]}
+      requiredVerifiers={2}
+      authority={allowed}
+      chainId={84532}
+      execute={execute}
+      {...overrides}
+    />
+  );
+  return { execute };
+}
+
+const reason = (text = "onboarding") => fireEvent.change(screen.getByLabelText("Reason"), { target: { value: text } });
+
+describe("VerifierAdminPanel row actions", () => {
+  it("revokes power through adjustVerifierPower(addr, 0)", async () => {
+    const { execute } = setup();
+    reason();
+    fireEvent.click(within(screen.getByTestId(`verifier-row-${A}`)).getByRole("button", { name: "Revoke power" }));
+    await waitFor(() =>
+      expect(execute).toHaveBeenCalledWith({ functionName: "adjustVerifierPower", args: [A, 0n, "onboarding"] })
+    );
+    expect(await screen.findByText(/Transaction confirmed/)).toBeInTheDocument();
+  });
+
+  it("changes power with the typed value", async () => {
+    const { execute } = setup();
+    reason();
+    const row = within(screen.getByTestId(`verifier-row-${B}`));
+    fireEvent.change(row.getByLabelText("New power"), { target: { value: "250" } });
+    fireEvent.click(row.getByRole("button", { name: "Change power" }));
+    await waitFor(() =>
+      expect(execute).toHaveBeenCalledWith({ functionName: "adjustVerifierPower", args: [B, 250n, "onboarding"] })
+    );
+  });
+
+  it("bans an active verifier and unbans a banned one", async () => {
+    const { execute } = setup();
+    reason();
+    fireEvent.click(within(screen.getByTestId(`verifier-row-${A}`)).getByRole("button", { name: "Ban" }));
+    await waitFor(() => expect(execute).toHaveBeenCalledWith({ functionName: "banVerifiers", args: [[A], "onboarding"] }));
+    fireEvent.click(within(screen.getByTestId(`verifier-row-${C}`)).getByRole("button", { name: "Unban" }));
+    await waitFor(() => expect(execute).toHaveBeenCalledWith({ functionName: "unbanVerifier", args: [C, "onboarding"] }));
+  });
+
+  it("does not send without a reason", () => {
+    const { execute } = setup();
+    fireEvent.click(within(screen.getByTestId(`verifier-row-${A}`)).getByRole("button", { name: "Revoke power" }));
+    expect(execute).not.toHaveBeenCalled();
+    expect(screen.getByText("A reason is required.")).toBeInTheDocument();
+  });
+
+  it("shows the revert explanation when the transaction fails", async () => {
+    const { execute } = setup({ execute: vi.fn().mockRejectedValue(new Error("execution reverted: Banned verifier")) });
+    void execute;
+    reason();
+    fireEvent.click(within(screen.getByTestId(`verifier-row-${A}`)).getByRole("button", { name: "Revoke power" }));
+    expect(await screen.findByText("Banned verifier")).toBeInTheDocument();
+  });
+});
+
+describe("VerifierAdminPanel disabled states", () => {
+  it("disables every action with the reason when the wallet is not authorized", () => {
+    setup({ authority: { setVerifierSet: "unauthorized", adjustVerifierPower: "unauthorized", banVerifiers: "unauthorized", unbanVerifier: "unauthorized" } });
+    expect(screen.getByRole("button", { name: "Apply changes" })).toBeDisabled();
+    expect(within(screen.getByTestId(`verifier-row-${A}`)).getByRole("button", { name: "Revoke power" })).toBeDisabled();
+    expect(screen.getAllByText(/connected wallet is not authorized/i).length).toBeGreaterThan(0);
+  });
+
+  it("explains an AccessManager execution delay", () => {
+    setup({ authority: { setVerifierSet: "delayed", adjustVerifierPower: "delayed", banVerifiers: "delayed", unbanVerifier: "delayed" } });
+    expect(screen.getAllByText(/execution delay/i).length).toBeGreaterThan(0);
+  });
+});
+
+describe("VerifierAdminPanel set editor", () => {
+  it("adds pasted addresses, shows the diff and sends setVerifierSet with the current roster kept", async () => {
+    const { execute } = setup();
+    reason("add D");
+    fireEvent.change(screen.getByLabelText("Addresses"), { target: { value: `${D}\n${A}\nnope\n${C}` } });
+    fireEvent.change(screen.getByLabelText("Default power"), { target: { value: "50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to set" }));
+
+    // invalid / already a verifier / banned are reported, D is the only one added
+    expect(screen.getByText(/nope: not a valid address/i)).toBeInTheDocument();
+    expect(screen.getByText(/already a verifier/i)).toBeInTheDocument();
+    expect(screen.getByText(/is banned/i)).toBeInTheDocument();
+
+    const diff = screen.getByTestId("verifier-diff");
+    expect(within(diff).getByText("Added")).toBeInTheDocument();
+    expect(within(diff).getAllByText("Unchanged")).toHaveLength(2);
+    expect(within(diff).getByText(/Total power: 200 → 250/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
+    await waitFor(() =>
+      expect(execute).toHaveBeenCalledWith({
+        functionName: "setVerifierSet",
+        args: [[A, B, D], [100n, 100n, 50n], "add D"]
+      })
+    );
+  });
+
+  it("requires explicit confirmation naming the addresses before removing a verifier", async () => {
+    const { execute } = setup();
+    reason("cleanup");
+    fireEvent.click(within(screen.getByTestId(`verifier-row-${B}`)).getByRole("button", { name: "Remove from set" }));
+    const apply = screen.getByRole("button", { name: "Apply changes" });
+    expect(apply).toBeDisabled();
+    expect(screen.getByText(new RegExp(`power burned to zero.*${B}`, "i"))).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/I confirm removing/i));
+    fireEvent.click(apply);
+    await waitFor(() =>
+      expect(execute).toHaveBeenCalledWith({ functionName: "setVerifierSet", args: [[A], [100n], "cleanup"] })
+    );
+  });
+
+  it("warns when the result leaves fewer eligible verifiers than the required panel", () => {
+    setup({ requiredVerifiers: 3 });
+    fireEvent.click(within(screen.getByTestId(`verifier-row-${B}`)).getByRole("button", { name: "Remove from set" }));
+    expect(screen.getByText(/leaves 1 eligible verifiers.*up to 3/i)).toBeInTheDocument();
+  });
+});

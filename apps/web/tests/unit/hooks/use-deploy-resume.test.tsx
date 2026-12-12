@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { useDeployResume } from "../../../hooks/useDeployResume";
 import { saveSession } from "../../../lib/deploy/session-store";
-import { createInitialSession } from "../../../lib/deploy/wizard-machine";
+import { createInitialSession, transitionStep } from "../../../lib/deploy/wizard-machine";
 import { mockWagmiHooks, TestWrapper } from "../utils";
 
 describe("useDeployResume", () => {
@@ -228,5 +228,61 @@ describe("useDeployResume", () => {
     expect(resumed?.communityId).toBe(3);
     expect(resumed?.deploymentConfig?.authorityMode).toBeUndefined();
     expect(resumed?.deploymentConfig?.communityName).not.toBe("Other");
+  });
+
+  const PASSING_SNAPSHOT = async () => ({
+    modules: { valuableActionRegistryMatches: true },
+    vptInitialized: true,
+    roles: {
+      rrPositionManager: true,
+      verifierManagerCallerEngagements: true,
+      rrDistributor: true,
+      commerceDisputesCaller: true,
+      cohortRevenueRouter: true,
+      housingMarketplaceCaller: true,
+      cohortInvestmentRecorder: true,
+      vaIssuerRequestHub: true,
+      vaIssuerPositionManager: true,
+      vaIssuerInvestmentCohortManager: true,
+      vaIssuerCredentialManager: true,
+      membershipMinterEngagements: true,
+      vaSbtManagerRegistry: true
+    },
+    marketplaceActive: true,
+    revenueTreasurySet: true
+  });
+
+  it("SHI-176: does not report completed when access is configured but authority was never finalized", async () => {
+    const session = createInitialSession("0xabc1230000000000000000000000000000000000", 84532);
+    session.status = "in-progress";
+    session.communityId = 1;
+    session.targetType = "registered";
+    for (const key of ["PRECHECKS", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"] as const) {
+      session.steps = transitionStep(session.steps, key, "succeeded");
+    }
+    saveSession(session);
+
+    mockWagmiHooks({ connected: true, address: "0xabc1230000000000000000000000000000000000", chainId: 84532 });
+    const { result } = renderHook(() => useDeployResume(PASSING_SNAPSHOT as never), { wrapper: TestWrapper });
+
+    const resumed = await result.current.resume({ communityId: 1 });
+    expect(resumed?.status).toBe("in-progress");
+  });
+
+  it("SHI-176: makes an interrupted (running) FINALIZE_AUTHORITY_MODE step runnable again", async () => {
+    const session = createInitialSession("0xabc1230000000000000000000000000000000000", 84532);
+    session.status = "in-progress";
+    for (const key of ["PRECHECKS", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"] as const) {
+      session.steps = transitionStep(session.steps, key, "succeeded");
+    }
+    session.steps = transitionStep(session.steps, "FINALIZE_AUTHORITY_MODE", "running");
+    saveSession(session);
+
+    mockWagmiHooks({ connected: true, address: "0xabc1230000000000000000000000000000000000", chainId: 84532 });
+    const { result } = renderHook(() => useDeployResume(), { wrapper: TestWrapper });
+
+    const resumed = await result.current.resume();
+    const finalize = resumed?.steps.find((step) => step.key === "FINALIZE_AUTHORITY_MODE");
+    expect(finalize?.status).toBe("pending");
   });
 });

@@ -167,6 +167,11 @@ contract MembershipTokenERC20Votes is ERC20, ERC20Permit, ERC20Votes, AccessMana
     function _update(address from, address to, uint256 amount) 
         internal override(ERC20, ERC20Votes) {
         super._update(from, to, amount);
+        // A holder who never delegated would otherwise carry zero voting power (ERC20Votes semantics).
+        // Self-delegate on first receipt so a minted member can vote and propose immediately (SHI-203).
+        if (to != address(0) && delegates(to) == address(0)) {
+            _delegate(to, to);
+        }
     }
     
     /// @notice Nonces function override for ERC20Permit and Nonces

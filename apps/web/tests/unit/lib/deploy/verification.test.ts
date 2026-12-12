@@ -105,9 +105,48 @@ describe("verification parity", () => {
       expect(allVerificationChecksPassed(checks)).toBe(true);
     });
 
-    it("governance_managed passes when timelock holds ADMIN and deployer/coordinator do not", () => {
+    const governorReady = {
+      governorProposer: true,
+      governorExecutor: true,
+      governorCanceller: true,
+      deployerTimelockAdmin: false
+    };
+
+    it("SHI-179: governance_managed fails closed when the Governor timelock roles were not read", () => {
       const checks = evaluateVerificationSnapshot(
         { ...base, authority: { deployer: false, timelock: true, bootstrapCoordinator: false } },
+        "governance_managed"
+      );
+      expect(checks.filter((c) => c.key.startsWith("TIMELOCK_")).every((c) => !c.passed)).toBe(true);
+      expect(allVerificationChecksPassed(checks)).toBe(false);
+    });
+
+    it("SHI-179: a missing Governor role or a lingering deployer timelock admin fails governance_managed", () => {
+      for (const timelockRoles of [
+        { ...governorReady, governorProposer: false },
+        { ...governorReady, governorExecutor: false },
+        { ...governorReady, governorCanceller: false },
+        { ...governorReady, deployerTimelockAdmin: true }
+      ]) {
+        const checks = evaluateVerificationSnapshot(
+          { ...base, authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles } },
+          "governance_managed"
+        );
+        expect(allVerificationChecksPassed(checks)).toBe(false);
+      }
+    });
+
+    it("SHI-179: admin_managed does not require timelock roles", () => {
+      const checks = evaluateVerificationSnapshot(
+        { ...base, authority: { deployer: true, timelock: false, bootstrapCoordinator: false } },
+        "admin_managed"
+      );
+      expect(checks.some((c) => c.key.startsWith("TIMELOCK_"))).toBe(false);
+    });
+
+    it("governance_managed passes when timelock holds ADMIN and deployer/coordinator do not", () => {
+      const checks = evaluateVerificationSnapshot(
+        { ...base, authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: governorReady } },
         "governance_managed"
       );
       const a = pick(checks);
@@ -133,7 +172,7 @@ describe("verification parity", () => {
         const authority =
           mode === "admin_managed"
             ? { deployer: true, timelock: false, bootstrapCoordinator: true }
-            : { deployer: false, timelock: true, bootstrapCoordinator: true };
+            : { deployer: false, timelock: true, bootstrapCoordinator: true, timelockRoles: governorReady };
         const checks = evaluateVerificationSnapshot({ ...base, authority }, mode);
         expect(pick(checks).AUTHORITY_BOOTSTRAP_ADMIN.passed).toBe(false);
         expect(allVerificationChecksPassed(checks)).toBe(false);

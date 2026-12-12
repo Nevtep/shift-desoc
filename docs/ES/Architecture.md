@@ -1437,124 +1437,18 @@ struct ValuableActionExamples {
 }
 ```
 
-### **Sistema de Verificación de Fundadores**
+### **Lista Blanca de Fundadores (Bootstrap)**
 
-Mecanismo de seguridad crítico para la fase de bootstrap de la comunidad:
+El mecanismo de fundadores del bootstrap en los contratos es deliberadamente pequeño. No existe on-chain un flujo de postulación, avales, stake ni expiración de fundadores. `ValuableActionRegistry` (un registro por comunidad) mantiene una lista blanca simple:
 
 ```solidity
-contract FounderVerificationSystem {
-    struct FounderApplication {
-        address applicant;
-        uint256 communityId;
-        string profileCID;          // IPFS: perfil detallado del fundador
-        string businessPlanCID;     // IPFS: plan de negocios de la comunidad
-        uint256 initialStake;       // USDC comprometido a la comunidad
-        address[] endorsers;        // Endorsos de fundadores existentes
-        uint64 applicationDate;
-        bool approved;
-    }
-
-    function applyForFounderStatus(
-        uint256 communityId,
-        string calldata profileCID,
-        string calldata businessPlanCID,
-        address[] calldata endorsers
-    ) external payable returns (uint256 applicationId) {
-        require(msg.value >= minimumFounderStake, "Stake de fundador insuficiente");
-        require(endorsers.length >= minimumEndorsements, "Endorsos insuficientes");
-
-        // Crear aplicación para revisión comunitaria
-        applications[applicationId] = FounderApplication({
-            applicant: msg.sender,
-            communityId: communityId,
-            profileCID: profileCID,
-            businessPlanCID: businessPlanCID,
-            initialStake: msg.value,
-            endorsers: endorsers,
-            applicationDate: uint64(block.timestamp),
-            approved: false
-        });
-
-        emit FounderApplicationSubmitted(applicationId, msg.sender, communityId);
-    }
-
-    function approveFounder(uint256 applicationId) external {
-        require(msg.sender == communityGovernance, "Solo la gobernanza comunitaria");
-
-        FounderApplication storage app = applications[applicationId];
-        app.approved = true;
-
-        // Otorgar privilegios especiales
-        founderWhitelist[app.applicant][app.communityId] = true;
-        communityFounders[app.communityId].push(app.applicant);
-
-        // Privilegios limitados en tiempo (previene concentración permanente de poder)
-        founderExpirationTime[app.applicant][app.communityId] =
-            block.timestamp + founderPrivilegeWindow;
-
-        emit FounderApproved(applicationId, app.applicant, app.communityId);
-    }
-}
+// contracts/modules/ValuableActionRegistry.sol
+function addFounder(address founder) external restricted;      // con autoridad (AccessManager)
+function founderWhitelist(address founder) external view returns (bool);
+function getCommunityFounders() external view returns (address[] memory);
 ```
 
-### VerifierManager
-
-**Propósito**: Gestión de verificadores con elecciones democráticas y seguimiento de rendimiento
-
-**Características Clave**:
-
-- Elecciones comunitarias de verificadores sin barreras financieras
-- Algoritmo de selección pseudo-aleatorio para paneles justos
-- Sistema de reputación EMA que se degrada con el tiempo
-- Mecanismos de rendición de cuentas para verificadores inexactos
-
-**Métricas de Rendimiento**:
-
-- **Precisión**: Porcentaje de decisiones de verificación correctas
-- **Actividad**: Frecuencia de participación en paneles
-- **Decaimiento**: Degradación gradual de reputación sin actividad
-- **Poder VPT**: Tokens que otorgan autoridad de verificación durante el mandato
-
-### Engagements (Compromisos)
-
-**Propósito**: Sistema integral de envío y verificación de compromisos de trabajo
-
-**Características Clave**:
-
-- Estados de compromiso con flujo de trabajo definido (Pending → Verified/Rejected)
-- Proceso de apelación para compromisos disputados
-- Integración con Sistema VPS para selección democrática de jurados
-- Prevención de spam a través de cooldowns y validación
-
-**Flujo de Estados de Compromisos**:
-
-```
-PENDING → VERIFYING → VERIFIED/REJECTED
-    ↓         ↓            ↓
-COOLDOWN   APPEAL     SBT_MINTED
-```
-
-### ValuableActionSBT
-
-**Propósito**: Tokens soulbound para reputación permanente de trabajadores
-
-**Características Clave**:
-
-- Tokens no transferibles vinculados a identidad individual
-- Sistema WorkerPoints con seguimiento EMA
-- Metadatos de logros almacenados on-chain e IPFS
-- Revocación por gobernanza para comportamiento malicioso
-
-**Seguimiento WorkerPoints**:
-
-- **EMA Tracking**: Promedio móvil exponencial de contribuciones
-- **Decay Function**: Decaimiento gradual sin actividad reciente
-- **Achievement Milestones**: Hitos desbloqueados por WorkerPoints totales
-- **Cross-Community**: Reputación portable a través de comunidades
-
-## **CommunityToken: Sistema de Salario Basado en Mérito**
-
-El CommunityToken implementa un sofisticado **sistema de salario periódico** donde los miembros de la comunidad ganan basado en su mérito acumulado (pesos SBT) en lugar de salarios por hora tradicionales. Esto crea un modelo económico sostenible que recompensa la contribución a largo plazo sobre la extracción a corto plazo.
+Los fundadores los agrega quien tiene la autoridad durante el bootstrap (el BootstrapCoordinator mientras tiene el admin temporal, luego la vía de gobernanza de la comunidad). La membresía es un concepto aparte: es la credencial de Miembro de la Comunidad, no la lista blanca de fundadores.
 
 ### **Arquitectura Central de Salario**
 

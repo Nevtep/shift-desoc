@@ -98,6 +98,16 @@ function normalizeRecoveredIds(
   return [];
 }
 
+/**
+ * Access is configured but authority was never finalized: the legacy snapshot checks cannot see this, and
+ * reporting "completed" would leave the deployer or coordinator holding ADMIN (SHI-176).
+ */
+function hasPendingFinalization(session: DeploymentWizardSession): boolean {
+  const configured = session.steps.find((step) => step.key === "CONFIGURE_ACCESS_PERMISSIONS");
+  const finalized = session.steps.find((step) => step.key === "FINALIZE_AUTHORITY_MODE");
+  return configured?.status === "succeeded" && finalized?.status !== "succeeded";
+}
+
 function buildRecoveredRegisteredSession(params: {
   deployerAddress: `0x${string}`;
   chainId: number;
@@ -332,7 +342,7 @@ export function useDeployResume(
         communityId: session.communityId
       });
 
-      if (session.communityId && readOnchainSnapshot) {
+      if (session.communityId && readOnchainSnapshot && !hasPendingFinalization(session)) {
         const snapshot = await readOnchainSnapshot(session.communityId, chainId);
         const checks = evaluateVerificationSnapshot(snapshot);
         const allPassed = checks.every((check) => check.passed);
@@ -353,7 +363,7 @@ export function useDeployResume(
         return updated;
       }
 
-      if (session.communityId && !readOnchainSnapshot) {
+      if (session.communityId && !readOnchainSnapshot && !hasPendingFinalization(session)) {
         if (publicClient.raw) {
           const snapshot = await readVerificationSnapshotFromChain(
             publicClient.raw,
@@ -390,7 +400,8 @@ export function useDeployResume(
         lastError: undefined,
         updatedAt: new Date().toISOString(),
         steps: session.steps.map((step) =>
-          step.key === next && step.status === "failed"
+          // A step persisted as `running` was interrupted by a reload: no process is executing it, so make it runnable.
+          step.key === next && (step.status === "failed" || step.status === "running")
             ? { ...step, status: "pending", failureReason: undefined, nextActionHint: undefined }
             : step
         )
