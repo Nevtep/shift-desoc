@@ -25,7 +25,10 @@ describe("marketplace helpers", () => {
   it("derives allowed order actions by role and state", () => {
     expect(orderActions({ status: "escrowed", isBuyer: false, isSeller: true, canOpenDispute: false, canSettle: false })).toEqual(["fulfill"]);
     expect(orderActions({ status: "fulfilled", isBuyer: true, isSeller: false, canOpenDispute: true, canSettle: false })).toEqual(["dispute"]);
-    expect(orderActions({ status: "fulfilled", isBuyer: false, isSeller: false, canOpenDispute: false, canSettle: true })).toEqual(["settle"]);
+    expect(orderActions({ status: "fulfilled", isBuyer: false, isSeller: true, canOpenDispute: false, canSettle: true })).toEqual(["settle"]);
+    // Marketplace.settleOrder reverts OnlySeller: a buyer or bystander never gets the settle action.
+    expect(orderActions({ status: "fulfilled", isBuyer: false, isSeller: false, canOpenDispute: false, canSettle: true })).toEqual([]);
+    expect(orderActions({ status: "fulfilled", isBuyer: true, isSeller: false, canOpenDispute: false, canSettle: true })).toEqual([]);
     expect(orderActions({ status: "settled", isBuyer: true, isSeller: false, canOpenDispute: false, canSettle: false })).toEqual([]);
   });
 });
