@@ -185,6 +185,8 @@ O(n) iteration where n = number of nights. A 365-night booking iterates 365 time
 
 **Operational safeguard**: Always bundle `depositToTreasury()` + `mintTo()` in the same governance proposal/batch.
 
+**Status (SHI-186)**: superseded. In `SingleAsset` mode `mintTo` now pulls a 1:1 deposit from the caller; `Unbacked` tokens have no reserve at all.
+
 ---
 
 ### D-2. `RevenueRouter.claimPosition` allows claims from unregistered positions
