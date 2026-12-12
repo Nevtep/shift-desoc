@@ -344,6 +344,26 @@ export const projects = schema.table("projects", (t) => ({
   createdAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** CommerceDisputes disputes (marketplace orders and housing reservations) with jury progress. */
+export const commerceDisputes = schema.table("commerce_disputes", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  disputeId: t.bigint().notNull(),
+  disputeType: t.text().notNull(),
+  relatedId: t.bigint().notNull(),
+  buyer: t.text().notNull(),
+  seller: t.text().notNull(),
+  amount: t.bigint().notNull(),
+  status: t.text().notNull(),
+  outcome: t.text().notNull(),
+  jurors: t.text(),
+  juryDeadline: t.bigint(),
+  refundVotes: t.integer().notNull(),
+  payoutVotes: t.integer().notNull(),
+  openedAt: t.timestamp({ withTimezone: true }).notNull(),
+  resolvedAt: t.timestamp({ withTimezone: true }),
+}));
+
 export const jurorAssignments = schema.table("juror_assignments", (t) => ({
   id: t.text().primaryKey(),
   communityId: t.integer().notNull(),
@@ -535,6 +555,7 @@ export const schemaTables = {
   marketplaceOffers,
   marketplaceOrders,
   projects,
+  commerceDisputes,
   jurorAssignments,
   verifiers,
   verifierEvents,
