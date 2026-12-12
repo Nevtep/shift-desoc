@@ -150,3 +150,20 @@ describe("DeployStepList planned transactions (steps 3 and 4)", () => {
     expect(screen.queryAllByTestId("planned-tx-purpose")).toHaveLength(0);
   });
 });
+
+describe("DeployStepList failed sub-transaction (SHI-176)", () => {
+  it("marks the transaction that failed and says Resume retries it", async () => {
+    let steps = createInitialSteps("admin_managed");
+    steps = applyAuthorityModeToSteps(steps, "admin_managed");
+    for (const key of ["PRECHECKS", "DEPLOY_STACK"] as const) steps = transitionStep(steps, key, "succeeded");
+    steps = transitionStep(steps, "CONFIGURE_ACCESS_PERMISSIONS", "failed", { failureReason: "reverted" });
+    steps = steps.map((step) =>
+      step.key === "CONFIGURE_ACCESS_PERMISSIONS" ? { ...step, confirmedTxCount: 1 } : step
+    );
+
+    renderWithProviders(<DeployStepList steps={steps} authorityMode="admin_managed" />);
+
+    expect(await screen.findByText(/Apply access-role wiring 2 of 4 — failed/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Resume will retry this transaction/i)).toHaveLength(1);
+  });
+});
