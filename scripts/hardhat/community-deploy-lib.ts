@@ -1146,6 +1146,57 @@ export async function ensureCommunityMembers(
   }
 }
 
+export type MemberBackfillProposal = {
+  targets: string[];
+  values: bigint[];
+  calldatas: string[];
+  description: string;
+};
+
+/**
+ * SHI-236: Governor proposal payload for a governance-managed community that never got its member type or SBTs.
+ * The timelock holds ADMIN_ROLE, so one proposal defines the type, borrows the approver role, grants the credentials
+ * and gives the role back. Skips what already exists, so it is safe to build more than once.
+ */
+export async function buildMemberBackfillProposal(
+  addresses: CommunityStackAddresses,
+  members: string[],
+  verifier: string,
+): Promise<MemberBackfillProposal> {
+  const credentialManager = await ethers.getContractAt("CredentialManager", addresses.credentialManager);
+  const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+  const memberCourse = await credentialManager.MEMBER_COURSE();
+  const approverRole = accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE");
+
+  const targets: string[] = [];
+  const calldatas: string[] = [];
+  const add = (target: string, data: string) => {
+    targets.push(target);
+    calldatas.push(data);
+  };
+
+  if (!(await credentialManager.getCourse(memberCourse)).exists) {
+    add(addresses.credentialManager, credentialManager.interface.encodeFunctionData("defineCourse", [memberCourse, verifier, true]));
+  }
+  const pending: string[] = [];
+  for (const member of [...new Set(members.map((m) => ethers.getAddress(m)))]) {
+    if (!(await credentialManager.isMember(member))) pending.push(member);
+  }
+  if (pending.length > 0) {
+    add(addresses.accessManager, accessManager.interface.encodeFunctionData("grantRole", [approverRole, addresses.timelock, 0]));
+    for (const member of pending) {
+      add(addresses.credentialManager, credentialManager.interface.encodeFunctionData("grantCredential", [memberCourse, member]));
+    }
+    add(addresses.accessManager, accessManager.interface.encodeFunctionData("revokeRole", [approverRole, addresses.timelock]));
+  }
+  return {
+    targets,
+    values: targets.map(() => 0n),
+    calldatas,
+    description: "Define the community-member credential type and admit the founding members",
+  };
+}
+
 /**
  * Mints founder voting power. Requires the signer to still hold AccessManager ADMIN_ROLE (Admin-managed phase).
  * Temporarily grants the signer the minter role and revokes it afterwards.

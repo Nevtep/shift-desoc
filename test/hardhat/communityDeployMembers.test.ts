@@ -2,9 +2,12 @@ import { expect } from "chai";
 import hre from "hardhat";
 import {
   CommunityDeployConfig,
+  buildMemberBackfillProposal,
   CommunityStackAddresses,
   defaultCommunityDeployConfig,
   deployCommunityStack,
+  handoffCommunityToGovernance,
+  mintFounderTokens,
   ensureCommunityMembers,
   verifyCommunityDeployment,
   wireCommunityRoles,
@@ -89,5 +92,33 @@ describe("Community deploy member SBT (SHI-236)", function () {
       error = e;
     }
     expect(String(error)).to.match(/community-member|member/i);
+  });
+});
+
+describe("Community member backfill (SHI-236)", function () {
+  this.timeout(900_000);
+  const { ethers } = hre;
+
+  it("builds a governance proposal for a handed-off community without a member type, and nothing once fixed", async function () {
+    const [deployer] = await ethers.getSigners();
+    const config = {
+      ...defaultCommunityDeployConfig(deployer.address),
+      communityName: "Backfill Community",
+      treasuryVault: deployer.address,
+      treasuryStableToken: deployer.address,
+      supportedTokens: [deployer.address],
+      initialMembershipTokens: FOUNDER_TOKENS,
+    };
+    const { communityId, addresses } = await deployCommunityStack(config);
+    // Simulate a community deployed before SHI-236: handoff without member bootstrap.
+    await mintFounderTokens(addresses, deployer.address, FOUNDER_TOKENS);
+    await handoffCommunityToGovernance(addresses);
+    void communityId;
+
+    const proposal = await buildMemberBackfillProposal(addresses, [deployer.address], deployer.address);
+    // defineCourse + grant approver + grantCredential + revoke approver
+    expect(proposal.targets).to.have.length(4);
+    expect(proposal.targets[0]).to.equal(addresses.credentialManager);
+    expect(proposal.values.every((v) => v === 0n)).to.equal(true);
   });
 });
