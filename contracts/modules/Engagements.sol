@@ -66,6 +66,7 @@ contract Engagements is AccessManaged {
     mapping(uint256 => uint256[]) public engagementsByParticipant; // participant address hash => engagement IDs
     mapping(uint256 => uint256[]) public pendingEngagements; // typeId => pending engagement IDs
     mapping(uint256 => uint64) public jurySeedBlock; // engagementId => block whose hash seeds the jury draw
+    mapping(address => uint32) public nonParticipationCount; // juror => expired engagements where they never voted
     mapping(uint256 => uint64) public resolvedAt; // engagementId => timestamp of the first resolution
     mapping(uint256 => uint256) public appealOf; // engagementId => appealId (one appeal per engagement)
 
@@ -84,6 +85,7 @@ contract Engagements is AccessManaged {
     event EngagementSubmitted(uint256 indexed engagementId, uint256 indexed typeId, address indexed participant, string evidenceCID);
     event JurySeedCommitted(uint256 indexed engagementId, uint64 seedBlock);
     event JurorsAssigned(uint256 indexed engagementId, address[] jurors);
+    event JurorsNonParticipation(uint256 indexed engagementId, address[] jurors);
     event EngagementVerified(uint256 indexed engagementId, address indexed verifier, bool approve);
     event EngagementResolved(
         uint256 indexed engagementId,
@@ -243,21 +245,6 @@ contract Engagements is AccessManaged {
         emit JurorsAssigned(engagementId, selectedJurors);
     }
 
-    /// @notice Assign jurors to an engagement (called by VerifierManager)
-    /// @param engagementId Engagement to assign jurors to
-    /// @param jurors Array of selected juror addresses
-    function assignJurors(uint256 engagementId, address[] calldata jurors) external {
-        if (msg.sender != verifierManager) revert Errors.NotAuthorized(msg.sender);
-        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
-        
-        Engagement storage engagement = engagements[engagementId];
-        if (engagement.status != Types.EngagementStatus.Pending) revert Errors.InvalidInput("Engagement not pending");
-        if (jurors.length == 0) revert Errors.InvalidInput("No jurors provided");
-
-        engagement.jurors = jurors;
-        emit JurorsAssigned(engagementId, jurors);
-    }
-
     /// @notice Submit verification vote as assigned juror
     /// @param engagementId Engagement ID to vote on
     /// @param approve True to approve, false to reject
@@ -303,6 +290,7 @@ contract Engagements is AccessManaged {
         if (engagement.status != Types.EngagementStatus.Pending) revert Errors.InvalidInput("Engagement not pending");
         if (block.timestamp <= engagement.verifyDeadline) revert Errors.InvalidInput("Verification deadline not reached");
 
+        _recordNonParticipation(engagementId);
         _resolveEngagement(engagementId, Types.EngagementStatus.Rejected);
     }
 
@@ -546,6 +534,30 @@ contract Engagements is AccessManaged {
         }
         
         emit CooldownUpdated(engagement.participant, engagement.typeId, participantCooldowns[engagement.participant][engagement.typeId]);
+    }
+
+    /// @dev Jurors who never voted by the deadline are recorded (count + event) for governance review.
+    ///      Partial approvals at expiry do not change the outcome: without quorum the engagement is Rejected
+    ///      and the participant may appeal. Incorrect voting is handled separately by fraud reports.
+    function _recordNonParticipation(uint256 engagementId) internal {
+        Engagement storage engagement = engagements[engagementId];
+        uint256 total = engagement.jurors.length;
+        if (total == 0) return;
+
+        address[] memory silent = new address[](total);
+        uint256 count = 0;
+        for (uint256 i = 0; i < total; i++) {
+            address juror = engagement.jurors[i];
+            if (engagement.hasVoted[juror]) continue;
+            silent[count++] = juror;
+            nonParticipationCount[juror]++;
+        }
+        if (count == 0) return;
+
+        assembly ("memory-safe") {
+            mstore(silent, count)
+        }
+        emit JurorsNonParticipation(engagementId, silent);
     }
 
     /// @notice Report verification results and potential fraud to VerifierManager
