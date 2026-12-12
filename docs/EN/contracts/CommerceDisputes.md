@@ -396,3 +396,13 @@ CommerceDisputes provides **essential infrastructure for trusted commerce** with
 **Long-term Vision:** Fully autonomous dispute resolution with AI-assisted evidence review and governance oversight
 
 This contract demonstrates how **blockchain technology enables trustless commerce** by replacing centralized escrow services with transparent, programmable dispute resolution mechanisms that align with community values.
+
+## Jury path (SHI-51)
+
+Commerce disputes keep their deterministic outcomes (`REFUND_BUYER` or `PAY_SELLER`, no splits) and stay separate from Engagements verification (own panel, own votes, no Engagements semantics).
+
+1. Governance enables the path with `setJuryConfig(verifierManager, panelSize, window)` (odd panel size, voting window; `address(0)` disables it). The CommerceDisputes contract needs `VERIFIER_MANAGER_CALLER_ROLE` on `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])`.
+2. Anyone calls `requestJury(disputeId)` on an open dispute: commits a future seed block (`JurySeedCommitted`).
+3. Once that block is mined, anyone calls `drawJury(disputeId)`: the panel comes from the committed block hash (same scheme as SHI-190, re-armed after 256 blocks), excludes buyer and seller, and emits `DisputeJurorsAssigned(disputeId, jurors, deadline)`.
+4. Jurors call `castVote(disputeId, outcome)` (`DisputeVoteCast`). The first outcome with a strict majority (`panel/2 + 1`) finalizes the dispute through the same internal path as the admin one: `DisputeResolved`, then the receiver callback.
+5. Fallback: admin `finalizeDispute` is the only path when no jury was drawn, and after a drawn jury's deadline passes without a majority. While a jury is voting it reverts `JuryInProgress`. `cancelDispute` is unchanged.
