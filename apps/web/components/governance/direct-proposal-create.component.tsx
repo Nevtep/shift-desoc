@@ -3,6 +3,7 @@
 import type { PreparedAction } from "../drafts/draft-create-form";
 
 import { getI18n } from "../../lib/i18n";
+import { getChromeI18n } from "../../lib/i18n-chrome";
 
 type ComposerMode = "guided" | "expert";
 type ProposalMode = "binary" | "multi_choice";
@@ -35,6 +36,7 @@ type DirectProposalCreateComponentProps = {
 
 export function DirectProposalCreateComponent(props: DirectProposalCreateComponentProps) {
   const t = getI18n().governance;
+  const cd = getChromeI18n().directProposal;
   const isMultiChoice = props.proposalMode === "multi_choice";
 
   return (
@@ -111,7 +113,7 @@ export function DirectProposalCreateComponent(props: DirectProposalCreateCompone
             className="rounded border border-border bg-background px-3 py-2"
             value={props.title}
             onChange={(event) => props.onTitleChange(event.target.value)}
-            placeholder="Reduce review period latency"
+            placeholder={cd.titlePlaceholder}
             disabled={props.isSubmitting}
           />
         </label>
@@ -122,7 +124,7 @@ export function DirectProposalCreateComponent(props: DirectProposalCreateCompone
             className="rounded border border-border bg-background px-3 py-2"
             value={props.summary}
             onChange={(event) => props.onSummaryChange(event.target.value)}
-            placeholder="Set review periods to minimum to accelerate moderation workflows."
+            placeholder={cd.summaryPlaceholder}
             disabled={props.isSubmitting}
           />
         </label>
@@ -133,7 +135,7 @@ export function DirectProposalCreateComponent(props: DirectProposalCreateCompone
             className="min-h-[120px] rounded border border-border bg-background px-3 py-2"
             value={props.description}
             onChange={(event) => props.onDescriptionChange(event.target.value)}
-            placeholder="Describe rationale, scope, risks, and expected outcomes."
+            placeholder={cd.descriptionPlaceholder}
             disabled={props.isSubmitting}
           />
         </label>

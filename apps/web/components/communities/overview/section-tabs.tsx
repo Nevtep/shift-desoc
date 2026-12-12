@@ -2,10 +2,12 @@ import Link from "next/link";
 import type { Route } from "next";
 
 import type { SectionTabState } from "../../../lib/community-overview/types";
+import { getChromeI18n } from "../../../lib/i18n-chrome";
 
 export function SectionTabs({ tabs }: { tabs: SectionTabState[] }) {
+  const c = getChromeI18n().overview;
   return (
-    <nav className="card" aria-label="Community sections">
+    <nav className="card" aria-label={c.sectionTabsAria}>
       <ul className="flex flex-wrap gap-2">
         {tabs.map((tab) => (
           <li key={tab.key}>
@@ -14,7 +16,7 @@ export function SectionTabs({ tabs }: { tabs: SectionTabState[] }) {
             ) : (
               <button className="btn-ghost" disabled>
                 {tab.label}
-                {tab.comingSoon ? " · Coming soon" : ""}
+                {tab.comingSoon ? c.sectionTabsComingSoon : ""}
               </button>
             )}
           </li>

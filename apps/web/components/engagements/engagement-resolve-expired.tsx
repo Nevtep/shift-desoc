@@ -11,6 +11,7 @@ import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { normalizeEngagementStatus } from "../../lib/engagements/engagement-status";
 import { formatResolveExpiredError, isResolvableExpired } from "../../lib/engagements/resolve-expired";
 import { EngagementQuery, type EngagementQueryResult } from "../../lib/graphql/queries";
+import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 
 type Props = {
   communityId: number;
@@ -34,6 +35,8 @@ export function EngagementResolveExpired({
   pollIntervalMs = 4_000,
   timeoutMs = 90_000
 }: Props) {
+  const t = getEngagementsUiI18n().resolveExpired;
+  const shared = getEngagementsUiI18n().shared;
   const chainId = useChainId();
   const { status: accountStatus, address } = useAccount();
   const publicClient = usePublicClient();
@@ -68,19 +71,19 @@ export function EngagementResolveExpired({
     return (
       <div className="card space-y-1 text-sm" role="status" aria-label="resolve-expired-status">
         <p className="text-xs text-muted-foreground">
-          Transaction:{" "}
+          {shared.transaction}:{" "}
           <a className="underline" href={txExplorerUrl(chainId, txHash)} target="_blank" rel="noreferrer">
             {txHash}
           </a>
         </p>
         {indexed ? (
-          <p className="text-emerald-600">Resolved as Rejected. The indexer has projected the outcome.</p>
+          <p className="text-emerald-600">{t.resolvedIndexed}</p>
         ) : timedOut ? (
           <p className="text-amber-600">
-            Resolved as Rejected on-chain, but the indexer has not caught up yet. Reload later to see it indexed.
+            {t.resolvedNotIndexed}
           </p>
         ) : (
-          <p className="text-amber-600">Confirmed on-chain, waiting for indexer…</p>
+          <p className="text-amber-600">{shared.waitingIndexer}</p>
         )}
       </div>
     );
@@ -93,11 +96,11 @@ export function EngagementResolveExpired({
   async function handleResolve() {
     setError(null);
     if (!modules?.engagementsManager) {
-      setError("Engagements module is not registered for this community.");
+      setError(shared.engagementsModuleMissing);
       return;
     }
     if (!publicClient || !address) {
-      setError("Connect a wallet to resolve.");
+      setError(t.connectWallet);
       return;
     }
     const request = {
@@ -112,7 +115,7 @@ export function EngagementResolveExpired({
       await publicClient.simulateContract({ ...request, account: address as Address });
       const hash = await writeContractAsync(request);
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
-      if (receipt.status !== "success") throw new Error("The resolve transaction reverted on-chain.");
+      if (receipt.status !== "success") throw new Error(t.reverted);
       setTxHash(hash);
     } catch (err) {
       console.error(err);
@@ -125,8 +128,7 @@ export function EngagementResolveExpired({
   return (
     <div className="card space-y-2">
       <p className="text-sm text-muted-foreground">
-        The verification window for this engagement has ended. Anyone can close it: this rejects the engagement and
-        frees the participant&apos;s concurrent slot. The participant can then appeal.
+        {t.description}
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <button
@@ -135,9 +137,9 @@ export function EngagementResolveExpired({
           disabled={!isConnected || isSending}
           onClick={() => void handleResolve()}
         >
-          {isSending ? "Resolving..." : "Expired, resolve"}
+          {isSending ? t.resolving : t.resolve}
         </button>
-        {!isConnected ? <span className="text-xs text-destructive">Connect a wallet to resolve.</span> : null}
+        {!isConnected ? <span className="text-xs text-destructive">{t.connectWallet}</span> : null}
         {error ? (
           <span role="alert" className="text-xs text-destructive">
             {error}

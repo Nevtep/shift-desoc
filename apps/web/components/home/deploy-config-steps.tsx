@@ -8,6 +8,7 @@ import type { PreflightAssessment } from "../../lib/deploy/types";
 import { getChainName, getDefaultChainId } from "../../lib/chains/registry";
 import { getStableTokenOptions } from "../../lib/deploy/stable-tokens";
 import { getI18n } from "../../lib/i18n";
+import { getChromeI18n } from "../../lib/i18n-chrome";
 
 function weiToEth(wei: bigint): string {
   const eth = Number(wei) / 1e18;
@@ -78,6 +79,7 @@ export function DeployConfigSteps({
   onExit
 }: Props) {
   const t = getI18n().deployConfig;
+  const cs = getChromeI18n().deployConfigSteps;
   const CONFIG_STEPS = [
     { key: "name", title: t.stepNameTitle, description: t.stepNameDesc },
     { key: "description", title: t.stepDescriptionTitle, description: t.stepDescriptionDesc },
@@ -349,11 +351,11 @@ export function DeployConfigSteps({
                               onClick={() => switchChain({ chainId: getDefaultChainId() })}
                               className="cursor-pointer rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60"
                             >
-                              Cambiar la wallet a Base Sepolia
+                              {cs.switchWalletTo(getChainName(getDefaultChainId()))}
                             </button>
                             {switchChainError ? (
                               <p className="text-xs text-destructive">
-                                No se pudo cambiar de red. Cambiala desde tu wallet.
+                                {cs.switchNetworkFailed}
                               </p>
                             ) : null}
                           </div>
@@ -366,14 +368,14 @@ export function DeployConfigSteps({
                         {blockedByInsufficientFunds && onDesignModeChange ? (
                           <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3">
                             <p className="mb-2 text-xs text-amber-800">
-                              Sin saldo para gas? Activa el modo diseño para ver el flujo completo sin ejecutar transacciones.
+                              {cs.designModeHint}
                             </p>
                             <button
                               type="button"
                               onClick={() => onDesignModeChange(!designMode)}
                               className="cursor-pointer rounded-lg bg-amber-200 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-300"
                             >
-                              {designMode ? "Desactivar modo diseño" : "Continuar en modo diseño"}
+                              {designMode ? cs.designModeOff : cs.designModeOn}
                             </button>
                           </div>
                         ) : null}

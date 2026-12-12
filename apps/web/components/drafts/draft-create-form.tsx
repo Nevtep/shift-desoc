@@ -14,6 +14,7 @@ import {
 import { useAccount, useChainId, useReadContract, useWriteContract } from "wagmi";
 
 import { getContractConfig } from "../../lib/contracts";
+import { getDraftsRequestsI18n } from "../../lib/i18n-drafts-requests";
 import { COMMUNITY_MODULE_ABIS } from "../../hooks/useCommunityModules";
 import { useToast } from "../ui/toaster";
 import {
@@ -94,6 +95,7 @@ export function DraftCreateForm({
   expertHref?: string;
   guidedHref?: string;
 } = {}) {
+  const t = getDraftsRequestsI18n().draftCreate;
   const router = useRouter();
   const { push } = useToast();
   const chainId = useChainId();
@@ -212,15 +214,15 @@ export function DraftCreateForm({
     setSuccess(null);
 
     if (!Number.isFinite(communityIdNum) || communityIdNum <= 0) {
-      alert("Enter a valid community ID");
+      alert(t.alertInvalidCommunity);
       return;
     }
     if (!Number.isFinite(requestIdNum) || requestIdNum < 0) {
-      alert("Enter a valid request ID (0 for none)");
+      alert(t.alertInvalidRequest);
       return;
     }
     if (!versionCid && !content.trim()) {
-      alert("Provide content to pin or an existing CID");
+      alert(t.alertProvideContent);
       return;
     }
 
@@ -251,7 +253,7 @@ export function DraftCreateForm({
         });
         const uploadJson = (await uploadRes.json()) as { cid?: string; error?: string };
         if (!uploadRes.ok || !uploadJson.cid) {
-          throw new Error(uploadJson.error ?? "Failed to upload draft content");
+          throw new Error(uploadJson.error ?? t.uploadFailed);
         }
         cidToUse = uploadJson.cid;
       }
@@ -263,7 +265,7 @@ export function DraftCreateForm({
 
       const contractAddress = (moduleAddresses as any)?.draftsManager ?? (moduleAddresses as any)?.[6];
       if (!contractAddress) {
-        throw new Error("DraftsManager module is not registered for this community.");
+        throw new Error(t.moduleNotRegistered);
       }
 
       const actionBundle = {
@@ -294,8 +296,8 @@ export function DraftCreateForm({
         args: draftArgs
       });
 
-      setSuccess("Draft created. It will surface after the indexer updates.");
-      push("Draft created. May take a moment to appear if the indexer is lagging.", "success");
+      setSuccess(t.created);
+      push(t.createdToast, "success");
       setContent("");
       setVersionCid("");
       setActions([]);
@@ -306,7 +308,7 @@ export function DraftCreateForm({
       }
     } catch (err) {
       console.error(err);
-      alert(err instanceof Error ? err.message : "Failed to create draft");
+      alert(err instanceof Error ? err.message : t.createFailed);
     } finally {
       setIsUploading(false);
     }
@@ -316,42 +318,42 @@ export function DraftCreateForm({
     <div className="card">
       <div className="flex items-center justify-between gap-3">
         <div className="space-y-1">
-          <h2 className="text-base font-semibold">Create Draft</h2>
+          <h2 className="text-base font-semibold">{t.title}</h2>
           <p className="text-sm text-muted-foreground">
-            Pin a draft version to IPFS and register on DraftsManager.
+            {t.description}
           </p>
           <p className="text-xs text-muted-foreground">
-            Composer mode: {isExpertMode ? "Expert (allowlist-only exact signatures)" : "Guided (SAFE-only templates)"}
+            {`${t.composerMode} ${isExpertMode ? t.modeExpert : t.modeGuided}`}
             {isExpertMode ? (
               guidedHref ? (
                 <>
                   {" "}
-                  <Link href={guidedHref as never} className="underline">Switch to guided</Link>
+                  <Link href={guidedHref as never} className="underline">{t.switchToGuided}</Link>
                 </>
               ) : null
             ) : expertHref ? (
               <>
                 {" "}
-                <Link href={expertHref as never} className="underline">Open expert mode</Link>
+                <Link href={expertHref as never} className="underline">{t.openExpert}</Link>
               </>
             ) : null}
           </p>
           {timelockAddress ? (
-            <p className="text-xs text-muted-foreground">Timelock for community {communityId}: {timelockAddress}</p>
+            <p className="text-xs text-muted-foreground">{`${t.timelockFor(communityId)} ${timelockAddress}`}</p>
           ) : (
-            <p className="text-xs text-amber-600">Timelock not found for this community. Actions may fail to encode.</p>
+            <p className="text-xs text-amber-600">{t.timelockNotFound}</p>
           )}
         </div>
-        <span className="text-xs text-muted-foreground">Network: {chainId ?? "unknown"}</span>
+        <span className="text-xs text-muted-foreground">{`${t.network} ${chainId ?? t.unknown}`}</span>
       </div>
 
       <form onSubmit={handleSubmit} className="mt-4 space-y-6">
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">Community ID</span>
+            <span className="text-muted-foreground">{t.communityId}</span>
             {isFixedCommunity ? (
               <div className="rounded border border-border bg-muted px-3 py-2 text-sm text-foreground">
-                Community #{communityId}
+                {t.communityFixed(communityId)}
               </div>
             ) : (
               <input
@@ -363,7 +365,7 @@ export function DraftCreateForm({
             )}
           </label>
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">Request ID (0 for none)</span>
+            <span className="text-muted-foreground">{t.requestId}</span>
             <input
               required
               value={requestId}
@@ -372,21 +374,21 @@ export function DraftCreateForm({
             />
           </label>
           <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-            <span className="text-muted-foreground">Existing version CID (optional)</span>
+            <span className="text-muted-foreground">{t.existingCid}</span>
             <input
               value={versionCid}
               onChange={(e) => setVersionCid(e.target.value)}
               className="rounded border border-border bg-background px-3 py-2"
-              placeholder="Use existing CID or leave blank to upload"
+              placeholder={t.existingCidPlaceholder}
             />
           </label>
           <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-            <span className="text-muted-foreground">Draft content (markdown)</span>
+            <span className="text-muted-foreground">{t.content}</span>
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}
               className="min-h-[140px] rounded border border-border bg-background px-3 py-2"
-              placeholder="Supply markdown content if you do not provide a CID"
+              placeholder={t.contentPlaceholder}
             />
           </label>
         </div>
@@ -415,10 +417,10 @@ export function DraftCreateForm({
             disabled={disabled}
             className="btn-primary"
           >
-            {isPending || isUploading ? "Submitting..." : "Create draft"}
+            {isPending || isUploading ? t.submitting : t.createDraft}
           </button>
-          {!isConnected ? <span className="text-xs text-destructive">Connect a wallet to submit.</span> : null}
-          {error ? <span className="text-xs text-destructive">{error.message ?? "Transaction failed"}</span> : null}
+          {!isConnected ? <span className="text-xs text-destructive">{t.connectToSubmit}</span> : null}
+          {error ? <span className="text-xs text-destructive">{error.message ?? t.transactionFailed}</span> : null}
           {success ? <span className="text-xs text-emerald-600">{success}</span> : null}
         </div>
       </form>
@@ -437,6 +439,7 @@ export function GuidedActionBuilder({
   resolveTargetAddress: (targetId: ActionTargetId) => Address | null;
   onAddAction: (action: PreparedAction) => void;
 }) {
+  const t = getDraftsRequestsI18n().draftCreate;
   const templates = useMemo(() => listGuidedTemplates(), []);
   const [form, setForm] = useState<GuidedFormState>({
     templateId: templates[0]?.id ?? "",
@@ -449,7 +452,7 @@ export function GuidedActionBuilder({
         moduleAddress: targetAvailability[selectedTemplate.targetId]?.moduleAddress ?? null,
         allowlistedSignatures: allowlistedSignatureMap[selectedTemplate.targetId]
       })
-    : { enabled: false, disabledReason: "Select a template" };
+    : { enabled: false, disabledReason: t.selectTemplate };
 
   function updateInput(key: string, value: string) {
     setForm((prev) => ({
@@ -467,17 +470,17 @@ export function GuidedActionBuilder({
 
   function handleAddGuidedAction() {
     if (!selectedTemplate) {
-      alert("Select a template");
+      alert(t.selectTemplate);
       return;
     }
     if (!availability.enabled) {
-      alert(availability.disabledReason ?? "Template is unavailable");
+      alert(availability.disabledReason ?? t.templateUnavailable);
       return;
     }
 
     const target = resolveTargetAddress(selectedTemplate.targetId);
     if (!target) {
-      alert("Selected target is not configured for this community");
+      alert(t.targetNotConfigured);
       return;
     }
 
@@ -495,22 +498,22 @@ export function GuidedActionBuilder({
       setForm((prev) => ({ ...prev, inputValues: {} }));
     } catch (err) {
       console.error(err);
-      alert(err instanceof Error ? err.message : "Failed to add guided action");
+      alert(err instanceof Error ? err.message : t.addGuidedFailed);
     }
   }
 
   return (
     <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-4">
       <div className="space-y-1">
-        <h3 className="text-sm font-semibold">Guided action composer</h3>
+        <h3 className="text-sm font-semibold">{t.guidedTitle}</h3>
         <p className="text-xs text-muted-foreground">
-          SAFE-only templates with explicit input validation and exact allowlisted signatures.
+          {t.guidedDescription}
         </p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-          <span className="text-muted-foreground">Template</span>
+          <span className="text-muted-foreground">{t.template}</span>
           <select
             className="rounded border border-border bg-background px-3 py-2"
             value={form.templateId}
@@ -523,7 +526,7 @@ export function GuidedActionBuilder({
               });
               return (
                 <option key={template.id} value={template.id} disabled={!templateAvailability.enabled}>
-                  {template.label}{!templateAvailability.enabled ? " (unavailable)" : ""}
+                  {template.label}{!templateAvailability.enabled ? t.unavailableSuffix : ""}
                 </option>
               );
             })}
@@ -559,7 +562,7 @@ export function GuidedActionBuilder({
       </div>
 
       <button type="button" className="btn-primary-sm" onClick={handleAddGuidedAction} disabled={!availability.enabled}>
-        Add guided action
+        {t.addGuidedAction}
       </button>
     </div>
   );
@@ -576,6 +579,7 @@ export function ExpertActionBuilder({
   resolveTargetAddress: (targetId: ActionTargetId) => Address | null;
   onAddAction: (action: PreparedAction) => void;
 }) {
+  const t = getDraftsRequestsI18n().draftCreate;
   const [form, setForm] = useState<ActionFormState>({ value: "0", paramValues: {}, tupleArrayCounts: {} });
 
   const targetOptions = useMemo(() => listActionTargets(), []);
@@ -760,7 +764,7 @@ export function ExpertActionBuilder({
     }
 
     const label = `${displayName}${input.type ? ` (${input.type})` : ""}`;
-    const placeholder = input.type.endsWith("[]") ? "Comma-separated" : "";
+    const placeholder = input.type.endsWith("[]") ? t.commaSeparated : "";
 
     return (
       <label key={path} className="flex flex-col gap-1 text-sm sm:col-span-2">
@@ -777,19 +781,19 @@ export function ExpertActionBuilder({
 
   function handleAdd() {
     if (!form.targetId || !selectedFunction) {
-      alert("Select a target and action");
+      alert(t.selectTargetAndAction);
       return;
     }
 
     if (!allowlistedSignatureMap[form.targetId]?.has(selectedFunction.signature)) {
-      alert("Selected function is not timelock-allowlisted");
+      alert(t.notAllowlisted);
       return;
     }
 
     try {
       const resolved = resolveTargetAddress(form.targetId);
       if (!resolved) {
-        throw new Error("Missing target address for selected action in this community");
+        throw new Error(t.missingTargetAddress);
       }
       const args = selectedFunction.abiFragment.inputs.map((input, idx) => buildValue(input, input.name || `arg${idx}`));
 
@@ -814,22 +818,22 @@ export function ExpertActionBuilder({
       resetForm();
     } catch (err) {
       console.error(err);
-      alert(err instanceof Error ? err.message : "Failed to add action");
+      alert(err instanceof Error ? err.message : t.addActionFailed);
     }
   }
 
   return (
     <div className="space-y-3 rounded-lg border border-dashed border-border p-4">
       <div className="space-y-1">
-        <h3 className="text-sm font-semibold">Add governed action</h3>
+        <h3 className="text-sm font-semibold">{t.expertTitle}</h3>
           <p className="text-xs text-muted-foreground">
-          Expert mode is exact-signature allowlist only. Targets stay visible even when disabled.
+          {t.expertDescription}
           </p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">Target contract</span>
+          <span className="text-muted-foreground">{t.targetContract}</span>
           <select
             className="rounded border border-border bg-background px-3 py-2"
             value={form.targetId ?? ""}
@@ -844,14 +848,14 @@ export function ExpertActionBuilder({
             }
           >
             <option value="" disabled>
-              Select target
+              {t.selectTarget}
             </option>
             {targetOptions.map((target) => {
               const availability = targetAvailability[target.id];
               return (
                 <option key={target.id} value={target.id} disabled={!availability?.enabled}>
                   {target.label}
-                  {availability?.enabled ? "" : ` (disabled: ${availability?.disabledReason ?? "unavailable"})`}
+                  {availability?.enabled ? "" : t.disabledSuffix(availability?.disabledReason ?? t.reasonUnavailable)}
                 </option>
               );
             })}
@@ -863,7 +867,7 @@ export function ExpertActionBuilder({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">Action signature</span>
+          <span className="text-muted-foreground">{t.actionSignature}</span>
           <select
             className="rounded border border-border bg-background px-3 py-2"
             value={form.signature ?? ""}
@@ -871,7 +875,7 @@ export function ExpertActionBuilder({
             disabled={!form.targetId || !targetState?.enabled}
           >
             <option value="" disabled>
-              {form.targetId ? "Select action" : "Pick a target first"}
+              {form.targetId ? t.selectAction : t.pickTargetFirst}
             </option>
             {functionOptions.map((fn) => (
               <option key={fn.signature} value={fn.signature}>
@@ -881,7 +885,7 @@ export function ExpertActionBuilder({
           </select>
           {form.targetId ? (
             <span className="text-xs text-muted-foreground">
-              Allowlisted functions: {targetAvailability[form.targetId]?.allowlistedCount ?? 0}
+              {t.allowlistedFunctions(targetAvailability[form.targetId]?.allowlistedCount ?? 0)}
             </span>
           ) : null}
         </label>
@@ -890,7 +894,7 @@ export function ExpertActionBuilder({
 
         {selectedFunction?.abiFragment.stateMutability === "payable" ? (
           <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-            <span className="text-muted-foreground">Value (wei)</span>
+            <span className="text-muted-foreground">{t.valueWei}</span>
             <input
               className="rounded border border-border bg-background px-3 py-2"
               value={form.value}
@@ -907,14 +911,14 @@ export function ExpertActionBuilder({
           className="btn-primary-sm"
           disabled={!form.targetId || !form.signature}
         >
-          Add action
+          {t.addAction}
         </button>
         <button
           type="button"
           onClick={resetForm}
           className="btn-ghost"
         >
-          Clear
+          {t.clear}
         </button>
       </div>
     </div>
@@ -930,24 +934,25 @@ export function ActionsTable({
   onRemove: (index: number) => void;
   onMove: (index: number, direction: -1 | 1) => void;
 }) {
+  const t = getDraftsRequestsI18n().draftCreate;
   return (
     <div className="card-tight space-y-2">
-      <h3 className="text-sm font-semibold">Actions queued ({actions.length})</h3>
+      <h3 className="text-sm font-semibold">{t.actionsQueued(actions.length)}</h3>
       {!actions.length ? (
-        <div className="text-sm text-muted-foreground">Queue is empty. Add governed actions above to compose deterministic bundles.</div>
+        <div className="text-sm text-muted-foreground">{t.queueEmpty}</div>
       ) : (
         <div className="space-y-2 text-sm">
           {actions.map((action, idx) => (
             <div key={`${action.target}-${idx}`} className="flex flex-col gap-2 rounded border border-border p-2">
               <div className="space-y-1">
                 <div className="font-medium">{action.targetLabel} - {action.functionSignature}</div>
-                <div className="text-xs text-muted-foreground">Target: {action.target}</div>
-                <div className="text-xs text-muted-foreground">Args: {action.argsPreview.join("; ")}</div>
+                <div className="text-xs text-muted-foreground">{`${t.targetLabel} ${action.target}`}</div>
+                <div className="text-xs text-muted-foreground">{`${t.argsLabel} ${action.argsPreview.join("; ")}`}</div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => onMove(idx, -1)} className="rounded border border-border px-2 py-1 text-xs" disabled={idx === 0}>Move up</button>
-                <button type="button" onClick={() => onMove(idx, 1)} className="rounded border border-border px-2 py-1 text-xs" disabled={idx === actions.length - 1}>Move down</button>
-                <button type="button" onClick={() => onRemove(idx)} className="rounded border border-border px-2 py-1 text-xs text-destructive hover:bg-destructive/10">Remove</button>
+                <button type="button" onClick={() => onMove(idx, -1)} className="rounded border border-border px-2 py-1 text-xs" disabled={idx === 0}>{t.moveUp}</button>
+                <button type="button" onClick={() => onMove(idx, 1)} className="rounded border border-border px-2 py-1 text-xs" disabled={idx === actions.length - 1}>{t.moveDown}</button>
+                <button type="button" onClick={() => onRemove(idx)} className="rounded border border-border px-2 py-1 text-xs text-destructive hover:bg-destructive/10">{t.remove}</button>
               </div>
             </div>
           ))}

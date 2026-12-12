@@ -32,6 +32,7 @@ import {
   TOTAL_BPS
 } from "../../lib/governance/weighted-vote";
 import { getI18n } from "../../lib/i18n";
+import { getChromeI18n } from "../../lib/i18n-chrome";
 
 export type ProposalDetailProps = {
   proposalId: string;
@@ -40,6 +41,7 @@ export type ProposalDetailProps = {
 
 export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDetailProps) {
   const t = getI18n().governance;
+  const pd = getChromeI18n().proposalDetail;
   const normalizedProposalId = useMemo(() => normalizeRouteParam(proposalId), [proposalId]);
   const proposalNumericId = useMemo(() => extractOnchainProposalId(normalizedProposalId), [normalizedProposalId]);
 
@@ -213,10 +215,10 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
                 <thead className="text-xs uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th className="py-2">#</th>
-                    <th>Target</th>
-                    <th>Value</th>
-                    <th>Function</th>
-                    <th>Calldata</th>
+                    <th>{pd.colTarget}</th>
+                    <th>{pd.colValue}</th>
+                    <th>{pd.colFunction}</th>
+                    <th>{pd.colCalldata}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -227,7 +229,7 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
                         <CopyableCode value={action.target} />
                       </td>
                       <td className="py-2 text-muted-foreground">{action.value}</td>
-                      <td className="py-2 text-muted-foreground">{action.functionSignature ?? "N/A"}</td>
+                      <td className="py-2 text-muted-foreground">{action.functionSignature ?? pd.notAvailable}</td>
                       <td className="py-2 font-mono text-xs text-muted-foreground">
                         <CopyableCode value={action.calldata} />
                       </td>
@@ -251,10 +253,10 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
             <table className="mt-4 w-full text-left text-sm">
               <thead className="text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
-                  <th className="py-2">Voter</th>
-                  <th>Weight</th>
-                  <th>Option</th>
-                  <th>Cast</th>
+                  <th className="py-2">{pd.colVoter}</th>
+                  <th>{pd.colWeight}</th>
+                  <th>{pd.colOption}</th>
+                  <th>{pd.colCast}</th>
                 </tr>
               </thead>
               <tbody>
@@ -264,7 +266,7 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
                       <CopyableCode value={vote.voter} />
                     </td>
                     <td className="py-2 align-top text-muted-foreground">{vote.weight}</td>
-                    <td className="py-2 align-top text-muted-foreground">{formatVoteOption(vote.optionIndex)}</td>
+                    <td className="py-2 align-top text-muted-foreground">{formatVoteOption(vote.optionIndex, pd)}</td>
                     <td className="py-2 align-top text-muted-foreground">{formatDistanceToNowSafe(vote.castAt)}</td>
                   </tr>
                 ))}
@@ -314,6 +316,7 @@ function ExecutionSection({
 
 function ReadinessPanel({ proposal }: { proposal: NonNullable<ProposalQueryResult["proposal"]> }) {
   const t = getI18n().governance;
+  const pd = getChromeI18n().proposalDetail;
   const chainId = useChainId();
   const publicClient = usePublicClient();
   const { modules } = useCommunityModules({ communityId: Number(proposal.communityId), chainId, enabled: true });
@@ -440,7 +443,7 @@ function ReadinessPanel({ proposal }: { proposal: NonNullable<ProposalQueryResul
             {t.readinessExecuted}: {readiness.executed ? t.readinessYes : t.readinessNo}
           </li>
           <li>
-            {t.readinessEta}: {readiness.eta === null ? "N/A" : readiness.eta.toString()}
+            {t.readinessEta}: {readiness.eta === null ? pd.notAvailable : readiness.eta.toString()}
           </li>
         </ul>
       </details>
@@ -474,6 +477,7 @@ function VoteForm({
   onVoteConfirmed: () => void;
 }) {
   const t = getI18n().governance;
+  const pd = getChromeI18n().proposalDetail;
   const chainId = useChainId();
   const { status, address } = useAccount();
   const publicClient = usePublicClient();
@@ -494,8 +498,8 @@ function VoteForm({
 
   const options = useMemo(() => {
     if (multiChoiceOptions.length) return multiChoiceOptions;
-    return ["For", "Against"];
-  }, [multiChoiceOptions]);
+    return [pd.optionFor, pd.optionAgainst];
+  }, [multiChoiceOptions, pd]);
 
   useEffect(() => {
     setWeightsBps(Array.from({ length: Math.max(options.length, 2) }, (_, idx) => (idx === 0 ? TOTAL_BPS : 0)));
@@ -659,7 +663,7 @@ function VoteForm({
             <span>{option}</span>
             <div className="flex items-center gap-2">
               <input
-                aria-label={`Allocation ${option}`}
+                aria-label={pd.allocationLabel(option)}
                 type="number"
                 step="0.01"
                 min={0}
@@ -710,7 +714,7 @@ function VoteForm({
           </span>
         ) : null}
         {!canVoteNow ? <span className="text-xs text-destructive">{t.votingNotOpen}</span> : null}
-        {error ? <span className="text-xs text-destructive">{error.message ?? "Transaction failed"}</span> : null}
+        {error ? <span className="text-xs text-destructive">{error.message ?? pd.transactionFailed}</span> : null}
         {uiMessage ? <span className="text-xs text-muted-foreground">{uiMessage}</span> : null}
         <a className="text-xs underline" href={listHref}>
           {t.backToProposals}
@@ -807,14 +811,14 @@ function CopyableCode({ value }: { value: string }) {
   );
 }
 
-function formatVoteOption(optionIndex?: number | null) {
+function formatVoteOption(optionIndex: number | null | undefined, pd: ReturnType<typeof getChromeI18n>["proposalDetail"]) {
   if (optionIndex === null || optionIndex === undefined) {
-    return "N/A";
+    return pd.notAvailable;
   }
-  if (optionIndex === 0) return "Against";
-  if (optionIndex === 1) return "For";
-  if (optionIndex === 2) return "Abstain";
-  return `Option ${optionIndex}`;
+  if (optionIndex === 0) return pd.optionAgainst;
+  if (optionIndex === 1) return pd.optionFor;
+  if (optionIndex === 2) return pd.optionAbstain;
+  return pd.optionN(optionIndex);
 }
 
 function formatVoteError(err: unknown, t: ReturnType<typeof getI18n>["governance"]) {

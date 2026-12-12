@@ -29,6 +29,7 @@ import {
 import { ValuableActionActivationControls } from "./valuable-action-activation-controls";
 import { ValuableActionForm, type ValuableActionFormValue } from "./valuable-action-form";
 import { ValuableActionSubmitPreview } from "./valuable-action-submit-preview";
+import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 
 function extractWriteFailureMessage(error: unknown): string {
   if (error instanceof Error && error.message) {
@@ -42,7 +43,7 @@ function extractWriteFailureMessage(error: unknown): string {
     }
   }
 
-  return "Failed to submit Valuable Action transaction.";
+  return getEngagementsUiI18n().valuableActions.admin.writeFailed;
 }
 
 function isAccessManagedUnauthorized(error: unknown): boolean {
@@ -82,6 +83,7 @@ export function ValuableActionAdminPanel({
   canCreate,
   readinessStatus = "healthy",
 }: Props) {
+  const t = getEngagementsUiI18n().valuableActions.admin;
   const { address } = useAccount();
   const chainId = useChainId();
   const publicClient = usePublicClient();
@@ -145,13 +147,13 @@ export function ValuableActionAdminPanel({
     args: readonly unknown[];
   }) {
     if (!modules?.valuableActionRegistry) {
-      throw new Error("ValuableActionRegistry module is not registered for this community.");
+      throw new Error(t.registryMissing);
     }
     if (!publicClient) {
-      throw new Error("Public client unavailable for transaction confirmation.");
+      throw new Error(t.publicClientUnavailable);
     }
     if (!address) {
-      throw new Error("Connect a wallet to continue.");
+      throw new Error(t.connectWallet);
     }
 
     await publicClient.simulateContract({
@@ -184,10 +186,10 @@ export function ValuableActionAdminPanel({
       }
 
       if (!result.contractPayload) {
-        throw new Error("Unable to build Valuable Action contract payload.");
+        throw new Error(t.payloadFailed);
       }
       if (!publicClient || !modules?.valuableActionRegistry) {
-        throw new Error("ValuableActionRegistry module is not registered for this community.");
+        throw new Error(t.registryMissing);
       }
 
       const proposalRef = keccak256(
@@ -205,17 +207,13 @@ export function ValuableActionAdminPanel({
         const decodedActionId = extractCreatedActionIdFromReceipt(receipt);
         setCreatedActionId(decodedActionId);
         setStatusMessage(
-          decodedActionId !== null
-            ? "Valuable Action proposed on-chain. Continue with activation proposal."
-            : "Valuable Action proposed on-chain, but the created action id could not be decoded from the receipt. Locate the new action in the list to continue with activation."
+          decodedActionId !== null ? t.proposedOnChain : t.proposedNoId
         );
       } catch (writeError) {
         if (isAccessManagedUnauthorized(writeError)) {
           const draftSaved = persistGovernanceDraft(buildValuableActionCreateDraftKey(communityId), basePayload);
           setCreateGovernanceCta(true);
-          setStatusMessage(
-            `Direct write was rejected on-chain for this wallet. Continue via governance proposal. ${buildDraftPersistenceSuffix(draftSaved)}`
-          );
+          setStatusMessage(t.directWriteRejected(buildDraftPersistenceSuffix(draftSaved)));
           return;
         }
         throw writeError;
@@ -228,7 +226,7 @@ export function ValuableActionAdminPanel({
   async function handleEditSubmit(basePayload: ValuableActionMutationPayload) {
     const actionId = action?.actionId;
     if (typeof actionId !== "number") {
-      setErrorMessage("Select a Valuable Action before editing.");
+      setErrorMessage(t.selectBeforeEdit);
       return;
     }
 
@@ -245,7 +243,7 @@ export function ValuableActionAdminPanel({
       }
 
       if (!result.contractPayload) {
-        throw new Error("Unable to build Valuable Action contract payload.");
+        throw new Error(t.payloadFailed);
       }
 
       try {
@@ -253,14 +251,12 @@ export function ValuableActionAdminPanel({
           functionName: "update",
           args: [BigInt(actionId), result.contractPayload],
         });
-        setStatusMessage(`Valuable Action #${actionId} updated on-chain.`);
+        setStatusMessage(t.updatedOnChain(actionId));
       } catch (writeError) {
         if (isAccessManagedUnauthorized(writeError)) {
           const draftSaved = persistGovernanceDraft(buildValuableActionEditDraftKey(communityId, actionId), editPayload);
           setEditGovernanceCta(true);
-          setStatusMessage(
-            `Direct update was rejected on-chain for this wallet. Continue via governance proposal. ${buildDraftPersistenceSuffix(draftSaved)}`
-          );
+          setStatusMessage(t.directUpdateRejected(buildDraftPersistenceSuffix(draftSaved)));
           return;
         }
         throw writeError;
@@ -281,13 +277,13 @@ export function ValuableActionAdminPanel({
 
     try {
       if (!modules?.valuableActionRegistry) {
-        throw new Error("ValuableActionRegistry module is not registered for this community.");
+        throw new Error(t.registryMissing);
       }
       if (!publicClient) {
-        throw new Error("Public client unavailable for transaction confirmation.");
+        throw new Error(t.publicClientUnavailable);
       }
       if (!address) {
-        throw new Error("Connect a wallet to continue.");
+        throw new Error(t.connectWallet);
       }
 
       if (action?.isActive) {
@@ -305,7 +301,7 @@ export function ValuableActionAdminPanel({
           args: [BigInt(actionId)],
         });
         await publicClient.waitForTransactionReceipt({ hash: txHash });
-        setActivationStatusMessage(`Valuable Action #${actionId} deactivated on-chain.`);
+        setActivationStatusMessage(t.deactivatedOnChain(actionId));
       } else {
         const proposalRef = await publicClient.readContract({
           address: modules.valuableActionRegistry,
@@ -318,9 +314,7 @@ export function ValuableActionAdminPanel({
           !proposalRef ||
           proposalRef === "0x0000000000000000000000000000000000000000000000000000000000000000"
         ) {
-          setActivationErrorMessage(
-            `No pending governance reference exists for Valuable Action #${actionId}. Activation requires a pending proposal reference.`
-          );
+          setActivationErrorMessage(t.noPendingRef(actionId));
           return;
         }
 
@@ -338,13 +332,11 @@ export function ValuableActionAdminPanel({
           args: [BigInt(actionId), proposalRef],
         });
         await publicClient.waitForTransactionReceipt({ hash: txHash });
-        setActivationStatusMessage(`Valuable Action #${actionId} activated on-chain.`);
+        setActivationStatusMessage(t.activatedOnChain(actionId));
       }
     } catch (error) {
       if (isAccessManagedUnauthorized(error)) {
-        setActivationErrorMessage(
-          "Direct activation change was rejected on-chain for this wallet. Use the governance proposal link below."
-        );
+        setActivationErrorMessage(t.activationRejected);
       } else {
         setActivationErrorMessage(extractWriteFailureMessage(error));
       }
@@ -355,28 +347,27 @@ export function ValuableActionAdminPanel({
 
   return (
     <section className="card space-y-3 p-4" aria-label="valuable-action-admin-panel">
-      <h3 className="text-lg font-semibold">{isCreateFlow ? "Create Valuable Action" : "Admin"}</h3>
+      <h3 className="text-lg font-semibold">{isCreateFlow ? t.createTitle : t.adminTitle}</h3>
       {blockedReason ? <p className="text-sm text-red-600">{blockedReason}</p> : null}
       {mutationBlocked ? (
-        <p className="text-sm text-amber-600">Projection unavailable. Mutations are gated until readiness recovers.</p>
+        <p className="text-sm text-amber-600">{t.projectionUnavailable}</p>
       ) : null}
       {adminAuthority.isChecking ? (
-        <p className="text-xs text-muted-foreground">Verifying wallet authority against the community AccessManager...</p>
+        <p className="text-xs text-muted-foreground">{t.verifyingAuthority}</p>
       ) : null}
       {adminMode.mode === "direct_write" ? (
         <p className="text-xs text-emerald-600">
-          Connected wallet is verified for direct on-chain execution via the community AccessManager.
+          {t.directVerified}
         </p>
       ) : null}
       {adminMode.mode === "governance_required" ? (
         <p className="text-xs text-muted-foreground">
-          The connected wallet has no verified direct authority for this operation. Changes are executed through
-          governance proposals; evidence spec is pinned to IPFS automatically when you submit.
+          {t.governanceRequired}
         </p>
       ) : null}
       {isCreateFlow ? (
         <p className="text-xs text-muted-foreground">
-          Flow: 1) propose the Valuable Action on-chain, 2) create activation proposal.
+          {t.flow}
         </p>
       ) : null}
 
@@ -437,7 +428,7 @@ export function ValuableActionAdminPanel({
             nextActive: true,
           })}
         >
-          Create activation proposal
+          {t.createActivationProposal}
         </Link>
       ) : null}
       {isCreateFlow && createGovernanceCta ? (
@@ -445,7 +436,7 @@ export function ValuableActionAdminPanel({
           className="btn-outline"
           href={buildValuableActionProposalHref({ communityId, operation: "create" })}
         >
-          Open governance proposal builder
+          {t.openProposalBuilder}
         </Link>
       ) : null}
       {!isCreateFlow && editGovernanceCta && typeof action?.actionId === "number" ? (
@@ -457,7 +448,7 @@ export function ValuableActionAdminPanel({
             actionId: action.actionId,
           })}
         >
-          Open governance proposal builder
+          {t.openProposalBuilder}
         </Link>
       ) : null}
 
@@ -472,12 +463,12 @@ export function ValuableActionAdminPanel({
       />
 
       {isTogglingActivation ? (
-        <p className="text-xs text-muted-foreground">Submitting activation transaction...</p>
+        <p className="text-xs text-muted-foreground">{t.submittingActivation}</p>
       ) : null}
       {activationStatusMessage ? <p className="text-xs text-emerald-600">{activationStatusMessage}</p> : null}
       {activationErrorMessage ? <p className="text-xs text-destructive">{activationErrorMessage}</p> : null}
       {isWriting ? (
-        <p className="text-xs text-muted-foreground">Submitting Valuable Action transaction...</p>
+        <p className="text-xs text-muted-foreground">{t.submittingTx}</p>
       ) : null}
     </section>
   );

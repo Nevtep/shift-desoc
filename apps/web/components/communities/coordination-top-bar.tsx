@@ -3,8 +3,10 @@
 import Link from "next/link";
 
 import { useIndexerHealth } from "../../hooks/useIndexerHealth";
+import { getChromeI18n } from "../../lib/i18n-chrome";
 
 export function CoordinationTopBar({ communityId }: { communityId: number }) {
+  const c = getChromeI18n().coordination;
   const health = useIndexerHealth(new Date().toISOString());
 
   const healthClass = {
@@ -18,14 +20,14 @@ export function CoordinationTopBar({ communityId }: { communityId: number }) {
     <header className="card space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div className="space-y-1">
-          <p className="text-xs uppercase tracking-wide text-muted-foreground">Community</p>
-          <h1 className="text-2xl font-semibold">Community #{communityId}</h1>
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">{c.community}</p>
+          <h1 className="text-2xl font-semibold">{c.communityNumber(communityId)}</h1>
         </div>
-        <span className={`text-sm ${healthClass}`}>Indexer: {health.state}</span>
+        <span className={`text-sm ${healthClass}`}>{c.indexer}: {c.health[health.state]}</span>
       </div>
       <div>
         <Link className="text-sm underline" href={`/communities/${communityId}`}>
-          Back to Overview
+          {c.backToOverview}
         </Link>
       </div>
     </header>

@@ -1,11 +1,5 @@
 import type { HandoffCheckState, HandoffStatus, HandoffVerification as HandoffVerificationState } from "../../../lib/community-overview/handoff-verification";
-
-const STATUS_LABEL: Record<HandoffStatus, string> = {
-  complete: "Handoff complete",
-  failed: "Former admin authority lingering",
-  not_performed: "Handoff not performed",
-  unknown: "unknown"
-};
+import { getChromeI18n } from "../../../lib/i18n-chrome";
 
 const STATUS_CLASS: Record<HandoffStatus, string> = {
   complete: "text-emerald-700",
@@ -21,26 +15,28 @@ const STATE_CLASS: Record<HandoffCheckState, string> = {
 };
 
 export function HandoffVerification({ handoff, loading }: { handoff: HandoffVerificationState; loading: boolean }) {
+  const c = getChromeI18n().handoff;
+  const STATUS_LABEL: Record<HandoffStatus, string> = c.status;
   return (
     <section className="card space-y-3">
-      <h2 className="text-lg font-semibold">Governance handoff verification</h2>
+      <h2 className="text-lg font-semibold">{c.title}</h2>
       <p className="text-sm">
-        Handoff:{" "}
+        {c.handoff}:{" "}
         <span data-testid="handoff-status" className={loading ? "text-muted-foreground" : STATUS_CLASS[handoff.status]}>
-          {loading ? "checking" : STATUS_LABEL[handoff.status]}
+          {loading ? c.checking : STATUS_LABEL[handoff.status]}
         </span>
       </p>
       <ul className="space-y-1">
         {handoff.checks.map((check) => (
           <li key={check.key} data-testid={`handoff-check-${check.key}`} className="text-xs">
-            <span className="font-medium">{check.kind === "positive" ? "Positive" : "Negative"}:</span> {check.label}{" "}
+            <span className="font-medium">{check.kind === "positive" ? c.positive : c.negative}:</span> {check.label}{" "}
             {check.detail ? <span className="font-mono">{check.detail}</span> : null}{" "}
-            <span className={loading ? "text-muted-foreground" : STATE_CLASS[check.state]}>{loading ? "checking" : check.state}</span>
+            <span className={loading ? "text-muted-foreground" : STATE_CLASS[check.state]}>{loading ? c.checking : c.checkState[check.state]}</span>
           </li>
         ))}
       </ul>
       <p className="text-xs text-muted-foreground">
-        Same ADMIN-holder probes as scripts/verify-handoff-admin-role.ts. A probe that cannot be read is shown as unknown, never as pass.
+        {c.note}
       </p>
     </section>
   );

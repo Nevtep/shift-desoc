@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 
+import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
+
 export type ValuableActionFormValue = {
   title: string;
   metadataCid: string;
@@ -38,20 +40,22 @@ export function validateValuableActionForm(
   value: ValuableActionFormValue,
   options?: { allowExistingMetadataCid?: boolean }
 ) {
+  const t = getEngagementsUiI18n().valuableActions.form;
   const errors: string[] = [];
-  if (!value.title.trim()) errors.push("Title is required");
+  if (!value.title.trim()) errors.push(t.titleRequired);
   const needsEvidenceSpec = !(options?.allowExistingMetadataCid && value.metadataCid.trim());
-  if (needsEvidenceSpec && !value.evidenceSummary.trim()) errors.push("Evidence summary is required");
-  if (needsEvidenceSpec && parseMultiline(value.evidenceRequirements).length === 0) errors.push("At least one required evidence item is needed");
-  if (value.membershipTokenReward < 0 || value.communityTokenReward < 0) errors.push("Rewards must be zero or positive");
-  if (value.panelSize <= 0) errors.push("Panel size must be greater than zero");
-  if (value.jurorsMin <= 0 || value.jurorsMin > value.panelSize) errors.push("Minimum approvals must be between 1 and panel size");
-  if (value.verifyWindow <= 0) errors.push("Verify window must be greater than zero");
-  if (value.cooldownPeriod <= 0) errors.push("Cooldown must be greater than zero");
+  if (needsEvidenceSpec && !value.evidenceSummary.trim()) errors.push(t.evidenceSummaryRequired);
+  if (needsEvidenceSpec && parseMultiline(value.evidenceRequirements).length === 0) errors.push(t.evidenceItemRequired);
+  if (value.membershipTokenReward < 0 || value.communityTokenReward < 0) errors.push(t.rewardsNonNegative);
+  if (value.panelSize <= 0) errors.push(t.panelSizePositive);
+  if (value.jurorsMin <= 0 || value.jurorsMin > value.panelSize) errors.push(t.minApprovalsRange);
+  if (value.verifyWindow <= 0) errors.push(t.verifyWindowPositive);
+  if (value.cooldownPeriod <= 0) errors.push(t.cooldownPositive);
   return errors;
 }
 
 export function ValuableActionForm({ initialValue, onSubmit }: Props) {
+  const t = getEngagementsUiI18n().valuableActions.form;
   const [title, setTitle] = useState(initialValue?.title ?? "");
   const [metadataCid, setMetadataCid] = useState(initialValue?.metadataCid ?? "");
   const [ruleSummary, setRuleSummary] = useState(initialValue?.ruleSummary ?? "");
@@ -161,7 +165,7 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
 
             const uploadJson = (await uploadResponse.json()) as { cid?: string; error?: string };
             if (!uploadResponse.ok || !uploadJson.cid) {
-              throw new Error(uploadJson.error ?? "Failed to upload evidence spec to IPFS");
+              throw new Error(uploadJson.error ?? t.uploadFailed);
             }
 
             nextMetadataCid = uploadJson.cid;
@@ -174,146 +178,146 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
             metadataCid: nextMetadataCid,
           });
         } catch (error) {
-          setSubmitError(error instanceof Error ? error.message : "Failed to prepare evidence spec");
+          setSubmitError(error instanceof Error ? error.message : t.prepareFailed);
         } finally {
           setIsUploading(false);
         }
       }}
     >
       <label className="block text-sm">
-        <span className="mb-1 block">Title *</span>
-        <input aria-label="Valuable action title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <span className="mt-1 block text-xs text-muted-foreground">Use a clear title members will recognize in governance and engagement flows.</span>
+        <span className="mb-1 block">{t.titleLabel}</span>
+        <input aria-label={t.titleAria} className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <span className="mt-1 block text-xs text-muted-foreground">{t.titleHint}</span>
       </label>
       <label className="block text-sm">
-        <span className="mb-1 block">Rule Summary</span>
-        <textarea aria-label="Valuable action rule summary" className="input" value={ruleSummary} onChange={(e) => setRuleSummary(e.target.value)} />
+        <span className="mb-1 block">{t.ruleSummary}</span>
+        <textarea aria-label={t.ruleSummaryAria} className="input" value={ruleSummary} onChange={(e) => setRuleSummary(e.target.value)} />
       </label>
 
       <section className="space-y-2 rounded-xl border border-border p-3" aria-label="valuable-action-evidence-spec">
-        <h4 className="text-sm font-semibold">Evidence Spec</h4>
+        <h4 className="text-sm font-semibold">{t.evidenceSpec}</h4>
         <p className="text-xs text-muted-foreground">
-          Fill the protocol evidence requirements below. The app uploads this spec to IPFS and generates the CID automatically.
+          {t.evidenceSpecHint}
         </p>
         <label className="block text-sm">
-          <span className="mb-1 block">Evidence Summary *</span>
+          <span className="mb-1 block">{t.evidenceSummary}</span>
           <textarea
-            aria-label="Valuable action evidence summary"
+            aria-label={t.evidenceSummaryAria}
             className="input"
             value={evidenceSummary}
             onChange={(e) => setEvidenceSummary(e.target.value)}
-            placeholder="Describe what verifiers must confirm before approving this action."
+            placeholder={t.evidenceSummaryPlaceholder}
           />
         </label>
         <label className="block text-sm">
-          <span className="mb-1 block">Required Evidence (one item per line) *</span>
+          <span className="mb-1 block">{t.requiredEvidence}</span>
           <textarea
-            aria-label="Valuable action required evidence"
+            aria-label={t.requiredEvidenceAria}
             className="input"
             value={evidenceRequirements}
             onChange={(e) => setEvidenceRequirements(e.target.value)}
-            placeholder={"Proof of completion URL\nSigned deliverable\nTimestamped artifact"}
+            placeholder={t.requiredEvidencePlaceholder}
           />
         </label>
         <label className="block text-sm">
-          <span className="mb-1 block">Verifier Checklist (optional, one item per line)</span>
+          <span className="mb-1 block">{t.checklist}</span>
           <textarea
-            aria-label="Valuable action verifier checklist"
+            aria-label={t.checklistAria}
             className="input"
             value={verificationChecklist}
             onChange={(e) => setVerificationChecklist(e.target.value)}
-            placeholder={"Evidence is readable\nArtifact matches scope\nNo duplicate submission"}
+            placeholder={t.checklistPlaceholder}
           />
         </label>
         <label className="block text-sm">
-          <span className="mb-1 block">Reference Links (optional, one URL per line)</span>
+          <span className="mb-1 block">{t.referenceLinks}</span>
           <textarea
-            aria-label="Valuable action reference links"
+            aria-label={t.referenceLinksAria}
             className="input"
             value={referenceLinks}
             onChange={(e) => setReferenceLinks(e.target.value)}
-            placeholder={"https://example.org/evidence\nhttps://example.org/community-rules"}
+            placeholder={t.referenceLinksPlaceholder}
           />
         </label>
       </section>
 
       <div className="grid gap-3 md:grid-cols-2">
         <label className="block text-sm">
-          <span className="mb-1 block">Action Category *</span>
+          <span className="mb-1 block">{t.category}</span>
           <select className="input" value={category} onChange={(e) => setCategory(e.target.value as ValuableActionFormValue["category"])}>
-            <option value="ENGAGEMENT_ONE_SHOT">One-shot engagement</option>
-            <option value="POSITION_ASSIGNMENT">Position assignment</option>
-            <option value="INVESTMENT">Investment</option>
-            <option value="CREDENTIAL">Credential</option>
+            <option value="ENGAGEMENT_ONE_SHOT">{t.categoryOneShot}</option>
+            <option value="POSITION_ASSIGNMENT">{t.categoryPosition}</option>
+            <option value="INVESTMENT">{t.categoryInvestment}</option>
+            <option value="CREDENTIAL">{t.categoryCredential}</option>
           </select>
         </label>
         <label className="block text-sm">
-          <span className="mb-1 block">Verifier Policy *</span>
+          <span className="mb-1 block">{t.verifierPolicy}</span>
           <select className="input" value={verifierPolicy} onChange={(e) => setVerifierPolicy(e.target.value as ValuableActionFormValue["verifierPolicy"])}>
-            <option value="JURY">Jury (M-of-N)</option>
-            <option value="FIXED">Fixed verifier set</option>
-            <option value="ROLE_BASED">Role-based verifier set</option>
-            <option value="MULTISIG">Multisig confirmation</option>
-            <option value="NONE">No verifier policy</option>
+            <option value="JURY">{t.policyJury}</option>
+            <option value="FIXED">{t.policyFixed}</option>
+            <option value="ROLE_BASED">{t.policyRoleBased}</option>
+            <option value="MULTISIG">{t.policyMultisig}</option>
+            <option value="NONE">{t.policyNone}</option>
           </select>
         </label>
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">
         <label className="block text-sm">
-          <span className="mb-1 block">Membership Token Reward</span>
+          <span className="mb-1 block">{t.membershipReward}</span>
           <input type="number" min={0} className="input" value={membershipTokenReward} onChange={(e) => setMembershipTokenReward(Number(e.target.value || 0))} />
         </label>
         <label className="block text-sm">
-          <span className="mb-1 block">Community Token Reward</span>
+          <span className="mb-1 block">{t.communityReward}</span>
           <input type="number" min={0} className="input" value={communityTokenReward} onChange={(e) => setCommunityTokenReward(Number(e.target.value || 0))} />
         </label>
       </div>
 
       <div className="grid gap-3 md:grid-cols-3">
         <label className="block text-sm">
-          <span className="mb-1 block">Panel Size (N) *</span>
+          <span className="mb-1 block">{t.panelSize}</span>
           <input type="number" min={1} className="input" value={panelSize} onChange={(e) => setPanelSize(Number(e.target.value || 0))} />
-          <span className="mt-1 block text-xs text-muted-foreground">Cuantos verificadores participan.</span>
+          <span className="mt-1 block text-xs text-muted-foreground">{t.panelSizeHint}</span>
         </label>
         <label className="block text-sm">
-          <span className="mb-1 block">Minimum Approvals (M) *</span>
+          <span className="mb-1 block">{t.minApprovals}</span>
           <input type="number" min={1} className="input" value={jurorsMin} onChange={(e) => setJurorsMin(Number(e.target.value || 0))} />
-          <span className="mt-1 block text-xs text-muted-foreground">Cuantos verificadores tienen que votar afirmativo.</span>
+          <span className="mt-1 block text-xs text-muted-foreground">{t.minApprovalsHint}</span>
         </label>
         <label className="block text-sm">
-          <span className="mb-1 block">Verify Window (seconds) *</span>
+          <span className="mb-1 block">{t.verifyWindow}</span>
           <input type="number" min={1} className="input" value={verifyWindow} onChange={(e) => setVerifyWindow(Number(e.target.value || 0))} />
-          <span className="mt-1 block text-xs text-muted-foreground">Tiempo maximo para emitir veredicto.</span>
+          <span className="mt-1 block text-xs text-muted-foreground">{t.verifyWindowHint}</span>
         </label>
       </div>
 
       <button type="button" className="btn-ghost" onClick={() => setShowAdvanced((prev) => !prev)}>
-        {showAdvanced ? "Hide advanced" : "Show advanced"}
+        {showAdvanced ? t.hideAdvanced : t.showAdvanced}
       </button>
 
       {showAdvanced ? (
         <div className="space-y-3 rounded-xl border border-border p-3">
           <label className="block text-sm">
-            <span className="mb-1 block">Cooldown Period (seconds) *</span>
+            <span className="mb-1 block">{t.cooldown}</span>
             <input type="number" min={1} className="input" value={cooldownPeriod} onChange={(e) => setCooldownPeriod(Number(e.target.value || 0))} />
           </label>
           <label className="block text-sm">
-            <span className="mb-1 block">Proposal Threshold</span>
+            <span className="mb-1 block">{t.proposalThreshold}</span>
             <input className="input" value={proposalThreshold} onChange={(e) => setProposalThreshold(e.target.value)} />
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={revocable} onChange={(e) => setRevocable(e.target.checked)} />
-            <span>Revocable by governance</span>
+            <span>{t.revocableByGovernance}</span>
           </label>
         </div>
       ) : null}
 
-      {uploadedCid ? <p className="text-xs text-muted-foreground">Evidence spec CID: {uploadedCid}</p> : null}
+      {uploadedCid ? <p className="text-xs text-muted-foreground">{t.evidenceSpecCid}: {uploadedCid}</p> : null}
       {errors.length > 0 ? <p className="text-sm text-red-600">{errors[0]}</p> : null}
       {submitError ? <p className="text-sm text-red-600">{submitError}</p> : null}
       <button type="submit" className="btn-primary" disabled={isUploading}>
-        {isUploading ? "Uploading Evidence Spec..." : "Create Valuable Action Proposal"}
+        {isUploading ? t.uploading : t.submit}
       </button>
     </form>
   );

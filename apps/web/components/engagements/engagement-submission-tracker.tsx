@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
 import { engagementPath } from "../../lib/engagements/engagement-id";
 import { EngagementQuery, type EngagementQueryResult } from "../../lib/graphql/queries";
+import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 
 type Props = {
   txHash: string;
@@ -28,6 +29,8 @@ export function EngagementSubmissionTracker({
   pollIntervalMs = 4_000,
   timeoutMs = 90_000
 }: Props) {
+  const t = getEngagementsUiI18n().tracker;
+  const shared = getEngagementsUiI18n().shared;
   const [timedOut, setTimedOut] = useState(false);
   const id = engagementId === null ? null : `${communityId}:${engagementId}`;
 
@@ -56,28 +59,27 @@ export function EngagementSubmissionTracker({
 
   return (
     <div className="mt-3 space-y-1 text-sm" role="status" aria-label="engagement-submission-status">
-      <p className="text-xs text-muted-foreground">Transaction: {txHash}</p>
+      <p className="text-xs text-muted-foreground">{shared.transaction}: {txHash}</p>
       {id === null ? (
         <p className="text-emerald-600">
-          Confirmed on-chain. The engagement id could not be read from the receipt; check the engagements list once
-          the indexer catches up.
+          {t.confirmedNoId}
         </p>
       ) : indexed ? (
         <p className="text-emerald-600">
-          Indexed.{" "}
+          {t.indexed}{" "}
           <Link className="underline" href={detailHref as Route}>
-            Open engagement {engagementId}
+            {t.openEngagement(engagementId)}
           </Link>
         </p>
       ) : timedOut ? (
         <p className="text-amber-600">
-          Still not indexed; the chain read is available.{" "}
+          {t.stillNotIndexed}{" "}
           <Link className="underline" href={detailHref as Route}>
-            View engagement {engagementId} from the chain
+            {t.viewFromChain(engagementId)}
           </Link>
         </p>
       ) : (
-        <p className="text-amber-600">Confirmed on-chain, waiting for indexer…</p>
+        <p className="text-amber-600">{shared.waitingIndexer}</p>
       )}
     </div>
   );
