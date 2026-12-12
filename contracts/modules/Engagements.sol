@@ -62,9 +62,16 @@ contract Engagements is AccessManaged {
     mapping(address => mapping(uint256 => uint256)) public activeEngagementCounts; // participant => typeId => active pending count
     mapping(uint256 => uint256[]) public engagementsByParticipant; // participant address hash => engagement IDs
     mapping(uint256 => uint256[]) public pendingEngagements; // typeId => pending engagement IDs
+    mapping(uint256 => uint64) public jurySeedBlock; // engagementId => block whose hash seeds the jury draw
+
+    /// @notice Blocks between submission and the block whose hash seeds the jury draw
+    uint64 public constant JUROR_SEED_DELAY = 2;
+    /// @notice Number of recent blocks for which blockhash() is available
+    uint64 public constant BLOCKHASH_WINDOW = 256;
 
     /// @notice Events for engagement lifecycle
     event EngagementSubmitted(uint256 indexed engagementId, uint256 indexed typeId, address indexed participant, string evidenceCID);
+    event JurySeedCommitted(uint256 indexed engagementId, uint64 seedBlock);
     event JurorsAssigned(uint256 indexed engagementId, address[] jurors);
     event EngagementVerified(uint256 indexed engagementId, address indexed verifier, bool approve);
     event EngagementResolved(
@@ -166,17 +173,51 @@ contract Engagements is AccessManaged {
         // Set verification deadline from ValuableActionRegistry
         engagement.verifyDeadline = uint64(block.timestamp + action.verifyWindow);
 
-        // Assign juror panel via VerifierManager using registry parameters
+        // Juror selection is deferred (SHI-190): commit to a future block whose hash seeds the draw.
         if (verifierManager == address(0) || verifierManager.code.length == 0) {
             revert Errors.InvalidInput("VerifierManager unavailable");
         }
+        uint64 seedBlock = uint64(block.number) + JUROR_SEED_DELAY;
+        jurySeedBlock[engagementId] = seedBlock;
+        emit JurySeedCommitted(engagementId, seedBlock);
 
+        // Track pending engagements
+        pendingEngagements[typeId].push(engagementId);
+        engagementsByParticipant[uint256(uint160(msg.sender))].push(engagementId);
+        activeEngagementCounts[msg.sender][typeId] = currentConcurrent + 1;
+
+        emit EngagementSubmitted(engagementId, typeId, msg.sender, evidenceCID);
+    }
+
+    /// @notice Draw the jury for a pending engagement once its committed seed block has been mined
+    /// @dev Permissionless. The seed is `blockhash(jurySeedBlock)`, a block that did not exist when the
+    ///      participant submitted, so neither the participant nor the caller can steer or retry the draw.
+    ///      If the seed block's hash is no longer available (> 256 blocks old) the commitment is re-armed.
+    /// @param engagementId Engagement waiting for jurors
+    function selectJurors(uint256 engagementId) external {
+        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
+
+        Engagement storage engagement = engagements[engagementId];
+        if (engagement.status != Types.EngagementStatus.Pending) revert Errors.InvalidInput("Engagement not pending");
+        if (engagement.jurors.length != 0) revert Errors.InvalidInput("Jurors already assigned");
+
+        uint64 seedBlock = jurySeedBlock[engagementId];
+        if (block.number <= seedBlock) revert Errors.InvalidInput("Seed block not reached");
+
+        if (block.number - seedBlock > BLOCKHASH_WINDOW) {
+            uint64 newSeedBlock = uint64(block.number) + JUROR_SEED_DELAY;
+            jurySeedBlock[engagementId] = newSeedBlock;
+            emit JurySeedCommitted(engagementId, newSeedBlock);
+            return;
+        }
+
+        Types.ValuableAction memory action = actionRegistry.getValuableAction(engagement.typeId);
         address[] memory selectedJurors = IVerifierManager(verifierManager).selectJurors(
             engagementId,
             action.panelSize,
-            uint256(keccak256(abi.encode(block.timestamp, block.prevrandao, engagementId))),
+            uint256(keccak256(abi.encode(blockhash(seedBlock), engagementId, communityId))),
             false, // Use community configuration for weighting
-            msg.sender // The participant can never sit on their own panel
+            engagement.participant // The participant can never sit on their own panel
         );
 
         if (selectedJurors.length < action.jurorsMin) {
@@ -184,14 +225,9 @@ contract Engagements is AccessManaged {
         }
 
         engagement.jurors = selectedJurors;
+        // The verification window starts when the jury exists, not while it was waiting for its seed.
+        engagement.verifyDeadline = uint64(block.timestamp + action.verifyWindow);
         emit JurorsAssigned(engagementId, selectedJurors);
-        
-        // Track pending engagements
-        pendingEngagements[typeId].push(engagementId);
-        engagementsByParticipant[uint256(uint160(msg.sender))].push(engagementId);
-        activeEngagementCounts[msg.sender][typeId] = currentConcurrent + 1;
-
-        emit EngagementSubmitted(engagementId, typeId, msg.sender, evidenceCID);
     }
 
     /// @notice Assign jurors to an engagement (called by VerifierManager)
