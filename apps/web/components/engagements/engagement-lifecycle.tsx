@@ -2,10 +2,11 @@
 
 import { formatDistanceToNow } from "date-fns";
 import { useState } from "react";
-import { useAccount, useChainId, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
 import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
+import { formatAppealError } from "../../lib/engagements/appeal";
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { normalizeEngagementStatus } from "../../lib/engagements/engagement-status";
 import {
@@ -119,9 +120,14 @@ function EngagementAppeals({ engagement, appeals }: { engagement: EngagementNode
         <p className="text-sm text-muted-foreground">No appeals submitted.</p>
       )}
       <p className="text-xs text-muted-foreground">
-        Appeal resolution is not available on-chain yet: the contract has no function to resolve an appeal, so appeals
-        stay pending.
+        An appeal stays pending until a fresh panel of jurors resolves it. The contract decides whether an appeal is
+        accepted (one per rejected engagement, within its window).
       </p>
+      {canAppeal && appeals.length > 0 ? (
+        <p role="note" className="text-xs text-amber-600">
+          {appeals.length} appeal(s) already exist for this engagement; the contract rejects a repeated appeal.
+        </p>
+      ) : null}
       {canAppeal ? <AppealForm engagement={engagement} /> : null}
     </div>
   );
@@ -129,6 +135,8 @@ function EngagementAppeals({ engagement, appeals }: { engagement: EngagementNode
 
 function AppealForm({ engagement }: { engagement: EngagementNode }) {
   const chainId = useChainId();
+  const { address } = useAccount();
+  const publicClient = usePublicClient();
   const { writeContractAsync, isPending } = useWriteContract();
   const { modules } = useCommunityModules({ communityId: engagement.communityId, chainId, enabled: true });
   const [reason, setReason] = useState("");
@@ -142,18 +150,21 @@ function AppealForm({ engagement }: { engagement: EngagementNode }) {
       setError("Engagements module is not registered for this community.");
       return;
     }
+    const request = {
+      address: modules.engagementsManager,
+      abi: COMMUNITY_MODULE_ABIS.engagements,
+      functionName: "submitAppeal",
+      args: [BigInt(engagement.engagementId), reason.trim()]
+    } as const;
     try {
-      const hash = await writeContractAsync({
-        address: modules.engagementsManager,
-        abi: COMMUNITY_MODULE_ABIS.engagements,
-        functionName: "submitAppeal",
-        args: [BigInt(engagement.engagementId), reason.trim()]
-      });
+      // Simulate first so a known revert is shown as a reason and never sent.
+      if (publicClient && address) await publicClient.simulateContract({ ...request, account: address });
+      const hash = await writeContractAsync(request);
       setTxHash(hash);
       setReason("");
     } catch (err) {
       console.error(err);
-      setError((err instanceof Error ? err.message : String(err)).replace(/execution reverted: ?/i, ""));
+      setError(formatAppealError(err));
     }
   }
 

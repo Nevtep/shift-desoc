@@ -449,3 +449,12 @@ Engagements
 | Salario | Pago único al aprobar | Participación en ingresos |
 | SBT | WORK (inmediato) | POSITION → ROLE (al cerrar) |
 | Apelación | Sí (panel nuevo) | Via gobernanza |
+
+## Resolución de apelaciones (SHI-131)
+
+- **Quién/cuándo**: solo el participante, una vez por compromiso, sobre un compromiso `Rejected` (incluido el rechazado por `resolveExpired`), dentro de `APPEAL_WINDOW` (7 días desde `resolvedAt`).
+- **Panel**: `submitAppeal` compromete un bloque semilla (como en SHI-190); `selectAppealJurors(appealId)` (sin permisos) sortea un **panel nuevo** del `panelSize` de la acción vía `VerifierManager.selectJurorsExcluding`, excluyendo al participante y a todos los jurados originales. Quórum = `jurorsMin`; ventana de votación = `verifyWindow`, desde el sorteo. Emite `AppealJurorsAssigned`.
+- **Votos**: `voteAppeal(appealId, approve)` (solo jurados de la apelación, un voto cada uno, `AppealVoted`). `jurorsMin` aprobaciones resuelven como `Approved`; `panel - jurorsMin + 1` rechazos como `Rejected`. `resolveExpiredAppeal` cierra como `Rejected` una apelación vencida.
+- **Resultado**: si gana, el compromiso pasa de `Rejected` a `Approved` con los mismos efectos que una aprobación normal (recompensa de membresía, cooldown, SBT) y se emiten `EngagementResolved(Approved)` y `AppealResolved`. Si pierde, es final. No hay doble resolución.
+- **Jurados originales**: no hay reporte de fraude automático al revertirse el veredicto; los votos y `AppealResolved` son la evidencia para revisión de gobernanza.
+- **Cableado**: el selector `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` debe tener `VERIFIER_MANAGER_CALLER_ROLE`.

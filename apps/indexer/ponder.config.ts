@@ -116,5 +116,6 @@ export default createConfig({
     ProjectFactory: makeFactoryContract("ProjectFactory.json"),
     CommunityToken: makeFactoryContract("CommunityToken.json"),
     MembershipInvites: makeFactoryContract("MembershipInvites.json"),
+    ShiftAccessManager: makeFactoryContract("ShiftAccessManager.json"),
   },
 });
