@@ -15,10 +15,13 @@ import {ParamController} from "contracts/modules/ParamController.sol";
 /**
  * @title CommunityToken
  * @author Shift Team
- * @notice 1:1 USDC-backed stablecoin for transparent community payments and treasury management
- * 
+ * @notice Community currency with a backing mode chosen once at deploy (SHI-186):
+ *         - SingleAsset: 1:1 backed by one ERC20 (e.g. USDC); mint/redeem against the reserve
+ *         - Unbacked: no reserve; cannot be bought or redeemed, only issued by the MINTER_ROLE
+ *
  * @dev Key Features:
- * - 1:1 USDC backing with full collateralization
+ * - Immutable backing mode (Unbacked when the backing asset is address(0))
+ * - In SingleAsset mode every mint (including mintTo) is paid by a 1:1 deposit
  * - Governance-controlled minting for community rewards
  * - Instant redemption for underlying USDC
  * - Emergency controls and pausing mechanisms
@@ -36,8 +39,14 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
 
     /* ======== STATE VARIABLES ======== */
 
-    /// @notice The underlying USDC token used for 1:1 backing
+    /// @notice How the token is backed; immutable after deploy
+    enum BackingMode { Unbacked, SingleAsset }
+
+    /// @notice The underlying token used for 1:1 backing (address(0) when Unbacked); named USDC for ABI compatibility
     IERC20 public immutable USDC;
+
+    /// @notice Backing mode chosen at deploy
+    BackingMode public immutable backingMode;
     
     /// @notice Community ID this token belongs to
     uint256 public immutable communityId;
@@ -90,12 +99,13 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
     error EmergencyWithdrawalAlreadyExecuted(uint256 requestId);
     error InvalidWithdrawalAmount(uint256 amount);
     error InsufficientTreasuryBalance(uint256 required, uint256 available);
+    error NotBacked();
 
     /* ======== CONSTRUCTOR ======== */
 
     /**
-     * @notice Initialize CommunityToken with USDC backing
-     * @param _usdc USDC token contract address
+     * @notice Initialize CommunityToken
+     * @param _usdc Backing asset address; address(0) deploys an Unbacked token (no mint/redeem/reserve)
      * @param _communityId ID of the community this token serves
      * @param _name Token name (e.g., "Shift Community Token")
      * @param _symbol Token symbol (e.g., "SCT")
@@ -113,7 +123,6 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
         address _paramController,
         address _manager
     ) ERC20(_name, _symbol) AccessManaged(_manager) {
-        if (_usdc == address(0)) revert Errors.ZeroAddress();
         if (_treasury == address(0)) revert Errors.ZeroAddress();
         if (_paramController == address(0)) revert Errors.ZeroAddress();
         if (_manager == address(0)) revert Errors.ZeroAddress();
@@ -121,10 +130,18 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
         if (_maxSupply == 0) revert Errors.InvalidInput("Max supply cannot be zero");
 
         USDC = IERC20(_usdc);
+        backingMode = _usdc == address(0) ? BackingMode.Unbacked : BackingMode.SingleAsset;
         communityId = _communityId;
         treasury = _treasury;
         maxSupply = _maxSupply;
         paramController = ParamController(_paramController);
+    }
+
+    /* ======== MODIFIERS ======== */
+
+    modifier onlyBacked() {
+        if (backingMode != BackingMode.SingleAsset) revert NotBacked();
+        _;
     }
 
     /* ======== CORE TOKEN FUNCTIONS ======== */
@@ -134,7 +151,7 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
      * @param usdcAmount Amount of USDC to deposit
      * @return tokensAmount Amount of community tokens minted
      */
-    function mint(uint256 usdcAmount) external whenNotPaused nonReentrant returns (uint256 tokensAmount) {
+    function mint(uint256 usdcAmount) external onlyBacked whenNotPaused nonReentrant returns (uint256 tokensAmount) {
         if (usdcAmount == 0) revert Errors.InvalidInput("Amount cannot be zero");
         
         // Check max supply
@@ -165,7 +182,7 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
      * @param tokenAmount Amount of community tokens to redeem
      * @return usdcAmount Amount of USDC received (after fee)
      */
-    function redeem(uint256 tokenAmount) external whenNotPaused nonReentrant returns (uint256 usdcAmount) {
+    function redeem(uint256 tokenAmount) external onlyBacked whenNotPaused nonReentrant returns (uint256 usdcAmount) {
         if (tokenAmount == 0) revert Errors.InvalidInput("Amount cannot be zero");
         if (balanceOf(msg.sender) < tokenAmount) {
             revert InsufficientTokenBalance(tokenAmount, balanceOf(msg.sender));
@@ -200,11 +217,13 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
     }
 
     /**
-     * @notice Mint tokens to specific address (governance/rewards)
+     * @notice Mint tokens to a specific address (governance/rewards)
+     * @dev Unbacked: free issuance by the minter. SingleAsset: the caller must fund the mint with a 1:1
+     *      deposit of the backing asset, so the reserve is never diluted.
      * @param to Recipient address
      * @param amount Amount of tokens to mint
      */
-    function mintTo(address to, uint256 amount) external restricted whenNotPaused {
+    function mintTo(address to, uint256 amount) external restricted whenNotPaused nonReentrant {
         if (to == address(0)) revert Errors.ZeroAddress();
         if (amount == 0) revert Errors.InvalidInput("Amount cannot be zero");
         
@@ -213,8 +232,16 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
             revert MaxSupplyExceeded(totalSupply() + amount, maxSupply);
         }
 
+        uint256 deposited = 0;
+        if (backingMode == BackingMode.SingleAsset) {
+            uint256 balanceBefore = USDC.balanceOf(address(this));
+            USDC.safeTransferFrom(msg.sender, address(this), amount);
+            deposited = USDC.balanceOf(address(this)) - balanceBefore;
+            if (deposited < amount) revert InsufficientUSDCBalance(amount, deposited);
+        }
+
         _mint(to, amount);
-        emit TokensMinted(to, 0, amount); // 0 USDC as this is minted directly
+        emit TokensMinted(to, deposited, amount);
     }
 
     /* ======== TREASURY MANAGEMENT ======== */
@@ -223,7 +250,7 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
      * @notice Deposit USDC to strengthen reserves
      * @param amount Amount of USDC to deposit
      */
-    function depositToTreasury(uint256 amount) external nonReentrant {
+    function depositToTreasury(uint256 amount) external onlyBacked nonReentrant {
         if (amount == 0) revert Errors.InvalidInput("Amount cannot be zero");
 
         USDC.safeTransferFrom(msg.sender, address(this), amount);
@@ -236,7 +263,7 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
      * @param amount Amount of USDC to withdraw
      * @param reason Reason for withdrawal
      */
-    function withdrawFromTreasury(address recipient, uint256 amount, string calldata reason) external restricted whenNotPaused nonReentrant {
+    function withdrawFromTreasury(address recipient, uint256 amount, string calldata reason) external onlyBacked restricted whenNotPaused nonReentrant {
         if (recipient == address(0)) revert Errors.ZeroAddress();
         if (amount == 0) revert Errors.InvalidInput("Amount cannot be zero");
         
@@ -258,7 +285,7 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
      * @notice Request emergency withdrawal (requires delay)
      * @param amount Amount to withdraw
      */
-    function requestEmergencyWithdrawal(uint256 amount) external restricted {
+    function requestEmergencyWithdrawal(uint256 amount) external onlyBacked restricted {
         if (amount == 0) revert InvalidWithdrawalAmount(amount);
         
         uint256 requestId = emergencyWithdrawalCount++;
@@ -277,7 +304,7 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
      * @param requestId ID of the withdrawal request
      * @param recipient Address to receive funds
      */
-    function executeEmergencyWithdrawal(uint256 requestId, address recipient) external restricted {
+    function executeEmergencyWithdrawal(uint256 requestId, address recipient) external onlyBacked restricted {
         if (recipient == address(0)) revert Errors.ZeroAddress();
         
         EmergencyWithdrawal storage withdrawal = emergencyWithdrawals[requestId];
@@ -374,6 +401,7 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
      * @return ratio Backing ratio in basis points (10000 = 100%)
      */
     function getBackingRatio() external view returns (uint256 ratio) {
+        if (backingMode == BackingMode.Unbacked) return 0; // no reserve by design
         uint256 supply = totalSupply();
         if (supply == 0) return 10000; // 100% if no tokens minted
         
@@ -393,6 +421,7 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
         uint256 fee,
         uint256 netUsdc
     ) {
+        if (backingMode == BackingMode.Unbacked) return (0, 0, 0);
         grossUsdc = tokenAmount; // 1:1 ratio
         fee = (grossUsdc * _getRedemptionFeeBps()) / 10000;
         netUsdc = grossUsdc - fee;
@@ -403,6 +432,7 @@ contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
      * @return available Available USDC for treasury operations
      */
     function getAvailableTreasuryBalance() external view returns (uint256 available) {
+        if (backingMode == BackingMode.Unbacked) return 0;
         uint256 usdcBalance = USDC.balanceOf(address(this));
         uint256 requiredReserve = totalSupply();
         
