@@ -20,6 +20,7 @@ function TxItem({
   total,
   confirmed,
   isCurrent,
+  isFailed,
   stepKey,
   authorityMode,
   txHash,
@@ -31,6 +32,8 @@ function TxItem({
   total: number;
   confirmed: number;
   isCurrent: boolean;
+  /** The step failed: the first unconfirmed transaction is the one Resume will retry. */
+  isFailed?: boolean;
   stepKey: string;
   authorityMode?: AuthorityMode | "";
   txHash?: `0x${string}`;
@@ -62,6 +65,7 @@ function TxItem({
   };
   const done = index < confirmed;
   const inProgress = isCurrent && index === confirmed;
+  const failedHere = Boolean(isFailed) && index === confirmed;
   const baseLabel = planned ? PLANNED_LABELS[planned.id] : stepKey === "DEPLOY_STACK" ? t.layerDeployment : TX_LABELS[stepKey] ?? t.transaction;
 
   return (
@@ -86,8 +90,11 @@ function TxItem({
       <div className="flex min-w-0 flex-col gap-1">
         <span className={done ? "font-medium text-primary" : inProgress ? "font-medium text-foreground" : "text-muted-foreground"}>
           {baseLabel} {index + 1} {t.of} {total}
-          {done ? ` — ${t.confirmed}` : inProgress ? ` — ${t.confirming}` : ` — ${t.pending}`}
+          {done ? ` — ${t.confirmed}` : inProgress ? ` — ${t.confirming}` : failedHere ? ` — ${t.failed}` : ` — ${t.pending}`}
         </span>
+        {failedHere ? (
+          <span className="text-xs text-destructive">{t.resumeRetriesThis}</span>
+        ) : null}
         {planned ? (
           <>
             <span className="break-all font-mono text-xs text-muted-foreground">
@@ -143,8 +150,9 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
       : currentStep?.status === "running"
         ? Math.max(currentStep.expectedTxCount, currentStep.confirmedTxCount + 1)
         : currentStep?.expectedTxCount ?? 0;
+  const stepFailed = currentStep?.status === "failed" && plannedTxs.length > 0;
   const hasTxList =
-    currentStep && currentStepTxSlots > 0 && currentStep.status === "running";
+    currentStep && currentStepTxSlots > 0 && (currentStep.status === "running" || stepFailed);
 
   return (
     <section className="mx-auto flex w-full max-w-2xl flex-col items-center gap-6 pt-2">
@@ -166,6 +174,7 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
                 total={currentStepTxSlots}
                 confirmed={currentStep.confirmedTxCount}
                 isCurrent={currentStep.status === "running"}
+                isFailed={stepFailed}
                 stepKey={currentStep.key}
                 authorityMode={authorityMode}
                 txHash={currentStep.txHashes?.[i]}

@@ -618,7 +618,9 @@ const dictionaries = {
       of: "de",
       confirmed: "confirmada",
       confirming: "confirmando...",
-      pending: "pendiente"
+      pending: "pendiente",
+      failed: "fallo",
+      resumeRetriesThis: "Reanudar reintentara esta transaccion."
     },
     verification: {
       checking: "Verificando...",
@@ -1372,7 +1374,9 @@ const dictionaries = {
       of: "of",
       confirmed: "confirmed",
       confirming: "confirming...",
-      pending: "pending"
+      pending: "pending",
+      failed: "failed",
+      resumeRetriesThis: "Resume will retry this transaction."
     },
     verification: {
       checking: "Checking...",
