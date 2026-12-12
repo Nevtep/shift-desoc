@@ -298,6 +298,39 @@ export const revenueConfig = schema.table("revenue_config", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** Marketplace offers; price details live on-chain (getOffer), basePrice is only known from OfferUpdated. */
+export const marketplaceOffers = schema.table("marketplace_offers", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  offerId: t.bigint().notNull(),
+  seller: t.text().notNull(),
+  kind: t.integer().notNull(),
+  productContract: t.text().notNull(),
+  productId: t.bigint().notNull(),
+  active: t.boolean().notNull(),
+  basePrice: t.bigint(),
+  createdAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Marketplace orders with their escrow lifecycle status. */
+export const marketplaceOrders = schema.table("marketplace_orders", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  orderId: t.bigint().notNull(),
+  offerId: t.bigint().notNull(),
+  buyer: t.text().notNull(),
+  seller: t.text().notNull(),
+  paymentToken: t.text().notNull(),
+  amount: t.bigint().notNull(),
+  status: t.text().notNull(),
+  disputeId: t.bigint(),
+  createdAt: t.timestamp({ withTimezone: true }).notNull(),
+  fulfilledAt: t.timestamp({ withTimezone: true }),
+  settledAt: t.timestamp({ withTimezone: true }),
+  txHash: t.text().notNull(),
+}));
+
 export const jurorAssignments = schema.table("juror_assignments", (t) => ({
   id: t.text().primaryKey(),
   communityId: t.integer().notNull(),
@@ -439,6 +472,8 @@ export const schemaTables = {
   credentials,
   communityRoles,
   membershipInvites,
+  marketplaceOffers,
+  marketplaceOrders,
   jurorAssignments,
   verifiers,
   verifierEvents,
