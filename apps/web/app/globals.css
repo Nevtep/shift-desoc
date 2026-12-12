@@ -3,7 +3,9 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: light dark;
+  /* The Manager has a single light theme: without this the browser paints native form controls dark
+     on a dark OS theme (black inputs on cream cards). */
+  color-scheme: light;
 }
 
 body {
@@ -12,6 +14,15 @@ body {
 
 h1, h2, h3, h4, h5, h6 {
   @apply font-heading;
+}
+
+/* Default look for every form control, so inputs that do not use `.input` still match the theme. */
+@layer base {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  select,
+  textarea {
+    @apply bg-background text-foreground;
+  }
 }
 
 /* Botones alineados con marketing (buttonStyles.ts) */
