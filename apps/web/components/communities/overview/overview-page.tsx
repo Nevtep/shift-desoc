@@ -22,7 +22,7 @@ export function CommunityOverviewPage({ communityId }: { communityId: number }) 
   const tabs = buildSectionTabs(communityId);
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-10">
+    <main className="mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6 sm:py-10">
       <OverviewHeader header={overview.header} />
       <SectionTabs tabs={tabs} />
 
@@ -32,7 +32,7 @@ export function CommunityOverviewPage({ communityId }: { communityId: number }) 
       <ActivityPreviews panels={activity.panels} />
 
       <TechnicalDetail>
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <ModuleSummary items={overview.moduleItems} />
           <ParameterSummary items={overview.parameterItems} />
         </div>
