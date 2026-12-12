@@ -1,4 +1,4 @@
-import { and, count, desc, eq, graphql, max } from "@ponder/core";
+import { and, count, desc, eq, graphql, max, or, sql } from "@ponder/core";
 import {
   engagements,
   engagementAppeals,
@@ -22,6 +22,7 @@ import {
 
 import { projectCommunityRegistered } from "./communities/projection";
 import { projectTokenIssued } from "./engagements/sbt-projection";
+import { parsePersonFilters } from "./engagements/person-filter";
 import { correlateEngagementSbts } from "./engagements/sbt-correlation";
 import {
   projectAppealResolved,
@@ -221,10 +222,49 @@ ponder.get("/engagements", async (c) => {
   const { limit, offset } = parsePagination(c.req.query("limit"), c.req.query("offset"));
   const communityId = toNumberOrNull(c.req.query("communityId"));
 
+  // Additive person filters (SHI-192): participant, juror (+ pendingReview), status. Without them the response is unchanged.
+  const person = parsePersonFilters({
+    participant: c.req.query("participant"),
+    juror: c.req.query("juror"),
+    pendingReview: c.req.query("pendingReview"),
+    status: c.req.query("status"),
+  });
+  if (!person.ok) return c.json({ error: person.error }, 400);
+
+  let assigned: Array<{ communityId: number; engagementId: number }> | undefined;
+  if (person.juror) {
+    const assignments = await c.db
+      .select()
+      .from(jurorAssignments)
+      .where(
+        combineAnd([
+          sql`lower(${jurorAssignments.juror}) = ${person.juror}`,
+          communityId ? eq(jurorAssignments.communityId, communityId) : undefined,
+          person.pendingReview ? sql`${jurorAssignments.decision} is null` : undefined,
+        ])
+      );
+    assigned = assignments.map((a) => ({ communityId: a.communityId, engagementId: a.engagementId }));
+    if (assigned.length === 0) return c.json({ items: [], nextOffset: offset });
+  }
+
   const rows = await c.db
     .select()
     .from(engagements)
-    .where(combineAnd([communityId ? eq(engagements.communityId, communityId) : undefined]))
+    .where(
+      combineAnd([
+        communityId ? eq(engagements.communityId, communityId) : undefined,
+        person.participant ? sql`lower(${engagements.participant}) = ${person.participant}` : undefined,
+        person.status ? eq(engagements.status, person.status) : undefined,
+        person.pendingReview ? eq(engagements.status, "PENDING") : undefined,
+        assigned
+          ? or(
+              ...assigned.map((a) =>
+                and(eq(engagements.communityId, a.communityId), eq(engagements.engagementId, a.engagementId))
+              )
+            )
+          : undefined,
+      ])
+    )
     .orderBy(desc(engagements.submittedAt))
     .limit(limit)
     .offset(offset);
