@@ -6,7 +6,9 @@ function readUrl(name: string, value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;
   if (!/^https?:\/\//i.test(trimmed)) {
-    throw new Error(`${name} must be an http(s) URL, received "${trimmed}".`);
+    // A cosmetic footer link must not take the page down: warn and use the default.
+    console.warn(`${name} must be an http(s) URL; ignoring "${trimmed}".`);
+    return undefined;
   }
   return trimmed.replace(/\/+$/, "");
 }

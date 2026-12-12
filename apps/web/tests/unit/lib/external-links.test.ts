@@ -30,8 +30,9 @@ describe("external links", () => {
     expect(getDocsUrl()).toBe("https://docs.acme.org");
   });
 
-  it("rejects non-http(s) values loudly", () => {
+  it("ignores non-http(s) values and falls back to the default", () => {
     process.env.NEXT_PUBLIC_DOCS_URL = "javascript:alert(1)";
-    expect(() => getDocsUrl()).toThrow(/NEXT_PUBLIC_DOCS_URL/);
+    delete process.env.NEXT_PUBLIC_REPO_URL;
+    expect(getDocsUrl()).toBe("https://github.com/Nevtep/shift-desoc/tree/main/docs");
   });
 });
