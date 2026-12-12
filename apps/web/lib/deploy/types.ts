@@ -35,7 +35,11 @@ export type VerificationCheckKey =
   | "REVENUE_ROUTER_TREASURY_SET"
   | "AUTHORITY_DEPLOYER_ADMIN"
   | "AUTHORITY_TIMELOCK_ADMIN"
-  | "AUTHORITY_BOOTSTRAP_ADMIN";
+  | "AUTHORITY_BOOTSTRAP_ADMIN"
+  | "TIMELOCK_GOVERNOR_PROPOSER"
+  | "TIMELOCK_GOVERNOR_EXECUTOR"
+  | "TIMELOCK_GOVERNOR_CANCELLER"
+  | "TIMELOCK_DEPLOYER_ADMIN";
 
 export type DeploymentRunAddresses = {
   communityRegistry: `0x${string}`;
@@ -153,6 +157,16 @@ export type AuthorityAdminHolders = {
   timelock: boolean;
   /** Absent when no bootstrap coordinator is configured. */
   bootstrapCoordinator?: boolean;
+  /** TimelockController roles (SHI-179). Absent when they could not be read: governance-managed then fails closed. */
+  timelockRoles?: TimelockRoleHolders;
+};
+
+export type TimelockRoleHolders = {
+  governorProposer: boolean;
+  governorExecutor: boolean;
+  governorCanceller: boolean;
+  /** The deployer must NOT keep the timelock's DEFAULT_ADMIN_ROLE after a governance handoff. */
+  deployerTimelockAdmin: boolean;
 };
 
 export type VerificationSnapshot = {

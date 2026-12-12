@@ -14,6 +14,7 @@ import {
   type CommunityNavSection
 } from "../../lib/community-overview/navigation";
 import { communityBasePath } from "../../lib/community-overview/routes";
+import { MembershipBadge } from "../members/membership-badge";
 
 export function CommunitySectionNavView({
   communityId,
@@ -89,5 +90,12 @@ export function CommunitySectionNav({ communityId }: { communityId: number }) {
   const pathname = usePathname();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const sections = useMemo(() => buildCommunityNavigation(communityId, modules), [communityId, modules]);
-  return <CommunitySectionNavView communityId={communityId} sections={sections} currentPath={pathname ?? undefined} />;
+  return (
+    <>
+      <CommunitySectionNavView communityId={communityId} sections={sections} currentPath={pathname ?? undefined} />
+      <div className="mx-auto w-full max-w-6xl px-4 pt-2 sm:px-6">
+        <MembershipBadge communityId={communityId} />
+      </div>
+    </>
+  );
 }

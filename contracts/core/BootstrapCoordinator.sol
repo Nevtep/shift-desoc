@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Errors} from "contracts/libs/Errors.sol";
+import {Types} from "contracts/libs/Types.sol";
 
 interface IAccessManagerBootstrap {
     function ADMIN_ROLE() external view returns (uint64);
@@ -13,6 +14,40 @@ interface IAccessManagerBootstrap {
     function grantRole(uint64 roleId, address account, uint32 executionDelay) external;
 
     function revokeRole(uint64 roleId, address account) external;
+
+    function getTargetFunctionRole(address target, bytes4 selector) external view returns (uint64);
+}
+
+interface IMembershipTokenBootstrap {
+    function balanceOf(address account) external view returns (uint256);
+
+    function batchMint(address[] calldata recipients, uint256[] calldata amounts, string calldata reason) external;
+}
+
+interface IVerifierElectionBootstrap {
+    function getVerifierSet()
+        external
+        view
+        returns (
+            address[] memory verifiers,
+            uint256[] memory powers,
+            uint256 totalPower,
+            uint64 lastUpdated,
+            string memory lastReasonCID
+        );
+
+    function setVerifierSet(address[] calldata addrs, uint256[] calldata weights, string calldata reasonCID) external;
+}
+
+interface IValuableActionRegistryInit {
+    function proposalRefUsed(bytes32 proposalRef) external view returns (bool);
+
+    function proposeValuableAction(Types.ValuableAction calldata params, bytes32 proposalRef)
+        external
+        payable
+        returns (uint256 valuableActionId);
+
+    function activateFromGovernance(uint256 valuableActionId, bytes32 proposalRef) external;
 }
 
 interface ICredentialManagerBootstrap {
@@ -122,6 +157,30 @@ contract BootstrapCoordinator {
         uint64 approverRole;
     }
 
+    /// @notice Initial community state applied once, before the coordinator's ADMIN_ROLE is revoked (SHI-203).
+    /// @dev Every section is optional: an empty array skips it.
+    struct InitializationConfig {
+        uint256 communityId;
+        address membershipToken;
+        address[] members;
+        uint256[] memberAmounts;
+        string memberReason;
+        address verifierElection;
+        address[] verifiers;
+        uint256[] verifierWeights;
+        string verifierReason;
+        address valuableActionRegistry;
+        Types.ValuableAction[] actions;
+    }
+
+    event CommunityInitialized(
+        address indexed operator,
+        uint256 indexed communityId,
+        uint256 membersMinted,
+        uint256 verifiersSet,
+        uint256 actionsActivated
+    );
+
     event MembershipBootstrapped(
         address indexed operator,
         address indexed credentialManager,
@@ -198,6 +257,119 @@ contract BootstrapCoordinator {
         }
 
         emit MembershipBootstrapped(msg.sender, cfg.credentialManager, cfg.membershipInvites, cfg.founder);
+    }
+
+    /// @notice Mints the initial voting power, sets the initial verifier roster and activates the initial
+    ///         valuable actions in one transaction. Idempotent: members who already hold tokens, a roster that
+    ///         is already set and actions whose bootstrap reference was used are skipped.
+    /// @dev Valuable actions use the deterministic bootstrap reference `bootstrapActionRef(communityId, index)`.
+    ///      Only an AccessManager admin pair (caller and this coordinator) can reach this path, so the reference
+    ///      is not a governance bypass: it exists only while the coordinator holds ADMIN_ROLE.
+    function bootstrapInitialization(address accessManager, InitializationConfig calldata cfg) external {
+        IAccessManagerBootstrap manager = _requireAdminPair(accessManager);
+        if (cfg.communityId == 0) revert Errors.InvalidInput("Invalid communityId");
+
+        uint256 minted = _initMembers(manager, cfg);
+        uint256 verifiersSet = _initVerifiers(manager, cfg);
+        uint256 activated = _initActions(manager, cfg);
+
+        emit CommunityInitialized(msg.sender, cfg.communityId, minted, verifiersSet, activated);
+    }
+
+    function bootstrapActionRef(uint256 communityId, uint256 index) public pure returns (bytes32) {
+        return keccak256(abi.encode("shift.bootstrap.valuable-action", communityId, index));
+    }
+
+    function _initMembers(IAccessManagerBootstrap manager, InitializationConfig calldata cfg)
+        internal
+        returns (uint256 minted)
+    {
+        uint256 n = cfg.members.length;
+        if (n == 0) return 0;
+        if (cfg.membershipToken == address(0)) revert Errors.ZeroAddress();
+        if (n != cfg.memberAmounts.length) revert Errors.InvalidInput("Array length mismatch");
+
+        IMembershipTokenBootstrap token = IMembershipTokenBootstrap(cfg.membershipToken);
+        address[] memory pending = new address[](n);
+        uint256[] memory amounts = new uint256[](n);
+        for (uint256 i = 0; i < n; i++) {
+            if (token.balanceOf(cfg.members[i]) != 0) continue;
+            pending[minted] = cfg.members[i];
+            amounts[minted] = cfg.memberAmounts[i];
+            minted++;
+        }
+        if (minted == 0) return 0;
+        assembly {
+            mstore(pending, minted)
+            mstore(amounts, minted)
+        }
+
+        (uint64 role, bool granted) = _borrow(manager, cfg.membershipToken, IMembershipTokenBootstrap.batchMint.selector);
+        token.batchMint(pending, amounts, cfg.memberReason);
+        _release(manager, role, granted);
+    }
+
+    function _initVerifiers(IAccessManagerBootstrap manager, InitializationConfig calldata cfg)
+        internal
+        returns (uint256)
+    {
+        uint256 n = cfg.verifiers.length;
+        if (n == 0) return 0;
+        if (cfg.verifierElection == address(0)) revert Errors.ZeroAddress();
+        if (n != cfg.verifierWeights.length) revert Errors.InvalidInput("Array length mismatch");
+
+        IVerifierElectionBootstrap election = IVerifierElectionBootstrap(cfg.verifierElection);
+        (address[] memory current,,,,) = election.getVerifierSet();
+        if (current.length != 0) return 0;
+
+        (uint64 role, bool granted) =
+            _borrow(manager, cfg.verifierElection, IVerifierElectionBootstrap.setVerifierSet.selector);
+        election.setVerifierSet(cfg.verifiers, cfg.verifierWeights, cfg.verifierReason);
+        _release(manager, role, granted);
+        return n;
+    }
+
+    function _initActions(IAccessManagerBootstrap manager, InitializationConfig calldata cfg)
+        internal
+        returns (uint256 activated)
+    {
+        uint256 n = cfg.actions.length;
+        if (n == 0) return 0;
+        if (cfg.valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
+
+        IValuableActionRegistryInit registry = IValuableActionRegistryInit(cfg.valuableActionRegistry);
+        (uint64 proposeRole, bool proposeGranted) =
+            _borrow(manager, cfg.valuableActionRegistry, IValuableActionRegistryInit.proposeValuableAction.selector);
+        (uint64 activateRole, bool activateGranted) =
+            _borrow(manager, cfg.valuableActionRegistry, IValuableActionRegistryInit.activateFromGovernance.selector);
+
+        for (uint256 i = 0; i < n; i++) {
+            bytes32 ref = bootstrapActionRef(cfg.communityId, i);
+            if (registry.proposalRefUsed(ref)) continue;
+            uint256 id = registry.proposeValuableAction(cfg.actions[i], ref);
+            registry.activateFromGovernance(id, ref);
+            activated++;
+        }
+
+        _release(manager, activateRole, activateGranted);
+        _release(manager, proposeRole, proposeGranted);
+    }
+
+    /// @dev Temporarily grants this coordinator the role a restricted selector requires. ADMIN_ROLE is already held.
+    function _borrow(IAccessManagerBootstrap manager, address target, bytes4 selector)
+        internal
+        returns (uint64 role, bool granted)
+    {
+        role = manager.getTargetFunctionRole(target, selector);
+        (bool has,) = manager.hasRole(role, address(this));
+        if (!has) {
+            manager.grantRole(role, address(this), 0);
+            granted = true;
+        }
+    }
+
+    function _release(IAccessManagerBootstrap manager, uint64 role, bool granted) internal {
+        if (granted) manager.revokeRole(role, address(this));
     }
 
     function _requireAdminPair(address accessManager) internal view returns (IAccessManagerBootstrap manager) {

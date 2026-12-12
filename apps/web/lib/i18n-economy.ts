@@ -143,6 +143,47 @@ const cohorts = {
   },
 } as const;
 
+const investments = {
+  es: {
+    title: "Inversiones",
+    subtitle: "Emití inversiones a una cohorte y consultá las participaciones.",
+    issueTitle: "Emitir inversión",
+    to: "Inversor (address)",
+    cohortId: "ID de cohorte",
+    weight: "Peso (monto)",
+    metadata: "Metadata (texto opcional)",
+    submitIssue: "Emitir inversión",
+    submitIssueGov: "Preparar propuesta",
+    summary: "Emitir inversión",
+    mineOnly: "Solo mis participaciones",
+    colToken: "Token",
+    colCohort: "Cohorte",
+    colInvestor: "Inversor",
+    colWeight: "Peso",
+    colTx: "Tx",
+    myTotals: "Mis participaciones por cohorte",
+  },
+  en: {
+    title: "Investments",
+    subtitle: "Issue investments into a cohort and view positions.",
+    issueTitle: "Issue investment",
+    to: "Investor (address)",
+    cohortId: "Cohort ID",
+    weight: "Weight (amount)",
+    metadata: "Metadata (optional text)",
+    submitIssue: "Issue investment",
+    submitIssueGov: "Prepare proposal",
+    summary: "Issue investment",
+    mineOnly: "Only my positions",
+    colToken: "Token",
+    colCohort: "Cohort",
+    colInvestor: "Investor",
+    colWeight: "Weight",
+    colTx: "Tx",
+    myTotals: "My positions per cohort",
+  },
+} as const;
+
 export function getEconomyI18n(locale: AppLocale = getClientLocale()) {
-  return { common: common[locale], hub: hub[locale], cohorts: cohorts[locale] };
+  return { common: common[locale], hub: hub[locale], cohorts: cohorts[locale], investments: investments[locale] };
 }
