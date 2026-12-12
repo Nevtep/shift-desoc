@@ -400,6 +400,33 @@ export const jurorAssignments = schema.table("juror_assignments", (t) => ({
   decidedAt: t.timestamp({ withTimezone: true }),
 }));
 
+/** VerifierManager juror selections (SHI-106): one row per (community, engagement); the latest selection wins. */
+export const jurorSelections = schema.table("juror_selections", (t) => ({
+  id: t.text().primaryKey(), // communityId:engagementId
+  communityId: t.integer().notNull(),
+  engagementId: t.integer().notNull(),
+  seed: t.text().notNull(), // uint256 as decimal text
+  weighted: t.boolean().notNull(),
+  jurorCount: t.integer().notNull(),
+  totalPower: t.bigint().notNull(),
+  selectedAtBlock: t.bigint().notNull(),
+  selectedTxHash: t.text().notNull(),
+  selectedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** VerifierManager.FraudReported (SHI-106): one row per report; offenders is a JSON array of lowercase addresses. */
+export const fraudReports = schema.table("fraud_reports", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  engagementId: t.integer().notNull(),
+  offenders: t.text().notNull(),
+  evidenceCid: t.text().notNull(),
+  reportedAtBlock: t.bigint().notNull(),
+  txHash: t.text().notNull(),
+  logIndex: t.integer().notNull(),
+  reportedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const emitterMappingWindows = schema.table("emitter_mapping_windows", (t) => ({
   id: t.text().primaryKey(),
   chainId: t.integer().notNull(),
@@ -585,6 +612,8 @@ export const schemaTables = {
   projects,
   commerceDisputes,
   jurorAssignments,
+  jurorSelections,
+  fraudReports,
   verifiers,
   verifierEvents,
   emitterMappingWindows,

@@ -32,14 +32,22 @@ export function useModuleAdminAuthority<F extends string>(communityId: number, c
   const chainId = useChainId();
   const publicClient = usePublicClient();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
-  const [authority, setAuthority] = useState(() => all(config.functions, "unknown"));
+  const [authority, setAuthorityState] = useState(() => all(config.functions, "unknown"));
+  // Keep the same object when nothing changed so a re-render never retriggers the effect below.
+  const setAuthority = useCallback(
+    (next: Record<F, ValuableActionDirectAuthorityStatus>) =>
+      setAuthorityState((prev) => (config.functions.every((fn) => prev[fn] === next[fn]) ? prev : next)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+  const hasModules = Boolean(modules);
   const target = modules?.[config.moduleKey] as Address | undefined;
   const accessManager = modules?.accessManager;
 
   useEffect(() => {
     let cancelled = false;
     if (!wallet || !target || !accessManager || !publicClient) {
-      setAuthority(all(config.functions, wallet && modules ? "unavailable" : "unknown"));
+      setAuthority(all(config.functions, wallet && hasModules ? "unavailable" : "unknown"));
       return;
     }
     setAuthority(all(config.functions, "unknown"));
@@ -66,7 +74,7 @@ export function useModuleAdminAuthority<F extends string>(communityId: number, c
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wallet, target, accessManager, publicClient, modules]);
+  }, [wallet, target, accessManager, publicClient, hasModules]);
 
   return authority;
 }
