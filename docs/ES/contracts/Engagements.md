@@ -464,3 +464,12 @@ Engagements
 - **No participación** = jurado asignado que no votó antes de `verifyDeadline`. Cuando `resolveExpired` cierra un compromiso, cada jurado silencioso suma a `nonParticipationCount[juror]` y se emite `JurorsNonParticipation` (el indexer lo proyecta como decisión `NO_VOTE`). Las resoluciones por quórum no registran a nadie. Es visibilidad para la revisión de gobernanza; no hay penalización automática.
 - **Aprobaciones parciales al vencer** quedan en el registro pero no cambian el resultado: sin quórum el compromiso queda `Rejected` y el participante puede apelar (SHI-131).
 - **`assignJurors` eliminado**: no tenía llamadores y un panel menor que `jurorsMin` rompía `verify`. El panel solo se fija con `selectJurors`.
+
+## Efectos de la revocación (SHI-54)
+
+`revoke(engagementId)` (solo gobernanza) ahora tiene comportamiento explícito:
+
+- Solo se puede revocar un compromiso `Approved` y resuelto de una acción `revocable` (si no, revierte). La revocación es terminal.
+- El estado pasa a `Revoked`; el SBT del compromiso sigue siendo soulbound pero se **cierra** (`setEndedAt`). Si el cierre falla, la revocación igual se aplica y `sbtClosed` es false.
+- El cooldown fijado al aprobar se **mantiene**; los contadores de compromisos activos no se tocan.
+- Los tokens de membresía ya emitidos **no** se recuperan automáticamente; `EngagementRevocationEffects` informa el monto para que gobernanza decida un `emergencyBurn` aparte.
