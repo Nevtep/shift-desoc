@@ -100,6 +100,8 @@ export default createConfig({
     ShiftGovernor: makeFactoryContract("ShiftGovernor.json"),
     Engagements: makeFactoryContract("Engagements.json"),
     VerifierManager: makeFactoryContract("VerifierManager.json"),
+    VerifierElection: makeFactoryContract("VerifierElection.json"),
+    VerifierPowerToken1155: makeFactoryContract("VerifierPowerToken1155.json"),
     ValuableActionRegistry: makeFactoryContract("ValuableActionRegistry.json"),
     ValuableActionSBT: makeFactoryContract("ValuableActionSBT.json"),
     RevenueRouter: makeFactoryContract("RevenueRouter.json"),
