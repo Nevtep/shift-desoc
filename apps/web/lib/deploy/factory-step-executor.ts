@@ -1602,13 +1602,13 @@ async function executeDeployStackWithFactories(
 
   if (
     accessManagerFromPriorDeployProgress &&
-    hasAddresses(runAddresses, ["commerceDisputes", "marketplace", "housingManager"])
+    hasAddresses(runAddresses, ["commerceDisputes", "marketplace", "housingManager", "projectFactory"])
   ) {
     commerce = {
       commerceDisputes: requireAddressArg(runAddresses.commerceDisputes, "run.commerceDisputes"),
       marketplace: requireAddressArg(runAddresses.marketplace, "run.marketplace"),
       housingManager: requireAddressArg(runAddresses.housingManager, "run.housingManager"),
-      projectFactory: ZERO_ADDRESS as `0x${string}`,
+      projectFactory: requireAddressArg(runAddresses.projectFactory, "run.projectFactory"),
     };
   } else {
     if (accessManagerFromPriorDeployProgress && wasAddressTouchedInPriorTx(factories.commerce)) {
@@ -1627,6 +1627,7 @@ async function executeDeployStackWithFactories(
         publishAddresses({
           commerceDisputes: commerce.commerceDisputes,
           housingManager: commerce.housingManager,
+          projectFactory: commerce.projectFactory,
         });
       } catch {
         // Fall through to normal deploy path.
@@ -1669,6 +1670,7 @@ async function executeDeployStackWithFactories(
       commerceDisputes: commerce.commerceDisputes,
       marketplace: commerce.marketplace,
       housingManager: commerce.housingManager,
+      projectFactory: commerce.projectFactory,
     });
     console.log("[DeployWizard] Commerce layer deployed", {
       commerceDisputes: commerce.commerceDisputes,
@@ -1793,6 +1795,7 @@ async function executeDeployStackWithFactories(
     commerceDisputes: commerce.commerceDisputes,
     marketplace: commerce.marketplace,
     housingManager: commerce.housingManager,
+    projectFactory: commerce.projectFactory,
   };
   publishAddresses(deploymentAddresses);
 
