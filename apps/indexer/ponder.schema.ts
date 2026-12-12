@@ -304,6 +304,20 @@ export const membershipInvites = schema.table("membership_invites", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** Role assignments (SHI-212): AccessManager roles and CommunityRegistry community roles per community. */
+export const communityRoles = schema.table("community_roles", (t) => ({
+  id: t.text().primaryKey(),
+  communityId: t.integer().notNull(),
+  source: t.text().notNull(), // access | community
+  roleKey: t.text().notNull(),
+  account: t.text().notNull(),
+  active: t.boolean().notNull(),
+  delay: t.integer().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const schemaTables = {
   communities,
   requests,
@@ -318,6 +332,7 @@ export const schemaTables = {
   cohorts,
   cohortInvestments,
   communityMembers,
+  communityRoles,
   membershipInvites,
   jurorAssignments,
   verifiers,

@@ -115,5 +115,6 @@ export default createConfig({
     CommerceDisputes: makeFactoryContract("CommerceDisputes.json"),
     ProjectFactory: makeFactoryContract("ProjectFactory.json"),
     MembershipInvites: makeFactoryContract("MembershipInvites.json"),
+    ShiftAccessManager: makeFactoryContract("ShiftAccessManager.json"),
   },
 });
