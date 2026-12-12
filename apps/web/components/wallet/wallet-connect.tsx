@@ -11,9 +11,8 @@ import {
   useDisconnect,
   useSwitchChain
 } from "wagmi";
-import { base, baseSepolia } from "wagmi/chains";
+import { getDefaultChainId, getEnabledChainIds } from "../../lib/chains/registry";
 
-const preferredChainIds = new Set<number>([base.id, baseSepolia.id]);
 
 function getConnectErrorMessage(error: unknown): string | null {
   if (!error || typeof error !== "object" || !("message" in error)) return null;
@@ -116,9 +115,10 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
   // Show the network the wallet is really on, not the app config chain.
   const shownChainId = walletChainId ?? chainId;
   const activeChain = useMemo(() => chains.find((chain) => chain.id === shownChainId), [chains, shownChainId]);
+  const preferredChainIds = useMemo(() => new Set<number>(getEnabledChainIds()), []);
   const allowedChains = useMemo(
     () => switchableChains.filter((chain) => preferredChainIds.has(chain.id)),
-    [switchableChains]
+    [switchableChains, preferredChainIds]
   );
   const showChainWarning = isConnected && !preferredChainIds.has(shownChainId);
 
@@ -167,7 +167,7 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
                 key={connector.uid}
                 type="button"
                 onClick={() => {
-                  connect({ connector, chainId: baseSepolia.id });
+                  connect({ connector, chainId: getDefaultChainId() });
                   setIsOpen(false);
                 }}
                 disabled={isPending}

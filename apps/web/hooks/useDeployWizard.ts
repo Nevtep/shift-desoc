@@ -1,5 +1,6 @@
 "use client";
 
+import { getEnabledChainIds } from "../lib/chains/registry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAccount, useChainId, useWalletClient, useWriteContract } from "wagmi";
 
@@ -68,7 +69,6 @@ export type UseDeployWizardOptions = {
   designMode?: boolean;
 };
 
-const DEFAULT_SUPPORTED_CHAIN_IDS = [84532];
 const DEPLOY_LOG_PREFIX = "[DeployWizard]";
 
 function isSessionCompatibleWithCurrentWizard(session: DeploymentWizardSession): boolean {
@@ -83,7 +83,7 @@ function log(message: string, meta?: unknown): void {
 }
 
 export function useDeployWizard(options: UseDeployWizardOptions = {}) {
-  const supportedChainIds = options.supportedChainIds ?? DEFAULT_SUPPORTED_CHAIN_IDS;
+  const supportedChainIds = options.supportedChainIds ?? getEnabledChainIds();
   const estimateInput = options.estimateInput;
   const designMode = options.designMode ?? false;
   const { status, address, chainId: walletChainId } = useAccount();

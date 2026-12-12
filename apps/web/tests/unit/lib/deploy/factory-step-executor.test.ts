@@ -150,7 +150,28 @@ describe("factory-step-executor strict staging guards", () => {
         chainId: 1,
         preflight: {} as any
       })
-    ).rejects.toThrow("Strict staging mode only supports Base Sepolia");
+    ).rejects.toThrow("is not enabled for this deployment");
+  });
+
+  it("rejects Base mainnet unless the environment enables it", async () => {
+    const executor = createFactoryDeployStepExecutor({
+      publicClient: {} as any,
+      writeContractAsync: vi.fn()
+    });
+    const prev = process.env.NEXT_PUBLIC_CHAIN_IDS;
+    try {
+      process.env.NEXT_PUBLIC_CHAIN_IDS = "84532";
+      await expect(
+        executor("PRECHECKS", {} as any, { config: {} as any, chainId: 8453, preflight: {} as any })
+      ).rejects.toThrow("is not enabled for this deployment");
+      process.env.NEXT_PUBLIC_CHAIN_IDS = "84532,8453";
+      await expect(
+        executor("PRECHECKS", {} as any, { config: {} as any, chainId: 8453, preflight: {} as any })
+      ).resolves.toBeDefined();
+    } finally {
+      if (prev === undefined) delete process.env.NEXT_PUBLIC_CHAIN_IDS;
+      else process.env.NEXT_PUBLIC_CHAIN_IDS = prev;
+    }
   });
 
   it("rejects unsupported mode environment flags", async () => {

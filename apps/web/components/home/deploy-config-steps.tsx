@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useChainId, useSwitchChain } from "wagmi";
 import type { CommunityDeploymentConfig } from "../../lib/deploy/config";
 import type { PreflightAssessment } from "../../lib/deploy/types";
+import { getChainName, getDefaultChainId } from "../../lib/chains/registry";
 import { getStableTokenOptions } from "../../lib/deploy/stable-tokens";
 import { getI18n } from "../../lib/i18n";
 
@@ -12,13 +13,6 @@ function weiToEth(wei: bigint): string {
   const eth = Number(wei) / 1e18;
   return eth >= 1 ? eth.toFixed(2) : eth.toFixed(4);
 }
-
-const CHAIN_NAMES: Record<number, string> = {
-  84532: "Base Sepolia",
-  8453: "Base",
-  11155111: "Ethereum Sepolia",
-  1: "Ethereum"
-};
 
 const KNOWN_TEST_ADDRESSES = [
   "0xabc1230000000000000000000000000000000000",
@@ -328,13 +322,13 @@ export function DeployConfigSteps({
                       <p>
                         {t.network}:{" "}
                         <span className={preflight.supportedNetwork ? "text-primary" : "text-destructive"}>
-                          {CHAIN_NAMES[chainId] ?? `Chain ${chainId}`}
+                          {getChainName(chainId)}
                           {preflight.supportedNetwork ? ` (${t.supported})` : ` (${t.unsupported})`}
                         </span>
                       </p>
                       <p>
                         {t.balance}: {weiToEth(preflight.funding.currentBalanceWei)} ETH {t.network.toLowerCase()}{" "}
-                        {CHAIN_NAMES[chainId] ?? `chain ${chainId}`}
+                        {getChainName(chainId)}
                         {preflight.funding.isSufficient ? (
                           <span className="ml-1 text-primary">({t.sufficient})</span>
                         ) : (
@@ -352,7 +346,7 @@ export function DeployConfigSteps({
                             <button
                               type="button"
                               disabled={isSwitchingChain}
-                              onClick={() => switchChain({ chainId: 84532 })}
+                              onClick={() => switchChain({ chainId: getDefaultChainId() })}
                               className="cursor-pointer rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60"
                             >
                               Cambiar la wallet a Base Sepolia

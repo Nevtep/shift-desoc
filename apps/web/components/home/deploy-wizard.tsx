@@ -23,6 +23,7 @@ import { DeployStepList } from "./deploy-step-list";
 import { DeployVerificationResults } from "./deploy-verification-results";
 import { OnboardingConnectStep } from "./onboarding-connect-step";
 import { hasInitialization } from "../../lib/deploy/initialization";
+import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getI18n } from "../../lib/i18n";
 
 type Props = {
@@ -30,18 +31,6 @@ type Props = {
 };
 
 const FORM_DRAFT_STORAGE_KEY = "shift.manager.deploy.formDraft.v1";
-
-function getTxExplorerUrl(chainId: number, txHash: `0x${string}`): string {
-  const base =
-    chainId === 84532
-      ? "https://sepolia.basescan.org"
-      : chainId === 8453
-        ? "https://basescan.org"
-        : chainId === 11155111
-          ? "https://sepolia.etherscan.io"
-          : "https://etherscan.io";
-  return `${base}/tx/${txHash}`;
-}
 
 function loadDraft(address?: `0x${string}`, chainId?: number): CommunityDeploymentConfig | null {
   if (!address || !chainId || typeof window === "undefined") return null;
@@ -389,7 +378,7 @@ export function DeployWizard({ options }: Props) {
                   hasInitialization={hasInitialization(session?.deploymentConfig)}
                   steps={session?.steps ?? []}
                   authorityMode={session?.deploymentConfig?.authorityMode}
-                  txUrl={(hash) => getTxExplorerUrl(chainId, hash)}
+                  txUrl={(hash) => txExplorerUrl(chainId, hash)}
                 />
                 <button
                   type="button"

@@ -172,6 +172,7 @@
       "contractName": "VerifierElection",
       "selectors": [
         "0x126d612e",
+        "0x3afde0f7",
         "0xb7cecec7",
         "0xd4a7a2f3",
         "0xe9759d9c"
@@ -179,6 +180,7 @@
       "signatures": [
         "adjustVerifierPower(address,uint256,string)",
         "banVerifiers(address[],string)",
+        "createElection(uint8,uint64,uint64,uint64,string)",
         "setVerifierSet(address[],uint256[],string)",
         "unbanVerifier(address,string)"
       ],
