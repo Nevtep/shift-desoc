@@ -27,9 +27,11 @@ describe("DeployStepList finalize rows", () => {
   it("governance-managed keeps grant timelock then revoke deployer rows", async () => {
     renderWithProviders(<DeployStepList steps={finalizeRunning("governance_managed")} authorityMode="governance_managed" />);
 
-    expect(await screen.findByText(/Grant timelock admin role 1 of 3/i)).toBeInTheDocument();
-    expect(screen.getByText(/Revoke bootstrap coordinator admin role 2 of 3/i)).toBeInTheDocument();
-    expect(screen.getByText(/Revoke deployer admin role 3 of 3/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Let the Governor propose on the timelock 1 of 7/i)).toBeInTheDocument();
+    expect(screen.getByText(/Renounce the timelock admin role 4 of 7/i)).toBeInTheDocument();
+    expect(screen.getByText(/Grant timelock admin role 5 of 7/i)).toBeInTheDocument();
+    expect(screen.getByText(/Revoke bootstrap coordinator admin role 6 of 7/i)).toBeInTheDocument();
+    expect(screen.getByText(/Revoke deployer admin role 7 of 7/i)).toBeInTheDocument();
   });
 });
 
@@ -148,5 +150,22 @@ describe("DeployStepList planned transactions (steps 3 and 4)", () => {
 
     await screen.findAllByText(/Layer deployment/i);
     expect(screen.queryAllByTestId("planned-tx-purpose")).toHaveLength(0);
+  });
+});
+
+describe("DeployStepList failed sub-transaction (SHI-176)", () => {
+  it("marks the transaction that failed and says Resume retries it", async () => {
+    let steps = createInitialSteps("admin_managed");
+    steps = applyAuthorityModeToSteps(steps, "admin_managed");
+    for (const key of ["PRECHECKS", "DEPLOY_STACK"] as const) steps = transitionStep(steps, key, "succeeded");
+    steps = transitionStep(steps, "CONFIGURE_ACCESS_PERMISSIONS", "failed", { failureReason: "reverted" });
+    steps = steps.map((step) =>
+      step.key === "CONFIGURE_ACCESS_PERMISSIONS" ? { ...step, confirmedTxCount: 1 } : step
+    );
+
+    renderWithProviders(<DeployStepList steps={steps} authorityMode="admin_managed" />);
+
+    expect(await screen.findByText(/Apply access-role wiring 2 of 4 — failed/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Resume will retry this transaction/i)).toHaveLength(1);
   });
 });

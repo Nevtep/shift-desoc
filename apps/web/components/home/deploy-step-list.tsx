@@ -9,6 +9,8 @@ type Props = {
   steps: DeploymentStepState[];
   betweenTxListAndStepper?: React.ReactNode;
   authorityMode?: AuthorityMode | "";
+  /** True when the admin filled the initialization form, so one more transaction is planned (SHI-203). */
+  hasInitialization?: boolean;
   /** Builds the explorer URL for a confirmed transaction hash. */
   txUrl?: (txHash: `0x${string}`) => string;
 };
@@ -18,6 +20,7 @@ function TxItem({
   total,
   confirmed,
   isCurrent,
+  isFailed,
   stepKey,
   authorityMode,
   txHash,
@@ -29,6 +32,8 @@ function TxItem({
   total: number;
   confirmed: number;
   isCurrent: boolean;
+  /** The step failed: the first unconfirmed transaction is the one Resume will retry. */
+  isFailed?: boolean;
   stepKey: string;
   authorityMode?: AuthorityMode | "";
   txHash?: `0x${string}`;
@@ -52,13 +57,19 @@ function TxItem({
     bootstrapCommunity: t.bootstrapRegistry,
     bootstrapAccessAndRuntime: t.applyWiring,
     bootstrapMembership: t.admitFounder,
+    bootstrapInitialization: t.initializeCommunity,
     setExtensionModule: t.registerInvites,
+    grantTimelockProposer: t.grantTimelockProposer,
+    grantTimelockExecutor: t.grantTimelockExecutor,
+    grantTimelockCanceller: t.grantTimelockCanceller,
+    renounceTimelockAdmin: t.renounceTimelockAdmin,
     grantTimelockAdmin: t.grantTimelock,
     revokeCoordinatorAdmin: t.revokeBootstrap,
     revokeDeployerAdmin: t.revokeDeployer
   };
   const done = index < confirmed;
   const inProgress = isCurrent && index === confirmed;
+  const failedHere = Boolean(isFailed) && index === confirmed;
   const baseLabel = planned ? PLANNED_LABELS[planned.id] : stepKey === "DEPLOY_STACK" ? t.layerDeployment : TX_LABELS[stepKey] ?? t.transaction;
 
   return (
@@ -83,8 +94,11 @@ function TxItem({
       <div className="flex min-w-0 flex-col gap-1">
         <span className={done ? "font-medium text-primary" : inProgress ? "font-medium text-foreground" : "text-muted-foreground"}>
           {baseLabel} {index + 1} {t.of} {total}
-          {done ? ` — ${t.confirmed}` : inProgress ? ` — ${t.confirming}` : ` — ${t.pending}`}
+          {done ? ` — ${t.confirmed}` : inProgress ? ` — ${t.confirming}` : failedHere ? ` — ${t.failed}` : ` — ${t.pending}`}
         </span>
+        {failedHere ? (
+          <span className="text-xs text-destructive">{t.resumeRetriesThis}</span>
+        ) : null}
         {planned ? (
           <>
             <span className="break-all font-mono text-xs text-muted-foreground">
@@ -110,7 +124,7 @@ function TxItem({
   );
 }
 
-export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, txUrl }: Props) {
+export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, hasInitialization, txUrl }: Props) {
   const t = getI18n().deploySteps;
   const SHORT_LABELS: Record<string, string> = {
     PRECHECKS: t.preflight,
@@ -133,15 +147,16 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
 
   const currentStep = order[idx];
   // Steps 3 and 4 have a fixed plan known before the first signature; the total never grows past it.
-  const plannedTxs = currentStep ? getPlannedTransactions(currentStep.key, authorityMode) : [];
+  const plannedTxs = currentStep ? getPlannedTransactions(currentStep.key, authorityMode, { initialization: hasInitialization }) : [];
   const currentStepTxSlots =
     plannedTxs.length > 0
       ? plannedTxs.length
       : currentStep?.status === "running"
         ? Math.max(currentStep.expectedTxCount, currentStep.confirmedTxCount + 1)
         : currentStep?.expectedTxCount ?? 0;
+  const stepFailed = currentStep?.status === "failed" && plannedTxs.length > 0;
   const hasTxList =
-    currentStep && currentStepTxSlots > 0 && currentStep.status === "running";
+    currentStep && currentStepTxSlots > 0 && (currentStep.status === "running" || stepFailed);
 
   return (
     <section className="mx-auto flex w-full max-w-2xl flex-col items-center gap-6 pt-2">
@@ -163,6 +178,7 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
                 total={currentStepTxSlots}
                 confirmed={currentStep.confirmedTxCount}
                 isCurrent={currentStep.status === "running"}
+                isFailed={stepFailed}
                 stepKey={currentStep.key}
                 authorityMode={authorityMode}
                 txHash={currentStep.txHashes?.[i]}
