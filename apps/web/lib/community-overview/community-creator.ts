@@ -1,39 +1,28 @@
-import { parseAbiItem, type Address } from "viem";
+import type { Address } from "viem";
 
-import type { CachedPublicClient } from "../../hooks/useCachedPublicClient";
 import { ZERO_ADDRESS } from "./constants";
-
-const COMMUNITY_REGISTERED_EVENT = parseAbiItem(
-  "event CommunityRegistered(uint256 indexed communityId, string name, address indexed creator, uint256 parentCommunityId)"
-);
 
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
 
 /**
- * The community creator (the staging admin that ran the deploy) from the chain-only
- * CommunityRegistered event. Null when the registry is unknown, the lookup fails, no event
- * or conflicting events are found, or the creator is malformed or zero, so callers stay "unknown".
+ * The community creator (the staging admin that ran the deploy) from the indexer `communities.creator`
+ * projection (SHI-206): one bounded request instead of a getLogs scan from block 0, which range-limited
+ * RPCs reject. Null (unknown, fail closed) when the indexer is unreachable or the creator is missing,
+ * malformed or zero.
  */
 export async function readCommunityCreator(
-  client: Pick<CachedPublicClient, "getLogs">,
-  communityRegistry: Address | null,
-  communityId: number
+  apiBaseUrl: string | null,
+  communityId: number,
+  fetchImpl: typeof fetch = fetch
 ): Promise<Address | null> {
-  if (!communityRegistry) return null;
+  if (!apiBaseUrl) return null;
   try {
-    const logs = await client.getLogs<{ args?: { creator?: unknown } }>({
-      address: communityRegistry,
-      event: COMMUNITY_REGISTERED_EVENT,
-      args: { communityId: BigInt(communityId) },
-      fromBlock: 0n
-    });
-    const creators = new Set<string>();
-    for (const entry of logs) {
-      const creator = entry.args?.creator;
-      if (typeof creator !== "string" || !ADDRESS_PATTERN.test(creator) || creator.toLowerCase() === ZERO_ADDRESS) return null;
-      creators.add(creator.toLowerCase());
-    }
-    return creators.size === 1 ? (logs[0]!.args!.creator as Address) : null;
+    const res = await fetchImpl(`${apiBaseUrl}/communities/${communityId}`);
+    if (!res.ok) return null;
+    const body = (await res.json()) as { community?: { creator?: unknown } | null };
+    const creator = body.community?.creator;
+    if (typeof creator !== "string" || !ADDRESS_PATTERN.test(creator) || creator.toLowerCase() === ZERO_ADDRESS) return null;
+    return creator as Address;
   } catch {
     return null;
   }

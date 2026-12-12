@@ -3,28 +3,24 @@ import { describe, expect, it } from "vitest";
 import { readCommunityCreator } from "../../../lib/community-overview/community-creator";
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
-const REGISTRY = addr(500);
 const CREATOR = addr(55);
+const ok = (body: unknown) => async () => ({ ok: true, status: 200, json: async () => body }) as Response;
 
-const log = (creator: unknown) => ({ args: { communityId: 7n, creator } });
-
-describe("readCommunityCreator", () => {
-  it("returns the creator from the CommunityRegistered event of this community", async () => {
-    const calls: Array<Record<string, any>> = [];
-    const client = { getLogs: async (a: Record<string, any>) => (calls.push(a), [log(CREATOR)]) };
-    expect(await readCommunityCreator(client as never, REGISTRY, 7)).toBe(CREATOR);
-    expect(calls[0].address).toBe(REGISTRY);
-    expect(calls[0].args).toEqual({ communityId: 7n });
-    expect(calls[0].fromBlock).toBe(0n);
+describe("readCommunityCreator (indexer projection, SHI-206)", () => {
+  it("reads communities.creator for this community from the indexer", async () => {
+    const urls: string[] = [];
+    const fetchImpl = async (url: string) => (urls.push(url), ok({ community: { id: 7, creator: CREATOR } })()) as Promise<Response>;
+    expect(await readCommunityCreator("https://idx.test", 7, fetchImpl as never)).toBe(CREATOR);
+    expect(urls).toEqual(["https://idx.test/communities/7"]);
   });
 
-  it("returns null when no event, several conflicting events, a malformed or zero creator, or a failed lookup", async () => {
-    const run = (getLogs: () => Promise<unknown[]>) => readCommunityCreator({ getLogs } as never, REGISTRY, 7);
-    expect(await run(async () => [])).toBeNull();
-    expect(await run(async () => [log(CREATOR), log(addr(56))])).toBeNull();
-    expect(await run(async () => [log("nope")])).toBeNull();
-    expect(await run(async () => [log(addr(0))])).toBeNull();
-    expect(await run(async () => { throw new Error("range"); })).toBeNull();
-    expect(await readCommunityCreator({ getLogs: async () => [log(CREATOR)] } as never, null, 7)).toBeNull();
+  it("returns null (unknown, fail closed) for a missing, malformed or zero creator, http errors, or no base url", async () => {
+    const run = (f: typeof fetch) => readCommunityCreator("https://idx.test", 7, f);
+    expect(await run(ok({ community: null }) as never)).toBeNull();
+    expect(await run(ok({ community: { creator: "nope" } }) as never)).toBeNull();
+    expect(await run(ok({ community: { creator: addr(0) } }) as never)).toBeNull();
+    expect(await run((async () => ({ ok: false, status: 404 })) as never)).toBeNull();
+    expect(await run((async () => { throw new Error("down"); }) as never)).toBeNull();
+    expect(await readCommunityCreator(null, 7, ok({}) as never)).toBeNull();
   });
 });
