@@ -23,6 +23,7 @@ import {
   type MemberEvent,
   type MemberState,
 } from "./members";
+import { findRow } from "../store/find-row";
 
 const meta = (event: any) => ({
   blockNumber: BigInt(event.block.number),
@@ -47,8 +48,7 @@ const saveMember = async (context: any, state: MemberState, event: any) => {
 };
 
 const applyMember = async (context: any, event: any, communityId: number, account: string, build: () => MemberEvent) => {
-  const rows = await context.db.select().from(communityMembers).where(eq(communityMembers.id, buildMemberId(communityId, account))).limit(1);
-  const row = rows[0];
+  const row = await findRow(context.db, communityMembers, buildMemberId(communityId, account));
   const current: MemberState | null = row
     ? { communityId, account: row.account, status: row.status, appId: row.appId, tokenId: row.tokenId, updatedAtBlock: row.updatedAtBlock, lastEventTxHash: row.lastEventTxHash }
     : null;
@@ -135,8 +135,7 @@ ponder.on("CredentialManager:CourseActivationUpdated", async ({ event, context }
 
 const applyInvite = async (context: any, event: any, communityId: number, invitee: string, build: () => InviteEvent) => {
   const id = buildInviteId(communityId, invitee);
-  const rows = await context.db.select().from(membershipInvites).where(eq(membershipInvites.id, id)).limit(1);
-  const row = rows[0];
+  const row = await findRow(context.db, membershipInvites, id);
   const current: InviteState | null = row
     ? { communityId, invitee: row.invitee, inviter: row.inviter, status: row.status, expiresAt: row.expiresAt, tokenId: row.tokenId, updatedAtBlock: row.updatedAtBlock, lastEventTxHash: row.lastEventTxHash }
     : null;

@@ -5,6 +5,7 @@ import { communityRoles } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-utils";
 import { buildRoleId, reduceRole, type RoleEvent, type RoleState } from "./roles";
+import { findRow } from "../store/find-row";
 
 const meta = (event: any) => ({
   blockNumber: BigInt(event.block.number),
@@ -13,8 +14,7 @@ const meta = (event: any) => ({
 
 const applyRole = async (context: any, event: any, build: RoleEvent) => {
   const id = buildRoleId(build.communityId, build.source, build.roleKey, build.account);
-  const rows = await context.db.select().from(communityRoles).where(eq(communityRoles.id, id)).limit(1);
-  const row = rows[0];
+  const row = await findRow(context.db, communityRoles, id);
   const current: RoleState | null = row
     ? {
         communityId: row.communityId,

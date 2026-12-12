@@ -72,6 +72,7 @@ import {
   toValuableActionProjectionId,
   type ValuableActionProjectionState,
 } from "./valuable-actions/projection";
+import { findRow } from "./store/find-row";
 
 // --- API ROUTES (Hono via Ponder) -------------------------------------------------
 
@@ -1557,8 +1558,7 @@ ponder.on("ValuableActionRegistry:ValuableActionCreated", async ({ event, contex
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
-  const current = asValuableActionProjection(currentRows[0]);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
   const va = event.args.valuableAction as any;
   const next = reduceValuableActionLifecycle(current, {
     kind: "created",
@@ -1586,8 +1586,7 @@ ponder.on("ValuableActionRegistry:ValuableActionUpdated", async ({ event, contex
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
-  const current = asValuableActionProjection(currentRows[0]);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
   const va = event.args.valuableAction as any;
   const next = reduceValuableActionLifecycle(current, {
     kind: "updated",
@@ -1615,8 +1614,7 @@ ponder.on("ValuableActionRegistry:ValuableActionActivated", async ({ event, cont
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
-  const current = asValuableActionProjection(currentRows[0]);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
   const next = reduceValuableActionLifecycle(current, {
     kind: "activated",
     communityId: resolved.communityId,
@@ -1640,8 +1638,7 @@ ponder.on("ValuableActionRegistry:ValuableActionDeactivated", async ({ event, co
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
-  const current = asValuableActionProjection(currentRows[0]);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
   const next = reduceValuableActionLifecycle(current, {
     kind: "deactivated",
     communityId: resolved.communityId,
