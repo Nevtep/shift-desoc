@@ -15,6 +15,7 @@
     ],
     "investmentCohortManager": [],
     "marketplace": [],
+    "paramController": [],
     "positionManager": [],
     "revenueRouter": [],
     "treasuryAdapter": [],
@@ -22,9 +23,9 @@
     "verifierElection": [],
     "verifierPowerToken": []
   },
-  "profileHash": "3daf023ed729ac3ebd43326b8b2ae0f0e8402c25a2decb9f3b656929936548f4",
+  "profileHash": "b85e693c934b42b31990159b7e17efdb0ea1d7194c472481edc4b6b376145383",
   "profileId": "base-sepolia-v1",
-  "signatureCount": 47,
+  "signatureCount": 52,
   "skippedTargets": [],
-  "targetCount": 13
+  "targetCount": 14
 }
