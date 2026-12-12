@@ -73,10 +73,12 @@ describe("planned transactions for steps 3 and 4", () => {
   const sig = (key: Parameters<typeof getPlannedTransactions>[0], mode?: Parameters<typeof getPlannedTransactions>[1]) =>
     getPlannedTransactions(key, mode).map((tx) => `${tx.contract}.${tx.functionName}`);
 
-  it("lists the registry bootstrap then the coordinator wiring for step 3", () => {
+  it("lists the registry bootstrap, the coordinator wiring and the membership setup for step 3", () => {
     expect(sig("CONFIGURE_ACCESS_PERMISSIONS")).toEqual([
       "CommunityRegistry.bootstrapCommunity",
-      "BootstrapCoordinator.bootstrapAccessAndRuntime"
+      "BootstrapCoordinator.bootstrapAccessAndRuntime",
+      "BootstrapCoordinator.bootstrapMembership",
+      "CommunityRegistry.setExtensionModule"
     ]);
   });
 

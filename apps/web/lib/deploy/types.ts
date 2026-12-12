@@ -47,6 +47,7 @@ export type DeploymentRunAddresses = {
   countingMultiChoice?: `0x${string}`;
   requestHub: `0x${string}`;
   draftsManager: `0x${string}`;
+  membershipInvites?: `0x${string}`;
   engagements: `0x${string}`;
   positionManager?: `0x${string}`;
   credentialManager?: `0x${string}`;

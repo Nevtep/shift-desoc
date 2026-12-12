@@ -11,6 +11,20 @@ interface IAccessManagerBootstrap {
     function setTargetFunctionRole(address target, bytes4[] calldata selectors, uint64 roleId) external;
 
     function grantRole(uint64 roleId, address account, uint32 executionDelay) external;
+
+    function revokeRole(uint64 roleId, address account) external;
+}
+
+interface ICredentialManagerBootstrap {
+    function MEMBER_COURSE() external view returns (bytes32);
+
+    function isMember(address account) external view returns (bool);
+
+    function courses(bytes32 courseId) external view returns (address verifier, bool active, bool exists);
+
+    function defineCourse(bytes32 courseId, address verifier, bool active) external;
+
+    function grantCredential(bytes32 courseId, address applicant) external returns (uint256 tokenId);
 }
 
 interface IValuableActionRegistryBootstrap {
@@ -101,6 +115,20 @@ contract BootstrapCoordinator {
         string verifierMetadataURI;
     }
 
+    struct MembershipBootstrapConfig {
+        address credentialManager;
+        address membershipInvites;
+        address founder;
+        uint64 approverRole;
+    }
+
+    event MembershipBootstrapped(
+        address indexed operator,
+        address indexed credentialManager,
+        address indexed membershipInvites,
+        address founder
+    );
+
     event AccessManagerBootstrapped(
         address indexed accessManager,
         address indexed operator,
@@ -138,6 +166,38 @@ contract BootstrapCoordinator {
         _applyRuntimeBootstrap(runtimeConfig);
 
         emit RuntimeBootstrapped(msg.sender, runtimeConfig.communityId, runtimeConfig.supportedTokens.length);
+    }
+
+    /// @notice Define the `community-member` course, authorize MembershipInvites and admit the founder (SHI-210).
+    /// @dev The coordinator borrows the approver role for the duration of the call and gives it back.
+    ///      Idempotent: an existing course, grant or credential is left as it is.
+    function bootstrapMembership(address accessManager, MembershipBootstrapConfig calldata cfg) external {
+        IAccessManagerBootstrap manager = _requireAdminPair(accessManager);
+        if (cfg.credentialManager == address(0) || cfg.membershipInvites == address(0) || cfg.founder == address(0)) {
+            revert Errors.ZeroAddress();
+        }
+
+        ICredentialManagerBootstrap credentials = ICredentialManagerBootstrap(cfg.credentialManager);
+        bytes32 memberCourse = credentials.MEMBER_COURSE();
+
+        (, , bool courseExists) = credentials.courses(memberCourse);
+        if (!courseExists) {
+            credentials.defineCourse(memberCourse, cfg.founder, true);
+        }
+
+        (bool invitesApprover,) = manager.hasRole(cfg.approverRole, cfg.membershipInvites);
+        if (!invitesApprover) {
+            manager.grantRole(cfg.approverRole, cfg.membershipInvites, 0);
+        }
+
+        if (!credentials.isMember(cfg.founder)) {
+            (bool selfApprover,) = manager.hasRole(cfg.approverRole, address(this));
+            if (!selfApprover) manager.grantRole(cfg.approverRole, address(this), 0);
+            credentials.grantCredential(memberCourse, cfg.founder);
+            if (!selfApprover) manager.revokeRole(cfg.approverRole, address(this));
+        }
+
+        emit MembershipBootstrapped(msg.sender, cfg.credentialManager, cfg.membershipInvites, cfg.founder);
     }
 
     function _requireAdminPair(address accessManager) internal view returns (IAccessManagerBootstrap manager) {

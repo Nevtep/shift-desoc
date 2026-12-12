@@ -863,4 +863,27 @@ contract CommunityRegistryTest is Test {
         
         assertEq(registry.getCommunityModules(communityId).governor, governorAddress);
     }
+
+    function testExtensionModuleIsRegisteredAndAnnouncedForIndexers() public {
+        vm.prank(user1);
+        uint256 communityId = registry.registerCommunity("Ext", "d", "ipfs://x", 0);
+        address invites = address(0xABCD);
+        bytes32 key = keccak256("membershipInvites");
+
+        vm.expectEmit(true, true, false, true);
+        emit ModuleAddressUpdated(communityId, key, address(0), invites);
+        vm.prank(user1);
+        registry.setExtensionModule(communityId, key, invites);
+
+        assertEq(registry.extensionModules(communityId, key), invites);
+    }
+
+    function testExtensionModuleRequiresCommunityAdmin() public {
+        vm.prank(user1);
+        uint256 communityId = registry.registerCommunity("Ext", "d", "ipfs://x", 0);
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, user2));
+        vm.prank(user2);
+        registry.setExtensionModule(communityId, keccak256("membershipInvites"), address(0xABCD));
+    }
 }

@@ -223,10 +223,12 @@ function normalizeCommerceDeployment(raw: unknown): {
 function normalizeCoordinationDeployment(raw: unknown): {
   requestHub: `0x${string}`;
   draftsManager: `0x${string}`;
+  membershipInvites: `0x${string}`;
 } {
   return {
     requestHub: pickAddress(raw, "requestHub", 0, "coordination.requestHub"),
     draftsManager: pickAddress(raw, "draftsManager", 1, "coordination.draftsManager"),
+    membershipInvites: pickAddress(raw, "membershipInvites", 2, "coordination.membershipInvites"),
   };
 }
 
@@ -434,6 +436,7 @@ function decodeCoordinationDeploymentFromReceipt(
 ): {
   requestHub: `0x${string}`;
   draftsManager: `0x${string}`;
+  membershipInvites: `0x${string}`;
 } | null {
   const logs = Array.isArray(receipt.logs) ? receipt.logs : [];
   for (const log of logs) {
@@ -447,10 +450,12 @@ function decodeCoordinationDeploymentFromReceipt(
       const args = decoded.args as {
         requestHub?: unknown;
         draftsManager?: unknown;
+        membershipInvites?: unknown;
       };
       return {
         requestHub: requireAddressArg(args.requestHub, "coordination.requestHub"),
         draftsManager: requireAddressArg(args.draftsManager, "coordination.draftsManager"),
+        membershipInvites: requireAddressArg(args.membershipInvites, "coordination.membershipInvites"),
       };
     } catch {
       // Ignore unrelated logs.
@@ -936,6 +941,7 @@ let factoryArtifactsPromise: Promise<{
     projectFactory: `0x${string}`;
     requestHub: `0x${string}`;
     draftsManager: `0x${string}`;
+    membershipInvites: `0x${string}`;
     shiftAccessManager: `0x${string}`;
   };
 }> | null = null;
@@ -971,6 +977,7 @@ async function loadFactoryArtifacts() {
         projectFactory,
         requestHub,
         draftsManager,
+        membershipInvites,
         shiftAccessManager,
       ] = await Promise.all([
         import("./bundled-contracts/GovernanceLayerFactory.json"),
@@ -1000,6 +1007,7 @@ async function loadFactoryArtifacts() {
         import("./bundled-contracts/ProjectFactory.json"),
         import("./bundled-contracts/RequestHub.json"),
         import("./bundled-contracts/DraftsManager.json"),
+        import("./bundled-contracts/MembershipInvites.json"),
         import("./bundled-contracts/ShiftAccessManager.json"),
       ]);
 
@@ -1032,6 +1040,7 @@ async function loadFactoryArtifacts() {
           projectFactory: projectFactory.bytecode as `0x${string}`,
           requestHub: requestHub.bytecode as `0x${string}`,
           draftsManager: draftsManager.bytecode as `0x${string}`,
+          membershipInvites: membershipInvites.bytecode as `0x${string}`,
           shiftAccessManager: shiftAccessManager.bytecode as `0x${string}`,
         },
       };
@@ -1674,13 +1683,18 @@ async function executeDeployStackWithFactories(
     | {
       requestHub: `0x${string}`;
       draftsManager: `0x${string}`;
+      membershipInvites: `0x${string}`;
     }
     | undefined;
 
-  if (accessManagerFromPriorDeployProgress && hasAddresses(runAddresses, ["requestHub", "draftsManager"])) {
+  if (
+    accessManagerFromPriorDeployProgress &&
+    hasAddresses(runAddresses, ["requestHub", "draftsManager", "membershipInvites"])
+  ) {
     coordination = {
       requestHub: requireAddressArg(runAddresses.requestHub, "run.requestHub"),
       draftsManager: requireAddressArg(runAddresses.draftsManager, "run.draftsManager"),
+      membershipInvites: requireAddressArg(runAddresses.membershipInvites, "run.membershipInvites"),
     };
   } else {
     if (accessManagerFromPriorDeployProgress && wasAddressTouchedInPriorTx(factories.coordination)) {
@@ -1699,6 +1713,7 @@ async function executeDeployStackWithFactories(
         publishAddresses({
           requestHub: coordination.requestHub,
           draftsManager: coordination.draftsManager,
+          membershipInvites: coordination.membershipInvites,
         });
       } catch {
         // Fall through to normal deploy path.
@@ -1716,8 +1731,11 @@ async function executeDeployStackWithFactories(
         verification.valuableActionRegistry,
         governance.governor,
         accessManager,
+        verification.credentialManager,
+        sharedInfra.paramController,
         artifacts.creationCodes.requestHub,
         artifacts.creationCodes.draftsManager,
+        artifacts.creationCodes.membershipInvites,
       ],
     }, connectedAddress, consumeNonce(), context.onTxConfirmed);
 
@@ -1739,10 +1757,12 @@ async function executeDeployStackWithFactories(
     publishAddresses({
       requestHub: coordination.requestHub,
       draftsManager: coordination.draftsManager,
+      membershipInvites: coordination.membershipInvites,
     });
     console.log("[DeployWizard] Coordination layer deployed", {
       requestHub: coordination.requestHub,
       draftsManager: coordination.draftsManager,
+      membershipInvites: coordination.membershipInvites,
     });
     }
   }
@@ -1756,6 +1776,7 @@ async function executeDeployStackWithFactories(
     timelock: governance.timelock,
     requestHub: coordination.requestHub,
     draftsManager: coordination.draftsManager,
+    membershipInvites: coordination.membershipInvites,
     engagements: verification.engagements,
     positionManager: verification.positionManager,
     credentialManager: verification.credentialManager,
@@ -2584,6 +2605,31 @@ async function executeConfigureAccessPermissions(
         verifierMetadataURI: "ipfs://shift/vpt"
       }
     ]
+  });
+
+  // SHI-210: admit the founder as the first community member and let MembershipInvites admit invitees.
+  const membershipInvites = requireAddressArg(hydratedRunAddresses.membershipInvites, "run.membershipInvites");
+  await executeRestrictedWrite({
+    address: bootstrapCoordinator,
+    abi: BOOTSTRAP_COORDINATOR_ABI,
+    functionName: "bootstrapMembership",
+    args: [
+      accessManager,
+      {
+        credentialManager,
+        membershipInvites,
+        founder,
+        approverRole: Number(ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE),
+      },
+    ],
+  });
+
+  // Registered as an extension module so the indexer discovers the contract through ModuleAddressUpdated.
+  await executeRestrictedWrite({
+    address: resolveSharedInfra(context.preflight).communityRegistry,
+    abi: COMMUNITY_REGISTRY_ABI,
+    functionName: "setExtensionModule",
+    args: [BigInt(communityId), keccak256(stringToBytes("membershipInvites")), membershipInvites],
   });
 
   return { txHashes };

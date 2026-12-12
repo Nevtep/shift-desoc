@@ -7,6 +7,7 @@ contract CoordinationLayerFactory {
     struct Deployment {
         address requestHub;
         address draftsManager;
+        address membershipInvites;
     }
 
     mapping(address => Deployment) public lastDeploymentByCaller;
@@ -15,7 +16,8 @@ contract CoordinationLayerFactory {
         address indexed caller,
         uint256 indexed communityId,
         address requestHub,
-        address draftsManager
+        address draftsManager,
+        address membershipInvites
     );
 
     function deployLayer(
@@ -24,14 +26,19 @@ contract CoordinationLayerFactory {
         address valuableActionRegistry,
         address governor,
         address accessManager,
+        address credentialManager,
+        address paramController,
         bytes calldata requestHubCreationCode,
-        bytes calldata draftsManagerCreationCode
+        bytes calldata draftsManagerCreationCode,
+        bytes calldata membershipInvitesCreationCode
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (communityRegistry == address(0)) revert Errors.ZeroAddress();
         if (valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
         if (governor == address(0)) revert Errors.ZeroAddress();
         if (accessManager == address(0)) revert Errors.ZeroAddress();
+        if (credentialManager == address(0)) revert Errors.ZeroAddress();
+        if (paramController == address(0)) revert Errors.ZeroAddress();
 
         deployment.requestHub = _deployWithArgs(
             requestHubCreationCode,
@@ -43,9 +50,20 @@ contract CoordinationLayerFactory {
             abi.encode(communityRegistry, governor, accessManager, communityId)
         );
 
+        deployment.membershipInvites = _deployWithArgs(
+            membershipInvitesCreationCode,
+            abi.encode(credentialManager, paramController, communityId)
+        );
+
         lastDeploymentByCaller[msg.sender] = deployment;
 
-        emit CoordinationLayerDeployed(msg.sender, communityId, deployment.requestHub, deployment.draftsManager);
+        emit CoordinationLayerDeployed(
+            msg.sender,
+            communityId,
+            deployment.requestHub,
+            deployment.draftsManager,
+            deployment.membershipInvites
+        );
     }
 
     function _deployWithArgs(bytes calldata creationCode, bytes memory encodedArgs) internal returns (address deployed) {
