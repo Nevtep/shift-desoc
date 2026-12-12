@@ -18,6 +18,10 @@ export default async function MarketplacePage({ params }: PageParams) {
         <Link className="text-sm underline" href={`/communities/${safeId}/commerce` as Route}>
           ← Commerce
         </Link>
+        {" · "}
+        <Link className="text-sm underline" href={`/communities/${safeId}/commerce/marketplace/admin` as Route}>
+          Admin
+        </Link>
       </header>
       <MarketplacePanel communityId={safeId} />
     </main>
