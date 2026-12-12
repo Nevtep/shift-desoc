@@ -420,6 +420,50 @@ export const credentials = schema.table("credentials", (t) => ({
   updatedAtBlock: t.bigint().notNull(),
 }));
 
+/** PositionManager position types (SHI-104): one row per (community, roleTypeId). */
+export const positionTypes = schema.table("position_types", (t) => ({
+  id: t.text().primaryKey(), // communityId:roleTypeId
+  communityId: t.integer().notNull(),
+  roleTypeId: t.text().notNull(), // bytes32, lowercase
+  points: t.integer().notNull(),
+  active: t.boolean().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Position applications (SHI-104; the apply/review UI is SHI-217): one row per (community, appId). */
+export const positionApplications = schema.table("position_applications", (t) => ({
+  id: t.text().primaryKey(), // communityId:appId
+  communityId: t.integer().notNull(),
+  appId: t.bigint().notNull(),
+  applicant: t.text().notNull(),
+  roleTypeId: t.text().notNull(),
+  status: t.text().notNull(), // pending | approved
+  positionTokenId: t.bigint(),
+  appliedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+}));
+
+/** POSITION SBTs (SHI-104): one row per (community, positionTokenId); a SUCCESS close links the derived ROLE token. */
+export const positions = schema.table("positions", (t) => ({
+  id: t.text().primaryKey(), // communityId:positionTokenId
+  communityId: t.integer().notNull(),
+  positionTokenId: t.bigint().notNull(),
+  appId: t.bigint().notNull(),
+  holder: t.text().notNull(),
+  roleTypeId: t.text(), // null when the application was not indexed
+  status: t.text().notNull(), // assigned | closed
+  outcome: t.text(), // SUCCESS | NEUTRAL | NEGATIVE
+  roleTokenId: t.bigint(),
+  assignedAt: t.timestamp({ withTimezone: true }).notNull(),
+  assignedTxHash: t.text().notNull(),
+  closedAt: t.timestamp({ withTimezone: true }),
+  closedTxHash: t.text(),
+  updatedAtBlock: t.bigint().notNull(),
+}));
+
 /** MembershipInvites invitations (SHI-211): one row per (community, invitee), latest invitation wins. */
 export const membershipInvites = schema.table("membership_invites", (t) => ({
   id: t.text().primaryKey(),
@@ -468,6 +512,9 @@ export const schemaTables = {
   revenueTokens,
   revenueConfig,
   communityMembers,
+  positionTypes,
+  positionApplications,
+  positions,
   credentialCourses,
   credentials,
   communityRoles,
