@@ -1371,7 +1371,8 @@ ponder.on("ValuableActionSBT:TokenIssued", async ({ event, context }) => {
   });
 });
 
-// The contract declares AppealResolved but never emits it today; kept so the projection is ready.
+// AppealResolved is emitted by Engagements.voteAppeal / resolveExpiredAppeal (SHI-131). A winning appeal also emits
+// EngagementResolved(Approved), which updates the engagement row.
 ponder.on("Engagements:AppealResolved", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "Engagements");
   if (!resolved) return;
