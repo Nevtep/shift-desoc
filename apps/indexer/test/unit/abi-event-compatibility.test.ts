@@ -37,7 +37,7 @@ test("abi-event-compatibility: ensures handler-referenced events exist in config
         "ProposalCanceled",
         "VoteCast",
       ],
-      Engagements: ["EngagementSubmitted", "JurorsAssigned", "EngagementVerified", "EngagementResolved", "EngagementRevoked", "AppealSubmitted", "AppealResolved", "AppealJurorsAssigned", "AppealVoted", "JurySeedCommitted"],
+      Engagements: ["EngagementSubmitted", "JurorsAssigned", "EngagementVerified", "EngagementResolved", "EngagementRevoked", "AppealSubmitted", "AppealResolved", "AppealJurorsAssigned", "AppealVoted", "JurySeedCommitted", "JurorsNonParticipation"],
       VerifierManager: ["JurorsSelected"],
       ValuableActionSBT: ["TokenIssued"],
       ValuableActionRegistry: [

@@ -1294,6 +1294,19 @@ ponder.on("Engagements:JurorsAssigned", async ({ event, context }) => {
   }
 });
 
+ponder.on("Engagements:JurorsNonParticipation", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Engagements");
+  if (!resolved) return;
+
+  const engagementId = Number(event.args.engagementId);
+  const decidedAt = toDate(event.block.timestamp);
+  for (const juror of event.args.jurors as Address[]) {
+    await context.db
+      .update(jurorAssignments, { id: buildJurorAssignmentId(resolved.communityId, engagementId, juror) })
+      .set({ decision: "NO_VOTE", decidedAt });
+  }
+});
+
 ponder.on("Engagements:EngagementVerified", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "Engagements");
   if (!resolved) return;
