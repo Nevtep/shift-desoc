@@ -994,6 +994,8 @@ export async function wireCommunityRoles(
     verifierManager.interface.getFunction("selectJurorsExcluding").selector,
   ], Roles.VERIFIER_MANAGER_CALLER_ROLE);
   await grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, addresses.engagements);
+  // SHI-51: CommerceDisputes draws its jury panels through VerifierManager.selectJurorsExcluding
+  if (addresses.commerceDisputes) await grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, addresses.commerceDisputes);
 
   await setRole(addresses.verifierPowerToken, [
     verifierPowerToken.interface.getFunction("mint").selector,
