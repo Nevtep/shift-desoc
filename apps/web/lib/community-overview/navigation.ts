@@ -43,7 +43,7 @@ export const COMMUNITY_NAV_ITEMS: NavItemDefinition[] = [
   { key: "proposals", section: "governance", requires: ["governor"], implemented: true, path: scoped("/governance/proposals") },
   { key: "roles", section: "governance", requires: ["accessManager"], implemented: false, path: scoped("/governance/roles") },
   { key: "votingPower", section: "governance", requires: ["governor", "membershipToken"], implemented: false, path: scoped("/governance/voting-power") },
-  { key: "parameters", section: "governance", requires: ["paramController"], implemented: false, path: scoped("/parameters") },
+  { key: "parameters", section: "governance", requires: ["paramController"], implemented: true, path: scoped("/parameters") },
 
   { key: "members", section: "members", requires: ["credentialManager"], implemented: true, path: scoped("/members") },
   { key: "invitations", section: "members", requires: ["credentialManager"], implemented: true, path: scoped("/members/invitations") },
