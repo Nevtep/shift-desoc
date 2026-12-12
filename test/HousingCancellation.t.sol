@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {Test} from "forge-std/Test.sol";
+import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
+import {ERC20Mock} from "@openzeppelin/contracts/mocks/token/ERC20Mock.sol";
+import {Marketplace} from "contracts/modules/Marketplace.sol";
+import {HousingManager} from "contracts/modules/HousingManager.sol";
+import {CommerceDisputes} from "contracts/modules/CommerceDisputes.sol";
+import {Roles} from "contracts/libs/Roles.sol";
+
+contract MockCancelParams {
+    mapping(bytes32 => uint256) public values;
+
+    function set(bytes32 k, uint256 v) external {
+        values[k] = v;
+    }
+
+    function getUint256(uint256, bytes32 k) external view returns (uint256) {
+        return values[k];
+    }
+}
+
+contract HousingCancellationTest is Test {
+    Marketplace marketplace;
+    HousingManager housing;
+    CommerceDisputes disputes;
+    AccessManager am;
+    ERC20Mock usdc;
+    MockCancelParams params;
+
+    address unitOwner = address(0x10);
+    address guest = address(0x20);
+    address other = address(0x21);
+
+    uint256 constant COMMUNITY_ID = 1;
+    uint256 constant PRICE = 50e6;
+    bytes32 constant CUTOFF = keccak256("HOUSING_CANCEL_CUTOFF");
+    bytes32 constant LATE_BPS = keccak256("HOUSING_CANCEL_LATE_REFUND_BPS");
+
+    uint256 offerId;
+    uint64 checkIn;
+    uint64 checkOut;
+
+    event ReservationCancelled(uint256 indexed reservationId, uint256 refundAmount);
+    event ReservationRefunded(uint256 indexed reservationId);
+
+    function setUp() public {
+        usdc = new ERC20Mock();
+        am = new AccessManager(address(this));
+        disputes = new CommerceDisputes(address(am), COMMUNITY_ID);
+        marketplace = new Marketplace(address(am), address(disputes), address(0), COMMUNITY_ID);
+        housing = new HousingManager(address(am), address(usdc), COMMUNITY_ID);
+        params = new MockCancelParams();
+
+        bytes4[] memory mAdmin = new bytes4[](1);
+        mAdmin[0] = marketplace.setCommunityActive.selector;
+        am.setTargetFunctionRole(address(marketplace), mAdmin, am.ADMIN_ROLE());
+
+        bytes4[] memory hAdmin = new bytes4[](2);
+        hAdmin[0] = housing.createUnit.selector;
+        hAdmin[1] = housing.setParamController.selector;
+        am.setTargetFunctionRole(address(housing), hAdmin, am.ADMIN_ROLE());
+
+        bytes4[] memory hMarket = new bytes4[](2);
+        hMarket[0] = housing.consume.selector;
+        hMarket[1] = housing.onOrderSettled.selector;
+        am.setTargetFunctionRole(address(housing), hMarket, Roles.HOUSING_MARKETPLACE_CALLER_ROLE);
+        am.grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, address(marketplace), 0);
+
+        marketplace.setCommunityActive(true);
+        housing.setParamController(address(params));
+
+        uint256 unitId = housing.createUnit(unitOwner, "ipfs://u", PRICE, 2, 0);
+        vm.prank(unitOwner);
+        offerId = marketplace.createOffer(
+            Marketplace.OfferKind.HOUSING, address(housing), unitId, PRICE, address(usdc), false, true, 0, address(usdc), 0, "ipfs://o"
+        );
+
+        usdc.mint(guest, 10000e6);
+        vm.prank(guest);
+        usdc.approve(address(marketplace), type(uint256).max);
+
+        params.set(CUTOFF, 3 days);
+        params.set(LATE_BPS, 2500); // 25% after cutoff
+
+        checkIn = uint64(block.timestamp + 10 days);
+        checkOut = checkIn + 2 days;
+    }
+
+    function _book() internal returns (uint256 reservationId, uint256 orderId, uint256 paid) {
+        uint256 before = usdc.balanceOf(guest);
+        vm.prank(guest);
+        orderId = marketplace.purchase(offerId, address(usdc), abi.encode(checkIn, checkOut));
+        paid = before - usdc.balanceOf(guest);
+        reservationId = marketplace.getOrder(orderId).resourceId;
+    }
+
+    function testCancelBeforeCutoffRefundsInFull() public {
+        (uint256 rid, uint256 oid, uint256 paid) = _book();
+        uint256 balBefore = usdc.balanceOf(guest);
+
+        vm.warp(checkIn - 5 days);
+        vm.expectEmit(true, false, false, true);
+        emit ReservationCancelled(rid, paid);
+        vm.expectEmit(true, false, false, true);
+        emit ReservationRefunded(rid);
+        vm.prank(guest);
+        housing.cancelReservation(rid);
+
+        assertEq(usdc.balanceOf(guest), balBefore + paid);
+        assertEq(usdc.balanceOf(unitOwner), 0);
+        assertEq(uint8(housing.getReservation(rid).status), uint8(HousingManager.ReservationStatus.CANCELLED));
+        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.CANCELLED));
+        assertTrue(housing.isAvailable(1, checkIn, checkOut));
+    }
+
+    function testCancelAfterCutoffRefundsPartialAndPaysSeller() public {
+        (uint256 rid,, uint256 paid) = _book();
+        uint256 balBefore = usdc.balanceOf(guest);
+
+        vm.warp(checkIn - 2 days);
+        vm.prank(guest);
+        housing.cancelReservation(rid);
+
+        uint256 refund = (paid * 2500) / 10000;
+        assertEq(usdc.balanceOf(guest), balBefore + refund);
+        assertEq(usdc.balanceOf(unitOwner), paid - refund);
+        assertEq(usdc.balanceOf(address(marketplace)), 0);
+    }
+
+    function testCancelAfterCutoffWithZeroBpsPaysSellerEverything() public {
+        params.set(LATE_BPS, 0);
+        (uint256 rid,, uint256 paid) = _book();
+        vm.warp(checkIn - 1 days);
+        vm.prank(guest);
+        housing.cancelReservation(rid);
+        assertEq(usdc.balanceOf(unitOwner), paid);
+    }
+
+    function testCancelAtOrAfterCheckInReverts() public {
+        (uint256 rid,,) = _book();
+        vm.warp(checkIn);
+        vm.prank(guest);
+        vm.expectRevert();
+        housing.cancelReservation(rid);
+    }
+
+    function testCancelAfterCheckInStatusReverts() public {
+        (uint256 rid,,) = _book();
+        vm.warp(checkIn);
+        vm.prank(guest);
+        housing.checkIn(rid);
+        vm.prank(guest);
+        vm.expectRevert();
+        housing.cancelReservation(rid);
+    }
+
+    function testOnlyGuestCanCancel() public {
+        (uint256 rid,,) = _book();
+        vm.prank(other);
+        vm.expectRevert(HousingManager.OnlyGuest.selector);
+        housing.cancelReservation(rid);
+        vm.prank(unitOwner);
+        vm.expectRevert(HousingManager.OnlyGuest.selector);
+        housing.cancelReservation(rid);
+    }
+
+    function testDoubleCancelReverts() public {
+        (uint256 rid,,) = _book();
+        vm.prank(guest);
+        housing.cancelReservation(rid);
+        vm.prank(guest);
+        vm.expectRevert();
+        housing.cancelReservation(rid);
+    }
+
+    function testSettleStaysHostOnlyAndRejectsCancelledOrder() public {
+        (uint256 rid, uint256 oid,) = _book();
+        vm.prank(guest);
+        housing.cancelReservation(rid);
+
+        vm.prank(unitOwner);
+        vm.expectRevert();
+        marketplace.settleOrder(oid);
+        vm.prank(guest);
+        vm.expectRevert();
+        marketplace.settleOrder(oid);
+    }
+
+    function testCancelFromProductOnlyCallableByProductModule() public {
+        (uint256 rid,,) = _book();
+        vm.prank(guest);
+        vm.expectRevert();
+        marketplace.cancelFromProduct(rid, 10000);
+    }
+
+    function testSetParamControllerRestricted() public {
+        vm.prank(other);
+        vm.expectRevert();
+        housing.setParamController(address(params));
+    }
+
+    function testRefundBpsUsesCommunityPolicy() public {
+        (uint256 rid,,) = _book();
+        vm.warp(checkIn - 4 days);
+        assertEq(housing.getCancellationRefundBps(rid), 10000);
+        vm.warp(checkIn - 2 days);
+        assertEq(housing.getCancellationRefundBps(rid), 2500);
+    }
+
+    function testWithoutCommunityPolicyDefaultTiersApply() public {
+        params.set(CUTOFF, 0);
+        (uint256 rid,, uint256 paid) = _book();
+        uint256 balBefore = usdc.balanceOf(guest);
+        vm.warp(checkIn - 5 days); // default tier: 3-7 days = 50%
+        vm.prank(guest);
+        housing.cancelReservation(rid);
+        assertEq(usdc.balanceOf(guest), balBefore + paid / 2);
+    }
+}

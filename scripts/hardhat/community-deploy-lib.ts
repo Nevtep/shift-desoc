@@ -1102,7 +1102,10 @@ export async function wireCommunityRoles(
   ], Roles.COMMERCE_DISPUTES_CALLER_ROLE);
   await grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, addresses.marketplace);
 
-  await setRole(addresses.housingManager, [housingManager.interface.getFunction("createUnit").selector], adminRole);
+  await setRole(addresses.housingManager, [
+    housingManager.interface.getFunction("createUnit").selector,
+    housingManager.interface.getFunction("setParamController").selector,
+  ], adminRole);
   await setRole(addresses.housingManager, [
     housingManager.interface.getFunction("consume").selector,
     housingManager.interface.getFunction("onOrderSettled").selector,

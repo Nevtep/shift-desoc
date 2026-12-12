@@ -103,6 +103,9 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     // Dispute tracking
     mapping(uint256 => uint256) public disputeToOrder; // disputeId => orderId
 
+    // Product-module resource lookup: productContract => resourceId => orderId (used by product-initiated cancellation)
+    mapping(address => mapping(uint256 => uint256)) public productResourceOrder;
+
     // Module references
     CommerceDisputes public commerceDisputes;
     RevenueRouter public revenueRouter;
@@ -142,6 +145,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     event OrderSettled(uint256 indexed orderId, uint256 amount, address paymentToken);
 
     event OrderRefunded(uint256 indexed orderId, uint256 amount, address paymentToken);
+    event OrderCancelled(uint256 indexed orderId, uint256 refundAmount, uint256 sellerAmount, address paymentToken);
 
     // ============ Errors ============
 
@@ -288,6 +292,10 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         if (offer.kind != OfferKind.GENERIC && offer.productContract != address(0)) {
             resourceId = IModuleProduct(offer.productContract).consume(offer.productId, msg.sender, params, finalPrice);
         }
+        uint256 expectedOrderId = nextOrderId;
+        if (resourceId != 0 && offer.productContract != address(0)) {
+            productResourceOrder[offer.productContract][resourceId] = expectedOrderId;
+        }
 
         // Create order
         orderId = nextOrderId++;
@@ -394,6 +402,47 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
      * @notice Internal settlement logic via RevenueRouter
      */
     function _settleToSeller(Order storage order, Offer storage offer) internal {
+        _payoutSeller(order, offer, order.amount);
+
+        // Notify product module of settlement
+        if (offer.productContract != address(0)) {
+            IModuleProduct(offer.productContract).onOrderSettled(offer.productId, order.resourceId, OUTCOME_PAID);
+        }
+    }
+
+    /**
+     * @notice Product-initiated cancellation of an escrowed order (e.g. guest cancels a housing reservation)
+     * @dev Only the offer's product module can call, for its own resource. Refunds `refundBps` of the escrow
+     *      to the buyer and pays the remainder to the seller path. Settlement stays seller-only.
+     */
+    function cancelFromProduct(uint256 resourceId, uint256 refundBps)
+        external
+        nonReentrant
+        returns (uint256 refundAmount)
+    {
+        uint256 orderId = productResourceOrder[msg.sender][resourceId];
+        if (orderId == 0) revert OrderNotFound(orderId);
+        if (refundBps > 10000) revert Errors.InvalidInput("refundBps above 100%");
+
+        Order storage order = orders[orderId];
+        Offer storage offer = offers[order.offerId];
+        if (order.status != OrderStatus.ESCROWED) revert InvalidStatus(order.status, OrderStatus.ESCROWED);
+
+        order.status = OrderStatus.CANCELLED;
+        refundAmount = (order.amount * refundBps) / 10000;
+        uint256 sellerAmount = order.amount - refundAmount;
+
+        if (refundAmount > 0) {
+            IERC20(order.paymentToken).safeTransfer(order.buyer, refundAmount);
+        }
+        if (sellerAmount > 0) {
+            _payoutSeller(order, offer, sellerAmount);
+        }
+
+        emit OrderCancelled(orderId, refundAmount, sellerAmount, order.paymentToken);
+    }
+
+    function _payoutSeller(Order storage order, Offer storage offer, uint256 amount) internal {
         bool shouldRoute = false;
         if (address(revenueRouter) != address(0)) {
             shouldRoute = revenueRouter.supportedTokens(order.paymentToken);
@@ -402,7 +451,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         // Route settlement through RevenueRouter for cohort distribution when token is supported
         if (shouldRoute) {
             // Approve RevenueRouter to pull funds
-            IERC20(order.paymentToken).forceApprove(address(revenueRouter), order.amount);
+            IERC20(order.paymentToken).forceApprove(address(revenueRouter), amount);
             
             // Route revenue through cohort system
             // Note: RevenueRouter will distribute according to community policy:
@@ -410,15 +459,10 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
             // - Treasury base allocation
             // - Investor cohorts based on unrecovered amounts
             // - Spillover handling
-            revenueRouter.routeRevenue(order.paymentToken, order.amount);
+            revenueRouter.routeRevenue(order.paymentToken, amount);
         } else {
             // Fallback: direct transfer to seller when routing is unavailable/incompatible
-            IERC20(order.paymentToken).safeTransfer(offer.seller, order.amount);
-        }
-
-        // Notify product module of settlement
-        if (offer.productContract != address(0)) {
-            IModuleProduct(offer.productContract).onOrderSettled(offer.productId, order.resourceId, OUTCOME_PAID);
+            IERC20(order.paymentToken).safeTransfer(offer.seller, amount);
         }
     }
 
