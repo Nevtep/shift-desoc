@@ -2,6 +2,8 @@ import hre from "hardhat";
 import {
   CommunityDeployConfig,
   defaultCommunityDeployConfig,
+  parseHandoffFlag,
+  parseInitialMembershipTokens,
   deployCommunityStack,
   verifyCommunityDeployment,
   wireCommunityRoles,
@@ -58,7 +60,8 @@ async function main() {
     supportedTokens: parseAddresses(process.env.SUPPORTED_TOKENS).length
       ? parseAddresses(process.env.SUPPORTED_TOKENS)
       : base.supportedTokens,
-    initialMembershipTokens: BigInt(process.env.INITIAL_MEMBERSHIP_TOKENS || "0"),
+    initialMembershipTokens: parseInitialMembershipTokens(process.env.INITIAL_MEMBERSHIP_TOKENS),
+    handoffToGovernance: parseHandoffFlag(process.env.HANDOFF_TO_GOVERNANCE),
     proposalThreshold: BigInt(process.env.PROPOSAL_THRESHOLD || "0"),
     votingDelay: Number(process.env.VOTING_DELAY || base.votingDelay),
     votingPeriod: Number(process.env.VOTING_PERIOD || base.votingPeriod),
@@ -80,7 +83,7 @@ async function main() {
 
   const { communityId, addresses } = await deployCommunityStack(config);
   await wireCommunityRoles(communityId, addresses, config);
-  await verifyCommunityDeployment(communityId, addresses);
+  await verifyCommunityDeployment(communityId, addresses, (await ethers.getSigners())[0].address);
 
   const endBlock = await ethers.provider.getBlockNumber();
   const totalGasUsed = await sumGasUsedBetween(startBlock, endBlock);

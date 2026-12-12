@@ -3,6 +3,8 @@ import {
   CommunityDeployConfig,
   CommunityStackAddresses,
   defaultCommunityDeployConfig,
+  parseHandoffFlag,
+  parseInitialMembershipTokens,
   loadDeploymentFile,
   wireCommunityRoles,
 } from "./community-deploy-lib";
@@ -31,7 +33,8 @@ async function main() {
     treasuryVault: process.env.TREASURY_VAULT || baseConfig.treasuryVault,
     treasuryStableToken: process.env.TREASURY_STABLE_TOKEN || baseConfig.treasuryStableToken,
     supportedTokens: parseAddresses(process.env.SUPPORTED_TOKENS, baseConfig.supportedTokens),
-    initialMembershipTokens: BigInt(process.env.INITIAL_MEMBERSHIP_TOKENS || "0"),
+    initialMembershipTokens: parseInitialMembershipTokens(process.env.INITIAL_MEMBERSHIP_TOKENS),
+    handoffToGovernance: parseHandoffFlag(process.env.HANDOFF_TO_GOVERNANCE),
     vptMetadataURI: process.env.VPT_METADATA_URI || baseConfig.vptMetadataURI,
     communityName: process.env.COMMUNITY_NAME || baseConfig.communityName,
     communityDescription: process.env.COMMUNITY_DESCRIPTION || baseConfig.communityDescription,
@@ -57,13 +60,13 @@ async function main() {
     ),
   };
 
-  await wireCommunityRoles(
+  const mode = await wireCommunityRoles(
     deployment.communityId,
     deployment.addresses as CommunityStackAddresses,
     config,
   );
 
-  console.log(`✅ Role wiring complete (communityId=${deployment.communityId})`);
+  console.log(`✅ Role wiring complete (communityId=${deployment.communityId}, authority=${mode})`);
 }
 
 main().catch((error) => {
