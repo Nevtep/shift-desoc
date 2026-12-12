@@ -1,6 +1,6 @@
 import type { Address } from "viem";
 
-import { parseInitialMembers, parseInitialVerifiers } from "./initialization";
+import { parseFounderWallets, parseInitialMembers, parseInitialTokenAmount, parseInitialVerifiers } from "./initialization";
 import { AUTHORITY_MODES, type AuthorityMode } from "./types";
 
 export type CommunityDeploymentConfig = {
@@ -25,6 +25,9 @@ export type DeploymentConfigValidation = {
   errors: string[];
 };
 
+/** One batchMint carries the deployer, founders and extra members; ~50 keeps it far below the 16.7M tx gas cap. */
+export const MAX_FOUNDERS = 50;
+
 const ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
 
 function isAddress(value: string): value is Address {
@@ -41,6 +44,8 @@ export function createDefaultDeploymentConfig(connectedAddress?: `0x${string}`):
     treasuryStableToken: "",
     supportedTokensCsv: "",
     authorityMode: "",
+    founderWalletsCsv: "",
+    initialTokenAmount: "",
     initialMembersCsv: "",
     initialVerifiersCsv: "",
     includeStarterAction: false
@@ -79,6 +84,22 @@ export function validateDeploymentConfig(config: CommunityDeploymentConfig): Dep
     } else if (tokens.some((token) => !isAddress(token))) {
       errors.push("Supported tokens must be valid comma-separated 0x addresses.");
     }
+  }
+
+  const founders = parseFounderWallets(config.founderWalletsCsv);
+  const hasAmount = parseInitialTokenAmount(config.initialTokenAmount) !== null;
+  const governanceManaged = config.authorityMode === "governance_managed";
+  if (founders.errors.length > 0) {
+    errors.push("Founder wallets must be comma-separated 0x addresses.");
+  }
+  if (founders.addresses.length > MAX_FOUNDERS) {
+    errors.push(`At most ${MAX_FOUNDERS} founder wallets are allowed.`);
+  }
+  if (!hasAmount && (governanceManaged || founders.addresses.length > 0 || (config.initialTokenAmount ?? "").trim())) {
+    errors.push("Initial token amount must be a whole number greater than zero.");
+  }
+  if (governanceManaged && founders.addresses.length === 0 && founders.errors.length === 0) {
+    errors.push("At least one founder wallet is required.");
   }
 
   const members = parseInitialMembers(config.initialMembersCsv);

@@ -66,6 +66,71 @@ describe("initialization plan", () => {
     expect(validateDeploymentConfig(config({ initialVerifiersCsv: "0xabc" })).errors).toContain(
       "Initial verifiers must be comma-separated 0x addresses."
     );
-    expect(validateDeploymentConfig(config({ initialMembersCsv: `${A}:5`, initialVerifiersCsv: `${B},${C}` })).isValid).toBe(true);
+    expect(validateDeploymentConfig(config({ founderWalletsCsv: A, initialTokenAmount: "1", initialMembersCsv: `${A}:5`, initialVerifiersCsv: `${B},${C}` })).isValid).toBe(true);
+  });
+});
+
+describe("SHI-231 founders and initial token amount", () => {
+  const D = "0x9999999999999999999999999999999999999999";
+  const TOKEN = 10n ** 18n;
+
+  it("includes the deployer first, then founders, all with the same amount", () => {
+    const plan = buildInitializationPlan(config({ founderWalletsCsv: `${B}, ${C}`, initialTokenAmount: "100" }), D as `0x${string}`);
+    expect(plan.members).toEqual([D, B, C]);
+    expect(plan.memberAmounts).toEqual([100n * TOKEN, 100n * TOKEN, 100n * TOKEN]);
+  });
+
+  it("deduplicates founders case-insensitively and collapses a founder equal to the deployer", () => {
+    const upper = `0x${B.slice(2).toUpperCase()}`;
+    const plan = buildInitializationPlan(
+      config({ founderWalletsCsv: `${B},${upper},${D}`, initialTokenAmount: "5" }),
+      D as `0x${string}`,
+    );
+    expect(plan.members).toEqual([D, B]);
+  });
+
+  it("lets founders win over the same address in the optional extra members", () => {
+    const plan = buildInitializationPlan(
+      config({ founderWalletsCsv: B, initialTokenAmount: "7", initialMembersCsv: `${B}:99,${C}:3` }),
+      D as `0x${string}`,
+    );
+    expect(plan.members).toEqual([D, B, C]);
+    expect(plan.memberAmounts).toEqual([7n * TOKEN, 7n * TOKEN, 3n * TOKEN]);
+  });
+
+  it("plans the initialization transaction whenever the amount is positive", () => {
+    expect(hasInitialization(config({ initialTokenAmount: "1" }))).toBe(true);
+    expect(hasInitialization(config({ initialTokenAmount: "0" }))).toBe(false);
+  });
+
+  it("governance-managed requires a positive whole amount and at least one founder", () => {
+    const errors = (o: object) => validateDeploymentConfig(config(o)).errors;
+    expect(errors({ founderWalletsCsv: B })).toContain("Initial token amount must be a whole number greater than zero.");
+    expect(errors({ founderWalletsCsv: B, initialTokenAmount: "0" })).toContain(
+      "Initial token amount must be a whole number greater than zero.",
+    );
+    expect(errors({ founderWalletsCsv: B, initialTokenAmount: "1.5" })).toContain(
+      "Initial token amount must be a whole number greater than zero.",
+    );
+    expect(errors({ initialTokenAmount: "10" })).toContain("At least one founder wallet is required.");
+    expect(validateDeploymentConfig(config({ founderWalletsCsv: B, initialTokenAmount: "10" })).isValid).toBe(true);
+  });
+
+  it("rejects malformed founder addresses and founders without an amount, in any mode", () => {
+    const admin = { authorityMode: "admin_managed" as const };
+    expect(validateDeploymentConfig(config({ ...admin, founderWalletsCsv: "0xabc", initialTokenAmount: "1" })).errors).toContain(
+      "Founder wallets must be comma-separated 0x addresses.",
+    );
+    expect(validateDeploymentConfig(config({ ...admin, founderWalletsCsv: B })).errors).toContain(
+      "Initial token amount must be a whole number greater than zero.",
+    );
+    expect(validateDeploymentConfig(config(admin)).isValid).toBe(true);
+  });
+
+  it("caps the founder list so the single batch mint stays under the per-transaction gas cap", () => {
+    const many = Array.from({ length: 51 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, "0")}`).join(",");
+    expect(validateDeploymentConfig(config({ founderWalletsCsv: many, initialTokenAmount: "1" })).errors).toContain(
+      "At most 50 founder wallets are allowed.",
+    );
   });
 });

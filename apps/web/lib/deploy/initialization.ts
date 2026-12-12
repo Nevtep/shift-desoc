@@ -69,6 +69,31 @@ export function parseInitialMembers(csv: string | undefined): ParsedMembers {
   return { entries, errors };
 }
 
+/** SHI-231: required initial amount, in whole tokens. Returns null when missing, zero or not a whole number. */
+export function parseInitialTokenAmount(text: string | undefined): bigint | null {
+  const trimmed = (text ?? "").trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const amount = BigInt(trimmed);
+  return amount > 0n ? amount * TOKEN_UNIT : null;
+}
+
+/** SHI-231: founder wallets (comma/newline separated 0x addresses), deduplicated case-insensitively. */
+export function parseFounderWallets(csv: string | undefined): { addresses: Address[]; errors: string[] } {
+  const addresses: Address[] = [];
+  const errors: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of splitList(csv)) {
+    if (!ADDRESS_REGEX.test(raw)) {
+      errors.push(raw);
+      continue;
+    }
+    if (seen.has(raw.toLowerCase())) continue;
+    seen.add(raw.toLowerCase());
+    addresses.push(raw as Address);
+  }
+  return { addresses, errors };
+}
+
 export function parseInitialVerifiers(csv: string | undefined): { addresses: Address[]; errors: string[] } {
   const addresses: Address[] = [];
   const errors: string[] = [];
@@ -79,8 +104,33 @@ export function parseInitialVerifiers(csv: string | undefined): { addresses: Add
   return { addresses, errors };
 }
 
-export function buildInitializationPlan(config: Partial<CommunityDeploymentConfig>): InitializationPlan {
-  const members = parseInitialMembers(config.initialMembersCsv).entries;
+/**
+ * Members minted at bootstrap: the deployer first, then each founder, all with the same required amount (SHI-231),
+ * then the optional per-address members of SHI-203. The first occurrence of an address wins, so a founder equal to
+ * the deployer collapses into one entry and founders override the same address in the extra members list.
+ */
+function resolveMemberEntries(
+  config: Partial<CommunityDeploymentConfig>,
+  deployer?: Address,
+): { address: Address; amount: bigint }[] {
+  const entries: { address: Address; amount: bigint }[] = [];
+  const amount = parseInitialTokenAmount(config.initialTokenAmount);
+  if (amount !== null) {
+    if (deployer) entries.push({ address: deployer, amount });
+    for (const address of parseFounderWallets(config.founderWalletsCsv).addresses) entries.push({ address, amount });
+  }
+  entries.push(...parseInitialMembers(config.initialMembersCsv).entries);
+  const seen = new Set<string>();
+  return entries.filter((entry) => {
+    const key = entry.address.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function buildInitializationPlan(config: Partial<CommunityDeploymentConfig>, deployer?: Address): InitializationPlan {
+  const members = resolveMemberEntries(config, deployer);
   const verifiers = parseInitialVerifiers(config.initialVerifiersCsv).addresses;
   return {
     members: members.map((entry) => entry.address),
@@ -95,5 +145,5 @@ export function buildInitializationPlan(config: Partial<CommunityDeploymentConfi
 export function hasInitialization(config: Partial<CommunityDeploymentConfig> | undefined): boolean {
   if (!config) return false;
   const plan = buildInitializationPlan(config);
-  return plan.members.length > 0 || plan.verifiers.length > 0 || plan.actions.length > 0;
+  return parseInitialTokenAmount(config.initialTokenAmount) !== null || plan.members.length > 0 || plan.verifiers.length > 0 || plan.actions.length > 0;
 }
