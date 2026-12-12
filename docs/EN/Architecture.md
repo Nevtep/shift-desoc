@@ -2229,7 +2229,9 @@ pnpm manage:system --network base_sepolia
     1) `deploy-shared-infra.ts` (if missing)
     2) `deploy-community-stack.ts`
     3) `post-deploy-role-wiring.ts`
-    4) `verify-community-deployment.ts`
+    4) `verify-community-deployment.ts` (accepts both Admin-managed and Governance-managed communities)
+    5) optional later handoff: `handoff-community-governance.ts` (mints founder power, then hands off)
+- Authority after wiring depends on `INITIAL_MEMBERSHIP_TOKENS`: unset/0 keeps the community Admin-managed (deployer keeps AccessManager admin, no handoff); a positive amount mints the founder first and then hands off to governance. `HANDOFF_TO_GOVERNANCE=true` without founder power fails early.
 - Selector-level AccessManager role wiring for cross-contract restricted calls with least-privilege grants
 - Mandatory VerifierPowerToken community initialization before any verifier power operations
 - Core workflow validation: request → draft → proposal → execution → engagements → verification

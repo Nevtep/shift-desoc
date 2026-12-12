@@ -41,6 +41,40 @@ Pass: every command exits 0. Record the exit codes and the commit hash.
 
 Each row: surface (Manager route) | action | evidence | pass criterion.
 
+### 2.0 Deploying with the scripts (Admin-managed vs Governance-managed)
+
+All deploy entry scripts (`deploy-community-stack.ts`, `post-deploy-role-wiring.ts`, `factory-deploy.ts`, `deploy-hardhat-staged.ts`, `benchmark-community-gas.ts`) share one rule, driven by `INITIAL_MEMBERSHIP_TOKENS` (amount in wei) and the optional `HANDOFF_TO_GOVERNANCE`:
+
+| `INITIAL_MEMBERSHIP_TOKENS` | Result after `post-deploy-role-wiring.ts` |
+|---|---|
+| unset or `0` | **Admin-managed**: the deployer keeps AccessManager `ADMIN_ROLE` and the timelock `DEFAULT_ADMIN_ROLE`; no handoff; the script prints how to hand off later |
+| `> 0` | Founder (`FOUNDER_ADDRESS`, default deployer) is minted first, then the community is handed to **Governance-managed** |
+| `0` + `HANDOFF_TO_GOVERNANCE=true` | Fails early with a clear error (a handoff with zero voting power would leave nobody able to govern) |
+
+Deploy in Admin-managed mode (the deployer keeps admin; recommended to validate before handing off):
+
+```bash
+npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
+npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
+npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_sepolia   # reports "admin-managed"
+```
+
+Deploy directly in Governance-managed mode (founder minted before the handoff):
+
+```bash
+INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
+INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
+npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_sepolia   # reports "governance-managed"
+```
+
+Hand off an Admin-managed community later (mints founder power first; refuses while `totalSupply` is 0):
+
+```bash
+INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/handoff-community-governance.ts --network base_sepolia
+```
+
+`verify-community-deployment.ts` accepts both phases and rejects ambiguous states (both or neither of deployer and timelock hold admin, or a Governance-managed community with zero supply).
+
 ### 2.1 Deploy and handoff (Admin-managed → Governance-managed)
 
 | Step | Surface | Action | Evidence | Pass |
