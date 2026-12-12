@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -130,5 +130,19 @@ describe("access matrix registry", () => {
       const src = read(file).replace(/\["[^"]+"\]\(/g, "[]( ");
       for (const row of accessMatrixRows()) expect(src.includes(`"${row.signature}"`), `${file} copies ${row.signature}`).toBe(false);
     }
+  });
+
+  it("every contract using the restricted modifier is a registry module or unwired", () => {
+    const known = new Set([...ACCESS_MATRIX.entries.map((e) => e.contract), ...ACCESS_MATRIX.unwired.map((u) => u.contract)]);
+    const found: string[] = [];
+    const walk = (dir: string) => {
+      for (const d of readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+        const rel = `${dir}/${d.name}`;
+        if (d.isDirectory()) walk(rel);
+        else if (d.name.endsWith(".sol") && /\)[^{;]*\brestricted\b[^{;]*[{;]/.test(read(rel))) found.push(d.name.replace(".sol", ""));
+      }
+    };
+    walk("contracts");
+    expect(found.filter((c) => !known.has(c))).toEqual([]);
   });
 });
