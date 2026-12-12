@@ -235,7 +235,6 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     verificationCreationCodes[1],
     verificationCreationCodes[2],
     verificationCreationCodes[3],
-    verificationCreationCodes[4],
   ] as const;
   const verificationCore = await verificationFactory.deployCore.staticCall(...coreArgs);
   const verificationCoreReceipt = await (await verificationFactory.deployCore(...coreArgs, txOverrides)).wait();
@@ -246,6 +245,7 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
       accessManagerAddress,
       governance.membershipToken,
       verificationCore,
+      verificationCreationCodes[4],
       verificationCreationCodes[5],
       verificationCreationCodes[6],
       verificationCreationCodes[7],

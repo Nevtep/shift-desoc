@@ -17,7 +17,7 @@ import {CredentialManager} from "contracts/modules/CredentialManager.sol";
 contract VerificationLayerFactoryTest is Test {
     uint256 internal constant EIP_7825_CAP = 16_777_216;
     /// @dev Budget per transaction: leaves ~34% headroom under the cap for contract growth.
-    uint256 internal constant GAS_BUDGET = 12_500_000; // SHI-225: election lifecycle grew the core deploy (~11.9M); still under the EIP-7825 cap
+    uint256 internal constant GAS_BUDGET = 12_500_000; // SHI-225: election lifecycle grew the core deploy; SBT now deploys in the second tx so both stay near 10-11M in CI; still under the EIP-7825 cap
 
     VerificationLayerFactory internal factory;
     AccessManager internal accessManager;
@@ -43,8 +43,7 @@ contract VerificationLayerFactoryTest is Test {
             type(VerifierPowerToken1155).creationCode,
             type(VerifierElection).creationCode,
             type(VerifierManager).creationCode,
-            type(ValuableActionRegistry).creationCode,
-            type(ValuableActionSBT).creationCode
+            type(ValuableActionRegistry).creationCode
         );
         used = g - gasleft();
     }
@@ -59,6 +58,7 @@ contract VerificationLayerFactoryTest is Test {
             address(accessManager),
             MEMBERSHIP,
             core,
+            type(ValuableActionSBT).creationCode,
             type(Engagements).creationCode,
             type(PositionManager).creationCode,
             type(CredentialManager).creationCode
