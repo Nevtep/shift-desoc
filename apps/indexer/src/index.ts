@@ -38,6 +38,7 @@ import {
   fetchChainHeadBlock,
   fetchIndexedBlock,
 } from "./engagements/readiness";
+import { buildSetUpdatesResponse } from "./verifiers/elections";
 import { serialize } from "./economy/api-utils";
 import { buildFraudReportsResponse, projectFraudReport, projectJurorSelection } from "./verifiers/fraud";
 import {
@@ -450,6 +451,16 @@ ponder.get("/communities/:communityId/verifiers", async (c) => {
   }
   const rows = await c.db.select().from(verifiers).where(eq(verifiers.communityId, communityId));
   return c.json(buildRosterResponse(communityId, rows));
+});
+
+ponder.get("/communities/:communityId/verifier-set-updates", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) return c.json({ error: "invalid community id" }, 400);
+  const rows = await c.db
+    .select()
+    .from(verifierEvents)
+    .where(and(eq(verifierEvents.communityId, communityId), eq(verifierEvents.kind, "SET_UPDATED")));
+  return c.json(serialize(buildSetUpdatesResponse(communityId, rows)));
 });
 
 ponder.get("/communities/:communityId/verifiers/readiness", async (c) => {
