@@ -39,7 +39,8 @@ export type VerificationCheckKey =
   | "TIMELOCK_GOVERNOR_PROPOSER"
   | "TIMELOCK_GOVERNOR_EXECUTOR"
   | "TIMELOCK_GOVERNOR_CANCELLER"
-  | "TIMELOCK_DEPLOYER_ADMIN";
+  | "TIMELOCK_DEPLOYER_ADMIN"
+  | "FOUNDER_VOTING_POWER";
 
 export type DeploymentRunAddresses = {
   communityRegistry: `0x${string}`;
@@ -192,6 +193,8 @@ export type VerificationSnapshot = {
   };
   marketplaceActive: boolean;
   revenueTreasurySet: boolean;
+  /** MembershipToken totalSupply when readable (SHI-231); governance-managed needs it above zero. */
+  membershipTokenSupply?: bigint;
   /** Present only when the reader was given the wallets to probe (mode-aware verification). */
   authority?: AuthorityAdminHolders;
 };

@@ -30,7 +30,8 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   TIMELOCK_GOVERNOR_PROPOSER: "Governor holds Timelock PROPOSER_ROLE",
   TIMELOCK_GOVERNOR_EXECUTOR: "Governor holds Timelock EXECUTOR_ROLE",
   TIMELOCK_GOVERNOR_CANCELLER: "Governor holds Timelock CANCELLER_ROLE",
-  TIMELOCK_DEPLOYER_ADMIN: "Deployer does not hold Timelock DEFAULT_ADMIN_ROLE"
+  TIMELOCK_DEPLOYER_ADMIN: "Deployer does not hold Timelock DEFAULT_ADMIN_ROLE",
+  FOUNDER_VOTING_POWER: "MembershipToken has minted governance power (total supply > 0)"
 };
 
 function timelockRoleCheck(
@@ -74,6 +75,22 @@ function authorityCheck(
   };
 }
 
+/** SHI-231: a governance-managed community with no minted MembershipToken has nobody able to vote. */
+function founderPowerCheck(supply: bigint | undefined): VerificationCheckResult {
+  const key = "FOUNDER_VOTING_POWER" as const;
+  const label = CHECK_LABELS[key];
+  if (supply === undefined) {
+    return { key, label, passed: false, failureReason: "MembershipToken total supply could not be read" };
+  }
+  const passed = supply > 0n;
+  return {
+    key,
+    label,
+    passed,
+    failureReason: passed ? undefined : "MembershipToken total supply is zero: nobody can vote or create proposals"
+  };
+}
+
 function evaluateAuthorityChecks(
   snapshot: VerificationSnapshot,
   mode: AuthorityMode
@@ -92,7 +109,8 @@ function evaluateAuthorityChecks(
           timelockRoleCheck("TIMELOCK_GOVERNOR_PROPOSER", authority?.timelockRoles?.governorProposer, true),
           timelockRoleCheck("TIMELOCK_GOVERNOR_EXECUTOR", authority?.timelockRoles?.governorExecutor, true),
           timelockRoleCheck("TIMELOCK_GOVERNOR_CANCELLER", authority?.timelockRoles?.governorCanceller, true),
-          timelockRoleCheck("TIMELOCK_DEPLOYER_ADMIN", authority?.timelockRoles?.deployerTimelockAdmin, false)
+          timelockRoleCheck("TIMELOCK_DEPLOYER_ADMIN", authority?.timelockRoles?.deployerTimelockAdmin, false),
+          founderPowerCheck(snapshot.membershipTokenSupply)
         ]
       : [])
   ];

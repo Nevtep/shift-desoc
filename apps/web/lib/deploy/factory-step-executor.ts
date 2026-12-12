@@ -2445,7 +2445,7 @@ async function executeConfigureAccessPermissions(
 
   // SHI-203: optional initial members (auto-delegated), verifier roster and starter valuable action, applied
   // while the coordinator still holds ADMIN_ROLE. Skipped (and not planned) when the admin left the form empty.
-  const initialization = buildInitializationPlan(context.config);
+  const initialization = buildInitializationPlan(context.config, founder);
   if (hasInitialization(context.config)) {
     await executeRestrictedWrite({
       address: bootstrapCoordinator,
