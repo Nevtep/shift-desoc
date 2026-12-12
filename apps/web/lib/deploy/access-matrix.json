@@ -1,0 +1,314 @@
+{
+  "_doc": "Single source of truth for the restricted-function -> AccessManager role matrix (SHI-233). Edit ONLY this file when adding a restricted function; see docs/EN/guides/Access-Role-Matrix.md.",
+  "version": 1,
+  "adminRole": "ADMIN",
+  "roles": {
+    "COHORT_REVENUE_ROUTER_ROLE": 1,
+    "COHORT_INVESTMENT_RECORDER_ROLE": 2,
+    "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE": 3,
+    "VALUABLE_ACTION_SBT_MANAGER_ROLE": 4,
+    "REVENUE_ROUTER_DISTRIBUTOR_ROLE": 6,
+    "REVENUE_ROUTER_POSITION_MANAGER_ROLE": 7,
+    "MEMBERSHIP_TOKEN_MINTER_ROLE": 11,
+    "MEMBERSHIP_TOKEN_GOVERNANCE_ROLE": 12,
+    "COMMERCE_DISPUTES_CALLER_ROLE": 13,
+    "HOUSING_MARKETPLACE_CALLER_ROLE": 14,
+    "VERIFIER_MANAGER_CALLER_ROLE": 15,
+    "CREDENTIAL_MANAGER_APPROVER_ROLE": 16,
+    "VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE": 17,
+    "VPT_ELECTION_POWER_ROLE": 1001
+  },
+  "entries": [
+    {
+      "target": "valuableActionRegistry",
+      "contract": "ValuableActionRegistry",
+      "role": "ADMIN",
+      "signatures": [
+        "setValuableActionSBT(address)",
+        "setIssuancePaused(bool)",
+        "setIssuanceModule(address,bool)",
+        "setCommunityNarrowing(bool)",
+        "setCommunityIssuanceModule(address,bool)",
+        "addFounder(address)",
+        "proposeValuableAction((uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64),bytes32)",
+        "activateFromGovernance(uint256,bytes32)",
+        "update(uint256,(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64))",
+        "deactivate(uint256)"
+      ]
+    },
+    {
+      "target": "valuableActionRegistry",
+      "contract": "ValuableActionRegistry",
+      "role": "VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE",
+      "signatures": [
+        "setModerator(address,bool)"
+      ]
+    },
+    {
+      "target": "valuableActionRegistry",
+      "contract": "ValuableActionRegistry",
+      "role": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
+      "signatures": [
+        "issueEngagement(address,uint8,bytes32,bytes)",
+        "issuePosition(address,bytes32,uint32,bytes)",
+        "issueInvestment(address,uint256,uint32,bytes)",
+        "closePositionToken(uint256,uint8)",
+        "issueRoleFromPosition(address,bytes32,uint32,uint64,uint64,uint8,bytes)"
+      ]
+    },
+    {
+      "target": "engagements",
+      "contract": "Engagements",
+      "role": "ADMIN",
+      "signatures": [
+        "revoke(uint256)",
+        "updateContracts(address,address)"
+      ]
+    },
+    {
+      "target": "verifierElection",
+      "contract": "VerifierElection",
+      "role": "ADMIN",
+      "signatures": [
+        "setVerifierSet(address[],uint256[],string)",
+        "createElection(uint8,uint64,uint64,uint64,string)",
+        "banVerifiers(address[],string)",
+        "unbanVerifier(address,string)",
+        "adjustVerifierPower(address,uint256,string)"
+      ]
+    },
+    {
+      "target": "verifierManager",
+      "contract": "VerifierManager",
+      "role": "VERIFIER_MANAGER_CALLER_ROLE",
+      "signatures": [
+        "selectJurors(uint256,uint256,uint256,bool,address)",
+        "reportFraud(uint256,address[],string)",
+        "selectJurorsExcluding(uint256,uint256,uint256,bool,address[])"
+      ]
+    },
+    {
+      "target": "verifierPowerToken",
+      "contract": "VerifierPowerToken1155",
+      "role": "ADMIN",
+      "signatures": [
+        "initializeCommunity(string)",
+        "adminTransfer(address,address,uint256,string)",
+        "setURI(string)"
+      ]
+    },
+    {
+      "target": "verifierPowerToken",
+      "contract": "VerifierPowerToken1155",
+      "role": "VPT_ELECTION_POWER_ROLE",
+      "signatures": [
+        "mint(address,uint256,string)",
+        "burn(address,uint256,string)",
+        "batchMint(address[],uint256[],string)",
+        "batchBurn(address[],uint256[],string)"
+      ]
+    },
+    {
+      "target": "revenueRouter",
+      "contract": "RevenueRouter",
+      "role": "ADMIN",
+      "signatures": [
+        "setCommunityTreasury(address)",
+        "setSupportedToken(address,bool)",
+        "setParamController(address)",
+        "setCohortRegistry(address)"
+      ]
+    },
+    {
+      "target": "revenueRouter",
+      "contract": "RevenueRouter",
+      "role": "REVENUE_ROUTER_POSITION_MANAGER_ROLE",
+      "signatures": [
+        "registerPosition(uint256)",
+        "unregisterPosition(uint256)"
+      ]
+    },
+    {
+      "target": "revenueRouter",
+      "contract": "RevenueRouter",
+      "role": "REVENUE_ROUTER_DISTRIBUTOR_ROLE",
+      "signatures": [
+        "routeRevenue(address,uint256)"
+      ]
+    },
+    {
+      "target": "positionManager",
+      "contract": "PositionManager",
+      "role": "ADMIN",
+      "signatures": [
+        "setRevenueRouter(address)",
+        "definePositionType(bytes32,uint32,bool)",
+        "approveApplication(uint256,bytes)",
+        "closePosition(uint256,uint8,bytes)"
+      ]
+    },
+    {
+      "target": "cohortRegistry",
+      "contract": "CohortRegistry",
+      "role": "ADMIN",
+      "signatures": [
+        "createCohort(uint16,uint32,bytes32,uint64,uint64,bool)",
+        "setCohortActive(uint256,bool)"
+      ]
+    },
+    {
+      "target": "cohortRegistry",
+      "contract": "CohortRegistry",
+      "role": "COHORT_REVENUE_ROUTER_ROLE",
+      "signatures": [
+        "markRecovered(uint256,uint256)"
+      ]
+    },
+    {
+      "target": "cohortRegistry",
+      "contract": "CohortRegistry",
+      "role": "COHORT_INVESTMENT_RECORDER_ROLE",
+      "signatures": [
+        "addInvestment(uint256,address,uint256,uint256)"
+      ]
+    },
+    {
+      "target": "investmentCohortManager",
+      "contract": "InvestmentCohortManager",
+      "role": "ADMIN",
+      "signatures": [
+        "createCohort(uint16,uint32,bytes32,uint64,uint64,bool)",
+        "setCohortActive(uint256,bool)",
+        "issueInvestment(address,uint256,uint32,bytes)"
+      ]
+    },
+    {
+      "target": "credentialManager",
+      "contract": "CredentialManager",
+      "role": "ADMIN",
+      "signatures": [
+        "defineCourse(bytes32,address,bool)",
+        "setCourseActive(bytes32,bool)",
+        "revokeCredential(uint256,bytes32,bytes)"
+      ]
+    },
+    {
+      "target": "credentialManager",
+      "contract": "CredentialManager",
+      "role": "CREDENTIAL_MANAGER_APPROVER_ROLE",
+      "signatures": [
+        "approveApplication(uint256)",
+        "grantCredential(bytes32,address)"
+      ]
+    },
+    {
+      "target": "treasuryAdapter",
+      "contract": "TreasuryAdapter",
+      "role": "ADMIN",
+      "signatures": [
+        "setTokenAllowed(address,bool)",
+        "setCapBps(address,uint16)",
+        "setDestinationAllowed(address,bool)",
+        "setVaultAdapterAllowed(address,bool)"
+      ]
+    },
+    {
+      "target": "marketplace",
+      "contract": "Marketplace",
+      "role": "ADMIN",
+      "signatures": [
+        "setCommunityActive(bool)",
+        "setCommunityToken(address)",
+        "setCommerceDisputes(address)",
+        "setRevenueRouter(address)"
+      ]
+    },
+    {
+      "target": "membershipToken",
+      "contract": "MembershipTokenERC20Votes",
+      "role": "MEMBERSHIP_TOKEN_MINTER_ROLE",
+      "signatures": [
+        "mint(address,uint256,string)",
+        "batchMint(address[],uint256[],string)"
+      ]
+    },
+    {
+      "target": "membershipToken",
+      "contract": "MembershipTokenERC20Votes",
+      "role": "MEMBERSHIP_TOKEN_GOVERNANCE_ROLE",
+      "signatures": [
+        "emergencyBurn(address,uint256)"
+      ]
+    },
+    {
+      "target": "valuableActionSBT",
+      "contract": "ValuableActionSBT",
+      "role": "VALUABLE_ACTION_SBT_MANAGER_ROLE",
+      "signatures": [
+        "mintEngagement(address,uint8,bytes32,bytes)",
+        "mintPosition(address,bytes32,uint32,bytes)",
+        "mintRoleFromPosition(address,bytes32,uint32,uint64,uint64,uint8,bytes)",
+        "mintInvestment(address,uint256,uint32,bytes)",
+        "setEndedAt(uint256,uint64)",
+        "closePositionToken(uint256,uint8)",
+        "updateTokenURI(uint256,string)"
+      ]
+    },
+    {
+      "target": "commerceDisputes",
+      "contract": "CommerceDisputes",
+      "role": "ADMIN",
+      "signatures": [
+        "setDisputeReceiver(address)",
+        "finalizeDispute(uint256,uint8)",
+        "cancelDispute(uint256)"
+      ]
+    },
+    {
+      "target": "commerceDisputes",
+      "contract": "CommerceDisputes",
+      "role": "COMMERCE_DISPUTES_CALLER_ROLE",
+      "signatures": [
+        "openDispute(uint8,uint256,address,address,uint256,string)"
+      ]
+    },
+    {
+      "target": "housingManager",
+      "contract": "HousingManager",
+      "role": "ADMIN",
+      "signatures": [
+        "createUnit(address,string,uint256,uint256,uint256)",
+        "setParamController(address)"
+      ]
+    },
+    {
+      "target": "housingManager",
+      "contract": "HousingManager",
+      "role": "HOUSING_MARKETPLACE_CALLER_ROLE",
+      "signatures": [
+        "consume(uint256,address,bytes,uint256)",
+        "onOrderSettled(uint256,uint256,uint8)"
+      ]
+    }
+  ],
+  "unwired": [
+    {
+      "target": "commerceDisputes",
+      "contract": "CommerceDisputes",
+      "signature": "setJuryConfig(address,uint8,uint64)",
+      "reason": "Not wired by the deploy flow: falls back to the AccessManager default (ADMIN_ROLE). Wiring it is a policy decision."
+    },
+    {
+      "target": "draftsManager",
+      "contract": "DraftsManager",
+      "signature": "*",
+      "reason": "DraftsManager is not part of the wired deploy stack. Not wired by the deploy flow: falls back to the AccessManager default (ADMIN_ROLE). Wiring it is a policy decision."
+    },
+    {
+      "target": "communityToken",
+      "contract": "CommunityToken",
+      "signature": "*",
+      "reason": "CommunityToken restricted functions use COMMUNITY_TOKEN_* roles that the deploy flow does not wire. Not wired by the deploy flow: falls back to the AccessManager default (ADMIN_ROLE). Wiring it is a policy decision."
+    }
+  ]
+}
