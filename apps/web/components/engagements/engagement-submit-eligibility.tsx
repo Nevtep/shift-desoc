@@ -1,0 +1,68 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { usePublicClient } from "wagmi";
+
+import { COMMUNITY_MODULE_ABIS } from "../../hooks/useCommunityModules";
+import { evaluateSubmitEligibility, type SubmitEligibility } from "../../lib/engagements/submit-eligibility";
+
+/**
+ * Reads the participant's cooldown and active engagement count for the action and mirrors the contract's
+ * checks. Best effort: when a read fails nothing is claimed and the contract remains the authority.
+ */
+export function useSubmitEligibility(params: {
+  engagements?: `0x${string}`;
+  registry?: `0x${string}`;
+  participant?: `0x${string}`;
+  typeId: number;
+  refreshKey?: unknown;
+}): SubmitEligibility | null {
+  const { engagements, registry, participant, typeId, refreshKey } = params;
+  const publicClient = usePublicClient();
+  const [result, setResult] = useState<SubmitEligibility | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setResult(null);
+    if (!publicClient || !engagements || !registry || !participant || !Number.isFinite(typeId) || typeId <= 0) return;
+    (async () => {
+      try {
+        const id = BigInt(typeId);
+        const [nextAllowed, active, action, block] = await Promise.all([
+          publicClient.readContract({ address: engagements, abi: COMMUNITY_MODULE_ABIS.engagements, functionName: "getParticipantCooldown", args: [participant, id] } as any),
+          publicClient.readContract({ address: engagements, abi: COMMUNITY_MODULE_ABIS.engagements, functionName: "activeEngagementCounts", args: [participant, id] } as any),
+          publicClient.readContract({ address: registry, abi: COMMUNITY_MODULE_ABIS.valuableActionRegistry, functionName: "getValuableAction", args: [id] } as any),
+          publicClient.getBlock()
+        ]);
+        if (cancelled) return;
+        const maxConcurrent = BigInt((action as { maxConcurrent: bigint | number }).maxConcurrent);
+        setResult(
+          evaluateSubmitEligibility({
+            nextAllowed: BigInt(nextAllowed as bigint),
+            nowSec: BigInt(block.timestamp),
+            active: BigInt(active as bigint),
+            maxConcurrent
+          })
+        );
+      } catch {
+        if (!cancelled) setResult(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [engagements, participant, publicClient, refreshKey, registry, typeId]);
+
+  return result;
+}
+
+export function SubmitEligibilityNotice({ eligibility }: { eligibility: SubmitEligibility | null }) {
+  if (!eligibility || eligibility.ok) return null;
+  return (
+    <span role="status" className="text-xs text-destructive">
+      {eligibility.reason === "cooldown"
+        ? `You are in cooldown for this action until ${new Date(Number(eligibility.until) * 1000).toLocaleString()}.`
+        : `You already have ${eligibility.active.toString()} of ${eligibility.max.toString()} allowed pending engagements for this action.`}
+    </span>
+  );
+}

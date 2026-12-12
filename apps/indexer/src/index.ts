@@ -4,6 +4,8 @@ import {
   engagementAppeals,
   engagementSbts,
   valuableActions,
+  verifiers,
+  verifierEvents,
   comments,
   communities,
   draftReviews,
@@ -33,6 +35,15 @@ import {
   fetchChainHeadBlock,
   fetchIndexedBlock,
 } from "./engagements/readiness";
+import {
+  projectVerifierGranted,
+  projectVerifierPowerAdjusted,
+  projectVerifierRevoked,
+  projectVerifierSetUpdated,
+  projectVerifierUnbanned,
+  projectVerifiersBanned,
+} from "./verifiers/projection";
+import { buildRosterResponse } from "./verifiers/roster";
 import { keccak256, toBytes, type Address } from "viem";
 import { ponder } from "@/generated";
 import { contractModuleKeyAllowlists } from "./discovery/module-key-allowlists";
@@ -376,6 +387,62 @@ ponder.get("/communities/:communityId/engagements/readiness", async (c) => {
   const latestActivityAt = stamps.length ? new Date(Math.max(...stamps.map((d) => d.getTime()))) : null;
 
   return c.json(deriveEngagementReadiness({ indexedBlock, chainHeadBlock, latestActivityAt }));
+});
+
+ponder.get("/communities/:communityId/verifiers", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) {
+    return c.json({ error: "invalid community id" }, 400);
+  }
+  const rows = await c.db.select().from(verifiers).where(eq(verifiers.communityId, communityId));
+  return c.json(buildRosterResponse(communityId, rows));
+});
+
+ponder.get("/communities/:communityId/verifiers/readiness", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) {
+    return c.json({ error: "invalid community id" }, 400);
+  }
+
+  const network = process.env.PONDER_NETWORK === "base" ? "base" : "base_sepolia";
+  const rpcUrl =
+    network === "base"
+      ? (process.env.RPC_BASE ?? "https://mainnet.base.org")
+      : (process.env.RPC_BASE_SEPOLIA ?? "https://sepolia.base.org");
+
+  const [activity, indexedBlock, chainHeadBlock] = await Promise.all([
+    c.db
+      .select({ occurredAt: max(verifierEvents.occurredAt) })
+      .from(verifierEvents)
+      .where(eq(verifierEvents.communityId, communityId)),
+    fetchIndexedBlock(new URL("/status", c.req.url).toString(), network),
+    fetchChainHeadBlock(rpcUrl),
+  ]);
+
+  const latestActivityAt = activity[0]?.occurredAt instanceof Date ? activity[0].occurredAt : null;
+  return c.json(deriveEngagementReadiness({ indexedBlock, chainHeadBlock, latestActivityAt }));
+});
+
+ponder.get("/communities/:communityId/verifiers/:address", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  const address = c.req.param("address").toLowerCase();
+  if (!Number.isFinite(communityId) || communityId <= 0 || !/^0x[0-9a-f]{40}$/.test(address)) {
+    return c.json({ error: "invalid identifiers" }, 400);
+  }
+
+  const [rows, history] = await Promise.all([
+    c.db.select().from(verifiers).where(eq(verifiers.id, `${communityId}:${address}`)).limit(1),
+    c.db
+      .select()
+      .from(verifierEvents)
+      .where(and(eq(verifierEvents.communityId, communityId), eq(verifierEvents.verifier, address)))
+      .orderBy(desc(verifierEvents.blockNumber), desc(verifierEvents.logIndex))
+      .limit(200),
+  ]);
+  if (rows.length === 0 && history.length === 0) return c.json({ error: "not found" }, 404);
+
+  const [item] = buildRosterResponse(communityId, rows).items;
+  return c.json({ communityId, verifier: address, item: item ?? null, history });
 });
 
 ponder.get("/communities/:communityId/valuable-actions/:actionId/authority", async (c) => {
@@ -1086,6 +1153,82 @@ ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
       })
       .onConflictDoUpdate({ weight: powers[i], decision: null, decidedAt: null });
   }
+});
+
+const verifierMeta = (event: any) => {
+  const meta = getEventMeta(event);
+  return { txHash: meta.txHash, logIndex: meta.logIndex, blockNumber: meta.blockNumber, occurredAt: meta.timestamp };
+};
+
+ponder.on("VerifierPowerToken1155:VerifierGranted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierPowerToken1155");
+  if (!resolved) return;
+  await projectVerifierGranted(context.db, {
+    communityId: resolved.communityId,
+    verifier: event.args.to,
+    amount: event.args.amount,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierPowerToken1155:VerifierRevoked", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierPowerToken1155");
+  if (!resolved) return;
+  await projectVerifierRevoked(context.db, {
+    communityId: resolved.communityId,
+    verifier: event.args.from,
+    amount: event.args.amount,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:VerifierPowerAdjusted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectVerifierPowerAdjusted(context.db, {
+    communityId: resolved.communityId,
+    verifier: event.args.verifier,
+    oldPower: event.args.oldPower,
+    newPower: event.args.newPower,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:VerifierSetUpdated", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectVerifierSetUpdated(context.db, {
+    communityId: resolved.communityId,
+    verifierCount: event.args.verifierCount,
+    totalPower: event.args.totalPower,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:VerifiersBanned", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectVerifiersBanned(context.db, {
+    communityId: resolved.communityId,
+    offenders: [...event.args.offenders] as string[],
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:VerifierUnbanned", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectVerifierUnbanned(context.db, {
+    communityId: resolved.communityId,
+    verifier: event.args.verifier,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
 });
 
 ponder.on("Engagements:JurorsAssigned", async ({ event, context }) => {

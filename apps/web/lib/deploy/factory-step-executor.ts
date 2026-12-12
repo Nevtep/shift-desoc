@@ -2,10 +2,12 @@ import type { Abi, PublicClient } from "viem";
 import { decodeEventLog, encodeDeployData, encodeFunctionData, keccak256, stringToBytes } from "viem";
 import { getAddress } from "viem";
 
+import { buildInitializationPlan, hasInitialization } from "./initialization";
 import type { StepExecutor, StepExecutionResult, WriteContractAsync } from "./step-executor-types";
 import {
   ACCESS_MANAGED_AUTHORITY_ABI,
   BOOTSTRAP_COORDINATOR_ABI,
+  SHIFT_TIMELOCK_ABI,
   COMMUNITY_REGISTRY_ABI,
   MARKETPLACE_ABI,
   PARAM_CONTROLLER_ABI,
@@ -2627,6 +2629,33 @@ async function executeConfigureAccessPermissions(
     ],
   });
 
+  // SHI-203: optional initial members (auto-delegated), verifier roster and starter valuable action, applied
+  // while the coordinator still holds ADMIN_ROLE. Skipped (and not planned) when the admin left the form empty.
+  const initialization = buildInitializationPlan(context.config);
+  if (hasInitialization(context.config)) {
+    await executeRestrictedWrite({
+      address: bootstrapCoordinator,
+      abi: BOOTSTRAP_COORDINATOR_ABI,
+      functionName: "bootstrapInitialization",
+      args: [
+        accessManager,
+        {
+          communityId: BigInt(communityId),
+          membershipToken: requireAddressArg(hydratedRunAddresses.membershipToken, "run.membershipToken"),
+          members: initialization.members,
+          memberAmounts: initialization.memberAmounts,
+          memberReason: "community bootstrap",
+          verifierElection: requireAddressArg(hydratedRunAddresses.verifierElection, "run.verifierElection"),
+          verifiers: initialization.verifiers,
+          verifierWeights: initialization.verifierWeights,
+          verifierReason: "community bootstrap",
+          valuableActionRegistry,
+          actions: initialization.actions,
+        },
+      ],
+    });
+  }
+
   // Registered as an extension module so the indexer discovers the contract through ModuleAddressUpdated.
   await executeRestrictedWrite({
     address: resolveSharedInfra(context.preflight).communityRegistry,
@@ -2636,6 +2665,22 @@ async function executeConfigureAccessPermissions(
   });
 
   return { txHashes };
+}
+
+async function readTimelockRole(
+  publicClient: PublicClient,
+  timelock: `0x${string}`,
+  role: `0x${string}`,
+  account: `0x${string}`
+): Promise<boolean> {
+  return Boolean(
+    await publicClient.readContract({
+      address: timelock,
+      abi: SHIFT_TIMELOCK_ABI,
+      functionName: "hasRole",
+      args: [role, account]
+    })
+  );
 }
 
 async function executeGovernanceManagedFinalization(
@@ -2695,6 +2740,40 @@ async function executeGovernanceManagedFinalization(
       `Invalid AccessManager at ${accessManager}. The stored run address is stale, unavailable on RPC, or not a ShiftAccessManager. Re-run DEPLOY_STACK to refresh addresses.`
     );
   });
+
+  // SHI-179: the community Governor must be able to propose, execute and cancel through the TimelockController,
+  // and the deployer must not keep the timelock's DEFAULT_ADMIN_ROLE. Every step is guarded by a fresh on-chain
+  // role read, so a resume never duplicates a grant and nothing is renounced before all grants are confirmed.
+  const governor = runAddresses.governor;
+  for (const roleGetter of ["PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE"] as const) {
+    const roleId = (await publicClient.readContract({
+      address: timelock,
+      abi: SHIFT_TIMELOCK_ABI,
+      functionName: roleGetter
+    })) as `0x${string}`;
+    const governorHolds = await readTimelockRole(publicClient, timelock, roleId, governor);
+    if (!governorHolds) {
+      await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
+        address: timelock,
+        abi: SHIFT_TIMELOCK_ABI,
+        functionName: "grantRole",
+        args: [roleId, governor]
+      }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+    }
+  }
+  const timelockAdminRole = (await publicClient.readContract({
+    address: timelock,
+    abi: SHIFT_TIMELOCK_ABI,
+    functionName: "DEFAULT_ADMIN_ROLE"
+  })) as `0x${string}`;
+  if (await readTimelockRole(publicClient, timelock, timelockAdminRole, handoffFrom)) {
+    await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
+      address: timelock,
+      abi: SHIFT_TIMELOCK_ABI,
+      functionName: "renounceRole",
+      args: [timelockAdminRole, handoffFrom]
+    }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+  }
 
   const timelockHasAdmin = ((await publicClient.readContract({
     address: accessManager,
