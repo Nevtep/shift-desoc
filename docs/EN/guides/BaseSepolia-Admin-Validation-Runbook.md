@@ -1,0 +1,127 @@
+# Base Sepolia Admin Tool — End-to-End Validation Runbook
+
+Purpose: a repeatable staging scenario that proves the Shift Manager can take a community from deployment to governance-managed operation, and exercise every capability described in `docs/EN`. Each step names the Manager surface, the on-chain evidence to collect, and the pass criterion. A step that has no surface is listed as a gap.
+
+Status of this document: written against `ia/develop` after the Manager completion effort (Linear SHI-25, SHI-223). Re-run after every contract redeploy.
+
+## 0. Preconditions
+
+| Item | How to confirm |
+|---|---|
+| Contracts deployed once on Base Sepolia from the final `ia/develop` | `deployments/base_sepolia.json` lists the shared infra and factories; commit hash recorded in the run log |
+| Bundled wizard artifacts match the contracts | `pnpm hh:compile && node scripts/copy-web-deploy-artifacts.js` produced no diff on `ia/develop` |
+| ABIs match | `pnpm forge:build` produced no diff in `apps/web` / `apps/indexer` ABI folders |
+| Indexer running against the new deployment | `GET /health` is ready and `GET /communities` answers; start block is the redeploy block (keep RPC usage low) |
+| Manager points at the indexer | `NEXT_PUBLIC_RPC_BASE_SEPOLIA` and the indexer URL are set in the web environment |
+| Test wallets | A: deployer/admin, B: member, C: second member, D: seller or host. Funded with Base Sepolia ETH and the test backing asset. Keys stay in a local secret store and are never written to the run log |
+
+Contract-side wiring that must hold after the redeploy (see the contracts hand-over):
+
+1. `VerifierManager.selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` is in the caller-role list; Engagements and CommerceDisputes hold the caller role.
+2. `VerifierElection.createElection` has the same role as `setVerifierSet`.
+3. Optional: `CommerceDisputes.setJuryConfig(verifierManager, 3, 3 days)` called by governance to enable the commerce jury path.
+4. Unbacked community token: the economic layer is deployed with `treasuryStableToken = 0x0`.
+
+## 1. Scripted checks (run first, all must pass)
+
+```bash
+forge test
+pnpm --filter @shift/web test:unit
+pnpm --filter @shift/indexer run test:unit
+pnpm --filter @shift/indexer run check:events
+pnpm --filter @shift/indexer run check:compat
+pnpm deploy:verify-community        # scripts/hardhat/verify-community-deployment.ts
+npx tsx scripts/verify-handoff-admin-role.ts   # after the governance handoff step
+node apps/web/scripts/verify-access-wiring.mjs
+```
+
+Pass: every command exits 0. Record the exit codes and the commit hash.
+
+## 2. Scenario
+
+Each row: surface (Manager route) | action | evidence | pass criterion.
+
+### 2.1 Deploy and handoff (Admin-managed → Governance-managed)
+
+| Step | Surface | Action | Evidence | Pass |
+|---|---|---|---|---|
+| 2.1.1 | `/` deploy wizard | Create a community with Admin-managed authority; complete every planned transaction | tx hashes, `CommunityRegistered` | wizard reaches ready; `verify-community-deployment` passes |
+| 2.1.2 | `/communities/[id]` overview | Read the authority readiness panel | screenshot | all checks green, none `unknown` |
+| 2.1.3 | `/communities/[id]/settings` | Edit metadata URI | `CommunityMetadataURIUpdated` | overview shows the new name |
+| 2.1.4 | `/communities/[id]/governance/roles` | Grant moderator to wallet B, then revoke | role events | B can moderate, then cannot |
+| 2.1.5 | `/communities/[id]/parameters` | Change one parameter directly (admin mode) | `ParamController` value via `cast call` | Manager value equals chain value; history route lists the change |
+| 2.1.6 | deploy wizard handoff | Switch to Governance-managed (7-transaction finalization) | timelock role grants, deployer `renounceRole` | timelock role checks green; former admin check green |
+| 2.1.7 | parameters | Try a direct write | disabled state | write disabled with "governance-managed" reason |
+
+### 2.2 Membership and governance
+
+| Step | Surface | Action | Pass |
+|---|---|---|---|
+| 2.2.1 | `/communities/[id]/members/invitations`, `/join` | Invite wallet B; B accepts | B listed as member, community-member credential held |
+| 2.2.2 | `/communities/[id]/governance/voting-power` | B self-delegates | voting power equals balance |
+| 2.2.3 | `/communities/[id]/governance/proposals/new` | Create a parameter-change proposal from the Parameters surface | calldata decodes in the detail view |
+| 2.2.4 | proposal detail | Vote (A, B), queue, execute | proposal state reaches Executed; parameter value changed on chain |
+| 2.2.5 | proposals/new | Create a multi-choice proposal | `proposeMultiChoice` envelope stored; vote with `castVoteMultiChoice` |
+| 2.2.6 | coordination requests and drafts | Create a request with a comment; create a draft, review, escalate | events visible; escalation produces a proposal draft |
+
+### 2.3 Verification and reputation
+
+| Step | Surface | Action | Pass |
+|---|---|---|---|
+| 2.3.1 | `/community/[id]/valuable-actions` | Create a valuable action | `ValuableActionRegistry` entry readable |
+| 2.3.2 | `/communities/[id]/verifiers` | Add three verifiers with power 100 (diff shown before signing) | roster equals `balanceOf` on VPT |
+| 2.3.3 | `/engagements` | B submits an engagement; panel selected after the seed block | panel matches `JurorsSelected`; jury panel and fraud sections render |
+| 2.3.4 | engagement detail | Jurors vote; engagement resolves; B receives membership reward and WORK SBT | `/profile` and member SBT route list the token |
+| 2.3.5 | engagement detail | Reject an engagement, appeal, appeal jurors vote | `AppealResolved` emitted; outcome follows |
+| 2.3.6 | engagement detail | Let a window expire with partial votes | non-voters recorded (`JurorsNonParticipation`) |
+| 2.3.7 | engagement detail | Revoke an approved engagement (direct, then via proposal in governance mode) | `EngagementRevoked` and revocation effects |
+| 2.3.8 | `/communities/[id]/verification/elections` | Open an election, two candidates apply, members vote, finalize | winners become the roster (SHI-225 lifecycle) |
+| 2.3.9 | `/communities/[id]/credentials`, `/positions` | Member applies; approver approves; close a position SUCCESS | CREDENTIAL, POSITION and ROLE SBT records visible |
+
+### 2.4 Economy
+
+| Step | Surface | Action | Pass |
+|---|---|---|---|
+| 2.4.1 | `/communities/[id]/economy/token` | Member mints then redeems; admin views reserve and headroom | balances and reserve equal `cast call`; paused token disables both with reason |
+| 2.4.2 | `/communities/[id]/economy/cohorts`, `/investments` | Create a cohort; issue an investment | `InvestmentIssued`; INVESTMENT SBT |
+| 2.4.3 | `/communities/[id]/economy/revenue` | Route revenue; entitled wallet claims | claimable goes to zero; pull-based, no push distribution |
+| 2.4.4 | `/communities/[id]/economy/treasury` | Preview a Safe-ready payload for an allowed and a disallowed destination | allowed renders payload; disallowed shows the validation error; nothing executes |
+| 2.4.5 | `/communities/[id]/projects` | Create a project shell | `ProjectCreated` listed |
+
+### 2.5 Commerce
+
+| Step | Surface | Action | Pass |
+|---|---|---|---|
+| 2.5.1 | `/communities/[id]/commerce/marketplace/admin` | Configure marketplace (token, router, disputes) | config matches chain |
+| 2.5.2 | `/marketplace/offers` | D creates an offer; B buys (approve + escrow); D fulfills; D settles after the window | settlement routed through RevenueRouter; settle is seller-only |
+| 2.5.3 | offer/order detail | Second order: B opens a dispute; admin finalizes REFUND_BUYER (or the jury path when enabled) | outcome recorded; order state consistent |
+| 2.5.4 | `/housing/reservations`, `/communities/[id]/commerce/housing` | Host creates a unit; guest books; check in/out; settlement | reservation and settlement visible; refund policy preview shown |
+| 2.5.5 | reservation page | Guest cancels before check-in under the policy (SHI-226) | `ReservationCancelled` and refund |
+
+## 3. Cross-cutting checks
+
+| Check | How | Pass |
+|---|---|---|
+| Indexer lag | Stop the indexer, reload any page | chain-backed values still render; projection-dependent fields show `unavailable`, nothing fabricated |
+| Language | Switch EN/ES on every route above | no untranslated strings; `i18n` parity test green |
+| Mobile | Viewport 375 px on forms of 2.2–2.5 | no horizontal scroll; controls reachable |
+| Accessibility | Keyboard-only pass on one form per section | labels, error roles and focus order correct |
+| Non-admin | Connect a wallet without roles on the admin screens | every action disabled with the reason, none enabled |
+
+## 4. Evidence to collect per run
+
+* Commit hash of `ia/develop`, deployment block, factory addresses (from `deployments/base_sepolia.json`).
+* Exit codes of every command in section 1.
+* Transaction hash per scenario step and the matching event.
+* One screenshot per surface in sections 2.1–2.5 (before and after).
+* The list of steps that failed, each with a Linear issue.
+
+## 5. Known gaps (tracked)
+
+* WORK points are not shown: `ValuableActionSBT.mintEngagement` mints with zero points and the registry has no WORK points field.
+* Housing guest cancellation depends on SHI-226; the Manager shows the refund policy preview until it lands.
+* Live Base Sepolia execution of this runbook is operator-run: it needs funded test wallets and spends gas, so it is not part of CI.
+
+## 6. Verdict
+
+The Admin Tool delivery target passes when sections 1 to 3 pass with evidence attached and section 5 contains no new gaps.
