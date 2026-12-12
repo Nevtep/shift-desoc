@@ -45,7 +45,7 @@ export function TxButton({ address, abi, functionName, args, label, successLabel
         {label}
       </button>
       {message ? (
-        <span role="status" className={message.ok ? "text-xs text-green-700" : "text-xs text-red-700"}>
+        <span role={message.ok ? "status" : "alert"} className={message.ok ? "text-xs text-green-700" : "text-xs text-red-700"}>
           {message.text}
         </span>
       ) : null}
