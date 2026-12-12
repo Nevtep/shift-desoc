@@ -1183,11 +1183,17 @@ export async function buildMemberBackfillProposal(
     if (!(await credentialManager.isMember(member))) pending.push(member);
   }
   if (pending.length > 0) {
-    add(addresses.accessManager, accessManager.interface.encodeFunctionData("grantRole", [approverRole, addresses.timelock, 0]));
+    // Only borrow the approver role when the timelock does not already hold it, so the proposal never strips it.
+    const [timelockIsApprover] = await accessManager.hasRole(approverRole, addresses.timelock);
+    if (!timelockIsApprover) {
+      add(addresses.accessManager, accessManager.interface.encodeFunctionData("grantRole", [approverRole, addresses.timelock, 0]));
+    }
     for (const member of pending) {
       add(addresses.credentialManager, credentialManager.interface.encodeFunctionData("grantCredential", [memberCourse, member]));
     }
-    add(addresses.accessManager, accessManager.interface.encodeFunctionData("revokeRole", [approverRole, addresses.timelock]));
+    if (!timelockIsApprover) {
+      add(addresses.accessManager, accessManager.interface.encodeFunctionData("revokeRole", [approverRole, addresses.timelock]));
+    }
   }
   return {
     targets,
