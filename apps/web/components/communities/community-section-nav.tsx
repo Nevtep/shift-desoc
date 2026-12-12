@@ -53,7 +53,7 @@ export function CommunitySectionNavView({
           aria-disabled="true"
           className="block whitespace-nowrap rounded-lg px-3 py-1.5 text-sm text-muted-foreground"
         >
-          {label} · {item.status === "loading" ? t.loading : t.comingSoon}
+          {label} · {t.loading}
         </span>
       </li>
     );

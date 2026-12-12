@@ -116,18 +116,15 @@ export function buildOverviewHeaderState(args: {
     actions: {
       valuableActions: {
         href: routes.actions.valuableActions,
-        enabled: true,
-        comingSoon: false
+        enabled: true
       },
       viewParameters: {
         href: routes.actions.viewParameters,
-        enabled: false,
-        comingSoon: true
+        enabled: true
       },
       editParameters: {
         href: routes.actions.editParameters,
-        enabled: args.canEdit,
-        comingSoon: !args.canEdit
+        enabled: args.canEdit
       }
     }
   };
