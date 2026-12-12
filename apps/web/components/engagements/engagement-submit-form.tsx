@@ -8,6 +8,7 @@ import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommu
 import { extractSubmittedEngagementId } from "../../lib/engagements/submit-receipt";
 import { EngagementSubmissionTracker } from "./engagement-submission-tracker";
 import { SubmitEligibilityNotice, useSubmitEligibility } from "./engagement-submit-eligibility";
+import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 
 type SubmitFormProps = {
   /** Overrides for the post-submit indexer polling (tests). */
@@ -16,6 +17,8 @@ type SubmitFormProps = {
 };
 
 export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }: SubmitFormProps = {}) {
+  const t = getEngagementsUiI18n().submit;
+  const shared = getEngagementsUiI18n().shared;
   const router = useRouter();
   const chainId = useChainId();
   const { address, status } = useAccount();
@@ -60,15 +63,15 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
 
     const typeIdNum = Number(typeId);
     if (!Number.isFinite(communityIdNum) || communityIdNum <= 0) {
-      setFormError("Enter a valid community ID");
+      setFormError(t.invalidCommunityId);
       return;
     }
     if (!Number.isFinite(typeIdNum) || typeIdNum <= 0) {
-      setFormError("Enter a valid valuable action ID");
+      setFormError(t.invalidActionId);
       return;
     }
     if (!title.trim() || !description.trim()) {
-      setFormError("Title and description are required");
+      setFormError(t.titleAndDescriptionRequired);
       return;
     }
 
@@ -100,11 +103,11 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
 
       const uploadJson = (await uploadRes.json()) as { cid?: string; error?: string };
       if (!uploadRes.ok || !uploadJson.cid) {
-        throw new Error(uploadJson.error ?? "Failed to upload evidence to IPFS");
+        throw new Error(uploadJson.error ?? t.uploadFailed);
       }
 
       if (!engagementsAddress) {
-        throw new Error("Engagements module is not registered for this community.");
+        throw new Error(shared.engagementsModuleMissing);
       }
 
       const contractAddress = engagementsAddress;
@@ -120,7 +123,7 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
       // Only claim "confirmed" once the chain has the receipt; the id comes from the emitted event.
       const receipt = await publicClient?.waitForTransactionReceipt({ hash: txHash });
       if (receipt && receipt.status !== "success") {
-        throw new Error("The submit transaction reverted on-chain.");
+        throw new Error(t.reverted);
       }
       setSubmission({
         txHash,
@@ -133,7 +136,7 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
       router.refresh();
     } catch (err) {
       console.error(err);
-      setFormError(err instanceof Error ? err.message : "Failed to submit engagement");
+      setFormError(err instanceof Error ? err.message : t.failed);
     } finally {
       setIsUploading(false);
     }
@@ -142,15 +145,15 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
   return (
     <form onSubmit={handleSubmit} className="card">
       <div className="space-y-1">
-        <h2 className="text-base font-semibold">Submit Engagement</h2>
+        <h2 className="text-base font-semibold">{t.title}</h2>
         <p className="text-sm text-muted-foreground">
-          Upload an evidence manifest to IPFS and submit to the Engagements contract for juror verification.
+          {t.intro}
         </p>
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">Community ID</span>
+          <span className="text-muted-foreground">{t.communityId}</span>
           <input
             required
             value={communityId}
@@ -160,7 +163,7 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
           />
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">Valuable Action ID</span>
+          <span className="text-muted-foreground">{t.valuableActionId}</span>
           <input
             required
             value={typeId}
@@ -170,32 +173,32 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
           />
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">Evidence CIDs (comma separated)</span>
+          <span className="text-muted-foreground">{t.evidenceCids}</span>
           <input
             value={evidenceLinks}
             onChange={(e) => setEvidenceLinks(e.target.value)}
             className="rounded border border-border bg-background px-3 py-2"
-            placeholder="Optional ipfs://... entries"
+            placeholder={t.evidencePlaceholder}
           />
         </label>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-          <span className="text-muted-foreground">Title</span>
+          <span className="text-muted-foreground">{t.titleLabel}</span>
           <input
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             className="rounded border border-border bg-background px-3 py-2"
-            placeholder="Work completed"
+            placeholder={t.titlePlaceholder}
           />
         </label>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-          <span className="text-muted-foreground">Description</span>
+          <span className="text-muted-foreground">{t.description}</span>
           <textarea
             required
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             className="min-h-[140px] rounded border border-border bg-background px-3 py-2"
-            placeholder="Summarize the delivered work and link evidence"
+            placeholder={t.descriptionPlaceholder}
           />
         </label>
       </div>
@@ -206,11 +209,11 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
           disabled={disabled}
           className="btn-primary"
         >
-          {isPending || isUploading ? "Submitting..." : "Submit engagement"}
+          {isPending || isUploading ? shared.submitting : t.submitButton}
         </button>
-        {!isConnected ? <span className="text-xs text-destructive">Connect a wallet to submit.</span> : null}
+        {!isConnected ? <span className="text-xs text-destructive">{t.connectToSubmit}</span> : null}
         <SubmitEligibilityNotice eligibility={eligibility} />
-        {error ? <span className="text-xs text-destructive">{error.message ?? "Transaction failed"}</span> : null}
+        {error ? <span className="text-xs text-destructive">{error.message ?? shared.transactionFailed}</span> : null}
         {formError ? (
           <span role="alert" className="text-xs text-destructive">
             {formError}

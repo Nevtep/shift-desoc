@@ -13,6 +13,7 @@ import { LanguageSelector } from "../components/layout/language-selector";
 import { NavMobileMenu } from "../components/layout/nav-mobile-menu";
 import { SiteBackground } from "../components/layout/site-background";
 import { WalletConnectClient } from "../components/wallet/wallet-connect-client";
+import { getDocsUrl } from "../lib/external-links";
 import { getI18n, LOCALE_COOKIE_KEY, sanitizeLocale } from "../lib/i18n";
 
 const inter = Inter({
@@ -124,7 +125,7 @@ export default async function RootLayout({
                 <span>{t.footerTitle}</span>
                 <a
                   className="underline"
-                  href="https://github.com/Shift-Labs/shift/tree/main/docs"
+                  href={getDocsUrl()}
                   target="_blank"
                   rel="noreferrer"
                 >

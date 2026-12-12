@@ -32,12 +32,14 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { communityProposalsPath } from "../../lib/governance/community-scoped-routes";
 import { useToast } from "../ui/toaster";
+import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 
 export type EngagementDetailProps = {
   engagementId: string;
 };
 
 export function EngagementDetail({ engagementId }: EngagementDetailProps) {
+  const t = getEngagementsUiI18n().detail;
   const ref = useMemo(() => parseEngagementRef(engagementId), [engagementId]);
   const { data, isLoading, isError, refetch } = useGraphQLQuery<
     EngagementQueryResult,
@@ -76,11 +78,11 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
   );
 
   if (!ref) {
-    return <p className="text-sm text-destructive">{engagementId} is not a valid engagement id (expected communityId:engagementId).</p>;
+    return <p className="text-sm text-destructive">{t.invalidId(engagementId)}</p>;
   }
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading engagement...</p>;
+    return <p className="text-sm text-muted-foreground">{t.loading}</p>;
   }
 
   if (!isError && !engagement && chain) {
@@ -97,7 +99,7 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
       <div className="space-y-3">
         <EngagementReadinessBanner communityId={ref.communityId} />
         <p className="text-sm text-muted-foreground">
-          Engagement {ref.engagementId} is not indexed yet. It will appear once the indexer catches up.
+          {t.notIndexed(ref.engagementId)}
         </p>
       </div>
     );
@@ -105,13 +107,13 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
 
   if (isError || !engagement) {
     if (isError) {
-      push("Failed to load engagement. Please retry.", "error");
+      push(t.loadFailedToast, "error");
     }
     return (
       <div className="space-y-2">
-        <p className="text-sm text-destructive">Failed to load engagement.</p>
+        <p className="text-sm text-destructive">{t.loadFailed}</p>
         <button className="text-xs underline" onClick={() => void refetch()}>
-          Retry
+          {t.retry}
         </button>
       </div>
     );
@@ -122,29 +124,29 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
       <EngagementReadinessBanner communityId={ref.communityId} />
       <section className="space-y-3">
         <div className="card">
-          <h2 className="text-lg font-medium">Metadata</h2>
+          <h2 className="text-lg font-medium">{t.metadata}</h2>
           <dl className="mt-3 grid gap-2 text-sm text-muted-foreground">
-            <MetadataItem label="Valuable Action" value={String(engagement.valuableActionId)} />
-            <MetadataItem label="Participant" value={engagement.participant} />
-            <MetadataItem label="Status" value={engagementStatusLabel(engagement.status)} />
+            <MetadataItem label={t.valuableAction} value={String(engagement.valuableActionId)} />
+            <MetadataItem label={t.participant} value={engagement.participant} />
+            <MetadataItem label={t.status} value={engagementStatusLabel(engagement.status)} />
             {provenance === "chain-ahead" && chain ? (
-              <MetadataItem label="Chain status" value={engagementStatusLabel(chain.status)} />
+              <MetadataItem label={t.chainStatus} value={engagementStatusLabel(chain.status)} />
             ) : null}
-            <MetadataItem label="Source" value={PROVENANCE_LABELS[provenance]} />
+            <MetadataItem label={t.source} value={provenanceLabel(provenance)} />
             <MetadataItem
-              label="Submitted"
+              label={t.submitted}
               value={formatDistanceToNow(new Date(engagement.submittedAt), { addSuffix: true })}
             />
             {engagement.resolvedAt ? (
               <MetadataItem
-                label="Resolved"
+                label={t.resolved}
                 value={formatDistanceToNow(new Date(engagement.resolvedAt), { addSuffix: true })}
               />
             ) : null}
           </dl>
           <div className="mt-3 text-xs">
             <Link className="underline" href={`${communityProposalsPath(engagement.communityId)}?engagementId=${engagement.engagementId}` as Route}>
-              View related governance proposals
+              {t.relatedProposals}
             </Link>
           </div>
         </div>
@@ -161,17 +163,17 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
       />
 
       <section className="space-y-3">
-        <h2 className="text-lg font-medium">Evidence</h2>
+        <h2 className="text-lg font-medium">{t.evidence}</h2>
         {isManifestLoading ? (
-          <p className="text-sm text-muted-foreground">Loading manifest...</p>
+          <p className="text-sm text-muted-foreground">{t.loadingManifest}</p>
         ) : isManifestError ? (
-          <p className="text-sm text-destructive">Failed to load evidence manifest.</p>
+          <p className="text-sm text-destructive">{t.manifestFailed}</p>
         ) : manifest && isIpfsDocumentResponse(manifest) ? (
           <EvidenceManifest manifest={manifest} />
         ) : manifest ? (
-          <p className="text-sm text-destructive">Manifest response was invalid.</p>
+          <p className="text-sm text-destructive">{t.manifestInvalid}</p>
         ) : (
-          <p className="text-sm text-muted-foreground">No evidence manifest uploaded.</p>
+          <p className="text-sm text-muted-foreground">{t.noManifest}</p>
         )}
       </section>
 
@@ -185,15 +187,15 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-medium">Juror Panel</h2>
+        <h2 className="text-lg font-medium">{t.jurorPanel}</h2>
         {jurorAssignments.length ? (
           <table className="w-full text-left text-sm">
             <thead className="text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
-                <th className="py-2">Juror</th>
-                <th>Weight</th>
-                <th>Decision</th>
-                <th>Timestamp</th>
+                <th className="py-2">{t.juror}</th>
+                <th>{t.weight}</th>
+                <th>{t.decision}</th>
+                <th>{t.timestamp}</th>
               </tr>
             </thead>
             <tbody>
@@ -201,7 +203,7 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
                 <tr key={assignment.id} className="border-t border-border">
                   <td className="py-2 align-top font-medium">{assignment.juror}</td>
                   <td className="py-2 align-top text-muted-foreground">{assignment.weight}</td>
-                  <td className="py-2 align-top text-muted-foreground">{assignment.decision ?? "Pending"}</td>
+                  <td className="py-2 align-top text-muted-foreground">{assignment.decision ?? t.pending}</td>
                   <td className="py-2 align-top text-muted-foreground">
                     {assignment.decidedAt
                       ? formatDistanceToNow(new Date(assignment.decidedAt), { addSuffix: true })
@@ -212,7 +214,7 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
             </tbody>
           </table>
         ) : (
-          <p className="text-sm text-muted-foreground">Juror assignments will appear once selection occurs.</p>
+          <p className="text-sm text-muted-foreground">{t.noJurors}</p>
         )}
       </section>
 
@@ -234,6 +236,8 @@ function VerifyEngagementForm({
   engagementStatus: string;
   assignments: JurorAssignment[];
 }) {
+  const t = getEngagementsUiI18n().detail;
+  const shared = getEngagementsUiI18n().shared;
   const router = useRouter();
   const chainId = useChainId();
   const { status, address } = useAccount();
@@ -277,7 +281,7 @@ function VerifyEngagementForm({
       return;
     }
     if (!engagementsAddress) {
-      setActionError("Engagements module is not registered for this community.");
+      setActionError(shared.engagementsModuleMissing);
       return;
     }
     try {
@@ -287,11 +291,11 @@ function VerifyEngagementForm({
         functionName: "verify",
         args: [BigInt(engagementId), decision === "approve"]
       });
-      setSuccess("Verification submitted.");
+      setSuccess(t.verificationSubmitted);
       router.refresh();
     } catch (err) {
       console.error(err);
-      setActionError(formatEngagementTxError(err));
+      setActionError(formatEngagementTxError(err, t));
     }
   }
 
@@ -299,10 +303,10 @@ function VerifyEngagementForm({
     <form onSubmit={handleSubmit} className="card">
       <div className="flex items-center justify-between gap-2">
         <div className="space-y-1">
-          <h3 className="text-base font-semibold">Verify Engagement</h3>
-          <p className="text-sm text-muted-foreground">Only assigned jurors can verify on-chain.</p>
+          <h3 className="text-base font-semibold">{t.verifyTitle}</h3>
+          <p className="text-sm text-muted-foreground">{t.verifyHint}</p>
         </div>
-        <span className="text-xs text-muted-foreground">Engagement {engagementId}</span>
+        <span className="text-xs text-muted-foreground">{t.engagementN(engagementId)}</span>
       </div>
 
       <div className="mt-4 flex flex-wrap gap-3 text-sm">
@@ -314,7 +318,7 @@ function VerifyEngagementForm({
             checked={decision === "approve"}
             onChange={() => setDecision("approve")}
           />
-          <span>Approve</span>
+          <span>{t.approve}</span>
         </label>
         <label className="flex items-center gap-2">
           <input
@@ -324,7 +328,7 @@ function VerifyEngagementForm({
             checked={decision === "reject"}
             onChange={() => setDecision("reject")}
           />
-          <span>Reject</span>
+          <span>{t.reject}</span>
         </label>
       </div>
 
@@ -334,14 +338,14 @@ function VerifyEngagementForm({
           disabled={!isEligible || isPending}
           className="btn-primary"
         >
-          {isPending ? "Submitting..." : "Submit verification"}
+          {isPending ? shared.submitting : t.submitVerification}
         </button>
         {!eligibility.ok && isEngagementVotable(engagementStatus) ? (
           <span role="status" className="text-xs text-destructive">
             {VOTE_BLOCK_MESSAGES[eligibility.reason]}
           </span>
         ) : null}
-        {error ? <span className="text-xs text-destructive">{error.message ?? "Transaction failed"}</span> : null}
+        {error ? <span className="text-xs text-destructive">{error.message ?? shared.transactionFailed}</span> : null}
         {success ? <span className="text-xs text-emerald-600">{success}</span> : null}
         {actionError ? <span className="text-xs text-destructive">{actionError}</span> : null}
       </div>
@@ -349,32 +353,36 @@ function VerifyEngagementForm({
   );
 }
 
-const PROVENANCE_LABELS: Record<EngagementProvenance, string> = {
-  indexed: "Indexed",
-  "chain-only": "Chain (not yet indexed)",
-  "chain-ahead": "Chain-confirmed, indexer pending",
-  none: ""
-};
+function provenanceLabel(provenance: EngagementProvenance): string {
+  const t = getEngagementsUiI18n().detail;
+  const labels: Record<EngagementProvenance, string> = {
+    indexed: t.provenanceIndexed,
+    "chain-only": t.provenanceChainOnly,
+    "chain-ahead": t.provenanceChainAhead,
+    none: ""
+  };
+  return labels[provenance];
+}
 
 function ChainEngagementCard({ engagementId, chain }: { engagementId: number; chain: ChainEngagement }) {
+  const t = getEngagementsUiI18n().detail;
   return (
     <section className="card" aria-label="chain-engagement">
-      <h2 className="text-lg font-medium">Engagement {engagementId}</h2>
+      <h2 className="text-lg font-medium">{t.engagementN(engagementId)}</h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Source: {PROVENANCE_LABELS["chain-only"]}. Read directly from the Engagements contract; the indexer has not
-        projected this engagement yet.
+        {t.chainSourceNote(provenanceLabel("chain-only"))}
       </p>
       <dl className="mt-3 grid gap-2 text-sm text-muted-foreground">
-        <MetadataItem label="Valuable Action" value={String(chain.valuableActionId)} />
-        <MetadataItem label="Participant" value={chain.participant} />
-        <MetadataItem label="Status" value={engagementStatusLabel(chain.status)} />
-        <MetadataItem label="Approvals" value={String(chain.approvals)} />
-        <MetadataItem label="Rejections" value={String(chain.rejections)} />
+        <MetadataItem label={t.valuableAction} value={String(chain.valuableActionId)} />
+        <MetadataItem label={t.participant} value={chain.participant} />
+        <MetadataItem label={t.status} value={engagementStatusLabel(chain.status)} />
+        <MetadataItem label={t.approvals} value={String(chain.approvals)} />
+        <MetadataItem label={t.rejections} value={String(chain.rejections)} />
         <MetadataItem
-          label="Verify deadline"
+          label={t.verifyDeadline}
           value={chain.verifyDeadline.getTime() ? chain.verifyDeadline.toISOString() : undefined}
         />
-        <MetadataItem label="Jurors" value={chain.jurors.join(", ") || "None assigned yet"} />
+        <MetadataItem label={t.jurors} value={chain.jurors.join(", ") || t.noneAssigned} />
       </dl>
     </section>
   );
@@ -397,26 +405,27 @@ function isIpfsDocumentResponse(value: unknown): value is IpfsDocumentResponse {
 }
 
 function EvidenceManifest({ manifest }: { manifest: IpfsDocumentResponse }) {
+  const t = getEngagementsUiI18n().detail;
   if (manifest.data.type !== "claimEvidence") {
-    return <p className="text-sm text-muted-foreground">Manifest is not an engagement evidence document.</p>;
+    return <p className="text-sm text-muted-foreground">{t.notEvidenceDocument}</p>;
   }
 
   const evidence = manifest.data.evidence ?? [];
 
   if (!evidence.length) {
-    return <p className="text-sm text-muted-foreground">Manifest contains no evidence entries.</p>;
+    return <p className="text-sm text-muted-foreground">{t.noEvidenceEntries}</p>;
   }
 
   return (
     <ul className="space-y-2 text-sm">
       {evidence.map((item, index) => (
         <li key={`${item.cid ?? index}`} className="card-tight">
-          <p className="font-medium">{item.title ?? `Evidence ${index + 1}`}</p>
-          <p className="text-xs text-muted-foreground">Type: {item.type ?? "unknown"}</p>
+          <p className="font-medium">{item.title ?? t.evidenceN(index + 1)}</p>
+          <p className="text-xs text-muted-foreground">{t.type}: {item.type ?? t.unknown}</p>
           {item.description ? <p className="mt-1 text-sm text-muted-foreground">{item.description}</p> : null}
           {item.cid ? (
             <a className="mt-2 inline-flex text-xs underline" href={`/api/ipfs/${item.cid}`} target="_blank" rel="noreferrer">
-              Fetch sanitized content
+              {t.fetchContent}
             </a>
           ) : null}
         </li>
@@ -425,15 +434,15 @@ function EvidenceManifest({ manifest }: { manifest: IpfsDocumentResponse }) {
   );
 }
 
-function formatEngagementTxError(err: unknown) {
+function formatEngagementTxError(err: unknown, t: ReturnType<typeof getEngagementsUiI18n>["detail"]) {
   const message = err instanceof Error ? err.message : String(err);
   const lower = message.toLowerCase();
 
   if (lower.includes("not selected") || lower.includes("not juror") || lower.includes("notauthorized")) {
-    return "You are not an assigned juror for this engagement.";
+    return t.notAssignedJuror;
   }
   if (lower.includes("already verified") || lower.includes("decision recorded")) {
-    return "You have already submitted a decision for this engagement.";
+    return t.alreadyDecided;
   }
   return message.replace(/execution reverted: ?/i, "");
 }
