@@ -20,7 +20,9 @@ import {
   needsReadinessFallback,
   type ProposalReadiness
 } from "../../lib/governance/proposal-readiness";
+import { parseProposalEnvelope } from "../../lib/governance/proposal-execution";
 import { proposalStatusBadgeLabel } from "../../lib/governance/proposal-status";
+import { ProposalExecutionPanel } from "./proposal-execution-panel";
 import {
   bpsToPercentLabel,
   isExactTotalBps,
@@ -194,6 +196,7 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
 
       <section className="space-y-3">
         <ReadinessPanel proposal={proposal} />
+        <ExecutionSection proposal={proposal} onDone={() => void refetch()} />
       </section>
 
       <section className="space-y-3">
@@ -276,6 +279,39 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
   );
 }
 
+function ExecutionSection({
+  proposal,
+  onDone
+}: {
+  proposal: NonNullable<ProposalQueryResult["proposal"]>;
+  onDone: () => void;
+}) {
+  const chainId = useChainId();
+  const { modules } = useCommunityModules({ communityId: Number(proposal.communityId), chainId, enabled: true });
+  const onchainProposalId = useMemo(
+    () => parseOnchainProposalId(proposal.proposalId ?? proposal.id),
+    [proposal.id, proposal.proposalId]
+  );
+  const envelope = useMemo(
+    () =>
+      parseProposalEnvelope({
+        targets: proposal.targets,
+        values: proposal.values,
+        calldatas: proposal.calldatas,
+        descriptionHash: proposal.descriptionHash
+      }),
+    [proposal.calldatas, proposal.descriptionHash, proposal.targets, proposal.values]
+  );
+  return (
+    <ProposalExecutionPanel
+      governorAddress={modules?.governor}
+      onchainProposalId={onchainProposalId}
+      envelope={envelope}
+      onDone={onDone}
+    />
+  );
+}
+
 function ReadinessPanel({ proposal }: { proposal: NonNullable<ProposalQueryResult["proposal"]> }) {
   const t = getI18n().governance;
   const chainId = useChainId();
@@ -332,12 +368,6 @@ function ReadinessPanel({ proposal }: { proposal: NonNullable<ProposalQueryResul
           abi: COMMUNITY_MODULE_ABIS.governor,
           functionName: "proposalEta",
           args: [onchainProposalId]
-        } as any),
-        fallbackClient.readContract({
-          address: governorAddress,
-          abi: COMMUNITY_MODULE_ABIS.governor,
-          functionName: "proposalNeedsQueuing",
-          args: [onchainProposalId]
         } as any)
       ]);
 
@@ -345,11 +375,11 @@ function ReadinessPanel({ proposal }: { proposal: NonNullable<ProposalQueryResul
 
       const stateRaw = result[0].status === "fulfilled" ? Number(result[0].value) : undefined;
       const etaRaw = result[1].status === "fulfilled" ? BigInt(result[1].value as bigint) : null;
-      const needsQueuingRaw = result[2].status === "fulfilled" ? Boolean(result[2].value) : undefined;
-
-      const queued = needsQueuingRaw === undefined ? indexerReadiness.queued : !needsQueuingRaw;
+      // proposalNeedsQueuing() is a Governor capability, not a live proposal state: queued comes from state() (5).
+      const queued = stateRaw === undefined ? indexerReadiness.queued : stateRaw === 5 || stateRaw === 7;
       const executed = stateRaw === 7 || proposalStatusBadgeLabel(proposal.state) === "Executed";
-      const executableNow = queued && !executed;
+      const executableNow =
+        !executed && stateRaw === 5 && etaRaw !== null && etaRaw <= BigInt(Math.floor(Date.now() / 1000));
 
       setReadiness(
         mergeFallbackReadiness(

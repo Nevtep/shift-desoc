@@ -26,8 +26,32 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   REVENUE_ROUTER_TREASURY_SET: "RevenueRouter treasury is configured",
   AUTHORITY_DEPLOYER_ADMIN: "Deployer wallet ADMIN_ROLE",
   AUTHORITY_TIMELOCK_ADMIN: "Timelock ADMIN_ROLE",
-  AUTHORITY_BOOTSTRAP_ADMIN: "Bootstrap coordinator ADMIN_ROLE"
+  AUTHORITY_BOOTSTRAP_ADMIN: "Bootstrap coordinator ADMIN_ROLE",
+  TIMELOCK_GOVERNOR_PROPOSER: "Governor holds Timelock PROPOSER_ROLE",
+  TIMELOCK_GOVERNOR_EXECUTOR: "Governor holds Timelock EXECUTOR_ROLE",
+  TIMELOCK_GOVERNOR_CANCELLER: "Governor holds Timelock CANCELLER_ROLE",
+  TIMELOCK_DEPLOYER_ADMIN: "Deployer does not hold Timelock DEFAULT_ADMIN_ROLE"
 };
+
+function timelockRoleCheck(
+  key: "TIMELOCK_GOVERNOR_PROPOSER" | "TIMELOCK_GOVERNOR_EXECUTOR" | "TIMELOCK_GOVERNOR_CANCELLER" | "TIMELOCK_DEPLOYER_ADMIN",
+  holds: boolean | undefined,
+  shouldHold: boolean
+): VerificationCheckResult {
+  const polarity = shouldHold ? "positive" : "negative";
+  const label = CHECK_LABELS[key];
+  if (holds === undefined) {
+    return { key, label, polarity, passed: false, failureReason: `${label}: role could not be read` };
+  }
+  const passed = holds === shouldHold;
+  return {
+    key,
+    label,
+    polarity,
+    passed,
+    failureReason: passed ? undefined : shouldHold ? `${label}: role is missing` : `${label}: role is still held`
+  };
+}
 
 function authorityCheck(
   key: "AUTHORITY_DEPLOYER_ADMIN" | "AUTHORITY_TIMELOCK_ADMIN" | "AUTHORITY_BOOTSTRAP_ADMIN",
@@ -61,7 +85,16 @@ function evaluateAuthorityChecks(
   return [
     authorityCheck("AUTHORITY_DEPLOYER_ADMIN", "Deployer", authority?.deployer, !governance),
     authorityCheck("AUTHORITY_TIMELOCK_ADMIN", "Timelock", authority?.timelock, governance),
-    authorityCheck("AUTHORITY_BOOTSTRAP_ADMIN", "Bootstrap coordinator", coordinator, false)
+    authorityCheck("AUTHORITY_BOOTSTRAP_ADMIN", "Bootstrap coordinator", coordinator, false),
+    // Governance-managed only: the Governor must be able to queue/execute/cancel, and no EOA keeps timelock admin.
+    ...(governance
+      ? [
+          timelockRoleCheck("TIMELOCK_GOVERNOR_PROPOSER", authority?.timelockRoles?.governorProposer, true),
+          timelockRoleCheck("TIMELOCK_GOVERNOR_EXECUTOR", authority?.timelockRoles?.governorExecutor, true),
+          timelockRoleCheck("TIMELOCK_GOVERNOR_CANCELLER", authority?.timelockRoles?.governorCanceller, true),
+          timelockRoleCheck("TIMELOCK_DEPLOYER_ADMIN", authority?.timelockRoles?.deployerTimelockAdmin, false)
+        ]
+      : [])
   ];
 }
 

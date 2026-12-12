@@ -59,6 +59,10 @@ function TxItem({
     bootstrapMembership: t.admitFounder,
     bootstrapInitialization: t.initializeCommunity,
     setExtensionModule: t.registerInvites,
+    grantTimelockProposer: t.grantTimelockProposer,
+    grantTimelockExecutor: t.grantTimelockExecutor,
+    grantTimelockCanceller: t.grantTimelockCanceller,
+    renounceTimelockAdmin: t.renounceTimelockAdmin,
     grantTimelockAdmin: t.grantTimelock,
     revokeCoordinatorAdmin: t.revokeBootstrap,
     revokeDeployerAdmin: t.revokeDeployer
