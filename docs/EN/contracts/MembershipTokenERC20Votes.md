@@ -139,6 +139,11 @@ function batchMint(
 - **Bulk Rewards**: Engagements contract mints tokens for multiple approved engagements
 - **Gas Optimization**: Reduced transaction costs for multiple recipients
 
+
+### Founder Bootstrap in the Deploy Wizard (SHI-231)
+
+The Manager deploy wizard has a **Founders and initial tokens** step. It collects founder wallets and one initial amount (whole tokens). The deployer wallet always receives the same amount. `BootstrapCoordinator.bootstrapInitialization` mints them in a single `batchMint` while the coordinator still holds `ADMIN_ROLE` (a temporary minter role that is restored right after), so the mint always happens before the authority handoff. A first-time holder is auto-delegated to itself in `_update`, so no separate `delegate` transaction is needed and the votes count for the governor snapshot immediately. See the [deploy wizard founders guide](../guides/Deploy-Wizard-Founders.md).
+
 ## 🛡️ Security Features
 
 ### Strict Access Control
