@@ -532,6 +532,20 @@ export const positionApplications = schema.table("position_applications", (t) =>
   lastEventTxHash: t.text().notNull(),
 }));
 
+/** CredentialManager applications (SHI-217): one row per (community, appId); pending until CredentialIssued carries the same appId. */
+export const credentialApplications = schema.table("credential_applications", (t) => ({
+  id: t.text().primaryKey(), // communityId:appId
+  communityId: t.integer().notNull(),
+  appId: t.bigint().notNull(),
+  applicant: t.text().notNull(),
+  courseId: t.text().notNull(),
+  status: t.text().notNull(), // pending | approved
+  tokenId: t.bigint(),
+  appliedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+}));
+
 /** POSITION SBTs (SHI-104): one row per (community, positionTokenId); a SUCCESS close links the derived ROLE token. */
 export const positions = schema.table("positions", (t) => ({
   id: t.text().primaryKey(), // communityId:positionTokenId
@@ -603,6 +617,7 @@ export const schemaTables = {
   positions,
   credentialCourses,
   credentials,
+  credentialApplications,
   communityRoles,
   membershipInvites,
   housingUnits,
