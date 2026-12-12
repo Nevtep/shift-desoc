@@ -17,7 +17,7 @@ import {CredentialManager} from "contracts/modules/CredentialManager.sol";
 contract VerificationLayerFactoryTest is Test {
     uint256 internal constant EIP_7825_CAP = 16_777_216;
     /// @dev Budget per transaction: leaves ~34% headroom under the cap for contract growth.
-    uint256 internal constant GAS_BUDGET = 11_000_000;
+    uint256 internal constant GAS_BUDGET = 12_500_000; // SHI-225: election lifecycle grew the core deploy (~11.9M); still under the EIP-7825 cap
 
     VerificationLayerFactory internal factory;
     AccessManager internal accessManager;

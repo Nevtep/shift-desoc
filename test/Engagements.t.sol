@@ -176,7 +176,7 @@ contract EngagementsTest is Test {
         // Deploy core VPT infrastructure
         accessManager = new AccessManager(governance);
         vpt = new VerifierPowerToken1155(address(accessManager), BASE_URI, COMMUNITY_ID);
-        verifierElection = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID);
+        verifierElection = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID, address(0xE1EC), address(0xE1EC1));
         paramController = new ParamController(governance);
         verifierManager = new VerifierManager(
             address(accessManager),

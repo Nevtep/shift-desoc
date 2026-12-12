@@ -52,7 +52,7 @@ contract CommerceDisputesJuryTest is Test {
     function setUp() public {
         accessManager = new AccessManager(governance);
         vpt = new VerifierPowerToken1155(address(accessManager), "uri/", COMMUNITY_ID);
-        verifierElection = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID);
+        verifierElection = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID, address(0xE1EC), address(0xE1EC1));
         registry = new MockCommunityRegistry();
         paramController = new ParamController(governance);
         vm.prank(governance);

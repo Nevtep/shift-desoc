@@ -38,7 +38,7 @@ contract InitializationBootstrapTest is Test {
         communityRegistry = new CommunityRegistryMock();
         membership = new MembershipTokenERC20Votes("Member", "MEM", COMMUNITY_ID, address(accessManager));
         vpt = new VerifierPowerToken1155(address(accessManager), "ipfs://vpt", COMMUNITY_ID);
-        election = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID);
+        election = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID, address(0xE1EC), address(0xE1EC1));
         registry = new ValuableActionRegistry(address(accessManager), address(communityRegistry), address(this), COMMUNITY_ID);
 
         CommunityRegistryMock.ModuleAddresses memory m;
