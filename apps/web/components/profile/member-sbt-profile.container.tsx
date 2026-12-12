@@ -46,6 +46,7 @@ export function MemberSbtProfileContainer({ communityId, address }: { communityI
                   {t.token} #{sbt.tokenId}
                   {sbt.label ? ` · ${sbt.label}` : ""}
                   {sbt.linkedTokenId ? ` · ${t.linkedTo} #${sbt.linkedTokenId}` : ""}
+                  {sbt.points != null ? ` · ${t.points} ${sbt.points}` : ""}
                 </p>
                 <p className={sbt.status === "active" ? "text-xs text-muted-foreground" : "text-xs font-medium text-amber-700"}>
                   {describeSbtStatus(sbt)} · {t.issued} {new Date(sbt.issuedAt).toISOString().slice(0, 10)}

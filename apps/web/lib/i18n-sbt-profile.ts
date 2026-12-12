@@ -12,7 +12,12 @@ const profile = {
     issued: "Emitido",
     token: "Token",
     verifierPower: "Poder de verifier",
-    linkedTo: "Vinculado a la posición"
+    linkedTo: "Vinculado a la posición",
+    walletTitle: "Mis SBTs",
+    walletEmpty: "Todavía no hay SBTs indexados para esta billetera.",
+    points: "Puntos",
+    openProfile: "Abrir perfil de SBTs",
+    community: "Comunidad"
   },
   en: {
     title: "SBT profile",
@@ -25,7 +30,12 @@ const profile = {
     issued: "Issued",
     token: "Token",
     verifierPower: "Verifier power",
-    linkedTo: "Linked to position"
+    linkedTo: "Linked to position",
+    walletTitle: "My SBTs",
+    walletEmpty: "No SBTs indexed for this wallet yet.",
+    points: "Points",
+    openProfile: "Open SBT profile",
+    community: "Community"
   }
 } as const;
 

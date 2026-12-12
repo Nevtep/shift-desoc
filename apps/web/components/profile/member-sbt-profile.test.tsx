@@ -18,7 +18,7 @@ const payload = {
   items: [
     item({ kind: "WORK", tokenId: "5", label: null }),
     item({ tokenId: "10", status: "revoked", endedAt: "2026-01-06T00:00:00.000Z", detail: "fraud" }),
-    item({ kind: "POSITION", tokenId: "20", label: "steward", status: "closed", outcome: "SUCCESS", endedAt: "2026-01-07T00:00:00.000Z" }),
+    item({ kind: "POSITION", tokenId: "20", label: "steward", points: 25, status: "closed", outcome: "SUCCESS", endedAt: "2026-01-07T00:00:00.000Z" }),
   ],
 };
 
@@ -32,6 +32,7 @@ describe("MemberSbtProfileContainer", () => {
     const credential = await screen.findByTestId("sbt-CREDENTIAL-10");
     expect(within(credential).getByText(/Revoked 2026-01-06 — fraud/)).toBeInTheDocument();
     expect(within(screen.getByTestId("sbt-POSITION-20")).getByText(/Closed 2026-01-07 — SUCCESS/)).toBeInTheDocument();
+    expect(within(screen.getByTestId("sbt-POSITION-20")).getByText(/Points 25/)).toBeInTheDocument();
     expect(within(screen.getByTestId("sbt-WORK-5")).getByText(/^Active · Issued/)).toBeInTheDocument();
     expect(screen.getByTestId("sbt-count-WORK")).toHaveTextContent("1");
     expect(await screen.findByText(/Verifier power: 40/)).toBeInTheDocument();
