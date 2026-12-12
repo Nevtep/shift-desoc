@@ -66,6 +66,7 @@ contract Engagements is AccessManaged {
     mapping(uint256 => uint256[]) public engagementsByParticipant; // participant address hash => engagement IDs
     mapping(uint256 => uint256[]) public pendingEngagements; // typeId => pending engagement IDs
     mapping(uint256 => uint64) public jurySeedBlock; // engagementId => block whose hash seeds the jury draw
+    mapping(uint256 => uint256) public engagementSbtId; // engagementId => minted engagement SBT (0 when none)
     mapping(address => uint32) public nonParticipationCount; // juror => expired engagements where they never voted
     mapping(uint256 => uint64) public resolvedAt; // engagementId => timestamp of the first resolution
     mapping(uint256 => uint256) public appealOf; // engagementId => appealId (one appeal per engagement)
@@ -94,6 +95,13 @@ contract Engagements is AccessManaged {
         uint32 finalRejections
     );
     event EngagementRevoked(uint256 indexed engagementId, address indexed revoker);
+    event EngagementRevocationEffects(
+        uint256 indexed engagementId,
+        address indexed participant,
+        uint256 sbtTokenId,
+        bool sbtClosed,
+        uint256 membershipRewardIssued
+    );
     event AppealSubmitted(uint256 indexed appealId, uint256 indexed engagementId, address indexed appellant, string reason);
     event AppealResolved(uint256 indexed appealId, Types.EngagementStatus status);
     event AppealJurorsAssigned(uint256 indexed appealId, uint256 indexed engagementId, address[] jurors);
@@ -433,22 +441,41 @@ contract Engagements is AccessManaged {
         emit AppealResolved(appealId, outcome);
     }
 
-    /// @notice Revoke engagement (governance only, for revocable action types)
+    /// @notice Revoke an approved engagement (governance only, for revocable action types)
+    /// @dev Defined side effects (SHI-54):
+    ///      - status becomes Revoked (terminal; the engagement stays resolved);
+    ///      - the typed engagement SBT stays soulbound but is closed (`endedAt` stamped) so consumers can
+    ///        tell it no longer counts; if closing fails the revocation still succeeds and `sbtClosed` is false;
+    ///      - the cooldown set at approval is kept, so a revoked engagement cannot be farmed again immediately;
+    ///      - membership tokens already minted are NOT clawed back automatically (they may be delegated or
+    ///        spent); `EngagementRevocationEffects` reports the amount so governance can decide a separate
+    ///        `emergencyBurn`;
+    ///      - active-engagement counters were released at approval and are untouched.
     /// @param engagementId Engagement to revoke
     function revoke(uint256 engagementId) external restricted {
         if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
-        
+
         Engagement storage engagement = engagements[engagementId];
-        if (engagement.resolved && engagement.status == Types.EngagementStatus.Approved) {
-            // Check if action type allows revocation
-            // This would check ValuableActionRegistry.getValuableAction(engagement.typeId).revocable
-            
-            engagement.status = Types.EngagementStatus.Revoked;
-            
-            // Revocation currently updates status only; token-side penalties are governance-driven.
-            
-            emit EngagementRevoked(engagementId, msg.sender);
+        if (!engagement.resolved || engagement.status != Types.EngagementStatus.Approved) {
+            revert Errors.InvalidInput("Only approved engagements can be revoked");
         }
+        Types.ValuableAction memory action = actionRegistry.getValuableAction(engagement.typeId);
+        if (!action.revocable) revert Errors.InvalidInput("Action type is not revocable");
+
+        engagement.status = Types.EngagementStatus.Revoked;
+
+        uint256 tokenId = engagementSbtId[engagementId];
+        bool sbtClosed = false;
+        if (tokenId != 0 && valuableActionSBT != address(0)) {
+            try IValuableActionSBT(valuableActionSBT).setEndedAt(tokenId, uint64(block.timestamp)) {
+                sbtClosed = true;
+            } catch {
+                sbtClosed = false;
+            }
+        }
+
+        emit EngagementRevoked(engagementId, msg.sender);
+        emit EngagementRevocationEffects(engagementId, engagement.participant, tokenId, sbtClosed, action.membershipTokenReward);
     }
 
     /// @notice Internal function to resolve engagement
@@ -525,7 +552,7 @@ contract Engagements is AccessManaged {
                 "}"
             );
 
-            IValuableActionSBT(valuableActionSBT).mintEngagement(
+            engagementSbtId[engagementId] = IValuableActionSBT(valuableActionSBT).mintEngagement(
                 engagement.participant,
                 _mapCategoryToSubtype(valuableAction.category),
                 bytes32(engagement.typeId),

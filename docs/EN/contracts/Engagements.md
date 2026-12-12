@@ -363,3 +363,13 @@ The Engagements contract represents the operational core of Shift DeSoc's one-sh
 - **Non-participation** = an assigned juror who never voted by `verifyDeadline`. When `resolveExpired` closes an engagement, every silent juror gets `nonParticipationCount[juror]++` and the engagement emits `JurorsNonParticipation(engagementId, jurors)` (indexed as decision `NO_VOTE`). Quorum resolutions do not record anyone: jurors who had no chance to vote are not penalised. The record is visibility for governance review; there is no automatic penalty (incorrect voting stays a separate `reportFraud` path).
 - **Partial approvals at expiry** are reflected in the record (`approvalsCount`/`rejectionsCount` in `EngagementResolved`) but not in the outcome: without quorum the engagement is `Rejected` and the participant may appeal (SHI-131).
 - **`assignJurors` removed**: it had no caller and a replaced panel smaller than `jurorsMin` would underflow `verify`. The panel is only set by `selectJurors`, which enforces `jurorsMin`.
+
+## Revocation side effects (SHI-54)
+
+`revoke(engagementId)` (governance only) now has explicit behavior:
+
+- Only an `Approved`, resolved engagement of a `revocable` action type can be revoked (otherwise it reverts; it no longer silently does nothing). Revocation is terminal.
+- Status becomes `Revoked`; the typed engagement SBT stays soulbound but is **closed** (`setEndedAt`) so consumers can tell it no longer counts. If closing fails the revocation still succeeds and `EngagementRevocationEffects.sbtClosed` is false.
+- The cooldown set at approval is **kept** (a revoked engagement cannot be farmed again immediately); active-engagement counters were released at approval and are untouched.
+- Membership tokens already minted are **not** clawed back automatically (they may be delegated or spent). `EngagementRevocationEffects(engagementId, participant, sbtTokenId, sbtClosed, membershipRewardIssued)` reports the amount so governance can decide a separate `MembershipToken.emergencyBurn`.
+- `engagementSbtId(engagementId)` exposes the SBT minted at approval.
