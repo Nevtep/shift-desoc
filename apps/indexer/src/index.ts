@@ -1016,49 +1016,43 @@ ponder.on("ShiftGovernor:MultiChoiceProposalCreated", async ({ event, context })
   const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
   if (!resolved) return;
 
-  const createdAt = toDate(event.block.timestamp);
-  const proposalKey = buildProposalId(resolved.communityId, event.args.proposalId);
-  const descriptionHash = keccak256(toBytes(event.args.description));
+  // The standard ProposalCreated of the same transaction already inserted the envelope row.
   const options = Array.from({ length: Number(event.args.numOptions) }, (_, i) => i);
-
-  await context.db
-    .insert(proposals)
-    .values({
-      id: proposalKey,
-      proposalId: event.args.proposalId.toString(),
-      communityId: resolved.communityId,
-      proposer: event.args.proposer,
-      descriptionCid: event.args.description,
-      descriptionHash,
-      targets: event.args.targets,
-      values: event.args.values.map((val) => val.toString()),
-      calldatas: event.args.calldatas,
-      state: "Active",
-      createdAt,
-      queuedAt: null,
-      executedAt: null,
-      multiChoiceOptions: options,
-    })
-    .onConflictDoUpdate({
-      proposer: event.args.proposer,
-      descriptionCid: event.args.description,
-      descriptionHash,
-      targets: event.args.targets,
-      values: event.args.values.map((val) => val.toString()),
-      calldatas: event.args.calldatas,
-      state: "Active",
-      multiChoiceOptions: options,
-    });
-});
-
-ponder.on("CountingMultiChoice:MultiChoiceEnabled", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "CountingMultiChoice");
-  if (!resolved) return;
-
-  const options = Array.from({ length: Number(event.args.options) }, (_, i) => i);
   await context.db
     .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
     .set({ multiChoiceOptions: options });
+});
+
+ponder.on("ShiftGovernor:MultiChoiceOptionsCommitted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
+  if (!resolved) return;
+
+  const bundles = event.args.targets.map((targets, i) => ({
+    targets: [...targets],
+    values: event.args.values[i].map((val) => val.toString()),
+    calldatas: [...event.args.calldatas[i]],
+  }));
+  await context.db
+    .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
+    .set({ multiChoiceBundles: bundles, multiChoiceOptionsHash: event.args.optionsHash });
+});
+
+ponder.on("ShiftGovernor:MultiChoiceWinnerSelected", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
+  if (!resolved) return;
+
+  await context.db
+    .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
+    .set({ multiChoiceWinner: Number(event.args.winnerIndex) });
+});
+
+ponder.on("ShiftGovernor:ProposalCanceled", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
+  if (!resolved) return;
+
+  await context.db
+    .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
+    .set({ state: "Canceled" });
 });
 
 ponder.on("ShiftGovernor:ProposalQueued", async ({ event, context }) => {
@@ -1081,15 +1075,6 @@ ponder.on("ShiftGovernor:ProposalExecuted", async ({ event, context }) => {
     .set({ state: "Executed", executedAt });
 });
 
-ponder.on("CountingMultiChoice:ProposalCanceled", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "CountingMultiChoice");
-  if (!resolved) return;
-
-  await context.db
-    .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
-    .set({ state: "Canceled" });
-});
-
 ponder.on("ShiftGovernor:VoteCast", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
   if (!resolved) return;
@@ -1109,27 +1094,6 @@ ponder.on("ShiftGovernor:VoteCast", async ({ event, context }) => {
       castAt,
     })
     .onConflictDoUpdate({ weight: event.args.weight, optionIndex: Number(event.args.support), castAt });
-});
-
-ponder.on("CountingMultiChoice:VoteCastMulti", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "CountingMultiChoice");
-  if (!resolved) return;
-
-  const castAt = toDate(event.block.timestamp);
-  const id = buildVoteId(resolved.communityId, event.args.proposalId, event.args.voter);
-
-  await context.db
-    .insert(proposalVotes)
-    .values({
-      id,
-      communityId: resolved.communityId,
-      proposalId: event.args.proposalId.toString(),
-      voter: event.args.voter,
-      weight: event.args.totalWeight,
-      optionIndex: null,
-      castAt,
-    })
-    .onConflictDoUpdate({ weight: event.args.totalWeight, optionIndex: null, castAt });
 });
 
 ponder.on("ShiftGovernor:MultiChoiceVoteCast", async ({ event, context }) => {
