@@ -302,7 +302,6 @@ async function main() {
     await getCreationCode("MembershipTokenERC20Votes"),
     await getCreationCode("ShiftTimelockController"),
     await getCreationCode("ShiftGovernor"),
-    await getCreationCode("CountingMultiChoice"),
   ];
 
   await sendTxWithProgress("GovernanceLayerFactory.deployLayer", () =>

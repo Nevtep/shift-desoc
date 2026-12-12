@@ -192,7 +192,6 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     await getCreationCode("MembershipTokenERC20Votes"),
     await getCreationCode("ShiftTimelockController"),
     await getCreationCode("ShiftGovernor"),
-    await getCreationCode("CountingMultiChoice"),
   ];
 
   const governanceTx = await governanceFactory.deployLayer(

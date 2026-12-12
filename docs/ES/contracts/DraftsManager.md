@@ -230,8 +230,7 @@ function createDraftFromRequest(
 ```solidity
 function escalateToProposal(
     uint256 draftId,
-    bool isMultiChoice,
-    uint8 numOptions,
+    bool isMultiChoice,   // debe coincidir con el tipo de borrador
     string calldata description
 ) external onlyAuthorOrContributor(draftId) returns (uint256 proposalId) {
 
@@ -240,14 +239,9 @@ function escalateToProposal(
     require(draft.proposalId == 0, "Ya escalado");
 
     // Crear propuesta de gobernanza
-    if (isMultiChoice && numOptions > 1) {
-        proposalId = IShiftGovernor(governor).proposeMultiChoice(
-            draft.actions.targets,
-            draft.actions.values,
-            draft.actions.calldatas,
-            description,
-            numOptions
-        );
+    if (isMultiChoice) {
+        // Los borradores multi-opción llevan un bundle completo por opción (createMultiChoiceDraft)
+        proposalId = IShiftGovernor(governor).proposeMultiChoice(targets, values, calldatas, description);
     } else {
         proposalId = IShiftGovernor(governor).propose(
             draft.actions.targets,
@@ -385,7 +379,7 @@ submitReview(draftId, ReviewType.REQUEST_CHANGES, "Necesita claridad en sección
 finalizeDraft(draftId);
 
 // 7. Escalar a votación formal de gobernanza
-escalateToProposal(draftId, false, 0, "Propuesta de Nueva Política Comunitaria");
+escalateToProposal(draftId, false, "Propuesta de Nueva Política Comunitaria");
 ```
 
 ### Propuesta Multi-Opción
@@ -402,8 +396,7 @@ uint256 draftId = createDraft(
 // Después del desarrollo y revisión colaborativa
 escalateToProposal(
     draftId,
-    true,  // Multi-opción
-    4,     // 4 opciones de asignación presupuestaria
+    true,  // Multi-opción (borrador creado con createMultiChoiceDraft, 4 opciones)
     "Asignación de Presupuesto Q2: Opción A (Desarrollo 60%), Opción B (Marketing 60%), Opción C (Equilibrado), Opción D (Investigación 40%)"
 );
 ```

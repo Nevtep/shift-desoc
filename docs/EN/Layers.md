@@ -132,7 +132,6 @@ Governance-controlled parameter oracle for all system configuration.
 | Contract | Role |
 |----------|------|
 | **ShiftGovernor** | OpenZeppelin Governor with multi-choice voting extensions |
-| **CountingMultiChoice** | Weighted multi-option vote counting mechanism |
 | **MembershipTokenERC20Votes** | Pure merit-based governance tokens |
 | **TimelockController** | Execution delays and emergency override protection |
 
@@ -164,12 +163,12 @@ function execute(targets, values, calldatas, descriptionHash)
 | Voting Period | 5 days | Time for community participation |
 | Quorum | 4% | Minimum participation required |
 
-### CountingMultiChoice
+### Multi-choice voting (inside ShiftGovernor)
 
-Weighted preference distribution across multiple proposal options.
+Weighted preference distribution across multiple proposal options, one action bundle per option; only the winning bundle executes.
 
 **Vote Distribution**:
-- Voters distribute weight across options (must sum ≤ 100%)
+- Voters distribute weight across options (must sum to exactly 100%)
 - Example: 60% Option A, 40% Option B
 - Supports nuanced preference expression vs binary yes/no
 

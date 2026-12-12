@@ -635,7 +635,6 @@ export async function registerAndConfigureCommunity(
     ["membershipToken", moduleAddresses.membershipToken],
     ["governor", moduleAddresses.governor],
     ["timelock", moduleAddresses.timelock],
-    ["countingMultiChoice", moduleAddresses.countingMultiChoice],
     ["requestHub", moduleAddresses.requestHub],
     ["draftsManager", moduleAddresses.draftsManager],
     ["engagementsManager", moduleAddresses.engagementsManager],
@@ -708,7 +707,8 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     await timelock.getAddress(),
   );
 
-  const countingMultiChoice = await deploy<any>("CountingMultiChoice", await governor.getAddress());
+  // Multi-choice counting is native to ShiftGovernor: no external counter is deployed (field stays zero).
+  const countingMultiChoiceAddress = ethers.ZeroAddress;
 
   const verifierPowerToken = await deploy<any>("VerifierPowerToken1155", accessManagerAddress, "", nextCommunityId);
   const verifierElection = await deploy<any>(
@@ -821,7 +821,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     membershipToken: await membershipToken.getAddress(),
     governor: await governor.getAddress(),
     timelock: await timelock.getAddress(),
-    countingMultiChoice: await countingMultiChoice.getAddress(),
+    countingMultiChoice: countingMultiChoiceAddress,
     requestHub: await requestHub.getAddress(),
     draftsManager: await draftsManager.getAddress(),
     engagementsManager: await engagements.getAddress(),
@@ -863,7 +863,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     membershipToken: await membershipToken.getAddress(),
     timelock: await timelock.getAddress(),
     governor: await governor.getAddress(),
-    countingMultiChoice: await countingMultiChoice.getAddress(),
+    countingMultiChoice: countingMultiChoiceAddress,
     verifierPowerToken: await verifierPowerToken.getAddress(),
     verifierElection: await verifierElection.getAddress(),
     verifierManager: await verifierManager.getAddress(),

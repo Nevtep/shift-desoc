@@ -36,7 +36,6 @@
 
 #### Capa 2: Gobernanza Democrática (4 contratos)
 - [ShiftGovernor.md](./contracts/ShiftGovernor.md) — Motor de gobernanza multi-opción
-- [CountingMultiChoice.md](./contracts/CountingMultiChoice.md) — Mecanismo de votación ponderada
 - [MembershipTokenERC20Votes.md](./contracts/MembershipTokenERC20Votes.md) — Tokens de gobernanza basados en mérito
 - TimelockController (OpenZeppelin) — Retrasos de ejecución y protección
 
@@ -80,7 +79,6 @@
 
 ### Implementando Gobernanza
 1. [ShiftGovernor.md](./contracts/ShiftGovernor.md) — Motor de gobernanza principal
-2. [CountingMultiChoice.md](./contracts/CountingMultiChoice.md) — Mecanismo de votación
 3. [MembershipTokenERC20Votes.md](./contracts/MembershipTokenERC20Votes.md) — Tokens de gobernanza
 
 ### Construyendo Verificación de Trabajo
@@ -114,7 +112,7 @@
 | Capa | Contratos |
 |------|-----------|
 | **Coordinación** | CommunityRegistry, RequestHub, DraftsManager, ParamController |
-| **Gobernanza** | ShiftGovernor, CountingMultiChoice, MembershipTokenERC20Votes, TimelockController |
+| **Gobernanza** | ShiftGovernor (multi-opción nativa), MembershipTokenERC20Votes, TimelockController |
 | **Verificación** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, PositionManager, InvestmentCohortManager |
 | **Económica** | CommunityToken, CohortRegistry, RevenueRouter, TreasuryAdapter |
 | **Comercio** | Marketplace, CommerceDisputes, HousingManager |

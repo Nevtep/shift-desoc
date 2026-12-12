@@ -92,7 +92,6 @@ Oráculo de parámetros controlado por gobernanza para toda la configuración de
 | Contrato | Rol |
 |----------|-----|
 | **ShiftGovernor** | OpenZeppelin Governor con extensiones de votación multi-opción |
-| **CountingMultiChoice** | Mecanismo de conteo de votos ponderados multi-opción |
 | **MembershipTokenERC20Votes** | Tokens de gobernanza puramente basados en mérito |
 | **TimelockController** | Retrasos de ejecución y protección de override de emergencia |
 
@@ -124,12 +123,12 @@ function execute(targets, values, calldatas, descriptionHash)
 | Período de Votación | 5 días | Tiempo para participación comunitaria |
 | Quórum | 4% | Participación mínima requerida |
 
-### CountingMultiChoice
+### Votación multi-opción (dentro de ShiftGovernor)
 
 Distribución de preferencias ponderada a través de múltiples opciones de propuesta.
 
 **Distribución de Votos**:
-- Los votantes distribuyen peso entre opciones (debe sumar ≤ 100%)
+- Los votantes distribuyen peso entre opciones (debe sumar exactamente 100%)
 - Ejemplo: 60% Opción A, 40% Opción B
 - Soporta expresión de preferencias matizada vs sí/no binario
 

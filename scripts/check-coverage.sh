@@ -49,7 +49,7 @@ echo "📈 Core Contract Coverage Results:"
 echo ""
 
 # Core contracts that must meet coverage requirement
-CORE_CONTRACTS=("CountingMultiChoice" "ShiftGovernor")
+CORE_CONTRACTS=("ShiftGovernor")
 CORE_FAILURES=0
 ALL_PASSED=true
 
@@ -130,7 +130,7 @@ fi
 
 # Show key contracts from detailed report for context
 echo "📋 Core Contract Details:"
-grep -E "(CountingMultiChoice|ShiftGovernor)" coverage_output.txt | grep "../../contracts" || echo "   No detailed coverage found"
+grep -E "(ShiftGovernor)" coverage_output.txt | grep "../../contracts" || echo "   No detailed coverage found"
 echo ""
 
 # Cleanup
