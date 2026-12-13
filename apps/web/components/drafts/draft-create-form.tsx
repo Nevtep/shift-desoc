@@ -22,6 +22,14 @@ import {
   getAllowlistedSignatureSet,
   type AllowlistTargetId
 } from "../../lib/actions/allowlist";
+import { ValuableActionParamsForm } from "../governance/valuable-action-params-form.component";
+import {
+  buildValuableActionParamsJson,
+  getValuableActionFormDefaults,
+  validateValuableActionForm,
+  type ValuableActionFieldKey,
+  type ValuableActionFormValues
+} from "../../lib/valuable-actions/proposal-fields";
 import { computeActionsHash } from "../../lib/actions/bundle-hash";
 import {
   getAllowlistedFunctionsForTarget,
@@ -446,7 +454,12 @@ export function GuidedActionBuilder({
     inputValues: {}
   });
 
+  const [vaValues, setVaValues] = useState<ValuableActionFormValues>(getValuableActionFormDefaults);
+  const [vaShowErrors, setVaShowErrors] = useState(false);
+
   const selectedTemplate = getGuidedTemplateById(form.templateId);
+  const isValuableActionTemplate = selectedTemplate?.id === "var.proposeValuableAction";
+  const vaErrors = useMemo(() => validateValuableActionForm(vaValues), [vaValues]);
   const availability = selectedTemplate
     ? getGuidedTemplateAvailability(selectedTemplate, {
         moduleAddress: targetAvailability[selectedTemplate.targetId]?.moduleAddress ?? null,
@@ -464,8 +477,14 @@ export function GuidedActionBuilder({
     }));
   }
 
+  function updateVaValue(key: ValuableActionFieldKey, value: string) {
+    setVaValues((prev) => ({ ...prev, [key]: value }));
+  }
+
   function handleTemplateChange(templateId: string) {
     setForm({ templateId, inputValues: {} });
+    setVaValues(getValuableActionFormDefaults());
+    setVaShowErrors(false);
   }
 
   function handleAddGuidedAction() {
@@ -484,8 +503,16 @@ export function GuidedActionBuilder({
       return;
     }
 
+    if (isValuableActionTemplate && Object.keys(vaErrors).length > 0) {
+      setVaShowErrors(true);
+      return;
+    }
+
     try {
-      const encoded = encodeGuidedTemplateCalldata(selectedTemplate, form.inputValues);
+      const inputValues = isValuableActionTemplate
+        ? { ...form.inputValues, paramsJson: buildValuableActionParamsJson(vaValues) }
+        : form.inputValues;
+      const encoded = encodeGuidedTemplateCalldata(selectedTemplate, inputValues);
       onAddAction({
         targetId: selectedTemplate.targetId,
         target,
@@ -496,6 +523,8 @@ export function GuidedActionBuilder({
         argsPreview: encoded.argsPreview
       });
       setForm((prev) => ({ ...prev, inputValues: {} }));
+      setVaValues(getValuableActionFormDefaults());
+      setVaShowErrors(false);
     } catch (err) {
       console.error(err);
       alert(err instanceof Error ? err.message : t.addGuidedFailed);
@@ -537,7 +566,17 @@ export function GuidedActionBuilder({
           ) : null}
         </label>
 
-        {selectedTemplate?.fields.map((field) => (
+        {isValuableActionTemplate ? (
+          <ValuableActionParamsForm
+            values={vaValues}
+            errors={vaShowErrors ? vaErrors : {}}
+            onChange={updateVaValue}
+          />
+        ) : null}
+
+        {selectedTemplate?.fields
+          .filter((field) => !(isValuableActionTemplate && field.key === "paramsJson"))
+          .map((field) => (
           <label key={field.key} className="flex flex-col gap-1 text-sm sm:col-span-2">
             <span className="text-muted-foreground">{field.label}</span>
             {field.type === "bool" ? (
