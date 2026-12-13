@@ -50,22 +50,36 @@ The ValuableActionRegistry follows these key principles:
 
 ### Valuable Action Management
 
-#### `proposeValuableAction(uint256 communityId, Types.ValuableAction calldata params, string calldata ipfsDescription)`
+#### `proposeValuableAction(Types.ValuableAction calldata params, bytes32 proposalRef)`
 
-**Purpose**: Creates a new Valuable Action that defines what work is valuable and how it's rewarded.
+**Purpose**: Any community member proposes a Valuable Action. The call only creates a **pending** action; governance then needs exactly one proposal that calls `activateFromGovernance` for it. One Valuable Action = one governance proposal.
+
+**Who can call it**: any wallet with a positive MembershipToken balance (checked in the contract; no AccessManager role). It is no longer `restricted` and no longer `payable`.
+
+**Spam bounds** (read from ParamController per community, defaults apply when the key is unset or 0; no deposit):
+
+| ParamController key | Default | Meaning |
+| --- | --- | --- |
+| `VALUABLE_ACTION_PENDING_CAP` | 3 | Maximum pending actions per proposer |
+| `VALUABLE_ACTION_PENDING_EXPIRY` | 30 days | Lifetime of a pending action before it can no longer be activated |
 
 **Process**:
 
-1. Validates all parameters are within acceptable ranges
-2. Assigns unique ID to the Valuable Action
-3. Determines activation path (founder verification, governance approval, or direct activation)
-4. Emits event for indexing and UI updates
+1. Checks the caller holds MembershipToken and is under the pending cap
+2. Validates all parameters and the single-use `proposalRef`
+3. Assigns the next ID, stores the params (immutable until activation; `update` stays restricted) and records proposer and expiry
+4. Emits `ValuableActionCreated` (unchanged event)
 
-**Three Activation Paths**:
+#### `proposeValuableActionByAuthority(Types.ValuableAction calldata params, bytes32 proposalRef)`
 
-- **Founder Verified**: Bypass governance for community bootstrap
-- **Governance Required**: Community vote needed for activation
-- **Direct Activation**: Simple Valuable Actions activate immediately
+**Restricted** path for the community authority (admin in admin-managed mode, timelock in governance-managed mode) and for `BootstrapCoordinator`. No member check, no cap and no expiry; used for bootstrap actions and when the authority itself proposes.
+
+#### `cancelPendingValuableAction(uint256 id)` / `rejectPendingValuableAction(uint256 id)`
+
+- The proposer can cancel their own pending action at any time; anyone can cancel it once it expired (`ValuableActionPendingCancelled`).
+- Governance (restricted) can reject a pending action (`ValuableActionPendingRejected`).
+- Both free the proposer's pending slot. The `proposalRef` stays used.
+- `activateFromGovernance` reverts with `Pending action expired` once the expiry passed.
 
 #### `update(uint256 id, Types.ValuableAction calldata params)`
 
@@ -222,7 +236,10 @@ mapping(uint256 => address[]) public communityFounders;
 **Pending System** for community-controlled Valuable Action approval:
 
 ```solidity
-mapping(uint256 => uint256) public pendingValuableActions; // valuableActionId => proposalId
+mapping(uint256 => bytes32) public pendingValuableActions; // valuableActionId => proposalRef
+mapping(uint256 => address) public pendingProposer;       // member who proposed it (0 for authority proposals)
+mapping(uint256 => uint64) public pendingExpiresAt;       // 0 = never expires
+mapping(address => uint256) public pendingCountByProposer; // bounded by VALUABLE_ACTION_PENDING_CAP
 ```
 
 ### Query Functions
@@ -303,45 +320,33 @@ function getCommunityFounders(uint256 communityId) external view returns (addres
 event ValuableActionCreated(uint256 indexed id, Types.ValuableAction valuableAction, address indexed creator);
 event ValuableActionActivated(uint256 indexed id, uint256 indexed proposalId);
 event ValuableActionDeactivated(uint256 indexed id, address indexed deactivator);
+event ValuableActionPendingCancelled(uint256 indexed id, address indexed caller);
+event ValuableActionPendingRejected(uint256 indexed id, address indexed caller);
 event ModeratorUpdated(address indexed account, bool isModerator, address indexed updater);
 ```
 
 ## � Usage Examples
 
-### Creating a Bootstrap Valuable Action
+### Bootstrap Valuable Action (authority path)
 
 ```solidity
-// Founder creates immediate Valuable Action for community launch
-proposeValuableAction(
-    communityId,
-    ValuableAction({
-        membershipTokenReward: 1000,
-        communityTokenReward: 500,
-        // ... other parameters
-        founderVerified: true,  // Bypass governance
-        requiresGovernanceApproval: false
-    }),
-    "ipfs://QmBootstrap..."
-);
-// Result: Immediately active, ready for engagements
+// BootstrapCoordinator borrows the role for proposeValuableActionByAuthority and activateFromGovernance
+proposeValuableActionByAuthority(params, bootstrapRef); // pending, no expiry
+activateFromGovernance(id, bootstrapRef);               // active in the same transaction
 ```
 
-### Creating a Governance-Controlled Valuable Action
+### Member proposal and the single governance activation
 
 ```solidity
-// Community member proposes new work category
-proposeValuableAction(
-    communityId,
-    ValuableAction({
-        membershipTokenReward: 2000,
-        communityTokenReward: 1500,
-        // ... other parameters
-        founderVerified: false,
-        requiresGovernanceApproval: true  // Requires community vote
-    }),
-    "ipfs://QmProposal..."
-);
-// Result: Pending governance approval, not yet active
+// Any member (MembershipToken balance > 0) proposes with their own wallet
+uint256 id = proposeValuableAction(params, proposalRef); // pending, expires in 30 days by default
+
+// Governance (timelock) activates it with ONE proposal
+activateFromGovernance(id, proposalRef);
+
+// Or the proposer withdraws it, or governance rejects it
+cancelPendingValuableAction(id);
+rejectPendingValuableAction(id); // restricted
 ```
 
 **Production Ready**: ValuableActionRegistry provides the democratic infrastructure for communities to define their own value systems while maintaining security through founder verification for bootstrap and governance approval for ongoing evolution.
