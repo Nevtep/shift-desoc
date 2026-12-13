@@ -19,11 +19,11 @@ Risk: item 2/3 (contract change, authority wiring in access matrix, ABI consumed
 - Behavior change to call out in docs: a community that wants the old "governance proposes" flow can set the pending cap to 0.
 
 ## Tasks
-- T1 (S1,S2,S3,S4) Foundry tests first, then `ValuableActionRegistry`: member check, pending bookkeeping per proposer, cap and expiry from ParamController, cancel and reject, expired activation revert; params keys and defaults.
-- T2 (S5) Access matrix, `verify-access-wiring`, Hardhat wiring and artifacts (`copy-web-deploy-artifacts`, ABI copies), allowlist generator; deploy-authority tests.
-- T3 (S7) Indexer: handlers and schema for cancel/reject and pending state; `check:events`, `check:compat`.
-- T4 (S6) Manager: member propose form, activate-only governance template, pending list, i18n EN/ES, tests.
-- T5 (S6) Docs EN/ES, Architecture, role matrix guide.
+- [x] T1 (S1,S2,S3,S4) Foundry tests first, then `ValuableActionRegistry`: member check, pending bookkeeping per proposer, cap and expiry from ParamController, cancel and reject, expired activation revert; params keys and defaults.
+- [x] T2 (S5) Access matrix, `verify-access-wiring`, Hardhat wiring and artifacts (`copy-web-deploy-artifacts`, ABI copies), allowlist generator; deploy-authority tests.
+- [x] T3 (S7) Indexer: handlers and schema for cancel/reject and pending state; `check:events`, `check:compat`.
+- [x] T4 (S6) Manager: member propose form, activate-only governance template, pending list, i18n EN/ES, tests.
+- [x] T5 (S6) Docs EN/ES, Architecture, role matrix guide.
 
 ## Checks
 `pnpm forge:test`, `pnpm cov:gate`, `npx hardhat test test/hardhat/*`, `pnpm --filter @shift/indexer run test:unit check:events check:compat`, `pnpm --filter @shift/web test:unit`, `node scripts/copy-web-deploy-artifacts.js --check`.
@@ -35,3 +35,9 @@ Risk: item 2/3 (contract change, authority wiring in access matrix, ABI consumed
 - L1 Original request (2026-12-12): "es como que en una comunidad con gobernanza hay que hacer primero una propuesta para proponer la acción valorable y después una propuesta para activar la acción valorable. Eso está medio raro, es como que cualquiera tendría que poder llamar a propose valuable action y la propuesta es para activarla".
 - L2 Decisions by the user: "Sí, cualquier miembro"; spam bounds "Sí, así"; cancellation "Sí, así"; "Mantener firmas".
 - L3 2026-12-13: SHI-237 session found the valuable-actions screen already has the creation form and hands off to governance through a draft; the composer's propose template is being removed. S6 updated to reuse that form as the member entry point.
+- L3 Implementation decisions (2026-12-13), all within S1-S7:
+  - Bootstrap and admin/governance proposals need a path that is not member-gated, so a new restricted `proposeValuableActionByAuthority(params, proposalRef)` shares the internal `_propose`; no cap, no expiry, no proposer. `BootstrapCoordinator` now borrows its role. `proposeValuableAction` keeps its signature and event and becomes nonpayable.
+  - ParamController returns 0 for unset keys, so 0 means "use the default" (cap 3, expiry 30 days). The L2 finding "set cap to 0 to restore the old flow" does not hold; there is no off switch for member proposals in this issue.
+  - S7: expiry is not in the (unchanged) events; the indexer projects `status` (pending/active/inactive/cancelled/rejected), `proposer`, `cancelledAtBlock`, `rejectedAtBlock`; the Manager reads `pendingProposer`/`pendingExpiresAt` on chain, which is canonical.
+  - S6: the SHI-237 typed form (`ValuableActionParamsForm`) was reverted on ia/develop, so the member form is the existing `ValuableActionForm` in the valuable-actions admin panel (create flow), which already sends the connected wallet's own tx. The governance composer drops its "create" branch and keeps the activate template.
+  - Gas: `VerificationLayerFactory` core step went from 10,018,511 to the value recorded in the PR (budget 12,500,000, CI about 9% above local).

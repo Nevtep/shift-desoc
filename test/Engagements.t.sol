@@ -357,7 +357,7 @@ contract EngagementsTest is Test {
             deprecationWarning: 0
         });
 
-        uint256 actionId1 = actionRegistry.proposeValuableAction(action1, PROPOSAL_REF_1);
+        uint256 actionId1 = actionRegistry.proposeValuableActionByAuthority(action1, PROPOSAL_REF_1);
         actionRegistry.activateFromGovernance(actionId1, PROPOSAL_REF_1);
 
         Types.ValuableAction memory action2 = Types.ValuableAction({
@@ -386,7 +386,7 @@ contract EngagementsTest is Test {
             activationDelay: 0,
             deprecationWarning: 604800
         });
-        actionRegistry.proposeValuableAction(action2, PROPOSAL_REF_2);
+        actionRegistry.proposeValuableActionByAuthority(action2, PROPOSAL_REF_2);
         vm.stopPrank();
     }
 
@@ -605,7 +605,7 @@ contract EngagementsTest is Test {
         });
 
         vm.startPrank(governance);
-        uint256 actionId = actionRegistry.proposeValuableAction(action, bytes32("proposal-fail-jurors"));
+        uint256 actionId = actionRegistry.proposeValuableActionByAuthority(action, bytes32("proposal-fail-jurors"));
         actionRegistry.activateFromGovernance(actionId, bytes32("proposal-fail-jurors"));
         vm.stopPrank();
 
@@ -661,7 +661,7 @@ contract EngagementsTest is Test {
         });
 
         vm.startPrank(governance);
-        uint256 actionId = actionRegistry.proposeValuableAction(action, bytes32("proposal-max-concurrent"));
+        uint256 actionId = actionRegistry.proposeValuableActionByAuthority(action, bytes32("proposal-max-concurrent"));
         actionRegistry.activateFromGovernance(actionId, bytes32("proposal-max-concurrent"));
         vm.stopPrank();
 
@@ -790,7 +790,7 @@ contract EngagementsTest is Test {
         });
 
         vm.startPrank(governance);
-        uint256 actionId = actionRegistry.proposeValuableAction(action, bytes32("proposal-jurors-min"));
+        uint256 actionId = actionRegistry.proposeValuableActionByAuthority(action, bytes32("proposal-jurors-min"));
         actionRegistry.activateFromGovernance(actionId, bytes32("proposal-jurors-min"));
         vm.stopPrank();
 
@@ -950,7 +950,7 @@ contract EngagementsTest is Test {
         });
 
         vm.startPrank(governance);
-        uint256 actionId = actionRegistry.proposeValuableAction(action, bytes32("proposal-gas-trend"));
+        uint256 actionId = actionRegistry.proposeValuableActionByAuthority(action, bytes32("proposal-gas-trend"));
         actionRegistry.activateFromGovernance(actionId, bytes32("proposal-gas-trend"));
         vm.stopPrank();
 
@@ -1297,7 +1297,7 @@ contract EngagementsTest is Test {
         action.maxConcurrent = 5;
         action.cooldownPeriod = 1;
         vm.startPrank(governance);
-        uint256 actionId = actionRegistry.proposeValuableAction(action, bytes32("non-revocable"));
+        uint256 actionId = actionRegistry.proposeValuableActionByAuthority(action, bytes32("non-revocable"));
         actionRegistry.activateFromGovernance(actionId, bytes32("non-revocable"));
         vm.stopPrank();
 

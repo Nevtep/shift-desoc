@@ -46,6 +46,8 @@ test("abi-event-compatibility: ensures handler-referenced events exist in config
         "ValuableActionUpdated",
         "ValuableActionActivated",
         "ValuableActionDeactivated",
+        "ValuableActionPendingCancelled",
+        "ValuableActionPendingRejected",
       ],
     };
 

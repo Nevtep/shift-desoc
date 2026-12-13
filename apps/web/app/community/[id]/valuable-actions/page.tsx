@@ -2,16 +2,19 @@
 
 import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { useAccount } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import { ValuableActionAdminPanel } from "../../../../components/valuable-actions/valuable-action-admin-panel";
 import { ValuableActionDetail } from "../../../../components/valuable-actions/valuable-action-detail";
 import { getChainName, getDefaultChainId } from "../../../../lib/chains/registry";
 import { getEngagementsUiI18n } from "../../../../lib/i18n-engagements-ui";
+import { ValuableActionPendingList } from "../../../../components/valuable-actions/valuable-action-pending-list";
 import { ValuableActionList } from "../../../../components/valuable-actions/valuable-action-list";
 import { ValuableActionReadinessBanner } from "../../../../components/valuable-actions/valuable-action-readiness-banner";
 import { useValuableActionBoundary } from "../../../../hooks/useValuableActionBoundary";
 import { useValuableActionCatalog } from "../../../../hooks/useValuableActionCatalog";
+import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../../../hooks/useCommunityModules";
+import { useValuableActionPending } from "../../../../hooks/useValuableActionPending";
 import { useValuableActionReadiness } from "../../../../hooks/useValuableActionReadiness";
 
 export default function CommunityValuableActionsPage() {
@@ -24,7 +27,16 @@ export default function CommunityValuableActionsPage() {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   }, [params?.id]);
 
+  const chainId = useChainId();
+  const publicClient = usePublicClient();
+  const { writeContractAsync } = useWriteContract();
+  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const [cancellingId, setCancellingId] = useState<number | null>(null);
+  const [pendingStatus, setPendingStatus] = useState<string | null>(null);
+  const [pendingError, setPendingError] = useState<string | null>(null);
+
   const catalog = useValuableActionCatalog(communityId);
+  const pending = useValuableActionPending(communityId, catalog.items);
   const readiness = useValuableActionReadiness(communityId);
 
   const selectedAction = useMemo(
@@ -38,6 +50,31 @@ export default function CommunityValuableActionsPage() {
     actionId: selectedAction?.actionId ?? 0,
     resolvedActionCommunityId: selectedAction?.communityId,
   });
+
+  async function handleCancelPending(actionId: number) {
+    const registry = modules?.valuableActionRegistry;
+    if (!registry || !publicClient) return;
+    setCancellingId(actionId);
+    setPendingStatus(null);
+    setPendingError(null);
+    try {
+      const request = {
+        address: registry,
+        abi: COMMUNITY_MODULE_ABIS.valuableActionRegistry,
+        functionName: "cancelPendingValuableAction",
+        args: [BigInt(actionId)],
+      } as const;
+      await publicClient.simulateContract({ ...request, account: account.address } as never);
+      const hash = await writeContractAsync(request as never);
+      await publicClient.waitForTransactionReceipt({ hash });
+      setPendingStatus(t.pending.cancelledOnChain(actionId));
+      await pending.refetch();
+    } catch {
+      setPendingError(t.pending.cancelFailed);
+    } finally {
+      setCancellingId(null);
+    }
+  }
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-6 py-10">
@@ -55,12 +92,23 @@ export default function CommunityValuableActionsPage() {
         />
         <ValuableActionDetail communityId={communityId} action={selectedAction} />
       </div>
+      <ValuableActionPendingList
+        communityId={communityId}
+        items={pending.data ?? []}
+        isLoading={pending.isLoading}
+        nowSeconds={Math.floor(Date.now() / 1000)}
+        account={account.address}
+        cancellingId={cancellingId}
+        statusMessage={pendingStatus}
+        errorMessage={pendingError}
+        onCancel={(actionId) => void handleCancelPending(actionId)}
+      />
       <ValuableActionAdminPanel
         communityId={communityId}
         action={selectedAction}
         boundaryValid={boundary.boundaryValid}
         isConnected={account.status === "connected"}
-        canCreate={catalog.items.length === 0}
+        canCreate
         readinessStatus={readiness.readiness.status}
       />
     </main>

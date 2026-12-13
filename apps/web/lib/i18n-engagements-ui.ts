@@ -143,9 +143,9 @@ const engagementsUi = {
       pageSubtitle: (communityId: number, chainName: string) => `Comunidad #${communityId} · ${chainName} · staging`,
       list: {
         empty: "Todavía no hay acciones valiosas para esta comunidad.",
-        createProposalFull: "Crear propuesta de acción valiosa",
+        createProposalFull: "Proponer acción valiosa",
         readiness: "Disponibilidad",
-        createProposal: "Crear propuesta",
+        createProposal: "Proponer acción valiosa",
         openAction: (n: number) => `Abrir acción valiosa ${n}`
       },
       detail: {
@@ -258,7 +258,10 @@ const engagementsUi = {
         directVerified: "La billetera conectada está verificada para ejecución directa on-chain mediante el AccessManager de la comunidad.",
         governanceRequired:
           "La billetera conectada no tiene autoridad directa verificada para esta operación. Los cambios se ejecutan mediante propuestas de gobernanza; la especificación de evidencia se fija en IPFS automáticamente al enviar.",
-        flow: "Flujo: 1) proponer la acción valiosa on-chain, 2) crear la propuesta de activación.",
+        flow: "Flujo: 1) cualquier miembro propone la acción valiosa on-chain, 2) gobernanza la activa con una sola propuesta de activación.",
+        memberFlow: "Cualquier miembro de la comunidad puede proponer una acción valiosa con su propia billetera. Queda pendiente hasta que gobernanza la active (o hasta que expire).",
+        notMember: "Solo los miembros de la comunidad pueden proponer acciones valiosas. La billetera conectada no tiene la credencial de membresía.",
+        capReached: "Alcanzaste el máximo de acciones pendientes para esta billetera. Cancelá una pendiente o esperá a que gobernanza active o rechace alguna.",
         createActivationProposal: "Crear propuesta de activación",
         openProposalBuilder: "Abrir el constructor de propuestas de gobernanza",
         submittingActivation: "Enviando la transacción de activación...",
@@ -268,7 +271,7 @@ const engagementsUi = {
         publicClientUnavailable: "El cliente público no está disponible para confirmar la transacción.",
         connectWallet: "Conectá una billetera para continuar.",
         payloadFailed: "No se pudo construir el payload del contrato de la acción valiosa.",
-        proposedOnChain: "Acción valiosa propuesta on-chain. Continuá con la propuesta de activación.",
+        proposedOnChain: "Acción valiosa propuesta on-chain y pendiente de activación. Gobernanza necesita una propuesta de activación.",
         proposedNoId:
           "Acción valiosa propuesta on-chain, pero no se pudo decodificar el id de la acción creada desde el recibo. Buscá la nueva acción en la lista para continuar con la activación.",
         directWriteRejected: (suffix: string) =>
@@ -283,6 +286,22 @@ const engagementsUi = {
           `No existe una referencia de gobernanza pendiente para la acción valiosa #${id}. La activación requiere una referencia de propuesta pendiente.`,
         activationRejected:
           "El cambio directo de activación fue rechazado on-chain para esta billetera. Usá el enlace de propuesta de gobernanza de abajo."
+      },
+      pending: {
+        title: "Acciones valiosas pendientes",
+        loading: "Cargando acciones pendientes...",
+        empty: "No hay acciones valiosas pendientes de activación.",
+        proposer: "Proponente",
+        you: "vos",
+        authority: "Autoridad de la comunidad",
+        expires: (when: string) => `Vence ${when}`,
+        expired: "Vencida: cualquiera puede cancelarla",
+        noExpiry: "Sin vencimiento",
+        cancel: "Cancelar",
+        cancelling: "Cancelando...",
+        cancelledOnChain: (id: number) => `Acción valiosa pendiente #${id} cancelada on-chain.`,
+        cancelFailed: "No se pudo cancelar la acción pendiente.",
+        proposeActivation: "Crear propuesta de activación"
       }
     }
   },
@@ -428,9 +447,9 @@ const engagementsUi = {
       pageSubtitle: (communityId: number, chainName: string) => `Community #${communityId} · ${chainName} · staging`,
       list: {
         empty: "No valuable actions found for this community yet.",
-        createProposalFull: "Create Valuable Action Proposal",
+        createProposalFull: "Propose Valuable Action",
         readiness: "Readiness",
-        createProposal: "Create Proposal",
+        createProposal: "Propose Valuable Action",
         openAction: (n: number) => `Open valuable action ${n}`
       },
       detail: {
@@ -543,7 +562,10 @@ const engagementsUi = {
         directVerified: "Connected wallet is verified for direct on-chain execution via the community AccessManager.",
         governanceRequired:
           "The connected wallet has no verified direct authority for this operation. Changes are executed through governance proposals; evidence spec is pinned to IPFS automatically when you submit.",
-        flow: "Flow: 1) propose the Valuable Action on-chain, 2) create activation proposal.",
+        flow: "Flow: 1) any member proposes the Valuable Action on-chain, 2) governance activates it with a single activation proposal.",
+        memberFlow: "Any community member can propose a Valuable Action with their own wallet. It stays pending until governance activates it (or until it expires).",
+        notMember: "Only community members can propose Valuable Actions. The connected wallet does not hold the membership credential.",
+        capReached: "You reached the maximum number of pending actions for this wallet. Cancel a pending one or wait for governance to activate or reject one.",
         createActivationProposal: "Create activation proposal",
         openProposalBuilder: "Open governance proposal builder",
         submittingActivation: "Submitting activation transaction...",
@@ -553,7 +575,7 @@ const engagementsUi = {
         publicClientUnavailable: "Public client unavailable for transaction confirmation.",
         connectWallet: "Connect a wallet to continue.",
         payloadFailed: "Unable to build Valuable Action contract payload.",
-        proposedOnChain: "Valuable Action proposed on-chain. Continue with activation proposal.",
+        proposedOnChain: "Valuable Action proposed on-chain and pending activation. Governance needs one activation proposal.",
         proposedNoId:
           "Valuable Action proposed on-chain, but the created action id could not be decoded from the receipt. Locate the new action in the list to continue with activation.",
         directWriteRejected: (suffix: string) =>
@@ -568,6 +590,22 @@ const engagementsUi = {
           `No pending governance reference exists for Valuable Action #${id}. Activation requires a pending proposal reference.`,
         activationRejected:
           "Direct activation change was rejected on-chain for this wallet. Use the governance proposal link below."
+      },
+      pending: {
+        title: "Pending Valuable Actions",
+        loading: "Loading pending actions...",
+        empty: "No Valuable Actions are pending activation.",
+        proposer: "Proposer",
+        you: "you",
+        authority: "Community authority",
+        expires: (when: string) => `Expires ${when}`,
+        expired: "Expired: anyone can cancel it",
+        noExpiry: "No expiry",
+        cancel: "Cancel",
+        cancelling: "Cancelling...",
+        cancelledOnChain: (id: number) => `Pending Valuable Action #${id} cancelled on-chain.`,
+        cancelFailed: "Unable to cancel the pending Valuable Action.",
+        proposeActivation: "Create activation proposal"
       }
     }
   }

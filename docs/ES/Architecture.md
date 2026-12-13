@@ -1351,37 +1351,24 @@ contract ValuableActionRegistry {
     mapping(address => mapping(uint256 => bool)) public founderWhitelist;  // fundador → comunidad → verificado
     mapping(uint256 => address[]) public communityFounders;               // comunidad → lista de fundadores
 
+    // SHI-238: cualquier miembro propone (pendiente); gobernanza activa con una sola propuesta.
     function proposeValuableAction(
-        uint256 communityId,
-        ValuableActionParams calldata params,
-        uint256 governanceStake
-    ) external payable returns (uint256 valuableActionId) {
-        require(msg.value >= params.creationStake, "Stake de creación insuficiente");
-        require(governanceToken.balanceOf(msg.sender) >= params.proposalThreshold, "Peso de gobernanza insuficiente");
-
-        // Caso especial: Verificación de fundador para bootstrap de comunidad
-        if (params.founderVerified) {
-            require(founderWhitelist[msg.sender][communityId], "Fundador no está en whitelist");
-            // Los fundadores pueden crear ValuableActions que evitan los delays normales de gobernanza
-            _activateValuableAction(valuableActionId, params);
-        } else {
-            // Ruta normal: requiere aprobación de gobernanza comunitaria
-            uint256 proposalId = _createGovernanceProposal(valuableActionId, params);
-            pendingValuableActions[valuableActionId] = proposalId;
-        }
-
-        emit ValuableActionProposed(valuableActionId, communityId, msg.sender, params.founderVerified);
+        Types.ValuableAction calldata params,
+        bytes32 proposalRef
+    ) external returns (uint256 valuableActionId) {
+        require(membershipToken.balanceOf(msg.sender) > 0, "NotAuthorized");
+        require(pendingCountByProposer[msg.sender] < pendingCap, "Pending cap reached"); // ParamController, 3 por defecto
+        // guarda los parámetros como pendientes con vencimiento (ParamController, 30 días por defecto); emite ValuableActionCreated
     }
 
-    function activateFromGovernance(uint256 valuableActionId, uint256 approvedProposalId) external {
-        require(msg.sender == governor, "Solo la gobernanza puede activar");
-        require(pendingValuableActions[valuableActionId] == approvedProposalId, "Desajuste de propuesta");
+    function activateFromGovernance(uint256 valuableActionId, bytes32 proposalRef) external restricted {
+        require(pendingValuableActions[valuableActionId] == proposalRef, "Desajuste de referencia de propuesta");
+        require(!_expired(valuableActionId), "La acción pendiente venció");
 
-        ValuableAction storage valuableAction = valuableActions[valuableActionId];
-        valuableAction.active = true;
-        valuableAction.activatedAt = uint64(block.timestamp);
+        isActive[valuableActionId] = true;
+        delete pendingValuableActions[valuableActionId];
 
-        emit ValuableActionActivated(valuableActionId, approvedProposalId);
+        emit ValuableActionActivated(valuableActionId, uint256(proposalRef));
     }
 }
 ```

@@ -81,6 +81,10 @@ contract ParamController {
     bytes32 public constant USE_VPT_WEIGHTING = keccak256("USE_VPT_WEIGHTING");
     bytes32 public constant MAX_WEIGHT_PER_VERIFIER = keccak256("MAX_WEIGHT_PER_VERIFIER");
     bytes32 public constant COOLDOWN_AFTER_FRAUD = keccak256("COOLDOWN_AFTER_FRAUD");
+
+    // Valuable action keys (0 or unset falls back to the ValuableActionRegistry defaults: 3 pending, 30 days)
+    bytes32 public constant VALUABLE_ACTION_PENDING_CAP = keccak256("VALUABLE_ACTION_PENDING_CAP");
+    bytes32 public constant VALUABLE_ACTION_PENDING_EXPIRY = keccak256("VALUABLE_ACTION_PENDING_EXPIRY");
     
     /// @notice Events
     event FeeScheduled(uint256 indexed communityId, FeePeriod p);

@@ -42,9 +42,8 @@ interface IVerifierElectionBootstrap {
 interface IValuableActionRegistryInit {
     function proposalRefUsed(bytes32 proposalRef) external view returns (bool);
 
-    function proposeValuableAction(Types.ValuableAction calldata params, bytes32 proposalRef)
+    function proposeValuableActionByAuthority(Types.ValuableAction calldata params, bytes32 proposalRef)
         external
-        payable
         returns (uint256 valuableActionId);
 
     function activateFromGovernance(uint256 valuableActionId, bytes32 proposalRef) external;
@@ -339,14 +338,14 @@ contract BootstrapCoordinator {
 
         IValuableActionRegistryInit registry = IValuableActionRegistryInit(cfg.valuableActionRegistry);
         (uint64 proposeRole, bool proposeGranted) =
-            _borrow(manager, cfg.valuableActionRegistry, IValuableActionRegistryInit.proposeValuableAction.selector);
+            _borrow(manager, cfg.valuableActionRegistry, IValuableActionRegistryInit.proposeValuableActionByAuthority.selector);
         (uint64 activateRole, bool activateGranted) =
             _borrow(manager, cfg.valuableActionRegistry, IValuableActionRegistryInit.activateFromGovernance.selector);
 
         for (uint256 i = 0; i < n; i++) {
             bytes32 ref = bootstrapActionRef(cfg.communityId, i);
             if (registry.proposalRefUsed(ref)) continue;
-            uint256 id = registry.proposeValuableAction(cfg.actions[i], ref);
+            uint256 id = registry.proposeValuableActionByAuthority(cfg.actions[i], ref);
             registry.activateFromGovernance(id, ref);
             activated++;
         }

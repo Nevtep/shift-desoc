@@ -6,6 +6,11 @@ import {Types} from "../libs/Types.sol";
 import {Errors} from "../libs/Errors.sol";
 import {CommunityRegistry} from "./CommunityRegistry.sol";
 import {IValuableActionSBT} from "../core/interfaces/IValuableActionSBT.sol";
+import {IParamController} from "./interfaces/IParamController.sol";
+
+interface IMembershipBalance {
+    function balanceOf(address account) external view returns (uint256);
+}
 
 /// @title ValuableActionRegistry
 /// @notice Registry for configurable valuable actions with verification parameters
@@ -24,6 +29,12 @@ contract ValuableActionRegistry is AccessManaged {
     /// @notice Emitted when a valuable action is deactivated
     event ValuableActionDeactivated(uint256 indexed id, address indexed deactivator);
     
+    /// @notice Emitted when a pending valuable action is cancelled by its proposer or, after expiry, by anyone
+    event ValuableActionPendingCancelled(uint256 indexed id, address indexed caller);
+
+    /// @notice Emitted when governance rejects a pending valuable action
+    event ValuableActionPendingRejected(uint256 indexed id, address indexed caller);
+
     /// @notice Emitted when moderator status is changed
     event ModeratorUpdated(address indexed account, bool isModerator, address indexed updater);
 
@@ -59,6 +70,25 @@ contract ValuableActionRegistry is AccessManaged {
     
     /// @notice Mapping to track pending valuable actions awaiting governance activation (by proposal ref)
     mapping(uint256 => bytes32) public pendingValuableActions; // valuableActionId => proposalRef
+
+    /// @notice Default pending actions allowed per proposer when ParamController has no value
+    uint256 public constant DEFAULT_PENDING_CAP = 3;
+
+    /// @notice Default pending lifetime when ParamController has no value
+    uint256 public constant DEFAULT_PENDING_EXPIRY = 30 days;
+
+    /// @notice ParamController keys (keccak256 of the name, same convention as ParamController constants)
+    bytes32 public constant PENDING_CAP_KEY = keccak256("VALUABLE_ACTION_PENDING_CAP");
+    bytes32 public constant PENDING_EXPIRY_KEY = keccak256("VALUABLE_ACTION_PENDING_EXPIRY");
+
+    /// @notice Member who proposed a pending action (address(0) for authority-proposed actions)
+    mapping(uint256 => address) public pendingProposer;
+
+    /// @notice Pending expiry timestamp (0 means the pending action never expires)
+    mapping(uint256 => uint64) public pendingExpiresAt;
+
+    /// @notice Pending actions currently held per member proposer
+    mapping(address => uint256) public pendingCountByProposer;
 
     /// @notice Track proposal refs already used to prevent reuse
     mapping(bytes32 => bool) public proposalRefUsed;
@@ -166,34 +196,64 @@ contract ValuableActionRegistry is AccessManaged {
         }
     }
 
-    /// @notice Propose a new valuable action (must be executed via governance/Timelock)
+    /// @notice Propose a valuable action as a community member; it stays pending until governance activates it
+    /// @dev Caller needs a positive MembershipToken balance. Spam is bounded by a per-proposer pending cap and a
+    ///      pending expiry, both read from ParamController (defaults apply when unset). No deposit.
     /// @param params Valuable action configuration
-    /// @param proposalRef Arbitrary governance reference that ties creation and activation
+    /// @param proposalRef Opaque single-use tag later passed to `activateFromGovernance`
     /// @return valuableActionId The ID of the created valuable action
     function proposeValuableAction(
         Types.ValuableAction calldata params,
         bytes32 proposalRef
-    ) external payable restricted returns (uint256 valuableActionId) {
-        CommunityRegistry.ModuleAddresses memory modules = communityRegistry.getCommunityModules(communityId);
-        if (modules.timelock == address(0) || modules.governor == address(0)) {
-            revert Errors.InvalidInput("Community not configured");
-        }
-        if (modules.valuableActionRegistry != address(this)) {
-            revert Errors.InvalidInput("Registry mismatch");
+    ) external returns (uint256 valuableActionId) {
+        CommunityRegistry.ModuleAddresses memory modules = _requireConfigured();
+        if (IMembershipBalance(modules.membershipToken).balanceOf(msg.sender) == 0) {
+            revert Errors.NotAuthorized(msg.sender);
         }
 
-        if (proposalRef == bytes32(0)) revert Errors.InvalidInput("Missing proposal ref");
-        if (proposalRefUsed[proposalRef]) revert Errors.InvalidInput("Proposal ref already used");
+        IParamController controller = IParamController(modules.paramController);
+        uint256 cap = controller.getUint256(communityId, PENDING_CAP_KEY);
+        if (cap == 0) cap = DEFAULT_PENDING_CAP;
+        if (pendingCountByProposer[msg.sender] >= cap) revert Errors.InvalidInput("Pending cap reached");
+        uint256 lifetime = controller.getUint256(communityId, PENDING_EXPIRY_KEY);
+        if (lifetime == 0) lifetime = DEFAULT_PENDING_EXPIRY;
 
-        _validateValuableAction(params);
-        
-        valuableActionId = ++lastId;
-        valuableActionsById[valuableActionId] = params;
+        valuableActionId = _propose(params, proposalRef);
+        pendingProposer[valuableActionId] = msg.sender;
+        pendingExpiresAt[valuableActionId] = uint64(block.timestamp + lifetime);
+        pendingCountByProposer[msg.sender]++;
+    }
 
-        pendingValuableActions[valuableActionId] = proposalRef;
-        proposalRefUsed[proposalRef] = true;
-        
-        emit ValuableActionCreated(valuableActionId, params, msg.sender);
+    /// @notice Propose a valuable action through the authority path (admin, bootstrap or governance)
+    /// @dev Restricted. No member check, no proposer cap and no expiry; used when the authority itself proposes.
+    function proposeValuableActionByAuthority(
+        Types.ValuableAction calldata params,
+        bytes32 proposalRef
+    ) external restricted returns (uint256 valuableActionId) {
+        _requireConfigured();
+        valuableActionId = _propose(params, proposalRef);
+    }
+
+    /// @notice Cancel a pending valuable action
+    /// @dev The proposer can cancel at any time; anyone can once the pending action has expired.
+    /// @param valuableActionId ID of the pending valuable action
+    function cancelPendingValuableAction(uint256 valuableActionId) external {
+        if (pendingValuableActions[valuableActionId] == bytes32(0)) revert Errors.InvalidInput("Not pending");
+        uint64 expiresAt = pendingExpiresAt[valuableActionId];
+        bool expired = expiresAt != 0 && block.timestamp >= expiresAt;
+        if (msg.sender != pendingProposer[valuableActionId] && !expired) revert Errors.NotAuthorized(msg.sender);
+
+        _clearPending(valuableActionId);
+        emit ValuableActionPendingCancelled(valuableActionId, msg.sender);
+    }
+
+    /// @notice Reject a pending valuable action (governance or admin)
+    /// @param valuableActionId ID of the pending valuable action
+    function rejectPendingValuableAction(uint256 valuableActionId) external restricted {
+        if (pendingValuableActions[valuableActionId] == bytes32(0)) revert Errors.InvalidInput("Not pending");
+
+        _clearPending(valuableActionId);
+        emit ValuableActionPendingRejected(valuableActionId, msg.sender);
     }
 
     /// @notice Activate valuable action after governance approval
@@ -205,12 +265,12 @@ contract ValuableActionRegistry is AccessManaged {
         if (pendingValuableActions[valuableActionId] != proposalRef) {
             revert Errors.InvalidInput("Proposal ref mismatch");
         }
-        
+        uint64 expiresAt = pendingExpiresAt[valuableActionId];
+        if (expiresAt != 0 && block.timestamp >= expiresAt) revert Errors.InvalidInput("Pending action expired");
+
         isActive[valuableActionId] = true;
-        
-        // Clear pending status
-        delete pendingValuableActions[valuableActionId];
-        
+        _clearPending(valuableActionId);
+
         emit ValuableActionActivated(valuableActionId, uint256(bytes32(proposalRef)));
     }
 
@@ -390,6 +450,41 @@ contract ValuableActionRegistry is AccessManaged {
     function communityByActionId(uint256 valuableActionId) external view returns (uint256) {
         if (!_exists(valuableActionId)) revert Errors.InvalidValuableAction(valuableActionId);
         return communityId;
+    }
+
+    function _requireConfigured() internal view returns (CommunityRegistry.ModuleAddresses memory modules) {
+        modules = communityRegistry.getCommunityModules(communityId);
+        if (modules.timelock == address(0) || modules.governor == address(0)) {
+            revert Errors.InvalidInput("Community not configured");
+        }
+        if (modules.valuableActionRegistry != address(this)) {
+            revert Errors.InvalidInput("Registry mismatch");
+        }
+    }
+
+    function _propose(Types.ValuableAction calldata params, bytes32 proposalRef) internal returns (uint256 id) {
+        if (proposalRef == bytes32(0)) revert Errors.InvalidInput("Missing proposal ref");
+        if (proposalRefUsed[proposalRef]) revert Errors.InvalidInput("Proposal ref already used");
+
+        _validateValuableAction(params);
+
+        id = ++lastId;
+        valuableActionsById[id] = params;
+        pendingValuableActions[id] = proposalRef;
+        proposalRefUsed[proposalRef] = true;
+
+        emit ValuableActionCreated(id, params, msg.sender);
+    }
+
+    /// @dev Remove pending state and free the proposer's slot (the proposal ref stays used)
+    function _clearPending(uint256 id) internal {
+        address proposer = pendingProposer[id];
+        if (proposer != address(0)) {
+            pendingCountByProposer[proposer]--;
+            delete pendingProposer[id];
+        }
+        delete pendingExpiresAt[id];
+        delete pendingValuableActions[id];
     }
 
     /// @dev Validate valuable action configuration

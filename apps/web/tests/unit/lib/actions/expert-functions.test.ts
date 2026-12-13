@@ -19,24 +19,26 @@ describe("expert-functions", () => {
     expect(functions).toEqual([]);
   });
 
-  it("includes valuable action propose and activate signatures", () => {
+  it("allowlists activate, the authority propose path and reject, but not the member-callable propose", () => {
     const signatures = getAllowlistedSignatures("valuableActionRegistry");
     const functions = getAllowlistedFunctionsForTarget(getTargetAbi("valuableActionRegistry"), signatures);
-    const resolved = functions.map((entry) => entry.signature);
+    const names = functions.map((entry) => entry.functionName);
 
-    expect(resolved).toContain("activateFromGovernance(uint256,bytes32)");
-    expect(resolved).toContain(
-      "proposeValuableAction((uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64),bytes32)"
-    );
+    expect(names).toContain("activateFromGovernance");
+    expect(names).toContain("rejectPendingValuableAction");
+    expect(names).toContain("proposeValuableActionByAuthority");
+    expect(names).not.toContain("proposeValuableAction");
   });
 
-  it("hides proposeValuableAction from the proposal composer but keeps it allowlisted", () => {
+  it("hides both propose paths from the proposal composer, keeping activate and reject", () => {
     const signatures = getAllowlistedSignatures("valuableActionRegistry");
     const names = getComposerFunctionsForTarget(getTargetAbi("valuableActionRegistry"), signatures).map(
       (entry) => entry.functionName
     );
     expect(names).not.toContain("proposeValuableAction");
+    expect(names).not.toContain("proposeValuableActionByAuthority");
     expect(names).toContain("activateFromGovernance");
+    expect(names).toContain("rejectPendingValuableAction");
   });
 
   it("does not offer a guided template for proposeValuableAction", () => {

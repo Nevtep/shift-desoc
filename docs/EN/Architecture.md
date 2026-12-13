@@ -375,31 +375,24 @@ contract ValuableActionRegistry {
     mapping(address => mapping(uint256 => bool)) public founderWhitelist;  // founder → community → verified
     mapping(uint256 => address[]) public communityFounders;               // community → founder list
 
+    // SHI-238: any member proposes (pending); governance activates with one proposal.
     function proposeValuableAction(
-        uint256 communityId,
-        ValuableActionParams calldata params
-    ) external returns (uint256 actionId) {
-        require(membershipToken.balanceOf(msg.sender) >= params.proposalThreshold, "Insufficient governance power to propose");
-
-        // Create governance proposal for community approval
-        if (params.requiresGovernanceApproval) {
-            uint256 proposalId = _createGovernanceProposal(actionId, params);
-            pendingActions[actionId] = proposalId;
-        } else {
-            // Activate immediately if no governance approval required
-            _activateValuableAction(actionId, params);
-        }
-
-        emit ValuableActionProposed(valuableActionId, communityId, msg.sender, params.founderVerified);
+        Types.ValuableAction calldata params,
+        bytes32 proposalRef
+    ) external returns (uint256 valuableActionId) {
+        require(membershipToken.balanceOf(msg.sender) > 0, "NotAuthorized");
+        require(pendingCountByProposer[msg.sender] < pendingCap, "Pending cap reached"); // ParamController, default 3
+        // stores params as pending with expiry (ParamController, default 30 days); emits ValuableActionCreated
     }
 
-    function activateFromGovernance(uint256 valuableActionId, uint256 approvedProposalId) external {
-        require(msg.sender == governor, "Only governance can activate");
-        require(pendingValuableActions[valuableActionId] == approvedProposalId, "Proposal mismatch");
+    function activateFromGovernance(uint256 valuableActionId, bytes32 proposalRef) external restricted {
+        require(pendingValuableActions[valuableActionId] == proposalRef, "Proposal ref mismatch");
+        require(!_expired(valuableActionId), "Pending action expired");
 
         isActive[valuableActionId] = true;
+        delete pendingValuableActions[valuableActionId];
 
-        emit ValuableActionActivated(valuableActionId, approvedProposalId);
+        emit ValuableActionActivated(valuableActionId, uint256(proposalRef));
     }
 }
 ```

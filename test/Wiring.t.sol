@@ -292,7 +292,7 @@ contract WiringTest is Test {
         });
 
         vm.startPrank(governance, governance);
-        valuableActionId = valuableActionRegistry.proposeValuableAction(action, PROPOSAL_REF);
+        valuableActionId = valuableActionRegistry.proposeValuableActionByAuthority(action, PROPOSAL_REF);
         valuableActionRegistry.activateFromGovernance(valuableActionId, PROPOSAL_REF);
         communityRegistry.grantCommunityRole(communityId, governance, communityRegistry.MODERATOR_ROLE());
         vm.stopPrank();

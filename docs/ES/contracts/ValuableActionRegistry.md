@@ -55,22 +55,36 @@ El ValuableActionRegistry sigue estos principios clave:
 
 ### Gestión de Acciones Valiosas
 
-#### `proposeValuableAction(uint256 communityId, Types.ValuableAction calldata params, string calldata ipfsDescription)`
+#### `proposeValuableAction(Types.ValuableAction calldata params, bytes32 proposalRef)`
 
-**Propósito**: Crea una nueva Acción Valiosa que define qué trabajo es valioso y cómo se recompensa.
+**Propósito**: Cualquier miembro de la comunidad propone una Acción Valiosa. La llamada solo crea una acción **pendiente**; gobernanza necesita entonces exactamente una propuesta que llame a `activateFromGovernance` para ella. Una Acción Valiosa = una propuesta de gobernanza.
+
+**Quién puede llamarla**: cualquier billetera con saldo positivo de MembershipToken (se verifica en el contrato; sin rol de AccessManager). Ya no es `restricted` ni `payable`.
+
+**Límites anti-spam** (se leen de ParamController por comunidad; si la clave no está definida o es 0 se usan los valores por defecto; sin depósito):
+
+| Clave de ParamController | Por defecto | Significado |
+| --- | --- | --- |
+| `VALUABLE_ACTION_PENDING_CAP` | 3 | Máximo de acciones pendientes por proponente |
+| `VALUABLE_ACTION_PENDING_EXPIRY` | 30 días | Vida de una acción pendiente antes de que ya no pueda activarse |
 
 **Proceso**:
 
-1. Valida todos los parámetros están dentro de rangos aceptables
-2. Asigna ID único a la Acción Valiosa
-3. Determina la ruta de activación (verificación de fundador, aprobación de gobernanza, o activación directa)
-4. Emite evento para indexación y actualizaciones de UI
+1. Verifica que quien llama tenga MembershipToken y no supere el tope de pendientes
+2. Valida todos los parámetros y el `proposalRef` de un solo uso
+3. Asigna el siguiente ID, guarda los parámetros (inmutables hasta la activación; `update` sigue restringido) y registra proponente y vencimiento
+4. Emite `ValuableActionCreated` (evento sin cambios)
 
-**Tres Rutas de Activación**:
+#### `proposeValuableActionByAuthority(Types.ValuableAction calldata params, bytes32 proposalRef)`
 
-- **Verificado por Fundador**: Evita gobernanza para arranque comunitario
-- **Gobernanza Requerida**: Se necesita voto comunitario para activación
-- **Activación Directa**: Acciones Valiosas simples se activan inmediatamente
+Ruta **restringida** para la autoridad de la comunidad (admin en modo administrado, timelock en modo gobernado) y para `BootstrapCoordinator`. Sin verificación de miembro, sin tope y sin vencimiento; se usa para acciones de arranque y cuando la propia autoridad propone.
+
+#### `cancelPendingValuableAction(uint256 id)` / `rejectPendingValuableAction(uint256 id)`
+
+- El proponente puede cancelar su acción pendiente en cualquier momento; cualquiera puede cancelarla una vez vencida (`ValuableActionPendingCancelled`).
+- Gobernanza (restringido) puede rechazar una acción pendiente (`ValuableActionPendingRejected`).
+- Ambas liberan el cupo de pendientes del proponente. El `proposalRef` queda usado.
+- `activateFromGovernance` revierte con `Pending action expired` una vez pasado el vencimiento.
 
 #### `update(uint256 id, Types.ValuableAction calldata params)`
 
@@ -227,7 +241,10 @@ mapping(uint256 => address[]) public communityFounders;
 **Sistema Pendiente** para aprobación de Acciones Valiosas controladas por la comunidad:
 
 ```solidity
-mapping(uint256 => uint256) public pendingValuableActions; // valuableActionId => proposalId
+mapping(uint256 => bytes32) public pendingValuableActions; // valuableActionId => proposalRef
+mapping(uint256 => address) public pendingProposer;       // miembro que la propuso (0 si la propuso la autoridad)
+mapping(uint256 => uint64) public pendingExpiresAt;       // 0 = no vence
+mapping(address => uint256) public pendingCountByProposer; // acotado por VALUABLE_ACTION_PENDING_CAP
 ```
 
 ### Funciones de Consulta
@@ -308,45 +325,33 @@ function getCommunityFounders(uint256 communityId) external view returns (addres
 event ValuableActionCreated(uint256 indexed id, Types.ValuableAction valuableAction, address indexed creator);
 event ValuableActionActivated(uint256 indexed id, uint256 indexed proposalId);
 event ValuableActionDeactivated(uint256 indexed id, address indexed deactivator);
+event ValuableActionPendingCancelled(uint256 indexed id, address indexed caller);
+event ValuableActionPendingRejected(uint256 indexed id, address indexed caller);
 event ModeratorUpdated(address indexed account, bool isModerator, address indexed updater);
 ```
 
 ## 📋 Ejemplos de Uso
 
-### Creando una Acción Valiosa de Arranque
+### Acción Valiosa de arranque (ruta de autoridad)
 
 ```solidity
-// Fundador crea Acción Valiosa inmediata para lanzamiento comunitario
-proposeValuableAction(
-    communityId,
-    ValuableAction({
-        membershipTokenReward: 1000,
-        communityTokenReward: 500,
-        // ... otros parámetros
-        founderVerified: true,  // Evitar gobernanza
-        requiresGovernanceApproval: false
-    }),
-    "ipfs://QmBootstrap..."
-);
-// Resultado: Inmediatamente activa, lista para reclamaciones
+// BootstrapCoordinator toma prestado el rol de proposeValuableActionByAuthority y activateFromGovernance
+proposeValuableActionByAuthority(params, bootstrapRef); // pendiente, sin vencimiento
+activateFromGovernance(id, bootstrapRef);               // activa en la misma transacción
 ```
 
-### Creando una Acción Valiosa Controlada por Gobernanza
+### Propuesta de un miembro y la única activación de gobernanza
 
 ```solidity
-// Miembro comunitario propone nueva categoría de trabajo
-proposeValuableAction(
-    communityId,
-    ValuableAction({
-        membershipTokenReward: 2000,
-        communityTokenReward: 1500,
-        // ... otros parámetros
-        founderVerified: false,
-        requiresGovernanceApproval: true  // Requiere voto comunitario
-    }),
-    "ipfs://QmPropuesta..."
-);
-// Resultado: Pendiente de aprobación de gobernanza, aún no activa
+// Cualquier miembro (saldo de MembershipToken > 0) propone con su propia billetera
+uint256 id = proposeValuableAction(params, proposalRef); // pendiente, vence en 30 días por defecto
+
+// Gobernanza (timelock) la activa con UNA propuesta
+activateFromGovernance(id, proposalRef);
+
+// O el proponente la retira, o gobernanza la rechaza
+cancelPendingValuableAction(id);
+rejectPendingValuableAction(id); // restringido
 ```
 
 **Listo para Producción**: ValuableActionRegistry proporciona la infraestructura democrática para que las comunidades definan sus propios sistemas de valores mientras mantienen seguridad a través de verificación de fundadores para arranque y aprobación de gobernanza para evolución continua.
