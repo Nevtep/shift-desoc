@@ -20,12 +20,9 @@ export function ValuableActionList({ communityId, actions, readinessStatus, onSe
     return (
       <section className="space-y-3" aria-label="valuable-action-list-empty">
         <p className="text-sm text-muted-foreground">{t.empty}</p>
-        <Link
-          className="btn-primary"
-          href={buildValuableActionProposalHref({ communityId, operation: "create" })}
-        >
+        <a className="btn-primary" href="#propose-valuable-action">
           {t.createProposalFull}
-        </Link>
+        </a>
       </section>
     );
   }
@@ -34,12 +31,9 @@ export function ValuableActionList({ communityId, actions, readinessStatus, onSe
     <section className="space-y-3" aria-label="valuable-action-list">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs uppercase tracking-wide text-muted-foreground">{t.readiness}: {readinessStatus}</p>
-        <Link
-          className="btn-primary-sm"
-          href={buildValuableActionProposalHref({ communityId, operation: "create" })}
-        >
+        <a className="btn-primary-sm" href="#propose-valuable-action">
           {t.createProposal}
-        </Link>
+        </a>
       </div>
       <ul className="space-y-2">
         {actions.map((action) => (

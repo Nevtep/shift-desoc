@@ -46,6 +46,17 @@ function extractWriteFailureMessage(error: unknown): string {
   return getEngagementsUiI18n().valuableActions.admin.writeFailed;
 }
 
+function describeProposeFailure(
+  error: unknown,
+  t: ReturnType<typeof getEngagementsUiI18n>["valuableActions"]["admin"]
+): string {
+  const asAny = error as { message?: string; shortMessage?: string; cause?: { message?: string; data?: { errorName?: string } } };
+  const combined = `${asAny?.message ?? ""} ${asAny?.shortMessage ?? ""} ${asAny?.cause?.message ?? ""}`;
+  if (asAny?.cause?.data?.errorName === "NotAuthorized" || /NotAuthorized/.test(combined)) return t.notMember;
+  if (/Pending cap reached/.test(combined)) return t.capReached;
+  return extractWriteFailureMessage(error);
+}
+
 function isAccessManagedUnauthorized(error: unknown): boolean {
   const asAny = error as {
     message?: string;
@@ -91,7 +102,6 @@ export function ValuableActionAdminPanel({
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const [previewPayload, setPreviewPayload] = useState<ValuableActionFormValue | null>(null);
   const [createdActionId, setCreatedActionId] = useState<number | null>(null);
-  const [createGovernanceCta, setCreateGovernanceCta] = useState(false);
   const [editGovernanceCta, setEditGovernanceCta] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -104,12 +114,13 @@ export function ValuableActionAdminPanel({
   const authorityCheckEnabled = boundaryValid && isConnected && communityId > 0;
 
   const adminAuthority = useValuableActionDirectWriteAuthority({
-    operation: isCreateFlow ? "create" : "edit",
+    operation: "edit",
     walletAddress: address,
     registryAddress: modules?.valuableActionRegistry,
     accessManagerAddress: modules?.accessManager,
     publicClient,
-    enabled: authorityCheckEnabled,
+    // Creating needs no AccessManager role: any member proposes with their own wallet (the contract checks membership).
+    enabled: authorityCheckEnabled && !isCreateFlow,
   });
 
   const activationAuthority = useValuableActionDirectWriteAuthority({
@@ -124,7 +135,7 @@ export function ValuableActionAdminPanel({
   const adminMode = useValuableActionAuthorityMode({
     operation: isCreateFlow ? "create" : "edit",
     boundaryValid,
-    hasDirectWrite: adminAuthority.hasDirectWrite,
+    hasDirectWrite: isCreateFlow ? true : adminAuthority.hasDirectWrite,
     hasGovernancePath: true,
     isConnected,
   });
@@ -176,14 +187,7 @@ export function ValuableActionAdminPanel({
 
   async function handleCreateSubmit(basePayload: ValuableActionMutationPayload) {
     try {
-      const result = await mutations.create.mutateAsync({ mode: adminMode.mode, payload: basePayload });
-
-      if (adminMode.mode !== "direct_write") {
-        const draftSaved = persistGovernanceDraft(buildValuableActionCreateDraftKey(communityId), basePayload);
-        setCreateGovernanceCta(true);
-        setStatusMessage(buildGovernanceFallbackMessage(adminAuthority.status, "create", draftSaved));
-        return;
-      }
+      const result = await mutations.create.mutateAsync({ mode: "direct_write", payload: basePayload });
 
       if (!result.contractPayload) {
         throw new Error(t.payloadFailed);
@@ -198,28 +202,16 @@ export function ValuableActionAdminPanel({
         )
       );
 
-      try {
-        const receipt = await submitDirectRegistryWrite({
-          functionName: "proposeValuableAction",
-          args: [result.contractPayload, proposalRef],
-        });
+      const receipt = await submitDirectRegistryWrite({
+        functionName: "proposeValuableAction",
+        args: [result.contractPayload, proposalRef],
+      });
 
-        const decodedActionId = extractCreatedActionIdFromReceipt(receipt);
-        setCreatedActionId(decodedActionId);
-        setStatusMessage(
-          decodedActionId !== null ? t.proposedOnChain : t.proposedNoId
-        );
-      } catch (writeError) {
-        if (isAccessManagedUnauthorized(writeError)) {
-          const draftSaved = persistGovernanceDraft(buildValuableActionCreateDraftKey(communityId), basePayload);
-          setCreateGovernanceCta(true);
-          setStatusMessage(t.directWriteRejected(buildDraftPersistenceSuffix(draftSaved)));
-          return;
-        }
-        throw writeError;
-      }
+      const decodedActionId = extractCreatedActionIdFromReceipt(receipt);
+      setCreatedActionId(decodedActionId);
+      setStatusMessage(decodedActionId !== null ? t.proposedOnChain : t.proposedNoId);
     } catch (error) {
-      setErrorMessage(extractWriteFailureMessage(error));
+      setErrorMessage(describeProposeFailure(error, t));
     }
   }
 
@@ -346,7 +338,7 @@ export function ValuableActionAdminPanel({
   }
 
   return (
-    <section className="card space-y-3 p-4" aria-label="valuable-action-admin-panel">
+    <section id="propose-valuable-action" className="card space-y-3 p-4" aria-label="valuable-action-admin-panel">
       <h3 className="text-lg font-semibold">{isCreateFlow ? t.createTitle : t.adminTitle}</h3>
       {blockedReason ? <p className="text-sm text-red-600">{blockedReason}</p> : null}
       {mutationBlocked ? (
@@ -355,20 +347,21 @@ export function ValuableActionAdminPanel({
       {adminAuthority.isChecking ? (
         <p className="text-xs text-muted-foreground">{t.verifyingAuthority}</p>
       ) : null}
-      {adminMode.mode === "direct_write" ? (
+      {!isCreateFlow && adminMode.mode === "direct_write" ? (
         <p className="text-xs text-emerald-600">
           {t.directVerified}
         </p>
       ) : null}
-      {adminMode.mode === "governance_required" ? (
+      {!isCreateFlow && adminMode.mode === "governance_required" ? (
         <p className="text-xs text-muted-foreground">
           {t.governanceRequired}
         </p>
       ) : null}
       {isCreateFlow ? (
-        <p className="text-xs text-muted-foreground">
-          {t.flow}
-        </p>
+        <>
+          <p className="text-xs text-muted-foreground">{t.memberFlow}</p>
+          <p className="text-xs text-muted-foreground">{t.flow}</p>
+        </>
       ) : null}
 
       <ValuableActionForm
@@ -382,7 +375,6 @@ export function ValuableActionAdminPanel({
           if (adminMode.mode === "blocked") return;
           setPreviewPayload(payload);
           setCreatedActionId(null);
-          setCreateGovernanceCta(false);
           setEditGovernanceCta(false);
           setErrorMessage(null);
           setStatusMessage(null);
@@ -429,14 +421,6 @@ export function ValuableActionAdminPanel({
           })}
         >
           {t.createActivationProposal}
-        </Link>
-      ) : null}
-      {isCreateFlow && createGovernanceCta ? (
-        <Link
-          className="btn-outline"
-          href={buildValuableActionProposalHref({ communityId, operation: "create" })}
-        >
-          {t.openProposalBuilder}
         </Link>
       ) : null}
       {!isCreateFlow && editGovernanceCta && typeof action?.actionId === "number" ? (

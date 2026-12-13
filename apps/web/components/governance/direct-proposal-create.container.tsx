@@ -3,7 +3,7 @@
 import { getDefaultChainId } from "../../lib/chains/registry";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { encodeFunctionData, keccak256, stringToHex, type Address } from "viem";
+import { encodeFunctionData, type Address } from "viem";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import {
@@ -17,10 +17,7 @@ import {
   buildValuableActionContractPayload,
   type ValuableActionMutationPayload,
 } from "../../hooks/useValuableActionAdminMutations";
-import {
-  buildValuableActionCreateDraftKey,
-  buildValuableActionEditDraftKey,
-} from "../../lib/valuable-actions/governance";
+import { buildValuableActionEditDraftKey } from "../../lib/valuable-actions/governance";
 import { getAllowlistedSignatureSet } from "../../lib/actions/allowlist";
 import { readGovernanceDraft } from "../../lib/valuable-actions/draft-persistence";
 import { moduleCallDraftKey, parseCallDraft } from "../../lib/admin/module-call";
@@ -313,65 +310,11 @@ export function DirectProposalCreateContainer({
       return;
     }
 
-    if (typeof window === "undefined") return;
-    const raw = readGovernanceDraft(buildValuableActionCreateDraftKey(communityId));
-    if (!raw) {
-      setStatusMessage("Valuable Action template selected. Complete the action payload in admin before routing here.");
-      valuableActionTemplateApplied.current = true;
-      return;
-    }
-
-    try {
-      const payload = JSON.parse(raw) as ValuableActionMutationPayload;
-      const contractPayload = buildValuableActionContractPayload(payload);
-      const proposalRef = keccak256(
-        stringToHex(`${communityId}:${payload.title ?? "valuable-action"}:${payload.metadataCid ?? ""}`)
-      );
-
-      const calldata = encodeFunctionData({
-        abi: COMMUNITY_MODULE_ABIS.valuableActionRegistry,
-        functionName: "proposeValuableAction",
-        args: [contractPayload, proposalRef],
-      });
-
-      const preparedAction: PreparedAction = {
-        targetId: "valuableActionRegistry",
-        target: targetAddress,
-        value: 0n,
-        calldata,
-        targetLabel: getTargetDefinition("valuableActionRegistry").label,
-        functionSignature:
-          "proposeValuableAction((uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64),bytes32)",
-        argsPreview: [
-          `title: ${payload.title ?? ""}`,
-          `category: ${payload.category ?? "ENGAGEMENT_ONE_SHOT"}`,
-          `policy: ${payload.verifierPolicy ?? "JURY"}`,
-          `jurorsMin: ${contractPayload.jurorsMin}`,
-          `panelSize: ${contractPayload.panelSize}`,
-          `verifyWindow: ${contractPayload.verifyWindow}`,
-          `cooldownPeriod: ${contractPayload.cooldownPeriod}`,
-          `evidenceSpecCID: ${contractPayload.evidenceSpecCID}`,
-        ],
-      };
-
-      setActions((prev) => {
-        if (prev.some((item) => item.functionSignature.startsWith("proposeValuableAction("))) return prev;
-        return [...prev, preparedAction];
-      });
-
-      if (payload.title?.trim()) {
-        setTitle(payload.title.trim());
-      }
-      setSummary(`Create Valuable Action: ${payload.title ?? "Untitled"}`);
-      setDescription(
-        `Template valuable_action preloaded from admin payload.\n\nEvidence CID: ${payload.metadataCid ?? ""}\nRule Summary: ${payload.ruleSummary ?? ""}`
-      );
-      setStatusMessage("Valuable Action proposal action preloaded with complete payload.");
-    } catch {
-      setErrorMessage("Unable to parse Valuable Action payload from session storage.");
-    } finally {
-      valuableActionTemplateApplied.current = true;
-    }
+    // Members propose valuable actions directly (SHI-238); governance only activates a pending action.
+    setStatusMessage(
+      "Members propose Valuable Actions from the Valuable Actions page. Select a pending action there to create its activation proposal."
+    );
+    valuableActionTemplateApplied.current = true;
   }, [chainId, communityId, moduleAddressMap, publicClient, valuableActionTemplate]);
 
   const moduleCallApplied = useRef(false);
