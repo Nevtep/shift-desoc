@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { type Address, keccak256, stringToHex } from "viem";
+import { type Address } from "viem";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import type { ValuableActionDto } from "../../lib/graphql/queries";
@@ -196,15 +196,9 @@ export function ValuableActionAdminPanel({
         throw new Error(t.registryMissing);
       }
 
-      const proposalRef = keccak256(
-        stringToHex(
-          `${communityId}:${(basePayload.title ?? "").trim()}:${(basePayload.metadataCid ?? "").trim()}:${Date.now()}`
-        )
-      );
-
       const receipt = await submitDirectRegistryWrite({
         functionName: "proposeValuableAction",
-        args: [result.contractPayload, proposalRef],
+        args: [result.contractPayload],
       });
 
       const decodedActionId = extractCreatedActionIdFromReceipt(receipt);
