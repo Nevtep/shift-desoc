@@ -661,9 +661,13 @@ contract ValuableActionRegistryTest is Test {
         membership.setBalance(who, 1);
     }
 
-    function _memberPropose(address who, bytes32 ref) internal returns (uint256 id) {
+    function _memberPropose(address who) internal returns (uint256 id) {
         vm.prank(who);
-        id = registry.proposeValuableAction(sampleAction, ref);
+        id = registry.proposeValuableAction(sampleAction);
+    }
+
+    function _derivedRef(uint256 id) internal view returns (bytes32) {
+        return keccak256(abi.encode(block.chainid, address(registry), id));
     }
 
     function testMemberProposesAndActionStaysPending() public {
@@ -671,11 +675,11 @@ contract ValuableActionRegistryTest is Test {
 
         vm.expectEmit(true, false, false, true);
         emit ValuableActionRegistry.ValuableActionCreated(1, sampleAction, member);
-        uint256 id = _memberPropose(member, PROPOSAL_REF_1);
+        uint256 id = _memberPropose(member);
 
         assertEq(id, 1);
         assertFalse(registry.isValuableActionActive(id));
-        assertEq(registry.pendingValuableActions(id), PROPOSAL_REF_1);
+        assertEq(registry.pendingValuableActions(id), _derivedRef(id));
         assertEq(registry.pendingProposer(id), member);
         assertEq(registry.pendingExpiresAt(id), block.timestamp + 30 days);
         assertEq(registry.pendingCountByProposer(member), 1);
@@ -684,7 +688,7 @@ contract ValuableActionRegistryTest is Test {
     function testNonMemberCannotPropose() public {
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, stranger));
-        registry.proposeValuableAction(sampleAction, PROPOSAL_REF_1);
+        registry.proposeValuableAction(sampleAction);
     }
 
     function testProposeRejectsValueSoItIsNonPayable() public {
@@ -692,45 +696,45 @@ contract ValuableActionRegistryTest is Test {
         vm.deal(member, 1 ether);
         vm.prank(member);
         (bool ok,) = address(registry).call{value: 1}(
-            abi.encodeCall(registry.proposeValuableAction, (sampleAction, PROPOSAL_REF_1))
+            abi.encodeCall(registry.proposeValuableAction, (sampleAction))
         );
         assertFalse(ok);
     }
 
     function testPendingCapDefaultsToThreePerProposer() public {
         _asMember(member);
-        _memberPropose(member, PROPOSAL_REF_1);
-        _memberPropose(member, PROPOSAL_REF_2);
-        _memberPropose(member, PROPOSAL_REF_3);
+        _memberPropose(member);
+        _memberPropose(member);
+        _memberPropose(member);
 
         vm.prank(member);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Pending cap reached"));
-        registry.proposeValuableAction(sampleAction, bytes32("proposal-4"));
+        registry.proposeValuableAction(sampleAction);
 
         _asMember(otherMember);
-        _memberPropose(otherMember, bytes32("proposal-5"));
+        _memberPropose(otherMember);
     }
 
     function testPendingCapIsReadFromParamController() public {
         params.setUint256(COMMUNITY_ID, CAP_KEY, 1);
         _asMember(member);
-        _memberPropose(member, PROPOSAL_REF_1);
+        _memberPropose(member);
 
         vm.prank(member);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Pending cap reached"));
-        registry.proposeValuableAction(sampleAction, PROPOSAL_REF_2);
+        registry.proposeValuableAction(sampleAction);
     }
 
     function testPendingExpiryIsReadFromParamController() public {
         params.setUint256(COMMUNITY_ID, EXPIRY_KEY, 2 days);
         _asMember(member);
-        uint256 id = _memberPropose(member, PROPOSAL_REF_1);
+        uint256 id = _memberPropose(member);
         assertEq(registry.pendingExpiresAt(id), block.timestamp + 2 days);
     }
 
     function testProposerCancelsOwnPendingAnytime() public {
         _asMember(member);
-        uint256 id = _memberPropose(member, PROPOSAL_REF_1);
+        uint256 id = _memberPropose(member);
 
         vm.expectEmit(true, true, false, true);
         emit ValuableActionRegistry.ValuableActionPendingCancelled(id, member);
@@ -740,13 +744,13 @@ contract ValuableActionRegistryTest is Test {
         assertEq(registry.pendingValuableActions(id), bytes32(0));
         assertEq(registry.pendingCountByProposer(member), 0);
         assertFalse(registry.isValuableActionActive(id));
-        assertTrue(registry.proposalRefUsed(PROPOSAL_REF_1));
-        _memberPropose(member, PROPOSAL_REF_2);
+        assertTrue(registry.proposalRefUsed(_derivedRef(id)));
+        _memberPropose(member);
     }
 
     function testStrangerCannotCancelBeforeExpiry() public {
         _asMember(member);
-        uint256 id = _memberPropose(member, PROPOSAL_REF_1);
+        uint256 id = _memberPropose(member);
 
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, stranger));
@@ -755,7 +759,7 @@ contract ValuableActionRegistryTest is Test {
 
     function testAnyoneCancelsAfterExpiry() public {
         _asMember(member);
-        uint256 id = _memberPropose(member, PROPOSAL_REF_1);
+        uint256 id = _memberPropose(member);
         vm.warp(block.timestamp + 30 days);
 
         vm.expectEmit(true, true, false, true);
@@ -772,9 +776,9 @@ contract ValuableActionRegistryTest is Test {
         registry.cancelPendingValuableAction(1);
 
         _asMember(member);
-        uint256 id = _memberPropose(member, PROPOSAL_REF_1);
+        uint256 id = _memberPropose(member);
         vm.prank(governance);
-        registry.activateFromGovernance(id, PROPOSAL_REF_1);
+        registry.activateFromGovernance(id, _derivedRef(id));
         vm.prank(member);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Not pending"));
         registry.cancelPendingValuableAction(id);
@@ -782,21 +786,21 @@ contract ValuableActionRegistryTest is Test {
 
     function testActivationRevertsOnceExpired() public {
         _asMember(member);
-        uint256 id = _memberPropose(member, PROPOSAL_REF_1);
+        uint256 id = _memberPropose(member);
         vm.warp(block.timestamp + 30 days);
 
         vm.prank(governance);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Pending action expired"));
-        registry.activateFromGovernance(id, PROPOSAL_REF_1);
+        registry.activateFromGovernance(id, _derivedRef(id));
     }
 
     function testActivationBeforeExpiryFreesProposerSlot() public {
         _asMember(member);
-        uint256 id = _memberPropose(member, PROPOSAL_REF_1);
+        uint256 id = _memberPropose(member);
         vm.warp(block.timestamp + 30 days - 1);
 
         vm.prank(governance);
-        registry.activateFromGovernance(id, PROPOSAL_REF_1);
+        registry.activateFromGovernance(id, _derivedRef(id));
 
         assertTrue(registry.isValuableActionActive(id));
         assertEq(registry.pendingCountByProposer(member), 0);
@@ -806,7 +810,7 @@ contract ValuableActionRegistryTest is Test {
 
     function testGovernanceRejectsPendingBeforeExpiry() public {
         _asMember(member);
-        uint256 id = _memberPropose(member, PROPOSAL_REF_1);
+        uint256 id = _memberPropose(member);
 
         vm.expectEmit(true, true, false, true);
         emit ValuableActionRegistry.ValuableActionPendingRejected(id, governance);
@@ -820,7 +824,7 @@ contract ValuableActionRegistryTest is Test {
 
     function testRejectIsRestricted() public {
         _asMember(member);
-        uint256 id = _memberPropose(member, PROPOSAL_REF_1);
+        uint256 id = _memberPropose(member);
 
         vm.prank(member);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, member));
@@ -853,5 +857,54 @@ contract ValuableActionRegistryTest is Test {
         vm.prank(member);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, member));
         registry.proposeValuableActionByAuthority(sampleAction, PROPOSAL_REF_1);
+    }
+
+    // ---- SHI-241: member proposals derive the ref on-chain ----
+
+    function testMemberRefIsDerivedFromChainRegistryAndId() public {
+        _asMember(member);
+        uint256 id = _memberPropose(member);
+        bytes32 expected = keccak256(abi.encode(block.chainid, address(registry), id));
+        assertEq(registry.pendingValuableActions(id), expected);
+        assertTrue(registry.proposalRefUsed(expected));
+    }
+
+    function testTwoMembersWithIdenticalParamsBothSucceedWithDistinctRefs() public {
+        _asMember(member);
+        _asMember(otherMember);
+        uint256 id1 = _memberPropose(member);
+        uint256 id2 = _memberPropose(otherMember);
+        assertTrue(id1 != id2);
+        assertTrue(registry.pendingValuableActions(id1) != registry.pendingValuableActions(id2));
+    }
+
+    function testMemberCannotBlockAuthorityOrBootstrapRef() public {
+        _asMember(member);
+        _memberPropose(member);
+        // Authority refs are caller-chosen; no member-controlled input can occupy them.
+        vm.prank(governance);
+        uint256 id = registry.proposeValuableActionByAuthority(sampleAction, PROPOSAL_REF_1);
+        assertEq(registry.pendingValuableActions(id), PROPOSAL_REF_1);
+    }
+
+    function testActivationUsesDerivedRefFromPendingGetter() public {
+        _asMember(member);
+        uint256 id = _memberPropose(member);
+        bytes32 ref = registry.pendingValuableActions(id);
+        vm.prank(governance);
+        registry.activateFromGovernance(id, ref);
+        assertTrue(registry.isValuableActionActive(id));
+    }
+
+    function testMemberProposalRevertsIfAuthorityPreRegisteredItsDerivedRef() public {
+        _asMember(member);
+        // The authority takes id 1 with the ref a member proposal would derive for id 2
+        bytes32 future = keccak256(abi.encode(block.chainid, address(registry), uint256(2)));
+        vm.prank(governance);
+        registry.proposeValuableActionByAuthority(sampleAction, future);
+
+        vm.prank(member);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Proposal ref already used"));
+        registry.proposeValuableAction(sampleAction);
     }
 }

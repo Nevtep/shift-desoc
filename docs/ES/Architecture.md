@@ -1353,11 +1353,11 @@ contract ValuableActionRegistry {
 
     // SHI-238: cualquier miembro propone (pendiente); gobernanza activa con una sola propuesta.
     function proposeValuableAction(
-        Types.ValuableAction calldata params,
-        bytes32 proposalRef
+        Types.ValuableAction calldata params
     ) external returns (uint256 valuableActionId) {
         require(membershipToken.balanceOf(msg.sender) > 0, "NotAuthorized");
         require(pendingCountByProposer[msg.sender] < pendingCap, "Pending cap reached"); // ParamController, 3 por defecto
+        // ref = keccak256(abi.encode(block.chainid, address(this), id)), derived on-chain
         // guarda los parámetros como pendientes con vencimiento (ParamController, 30 días por defecto); emite ValuableActionCreated
     }
 

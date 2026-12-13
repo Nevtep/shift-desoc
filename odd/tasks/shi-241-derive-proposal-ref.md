@@ -17,9 +17,9 @@ Risk: item 3 (public function signature of `ValuableActionRegistry` consumed by 
 - `proposeValuableAction` is not in `access-matrix.json` (it is unrestricted since SHI-238), so wiring and allowlists should not change; verify during T1.
 
 ## Tasks
-- [ ] T1 (S1,S2,S3) Foundry tests first (derived ref, identical params by two members, authority ref cannot be blocked, existing SHI-238 tests adapted), then change `ValuableActionRegistry`.
-- [ ] T2 (S4) Manager admin panel call, regenerated ABIs (`pnpm forge:build` copies, `node scripts/copy-web-abis.js`/`copy-ponder-abis.js` reverting unrelated noise, `copy-web-deploy-artifacts`), web and indexer unit tests, `check:events`, `check:compat`.
-- [ ] T3 (S5) Docs EN/ES.
+- [x] T1 (S1,S2,S3) Foundry tests first (derived ref, identical params by two members, authority ref cannot be blocked, existing SHI-238 tests adapted), then change `ValuableActionRegistry`.
+- [x] T2 (S4) Manager admin panel call, regenerated ABIs (`pnpm forge:build` copies, `node scripts/copy-web-abis.js`/`copy-ponder-abis.js` reverting unrelated noise, `copy-web-deploy-artifacts`), web and indexer unit tests, `check:events`, `check:compat`.
+- [x] T3 (S5) Docs EN/ES.
 
 ## Checks
 `pnpm forge:test` (ValuableActionRegistry and Engagements suites, then full), `pnpm cov:gate`, `pnpm --filter @shift/web test:unit`, `pnpm --filter @shift/indexer run test:unit`, `pnpm --filter @shift/indexer run check:events`, `pnpm --filter @shift/indexer run check:compat`, `node scripts/copy-web-deploy-artifacts.js --check`.
@@ -30,3 +30,7 @@ Risk: item 3 (public function signature of `ValuableActionRegistry` consumed by 
 ## Log
 - L1 Original request (2026-12-13): "si abrilos y cambiemos la firma creo que seria mejor derivarla" (answering the offer to open issues for the two low-severity points of the SHI-238 independent verifier, and the explanation of why `proposalRef` exists: it binds a governance activation to one pending action and is single-use). Follow-up: "Sí, especificalo".
 - L2 Decision by the user: derive the ref on-chain and change the signature. Design choice (assumption, flag in review): derive from the action id, member path only; keep `activateFromGovernance` and the authority path unchanged.
+- L3 (2026-12-13) T1 done: tests first (RED = compile failure on the old signature), then `_propose` derives `keccak256(abi.encode(block.chainid, address(this), id))` on the member path (zero ref means derive); `proposeValuableActionByAuthority` still rejects a zero ref. Full `pnpm forge:test`: 652 passed. Commit 1879061.
+- L4 T2 done: admin panel drops the client ref; ABIs regenerated (web, indexer, bundled deploy; only ValuableActionRegistry kept, unrelated noise reverted). Web unit 1136 passed; indexer `check:events` passed. Local-only failures not caused by this change: indexer unit `rpc-get-logs-range-limit` (ponder patch absent in this install), `check:compat` (needs indexer env for `ponder codegen`), `copy-web-deploy-artifacts --check` reports Engagements/PositionManager/CredentialManager/InvestmentCohortManager stale (local hardhat output differs; to confirm against base).
+- L5 T3 done: docs EN/ES updated.
+- L6 Verifier findings fixed: (a) the four bundles importing the registry (Engagements, PositionManager, CredentialManager, InvestmentCohortManager) change with its bytecode, so they were regenerated (`copy-web-deploy-artifacts --check` verifies 29 artifacts); this corrects the L4 note. (b) the derived-ref path now rejects an already-used ref (a restricted caller pre-registering a future derived ref), with a test. Full forge suite: 653 passed.

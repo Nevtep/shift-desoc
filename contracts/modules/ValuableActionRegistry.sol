@@ -199,12 +199,13 @@ contract ValuableActionRegistry is AccessManaged {
     /// @notice Propose a valuable action as a community member; it stays pending until governance activates it
     /// @dev Caller needs a positive MembershipToken balance. Spam is bounded by a per-proposer pending cap and a
     ///      pending expiry, both read from ParamController (defaults apply when unset). No deposit.
+    ///      The proposal ref is derived on-chain as `keccak256(abi.encode(block.chainid, address(this), id))`
+    ///      (read it back with `pendingValuableActions(id)` for `activateFromGovernance`), so no member can
+    ///      pre-empt another proposer or an authority/bootstrap ref.
     /// @param params Valuable action configuration
-    /// @param proposalRef Opaque single-use tag later passed to `activateFromGovernance`
     /// @return valuableActionId The ID of the created valuable action
     function proposeValuableAction(
-        Types.ValuableAction calldata params,
-        bytes32 proposalRef
+        Types.ValuableAction calldata params
     ) external returns (uint256 valuableActionId) {
         CommunityRegistry.ModuleAddresses memory modules = _requireConfigured();
         if (IMembershipBalance(modules.membershipToken).balanceOf(msg.sender) == 0) {
@@ -218,7 +219,7 @@ contract ValuableActionRegistry is AccessManaged {
         uint256 lifetime = controller.getUint256(communityId, PENDING_EXPIRY_KEY);
         if (lifetime == 0) lifetime = DEFAULT_PENDING_EXPIRY;
 
-        valuableActionId = _propose(params, proposalRef);
+        valuableActionId = _propose(params, bytes32(0));
         pendingProposer[valuableActionId] = msg.sender;
         pendingExpiresAt[valuableActionId] = uint64(block.timestamp + lifetime);
         pendingCountByProposer[msg.sender]++;
@@ -231,6 +232,7 @@ contract ValuableActionRegistry is AccessManaged {
         bytes32 proposalRef
     ) external restricted returns (uint256 valuableActionId) {
         _requireConfigured();
+        if (proposalRef == bytes32(0)) revert Errors.InvalidInput("Missing proposal ref");
         valuableActionId = _propose(params, proposalRef);
     }
 
@@ -462,13 +464,16 @@ contract ValuableActionRegistry is AccessManaged {
         }
     }
 
+    /// @dev A zero `proposalRef` means "derive it from the new id" (member path); the authority path passes its own.
     function _propose(Types.ValuableAction calldata params, bytes32 proposalRef) internal returns (uint256 id) {
-        if (proposalRef == bytes32(0)) revert Errors.InvalidInput("Missing proposal ref");
-        if (proposalRefUsed[proposalRef]) revert Errors.InvalidInput("Proposal ref already used");
+        bool derive = proposalRef == bytes32(0);
+        if (!derive && proposalRefUsed[proposalRef]) revert Errors.InvalidInput("Proposal ref already used");
 
         _validateValuableAction(params);
 
         id = ++lastId;
+        if (derive) proposalRef = keccak256(abi.encode(block.chainid, address(this), id));
+        if (derive && proposalRefUsed[proposalRef]) revert Errors.InvalidInput("Proposal ref already used");
         valuableActionsById[id] = params;
         pendingValuableActions[id] = proposalRef;
         proposalRefUsed[proposalRef] = true;
