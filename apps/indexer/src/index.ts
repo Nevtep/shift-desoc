@@ -658,10 +658,14 @@ const asValuableActionProjection = (current: any): ValuableActionProjectionState
     evidenceSpecCid: current.evidenceSpecCid,
     metadataSchemaId: current.metadataSchemaId,
     isActive: Boolean(current.isActive),
+    status: (current.status ?? (current.isActive ? "active" : "pending")) as ValuableActionProjectionState["status"],
+    proposer: current.proposer ?? null,
     createdAtBlock: BigInt(current.createdAtBlock),
     updatedAtBlock: BigInt(current.updatedAtBlock),
     activatedAtBlock: current.activatedAtBlock ? BigInt(current.activatedAtBlock) : null,
     deactivatedAtBlock: current.deactivatedAtBlock ? BigInt(current.deactivatedAtBlock) : null,
+    cancelledAtBlock: current.cancelledAtBlock ? BigInt(current.cancelledAtBlock) : null,
+    rejectedAtBlock: current.rejectedAtBlock ? BigInt(current.rejectedAtBlock) : null,
     lastEventTxHash: String(current.lastEventTxHash),
     lastEventName: String(current.lastEventName),
   };
@@ -692,10 +696,14 @@ async function upsertValuableActionProjection({
       evidenceSpecCid: next.evidenceSpecCid,
       metadataSchemaId: next.metadataSchemaId,
       isActive: next.isActive,
+      status: next.status,
+      proposer: next.proposer,
       createdAtBlock: next.createdAtBlock,
       updatedAtBlock: next.updatedAtBlock,
       activatedAtBlock: next.activatedAtBlock,
       deactivatedAtBlock: next.deactivatedAtBlock,
+      cancelledAtBlock: next.cancelledAtBlock,
+      rejectedAtBlock: next.rejectedAtBlock,
       lastEventTxHash: next.lastEventTxHash,
       lastEventName: next.lastEventName,
       createdAt: now,
@@ -706,9 +714,12 @@ async function upsertValuableActionProjection({
       evidenceSpecCid: next.evidenceSpecCid,
       metadataSchemaId: next.metadataSchemaId,
       isActive: next.isActive,
+      status: next.status,
       updatedAtBlock: next.updatedAtBlock,
       activatedAtBlock: next.activatedAtBlock,
       deactivatedAtBlock: next.deactivatedAtBlock,
+      cancelledAtBlock: next.cancelledAtBlock,
+      rejectedAtBlock: next.rejectedAtBlock,
       lastEventTxHash: next.lastEventTxHash,
       lastEventName: next.lastEventName,
       updatedAt: now,
@@ -1567,6 +1578,7 @@ ponder.on("ValuableActionRegistry:ValuableActionCreated", async ({ event, contex
     titleTemplate: (va?.titleTemplate as string | undefined) ?? null,
     evidenceSpecCid: (va?.evidenceSpecCID as string | undefined) ?? null,
     metadataSchemaId: (va?.metadataSchemaId as string | undefined) ?? null,
+    proposer: event.args.creator ? String(event.args.creator).toLowerCase() : null,
     blockNumber: BigInt(event.block.number),
     txHash: String(event.transaction.hash),
   });
@@ -1617,6 +1629,54 @@ ponder.on("ValuableActionRegistry:ValuableActionActivated", async ({ event, cont
   const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
   const next = reduceValuableActionLifecycle(current, {
     kind: "activated",
+    communityId: resolved.communityId,
+    actionId,
+    blockNumber: BigInt(event.block.number),
+    txHash: String(event.transaction.hash),
+  });
+
+  await upsertValuableActionProjection({
+    context,
+    communityId: resolved.communityId,
+    actionId,
+    next,
+    event,
+  });
+});
+
+ponder.on("ValuableActionRegistry:ValuableActionPendingCancelled", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "ValuableActionRegistry");
+  if (!resolved) return;
+
+  const actionId = Number(event.args.id);
+  const id = buildValuableActionId(resolved.communityId, actionId);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
+  const next = reduceValuableActionLifecycle(current, {
+    kind: "cancelled",
+    communityId: resolved.communityId,
+    actionId,
+    blockNumber: BigInt(event.block.number),
+    txHash: String(event.transaction.hash),
+  });
+
+  await upsertValuableActionProjection({
+    context,
+    communityId: resolved.communityId,
+    actionId,
+    next,
+    event,
+  });
+});
+
+ponder.on("ValuableActionRegistry:ValuableActionPendingRejected", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "ValuableActionRegistry");
+  if (!resolved) return;
+
+  const actionId = Number(event.args.id);
+  const id = buildValuableActionId(resolved.communityId, actionId);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
+  const next = reduceValuableActionLifecycle(current, {
+    kind: "rejected",
     communityId: resolved.communityId,
     actionId,
     blockNumber: BigInt(event.block.number),
