@@ -77,7 +77,7 @@ El ValuableActionRegistry sigue estos principios clave:
 
 #### `proposeValuableActionByAuthority(Types.ValuableAction calldata params, bytes32 proposalRef)`
 
-Ruta **restringida** para la autoridad de la comunidad (admin en modo administrado, timelock en modo gobernado) y para `BootstrapCoordinator`. Sin verificación de miembro, sin tope y sin vencimiento; se usa para acciones de arranque y cuando la propia autoridad propone.
+Ruta **restringida** para la autoridad de la comunidad (admin en modo administrado, timelock en modo gobernado) y para `BootstrapCoordinator`. Sin verificación de miembro, sin tope y sin vencimiento; se usa para acciones de arranque y cuando la propia autoridad propone. Es la única ruta donde quien llama elige un `proposalRef` explícito de un solo uso.
 
 #### `cancelPendingValuableAction(uint256 id)` / `rejectPendingValuableAction(uint256 id)`
 
