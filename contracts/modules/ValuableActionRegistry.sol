@@ -197,7 +197,8 @@ contract ValuableActionRegistry is AccessManaged {
     }
 
     /// @notice Propose a valuable action as a community member; it stays pending until governance activates it
-    /// @dev Caller must hold the member SBT (`CredentialManager.isMember`); the MembershipToken (governance power) is not read. Spam is bounded by a per-proposer pending cap and a
+    /// @dev Caller must hold the member SBT (`CredentialManager.isMember`); the MembershipToken
+    ///      (governance power) is not read. Spam is bounded by a per-proposer pending cap and a
     ///      pending expiry, both read from ParamController (defaults apply when unset). No deposit.
     ///      The proposal ref is derived on-chain as `keccak256(abi.encode(block.chainid, address(this), id))`
     ///      (read it back with `pendingValuableActions(id)` for `activateFromGovernance`), so no member can
