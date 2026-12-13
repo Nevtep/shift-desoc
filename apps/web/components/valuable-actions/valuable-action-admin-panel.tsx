@@ -29,6 +29,7 @@ import {
 import { ValuableActionActivationControls } from "./valuable-action-activation-controls";
 import { ValuableActionForm, type ValuableActionFormValue } from "./valuable-action-form";
 import { ValuableActionSubmitPreview } from "./valuable-action-submit-preview";
+import { describeProposeFailure } from "../../lib/valuable-actions/propose-failure";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 
 function extractWriteFailureMessage(error: unknown): string {
@@ -44,17 +45,6 @@ function extractWriteFailureMessage(error: unknown): string {
   }
 
   return getEngagementsUiI18n().valuableActions.admin.writeFailed;
-}
-
-function describeProposeFailure(
-  error: unknown,
-  t: ReturnType<typeof getEngagementsUiI18n>["valuableActions"]["admin"]
-): string {
-  const asAny = error as { message?: string; shortMessage?: string; cause?: { message?: string; data?: { errorName?: string } } };
-  const combined = `${asAny?.message ?? ""} ${asAny?.shortMessage ?? ""} ${asAny?.cause?.message ?? ""}`;
-  if (asAny?.cause?.data?.errorName === "NotAuthorized" || /NotAuthorized/.test(combined)) return t.notMember;
-  if (/Pending cap reached/.test(combined)) return t.capReached;
-  return extractWriteFailureMessage(error);
 }
 
 function isAccessManagedUnauthorized(error: unknown): boolean {
@@ -205,7 +195,7 @@ export function ValuableActionAdminPanel({
       setCreatedActionId(decodedActionId);
       setStatusMessage(decodedActionId !== null ? t.proposedOnChain : t.proposedNoId);
     } catch (error) {
-      setErrorMessage(describeProposeFailure(error, t));
+      setErrorMessage(describeProposeFailure(error, t, extractWriteFailureMessage));
     }
   }
 

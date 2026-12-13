@@ -18,9 +18,9 @@ Risk: item 2/3 (membership semantics of a public entrypoint, ABI/behavior consum
 - Revoked-credential policy (S4) needs no new contract state: `cancelPendingValuableAction` already accepts the proposer regardless of membership.
 
 ## Tasks
-- [ ] T1 (S1,S2,S3,S4) Foundry tests first (invited member with SBT and zero tokens proposes; token holder without SBT reverts; revoked credential cannot propose but can cancel; authority path unaffected; existing SHI-238 tests adapted), then change `ValuableActionRegistry`. Watch `testEachTransactionStaysUnderBudget`.
-- [ ] T2 (S5) Manager error handling and hints (form and admin panel), i18n EN/ES, regenerated ABIs only if the contract ABI changed, web unit tests.
-- [ ] T3 (S6) Docs EN/ES.
+- [x] T1 (S1,S2,S3,S4) Foundry tests first (invited member with SBT and zero tokens proposes; token holder without SBT reverts; revoked credential cannot propose but can cancel; authority path unaffected; existing SHI-238 tests adapted), then change `ValuableActionRegistry`. Watch `testEachTransactionStaysUnderBudget`.
+- [x] T2 (S5) Manager error handling and hints (form and admin panel), i18n EN/ES, regenerated ABIs only if the contract ABI changed, web unit tests.
+- [x] T3 (S6) Docs EN/ES.
 
 ## Checks
 `pnpm forge:test` (ValuableActionRegistry and Engagements suites, then full), `pnpm cov:gate`, `pnpm --filter @shift/web test:unit`, `pnpm --filter @shift/indexer run check:events`, `pnpm --filter @shift/indexer run check:compat`, `node scripts/copy-web-deploy-artifacts.js --check`.
@@ -31,3 +31,4 @@ Risk: item 2/3 (membership semantics of a public entrypoint, ABI/behavior consum
 ## Log
 - L1 Original request (2026-12-13): "habiamos hablado de un token SBT de membresia, invitaciones y solicitudes como forma de unirse a una comunidad, quizá esa seria la verificacion correcta en vez del MembershipToken que es el de gobernanza como entendes que conviven estos dos? para la admin managed decis que el admin tendria que tener membership tokens sino no podria llamar al propose, analicemos esto y creemos el issue". Follow-up: "Sí, especificalo".
 - L2 Analysis result: join and governance power are separate concepts (member SBT vs MembershipToken); the SHI-238 gate used the wrong one. The admin-managed claim only holds under the token gate; with the SBT gate the deployer (member since SHI-236) can propose.
+- L3 Implementation (2026-12-13): T1 RED observed (21 failing with the token gate and a credential mock), then `ValuableActionRegistry.proposeValuableAction` now checks `IMemberCredential(modules.credentialManager).isMember(msg.sender)`; `IMembershipBalance` removed. Tests: invited member with zero tokens proposes, token holder without SBT reverts, revoked member cannot propose but cancels own pending and pending expires for anyone, authority path unchanged. T2: the panel already handled `NotAuthorized`; extracted `describeProposeFailure` to `apps/web/lib/valuable-actions/propose-failure.ts` with unit tests, EN/ES `notMember` now says credential (SBT) is required, tokens are not enough. ABI unchanged; bundles regenerated for ValuableActionRegistry and dependents (CredentialManager, Engagements, InvestmentCohortManager, PositionManager), `copy-web-deploy-artifacts --check` passes. T3: EN/ES ValuableActionRegistry.md and Architecture.md updated. Review mode: not run per user decision.

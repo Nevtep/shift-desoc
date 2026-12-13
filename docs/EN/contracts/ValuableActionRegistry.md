@@ -54,7 +54,7 @@ The ValuableActionRegistry follows these key principles:
 
 **Purpose**: Any community member proposes a Valuable Action. The call only creates a **pending** action; governance then needs exactly one proposal that calls `activateFromGovernance` for it. One Valuable Action = one governance proposal.
 
-**Who can call it**: any wallet with a positive MembershipToken balance (checked in the contract; no AccessManager role). It is no longer `restricted` and no longer `payable`.
+**Who can call it**: any wallet holding the community member credential (SBT): `CredentialManager.isMember(msg.sender)`, with the CredentialManager read from the community's module addresses (checked in the contract; no AccessManager role). Membership is the SBT only: join = member SBT (bootstrap, invitations, join requests), governance power = MembershipToken. A MembershipToken balance neither grants nor is required for proposing, so an invited member with zero tokens can propose. A caller without the credential reverts with `NotAuthorized(msg.sender)`. If the credential is later revoked, the member cannot propose again, but their pending actions stay cancelable by them (and by anyone after expiry, or by governance rejection). It is no longer `restricted` and no longer `payable`.
 
 **Spam bounds** (read from ParamController per community, defaults apply when the key is unset or 0; no deposit):
 
@@ -65,7 +65,7 @@ The ValuableActionRegistry follows these key principles:
 
 **Process**:
 
-1. Checks the caller holds MembershipToken and is under the pending cap
+1. Checks the caller holds the member SBT and is under the pending cap
 2. Validates all parameters
 3. Assigns the next ID, derives the proposal ref as `keccak256(abi.encode(block.chainid, address(this), id))` (stored in `pendingValuableActions(id)` and marked used; the caller supplies no ref, so no member can pre-empt another proposer or an authority/bootstrap ref), stores the params (immutable until activation; `update` stays restricted) and records proposer and expiry
 4. Emits `ValuableActionCreated` (unchanged event)
@@ -340,7 +340,7 @@ activateFromGovernance(id, bootstrapRef);               // active in the same tr
 ### Member proposal and the single governance activation
 
 ```solidity
-// Any member (MembershipToken balance > 0) proposes with their own wallet
+// Any member (holds the member SBT) proposes with their own wallet
 uint256 id = proposeValuableAction(params); // pending, expires in 30 days by default
 bytes32 proposalRef = pendingValuableActions(id); // derived on-chain
 

@@ -51,6 +51,14 @@ contract CommunityRegistryMock {
     }
 }
 
+contract CredentialMock {
+    mapping(address => bool) public isMember;
+
+    function setMember(address who, bool value) external {
+        isMember[who] = value;
+    }
+}
+
 contract MembershipMock {
     mapping(address => uint256) public balanceOf;
 
@@ -77,6 +85,7 @@ contract ValuableActionRegistryTest is Test {
     ValuableActionSBT sbt;
     AccessManager accessManager;
     MembershipMock membership;
+    CredentialMock credentials;
     ParamsMock params;
     
     address governance = makeAddr("governance");
@@ -98,6 +107,7 @@ contract ValuableActionRegistryTest is Test {
     function setUp() public {
         communityRegistry = new CommunityRegistryMock();
         membership = new MembershipMock();
+        credentials = new CredentialMock();
         params = new ParamsMock();
         accessManager = new AccessManager(governance);
         registry = new ValuableActionRegistry(
@@ -125,7 +135,7 @@ contract ValuableActionRegistryTest is Test {
                 verifierManager: address(0),
                 valuableActionSBT: address(0),
                 positionManager: address(0),
-                credentialManager: address(0),
+                credentialManager: address(credentials),
                 cohortRegistry: address(0),
                 investmentCohortManager: address(0),
                 revenueRouter: address(0),
@@ -658,7 +668,7 @@ contract ValuableActionRegistryTest is Test {
     address stranger = makeAddr("stranger");
 
     function _asMember(address who) internal {
-        membership.setBalance(who, 1);
+        credentials.setMember(who, true);
     }
 
     function _memberPropose(address who) internal returns (uint256 id) {
@@ -689,6 +699,46 @@ contract ValuableActionRegistryTest is Test {
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, stranger));
         registry.proposeValuableAction(sampleAction);
+    }
+
+    function testInvitedMemberWithZeroTokensProposes() public {
+        _asMember(member);
+        assertEq(membership.balanceOf(member), 0);
+        uint256 id = _memberPropose(member);
+        assertEq(registry.pendingProposer(id), member);
+    }
+
+    function testTokenHolderWithoutMemberCredentialCannotPropose() public {
+        membership.setBalance(stranger, 1_000e18);
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, stranger));
+        registry.proposeValuableAction(sampleAction);
+    }
+
+    function testRevokedMemberCannotProposeButCanCancelOwnPending() public {
+        _asMember(member);
+        uint256 id = _memberPropose(member);
+
+        credentials.setMember(member, false);
+
+        vm.prank(member);
+        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, member));
+        registry.proposeValuableAction(sampleAction);
+
+        vm.prank(member);
+        registry.cancelPendingValuableAction(id);
+        assertEq(registry.pendingCountByProposer(member), 0);
+        assertEq(registry.pendingProposer(id), address(0));
+    }
+
+    function testRevokedMemberPendingStillExpiresForAnyone() public {
+        _asMember(member);
+        uint256 id = _memberPropose(member);
+        credentials.setMember(member, false);
+        vm.warp(block.timestamp + 30 days);
+        vm.prank(stranger);
+        registry.cancelPendingValuableAction(id);
+        assertEq(registry.pendingCountByProposer(member), 0);
     }
 
     function testProposeRejectsValueSoItIsNonPayable() public {

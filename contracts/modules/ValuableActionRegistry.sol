@@ -8,8 +8,8 @@ import {CommunityRegistry} from "./CommunityRegistry.sol";
 import {IValuableActionSBT} from "../core/interfaces/IValuableActionSBT.sol";
 import {IParamController} from "./interfaces/IParamController.sol";
 
-interface IMembershipBalance {
-    function balanceOf(address account) external view returns (uint256);
+interface IMemberCredential {
+    function isMember(address account) external view returns (bool);
 }
 
 /// @title ValuableActionRegistry
@@ -197,7 +197,8 @@ contract ValuableActionRegistry is AccessManaged {
     }
 
     /// @notice Propose a valuable action as a community member; it stays pending until governance activates it
-    /// @dev Caller needs a positive MembershipToken balance. Spam is bounded by a per-proposer pending cap and a
+    /// @dev Caller must hold the member SBT (`CredentialManager.isMember`); the MembershipToken
+    ///      (governance power) is not read. Spam is bounded by a per-proposer pending cap and a
     ///      pending expiry, both read from ParamController (defaults apply when unset). No deposit.
     ///      The proposal ref is derived on-chain as `keccak256(abi.encode(block.chainid, address(this), id))`
     ///      (read it back with `pendingValuableActions(id)` for `activateFromGovernance`), so no member can
@@ -208,7 +209,7 @@ contract ValuableActionRegistry is AccessManaged {
         Types.ValuableAction calldata params
     ) external returns (uint256 valuableActionId) {
         CommunityRegistry.ModuleAddresses memory modules = _requireConfigured();
-        if (IMembershipBalance(modules.membershipToken).balanceOf(msg.sender) == 0) {
+        if (!IMemberCredential(modules.credentialManager).isMember(msg.sender)) {
             revert Errors.NotAuthorized(msg.sender);
         }
 
