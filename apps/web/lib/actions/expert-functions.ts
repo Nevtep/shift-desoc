@@ -49,3 +49,19 @@ export function getAllowlistedFunctionsForTarget(
       }];
     });
 }
+
+/**
+ * Functions that have a dedicated flow and must not be composed by hand in the
+ * governance proposal composer. They stay allowlisted on the timelock; only the
+ * composer's function picker hides them.
+ */
+const COMPOSER_HIDDEN_FUNCTIONS: ReadonlySet<string> = new Set(["proposeValuableAction"]);
+
+export function getComposerFunctionsForTarget(
+  abi: Abi,
+  allowlistedSignatures: readonly string[]
+): AllowlistedFunctionDefinition[] {
+  return getAllowlistedFunctionsForTarget(abi, allowlistedSignatures).filter(
+    (entry) => !COMPOSER_HIDDEN_FUNCTIONS.has(entry.functionName)
+  );
+}
