@@ -379,7 +379,7 @@ contract ValuableActionRegistry {
     function proposeValuableAction(
         Types.ValuableAction calldata params
     ) external returns (uint256 valuableActionId) {
-        require(membershipToken.balanceOf(msg.sender) > 0, "NotAuthorized");
+        require(credentialManager.isMember(msg.sender), "NotAuthorized"); // member SBT; MembershipToken = governance power only
         require(pendingCountByProposer[msg.sender] < pendingCap, "Pending cap reached"); // ParamController, default 3
         // ref = keccak256(abi.encode(block.chainid, address(this), id)), derived on-chain
         // stores params as pending with expiry (ParamController, default 30 days); emits ValuableActionCreated

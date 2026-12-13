@@ -59,7 +59,7 @@ El ValuableActionRegistry sigue estos principios clave:
 
 **Propósito**: Cualquier miembro de la comunidad propone una Acción Valiosa. La llamada solo crea una acción **pendiente**; gobernanza necesita entonces exactamente una propuesta que llame a `activateFromGovernance` para ella. Una Acción Valiosa = una propuesta de gobernanza.
 
-**Quién puede llamarla**: cualquier billetera con saldo positivo de MembershipToken (se verifica en el contrato; sin rol de AccessManager). Ya no es `restricted` ni `payable`.
+**Quién puede llamarla**: cualquier billetera que tenga la credencial de miembro (SBT): `CredentialManager.isMember(msg.sender)`, con el CredentialManager leído de las direcciones de módulos de la comunidad (se verifica en el contrato; sin rol de AccessManager). La membresía es solo el SBT: unirse = SBT de miembro (bootstrap, invitaciones, solicitudes), poder de gobernanza = MembershipToken. El saldo de MembershipToken ni habilita ni se exige para proponer, así que un miembro invitado con cero tokens puede proponer. Quien no tenga la credencial revierte con `NotAuthorized(msg.sender)`. Si la credencial se revoca después, el miembro no puede volver a proponer, pero sus acciones pendientes siguen pudiendo cancelarse (por él, por cualquiera tras el vencimiento, o por rechazo de gobernanza). Ya no es `restricted` ni `payable`.
 
 **Límites anti-spam** (se leen de ParamController por comunidad; si la clave no está definida o es 0 se usan los valores por defecto; sin depósito):
 
@@ -70,7 +70,7 @@ El ValuableActionRegistry sigue estos principios clave:
 
 **Proceso**:
 
-1. Verifica que quien llama tenga MembershipToken y no supere el tope de pendientes
+1. Verifica que quien llama tenga el SBT de miembro y no supere el tope de pendientes
 2. Valida todos los parámetros
 3. Asigna el siguiente ID, deriva el ref de propuesta como `keccak256(abi.encode(block.chainid, address(this), id))` (se guarda en `pendingValuableActions(id)` y se marca usado; quien llama no aporta ref, así que ningún miembro puede adelantarse a otro proponente ni a un ref de autoridad/bootstrap), guarda los parámetros (inmutables hasta la activación; `update` sigue restringido) y registra proponente y vencimiento
 4. Emite `ValuableActionCreated` (evento sin cambios)
@@ -343,7 +343,7 @@ activateFromGovernance(id, bootstrapRef);               // activa en la misma tr
 ### Propuesta de un miembro y la única activación de gobernanza
 
 ```solidity
-// Cualquier miembro (saldo de MembershipToken > 0) propone con su propia billetera
+// Cualquier miembro (tiene el SBT de miembro) propone con su propia billetera
 uint256 id = proposeValuableAction(params); // pendiente, vence en 30 días por defecto
 bytes32 proposalRef = pendingValuableActions(id); // derivado on-chain
 
