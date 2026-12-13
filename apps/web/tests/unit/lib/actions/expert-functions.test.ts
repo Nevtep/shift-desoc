@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { getAllowlistedSignatures } from "../../../../lib/actions/allowlist";
-import { getAllowlistedFunctionsForTarget } from "../../../../lib/actions/expert-functions";
+import { getAllowlistedFunctionsForTarget, getComposerFunctionsForTarget } from "../../../../lib/actions/expert-functions";
+import { listGuidedTemplates } from "../../../../lib/actions/guided-templates";
 import { getTargetAbi } from "../../../../lib/actions/registry";
 
 describe("expert-functions", () => {
@@ -28,4 +29,18 @@ describe("expert-functions", () => {
       "proposeValuableAction((uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64),bytes32)"
     );
   });
+
+  it("hides proposeValuableAction from the proposal composer but keeps it allowlisted", () => {
+    const signatures = getAllowlistedSignatures("valuableActionRegistry");
+    const names = getComposerFunctionsForTarget(getTargetAbi("valuableActionRegistry"), signatures).map(
+      (entry) => entry.functionName
+    );
+    expect(names).not.toContain("proposeValuableAction");
+    expect(names).toContain("activateFromGovernance");
+  });
+
+  it("does not offer a guided template for proposeValuableAction", () => {
+    expect(listGuidedTemplates().map((template) => template.id)).not.toContain("var.proposeValuableAction");
+  });
 });
+

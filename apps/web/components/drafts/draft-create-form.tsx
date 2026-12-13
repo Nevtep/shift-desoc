@@ -24,7 +24,7 @@ import {
 } from "../../lib/actions/allowlist";
 import { computeActionsHash } from "../../lib/actions/bundle-hash";
 import {
-  getAllowlistedFunctionsForTarget,
+  getComposerFunctionsForTarget,
   type AllowlistedFunctionDefinition
 } from "../../lib/actions/expert-functions";
 import {
@@ -588,7 +588,7 @@ export function ExpertActionBuilder({
 
   const functionOptions = useMemo(() => {
     if (!form.targetId) return [] as AllowlistedFunctionDefinition[];
-    return getAllowlistedFunctionsForTarget(getTargetAbi(form.targetId), getAllowlistedSignatures(form.targetId));
+    return getComposerFunctionsForTarget(getTargetAbi(form.targetId), getAllowlistedSignatures(form.targetId));
   }, [form.targetId]);
 
   const selectedFunction = functionOptions.find((fn) => fn.signature === form.signature);
