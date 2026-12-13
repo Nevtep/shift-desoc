@@ -20,6 +20,16 @@ const signaturesOf = (contract: string) =>
       .map((i) => [`${i.name}(${(i.inputs ?? []).map(typeOf).join(",")})`, i.name as string])
   );
 
+// SHI-238: members call proposeValuableAction directly (no longer restricted); the authority path and the
+// governance reject are the new restricted functions. The "before" snapshots predate this change.
+const VA_PARAMS = "(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64)";
+const SHI_238_REMOVED = `valuableActionRegistry|proposeValuableAction(${VA_PARAMS},bytes32)|ADMIN`;
+const SHI_238_ADDED = [
+  `valuableActionRegistry|proposeValuableActionByAuthority(${VA_PARAMS},bytes32)|ADMIN`,
+  "valuableActionRegistry|rejectPendingValuableAction(uint256)|ADMIN"
+];
+const withShi238 = (rows: string[]) => new Set([...rows.filter((r) => r !== SHI_238_REMOVED), ...SHI_238_ADDED]);
+
 const rowKey = (r: { targetKey: string; signature: string; role: string }) => `${r.targetKey}|${r.signature}|${r.role}`;
 const matrixSet = () => new Set(accessMatrixRows().map(rowKey));
 
@@ -31,12 +41,12 @@ const HARDHAT_ONLY_ADDED = [
 
 describe("access matrix registry", () => {
   it("keeps the wizard executor's effective matrix and only adds the Hardhat-only selectors", () => {
-    const expected = new Set([...snapshot.executor, ...HARDHAT_ONLY_ADDED]);
+    const expected = withShi238([...snapshot.executor, ...HARDHAT_ONLY_ADDED]);
     expect(matrixSet()).toEqual(expected);
   });
 
   it("equals the Hardhat deploy script's effective matrix", () => {
-    expect(matrixSet()).toEqual(new Set(snapshot.hardhat));
+    expect(matrixSet()).toEqual(withShi238(snapshot.hardhat));
   });
 
   it("is a superset of the verification script and access inspection sets, except their stale signatures", () => {
@@ -44,6 +54,12 @@ describe("access matrix registry", () => {
     for (const r of [...snapshot.verifyScript, ...snapshot.accessInspection].filter((x) => !stale(x))) {
       expect(matrixSet().has(r)).toBe(true);
     }
+  });
+
+  it("no longer restricts proposeValuableAction (members propose) and restricts the authority and reject paths", () => {
+    const rows = matrixSet();
+    expect([...rows].some((r) => r.startsWith("valuableActionRegistry|proposeValuableAction("))).toBe(false);
+    for (const row of SHI_238_ADDED) expect(rows.has(row)).toBe(true);
   });
 
   it("has no duplicate (target, signature) and no ambiguous role", () => {

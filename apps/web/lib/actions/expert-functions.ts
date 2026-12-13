@@ -55,7 +55,7 @@ export function getAllowlistedFunctionsForTarget(
  * governance proposal composer. They stay allowlisted on the timelock; only the
  * composer's function picker hides them.
  */
-const COMPOSER_HIDDEN_FUNCTIONS: ReadonlySet<string> = new Set(["proposeValuableAction"]);
+const COMPOSER_HIDDEN_FUNCTIONS: ReadonlySet<string> = new Set(["proposeValuableAction", "proposeValuableActionByAuthority"]);
 
 export function getComposerFunctionsForTarget(
   abi: Abi,
