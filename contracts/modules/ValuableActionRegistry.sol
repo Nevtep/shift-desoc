@@ -473,6 +473,7 @@ contract ValuableActionRegistry is AccessManaged {
 
         id = ++lastId;
         if (derive) proposalRef = keccak256(abi.encode(block.chainid, address(this), id));
+        if (derive && proposalRefUsed[proposalRef]) revert Errors.InvalidInput("Proposal ref already used");
         valuableActionsById[id] = params;
         pendingValuableActions[id] = proposalRef;
         proposalRefUsed[proposalRef] = true;

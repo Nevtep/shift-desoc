@@ -895,4 +895,16 @@ contract ValuableActionRegistryTest is Test {
         registry.activateFromGovernance(id, ref);
         assertTrue(registry.isValuableActionActive(id));
     }
+
+    function testMemberProposalRevertsIfAuthorityPreRegisteredItsDerivedRef() public {
+        _asMember(member);
+        // The authority takes id 1 with the ref a member proposal would derive for id 2
+        bytes32 future = keccak256(abi.encode(block.chainid, address(registry), uint256(2)));
+        vm.prank(governance);
+        registry.proposeValuableActionByAuthority(sampleAction, future);
+
+        vm.prank(member);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Proposal ref already used"));
+        registry.proposeValuableAction(sampleAction);
+    }
 }
