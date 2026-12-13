@@ -50,7 +50,7 @@ The ValuableActionRegistry follows these key principles:
 
 ### Valuable Action Management
 
-#### `proposeValuableAction(Types.ValuableAction calldata params, bytes32 proposalRef)`
+#### `proposeValuableAction(Types.ValuableAction calldata params)`
 
 **Purpose**: Any community member proposes a Valuable Action. The call only creates a **pending** action; governance then needs exactly one proposal that calls `activateFromGovernance` for it. One Valuable Action = one governance proposal.
 
@@ -66,13 +66,15 @@ The ValuableActionRegistry follows these key principles:
 **Process**:
 
 1. Checks the caller holds MembershipToken and is under the pending cap
-2. Validates all parameters and the single-use `proposalRef`
-3. Assigns the next ID, stores the params (immutable until activation; `update` stays restricted) and records proposer and expiry
+2. Validates all parameters
+3. Assigns the next ID, derives the proposal ref as `keccak256(abi.encode(block.chainid, address(this), id))` (stored in `pendingValuableActions(id)` and marked used; the caller supplies no ref, so no member can pre-empt another proposer or an authority/bootstrap ref), stores the params (immutable until activation; `update` stays restricted) and records proposer and expiry
 4. Emits `ValuableActionCreated` (unchanged event)
 
 #### `proposeValuableActionByAuthority(Types.ValuableAction calldata params, bytes32 proposalRef)`
 
-**Restricted** path for the community authority (admin in admin-managed mode, timelock in governance-managed mode) and for `BootstrapCoordinator`. No member check, no cap and no expiry; used for bootstrap actions and when the authority itself proposes.
+Read the derived ref back with `pendingValuableActions(id)` and pass it to `activateFromGovernance`.
+
+**Restricted** path for the community authority (admin in admin-managed mode, timelock in governance-managed mode) and for `BootstrapCoordinator`. No member check, no cap and no expiry; used for bootstrap actions and when the authority itself proposes. This is the only path where the caller chooses an explicit, single-use `proposalRef`.
 
 #### `cancelPendingValuableAction(uint256 id)` / `rejectPendingValuableAction(uint256 id)`
 
@@ -339,7 +341,8 @@ activateFromGovernance(id, bootstrapRef);               // active in the same tr
 
 ```solidity
 // Any member (MembershipToken balance > 0) proposes with their own wallet
-uint256 id = proposeValuableAction(params, proposalRef); // pending, expires in 30 days by default
+uint256 id = proposeValuableAction(params); // pending, expires in 30 days by default
+bytes32 proposalRef = pendingValuableActions(id); // derived on-chain
 
 // Governance (timelock) activates it with ONE proposal
 activateFromGovernance(id, proposalRef);

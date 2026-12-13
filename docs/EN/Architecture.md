@@ -377,11 +377,11 @@ contract ValuableActionRegistry {
 
     // SHI-238: any member proposes (pending); governance activates with one proposal.
     function proposeValuableAction(
-        Types.ValuableAction calldata params,
-        bytes32 proposalRef
+        Types.ValuableAction calldata params
     ) external returns (uint256 valuableActionId) {
         require(membershipToken.balanceOf(msg.sender) > 0, "NotAuthorized");
         require(pendingCountByProposer[msg.sender] < pendingCap, "Pending cap reached"); // ParamController, default 3
+        // ref = keccak256(abi.encode(block.chainid, address(this), id)), derived on-chain
         // stores params as pending with expiry (ParamController, default 30 days); emits ValuableActionCreated
     }
 

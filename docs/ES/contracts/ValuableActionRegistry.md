@@ -55,7 +55,7 @@ El ValuableActionRegistry sigue estos principios clave:
 
 ### Gestión de Acciones Valiosas
 
-#### `proposeValuableAction(Types.ValuableAction calldata params, bytes32 proposalRef)`
+#### `proposeValuableAction(Types.ValuableAction calldata params)`
 
 **Propósito**: Cualquier miembro de la comunidad propone una Acción Valiosa. La llamada solo crea una acción **pendiente**; gobernanza necesita entonces exactamente una propuesta que llame a `activateFromGovernance` para ella. Una Acción Valiosa = una propuesta de gobernanza.
 
@@ -71,8 +71,8 @@ El ValuableActionRegistry sigue estos principios clave:
 **Proceso**:
 
 1. Verifica que quien llama tenga MembershipToken y no supere el tope de pendientes
-2. Valida todos los parámetros y el `proposalRef` de un solo uso
-3. Asigna el siguiente ID, guarda los parámetros (inmutables hasta la activación; `update` sigue restringido) y registra proponente y vencimiento
+2. Valida todos los parámetros
+3. Asigna el siguiente ID, deriva el ref de propuesta como `keccak256(abi.encode(block.chainid, address(this), id))` (se guarda en `pendingValuableActions(id)` y se marca usado; quien llama no aporta ref, así que ningún miembro puede adelantarse a otro proponente ni a un ref de autoridad/bootstrap), guarda los parámetros (inmutables hasta la activación; `update` sigue restringido) y registra proponente y vencimiento
 4. Emite `ValuableActionCreated` (evento sin cambios)
 
 #### `proposeValuableActionByAuthority(Types.ValuableAction calldata params, bytes32 proposalRef)`
@@ -344,7 +344,8 @@ activateFromGovernance(id, bootstrapRef);               // activa en la misma tr
 
 ```solidity
 // Cualquier miembro (saldo de MembershipToken > 0) propone con su propia billetera
-uint256 id = proposeValuableAction(params, proposalRef); // pendiente, vence en 30 días por defecto
+uint256 id = proposeValuableAction(params); // pendiente, vence en 30 días por defecto
+bytes32 proposalRef = pendingValuableActions(id); // derivado on-chain
 
 // Gobernanza (timelock) la activa con UNA propuesta
 activateFromGovernance(id, proposalRef);
