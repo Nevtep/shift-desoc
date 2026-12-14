@@ -52,6 +52,7 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
     event TreasuryAllocated(uint256 indexed communityId, address indexed token, uint256 amount);
     event PositionsAllocated(uint256 indexed communityId, address indexed token, uint256 amount, uint256 indexAfter);
     event CohortsAllocated(uint256 indexed communityId, address indexed token, uint256 amount);
+    event TreasuryWithdrawn(uint256 indexed communityId, address indexed token, uint256 amount, address indexed to);
     event SpilloverAllocated(uint256 indexed communityId, address indexed token, uint256 amount, uint8 target);
 
     event CommunityTreasuryUpdated(uint256 indexed communityId, address oldTreasury, address newTreasury);
@@ -339,7 +340,7 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
 
         _treasuryAccrual[token] -= amount;
         IERC20(token).safeTransfer(to, amount);
-        emit TreasuryAllocated(communityId, token, amount);
+        emit TreasuryWithdrawn(communityId, token, amount, to);
     }
 
     /*//////////////////////////////////////////////////////////////
