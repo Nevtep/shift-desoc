@@ -21,10 +21,9 @@ export function needsApproval(allowance: bigint, amount: bigint): boolean {
   return allowance < amount;
 }
 
-export type RedeemBlockReason = "not-backed" | "paused" | "insufficient-balance" | null;
+export type RedeemBlockReason = "paused" | "insufficient-balance" | null;
 
-export function redeemBlockReason(input: { amount: bigint; balance: bigint; paused: boolean; backed: boolean }): RedeemBlockReason {
-  if (!input.backed) return "not-backed";
+export function redeemBlockReason(input: { amount: bigint; balance: bigint; paused: boolean }): RedeemBlockReason {
   if (input.paused) return "paused";
   if (input.amount > input.balance) return "insufficient-balance";
   return null;

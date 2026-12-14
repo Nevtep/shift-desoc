@@ -5,6 +5,7 @@ import { needsApproval, parseTokenAmount, previewMint, redeemBlockReason } from 
 describe("token member helpers", () => {
   it("parses decimal input into base units and rejects bad input", () => {
     expect(parseTokenAmount("1.5", 6)).toBe(1_500_000n);
+    expect(parseTokenAmount("1.5", 18)).toBe(1_500_000_000_000_000_000n);
     expect(parseTokenAmount("", 6)).toBeNull();
     expect(parseTokenAmount("abc", 6)).toBeNull();
     expect(parseTokenAmount("0", 6)).toBeNull();
@@ -22,9 +23,8 @@ describe("token member helpers", () => {
   });
 
   it("explains why redeem is blocked", () => {
-    expect(redeemBlockReason({ amount: 10n, balance: 5n, paused: false, backed: true })).toBe("insufficient-balance");
-    expect(redeemBlockReason({ amount: 5n, balance: 5n, paused: true, backed: true })).toBe("paused");
-    expect(redeemBlockReason({ amount: 5n, balance: 5n, paused: false, backed: false })).toBe("not-backed");
-    expect(redeemBlockReason({ amount: 5n, balance: 5n, paused: false, backed: true })).toBeNull();
+    expect(redeemBlockReason({ amount: 10n, balance: 5n, paused: false })).toBe("insufficient-balance");
+    expect(redeemBlockReason({ amount: 5n, balance: 5n, paused: true })).toBe("paused");
+    expect(redeemBlockReason({ amount: 5n, balance: 5n, paused: false })).toBeNull();
   });
 });
