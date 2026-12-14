@@ -27,6 +27,7 @@ import {
   verifyCommunityDeployment,
   wireCommunityRoles,
 } from "./community-deploy-lib";
+import { communityConfigFromEnv } from "./env-config";
 import { SafeInfra } from "./safe-provisioning";
 import { roleWiringPlan } from "./access-matrix";
 import { Roles } from "../roles";
@@ -73,7 +74,7 @@ async function selectorNames(): Promise<Map<string, string>> {
 
 async function main() {
   if (network.name !== "hardhat") throw new Error("rehearse-redeploy.ts only runs on --network hardhat");
-  const [deployer, founder] = await ethers.getSigners();
+  const [deployer, founder, third] = await ethers.getSigners();
   const checks: Check[] = [];
   const check = (name: string, ok: boolean, detail?: string) => checks.push({ name, ok, detail });
 
@@ -94,12 +95,20 @@ async function main() {
   };
   const stable = await deployStableToken(deployer);
 
+  // Same path as the real scripts: the environment goes through communityConfigFromEnv, and VERIFY reads
+  // TREASURY_GUARDIANS / FOUNDER_ADDRESS from process.env. Two guardians exercise the multi-guardian case.
+  const guardians = [founder.address, third.address];
+  const env = {
+    COMMUNITY_NAME: "Rehearsal Community",
+    FOUNDER_ADDRESS: founder.address,
+    TREASURY_GUARDIANS: guardians.join(","),
+    TREASURY_STABLE_TOKEN: stable,
+    SUPPORTED_TOKENS: stable,
+    INITIAL_MEMBERSHIP_TOKENS: FOUNDER_TOKENS.toString(), // > 0 => governance-managed (handoff to the Timelock)
+  };
+  Object.assign(process.env, env);
   const config: CommunityDeployConfig = {
-    ...defaultCommunityDeployConfig(founder.address),
-    communityName: "Rehearsal Community",
-    treasuryStableToken: stable,
-    supportedTokens: [stable],
-    initialMembershipTokens: FOUNDER_TOKENS, // > 0 => governance-managed (handoff to the Timelock)
+    ...communityConfigFromEnv(defaultCommunityDeployConfig(deployer.address), env),
     safeInfra,
   };
 
@@ -140,7 +149,7 @@ async function main() {
   );
   // 4. scripts/hardhat/verify-community-deployment.ts
   await span("VERIFY", "verify-community-deployment.ts", () =>
-    verifyCommunityDeployment(communityId, addresses, deployer.address, resolveTreasuryGuardians(config)),
+    verifyCommunityDeployment(communityId, addresses, deployer.address),
   );
 
   await assertInvariants(communityId, addresses, deployer.address, config, mode, check);
