@@ -1,9 +1,9 @@
 # Gap audit: issue map (I## -> Linear)
 
 Maps the proposed issues of `odd/audits/2026-12-gap-audit-triage.md` (section 3) to Linear (team SHI).
-Created on 2026-12-14. Fix-pass issues sit in milestone "Phase 7 — Safe treasury custody"; backlog issues (I36..I40) have no milestone because no later milestone exists.
+Created on 2026-12-14 (all 40; the last 10 after the workspace issue limit was lifted). Fix-pass issues sit in milestone "Phase 7 — Safe treasury custody"; backlog issues (I36..I40) have no milestone because no later milestone exists.
 
-## Created (30)
+## Created (40)
 
 | I## | Linear | Title | Project | Type / readiness |
 |---|---|---|---|---|
@@ -37,23 +37,16 @@ Created on 2026-12-14. Fix-pass issues sit in milestone "Phase 7 — Safe treasu
 | I37 | SHI-307 | Credential validity and expiry, position terms and slots | Shift Protocol | Improvement, backlog, contracts |
 | I38 | SHI-308 | Community templates, transitions and alliance benefits | Shift Protocol | Feature, backlog, contracts |
 | I13 | SHI-309 | Appeal panel UI and indexer handlers | Shift Manager | Feature, needs-spec, manager, indexer |
-
-## Not created yet (10)
-
-Linear refused further creation: "You've exceeded the free issue limit for this workspace." These need a plan upgrade or freed capacity, then creation from section 3 of the triage doc.
-
-| I## | Title | Project | Blocked by (after creation) |
-|---|---|---|---|
-| I16 | Manager for the new commerce, token and investor model | Shift Manager | SHI-280, SHI-288, SHI-289, SHI-291 |
-| I17 | Indexer fixes for commerce and economy (the `OrderCancelled` projection and `ReservationRefunded` not overwriting `cancelled` are fixed in a separate PR, branch `fix/copilot-pr148-comments`; I17 keeps the remaining items) | Shift Manager | SHI-290, SHI-294, SHI-295 |
-| I18 | Docs EN: governance, verification and credentials | Shift Protocol | none |
-| I19 | Docs EN: token, revenue, cohorts, treasury, investor risk wording | Shift Protocol | SHI-280..SHI-296 (I01..I09) |
-| I20 | Docs EN: marketplace, housing, disputes and projects | Shift Protocol | SHI-288, SHI-290, SHI-295, SHI-296 |
-| I21 | Docs ES sync | Shift Protocol | I18, I19, I20 |
-| I22 | Docs: Planned labels linked to tracked issues | Shift Protocol | none |
-| I23 | Off-ramp playbook and batching design note | Shift Protocol | none |
-| I24 | Wizard prerequisites and runbook update (run once) | Shift Manager | everything else; automation is SHI-278 |
-| I31 | Cross-community reputation profile view | Shift Manager | SHI-302 |
+| I16 | SHI-319 | Manager for the new commerce, token and investor model | Shift Manager | Feature, needs-spec, manager |
+| I17 | SHI-320 | Indexer fixes for commerce and economy (OrderCancelled/ReservationRefunded fixed separately in fix/copilot-pr148-comments) | Shift Manager | Bug, needs-spec, indexer |
+| I18 | SHI-318 | Docs EN: governance, verification and credentials | Shift Protocol | Improvement, agent-ready |
+| I19 | SHI-321 | Docs EN: token, revenue, cohorts, treasury, investor risk wording | Shift Protocol | Improvement, needs-spec |
+| I20 | SHI-322 | Docs EN: marketplace, housing, disputes and projects | Shift Protocol | Improvement, needs-spec |
+| I21 | SHI-326 | Docs ES sync | Shift Protocol | Improvement, needs-spec |
+| I22 | SHI-323 | Docs: Planned labels linked to tracked issues | Shift Protocol | Improvement, agent-ready |
+| I23 | SHI-324 | Off-ramp playbook and batching design note | Shift Protocol | Feature, needs-spec |
+| I24 | SHI-327 | Wizard prerequisites and runbook update (run once) | Shift Manager | Improvement, needs-spec, manager |
+| I31 | SHI-325 | Cross-community reputation profile view | Shift Manager | Feature, needs-spec, manager, indexer |
 
 ## Overlaps with existing issues (linked in descriptions, not duplicated)
 
