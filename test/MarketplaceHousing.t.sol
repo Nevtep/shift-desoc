@@ -372,16 +372,15 @@ contract MarketplaceHousingTest is StorefrontFixture {
         vm.prank(guest1);
         housing.checkOut(1);
 
-        // Seller marks fulfilled
-        vm.prank(unitOwner);
-        marketplace.markOrderFulfilled(orderId);
+        // Check-out fulfilled the order (SHI-290): no operator action needed
+        assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.FULFILLED));
 
         // Wait for dispute window
         vm.warp(block.timestamp + 3 days + 1 seconds);
 
-        // Settle order
+        // Anyone settles
         uint256 sellerBalanceBefore = usdc.balanceOf(unitOwner);
-        vm.prank(unitOwner);
+        vm.prank(guest2);
         marketplace.settleOrder(orderId);
 
         // Verify seller received payment

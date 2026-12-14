@@ -128,6 +128,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
 
     event OrderDisputeOpened(uint256 indexed orderId, uint256 indexed disputeId);
 
+    event OrderDisputeCancelled(uint256 indexed orderId, uint256 indexed disputeId);
+
     event OrderDisputeResolved(
         uint256 indexed orderId,
         uint256 indexed disputeId,
@@ -345,13 +347,12 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
 
     /**
      * @notice Settle order after dispute window expires
-     * @dev Sends funds to seller via RevenueRouter
+     * @dev Permissionless once the window has passed; funds go only through the RevenueRouter
      */
     function settleOrder(uint256 orderId) external nonReentrant orderExists(orderId) {
         Order storage order = orders[orderId];
         Offer storage offer = offers[order.offerId];
 
-        if (msg.sender != offer.seller) revert OnlySeller();
         if (order.status != OrderStatus.FULFILLED) {
             revert InvalidStatus(order.status, OrderStatus.FULFILLED);
         }
@@ -379,6 +380,23 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         if (offer.productContract != address(0)) {
             IModuleProduct(offer.productContract).onOrderSettled(offer.productId, order.resourceId, OUTCOME_PAID);
         }
+    }
+
+    /**
+     * @notice Product-initiated fulfilment (e.g. housing check-out) of an escrowed order
+     * @dev Only the offer's own product module can call, for its own resource. Starts the dispute window.
+     */
+    function fulfillFromProduct(uint256 resourceId) external {
+        uint256 orderId = productResourceOrder[msg.sender][resourceId];
+        if (orderId == 0) revert OrderNotFound(orderId);
+
+        Order storage order = orders[orderId];
+        if (order.status != OrderStatus.ESCROWED) revert InvalidStatus(order.status, OrderStatus.ESCROWED);
+
+        order.status = OrderStatus.FULFILLED;
+        order.fulfilledAt = uint64(block.timestamp);
+
+        emit OrderFulfilled(orderId, order.fulfilledAt);
     }
 
     /**
@@ -505,6 +523,31 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         }
 
         emit OrderDisputeResolved(orderId, disputeId, outcomeValue, offer.seller, order.buyer, offer.communityId);
+    }
+
+    /**
+     * @notice IDisputeReceiver callback when governance cancels a dispute
+     * @dev Order returns to FULFILLED with a fresh dispute window so it can be settled (or disputed once more)
+     */
+    function onDisputeCancelled(uint256 disputeId) external override nonReentrant {
+        if (msg.sender != address(commerceDisputes)) {
+            revert Errors.UnauthorizedCaller(msg.sender);
+        }
+
+        uint256 orderId = disputeToOrder[disputeId];
+        if (orderId == 0) revert OrderNotFound(orderId);
+
+        Order storage order = orders[orderId];
+        if (order.status != OrderStatus.DISPUTED) {
+            revert InvalidStatus(order.status, OrderStatus.DISPUTED);
+        }
+
+        order.status = OrderStatus.FULFILLED;
+        order.fulfilledAt = uint64(block.timestamp);
+        order.disputeId = 0;
+        delete disputeToOrder[disputeId];
+
+        emit OrderDisputeCancelled(orderId, disputeId);
     }
 
     // ============ View Functions ============

@@ -34,6 +34,7 @@ interface IHousingParams {
 
 interface IHousingMarketplace {
     function cancelFromProduct(uint256 resourceId, uint256 refundBps) external returns (uint256 refundAmount);
+    function fulfillFromProduct(uint256 resourceId) external;
 }
 
 contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, ReentrancyGuard {
@@ -412,6 +413,13 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         reservation.checkedOutAt = uint64(block.timestamp);
 
         emit CheckedOut(reservationId, reservation.checkedOutAt);
+
+        // Check-out fulfils the order so it can be settled after the dispute window. Tolerant on purpose:
+        // an order the operator already fulfilled must not block the guest's check-out.
+        address market = reservationMarketplace[reservationId];
+        if (market != address(0)) {
+            try IHousingMarketplace(market).fulfillFromProduct(reservationId) {} catch {}
+        }
     }
 
     /**

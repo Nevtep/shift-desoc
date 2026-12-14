@@ -366,6 +366,10 @@ contract CommerceDisputes is AccessManaged {
         delete activeDisputeFor[dispute.disputeType][dispute.relatedId];
 
         emit DisputeCancelled(disputeId);
+
+        // Restore a settleable state on the receiver (e.g. Marketplace order back to FULFILLED)
+        if (disputeReceiver == address(0)) revert NoReceiver();
+        IDisputeReceiver(disputeReceiver).onDisputeCancelled(disputeId);
     }
 
     // ============ View Functions ============

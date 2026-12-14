@@ -7,6 +7,7 @@ import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManage
 import {Marketplace} from "contracts/modules/Marketplace.sol";
 import {CommerceDisputes} from "contracts/modules/CommerceDisputes.sol";
 import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
+import {Errors} from "contracts/libs/Errors.sol";
 import {Roles} from "contracts/libs/Roles.sol";
 import {HousingManager} from "contracts/modules/HousingManager.sol";
 import {ERC20Mock} from "@openzeppelin/contracts/mocks/token/ERC20Mock.sol";
@@ -441,5 +442,138 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         // After window expires
         vm.warp(block.timestamp + DISPUTE_WINDOW + 1 seconds);
         assertTrue(marketplace.canSettle(orderId));
+    }
+
+    // ============ SHI-290: settlement, fulfilment and dispute wiring ============
+
+    address internal stranger = address(0xE0A);
+
+    function _book() internal returns (uint256 oid) {
+        bytes memory params = abi.encode(uint64(block.timestamp + 1 days), uint64(block.timestamp + 3 days));
+        vm.prank(buyer);
+        oid = marketplace.purchase(offerId, params);
+    }
+
+    function test_AnyWalletSettlesAfterWindow() public {
+        uint256 oid = _book();
+        vm.prank(seller);
+        marketplace.markOrderFulfilled(oid);
+
+        vm.prank(stranger);
+        vm.expectRevert(Marketplace.DisputeWindowActive.selector);
+        marketplace.settleOrder(oid);
+
+        vm.warp(block.timestamp + DISPUTE_WINDOW + 1);
+        vm.prank(stranger);
+        marketplace.settleOrder(oid);
+        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.SETTLED));
+        assertEq(router.treasuryAccrual(address(usdc)), marketplace.getOrder(oid).amount);
+        assertEq(usdc.balanceOf(seller), 0);
+    }
+
+    function test_RevertWhen_SettlingUnfulfilledOrder() public {
+        uint256 oid = _book();
+        vm.prank(stranger);
+        vm.expectRevert(
+            abi.encodeWithSelector(Marketplace.InvalidStatus.selector, Marketplace.OrderStatus.ESCROWED, Marketplace.OrderStatus.FULFILLED)
+        );
+        marketplace.settleOrder(oid);
+    }
+
+    function test_HousingCheckOutFulfillsOrderAndAnyoneSettles() public {
+        uint256 oid = _book();
+        uint256 rid = marketplace.getOrder(oid).resourceId;
+        uint64 checkIn = uint64(block.timestamp + 1 days);
+
+        vm.warp(checkIn);
+        vm.prank(buyer);
+        housing.checkIn(rid);
+        vm.warp(checkIn + 2 days);
+        vm.prank(buyer);
+        housing.checkOut(rid);
+
+        Marketplace.Order memory o = marketplace.getOrder(oid);
+        assertEq(uint8(o.status), uint8(Marketplace.OrderStatus.FULFILLED));
+        assertEq(o.fulfilledAt, uint64(block.timestamp));
+
+        vm.warp(block.timestamp + DISPUTE_WINDOW + 1);
+        vm.prank(stranger);
+        marketplace.settleOrder(oid);
+        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.SETTLED));
+    }
+
+    function test_RevertWhen_StrangerCallsFulfillFromProduct() public {
+        uint256 oid = _book();
+        uint256 rid = marketplace.getOrder(oid).resourceId;
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(Marketplace.OrderNotFound.selector, 0));
+        marketplace.fulfillFromProduct(rid);
+    }
+
+    function test_RevertWhen_FulfillFromProductTwice() public {
+        uint256 oid = _book();
+        uint256 rid = marketplace.getOrder(oid).resourceId;
+        vm.prank(address(housing));
+        marketplace.fulfillFromProduct(rid);
+        vm.prank(address(housing));
+        vm.expectRevert(
+            abi.encodeWithSelector(Marketplace.InvalidStatus.selector, Marketplace.OrderStatus.FULFILLED, Marketplace.OrderStatus.ESCROWED)
+        );
+        marketplace.fulfillFromProduct(rid);
+    }
+
+    function test_CheckOutStillWorksWhenOperatorAlreadyFulfilled() public {
+        uint256 oid = _book();
+        uint256 rid = marketplace.getOrder(oid).resourceId;
+        vm.prank(seller);
+        marketplace.markOrderFulfilled(oid);
+        uint64 checkIn = uint64(block.timestamp + 1 days);
+        vm.warp(checkIn);
+        vm.prank(buyer);
+        housing.checkIn(rid);
+        vm.prank(buyer);
+        housing.checkOut(rid); // must not revert although the order is already FULFILLED
+    }
+
+    function test_CancelDisputeRestoresSettleableOrder() public {
+        uint256 oid = _book();
+        vm.prank(seller);
+        marketplace.markOrderFulfilled(oid);
+        vm.prank(buyer);
+        marketplace.openOrderDispute(oid, "ipfs://e");
+        uint256 disputeId = marketplace.getOrder(oid).disputeId;
+
+        vm.warp(block.timestamp + 2 days);
+        disputes.cancelDispute(disputeId);
+
+        Marketplace.Order memory o = marketplace.getOrder(oid);
+        assertEq(uint8(o.status), uint8(Marketplace.OrderStatus.FULFILLED));
+        assertEq(o.disputeId, 0);
+        assertEq(o.fulfilledAt, uint64(block.timestamp)); // fresh window
+        assertEq(marketplace.disputeToOrder(disputeId), 0);
+        assertTrue(marketplace.canOpenDispute(oid));
+
+        vm.warp(block.timestamp + DISPUTE_WINDOW + 1);
+        vm.prank(stranger);
+        marketplace.settleOrder(oid);
+        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.SETTLED));
+    }
+
+    function test_RevertWhen_CancellingDisputeTwice() public {
+        uint256 oid = _book();
+        vm.prank(seller);
+        marketplace.markOrderFulfilled(oid);
+        vm.prank(buyer);
+        marketplace.openOrderDispute(oid, "ipfs://e");
+        uint256 disputeId = marketplace.getOrder(oid).disputeId;
+        disputes.cancelDispute(disputeId);
+        vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotOpen.selector, disputeId));
+        disputes.cancelDispute(disputeId);
+    }
+
+    function test_RevertWhen_NonDisputesContractCancelsDispute() public {
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(Errors.UnauthorizedCaller.selector, stranger));
+        marketplace.onDisputeCancelled(1);
     }
 }
