@@ -342,7 +342,7 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
         vm.expectRevert(abi.encodeWithSelector(Errors.NoMultiChoiceWinner.selector, id));
         governor.getWinningOption(id);
 
-        // 1 wei out of ~100 ether is below the 4% quorum.
+        // 1 wei out of ~100 ether is below the 51% quorum.
         Opts memory p = _threeOptions();
         uint256 id2 = _propose(p, "mc2");
         _toActive(id2);

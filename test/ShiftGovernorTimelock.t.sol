@@ -59,7 +59,7 @@ contract ShiftGovernorTimelockWiringTest is GovernorTimelockFixture {
         assertEq(governor.votingDelay(), 1 days);
         assertEq(governor.votingPeriod(), 5 days);
         assertEq(governor.proposalThreshold(), 0);
-        assertEq(governor.quorumNumerator(), 4);
+        assertEq(governor.quorumNumerator(), 51);
         assertEq(address(governor.token()), address(membershipToken));
     }
 

@@ -80,7 +80,7 @@ contract ShiftGovernor is
         Governor("ShiftGovernor")
         GovernorSettings(1 days, 5 days, 0)  // 1 day voting delay, 5 days voting period, 0 proposal threshold
         GovernorVotes(IVotes(_nonZero(token)))
-        Quorum(4)  // 4% quorum
+        Quorum(51)  // 51% of total voting supply, by participation (For + Abstain); SHI-285
         GovernorTimelockControl(TimelockController(payable(_nonZero(address(communityTimelock)))))
     {}
 
