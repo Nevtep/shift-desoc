@@ -13,14 +13,46 @@ Status of this document: written against `ia/develop` after the Manager completi
 | ABIs match | `pnpm forge:build` produced no diff in `apps/web` / `apps/indexer` ABI folders |
 | Indexer running against the new deployment | `GET /health` is ready and `GET /communities` answers; start block is the redeploy block (keep RPC usage low) |
 | Manager points at the indexer | `NEXT_PUBLIC_RPC_BASE_SEPOLIA` and the indexer URL are set in the web environment |
-| Test wallets | A: deployer/admin, B: member, C: second member, D: seller or host. Funded with Base Sepolia ETH and the test backing asset. Keys stay in a local secret store and are never written to the run log |
+| Test wallets | A: deployer/admin, B: member/buyer/guest, C: second member, D: seller or host, E-G: verifiers. Funded with Base Sepolia ETH **and USDC** as listed in section 0.1. Keys stay in a local secret store and are never written to the run log |
+
+### 0.1 Wallets, tokens and faucets
+
+ETH only pays gas. Every step that moves value also needs a token, and the runbook uses Base Sepolia USDC (6 decimals, `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, the same address as `supportedTokens` in `deployments/base_sepolia.json` and the Manager chain registry) as the payment and backing asset. The community's own token and the membership token are never obtained from a faucet: the community token is minted against USDC (when the token is backed) or by governance, and membership tokens are earned or minted at bootstrap.
+
+| Wallet | Role in the run | ETH (gas) | USDC |
+|---|---|---|---|
+| A | Deployer and admin; later proposer and voter; routes revenue | Highest: the whole deploy, the handoff and the admin transactions | Yes: routes revenue (2.4.3) and seeds the reserve if the community token is backed (2.4.1) |
+| B | First member, voter, engagement worker, buyer and housing guest | Yes | Yes: pays marketplace orders (2.5.2, 2.5.3) and housing (2.5.4), and mints the community token (2.4.1) |
+| C | Second member and voter | Yes | No |
+| D | Seller and housing host | Yes | No (receives USDC; needs ETH to create offers, fulfill and settle) |
+| E, F, G | Three verifiers (2.3.2); E and F are also the election candidates (2.3.8) | Yes (every juror vote and election vote is a transaction) | No |
+
+Suggested starting balances (estimates, not measured: adjust after the first run and write the real consumption in the run log): A 0.05 ETH and 10 USDC; B 0.02 ETH and 25 USDC; C, D, E, F, G 0.01 ETH each. Offer and housing prices in the scenario should be small (1 to 5 USDC) so one funding round covers repeated runs.
+
+Funds needed per step (everything not listed needs ETH only):
+
+| Step | Who | Token needed |
+|---|---|---|
+| 2.4.1 | B (and A to seed) | USDC, only when the community token is **backed**. In an unbacked token, member `mint` and `redeem` revert (`NotBacked`) and only governance `mintTo` works; in that case the pass criterion is that the Manager shows both actions unavailable with the reason. Check with `cast call <token> "backingMode()(uint8)"` before running |
+| 2.4.2 | A | None: `issueInvestment` records weight and issues the INVESTMENT SBT; it does not move tokens |
+| 2.4.3 | A (or whoever routes) | USDC: `RevenueRouter.routeRevenue` pulls the token from the caller and only accepts supported tokens |
+| 2.5.2, 2.5.3 | B | The offer's payment token: USDC when the offer accepts the stablecoin (use the USDC address above), or the community token when the offer accepts it (B then needs it from 2.4.1). Two transactions: `approve` then purchase. Each order needs its own funds; a refund returns them |
+| 2.5.4 | B | USDC for nights times price: housing reservations are Marketplace orders. Housing investors staking on a unit (`stakeForUnit`) also pay USDC, if you exercise that path |
+
+How to get the funds:
+
+1. Request ETH and USDC from a Base Sepolia faucet for one hub wallet. The Coinbase Developer Platform faucet offers ETH and USDC on Base Sepolia; the Circle faucet offers USDC (choose Base Sepolia). Faucets limit claims per address and per period, which is why funding one hub wallet and transferring to the rest is easier than claiming for every wallet.
+2. Transfer ETH and USDC from the hub to A-G with the amounts above.
+3. Check before starting: `cast balance <address> --rpc-url $RPC_BASE_SEPOLIA` and `cast call 0x036CbD53842c5426634e7929541eC2318f3dCF7e "balanceOf(address)(uint256)" <address> --rpc-url $RPC_BASE_SEPOLIA`. Record balances before and after the run; never record keys.
+
+Automating the funding is tracked in SHI-278.
 
 Contract-side wiring that must hold after the redeploy (see the contracts hand-over):
 
 1. `VerifierManager.selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` is in the caller-role list; Engagements and CommerceDisputes hold the caller role.
 2. `VerifierElection.createElection` has the same role as `setVerifierSet`.
 3. Optional: `CommerceDisputes.setJuryConfig(verifierManager, 3, 3 days)` called by governance to enable the commerce jury path.
-4. Unbacked community token: the economic layer is deployed with `treasuryStableToken = 0x0`.
+4. Unbacked community token: the economic layer is deployed with `treasuryStableToken = 0x0`. Note that step 2.4.1 (member mint and redeem) needs a backed token; see section 0.1 for what each mode means for the run.
 
 ## 1. Scripted checks (run first, all must pass)
 

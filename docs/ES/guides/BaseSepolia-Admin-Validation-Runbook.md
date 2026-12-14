@@ -13,14 +13,46 @@ Estado de este documento: escrito contra `ia/develop` tras el esfuerzo de comple
 | Las ABIs coinciden | `pnpm forge:build` no produjo diferencias en las carpetas de ABIs de `apps/web` y `apps/indexer` |
 | Indexer corriendo contra el nuevo despliegue | `GET /health` está listo y `GET /communities` responde; el bloque de inicio es el del redeploy (mantener bajo el uso de RPC) |
 | El Manager apunta al indexer | `NEXT_PUBLIC_RPC_BASE_SEPOLIA` y la URL del indexer están definidas en el entorno web |
-| Wallets de prueba | A: deployer/admin, B: miembro, C: segundo miembro, D: vendedor o anfitrión. Con ETH de Base Sepolia y el activo de respaldo de prueba. Las claves quedan en un almacén local y nunca en el registro de la corrida |
+| Wallets de prueba | A: deployer/admin, B: miembro/comprador/huésped, C: segundo miembro, D: vendedor o anfitrión, E-G: verificadores. Con ETH de Base Sepolia **y USDC** según la sección 0.1. Las claves quedan en un almacén local y nunca en el registro de la corrida |
+
+### 0.1 Wallets, tokens y faucets
+
+El ETH solo paga gas. Todo paso que mueve valor necesita además un token, y el runbook usa USDC de Base Sepolia (6 decimales, `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, la misma dirección de `supportedTokens` en `deployments/base_sepolia.json` y del registro de cadenas del Manager) como activo de pago y de respaldo. El token propio de la comunidad y el token de membresía nunca se consiguen en un faucet: el token de comunidad se acuña contra USDC (si está respaldado) o por gobernanza, y los de membresía se ganan o se acuñan en el bootstrap.
+
+| Wallet | Rol en la corrida | ETH (gas) | USDC |
+|---|---|---|---|
+| A | Deployer y admin; luego proponente y votante; rutea ingresos | El más alto: todo el deploy, el handoff y las transacciones de admin | Sí: rutea ingresos (2.4.3) y siembra la reserva si el token de comunidad está respaldado (2.4.1) |
+| B | Primer miembro, votante, trabajador de engagements, comprador y huésped | Sí | Sí: paga órdenes del marketplace (2.5.2, 2.5.3) y housing (2.5.4), y acuña el token de comunidad (2.4.1) |
+| C | Segundo miembro y votante | Sí | No |
+| D | Vendedor y anfitrión de housing | Sí | No (recibe USDC; necesita ETH para crear ofertas, cumplir y liquidar) |
+| E, F, G | Tres verificadores (2.3.2); E y F son además los candidatos de la elección (2.3.8) | Sí (cada voto de jurado y de elección es una transacción) | No |
+
+Saldos iniciales sugeridos (estimaciones, no medidas: ajustalos tras la primera corrida y anotá el consumo real en el registro): A 0,05 ETH y 10 USDC; B 0,02 ETH y 25 USDC; C, D, E, F, G 0,01 ETH cada una. Los precios de ofertas y housing del escenario deben ser chicos (1 a 5 USDC) para que una ronda de fondeo alcance para varias corridas.
+
+Fondos necesarios por paso (lo que no figura necesita solo ETH):
+
+| Paso | Quién | Token necesario |
+|---|---|---|
+| 2.4.1 | B (y A para sembrar) | USDC, solo cuando el token de comunidad está **respaldado**. En un token sin respaldo, `mint` y `redeem` del miembro revierten (`NotBacked`) y solo funciona `mintTo` por gobernanza; en ese caso el criterio de aprobación es que el Manager muestre ambas acciones no disponibles con el motivo. Verificá con `cast call <token> "backingMode()(uint8)"` antes de correr |
+| 2.4.2 | A | Ninguno: `issueInvestment` registra el peso y emite el SBT INVESTMENT; no mueve tokens |
+| 2.4.3 | A (o quien rutea) | USDC: `RevenueRouter.routeRevenue` toma el token del llamador y solo acepta tokens soportados |
+| 2.5.2, 2.5.3 | B | El token de pago de la oferta: USDC cuando la oferta acepta stablecoin (usá la dirección de USDC de arriba), o el token de comunidad cuando la oferta lo acepta (B lo obtiene en 2.4.1). Dos transacciones: `approve` y luego la compra. Cada orden necesita sus propios fondos; un reembolso los devuelve |
+| 2.5.4 | B | USDC por noches por precio: las reservas de housing son órdenes del Marketplace. Los inversores que hacen staking en una unidad (`stakeForUnit`) también pagan USDC, si ejercitás ese camino |
+
+Cómo conseguir los fondos:
+
+1. Pedí ETH y USDC a un faucet de Base Sepolia para una wallet central. El faucet de Coinbase Developer Platform ofrece ETH y USDC en Base Sepolia; el de Circle ofrece USDC (elegí Base Sepolia). Los faucets limitan los reclamos por dirección y por período, por eso conviene fondear una wallet central y transferir al resto en vez de reclamar para cada wallet.
+2. Transferí ETH y USDC desde la central a A-G con los montos de arriba.
+3. Verificá antes de empezar: `cast balance <dirección> --rpc-url $RPC_BASE_SEPOLIA` y `cast call 0x036CbD53842c5426634e7929541eC2318f3dCF7e "balanceOf(address)(uint256)" <dirección> --rpc-url $RPC_BASE_SEPOLIA`. Anotá los saldos antes y después de la corrida; nunca las claves.
+
+La automatización del fondeo está en SHI-278.
 
 Cableado del lado de contratos que debe cumplirse tras el redeploy (ver el traspaso de contratos):
 
 1. `VerifierManager.selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` está en la lista de roles de llamada; Engagements y CommerceDisputes tienen el rol de llamada.
 2. `VerifierElection.createElection` tiene el mismo rol que `setVerifierSet`.
 3. Opcional: la gobernanza llama a `CommerceDisputes.setJuryConfig(verifierManager, 3, 3 days)` para habilitar el camino de jurado comercial.
-4. Token de comunidad sin respaldo: la capa económica se despliega con `treasuryStableToken = 0x0`.
+4. Token de comunidad sin respaldo: la capa económica se despliega con `treasuryStableToken = 0x0`. Ojo: el paso 2.4.1 (mint y redeem del miembro) necesita un token con respaldo; la sección 0.1 explica qué implica cada modo para la corrida.
 
 ## 1. Chequeos por script (correr primero, todos deben pasar)
 
