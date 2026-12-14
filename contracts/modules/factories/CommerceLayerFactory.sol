@@ -34,7 +34,8 @@ contract CommerceLayerFactory {
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (accessManager == address(0)) revert Errors.ZeroAddress();
-        if (stablecoin == address(0)) revert Errors.ZeroAddress();
+        // `stablecoin` is kept only so the factory ABI does not change; no commerce module takes it any more
+        stablecoin;
         if (revenueRouter == address(0)) revert Errors.ZeroAddress();
 
         deployment.commerceDisputes = _deployWithArgs(commerceDisputesCreationCode, abi.encode(accessManager, communityId));
@@ -46,7 +47,7 @@ contract CommerceLayerFactory {
 
         deployment.housingManager = _deployWithArgs(
             housingManagerCreationCode,
-            abi.encode(accessManager, stablecoin, communityId)
+            abi.encode(accessManager, communityId)
         );
 
         deployment.projectFactory = _deployWithArgs(projectFactoryCreationCode, abi.encode(communityId));

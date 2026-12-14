@@ -282,7 +282,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         assertEq(uint8(order.status), uint8(Marketplace.OrderStatus.REFUNDED));
 
         // Verify dispute status
-        CommerceDisputes.Dispute memory dispute = disputes.getDispute(disputeId);
+        CommerceDisputes.DisputeRecord memory dispute = disputes.getDispute(disputeId);
         assertEq(uint8(dispute.status), uint8(CommerceDisputes.DisputeStatus.RESOLVED));
         assertEq(uint8(dispute.outcome), uint8(CommerceDisputes.DisputeOutcome.REFUND_BUYER));
     }

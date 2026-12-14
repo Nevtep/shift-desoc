@@ -45,7 +45,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
         CANCELLED // Dispute cancelled (rare)
     }
 
-    struct Dispute {
+    struct DisputeRecord {
         uint256 disputeId;
         DisputeType disputeType;
         uint256 relatedId; // orderId for MARKETPLACE_ORDER, reservationId for HOUSING
@@ -68,7 +68,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
     /// @notice Governance may only finalize a dispute after the arbitrator had this long to rule
     uint64 public constant ARBITRATION_TIMEOUT = 30 days;
 
-    mapping(uint256 => Dispute) public disputes;
+    mapping(uint256 => DisputeRecord) public disputes;
     uint256 public nextDisputeId = 1;
 
     // Access control
@@ -229,7 +229,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
 
         disputeId = nextDisputeId++;
 
-        disputes[disputeId] = Dispute({
+        disputes[disputeId] = DisputeRecord({
             disputeId: disputeId,
             disputeType: disputeType,
             relatedId: relatedId,
@@ -255,6 +255,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
         _localDisputeId[arb][arbitratorDisputeId] = disputeId;
 
         emit DisputeRequest(IArbitratorV2(arb), arbitratorDisputeId, disputeId, disputeTemplateId, disputeTemplateUri);
+        emit Dispute(IArbitratorV2(arb), arbitratorDisputeId, disputeTemplateId, disputeId);
         emit Evidence(IArbitratorV2(arb), disputeId, msg.sender, evidenceURI);
 
         // Refund any fee the caller sent above the cost
@@ -290,7 +291,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
      * @dev Governance fallback, only after `ARBITRATION_TIMEOUT` so it cannot pre-empt the arbitrator
      */
     function finalizeDispute(uint256 disputeId, DisputeOutcome outcome) external restricted nonReentrant {
-        Dispute storage dispute = disputes[disputeId];
+        DisputeRecord storage dispute = disputes[disputeId];
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
         if (dispute.status == DisputeStatus.OPEN && block.timestamp < dispute.createdAt + ARBITRATION_TIMEOUT) {
             revert ArbitrationInProgress(disputeId);
@@ -299,7 +300,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
     }
 
     function _finalize(uint256 disputeId, DisputeOutcome outcome) internal {
-        Dispute storage dispute = disputes[disputeId];
+        DisputeRecord storage dispute = disputes[disputeId];
 
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
         if (dispute.status != DisputeStatus.OPEN) revert DisputeNotOpen(disputeId);
@@ -327,7 +328,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
 
     /// @notice Buyer or operator submits evidence while the dispute is open
     function submitEvidence(uint256 disputeId, string calldata evidenceURI) external nonReentrant {
-        Dispute storage dispute = disputes[disputeId];
+        DisputeRecord storage dispute = disputes[disputeId];
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
         if (dispute.status != DisputeStatus.OPEN) revert DisputeNotOpen(disputeId);
         if (msg.sender != dispute.buyer && msg.sender != dispute.seller) revert NotParty(msg.sender);
@@ -336,7 +337,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
 
     /// @notice Governance/admin submits evidence on behalf of the community
     function submitCommunityEvidence(uint256 disputeId, string calldata evidenceURI) external restricted {
-        Dispute storage dispute = disputes[disputeId];
+        DisputeRecord storage dispute = disputes[disputeId];
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
         if (dispute.status != DisputeStatus.OPEN) revert DisputeNotOpen(disputeId);
         emit Evidence(IArbitratorV2(dispute.arbitrator), disputeId, msg.sender, evidenceURI);
@@ -347,7 +348,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
      * @dev Rare case, requires owner intervention; the receiver restores a settleable state
      */
     function cancelDispute(uint256 disputeId) external restricted nonReentrant {
-        Dispute storage dispute = disputes[disputeId];
+        DisputeRecord storage dispute = disputes[disputeId];
 
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
         if (dispute.status != DisputeStatus.OPEN) revert DisputeNotOpen(disputeId);
@@ -370,7 +371,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
     /**
      * @notice Get full dispute details
      */
-    function getDispute(uint256 disputeId) external view returns (Dispute memory) {
+    function getDispute(uint256 disputeId) external view returns (DisputeRecord memory) {
         return disputes[disputeId];
     }
 

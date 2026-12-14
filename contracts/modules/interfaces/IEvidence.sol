@@ -14,4 +14,12 @@ interface IEvidence {
 
     /// @notice Evidence submitted by `_party` for the evidence group `_evidenceGroupID`
     event Evidence(IArbitratorV2 indexed _arbitrator, uint256 indexed _evidenceGroupID, address indexed _party, string _evidence);
+
+    /// @notice ERC-1497: links an arbitrator dispute to its meta-evidence (template) and evidence group
+    event Dispute(
+        IArbitratorV2 indexed _arbitrator,
+        uint256 indexed _disputeID,
+        uint256 _metaEvidenceID,
+        uint256 _evidenceGroupID
+    );
 }

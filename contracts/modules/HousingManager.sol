@@ -146,6 +146,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
     error UnitNotAvailable(uint256 unitId, uint64 checkIn, uint64 checkOut);
     error MaxStayExceeded(uint256 nights, uint256 maxAllowed);
     error TreasuryNotSet();
+    error UnitsExist();
     error OnlyGuest();
     error InvalidStatus(ReservationStatus current, ReservationStatus required);
     error MinStayNotMet(uint256 nights, uint256 required);
@@ -180,6 +181,8 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
      */
     function setCommunityTreasury(address treasury) external restricted {
         if (treasury == address(0)) revert Errors.ZeroAddress();
+        // Unit owner and ERC1155 balances are fixed at creation: the treasury cannot change once units exist
+        if (nextUnitId > 1) revert UnitsExist();
         communityTreasury = treasury;
         emit CommunityTreasurySet(treasury);
     }

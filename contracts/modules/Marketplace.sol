@@ -118,6 +118,9 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     // Per-offer refund policy (default: refundBps 0, feePayer BUYER)
     mapping(uint256 => RefundPolicy) public refundPolicies;
 
+    /// @dev Policy captured when the order is created; later offer policy changes never alter paid orders
+    mapping(uint256 => RefundPolicy) public orderPolicies;
+
     // Dispute tracking
     mapping(uint256 => uint256) public disputeToOrder; // disputeId => orderId
 
@@ -410,6 +413,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
             disputeId: 0
         });
 
+        orderPolicies[orderId] = refundPolicies[offerId];
+
         emit OrderCreated(orderId, offerId, msg.sender, paymentToken, finalPrice);
     }
 
@@ -495,7 +500,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         if (block.timestamp > order.fulfilledAt + DISPUTE_WINDOW) revert DisputeWindowClosed();
         if (order.disputeId != 0) revert Errors.InvalidInput("Dispute already exists");
 
-        uint16 refundBps = refundPolicies[order.offerId].refundBps;
+        uint16 refundBps = orderPolicies[orderId].refundBps;
         if (refundBps == 0) revert NoRefundPolicy();
 
         _applyPolicy(orderId, order, offers[order.offerId], refundBps);
@@ -624,7 +629,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         if (commerceDisputes.arbitrator() == address(0)) revert NoArbitrator();
 
         // Fee funding per offer policy: forward only what the buyer owes, the rest is returned below
-        RefundPolicy memory policy = refundPolicies[order.offerId];
+        RefundPolicy memory policy = orderPolicies[orderId];
         uint256 forwardValue = 0;
         if (policy.feePayer == FeePayer.BUYER) {
             uint256 cost = commerceDisputes.arbitrationCost();
@@ -697,7 +702,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
             emit OrderSettled(orderId, order.amount, order.paymentToken);
         } else if (outcomeValue == 3) {
             // POLICY: arbitrator refused to rule, apply the offer refund policy (0 bps = community is paid)
-            _applyPolicy(orderId, order, offer, refundPolicies[order.offerId].refundBps);
+            _applyPolicy(orderId, order, offer, orderPolicies[orderId].refundBps);
         } else {
             revert Errors.InvalidInput("Unknown dispute outcome");
         }

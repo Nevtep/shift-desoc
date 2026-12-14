@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {Test} from "forge-std/Test.sol";
+import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
+import {CommerceLayerFactory} from "contracts/modules/factories/CommerceLayerFactory.sol";
+import {CommerceDisputes} from "contracts/modules/CommerceDisputes.sol";
+import {Marketplace} from "contracts/modules/Marketplace.sol";
+import {HousingManager} from "contracts/modules/HousingManager.sol";
+import {ProjectFactory} from "contracts/modules/ProjectFactory.sol";
+
+/// @notice The factory must encode each module's constructor exactly (a stale layout silently mis-scopes communityId)
+contract CommerceLayerFactoryTest is Test {
+    function testDeployedModulesCarryTheRightConstructorArgs() public {
+        AccessManager am = new AccessManager(address(this));
+        CommerceLayerFactory factory = new CommerceLayerFactory();
+        address router = address(0xB0);
+        uint256 communityId = 7;
+
+        CommerceLayerFactory.Deployment memory d = factory.deployLayer(
+            communityId,
+            address(am),
+            address(0xCAFE), // legacy stablecoin argument, no longer used by any module
+            router,
+            type(CommerceDisputes).creationCode,
+            type(Marketplace).creationCode,
+            type(HousingManager).creationCode,
+            type(ProjectFactory).creationCode
+        );
+
+        assertEq(CommerceDisputes(payable(d.commerceDisputes)).communityId(), communityId);
+        assertEq(Marketplace(d.marketplace).communityId(), communityId);
+        assertEq(HousingManager(d.housingManager).communityId(), communityId);
+        assertEq(HousingManager(d.housingManager).authority(), address(am));
+        assertEq(ProjectFactory(d.projectFactory).communityId(), communityId);
+    }
+}

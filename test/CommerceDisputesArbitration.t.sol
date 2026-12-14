@@ -110,7 +110,7 @@ contract CommerceDisputesArbitrationTest is Test {
         uint256 id = _open(10, 0);
 
         assertEq(id, 1);
-        CommerceDisputes.Dispute memory d = disputes.getDispute(id);
+        CommerceDisputes.DisputeRecord memory d = disputes.getDispute(id);
         assertEq(d.arbitrator, address(arb));
         assertEq(d.arbitratorDisputeId, 1);
         assertEq(arb.lastChoices(), 2);

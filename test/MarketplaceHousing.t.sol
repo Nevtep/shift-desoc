@@ -542,6 +542,20 @@ contract MarketplaceHousingTest is StorefrontFixture {
         housing.setCommunityTreasury(guest1);
     }
 
+    function test_CommunityTreasuryIsLockedOnceUnitsExist() public {
+        // unitId was created in setUp: the treasury owns its ERC1155, so it cannot be swapped afterwards
+        vm.expectRevert(HousingManager.UnitsExist.selector);
+        housing.setCommunityTreasury(address(0xBEEF));
+        assertEq(housing.communityTreasury(), address(0x7EA5));
+    }
+
+    function test_CommunityTreasuryCanBeResetBeforeAnyUnit() public {
+        HousingManager fresh = new HousingManager(address(accessManager), COMMUNITY_ID);
+        fresh.setCommunityTreasury(address(0x1));
+        fresh.setCommunityTreasury(address(0x2));
+        assertEq(fresh.communityTreasury(), address(0x2));
+    }
+
     function test_SetCommunityTreasuryRejectsZero() public {
         vm.expectRevert();
         housing.setCommunityTreasury(address(0));

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Vm} from "forge-std/Vm.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {ERC20Mock} from "@openzeppelin/contracts/mocks/token/ERC20Mock.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
@@ -105,5 +106,63 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
         vm.prank(buyer);
         marketplace.claimPolicyRefund(orderId);
         assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.CANCELLED));
+    }
+
+    // Copilot item 2: the policy is snapshotted per order at creation
+    function testPolicyChangeDoesNotAffectExistingOrders() public {
+        uint256 id = _offer(PRICE);
+        marketplace.setRefundPolicy(id, 5000, Marketplace.FeePayer.BUYER, 0);
+        uint256 orderId = _fulfilled(id);
+
+        marketplace.setRefundPolicy(id, 0, Marketplace.FeePayer.COMMUNITY, 0); // governance tightens later
+
+        uint256 before = token.balanceOf(buyer);
+        vm.prank(buyer);
+        marketplace.claimPolicyRefund(orderId);
+        assertEq(token.balanceOf(buyer), before + PRICE / 2);
+    }
+
+    function testPolicyAddedLaterDoesNotApplyToOldOrders() public {
+        uint256 id = _offer(PRICE);
+        uint256 orderId = _fulfilled(id); // no policy at purchase time
+        marketplace.setRefundPolicy(id, 10_000, Marketplace.FeePayer.BUYER, 0);
+
+        vm.prank(buyer);
+        vm.expectRevert(Marketplace.NoRefundPolicy.selector);
+        marketplace.claimPolicyRefund(orderId);
+    }
+
+    function testFeePayerIsSnapshottedForDisputes() public {
+        arb.setCost(0.1 ether);
+        uint256 id = _offer(PRICE);
+        uint256 orderId = _fulfilled(id); // BUYER pays at purchase time
+        marketplace.setRefundPolicy(id, 0, Marketplace.FeePayer.COMMUNITY, 0);
+
+        vm.prank(buyer);
+        vm.expectRevert(); // FeeUnderpaid: the buyer still owes the fee for this order
+        marketplace.openOrderDispute(orderId, "ipfs://e");
+    }
+
+    // Copilot item 4: ERC-1497 `Dispute` event links arbitrator dispute id, template and evidence group
+    function testOpenDisputeEmitsErc1497DisputeEvent() public {
+        uint256 id = _offer(PRICE);
+        uint256 orderId = _fulfilled(id);
+        vm.recordLogs();
+        vm.prank(buyer);
+        marketplace.openOrderDispute(orderId, "ipfs://e");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        bytes32 sig = keccak256("Dispute(address,uint256,uint256,uint256)");
+        bool found;
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].emitter == address(disputes) && logs[i].topics[0] == sig) {
+                found = true;
+                assertEq(address(uint160(uint256(logs[i].topics[1]))), address(arb));
+                (uint256 metaEvidenceId, uint256 evidenceGroupId) = abi.decode(logs[i].data, (uint256, uint256));
+                assertEq(metaEvidenceId, disputes.disputeTemplateId());
+                assertEq(evidenceGroupId, marketplace.getOrder(orderId).disputeId);
+            }
+        }
+        assertTrue(found);
     }
 }
