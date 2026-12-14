@@ -119,6 +119,8 @@ export async function setupTreasuryGuardStep(
     helperCodehash: `0x${string}`;
     guardArtifact: { abi: Abi; bytecode: `0x${string}` };
     existingGuard?: `0x${string}`;
+    /** Called right after the guard is deployed and before any install transaction, so a resume can reuse it. */
+    onGuardDeployed?: (guard: `0x${string}`) => void;
   },
 ): Promise<{ guard: `0x${string}`; deployed: boolean }> {
   const { publicClient } = deps;
@@ -131,6 +133,7 @@ export async function setupTreasuryGuardStep(
       args: [input.safe, input.communityId, input.accessManager, input.adapter, input.paramController, input.helper, input.helperCodehash],
     });
     deployed = true;
+    input.onGuardDeployed?.(guard);
   }
 
   // First install is unguarded by construction: module guard first, then the transaction guard.

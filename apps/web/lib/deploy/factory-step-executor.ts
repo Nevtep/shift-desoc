@@ -1920,7 +1920,8 @@ async function executeDeployStackWithFactories(
 
   return {
     txHashes,
-    deploymentAddresses,
+    // keep what earlier steps published (treasury Safe, handoff helper) next to the layer addresses
+    deploymentAddresses: { ...runAddresses, ...deploymentAddresses },
   };
 }
 
@@ -2385,6 +2386,10 @@ async function executeConfigureAccessPermissions(
       helperCodehash: keccak256(safeArtifacts.helper.deployedBytecode),
       guardArtifact: safeArtifacts.guard,
       existingGuard: treasuryGuard,
+      // Persist the guard the moment it exists: a rejected later transaction must not make Resume deploy a replacement.
+      onGuardDeployed: (deployedGuard) => {
+        context.onDeploymentAddresses?.({ treasuryGuard: deployedGuard });
+      },
     });
     treasuryGuard = guardResult.guard;
     context.onDeploymentAddresses?.({ treasuryGuard });

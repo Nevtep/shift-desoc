@@ -167,4 +167,73 @@ describe("setupTreasuryGuardStep and completeTreasuryHandoff", () => {
     await completeTreasuryHandoff(deps, { safe: common.safe, helper, timelock: TIMELOCK });
     expect(write).toHaveBeenCalledTimes(1);
   });
+
+  it("reports the guard address right after it is deployed, before any install transaction", async () => {
+    const reads: Record<string, unknown> = { guard: "0x0000000000000000000000000000000000000000", tokenAllowed: false, callAllowed: false, timelock: "0x0000000000000000000000000000000000000000" };
+    const publicClient = {
+      getBytecode: vi.fn(async () => "0x6001"),
+      getStorageAt: vi.fn(async () => ZERO_WORD),
+      readContract: vi.fn(async ({ functionName }: { functionName: string }) => reads[functionName]),
+    };
+    const events: string[] = [];
+    const write = vi.fn(async () => {
+      events.push("write");
+    });
+    const deploy = vi.fn(async () => {
+      events.push("deploy");
+      return guard;
+    });
+    await setupTreasuryGuardStep(
+      { publicClient: publicClient as never, write, deploy, connected: DEPLOYER },
+      { ...common, onGuardDeployed: (address: `0x${string}`) => events.push(`persist:${address}`) },
+    );
+    expect(events.slice(0, 3)).toEqual(["deploy", `persist:${guard}`, "write"]);
+  });
+
+  it("resumes an interrupted setup with the recorded guard: no replacement guard, only the missing transactions", async () => {
+    const installed = { module: false, tx: false };
+    const reads: Record<string, unknown> = { guard: "0x0000000000000000000000000000000000000000", tokenAllowed: false, callAllowed: false, timelock: "0x0000000000000000000000000000000000000000" };
+    const publicClient = {
+      getBytecode: vi.fn(async () => "0x6001"),
+      getStorageAt: vi.fn(async ({ slot }: { slot: string }) => {
+        if (slot.startsWith("0xb104")) return installed.module ? word(guard) : ZERO_WORD;
+        if (slot.startsWith("0x4a20")) return installed.tx ? word(guard) : ZERO_WORD;
+        return ZERO_WORD;
+      }),
+      readContract: vi.fn(async ({ functionName }: { functionName: string }) => reads[functionName]),
+    };
+    const moduleGuardSelector = encodeFunctionData({ abi: SAFE_ABI, functionName: "setModuleGuard", args: [guard] }).slice(0, 10);
+    let persisted: string | undefined;
+    // first attempt: the module guard lands, then the wallet rejects the transaction-guard install
+    const failingWrite = vi.fn(async (action: { args: readonly unknown[] }) => {
+      if (String(action.args[2]).startsWith(moduleGuardSelector)) {
+        installed.module = true;
+        return;
+      }
+      throw new Error("User rejected the request");
+    });
+    const deploy = vi.fn(async () => guard);
+    await expect(
+      setupTreasuryGuardStep(
+        { publicClient: publicClient as never, write: failingWrite as never, deploy, connected: DEPLOYER },
+        { ...common, onGuardDeployed: (address: `0x${string}`) => { persisted = address; } },
+      ),
+    ).rejects.toThrow(/rejected/);
+    expect(persisted).toBe(guard);
+    expect(deploy).toHaveBeenCalledTimes(1);
+
+    // resume with the persisted guard: nothing is redeployed and the already-installed module guard is not sent again
+    const write = vi.fn(async (action: { functionName: string }) => {
+      if (action.functionName === "execTransaction") installed.tx = true;
+    });
+    const resumed = await setupTreasuryGuardStep(
+      { publicClient: publicClient as never, write: write as never, deploy, connected: DEPLOYER },
+      { ...common, existingGuard: persisted as `0x${string}` },
+    );
+    expect(resumed.guard).toBe(guard);
+    expect(deploy).toHaveBeenCalledTimes(1);
+    const sent = write.mock.calls.map(([a]: any[]) => (a.functionName === "execTransaction" ? `safe:${String(a.args[2]).slice(0, 10)}` : a.functionName));
+    expect(sent).not.toContain(`safe:${moduleGuardSelector}`);
+    expect(sent[0]).toMatch(/^safe:/);
+  });
 });

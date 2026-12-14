@@ -89,6 +89,47 @@ describe("useDeployWizard execution flow", () => {
     expect(result.current.session?.steps.every((step) => step.status === "succeeded")).toBe(true);
   });
 
+  it("keeps addresses published by earlier steps when a later step returns its own address map (PROVISION -> DEPLOY_STACK -> CONFIGURE)", async () => {
+    mockWagmiHooks({ connected: true, address: "0xabc1230000000000000000000000000000000000", chainId: 84532 });
+    const SAFE = "0x5555555555555555555555555555555555555555" as const;
+    const HELPER = "0x4444444444444444444444444444444444444444" as const;
+    const GUARD = "0x3333333333333333333333333333333333333333" as const;
+    const seenByConfigure: Array<Record<string, unknown> | undefined> = [];
+    const seenByFinalize: Array<Record<string, unknown> | undefined> = [];
+
+    const { result } = renderHook(
+      () =>
+        useDeployWizard({
+          stepExecutor: async (step, session, context) => {
+            if (step === "PROVISION_TREASURY_SAFE") {
+              context.onDeploymentAddresses?.({ treasurySafe: SAFE, safeHandoffHelper: HELPER });
+              return { txHashes: [] };
+            }
+            if (step === "DEPLOY_STACK") {
+              // like the real executor: returns the layer addresses only
+              return { txHashes: [], deploymentAddresses: { timelock: "0x6666666666666666666666666666666666666666" } as never };
+            }
+            if (step === "CONFIGURE_ACCESS_PERMISSIONS") {
+              seenByConfigure.push(session.deploymentAddresses as Record<string, unknown> | undefined);
+              context.onDeploymentAddresses?.({ treasuryGuard: GUARD });
+              return { txHashes: [], communityId: 77, deploymentAddresses: { accessManager: "0x7777777777777777777777777777777777777777" } as never };
+            }
+            if (step === "FINALIZE_AUTHORITY_MODE") seenByFinalize.push(session.deploymentAddresses as Record<string, unknown> | undefined);
+            return { txHashes: [] };
+          },
+          readVerificationSnapshot: async () => ({ communityId: 77 }) as never
+        }),
+      { wrapper: TestWrapper }
+    );
+
+    await act(async () => {
+      await result.current.run(validConfig());
+    });
+
+    expect(seenByConfigure[0]).toMatchObject({ treasurySafe: SAFE, safeHandoffHelper: HELPER, timelock: "0x6666666666666666666666666666666666666666" });
+    expect(seenByFinalize[0]).toMatchObject({ treasurySafe: SAFE, safeHandoffHelper: HELPER, treasuryGuard: GUARD, accessManager: "0x7777777777777777777777777777777777777777" });
+  });
+
   it("stops and records failure when a step throws", async () => {
     mockWagmiHooks({
       connected: true,

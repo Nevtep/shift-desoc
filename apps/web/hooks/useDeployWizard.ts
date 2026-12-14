@@ -436,9 +436,10 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
         }
 
         if (result.deploymentAddresses) {
+          // Merge, never replace: earlier steps (Safe, helper, guard) published addresses this result does not carry.
           active = {
             ...active,
-            deploymentAddresses: result.deploymentAddresses
+            deploymentAddresses: { ...(active.deploymentAddresses ?? {}), ...result.deploymentAddresses }
           };
         }
 
