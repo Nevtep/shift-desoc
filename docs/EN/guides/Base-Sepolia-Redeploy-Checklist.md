@@ -151,7 +151,7 @@ RPC=$RPC_BASE_SEPOLIA
 SAFE=$(jq -r .addresses.treasurySafe $D);  GUARD=$(jq -r .addresses.treasuryGuard $D)
 TL=$(jq -r .addresses.timelock $D);        AM=$(jq -r .addresses.accessManager $D)
 REG=$(jq -r .addresses.communityRegistry $D); CID=$(jq -r .communityId $D)
-DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=$FOUNDER_ADDRESS
+DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=${FOUNDER_ADDRESS:-$DEPLOYER}
 ```
 
 | Check | Command | Expected |
@@ -165,13 +165,13 @@ DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=$FOUNDER_ADDRESS
 | Guard pins the helper | `cast call $GUARD "handoffHelper()(address)" --rpc-url $RPC` | the recorded `safeHandoffHelper` |
 | Timelock is ADMIN | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 0 $TL --rpc-url $RPC` | `true, 0` |
 | Deployer lost ADMIN | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 0 $DEPLOYER --rpc-url $RPC` | `false, 0` |
-| Guardian granted | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $GUARDIAN --rpc-url $RPC` | `true, 0` |
-| Deployer is not a guardian | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $DEPLOYER --rpc-url $RPC` | `false, 0` |
+| Guardians granted | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $GUARDIAN --rpc-url $RPC`, once per address in `TREASURY_GUARDIANS` (unset: `$GUARDIAN` as defined above) | `true, 0` |
+| Deployer guardian role | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $DEPLOYER --rpc-url $RPC` | `true, 0` if the deployer is one of those guardians (the default when the founder is the deployer), otherwise `false, 0` |
 | Registry admin = Timelock only | `cast call $REG "communityAdmins(uint256,address)(bool)" $CID $DEPLOYER --rpc-url $RPC` (and `$TL`); `communityAdminCount(uint256)(uint256)` | `false`; `true`; `1` |
 | Treasury consumers | `CommunityToken.treasury()`, `RevenueRouter.communityTreasuries()`, `HousingManager.communityTreasury()`, `getCommunityModules(cid).treasuryVault` | all `<Safe>` |
 | Pause switches | `paused()(bool)` on each of cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, revenueRouter, treasuryAdapter, communityToken; `pausedUntil()(uint256)` on the guard | `false`; `0` |
 
-`verify-community-deployment.ts` already enforces all of these plus the access-matrix rows, the guard and helper code hashes and the member-course verifier rotation. The `cast` commands are an independent read of the chain for the run log.
+`verify-community-deployment.ts` enforces most of these, plus the access-matrix rows, the guard and helper code hashes and the member-course verifier rotation. It does not check the pause switches, the `HousingManager` treasury or that no address outside the expected guardians holds the role (so not the deployer row when it expects `false`), so run those `cast` commands yourself. The others are an independent read of the chain for the run log.
 
 Then run the Base Sepolia admin validation in [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md).
 
