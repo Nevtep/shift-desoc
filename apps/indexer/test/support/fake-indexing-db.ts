@@ -2,6 +2,15 @@ import { treasuryPauses, treasurySafe } from "../../ponder.schema";
 
 const pkOf = (table: unknown) => (table === treasurySafe || table === treasuryPauses ? "communityId" : "id");
 
+/** Postgres rejects an insert that omits a NOT NULL column without a default; so does the fake. */
+const assertNotNull = (table: any, row: Record<string, unknown>) => {
+  const columns = table[Symbol.for("drizzle:Columns")];
+  if (!columns) throw new Error("table without drizzle columns");
+  for (const [name, column] of Object.entries<any>(columns)) {
+    if (column.notNull && !column.hasDefault && row[name] == null) throw new Error(`not-null violation: ${name}`);
+  }
+};
+
 /**
  * In-memory stand-in for Ponder's indexing store (`context.db`): find / insert / update only, no select.
  * Rows live in a Map per table object, keyed by the table's primary key.
@@ -25,6 +34,7 @@ export const createFakeDb = () => {
     insert(table: unknown) {
       return {
         values(row: any) {
+          assertNotNull(table, row);
           const key = row[pkOf(table)];
           const apply = (mode: "nothing" | "update", patch?: any) => {
             const existing = rows(table).get(key);

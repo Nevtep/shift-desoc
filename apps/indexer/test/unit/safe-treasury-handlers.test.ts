@@ -16,6 +16,7 @@ import { emit, registry } from "../support/ponder-stub";
 import { createFakeDb, fakeEvent } from "../support/fake-indexing-db";
 
 import "../../src/economy/safe-treasury-handlers";
+import "../../src/economy/treasury-handlers";
 import "../../src/economy/revenue-handlers";
 import "../../src/economy/cohort-handlers";
 import "../../src/economy/capital-plan-handlers";
@@ -255,5 +256,17 @@ describe("registration", () => {
     for (const name of ["TreasuryPolicyGuard:SpendExecuted", "Safe:ExecutionSuccess", "CommunityToken:Transfer", "TreasuryAdapter:GuardSet"]) {
       expect(registry.handlers.has(name)).toBe(true);
     }
+  });
+});
+
+describe("TreasuryAdapter:PolicyUpdated", () => {
+  test("records the history row with its log index", async () => {
+    const adapter = "0xada0000000000000000000000000000000000009";
+    db.__seedWindow({ emitterAddress: adapter, communityId: 1, moduleKey: "TREASURY_ADAPTER" });
+    const kind = `0x${Buffer.from("cap").toString("hex").padEnd(64, "0")}`;
+
+    await emit("TreasuryAdapter:PolicyUpdated", fakeEvent({ kind, target: TOKEN, value: 500n }, { emitter: adapter, logIndex: 7, tx: TX }), context());
+
+    expect(db.__rows(treasuryPolicyEvents)).toEqual([expect.objectContaining({ id: `${TX}:7`, source: "adapter", value: "500", logIndex: 7 })]);
   });
 });

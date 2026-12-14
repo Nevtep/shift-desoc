@@ -25,6 +25,7 @@ ponder.on("TreasuryAdapter:PolicyUpdated", async ({ event, context }) => {
       value: String(event.args.value),
       txHash: String(event.transaction.hash),
       blockNumber: BigInt(event.block.number),
+      logIndex: Number(event.log.logIndex),
       at,
     })
     .onConflictDoNothing();
