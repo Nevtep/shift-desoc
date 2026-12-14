@@ -49,6 +49,8 @@
   "devDependencies": {
     "@nomicfoundation/hardhat-ethers": "^3.0.6",
     "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "@safe-global/safe-deployments": "^1.37.68",
+    "@safe-global/safe-smart-account": "1.5.0",
     "@types/chai": "^4.3.0",
     "@types/node": "^22.0.0",
     "chai": "^4.4.0",
