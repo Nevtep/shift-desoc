@@ -12,6 +12,7 @@ vi.mock("wagmi", () => ({
 }));
 vi.mock("../../../hooks/useModuleCallAuthority", () => ({
   useModuleCallAuthority: () => ({ isChecking: false, status: "verified", hasDirectWrite: true }),
+  useCommunityAdminAuthority: () => ({ isChecking: false, status: "verified", hasDirectWrite: true }),
 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({
   useCommunityModules: () => ({ isLoading: false, modules: {} }),
