@@ -1,8 +1,8 @@
 # Flujos Shift DeSoc
 
-Esta guía recorre los procesos principales en Shift DeSoc, explicando cómo interactúan los miembros de la comunidad, trabajadores, inversores y administradores con el sistema. Ya seas un organizador comunitario buscando entender la gobernanza, un desarrollador planificando una integración, o un negocio evaluando Shift para tu organización, estos flujos describen lo que sucede en cada paso.
+Esta guía recorre los procesos principales en Shift DeSoc, explicando cómo interactúan los miembros de la comunidad, trabajadores, inversores y administradores con el sistema. Ya seas un organizador comunitario que busca entender la gobernanza, un desarrollador que planifica una integración, o un negocio que evalúa Shift para su organización, estos flujos describen lo que sucede en cada paso.
 
-**Principios Clave**: Todas las acciones privilegiadas requieren aprobación comunitaria a través de la gobernanza. El contrato Timelock actúa como guardián final, asegurando que ninguna persona pueda hacer cambios críticos unilateralmente. Los parámetros económicos, reglas de tiempo y criterios de elegibilidad se gestionan centralmente a través de ParamController, haciendo el sistema predecible y auditable. Las disputas comerciales se manejan separadamente de la verificación de trabajo para mantener una responsabilidad clara.
+**Principios Clave**: El estado de la blockchain es canónico, mientras que el indexador y el Manager son conveniencias operativas construidas encima. En las comunidades `Governance-managed`, las acciones privilegiadas requieren aprobación comunitaria a través de la gobernanza y el Timelock actúa como guardián final. En las comunidades de staging `Admin-managed`, el deployer puede actuar temporalmente en lugar del Timelock para pruebas y QA privilegiadas, usando la misma superficie de administración cableada. Los parámetros económicos (política de ingresos, tope de tenencia, comisiones) se gestionan a través de ParamController, los ajustes de votación (delay, período, umbral, quórum) son configuraciones propias del Governor que se cambian por propuesta, y las disputas comerciales se manejan separadamente de la verificación de trabajo para mantener una responsabilidad clara.
 
 ---
 
@@ -14,9 +14,32 @@ La gobernanza en Shift sigue un camino deliberado desde la discusión abierta ha
 
 Una vez que la discusión madura, los contribuidores pueden formalizarla en una propuesta borrador usando DraftsManager. Un borrador agrupa las acciones on-chain específicas necesarias para implementar la idea—qué contratos llamar, con qué parámetros. Los borradores pueden pasar por múltiples versiones mientras la comunidad refina el enfoque, con cada versión guardada para transparencia.
 
-Cuando un borrador está listo para votación, escala a ShiftGovernor como propuesta formal. El sistema lee umbrales de votación y requisitos de quórum de ParamController, asegurando reglas consistentes en todas las propuestas. Los miembros votan usando su saldo de MembershipToken (ganado a través de contribuciones de trabajo verificadas). Para decisiones complejas con múltiples opciones, ShiftGovernor soporta nativamente votación ponderada entre alternativas (un bundle de acciones por opción, solo se ejecuta el ganador).
+En la aplicación web, la composición de borradores tiene ahora dos modos explícitos:
+- **Modo guiado (por defecto)** para acciones de gobernanza comunes. Los usuarios seleccionan opciones orientadas a la intención (por ejemplo, perfiles de recompensa/verificación) y la interfaz compila esas elecciones en llamadas ABI deterministas.
+- **Modo experto (ruta separada)** para la edición de acciones ABI en bruto cuando se requiere calldata personalizado.
 
-Si la propuesta pasa, no se ejecuta inmediatamente. En su lugar, entra a una cola en TimelockController con un período de espera obligatorio. Esto da tiempo a la comunidad para prepararse para los cambios y proporciona una ventana de seguridad para detectar cualquier problema. Solo después del período de espera el Timelock ejecuta las acciones aprobadas, llamando a los contratos objetivo con los parámetros aprobados por la comunidad.
+Las reglas de seguridad y autoridad del compositor son estrictas:
+- **El modo experto es solo por lista de permitidos con firma exacta**. La lista de funciones se carga desde un perfil versionado, generado a partir del registro canónico de la matriz de accesos (`apps/web/lib/deploy/access-matrix.json`, ver `guides/Access-Role-Matrix.md`) y firmas verificadas contra el ABI.
+- **El modo guiado es solo SAFE**. Solo expone plantillas seguras para gobernanza y nunca expone acciones excluidas que no son de gobernanza.
+- **Los destinos siempre son visibles** en modo experto, pero se deshabilitan con una razón explícita cuando falta el módulo de la comunidad o cuando no hay funciones permitidas.
+- **El hash del bundle es determinista** en estricto orden de cola usando `keccak256(encodePacked(address[] targets, uint256[] values, bytes[] calldatas))`.
+
+Las exclusiones explícitas en las plantillas guiadas incluyen:
+- Acciones de moderación del estado de solicitudes de RequestHub.
+- Operaciones de gestión de contribuidores/versiones de borradores.
+- Acciones del flujo de escalamiento de borradores.
+
+Flujo de regeneración de la lista de permitidos:
+1. Actualizar el cableado canónico de selectores o la política de firmas seguras del compositor.
+2. Ejecutar `pnpm generate:composer-allowlist` desde la raíz del repositorio.
+3. Revisar los cambios en `apps/web/lib/actions/allowlists/base-sepolia-v1.json` y `apps/web/lib/actions/allowlists/base-sepolia-v1.meta.json`.
+4. Hacer commit de los archivos regenerados junto con las actualizaciones relacionadas del compositor y sus pruebas.
+
+Ambos modos producen el mismo formato de bundle de acciones de DraftsManager (`targets`, `values`, `calldatas`, `actionsHash`), por lo que la semántica de ejecución no cambia una vez que un borrador se escala y pasa por el timelock.
+
+Un borrador pasa por revisión (`submitForReview`, un período mínimo de revisión y luego `finalizeForProposal`) y, cuando está listo para votación, escala a ShiftGovernor como propuesta formal (`escalateToProposal`). Los ajustes de votación son los ajustes propios de OpenZeppelin del Governor (1 día de delay, 5 días de período de votación, umbral de propuesta 0, quórum de 51% del suministro en el snapshot medido por participación: cuentan Favor y Abstención, no Contra). Solo cambian mediante una propuesta que llama a los setters del Governor; no se leen de ParamController. Los miembros votan con su poder de voto de MembershipToken (ganado a través de contribuciones de trabajo verificadas; el poder delegado cuenta completo; ningún titular puede superar el tope de tenencia del 33%). Para decisiones complejas con múltiples opciones, ShiftGovernor soporta nativamente votación ponderada entre alternativas (`proposeMultiChoice` y `castVoteMultiChoice`: un bundle de acciones por opción, poder de voto repartido por pesos que suman 1e18, ejecución solo del ganador).
+
+Si la propuesta pasa, no se ejecuta inmediatamente. Cualquiera puede ponerla en cola (`queue`) en el TimelockController de la comunidad, que impone un período de espera obligatorio. Esto da tiempo a la comunidad para prepararse para los cambios y proporciona una ventana de seguridad para detectar cualquier problema. Solo después del período de espera el Timelock ejecuta las acciones aprobadas, llamando a los contratos objetivo con los parámetros aprobados por la comunidad.
 
 Todo este flujo asegura que ningún individuo—ni siquiera fundadores o administradores—pueda hacer cambios unilaterales a los sistemas críticos de la comunidad.
 
@@ -25,146 +48,145 @@ sequenceDiagram
     participant M as Miembro
     participant RH as RequestHub
     participant DM as DraftsManager
-    participant PC as ParamController
     participant SG as ShiftGovernor
     participant TL as TimelockController
     participant TG as Módulo Destino
 
-    M->>RH: createRequest(título, cid, tags)
-    M->>DM: createDraft(requestId, acciones)
-    M->>DM: snapshotVersion(draftId)
-    M->>DM: escalateToProposal(draftId)
-    DM->>PC: leer umbrales/quórum
-    DM->>SG: propose(targets, values, calldatas)
-    
+    M->>RH: createRequest(communityId, title, cid, tags)
+    Note over M,DM: El modo guiado compila presets a ABI; el modo experto codifica ABI en bruto directamente
+    M->>DM: createDraft(requestId, actions, versionCID)
+    M->>DM: snapshotVersion(draftId, newVersionCID)
+    M->>DM: submitForReview(draftId)
+    M->>DM: finalizeForProposal(draftId)
+    M->>DM: escalateToProposal(draftId, multiChoice, description)
+    DM->>SG: propose(...) o proposeMultiChoice(...)
+
     loop Período de Votación
-        M->>SG: castVote / castVoteMulti
-        SG->>SG: registrar pesos (multi-opción)
+        M->>SG: castVote(proposalId, support) o castVoteMultiChoice(proposalId, weights, reason)
     end
-    
-    SG->>TL: queue(proposalId)
-    Note over TL: Período de delay
-    TL->>TG: execute(calldata)
+
+    M->>SG: queue(...)
+    SG->>TL: schedule (delay obligatorio)
+    M->>SG: execute(...)
+    TL->>TG: call(calldata)
 ```
 
-- Referencias: [Arquitectura](docs/ES/Architecture.md), [ShiftGovernor](docs/ES/contracts/ShiftGovernor.md), [DraftsManager](docs/ES/contracts/DraftsManager.md), [ParamController](docs/ES/contracts/ParamController.md).
+- Referencias: [Arquitectura](./Architecture.md), [ShiftGovernor](./contracts/ShiftGovernor.md), [DraftsManager](./contracts/DraftsManager.md), [ParamController](./contracts/ParamController.md).
 
 ---
 
 ## Recompensas/Bounties: Conectando Necesidades Comunitarias con Contribuidores Capacitados
 
-Los bounties conectan lo que las comunidades necesitan con quienes pueden entregarlo. En lugar de contratar por canales tradicionales, las comunidades pueden publicar tareas específicas vinculadas a sus estándares establecidos de verificación de trabajo.
+Los bounties conectan lo que las comunidades necesitan con quienes pueden entregarlo. Un bounty es una solicitud en RequestHub que lleva un pago y está vinculada a un tipo de ValuableAction de un solo uso, de modo que los estándares de reconocimiento de la comunidad son los mismos que para cualquier otro trabajo.
 
-**Cómo funciona**: Un miembro de la comunidad o administrador crea un bounty publicando una solicitud en RequestHub que enlaza a un tipo de ValuableAction predefinido. Por ejemplo, una comunidad podría tener un tipo de acción "Documentación Técnica" que especifica qué evidencia se requiere, cuántos verificadores revisan las entregas, y qué recompensas gana la completación exitosa.
+**Cómo funciona**: Un miembro de la comunidad publica una solicitud en RequestHub (`createRequest`). El autor de la solicitud o un administrador de la comunidad la vincula a una ValuableAction de un solo uso (`linkValuableAction`), y cualquiera puede financiarla con `addBounty(requestId, token, amount)`: el bounty se transfiere a la tesorería de la comunidad (el Safe) y solo puede aumentarse, nunca reducirse, hasta que se apruebe un ganador.
 
-Los trabajadores interesados en el bounty envían su trabajo a través del sistema Engagements, referenciando tanto la solicitud de bounty como el tipo de acción enlazado. Esta entrega incluye evidencia de completación—quizás enlaces a pull requests, borradores de documentación, o archivos entregables.
+**Elección del ganador**: Los bounties no pasan por la verificación de jurados. Un moderador de solicitudes revisa el trabajo discutido en la solicitud y aprueba al ganador (`setApprovedWinner`). La aprobación no se puede borrar una vez establecida.
 
-La entrega entonces sigue el proceso de verificación estándar (detallado en la sección de Verificación de Trabajo abajo). Un panel de verificadores electos por la comunidad revisa la evidencia y vota sobre si el trabajo cumple los estándares definidos. Si es aprobado, el trabajador recibe las recompensas configuradas: tokens de gobernanza que aumentan su poder de voto, credenciales de reputación, y potencialmente pago del fondo de bounty.
+**Pago**: El ganador aprobado llama a `completeEngagement(requestId, metadata)`. En una sola transacción RequestHub emite un token soulbound WORK para la acción vinculada y paga el bounty desde la tesorería al ganador. La tesorería debe haber aprobado a RequestHub para el token del bounty; TreasuryAdapter construye ese payload de aprobación (`buildSetRequestBountyTx`) para el Safe. La solicitud queda entonces marcada como consumida.
 
-A lo largo de este proceso, los moderadores y la gobernanza pueden actualizar el estado de la solicitud—marcándola como en-progreso cuando el trabajo comienza, o completada cuando el bounty se cumple. Esto mantiene a la comunidad informada sobre qué necesidades han sido atendidas.
+El trabajo que no está ligado a un bounty usa la ruta de trabajo verificado descrita en Verificación de Trabajo más abajo: el trabajador envía un engagement a una ValuableAction y un jurado sorteado decide.
 
 ```mermaid
 sequenceDiagram
     participant P as Publicador
-    participant W as Trabajador
+    participant W as Ganador
+    participant Mod as Moderador
     participant RH as RequestHub
+    participant TR as Tesorería (Safe)
     participant VAR as ValuableActionRegistry
-    participant E as Engagements
-    participant VM as VerifierManager
-    participant SBT as ValuableActionSBT
 
-    P->>RH: createRequest(linkedValuableAction, bountyMeta)
-    RH->>VAR: validar que existe la acción
-    W->>E: submit(actionId, evidenceCID, requestRef)
-    E->>VM: selectJurors(engagementId)
-    VM-->>E: jurorPanel[]
-    
-    loop Votación M-de-N
-        VM->>E: vote(engagementId, aprobar/rechazar)
-    end
-    
-    E->>E: resolve(engagementId)
-    alt Aprobado
-        E->>SBT: mint(worker, actionType)
-        E->>W: recompensas según config
-    end
-    P->>RH: setStatus(COMPLETADO)
+    P->>RH: createRequest(communityId, title, cid, tags)
+    P->>RH: linkValuableAction(requestId, valuableActionId)
+    P->>RH: addBounty(requestId, token, amount)
+    RH->>TR: transfer bounty
+    Mod->>RH: setApprovedWinner(requestId, winner)
+    W->>RH: completeEngagement(requestId, metadata)
+    RH->>VAR: issueEngagement(winner, WORK, valuableActionId, metadata)
+    RH->>W: pagar el bounty desde la tesorería
 ```
 
-- Referencias: [RequestHub](docs/ES/contracts/RequestHub.md), [ValuableActionRegistry](docs/ES/contracts/ValuableActionRegistry.md), [Engagements](docs/ES/contracts/Engagements.md).
+- Referencias: [RequestHub](./contracts/RequestHub.md), [ValuableActionRegistry](./contracts/ValuableActionRegistry.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md).
 
 ---
 
 ## Verificación de Trabajo: Cómo las Contribuciones se Convierten en Valor Reconocido
 
-En el corazón de Shift está el principio de que el poder de gobernanza debe fluir de la contribución demostrada, no del capital. El Sistema de Poder de Verificador (VPS) hace esto real proporcionando un proceso transparente y controlado por la comunidad para validar el trabajo.
+En el corazón de Shift está el principio de que el poder de gobernanza debe fluir de la contribución demostrada, no del capital. El Sistema de Poder de Verificadores (VPS) hace esto realidad al proporcionar un proceso transparente y controlado por la comunidad para validar el trabajo.
 
-**Definiendo Qué Cuenta como Trabajo Valioso**: Antes de que alguien pueda enviar trabajo para verificación, la comunidad primero debe definir qué tipos de contribuciones valora. A través de la gobernanza, las comunidades crean definiciones de ValuableAction que especifican todo sobre una categoría de trabajo: qué evidencia se requiere, cuántos verificadores deben revisarla, cuál es el umbral de aprobación, cuánto dura la ventana de revisión, y qué recompensas gana la completación exitosa. Estas definiciones se almacenan en ValuableActionRegistry y solo pueden modificarse a través de la gobernanza.
+**Definir Qué Cuenta como Trabajo Valioso**: Antes de que alguien pueda enviar trabajo para verificación, la comunidad debe definir qué tipos de contribuciones valora. Un miembro de la comunidad que tenga el SBT de miembro puede proponer una ValuableAction (`proposeValuableAction`); queda pendiente hasta que la gobernanza (o el admin en modo Admin-managed) la activa (`activateFromGovernance`), y la propia autoridad puede proponer directamente. Una definición especifica qué evidencia se requiere, cuántos verificadores deben revisarla (tamaño del panel y aprobaciones necesarias), cuánto dura la ventana de revisión y qué recompensas gana la completación exitosa. Las definiciones se almacenan en ValuableActionRegistry y solo pueden modificarse a través de la ruta de autoridad de la comunidad.
 
-**Enviando Trabajo para Revisión**: Cuando un trabajador completa una tarea, envía un engagement a través del contrato Engagements, adjuntando evidencia de su trabajo (típicamente como enlaces de contenido IPFS). El sistema primero valida que el trabajador sea elegible—verificando períodos de cooldown entre entregas y cualquier otra regla de elegibilidad definida para ese tipo de acción.
+En el flujo de administración de Valuable Actions de la aplicación web, los mantenedores ya no necesitan proporcionar manualmente un CID externo para `evidenceSpecCID`. En su lugar, completan una sección estructurada de Evidence Spec (resumen, evidencia requerida, checklist del verificador, enlaces de referencia), y la aplicación sube ese JSON a IPFS automáticamente antes de crear la propuesta de gobernanza. Esto mantiene explícitos los requisitos de evidencia del protocolo y elimina un paso externo propenso a errores.
 
-**El Panel de Verificación**: Una vez que una entrega es aceptada, el VerifierManager ensambla un panel de revisión. Los verificadores no son auto-designados—poseen VerifierPowerTokens (VPT) que fueron otorgados a través de la gobernanza comunitaria. El proceso de selección pondera a los verificadores por su saldo de VPT, lo que significa que los verificadores a quienes la comunidad ha otorgado más poder tienen más probabilidad de ser seleccionados para paneles.
+**Envío de Trabajo para Revisión**: Cuando un trabajador completa una tarea, llama a `submit(typeId, evidenceCID)` en el contrato Engagements con un enlace a su evidencia (típicamente IPFS). El contrato verifica que la acción esté activa, que haya pasado el cooldown fijado por una aprobación previa y que el trabajador esté por debajo del límite de engagements concurrentes de la acción. El envío está abierto a cualquier dirección; el requisito del SBT de miembro aplica a proponer nuevas ValuableActions, no a enviar trabajo.
 
-**Revisión y Resolución**: Los verificadores seleccionados tienen una ventana de tiempo definida para revisar la evidencia y emitir sus votos. Cada verificador decide independientemente si el trabajo cumple los estándares de la comunidad. El sistema usa un umbral M-de-N—por ejemplo, 3 de 5 verificadores deben aprobar para que el trabajo pase.
+**El Panel de Verificación**: El envío no sortea el jurado. Se compromete con un bloque futuro cuyo hash siembra el sorteo, de modo que ni el trabajador ni quien llama puedan dirigir el panel. Una vez minado ese bloque, cualquiera puede llamar a `selectJurors(engagementId)`; VerifierManager sortea el panel entre los verificadores que poseen VerifierPowerTokens (VPT), ponderado por su saldo, y el trabajador nunca puede integrar su propio panel. Cualquier wallet o script puede enviar esta llamada.
 
-**Resultados**: Si es aprobado, el trabajador recibe sus recompensas automáticamente: un ValuableActionSBT (token soulbound) documentando su contribución, MembershipTokens que aumentan su poder de voto en gobernanza, y potencialmente pagos en CommunityToken. Si es rechazado, el resultado se registra y pueden aplicar períodos de cooldown antes de que el trabajador pueda reenviar. Algunos tipos de acción soportan apelaciones para decisiones contestadas.
+> **Planificado (SHI-299):** un botón "Sortear jurado" en el Manager y un keeper. Hasta entonces ninguna pantalla del Manager dispara `selectJurors`, por lo que un engagement enviado espera a que alguien llame directamente a la función (un engagement cuya ventana vence sin jurado termina en `resolveExpired` como rechazado).
 
-**Responsabilidad de Verificadores**: Los verificadores construyen reputación con el tiempo basada en si sus votos se alinean con los resultados del panel. Este sistema de responsabilidad—combinado con el hecho de que el poder de verificador viene de la gobernanza, no del staking—asegura que los verificadores estén incentivados a juzgar justamente en lugar de maximizar retornos personales.
+**Revisión y Resolución**: Cada jurado asignado tiene una ventana de tiempo para emitir un voto (`verify(engagementId, approve)`); cada voto queda registrado en un evento `EngagementVerified`. El engagement se resuelve apenas las aprobaciones alcanzan el umbral M de la acción (aprobado) o suficientes rechazos hacen imposible la aprobación (rechazado). Si la ventana vence sin resultado, cualquiera puede llamar a `resolveExpired` y el engagement se rechaza, registrando a los jurados que permanecieron en silencio.
+
+**Resultados**: Si se aprueba, el trabajador recibe automáticamente las recompensas de la acción: un ValuableActionSBT WORK que documenta la contribución y los MembershipTokens configurados que aumentan su poder de voto (sujeto al tope de tenencia; un mint omitido emite `MembershipRewardSkipped`), y comienza el cooldown de la acción. El campo `communityTokenReward` de una acción se almacena pero no se consume: el token de la comunidad siempre está respaldado 1:1 y nunca se acuña como recompensa, y el pago a los trabajadores proviene de los Position SBT a través del RevenueRouter. Si se rechaza, el resultado queda registrado y no se fija cooldown, por lo que el trabajador puede reenviar (limitado por el tope de engagements concurrentes). Cualquier engagement rechazado puede apelarse una vez dentro de 7 días (`submitAppeal`); se sortea un panel de apelación que excluye al trabajador y a los jurados originales con `selectAppealJurors`, que decide con `voteAppeal`, o `resolveExpiredAppeal` lo cierra tras su plazo. La gobernanza puede revocar un engagement aprobado de un tipo de acción revocable (`revoke`); el SBT se cierra, pero los MembershipTokens ya acuñados no se recuperan automáticamente.
+
+**Responsabilidad de los Verificadores**: El poder de verificador proviene de la gobernanza y las elecciones, nunca del staking. Una vez que un resultado es final (terminó la ventana de apelación o se resolvió la apelación), cualquiera puede llamar a `finalizeVerification` para reportar a los jurados cuyo voto difirió del resultado final; el reporte es informativo y la gobernanza decide cualquier sanción (puede remover a un verificador o vetarlo). Un jurado cuyo voto coincide con el resultado final puede reclamar un crédito de verificación (`claimVerificationCredit`): un SBT WORK más la recompensa de membresía de la acción de verificación designada de la comunidad. Los créditos son reconocimiento; pagar a los verificadores se hace mediante una posición.
+
+> **Planificado (SHI-302):** una reputación acumulada de precisión por verificador (votos emitidos frente al resultado final), visible en el Manager. Es independiente de la reputación de trabajadores de engagements (SHI-279). Hoy no existe on-chain ningún puntaje de reputación de verificadores.
 
 ```mermaid
 sequenceDiagram
-    participant TL as Timelock
+    participant G as Autoridad (gobernanza/admin)
     participant VAR as ValuableActionRegistry
     participant W as Trabajador
     participant E as Engagements
     participant VM as VerifierManager
-    participant VPT as VPT1155
     participant J as Jurados
     participant SBT as ValuableActionSBT
     participant MT as MembershipToken
 
-    TL->>VAR: defineAction(params, recompensas, panel)
-    W->>E: submit(actionId, evidenceCID)
-    E->>E: validateCooldown(worker, actionId)
-    E->>VM: selectJurors(engagementId, panelSize)
-    VM->>VPT: getBalances(communityId)
+    G->>VAR: activateFromGovernance(valuableActionId, proposalRef)
+    W->>E: submit(typeId, evidenceCID)
+    Note over E: se compromete con un bloque semilla futuro
+    W->>E: selectJurors(engagementId) (cualquiera, tras el bloque semilla)
+    E->>VM: selectJurors(engagementId, panelSize, seed, ..., participant)
     VM-->>E: selectedJurors[]
-    
+
     loop Ventana de Verificación
-        J->>E: vote(engagementId, aprobar, razón)
+        J->>E: verify(engagementId, approve)
     end
-    
-    E->>E: resolve() [umbral M-de-N]
-    
-    alt Aprobado
-        E->>SBT: mint(worker, tipo, puntos)
-        E->>MT: mint(worker, cantidadRecompensa)
-        E->>VM: updateReputation(jurados, preciso)
-    else Rechazado
-        E->>E: recordRejection()
-        opt Apelación Soportada
-            W->>E: appeal(engagementId)
+
+    alt Aprobado (M aprobaciones)
+        E->>MT: mint(worker, membershipTokenReward, reason)
+        E->>VAR: issueVerifiedEngagement(worker, subtype, typeId, metadata)
+        VAR->>SBT: mint WORK SBT
+    else Rechazado o expirado (resolveExpired)
+        opt Apelación dentro de 7 días
+            W->>E: submitAppeal(engagementId, reason)
+            E->>E: selectAppealJurors(appealId)
+            J->>E: voteAppeal(appealId, approve)
         end
     end
+    Note over E: Cuando es final, cualquiera llama a finalizeVerification(engagementId)
 ```
 
-- Referencias: [ValuableActionRegistry](docs/ES/contracts/ValuableActionRegistry.md), [Engagements](docs/ES/contracts/Engagements.md), [VerifierManager](docs/ES/contracts/VerifierManager.md), [VerifierPowerToken1155](docs/ES/contracts/VerifierPowerToken1155.md), [VerifierElection](docs/ES/contracts/VerifierElection.md), [ValuableActionSBT](docs/ES/contracts/ValuableActionSBT.md), [MembershipTokenERC20Votes](docs/ES/contracts/MembershipTokenERC20Votes.md).
+- Referencias: [ValuableActionRegistry](./contracts/ValuableActionRegistry.md), [Engagements](./contracts/Engagements.md), [VerifierManager](./contracts/VerifierManager.md), [VerifierPowerToken1155](./contracts/VerifierPowerToken1155.md), [VerifierElection](./contracts/VerifierElection.md), [ValuableActionSBT](./contracts/ValuableActionSBT.md), [MembershipTokenERC20Votes](./contracts/MembershipTokenERC20Votes.md).
 
 ---
 
-## Elecciones de Verificadores: Construyendo un Panel de Revisión Confiable
+## Elecciones de Verificadores: Construyendo un Panel de Revisión de Confianza
 
-Los verificadores son los guardianes de calidad de una comunidad. A diferencia de sistemas donde cualquiera puede hacer staking de tokens para convertirse en validador, Shift requiere que los verificadores sean electos por la comunidad. Esto asegura que el poder de verificación refleje la confianza comunitaria, no solo recursos financieros.
+Los verificadores son los guardianes de calidad de una comunidad. A diferencia de los sistemas donde cualquiera puede hacer staking de tokens para convertirse en validador, Shift requiere que los verificadores sean electos por la comunidad. Esto asegura que el poder de verificación refleje la confianza de la comunidad, no solo recursos financieros.
 
-**Configurando una Elección**: El proceso comienza con una propuesta de gobernanza para crear o actualizar una elección. Esta propuesta especifica cuántos asientos de verificador están disponibles, la duración del mandato, requisitos de elegibilidad y reglas de votación. Una vez aprobada y ejecutada a través del Timelock, el contrato VerifierElection abre para aplicaciones.
+**Configurar una Elección**: El proceso comienza con una propuesta de gobernanza para crear o actualizar una elección. La propuesta llama a `createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)`: cuántos puestos, cuánto tiempo pueden postularse los candidatos, cuánto tiempo pueden votar los miembros, una duración de término prevista y un enlace a las reglas de la elección. Los límites de política (máximo de puestos, ventanas mínimas) provienen de ParamController. Una vez aprobada y ejecutada a través del Timelock, el contrato VerifierElection se abre a postulaciones.
 
-**Aplicaciones de Candidatos**: Durante el período de aplicación, los miembros de la comunidad que quieren servir como verificadores envían su candidatura. Típicamente incluyen sus calificaciones, contribuciones pasadas y plataforma—explicando cómo abordarían el rol de verificación. Esta información ayuda a los votantes a tomar decisiones informadas.
+**Postulación de Candidatos**: Durante el período de postulación, los miembros de la comunidad que quieren servir como verificadores presentan su candidatura. Típicamente incluyen sus calificaciones, contribuciones pasadas y plataforma—explicando cómo abordarían el rol de verificación. Esta información ayuda a los votantes a tomar decisiones informadas.
 
-**Votación Comunitaria**: Una vez que las aplicaciones cierran, el período de votación comienza. Los miembros de la comunidad usan sus tokens de gobernanza para votar por los candidatos en quienes confían para evaluar justamente las entregas de trabajo. La elección puede soportar varios mecanismos de votación dependiendo de cómo fue configurada.
+**Votación Comunitaria**: Una vez que cierran las postulaciones, comienza el período de votación. Un miembro vota por un candidato y el voto pesa tanto como el poder de voto de MembershipToken del miembro en el snapshot de la elección (poder delegado incluido); una dirección sin poder de voto en el snapshot no puede votar. La votación es por lo tanto ponderada por tokens, no un miembro un voto, y los tokens de gobernanza se ganan mediante trabajo verificado en lugar de comprarse, con un tope de tenencia que limita a cualquier titular.
 
-**Finalizando Resultados y Otorgando Poder**: Cuando la votación concluye, la elección se finaliza y los candidatos ganadores son identificados. Una nueva propuesta de gobernanza entonces mintea VerifierPowerTokens (VPT) a los ganadores. Estos tokens son intransferibles—representan un otorgamiento de confianza comunitaria, no un activo comercializable.
+**Finalización de Resultados y Otorgamiento de Poder**: Cuando concluye la votación, la elección se finaliza y se identifican los candidatos ganadores. Cualquiera puede entonces llamar a `finalize`, que acuña VerifierPowerTokens (VPT) a los ganadores con el mismo efecto que `setVerifierSet`. Estos tokens no son transferibles—representan un otorgamiento comunitario de confianza, no un activo negociable.
 
-**Responsabilidad Continua**: Los verificadores sirven por su mandato electo, durante el cual son llamados a servir en paneles de verificación basado en su saldo de VPT. Si un verificador consistentemente hace juicios pobres o viola estándares comunitarios, la gobernanza puede proponer removerlo y quemar su VPT. Cuando los mandatos expiran, nuevas elecciones pueden refrescar el roster de verificadores.
+**Responsabilidad Continua**: Los verificadores son llamados a servir en paneles de verificación según su saldo de VPT. La duración del término es hoy informativa: se emite cuando la elección se finaliza, pero nada vence un puesto automáticamente, por lo que la gobernanza renueva el roster ejecutando una nueva elección o editándolo (`addVerifier`, `removeVerifier`, `adjustVerifierPower`, `setVerifierSet`). Si un verificador viola los estándares de la comunidad, la gobernanza puede removerlo o vetarlo (`banVerifiers`), lo que quema su poder y bloquea nuevas asignaciones. No hay staking ni slashing automático.
+
+> **Planificado (SHI-306):** términos de verificador aplicados, reelección y guardas de activación (un puesto que expira por sí solo).
 
 ```mermaid
 sequenceDiagram
@@ -176,311 +198,330 @@ sequenceDiagram
     participant V as Votantes
     participant VM as VerifierManager
 
-    SG->>TL: queue(propuesta crearElección)
-    TL->>VE: createElection(asientos, ventanas, mandato, metadataCID)
+    SG->>TL: queue(propuesta createElection)
+    TL->>VE: createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)
     
-    loop Período de Aplicación
+    loop Período de Postulación
         C->>VE: applyAsCandidate(electionId, platformCID)
     end
     
     loop Período de Votación
-        V->>VE: vote(electionId, candidato)
+        V->>VE: vote(electionId, candidate)
     end
     
-    Note over VE: cualquiera llama finalize(electionId) tras la ventana de votación
-    VE->>VPT: mint VPT a ganadores (mismo efecto que setVerifierSet)
+    Note over VE: cualquiera llama a finalize(electionId) tras la ventana de votación
+    VE->>VPT: mint VPT a los ganadores (mismo efecto que setVerifierSet)
     
-    Note over VM,VPT: Selección de jurados usa saldos VPT
+    Note over VM,VPT: La selección de jurados usa saldos de VPT
     
-    opt Expiración de Mandato / Remoción
-        TL->>VPT: burn(verificador, communityId)
+    opt Remoción o veto (gobernanza)
+        TL->>VE: removeVerifier(verifier, reasonCID) / banVerifiers(...)
+        VE->>VPT: burn power
     end
 ```
 
-- Referencias: [VerifierElection](docs/ES/contracts/VerifierElection.md), [VerifierPowerToken1155](docs/ES/contracts/VerifierPowerToken1155.md), [VerifierManager](docs/ES/contracts/VerifierManager.md).
+- Referencias: [VerifierElection](./contracts/VerifierElection.md), [VerifierPowerToken1155](./contracts/VerifierPowerToken1155.md), [VerifierManager](./contracts/VerifierManager.md).
 
 ---
 
-## Roles y Credenciales: Reconociendo Habilidades y Responsabilidades
+## Posiciones y Credenciales: Formalizando Roles y Habilidades
 
-Más allá de verificar trabajo individual, las comunidades necesitan formas de reconocer formalmente roles y credenciales. Shift proporciona dos sistemas complementarios: PositionManager para roles organizacionales y CredentialManager para habilidades y logros verificados.
+Más allá de verificar contribuciones de trabajo individuales, las comunidades necesitan formas de reconocer roles continuos (como "Moderador de la Comunidad" o "Líder Técnico") y habilidades certificadas (como "Capacitación de Seguridad Completada" o "Instructor Certificado"). Los sistemas de Posiciones y Credenciales atienden estas necesidades.
 
-**Roles Organizacionales con PositionManager**: Las comunidades a menudo tienen posiciones formales—líderes de proyecto, representantes, moderadores, embajadores—que vienen con responsabilidades y autoridades específicas. Cuando la comunidad necesita llenar un rol, la gobernanza o un administrador autorizado crea una posición definiendo sus requisitos, responsabilidades y proceso de aplicación.
+**Posiciones: Asignando Roles Comunitarios**: La autoridad de la comunidad (gobernanza, o el admin en modo Admin-managed) define un tipo de posición con `definePositionType(roleTypeId, points, active)`. Los `points` son la participación de la posición en el pool de trabajadores del RevenueRouter. Los miembros postulan con `applyForPosition(roleTypeId, evidence)` y pueden retirar su propia postulación pendiente.
 
-**Aplicaciones y Selección**: Las personas interesadas envían aplicaciones durante la ventana abierta, proporcionando sus calificaciones y declaraciones de intención. Los revisores designados evalúan las aplicaciones y hacen selecciones basadas en los criterios de la comunidad. Esta revisión estructurada asegura que las posiciones se llenen basándose en mérito y ajuste en lugar de popularidad sola.
+La aprobación está restringida al rol aprobador de posiciones (un verificador de curso no tiene poder aquí). `approveApplication` acuña un token soulbound POSITION que lleva los puntos y lo registra en el RevenueRouter en la misma transacción, de modo que el titular empieza a ganar desde la siguiente venta y reclama con `claimPosition`. `rejectApplication` cierra una postulación con una razón. Cuando el rol termina, `closePosition(tokenId, outcome, evidence)` cierra el token, lo desregistra (lo ganado sigue siendo reclamable) y, para un resultado SUCCESS, emite un token ROLE como historial certificado.
 
-**Reconocimiento Soulbound**: Cuando alguien es seleccionado para una posición, recibe un SBT de tipo Posición. Este token intransferible sirve como verificación on-chain de su rol. Otros contratos y sistemas pueden verificar estos SBTs para habilitar acceso, permisos u otros beneficios asociados con la posición. Cuando una posición termina, el SBT puede ser quemado o marcado como expirado.
+**Credenciales: Certificando Habilidades y Logros**: Para habilidades o certificaciones que no representan roles continuos, el sistema de Credenciales proporciona un camino desde el aprendizaje hasta el reconocimiento. Una comunidad define un curso (`defineCourse(courseId, verifier, active)`) cuyo `verifier` se almacena por curso: un profesor, o un contrato inteligente que califica automáticamente un examen. Los postulantes llaman a `applyForCredential(courseId, evidence)`.
 
-**Credenciales de Habilidad con CredentialManager**: Para habilidades y logros, las comunidades pueden definir programas de credenciales con requisitos de verificación. Piénsalo como certificaciones profesionales pero gestionadas de forma transparente on-chain. Un programa de credencial especifica qué evidencia se necesita, quién puede verificarla, y si las credenciales expiran.
+El verificador del curso aprueba o rechaza las postulaciones de su propio curso (`approveApplication`, `rejectApplication`) y puede emitir una credencial directamente (`grantCredential`); el rol aprobador general actúa como respaldo para todos los cursos, y un cierre de emergencia del contrato detiene también al verificador del curso. Una postulación rechazada o retirada permite al postulante volver a postular. La aprobación acuña un token soulbound de tipo CREDENTIAL.
 
-**Obtención y Verificación de Credenciales**: Los aplicantes envían evidencia de sus calificaciones—esto podría ser trabajo completado, cursos tomados, evaluaciones pasadas, u otra documentación. Los verificadores designados (que pueden ser instructores, evaluadores certificados, o paneles de la comunidad) revisan las entregas y aprueban las que cumplen los estándares. Las credenciales aprobadas son minteadas como SBTs de tipo Credencial.
+**Revocación**: La gobernanza puede revocar una credencial (`revokeCredential`): el token sigue siendo soulbound pero queda cerrado (`endedAt` marcado) y el titular puede volver a postular. Esto mantiene la integridad del sistema de credenciales cuando se descubre un fraude.
 
-**Gobernanza y Responsabilidad**: Ambos sistemas operan bajo supervisión de gobernanza. La gobernanza puede revocar credenciales si evidencia posterior muestra que fueron otorgadas inapropiadamente. Los parámetros como períodos de cooldown y requisitos de elegibilidad pueden gestionarse a través de ParamController, manteniendo estas configuraciones consistentes con otras políticas comunitarias.
+> **Planificado (SHI-307):** períodos de validez y expiración de credenciales, términos de posiciones y límites de cupos. Nada de esto existe hoy on-chain: una credencial o una posición sigue vigente hasta que se revoca o se cierra.
 
 ```mermaid
 sequenceDiagram
-    participant G as Gobernanza/Admin
+    participant G as Autoridad (gobernanza/admin)
     participant PM as PositionManager
     participant CM as CredentialManager
-    participant A as Aplicante
-    participant R as Revisores
+    participant A as Postulante
+    participant R as Aprobador
+    participant CV as Verificador del curso
+    participant RR as RevenueRouter
     participant SBT as ValuableActionSBT
-    participant TL as Timelock
 
     rect rgb(230, 245, 255)
-        Note over G,SBT: Flujo de Roles
-        G->>PM: createPosition(plantilla, requisitos)
-        PM->>PM: openApplications()
-        A->>PM: apply(positionId, evidencia)
-        R->>PM: review(applicationId, aprobar/rechazar)
-        alt Aprobado y Cerrado Exitosamente
-            PM->>SBT: mint(asignado, POSITION, puntos)
-        end
+        Note over G,SBT: Flujo de Posiciones
+        G->>PM: definePositionType(roleTypeId, points, active)
+        A->>PM: applyForPosition(roleTypeId, evidence)
+        R->>PM: approveApplication(appId, metadata)
+        PM->>SBT: mint POSITION token (points)
+        PM->>RR: registerPosition(tokenId)
+        G->>PM: closePosition(tokenId, outcome, evidence)
+        PM->>RR: unregisterPosition(tokenId)
+        PM->>SBT: mint ROLE token (solo SUCCESS)
     end
 
     rect rgb(255, 245, 230)
         Note over G,SBT: Flujo de Credenciales
-        G->>CM: defineCredential(curso, verificadores)
-        A->>CM: submitEvidence(credentialId, prueba)
-        R->>CM: approve(applicationId)
-        alt Aprobado
-            CM->>SBT: mint(aplicante, CREDENTIAL, puntos)
-        end
+        G->>CM: defineCourse(courseId, verifier, active)
+        A->>CM: applyForCredential(courseId, evidence)
+        CV->>CM: approveApplication(appId) / rejectApplication(appId, reason)
+        CM->>SBT: mint CREDENTIAL token
         opt Revocación
-            TL->>CM: revoke(tokenId)
-            CM->>SBT: burn(tokenId)
+            G->>CM: revokeCredential(tokenId, courseId, reason)
+            CM->>SBT: setEndedAt(tokenId)
         end
     end
 ```
 
-- Referencias: [PositionManager](docs/ES/contracts/PositionManager.md), [CredentialManager](docs/ES/contracts/CredentialManager.md), [ValuableActionSBT](docs/ES/contracts/ValuableActionSBT.md).
+- Referencias: [PositionManager](./contracts/PositionManager.md), [CredentialManager](./contracts/CredentialManager.md), [ValuableActionSBT](./contracts/ValuableActionSBT.md).
 
 ---
 
-## Inversión e Ingresos: Financiamiento Sostenible con Retornos Justos
+## Inversión e Ingresos: Economía Comunitaria Sostenible
 
-Shift proporciona un modelo de inversión estructurado que equilibra atraer capital con proteger los intereses de la comunidad. En lugar de propiedad indefinida de inversores, el sistema usa cohortes con retornos objetivo, asegurando que los inversores estén incentivados a apoyar el crecimiento de la comunidad mientras eventualmente reducen su parte a medida que logran sus retornos.
+Shift proporciona una infraestructura económica para comunidades que quieren aceptar inversión y distribuir ingresos entre trabajadores, la tesorería de la comunidad e inversores.
 
-**Entendiendo las Cohortes de Inversión**: Las comunidades organizan inversiones en cohortes—grupos de inversores que ingresaron bajo los mismos términos. Cada cohorte tiene un ROI (retorno sobre inversión) objetivo, topes de inversión, y otros términos definidos a través de gobernanza. Esto crea expectativas claras para todas las partes: los inversores saben qué retornos pueden esperar, y la comunidad sabe cuántos ingresos fluirán a los inversores antes de que completamente transicionen al tesoro comunitario.
+> **Aviso de riesgo.** Invertir en una comunidad conlleva un riesgo total: el capital puede perderse por completo. Una cohorte tiene un *objetivo de recuperación*: la comunidad encamina una parte de sus ventas futuras a la cohorte hasta alcanzar el objetivo. No es un retorno garantizado, no es un rendimiento y no es un préstamo. Un inversor no puede retirar el capital invertido.
 
-**Proceso de Inversión**: Cuando un inversor quiere apoyar a la comunidad, se une a una cohorte abierta a través del InvestmentCohortManager. Su inversión es registrada, y pueden recibir un Investment SBT documentando su participación. Los fondos se mantienen en CommunityToken, que mantiene un respaldo 1:1 con USDC para estabilidad.
+**Creación de Cohortes de Inversión**: La inversión en una comunidad Shift se organiza en cohortes: grupos de inversores que entran bajo los mismos términos. A través de la autoridad de la comunidad (la gobernanza en comunidades Governance-managed), `InvestmentCohortManager.createCohort` define el objetivo de recuperación (`targetRoiBps`, al menos 100% del capital), un peso de prioridad, un hash de los términos en lenguaje claro y la declaración de riesgo, y una fecha de fin opcional. Cada cohorte se registra por separado en CohortRegistry.
 
-**Distribución de Ingresos**: Cuando la comunidad genera ingresos (de servicios de marketplace, cuotas de vivienda, u otras fuentes), el RevenueRouter distribuye estos fondos según pesos definidos por gobernanza. Típicamente, los ingresos fluyen a tres grupos: compensación de trabajadores, el tesoro comunitario, e inversores. La parte de inversores se subdivide entre cohortes activas basándose en su saldo restante hasta el ROI objetivo.
+**El Proceso de Inversión**: La entrada directa a una cohorte es una sola transacción: `invest(cohortId, amount, acceptedTermsHash, metadata)`. El inversor pasa el hash de términos para confirmar que aceptó los términos declarados, su USDC va **directamente a la tesorería de la comunidad (el Safe)** y recibe un token de Inversión soulbound cuyo `weight` es igual al monto. El manager nunca custodia el capital y el token de Inversión no acuña tokens de gobernanza.
 
-**ROI Progresivo**: A medida que los inversores reciben distribuciones, su progreso hacia el ROI objetivo se rastrea. Una vez que una cohorte alcanza su retorno objetivo, se marca como completa y ya no recibe distribuciones. Esto significa que los intereses de inversores están alineados con el éxito de la comunidad—quieren que los ingresos crezcan para que puedan alcanzar su objetivo más rápido, pero no tienen incentivo para extraer valor indefinidamente.
+**Liberación por etapas (opcional)**: Para recaudaciones mayores, un plan puede mantener el capital en escrow y liberarlo en tramos. Los inversores hacen `commit` de USDC al escrow (aún no se acuña nada); cuando se cierran los compromisos, el primer tramo va a la tesorería, y cada tramo siguiente se libera solo después de que su hito sea aprobado por los inversores comprometidos (ponderados por compromiso), por un attestor designado, o por ambos, según el plan. Cada liberación activa la cohorte de ese tramo y emite los tokens de los inversores. Si un hito falla o vence el plazo del plan, la gobernanza puede habilitar reembolsos de la parte no liberada; el capital ya liberado nunca es reembolsable.
 
-**Gestión del Tesoro con Salvaguardas**: Los fondos que fluyen al tesoro comunitario son gestionados a través del TreasuryAdapter, que impone reglas estrictas configuradas vía gobernanza: no más de un gasto por semana, no más del 10% del saldo de cualquier token por gasto, solo stablecoins aprobadas, y caminos de retiro de emergencia. Estas salvaguardas protegen contra tanto actores maliciosos como decisiones apresuradas.
+**Distribución de Ingresos**: A medida que la comunidad vende a través de su tienda, el 100% de cada venta fluye al RevenueRouter. El router consulta a ParamController la política de ingresos: una participación mínima para la tesorería, una participación mínima para el pool de trabajadores (repartido entre los tokens de Posición según sus puntos) y, con el resto, el pool de inversores para las cohortes activas. Lo que las cohortes no pueden absorber es el excedente (spillover) y va a las posiciones, a la tesorería o a ambas, según la política. Nada se empuja automáticamente: los trabajadores reclaman con `claimPosition`, los inversores con `claimInvestment` y el Safe retira la participación de la tesorería con `withdrawTreasury`.
+
+La participación del inversor no es fija. Una cohorte deja de recibir ingresos cuando alcanza su objetivo de recuperación, y desde ese momento su participación se desborda hacia el excedente. Si las ventas son insuficientes, el objetivo nunca se alcanza.
+
+**Gasto de la Tesorería**: La tesorería es un Safe. TreasuryAdapter guarda la política estática de gasto de la comunidad (tokens permitidos, destinos y llamadas registradas) y construye payloads listos para el Safe; el TreasuryPolicyGuard instalado en el Safe aplica esa política en cada transacción. Los límites por transacción y por ventana móvil son opcionales y están desactivados por defecto. Las comunidades Governance-managed gastan mediante una propuesta que el Timelock ejecuta sobre el Safe. Ver la [guía de Tesorería Safe](./guides/Safe-Treasury.md).
 
 ```mermaid
 sequenceDiagram
-    participant TL as Timelock
-    participant CR as CohortRegistry
+    participant TL as Autoridad (gobernanza/admin)
     participant ICM as InvestmentCohortManager
+    participant CR as CohortRegistry
     participant I as Inversor
     participant SBT as ValuableActionSBT
+    participant SAFE as Tesorería (Safe)
+    participant MK as Marketplace
     participant RR as RevenueRouter
-    participant CT as CommunityToken
-    participant TA as TreasuryAdapter
-    participant PC as ParamController
+    participant W as Trabajador (titular de posición)
 
-    TL->>CR: createCohort(targetROI, topes, términos)
-    I->>ICM: invest(cohortId, monto)
-    ICM->>CT: transferFrom(inversor, escrow)
-    ICM->>SBT: mint(inversor, INVESTMENT, meta)
-    
-    loop Eventos de Ingresos
-        RR->>PC: getWeights(trabajadores, tesoro, inversores)
-        RR->>RR: calculateAllocations(progresoCohorte)
-        RR->>CT: distribute(poolTrabajadores)
-        RR->>TA: deposit(parteTesorería)
-        RR->>ICM: distributeToInvestors(parteCohorte)
-        ICM->>CR: updateProgress(cohortId, distribuido)
+    TL->>ICM: createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)
+    ICM->>CR: createCohort(...)
+    I->>ICM: invest(cohortId, amount, acceptedTermsHash, metadata)
+    ICM->>SAFE: transferFrom(investor, safe, amount)
+    ICM->>SBT: mint INVESTMENT token (weight = amount)
+    ICM->>CR: addInvestment(cohortId, investor, amount, tokenId)
+
+    loop Cada venta
+        MK->>RR: routeRevenue(token, amount, cohortTag)
+        Note over RR: mínimo de tesorería, mínimo de posiciones,<br/>pool de inversores, excedente
+        RR->>CR: markRecovered(cohortId, paid)
     end
-    
-    alt Cohorte Alcanza ROI Objetivo
-        CR->>CR: markCompleted(cohortId)
-    end
-    
-    opt Gasto de Tesorería
-        TL->>TA: spend(token, monto, destinatario)
-        Note over TA: Guardas: 1/semana, ≤10%, lista blanca
+
+    W->>RR: claimPosition(tokenId, token, to)
+    I->>RR: claimInvestment(tokenId, token, to)
+    SAFE->>RR: withdrawTreasury(token, amount, to)
+
+    alt La cohorte alcanza su objetivo de recuperación
+        CR->>CR: desactivar cohorte (emite CohortCompleted)
     end
 ```
 
-- Referencias: [CohortRegistry](docs/ES/contracts/CohortRegistry.md), [InvestmentCohortManager](docs/ES/contracts/InvestmentCohortManager.md), [RevenueRouter](docs/ES/contracts/RevenueRouter.md), [CommunityToken](docs/ES/contracts/CommunityToken.md), [TreasuryAdapter-Spec-v1](docs/ES/TreasuryAdapter-Spec-v1.md), [ParamController](docs/ES/contracts/ParamController.md), [Tokenomics](docs/ES/Tokenomics.md).
+- Referencias: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [RevenueRouter](./contracts/RevenueRouter.md), [CommunityToken](./contracts/CommunityToken.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md), [guía de Tesorería Safe](./guides/Safe-Treasury.md), [ParamController](./contracts/ParamController.md), [Tokenomics](./Tokenomics.md).
 
 ---
 
-## Órdenes de Marketplace y Disputas: Comercio Seguro dentro de la Comunidad
+## Marketplace: La Tienda de la Comunidad
 
-El Marketplace permite a los miembros de la comunidad comprar y vender servicios o productos con protecciones incorporadas. Crucialmente, las transacciones comerciales se mantienen separadas del sistema de verificación de trabajo—el marketplace es para comercio, mientras que ValuableActions y Engagements manejan reconocimiento de contribuciones.
+El Marketplace es la tienda propia de la comunidad, no un mercado de terceros. La comunidad, a través de la gobernanza (o el admin en modo Admin-managed), crea las ofertas; no hay vendedores externos, ni comisión de vendedor, ni comisión de plataforma. Toda oferta se paga con el único token de pago de la comunidad, el token de la comunidad, que siempre está respaldado 1:1 por USDC. Las reglas están on-chain y se aplican automáticamente.
 
-**Creando Ofertas**: Los vendedores listan sus ofertas especificando precios, términos de entrega, y la duración de la ventana de disputas. Esta información se almacena on-chain, creando términos claros y verificables que ambas partes pueden referenciar si surgen desacuerdos.
+**Creación de Ofertas**: `createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)` está restringido a la autoridad de la comunidad. Una oferta es GENERIC (un bien o servicio con precio `basePrice`) o HOUSING (una unidad del HousingManager, con precio calculado por el módulo). El `operator` es la dirección que cumple los pedidos de la oferta; nunca es un beneficiario de pago. El `cohortTag` opcional da a una cohorte de inversión el primer derecho sobre la participación del pool de inversores de las ventas de esa oferta. La autoridad también puede cambiar o dar de baja una oferta (`updateOffer`) y fijar la política de reembolso de la oferta (`setRefundPolicy`).
 
-**El Rol del Escrow**: Cuando un comprador compra una oferta, el pago va a escrow—retenido por el contrato Marketplace en lugar de ser transferido directamente al vendedor. Esto protege a los compradores asegurando que pueden obtener un reembolso si el vendedor no entrega, mientras también asegura a los vendedores que el pago existe y será liberado tras cumplimiento exitoso.
+**Compra**: Un comprador que posee tokens de la comunidad llama a `purchase(offerId, params)`. Un comprador que solo tiene USDC llama a `purchaseWithBacking(offerId, params, maxBackingAmount)`: el Marketplace toma el USDC, acuña tokens de la comunidad 1:1 en su propio escrow y crea el pedido en una sola transacción. En ambos casos el pago queda retenido en escrow por el contrato Marketplace, no por un operador ni un tercero.
 
-**Cumplimiento y Aceptación**: Después de que el vendedor entrega el producto o servicio, marca la orden como cumplida. El comprador entonces revisa lo que recibió. Si está satisfecho, confirma recepción, lo cual dispara la liquidación—los fondos fluyen al vendedor a través del RevenueRouter, con cualquier comisión de plataforma deducida según la configuración de la comunidad.
+**Cumplimiento**: El operador de la oferta marca el pedido como cumplido (`markOrderFulfilled`), lo que inicia una ventana de disputa de 3 días. Los pedidos de alojamiento se cumplen con el check-out del huésped (o por el operador).
 
-**Ventana de Disputas**: Si el comprador no está satisfecho, puede abrir una disputa durante la ventana designada. Esto congela los fondos en escrow mientras el proceso de disputa se desarrolla. Después de que la ventana de disputas expira sin disputa, los fondos se auto-liquidan al vendedor.
+**Liquidación**: Cuando la ventana pasa sin disputa, cualquiera puede llamar a `settleOrder`; no hay keeper, por lo que alguien debe enviar la llamada. La liquidación encamina el 100% del pedido al RevenueRouter: trabajadores (por puntos de posición), tesorería e inversores (por cohorte). A nadie se le paga directamente.
 
-**Resolución de Disputas**: Las disputas son manejadas por el contrato CommerceDisputes, que opera separadamente del sistema de Claims. Los resultados de disputas son binarios: o el comprador es reembolsado, o el vendedor recibe el pago. No hay resultados parciales en v1, aunque comunidades futuras podrían implementar mecanismos de mediación más matizados.
+**Política de reembolso**: Cada oferta tiene una política de reembolso fijada por la autoridad: `refundBps` es la parte del pedido que el comprador puede recuperar (`claimPolicyRefund`) dentro de la ventana de disputa, y el resto se encamina al RevenueRouter, además de quién financia una tarifa de arbitraje (comprador, comunidad o dividida). Esto funciona sin árbitro.
 
-**Por Qué Comercio ≠ Verificación de Trabajo**: El sistema deliberadamente mantiene el comercio separado de la verificación de contribuciones. Comprar un servicio es una transacción de mercado donde el comprador evalúa el valor subjetivamente. La verificación de trabajo es un proceso de evaluación estructurado donde los verificadores miden las contribuciones contra estándares comunitarios. Mantenerlos separados preserva la integridad de ambos sistemas.
+**Disputas**: Un comprador puede abrir una disputa dentro de la ventana solo si la comunidad ha conectado un árbitro externo. CommerceDisputes es un hook para un árbitro estilo ERC-792 que fija la autoridad de la comunidad (`setArbitrator`); no se incluye ni se recomienda ningún proveedor, y ningún jurado de la comunidad juzga una disputa comercial, porque la comunidad es la vendedora. El árbitro falla a favor del comprador (reembolso total), a favor de la comunidad (el pedido se liquida y se encamina), o se niega a fallar, en cuyo caso se aplica la política de reembolso de la oferta. Las tarifas se pagan en el token nativo. **Si no hay árbitro configurado, no se puede abrir ninguna disputa y la política de reembolso es el único remedio.** Una vía de escape de gobernanza puede finalizar o cancelar una disputa atascada.
 
 ```mermaid
 sequenceDiagram
-    participant S as Vendedor
+    participant G as Autoridad (gobernanza/admin)
+    participant OP as Operador
     participant B as Comprador
     participant M as Marketplace
+    participant CT as CommunityToken
     participant CD as CommerceDisputes
+    participant ARB as Árbitro externo (opcional)
     participant RR as RevenueRouter
 
-    S->>M: createOffer(precio, términos, ventanaDisputa)
-    B->>M: purchase(offerId)
-    M->>M: escrow(fondos)
-    S->>M: markFulfilled(orderId)
-    
-    alt Comprador Acepta
-        B->>M: confirmReceipt(orderId)
-        M->>RR: settle(parteVendedor, comisiones)
-        RR->>S: transfer(pago)
-    else Disputa Abierta
-        B->>CD: openDispute(orderId, evidencia)
-        CD->>CD: review(disputa)
-        alt Gana Comprador
-            CD->>M: refund(orderId)
-            M->>B: transfer(fondosEscrow)
-        else Gana Vendedor
-            CD->>M: release(orderId)
-            M->>RR: settle(parteVendedor, comisiones)
-            RR->>S: transfer(pago)
-        end
-    else Ventana de Disputa Expira
-        M->>RR: autoSettle(orderId)
-        RR->>S: transfer(pago)
+    G->>M: createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)
+    G->>M: setRefundPolicy(offerId, refundBps, feePayer, buyerFeeShareBps)
+    alt Posee tokens de la comunidad
+        B->>M: purchase(offerId, params)
+    else Solo posee USDC
+        B->>M: purchaseWithBacking(offerId, params, maxBackingAmount)
+        M->>CT: mint(price) 1:1 en escrow
+    end
+    OP->>M: markOrderFulfilled(orderId)
+    Note over M: ventana de disputa de 3 días
+
+    alt Sin acción, la ventana pasa
+        B->>M: settleOrder(orderId) (cualquiera puede llamar)
+        M->>RR: routeRevenue(token, amount, cohortTag)
+    else El comprador toma la política de reembolso
+        B->>M: claimPolicyRefund(orderId)
+        M->>B: reembolso (parte refundBps)
+        M->>RR: routeRevenue(remainder)
+    else Disputa (hay un árbitro configurado)
+        B->>M: openOrderDispute(orderId, evidenceURI)
+        M->>CD: openDispute(MARKETPLACE_ORDER, ...)
+        CD->>ARB: createDispute
+        ARB->>CD: rule(disputeId, ruling)
+        CD->>M: onDisputeResolved(disputeId, outcome)
+        Note over M: comprador: reembolso; comunidad: liquidar y encaminar; se niega: política de reembolso
     end
 ```
 
-- Referencias: [Marketplace](docs/ES/contracts/Marketplace.md), [Marketplace-Spec-v1](docs/ES/Marketplace-Spec-v1.md), [CommerceDisputes](docs/ES/contracts/CommerceDisputes.md), [RevenueRouter](docs/ES/contracts/RevenueRouter.md).
+- Referencias: [Marketplace](./contracts/Marketplace.md), [CommerceDisputes](./contracts/CommerceDisputes.md), [RevenueRouter](./contracts/RevenueRouter.md), [CommunityToken](./contracts/CommunityToken.md).
 
 ---
 
-## Reservas de Vivienda: Gestión de Espacios Compartidos de la Comunidad
+## Reservas de Alojamiento: Estancias de Corta Duración a Través del Marketplace
 
-Muchas comunidades gestionan recursos de vivienda compartidos—ya sea espacio para invitados, instalaciones de co-living, o propiedades de vacaciones. HousingManager proporciona un sistema de reservas completo con precios, disponibilidad, escrow y resolución de disputas.
+Para las comunidades que operan viviendas compartidas o espacios de co-living, HousingManager provee las unidades y las reglas de reserva, y el Marketplace provee el pago. Una reserva es un pedido del Marketplace: Housing no mueve ninguna stablecoin por sí mismo.
 
-**Listado de Propiedades**: Los anfitriones (ya sean propietarios individuales o la comunidad misma) listan sus unidades con inventario, información de precios, y reglas de reserva. El sistema puede manejar precios dinámicos basados en temporadas, demanda u otros factores configurados por la comunidad.
+**Listado y Disponibilidad**: Las unidades las crea la autoridad de la comunidad (`createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)`); el dueño de la unidad es la comunidad (el token único de la unidad se acuña a la tesorería de la comunidad). Luego la autoridad publica una oferta HOUSING en el Marketplace que apunta a la unidad. No hay anfitriones individuales que listen unidades. El módulo calcula el precio a partir de las fechas, la duración y las reglas de la comunidad.
 
-**Cotización y Reserva**: Los huéspedes pueden consultar cotizaciones para fechas específicas, recibiendo precios claros y confirmación de disponibilidad antes de comprometerse. Cuando reservan, el pago se escrow—protegiendo tanto a huéspedes como a anfitriones asegurando que los fondos están disponibles pero no liberados prematuramente.
+**El Proceso de Reserva**: El huésped compra la oferta HOUSING con `purchase` (tokens de la comunidad) o `purchaseWithBacking` (USDC), indicando las fechas de check-in y check-out. El Marketplace retiene el pago en escrow y pide al HousingManager que cree la reserva y bloquee las fechas; el pago llega a la comunidad solo después de la estancia.
 
-**Gestión de Estancias**: El ciclo de reserva incluye puntos de check-in y check-out. Estos momentos disparan lógica importante: el check-in confirma que la estancia comenzó, y el check-out inicia la liquidación. Este flujo estructurado crea puntos claros donde cualquiera de las partes puede señalar problemas.
+**Cancelación**: Antes del check-in el huésped puede cancelar (`cancelReservation`); el reembolso sigue la política de la comunidad en ParamController (reembolso total antes del corte, un porcentaje configurado después), con respaldo en la política propia de la unidad, y el resto se encamina al RevenueRouter. Las fechas se liberan.
 
-**Manejo de Disputas**: Si un huésped encuentra problemas—la unidad no coincidía con la descripción, los servicios no funcionaban, u otros asuntos—pueden abrir una disputa a través de CommerceDisputes. El proceso de resolución sigue el mismo patrón binario que las disputas de marketplace: o el huésped recibe un reembolso, o el anfitrión recibe el pago completo.
+**Check-in y Estancia**: El huésped hace check-in al inicio de la reserva y check-out al final; el check-out cumple el pedido, lo que inicia la ventana de disputa de 3 días.
 
-**Distribución de Ingresos**: Las estancias exitosas fluyen a través del RevenueRouter, que aplica cualquier comisión de plataforma y distribuye los ingresos según la configuración de la comunidad. Para propiedades de propiedad comunitaria, los ingresos podrían fluir al tesoro; para propiedades de propiedad individual, los anfitriones reciben su parte directamente.
+**Liquidación y Disputas**: Pasada la ventana, cualquiera puede llamar a `settleOrder` y el pago se encamina al RevenueRouter como cualquier otra venta. Si algo salió mal, el huésped tiene los mismos remedios que cualquier comprador: la política de reembolso de la oferta (`claimPolicyRefund`) y, si la comunidad ha conectado un árbitro, una disputa. HousingManager no es receptor de disputas; el Marketplace sí.
 
-**Descuentos para Trabajadores**: Las comunidades pueden configurar descuentos para miembros que han contribuido trabajo—reconocido a través de sus ValuableActionSBTs. Esto crea beneficios tangibles por participación comunitaria más allá de tokens de gobernanza.
+> **Planificado:** la propiedad fraccionada o el tiempo compartido de unidades no está soportado (`createUnit` acuña exactamente un token de unidad). Invertir en una casa pasa por el mismo flujo de cohortes que cualquier proyecto.
 
 ```mermaid
 sequenceDiagram
-    participant H as Anfitrión
-    participant G as Huésped
+    participant G as Autoridad (gobernanza/admin)
+    participant GU as Huésped
+    participant M as Marketplace
     participant HM as HousingManager
-    participant CD as CommerceDisputes
     participant RR as RevenueRouter
 
-    H->>HM: listUnit(inventario, precios, reglas)
-    G->>HM: getQuote(unitId, fechas)
-    HM-->>G: quote(precio, disponibilidad)
-    G->>HM: book(unitId, fechas)
-    HM->>HM: escrow(pago)
-    
-    G->>HM: checkIn(reservationId)
-    Note over G,HM: Período de estancia
-    G->>HM: checkOut(reservationId)
-    
-    alt Sin Disputa
-        HM->>RR: settle(parteAnfitrión, comisiónPlataforma)
-        RR->>H: transfer(pago)
-    else Disputa
-        G->>CD: openDispute(reservationId, evidencia)
-        alt Gana Huésped
-            CD->>HM: refund(reservationId)
-            HM->>G: transfer(montoReembolso)
-        else Gana Anfitrión
-            CD->>HM: release(reservationId)
-            HM->>RR: settle(parteAnfitrión, comisiones)
-            RR->>H: transfer(pago)
-        end
+    G->>HM: createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)
+    G->>M: createOffer(HOUSING, housingManager, unitId, basePrice, cohortTag, operator, metadataURI)
+    GU->>M: purchase(offerId, abi.encode(checkIn, checkOut))
+    M->>HM: consume(unitId, guest, params, amountPaid, orderId)
+    HM-->>M: reservationId
+
+    alt El huésped cancela antes del check-in
+        GU->>HM: cancelReservation(reservationId)
+        HM->>M: cancelFromProduct(reservationId, refundBps)
+        M->>GU: reembolso
+        M->>RR: routeRevenue(remainder)
+    else Estancia
+        GU->>HM: checkIn(reservationId)
+        GU->>HM: checkOut(reservationId)
+        HM->>M: fulfillFromProduct(reservationId)
+        Note over M: ventana de disputa de 3 días
+        GU->>M: settleOrder(orderId) (cualquiera puede llamar)
+        M->>RR: routeRevenue(token, amount, cohortTag)
     end
 ```
 
-- Referencias: [HousingManager](docs/ES/contracts/HousingManager.md), [HousingManager-Spec-v1](docs/ES/HousingManager-Spec-v1.md), [CommerceDisputes](docs/ES/contracts/CommerceDisputes.md).
+- Referencias: [HousingManager](./contracts/HousingManager.md), [Marketplace](./contracts/Marketplace.md), [CommerceDisputes](./contracts/CommerceDisputes.md).
 
 ---
 
-## Creación y Configuración de Comunidad: Lanzando Tu Organización
+## Creación de Comunidad: Del Despliegue a la Autogobernanza
 
-Crear una nueva comunidad Shift despliega una suite completa de contratos inteligentes preconfigurados para trabajar juntos. El proceso está optimizado para costo y confiabilidad, con gestión automatizada de direcciones que simplifica la integración.
+Crear una nueva comunidad Shift implica desplegar un conjunto completo de contratos y cablearlos correctamente. Esta sección explica qué sucede durante la creación de una comunidad y cómo las comunidades hacen la transición hacia la autogobernanza completa.
 
-**El Proceso de Despliegue**: La creación de comunidad típicamente ocurre a través de una API backend en lugar de transacciones directas en blockchain. Este enfoque permite desplegar la suite completa de más de 20 contratos de manera confiable mientras mantiene los costos bajos—aproximadamente $0.19 en la testnet de Base Sepolia, proyectando alrededor de $10 para despliegue en Base mainnet.
+**Despliegue Inicial**: Un administrador o un sistema backend automatizado ejecuta los scripts de despliegue, que despliegan todos los contratos necesarios para una comunidad completa: contratos de gobernanza, módulos de verificación, infraestructura económica y sistemas de comercio. El proceso de despliegue escribe todas las direcciones de contratos en un archivo JSON estructurado, creando una única fuente de verdad para la presencia on-chain de la comunidad.
 
-**Registro de Comunidad**: Una vez que los contratos se despliegan, el CommunityRegistry registra la metadata de la comunidad y las direcciones de los módulos. Esto crea un directorio central donde cualquier sistema puede buscar qué contratos pertenecen a qué comunidad. El ParamController se inicializa con la política de gobernanza de la comunidad—duraciones de votación, reglas de elegibilidad, divisiones económicas, y otros parámetros que dan forma a cómo opera la comunidad.
+**Configuración y Cableado**: Tras el despliegue de las factories, el wizard registra la comunidad en CommunityRegistry con metadatos, inicializa los valores por defecto de ParamController (política de ingresos, tope de tenencia, comisiones), cablea las direcciones de los módulos y aplica las asignaciones de roles de AccessManager. Estos ajustes iniciales arrancan la comunidad pero pueden cambiarse luego mediante la gobernanza.
 
-**Bootstrap de Gobernanza**: Cada nueva comunidad necesita distribución inicial de tokens de gobernanza para habilitar la toma de decisiones. Típicamente, los fundadores reciben MembershipTokens iniciales, dándoles poder de voto para las primeras propuestas. Esto resuelve el problema de bootstrap: ¿cómo puede una comunidad tomar decisiones gobernadas antes de que nadie haya ganado tokens a través del trabajo?
+**Contrato de Estados del Wizard de Despliegue (staging)**: El flujo de despliegue del Manager sigue una secuencia estricta de seis estados, sin rama de arranque basada en propuestas:
+1. `PRECHECKS`
+2. `PROVISION_TREASURY_SAFE`
+3. `DEPLOY_STACK`
+4. `CONFIGURE_ACCESS_PERMISSIONS`
+5. `FINALIZE_AUTHORITY_MODE`
+6. `VERIFY_DEPLOYMENT`
 
-**Gestión de Direcciones**: Los scripts de despliegue escriben automáticamente todas las direcciones de contratos a archivos JSON (`deployments/{network}.json` y `deployments/latest.json`). Los frontends e indexers leen de estos archivos, lo que significa que no hay direcciones hardcodeadas en el código de la aplicación. Cuando los contratos se actualizan o redeployan, actualizar los archivos JSON propaga los cambios a todas las aplicaciones consumidoras.
+La ejecución se considera exitosa solo después de que se confirma el modo de autoridad seleccionado y pasan las verificaciones.
 
-**Evolución Controlada por Gobernanza**: Después del despliegue, todos los cambios significativos deben fluir a través de la gobernanza. ¿Quieres ajustar la duración de votación? Propón un cambio a través del ShiftGovernor. ¿Necesitas actualizar el poder de verificador? La propuesta debe ser aprobada y ejecutada a través del Timelock. Esta consistencia asegura que las comunidades siempre puedan rastrear quién decidió qué y cuándo.
+Semántica de cada paso:
+1. `PRECHECKS`: validar signer/red/infraestructura compartida/fondos.
+2. `PROVISION_TREASURY_SAFE`: crear el Safe de tesorería de la comunidad. No hay lanzamiento sin el Safe: la tesorería siempre es un Safe, y el wizard lo exige.
+3. `DEPLOY_STACK`: desplegar el bytecode de los contratos a través de las factories de las capas Governance/Verification/Economic/Commerce/Coordination.
+4. `CONFIGURE_ACCESS_PERMISSIONS`: ejecutar el registro + ParamController + cableado de módulos + asignaciones de roles, e instalar la guarda de tesorería en el Safe.
+5. `FINALIZE_AUTHORITY_MODE`: transferir los derechos de admin a la gobernanza Timelock (`Governance-managed`, que además entrega el Safe al Timelock) o dejar al deployer como admin activo para staging (`Admin-managed`).
+6. `VERIFY_DEPLOYMENT`: verificaciones de paridad contra el estado de despliegue por etapas esperado para el modo de autoridad seleccionado; una verificación que no puede leerse falla de forma cerrada.
 
-**Integrando con Tu Organización**: Las organizaciones que adoptan Shift pueden mapear su estructura existente al sistema. Los comités se convierten en paneles de verificación. Los ciclos presupuestarios se convierten en períodos de distribución del tesoro. Las revisiones de desempeño se convierten en entregas de ValuableAction. La flexibilidad viene de configurar parámetros—los flujos centrales permanecen consistentes mientras los detalles se adaptan a las necesidades de cada comunidad.
+**Distribución de Tokens a Fundadores**: Para habilitar la toma inicial de decisiones, el proceso de despliegue acuña MembershipTokens a los miembros fundadores en un solo `batchMint` (ver la [guía de fundadores del Deploy Wizard](./guides/Deploy-Wizard-Founders.md)); los fundadores se autodelegan en su primera recepción. Esto les da el poder de voto para iniciar las operaciones de gobernanza, elegir a los verificadores iniciales y definir las primeras ValuableActions de la comunidad. Con el tiempo, a medida que más miembros contribuyen con trabajo verificado, el poder de gobernanza se distribuye naturalmente de forma más amplia.
+
+**Autoridad Después del Despliegue**: En las comunidades `Governance-managed`, los cambios privilegiados posteriores pasan por ShiftGovernor y Timelock. En las comunidades de staging `Admin-managed`, el deployer conserva la superficie de admin activa para que las pruebas, el QA y la validación de contratos puedan avanzar sin repetidas rondas de gobernanza. El estado de los contratos y el cableado de roles permanecen on-chain y auditables en ambos modos.
+
+**Puntos de Integración**: Los sistemas externos—frontends, indexadores, apps móviles—deben resolver el estado de la comunidad desde lecturas de la cadena y eventos emitidos primero, usando el JSON de despliegue como artefacto de arranque de conveniencia. Las comunidades pueden autoalojar estas integraciones y no están obligadas a depender de herramientas de administración o indexación provistas por Shift.
 
 ```mermaid
 sequenceDiagram
     participant A as Admin/Backend
-    participant DS as Scripts Deploy
+    participant DS as Scripts de Despliegue
     participant CR as CommunityRegistry
     participant PC as ParamController
     participant MT as MembershipToken
     participant SG as ShiftGovernor
     participant TL as TimelockController
-    participant FE as Frontend/Indexer
+    participant FE as Frontend/Indexador
 
-    A->>DS: ejecutar pipeline de despliegue en 4 etapas
-    DS->>DS: desplegar todos los contratos
-    DS->>CR: registerCommunity(metadata)
-    DS->>CR: setModuleAddresses(módulos[])
-    DS->>PC: initializePolicy(params)
-    DS->>MT: mint(fundadores[], montosIniciales[])
+    A->>DS: ejecutar el pipeline de despliegue por etapas (wizard del Manager o scripts)
+    DS->>DS: aprovisionar el Safe de tesorería, desplegar todos los contratos
+    DS->>CR: registerCommunity(...) / bootstrapCommunity(...)
+    DS->>CR: setModuleAddresses(communityId, modules)
+    DS->>PC: initializeDefaultParameters(communityId, deployerAdmin)
+    DS->>MT: batchMint(founders[], amounts[], reason)
     DS->>DS: escribir deployments/{network}.json
-    
-    FE->>DS: leer direcciones desde JSON
-    
+
+    FE->>DS: leer direcciones del JSON
+
     rect rgb(255, 240, 240)
-        Note over A,TL: Cambios Post-Despliegue (Requieren Gobernanza)
-        A->>SG: propose(actualizarParam)
-        SG->>TL: queue(propuesta)
-        TL->>PC: setParam(clave, valor)
+        Note over A,TL: Cambios Posteriores al Despliegue (Governance-managed)
+        A->>SG: propose(setUint256(communityId, key, value))
+        SG->>TL: queue(proposal)
+        TL->>PC: setUint256(communityId, key, value)
     end
 ```
 
-- Referencias: [Architecture](docs/ES/Architecture.md), [CommunityRegistry](docs/ES/contracts/CommunityRegistry.md), [ParamController](docs/ES/contracts/ParamController.md), [deployments/README](deployments/README.md), [scripts de despliegue](scripts/hardhat/deploy-shared-infra.ts).
+- Referencias: [Arquitectura](./Architecture.md), [CommunityRegistry](./contracts/CommunityRegistry.md), [ParamController](./contracts/ParamController.md), [Guía de Despliegues](../../deployments/README.md), [Scripts de Despliegue](../../scripts/hardhat/deploy-shared-infra.ts).
 
 ---
 
-## Definiendo Tipos de ValuableAction: Estableciendo Qué Trabajo Valora la Comunidad
+## Definición de Tipos de ValuableAction: Estableciendo Qué Trabajo Valora la Comunidad
 
-Antes de que los trabajadores puedan enviar contribuciones para verificación, la comunidad debe definir qué tipos de trabajo reconoce y recompensa. Esto se hace a través de definiciones de tipos ValuableAction—plantillas aprobadas por gobernanza que especifican todo sobre una categoría de contribución.
+Antes de que los trabajadores puedan enviar contribuciones para verificación, la comunidad debe definir qué tipos de trabajo reconoce y recompensa. Esto se hace mediante definiciones de tipos de ValuableAction—plantillas aprobadas por la gobernanza que especifican todo sobre una categoría de contribución.
 
-**Por Qué la Gobernanza Controla Esto**: Los tipos de ValuableAction determinan directamente cómo se mintean los tokens de gobernanza. Dado que el poder de gobernanza fluye del trabajo verificado, controlar qué cuenta como trabajo valioso es uno de los poderes más importantes que tiene una comunidad. Ningún individuo—ni siquiera los administradores—puede crear nuevos tipos de acción sin aprobación comunitaria.
+**Por Qué la Gobernanza Controla Esto**: Los tipos de ValuableAction determinan directamente cómo se acuñan los tokens de gobernanza. Dado que el poder de gobernanza fluye del trabajo verificado, controlar qué cuenta como trabajo valioso es uno de los poderes más importantes de una comunidad. Ningún individuo—ni siquiera los administradores—puede crear nuevos tipos de acción sin aprobación de la comunidad.
 
-**Elaborando la Propuesta**: Un miembro de la comunidad identifica un tipo de contribución que debería ser reconocida—quizás "Revisión de Código," "Organización de Eventos Comunitarios," o "Servicios de Traducción." Crea una propuesta de gobernanza especificando todos los parámetros: qué evidencia deben enviar los trabajadores, cuántos verificadores revisan las entregas, cuál es el umbral de aprobación M-de-N, cuánto dura la ventana de revisión, qué recompensas (MembershipTokens, CommunityTokens) gana la completación exitosa, y cualquier período de cooldown entre entregas.
+**Elaboración de la Propuesta**: Un miembro de la comunidad identifica un tipo de contribución que debería reconocerse—quizás "Revisión de Código," "Organización de Eventos Comunitarios" o "Servicios de Traducción." Un miembro que tenga el SBT de miembro puede enviar la definición on-chain (`proposeValuableAction`), donde espera como pendiente hasta que la autoridad la activa, o la autoridad de la comunidad puede proponerla directamente. La definición especifica qué evidencia deben presentar los trabajadores, cuántos verificadores revisan los envíos (tamaño del panel y aprobaciones M-de-N), cuánto dura la ventana de revisión, qué MembershipTokens gana la completación exitosa, y el cooldown entre envíos aprobados y el límite de engagements concurrentes.
 
-**El Proceso de Aprobación**: La propuesta sigue el flujo estándar de gobernanza: discusión en RequestHub, formalización en DraftsManager, votación a través de ShiftGovernor, y ejecución a través del Timelock. Esto asegura que toda la comunidad tenga input sobre qué trabajo se reconoce.
+**El Proceso de Aprobación**: En las comunidades Governance-managed la activación sigue el flujo estándar de gobernanza: discusión en RequestHub, formalización en DraftsManager, votación a través de ShiftGovernor y ejecución a través del Timelock (`activateFromGovernance`). Esto asegura que toda la comunidad tenga voz sobre qué trabajo se reconoce. En las comunidades de staging Admin-managed el admin la activa directamente.
 
-**Activación y Uso**: Una vez que el Timelock ejecuta la propuesta, el nuevo tipo de ValuableAction se registra en ValuableActionRegistry y queda disponible para que los trabajadores lo reclamen. A partir de este punto, cualquiera puede enviar evidencia de completar este tipo de trabajo y recibir verificación y recompensas si es aprobado.
+**Activación y Uso**: Una vez ejecutada la propuesta, el nuevo tipo de ValuableAction queda activo en ValuableActionRegistry y está disponible para que los trabajadores lo reclamen. Desde ese momento, cualquiera puede enviar evidencia de haber completado este tipo de trabajo y recibir verificación y recompensas si se aprueba.
 
-**Modificando o Deprecando Acciones**: Las comunidades evolucionan, y también sus necesidades. Los tipos de ValuableAction existentes pueden modificarse o deprecarse a través del mismo proceso de gobernanza. Esto podría involucrar ajustar montos de recompensa, cambiar requisitos de verificación, o retirar tipos de acción que ya no son relevantes.
+**Modificación o Desactivación de Acciones**: Las comunidades evolucionan, y también sus necesidades. Los tipos de ValuableAction existentes pueden modificarse (`update`) o desactivarse (`deactivate`) a través de la misma ruta de autoridad. Esto puede implicar ajustar montos de recompensa, cambiar requisitos de verificación o retirar tipos de acción que ya no son relevantes.
 
 ```mermaid
 sequenceDiagram
@@ -492,43 +533,43 @@ sequenceDiagram
     participant VAR as ValuableActionRegistry
     participant W as Trabajadores
 
-    M->>RH: createRequest("Agregar tipo de acción Revisión de Código")
-    Note over M,RH: La comunidad discute parámetros
-    M->>DM: createDraft(requestId, defineAction calldata)
-    Note over DM: Incluye: spec de evidencia, tamaño panel,<br/>umbral M-de-N, recompensas, cooldowns
-    M->>DM: escalateToProposal(draftId)
-    DM->>SG: propose(VAR.defineAction, params)
-    
+    M->>RH: createRequest(communityId, "Agregar tipo de acción Revisión de Código", cid, tags)
+    Note over M,RH: La comunidad discute los parámetros
+    M->>DM: createDraft(requestId, acción activateFromGovernance, versionCID)
+    Note over DM: La valuable action se envió primero con proposeValuableAction(params)
+    M->>DM: escalateToProposal(draftId, false, description)
+    DM->>SG: propose(...)
+
     loop Período de Votación
         M->>SG: castVote(proposalId, support)
     end
-    
-    SG->>TL: queue(proposalId)
-    Note over TL: Período de delay
-    TL->>VAR: defineAction(actionId, params, rewards)
-    
+
+    M->>SG: queue(...) luego execute(...)
+    SG->>TL: execute
+    TL->>VAR: activateFromGovernance(valuableActionId, proposalRef)
+
     Note over VAR,W: Tipo de acción ahora disponible
-    W->>VAR: getActionDetails(actionId)
-    W->>W: Enviar trabajo vía Engagements
+    W->>VAR: getValuableAction(actionId)
+    W->>W: Enviar trabajo vía Engagements.submit(typeId, evidenceCID)
 ```
 
-- Referencias: [ValuableActionRegistry](docs/ES/contracts/ValuableActionRegistry.md), [ShiftGovernor](docs/ES/contracts/ShiftGovernor.md), [Engagements](docs/ES/contracts/Engagements.md).
+- Referencias: [ValuableActionRegistry](./contracts/ValuableActionRegistry.md), [ShiftGovernor](./contracts/ShiftGovernor.md), [Engagements](./contracts/Engagements.md).
 
 ---
 
-## Creando Cohortes de Inversión: Estructurando Rondas de Financiamiento
+## Creación de Cohortes de Inversión: Estructurando Rondas de Financiamiento Comunitario
 
-Cuando una comunidad quiere aceptar inversión, crea cohortes—rondas de financiamiento estructuradas con términos claros. Cada cohorte define las condiciones bajo las cuales los inversores participan y cuándo sus retornos están completos.
+Cuando una comunidad quiere aceptar inversión, crea cohortes: rondas de financiamiento estructuradas con términos claros. Cada cohorte define las condiciones bajo las cuales participan los inversores y el objetivo de recuperación tras el cual la cohorte deja de recibir ingresos. Invertir es riesgoso y una cohorte nunca garantiza un retorno.
 
-**Planificando la Cohorte**: Antes de proponer una cohorte, los miembros de la comunidad típicamente discuten la necesidad de financiamiento: ¿Cuánto capital se requiere? ¿Qué ROI objetivo es justo dado el riesgo? ¿Debería haber topes de inversión por participante? ¿Qué términos gobiernan la salida anticipada o circunstancias especiales? Estas discusiones ocurren en RequestHub antes de la formalización.
+**Planificación de la Cohorte**: Antes de proponer una cohorte, los miembros de la comunidad suelen discutir la necesidad de financiamiento: ¿Cuánto capital se requiere? ¿Qué objetivo de recuperación es realista dado el riesgo? ¿Qué dice la declaración de riesgo en lenguaje claro? Estas discusiones ocurren en RequestHub antes de la formalización.
 
-**La Propuesta de Gobernanza**: Un miembro crea una propuesta para establecer la cohorte a través de CohortRegistry. La propuesta especifica el ROI objetivo (el retorno al cual los inversores dejan de recibir participación en ingresos), topes de inversión (mínimo y máximo por inversor), las fechas de apertura y cierre de la cohorte, y cualquier término especial. Esto pasa por el proceso completo de gobernanza.
+**La Propuesta de Gobernanza**: Un miembro crea una propuesta para establecer la cohorte mediante `InvestmentCohortManager.createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)`. El objetivo de recuperación se expresa en puntos base del capital invertido (al menos 10000, es decir 100%), `termsHash` compromete los términos y la declaración de riesgo que cada inversor debe aceptar, y `endAt` cierra opcionalmente la cohorte a nuevos inversores en una fecha. La cantidad de cohortes que pueden estar activas al mismo tiempo está limitada por una política de ParamController. Esto pasa por el proceso completo de gobernanza en comunidades Governance-managed; el admin lo llama directamente en comunidades Admin-managed.
 
-**Ejecución del Timelock**: Una vez aprobada y ejecutada, la cohorte se crea en CohortRegistry y se vincula a InvestmentCohortManager. La cohorte pasa a estado "abierto", aceptando inversiones durante su ventana definida.
+**Ejecución del Timelock**: Una vez aprobada y ejecutada, la cohorte existe en CohortRegistry (el manager la crea allí) y, si está activa, queda abierta a la inversión.
 
-**Incorporación de Inversores**: Con una cohorte abierta, los inversores pueden participar depositando fondos a través de InvestmentCohortManager. Su inversión se registra, reciben documentación (potencialmente un Investment SBT), y comienzan a recibir su parte de los ingresos comunitarios proporcional a su inversión y la asignación actual de la cohorte.
+**Incorporación de Inversores**: Los inversores entran con `invest(cohortId, amount, acceptedTermsHash, metadata)`: su USDC va directamente al Safe de la comunidad y reciben un SBT de Inversión con un peso igual al monto, de modo que participan en los ingresos de la cohorte en proporción a él. No hay topes por inversor en la entrada directa; los topes pertenecen a los planes de liberación por etapas. La cohorte se cierra a nueva inversión una vez que ha recibido sus primeros ingresos.
 
-**Ciclo de Vida de la Cohorte**: A medida que los ingresos fluyen, la cohorte rastrea el progreso hacia su ROI objetivo. Cuando la cohorte alcanza su objetivo, se marca como completa y deja de recibir nuevas asignaciones de ingresos. La gobernanza también puede modificar o cerrar cohortes anticipadamente si las circunstancias lo requieren, aunque esto requiere aprobación comunitaria.
+**Ciclo de Vida de la Cohorte**: A medida que las ventas fluyen al RevenueRouter, la cohorte registra los ingresos que ha recibido. Cuando alcanza su objetivo de recuperación, se marca como completada y deja de recibir ingresos. La gobernanza también puede activar o desactivar cohortes (`setCohortActive`).
 
 ```mermaid
 sequenceDiagram
@@ -537,107 +578,97 @@ sequenceDiagram
     participant DM as DraftsManager
     participant SG as ShiftGovernor
     participant TL as Timelock
-    participant CR as CohortRegistry
     participant ICM as InvestmentCohortManager
+    participant CR as CohortRegistry
     participant I as Inversores
 
-    M->>RH: createRequest("Crear cohorte Serie A")
-    Note over M,RH: Discutir: ROI objetivo, topes, términos
-    M->>DM: createDraft(requestId, createCohort calldata)
-    M->>DM: escalateToProposal(draftId)
-    DM->>SG: propose(CR.createCohort, params)
-    
+    M->>RH: createRequest(communityId, "Crear cohorte Serie A", cid, tags)
+    Note over M,RH: Discutir: objetivo de recuperación, términos, declaración de riesgo
+    M->>DM: createDraft(requestId, acción createCohort, versionCID)
+    M->>DM: escalateToProposal(draftId, false, description)
+    DM->>SG: propose(...)
+
     loop Período de Votación
         M->>SG: castVote(proposalId, support)
     end
-    
-    SG->>TL: queue(proposalId)
-    TL->>CR: createCohort(targetROI, minCap, maxCap, terms)
-    CR->>ICM: registerCohort(cohortId)
-    
-    Note over CR,I: Cohorte ahora abierta para inversión
-    
+
+    M->>SG: queue(...) luego execute(...)
+    SG->>TL: execute
+    TL->>ICM: createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)
+    ICM->>CR: createCohort(...)
+
+    Note over CR,I: Cohorte ahora abierta a inversión
+
     loop Ventana de Inversión
-        I->>ICM: invest(cohortId, amount)
-        ICM->>CR: recordInvestment(cohortId, investor, amount)
+        I->>ICM: invest(cohortId, amount, acceptedTermsHash, metadata)
+        ICM->>CR: addInvestment(cohortId, investor, amount, tokenId)
     end
-    
-    Note over CR: Cohorte cierra, comienza reparto de ingresos
+
+    Note over CR: El reparto de ingresos corre a medida que se encaminan las ventas
 ```
 
-- Referencias: [CohortRegistry](docs/ES/contracts/CohortRegistry.md), [InvestmentCohortManager](docs/ES/contracts/InvestmentCohortManager.md), [RevenueRouter](docs/ES/contracts/RevenueRouter.md), [Tokenomics](docs/ES/Tokenomics.md).
+- Referencias: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [RevenueRouter](./contracts/RevenueRouter.md), [Tokenomics](./Tokenomics.md).
 
 ---
 
-## Publicando Cursos y Credenciales: Construyendo un Ecosistema de Aprendizaje
+## Publicación de Cursos y Credenciales: Construyendo un Ecosistema de Aprendizaje
 
-Las comunidades pueden crear rutas de aprendizaje estructuradas donde los miembros ganan credenciales al completar cursos y pasar verificación. Esta sección cubre cómo los instructores y administradores publican programas de credenciales.
+Las comunidades pueden crear rutas de aprendizaje estructuradas donde los miembros obtienen credenciales al completar cursos y pasar la verificación. Esta sección cubre cómo los instructores y administradores publican programas de credenciales.
 
-**Diseñando el Programa de Credenciales**: Un instructor o diseñador curricular identifica conocimientos o habilidades que deberían ser certificables dentro de la comunidad. Define qué representa la credencial, qué evidencia demuestra competencia, y quién está calificado para verificar entregas. Esto podría ser una certificación de seguridad, una insignia de habilidad técnica, o la completación de un programa de entrenamiento.
+**Diseño del Programa de Credenciales**: Un instructor o diseñador curricular identifica conocimientos o habilidades que deberían ser certificables dentro de la comunidad. Define qué representa la credencial, qué evidencia demuestra competencia y quién está calificado para verificar los envíos. Podría ser una certificación de seguridad, una insignia de habilidad técnica o la completación de un programa de capacitación. El material descriptivo (nombre, descripción, requisitos de evidencia) vive off-chain y es referenciado por el curso; on-chain un curso es un `courseId`, su verificador y una bandera de activo.
 
-**El Proceso de Publicación**: Dependiendo de la configuración de la comunidad, publicar una credencial puede requerir aprobación de gobernanza (para certificaciones de alto impacto) o puede estar delegada a administradores curriculares autorizados. La propuesta incluye los metadatos de la credencial (nombre, descripción, período de validez), requisitos de evidencia, y verificadores designados.
+**El Proceso de Publicación**: `defineCourse(courseId, verifier, active)` está restringido a la autoridad de la comunidad: una propuesta de gobernanza en comunidades Governance-managed, o el admin en comunidades Admin-managed. `setCourseVerifier` entrega un curso a un nuevo verificador y `setCourseActive` lo cierra o lo reabre.
 
-**Asignación de Verificadores**: A diferencia de la verificación general de trabajo que usa paneles de verificadores electos, los programas de credenciales a menudo tienen verificadores designados—quizás el instructor del curso, evaluadores certificados, o un comité de revisión especializado. Estos verificadores se especifican cuando se crea la credencial.
+**Asignación de Verificadores**: A diferencia de la verificación general de trabajo que usa jurados sorteados entre verificadores electos, cada curso nombra a su propio verificador al crearse: el instructor del curso, un evaluador certificado o un contrato inteligente que califica una prueba de opción múltiple. El verificador aprueba las postulaciones de su propio curso sin necesitar el rol aprobador general, que sigue siendo un respaldo.
 
-**Haciendo Disponible la Credencial**: Una vez publicada, la credencial aparece en CredentialManager y queda disponible para aplicantes. La comunidad puede promover la credencial, y los miembros interesados pueden comenzar a trabajar hacia ella.
+**Hacer Disponible la Credencial**: Una vez que el curso está definido y activo, los postulantes pueden solicitarlo. Un miembro con una postulación pendiente no puede postular dos veces al mismo curso, y un miembro que ya posee la credencial no puede volver a postular.
 
-**El Flujo de Certificación**: Los aplicantes completan el aprendizaje requerido o demuestran las habilidades requeridas, luego envían su evidencia a través de CredentialManager. Los verificadores designados revisan la entrega y la aprueban o rechazan. Los aplicantes aprobados reciben un SBT de tipo CREDENTIAL documentando su logro.
+**El Flujo de Certificación**: Los postulantes completan el aprendizaje requerido o demuestran las habilidades requeridas, luego llaman a `applyForCredential` con su referencia de evidencia. El verificador del curso aprueba o rechaza. Los postulantes aprobados reciben un SBT de tipo CREDENTIAL que documenta su logro; un postulante rechazado puede volver a postular, y un postulante puede retirar una postulación pendiente.
 
 ```mermaid
 sequenceDiagram
-    participant I as Instructor/Admin
-    participant SG as ShiftGovernor
-    participant TL as Timelock
+    participant G as Autoridad (gobernanza/admin)
     participant CM as CredentialManager
-    participant V as Verificadores Designados
-    participant A as Aplicantes
+    participant V as Verificador del curso
+    participant A as Postulante
     participant SBT as ValuableActionSBT
 
-    alt Credenciales Controladas por Gobernanza
-        I->>SG: propose(createCredential, params)
-        SG->>TL: queue(proposal)
-        TL->>CM: createCredential(nombre, requisitos, verificadores[])
-    else Delegado a Admin Curricular
-        I->>CM: createCredential(nombre, requisitos, verificadores[])
-    end
-    
-    Note over CM: Credencial ahora publicada
-    
-    A->>CM: getCredentialRequirements(credentialId)
-    Note over A: Completar curso/entrenamiento
-    A->>CM: submitEvidence(credentialId, evidenceCID)
-    
-    loop Verificación
-        V->>CM: reviewSubmission(submissionId)
-        V->>CM: approve/reject(submissionId, razón)
-    end
-    
+    G->>CM: defineCourse(courseId, verifier, active)
+    Note over CM: Curso ahora publicado
+
+    A->>CM: applyForCredential(courseId, evidence)
+
     alt Aprobado
-        CM->>SBT: mint(aplicante, CREDENTIAL, credentialId)
-        Note over A,SBT: Aplicante ahora certificado
+        V->>CM: approveApplication(appId)
+        CM->>SBT: mint CREDENTIAL token
+        Note over A,SBT: Postulante ahora certificado
     else Rechazado
-        CM->>A: feedback(razón)
-        Note over A: Puede reaplicar después de cooldown
+        V->>CM: rejectApplication(appId, reason)
+        Note over A: Puede volver a postular
+    else Retirado
+        A->>CM: withdrawApplication(appId)
     end
 ```
 
-- Referencias: [CredentialManager](docs/ES/contracts/CredentialManager.md), [ValuableActionSBT](docs/ES/contracts/ValuableActionSBT.md), [PositionManager](docs/ES/contracts/PositionManager.md).
+- Referencias: [CredentialManager](./contracts/CredentialManager.md), [ValuableActionSBT](./contracts/ValuableActionSBT.md), [PositionManager](./contracts/PositionManager.md).
 
 ---
 
-## Creando Tipos de Posición: Definiendo Roles Organizacionales
+## Creación de Tipos de Posición: Definiendo Roles Organizacionales
 
-Antes de que alguien pueda aplicar para una posición como "Moderador Comunitario" o "Líder Técnico," la comunidad primero debe definir en qué consiste esa posición. Este proceso controlado por gobernanza asegura que las definiciones de roles reflejen consenso comunitario.
+Antes de que alguien pueda postular a una posición como "Moderador de la Comunidad" o "Líder Técnico," la comunidad debe primero definir qué implica esa posición. Este proceso controlado por la autoridad asegura que las definiciones de roles reflejen el consenso comunitario.
 
-**Por Qué las Posiciones Necesitan Gobernanza**: Las posiciones a menudo vienen con permisos especiales, acceso, o responsabilidades. Crear un nuevo tipo de posición es una decisión significativa que afecta la estructura comunitaria. Al requerir aprobación de gobernanza, las comunidades aseguran que las definiciones de roles se discutan abiertamente y reflejen acuerdo colectivo.
+**Por Qué las Posiciones Necesitan Gobernanza**: Una posición es más que un título: sus puntos fijan una parte de los ingresos que la comunidad encamina a su pool de trabajadores. Crear un tipo de posición es, por lo tanto, una decisión significativa. En las comunidades Governance-managed pasa por una propuesta; en las comunidades de staging Admin-managed el admin la llama directamente.
 
-**Diseñando la Posición**: Un miembro de la comunidad identifica una necesidad organizacional—quizás la comunidad necesita moderadores, líderes de proyecto, o coordinadores especializados. Elabora una definición de posición que incluye el título del rol, responsabilidades, calificaciones requeridas, duración del mandato (si aplica), y cualquier permiso especial o acceso que otorga la posición.
+**Diseño de la Posición**: Un miembro de la comunidad identifica una necesidad organizacional y redacta el rol: su identificador (`roleTypeId`), sus puntos y las responsabilidades y calificaciones, que se documentan off-chain en la solicitud y el borrador.
 
-**La Propuesta de Gobernanza**: La definición de posición se envía como una propuesta de gobernanza a través del flujo estándar: discusión en RequestHub, formalización en DraftsManager, votación en ShiftGovernor, y ejecución a través del Timelock. Los miembros de la comunidad pueden debatir el alcance del rol, requisitos, y poderes asociados.
+**La Propuesta de Gobernanza**: La definición de la posición se envía como una propuesta de gobernanza a través del flujo estándar: discusión en RequestHub, formalización en DraftsManager, votación en ShiftGovernor y ejecución por el Timelock de `definePositionType`.
 
-**Registro y Disponibilidad**: Una vez aprobada, el tipo de posición se registra en PositionManager. La comunidad puede entonces abrir aplicaciones para este tipo de posición, ya sea inmediatamente o en un momento posterior. Pueden existir múltiples instancias del mismo tipo de posición (ej., múltiples moderadores).
+**Registro y Disponibilidad**: Una vez aprobado, el tipo de posición se almacena en PositionManager y los miembros pueden postular a él (`applyForPosition`). Pueden existir múltiples titulares del mismo tipo de posición (por ejemplo, varios moderadores); no hay límite de cupos on-chain.
 
-**Instancias de Posición vs Tipos**: Es importante distinguir entre tipos de posición (la plantilla) e instancias de posición (nombramientos reales). Crear un tipo de posición no llena automáticamente el rol—solo hace que el rol esté disponible para el proceso de aplicación descrito en la sección de Posiciones y Credenciales.
+**Instancias de Posición vs Tipos**: Crear un tipo de posición no llena el rol. Una instancia de posición es el token POSITION acuñado cuando se aprueba una postulación, y se registra en el RevenueRouter en el mismo momento.
+
+> **Planificado (SHI-307):** términos de posición y límites de cupos.
 
 ```mermaid
 sequenceDiagram
@@ -647,49 +678,46 @@ sequenceDiagram
     participant SG as ShiftGovernor
     participant TL as Timelock
     participant PM as PositionManager
-    participant A as Aplicantes
+    participant A as Postulantes
 
-    M->>RH: createRequest("Crear tipo de posición Moderador")
-    Note over M,RH: Discutir: responsabilidades, calificaciones,<br/>duración mandato, permisos
-    M->>DM: createDraft(requestId, createPositionType calldata)
-    M->>DM: escalateToProposal(draftId)
-    DM->>SG: propose(PM.createPositionType, params)
-    
+    M->>RH: createRequest(communityId, "Crear tipo de posición Moderador", cid, tags)
+    Note over M,RH: Discutir: responsabilidades, calificaciones, puntos
+    M->>DM: createDraft(requestId, acción definePositionType, versionCID)
+    M->>DM: escalateToProposal(draftId, false, description)
+    DM->>SG: propose(...)
+
     loop Período de Votación
         M->>SG: castVote(proposalId, support)
     end
-    
-    SG->>TL: queue(proposalId)
-    TL->>PM: createPositionType(título, descripción, calificaciones, mandato)
-    
+
+    M->>SG: queue(...) luego execute(...)
+    SG->>TL: execute
+    TL->>PM: definePositionType(roleTypeId, points, active)
+
     Note over PM: Tipo de posición ahora definido
-    
-    opt Abrir Aplicaciones
-        PM->>PM: openApplications(positionTypeId, slots)
-        A->>PM: apply(positionTypeId, calificaciones)
-        Note over A,PM: Proceso de revisión y selección
-    end
+
+    A->>PM: applyForPosition(roleTypeId, evidence)
 ```
 
-- Referencias: [PositionManager](docs/ES/contracts/PositionManager.md), [ValuableActionSBT](docs/ES/contracts/ValuableActionSBT.md), [ShiftGovernor](docs/ES/contracts/ShiftGovernor.md).
+- Referencias: [PositionManager](./contracts/PositionManager.md), [ValuableActionSBT](./contracts/ValuableActionSBT.md), [ShiftGovernor](./contracts/ShiftGovernor.md).
 
 ---
 
-## Configuración de Comunidad: Ajustando Parámetros a Través de Gobernanza
+## Configuración de la Comunidad: Ajustando Parámetros a Través de la Gobernanza
 
-Después de que una comunidad es creada, todos los cambios de configuración deben fluir a través de la gobernanza. Esta sección explica cómo las comunidades modifican sus parámetros operacionales—duraciones de votación, divisiones económicas, reglas de elegibilidad, y más.
+Después de que se crea una comunidad, todos los cambios de configuración deben fluir a través de la gobernanza. Esta sección explica cómo las comunidades modifican sus parámetros operativos—duraciones de votación, reparto económico, reglas de elegibilidad y más.
 
-**Qué Puede Configurarse**: ParamController almacena un amplio rango de parámetros comunitarios: timing de gobernanza (duración de propuesta, período de votación, delay del timelock), reglas de elegibilidad (antigüedad mínima, requisitos de SBT para varias acciones), parámetros económicos (porcentajes de división de ingresos, tasas de comisión), y configuraciones específicas de módulos. Cada parámetro afecta cómo opera la comunidad.
+**Qué Puede Configurarse**: ParamController almacena parámetros por comunidad que otros módulos leen: la política de ingresos (participaciones mínimas de tesorería y posiciones, destino del excedente), límites de cohortes, la comisión de redención, el tope de tenencia, límites de paneles de verificadores y de elecciones, la política de cancelación de alojamiento y ajustes similares de módulos. Cada parámetro afecta cómo opera la comunidad. Los ajustes de votación (delay, período, umbral, quórum) no son valores de ParamController: pertenecen a ShiftGovernor y cambian mediante una propuesta que llama a los setters propios del Governor.
 
-**Proponiendo Cambios**: Un miembro de la comunidad identifica un parámetro que debería ajustarse—quizás los períodos de votación son muy cortos para deliberación reflexiva, o la asignación al tesoro debería aumentar para financiar nuevas iniciativas. Crea una propuesta de gobernanza especificando la clave del parámetro, el nuevo valor, y justificación para el cambio.
+**Propuesta de Cambios**: Un miembro de la comunidad identifica un parámetro que debería ajustarse—quizás los períodos de votación son demasiado cortos para una deliberación meditada, o la asignación de tesorería debería aumentar para financiar nuevas iniciativas. Crea una propuesta de gobernanza que especifica la clave del parámetro, el nuevo valor (por ejemplo `ParamController.setUint256(communityId, key, value)` o un setter dedicado como `setRevenuePolicy`) y la justificación del cambio.
 
-**Evaluación de Impacto**: Durante el período de discusión y votación, la comunidad considera las implicaciones. Cambiar la duración de votación afecta todas las propuestas futuras. Ajustar las divisiones de ingresos afecta la compensación de trabajadores y retornos de inversores. Estas discusiones aseguran que los cambios se hagan reflexivamente.
+**Evaluación de Impacto**: Durante el período de discusión y votación, la comunidad considera las implicaciones. Cambiar la duración de votación afecta todas las propuestas futuras. Ajustar el reparto de ingresos afecta la compensación de los trabajadores y los retornos de los inversores. Estas discusiones aseguran que los cambios se hagan con reflexión.
 
-**Ejecución y Efecto**: Una vez aprobado y ejecutado a través del Timelock, ParamController actualiza el parámetro. El cambio toma efecto inmediatamente para la mayoría de parámetros, aunque algunos cambios (como timing de gobernanza) pueden aplicarse solo a propuestas creadas después del cambio.
+**Ejecución y Efecto**: Una vez aprobado y ejecutado a través del Timelock, ParamController actualiza el parámetro. El cambio toma efecto inmediatamente para la mayoría de los parámetros, aunque algunos cambios (como el timing de gobernanza) pueden aplicar solo a las propuestas creadas después del cambio.
 
-**Cambios de Emergencia vs Estándar**: Algunos parámetros pueden tener diferentes requisitos de gobernanza. Parámetros críticos de seguridad podrían requerir aprobación de supermayoría o delays de timelock más largos. La comunidad puede configurar estas reglas de meta-gobernanza durante la configuración o modificarlas a través de gobernanza después.
+**Una Sola Regla para Cada Cambio**: Toda propuesta pasa por los mismos ajustes del Governor y el delay del Timelock; no hay vía rápida separada ni clase de supermayoría, y las escrituras de parámetros son inmediatas una vez que el Timelock las ejecuta. Las comunidades que necesitan un quórum o período de votación distinto cambian los ajustes del Governor mediante una propuesta.
 
-**Rastro de Auditoría**: Cada cambio de parámetro se registra on-chain con la propuesta que lo autorizó. Esto crea un historial completo de cómo han evolucionado las reglas de la comunidad, habilitando responsabilidad y aprendizaje de decisiones pasadas.
+**Registro de Auditoría**: Cada cambio de parámetro emite un evento on-chain y lo ejecuta el Timelock, por lo que puede rastrearse hasta la propuesta que lo autorizó. Esto crea un historial completo de cómo han evolucionado las reglas de la comunidad, permitiendo rendición de cuentas y aprendizaje de decisiones pasadas.
 
 ```mermaid
 sequenceDiagram
@@ -701,82 +729,65 @@ sequenceDiagram
     participant PC as ParamController
     participant Modules as Módulos Afectados
 
-    M->>RH: createRequest("Aumentar período de votación a 7 días")
+    M->>RH: createRequest(communityId, "Cambiar la participación mínima de tesorería", cid, tags)
     Note over M,RH: Discutir implicaciones
-    M->>DM: createDraft(requestId, setParam calldata)
-    M->>DM: escalateToProposal(draftId)
-    DM->>SG: propose(PC.setParam, key, newValue)
-    
+    M->>DM: createDraft(requestId, acción setRevenuePolicy, versionCID)
+    M->>DM: escalateToProposal(draftId, false, description)
+    DM->>SG: propose(...)
+
     loop Período de Votación
         M->>SG: castVote(proposalId, support)
     end
-    
-    SG->>TL: queue(proposalId)
-    Note over TL: Delay actual del timelock aplica
-    TL->>PC: setParam(VOTING_PERIOD, 7 days)
-    
+
+    M->>SG: queue(...) luego execute(...)
+    Note over TL: Aplica el delay vigente del timelock
+    TL->>PC: setRevenuePolicy(communityId, minTreasuryBps, minPositionsBps, spilloverTarget, splitBps)
+
     Note over PC,Modules: Parámetro actualizado
-    Modules->>PC: getParam(VOTING_PERIOD)
-    PC-->>Modules: 7 days
-    
-    Note over SG: Propuestas futuras usan nueva duración
+    Modules->>PC: getRevenuePolicy(communityId)
+    PC-->>Modules: nueva política
+
+    Note over Modules: Las ventas posteriores usan la nueva política
 ```
 
-- Referencias: [ParamController](docs/ES/contracts/ParamController.md), [ShiftGovernor](docs/ES/contracts/ShiftGovernor.md), [Architecture](docs/ES/Architecture.md).
+- Referencias: [ParamController](./contracts/ParamController.md), [ShiftGovernor](./contracts/ShiftGovernor.md), [Arquitectura](./Architecture.md).
 
 ---
 
-## Creando Ofertas de Marketplace: Convirtiéndose en Vendedor
+## Creación de Ofertas del Marketplace: Publicando la Tienda
 
-El Marketplace permite a los miembros de la comunidad ofrecer bienes y servicios a otros miembros. Esta sección explica quién puede convertirse en vendedor, cómo crear ofertas, y qué sucede cuando las ofertas se publican.
+El Marketplace es la tienda de la comunidad: la comunidad decide qué se ofrece, no hay vendedores externos y cada venta paga a la comunidad a través del RevenueRouter. Esta sección explica quién crea las ofertas, qué contiene una oferta y qué sucede cuando las ofertas se publican.
 
-**Elegibilidad de Vendedor**: Dependiendo de la configuración de la comunidad, la elegibilidad de vendedor puede estar abierta a todos los miembros, restringida a aquellos con ciertas credenciales o SBTs, o requerir antigüedad mínima en la comunidad. Estas reglas se configuran en el módulo Marketplace y pueden ajustarse a través de gobernanza.
+**Quién Crea Ofertas**: Solo la autoridad de la comunidad: una propuesta de gobernanza en comunidades Governance-managed, o el admin en comunidades de staging Admin-managed. `createOffer` está restringido; los miembros no listan sus propios bienes y no hay elegibilidad de vendedor que configurar. Un miembro que quiere que se ofrezca algo abre una solicitud en RequestHub y la comunidad decide.
 
-**Creando una Oferta**: Un vendedor define su oferta con varios componentes clave: la descripción del producto o servicio, precio (en CommunityToken u otros tokens aceptados), términos de entrega, y la duración de la ventana de disputas. La ventana de disputas es particularmente importante—determina cuánto tiempo tienen los compradores para plantear problemas después de que el vendedor marca una orden como cumplida.
+**Creación de una Oferta**: Una oferta define su tipo (GENERIC, o HOUSING para una unidad del HousingManager), el contrato de producto y el id cuando apunta a un producto de un módulo, un precio base en tokens de la comunidad, un `cohortTag` opcional, el `operator` y un enlace de metadatos que describe los bienes o el servicio. El operador es solo la dirección que cumple y marca los pedidos; nunca recibe pagos. La ventana de disputa de 3 días es una regla fija del contrato, no un ajuste de la oferta.
 
-**Visibilidad de la Oferta**: Una vez creada, las ofertas se vuelven visibles para potenciales compradores. El Marketplace puede soportar categorías, búsqueda y filtrado para ayudar a los compradores a encontrar ofertas relevantes. Los vendedores pueden actualizar sus ofertas (ajustando precio, términos o disponibilidad) mientras no haya órdenes activas afectadas.
+**Política de reembolso**: Tras crear una oferta, la autoridad fija su política de reembolso (`setRefundPolicy(offerId, refundBps, feePayer, buyerFeeShareBps)`): la parte del pedido que el comprador puede recuperar dentro de la ventana de disputa, y quién paga una tarifa de arbitraje si la comunidad ha conectado un árbitro. Sin árbitro, la política de reembolso es el único remedio.
 
-**Gestión de Ofertas Activas**: Los vendedores gestionan sus ofertas activas, respondiendo a compras, cumpliendo órdenes y manteniendo su reputación. El Marketplace rastrea el historial del vendedor, lo cual puede informar las decisiones de los compradores.
+**Visibilidad y Gestión de Ofertas**: Una vez creadas, las ofertas son visibles on-chain y en el Manager. La autoridad puede actualizar el precio de una oferta o darla de baja (`updateOffer(offerId, active, basePrice)`) y puede pausar toda la tienda (`setCommunityActive`, o el `pause` del módulo). El operador no puede cambiar ni quitar una oferta. No hay categorías on-chain.
 
-**Ciclo de Vida de la Oferta**: Las ofertas pueden estar activas (aceptando compras), pausadas (temporalmente no disponibles), o cerradas (discontinuadas permanentemente). Los vendedores controlan el estado de su oferta, aunque la gobernanza puede intervenir en casos de fraude o violaciones de políticas.
-
-**Comisiones e Ingresos**: Cuando las ventas se completan, el Marketplace puede aplicar comisiones de plataforma configuradas por gobernanza. Estas comisiones fluyen al tesoro comunitario a través de RevenueRouter, financiando operaciones comunitarias mientras habilitan comercio entre pares.
+**Ingresos**: Cuando una venta se liquida, el 100% del monto del pedido se encamina al RevenueRouter y se reparte según la política de ingresos de la comunidad entre trabajadores, tesorería e inversores. No hay comisión de plataforma ni comisión de vendedor. Si la oferta lleva un `cohortTag`, esa cohorte tiene el primer derecho sobre la participación del pool de inversores.
 
 ```mermaid
 sequenceDiagram
-    participant S as Vendedor
+    participant G as Autoridad (gobernanza/admin)
     participant M as Marketplace
-    participant PC as ParamController
     participant B as Compradores
     participant RR as RevenueRouter
 
-    S->>M: checkSellerEligibility(seller)
-    M->>PC: getParam(SELLER_REQUIREMENTS)
-    PC-->>M: requisitos (SBT, antigüedad, etc.)
-    M-->>S: elegible / no elegible
-    
-    alt Elegible
-        S->>M: createOffer(descripción, precio, términos, ventanaDisputa)
-        M->>M: validateOffer(params)
-        M->>M: storeOffer(offerId, seller, params)
-        Note over M: Oferta ahora activa
-        
-        B->>M: browseOffers(categoría, filtros)
-        M-->>B: ofertasCoincidentes[]
-        
-        opt Actualizar Oferta
-            S->>M: updateOffer(offerId, nuevoPrecio)
-        end
-        
-        opt Pausar/Cerrar Oferta
-            S->>M: setOfferStatus(offerId, PAUSED)
-        end
-        
-        Note over M,RR: En venta exitosa, comisiones aplican
-        M->>RR: routeFees(montoVenta, comisiónPlataforma)
-    else No Elegible
-        S->>S: Ganar credenciales/antigüedad requeridas
+    G->>M: createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)
+    G->>M: setRefundPolicy(offerId, refundBps, feePayer, buyerFeeShareBps)
+    Note over M: Oferta ahora activa
+
+    B->>M: getOffer(offerId)
+    B->>M: purchase(offerId, params) o purchaseWithBacking(offerId, params, maxBackingAmount)
+
+    opt Actualizar o dar de baja
+        G->>M: updateOffer(offerId, active, basePrice)
     end
+
+    Note over M,RR: En la liquidación, se encamina el 100% del pedido
+    M->>RR: routeRevenue(token, amount, cohortTag)
 ```
 
-- Referencias: [Marketplace](docs/ES/contracts/Marketplace.md), [Marketplace-Spec-v1](docs/ES/Marketplace-Spec-v1.md), [RevenueRouter](docs/ES/contracts/RevenueRouter.md), [ParamController](docs/ES/contracts/ParamController.md).
+- Referencias: [Marketplace](./contracts/Marketplace.md), [RevenueRouter](./contracts/RevenueRouter.md), [CommerceDisputes](./contracts/CommerceDisputes.md).

@@ -15,7 +15,7 @@ _Construyendo las herramientas organizacionales que liberan la cooperación huma
 **Valores Centrales de Shift DeSoc:**
 
 - **Auto-Organización Democrática**: Las comunidades diseñan sus propias reglas y sistemas económicos
-- **Reconocimiento de Contribuciones**: El trabajo valioso crea reputación duradera y portátil que no puede ser borrada o falsificada
+- **Reconocimiento de Contribuciones**: El trabajo valioso crea reputación duradera, legible públicamente desde cualquier comunidad, que no puede ser borrada o falsificada
 - **Abundancia Colaborativa**: Los recursos e ingresos fluyen hacia quienes crean valor, habilitando cooperación post-escasez
 - **Gobernanza Transparente**: Todas las decisiones se toman a través de procesos abiertos y auditables
 
@@ -28,7 +28,7 @@ _Construyendo las herramientas organizacionales que liberan la cooperación huma
 - **Registros Permanentes**: Todas las decisiones y contribuciones quedan registradas permanentemente
 - **Sin Autoridad Central**: Ninguna empresa o persona puede cerrar o censurar la comunidad
 - **Reglas Programables**: Los acuerdos comunitarios se ejecutan automáticamente sin intervención humana
-- **Identidad Portátil**: Tu reputación y logros viajan contigo entre comunidades
+- **Identidad Legible**: Tus credenciales en una comunidad son legibles públicamente desde cualquier otra
 
 ---
 
@@ -40,9 +40,9 @@ _Construyendo las herramientas organizacionales que liberan la cooperación huma
 
 - **Motor de Gobernanza Multi-Opción**: Más allá de la votación binaria para capturar preferencias organizacionales matizadas
 - **Sistema de Reputación Basado en Mérito**: Tokens soulbound que recompensan la contribución sobre la acumulación de capital
-- **Distribución Económica Dinámica**: Modelos matemáticos que alinean incentivos de stakeholders a lo largo del tiempo
+- **Política de Ingresos Transparente**: Cascada determinista on-chain con mínimos garantizados, gobernada por la comunidad
 - **Infraestructura de Coordinación Comunitaria**: Pipeline de discusión → borradores colaborativos → ejecución de gobernanza
-- **Reputación Inter-Organizacional**: Credenciales portátiles que crean efectos de red entre ecosistemas asociados
+- **Reputación Inter-Organizacional**: Credenciales legibles desde cualquier comunidad que crean efectos de red entre ecosistemas asociados
 
 ### **Segmentos de Mercado Objetivo:**
 
@@ -130,7 +130,7 @@ La mayoría de las herramientas de votación te fuerzan a elegir entre dos opcio
 2. **Verificación por Pares**: Otros miembros comunitarios califican y verifican tu trabajo
 3. **Consenso Distribuido**: Múltiples verificadores deben estar de acuerdo antes de la aprobación
 4. **Registro Permanente**: Una vez verificado, tu trabajo queda registrado permanentemente en blockchain
-5. **Reputación Portátil**: Tu historial de contribuciones te acompaña a cualquier comunidad que use Shift
+5. **Reputación Legible**: Tus credenciales son legibles públicamente desde cualquier comunidad que use Shift
 
 **Ejemplo Real**:
 
@@ -150,24 +150,23 @@ Los tokens tradicionales se pueden comprar y vender, creando economías especula
 
 - **No se pueden vender**: Como un título universitario, representa tu logro personal
 - **No se pueden falsificar**: Verificados criptográficamente en blockchain
-- **Portátiles entre comunidades**: Tu reputación te acompaña a cualquier lugar
+- **Legibles entre comunidades**: Cada comunidad tiene su propio contrato SBT, públicamente legible por cualquiera
 - **Reflejan contribución real**: Cada SBT representa trabajo verificado que realmente hiciste
 
 **Dos Tipos de SBTs en Shift**:
 
 **ValuableActionSBTs**: Para contribuidores y trabajadores
 
-- Se otorgan cuando completas trabajo verificado
-- Acumulan "WorkerPoints" que reflejan tu historial de contribuciones
-- Te dan privilegios en la comunidad (poder de voto, acceso a oportunidades)
-- Funcionan como un "currículum blockchain" permanente
+- Se otorgan cuando un jurado sorteado aprueba tu trabajo verificado
+- Registran tu historial de contribuciones; el trabajo aprobado también acuña MembershipTokens según la definición de la Acción Valiosa
+- Funcionan como un "currículum blockchain" permanente, legible desde cualquier comunidad
 
-**InvestorSBTs**: Para quienes aportan capital
+**Investment SBTs**: Para quienes aportan capital
 
-- Se otorgan cuando haces inversiones en comunidades
-- Incluyen términos de inversión y expectativas de retorno
-- Su influencia en la gobernanza decrece con el tiempo a medida que los trabajadores toman más control
-- Aseguran retornos justos sin permitir que el dinero compre democracia permanentemente
+- Se otorgan cuando inviertes en una cohorte de una comunidad
+- Registran tu aporte como peso de ingresos; no conllevan votos
+- Implican aceptar los términos y el aviso de riesgo de la cohorte: el capital puede perderse por completo y no puede retirarse
+- Evitan que el dinero compre democracia: la inversión da derecho a una parte de las ventas hasta la meta de recuperación de la cohorte, no a poder de gobernanza
 
 ### **Pilar 4: Economía Propiedad de la Comunidad**
 
@@ -179,30 +178,31 @@ Los tokens tradicionales se pueden comprar y vender, creando economías especula
 
 1. **Las decisiones las toman quienes hacen el trabajo** - La gobernanza está basada en contribución verificada
 2. **Los beneficios fluyen hacia quienes crean valor** - Los ingresos se distribuyen basándose en contribución real
-3. **Los inversores obtienen retornos justos sin comprar democracia** - El capital es recompensado pero no controla decisiones
+3. **Los inversores recuperan su aporte sin comprar democracia** - El capital recupera su meta desde las ventas, pero no controla decisiones; no se garantiza ningún retorno
 4. **La comunidad posee su propio destino económico** - Ninguna entidad externa puede extraer valor arbitrariamente
 
 **Cómo Funciona en la Práctica**:
 
-**CommunityToken - Tu Salario Basado en Mérito**:
+**CommunityToken - La Moneda de la Comunidad**:
 
-- Cada comunidad tiene su propio token respaldado 1:1 por USDC (moneda estable)
-- Los miembros cobran salarios periódicamente basándose en sus contribuciones verificadas
-- Los que han contribuido más obtienen una porción mayor de los ingresos comunitarios
-- Es dinero real que puedes usar para gastos o intercambiar por otras criptomonedas
+- Cada comunidad tiene su propio token, siempre respaldado 1:1 por USDC (moneda estable)
+- Es el único token de pago de la tienda de la comunidad: cada venta se enruta al 100% al RevenueRouter
+- Quienes ocupan posiciones reclaman su parte del pool de trabajadores según sus puntos y pueden canjearla 1:1 a USDC (una comisión de canje fijada por la comunidad va a la tesorería)
+- El token no se acuña como salario: siempre existe respaldo en USDC
 
-**Ejemplo de Distribución de Ingresos**:
-Una comunidad genera $10,000 en ingresos mensuales:
+**Ejemplo Ilustrativo de Distribución de Ingresos**:
+Una comunidad fija mínimos de 25% para su tesorería y 25% para sus trabajadores. De 10,000 unidades de ventas:
 
-- **70% a Trabajadores** ($7,000): Distribuido basándose en WorkerPoints ganados
-- **20% a Tesorería** ($2,000): Para gastos comunitarios y crecimiento
-- **10% a Inversores** ($1,000): Retornos decrecientes con el tiempo
+- **25% a Trabajadores** (2,500): repartido entre las posiciones activas según sus puntos y reclamado por cada titular
+- **25% a Tesorería** (2,500): para gastos comunitarios y crecimiento, en el Safe de la comunidad
+- **50% a cohortes de inversión** (5,000): solo hasta que cada cohorte alcance su meta de recuperación; lo que las cohortes no absorben pasa a trabajadores o tesorería según la política de la comunidad
 
 **MembershipToken - Tu Poder de Gobernanza**:
 
-- Se otorga automáticamente cuando completas trabajo verificado
+- Se acuña cuando un jurado aprueba tu trabajo verificado
 - Determina tu poder de voto en decisiones comunitarias
-- No se puede comprar con dinero - solo se gana a través de contribución
+- El protocolo no lo vende: ninguna función de los contratos permite comprarlo con dinero
+- Un límite de tenencia (por defecto 33% del suministro) impide que un solo titular tome el control
 - Representa tu participación democrática en la comunidad
 
 ### **Innovación Destacada: Elecciones Democráticas de Verificadores (Sistema VPT)**
@@ -215,7 +215,7 @@ _Nuestra Innovación Democrática_: **VerifierPowerToken1155 (VPT) - Verificaci�
 
 1. **Creación de Elecciones**: La gobernanza comunitaria crea elecciones de verificadores con parámetros específicos
    - Número de puestos de verificador disponibles
-   - Duración del mandato (típicamente 3-6 meses)
+   - Duración prevista del mandato (informativa hoy: se registra al finalizar la elección, no se aplica)
    - Requisitos de calificación de candidatos
 
 2. **Aplicaciones de Candidatos**: Los miembros de la comunidad aplican para convertirse en verificadores mediante:
@@ -223,9 +223,9 @@ _Nuestra Innovación Democrática_: **VerifierPowerToken1155 (VPT) - Verificaci�
    - Demostrar comprensión de los valores comunitarios
    - Proporcionar ejemplos de su juicio y equidad
 
-3. **Votación Democrática**: Todos los miembros elegibles de la comunidad votan por sus candidatos preferidos
+3. **Votación Democrática**: Los miembros de la comunidad votan por sus candidatos preferidos
    - Proceso electoral transparente
-   - Sin requisitos de riqueza para votar
+   - Los votos se ponderan por el poder de voto de gobernanza de cada miembro en un snapshot (no es un miembro un voto); los tokens de gobernanza se acuñan por trabajo verificado y no pueden comprarse al protocolo, y un límite de tenencia restringe a cualquier titular
    - Los resultados son públicamente auditables
 
 4. **Servicio de Verificadores**: Los verificadores elegidos reciben tokens VPT1155 que otorgan:
@@ -233,22 +233,23 @@ _Nuestra Innovación Democrática_: **VerifierPowerToken1155 (VPT) - Verificaci�
    - Responsabilidad de mantener altos estándares de precisión
    - Rendición de cuentas a la comunidad que los eligió
 
-5. **Monitoreo de Rendimiento**: La comunidad rastrea el rendimiento de los verificadores:
-   - Tasas de precisión en decisiones de verificación
-   - Respuesta a las necesidades comunitarias
-   - Trato justo de todos los miembros comunitarios
+5. **Rendición de Cuentas**: Los jurados que votaron contra el resultado final son reportados para revisión de la gobernanza; la gobernanza puede remover o vetar verificadores (sin staking)
 
-6. **Rendición de Cuentas Democrática**: Los verificadores con bajo rendimiento pueden ser:
-   - Removidos a través de la gobernanza comunitaria
-   - Reemplazados en elecciones regulares
-   - Responsabilizados a través de informes transparentes
+> **Planificado (SHI-302):** una reputación acumulada de precisión por verificador. Hoy no existe on-chain.
+
+6. **Rendición de Cuentas Democrática**: Los verificadores pueden ser:
+   - Removidos o vetados a través de la gobernanza comunitaria
+   - Reemplazados cuando la gobernanza ejecuta una nueva elección o edita el roster
+   - Responsabilizados mediante votos públicos registrados en eventos on-chain
+
+   > **Planificado (SHI-306):** mandatos aplicados y reelección automática, de modo que un puesto expire por sí mismo.
 
 **Beneficios Revolucionarios:**
 
 **🗳️ Verdadera Democracia**: El mérito y la confianza comunitaria importan más que la riqueza
 **🚫 Sin Barreras Financieras**: Personas calificadas no son excluidas por falta de tenencias cripto
 **📊 Rendición de Cuentas Transparente**: Todas las decisiones y rendimiento de verificadores son públicamente rastreables
-**🔄 Renovación Regular**: Los límites de mandato previenen el atrincheramiento y aseguran alineación comunitaria continua
+**🔄 Renovación**: La gobernanza puede renovar el roster mediante nuevas elecciones en cualquier momento (los límites de mandato aplicados están planificados, SHI-306)
 **⚖️ Justicia Local**: Las comunidades eligen verificadores que entienden sus valores y contexto
 **🛡️ Prevención de Fraude**: Múltiples verificadores elegidos más supervisión comunitaria previenen manipulación
 
@@ -313,7 +314,7 @@ Shift DeSoc no es solo una plataforma tecnológica - es infraestructura para una
 **Nivel 3: Red Inter-Comunitaria (1,000+ miembros)**
 
 - Intercambio de recursos y conocimiento entre comunidades
-- Reputación portátil que habilita colaboración a gran escala
+- Credenciales legibles desde cualquier comunidad que habilitan colaboración a gran escala
 - Economía post-capitalista basada en contribución verificada en lugar de propiedad de capital
 
 **Nivel 4: Infraestructura Civilizacional**
@@ -406,7 +407,7 @@ Shift DeSoc no es solo una plataforma tecnológica - es infraestructura para una
 
 **Beneficios Inmediatos**:
 
-- **Reputación Portátil**: Construye un historial verificable que te acompaña a cualquier lugar
+- **Reputación Legible**: Construye un historial verificable que cualquier comunidad puede consultar públicamente
 - **Compensación Justa**: Recibe una porción de los ingresos que tu trabajo ayuda a generar
 - **Poder de Decisión Real**: Tu voto en decisiones comunitarias se basa en tu contribución, no en tu riqueza
 - **Crecimiento Profesional**: Las comunidades pueden ver objetivamente la calidad de tu trabajo
@@ -440,153 +441,417 @@ Shift DeSoc no es solo una plataforma tecnológica - es infraestructura para una
 
 ### **Para Inversores y Partidarios Comunitarios**
 
-**Apoya Proyectos Que Amas Mientras Obtienes Retornos Justos**
+**Apoya Proyectos Que Amas, con Reglas Claras y Riesgo Declarado**
 
 **Propuesta de Valor para Inversores**:
 
-- **Retornos Basados en Rendimiento**: Tu inversión crece cuando la comunidad prospera
-- **Transparencia Total**: Ve exactamente cómo se usa tu capital y qué resultados produce
-- **Impacto Alineado**: Apoya proyectos que crean valor social real, no solo ganancias financieras
-- **Reducción de Riesgo**: La gobernanza distribuida reduce riesgo de mala gestión o fraude
+- **Seguimiento Transparente de la Recuperación**: Ve exactamente cuánto de la meta de recuperación de cada cohorte se ha alcanzado con las ventas
+- **Sin Compra de Gobernanza**: Invertir da una parte de los ingresos, no votos; el poder de gobernanza proviene de la contribución verificada
+- **Reducción de Riesgo**: Liberación del capital por etapas según hitos aprobados por los inversores o por un atestiguador designado, con reembolso del capital no liberado si un hito falla
+- **Declaración de Riesgo Clara**: Cada cohorte tiene un hash de términos que el inversor debe aceptar; el capital puede perderse por completo y no puede retirarse
 
-**Modelo de Inversión Revolucionario**:
+**Modelo de Inversión**:
 
-- **Retornos Decrecientes**: Tu porcentaje de ingresos decrece con el tiempo a medida que alcanzas tu ROI objetivo
-- **Sin Control Comprado**: Tu inversión no te da control automático sobre decisiones operacionales
-- **Alineación a Largo Plazo**: Beneficio cuando la comunidad prospera sosteniblemente, no cuando se extrae valor
+- **Meta de Recuperación, No Reclamo Perpetuo**: Tu cohorte recibe una parte de las ventas solo hasta alcanzar su meta; después su parte vuelve a trabajadores y tesorería
+- **Sin Control Comprado**: Tu inversión no te da control sobre decisiones de gobernanza ni operacionales
+- **Alineación a Largo Plazo**: Recuperas con las ventas que genera la comunidad, las mismas que pagan a los trabajadores
 
-**Para Inversores de Impacto**: Finalmente, una manera de obtener retornos financieros mientras apoyas genuinamente el desarrollo comunitario y la democracia.
+**Ejemplo**: Alex invierte en la expansión de una cooperativa de alimentos local mediante una cohorte. Acepta sus términos y riesgos declarados, puede ver el avance verificado de los hitos y recibe una parte proporcional de las ventas de la cooperativa hasta que su cohorte alcanza su meta de recuperación. Si las ventas son insuficientes, recupera menos de lo que invirtió.
+
+**Para Inversores de Impacto**: Una manera de apoyar el desarrollo comunitario con reglas transparentes. No se promete ningún retorno financiero y el capital puede perderse.
 
 ---
 
-## Tokenomics Revolucionaria: Del Gobierno de Capital al Poder del Mérito
+## Tokenomics Revolucionaria: De la Extracción de Capital a la Abundancia Cooperativa
 
-### **La Gran Separación: Dinero ≠ Poder de Decisión**
+### **La Filosofía Económica: Eliminar la Extracción Arbitraria de Valor**
 
-El problema fundamental con las organizaciones tradicionales y la mayoría de las DAOs es que **mezclan capital con control**. Quien tiene más dinero toma las decisiones, incluso si no entiende el trabajo o no será afectado por las consecuencias.
+Las plataformas y organizaciones tradicionales usan **porcentajes fijos de reparto** que favorecen para siempre al capital sobre la contribución: "Los inversores reciben 40%, los trabajadores 40%, la tesorería se queda con 20%". Estas cifras arbitrarias, decididas una sola vez por los fundadores, crean una renta permanente que destruye la confianza de la comunidad y limita la prosperidad.
 
-**La Innovación de Shift**: **Separación total entre participación económica y poder de gobernanza**
+**Shift DeSoc reemplaza los repartos opacos por una política de ingresos transparente, on-chain y gobernada por la comunidad**:
 
-### **Arquitectura de Triple Token: Cada Token Tiene un Propósito Específico**
+- **Primero los mínimos garantizados**: cada comunidad fija una participación mínima para su tesorería y una participación mínima para sus trabajadores (por defecto: 25% cada una); todo lo demás va a las cohortes de inversión que todavía tienen una meta de recuperación por alcanzar
+- **Metas de recuperación, no reclamos perpetuos**: una cohorte de inversión recibe una parte de las ventas solo hasta alcanzar su meta de recuperación declarada; después, su parte vuelve a los trabajadores y a la tesorería
+- **Parámetros gobernados por la comunidad**: la política es un conjunto de números en el ParamController de la comunidad, que solo cambian a través de la autoridad de la comunidad (propuestas de gobernanza en comunidades de gestión por gobernanza)
 
-#### **Token 1: MembershipToken - Tu Voz Democrática (SOLO se gana con trabajo)**
+**Principio Central**: _Los ingresos van primero a quienes hacen el trabajo y a la propia tesorería de la comunidad; quienes aportan capital recuperan su contribución con ventas futuras, y su reclamo termina cuando su cohorte se completa._
 
-**¿Qué es?** El poder de voto en tu comunidad que **únicamente puede ganarse** a través de contribuciones verificadas.
+> **Aviso de riesgo.** Invertir en una comunidad es riesgoso y el capital puede perderse por completo. Una meta de recuperación es el nivel en el que una cohorte deja de recibir ingresos; no es una promesa de reembolso, un rendimiento ni un retorno garantizado. Si la comunidad no vende lo suficiente, los inversores recuperan menos de lo que aportaron. Los inversores no pueden retirar su capital.
 
-**Principios Revolucionarios**:
+### **La Arquitectura de Tokens: Gobernanza Basada en Mérito**
 
-- ❌ **No se puede comprar**: Ninguna cantidad de dinero puede comprar poder de voto
-- ❌ **No se puede vender**: Los tokens están vinculados a tu identidad como contribuidor
-- ✅ **Solo se gana trabajando**: Cada contribución verificada acuña automáticamente tokens de gobernanza
-- ✅ **Refleja mérito real**: Tu poder de voto es proporcional a tu historial de trabajo verificado
+Shift DeSoc aborda un problema fundamental de las organizaciones descentralizadas: **¿Cómo evitamos que quienes tienen más dinero controlen las decisiones de quienes hacen el trabajo?**
 
-**Ejemplo Concreto**:
+Nuestro enfoque: **tokens de gobernanza que el protocolo nunca vende, acuñados por contribución verificada, más un límite de tenencia que impide que un solo titular tome el control**.
 
-- Contribuyes 40 horas de desarrollo → Recibes 40 MembershipTokens
-- Organizas un evento exitoso → Recibes 20 MembershipTokens
-- Moderas la comunidad por 1 mes → Recibes 30 MembershipTokens
-- **Resultado**: Tienes 90 votos en decisiones comunitarias basándose en tu contribución real
+#### **Capa 1: Gobernanza por Mérito (MembershipToken)**
 
-#### **Token 2: Soulbound Tokens (SBTs) - Tu Credencial Profesional Permanente**
+**¿Qué es?** Poder de voto que el protocolo **acuña por contribución verificada**. No existe función de compra, ni contrato de venta, ni recompensa por staking.
 
-**Dos Tipos de Credenciales Soulbound**:
+**Cómo funciona:**
 
-**ValuableActionSBT - Tu Currículum Blockchain Inmutable**:
+- **No lo vende el protocolo**: nada en los contratos permite comprar MembershipTokens con dinero
+- **No es canjeable por efectivo**: utilidad puramente de gobernanza, sin reserva detrás
+- **Se acuña cuando se aprueba el trabajo**: el contrato Engagements acuña al trabajador la recompensa configurada de la acción después de que el jurado aprueba el compromiso; los fundadores reciben sus tokens iniciales una sola vez durante el arranque de la comunidad
+- **Peso de gobernanza según las Acciones Valiosas**: la cantidad la fija la definición de Acción Valiosa de cada comunidad
+- **Límite de tenencia**: ningún titular puede poseer más del 33% del suministro (por defecto), aplicado al acuñar o transferir tokens a un titular, una vez que al menos 4 miembros poseen tokens
+- **Quórum**: una propuesta necesita la participación del 51% del suministro y una mayoría de votos A Favor sobre los En Contra
 
-- **Se otorga** cuando completas trabajo verificado exitosamente
-- **Acumula WorkerPoints** que crean un puntaje de reputación compuesto
-- **Es permanente** - ninguna plataforma puede borrarlo
-- **Es portátil** - funciona en cualquier comunidad que use Shift
-- **Determina privilegios** - acceso a oportunidades, elegibilidad para roles de liderazgo
+**Características Revolucionarias:**
 
-**InvestorSBT - Credenciales de Capital con Decaimiento Temporal**:
+- **Votación multi-opción** para decisiones matizadas más allá del sí/no binario
+- **Democracia ponderada por mérito** donde la influencia refleja principalmente la contribución verificada
+- **Anti-plutocracia por diseño** - el protocolo no vende poder de gobernanza, y el límite de tenencia bloquea la acumulación de una participación de control
+- **La delegación sigue siendo libre**: los miembros pueden delegar sus votos (de forma revocable) a alguien de su confianza; el poder delegado cuenta por completo y el límite no lo restringe
+- **Legibilidad entre comunidades**: las credenciales SBT obtenidas en una comunidad son legibles públicamente desde cualquier otra
 
-- **Se otorga** cuando haces inversiones verificadas en comunidades
-- **Incluye términos** - cuánto invertiste, ROI esperado, cronograma de retornos
-- **Decae con el tiempo** - tu influencia en la gobernanza disminuye a medida que recibes retornos
-- **Asegura justicia** - obtienes ganancias pero no compras control democrático permanente
+**Quién obtiene poder de voto:**
 
-#### **Token 3: CommunityToken - Tu Salario Basado en Mérito**
+- **Fundadores** en el arranque de la comunidad
+- **Trabajadores** que completan contribuciones verificadas (mediante Engagements aprobados)
+- **Jurados** que reclaman un crédito de verificación por verificar correctamente compromisos, cuando la comunidad designa una acción de verificación
+- **Los inversores no reciben poder de voto por invertir**: un Investment SBT conlleva peso de ingresos, no votos (ver más abajo)
 
-**El Sistema de Salario Más Justo Jamás Creado**:
+El token en sí es un ERC-20 transferible estándar; el límite restringe cuánto puede acumular un solo titular, pero el protocolo no puede impedir técnicamente las transferencias entre miembros. La resistencia a Sybil es únicamente la que aporta la compuerta del SBT de miembro.
 
-En lugar de salarios por hora que no reflejan valor real, o equity que favorece a los primeros en llegar, Shift crea **cobro de salario periódico basado en contribución verificada**.
+#### **Capa 2: Credenciales de Contribución (Soulbound Tokens)**
 
-**Cómo Funciona el Sistema de Salario Revolucionario**:
+##### **ValuableActionSBT: Credenciales Basadas en Trabajo**
 
-**Cada Período de Pago (ej. mensual)**:
+**¿Qué es?** Certificados digitales permanentes de contribuciones verificadas que **no pueden comprarse, venderse ni transferirse**.
 
-1. **La comunidad genera ingresos** (ventas, donaciones, servicios, etc.)
-2. **Se calcula el "pool de salarios"** (ej. 70% de ingresos van a trabajadores)
-3. **Los miembros cobran su porción** basándose en sus WorkerPoints acumulados
-4. **El token se acuña instantáneamente** respaldado 1:1 por USDC real
-5. **Puedes usar inmediatamente** para gastos o intercambio
+**Cómo funciona:**
 
-**Ejemplo de Distribución de Salario**:
-Tu comunidad generó $20,000 este mes:
+- **Solo se obtienen con trabajo verificado**: un panel sorteado de verificadores valida tu contribución mediante consenso M-de-N
+- **Peso de gobernanza según las Acciones Valiosas**: cada tipo de trabajo define en el registro cuántos MembershipTokens acuña
+- **Personal e intransferible**: imposible de comprar, vender o ceder a otra persona
+- **Legible entre comunidades**: cada comunidad tiene su propio contrato SBT, públicamente legible por cualquiera
 
-- **Total para trabajadores**: $14,000 (70%)
-- **Tus WorkerPoints**: 250 de 1,000 totales (25%)
-- **Tu cobro de salario**: $3,500 en CommunityTokens
-- **Valor real**: $3,500 USDC que puedes gastar inmediatamente
+**Características Anti-Manipulación:**
 
-**Por Qué Esto Es Revolucionario**:
+- **Envío abierto, validación entre pares**: cualquiera puede enviar evidencia a una acción activa, y varios verificadores sorteados deben confirmar la calidad; la compuerta del SBT de miembro aplica a la propuesta de nuevas Acciones Valiosas
+- **Períodos de enfriamiento**: tras un compromiso aprobado, el trabajador espera el enfriamiento de la acción antes de volver a enviarla, y aplica un límite de compromisos concurrentes
 
-- **Meritocrático**: Tu salario refleja tu contribución real verificada
-- **Transparente**: Todos pueden ver cómo se calculan los salarios
-- **Justo**: Los que crean más valor obtienen más recompensas
-- **Flexible**: Puedes contribuir a múltiples comunidades y cobrar de cada una
-- **Real**: No es "tokenomics" especulativa - es dinero real por trabajo real
+**Quién obtiene ValuableActionSBTs:**
 
-### **ValuableAction Registry: El Corazón del Sistema de Valor**
+- Contribuidores activos que completan trabajo definido por la comunidad
+- Desarrolladores, diseñadores, creadores de contenido, gestores de comunidad
+- Cualquier persona que realice trabajo valioso verificado para los objetivos de la comunidad
 
-**El Problema**: ¿Cómo decide una comunidad qué trabajo es valioso y cuánto vale?
+##### **Investment SBTs: Credenciales de Inversión por Cohorte**
 
-**La Solución**: **Sistema democrático donde las comunidades definen colectivamente qué acciones son valiosas**
+**¿Qué es?** Un Investment SBT registra un aporte de capital a una cohorte específica, con el monto como su `weight`. Determina la parte del inversor en la recuperación de ingresos de la cohorte. **No conlleva poder de voto ni acuña tokens de gobernanza**.
 
-**Cómo las Comunidades Definen Valor**:
+**Cómo funciona:**
 
-1. **Los miembros proponen "Acciones Valiosas"** - tipos específicos de trabajo que benefician a la comunidad
-2. **La comunidad vota** sobre qué tipos de trabajo incluir y cuánto valen
-3. **Se establecen criterios de verificación** - qué evidencia se necesita para probar completación
-4. **El sistema se activa** - los miembros pueden completar estas acciones y ganar recompensas
+- **Entrada directa**: el inversor envía USDC mediante `InvestmentCohortManager.invest`; el USDC va **directamente a la tesorería de la comunidad (un Safe)** y el inversor recibe el SBT en la misma transacción
+- **Términos aceptados**: el inversor debe pasar el `termsHash` de la cohorte, el hash de los términos y la declaración de riesgos en lenguaje claro, de modo que entrar implica aceptarlos
+- **Recuperación de la cohorte**: los ingresos se dirigen a la cohorte hasta alcanzar su meta de recuperación y luego la cohorte se completa; si las ventas son insuficientes, la meta no se alcanza
+- **Sin retiro**: el inversor no puede retirar el capital invertido; la única vía de regreso es la cascada de ingresos
+- **Liberación por etapas como protección**: un plan de cohorte puede mantener el capital en custodia y liberarlo a la tesorería en tramos, cada uno desbloqueado por un hito aprobado por los inversores, por un atestiguador designado o por ambos; el capital no liberado puede reembolsarse si un hito falla o vence el plazo
 
-**Ejemplos de Acciones Valiosas**:
+**Características de Inversión por Cohorte:**
 
-**Para una Comunidad de Desarrollo de Software**:
+- **Términos fijos**: cada cohorte tiene una meta de recuperación, un peso de prioridad y un hash de términos fijados en la creación
+- **Múltiples cohortes por comunidad**: las comunidades pueden crear distintas cohortes con distintos términos
+- **Ponderación por prioridad**: un esquema de prioridad opcional pondera las cohortes según cuánto les falta por recuperar
+- **Seguimiento transparente**: todos los montos invertidos, los montos recuperados y el estado de la cohorte son públicamente visibles
+- **Creación controlada por la comunidad**: las nuevas cohortes las crea la autoridad de la comunidad (una propuesta de gobernanza en comunidades de gestión por gobernanza)
 
-- **"Desarrollo Senior"**: 50 MembershipTokens + 50 CommunityTokens por sprint completado
-- **"Revisión de Código"**: 10 MembershipTokens + 10 CommunityTokens por revisión de calidad
-- **"Documentación"**: 20 MembershipTokens + 20 CommunityTokens por documento técnico
+**Ejemplos de cohortes (términos ilustrativos, no ofertas):**
 
-**Para una Cooperativa Local**:
+- **Cohorte Semilla**: financiamiento general de la comunidad con un peso de prioridad alto por el riesgo de arranque
+- **Cohorte de Infraestructura**: desarrollo de terrenos e instalaciones con un peso más estable
+- **Cohorte de Equipamiento**: compra de un equipo específico con una meta menor y finalización más rápida
 
-- **"Coordinación de Eventos"**: 30 MembershipTokens + 100 CommunityTokens por evento exitoso
-- **"Educación Comunitaria"**: 25 MembershipTokens + 75 CommunityTokens por taller impartido
-- **"Gestión de Recursos"**: 40 MembershipTokens + 120 CommunityTokens por mes de administración
+**Quién obtiene Investment SBTs:**
 
-**El Poder Democrático**: Las comunidades controlan completamente qué se valora y cuánto vale. Si los valores comunitarios cambian, pueden votar para actualizar el sistema.
+- Proveedores de capital que se unen a cohortes específicas con términos definidos y que aceptan que pueden perder su capital
+- Partidarios que invierten en varias cohortes de distintos proyectos
 
-### **Sistema de Verificación de Fundadores: Arrancando Democráticas**
+> **No cubierto:** el préstamo de "pongo dinero por un tiempo y me lo devuelven" es un producto distinto y queda fuera del alcance de Shift. La protección del inversor proviene de la liberación por etapas según hitos, no de retornos garantizados.
 
-**El Problema de Arranque**: Las nuevas comunidades necesitan AccionesValiosas para comenzar, pero necesitan MembershipTokens para votar sobre AccionesValiosas. Es un problema de huevo y gallina.
+#### **La Base: ValuableAction Registry (Motor de Definición de Valor Comunitario)**
 
-**La Solución**: **Sistema de Verificación de Fundadores**
+**¿Qué es?** El sistema donde las comunidades definen **qué trabajo es valioso** creando Acciones Valiosas ("Acciones Valorables") específicas que los contribuidores pueden completar.
 
-**Cómo Funciona**:
+**Cómo funciona:**
 
-1. **Los fundadores de la comunidad** (1-5 personas) obtienen AccionesValiosas iniciales pre-aprobadas
-2. **Pueden crear trabajo y ganar MembershipTokens** sin votación comunitaria
-3. **Una vez que hay suficientes miembros** con tokens de gobierno, la comunidad toma control democrático
-4. **Los fundadores mantienen sus tokens ganados** pero pierden privilegios especiales
+- **Definición de valor controlada por la comunidad**: la autoridad de la comunidad fija los parámetros de cada tipo de contribución
+- **Los miembros proponen, la autoridad activa**: un miembro que posee el SBT de miembro puede proponer una Acción Valiosa; queda pendiente hasta que la gobernanza (o el admin en modo gestionado por admin) la activa
+- **Modelos de contribución flexibles**: las comunidades pueden definir cualquier tipo de trabajo que cree valor
+- **Asignación de peso de gobernanza**: cada Acción Valiosa especifica cuántos MembershipTokens reciben los contribuidores
 
-**Salvaguardas Contra Abuso**:
+**Ejemplos de Acciones Valiosas:**
 
-- **Límite temporal**: Los privilegios de fundador expiran después de 6-12 meses
-- **Límite de tokens**: Los fundadores no pueden acumular más de cierto porcentaje de tokens totales
-- **Supervisión comunitaria**: Una vez activa, la comunidad puede votar para revocar privilegios de fundador
+- **"Contribución de Código"**: enviar código verificado, ganar 100 MembershipTokens, requiere aprobación de 3 de 5 jurados
+- **"Organización de Eventos Comunitarios"**: organizar un evento exitoso, ganar 200 MembershipTokens, requiere verificación de asistencia de la comunidad
+- **"Creación de Contenido"**: crear contenido educativo aprobado, ganar 50 MembershipTokens, requiere revisión de calidad del contenido
 
-**Resultado**: Arranque suave desde liderazgo fundador hacia democracia comunitaria completa.
+La inversión no es una Acción Valiosa: los inversores entran a través de cohortes, descritas arriba.
+
+**Idea Clave**: El poder de gobernanza proviene de los MembershipTokens que acuñan los compromisos aprobados. **Cada Acción Valiosa define su propia recompensa de MembershipTokens**, de modo que cada comunidad decide cuánto poder de gobernanza gana la contribución sostenida. La cantidad de SBTs no determina por sí sola el poder de voto; lo determinan los MembershipTokens que acuña cada acción, sujetos al límite de tenencia.
+
+**Proceso de Arranque de la Comunidad:**
+
+1. **Despliegue de fábricas de capas**: el asistente de despliegue (o los scripts) aprovisiona el Safe de tesorería y despliega las capas de gobernanza, verificación, economía, comercio y coordinación de la comunidad mediante fábricas
+2. **Distribución inicial de MembershipTokens**: los fundadores reciben MembershipTokens iguales en una acuñación por lotes y quedan autodelegados al recibirlos por primera vez
+3. **Creación inicial de Acciones Valiosas**: los fundadores definen las primeras Acciones Valiosas mediante votos de gobernanza (o mediante el admin en comunidades de staging gestionadas por admin)
+4. **Configuración de parámetros**: la comunidad fija sus parámetros económicos iniciales (política de ingresos, límite de tenencia, comisiones)
+5. **Evolución continua**: los parámetros cambian a través del pipeline de gobernanza: solicitudes de la comunidad, borradores colaborativos, propuestas formales, votación y ejecución por Timelock
+6. **Lanzamiento público**: la comunidad abre las ofertas de su tienda y las cohortes a los inversores
+
+#### **Distribución de Ingresos por Cohorte: Metas de Recuperación, No Retornos Garantizados**
+
+**La Filosofía**: las cohortes de inversión recuperan su contribución con las ventas, mientras los trabajadores y la tesorería cobran primero. **La finalización de la cohorte crea una transición natural de la recuperación del inversor a las recompensas de los trabajadores.**
+
+**Cómo funciona:**
+
+- **Meta de recuperación**: cada cohorte recibe una parte de las ventas hasta que su total recuperado alcanza su meta (un porcentaje de su capital invertido, de al menos 100%) y entonces se desactiva. Si las ventas son insuficientes, la meta no se alcanza y el capital se pierde
+- **Peso de prioridad**: un esquema opcional reparte el pool de inversores entre las cohortes activas en proporción a lo que a cada una le falta por recuperar, multiplicado por su peso de prioridad
+- **Excedente (spillover)**: lo que las cohortes no pueden absorber (ninguna cohorte activa, o todas en su meta) va a los trabajadores, a la tesorería o se divide, según la política de la comunidad
+- **Poder de gobernanza separado**: el poder de voto proviene de los MembershipTokens acuñados por trabajo aprobado, independiente de la distribución de ingresos
+- **Etiqueta de cohorte**: una oferta puede dar a una cohorte el primer reclamo sobre el pool de inversores por las ventas de esa oferta, por ejemplo la cohorte que financió el proyecto que se vende
+- **Parámetros controlados por la comunidad**: los términos de las cohortes y la política de ingresos los fija la autoridad de la comunidad
+
+**Ejemplo de Distribución de Ingresos por Cohorte (ilustrativo):**
+
+**Fase de Cohortes Activas**: varias cohortes reciben el pool de inversores en proporción a lo que les falta por recuperar
+
+- **Cohorte Semilla**: monto por recuperar grande y peso de prioridad alto, por lo que recibe la mayor parte
+- **Cohorte de Infraestructura**: monto por recuperar medio, parte más estable
+- **Cohorte de Equipamiento**: monto por recuperar pequeño, parte pequeña, se completa primero
+
+**Fase de Finalización de Cohortes**: las cohortes que alcanzan su meta se desactivan y su parte pasa al excedente
+
+- **Cohorte de Equipamiento completa**: sus ingresos pasan ahora a las demás cohortes y, cuando ninguna está activa, según la política de excedente
+- **Cohorte Semilla completa**: toda la asignación a inversores sigue ahora la política de excedente
+
+**Nota**: el poder de gobernanza sigue reglas separadas definidas por las Acciones Valiosas de cada comunidad. Los trabajadores pueden ganar poder de voto mediante contribución constante, independientemente del reparto de ingresos.
+
+**Incentivos de Cooperación Incorporados:**
+
+- **Las participaciones mínimas protegen a ambos grupos**: el pool de trabajadores y la tesorería cobran antes que los inversores, y los inversores cobran solo hasta su meta de recuperación
+- **Límite de tenencia**: ningún titular puede acumular una participación de control de los tokens de gobernanza
+- **Intereses compartidos a largo plazo**: los inversores recuperan con las ventas que genera la comunidad, las mismas que pagan a los trabajadores
+
+#### **Modelos Comunitarios Flexibles: Tecnología de Gobernanza para Cualquier Estructura Organizacional**
+
+**Shift DeSoc es tecnología de meta-gobernanza** que permite a las comunidades modelar distintas estructuras organizacionales mediante Acciones Valiosas, posiciones, cohortes y configuración de parámetros:
+
+**Modelo de Fundadores Cooperativos:**
+
+- Los fundadores reciben MembershipTokens iguales en el arranque (derechos de voto iguales, dentro del límite de tenencia)
+- Los fundadores definen Acciones Valiosas de "Trabajo de Construcción" y "Trabajo de Gestión" que acuñan MembershipTokens, y posiciones que ganan una parte de los ingresos
+- Las mismas personas también pueden invertir mediante una cohorte; invertir otorga recuperación de ingresos, no votos adicionales
+- La comunidad usa los fondos de forma colaborativa para comprar terrenos y construir viviendas juntos
+
+**Modelo de Inversión Tradicional:**
+
+- Inversores externos financian un proyecto mediante una cohorte y aceptan sus términos y riesgos declarados
+- Un equipo distinto realiza el trabajo mediante Acciones Valiosas y Posiciones
+- La política de ingresos se configura para pagar primero a los trabajadores y a la tesorería, y el resto recupera las cohortes de inversión
+
+**Modelo de Cooperativa de Trabajadores:**
+
+- Arranque de la comunidad con capital mínimo
+- Todos los MembershipTokens se ganan mediante Acciones Valiosas basadas en trabajo (sin poder de gobernanza por inversión)
+- La comunidad opera como una democracia de trabajadores pura con capital externo mínimo
+
+**La Clave**: Shift DeSoc proporciona la infraestructura de tecnología de gobernanza. Cada comunidad decide cómo modelar sus necesidades de inversión, las recompensas del trabajo y la distribución de la gobernanza según su propia visión y circunstancias.
+
+#### **Capa 3: Pago de Trabajadores: el Pool de Posiciones (RevenueRouter)**
+
+**¿Qué es?** Un pool de trabajadores basado en reclamos dentro del RevenueRouter. Reemplaza la idea anterior de una "bóveda de salarios": no existe un contrato CommunityVault separado, no hay staking, y el token de la comunidad nunca se acuña como salario.
+
+**Cómo Funciona el Pago de Trabajadores:**
+
+**1. Una Parte de Cada Venta**
+
+- **La gobernanza fija el mínimo**: la política de ingresos de la comunidad reserva una participación mínima de cada venta para las posiciones (por defecto 25%)
+- **Los puntos deciden el reparto**: cada Position SBT activo lleva puntos fijados por su tipo de posición; la parte de una posición es sus puntos sobre el total de puntos activos
+- **Separado de otros gastos**: los derechos de los trabajadores se acumulan en el índice propio del router, aparte de la acumulación de la tesorería; la tesorería solo puede retirar su propia acumulación, de modo que el gasto de tesorería no puede alcanzar los derechos de trabajadores ni inversores
+
+**2. Reclamos por Pull**
+
+- **Reclama cuando quieras**: el titular de un Position SBT llama a `claimPosition` cuando lo desee
+- **Solo ingresos futuros**: una posición gana solo de las ventas enrutadas después de su incorporación; cuando se cierra, lo que ganó sigue siendo reclamable
+- **Se paga en el token de la comunidad**: como cada venta se paga en el token de la comunidad, que está siempre respaldado 1:1 por USDC, los trabajadores pueden canjear lo que reclaman 1:1 a USDC (una comisión de canje fijada por la comunidad va a la tesorería)
+
+**3. Las Posiciones se Asignan, no se Acuñan Automáticamente**
+
+- **Postulación abierta**: los miembros se postulan a un tipo de posición; un aprobador autorizado aprueba o rechaza las postulaciones
+- **Cierre**: cuando el rol termina, la posición se cierra y, si el resultado es exitoso, un ROLE SBT registra el historial
+
+**Ejemplo Real (ilustrativo):**
+_Una comunidad fija el 25% de las ventas para posiciones. Tres trabajadores tienen posiciones con 50, 25 y 25 puntos. En un mes con 1,000 unidades de ventas que llegan al router, 250 unidades se acumulan en el pool: la posición de Alice puede reclamar 125, las de Bob y Carol 62.5 cada una (aplica redondeo)._
+
+**Características de Utilidad Económica:**
+
+- **Siempre respaldado**: el token de la comunidad está respaldado 1:1 por USDC con una invariante de reserva probada en los contratos
+- **Tesorería transparente**: la participación de la tesorería se acumula en el router y el Safe mantiene los fondos on-chain
+- **Control democrático del gasto**: la tesorería es un Safe cuya política hace cumplir una guardia on-chain; en comunidades de gestión por gobernanza, gastar requiere una propuesta de gobernanza
+- **Un único token de pago**: el token de la comunidad es el único token de pago de la tienda
+
+> **Planificado (SHI-279):** reputación de trabajadores por compromisos (puntos que reflejen la calidad del trabajo puntual). Es independiente de la reputación de verificadores.
+
+#### **Capa 4: Distribución Justa de Valor (RevenueRouter)**
+
+**El Problema**: Las organizaciones tradicionales usan porcentajes fijos arbitrarios como "40% inversores, 40% trabajadores, 20% operaciones" para siempre.
+
+**Nuestra Solución**: una **cascada determinista con mínimos garantizados**, gobernada por la comunidad.
+
+**Cómo se Reparten los Ingresos:**
+
+Cada venta de la tienda se enruta al 100% al RevenueRouter (no hay vendedores externos, ni comisión de vendedor, ni comisión de plataforma), y el router aplica la política de la comunidad:
+
+1. **Mínimo de tesorería**: una participación mínima (por defecto 25%) se acumula para la tesorería de la comunidad
+2. **Pool de trabajadores**: una participación mínima (por defecto 25%) se acumula para los Position SBT activos según sus puntos
+3. **Pool de inversores**: el resto va a las cohortes activas, cada una limitada a lo que todavía le falta por recuperar
+4. **Excedente (spillover)**: lo que las cohortes no pueden absorber va a las posiciones, a la tesorería o se divide, según la política de la comunidad
+
+No se empuja nada: los trabajadores reclaman con `claimPosition`, los inversores con `claimInvestment`, y el Safe retira la participación de la tesorería con `withdrawTreasury`.
+
+##### **Custodia de la Tesorería: el Safe**
+
+**El Problema**: las comunidades necesitan un lugar para sus fondos donde el gasto esté gobernado y protegido.
+
+**Nuestra Solución**: la tesorería de la comunidad es siempre un **Safe**. Un `TreasuryAdapter` guarda la política estática de gasto de la comunidad (tokens, destinos y llamadas registradas permitidos) y construye payloads listos para Safe, y un `TreasuryPolicyGuard` en el Safe hace cumplir la política en cada transacción. En comunidades de gestión por gobernanza, el Timelock de la comunidad es el dueño del Safe, por lo que gastar requiere una propuesta de gobernanza. Los límites de gasto por transacción y por ventana móvil son opcionales y están desactivados por defecto.
+
+- **Convertir a gasto del mundo real** (pagar a un proveedor, un salario en moneda local) ocurre fuera de los contratos: una propuesta, el payload del TreasuryAdapter, la ejecución del Safe y una transferencia de USDC a una cuenta de salida (off-ramp) elegida por la comunidad. La custodia, el KYC y los términos varían según el proveedor y requieren revisión legal; Shift no recomienda ningún proveedor.
+- **Pausa**: los módulos que manejan fondos pueden ser pausados por la autoridad de la comunidad, y la guardia de la tesorería puede ser pausada por un guardián designado.
+
+### **Evolución Económica: Cómo Cambia el Equilibrio a Medida que una Comunidad Madura**
+
+Shift no impone un calendario fijo. No hay fases de tiempo incorporadas ni transiciones de gobernanza automáticas. Lo que cambia con el tiempo es el resultado de los mecanismos descritos y de las propias decisiones de la comunidad:
+
+#### **Fase Temprana: Capital y Configuración**
+
+**Qué ocurre**: una comunidad nueva con alta incertidumbre. Se abren cohortes de inversión, el capital entra al Safe de tesorería y se definen las primeras posiciones y Acciones Valiosas.
+
+- **Gobernanza**: los fundadores poseen los MembershipTokens iniciales, dentro del límite de tenencia
+- **Ingresos**: con pocas o ninguna venta, nada fluye; cuando comienzan las ventas, se pagan primero los mínimos de trabajadores y tesorería y el resto recupera las cohortes abiertas
+- **Protección del inversor**: la liberación por etapas mantiene parte del capital en custodia hasta que se aprueben los hitos
+
+#### **Fase de Crecimiento: Trabajo y Ventas**
+
+**Qué ocurre**: la comunidad vende, los trabajadores obtienen posiciones y contribuciones verificadas, y las cohortes recuperan parte de su meta.
+
+- **Gobernanza**: los MembershipTokens acuñados por trabajo aprobado reparten el poder de voto entre los contribuidores
+- **Ingresos**: el pool de inversores se reduce a medida que las cohortes se acercan a sus metas, y la política de excedente decide adónde va la parte liberada
+
+#### **Fase Madura: Comunidad Liderada por Trabajadores**
+
+**Qué ocurre**: las cohortes se han completado o están cerca de completarse y el pool de inversores está vacío o es pequeño.
+
+- **Gobernanza**: los contribuidores poseen la mayor parte del poder de voto si la comunidad ha elegido Acciones Valiosas basadas en trabajo
+- **Ingresos**: el pool de trabajadores y la tesorería reciben los ingresos que las cohortes no necesitan; la comunidad puede subir o bajar los mínimos mediante una propuesta
+
+Ninguna de las etapas está garantizada: que una comunidad avance por ellas, y a qué velocidad, depende de sus ventas y de sus decisiones.
+
+### **Qué Determina la Distribución Hoy**
+
+La distribución sigue entradas simples y verificables, no multiplicadores de desempeño:
+
+#### **Factores de los Trabajadores**
+
+1. **Puntos de la posición**: la parte del pool de trabajadores es proporcional a los puntos de la posición
+2. **Trabajo aprobado**: los compromisos verificados acuñan MembershipTokens y WORK SBTs, que construyen reputación y poder de voto; no cambian la parte de la posición
+
+> **Planificado (SHI-279):** reputación de trabajadores por compromisos. Los multiplicadores de bonificación por calidad de resultados, constancia, colaboración o innovación no están implementados.
+
+#### **Factores de los Inversores**
+
+1. **Monto invertido**: la parte del inversor en una cohorte es el peso de su SBT sobre el total invertido de la cohorte
+2. **Prioridad de la cohorte**: la parte de la cohorte en el pool de inversores depende de lo que todavía le falta por recuperar y, opcionalmente, de su peso de prioridad
+
+Los multiplicadores de bonificación por logro de hitos, contribución a la red o participación en gobernanza no están implementados.
+
+### **Arquitectura Anti-Manipulación: Mantenerlo Justo**
+
+**El Desafío**: Todo sistema económico atrae a quienes intentan manipularlo para obtener ventajas injustas. ¿Cómo prevenimos el fraude manteniendo el sistema abierto y accesible?
+
+#### **Evitar el Control por Riqueza (Anti-Plutocracia)**
+
+**El Problema**: En muchos sistemas, quien tiene más dinero controla todas las decisiones, aunque no entienda el trabajo diario.
+
+**Nuestras Salvaguardas**:
+
+- **Límite de tenencia del 33%**: ningún titular puede poseer más de un tercio del suministro de gobernanza (por defecto, por comunidad), aplicado al acuñar o transferir tokens, una vez que al menos 4 miembros poseen tokens. Limita solo las tenencias: los votos delegados son una decisión legítima y revocable, y cuentan por completo
+- **Quórum de participación del 51%**: una propuesta necesita la participación del 51% del suministro (cuentan A Favor y Abstención) y, con el límite de tenencia, una propuesta no puede aprobarse con un único votante a menos que los miembros deleguen voluntariamente en ese votante
+- **Los tokens de gobernanza se acuñan, no se venden**: el protocolo no ofrece ninguna forma de comprarlos
+- **Invertir no conlleva votos**: los inversores recuperan ingresos; no compran poder de gobernanza
+
+**Límites**: se tolera el exceso pasivo por quemas o crecimiento del suministro, el token sigue siendo transferible, y la delegación voluntaria ilimitada aún puede concentrar votos.
+
+#### **Garantizar Participación Auténtica (Resistencia a Sybil)**
+
+**El Problema**: Las personas crean cuentas falsas para multiplicar su influencia o cosechar recompensas de forma injusta.
+
+**Lo que existe hoy**:
+
+- **Compuerta del SBT de miembro**: proponer una Acción Valiosa requiere poseer la credencial de miembro; es la única resistencia a Sybil aplicada on-chain, y el protocolo no hace una afirmación más fuerte
+- **Jurados sorteados**: los verificadores se eligen por voto ponderado por tokens y los paneles de compromisos se sortean entre ellos, con el trabajador excluido de su propio panel
+- **Apelaciones**: un compromiso rechazado puede apelarse ante un panel nuevo que excluye a los jurados originales
+
+**Posibles integraciones (no incorporadas)**: servicios de identidad descentralizada como **WorldID (Worldcoin)**, **BrightID** y **Proof of Humanity**, y servicios de atestación como **Ethereum Attestation Service (EAS)**, podrían ser añadidos por comunidades que quieran una prueba de personalidad más fuerte. Hoy no forman parte de los contratos.
+
+#### **Prevenir Ataques Económicos**
+
+**El Problema**: Actores malintencionados podrían intentar extraer valor rápidamente y marcharse, o manipular el sistema para obtener ganancias a corto plazo.
+
+**Nuestras Protecciones**:
+
+- **Supervisión democrática**: los verificadores son elegidos por el voto ponderado por tokens de la comunidad y la gobernanza puede removerlos o vetarlos
+- **Votos públicos**: cada voto de jurado queda registrado en un evento on-chain
+- **Retrasos de gobernanza**: las propuestas aprobadas esperan el retraso del Timelock antes de ejecutarse
+- **Invariante de reserva**: el token de la comunidad está respaldado 1:1, por lo que los canjes no pueden superar la reserva
+- **Interruptores de pausa**: cualquier módulo que maneje fondos puede ser pausado por la autoridad de la comunidad en una emergencia, y la guardia de la tesorería tiene su propia pausa
+- **Guardia de tesorería**: el Safe solo ejecuta transacciones permitidas por la política estática de la comunidad
+- **Mandatos de verificadores**: el mandato previsto de un verificador elegido es hoy informativo; la gobernanza renueva el roster mediante elecciones o editándolo
+
+> **Planificado (SHI-306):** mandatos de verificadores aplicados y reelección (un puesto que expira por sí mismo).
+
+**Postura de seguridad (despliegue en staging)**:
+
+- **Liquidaciones sin bloqueo**: una orden siempre se enruta al RevenueRouter, nunca a un beneficiario individual
+- **Vitalidad determinista de la verificación**: los compromisos tienen vías de resolución terminal explícitas para escenarios de expiración y fallo de selección
+- **Cambios privilegiados de acciones solo por gobernanza**: los cambios de Acciones Valiosas siguen la vía de autoridad de la comunidad
+- **Auditoría independiente requerida antes de mainnet**: los componentes de la tesorería Safe (TreasuryPolicyGuard, TreasuryAdapter, SafeHandoffHelper) necesitan una auditoría independiente antes de cualquier despliegue en mainnet; los contratos funcionan solo en Base Sepolia
+
+### **Soberanía Económica Comunitaria Completa**
+
+**El Principio Final**: Shift DeSoc es tecnología de meta-gobernanza. Cada comunidad controla sus propias reglas económicas a través de la autoridad de la comunidad; nosotros proporcionamos las herramientas, las comunidades deciden cómo usarlas.
+
+**Idea Clave**: No es un sistema de talla única. Ya sea que construyas una cooperativa de trabajadores, un proyecto con inversores o algo completamente nuevo, usas la misma infraestructura de tecnología de gobernanza pero la configuras según tu visión.
+
+**Lo que las Comunidades Pueden Ajustar (todo almacenado en ParamController, modificado por propuesta en comunidades de gestión por gobernanza):**
+
+**Política de Ingresos**:
+
+- **Participación mínima de tesorería y participación mínima del pool de trabajadores** (juntas, como máximo 100%)
+- **Destino del excedente**: posiciones, tesorería o un reparto, y la proporción del reparto
+- **Límites de cohortes**: el número máximo de cohortes activas y el esquema de prioridad
+
+**Seguridad de Gobernanza**:
+
+- **Límite de tenencia** (participación máxima del suministro de gobernanza por titular) y el número de miembros a partir del cual aplica
+- **Ajustes del Governor** (retraso de votación, período de votación, umbral, quórum) mediante los setters propios del Governor
+
+**Tesorería y Token**:
+
+- **Comisión de canje** del token de la comunidad (con tope del 10%)
+- **Tokens, destinos y llamadas permitidos** de la política de tesorería, y límites de gasto opcionales por transacción o por ventana móvil
+
+**Verificación**:
+
+- **Tamaño del panel, aprobaciones necesarias, ventana de revisión, enfriamiento y límite concurrente por acción** en cada Acción Valiosa
+- **Límites de elección de verificadores** (puestos máximos y ventanas mínimas)
+
+**Evolución Democrática de Parámetros**:
+
+- **La misma vía para todo cambio**: los parámetros cambian por la autoridad de la comunidad; hoy no existen clases separadas de ajuste gradual ni de supermayoría
+- **Rastro transparente**: cada cambio emite un evento on-chain ejecutado a través del Timelock
 
 ---
 
@@ -608,7 +873,7 @@ Shift implementa un pipeline completo: **Coordinación Comunitaria → Verificac
 
 **DraftsManager**: Desarrollo colaborativo de propuestas con versionado, ciclos de revisión y flujos de trabajo de escalación
 
-**ParamController**: Gestión dinámica de parámetros para tiempos de gobernanza, reglas de elegibilidad y distribuciones económicas
+**ParamController**: Gestión de parámetros para tiempos de gobernanza, reglas de elegibilidad y la política de ingresos, compartida entre comunidades y con clave en `communityId`
 
 **Flujo Central**: `Necesidad Comunitaria → Discusión → Borrador Colaborativo → Propuesta Formal → Voto de Gobernanza → Ejecución`
 
@@ -620,7 +885,7 @@ Shift implementa un pipeline completo: **Coordinación Comunitaria → Verificac
 
 **TimelockController**: Retrasos de ejecución para decisiones de gobernanza con capacidades de anulación de emergencia
 
-**MembershipTokenERC20Votes**: Token de gobernanza puro acuñado desde completación de AcciónValiosa, con delegación de votos y límites de concentración anti-plutocracia
+**MembershipTokenERC20Votes**: Token de gobernanza acuñado desde la aprobación de compromisos de AcciónValiosa, con delegación de votos, límite de tenencia (33% por defecto) y quórum del 51%
 
 ### **Capa 3: Sistema de Verificación de Trabajo**
 
@@ -628,33 +893,33 @@ Shift implementa un pipeline completo: **Coordinación Comunitaria → Verificac
 
 **Sistema de Poder de Verificador (VPS)**: Gestión democrática de verificadores con VerifierElection (gobernanza timelock), VerifierPowerToken1155 (tokens de poder no transferibles) y VerifierManager (selección M-de-N)
 
-**Engagements (Compromisos Verificados)**: Flujo de trabajo de envío y verificación con validación de evidencia y proceso de apelaciones distribuido.
+**Engagements (Compromisos Verificados)**: Flujo de trabajo de envío y verificación con validación de evidencia por jurados sorteados y apelaciones ante un panel nuevo.
 
-**ValuableActionSBT**: Tokens soulbound acuñados en compromisos aprobados con seguimiento EMA de WorkerPoints y revocación de gobernanza
+**ValuableActionSBT**: Tokens soulbound acuñados en compromisos aprobados, con revocación por gobernanza y lectura pública desde cualquier comunidad
 
 ### **Capa 4: Economía de Tokens y Distribución de Ingresos**
 
 **CommunityToken**: Moneda estable respaldada 1:1 por USDC para pagos comunitarios transparentes y gestión de tesorería
 
-**RevenueRouter**: Sistema de distribución de ingresos basado en cohortes con asignación en cascada que garantiza ROI objetivo para cohortes de inversión mientras prioriza trabajadores y crecimiento comunitario
+**RevenueRouter**: Cascada de ingresos basada en reclamos (pull): paga primero los mínimos de tesorería y posiciones, luego distribuye el resto a las cohortes de inversión hasta su meta de recuperación (sin retorno garantizado) y define el excedente
 
-**Marketplace**: Mercado de servicios descentralizado con verificación de calidad y descubrimiento basado en reputación
+**Marketplace**: La tienda de la comunidad: las ofertas las crean la gobernanza o el admin, se pagan con el token de la comunidad (siempre respaldado 1:1 por USDC) y el 100% de cada venta va al RevenueRouter; no hay vendedores externos ni comisión
 
-**ProjectFactory**: Crowdfunding ERC-1155 con validación de hitos y mecanismos de protección al inversor
+**ProjectFactory**: Crowdfunding ERC-1155 con validación de hitos; la inversión en cohortes usa liberación por etapas y reembolso del capital no liberado si un hito falla
 
 ### **Capa 5: Módulos de Infraestructura Comunitaria**
 
-**HousingManager**: Reservaciones de co-vivienda (ERC-1155 por noche) con staking de inversores y descuentos para trabajadores
+**HousingManager**: Co-vivienda: las unidades las crea la gobernanza y pertenecen a la comunidad; las estadías se reservan mediante una oferta del Marketplace y se pagan con el token de la comunidad
 
-**TreasuryAdapter**: Gestión de tesorería con límites de gasto controlados por gobernanza y procedimientos de emergencia
+**TreasuryAdapter**: Política estática de gasto (tokens, destinos y llamadas permitidos) y constructor de payloads listos para Safe; un TreasuryPolicyGuard en el Safe de tesorería hace cumplir la política (los límites de gasto son opcionales y están desactivados por defecto)
 
 ### **Sistema de Arranque Comunitario**
 
-**CommunityFactory**: Patrón de fábrica para desplegar nuevas comunidades con infraestructura de gobernanza estandarizada
+**Fábricas de capas**: El asistente de despliegue (o los scripts) aprovisiona el Safe de tesorería y despliega mediante fábricas las capas de gobernanza, verificación, economía, comercio y coordinación de cada comunidad
 
-**Verificación de Fundadores**: Mecanismo de seguridad de arranque que permite a los fundadores crear AccionesValiosas iniciales sin aprobación de gobernanza
+**Acciones Valiosas Iniciales**: Los fundadores definen las primeras AccionesValiosas mediante votos de gobernanza (o mediante el admin en comunidades de staging gestionadas por admin)
 
-**Distribución Inicial de MembershipToken**: Los fundadores reciben tokens de gobernanza durante la creación de la comunidad para habilitar la toma de decisiones inicial
+**Distribución Inicial de MembershipToken**: Los fundadores reciben MembershipTokens iguales en una acuñación por lotes durante el arranque y quedan autodelegados al recibirlos, dentro del límite de tenencia
 
 ---
 
@@ -674,7 +939,7 @@ Shift implementa un pipeline completo: **Coordinación Comunitaria → Verificac
 
 #### **2. Efectos de Red Defendibles**
 
-**Valor de los Datos de Reputación**: A medida que más comunidades usan Shift, se vuelve más valioso para los trabajadores tener reputación portátil en nuestro sistema. Esto crea efectos de red que se fortalecen con cada nueva adopción.
+**Valor de los Datos de Reputación**: A medida que más comunidades usan Shift, se vuelve más valioso para los trabajadores tener credenciales legibles públicamente desde cualquier comunidad en nuestro sistema. Esto crea efectos de red que se fortalecen con cada nueva adopción.
 
 **Ecosistema Inter-Comunitario**: Las comunidades en Shift pueden reconocer y construir sobre la reputación de otras comunidades, creando un ecosistema donde el valor total es mayor que la suma de las partes.
 
@@ -685,96 +950,45 @@ Shift implementa un pipeline completo: **Coordinación Comunitaria → Verificac
 **Servicios de Consultoría**: Ayudando a organizaciones tradicionales a hacer la transición a modelos más democráticos
 **Efectos de Red**: A medida que el ecosistema crece, cada nueva comunidad añade valor a todas las comunidades existentes
 
-### **Modelo de Inversión Revolucionario: Sistema de Cohortes con ROI Garantizado**
+### **Modelo de Inversión: Cohortes con Metas de Recuperación, No Retornos Garantizados**
+
+> **Aviso de riesgo.** Invertir en una comunidad es riesgoso y el capital puede perderse por completo. Una meta de recuperación es el nivel en el que una cohorte deja de recibir ingresos; no es una promesa de reembolso, un rendimiento ni un retorno garantizado. Si la comunidad no vende lo suficiente, los inversores recuperan menos de lo que aportaron. Los inversores no pueden retirar su capital.
 
 **El Sistema de Cohortes de Inversión**:
 
-Shift DeSoc organiza a los inversores en **cohortes** - grupos con términos compartidos de ROI garantizado y distribución automática por cascada. Esto proporciona retornos predecibles mientras mantiene la prioridad de los trabajadores.
+Shift DeSoc organiza a los inversores en **cohortes**: grupos con términos compartidos (meta de recuperación, peso de prioridad y hash de términos fijados en la creación). Los ingresos se reparten con una cascada determinista y transparente en la que los trabajadores y la tesorería cobran primero.
 
 **Cómo Funciona el Sistema de Cohortes**:
 
-1. **Únete a una Cohorte de Inversión** - Grupos organizados con términos específicos de ROI (ej. 120%, 130%, 150%)
-2. **Recibes un InvestorSBT** que registra tu membresía de cohorte, inversión y términos inmutables
-3. **Participación automática en cascada** - Los ingresos fluyen por cascada: Trabajadores Min → Tesorería Base → Pool de Inversores
-4. **Distribución basada en peso** - Tu cohorte compite con otras por el pool de inversores basándose en peso de prioridad
-5. **Graduación automática** - Tu cohorte se "gradúa" cuando alcanza el ROI objetivo y deja de recibir distribuciones
+1. **Entras a una cohorte de inversión** - envías USDC mediante `InvestmentCohortManager.invest`; el USDC va directamente a la tesorería de la comunidad (un Safe) o, si el plan de la cohorte lo prevé, a una custodia con liberación por etapas
+2. **Aceptas los términos** - debes pasar el hash de los términos y la declaración de riesgos de la cohorte, de modo que entrar implica aceptarlos
+3. **Recibes un Investment SBT** que registra tu cohorte y tu aporte como peso; no conlleva poder de voto
+4. **Cascada de ingresos** - cada venta se enruta al RevenueRouter: mínimo de tesorería, mínimo del pool de trabajadores y el resto al pool de inversores
+5. **Reparto entre cohortes** - el pool de inversores se reparte entre las cohortes activas en proporción a lo que a cada una le falta por recuperar, multiplicado opcionalmente por su peso de prioridad
+6. **Finalización** - cuando una cohorte alcanza su meta de recuperación se desactiva y su parte pasa a la política de excedente; si las ventas son insuficientes, la meta no se alcanza y el capital se pierde
+7. **Reclamo por pull** - los inversores reclaman su parte con `claimInvestment`; nada se empuja automáticamente
 
-**Ejemplo de Flujo de Cohorte**:
+**Ejemplo ilustrativo (no una oferta)**: una comunidad fija un mínimo de 25% para la tesorería y 25% para los trabajadores; el 50% restante de cada venta va al pool de inversores. Con dos cohortes activas, la que todavía tiene más por recuperar (y mayor peso de prioridad) recibe la mayor parte. Cuando una alcanza su meta, la otra recibe el pool completo; cuando todas la alcanzan, el pool pasa a trabajadores y tesorería según la política de la comunidad.
 
-```
-Cohorte A: $50,000 invertidos, 120% ROI objetivo, Peso 3.0
-Cohorte B: $30,000 invertidos, 115% ROI objetivo, Peso 2.0
-Cohorte C: $20,000 invertidos, 110% ROI objetivo, Peso 1.5
+**Salvaguardas del Sistema de Cohortes**:
 
-Ingresos Mensuales: $10,000
-→ Trabajadores (40%): $4,000
-→ Tesorería (20%): $2,000
-→ Pool de Inversores (40%): $4,000
+- **Términos fijados en la creación**: la meta de recuperación, el peso de prioridad y el hash de términos no cambian después de crear la cohorte
+- **Seguimiento transparente**: los montos invertidos, los montos recuperados y el estado de cada cohorte son públicamente visibles
+- **Prioridad de los trabajadores**: los mínimos de trabajadores y tesorería se pagan antes que a los inversores
+- **Liberación por etapas**: un plan de cohorte puede mantener el capital en custodia y liberarlo a la tesorería en tramos, cada uno desbloqueado por un hito aprobado por los inversores, por un atestiguador designado o por ambos; el capital no liberado puede reembolsarse si un hito falla o vence el plazo
+- **Sin retiro**: el capital invertido no se puede retirar; la única vía de regreso es la cascada de ingresos
 
-Distribución del Pool ($4,000):
-- Cohorte A: $4,000 × (3.0/6.5) = $1,846
-- Cohorte B: $4,000 × (2.0/6.5) = $1,231
-- Cohorte C: $4,000 × (1.5/6.5) = $923
+> **No cubierto:** el préstamo de "pongo dinero por un tiempo y me lo devuelven" es un producto distinto y queda fuera del alcance de Shift. La protección del inversor proviene de la liberación por etapas según hitos, no de retornos garantizados.
 
-Cuando Cohorte A se gradúa (alcanza 120% ROI):
-- Cohortes B y C reciben mayor participación automáticamente
-- Los ingresos futuros se redistribuyen entre cohortes activas restantes
-```
+### **Cohortes de Inversión: Ejemplos de Estructuras**
 
-**Ventajas del Sistema de Cohortes**:
+Las siguientes descripciones son ilustrativas: cada comunidad define los términos de sus propias cohortes, y ninguna es una oferta ni una promesa de resultado.
 
-- **ROI Garantizado**: Los términos de tu cohorte están inmutables en blockchain
-- **Distribución Transparente**: Matemáticas precisas y automáticas, sin intervención humana
-- **Prioridad de Trabajadores**: Los trabajadores siempre reciben su participación mínima primero
-- **Graduación Predecible**: Sabes exactamente cuándo tu cohorte completará su ROI objetivo
-- **Sin Dilución**: Las nuevas cohortes no afectan tus términos existentes
+- **Cohorte Semilla**: financiamiento general de la comunidad, con un peso de prioridad alto por el riesgo de arranque
+- **Cohorte de Infraestructura**: desarrollo de terrenos e instalaciones, con un peso más estable
+- **Cohorte de Equipamiento**: compra de un equipo específico, con una meta menor y finalización más rápida
 
-### **Tipos de Cohortes de Inversión Disponibles**
-
-#### **Cohorte Conservadora (Modelo Co-op)**
-
-**ROI Objetivo**: 110-115% (10-15% ganancia)
-**Peso de Prioridad**: Bajo (1000-1500)
-**Inversión Mínima**: $1,000 - $5,000 USDC
-**Máximo por Cohorte**: $100,000 - $200,000 USDC
-**Cronograma Estimado**: 18-24 meses hasta graduación
-**Ideal Para**: Inversores de impacto, partidarios comunitarios, inversión de bajo riesgo
-
-#### **Cohorte Balanceada (Modelo Estándar)**
-
-**ROI Objetivo**: 120-130% (20-30% ganancia)
-**Peso de Prioridad**: Medio (2000-2500)
-**Inversión Mínima**: $5,000 - $10,000 USDC
-**Máximo por Cohorte**: $250,000 - $500,000 USDC
-**Cronograma Estimado**: 12-18 meses hasta graduación
-**Ideal Para**: Inversores estratégicos, fondos de impacto, crecimiento sostenible
-
-#### **Cohorte de Crecimiento (Modelo VC)**
-
-**ROI Objetivo**: 150-200% (50-100% ganancia)
-**Peso de Prioridad**: Alto (3000-5000)
-**Inversión Mínima**: $25,000 - $100,000 USDC
-**Máximo por Cohorte**: $1,000,000+ USDC
-**Cronograma Estimado**: 6-12 meses hasta graduación
-**Ideal Para**: VCs, fondos institucionales, inversión de alto crecimiento
-
-#### **Ejemplo Real: Cohorte de Desarrollo de Software**
-
-```
-Comunidad: Protocolo DeFi de código abierto
-ROI Objetivo: 125% (25% ganancia)
-Peso de Prioridad: 2250
-Inversiones: 15 inversores, $300,000 total
-Política de Ingresos: 40% trabajadores, 20% tesorería, 40% inversores
-
-Ingresos Mensuales Proyectados: $15,000
-→ Trabajadores: $6,000 (garantizado)
-→ Tesorería: $3,000 (crecimiento comunitario)
-→ Inversores: $6,000 (distribuido por peso de cohorte)
-
-Tiempo Estimado hasta Graduación: 12-15 meses
-ROI Total para Inversores: $375,000 ($75,000 ganancia)
-```
+Una oferta de la tienda puede dar a una cohorte el primer reclamo sobre el pool de inversores por las ventas de esa oferta, por ejemplo la cohorte que financió el proyecto que se vende.
 
 ### **Métricas de Inversión y KPIs**
 
@@ -794,7 +1008,7 @@ ROI Total para Inversores: $375,000 ($75,000 ganancia)
 
 **Métricas de Impacto Social**:
 
-- Trabajadores que han construido reputación portátil
+- Trabajadores que han construido reputación legible entre comunidades
 - Decisiones tomadas a través de votación multi-opción
 - Valor distribuido directamente a contribuidores vs. extraído por plataformas
 
@@ -807,7 +1021,7 @@ ROI Total para Inversores: $375,000 ($75,000 ganancia)
 **Riesgo de Seguridad de Smart Contracts**
 
 - **Mitigación**: Auditorías múltiples por firmas de seguridad reconocidas, desarrollo gradual con pruebas extensivas
-- **Plan de Contingencia**: Contratos actualizables con gobernanza de timelock, seguros de protocolo
+- **Plan de Contingencia**: Cada módulo que maneja fondos tiene un interruptor de pausa controlado por la autoridad de la comunidad, y la guardia de la tesorería tiene su propia pausa; actualizar un módulo implica desplegar uno nuevo y repuntarlo en el registro de la comunidad. Los componentes de la tesorería Safe requieren una auditoría independiente antes de mainnet
 
 **Riesgo de Escalabilidad Blockchain**
 
@@ -824,7 +1038,7 @@ ROI Total para Inversores: $375,000 ($75,000 ganancia)
 **Competencia de Plataformas Grandes**
 
 - **Mitigación**: Enfoque en interoperabilidad - funcionar con plataformas existentes, no reemplazarlas
-- **Plan de Contingencia**: Efectos de red defensibles a través de datos de reputación portátil
+- **Plan de Contingencia**: Efectos de red defensibles a través de datos de reputación legibles entre comunidades
 
 ### **Riesgos Regulatorios**
 
@@ -895,15 +1109,15 @@ ROI Total para Inversores: $375,000 ($75,000 ganancia)
 **Entregables**:
 
 - CommunityToken con respaldo USDC 1:1
-- RevenueRouter con distribución basada en cohortes y ROI objetivo garantizado
-- Sistema de cobro de salarios basado en WorkerPoints
-- Marketplace básico para servicios inter-comunitarios
+- RevenueRouter con cascada basada en reclamos (mínimos de tesorería y posiciones, cohortes de inversión hasta su meta de recuperación, sin retorno garantizado)
+- Pool de trabajadores por puntos de posición, con canje 1:1 a USDC
+- Tienda de la comunidad (Marketplace) con ofertas creadas por gobernanza o admin
 
 **Métricas de Éxito**:
 
 - $100,000+ en CommunityTokens en circulación
-- 1,000+ trabajadores recibiendo salarios basados en mérito
-- $50,000+ distribuidos a inversores a través de RevenueRouter
+- 1,000+ trabajadores reclamando su parte del pool de posiciones
+- Ventas de las tiendas comunitarias enrutadas a través de RevenueRouter
 
 ### **Fase 4: Ecosistema y Escalabilidad (Meses 10-18)**
 
@@ -911,8 +1125,8 @@ ROI Total para Inversores: $375,000 ($75,000 ganancia)
 
 **Entregables**:
 
-- CommunityFactory para creación fácil de nuevas comunidades
-- Reputación portátil entre múltiples comunidades
+- Fábricas de capas y asistente de despliegue para creación fácil de nuevas comunidades
+- Lectura de credenciales entre múltiples comunidades (una vista de perfil agregada entre comunidades está planificada, SHI-325)
 - Herramientas de análisis y métricas para gestores comunitarios
 - Integraciones con plataformas existentes (Discord, GitHub, etc.)
 
@@ -992,8 +1206,8 @@ ROI Total para Inversores: $375,000 ($75,000 ganancia)
 **Plataformas de Reputación Actuales**:
 
 - **Limitación**: Sistemas centralizados específicos de cada plataforma
-- **Resultado**: Reputación no portátil, fácil de manipular
-- **Nuestro Enfoque**: SBTs portátiles con verificación descentralizada
+- **Resultado**: Reputación no legible fuera de la plataforma, fácil de manipular
+- **Nuestro Enfoque**: SBTs legibles públicamente desde cualquier comunidad con verificación descentralizada
 
 **Sistemas de Compensación Existentes**:
 
@@ -1009,7 +1223,7 @@ ROI Total para Inversores: $375,000 ($75,000 ganancia)
 
 ### Por Qué Ganamos: Efectos de Red y Costos de Cambio
 
-**Efectos de Red de Reputación**: Cada nuevo usuario con ValuableActionSBTs hace más valiosa la plataforma para todos los usuarios existentes. La reputación portátil crea "network lock-in" positivo.
+**Efectos de Red de Reputación**: Cada nuevo usuario con ValuableActionSBTs hace más valiosa la plataforma para todos los usuarios existentes. Las credenciales legibles entre comunidades crean "network lock-in" positivo.
 
 **Costos de Cambio para Trabajadores**: Una vez que construyes reputación verificada en Shift, cambiar a un competidor significa empezar desde cero con tu historial de contribuciones.
 
@@ -1052,10 +1266,10 @@ Los ganadores reciben tokens VPT1155 y pueden:
 
 - Participar en paneles de verificación M-de-N
 - Revisar evidencia de trabajo y emitir votos
-- Ganar reputación por verificaciones precisas
-- Servir por el término especificado (típicamente 3-6 meses)
+- Emitir votos públicos registrados on-chain (una reputación acumulada de precisión está planificada, SHI-302)
+- Servir durante el término previsto, que hoy es informativo; la gobernanza renueva el roster mediante elecciones o editándolo (mandatos aplicados planificados, SHI-306)
 
-**Paso 5: Rendición de Cuentas Continua**
+**Paso 5: Rendición de Cuentas Continua** (reportar a un verificador lo envía a revisión de la gobernanza, que puede removerlo o vetarlo)
 
 ```bash
 # Reportar verificadores problemáticos
@@ -1065,7 +1279,7 @@ pnpm vpt:manage report-fraud \
   --evidence "ipfs://Qm..." \
   --network base_sepolia
 
-# Revisar rendimiento de verificadores
+# Listar verificadores
 pnpm vpt:manage list-verifiers \
   --community-id 1 \
   --network base_sepolia
@@ -1083,7 +1297,7 @@ pnpm vpt:manage list-verifiers \
 
 - Verificadores que entienden calidad estética y valor artístico
 - Evaluación justa de contribuciones creativas subjetivas
-- Construcción de reputación portátil para creativos
+- Construcción de reputación legible entre comunidades para creativos
 
 **Cooperativas Locales (Recursos Compartidos)**:
 
@@ -1126,7 +1340,9 @@ Comunidades grandes pueden implementar sistemas de verificadores anidados:
 
 **Fuentes de Ingresos Alineadas**:
 
-**1. Tarifas de Transacción (0.5% en verificaciones de trabajo)**
+> **Modelo de ingresos de la empresa: planificado, fuera del protocolo.** El protocolo no cobra comisión de plataforma: cada venta de la tienda se enruta al 100% al RevenueRouter de la comunidad. Las cifras de esta sección son supuestos de planificación de negocio de la empresa que construye las herramientas, no comportamiento on-chain ni un compromiso.
+
+**1. Tarifa de servicio sobre la creación de valor (1-2%, planificada, fuera del protocolo)**
 
 - Solo cobramos cuando el trabajo se verifica exitosamente
 - Las comunidades más activas y productivas generan más ingresos para Shift
@@ -1148,7 +1364,7 @@ Comunidades grandes pueden implementar sistemas de verificadores anidados:
 
 - Facilitación de intercambios entre comunidades
 - Servicios de matching para trabajadores y oportunidades inter-comunitarias
-- Infraestructura para reputación portátil y credenciales
+- Infraestructura para reputación y credenciales legibles entre comunidades
 
 ### Por Qué Este Modelo Funciona para Todos
 
@@ -1221,14 +1437,14 @@ Comunidades grandes pueden implementar sistemas de verificadores anidados:
 - **Integración Modular**: Adopta solo los componentes que necesitas sin migración completa
 - **Verificación de Contribución**: Los desarrolladores y contribuidores ganan poder de voto basándose en trabajo real
 - **Votación Multi-Opción**: Decisiones técnicas complejas se pueden resolver con opciones matizadas
-- **Separación Capital/Control**: Los inversores obtienen retornos sin controlar decisiones operacionales
+- **Separación Capital/Control**: Los inversores recuperan su aporte desde las ventas sin controlar decisiones operacionales
 
 **Casos de Uso Específicos**:
 
 **1. Protocolos DeFi**:
 
 - Los desarrolladores del protocolo ganan MembershipTokens por contribuciones técnicas verificadas
-- Los proveedores de liquidez obtienen InvestorSBTs con retornos pero no control operacional automático
+- Quienes aportan capital entran mediante cohortes con Investment SBTs: recuperan desde las ventas hasta su meta (sin retorno garantizado) y sin control operacional automático
 - Las decisiones sobre actualizaciones del protocolo se toman por quienes entienden la tecnología
 
 **2. DAOs de Inversión**:
@@ -1258,15 +1474,15 @@ Comunidades grandes pueden implementar sistemas de verificadores anidados:
 
 **Protocolos de Identidad**:
 
-- **ENS (Ethereum Name Service)**: Integración para identidades legibles y reputación portátil
-- **Worldcoin**: Verificación de humanidad para prevenir bots y cuentas múltiples
-- **Gitcoin Passport**: Agregación de credenciales para verificación de identidad más robusta
+- **ENS (Ethereum Name Service)**: Posible integración para identidades legibles
+- **Worldcoin**: Posible integración de verificación de humanidad (no forma parte de los contratos hoy)
+- **Gitcoin Passport**: Posible integración de agregación de credenciales para una verificación de identidad más robusta (no forma parte de los contratos hoy)
 
 **Infraestructura de Almacenamiento**:
 
 - **IPFS**: Almacenamiento descentralizado para evidencia de trabajo y metadatos comunitarios
 - **Arweave**: Archivo permanente para registros de gobernanza y decisiones históricas
-- **Ceramic**: Flujos de datos composables para reputación inter-plataforma
+- **Ceramic**: Flujos de datos composables para reputación inter-plataforma (posible integración)
 
 **Redes Layer 2 y Blockchain**:
 
@@ -1302,7 +1518,7 @@ Comunidades grandes pueden implementar sistemas de verificadores anidados:
 
 **Para el Ecosistema**:
 
-- Estándares interoperables para reputación y governanza
+- Estándares interoperables para reputación y gobernanza
 - Reducción de fragmentación en herramientas organizacionales
 - Efectos de red que benefician a todas las comunidades participantes
 
@@ -1320,7 +1536,7 @@ Comunidades grandes pueden implementar sistemas de verificadores anidados:
 **Vs. Plataformas de Reputación (Gitcoin, SourceCred)**:
 
 - **Ellas**: Sistemas de puntuación centralizados específicos de plataforma
-- **Nosotros**: SBTs portátiles + verificación descentralizada con stakes económicos
+- **Nosotros**: SBTs legibles entre comunidades + verificación por jurados sorteados, sin staking
 
 **Vs. Plataformas de Trabajo Colaborativo (Discord, Slack)**:
 
@@ -1350,7 +1566,7 @@ Imagina un mundo donde:
 
 **Para los Trabajadores**:
 
-- Tu reputación profesional te acompaña a cualquier lugar
+- Tu reputación profesional es verificable públicamente desde cualquier comunidad
 - Eres compensado justamente por el valor que creas
 - Tienes voz real en las decisiones que te afectan
 - Construyes patrimonio, no solo ingresos
@@ -1364,9 +1580,9 @@ Imagina un mundo donde:
 
 **Para los Inversores**:
 
-- Obtienen retornos justos sin comprar control democrático
+- Invierten con reglas claras, sin comprar control democrático y con el riesgo declarado
 - Sus inversiones apoyan organizaciones genuinamente productivas y sostenibles
-- Participan en el crecimiento a largo plazo de ecosistemas prósperos
+- Recuperan su aporte desde las ventas de comunidades que prosperan; si no hay ventas suficientes, pueden perder su capital
 - Su capital habilita oportunidades, no extrae valor
 
 ### **Los Principios Transformadores**
@@ -1391,11 +1607,11 @@ El futuro pertenece a las comunidades que pueden organizarse democráticamente, 
 
 ### **Tu Rol en Esta Transformación**
 
-**Para Trabajadores**: Construye reputación portátil real. Sé compensado justamente. Ten voz en comunidades que valoren tu contribución.
+**Para Trabajadores**: Construye reputación verificable real. Sé compensado justamente. Ten voz en comunidades que valoren tu contribución.
 
 **Para Gestores**: Lidera con transparencia. Toma mejores decisiones basadas en evidencia real. Construye comunidades que realmente prosperan.
 
-**Para Inversores**: Apoya el futuro que quieres ver. Obtén retornos de comunidades productivas. Sé parte de algo más grande que ganancias financieras.
+**Para Inversores**: Apoya el futuro que quieres ver con reglas transparentes y sabiendo que el capital puede perderse. Sé parte de algo más grande que ganancias financieras.
 
 **Para Comunidades**: Toma control de tu destino. Construye sistemas económicos que funcionen para ti. Demuestra que un mundo mejor es posible.
 
@@ -1419,8 +1635,8 @@ El futuro pertenece a las comunidades que pueden organizarse democráticamente, 
 
 **3. Invierte en el Futuro**: Apoya el desarrollo de infraestructura democrática
 
-- InvestorSBTs disponibles para inversores de semilla e institucionales
-- Múltiples vehículos de inversión para diferentes tamaños y cronogramas
+- Investment SBTs mediante cohortes de inversión, con metas de recuperación (no retornos garantizados) y riesgo de pérdida total
+- Los términos de cada cohorte se aceptan al entrar
 - Participación directa en el crecimiento del ecosistema
 
 ### **Recursos y Enlaces**
