@@ -34,7 +34,7 @@ describe("OffersAdmin (S1)", () => {
   it("has no stablecoin address and no accept-stablecoin toggle", () => {
     render(<OffersAdmin communityId={1} modules={modules} />);
     const fields = forms.props.createOffer.fields as Array<{ name: string; kind: string; label: string }>;
-    expect(fields.map((f) => f.name)).toEqual(["price", "operator", "metadataURI"]);
+    expect(fields.map((f) => f.name)).toEqual(["price", "operator", "metadataURI", "cohortTag"]);
     expect(fields.some((f) => f.kind === "bool" || /stable/i.test(f.name + f.label))).toBe(false);
     expect(screen.getByText(t.paymentNote)).toBeInTheDocument();
   });
@@ -45,6 +45,21 @@ describe("OffersAdmin (S1)", () => {
     expect(build({ price: "2.5", operator: A, metadataURI: "ipfs://m" })).toEqual([0, "0x0000000000000000000000000000000000000000", 0n, 2_500_000n, 0n, A, "ipfs://m"]);
     expect(() => build({ price: "", operator: A, metadataURI: "" })).toThrow(t.invalidPrice);
     expect(() => build({ price: "1", operator: "nope", metadataURI: "" })).toThrow(t.invalidOperator);
+  });
+
+  it("passes the optional cohortTag to createOffer and rejects a non-integer one", () => {
+    render(<OffersAdmin communityId={1} modules={modules} />);
+    const build = forms.props.createOffer.buildArgs as (v: Record<string, unknown>) => unknown[];
+    expect(build({ price: "1", operator: A, metadataURI: "", cohortTag: "7" })[4]).toBe(7n);
+    expect(() => build({ price: "1", operator: A, metadataURI: "", cohortTag: "x" })).toThrow(t.invalidCohortTag);
+  });
+
+  it("exposes setRefundPolicy on the marketplace target", () => {
+    render(<OffersAdmin communityId={1} modules={modules} />);
+    expect(forms.props.setRefundPolicy.targetId).toBe("marketplace");
+    const build = forms.props.setRefundPolicy.buildArgs as (v: Record<string, unknown>) => unknown[];
+    expect(build({ offerId: 2n, refundBps: 5000n, feePayer: 1n, buyerFeeShareBps: 0n })).toEqual([2n, 5000, 1, 0]);
+    expect(() => build({ offerId: 2n, refundBps: 20_000n, feePayer: 1n, buyerFeeShareBps: 0n })).toThrow(t.invalidRefundPolicy);
   });
 
   it("builds updateOffer (take down = active false)", () => {

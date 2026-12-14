@@ -7,7 +7,7 @@ import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "js
 import type { CommunityModules } from "../../hooks/useCommunityModules";
 import { useCommunityTokenOnchain } from "../../hooks/useCommunityTokenData";
 import { useMarketplaceOffers } from "../../hooks/useMarketplaceData";
-import { buildCreateOfferArgs, buildOfferUpdateArgs, parseOfferForm } from "../../lib/commerce/marketplace-admin";
+import { buildCreateOfferArgs, buildOfferUpdateArgs, buildRefundPolicyArgs, parseOfferForm } from "../../lib/commerce/marketplace-admin";
 import { parseTokenAmount } from "../../lib/economy/token-member";
 import { getEconomyI18n } from "../../lib/i18n-economy";
 import { getMarketplaceAdminI18n } from "../../lib/i18n-commerce-marketplace-admin";
@@ -69,10 +69,11 @@ export function OffersAdmin({ communityId, modules }: { communityId: number; mod
             { name: "price", label: t.offerPrice, kind: "text", placeholder: "10.50" },
             { name: "operator", label: t.offerOperator, kind: "text", defaultValue: address ?? "" },
             { name: "metadataURI", label: t.offerMetadata, kind: "text" },
+            { name: "cohortTag", label: t.offerCohortTag, kind: "text", defaultValue: "0" },
           ]}
           buildArgs={(v) => {
-            const parsed = parseOfferForm({ price: String(v.price ?? ""), operator: String(v.operator ?? ""), metadataURI: String(v.metadataURI ?? "") }, decimals);
-            if (!parsed.ok) throw new Error(parsed.reason === "price" ? t.invalidPrice : t.invalidOperator);
+            const parsed = parseOfferForm({ price: String(v.price ?? ""), operator: String(v.operator ?? ""), metadataURI: String(v.metadataURI ?? ""), cohortTag: String(v.cohortTag ?? "") }, decimals);
+            if (!parsed.ok) throw new Error(parsed.reason === "price" ? t.invalidPrice : parsed.reason === "cohortTag" ? t.invalidCohortTag : t.invalidOperator);
             return [...buildCreateOfferArgs(parsed.value)];
           }}
           summary={(v) => `${t.createOffer}: ${String(v.price)}`}
@@ -95,6 +96,24 @@ export function OffersAdmin({ communityId, modules }: { communityId: number; mod
           return [...buildOfferUpdateArgs({ offerId: v.offerId as bigint, active: Boolean(v.active), basePrice: price })];
         }}
         summary={(v) => `${t.updateOffer}: #${String(v.offerId)} → ${String(v.active)}`}
+      />
+
+      <ModuleCallForm
+        {...common}
+        functionName="setRefundPolicy"
+        labels={labelsFor(t.setRefundPolicy)}
+        fields={[
+          { name: "offerId", label: t.offerId, kind: "uint" },
+          { name: "refundBps", label: t.refundBps, kind: "uint", defaultValue: "0" },
+          { name: "feePayer", label: t.feePayer, kind: "uint", defaultValue: "0" },
+          { name: "buyerFeeShareBps", label: t.buyerFeeShareBps, kind: "uint", defaultValue: "0" },
+        ]}
+        buildArgs={(v) => {
+          const r = buildRefundPolicyArgs({ offerId: v.offerId as bigint, refundBps: v.refundBps as bigint, feePayer: v.feePayer as bigint, buyerFeeShareBps: v.buyerFeeShareBps as bigint });
+          if (!r.ok) throw new Error(t.invalidRefundPolicy);
+          return [...r.args];
+        }}
+        summary={(v) => `${t.setRefundPolicy}: #${String(v.offerId)} → ${String(v.refundBps)} bps`}
       />
 
       {offers.length === 0 ? <p className="text-sm">{t.noOffers}</p> : null}

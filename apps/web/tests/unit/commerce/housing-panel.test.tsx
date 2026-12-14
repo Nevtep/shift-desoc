@@ -5,11 +5,20 @@ const state = vi.hoisted(() => ({
   now: 1_800_000_000,
   write: vi.fn().mockResolvedValue("0xhash"),
   reservations: [] as Array<Record<string, unknown>>,
+  offerCount: 2n,
+  multicalls: 0,
+  reads: [] as string[],
   client: {
+    multicall: async ({ contracts }: { contracts: Array<{ functionName: string; args: bigint[] }> }) => {
+      state.multicalls += 1;
+      // Offer 1 is the only housing offer, for unit 1 (an old unit, far below the newest ids).
+      return contracts.map((c) => ({ status: "success", result: c.args[0] === 1n ? { kind: 1, productContract: "0x00000000000000000000000000000000000000e1", productId: 1n, active: true } : { kind: 0, productContract: "0x0", productId: 0n, active: true } }));
+    },
     readContract: async ({ functionName }: { functionName: string }) => {
+      state.reads.push(functionName);
       if (functionName === "getReservation") return { totalPrice: 10_000_000n };
       if (functionName === "getCancellationRefundBps") return 5_000n;
-      if (functionName === "nextOfferId") return 2n;
+      if (functionName === "nextOfferId") return state.offerCount;
       if (functionName === "getOffer") return { kind: 1, productContract: "0x00000000000000000000000000000000000000e1", productId: 1n, active: true };
       return 0n;
     },
@@ -45,7 +54,12 @@ const data = (reservations: Array<Record<string, unknown>>, units: Array<Record<
 });
 const res = (over: Record<string, unknown>) => ({ id: "r1", reservationId: "1", unitId: "1", orderId: "1", guest: GUEST, checkInDate: String(Math.floor(Date.now() / 1000) + 10 * 86400), checkOutDate: String(Math.floor(Date.now() / 1000) + 12 * 86400), status: "pending", ...over });
 
-beforeEach(() => state.write.mockClear());
+beforeEach(() => {
+  state.write.mockClear();
+  state.offerCount = 2n;
+  state.multicalls = 0;
+  state.reads.length = 0;
+});
 
 describe("HousingPanel (S7: guest cancel before check-in)", () => {
   it("lets the guest cancel a pending reservation before check-in and calls cancelReservation", async () => {
@@ -76,5 +90,16 @@ describe("HousingPanel (S7: guest cancel before check-in)", () => {
     await screen.findByTestId("unit-1");
     expect(screen.queryByPlaceholderText(/./)).toBeNull();
     expect(screen.queryByText(/stake/i)).toBeNull();
+  });
+
+  it("finds the offer of an old unit among 200 offers with one multicall and no getOffer RPC loop", async () => {
+    state.offerCount = 201n;
+    state.data.current = data([], [{ id: "u1", unitId: "1", owner: "0x00000000000000000000000000000000000000e9", basePrice: "1000000", active: true }]);
+    render(<HousingPanel communityId={1} />);
+    fireEvent.change(await screen.findByLabelText(t.checkIn), { target: { value: "2099-01-01" } });
+    fireEvent.change(screen.getByLabelText(t.checkOut), { target: { value: "2099-01-03" } });
+    expect(await screen.findByTestId("checkout-1")).toBeInTheDocument();
+    expect(state.reads).not.toContain("getOffer");
+    expect(state.multicalls).toBe(1);
   });
 });

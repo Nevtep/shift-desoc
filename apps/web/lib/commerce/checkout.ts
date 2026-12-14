@@ -100,6 +100,33 @@ export async function sendBatchedCalls(request: WalletRequest, input: { from: `0
   return typeof result === "string" ? result : String((result as { id?: string }).id ?? "");
 }
 
+type CallsStatus = { status?: number | string; receipts?: Array<{ status?: string }> } | null | undefined;
+
+/**
+ * Waits for an EIP-5792 batch to be mined via `wallet_getCallsStatus` (numeric v2 and legacy string codes).
+ * Resolves once confirmed with no reverted receipt; rejects on failure/revert or when the attempt budget runs out.
+ */
+export async function waitForCallsStatus(
+  request: WalletRequest,
+  id: string,
+  options: { intervalMs?: number; maxAttempts?: number; sleep?: (ms: number) => Promise<unknown> } = {}
+): Promise<void> {
+  const { intervalMs = 1500, maxAttempts = 80, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)) } = options;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const result = (await request({ method: "wallet_getCallsStatus", params: [id] })) as CallsStatus;
+    const status = result?.status;
+    const confirmed = status === 200 || (typeof status === "string" && /^confirmed$/i.test(status));
+    const pending = status === undefined || status === 100 || (typeof status === "string" && /^pending$/i.test(status));
+    if (confirmed) {
+      if (result?.receipts?.some((r) => r.status === "0x0")) throw new Error("Batched calls reverted");
+      return;
+    }
+    if (!pending) throw new Error(`Batched calls failed (status ${String(status)})`);
+    await sleep(intervalMs);
+  }
+  throw new Error("Timed out waiting for the batched calls");
+}
+
 export type CheckoutErrorKey = "offer-inactive" | "community-inactive" | "paused" | "insufficient-usdc" | "price-changed" | "max-supply" | "routing-unavailable" | "rejected" | "unknown";
 
 function collect(error: unknown, depth = 0): string {

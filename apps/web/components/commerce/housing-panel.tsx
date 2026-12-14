@@ -64,11 +64,18 @@ export function HousingPanel({ communityId }: { communityId: number }) {
     (async () => {
       const next = (await client.readContract({ address: market, abi: MARKET_ABI, functionName: "nextOfferId" } as never)) as bigint;
       const found: Record<string, string | null> = Object.fromEntries(data.units.map((u) => [u.unitId, null]));
-      for (let id = next - 1n; id >= 1n && id > next - 60n; id--) {
-        const o = (await client.readContract({ address: market, abi: MARKET_ABI, functionName: "getOffer", args: [id] } as never)) as Record<string, unknown>;
+      // One multicall over every offer id (newest first), not a sequential getOffer RPC per id.
+      const ids: bigint[] = [];
+      for (let id = next - 1n; id >= 1n; id--) ids.push(id);
+      const results = ids.length
+        ? ((await client.multicall({ contracts: ids.map((id) => ({ address: market, abi: MARKET_ABI, functionName: "getOffer", args: [id] })), allowFailure: true } as never)) as Array<{ status: string; result?: Record<string, unknown> }>)
+        : [];
+      results.forEach((r, i) => {
+        const o = r.status === "success" ? r.result : undefined;
+        if (!o) return;
         const unit = String(o.productId);
-        if (Number(o.kind) === 1 && String(o.productContract).toLowerCase() === housing.toLowerCase() && o.active && unit in found && found[unit] === null) found[unit] = id.toString();
-      }
+        if (Number(o.kind) === 1 && String(o.productContract).toLowerCase() === housing.toLowerCase() && o.active && unit in found && found[unit] === null) found[unit] = ids[i].toString();
+      });
       if (!cancelled) setOfferByUnit(found);
     })().catch(() => undefined);
     return () => {

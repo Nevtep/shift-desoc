@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { disputeActions, parseOutcome, type DisputeOutcome, type DisputeStatus } from "../../../lib/commerce/disputes";
+import { canSubmitEvidence, parseOutcome, type DisputeOutcome, type DisputeStatus } from "../../../lib/commerce/disputes";
 import { getDisputesI18n } from "../../../lib/i18n-commerce-disputes";
 
 describe("commerce dispute helpers", () => {
@@ -10,16 +10,27 @@ describe("commerce dispute helpers", () => {
     expect(parseOutcome("none")).toBeNull();
   });
 
-  it("offers jury steps by dispute state", () => {
-    expect(disputeActions({ status: "open", hasJurors: false, isJuror: false, juryDeadline: null, now: 10 })).toEqual(["requestJury", "drawJury"]);
-    expect(disputeActions({ status: "open", hasJurors: true, isJuror: true, juryDeadline: 100, now: 10 })).toEqual(["castVote"]);
-    expect(disputeActions({ status: "open", hasJurors: true, isJuror: false, juryDeadline: 100, now: 10 })).toEqual([]);
-    expect(disputeActions({ status: "resolved", hasJurors: true, isJuror: true, juryDeadline: 100, now: 10 })).toEqual([]);
+  it("only the buyer or seller can submit evidence, while the dispute is open or awaiting the ruling", () => {
+    const base = { buyer: "0xb", seller: "0xs" };
+    expect(canSubmitEvidence({ ...base, status: "open", account: "0xB" })).toBe(true);
+    expect(canSubmitEvidence({ ...base, status: "awaiting_ruling", account: "0xs" })).toBe(true);
+    expect(canSubmitEvidence({ ...base, status: "awaiting_ruling", account: "0xother" })).toBe(false);
+    expect(canSubmitEvidence({ ...base, status: "resolved", account: "0xb" })).toBe(false);
+    expect(canSubmitEvidence({ ...base, status: "open", account: undefined })).toBe(false);
   });
 
-  it("the arbitrator hand-off offers no jury steps and parseOutcome ignores the policy outcome", () => {
-    expect(disputeActions({ status: "awaiting_ruling", hasJurors: false, isJuror: false, juryDeadline: null, now: 10 })).toEqual([]);
+  it("parseOutcome ignores the policy outcome", () => {
     expect(parseOutcome("policy")).toBeNull();
+  });
+
+  it("has no jury/vote copy: the merged contract has no juror flow", () => {
+    for (const locale of ["en", "es"] as const) {
+      const t = getDisputesI18n(locale) as Record<string, unknown>;
+      for (const k of ["votes", "jurors", "requestJury", "drawJury", "voteRefund", "votePay"]) expect(t[k]).toBeUndefined();
+      expect(t.submitEvidence).toBeTruthy();
+      expect(t.evidenceURI).toBeTruthy();
+      expect(t.awaitingNote).toBeTruthy();
+    }
   });
 
   it("labels every status and outcome the indexer can return, in EN and ES", () => {

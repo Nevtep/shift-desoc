@@ -2,7 +2,7 @@ import { decodeFunctionData, erc20Abi } from "viem";
 import { describe, expect, it, vi } from "vitest";
 
 import marketplace from "../../../abis/Marketplace.json" assert { type: "json" };
-import { buildCheckoutCalls, mapCheckoutError, planCheckout, sendBatchedCalls, supportsBatching } from "../../../lib/commerce/checkout";
+import { buildCheckoutCalls, mapCheckoutError, planCheckout, sendBatchedCalls, supportsBatching, waitForCallsStatus } from "../../../lib/commerce/checkout";
 
 const ready = { price: 5_000_000n, usdcBalance: 9_000_000n, allowance: 0n, offerActive: true, communityActive: true, tokenPaused: false, marketplacePaused: false, supplyRoom: 100_000_000n, walletConnected: true };
 
@@ -93,5 +93,29 @@ describe("mapCheckoutError", () => {
     expect(mapCheckoutError(err({ name: "UserRejectedRequestError", message: "User rejected the request" }))).toBe("rejected");
     expect(mapCheckoutError(err({ message: "boom" }))).toBe("unknown");
     expect(mapCheckoutError("weird")).toBe("unknown");
+  });
+});
+
+describe("waitForCallsStatus (EIP-5792 receipt wait)", () => {
+  const sleep = async () => undefined;
+  it("polls wallet_getCallsStatus until the batch is confirmed", async () => {
+    const request = vi.fn().mockResolvedValueOnce({ status: 100 }).mockResolvedValueOnce({ status: 200, receipts: [{ status: "0x1" }] });
+    await expect(waitForCallsStatus(request, "0xid", { sleep })).resolves.toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[0][0]).toEqual({ method: "wallet_getCallsStatus", params: ["0xid"] });
+  });
+
+  it("accepts the legacy string status", async () => {
+    const request = vi.fn().mockResolvedValueOnce({ status: "PENDING" }).mockResolvedValueOnce({ status: "CONFIRMED", receipts: [{ status: "0x1" }] });
+    await expect(waitForCallsStatus(request, "0xid", { sleep })).resolves.toBeUndefined();
+  });
+
+  it("rejects when the batch failed or a receipt reverted", async () => {
+    await expect(waitForCallsStatus(vi.fn().mockResolvedValue({ status: 500 }), "0xid", { sleep })).rejects.toThrow();
+    await expect(waitForCallsStatus(vi.fn().mockResolvedValue({ status: 200, receipts: [{ status: "0x0" }] }), "0xid", { sleep })).rejects.toThrow();
+  });
+
+  it("gives up after the attempt budget", async () => {
+    await expect(waitForCallsStatus(vi.fn().mockResolvedValue({ status: 100 }), "0xid", { sleep, maxAttempts: 3 })).rejects.toThrow();
   });
 });
