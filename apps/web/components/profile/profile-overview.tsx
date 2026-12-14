@@ -2,6 +2,7 @@
 
 import { Check, Copy, UserRound } from "lucide-react";
 import Link from "next/link";
+import type { Route } from "next";
 import { useMemo, useState } from "react";
 import { useAccount, useBalance, useChainId } from "wagmi";
 
@@ -18,6 +19,8 @@ import {
   type RequestsQueryResult
 } from "../../lib/graphql/queries";
 import { getI18n } from "../../lib/i18n";
+import { getReputationI18n } from "../../lib/i18n-reputation";
+import { publicProfilePath } from "../../lib/profile/reputation";
 import { WalletSbtSummary } from "./wallet-sbt-summary";
 
 type ProfileOverviewProps = {
@@ -47,6 +50,7 @@ export function ProfileOverview({
   allowlistSignatureCount
 }: ProfileOverviewProps) {
   const t = getI18n().profilePage;
+  const publicProfile = getReputationI18n().profile;
   const { address, status } = useAccount();
   const chainId = useChainId();
   const { data: nativeBalance } = useBalance({
@@ -187,6 +191,11 @@ export function ProfileOverview({
               <p className="mt-1 font-medium text-foreground">
                 {myRequests.length + myProposals.length + myEngagements.length}
               </p>
+            </div>
+            <div className="sm:col-span-2">
+              <Link className="text-sm underline" href={publicProfilePath(address) as Route}>
+                {publicProfile.ownProfileLink}
+              </Link>
             </div>
           </div>
         ) : (

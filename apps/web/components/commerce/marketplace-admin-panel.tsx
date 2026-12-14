@@ -11,6 +11,7 @@ import { marketplaceReadiness, type MarketplaceConfig } from "../../lib/commerce
 import { getEconomyI18n } from "../../lib/i18n-economy";
 import { getMarketplaceAdminI18n } from "../../lib/i18n-commerce-marketplace-admin";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
+import { OffersAdmin } from "./offers-admin";
 
 const ABI = marketplaceArtifact.abi as Abi;
 
@@ -88,6 +89,8 @@ export function MarketplaceAdminPanel({ communityId }: { communityId: number }) 
           </>
         ) : null}
       </section>
+
+      <OffersAdmin communityId={communityId} modules={modules} />
 
       <ModuleCallForm {...common} functionName="setCommunityActive" labels={labelsFor(t.setActive)} fields={[{ name: "active", label: t.activeFlag, kind: "bool" }]} buildArgs={(v) => [v.active]} summary={(v) => `${t.setActive}: ${String(v.active)}`} />
       <ModuleCallForm {...common} functionName="setCommunityToken" labels={labelsFor(t.setToken)} fields={[{ name: "token", label: t.address, kind: "address" }]} buildArgs={(v) => [v.token]} summary={(v) => `${t.setToken}: ${String(v.token)}`} />

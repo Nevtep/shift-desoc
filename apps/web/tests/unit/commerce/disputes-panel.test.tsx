@@ -1,0 +1,71 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const BUYER = "0x00000000000000000000000000000000000000a1";
+const SELLER = "0x00000000000000000000000000000000000000e5";
+const OTHER = "0x00000000000000000000000000000000000000f6";
+
+const state = vi.hoisted(() => ({
+  account: { address: "0x00000000000000000000000000000000000000a1" as string | undefined },
+  write: vi.fn().mockResolvedValue("0xhash"),
+  data: null as unknown,
+}));
+
+vi.mock("wagmi", () => ({
+  useChainId: () => 84532,
+  useAccount: () => state.account,
+  useWriteContract: () => ({ writeContractAsync: state.write }),
+}));
+vi.mock("../../../hooks/useCommunityModules", () => ({ useCommunityModules: () => ({ modules: { commerceDisputes: "0x00000000000000000000000000000000000000d1" } }) }));
+vi.mock("../../../hooks/useCommerceDisputes", () => ({ useCommerceDisputes: () => ({ data: state.data, refetch: vi.fn() }) }));
+vi.mock("../../../components/admin/module-call-form", () => ({ ModuleCallForm: () => <div /> }));
+
+import { DisputesPanel } from "../../../components/commerce/disputes-panel";
+import { getDisputesI18n } from "../../../lib/i18n-commerce-disputes";
+
+const t = getDisputesI18n();
+const dispute = (over: Record<string, unknown>) => ({ id: "1", disputeId: "5", disputeType: "marketplace_order", relatedId: "2", buyer: BUYER, seller: SELLER, amount: "100", status: "open", outcome: "none", ...over });
+const response = (disputes: unknown[]) => ({ communityId: 1, summary: { open: 1, resolved: 0, cancelled: 0, refunded: 0, paid: 0 }, disputes });
+
+beforeEach(() => {
+  state.write.mockClear();
+  state.account.address = BUYER;
+});
+
+describe("DisputesPanel (arbitrator flow, no jury)", () => {
+  it("offers no jury or vote actions and no juror/vote line", () => {
+    state.data = response([dispute({})]);
+    render(<DisputesPanel communityId={1} />);
+    expect(screen.queryByRole("button", { name: /jury|jurado|vote|votar/i })).toBeNull();
+    expect(screen.getByTestId("dispute-5").textContent).not.toMatch(/jurors|jurados|votes|votos/i);
+  });
+
+  it("lets a party submit evidence and calls submitEvidence(disputeId, uri)", async () => {
+    state.data = response([dispute({})]);
+    render(<DisputesPanel communityId={1} />);
+    fireEvent.change(screen.getByLabelText(t.evidenceURI), { target: { value: "ipfs://proof" } });
+    fireEvent.click(screen.getByRole("button", { name: t.submitEvidence }));
+    await waitFor(() => expect(state.write).toHaveBeenCalledTimes(1));
+    expect(state.write.mock.calls[0][0]).toMatchObject({ functionName: "submitEvidence", args: [5n, "ipfs://proof"] });
+  });
+
+  it("shows awaiting_ruling read-only: a note, evidence for parties, nothing else", () => {
+    state.data = response([dispute({ status: "awaiting_ruling" })]);
+    render(<DisputesPanel communityId={1} />);
+    expect(screen.getByTestId("dispute-5")).toHaveTextContent(t.awaitingNote);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([t.submitEvidence]);
+  });
+
+  it("hides the evidence form from non-parties and for resolved disputes", () => {
+    state.account.address = OTHER;
+    state.data = response([dispute({ status: "awaiting_ruling" })]);
+    const { unmount } = render(<DisputesPanel communityId={1} />);
+    expect(screen.queryByRole("button", { name: t.submitEvidence })).toBeNull();
+    unmount();
+    state.account.address = BUYER;
+    state.data = response([dispute({ status: "resolved", outcome: "policy" })]);
+    render(<DisputesPanel communityId={1} />);
+    expect(screen.queryByRole("button", { name: t.submitEvidence })).toBeNull();
+    expect(screen.getByTestId("dispute-5")).toHaveTextContent(t.outcome.policy);
+  });
+});

@@ -11,7 +11,7 @@ import { shortAddress } from "../../lib/verifiers/roster";
 type DirectAuthorityStatus = "unknown" | "verified" | "delayed" | "unauthorized" | "unavailable";
 type ApproveCall = ReturnType<typeof buildApproveCredentialCall>;
 
-export type CredentialApplication = { appId: string; applicant: string; courseId: string; status: "pending" | "approved" };
+export type CredentialApplication = { appId: string; applicant: string; courseId: string; status: "pending" | "approved" | "rejected" | "withdrawn" };
 
 export type CredentialApplicationsQueueProps = {
   applications: CredentialApplication[];

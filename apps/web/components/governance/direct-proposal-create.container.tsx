@@ -3,7 +3,7 @@
 import { getDefaultChainId } from "../../lib/chains/registry";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { encodeFunctionData, type Address } from "viem";
+import { encodeFunctionData, zeroAddress, type Address } from "viem";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import {
@@ -12,6 +12,7 @@ import {
   GuidedActionBuilder,
   type PreparedAction
 } from "../drafts/draft-create-form";
+import { useTreasuryCustody } from "../../hooks/useTreasuryCustody";
 import { useCommunityModules, COMMUNITY_MODULE_ABIS } from "../../hooks/useCommunityModules";
 import {
   buildValuableActionContractPayload,
@@ -19,40 +20,20 @@ import {
 } from "../../hooks/useValuableActionAdminMutations";
 import { buildValuableActionEditDraftKey } from "../../lib/valuable-actions/governance";
 import { getAllowlistedSignatureSet } from "../../lib/actions/allowlist";
+import { getClientLocale } from "../../lib/i18n";
+import { getTreasurySpendI18n } from "../../lib/i18n-treasury-spend";
+import { parseSpendDraft, spendDraftKey, validateSpendDraftTargets } from "../../lib/treasury/draft";
+import { spendDraftToPreparedActions } from "../../lib/treasury/prepared-actions";
 import { readGovernanceDraft } from "../../lib/valuable-actions/draft-persistence";
 import { moduleCallDraftKey, parseCallDraft } from "../../lib/admin/module-call";
 import {
   buildTargetAvailability,
-  type CommunityModuleAddressMap,
   resolveTargetAddress
 } from "../../lib/actions/target-resolution";
 import { getTargetDefinition, listActionTargetIds, type ActionTargetId } from "../../lib/actions/registry";
-import { validateComposerAllowlist } from "../../lib/governance/direct-proposal-guards";
+import { buildModuleAddressMap, validateComposerAllowlist } from "../../lib/governance/direct-proposal-guards";
 import { classifySubmitError, submitDirectProposal } from "../../lib/governance/direct-proposal-submit";
 import { DirectProposalCreateComponent } from "./direct-proposal-create.component";
-
-function toModuleAddressMap(modules: ReturnType<typeof useCommunityModules>["modules"]): CommunityModuleAddressMap {
-  return {
-    membershipToken: modules?.membershipToken,
-    draftsManager: modules?.draftsManager,
-    engagements: modules?.engagementsManager,
-    valuableActionRegistry: modules?.valuableActionRegistry,
-    verifierPowerToken: modules?.verifierPowerToken,
-    verifierElection: modules?.verifierElection,
-    verifierManager: modules?.verifierManager,
-    valuableActionSBT: modules?.valuableActionSBT,
-    positionManager: modules?.positionManager,
-    credentialManager: modules?.credentialManager,
-    cohortRegistry: modules?.cohortRegistry,
-    investmentCohortManager: modules?.investmentCohortManager,
-    revenueRouter: modules?.revenueRouter,
-    treasuryAdapter: modules?.treasuryAdapter,
-    paramController: modules?.paramController,
-    commerceDisputes: modules?.commerceDisputes,
-    marketplace: modules?.marketplace,
-    housingManager: modules?.housingManager
-  };
-}
 
 type ValuableActionTemplateContext = {
   operation: "create" | "edit" | "activate" | "deactivate";
@@ -64,11 +45,14 @@ export function DirectProposalCreateContainer({
   communityId,
   valuableActionTemplate,
   moduleCallTemplate = false,
+  treasurySpendTemplate = false,
 }: {
   communityId: number;
   valuableActionTemplate?: ValuableActionTemplateContext;
   /** Prefill from the generic module-call draft saved by the Manager admin screens. */
   moduleCallTemplate?: boolean;
+  /** Prefill the ordered treasury spend actions saved by the treasury spend builder (SHI-248). */
+  treasurySpendTemplate?: boolean;
 }) {
   const router = useRouter();
   const chainId = useChainId();
@@ -94,7 +78,10 @@ export function DirectProposalCreateContainer({
 
   const expectedChainId = getDefaultChainId();
   const targetIds = useMemo(() => listActionTargetIds(), []);
-  const moduleAddressMap = useMemo(() => toModuleAddressMap(modules), [modules]);
+  const treasurySafe = modules?.treasuryVault;
+  const custody = useTreasuryCustody({ safe: treasurySafe, adapter: modules?.treasuryAdapter });
+  const treasuryPolicyGuard = custody.data?.policyGuard && custody.data.policyGuard !== zeroAddress ? custody.data.policyGuard : null;
+  const moduleAddressMap = useMemo(() => buildModuleAddressMap(modules, { treasuryPolicyGuard }), [modules, treasuryPolicyGuard]);
 
   const targetAvailability = useMemo(() => {
     return buildTargetAvailability(targetIds, chainId, moduleAddressMap, (targetId) =>
@@ -361,6 +348,30 @@ export function DirectProposalCreateContainer({
     moduleCallApplied.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chainId, communityId, moduleAddressMap, moduleCallTemplate]);
+
+  const treasurySpendApplied = useRef(false);
+  const treasuryAdapter = modules?.treasuryAdapter;
+  useEffect(() => {
+    if (!treasurySpendTemplate || treasurySpendApplied.current || typeof window === "undefined") return;
+    // The draft is checked against THIS community's Safe and adapter, so wait until the module record is known.
+    if (!treasurySafe || !treasuryAdapter) return;
+    treasurySpendApplied.current = true;
+    const msg = getTreasurySpendI18n(getClientLocale());
+    const stored = parseSpendDraft(window.sessionStorage.getItem(spendDraftKey(communityId)));
+    if (!stored || stored.length === 0) {
+      setStatusMessage(msg.composer.noPreparedSpend);
+      return;
+    }
+    if (!validateSpendDraftTargets(stored, { safe: treasurySafe, adapter: treasuryAdapter })) {
+      setErrorMessage(msg.composer.invalidDraft);
+      return;
+    }
+    const prepared = spendDraftToPreparedActions(stored);
+    setActions((prev) => [...prev, ...prepared.filter((row) => !prev.some((a) => a.calldata === row.calldata && a.target === row.target))]);
+    setTitle(stored[0]?.summary || msg.summaries.defaultTitle);
+    setSummary(stored.map((a) => a.summary).join("; "));
+    setStatusMessage(msg.composer.loaded);
+  }, [communityId, treasurySpendTemplate, treasurySafe, treasuryAdapter]);
 
   function resolveActionTarget(targetId: ActionTargetId): Address | null {
     try {

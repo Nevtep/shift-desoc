@@ -10,6 +10,8 @@ export type VerifierRosterItem = {
   lastEventTxHash: string;
   lastEventBlock: string;
   updatedAt: string;
+  /** SHI-302: vote accuracy against the final outcome. Absent when the indexer does not provide it. */
+  reputation?: unknown;
 };
 
 export type VerifierRoster = {
@@ -35,6 +37,8 @@ export type VerifierDetail = {
   verifier: string;
   item: VerifierRosterItem | null;
   history: VerifierHistoryEvent[];
+  /** SHI-302 S7: `{votes, matches, missed, accuracyBps}`; absent when the indexer does not provide it. */
+  reputation?: unknown;
 };
 
 /** Largest panel any active Valuable Action asks for; null when there is no active action. */

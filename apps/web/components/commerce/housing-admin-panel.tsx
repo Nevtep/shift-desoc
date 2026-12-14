@@ -1,8 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import type { Abi } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId } from "wagmi";
 
 import housingArtifact from "../../abis/HousingManager.json" assert { type: "json" };
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
@@ -21,13 +20,10 @@ export function HousingAdminPanel({ communityId }: { communityId: number }) {
   const c = getEconomyI18n().common;
   const chainId = useChainId();
   const { address } = useAccount();
-  const client = usePublicClient();
-  const { writeContractAsync } = useWriteContract();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const housing = modules?.housingManager as `0x${string}` | undefined;
   const market = modules?.marketplace as `0x${string}` | undefined;
   const { data, refetch } = useHousingData(communityId);
-  const [message, setMessage] = useState<string | null>(null);
 
   if (!housing) return <p>{t.notDeployed}</p>;
 
@@ -46,26 +42,13 @@ export function HousingAdminPanel({ communityId }: { communityId: number }) {
     governanceLink: c.governanceLink,
   };
 
-  async function publishOffer(unitId: string) {
-    if (!client || !market || !housing) return;
-    setMessage(null);
-    try {
-      const stable = (await client.readContract({ address: housing, abi: HOUSING_ABI, functionName: "stablecoin" } as never)) as `0x${string}`;
-      await writeContractAsync({ address: market, abi: MARKET_ABI, functionName: "createOffer", args: [...buildHousingOfferArgs({ housing, unitId: BigInt(unitId), stablecoin: stable, metadataURI: "" })] as never });
-      setMessage(t.submitted);
-      void refetch();
-    } catch {
-      setMessage(t.failed);
-    }
-  }
-
   return (
     <div className="space-y-6" data-testid="housing-admin">
       {data ? (
         <section className="card-tight text-sm">
           <h2 className="text-lg font-semibold">{t.summary}</h2>
           <p>
-            {t.units}: {data.summary.units} · {t.activeUnits}: {data.summary.activeUnits} · {t.totalStaked}: {data.summary.totalStaked}
+            {t.units}: {data.summary.units} · {t.activeUnits}: {data.summary.activeUnits}
           </p>
         </section>
       ) : null}
@@ -79,7 +62,6 @@ export function HousingAdminPanel({ communityId }: { communityId: number }) {
         functionName="createUnit"
         labels={labels}
         fields={[
-          { name: "owner", label: t.unitOwner, kind: "address" },
           { name: "metadataURI", label: t.metadataURI, kind: "text" },
           { name: "basePrice", label: t.basePrice, kind: "uint" },
           { name: "capacity", label: t.capacity, kind: "uint" },
@@ -87,11 +69,51 @@ export function HousingAdminPanel({ communityId }: { communityId: number }) {
         ]}
         buildArgs={(v) => {
           if (!validateCancellationBps(v.cancellationBps as bigint)) throw new Error("cancellation bps out of range");
-          return [v.owner, v.metadataURI, v.basePrice, v.capacity, v.cancellationBps];
+          return [v.metadataURI, v.basePrice, v.capacity, v.cancellationBps];
         }}
-        summary={(v) => `${t.createUnit}: ${String(v.owner)}`}
+        summary={(v) => `${t.createUnit}: ${String(v.metadataURI)}`}
         onSuccess={() => void refetch()}
       />
+
+      <ModuleCallForm
+        communityId={communityId}
+        targetId="housingManager"
+        target={housing}
+        accessManager={modules?.accessManager}
+        abi={HOUSING_ABI}
+        functionName="updateUnit"
+        labels={{ ...labels, title: t.updateUnit }}
+        fields={[
+          { name: "unitId", label: t.unitId, kind: "uint" },
+          { name: "active", label: t.unitActive, kind: "bool", defaultValue: "true" },
+          { name: "basePrice", label: t.unitNewPrice, kind: "uint", defaultValue: "0" },
+        ]}
+        buildArgs={(v) => [v.unitId, v.active, v.basePrice]}
+        summary={(v) => `${t.updateUnit}: #${String(v.unitId)}`}
+        onSuccess={() => void refetch()}
+      />
+
+      {market ? (
+        <>
+          <p className="text-sm">{t.offerHint}</p>
+          <ModuleCallForm
+            communityId={communityId}
+            targetId="marketplace"
+            target={market}
+            accessManager={modules?.accessManager}
+            abi={MARKET_ABI}
+            functionName="createOffer"
+            labels={{ ...labels, title: t.createOffer }}
+            fields={[
+              { name: "unitId", label: t.unitId, kind: "uint" },
+              { name: "operator", label: t.operator, kind: "address", defaultValue: address ?? "", help: t.wired },
+              { name: "metadataURI", label: t.metadataURI, kind: "text" },
+            ]}
+            buildArgs={(v) => [...buildHousingOfferArgs({ housing, unitId: v.unitId as bigint, operator: v.operator as `0x${string}`, metadataURI: String(v.metadataURI ?? "") })]}
+            summary={(v) => `${t.createOffer}: #${String(v.unitId)}`}
+          />
+        </>
+      ) : null}
 
       <section className="space-y-2 text-sm">
         <h2 className="text-lg font-semibold">{t.units}</h2>
@@ -101,14 +123,6 @@ export function HousingAdminPanel({ communityId }: { communityId: number }) {
             <p>
               #{u.unitId} · {u.owner} · {u.basePrice} · {u.active ? "active" : "paused"}
             </p>
-            {address && u.owner === address.toLowerCase() && market ? (
-              <>
-                <p>{t.offerHint}</p>
-                <button type="button" onClick={() => publishOffer(u.unitId)}>
-                  {t.createOffer}
-                </button>
-              </>
-            ) : null}
           </article>
         ))}
       </section>
@@ -124,7 +138,6 @@ export function HousingAdminPanel({ communityId }: { communityId: number }) {
           ))}
         </ul>
       </section>
-      {message ? <p role="status">{message}</p> : null}
     </div>
   );
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { useMemo } from "react";
+
 import { useApiQuery } from "./useApiQuery";
 import type { OfferDto, OrdersResponse } from "../lib/commerce/marketplace";
 
@@ -9,7 +11,9 @@ export function useMarketplaceOffers(communityId: number) {
     retry: false,
     enabled: communityId > 0,
   });
-  return { offers: q.data?.offers ?? [], isLoading: q.isLoading, isError: q.isError, refetch: q.refetch };
+  // Stable reference while there is no data: consumers use it as an effect dependency.
+  const offers = useMemo(() => q.data?.offers ?? [], [q.data]);
+  return { offers, isLoading: q.isLoading, isError: q.isError, refetch: q.refetch };
 }
 
 export function useMarketplaceOrders(communityId: number, account?: string) {

@@ -5,7 +5,8 @@ import { useChainId } from "wagmi";
 
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { useCohortDetail, useCohorts } from "../../hooks/useCohorts";
-import { cohortStatus, formatRoiBps, toTermsHash } from "../../lib/economy/cohorts";
+import { useInvestmentTokenDecimals } from "../../hooks/useInvestments";
+import { cohortCaps, cohortStatus, formatCohortAmount, formatRecoveryTarget, toTermsHash } from "../../lib/economy/cohorts";
 import { getEconomyI18n } from "../../lib/i18n-economy";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
 import investmentCohortManagerArtifact from "../../abis/InvestmentCohortManager.json" assert { type: "json" };
@@ -20,6 +21,7 @@ export function CohortsPanel({ communityId }: { communityId: number }) {
   const { cohorts, isLoading, isError, refetch } = useCohorts(communityId);
   const [selected, setSelected] = useState<number | null>(null);
   const { detail } = useCohortDetail(communityId, selected);
+  const tokenDecimals = useInvestmentTokenDecimals(communityId);
 
   const baseLabels = {
     authorityVerified: t.common.authorityVerified,
@@ -75,10 +77,10 @@ export function CohortsPanel({ communityId }: { communityId: number }) {
               {cohorts.map((c) => (
                 <tr key={c.id} className="cursor-pointer" onClick={() => setSelected(c.cohortId)} data-testid={`cohort-row-${c.cohortId}`}>
                   <td>#{c.cohortId}</td>
-                  <td>{formatRoiBps(c.targetRoiBps)}</td>
-                  <td>{c.investedTotal}</td>
-                  <td>{c.recoveredTotal}</td>
-                  <td>{formatRoiBps(c.roiProgressBps)}</td>
+                  <td>{formatRecoveryTarget(c.targetRoiBps)}</td>
+                  <td>{formatCohortAmount(c.investedTotal, tokenDecimals)}</td>
+                  <td>{formatCohortAmount(c.recoveredTotal, tokenDecimals)}</td>
+                  <td>{formatRecoveryTarget(c.roiProgressBps)}</td>
                   <td>{statusLabel[cohortStatus(c)]}</td>
                 </tr>
               ))}
@@ -92,11 +94,20 @@ export function CohortsPanel({ communityId }: { communityId: number }) {
           <h3 className="font-semibold">
             {t.cohorts.investors} · #{detail.cohort.cohortId}
           </h3>
+          {cohortCaps(detail.cohort, tokenDecimals).length > 0 ? (
+            <ul className="text-sm" aria-label={t.cohorts.capsTitle} data-testid="cohort-caps">
+              {cohortCaps(detail.cohort, tokenDecimals).map((cap) => (
+                <li key={cap.key}>
+                  {t.cohorts.caps[cap.key]}: {cap.value}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {detail.investors.length === 0 ? <p className="text-sm">{t.cohorts.noInvestors}</p> : null}
           <ul className="text-sm">
             {detail.investors.map((i) => (
               <li key={i.investor}>
-                {i.investor} — {i.weight} ({i.tokens})
+                {i.investor} — {i.weightExact ?? i.weight} ({i.tokens})
               </li>
             ))}
           </ul>
@@ -120,7 +131,7 @@ export function CohortsPanel({ communityId }: { communityId: number }) {
           { name: "active", label: t.cohorts.active, kind: "bool", defaultValue: "true" },
         ]}
         buildArgs={(v) => [v.targetRoiBps, v.priorityWeight, toTermsHash(String(v.terms)), BigInt(v.startAt as number), BigInt(v.endAt as number), v.active]}
-        summary={(v) => `${t.cohorts.summaryCreate} (${formatRoiBps(Number(v.targetRoiBps))})`}
+        summary={(v) => `${t.cohorts.summaryCreate} (${formatRecoveryTarget(Number(v.targetRoiBps))})`}
         onSuccess={() => void refetch()}
       />
 

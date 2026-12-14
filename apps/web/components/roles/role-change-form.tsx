@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useId, useState } from "react";
 import { encodeFunctionData, type Abi } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
-import { getContractConfig } from "../../lib/contracts";
-import { SHIFT_ACCESS_MANAGER_ABI } from "../../lib/deploy/compiled-abis";
-import { buildModuleCallProposalHref, persistModuleCallDraft } from "../../lib/admin/module-call";
+import { useWriteSurface } from "../../hooks/useWriteSurface";
+import { getTargetAbi } from "../../lib/actions/registry";
+import { buildModuleCallProposalHref } from "../../lib/admin/module-call";
 import { getRolesI18n } from "../../lib/i18n-roles";
+import { describeWriteSurface, getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
 import {
   ACCESS_ROLE_IDS,
   COMMUNITY_ROLE_HASHES,
@@ -29,17 +29,16 @@ type Props = {
 };
 
 /**
- * Role grant/revoke. Fail-closed validation, simulate before send (no gas override), and a governance
- * fallback (prefilled proposal draft / calldata) when the wallet lacks direct authority.
+ * Role grant/revoke on `useWriteSurface`. Fail-closed validation; direct when the wallet can call (simulated
+ * first, no gas override); a stored proposal draft (target `accessManager` / `communityRegistry`) when only the
+ * timelock can; otherwise disabled with the reason.
  */
 export function RoleChangeForm({ communityId, source, action, accessManager, context, onDone, initial }: Props) {
   const t = getRolesI18n();
-  const chainId = useChainId();
-  const account = useAccount();
-  const publicClient = usePublicClient();
-  const { writeContractAsync } = useWriteContract();
+  const ws = getWriteSurfaceI18n();
   const [roleKey, setRoleKey] = useState(initial?.roleKey ?? (source === "access" ? "3" : COMMUNITY_ROLE_HASHES.moderator));
   const reasonId = useId();
+  const surfaceId = useId();
   const [holder, setHolder] = useState(initial?.account ?? "");
   const [delay, setDelay] = useState("0");
   const [confirmed, setConfirmed] = useState(false);
@@ -47,67 +46,60 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
   const [fallback, setFallback] = useState<{ target: string; calldata: string; draftSaved: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const registry = (() => {
-    try {
-      return getContractConfig("communityRegistry", chainId);
-    } catch {
-      return null;
-    }
-  })();
+  const functionName =
+    source === "access" ? (action === "grant" ? "grantRole" : "revokeRole") : action === "grant" ? "grantCommunityRole" : "revokeCommunityRole";
+  const writer = useWriteSurface({
+    communityId,
+    targetId: source === "access" ? "accessManager" : "communityRegistry",
+    target: source === "access" ? accessManager : undefined,
+    accessManager,
+    functionName,
+    // CommunityRegistry authorizes grant/revokeCommunityRole through communityAdmins, not the AccessManager.
+    authority: source === "access" ? "accessManager" : "communityAdmin",
+  });
+  const { surface } = writer;
+  const abi: Abi = getTargetAbi(source === "access" ? "accessManager" : "communityRegistry");
 
   const assessment = assessRoleChange({ source, action, roleKey, account: holder }, context);
   const reason = !assessment.ok
     ? { unknownRole: t.errUnknownRole, invalidAccount: holder ? t.errInvalidAccount : "", lastAdmin: t.errLastAdmin }[assessment.reason]
     : "";
-  const target = source === "access" ? accessManager : registry?.address;
-  const abi = (source === "access" ? SHIFT_ACCESS_MANAGER_ABI : registry?.abi) as Abi | undefined;
-
   const call = (() => {
     if (!assessment.ok) return null;
     if (source === "access") {
       const delaySeconds = Math.max(0, Number(delay) || 0);
       return action === "grant"
-        ? { functionName: "grantRole", args: [BigInt(roleKey), holder, delaySeconds] }
-        : { functionName: "revokeRole", args: [BigInt(roleKey), holder] };
+        ? { functionName, args: [BigInt(roleKey), holder, delaySeconds] }
+        : { functionName, args: [BigInt(roleKey), holder] };
     }
-    return {
-      functionName: action === "grant" ? "grantCommunityRole" : "revokeCommunityRole",
-      args: [BigInt(communityId), holder, roleKey],
-    };
+    return { functionName, args: [BigInt(communityId), holder, roleKey] };
   })();
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setStatus(null);
     setFallback(null);
-    if (!assessment.ok || !call || !target || !abi || !publicClient) return;
+    if (!assessment.ok || !call || surface.kind === "disabled") return;
     if (assessment.needsConfirmation && !confirmed) {
       setStatus({ kind: "error", text: t.confirmProtected });
       return;
     }
+    const summary = `${action === "grant" ? t.summaryGrant : t.summaryRevoke} ${roleKey} → ${holder}`;
+    if (surface.kind === "proposal") {
+      const draftSaved = writer.prepareProposal(call.args, summary);
+      const calldata = encodeFunctionData({ abi, functionName: call.functionName, args: call.args } as never);
+      setStatus({ kind: draftSaved ? "ok" : "error", text: draftSaved ? t.governanceHint : ws.moduleUnavailable });
+      setFallback({ target: writer.target ?? "", calldata, draftSaved });
+      return;
+    }
     setBusy(true);
-    setStatus({ kind: "info", text: t.simulating });
+    setStatus({ kind: "info", text: ws.simulating });
     try {
-      const { request } = await publicClient.simulateContract({
-        account: account.address,
-        address: target as `0x${string}`,
-        abi,
-        functionName: call.functionName,
-        args: call.args,
-      } as never);
-      const hash = await writeContractAsync(request as never);
-      setStatus({ kind: "ok", text: `${t.sent} ${hash}` });
+      const { txHash } = await writer.execute(call.args);
+      setStatus({ kind: "ok", text: `${t.sent} ${txHash}` });
       onDone?.();
     } catch (error) {
-      const short = (error as { shortMessage?: string })?.shortMessage ?? (error instanceof Error ? error.message : String(error));
-      setStatus({ kind: "error", text: `${t.simulationFailed} ${short}` });
-      const calldata = encodeFunctionData({ abi, functionName: call.functionName, args: call.args } as never);
-      const summary = `${action === "grant" ? t.summaryGrant : t.summaryRevoke} ${roleKey} → ${holder}`;
-      const draftSaved =
-        source === "community"
-          ? persistModuleCallDraft(communityId, { targetId: "communityRegistry", functionName: call.functionName, args: call.args, summary })
-          : false;
-      setFallback({ target, calldata, draftSaved });
+      setStatus({ kind: "error", text: `${t.simulationFailed} ${error instanceof Error ? error.message : String(error)}` });
     } finally {
       setBusy(false);
     }
@@ -154,7 +146,10 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
           <span>{t.confirmProtected}</span>
         </label>
       ) : null}
-      <button type="submit" className="btn-primary" disabled={!assessment.ok || busy || account.status !== "connected" || !target}>
+      <p id={surfaceId} className="text-xs text-muted-foreground" data-testid="role-write-surface">
+        {describeWriteSurface(surface, { functionName })}
+      </p>
+      <button type="submit" className="btn-primary" disabled={!assessment.ok || busy || surface.kind === "disabled"} aria-describedby={surfaceId}>
         {action === "grant" ? t.grant : t.revoke}
       </button>
       {status ? <p role={status.kind === "error" ? "alert" : "status"} className={status.kind === "error" ? "text-sm text-red-700" : "text-sm"}>{status.text}</p> : null}

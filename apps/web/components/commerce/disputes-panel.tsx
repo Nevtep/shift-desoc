@@ -7,7 +7,7 @@ import { useAccount, useChainId, useWriteContract } from "wagmi";
 import disputesArtifact from "../../abis/CommerceDisputes.json" assert { type: "json" };
 import { useCommerceDisputes } from "../../hooks/useCommerceDisputes";
 import { useCommunityModules } from "../../hooks/useCommunityModules";
-import { disputeActions, type DisputeAction } from "../../lib/commerce/disputes";
+import { canSubmitEvidence } from "../../lib/commerce/disputes";
 import { getEconomyI18n } from "../../lib/i18n-economy";
 import { getDisputesI18n } from "../../lib/i18n-commerce-disputes";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
@@ -24,6 +24,7 @@ export function DisputesPanel({ communityId }: { communityId: number }) {
   const target = modules?.commerceDisputes as `0x${string}` | undefined;
   const { data, refetch } = useCommerceDisputes(communityId);
   const [message, setMessage] = useState<string | null>(null);
+  const [evidence, setEvidence] = useState<Record<string, string>>({});
 
   const run = useCallback(
     async (fn: () => Promise<unknown>) => {
@@ -40,8 +41,6 @@ export function DisputesPanel({ communityId }: { communityId: number }) {
   );
 
   if (!target) return <p>{t.notDeployed}</p>;
-  const me = address?.toLowerCase();
-  const now = Math.floor(Date.now() / 1000);
 
   const labelsFor = (title: string): ModuleCallFormLabels => ({
     title,
@@ -59,11 +58,8 @@ export function DisputesPanel({ communityId }: { communityId: number }) {
   });
   const common = { communityId, targetId: "commerceDisputes" as const, target, accessManager: modules?.accessManager, abi: ABI, onSuccess: () => void refetch() };
 
-  const act = (disputeId: string, action: DisputeAction, outcome?: 1 | 2) => {
-    const id = BigInt(disputeId);
-    if (action === "castVote") return run(() => writeContractAsync({ address: target, abi: ABI, functionName: "castVote", args: [id, outcome ?? 1] }));
-    return run(() => writeContractAsync({ address: target, abi: ABI, functionName: action, args: [id] }));
-  };
+  const submitEvidence = (disputeId: string) =>
+    run(() => writeContractAsync({ address: target, abi: ABI, functionName: "submitEvidence", args: [BigInt(disputeId), evidence[disputeId] ?? ""] }));
 
   return (
     <div className="space-y-6" data-testid="commerce-disputes">
@@ -72,38 +68,27 @@ export function DisputesPanel({ communityId }: { communityId: number }) {
         <section className="card-tight text-sm">
           <h2 className="text-lg font-semibold">{t.summary}</h2>
           <p>
-            {t.open}: {data.summary.open} · {t.resolved}: {data.summary.resolved} · {t.cancelled}: {data.summary.cancelled} · {t.refunded}: {data.summary.refunded} · {t.paid}: {data.summary.paid}
+            {t.open}: {data.summary.open} · {t.resolved}: {data.summary.resolved} · {t.cancelled}: {data.summary.cancelled} · {t.refunded}: {data.summary.refunded} · {t.paid}: {data.summary.paid}{data.summary.awaitingRuling !== undefined ? ` · ${t.awaitingRuling}: ${data.summary.awaitingRuling}` : ""}{data.summary.policy !== undefined ? ` · ${t.policy}: ${data.summary.policy}` : ""}
           </p>
         </section>
       ) : null}
       {data && data.disputes.length === 0 ? <p>{t.none}</p> : null}
       {data?.disputes.map((dsp) => {
-        const jurors = dsp.jurors ? dsp.jurors.split(",") : [];
-        const actions = disputeActions({ status: dsp.status, hasJurors: jurors.length > 0, isJuror: Boolean(me && jurors.includes(me)), juryDeadline: dsp.juryDeadline ? Number(dsp.juryDeadline) : null, now });
+        const canEvidence = canSubmitEvidence({ status: dsp.status, buyer: dsp.buyer, seller: dsp.seller, account: address });
         return (
           <article key={dsp.id} className="card-tight space-y-1 text-sm" data-testid={`dispute-${dsp.disputeId}`}>
             <p>
               #{dsp.disputeId} · {t.types[dsp.disputeType]} #{dsp.relatedId} · {t.status[dsp.status]} · {t.outcome[dsp.outcome]} · {dsp.amount}
             </p>
-            <p>
-              {t.votes}: {dsp.refundVotes} / {dsp.payoutVotes} · {t.jurors}: {jurors.length}
-            </p>
-            {actions.map((a) =>
-              a === "castVote" ? (
-                <span key={a}>
-                  <button type="button" onClick={() => act(dsp.disputeId, a, 1)}>
-                    {t.voteRefund}
-                  </button>
-                  <button type="button" onClick={() => act(dsp.disputeId, a, 2)}>
-                    {t.votePay}
-                  </button>
-                </span>
-              ) : (
-                <button key={a} type="button" onClick={() => act(dsp.disputeId, a)}>
-                  {t[a]}
+            {dsp.status === "awaiting_ruling" ? <p>{t.awaitingNote}</p> : null}
+            {canEvidence ? (
+              <div className="space-y-1">
+                <input aria-label={t.evidenceURI} placeholder={t.evidenceURI} value={evidence[dsp.disputeId] ?? ""} onChange={(e) => setEvidence({ ...evidence, [dsp.disputeId]: e.target.value })} />
+                <button type="button" onClick={() => submitEvidence(dsp.disputeId)}>
+                  {t.submitEvidence}
                 </button>
-              ),
-            )}
+              </div>
+            ) : null}
           </article>
         );
       })}

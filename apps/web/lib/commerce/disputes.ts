@@ -1,5 +1,5 @@
-export type DisputeStatus = "open" | "resolved" | "cancelled";
-export type DisputeOutcome = "none" | "refund_buyer" | "pay_seller";
+export type DisputeStatus = "open" | "awaiting_ruling" | "resolved" | "cancelled";
+export type DisputeOutcome = "none" | "refund_buyer" | "pay_seller" | "policy";
 
 export type DisputeDto = {
   id: string;
@@ -11,15 +11,11 @@ export type DisputeDto = {
   amount: string;
   status: DisputeStatus;
   outcome: DisputeOutcome;
-  jurors: string | null;
-  juryDeadline: string | null;
-  refundVotes: number;
-  payoutVotes: number;
 };
 
 export type DisputesResponse = {
   communityId: number;
-  summary: { open: number; resolved: number; cancelled: number; refunded: number; paid: number };
+  summary: { open: number; resolved: number; cancelled: number; refunded: number; paid: number; awaitingRuling?: number; policy?: number };
   disputes: DisputeDto[];
 };
 
@@ -30,12 +26,12 @@ export function parseOutcome(value: string): 1 | 2 | null {
   return null;
 }
 
-export type DisputeAction = "requestJury" | "drawJury" | "castVote";
-
-/** Permissionless jury steps; finalize/cancel are AccessManager-gated and live in the admin forms. */
-export function disputeActions(input: { status: DisputeStatus; hasJurors: boolean; isJuror: boolean; juryDeadline: number | null; now: number }): DisputeAction[] {
-  if (input.status !== "open") return [];
-  if (!input.hasJurors) return ["requestJury", "drawJury"];
-  if (input.isJuror && (input.juryDeadline === null || input.now <= input.juryDeadline)) return ["castVote"];
-  return [];
+/**
+ * CommerceDisputes.submitEvidence: buyer or seller of the dispute, while it is still OPEN on-chain
+ * (the indexer reports that as "open" or "awaiting_ruling"). Anyone else reverts NotParty.
+ */
+export function canSubmitEvidence(input: { status: DisputeStatus; buyer: string; seller: string; account: string | undefined }): boolean {
+  if (input.status !== "open" && input.status !== "awaiting_ruling") return false;
+  const me = input.account?.toLowerCase();
+  return Boolean(me) && (me === input.buyer.toLowerCase() || me === input.seller.toLowerCase());
 }

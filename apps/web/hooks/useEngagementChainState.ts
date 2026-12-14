@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo } from "react";
-import { useChainId, useReadContract } from "wagmi";
+import { useBlockNumber, useChainId, useReadContract } from "wagmi";
 
-import { parseChainEngagement, type ChainEngagement } from "../lib/engagements/chain-state";
+import { parseChainAppeal, parseChainEngagement, type ChainAppeal, type ChainEngagement } from "../lib/engagements/chain-state";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "./useCommunityModules";
 
 type Params = {
@@ -28,4 +28,72 @@ export function useEngagementChainState({ communityId, engagementId, enabled }: 
 
   const chain: ChainEngagement | null = useMemo(() => parseChainEngagement(query.data), [query.data]);
   return { chain, isLoading: query.isLoading, isError: query.isError };
+}
+
+/** `Engagements.jurySeedBlock(engagementId)` plus the live block number (SHI-299 draw readiness). */
+export function useJurySeedState({ communityId, engagementId, enabled }: Params) {
+  const chainId = useChainId();
+  const { modules } = useCommunityModules({ communityId, chainId, enabled });
+  const address = modules?.engagementsManager;
+  const active = enabled && Boolean(address);
+
+  const seed = useReadContract({
+    address,
+    abi: COMMUNITY_MODULE_ABIS.engagements,
+    functionName: "jurySeedBlock",
+    args: [BigInt(engagementId)],
+    query: { enabled: active }
+  });
+  const block = useBlockNumber({ watch: active, query: { enabled: active } });
+
+  return {
+    seedBlock: typeof seed.data === "bigint" ? seed.data : null,
+    currentBlock: typeof block.data === "bigint" ? block.data : null,
+    isLoading: seed.isLoading || block.isLoading,
+    isError: seed.isError || block.isError,
+    refetch: seed.refetch
+  };
+}
+
+/** `getAppeal(id)` (deadline, jurors) joined with the public `appeals(id)` getter (seedBlock), plus the live block number. */
+export function useAppealChainState({
+  communityId,
+  appealId,
+  enabled
+}: {
+  communityId: number;
+  appealId: number;
+  enabled: boolean;
+}) {
+  const chainId = useChainId();
+  const { modules } = useCommunityModules({ communityId, chainId, enabled });
+  const address = modules?.engagementsManager;
+  const active = enabled && Boolean(address);
+
+  const appeal = useReadContract({
+    address,
+    abi: COMMUNITY_MODULE_ABIS.engagements,
+    functionName: "getAppeal",
+    args: [BigInt(appealId)],
+    query: { enabled: active }
+  });
+  const raw = useReadContract({
+    address,
+    abi: COMMUNITY_MODULE_ABIS.engagements,
+    functionName: "appeals",
+    args: [BigInt(appealId)],
+    query: { enabled: active }
+  });
+  const block = useBlockNumber({ watch: active, query: { enabled: active } });
+
+  const chain: ChainAppeal | null = useMemo(() => parseChainAppeal(appeal.data, raw.data), [appeal.data, raw.data]);
+  return {
+    chain,
+    currentBlock: typeof block.data === "bigint" ? block.data : null,
+    isLoading: appeal.isLoading,
+    isError: appeal.isError,
+    refetch: async () => {
+      await Promise.all([appeal.refetch(), raw.refetch()]);
+    }
+  };
 }

@@ -8,6 +8,7 @@ import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
 import { engagementPath } from "../../lib/engagements/engagement-id";
 import { EngagementQuery, type EngagementQueryResult } from "../../lib/graphql/queries";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
+import { EngagementDrawJury } from "./engagement-draw-jury";
 
 type Props = {
   txHash: string;
@@ -81,6 +82,14 @@ export function EngagementSubmissionTracker({
       ) : (
         <p className="text-amber-600">{shared.waitingIndexer}</p>
       )}
+      {id !== null ? (
+        <EngagementDrawJury
+          communityId={communityId}
+          engagementId={engagementId as number}
+          status={data?.engagement?.status ?? "PENDING"}
+          indexedJurorCount={data?.jurors?.items.length ?? 0}
+        />
+      ) : null}
     </div>
   );
 }

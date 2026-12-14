@@ -66,7 +66,9 @@ export default function CommunityValuableActionsPage() {
       } as const;
       await publicClient.simulateContract({ ...request, account: account.address } as never);
       const hash = await writeContractAsync(request as never);
-      await publicClient.waitForTransactionReceipt({ hash });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      // A mined-but-reverted cancellation resolves the wait: it is a failure, never "cancelled on-chain".
+      if (receipt.status === "reverted") throw new Error(t.pending.cancelFailed);
       setPendingStatus(t.pending.cancelledOnChain(actionId));
       await pending.refetch();
     } catch {

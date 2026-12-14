@@ -272,6 +272,48 @@ describe("DraftDetail escalation", () => {
     expect(screen.queryByText(/Draft finalized for proposal escalation\./i)).not.toBeInTheDocument();
   });
 
+  it("does not confirm or route an escalation whose receipt is reverted", async () => {
+    server.use(
+      http.get("http://localhost:4000/drafts/1:2", () => {
+        return HttpResponse.json({
+          draft: {
+            ...fixtures.draft,
+            id: "1:2",
+            status: "FINALIZED",
+            escalatedProposalId: null,
+            actions: {
+              targets: ["0x0000000000000000000000000000000000000001"],
+              values: ["0"],
+              calldatas: ["0x1234"],
+              actionsHash: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            versions: fixtures.draftVersions,
+            reviews: fixtures.draftReviews
+          }
+        });
+      })
+    );
+
+    vi.spyOn(wagmi, "useWriteContract").mockReturnValue({
+      writeContractAsync: vi.fn().mockResolvedValue("0xdef"),
+      isPending: false,
+      error: null
+    } as any);
+    vi.spyOn(wagmi, "usePublicClient").mockReturnValue({
+      estimateContractGas: vi.fn().mockResolvedValue(300_000n),
+      waitForTransactionReceipt: vi.fn().mockResolvedValue({ status: "reverted", logs: [] })
+    } as any);
+
+    renderWithProviders(<DraftDetail draftId="1:2" expectedCommunityId={1} useCommunityScopedRequestLinks />);
+
+    await userEvent.type(await screen.findByPlaceholderText(/Use existing CID/i), "bafydescription");
+    await userEvent.click(await screen.findByRole("button", { name: /^Escalate$/i }));
+
+    expect(await screen.findByText(/reverted on-chain/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Escalation confirmed/i)).not.toBeInTheDocument();
+    expect(pushSpy).not.toHaveBeenCalled();
+  });
+
   it("shows review-period requirement and blocks finalize while period is still open", async () => {
     server.use(
       http.get("http://localhost:4000/drafts/1:2", () => {
@@ -360,6 +402,7 @@ describe("DraftDetail escalation", () => {
 
     vi.spyOn(wagmi, "usePublicClient").mockReturnValue({
       waitForTransactionReceipt: vi.fn().mockResolvedValue({
+        status: "success",
         logs: [{ proposalId: 999n }]
       })
     } as any);
@@ -402,6 +445,7 @@ describe("DraftDetail escalation", () => {
 
     vi.spyOn(wagmi, "usePublicClient").mockReturnValue({
       waitForTransactionReceipt: vi.fn().mockResolvedValue({
+        status: "success",
         logs: []
       })
     } as any);

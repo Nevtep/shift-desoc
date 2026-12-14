@@ -1,17 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useMemo, useState } from "react";
+import { useId, useState } from "react";
 import { encodeFunctionData, type Abi } from "viem";
-import { useAccount, usePublicClient, useWriteContract } from "wagmi";
 
-import { useModuleCallAuthority } from "../../hooks/useModuleCallAuthority";
-import {
-  buildModuleCallProposalHref,
-  parseFormValues,
-  persistModuleCallDraft,
-  type FormFieldSpec,
-} from "../../lib/admin/module-call";
+import { useWriteSurface } from "../../hooks/useWriteSurface";
+import { buildModuleCallProposalHref, parseFormValues, type FormFieldSpec } from "../../lib/admin/module-call";
+import type { WriteSurface } from "../../lib/admin/write-surface";
+import { describeWriteSurfaceReason } from "../../lib/i18n-write-surface";
 import type { ActionTargetId } from "../../lib/actions/registry";
 
 export type ModuleCallFormLabels = {
@@ -45,20 +41,30 @@ type Props = {
   summary: (values: Record<string, unknown>) => string;
   /** Function is not `restricted` on-chain (e.g. holder claims): no AccessManager check, always direct. */
   unrestricted?: boolean;
+  /** CommunityRegistry/ParamController writer: a registered registry timelock moves the write to a proposal. */
+  timelockGated?: boolean;
   labels: ModuleCallFormLabels;
   onSuccess?: (hash: string) => void;
 };
 
 /**
- * One privileged module call. Executes directly only when AccessManager.canCall is an immediate grant;
- * otherwise it stores the exact call for the governance proposal builder. No app-side authority.
+ * One privileged module call on top of `useWriteSurface`: direct (simulated first) when the wallet can call,
+ * a governance proposal draft when only the timelock can, disabled with a reason otherwise.
  */
 export function ModuleCallForm(props: Props) {
   const { communityId, targetId, target, accessManager, abi, functionName, fields, labels } = props;
   const uid = useId();
-  const account = useAccount();
-  const publicClient = usePublicClient();
-  const { writeContractAsync } = useWriteContract();
+  const writer = useWriteSurface({
+    communityId,
+    targetId,
+    target,
+    accessManager,
+    abi,
+    functionName,
+    unrestricted: props.unrestricted,
+    timelockGated: props.timelockGated,
+  });
+  const { surface } = writer;
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(fields.map((f) => [f.name, f.defaultValue ?? ""]))
   );
@@ -66,29 +72,11 @@ export function ModuleCallForm(props: Props) {
   const [draftReady, setDraftReady] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const checked = useModuleCallAuthority({
-    walletAddress: account.address,
-    target,
-    accessManager,
-    abi,
-    functionName,
-    publicClient: publicClient as never,
-    enabled: account.status === "connected" && Boolean(target) && !props.unrestricted,
-  });
-  const authority = props.unrestricted
-    ? { status: "verified" as const, hasDirectWrite: true, isChecking: false }
-    : checked;
-
-  const disabledReason = useMemo(() => {
-    if (!target) return labels.moduleMissing;
-    if (account.status !== "connected") return labels.walletDisconnected;
-    return null;
-  }, [account.status, labels, target]);
-
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
     setMessage(null);
     setDraftReady(false);
+    if (surface.kind === "disabled") return;
     let args: unknown[];
     let summary: string;
     try {
@@ -100,44 +88,38 @@ export function ModuleCallForm(props: Props) {
       return;
     }
 
-    if (authority.hasDirectWrite && target) {
+    if (surface.kind === "direct") {
       setBusy(true);
       try {
-        const hash = await writeContractAsync({ address: target as `0x${string}`, abi, functionName, args } as never);
-        setMessage({ kind: "ok", text: `${labels.success} ${hash}` });
-        props.onSuccess?.(String(hash));
+        const { txHash } = await writer.execute(args, { waitForReceipt: false });
+        setMessage({ kind: "ok", text: `${labels.success} ${txHash}` });
+        props.onSuccess?.(String(txHash));
       } catch (error) {
-        const short = (error as { shortMessage?: string })?.shortMessage;
-        setMessage({ kind: "error", text: short ?? (error instanceof Error ? error.message : String(error)) });
+        setMessage({ kind: "error", text: error instanceof Error ? error.message : String(error) });
       } finally {
         setBusy(false);
       }
       return;
     }
 
-    if (!targetId) {
+    if (!writer.hasProposalTarget) {
       const data = encodeFunctionData({ abi, functionName, args } as never);
-      setMessage({ kind: "ok", text: `${labels.manualProposal ?? ""} target=${target} data=${data}`.trim() });
+      setMessage({ kind: "ok", text: `${labels.manualProposal ?? ""} target=${writer.target} data=${data}`.trim() });
       return;
     }
 
-    const saved = persistModuleCallDraft(communityId, { targetId, functionName, args, summary });
+    const saved = writer.prepareProposal(args, summary);
     setDraftReady(saved);
     setMessage({ kind: saved ? "ok" : "error", text: saved ? labels.draftSaved : labels.draftFailed });
   }
 
-  const authorityText =
-    authority.isChecking || authority.status === "unknown"
-      ? labels.authorityChecking
-      : authority.hasDirectWrite
-        ? labels.authorityVerified
-        : labels.authorityGovernance;
+  const statusText = describeSurface(surface, props);
 
   return (
     <form onSubmit={onSubmit} className="card-tight space-y-3" aria-label={labels.title}>
       <h3 className="text-base font-semibold">{labels.title}</h3>
-      <p className="text-xs text-muted-foreground" data-testid={`authority-${functionName}`}>
-        {disabledReason ?? authorityText}
+      <p id={`${uid}-authority`} className="text-xs text-muted-foreground" data-testid={`authority-${functionName}`}>
+        {statusText}
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         {fields.map((field) => (
@@ -167,8 +149,8 @@ export function ModuleCallForm(props: Props) {
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn-primary" disabled={Boolean(disabledReason) || busy}>
-          {authority.hasDirectWrite ? labels.submitDirect : labels.submitGovernance}
+        <button type="submit" className="btn-primary" disabled={surface.kind === "disabled" || busy} aria-describedby={`${uid}-authority`}>
+          {surface.kind === "proposal" ? labels.submitGovernance : labels.submitDirect}
         </button>
         {draftReady ? (
           <Link className="text-sm underline" href={buildModuleCallProposalHref(communityId)}>
@@ -183,4 +165,15 @@ export function ModuleCallForm(props: Props) {
       ) : null}
     </form>
   );
+}
+
+/** Caller-localized labels win for the reasons they already cover; the rest come from the shared dictionary. */
+function describeSurface(surface: WriteSurface, props: Pick<Props, "functionName" | "labels">): string {
+  const { labels, functionName } = props;
+  if (surface.kind === "direct") return labels.authorityVerified;
+  if (surface.kind === "proposal") return labels.authorityGovernance;
+  if (surface.reason === "wallet_disconnected") return labels.walletDisconnected;
+  if (surface.reason === "module_unresolved") return labels.moduleMissing;
+  if (surface.reason === "checking") return labels.authorityChecking;
+  return describeWriteSurfaceReason(surface.reason, { roleId: surface.roleId, functionName });
 }

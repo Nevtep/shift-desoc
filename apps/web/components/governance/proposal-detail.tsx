@@ -23,6 +23,7 @@ import {
 import { parseProposalEnvelope } from "../../lib/governance/proposal-execution";
 import { proposalStatusBadgeLabel } from "../../lib/governance/proposal-status";
 import { ProposalExecutionPanel } from "./proposal-execution-panel";
+import { ProposalTreasuryActions } from "../treasury/proposal-treasury-actions";
 import {
   bpsToPercentLabel,
   isExactTotalBps,
@@ -200,6 +201,14 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
         <ReadinessPanel proposal={proposal} />
         <ExecutionSection proposal={proposal} onDone={() => void refetch()} />
       </section>
+
+      <ProposalTreasuryActions
+        communityId={Number(proposal.communityId)}
+        actions={(proposal.targets ?? []).map((target, i) => ({
+          target: target as `0x${string}`,
+          data: (proposal.calldatas?.[i] ?? "0x") as `0x${string}`
+        }))}
+      />
 
       <section className="space-y-3">
         {actionPayload.length ? (

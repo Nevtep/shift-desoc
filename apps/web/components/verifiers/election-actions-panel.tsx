@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useAccount } from "wagmi";
 
-import { useModuleAdminAuthority, useModuleExecutor, useModuleGovernanceProposal } from "../../hooks/useModuleAdmin";
+import { useModuleAdmin, useModuleExecutor } from "../../hooks/useModuleAdmin";
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import {
   ELECTION_ACTION_CONFIG,
@@ -196,10 +196,8 @@ export function ElectionActionsPanel({ elections, wallet, authority, chainId, ex
 
 export function ElectionActionsContainer({ communityId, elections }: { communityId: number; elections: ElectionDto[] }) {
   const { address } = useAccount();
-  const authority = useModuleAdminAuthority(communityId, ELECTION_ADMIN_CONFIG);
-  const admin = useModuleExecutor(communityId, ELECTION_ADMIN_CONFIG);
+  const admin = useModuleAdmin(communityId, ELECTION_ADMIN_CONFIG);
   const actions = useModuleExecutor(communityId, ELECTION_ACTION_CONFIG);
-  const proposal = useModuleGovernanceProposal(communityId, ELECTION_ADMIN_CONFIG.targetId);
   const execute = (call: ElectionCall) => (call.functionName === "createElection" ? admin.execute(call as never) : actions.execute(call as never));
-  return <ElectionActionsPanel elections={elections} wallet={address} authority={authority} chainId={admin.chainId} execute={execute} proposal={proposal} />;
+  return <ElectionActionsPanel elections={elections} wallet={address} authority={admin.authority} chainId={admin.chainId} execute={execute} proposal={admin.proposal} />;
 }

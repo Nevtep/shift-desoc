@@ -30,6 +30,10 @@ export type CommunityModuleAddressMap = {
   investmentCohortManager?: Address;
   positionManager?: Address;
   credentialManager?: Address;
+  communityToken?: Address;
+  accessManager?: Address;
+  treasuryVault?: Address;
+  treasuryPolicyGuard?: Address;
 };
 
 const MODULE_KEY_BY_TARGET: Partial<Record<AllowlistTargetId, keyof CommunityModuleAddressMap>> = {
@@ -50,7 +54,11 @@ const MODULE_KEY_BY_TARGET: Partial<Record<AllowlistTargetId, keyof CommunityMod
   cohortRegistry: "cohortRegistry",
   investmentCohortManager: "investmentCohortManager",
   positionManager: "positionManager",
-  credentialManager: "credentialManager"
+  credentialManager: "credentialManager",
+  communityToken: "communityToken",
+  accessManager: "accessManager",
+  treasuryVault: "treasuryVault",
+  treasuryPolicyGuard: "treasuryPolicyGuard"
 };
 
 export function resolveTargetAddress(

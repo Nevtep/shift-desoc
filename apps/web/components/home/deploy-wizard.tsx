@@ -123,6 +123,18 @@ export function DeployWizard({ options }: Props) {
     if (isCompleted) void refetchMyCommunities();
   }, [isCompleted, refetchMyCommunities]);
 
+  // SHI-247 S8 / SHI-303: Safe facts for the PROVISION_TREASURY_SAFE panel; an accepted EOA treasury is labeled staging-only.
+  const safeTreasury = useMemo(() => {
+    const cfg = session?.deploymentConfig ?? config;
+    const eoa = cfg.allowEoaTreasury && cfg.treasuryVault.trim() ? cfg.treasuryVault.trim() : null;
+    return {
+      chainId: session?.chainId ?? chainId,
+      safe: session?.deploymentAddresses?.treasurySafe,
+      guard: session?.deploymentAddresses?.treasuryGuard,
+      eoaTreasury: eoa
+    };
+  }, [chainId, config, session]);
+
   const configValidation = useMemo(() => validateDeploymentConfig(config), [config]);
   const canStart = useMemo(
     () => status === "connected" && configValidation.isValid && !isRunning,
@@ -384,6 +396,7 @@ export function DeployWizard({ options }: Props) {
                   hasInitialization={hasInitialization(session?.deploymentConfig)} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)}
                   steps={session?.steps ?? []}
                   authorityMode={session?.deploymentConfig?.authorityMode}
+                  safeTreasury={safeTreasury}
                   txUrl={(hash) => txExplorerUrl(chainId, hash)}
                 />
                 <button
@@ -488,7 +501,7 @@ export function DeployWizard({ options }: Props) {
                   setWizardExpanded(false);
                 }}
               />
-              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)} />
+              <DeployStepList safeTreasury={safeTreasury} steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)} />
             </>
           )}
           {!isDeploying && !isCompleted && verificationResults.length > 0 ? (

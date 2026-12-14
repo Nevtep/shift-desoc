@@ -1,20 +1,52 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const PC = "0x4444444444444444444444444444444444444444";
-const state = { authority: "verified" as "verified" | "unavailable" | "unknown" | "governance_required", connected: true };
+const AM = "0x5555555555555555555555555555555555555555";
+const TIMELOCK = "0x00000000000000000000000000000000000000d4";
+const GOVERNOR = "0x00000000000000000000000000000000000000e5";
+const ME = "0x00000000000000000000000000000000000000a1";
+const ZERO = "0x0000000000000000000000000000000000000000";
+
+const state = {
+  /** wallet canCall result per setter name; default applies to the rest. */
+  wallet: {} as Record<string, [boolean, number]>,
+  walletDefault: [true, 0] as [boolean, number],
+  timelockCanCall: [true, 0] as [boolean, number],
+  registryTimelock: ZERO as string,
+  governor: false,
+  connected: true,
+  readFails: false,
+};
+const selectorOf = (name: string) => resolveFunctionSelector(PARAM_CONTROLLER_ABI, name);
+const client = {
+  simulateContract: vi.fn(),
+  waitForTransactionReceipt: vi.fn(),
+  readContract: async ({ functionName, args }: { functionName: string; args: readonly unknown[] }) => {
+    if (state.readFails) throw new Error("rpc");
+    if (functionName === "getTimelock") return state.registryTimelock;
+    if (functionName === "getTargetFunctionRole") return 0n;
+    if (args[0] === ME) {
+      const name = Object.keys(state.wallet).find((n) => selectorOf(n) === args[2]);
+      return name ? state.wallet[name] : state.walletDefault;
+    }
+    return state.timelockCanCall;
+  },
+};
 
 vi.mock("wagmi", () => ({
   useChainId: () => 84532,
-  useAccount: () => ({ status: state.connected ? "connected" : "disconnected", address: "0x00000000000000000000000000000000000000a1" }),
-  usePublicClient: () => null,
+  useAccount: () => ({ status: state.connected ? "connected" : "disconnected", address: state.connected ? ME : undefined }),
+  usePublicClient: () => client,
   useWriteContract: () => ({ writeContractAsync: vi.fn() }),
 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({
-  useCommunityModules: () => ({ isLoading: false, modules: { paramController: PC, accessManager: PC } }),
-}));
-vi.mock("../../../hooks/useModuleCallAuthority", () => ({
-  useModuleCallAuthority: () => ({ status: state.authority, hasDirectWrite: state.authority === "verified", isChecking: false }),
+  useCommunityModules: () => ({
+    isLoading: false,
+    modules: state.governor
+      ? { paramController: PC, accessManager: AM, governor: GOVERNOR, timelock: TIMELOCK }
+      : { paramController: PC, accessManager: AM },
+  }),
 }));
 vi.mock("../../../hooks/useParamGroups", async (orig) => {
   const actual = await orig<typeof import("../../../hooks/useParamGroups")>();
@@ -34,12 +66,21 @@ vi.mock("../../../hooks/useParamGroups", async (orig) => {
 });
 
 import { ParamsPanel } from "../../../components/params/params-panel";
+import { PARAM_CONTROLLER_ABI } from "../../../hooks/useParamGroups";
+import { resolveFunctionSelector } from "../../../lib/admin/module-call";
 
 describe("ParamsPanel", () => {
   beforeEach(() => {
-    state.authority = "verified";
+    state.wallet = {};
+    state.walletDefault = [true, 0];
+    state.timelockCanCall = [true, 0];
+    state.registryTimelock = ZERO;
+    state.governor = false;
     state.connected = true;
+    state.readFails = false;
   });
+
+  const banner = () => screen.getByTestId("authority-mode");
 
   it("renders every group with current values", () => {
     render(<ParamsPanel communityId={1} />);
@@ -49,20 +90,34 @@ describe("ParamsPanel", () => {
     expect(screen.getAllByDisplayValue("1000").length).toBeGreaterThan(0);
   });
 
-  it("shows admin mode when the wallet can write directly", () => {
+  it("F-05: shows direct edit when every group setter is directly callable", async () => {
     render(<ParamsPanel communityId={1} />);
-    expect(screen.getByTestId("authority-mode").textContent).toMatch(/Administrada|Admin-managed/);
+    await waitFor(() => expect(banner().textContent).toMatch(/Edición directa permitida|Direct edit allowed/));
   });
 
-  it("shows governance mode truthfully when no direct permission", () => {
-    state.authority = "governance_required";
+  it("R-02: a registered registry timelock turns the banner into a governance proposal", async () => {
+    state.governor = true;
+    state.registryTimelock = TIMELOCK;
     render(<ParamsPanel communityId={1} />);
-    expect(screen.getByTestId("authority-mode").textContent).toMatch(/Gobernanza|Governance-managed/);
+    await waitFor(() => expect(banner().textContent).toMatch(/propuesta de gobernanza|governance proposal/));
   });
 
-  it("fails closed to authority_not_resolved when unreadable", () => {
-    state.authority = "unavailable";
+  it("F-05: derives the banner from each setter, naming the group that is disabled", async () => {
+    state.wallet = { setCohortParams: [false, 0] };
     render(<ParamsPanel communityId={1} />);
-    expect(screen.getByTestId("authority-mode").textContent).toMatch(/authority_not_resolved/);
+    await waitFor(() => expect(banner().textContent).toMatch(/Cohorts?: .*(requiere el rol|needs role)/));
+    expect(banner().textContent).toMatch(/Edición directa permitida|Direct edit allowed/);
+  });
+
+  it("fails closed when authority cannot be read", async () => {
+    state.readFails = true;
+    render(<ParamsPanel communityId={1} />);
+    await waitFor(() => expect(banner().textContent).toMatch(/No se pudo verificar la autoridad|Authority could not be verified/));
+  });
+
+  it("asks to connect a wallet when disconnected", () => {
+    state.connected = false;
+    render(<ParamsPanel communityId={1} />);
+    expect(banner().textContent).toMatch(/Conectá una wallet|Connect a wallet/);
   });
 });

@@ -23,6 +23,13 @@ describe("CredentialApplicationsQueue", () => {
     expect(screen.queryByTestId("credential-application-3")).not.toBeInTheDocument();
   });
 
+  it("never lists rejected or withdrawn applications as pending", () => {
+    setup({ applications: [...apps, { appId: "7", applicant: "0x" + "c".repeat(40), courseId: COURSE, status: "rejected" as const }, { appId: "8", applicant: "0x" + "d".repeat(40), courseId: COURSE, status: "withdrawn" as const }] });
+    expect(screen.queryByTestId("credential-application-7")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("credential-application-8")).not.toBeInTheDocument();
+    expect(screen.getByTestId("credential-application-4")).toBeInTheDocument();
+  });
+
   it("says plainly when the queue is empty", () => {
     setup({ applications: [apps[1]!] });
     expect(screen.getByText("No pending credential applications.")).toBeInTheDocument();

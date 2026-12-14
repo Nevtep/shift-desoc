@@ -1,0 +1,93 @@
+/**
+ * Pure decision behind every Manager write (SHI-301): direct call, governance proposal, or disabled with a
+ * reason. It is derived from on-chain reads only; there is no mode switch and no app-side authority.
+ */
+
+/** Result of an AccessManager `canCall` read, fail-closed (only an immediate grant is `verified`). */
+export type CanCallStatus = "unknown" | "verified" | "delayed" | "unauthorized" | "unavailable";
+
+/** `timelock-required`: CommunityRegistry has a timelock for the community (R-02), so only it may write. */
+export type RegistryTimelockGate = "none" | "timelock-required" | "unknown" | "unavailable";
+
+export type WriteSurfaceInput = {
+  walletConnected: boolean;
+  moduleResolved: boolean;
+  /** AccessManager `canCall(wallet, target, selector)`. */
+  walletCanCall: CanCallStatus;
+  /** AccessManager `canCall(timelock, target, selector)`: can an executed proposal reach the target? */
+  executorCanCall: CanCallStatus;
+  governorPresent: boolean;
+  registryTimelockGate: RegistryTimelockGate;
+  /** AccessManager role guarding the selector (`getTargetFunctionRole`), when readable. */
+  roleId?: number;
+};
+
+export type WriteSurfaceReason =
+  | "wallet_disconnected"
+  | "module_unresolved"
+  | "timelock_without_governor"
+  | "delayed_grant"
+  | "needs_role"
+  | "needs_function_role"
+  | "checking"
+  | "unverifiable";
+
+export type WriteSurface =
+  | { kind: "direct" }
+  | { kind: "proposal" }
+  | { kind: "disabled"; reason: WriteSurfaceReason; roleId?: number };
+
+const disabled = (reason: WriteSurfaceReason, roleId?: number): WriteSurface =>
+  roleId === undefined ? { kind: "disabled", reason } : { kind: "disabled", reason, roleId };
+
+/** Anything not yet answered is "checking"; anything unreadable fails closed as "unverifiable". */
+function pendingReason(status: CanCallStatus | RegistryTimelockGate): WriteSurfaceReason | null {
+  if (status === "unknown") return "checking";
+  if (status === "unavailable") return "unverifiable";
+  return null;
+}
+
+export function decideWriteSurface(input: WriteSurfaceInput): WriteSurface {
+  if (!input.walletConnected) return disabled("wallet_disconnected");
+  if (!input.moduleResolved) return disabled("module_unresolved");
+
+  const gatePending = pendingReason(input.registryTimelockGate);
+  if (gatePending) return disabled(gatePending);
+  if (input.registryTimelockGate === "timelock-required") {
+    return input.governorPresent ? { kind: "proposal" } : disabled("timelock_without_governor");
+  }
+
+  const walletPending = pendingReason(input.walletCanCall);
+  if (walletPending) return disabled(walletPending);
+  if (input.walletCanCall === "verified") return { kind: "direct" };
+  if (input.walletCanCall === "delayed") return disabled("delayed_grant");
+
+  if (input.governorPresent) {
+    const executorPending = pendingReason(input.executorCanCall);
+    if (executorPending) return disabled(executorPending);
+    if (input.executorCanCall === "verified") return { kind: "proposal" };
+  }
+
+  return input.roleId === undefined ? disabled("needs_function_role") : disabled("needs_role", input.roleId);
+}
+
+/**
+ * Fail-closed mapping from an AccessManager `canCall` result to a status. Only an immediate grant is
+ * `verified`; a grant with a non-zero delay is `delayed`; unreadable results are `unavailable`.
+ */
+export function mapCanCallToDirectAuthority(result: unknown): CanCallStatus {
+  if (!Array.isArray(result) || result.length < 2) return "unavailable";
+  const [immediate, delay] = result as [unknown, unknown];
+  const isZeroDelay = delay === 0 || delay === 0n;
+  if (immediate === true && isZeroDelay) return "verified";
+  if (immediate !== true && immediate !== false) return "unavailable";
+  if (!isZeroDelay && (typeof delay === "number" || typeof delay === "bigint")) return "delayed";
+  return "unauthorized";
+}
+
+/** The human-readable reason a failed write carries: viem `shortMessage` first. */
+export function writeFailureReason(error: unknown): string {
+  const short = (error as { shortMessage?: unknown } | null)?.shortMessage;
+  if (typeof short === "string" && short.trim()) return short;
+  return error instanceof Error ? error.message : String(error);
+}

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAccount, useChainId, usePublicClient, useReadContract, useWriteContract } from "wagmi";
 
+import { getWriteSurfaceI18n } from "../lib/i18n-write-surface";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "./useCommunityModules";
 
 export type UseRequestCreateOptions = {
@@ -171,8 +172,12 @@ export function useRequestCreate({
       });
 
       if (publicClient) {
-        await publicClient.waitForTransactionReceipt({ hash: createTxHash });
+        // A mined-but-reverted transaction resolves the wait: it is a failure, never "submitted".
+        const createReceipt = await publicClient.waitForTransactionReceipt({ hash: createTxHash });
+        if (createReceipt.status === "reverted") throw new Error(getWriteSurfaceI18n().reverted);
       }
+
+      let linked = false;
 
       if (requestType === "execution" && selectedValuableActionId && anticipatedRequestId && publicClient) {
         try {
@@ -183,7 +188,9 @@ export function useRequestCreate({
             functionName: "linkValuableAction",
             args: [anticipatedRequestId, vaId]
           });
-          await publicClient.waitForTransactionReceipt({ hash: linkTxHash });
+          const linkReceipt = await publicClient.waitForTransactionReceipt({ hash: linkTxHash });
+          if (linkReceipt.status === "reverted") throw new Error(getWriteSurfaceI18n().reverted);
+          linked = true;
         } catch (linkErr) {
           console.error(linkErr);
           alert(linkErr instanceof Error ? linkErr.message : "Failed to link Valuable Action");
@@ -192,7 +199,9 @@ export function useRequestCreate({
 
       setSuccessMessage(
         requestType === "execution"
-          ? "Request submitted and Valuable Action linked. It will appear after the indexer updates."
+          ? linked
+            ? "Request submitted and Valuable Action linked. It will appear after the indexer updates."
+            : "Request submitted on-chain, but the Valuable Action was not linked."
           : "Request submitted on-chain. It will appear after the indexer updates."
       );
       resetTransientFields();
