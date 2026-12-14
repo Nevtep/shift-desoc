@@ -1,89 +1,88 @@
-# SHI-294 TreasuryAdapter cleanup: remove TxBuilt, advisory capBps, Safe withdrawal path (I09)
+# SHI-294 TreasuryAdapter cleanup: remove TxBuilt, advisory capBps, Safe spend path (I09)
 
-Objective: remove the never-emitted `TxBuilt` event with its indexer handler and table, document `capBps` as advisory validation, and point the withdrawal of invested surplus at one destination (the community treasury, a Safe once the Safe path exists) through the TreasuryAdapter, without duplicating SHI-244..248.
-Branch: `imp/SHI-294/treasury-adapter-cleanup` from `ia/develop`, cut after SHI-289 (I06) and after the Safe path (SHI-244..248) is merged or at least its adapter ABI is frozen. Delivery strategy: ask-on-risk; one ~400-line slice. Test runner: `forge test` (`pnpm forge:test`); indexer `pnpm --filter @shift/indexer run test:unit`.
-Status: SPEC ONLY. Order: **I05 -> I06 -> I07**; I09 (this) after I06 and after the Safe path, then I32 (wizard, SHI-Manager) removes the arbitrary-EOA option.
+Objective: remove the never-emitted `TxBuilt` event with its indexer handler and table, document `capBps` as advisory validation, and give the adapter the Safe spend builders the new money model needs (redeem community tokens, withdraw the router's treasury share), without duplicating SHI-244..248.
+Branch: `imp/SHI-294/treasury-adapter-cleanup` from `ia/develop`, cut after the Safe path (SHI-244..248) is merged or its adapter ABI is frozen. Delivery strategy: ask-on-risk; one ~400-line slice. Test runner: `forge test` (`pnpm forge:test`); indexer `pnpm --filter @shift/indexer run test:unit`.
+Status: SPEC ONLY, revised 2026-12-14 after the owner dropped the "treasury surplus in CommunityToken" model (L5): ALL surplus-withdrawal work is removed. Order: **I05 -> I06 -> I07**; I09 (this) after the Safe path, then I32 (wizard) removes the arbitrary-EOA option; I30 is independent.
 
 ## Objective
 
-Cover ECO-15 (`TxBuilt` declared and indexed but never emitted). The ECO-14 documentation part ("1 spend/week, 10%" claim) belongs to I19; the contract-side consequence is that `capBps` stays advisory. Make the surplus withdrawal rule of S3 enforceable and visible on-chain.
+Cover ECO-15 (`TxBuilt` declared and indexed but never emitted). The ECO-14 documentation part ("1 spend/week, 10%") belongs to I19; the contract-side consequence is that `capBps` stays advisory and spend limits live in the Safe guard.
 
 ## Problem (verified by reading `origin/ia/develop` e5c01ca)
 
-- `event TxBuilt(...)` is declared at TreasuryAdapter.sol:21 and has no `emit` anywhere; every builder is `external view` (:123-176), so it cannot emit. The indexer still subscribes: `ponder.on("TreasuryAdapter:TxBuilt")` (apps/indexer/src/economy/treasury-handlers.ts:28-45) writes `treasury_tx_builds` (apps/indexer/ponder.schema.ts:266-277). The event also sits in `apps/web/abis/TreasuryAdapter.json`, `apps/web/lib/deploy/bundled-contracts/TreasuryAdapter.json` and `apps/indexer/abis/TreasuryAdapter.json`. VERIFIED (grep). No other consumer of `treasury_tx_builds` was found; the Manager side was not grepped beyond ABIs (INFERRED).
-- `capBps` is a per-token percentage of the treasury vault balance per transaction (`maxSpendPerTx`, TreasuryAdapter.sol:97-103; `validateSpend`, :105-117). It only validates payloads that someone builds; nothing forces a Safe to use the builders. The docs do not say "advisory". VERIFIED. The window limit and the enforcing guard are SHI-244 (Safe consolidated spec decision 3: "per-tx cap = TreasuryAdapter `capBps`").
-- `CommunityToken.withdrawFromTreasury(recipient, amount, reason)` (CommunityToken.sol:266-282) is `restricted` but takes ANY `recipient`; only the surplus above `totalSupply` can leave. The token also has a `treasury` address (CommunityToken.sol:75, `setTreasury` :358). So surplus can be sent to an arbitrary wallet today. VERIFIED. The register wants the destination to be the community Safe: "destination = community Safe / TreasuryAdapter path (SHI-244..248)" and "there is no launch without the Safe, so an arbitrary EOA must not remain a valid destination once the Safe path exists".
-- `TreasuryAdapter._getTreasuryVault()` reads `communityRegistry.getCommunityModules(communityId).treasuryVault` (:181-183) and `CommunityRegistry.treasuryVault` is described as the "Community treasury Safe" (CommunityRegistry.sol:44). VERIFIED.
+- `event TxBuilt(...)` is declared at TreasuryAdapter.sol:21 and has no `emit`; every builder is `external view` (:123-176) so it cannot emit. The indexer still subscribes (apps/indexer/src/economy/treasury-handlers.ts:28-45) and writes `treasury_tx_builds` (apps/indexer/ponder.schema.ts:266-277). The event is also in `apps/web/abis/TreasuryAdapter.json`, `apps/web/lib/deploy/bundled-contracts/TreasuryAdapter.json` and `apps/indexer/abis/TreasuryAdapter.json`. VERIFIED (grep). No other consumer of the table was found; the Manager side was not grepped beyond ABIs (INFERRED).
+- `capBps` is a per-token percentage of the treasury vault balance per transaction (TreasuryAdapter.sol:97-103) used by `validateSpend` (:105-117). It validates payloads someone builds; nothing forces a Safe to use the builders. VERIFIED. `validateSpend` returns `CAP_NOT_SET` when `capBps == 0` (:110-111), so with no cap configured every builder reverts. VERIFIED. That conflicts with the owner decision that spend limits are OPTIONAL and OFF by default (S4 below).
+- The RevenueRouter treasury share is paid to `_communityTreasury` as community tokens and is withdrawn by `withdrawTreasury` only when `msg.sender == treasury` (RevenueRouter.sol:300-313); the Safe is a contract and can be that caller. The Safe turns community tokens into USDC with `CommunityToken.redeem(uint256)` (CommunityToken.sol:185, 1:1 minus the ParamController fee). Neither call has a builder in the adapter today. VERIFIED by reading.
+- `TreasuryAdapter._getTreasuryVault()` reads `communityRegistry.getCommunityModules(communityId).treasuryVault` (:181-183), "Community treasury Safe" (CommunityRegistry.sol:44). VERIFIED.
 
 ## Scope
 
-- Remove `TxBuilt` (contract, ABIs, indexer handler and table, docs mentions).
-- Document `capBps` and the validation functions as advisory in NatSpec.
-- Add a read-only/builder pair for the surplus withdrawal and make the token path destination-bound (cross-file, see seams).
+- Remove `TxBuilt` (contract, three ABIs, indexer handler and table, docs mentions).
+- NatSpec: `capBps` and the validators are advisory; enforcement is the Safe guard (SHI-244).
+- Make "no cap configured" mean "no per-tx cap" so limits are off by default (S4), pinned by tests.
+- Two builders for the spend path: redeem community tokens, withdraw the router treasury share.
 
 ## Non-goals
 
-- The Safe, its guard, window limits, pause/veto, handoff, provisioning and the Manager spend UI: SHI-244..248 (referenced only).
-- Removing the arbitrary-EOA treasury choice in the wizard: I32.
-- Docs wording ("1 spend/week, 10%", STUB): I19.
-- Staged release of capital (SHI-293) and investor entry (SHI-289).
+- Anything about CommunityToken surplus, `depositToTreasury`, `withdrawFromTreasury`, emergency withdrawal, or restricting their destination: DROPPED by the owner (A1 removes them). No CommunityToken edit here.
+- The Safe, its guard, window limits, pause/veto, handoff, provisioning, Manager spend UI: SHI-244..248. Spend limits are optional per community and OFF by default there.
+- Docs wording (I19), wizard Safe-only treasury (I32).
+- Staged release (SHI-293) and investor entry (SHI-289): the Safe simply receives USDC.
 
 ## Specs
 
-Owner decisions carried, quoted verbatim:
+Owner decisions, quoted verbatim:
 
-- S3: "the community spends it with `withdrawFromTreasury` (only the surplus above `totalSupply` can leave), destination = community Safe / TreasuryAdapter path (SHI-244..248)."
-- S15: "Remove the \"1 spend/week, 10%\" claim."
-- S17: "there is no launch without the Safe; the treasury must always be a Safe ... Order: build the Safe path first (SHI-244..248), then remove the arbitrary-EOA treasury option (I32). Interim: staging only, a deployer EOA treasury is accepted and labeled \"staging, not launchable\"."
-- S7: "Converting treasury USDC into real-world spending is external to the contracts ... no code."
-- Brief: "the '1 spend/week, 10%' TreasuryAdapter guardrail is NOT promised (spend limits belong to the Safe design)".
+- Correction of 2026-12-14 (relayed): "(SHI-294 / I09) remove any 'surplus withdrawal' work; TreasuryAdapter cleanup now covers TxBuilt removal and the Safe spend path only; spend limits live in the Safe guard (SHI-244) and are OPTIONAL per community, OFF by default. RevenueRouter treasury share goes to the Safe as community tokens; the Safe redeems them via CommunityToken.redeem (registered allowed call; the community token is an allowed token of the guard)."
+- Register S15: "Remove the \"1 spend/week, 10%\" claim." S17: "there is no launch without the Safe; the treasury must always be a Safe ... Order: build the Safe path first (SHI-244..248), then remove the arbitrary-EOA treasury option (I32)." S7: "Converting treasury USDC into real-world spending is external to the contracts ... no code."
 
 Requirements:
 
-- **S1 (TxBuilt gone)**: `TxBuilt` is absent from `TreasuryAdapter.sol`, from all three ABI JSON files, from `ponder.config`/handlers and `ponder.schema.ts` (`treasuryTxBuilds` table removed). Test: Foundry test reads the compiled ABI JSON and asserts no `TxBuilt` event; indexer unit test/`check:events` shows no handler for it; `check:compat` passes after regenerated ABIs.
-- **S2 (capBps advisory, documented)**: NatSpec on `capBps`, `setCapBps`, `maxSpendPerTx`, `validateSpend` and the builders states: advisory validation of payloads built through this adapter; enforcement of spending is the Safe guard (SHI-244). No behavior change: existing `TreasuryAdapter.t.sol` stays green unchanged. Differential test pins `validateSpend` results before/after.
-- **S3 (surplus is a first-class number)**: new view `communityTokenSurplus() -> uint256` returning `backing.balanceOf(communityToken) - communityToken.totalSupply()` (0 if negative), reading the token from `communityRegistry.getCommunityModules(communityId).communityToken`. Test with a 6-decimal USDC mock: equals deposits minus withdrawals after SHI-289 deposits.
-- **S4 (builder for the surplus withdrawal)**: `buildSurplusWithdrawalTx(uint256 amount, string reason) -> (target, value, data)` returns the calldata for `communityToken.withdrawFromTreasury(treasuryVault, amount, reason)` with `recipient` fixed to the registry `treasuryVault`; reverts `TxValidationFailed(REASON_TREASURY_NOT_SET)` if no vault, `TxValidationFailed(bytes32("AMOUNT_EXCEEDS_SURPLUS"))` if `amount > communityTokenSurplus()`. It is a builder only (view), like the others: governance proposals use it to prefill (Manager is SHI-248/I16). Acceptance: surplus above `totalSupply` can be withdrawn only to the configured vault through the built payload; anything above reverts.
-- **S5 (token-side destination bound; cross-file, T3)**: `CommunityToken.withdrawFromTreasury` rejects any `recipient` other than the token's configured `treasury` (`InvalidInput("Recipient must be the community treasury")`). The token's `treasury` and the registry `treasuryVault` must be the same address (deploy wiring invariant, asserted by the deploy verifier script, not by the contract). In staging the treasury is the deployer EOA (S17 interim); the wizard (I32) later requires a Safe, so no contract has to know whether the treasury is a Safe. Emergency withdrawal (`executeEmergencyWithdrawal`) gets the same bound. This is the only edit to a C1 file and is gated on A1/I01 having merged (OQ1).
-- **S6 (no new custody)**: the adapter still holds no funds and executes nothing; the function-role map of the adapter is unchanged except for removing nothing (`TxBuilt` has no function).
-- **S7 (indexer)**: `treasury_tx_builds` removal is a schema change; the handler file keeps `PolicyUpdated` handling; the unit test for `treasury-handlers` no longer references `TxBuilt`; `GET /communities/:id/treasury` response shape is unchanged (verify by test: it does not read the table).
-- **S8 (ABI regeneration)**: run `pnpm hh:compile`, `node scripts/copy-web-abis.js`, `node scripts/copy-ponder-abis.js`, copy bundled contracts as the repo scripts do; commit only the regenerated files that changed.
+- **S1 (TxBuilt gone)**: `TxBuilt` is absent from `TreasuryAdapter.sol`, the three ABI JSON files and the indexer (`treasuryTxBuilds` table removed, handler removed). Tests: a Foundry test reads the compiled ABI and asserts no `TxBuilt`; an indexer unit test asserts no `TreasuryAdapter:TxBuilt` handler; `check:events`/`check:compat` pass after regenerating ABIs.
+- **S2 (capBps advisory, documented)**: NatSpec on `capBps`, `setCapBps`, `maxSpendPerTx`, `validateSpend` and the builders: advisory validation of payloads built through this adapter; spending is enforced by the Safe guard (SHI-244). Existing `TreasuryAdapter.t.sol` stays green except the deliberate change in S4.
+- **S3 (indexer)**: `treasury_tx_builds` removal is a schema change; `PolicyUpdated` handling stays; `GET /communities/:communityId/treasury` response shape is unchanged (test shows it does not read the table).
+- **S4 (limits off by default)**: when `capBps[token] == 0`, `validateSpend` skips the per-tx cap check instead of returning `CAP_NOT_SET`; token and destination allowlists still apply; `maxSpendPerTx` still returns 0 for an unset cap but `validateSpend` no longer treats that as a cap of 0. `REASON_CAP_NOT_SET` stays in the ABI (constant) for compatibility but is no longer returned. Tests: cap 0 => ok for an allowed token/destination; cap > 0 => unchanged `AMOUNT_EXCEEDS_CAP` behavior. Differential pin on every other branch. OQ1: coordinate with SHI-244, which also specifies `capBps` (consolidated decision 3: "per-tx cap = TreasuryAdapter `capBps`"); if SHI-244 already changed this branch, drop S4 and reference its test.
+- **S5 (builder: redeem community tokens)**: `buildCommunityTokenRedeemTx(uint256 tokenAmount) -> (target, value, data)` returns `communityToken.redeem(tokenAmount)` calldata with `target` read from `getCommunityModules(communityId).communityToken` and `value = 0`; reverts `TxValidationFailed(REASON_TREASURY_NOT_SET)` if no vault, `REASON_TOKEN_NOT_ALLOWED` if the community token is not an allowed token, `REASON_DEST_NOT_ALLOWED` if the token contract is not an allowed destination (the owner's "registered allowed call"). Test with a mock community token: calldata decodes to `redeem(amount)`.
+- **S6 (builder: withdraw the router treasury share)**: `buildRouterTreasuryWithdrawTx(address router, address token, uint256 amount) -> (target, value, data)` returns `RevenueRouter.withdrawTreasury(token, amount, treasuryVault)` calldata, `to` fixed to the vault; requires `router` in `_destinationAllowed` and `token` allowed. Test: wrong router or token reverts with the matching reason; calldata decodes with `to == vault`. The router's own rule (caller must be the registered treasury) is unchanged and tested in SHI-281 S10.
+- **S7 (no new custody)**: the adapter still holds no funds and executes nothing; both builders are `view`.
+- **S8 (ABI regeneration)**: `pnpm hh:compile`, `node scripts/copy-web-abis.js`, `node scripts/copy-ponder-abis.js`, bundled contracts copy; commit only changed generated files.
 
 ## Tasks
 
-RED first. Route: inline (small, one concern per task). Risk: item 3 (ABI and indexer event compatibility) and item 1 (treasury path, T2/T3). Independent verifier required (treasury paths are always high risk in Shift).
+RED first. Route: inline. Risk: item 3 (ABI, indexer event compatibility) and item 1 (treasury paths). Independent verifier required (treasury paths are always high risk in Shift).
 
-- **T1 (S1, S7, S8)** RED: Foundry ABI assertion `test/TreasuryAdapterAbi.t.sol` (fails while the event exists) and an indexer unit test that the handler list has no `TreasuryAdapter:TxBuilt`. Then remove the event, handler, table, regenerate ABIs; run `check:events`/`check:compat`. Files: `TreasuryAdapter.sol`, `apps/indexer/src/economy/treasury-handlers.ts`, `apps/indexer/ponder.schema.ts`, ABI JSONs, any indexer test fixture. Risk: item 3. Own small commit.
-- **T2 (S2, S3, S4)** RED `test/TreasuryAdapterSurplus.t.sol` (surplus view; builder; revert above surplus; vault-fixed recipient; unchanged `validateSpend` differential). Then implement the NatSpec, `communityTokenSurplus()` and `buildSurplusWithdrawalTx`. Files: `TreasuryAdapter.sol` (C5). Risk: item 1.
-- **T3 (S5)** RED in the CommunityToken test file (the A1-owned test; add one new file `test/CommunityTokenTreasuryDestination.t.sol` to avoid touching theirs): `withdrawFromTreasury(otherAddress, ...)` reverts; to `treasury` succeeds; emergency withdrawal same. Then add the recipient check. Files: `CommunityToken.sol` (single function + emergency function). Only after A1/I01 is merged; sequential, never parallel with an A1 writer. Risk: item 1 (treasury path).
-- **T4 wiring notes** for the wizard/I24/I32 sessions: `CommunityToken.setTreasury(vault)` and registry `treasuryVault` set to the same address at deploy; a verifier check in the deploy script; I32 later requires a Safe.
-- **T5** record the review outcome (RDD on/off), separate-session audit, and the `Risk:` line in the PR.
+- **T1 (S1, S3, S8)** RED `test/TreasuryAdapterAbi.t.sol` (fails while the event exists) and an indexer unit test for the handler list; then remove the event, handler, table; regenerate ABIs; run `check:events`/`check:compat`. Files: `TreasuryAdapter.sol`, `apps/indexer/src/economy/treasury-handlers.ts`, `apps/indexer/ponder.schema.ts`, ABI JSONs, indexer test fixtures. Risk: item 3. Own small commit.
+- **T2 (S2, S4)** RED in `test/TreasuryAdapter.t.sol` additions (new file `test/TreasuryAdapterLimits.t.sol` to avoid churning existing tests): cap 0 passes, cap > 0 unchanged, differential for other reasons. Then NatSpec and the `validateSpend` change. Risk: item 1.
+- **T3 (S5, S6, S7)** RED `test/TreasuryAdapterSpendPath.t.sol`: redeem and router-withdraw builders with mocks; revert reasons; calldata decode. Then implement. Risk: item 1.
+- **T4 wiring notes** for the wizard/I24/I32 session: allowed token = community token, allowed destinations = community token and router addresses, Safe `setCallAllowed` entries for `redeem` and `withdrawTreasury` selectors (SHI-244 mechanism), `RevenueRouter.setCommunityTreasury(Safe)`. No wizard code here.
+- **T5** record the review outcome (RDD on/off), the separate-session audit and the `Risk:` line in the PR.
 
-Risk: item 1/3 (treasury paths, ABI, indexer event compatibility). Independent verifier required.
+Risk: item 1/3. Independent verifier required.
 
-## Interface seams assumed (A1 and the Safe issues)
+## Interface seams assumed
 
-- CommunityToken (A1/I01): `withdrawFromTreasury(address recipient, uint256 amount, string reason)` keeps its signature and the `USDC.balanceOf >= totalSupply + amount` rule; `treasury` and `setTreasury(address)` stay; `getCommunityModules(...).communityToken` is the module key the adapter reads. If I01 or I25 (pause) change the modifiers, T3 adapts; if I01 removes `treasury`, T3 uses the registry `treasuryVault` instead (OQ1).
-- Safe path (SHI-244..248, not duplicated): the adapter keeps `validateSpend`, `buildERC20TransferTx`, `capBps`; the guard calls it as in the Safe consolidated spec (decision 3). If SHI-244 adds adapter functions (`isSafeTxAllowed`, `allowedTokens`, `setCallAllowed`, `buildSafeExecTx*`, `guard()`), they are NOT written here; T1/T2 must be rebased on top. Both specs edit `TreasuryAdapter.sol`; the order is fixed: SHI-244 first, this issue after (S0 -> I09 -> I32, register 4.1).
-- RevenueRouter: `withdrawTreasury(token, amount, to)` already requires `msg.sender == communityTreasury` (RevenueRouter.sol:300-313); unchanged here. Its isolation guarantee is SHI-281 S10.
-- Edit surfaces (C5): `TreasuryAdapter.sol`, indexer treasury handler/schema, ABI JSONs; T3 touches `CommunityToken.sol` (C1) in one function after I01. Disjoint from C2 (router/registry/manager) and C4/C7.
+- CommunityToken (A1): `redeem(uint256 tokenAmount)` keeps its signature (CommunityToken.sol:185) and the registry module key `communityToken` exists. Nothing else of the token is used (surplus functions are gone).
+- RevenueRouter (SHI-281): `withdrawTreasury(address token, uint256 amount, address to)` and `setCommunityTreasury(address)` keep their signatures; the treasury share is accounted in `_treasuryAccrual` as community tokens (single payment token, A1/I03).
+- Safe path (SHI-244..248, not duplicated): the guard allows the community token as a token, `redeem` and `withdrawTreasury` as allowed calls, and enforces optional limits. Both specs edit `TreasuryAdapter.sol`; fixed order: SHI-244 first, this issue after (register 4.1). If SHI-244 adds `isSafeTxAllowed`, `allowedTokens`, `setCallAllowed`, `buildSafeExecTx*`, `guard()`, they are not written here; rebase T2/T3 on top.
+- Edit surfaces (C5): `TreasuryAdapter.sol`, indexer treasury handler/schema, ABI JSONs. CommunityToken is NOT touched. Disjoint from C1 (CommunityToken, Marketplace, CommerceDisputes), C2 and C4/C7.
 
 ## Checks
 
-- `forge test --match-path "test/TreasuryAdapter*"`, `--match-path "test/CommunityToken*"`, then `pnpm forge:test`; `pnpm forge:cov`, `pnpm cov:gate`.
+- `forge test --match-path "test/TreasuryAdapter*"`, then `pnpm forge:test`, `pnpm forge:cov`, `pnpm cov:gate`.
 - `pnpm hh:compile`, `node scripts/copy-ponder-abis.js`, `node scripts/copy-web-abis.js`.
 - `pnpm --filter @shift/indexer run test:unit`, `pnpm --filter @shift/indexer run check:events`, `pnpm --filter @shift/indexer run check:compat`.
-- `pnpm --filter @shift/web test:unit` (ABI fixtures and `compiled-abi-usage` tests).
+- `pnpm --filter @shift/web test:unit` (ABI fixtures, `compiled-abi-usage`).
 
 ## Open questions (defaults)
 
-- OQ1: where does the destination bound live? Default: in `CommunityToken` against its own `treasury` (S5), because the token is where the surplus sits and the check cannot be bypassed by skipping the adapter. Alternative (adapter-only builder) leaves the token open to any restricted caller; rejected for that reason. If A1 changes the token, T3 follows the A1 shape.
-- OQ2: does the Safe path land before this issue in the single redeploy? Default: yes (register 4.1); if not, ship T1+T2 now and keep T3 for when the Safe exists, since T3 is harmless with an EOA treasury.
-- OQ3: should `buildSurplusWithdrawalTx` also be callable by a Safe module? Default: no; it is a view for proposals.
+- OQ1: S4 (limits off by default) overlaps SHI-244. Default: do it here unless SHI-244 already did; either way the behavior is "cap 0 means no per-tx cap".
+- OQ2: should the adapter validate the redeem fee/amount? Default no (redeem is 1:1 minus the ParamController fee; the Safe guard accounts the outflow of the received USDC).
+- OQ3: does the Safe path land before this issue in the single redeploy? Default yes (register 4.1); if not, T1 can ship alone.
 
 ## Log
 
-- L1 (2026-12-14) Request, verbatim from the parent session: "SHI-294 (I09 TreasuryAdapter cleanup and treasury path) ... remove the never-emitted `TreasuryAdapter.TxBuilt` (and its indexer handler) or emit it; the '1 spend/week, 10%' TreasuryAdapter guardrail is NOT promised (spend limits belong to the Safe design) ... destination = the community Safe / TreasuryAdapter path, there is no launch without the Safe, so an arbitrary EOA must not remain a valid destination once the Safe path exists ... do NOT duplicate the Safe work; reference it."
+- L1 (2026-12-14) Request, verbatim from the parent session: "SHI-294 (I09 TreasuryAdapter cleanup and treasury path) ... remove the never-emitted `TreasuryAdapter.TxBuilt` (and its indexer handler) or emit it; the '1 spend/week, 10%' TreasuryAdapter guardrail is NOT promised (spend limits belong to the Safe design) ... do NOT duplicate the Safe work; reference it."
 - L2 Source: Linear SHI-294 (Improvement, High, `domain:contracts`, `domain:treasury`), triage I09 (ECO-15), S7/S17.
-- L3 Grounding: TreasuryAdapter.sol full read; CommunityToken.sol:253-358; apps/indexer treasury handler/schema; Safe consolidated spec (shared notes folder). Static reading. Decision to emit vs remove `TxBuilt`: REMOVE (builders are `view` and cannot emit; emitting would require turning them into transactions, which would make the adapter an executor, contradicting "Does not custody funds or execute transfers").
-- L4 Implementation order: I05 -> I06 -> I07; I09 after I06 and after the Safe path (S0); I32 after I09.
+- L3 Grounding: TreasuryAdapter.sol full read; apps/indexer treasury handler/schema; Safe consolidated spec (shared notes). Static reading. Decision to REMOVE `TxBuilt` rather than emit it: builders are `view` and emitting would make the adapter an executor, contradicting "Does not custody funds or execute transfers".
+- L4 Implementation order: I05 -> I06 -> I07; I09 after the Safe path (S0); I32 after I09.
+- L5 (2026-12-14) Owner correction relayed by the parent session, verbatim: "(SHI-294 / I09) remove any 'surplus withdrawal' work; TreasuryAdapter cleanup now covers TxBuilt removal and the Safe spend path only; spend limits live in the Safe guard (SHI-244) and are OPTIONAL per community, OFF by default. RevenueRouter treasury share goes to the Safe as community tokens; the Safe redeems them via CommunityToken.redeem (registered allowed call; the community token is an allowed token of the guard)." Applied: removed the surplus view, the surplus builder and the CommunityToken destination check; added S4-S6; Non-goals and seams rewritten.

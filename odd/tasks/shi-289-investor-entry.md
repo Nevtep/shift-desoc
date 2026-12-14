@@ -1,100 +1,99 @@
-# SHI-289 Investor entry: deposit as treasury surplus plus investment SBT with weight (I06)
+# SHI-289 Investor entry: USDC straight to the treasury Safe plus investment SBT with weight (I06)
 
-Objective: let an investor enter a cohort in one transaction: their USDC becomes treasury surplus (`depositToTreasury`, nothing minted) and they receive an investment SBT whose `weight` is proportional to the capital. No investor withdrawal exists. Risk is stated plainly.
-Branch: `feat/SHI-289/investor-entry` from `ia/develop`, cut AFTER SHI-281 (I05) and the A1 community-token work (I01, SHI-280) are merged. Delivery strategy: ask-on-risk; high-risk tasks get their own ~400-line slice. Test runner: `forge test` (`pnpm forge:test`).
-Status: SPEC ONLY. Order: **I05 -> I06 (this) -> I07**; I09 (SHI-294) and I30 (SHI-293) come after this one.
+Objective: let an investor enter a cohort in one transaction: their USDC is transferred DIRECTLY to the community treasury Safe (the `treasury` address, always a Safe) and the same call issues an investment SBT whose `weight` is proportional to the capital. No investor withdrawal exists. Risk is stated plainly, with no guaranteed return.
+Branch: `feat/SHI-289/investor-entry` from `ia/develop`, cut AFTER SHI-281 (I05) is merged. Delivery strategy: ask-on-risk; high-risk tasks get their own ~400-line slice. Test runner: `forge test` (`pnpm forge:test`).
+Status: SPEC ONLY, revised 2026-12-14 after the owner dropped the "treasury surplus in CommunityToken" model (see L6). Order: **I05 -> I06 (this) -> I07**; I09 (SHI-294) and I30 (SHI-293) come after.
 
 ## Objective
 
-Close ECO-08 ("No on-chain investment deposit; `issueInvestment` is admin-only"), ECO-09 (cohort limits/terms/priority fields; the "guaranteed Target ROI" wording) and ECO-25 (the SBT carries revenue weight, not governance). Investors are a source of surplus capital for the community, not lenders: "'put money for a while and get it back' is SeedCapital: OUT of scope".
+Close ECO-08 ("No on-chain investment deposit; `issueInvestment` is admin-only"), ECO-09 (cohort limits/terms/priority fields; the "guaranteed Target ROI" wording) and ECO-25 (the SBT carries revenue weight, not governance). Investors fund the community; they are not lenders: "'put money for a while and get it back' is SeedCapital: OUT of scope".
 
 ## Problem (verified by reading `origin/ia/develop` e5c01ca)
 
-- `InvestmentCohortManager.issueInvestment` (InvestmentCohortManager.sol:75-93) is `restricted` and moves no money: an admin can mint an SBT with any `weight` without any capital behind it, and that weight earns revenue through `claimInvestment`. There is no investor-facing entry. VERIFIED.
-- `weight` is `uint32` in `ValuableActionSBT.mintInvestment` (ValuableActionSBT.sol:174-192), `TokenData.weight` (:45), `IValuableActionSBT.TokenData` (:24) and `ValuableActionRegistry.issueInvestment` (:345-356), while `CohortRegistry.addInvestment` stores the same number as the invested AMOUNT (CohortRegistry.sol:140) and the router claims on it (RevenueRouter.sol:286). 6-decimal USDC raw units overflow `uint32` at 4,294.967295 USDC, so the real amounts cannot be represented. VERIFIED BY ARITHMETIC. The existing router tests use 1000e18 weights through a mock registry and never hit this.
-- `Cohort.startAt` is stored (CohortRegistry.sol:21,95) but never enforced; `endAt` is enforced only in `issueInvestment` (:83). No caps exist (`maxInvestors`, `minInvestment`, `maxTotalRaise`). VERIFIED.
-- Contract comments promise a guarantee: CohortRegistry.sol:8-10 "immutable terms and Target ROI tracking ... guarantee Target ROI returns". VERIFIED; the docs have the same wording (I19).
-- `CommunityToken.depositToTreasury` (CommunityToken.sol:253-259) is open to any caller, pulls `USDC` from `msg.sender`, mints nothing and emits `TreasuryDeposit`; `withdrawFromTreasury` (:266-282) keeps `USDC.balanceOf >= totalSupply + amount`. So surplus semantics already exist in the token; this issue only has to use them. VERIFIED (A1/I01 will touch this contract: seam below).
+- `InvestmentCohortManager.issueInvestment` (InvestmentCohortManager.sol:75-93) is `restricted` and moves no money: an admin can mint an SBT with any `weight` without capital behind it, and that weight earns revenue through `claimInvestment`. There is no investor-facing entry. VERIFIED.
+- `weight` is `uint32` in `ValuableActionSBT.mintInvestment` (ValuableActionSBT.sol:174-192), `TokenData.weight` (:45), `IValuableActionSBT.TokenData` (:24) and `ValuableActionRegistry.issueInvestment` (:345-356), while `CohortRegistry.addInvestment` stores the same number as the invested AMOUNT (CohortRegistry.sol:140) and the router claims on it (RevenueRouter.sol:286). 6-decimal USDC raw units overflow `uint32` at 4,294.967295 USDC. VERIFIED BY ARITHMETIC. Existing router tests use 1000e18 weights through a mock registry and never hit it.
+- `Cohort.startAt` is stored (CohortRegistry.sol:21,95) but never enforced; `endAt` is enforced only in `issueInvestment` (:83). No caps exist. VERIFIED.
+- Contract comments promise a guarantee: CohortRegistry.sol:8-10 "immutable terms and Target ROI tracking ... guarantee Target ROI returns". VERIFIED; docs have the same wording (I19).
+- The community treasury address lives in `CommunityRegistry` modules as `treasuryVault` ("Community treasury Safe", CommunityRegistry.sol:44; read by TreasuryAdapter.sol:181-183). VERIFIED. CommunityToken is becoming reserve-only (A1 removes `depositToTreasury`/`withdrawFromTreasury`/emergency withdrawal, per the owner's correction), so the capital must not pass through it.
 
 ## Scope
 
-1. Investor entry in `InvestmentCohortManager`: `invest(cohortId, amount, acceptedTermsHash, metadata)` and a role-gated `investFor(investor, cohortId, amount, acceptedTermsHash, metadata)` that both pull the capital from `msg.sender`.
-2. `weight` semantics and width: weight = the deposited amount in the backing token's raw units, type widened to `uint128` end to end.
-3. Cohort entry terms and caps, shipped if sized (T4): `open`, `minInvestment`, `maxTotalRaise`, `maxInvestors`, enforced `startAt`/`endAt`.
+1. Investor entry in `InvestmentCohortManager`: `invest(cohortId, amount, acceptedTermsHash, metadata)`: transfers the investment token from the caller straight to the treasury Safe, then issues the SBT and records the amount.
+2. `weight` semantics and width: weight = the invested amount in the investment token's raw units, `uint128` end to end.
+3. Cohort entry terms and caps, shipped if sized (T4).
 4. Removal of the capital-less admin mint path.
-5. Plain-language risk statement requirements (contract NatSpec/events and the text the Manager/docs must carry).
+5. The plain-language risk statement requirements.
 
 ## Non-goals
 
-- Investor withdrawal, redemption of the SBT, interest, fixed returns, "get it back" semantics (SeedCapital).
-- Staged release by milestones (SHI-293), `cohortTag` routing (SHI-292), where the surplus goes (SHI-294 plus the Safe issues SHI-244..248, referenced and not duplicated).
-- Membership or community tokens minted for investors (default none; optional per cohort later).
+- Investor withdrawal, SBT redemption, interest, fixed returns, "get it back" (SeedCapital).
+- Any treasury-surplus model, `depositToTreasury`/`withdrawFromTreasury` (dropped; see L6) and CommunityToken changes.
+- Staged release by milestones (SHI-293; those cohorts do NOT send capital to the Safe at entry), `cohortTag` routing (SHI-292), Safe provisioning/guard/spend limits (SHI-244..248, referenced only).
+- Membership or community tokens for investors (default none).
 - Manager screens and docs wording (I16/I19), indexer handlers (I17), pause switches (I25).
 
 ## Specs
 
-Owner decisions carried (register S3 and consult C5), quoted verbatim:
+Owner decisions carried, quoted verbatim:
 
-- "Investors cannot withdraw. Invested USDC enters as treasury surplus (`depositToTreasury`, nothing minted) and the community spends it with `withdrawFromTreasury` (only the surplus above `totalSupply` can leave), destination = community Safe / TreasuryAdapter path (SHI-244..248)."
-- "The investment SBT records a proportional `weight`; the investor recovers capital from the revenue waterfall as sales happen; risk is total and must be stated plainly (docs say \"guaranteed Target ROI\": reword to a recovery target)."
-- "Investor entry (deposit + SBT) does not exist today (ECO-08): include it."
-- "Investment SBT mints no membership/community tokens by default (optional per cohort later)."
-- "Investor protection comes from staged release by milestones (S15), not from guaranteed returns."
+- Correction of 2026-12-14 (relayed): "investor entry transfers USDC DIRECTLY to the community treasury Safe (the `treasury` address, always a Safe) in the same call that issues the investment SBT with `weight`; no investor withdrawal; risk wording plain, no guaranteed return." and "Capital that already reached the Safe is not retrievable by a cohort."
+- Register S3 (still in force, minus the superseded surplus mechanism): "Investors cannot withdraw." "The investment SBT records a proportional `weight`; the investor recovers capital from the revenue waterfall as sales happen; risk is total and must be stated plainly (docs say \"guaranteed Target ROI\": reword to a recovery target)." "Investor entry (deposit + SBT) does not exist today (ECO-08): include it." "Investment SBT mints no membership/community tokens by default (optional per cohort later)."
 
 Requirements:
 
-- **S1 (one-transaction entry)**: `invest(cohortId, amount, acceptedTermsHash, metadata)` pulls `amount` of the backing token (`communityToken.USDC()`) from the caller with `safeTransferFrom`, calls `communityToken.depositToTreasury(amount)`, issues the investment SBT to the caller and records the amount in `CohortRegistry`. Acceptance: after the call `communityToken.totalSupply()` is unchanged, `USDC.balanceOf(communityToken) - totalSupply()` grew by exactly `amount`, the investor's USDC dropped by `amount`, the manager holds 0 USDC.
-- **S2 (weight)**: `TokenData.weight` equals `amount` (raw units, `uint128`); `CohortRegistry.getInvestmentAmountByToken(tokenId) == amount`; `InvestmentIssued` carries the `uint128` weight. A deposit of 5,000e6 (> uint32 max) works; `amount > type(uint128).max` reverts.
-- **S3 (no capital-less weight)**: the old restricted `issueInvestment(to, cohortId, weight, metadata)` is removed; the only entries are `invest` and `investFor`, and both move capital from `msg.sender`. Nobody can mint weight without a deposit. `ValuableActionRegistry.issueInvestment`/`ValuableActionSBT.mintInvestment` stay `restricted` (the manager holds the role).
-- **S4 (no investor withdrawal)**: no function in `InvestmentCohortManager`, `CohortRegistry`, the SBT or the router sends invested capital back to an investor. Test: an ABI/selector assertion that none of the investment-facing contracts exposes `withdraw*`/`refund*`/`redeem*` for investors, and that the SBT is non-transferable (claims go to the owner's chosen `to`, RevenueRouter.sol:276-298).
-- **S5 (surplus accounting)**: surplus = `USDC.balanceOf(communityToken) - totalSupply()`; the deposit raises it by `amount` and `withdrawFromTreasury` can take at most the surplus (existing CommunityToken guard, CommunityToken.sol:272-276). Test with a 6-decimal USDC mock and an 18-decimal mock.
-- **S6 (terms attestation)**: `acceptedTermsHash` must equal `cohort.termsHash`, else `InvalidInput("Terms mismatch")`. The terms document behind `termsHash` must contain the plain risk statement (S8); the hash makes the investor commit to the exact text.
-- **S7 (no governance power by default)**: investing mints no MembershipToken and no community token (assert both `totalSupply` and the investor balances unchanged). The SBT has no voting power (ECO-25).
-- **S8 (plain risk statement)**: required content, to be carried by the cohort terms, the Manager screen (I16) and docs (I19): "Recovery target, not a guarantee. Your capital is spent by the community and cannot be withdrawn. You recover only a share of future sales according to your weight, until the cohort's recovery target is reached. The whole amount can be lost." Contract side: NatSpec on `CohortRegistry`/`targetRoiBps` says "recovery target", never "guarantee" (CohortRegistry.sol:8-10, :17-19, :76). `targetRoiBps` keeps its name (ABI).
-- **S9 (cohort closed to late money)**: `invest` reverts once the cohort has recovered anything (rule from SHI-281 S7, enforced in `CohortRegistry.addInvestment`), and when the cohort is inactive.
-- **S10 (caps, if sized) [T4]**: `EntryTerms{ bool open; uint128 minInvestment; uint128 maxTotalRaise; uint32 maxInvestors; }` set by restricted `setEntryTerms(cohortId, terms)` only while `investedTotal == 0`. `invest` requires `open`, `amount >= minInvestment`, `investedTotal + amount <= maxTotalRaise` (when non-zero), `distinct investors < maxInvestors` (when non-zero), `block.timestamp >= startAt`, `block.timestamp <= endAt` (when non-zero). Each violation has its own revert string test. Default when not set: `open == false` (public entry disabled; `investFor` still works).
-- **S11 (surplus destination is not decided here)**: this issue neither adds nor changes a spend path. The destination rule belongs to SHI-294 (T2 there); an arbitrary EOA must not remain a valid destination once the Safe path exists.
-- **S12 (reentrancy and pause)**: `nonReentrant`; reverts when the community token is paused (depositing into a paused token would revert anyway, assert the message is clear); pause switches are I25.
-- **S13 (ABI regeneration)**: `pnpm hh:compile`, regenerate web/indexer ABIs; `check:events`/`check:compat` pass with the new `InvestmentIssued` weight type.
+- **S1 (one-transaction entry)**: `invest(cohortId, amount, acceptedTermsHash, metadata)` does `investmentToken.safeTransferFrom(msg.sender, treasury, amount)` where `treasury = communityRegistry.getCommunityModules(communityId).treasuryVault`, then issues the SBT to the caller and records the amount in `CohortRegistry`. Acceptance: the investor's balance drops by `amount`, the Safe's balance rises by `amount`, the manager holds 0, `CommunityToken.totalSupply()` and its USDC reserve are unchanged (the token is never touched). Reverts `ZeroAddress` if no treasury is configured. The transfer goes to the Safe address as configured; the contract does not check that it is a Safe (the wizard/I32 enforces it; the staging EOA interim of S17 still works).
+- **S2 (weight)**: `TokenData.weight == amount` (raw units, `uint128`); `CohortRegistry.getInvestmentAmountByToken(tokenId) == amount`; `InvestmentIssued` carries the `uint128` weight. A deposit of 5,000e6 works; `amount > type(uint128).max` reverts.
+- **S3 (no capital-less weight)**: the restricted `issueInvestment(to, cohortId, weight, metadata)` is removed. The only entries are `invest` and, inside the same contract, the internal issuance used by the staged-release escrow of SHI-293. Nobody can mint weight without moving capital. `ValuableActionRegistry.issueInvestment`/`ValuableActionSBT.mintInvestment` stay `restricted` (the manager holds the role).
+- **S4 (no investor withdrawal)**: no function in `InvestmentCohortManager`, `CohortRegistry`, the SBT or the router sends invested capital back to an investor. Test: ABI/selector assertion over those contracts (the only refund path in the system is the governance-triggered refund of never-released escrow in SHI-293, which is not part of this issue). The SBT is non-transferable.
+- **S5 (recovery path)**: the investor recovers only through the waterfall: the router pays community tokens (SHI-281); `claimInvestment` sends them to the investor, who may redeem them 1:1 through `CommunityToken.redeem` (A1). Test with a 6-decimal USDC mock: an investment of X, sales routed through the real router, claims never exceed the cohort's payments.
+- **S6 (terms attestation)**: `acceptedTermsHash` must equal `cohort.termsHash`, else `InvalidInput("Terms mismatch")`. The terms behind `termsHash` carry the plain risk statement (S8).
+- **S7 (no governance power by default)**: investing mints no MembershipToken and no community token (assert supplies and balances unchanged). The SBT has no voting power (ECO-25).
+- **S8 (plain risk statement)**: required content for the cohort terms, the Manager screen (I16) and docs (I19): "Recovery target, not a guarantee. Your capital goes to the community treasury and is spent by the community; it cannot be withdrawn. You recover only a share of future sales according to your weight, until the cohort's recovery target is reached. The whole amount can be lost." NatSpec on `CohortRegistry`/`targetRoiBps` says "recovery target", never "guarantee" (CohortRegistry.sol:8-10, :17-19, :76). `targetRoiBps` keeps its name (ABI).
+- **S9 (cohort closed to late money)**: `invest` reverts once the cohort has recovered anything (SHI-281 S7, enforced in `CohortRegistry.addInvestment`) and when the cohort is inactive.
+- **S10 (caps, if sized) [T4]**: `EntryTerms{ bool open; uint128 minInvestment; uint128 maxTotalRaise; uint32 maxInvestors; }` set by restricted `setEntryTerms(cohortId, terms)` only while `investedTotal == 0`. `invest` requires `open`, `amount >= minInvestment`, `investedTotal + amount <= maxTotalRaise` (when non-zero), distinct investors `< maxInvestors` (when non-zero), `startAt <= now` and `now <= endAt` (when non-zero). Each violation has its own revert test.
+- **S11 (staged cohorts are not investable here)**: a cohort bound to a staged plan (SHI-293) rejects `invest` with `InvalidInput("Staged cohort")`; its capital goes to the cohort escrow, never straight to the Safe. Until SHI-293 ships the check is a no-op mapping lookup.
+- **S12 (reentrancy and pause)**: `nonReentrant`; pause switch is I25 (the investor entry is a fund-handling function and must honor it when added).
+- **S13 (ABI regeneration)**: `pnpm hh:compile`, regenerate web/indexer ABIs; `check:events`/`check:compat` pass with the new `InvestmentIssued` weight type and the removed `issueInvestment`.
 
 ## Tasks
 
-All tasks RED first. Route: inline for T1-T3 (one coherent change set across `InvestmentCohortManager`, `CohortRegistry`, SBT/registry investment paths); T4 optional second slice. Risk lines: item 1 (money) and item 3 (ABI of shared investment functions, constructor of the manager).
+All RED first. Route: inline for T1-T3; T4 optional second slice. Risk lines: item 1 (money) and item 3 (shared investment-function ABI, manager constructor).
 
-- **T1 (S2, S13)** RED `test/InvestmentWeight.t.sol`: mint an investment SBT with weight 5_000e6 through the real SBT/registry (fails today: `uint32` overflow). Then widen `weight` to `uint128` in `IValuableActionSBT.TokenData`, `ValuableActionSBT.TokenData`/`mintInvestment`, `ValuableActionRegistry.issueInvestment`/`InvestmentIssued`, `InvestmentCohortManager` event, `CohortRegistry.addInvestment`/`investmentByToken`. Files: those five contracts + the interface. Risk: item 3 (changes `getTokenData` ABI for all consumers; positions and credentials recompile, no logic change). Own commit slice; ABI/indexer regeneration included.
-- **T2 (S1, S3, S4, S5, S6, S7, S9)** RED `test/InvestorEntry.t.sol` with the real `CommunityToken` (SingleAsset, 6 decimals) + real registry/SBT/manager: invest happy path, supply unchanged, surplus delta, weight, no membership/community mint, terms mismatch, closed cohort, inactive cohort, no capital-less path, fuzz on `amount`. Then implement `invest`/`investFor`, add `communityToken` as a constructor argument (immutable) of `InvestmentCohortManager`, remove `issueInvestment`, reword NatSpec. Risk: item 1/3. Own commit slice.
-- **T3 (S5 handoff)** RED test that surplus never exceeds deposits minus withdrawals and `withdrawFromTreasury` above surplus reverts (integration with the real token; no production change expected; if A1 already covers it, reference their test name in the Log instead of duplicating).
-- **T4 (S10, optional "if sized")** RED `test/InvestorCaps.t.sol`, then `EntryTerms` + enforcement. Risk: item 1. Own slice. If the whole of T1-T3 already fills the ~400 lines, T4 moves to its own PR slice, still in R1.
-- **T5 (S12, S13 wiring notes)** record the deploy-wiring seams in the PR description for the wizard/I24 session: constructor change, role grants below. No wizard code here.
+- **T1 (S2, S13)** RED `test/InvestmentWeight.t.sol`: mint an investment SBT with weight 5_000e6 through the real SBT/registry (fails today: `uint32` overflow). Then widen `weight` to `uint128` in `IValuableActionSBT.TokenData`, `ValuableActionSBT`, `ValuableActionRegistry`, the manager event and `CohortRegistry`. Risk: item 3 (changes `getTokenData` ABI for all consumers; no logic change). Own commit slice with ABI/indexer regeneration.
+- **T2 (S1, S3-S7, S9, S11)** RED `test/InvestorEntry.t.sol` with a 6-decimal USDC mock, real registry/SBT/cohort registry/manager, a Safe-like contract as treasury and an EOA treasury case: funds land at the treasury, manager balance 0, weight, terms mismatch, closed and inactive cohorts, no membership/community mint, no capital-less path, fuzz on `amount`, end-to-end claim through the real router. Then implement `invest`, add `communityRegistry` and `investmentToken` constructor arguments (immutable) to `InvestmentCohortManager`, remove `issueInvestment`, reword NatSpec. Risk: item 1/3. Own commit slice.
+- **T3 (S4)** ABI assertion test (no investor-facing outflow function). No production change expected.
+- **T4 (S10, optional "if sized")** RED `test/InvestorCaps.t.sol`, then `EntryTerms` + enforcement. Risk: item 1. Own slice (still R1).
+- **T5 wiring notes** in the PR description for the wizard/I24/I32 session: manager constructor, `invest` as a public selector, deploy check `investmentToken == communityToken.USDC()` and `communityRegistry.treasuryVault == communityToken treasury` (no code here).
 
-Risk: item 1 and 3. Independent verifier required (`## Verification` = the commands under Checks).
+Risk: item 1 and 3. Independent verifier required.
 
 ## Interface seams assumed
 
-- CommunityToken (A1/I01, SHI-280): keep `depositToTreasury(uint256 amount)` public, pulling from `msg.sender`, minting nothing, same `TreasuryDeposit` event; keep the backing getter `USDC()` (name kept "for ABI compatibility", CommunityToken.sol:45) and `totalSupply()`; keep decimals equal to the backing token's. If I01 renames or gates `depositToTreasury`, this spec's S1 changes and the A1 session must tell the owner of SHI-289 first. `onlyBacked` becomes a no-op once the Unbacked mode is removed.
-- RevenueRouter (SHI-281): `getClaimableInvestment`/`claimInvestment(tokenId, token, to)` unchanged; cohort index divisor becomes `investedTotal`, so `weight` stays "claim weight".
-- Roles: the manager already needs `COHORT_INVESTMENT_RECORDER_ROLE` (2) for `CohortRegistry.addInvestment` and the registry role for `ValuableActionRegistry.issueInvestment`; `invest` must be callable by anyone (`restricted` removed from `invest`, kept on `investFor`, whose role is not granted in R1 unless SHI-293 ships).
-- Deploy wiring (wizard executor, scripts, `access-matrix.json`): manager constructor gets `communityToken`; `invest` selector is public (target function role = PUBLIC_ROLE); `investFor` gets a dedicated role. These are edits for the I24/wizard session; this spec only lists them.
-- Edit surfaces (C2): `InvestmentCohortManager.sol`, `CohortRegistry.sol`, plus the investment-only paths of `ValuableActionSBT.sol`, `ValuableActionRegistry.sol`, `IValuableActionSBT.sol`. Disjoint from C1 (CommunityToken, Marketplace, CommerceDisputes) and C4 (CredentialManager, PositionManager, ParamController); the SBT/registry edits are additive to the investment functions only (declared exception, sequential after I05).
+- CommunityToken (A1/I01): reserve-only; no entry here. The backing token address is passed to the manager at construction (not read from the token), and the deploy verifier asserts it equals `communityToken.USDC()`. `redeem(uint256 tokenAmount)` stays the 1:1 exit used by investors after claiming (S5).
+- CommunityRegistry: `getCommunityModules(communityId).treasuryVault` is the Safe address and is set before the first investment.
+- RevenueRouter (SHI-281): `claimInvestment(tokenId, token, to)` unchanged; cohort index divisor becomes `investedTotal`.
+- Roles: the manager needs `COHORT_INVESTMENT_RECORDER_ROLE` (2) for `CohortRegistry.addInvestment` and the registry role for `ValuableActionRegistry.issueInvestment`; `invest` is a public selector (PUBLIC_ROLE target function role) in the deploy wiring.
+- Edit surfaces (C2): `InvestmentCohortManager.sol`, `CohortRegistry.sol`, plus the investment-only paths of `ValuableActionSBT.sol`, `ValuableActionRegistry.sol`, `IValuableActionSBT.sol` (declared exception, sequential after I05). Disjoint from C1 (CommunityToken, Marketplace, CommerceDisputes), C4 and C7. CommunityToken is no longer touched by this issue.
 
 ## Checks
 
-- `forge test --match-path "test/Investor*"` and `--match-path "test/InvestmentWeight*"`, then `pnpm forge:test`.
-- `pnpm forge:cov`, `pnpm cov:gate`.
-- `pnpm hh:compile`, `node scripts/copy-ponder-abis.js`, `node scripts/copy-web-abis.js`, then `pnpm --filter @shift/indexer run check:events` and `pnpm --filter @shift/indexer run check:compat`; `pnpm --filter @shift/web test:unit` for the investments panel that still calls `issueInvestment` (apps/web: SHI-108 panel; owned by I16, flagged here so it is not forgotten).
+- `forge test --match-path "test/Investor*"`, `--match-path "test/InvestmentWeight*"`, then `pnpm forge:test`; `pnpm forge:cov`; `pnpm cov:gate`.
+- `pnpm hh:compile`, `node scripts/copy-ponder-abis.js`, `node scripts/copy-web-abis.js`, `pnpm --filter @shift/indexer run check:events`, `pnpm --filter @shift/indexer run check:compat`; `pnpm --filter @shift/web test:unit` (the SHI-108 investments panel still calls `issueInvestment`; owned by I16, flagged).
 - Differential: `InvestmentCohortManager.t.sol`, `CohortRegistry.t.sol`, `RevenueRouterCohort.t.sol` stay green or are migrated with the reason logged.
 
-## Open questions (all have defaults; none blocks)
+## Open questions (defaults; none blocks)
 
-- OQ1: weight width. Default `uint128` (amount in raw backing units). Alternative: keep `uint32` and scale. Rejected: proportional weight would lose precision.
-- OQ2: should the public `invest` be enabled by default on every cohort? Default: no, `open` must be set (S10); until T4 ships, cohorts are open (T2 treats missing terms as open) so the QA flow works.
-- OQ3: `acceptedTermsHash` check (S6). Default: required.
-- OQ4: does an investor who deposited get anything when the cohort is deactivated before recovery? Default: nothing is returned (no withdrawal, S4); the Manager shows the status. Staged release (SHI-293) is the investor-protection mechanism.
+- OQ1: weight width. Default `uint128` raw units.
+- OQ2: public `invest` default. Default: until T4 ships, cohorts without entry terms are open; once T4 ships `open` must be set.
+- OQ3: `acceptedTermsHash` required. Default yes.
+- OQ4: an investor in a cohort deactivated before recovery gets nothing back (S4). Staged release (SHI-293) is the investor-protection mechanism.
+- OQ5: the manager does not verify that the treasury is a Safe. Default: no (staging EOA interim, enforced by I32 in the wizard).
 
 ## Log
 
-- L1 (2026-12-14) Request, verbatim from the parent session: "SHI-289 (I06 investor entry: deposit as treasury surplus + investment SBT) ... Key owner decisions to carry: investors cannot withdraw; invested USDC enters as treasury surplus via `depositToTreasury` (nothing minted) and the community spends it with `withdrawFromTreasury` (only the surplus above totalSupply can leave; destination = the community Safe / TreasuryAdapter path ...); the investment SBT records a proportional `weight` (TokenData.weight + CohortRegistry), the investor recovers capital from the revenue waterfall as sales happen, risk is total and must be stated plainly in cohort terms (the docs currently say 'guaranteed Target ROI': reword as a recovery target, not a guarantee); investment SBT mints no membership/community tokens by default (optional per cohort later)."
-- L2 Source: Linear SHI-289 (Feature, High, `domain:contracts`, `domain:treasury`), triage I06. Blocked by SHI-280 (I01) and SHI-281 (I05).
-- L3 Grounding: read InvestmentCohortManager.sol, CohortRegistry.sol, ValuableActionRegistry.sol:340-356, ValuableActionSBT.sol:170-195, CommunityToken.sol:253-282 on `e5c01ca`. The `uint32` overflow is arithmetic from those lines, not a run. The indexer column type for `weight` was NOT checked (T1 verifies via `check:compat`).
-- L4 The audit pointed at the SBT `weight`; reading shows the router claims on `CohortRegistry.investmentByToken`, so `weight` is only informational today. This spec makes both the same number.
-- L5 Implementation order: I05 -> I06 -> I07; I09 after I06 and the Safe path; I30 after I06 (R2 recommended, see SHI-293).
+- L1 (2026-12-14) Request, verbatim from the parent session: "SHI-289 (I06 investor entry: deposit as treasury surplus + investment SBT) ... investors cannot withdraw; ... the investment SBT records a proportional `weight` (TokenData.weight + CohortRegistry), the investor recovers capital from the revenue waterfall as sales happen, risk is total and must be stated plainly in cohort terms ... investment SBT mints no membership/community tokens by default (optional per cohort later)."
+- L2 Source: Linear SHI-289 (Feature, High, `domain:contracts`, `domain:treasury`), triage I06. Blocked by SHI-281 (I05); SHI-280 (I01) only for the unchanged `redeem`.
+- L3 Grounding: InvestmentCohortManager.sol, CohortRegistry.sol, ValuableActionRegistry.sol:340-356, ValuableActionSBT.sol:170-195, CommunityRegistry.sol:44 on `e5c01ca`. The `uint32` overflow is arithmetic from those lines, not a run. The indexer column type for `weight` was NOT checked (T1 verifies via `check:compat`).
+- L4 The router claims on `CohortRegistry.investmentByToken`, so SBT `weight` was only informational; this spec makes both the same number.
+- L5 Implementation order: I05 -> I06 -> I07; I09 after the Safe path; I30 after I06 (R2 recommended).
+- L6 (2026-12-14) Owner correction relayed by the parent session, verbatim: "The 'treasury surplus in CommunityToken' model is DROPPED: CommunityToken is reserve-only (A1 removes depositToTreasury/withdrawFromTreasury/emergency withdrawal). New model: (SHI-289 / I06) investor entry transfers USDC DIRECTLY to the community treasury Safe (the `treasury` address, always a Safe) in the same call that issues the investment SBT with `weight`; no investor withdrawal; risk wording plain, no guaranteed return." Applied: S1, S5, S12, seams and tasks rewritten; every `depositToTreasury`/surplus requirement removed; the CommunityToken seam shrank to `redeem`. Supersedes the earlier L-entries' surplus wording.
