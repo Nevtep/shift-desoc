@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   custody: null as null | { policyGuard: string | null },
 }));
 
+vi.mock("wagmi", () => ({ useChainId: () => 84532 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({ useCommunityModules: () => ({ modules: state.modules }) }));
 vi.mock("../../../hooks/useTreasury", () => ({ useTreasury: () => ({ data: state.summary, isLoading: false, isError: false }) }));
 vi.mock("../../../hooks/useTreasuryCustody", () => ({ useTreasuryCustody: () => ({ data: state.custody, isLoading: false, isError: false }) }));
