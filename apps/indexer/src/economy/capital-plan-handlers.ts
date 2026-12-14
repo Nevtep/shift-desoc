@@ -122,6 +122,9 @@ const applyCommitment = async (event: any, context: any, kind: CommitmentEvent["
     .insert(capitalCommitments)
     .values({ id, communityId: resolved.communityId, planId, investor, ...values })
     .onConflictDoUpdate(values);
+  if (kind === "committed") {
+    await applyPlan(event, context, planId, { kind: "committed", amount: BigInt(event.args.amount), newInvestor: !row || row.committed === 0n });
+  }
 };
 
 ponder.on("InvestmentCohortManager:PlanCreated", async ({ event, context }) => {

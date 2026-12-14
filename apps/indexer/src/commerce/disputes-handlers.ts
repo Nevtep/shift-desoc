@@ -47,7 +47,7 @@ ponder.on("CommerceDisputes:DisputeRequest", async ({ event, context }) => {
   const arbitrator = String(event.args._arbitrator).toLowerCase();
   await context.db
     .insert(disputeArbitrations)
-    .values({ id: buildArbitrationKey(resolved.communityId, arbitratorDisputeId), communityId: resolved.communityId, disputeId, arbitrator })
+    .values({ id: buildArbitrationKey(resolved.communityId, arbitrator, arbitratorDisputeId), communityId: resolved.communityId, disputeId, arbitrator })
     .onConflictDoNothing();
   await context.db.update(commerceDisputes, { id: key(resolved.communityId, disputeId) }).set({
     status: "awaiting_ruling",
@@ -58,13 +58,13 @@ ponder.on("CommerceDisputes:DisputeRequest", async ({ event, context }) => {
 });
 
 // ERC-792: the arbitrator ruled. The economic outcome arrives with DisputeResolved right after (callback), so
-// only the raw ruling is stored here and the status stays awaiting_ruling until then.
+// only the raw ruling (a uint256, kept exact) is stored here and the status stays awaiting_ruling until then.
 ponder.on("CommerceDisputes:Ruling", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "CommerceDisputes");
   if (!resolved) return;
-  const link = await context.db.find(disputeArbitrations, { id: buildArbitrationKey(resolved.communityId, BigInt(event.args._disputeID)) });
+  const link = await context.db.find(disputeArbitrations, { id: buildArbitrationKey(resolved.communityId, String(event.args._arbitrator), BigInt(event.args._disputeID)) });
   if (!link) return;
-  await context.db.update(commerceDisputes, { id: key(resolved.communityId, link.disputeId) }).set({ ruling: Number(event.args._ruling) });
+  await context.db.update(commerceDisputes, { id: key(resolved.communityId, link.disputeId) }).set({ ruling: BigInt(event.args._ruling) });
 });
 
 // ERC-1497: evidence is append-only; the group id is the dispute id.

@@ -1,3 +1,5 @@
+import { encodeAbiParameters, keccak256, toBytes } from "viem";
+
 const ZERO = "0x0000000000000000000000000000000000000000";
 const lower = (v: string) => v.toLowerCase();
 
@@ -21,7 +23,17 @@ export type SafeState = {
 };
 
 export type SafeEvent =
-  | { kind: "registered"; communityId: number; safe: string; owners: string[]; threshold: bigint }
+  | {
+      kind: "registered";
+      communityId: number;
+      safe: string;
+      owners: string[];
+      threshold: bigint;
+      /** Snapshot of the Safe's storage at registration; when absent the previous Safe's values carry over (same Safe only). */
+      guard?: string | null;
+      moduleGuard?: string | null;
+      modules?: string[];
+    }
   | { kind: "ownerAdded"; owner: string }
   | { kind: "ownerRemoved"; owner: string }
   | { kind: "thresholdChanged"; threshold: bigint }
@@ -45,14 +57,14 @@ export function reduceSafe(current: SafeState | null, event: SafeEvent): SafeSta
     return withInstalled({
       communityId: event.communityId,
       safe: lower(event.safe),
-      guard: sameSafe ? current?.guard ?? null : null,
-      moduleGuard: sameSafe ? current?.moduleGuard ?? null : null,
+      guard: event.guard !== undefined ? (event.guard ? lower(event.guard) : null) : sameSafe ? current?.guard ?? null : null,
+      moduleGuard: event.moduleGuard !== undefined ? (event.moduleGuard ? lower(event.moduleGuard) : null) : sameSafe ? current?.moduleGuard ?? null : null,
       policyGuard: current?.policyGuard ?? null,
       timelock: current?.timelock ?? null,
       owners: event.owners.map(lower),
       threshold: event.threshold,
       guardInstalled: false,
-      modules: sameSafe ? current?.modules ?? [] : [],
+      modules: event.modules !== undefined ? event.modules.map(lower) : sameSafe ? current?.modules ?? [] : [],
     });
   }
   if (event.kind === "policyGuardSet" && !current) {
@@ -158,23 +170,59 @@ export const isNotAContractFunction = (error: unknown): boolean =>
 
 export type LimitPolicy = { kind: string; target: string; value: bigint };
 export type SpendPoint = { token: string; windowSpent: bigint | null; windowCap: bigint | null; at: number };
+/** A ParamController uint change as stored in `param_changes`. */
+export type ParamPoint = { paramKey: string; value: string; blockNumber: bigint; id: string };
 
-export type LimitsView =
-  | { mode: "off"; tokens: [] }
-  | { mode: "on"; tokens: Array<{ token: string; capBps: bigint | null; windowSpent: bigint | null; windowCap: bigint | null }> };
+// Safe v1.5.0 storage slots (keccak256 of the names used by GuardManager / ModuleManager).
+export const GUARD_STORAGE_SLOT = "0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8";
+export const MODULE_GUARD_STORAGE_SLOT = "0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947";
+
+// ParamController keys the TreasuryPolicyGuard reads (contracts/modules/TreasuryPolicyGuard.sol).
+export const WINDOW_BPS_KEY = keccak256(toBytes("TREASURY_WINDOW_BPS"));
+export const WINDOW_SECONDS_KEY = keccak256(toBytes("TREASURY_WINDOW_SECONDS"));
+export const windowAbsParamKey = (token: string) =>
+  keccak256(encodeAbiParameters([{ type: "string" }, { type: "address" }], ["TREASURY_WINDOW_ABS", token as `0x${string}`]));
+const DEFAULT_WINDOW_SECONDS = 2_592_000n; // 30 days, the guard's default
+
+export type TokenLimit = {
+  token: string;
+  /** Adapter per-transaction cap (basis points of the pre-spend balance); null when unset. */
+  capBps: bigint | null;
+  /** Per-token absolute window cap param; 0 when unset. */
+  windowAbs: bigint;
+  /** The guard enforces a window for this token (abs > 0 or the global window bps > 0). */
+  windowActive: boolean;
+  /** Last window usage the guard reported for the token. */
+  windowSpent: bigint | null;
+  windowCap: bigint | null;
+};
+
+export type LimitsView = { enabled: boolean; windowBps: bigint; windowSeconds: bigint; tokens: TokenLimit[] };
 
 /**
- * Spend limits are OFF by default (owner decision D4). They are on for a token when its per-tx cap policy is set or the
- * guard reported a window cap for a spend (the guard only emits `SpendExecuted` for tokens with an active limit).
+ * Spend limits are OFF by default (owner decision D4). The guard's window is controlled by ParamController state
+ * (`TREASURY_WINDOW_BPS`, per-token `TREASURY_WINDOW_ABS`) and the adapter's per-token `capBps`, so "enabled" is derived
+ * from that state, never from whether a limited spend happened to be seen. Spends only fill in the last window usage.
  */
-export function deriveLimits(policies: LimitPolicy[], spends: SpendPoint[]): LimitsView {
-  const byToken = new Map<string, { token: string; capBps: bigint | null; windowSpent: bigint | null; windowCap: bigint | null; at: number }>();
+export function deriveLimits(policies: LimitPolicy[], spends: SpendPoint[], params: ParamPoint[] = []): LimitsView {
+  const latest = (key: string): bigint => {
+    let best: ParamPoint | null = null;
+    for (const p of params) {
+      if (p.paramKey.toLowerCase() !== key.toLowerCase()) continue;
+      if (!best || p.blockNumber > best.blockNumber || (p.blockNumber === best.blockNumber && p.id > best.id)) best = p;
+    }
+    return best ? BigInt(best.value) : 0n;
+  };
+  const windowBps = latest(WINDOW_BPS_KEY);
+  const windowSeconds = latest(WINDOW_SECONDS_KEY) || DEFAULT_WINDOW_SECONDS;
+  const byToken = new Map<string, TokenLimit & { at: number }>();
   const slot = (token: string) => {
     const key = lower(token);
-    if (!byToken.has(key)) byToken.set(key, { token: key, capBps: null, windowSpent: null, windowCap: null, at: -1 });
+    if (!byToken.has(key)) byToken.set(key, { token: key, capBps: null, windowAbs: 0n, windowActive: false, windowSpent: null, windowCap: null, at: -1 });
     return byToken.get(key)!;
   };
   for (const p of policies) {
+    if (p.kind === "token" && p.value > 0n) slot(p.target);
     if (p.kind === "capBps" && p.value > 0n) slot(p.target).capBps = p.value;
   }
   for (const s of spends) {
@@ -186,6 +234,11 @@ export function deriveLimits(policies: LimitPolicy[], spends: SpendPoint[]): Lim
       entry.at = s.at;
     }
   }
+  for (const entry of byToken.values()) {
+    entry.windowAbs = latest(windowAbsParamKey(entry.token));
+    entry.windowActive = entry.windowAbs > 0n || windowBps > 0n;
+  }
   const tokens = [...byToken.values()].map(({ at: _at, ...rest }) => rest);
-  return tokens.length === 0 ? { mode: "off", tokens: [] } : { mode: "on", tokens };
+  const enabled = windowBps > 0n || tokens.some((t) => t.capBps !== null || t.windowActive);
+  return { enabled, windowBps, windowSeconds, tokens };
 }

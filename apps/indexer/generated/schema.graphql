@@ -4768,7 +4768,7 @@ type commerceDisputes {
   outcome: String!
   arbitrator: String
   arbitratorDisputeId: BigInt
-  ruling: Int
+  ruling: BigInt
   templateId: BigInt
   openedAt: String!
   resolvedAt: String
@@ -4893,14 +4893,14 @@ input commerceDisputesFilter {
   arbitratorDisputeId_lt: BigInt
   arbitratorDisputeId_gte: BigInt
   arbitratorDisputeId_lte: BigInt
-  ruling: Int
-  ruling_not: Int
-  ruling_in: [Int]
-  ruling_not_in: [Int]
-  ruling_gt: Int
-  ruling_lt: Int
-  ruling_gte: Int
-  ruling_lte: Int
+  ruling: BigInt
+  ruling_not: BigInt
+  ruling_in: [BigInt]
+  ruling_not_in: [BigInt]
+  ruling_gt: BigInt
+  ruling_lt: BigInt
+  ruling_gte: BigInt
+  ruling_lte: BigInt
   templateId: BigInt
   templateId_not: BigInt
   templateId_in: [BigInt]

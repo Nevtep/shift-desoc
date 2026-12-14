@@ -6,6 +6,11 @@ import { describe, expect, it } from "vitest";
 import {
   buildAdminOpId,
   buildSpendId,
+  GUARD_STORAGE_SLOT,
+  MODULE_GUARD_STORAGE_SLOT,
+  WINDOW_BPS_KEY,
+  WINDOW_SECONDS_KEY,
+  windowAbsParamKey,
   deriveLimits,
   isPausedAt,
   reduceAdminOp,
@@ -15,6 +20,13 @@ import {
 } from "../../src/economy/safe-treasury";
 import { decodeCallValue, decodePolicyKind, groupPolicies } from "../../src/economy/treasury";
 
+import { encodeAbiParameters, keccak256, toBytes } from "viem";
+
+const param = (paramKey: string, value: string, blockNumber: bigint, id: string) => ({ paramKey, value, blockNumber, id });
+const TA = "0x00000000000000000000000000000000000000A1";
+const TB = "0x00000000000000000000000000000000000000B2";
+const ta = TA.toLowerCase();
+const tb = TB.toLowerCase();
 const GUARD = "0x00000000000000000000000000000000000000aa";
 const ZERO = "0x0000000000000000000000000000000000000000";
 
@@ -155,20 +167,61 @@ describe("announce-then-execute admin ops", () => {
 
 describe("limits are optional and OFF by default (owner decision D4)", () => {
   it("reports off when no cap policy is enabled and no limited spend was seen", () => {
-    expect(deriveLimits([], [])).toEqual({ mode: "off", tokens: [] });
-    expect(deriveLimits([{ kind: "capBps", target: "0xt", value: 0n }], [])).toEqual({ mode: "off", tokens: [] });
+    expect(deriveLimits([], []).enabled).toBe(false);
+    expect(deriveLimits([{ kind: "capBps", target: ta, value: 0n }], []).enabled).toBe(false);
   });
 
   it("reports on with the last window usage per token", () => {
     const limits = deriveLimits(
-      [{ kind: "capBps", target: "0xT", value: 2500n }],
+      [{ kind: "capBps", target: TA, value: 2500n }],
       [
-        { token: "0xt", windowSpent: 10n, windowCap: 100n, at: 1 },
-        { token: "0xt", windowSpent: 30n, windowCap: 100n, at: 2 },
-        { token: "0xu", windowSpent: null, windowCap: null, at: 3 },
+        { token: ta, windowSpent: 10n, windowCap: 100n, at: 1 },
+        { token: ta, windowSpent: 30n, windowCap: 100n, at: 2 },
+        { token: tb, windowSpent: null, windowCap: null, at: 3 },
       ]
     );
-    expect(limits).toEqual({ mode: "on", tokens: [{ token: "0xt", capBps: 2500n, windowSpent: 30n, windowCap: 100n }] });
+    expect(limits.enabled).toBe(true);
+    expect(limits.tokens).toEqual([expect.objectContaining({ token: ta, capBps: 2500n, windowSpent: 30n, windowCap: 100n })]);
+  });
+
+  it("is on when the global window bps param is set, even with no spend seen (ParamController state, not history)", () => {
+    const limits = deriveLimits([{ kind: "token", target: TA, value: 1n }], [], [param(WINDOW_BPS_KEY, "2000", 5n, "a")]);
+    expect(limits).toMatchObject({ enabled: true, windowBps: 2000n });
+    expect(limits.tokens[0]).toMatchObject({ token: ta, windowActive: true });
+  });
+
+  it("a per-token absolute window cap activates only that token", () => {
+    const limits = deriveLimits(
+      [{ kind: "token", target: TA, value: 1n }, { kind: "token", target: TB, value: 1n }],
+      [],
+      [param(windowAbsParamKey(TA), "500", 5n, "a")]
+    );
+    expect(limits.enabled).toBe(true);
+    expect(limits.tokens.find((t) => t.token === ta)).toMatchObject({ windowActive: true, windowAbs: 500n });
+    expect(limits.tokens.find((t) => t.token === tb)).toMatchObject({ windowActive: false, windowAbs: 0n });
+  });
+
+  it("the latest param value wins and setting it back to 0 turns the limit off", () => {
+    const limits = deriveLimits([], [], [param(WINDOW_BPS_KEY, "2000", 5n, "a"), param(WINDOW_BPS_KEY, "0", 9n, "b")]);
+    expect(limits.enabled).toBe(false);
+  });
+
+  it("a zero window seconds param falls back to the 30 day default", () => {
+    expect(deriveLimits([], [], []).windowSeconds).toBe(2_592_000n);
+    expect(deriveLimits([], [], [param(WINDOW_SECONDS_KEY, "3600", 1n, "a")]).windowSeconds).toBe(3600n);
+  });
+
+  it("param keys match keccak256 of the guard's constants", () => {
+    expect(WINDOW_BPS_KEY).toBe(keccak256(toBytes("TREASURY_WINDOW_BPS")));
+    expect(WINDOW_SECONDS_KEY).toBe(keccak256(toBytes("TREASURY_WINDOW_SECONDS")));
+    expect(windowAbsParamKey("0x00000000000000000000000000000000000000AA")).toBe(
+      keccak256(encodeAbiParameters([{ type: "string" }, { type: "address" }], ["TREASURY_WINDOW_ABS", "0x00000000000000000000000000000000000000AA"]))
+    );
+  });
+
+  it("the Safe guard slots are the keccak256 of the Safe v1.5.0 storage names", () => {
+    expect(GUARD_STORAGE_SLOT).toBe(keccak256(toBytes("guard_manager.guard.address")));
+    expect(MODULE_GUARD_STORAGE_SLOT).toBe(keccak256(toBytes("module_manager.module_guard.address")));
   });
 
   it("builds a spend id per tx and token", () => {
@@ -186,7 +239,7 @@ describe("TreasuryAdapter call policies (SHI-244 setCallAllowed)", () => {
   });
 
   it("groups call policies with their selector", () => {
-    const grouped = groupPolicies([{ kind: "call", target: "0xt", value: (0x12345678n << 1n) | 1n }]);
-    expect(grouped.call).toEqual([{ target: "0xt", value: (0x12345678n << 1n) | 1n, enabled: true, selector: "0x12345678" }]);
+    const grouped = groupPolicies([{ kind: "call", target: ta, value: (0x12345678n << 1n) | 1n }]);
+    expect(grouped.call).toEqual([{ target: ta, value: (0x12345678n << 1n) | 1n, enabled: true, selector: "0x12345678" }]);
   });
 });

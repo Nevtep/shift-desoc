@@ -590,7 +590,7 @@ export const commerceDisputes = schema.table("commerce_disputes", (t) => ({
   arbitrator: t.text(),
   arbitratorDisputeId: t.bigint(),
   /** Last `Ruling`: 0 refused to rule (offer refund policy applies), 1 buyer refunded, 2 community settled. */
-  ruling: t.integer(),
+  ruling: t.bigint(), // raw ERC-792 ruling (uint256); the economic outcome is `outcome`
   templateId: t.bigint(),
   openedAt: t.timestamp({ withTimezone: true }).notNull(),
   resolvedAt: t.timestamp({ withTimezone: true }),
@@ -598,7 +598,7 @@ export const commerceDisputes = schema.table("commerce_disputes", (t) => ({
 
 /** Arbitrator dispute id -> commerce dispute, so `Ruling` can find its row without a scan. */
 export const disputeArbitrations = schema.table("dispute_arbitrations", (t) => ({
-  id: t.text().primaryKey(), // communityId:arbitratorDisputeId
+  id: t.text().primaryKey(), // communityId:arbitrator:arbitratorDisputeId
   communityId: t.integer().notNull(),
   disputeId: t.bigint().notNull(),
   arbitrator: t.text().notNull(),

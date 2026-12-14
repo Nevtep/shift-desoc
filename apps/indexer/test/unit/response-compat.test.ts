@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
-import { revenueConfig, revenueEvents, revenueTokens, cohortInvestments, commerceDisputes, disputeEvidence, treasuryInflows, treasurySpends, treasuryPolicyEvents, treasuryAdminOps } from "../../ponder.schema";
+import { paramChanges, treasuryPolicies, revenueConfig, revenueEvents, revenueTokens, cohortInvestments, commerceDisputes, disputeEvidence, treasuryInflows, treasurySpends, treasuryPolicyEvents, treasuryAdminOps } from "../../ponder.schema";
+import { WINDOW_BPS_KEY } from "../../src/economy/safe-treasury";
 import { registry } from "../support/ponder-stub";
 
 import "../../src/economy/cohort-handlers";
@@ -95,10 +96,22 @@ describe("treasury activity", () => {
     expect(body.items.map((i: any) => i.id)).toEqual(["o", "s", "i", "p"]);
   });
 
+  test("limits come from the ParamController state: a window bps param turns them on with no spend seen", async () => {
+    const { c } = apiContext(
+      new Map<unknown, any[]>([
+        [treasuryPolicies, [{ kind: "token", target: "0x00000000000000000000000000000000000000a1", value: 1n }]],
+        [paramChanges, [{ id: "p", paramKey: WINDOW_BPS_KEY, kind: "uint", value: "2500", blockNumber: 5n }]],
+      ]),
+      { communityId: "1" }
+    );
+    const { body } = await call("/communities/:communityId/treasury/policy", c);
+    expect(body.limits).toMatchObject({ enabled: true, windowBps: "2500" });
+  });
+
   test("the policy endpoint reports limits as { enabled, tokens } even when off", async () => {
     const { c } = apiContext(new Map(), { communityId: "1" });
     const { body } = await call("/communities/:communityId/treasury/policy", c);
-    expect(body.limits).toEqual({ enabled: false, tokens: [] });
+    expect(body.limits).toMatchObject({ enabled: false, tokens: [] });
   });
 });
 

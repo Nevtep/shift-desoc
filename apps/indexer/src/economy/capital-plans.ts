@@ -15,6 +15,7 @@ export type PlanState = {
 
 export type PlanEvent =
   | { kind: "created"; communityId: number; planId: number; termsHash: string; tranches: number; cohortIds: number[] }
+  | { kind: "committed"; amount: bigint; newInvestor: boolean }
   | { kind: "closed"; totalCommit: bigint; investors: number }
   | { kind: "released"; tranche: number; total: bigint }
   | { kind: "refundEnabled" };
@@ -42,6 +43,9 @@ export function reducePlan(current: PlanState | null, event: PlanEvent): PlanSta
   }
   if (!current) throw new Error("capital plan event out of order: no plan created yet");
   switch (event.kind) {
+    case "committed":
+      // Live totals: a refund can be enabled after the deadline without CommitmentsClosed ever being emitted.
+      return { ...current, totalCommit: current.totalCommit + event.amount, investors: current.investors + (event.newInvestor ? 1 : 0) };
     case "closed":
       return { ...current, status: current.status === "refunding" ? "refunding" : "active", totalCommit: event.totalCommit, investors: event.investors };
     case "refundEnabled":

@@ -1,8 +1,9 @@
-import { and, count, desc, eq } from "@ponder/core";
+import { and, count, desc, eq, inArray } from "@ponder/core";
 import { ponder } from "@/generated";
 import { parseAbi } from "viem";
 
 import {
+  paramChanges,
   treasuryAdminOps,
   treasuryInflows,
   treasuryPauses,
@@ -15,6 +16,8 @@ import { writeUnmappedEmitterTelemetry } from "../discovery/unmapped-emitter-tel
 import { parseCommunityId, parsePage, serialize, toDate } from "./api-utils";
 import { recordTreasuryInflow } from "./safe-inflows";
 import {
+  GUARD_STORAGE_SLOT,
+  MODULE_GUARD_STORAGE_SLOT,
   buildAdminOpId,
   buildSpendId,
   deriveLimits,
@@ -26,6 +29,10 @@ import {
   reduceTreasuryPause,
   type AdminOpState,
   type LimitPolicy,
+  type ParamPoint,
+  WINDOW_BPS_KEY,
+  WINDOW_SECONDS_KEY,
+  windowAbsParamKey,
   type SafeEvent,
   type SafeState,
 } from "./safe-treasury";
@@ -33,7 +40,32 @@ import { groupPolicies, type PolicyRow } from "./treasury";
 import { findRow } from "../store/find-row";
 import { resolveExpectedModule } from "./treasury-resolve";
 
-const safeReadAbi = parseAbi(["function getOwners() view returns (address[])", "function getThreshold() view returns (uint256)"]);
+const safeReadAbi = parseAbi([
+  "function getOwners() view returns (address[])",
+  "function getThreshold() view returns (uint256)",
+  "function getModulesPaginated(address start, uint256 pageSize) view returns (address[] array, address next)",
+]);
+const SENTINEL = "0x0000000000000000000000000000000000000001";
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+/** An address stored in a bytes32 storage word; the zero word means "not set". */
+const addressFromSlot = (word: string | undefined | null): string | null => {
+  if (!word) return null;
+  const address = `0x${word.replace(/^0x/, "").slice(-40).padStart(40, "0")}`;
+  return address === ZERO_ADDRESS ? null : address.toLowerCase();
+};
+
+const readEnabledModules = async (context: any, safe: string): Promise<string[]> => {
+  const modules: string[] = [];
+  let start = SENTINEL;
+  for (let page = 0; page < 20; page += 1) {
+    const [list, next] = (await context.client.readContract({ abi: safeReadAbi, address: safe, functionName: "getModulesPaginated", args: [start, 50n] })) as readonly [readonly string[], string];
+    modules.push(...list.map((m) => m.toLowerCase()));
+    if (!next || next.toLowerCase() === SENTINEL || next.toLowerCase() === ZERO_ADDRESS) break;
+    start = next;
+  }
+  return modules;
+};
 
 const rowToSafe = (row: any): SafeState => ({
   communityId: row.communityId,
@@ -111,6 +143,9 @@ export async function projectTreasurySafeRegistered(context: any, event: any, in
   }
   let owners: string[];
   let threshold: bigint;
+  let modules: string[];
+  let guard: string | null;
+  let moduleGuard: string | null;
   try {
     const [o, th] = await Promise.all([
       context.client.readContract({ abi: safeReadAbi, address: input.safe, functionName: "getOwners" }),
@@ -118,13 +153,22 @@ export async function projectTreasurySafeRegistered(context: any, event: any, in
     ]);
     owners = [...(o as readonly string[])];
     threshold = BigInt(th as bigint);
+    // The wizard installs the guards and enables modules BEFORE the registry maps the Safe, so those Safe events have no
+    // emitter mapping: snapshot the current slots and modules from the Safe itself instead of relying on past events.
+    const [g, mg] = await Promise.all([
+      context.client.getStorageAt({ address: input.safe, slot: GUARD_STORAGE_SLOT }),
+      context.client.getStorageAt({ address: input.safe, slot: MODULE_GUARD_STORAGE_SLOT }),
+    ]);
+    guard = addressFromSlot(g);
+    moduleGuard = addressFromSlot(mg);
+    modules = await readEnabledModules(context, input.safe);
   } catch (error) {
     if (!isNotAContractFunction(error)) throw error;
     console.warn("[indexer][treasury-safe] treasuryVault does not implement the Safe getters, skipped", { communityId: input.communityId, safe: input.safe });
     return;
   }
   const row = await loadSafeRow(context.db, input.communityId);
-  const next = reduceSafe(row ? rowToSafe(row) : null, { kind: "registered", communityId: input.communityId, safe: input.safe, owners, threshold });
+  const next = reduceSafe(row ? rowToSafe(row) : null, { kind: "registered", communityId: input.communityId, safe: input.safe, owners, threshold, guard, moduleGuard, modules });
   await saveSafe(context, next, event);
   await policyEvent(context, event, input.communityId, "safe", "registered", input.safe, threshold.toString());
 }
@@ -369,14 +413,25 @@ ponder.on("TreasuryPolicyGuard:AdminOpExecuted", ({ event, context }) =>
 
 const nowSeconds = () => BigInt(Math.floor(Date.now() / 1000));
 
-/** Stable shape for the spend-limit state: `enabled` is false (and `tokens` empty) while limits are off. */
-const limitsView = (policies: LimitPolicy[], spends: Array<{ token: string | null; windowSpent: bigint | null; windowCap: bigint | null; blockNumber: bigint; logIndex: number }>) => {
-  const view = deriveLimits(
-    policies,
-    spends.map((r) => ({ token: r.token ?? "", windowSpent: r.windowSpent, windowCap: r.windowCap, at: Number(r.blockNumber) * 1_000_000 + r.logIndex }))
-  );
-  return { enabled: view.mode === "on", tokens: view.tokens };
+/** Window params of one community that decide whether (and for which tokens) the guard enforces a window. */
+const loadWindowParams = async (reader: any, communityId: number, tokens: string[]) => {
+  const keys = [WINDOW_BPS_KEY, WINDOW_SECONDS_KEY, ...tokens.map((t) => windowAbsParamKey(t))].map((k) => k.toLowerCase());
+  return (await reader
+    .select()
+    .from(paramChanges)
+    .where(and(eq(paramChanges.communityId, communityId), inArray(paramChanges.paramKey, keys)))
+    .orderBy(desc(paramChanges.blockNumber), desc(paramChanges.id))) as ParamPoint[];
 };
+
+/** Stable shape for the spend-limit state, derived from ParamController and adapter state (see `deriveLimits`). */
+const limitsView = (policies: LimitPolicy[], spends: Array<{ token: string | null; windowSpent: bigint | null; windowCap: bigint | null; blockNumber: bigint; logIndex: number }>, params: ParamPoint[]) =>
+  deriveLimits(
+    policies,
+    spends.map((r) => ({ token: r.token ?? "", windowSpent: r.windowSpent, windowCap: r.windowCap, at: Number(r.blockNumber) * 1_000_000 + r.logIndex })),
+    params
+  );
+
+const allowedTokens = (policies: LimitPolicy[]) => policies.filter((p) => p.kind === "token" && p.value > 0n).map((p) => p.target);
 
 const byChainOrder = (a: { blockNumber: bigint; logIndex: number; id: string }, b: { blockNumber: bigint; logIndex: number; id: string }) =>
   a.blockNumber !== b.blockNumber ? (a.blockNumber > b.blockNumber ? -1 : 1) : a.logIndex !== b.logIndex ? b.logIndex - a.logIndex : b.id.localeCompare(a.id);
@@ -414,7 +469,8 @@ ponder.get("/communities/:communityId/treasury/policy", async (c) => {
     c.db.select().from(treasuryPolicies).where(eq(treasuryPolicies.communityId, communityId)),
     c.db.select().from(treasurySpends).where(and(eq(treasurySpends.communityId, communityId), eq(treasurySpends.kind, "limited"))),
   ]);
-  return c.json(serialize({ communityId, policies: groupPolicies(policies as PolicyRow[]), limits: limitsView(policies as LimitPolicy[], spends) }));
+  const params = await loadWindowParams(c.db, communityId, allowedTokens(policies as LimitPolicy[]));
+  return c.json(serialize({ communityId, policies: groupPolicies(policies as PolicyRow[]), limits: limitsView(policies as LimitPolicy[], spends, params) }));
 });
 
 /** Used by the /treasury endpoint: the custody, pause and limits facts of one community. */
@@ -427,6 +483,7 @@ export async function buildTreasuryView(reader: any, communityId: number) {
   ]);
   const safe = safes[0];
   const pause = pauses[0];
+  const params = await loadWindowParams(reader, communityId, allowedTokens(policies as LimitPolicy[]));
   return {
     safe: safe
       ? {
@@ -444,6 +501,6 @@ export async function buildTreasuryView(reader: any, communityId: number) {
     paused: pause
       ? { paused: isPausedAt({ paused: pause.paused, until: pause.pausedUntil, by: pause.by }, nowSeconds()), pausedUntil: pause.pausedUntil, by: pause.by }
       : { paused: false, pausedUntil: 0n, by: null },
-    limits: limitsView(policies as LimitPolicy[], spends),
+    limits: limitsView(policies as LimitPolicy[], spends, params),
   };
 }

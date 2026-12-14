@@ -21,8 +21,12 @@ export function disputeOutcomeLabel(value: number): DisputeOutcome {
 /** Evidence rows are append-only and keyed by the log that carried them. */
 export const buildEvidenceId = (txHash: string, logIndex: number) => `${txHash.toLowerCase()}:${logIndex}`;
 
-/** Lookup key from the arbitrator's own dispute id back to the commerce dispute (ERC-792 `Ruling`). */
-export const buildArbitrationKey = (communityId: number, arbitratorDisputeId: bigint) => `${communityId}:${arbitratorDisputeId}`;
+/**
+ * Lookup key from the arbitrator's own dispute id back to the commerce dispute (ERC-792 `Ruling`). Dispute ids are unique
+ * only per arbitrator and the community can change arbitrator, so the arbitrator is part of the key.
+ */
+export const buildArbitrationKey = (communityId: number, arbitrator: string, arbitratorDisputeId: bigint) =>
+  `${communityId}:${arbitrator.toLowerCase()}:${arbitratorDisputeId}`;
 
 export function summarizeDisputes(rows: DisputeRow[]) {
   const out = { open: 0, awaitingRuling: 0, resolved: 0, cancelled: 0, refunded: 0, paid: 0, policy: 0 };

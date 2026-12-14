@@ -11,7 +11,7 @@ import {
   unmappedEmitterAlerts,
 } from "../../ponder.schema";
 import { clearInvestmentTokenCache } from "../../src/economy/investment-token";
-import { deriveLimits } from "../../src/economy/safe-treasury";
+import { GUARD_STORAGE_SLOT, MODULE_GUARD_STORAGE_SLOT, deriveLimits } from "../../src/economy/safe-treasury";
 import { emit, registry } from "../support/ponder-stub";
 import { createFakeDb, fakeEvent } from "../support/fake-indexing-db";
 
@@ -55,7 +55,7 @@ const seedSafe = (over: Record<string, unknown> = {}) =>
 beforeEach(async () => {
   clearInvestmentTokenCache();
   db = createFakeDb();
-  client = { getCode: vi.fn().mockResolvedValue("0x6080"), readContract: vi.fn() };
+  client = { getCode: vi.fn().mockResolvedValue("0x6080"), readContract: vi.fn(), getStorageAt: vi.fn().mockResolvedValue("0x" + "0".repeat(64)) };
   db.__seedWindow({ emitterAddress: SAFE, communityId: 1, moduleKey: "TREASURY_VAULT" });
   db.__seedWindow({ emitterAddress: TOKEN, communityId: 1, moduleKey: "COMMUNITY_TOKEN" });
   db.__seedWindow({ emitterAddress: MANAGER, communityId: 1, moduleKey: "INVESTMENT_COHORT_MANAGER" });
@@ -71,11 +71,11 @@ describe("guard events", () => {
     expect(row.windowCap).toBeNull();
     expect(row.windowSpent).toBeNull();
     expect(row.kind).not.toBe("limited");
-    expect(deriveLimits([], db.__rows(treasurySpends).map((r: any) => ({ token: r.token, windowSpent: r.windowSpent, windowCap: r.windowCap, at: 1 }))).mode).toBe("off");
+    expect(deriveLimits([], db.__rows(treasurySpends).map((r: any) => ({ token: r.token, windowSpent: r.windowSpent, windowCap: r.windowCap, at: 1 }))).enabled).toBe(false);
   });
 
   test("deriveLimits ignores a zero window cap even if one slipped into storage", () => {
-    expect(deriveLimits([], [{ token: TOKEN, windowSpent: 0n, windowCap: 0n, at: 1 }]).mode).toBe("off");
+    expect(deriveLimits([], [{ token: TOKEN, windowSpent: 0n, windowCap: 0n, at: 1 }]).enabled).toBe(false);
   });
 
   test("SpendExecuted with a real cap upserts onto the transfer row of the same movement", async () => {
@@ -172,7 +172,7 @@ describe("Safe custody", () => {
 
   test("registration records owners and threshold read on chain", async () => {
     db = createFakeDb();
-    client.readContract.mockImplementation(async ({ functionName }: any) => (functionName === "getOwners" ? [ALICE] : 2n));
+    client.readContract.mockImplementation(async ({ functionName }: any) => (functionName === "getOwners" ? [ALICE] : functionName === "getModulesPaginated" ? [[], "0x0000000000000000000000000000000000000001"] : 2n));
     await projectTreasurySafeRegistered(context(), registered(), { communityId: 1, safe: SAFE });
     expect(db.__rows(treasurySafe)[0]).toMatchObject({ safe: SAFE, owners: JSON.stringify([ALICE]), threshold: 2n });
   });
@@ -200,11 +200,33 @@ describe("Safe custody", () => {
     expect(db.__rows(treasurySafe)).toHaveLength(0);
   });
 
+  test("registration snapshots the guard slots and enabled modules from the Safe's storage (guards installed before the registry knew the Safe)", async () => {
+    db = createFakeDb();
+    const word = (a: string) => "0x" + "0".repeat(24) + a.slice(2).toLowerCase();
+    client.getStorageAt = vi.fn().mockImplementation(async ({ slot }: any) => (slot === GUARD_STORAGE_SLOT ? word(GUARD) : slot === MODULE_GUARD_STORAGE_SLOT ? word(GUARD) : "0x" + "0".repeat(64)));
+    client.readContract.mockImplementation(async ({ functionName }: any) =>
+      functionName === "getOwners" ? [ALICE] : functionName === "getThreshold" ? 2n : [[OTHER_TOKEN], "0x0000000000000000000000000000000000000001"]
+    );
+    await seedSafe({ communityId: 1, safe: null, policyGuard: GUARD });
+    await projectTreasurySafeRegistered(context(), registered(), { communityId: 1, safe: SAFE });
+    expect(db.__rows(treasurySafe)[0]).toMatchObject({ guard: GUARD, moduleGuard: GUARD, guardInstalled: true, modules: JSON.stringify([OTHER_TOKEN]) });
+  });
+
+  test("an unset guard slot reads as no guard", async () => {
+    db = createFakeDb();
+    client.getStorageAt = vi.fn().mockResolvedValue("0x" + "0".repeat(64));
+    client.readContract.mockImplementation(async ({ functionName }: any) =>
+      functionName === "getOwners" ? [ALICE] : functionName === "getThreshold" ? 1n : [[], "0x0000000000000000000000000000000000000001"]
+    );
+    await projectTreasurySafeRegistered(context(), registered(), { communityId: 1, safe: SAFE });
+    expect(db.__rows(treasurySafe)[0]).toMatchObject({ guard: null, moduleGuard: null, guardInstalled: false, modules: "[]" });
+  });
+
   test("registering a different Safe drops the previous Safe's modules and guard slots", async () => {
     db = createFakeDb();
     await seedSafe({ modules: JSON.stringify([ALICE]), guard: GUARD, moduleGuard: GUARD, guardInstalled: true });
     const next = "0x5af0000000000000000000000000000000000099";
-    client.readContract.mockImplementation(async ({ functionName }: any) => (functionName === "getOwners" ? [ALICE] : 1n));
+    client.readContract.mockImplementation(async ({ functionName }: any) => (functionName === "getOwners" ? [ALICE] : functionName === "getModulesPaginated" ? [[], "0x0000000000000000000000000000000000000001"] : 1n));
     await projectTreasurySafeRegistered(context(), registered(), { communityId: 1, safe: next });
     expect(db.__rows(treasurySafe)[0]).toMatchObject({ safe: next, modules: "[]", guard: null, moduleGuard: null, guardInstalled: false });
   });
