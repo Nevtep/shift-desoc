@@ -12,7 +12,7 @@ let db: any;
 const context = () => ({ db, network: { chainId: 84532 }, client: {} });
 
 const seedDispute = (disputeId: bigint) =>
-  db.insert(commerceDisputes).values({ id: `1:${disputeId}`, communityId: 1, disputeId, status: "open", outcome: "none", amount: 10n });
+  db.insert(commerceDisputes).values({ id: `1:${disputeId}`, communityId: 1, disputeId, status: "open", outcome: "none", amount: 10n, disputeType: "order", relatedId: 1n, buyer: ARB_A, seller: ARB_B, openedAt: new Date(0) });
 
 beforeEach(async () => {
   db = createFakeDb();
