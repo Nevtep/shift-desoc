@@ -19,6 +19,8 @@ import {
 } from "../../hooks/useValuableActionAdminMutations";
 import { buildValuableActionEditDraftKey } from "../../lib/valuable-actions/governance";
 import { getAllowlistedSignatureSet } from "../../lib/actions/allowlist";
+import { parseSpendDraft, spendDraftKey } from "../../lib/treasury/draft";
+import { spendDraftToPreparedActions } from "../../lib/treasury/prepared-actions";
 import { readGovernanceDraft } from "../../lib/valuable-actions/draft-persistence";
 import { moduleCallDraftKey, parseCallDraft } from "../../lib/admin/module-call";
 import {
@@ -64,11 +66,14 @@ export function DirectProposalCreateContainer({
   communityId,
   valuableActionTemplate,
   moduleCallTemplate = false,
+  treasurySpendTemplate = false,
 }: {
   communityId: number;
   valuableActionTemplate?: ValuableActionTemplateContext;
   /** Prefill from the generic module-call draft saved by the Manager admin screens. */
   moduleCallTemplate?: boolean;
+  /** Prefill the ordered treasury spend actions saved by the treasury spend builder (SHI-248). */
+  treasurySpendTemplate?: boolean;
 }) {
   const router = useRouter();
   const chainId = useChainId();
@@ -361,6 +366,22 @@ export function DirectProposalCreateContainer({
     moduleCallApplied.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chainId, communityId, moduleAddressMap, moduleCallTemplate]);
+
+  const treasurySpendApplied = useRef(false);
+  useEffect(() => {
+    if (!treasurySpendTemplate || treasurySpendApplied.current || typeof window === "undefined") return;
+    treasurySpendApplied.current = true;
+    const stored = parseSpendDraft(window.sessionStorage.getItem(spendDraftKey(communityId)));
+    if (!stored || stored.length === 0) {
+      setStatusMessage("Treasury spend template selected, but no prepared spend was found. Build it from the treasury page.");
+      return;
+    }
+    const prepared = spendDraftToPreparedActions(stored);
+    setActions((prev) => [...prev, ...prepared.filter((row) => !prev.some((a) => a.calldata === row.calldata && a.target === row.target))]);
+    setTitle(stored[0]?.summary ?? "Treasury spend");
+    setSummary(stored.map((a) => a.summary).join("; "));
+    setStatusMessage("Prepared treasury spend actions loaded.");
+  }, [communityId, treasurySpendTemplate]);
 
   function resolveActionTarget(targetId: ActionTargetId): Address | null {
     try {

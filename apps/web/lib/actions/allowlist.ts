@@ -22,7 +22,9 @@ export type AllowlistTargetId =
   | "credentialManager"
   | "communityRegistry"
   | "communityToken"
-  | "accessManager";
+  | "accessManager"
+  | "treasuryVault"
+  | "treasuryPolicyGuard";
 
 export type AllowlistTargetEntry = {
   targetId: AllowlistTargetId;
@@ -126,9 +128,22 @@ export function getCanonicalAllowlistMeta(): TimelockAllowlistMeta {
   return PROFILE_META;
 }
 
+/**
+ * Targets the generated profile cannot carry because they are not wired through the deploy executor's
+ * ADMIN_ROLE selector table (the Safe, the policy guard, the community token and the AccessManager).
+ * They are static, sorted and covered by tests; the generated JSON stays the single source for everything else.
+ */
+const SUPPLEMENTAL_SIGNATURES: Partial<Record<AllowlistTargetId, readonly string[]>> = {
+  accessManager: ["grantRole(uint64,address,uint32)", "revokeRole(uint64,address)"],
+  communityToken: ["pause()", "setMaxSupply(uint256)", "setTreasury(address)", "unpause()"],
+  treasuryPolicyGuard: ["announceAdminOp(bytes32)", "cancelAdminOp(bytes32)", "unpause()"],
+  treasuryVault: ["execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"]
+};
+
 export function getAllowlistedSignatures(targetId: AllowlistTargetId): string[] {
   const target = CANONICAL_PROFILE.targets.find((entry) => entry.targetId === targetId);
-  return target ? [...target.signatures] : [];
+  if (target) return [...target.signatures];
+  return [...(SUPPLEMENTAL_SIGNATURES[targetId] ?? [])];
 }
 
 export function getAllowlistedSignatureSet(targetId: AllowlistTargetId): Set<string> {

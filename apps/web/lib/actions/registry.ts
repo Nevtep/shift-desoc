@@ -1,6 +1,8 @@
 import type { Abi } from "viem";
 
 import communityRegistryArtifact from "../../abis/CommunityRegistry.json" assert { type: "json" };
+import treasuryPolicyGuardArtifact from "../../abis/TreasuryPolicyGuard.json" assert { type: "json" };
+import iSafeArtifact from "../../abis/ISafe.json" assert { type: "json" };
 import communityTokenArtifact from "../../abis/CommunityToken.json" assert { type: "json" };
 import shiftAccessManagerArtifact from "../../abis/ShiftAccessManager.json" assert { type: "json" };
 import cohortRegistryArtifact from "../../abis/CohortRegistry.json" assert { type: "json" };
@@ -45,6 +47,18 @@ const TARGET_DEFINITIONS: Record<ActionTargetId, ActionTargetDefinition> = {
     label: "CommunityToken",
     description: "Community token pause, mint, treasury, and supply controls",
     abi: communityTokenArtifact.abi as Abi
+  },
+  treasuryVault: {
+    id: "treasuryVault",
+    label: "Treasury Safe",
+    description: "The community Safe: governance spends execute through execTransaction",
+    abi: iSafeArtifact.abi as Abi
+  },
+  treasuryPolicyGuard: {
+    id: "treasuryPolicyGuard",
+    label: "TreasuryPolicyGuard",
+    description: "Announce or cancel guard admin operations and unpause the treasury",
+    abi: treasuryPolicyGuardArtifact.abi as Abi
   },
   accessManager: {
     id: "accessManager",
