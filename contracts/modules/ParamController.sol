@@ -19,9 +19,6 @@ contract ParamController {
         uint256 debateWindow;
         uint256 voteWindow;
         uint256 executionDelay;
-        uint256 minSeniority;
-        uint256 minSBTs;
-        uint256 proposalThreshold;
         uint16 minTreasuryBps;
         uint16 minPositionsBps;
         uint8 spilloverTarget;
@@ -57,10 +54,6 @@ contract ParamController {
     bytes32 public constant VOTE_WINDOW = keccak256("VOTE_WINDOW");
     bytes32 public constant EXECUTION_DELAY = keccak256("EXECUTION_DELAY");
     
-    /// @notice Parameter keys for eligibility rules
-    bytes32 public constant MIN_SENIORITY = keccak256("MIN_SENIORITY");
-    bytes32 public constant MIN_SBTS = keccak256("MIN_SBTS");
-    bytes32 public constant PROPOSAL_THRESHOLD = keccak256("PROPOSAL_THRESHOLD");
     
     /// @notice Parameter keys for economic system
     bytes32 public constant MIN_TREASURY_BPS = keccak256("MIN_TREASURY_BPS");
@@ -75,6 +68,10 @@ contract ParamController {
     bytes32 public constant COHORT_PRIORITY_SCHEME = keccak256("COHORT_PRIORITY_SCHEME");
     
     /// @notice Parameter keys for verifier system
+    /// @notice Membership token holdings cap keys (SHI-285)
+    bytes32 public constant MAX_VOTING_SHARE_BPS = keccak256("MAX_VOTING_SHARE_BPS");
+    bytes32 public constant CAP_MIN_MEMBERS = keccak256("CAP_MIN_MEMBERS");
+
     bytes32 public constant VERIFIER_PANEL_SIZE = keccak256("VERIFIER_PANEL_SIZE");
     bytes32 public constant VERIFIER_MIN = keccak256("VERIFIER_MIN");
     bytes32 public constant MAX_PANELS_PER_EPOCH = keccak256("MAX_PANELS_PER_EPOCH");
@@ -166,6 +163,18 @@ contract ParamController {
     /// @param key Parameter key
     /// @param value Parameter value
     function setUint256(uint256 communityId, bytes32 key, uint256 value) external onlyAuthorized(communityId) {
+        // The holdings-cap keys keep the same bounds as setHoldingCapParams (0 resets to the token's fail-safe default)
+        if (key == MAX_VOTING_SHARE_BPS) {
+            if (value != 0) {
+                if (value < 2500 || value > 4999) revert Errors.InvalidInput("Cap share out of range");
+                _requireCapSatisfiable(value, _effectiveMinMembers(communityId));
+            }
+        } else if (key == CAP_MIN_MEMBERS) {
+            if (value != 0) {
+                if (value > type(uint32).max) revert Errors.InvalidInput("Cap min members out of range");
+                _requireCapSatisfiable(_effectiveShareBps(communityId), value);
+            }
+        }
         uintParams[communityId][key] = value;
         emit UintParamSet(communityId, key, value);
     }
@@ -306,45 +315,51 @@ contract ParamController {
         executionDelay = uintParams[communityId][EXECUTION_DELAY];
     }
     
-    /// @notice Set eligibility parameters for a community
-    /// @param communityId Community identifier
-    /// @param minSeniority Minimum account age to participate (seconds)
-    /// @param minSBTs Minimum SBT count to participate
-    /// @param proposalThreshold Minimum tokens to create proposal
-    function setEligibilityParams(
-        uint256 communityId,
-        uint256 minSeniority,
-        uint256 minSBTs,
-        uint256 proposalThreshold
-    ) external onlyAuthorized(communityId) {
-        uintParams[communityId][MIN_SENIORITY] = minSeniority;
-        uintParams[communityId][MIN_SBTS] = minSBTs;
-        uintParams[communityId][PROPOSAL_THRESHOLD] = proposalThreshold;
-        
-        emit UintParamSet(communityId, MIN_SENIORITY, minSeniority);
-        emit UintParamSet(communityId, MIN_SBTS, minSBTs);
-        emit UintParamSet(communityId, PROPOSAL_THRESHOLD, proposalThreshold);
-    }
-    
-    /// @notice Get eligibility parameters for a community
-    /// @param communityId Community identifier
-    /// @return minSeniority Minimum account age to participate (seconds)
-    /// @return minSBTs Minimum SBT count to participate
-    /// @return proposalThreshold Minimum tokens to create proposal
-    function getEligibilityParams(uint256 communityId) external view returns (
-        uint256 minSeniority,
-        uint256 minSBTs,
-        uint256 proposalThreshold
-    ) {
-        minSeniority = uintParams[communityId][MIN_SENIORITY];
-        minSBTs = uintParams[communityId][MIN_SBTS];
-        proposalThreshold = uintParams[communityId][PROPOSAL_THRESHOLD];
-    }
     
 
     
 
     
+    /// @notice Set the membership holdings cap policy
+    /// @param maxShareBps Max share of total supply one holder may acquire (2500..4999 bps)
+    /// @param minMembers Holder count from which the cap applies (bootstrap rule), at least 1
+    function setHoldingCapParams(uint256 communityId, uint16 maxShareBps, uint32 minMembers)
+        external
+        onlyAuthorized(communityId)
+    {
+        if (maxShareBps < 2500 || maxShareBps > 4999) revert Errors.InvalidInput("Cap share out of range");
+        if (minMembers == 0) revert Errors.InvalidInput("Cap min members is zero");
+        _requireCapSatisfiable(maxShareBps, minMembers);
+
+        uintParams[communityId][MAX_VOTING_SHARE_BPS] = maxShareBps;
+        uintParams[communityId][CAP_MIN_MEMBERS] = minMembers;
+
+        emit UintParamSet(communityId, MAX_VOTING_SHARE_BPS, maxShareBps);
+        emit UintParamSet(communityId, CAP_MIN_MEMBERS, minMembers);
+    }
+
+    /// @dev With fewer than 1/maxShare holders no distribution can satisfy the cap, which would brick mints and transfers
+    function _requireCapSatisfiable(uint256 maxShareBps, uint256 minMembers) internal pure {
+        if (minMembers * maxShareBps < 10_000) revert Errors.InvalidInput("Cap unsatisfiable");
+    }
+
+    /// @dev Effective values mirror the token's fail-safe defaults (3333 bps / 4 members when unset)
+    function _effectiveShareBps(uint256 communityId) internal view returns (uint256 v) {
+        v = uintParams[communityId][MAX_VOTING_SHARE_BPS];
+        if (v == 0) v = 3333;
+    }
+
+    function _effectiveMinMembers(uint256 communityId) internal view returns (uint256 v) {
+        v = uintParams[communityId][CAP_MIN_MEMBERS];
+        if (v == 0) v = 4;
+    }
+
+    /// @notice Get the membership holdings cap policy (0 values mean "not initialized")
+    function getHoldingCapParams(uint256 communityId) external view returns (uint16 maxShareBps, uint32 minMembers) {
+        maxShareBps = uint16(uintParams[communityId][MAX_VOTING_SHARE_BPS]);
+        minMembers = uint32(uintParams[communityId][CAP_MIN_MEMBERS]);
+    }
+
     /// @notice Set revenue policy parameters for distribution
     /// @param communityId Community identifier
     /// @param minTreasuryBps Minimum share for treasury (bps)
@@ -449,15 +464,6 @@ contract ParamController {
         emit UintParamSet(communityId, VOTE_WINDOW, 3 days);
         emit UintParamSet(communityId, EXECUTION_DELAY, 2 days);
 
-        // Default eligibility rules (no restrictions by default)
-        uintParams[communityId][MIN_SENIORITY] = 0;
-        uintParams[communityId][MIN_SBTS] = 0;
-        uintParams[communityId][PROPOSAL_THRESHOLD] = 1e18;
-
-        emit UintParamSet(communityId, MIN_SENIORITY, 0);
-        emit UintParamSet(communityId, MIN_SBTS, 0);
-        emit UintParamSet(communityId, PROPOSAL_THRESHOLD, 1e18);
-
         // Default revenue policy (25% treasury, 25% positions, spillover to treasury)
         uintParams[communityId][MIN_TREASURY_BPS] = 2500;
         uintParams[communityId][MIN_POSITIONS_BPS] = 2500;
@@ -468,6 +474,12 @@ contract ParamController {
         emit UintParamSet(communityId, MIN_POSITIONS_BPS, 2500);
         emit UintParamSet(communityId, SPILLOVER_TARGET, 1);
         emit UintParamSet(communityId, SPILLOVER_SPLIT_BPS_TREASURY, 0);
+
+        // Default membership holdings cap (33.33% once at least 4 members hold tokens)
+        uintParams[communityId][MAX_VOTING_SHARE_BPS] = 3333;
+        uintParams[communityId][CAP_MIN_MEMBERS] = 4;
+        emit UintParamSet(communityId, MAX_VOTING_SHARE_BPS, 3333);
+        emit UintParamSet(communityId, CAP_MIN_MEMBERS, 4);
 
         // Default backing assets empty
         address[] memory emptyAssets = new address[](0);
@@ -522,14 +534,6 @@ contract ParamController {
         emit UintParamSet(communityId, VOTE_WINDOW, config.voteWindow);
         emit UintParamSet(communityId, EXECUTION_DELAY, config.executionDelay);
 
-        uintParams[communityId][MIN_SENIORITY] = config.minSeniority;
-        uintParams[communityId][MIN_SBTS] = config.minSBTs;
-        uintParams[communityId][PROPOSAL_THRESHOLD] = config.proposalThreshold;
-
-        emit UintParamSet(communityId, MIN_SENIORITY, config.minSeniority);
-        emit UintParamSet(communityId, MIN_SBTS, config.minSBTs);
-        emit UintParamSet(communityId, PROPOSAL_THRESHOLD, config.proposalThreshold);
-
         uintParams[communityId][MIN_TREASURY_BPS] = config.minTreasuryBps;
         uintParams[communityId][MIN_POSITIONS_BPS] = config.minPositionsBps;
         uintParams[communityId][SPILLOVER_TARGET] = config.spilloverTarget;
@@ -539,5 +543,11 @@ contract ParamController {
         emit UintParamSet(communityId, MIN_POSITIONS_BPS, config.minPositionsBps);
         emit UintParamSet(communityId, SPILLOVER_TARGET, config.spilloverTarget);
         emit UintParamSet(communityId, SPILLOVER_SPLIT_BPS_TREASURY, config.spilloverSplitBpsToTreasury);
+
+        // Default membership holdings cap (33.33% once at least 4 members hold tokens)
+        uintParams[communityId][MAX_VOTING_SHARE_BPS] = 3333;
+        uintParams[communityId][CAP_MIN_MEMBERS] = 4;
+        emit UintParamSet(communityId, MAX_VOTING_SHARE_BPS, 3333);
+        emit UintParamSet(communityId, CAP_MIN_MEMBERS, 4);
     }
 }

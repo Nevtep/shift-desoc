@@ -300,6 +300,22 @@ contract ValuableActionRegistry is AccessManaged {
         emit ValuableActionDeactivated(id, msg.sender);
     }
 
+    /// @notice Issue the engagement SBT for a verified engagement (called by Engagements)
+    /// @dev Same guards as issueEngagement (issuancePaused, SBT set) so the pause switch also covers
+    ///      verified engagements; kept separate so the Engagements role does not reach authority issuance.
+    function issueVerifiedEngagement(
+        address to,
+        Types.EngagementSubtype subtype,
+        bytes32 actionTypeId,
+        bytes calldata metadata
+    ) external restricted issuanceEnabled returns (uint256 tokenId) {
+        if (to == address(0)) revert Errors.ZeroAddress();
+        if (actionTypeId == bytes32(0)) revert Errors.InvalidInput("Missing actionTypeId");
+
+        tokenId = IValuableActionSBT(valuableActionSBT).mintEngagement(to, subtype, actionTypeId, metadata);
+        emit EngagementIssued(to, tokenId, subtype, actionTypeId);
+    }
+
     /// @notice Issue an engagement SBT (WORK/ROLE/CREDENTIAL)
     /// @param to Recipient address
     /// @param subtype Engagement subtype

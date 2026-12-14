@@ -98,6 +98,14 @@ contract MembershipBootstrapTest is Test {
         assertTrue(credentials.isMember(stranger), "invited wallet became a member");
     }
 
+    function testMemberCourseVerifierIsTheInvitesContractNotTheFounder() public {
+        vm.prank(operator);
+        coordinator.bootstrapMembership(address(accessManager), _config());
+        (address verifier,,) = credentials.courses(credentials.MEMBER_COURSE());
+        assertEq(verifier, address(invites), "no personal verifier survives the authority handoff");
+        assertTrue(verifier != founder);
+    }
+
     function testBootstrapMembershipIsIdempotent() public {
         vm.startPrank(operator);
         coordinator.bootstrapMembership(address(accessManager), _config());

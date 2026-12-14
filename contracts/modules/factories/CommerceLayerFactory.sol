@@ -50,7 +50,7 @@ contract CommerceLayerFactory {
             abi.encode(accessManager, communityId)
         );
 
-        deployment.projectFactory = _deployWithArgs(projectFactoryCreationCode, abi.encode(communityId));
+        deployment.projectFactory = _deployWithArgs(projectFactoryCreationCode, abi.encode(accessManager, communityId));
 
         lastDeploymentByCaller[msg.sender] = deployment;
 

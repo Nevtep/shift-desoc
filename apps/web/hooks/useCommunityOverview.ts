@@ -43,10 +43,6 @@ export type OverviewGovernanceParams = {
   executionDelay: bigint;
 };
 
-export type OverviewEligibilityParams = {
-  proposalThreshold: bigint;
-};
-
 export type OverviewRevenuePolicy = {
   minTreasuryBps: number;
   minPositionsBps: number;
@@ -61,7 +57,6 @@ export type OverviewVerifierParams = {
 
 export type OverviewRawParameters = {
   governance: OverviewGovernanceParams;
-  eligibility: OverviewEligibilityParams;
   revenue: OverviewRevenuePolicy;
   verifier: OverviewVerifierParams;
 };
@@ -167,7 +162,6 @@ export function buildParameterSummaryItems(raw: OverviewRawParameters | null): P
     "governance.debateWindow": toEntry(formatSeconds(raw?.governance.debateWindow)),
     "governance.votingWindow": toEntry(formatSeconds(raw?.governance.voteWindow)),
     "governance.executionDelay": toEntry(formatSeconds(raw?.governance.executionDelay)),
-    "eligibility.proposalThreshold": toEntry(formatIntegerThreshold(raw?.eligibility.proposalThreshold)),
     "economics.revenueSplit.workersBps": toEntry(formatBps(workersBps)),
     "economics.revenueSplit.treasuryBps": toEntry(formatBps(treasuryBps)),
     "economics.revenueSplit.investorsBps": toEntry(formatBps(investorsBps)),
@@ -289,17 +283,11 @@ export function useCommunityOverview(communityId: number) {
       setParamsLoading(true);
       setParamsError(false);
       try {
-        const [governance, eligibility, revenue, verifier] = await Promise.all([
+        const [governance, revenue, verifier] = await Promise.all([
           publicClient.readContract<[bigint, bigint, bigint]>({
             address: modules.paramController,
             abi: paramControllerArtifact.abi as Abi,
             functionName: "getGovernanceParams",
-            args: [BigInt(communityId)]
-          }),
-          publicClient.readContract<[bigint, bigint, bigint]>({
-            address: modules.paramController,
-            abi: paramControllerArtifact.abi as Abi,
-            functionName: "getEligibilityParams",
             args: [BigInt(communityId)]
           }),
           publicClient.readContract<[number, number, number, number]>({
@@ -322,9 +310,6 @@ export function useCommunityOverview(communityId: number) {
             debateWindow: governance[0],
             voteWindow: governance[1],
             executionDelay: governance[2]
-          },
-          eligibility: {
-            proposalThreshold: eligibility[2]
           },
           revenue: {
             minTreasuryBps: revenue[0],

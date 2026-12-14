@@ -28,6 +28,8 @@ contract PositionManager is AccessManaged {
         uint256 roleTokenId
     );
     event RevenueRouterUpdated(address indexed router);
+    event PositionRejected(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId, bytes reason);
+    event PositionWithdrawn(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId);
 
     /*//////////////////////////////////////////////////////////////
                                    STRUCTS
@@ -42,7 +44,7 @@ contract PositionManager is AccessManaged {
         address applicant;
         bytes32 roleTypeId;
         bytes evidence;
-        uint8 status; // 1 = pending, 2 = approved, 3 = rejected (reserved)
+        uint8 status; // 1 = pending, 2 = approved, 3 = rejected, 4 = withdrawn
         uint256 positionTokenId;
     }
 
@@ -57,6 +59,8 @@ contract PositionManager is AccessManaged {
     //////////////////////////////////////////////////////////////*/
     uint8 private constant STATUS_PENDING = 1;
     uint8 private constant STATUS_APPROVED = 2;
+    uint8 private constant STATUS_REJECTED = 3;
+    uint8 private constant STATUS_WITHDRAWN = 4;
 
     ValuableActionRegistry public immutable valuableActionRegistry;
     IValuableActionSBT public immutable valuableActionSBT;
@@ -158,6 +162,25 @@ contract PositionManager is AccessManaged {
         application.positionTokenId = positionTokenId;
 
         emit PositionAssigned(appId, application.applicant, positionTokenId);
+    }
+
+    /// @notice Reject a pending application. Same gate as `approveApplication` (a course verifier has no power here).
+    function rejectApplication(uint256 appId, bytes calldata reason) external restricted {
+        PositionApplication storage application = applications[appId];
+        if (application.status != STATUS_PENDING) revert Errors.InvalidInput("Application not pending");
+
+        application.status = STATUS_REJECTED;
+        emit PositionRejected(appId, application.applicant, application.roleTypeId, reason);
+    }
+
+    /// @notice Applicant withdraws their own pending application.
+    function withdrawApplication(uint256 appId) external {
+        PositionApplication storage application = applications[appId];
+        if (msg.sender != application.applicant) revert Errors.NotAuthorized(msg.sender);
+        if (application.status != STATUS_PENDING) revert Errors.InvalidInput("Application not pending");
+
+        application.status = STATUS_WITHDRAWN;
+        emit PositionWithdrawn(appId, application.applicant, application.roleTypeId);
     }
 
     /*//////////////////////////////////////////////////////////////

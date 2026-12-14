@@ -10,7 +10,7 @@ contract CommunityRegistryTest is Test {
     CommunityRegistry public registry;
     ParamController public paramController;
     
-    address public admin = address(0x1);
+    address public admin = address(0xAD01);
     address public user1 = address(0x101);
     address public user2 = address(0x102);
     address public moderator = address(0x201);
@@ -65,6 +65,13 @@ contract CommunityRegistryTest is Test {
     );
     
     function setUp() public {
+        // SHI-286: module addresses must be contracts; give the placeholders code
+        vm.etch(admin, hex"00");
+        for (uint160 a = 0x1000; a <= 0x1021; a++) vm.etch(address(a), hex"00");
+        vm.etch(address(0xBEEF), hex"00");
+        vm.etch(address(0x1234), hex"00");
+        vm.etch(address(0x5678), hex"00");
+        vm.etch(address(0xABCD), hex"00");
         vm.startPrank(admin, admin);
         paramController = new ParamController(admin);
         registry = new CommunityRegistry(address(paramController));
@@ -130,9 +137,6 @@ contract CommunityRegistryTest is Test {
             debateWindow: 7200,
             voteWindow: 86400,
             executionDelay: 21600,
-            minSeniority: 0,
-            minSBTs: 0,
-            proposalThreshold: 0,
             minTreasuryBps: 1000,
             minPositionsBps: 2000,
             spilloverTarget: 1,
@@ -201,10 +205,8 @@ contract CommunityRegistryTest is Test {
         assertEq(voteWindow, 86400);
         assertEq(executionDelay, 21600);
 
-        (uint256 minSeniority, uint256 minSBTs, uint256 proposalThreshold) = paramController.getEligibilityParams(communityId);
-        assertEq(minSeniority, 0);
-        assertEq(minSBTs, 0);
-        assertEq(proposalThreshold, 0);
+        (bool okParams,) = address(paramController).staticcall(abi.encodeWithSignature("getEligibilityParams(uint256)", communityId));
+        assertFalse(okParams, "eligibility getter must not exist");
 
         (
             uint16 minTreasuryBps,
@@ -752,23 +754,19 @@ contract CommunityRegistryTest is Test {
         assertEq(executionDelay, 2 days);
     }
     
-    function testGetEligibilityRules() public {
+    function testEligibilityAbiRemoved() public {
         vm.prank(user1);
         uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
-        
-        // Set parameters first via ParamController
-        vm.prank(user1);
-        registry.setModuleAddress(communityId, keccak256("timelock"), admin);
-        vm.prank(admin);
-        paramController.setEligibilityParams(communityId, 0, 0, 1e18);
-        
-        (uint256 minSeniority, uint256 minSBTs, uint256 proposalThreshold) = registry.getEligibilityRules(communityId);
-        
-        assertEq(minSeniority, 0);
-        assertEq(minSBTs, 0);
-        assertEq(proposalThreshold, 1e18);
+
+        (bool okRegistry,) = address(registry).staticcall(abi.encodeWithSignature("getEligibilityRules(uint256)", communityId));
+        assertFalse(okRegistry, "registry eligibility view must not exist");
+
+        (bool okSetter,) = address(paramController).call(
+            abi.encodeWithSignature("setEligibilityParams(uint256,uint256,uint256,uint256)", communityId, 0, 0, 1e18)
+        );
+        assertFalse(okSetter, "eligibility setter must not exist");
     }
-    
+
     function testGetEconomicParameters() public {
         vm.prank(user1);
         uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);

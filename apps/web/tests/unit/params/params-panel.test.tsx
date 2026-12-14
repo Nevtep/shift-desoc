@@ -25,8 +25,6 @@ vi.mock("../../../hooks/useParamGroups", async (orig) => {
       isError: false,
       refetch: vi.fn(),
       values: {
-        governance: { debateWindow: "172800", voteWindow: "259200", executionDelay: "86400" },
-        eligibility: { minSeniority: "0", minSBTs: "0", proposalThreshold: "0" },
         revenue: { minTreasuryBps: "1000", minPositionsBps: "1000", spilloverTarget: "0", spilloverSplitBpsToTreasury: "0" },
         cohort: { maxActiveCohorts: "3", priorityScheme: "0" },
         verifier: { verifierPanelSize: "3", verifierMin: "2", maxPanelsPerEpoch: "5", useVPTWeighting: "true", maxWeightPerVerifier: "100", cooldownAfterFraud: "600" },
@@ -45,10 +43,10 @@ describe("ParamsPanel", () => {
 
   it("renders every group with current values", () => {
     render(<ParamsPanel communityId={1} />);
-    for (const id of ["governance", "eligibility", "revenue", "cohort", "verifier"]) {
+    for (const id of ["revenue", "cohort", "verifier"]) {
       expect(screen.getByTestId(`param-group-${id}`)).toBeInTheDocument();
     }
-    expect(screen.getAllByDisplayValue("172800").length).toBeGreaterThan(0);
+    expect(screen.getAllByDisplayValue("1000").length).toBeGreaterThan(0);
   });
 
   it("shows admin mode when the wallet can write directly", () => {

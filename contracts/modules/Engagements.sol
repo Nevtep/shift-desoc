@@ -71,6 +71,24 @@ contract Engagements is AccessManaged {
     mapping(uint256 => uint64) public resolvedAt; // engagementId => timestamp of the first resolution
     mapping(uint256 => uint256) public appealOf; // engagementId => appealId (one appeal per engagement)
 
+    /// @notice ValuableAction governance designated as "verify engagements" (0 = feature off) (SHI-297)
+    uint256 public verificationAction;
+    /// @notice engagementId => juror => verification credit already claimed
+    mapping(uint256 => mapping(address => bool)) public verificationClaimed;
+    /// @notice engagementId => the final-outcome fraud report already ran
+    mapping(uint256 => bool) public verificationFinalized;
+    /// @notice juror => engagements where they voted against the final outcome (signal for governance, no automatic sanction)
+    mapping(address => uint32) public incorrectVoteCount;
+    /// @notice Membership reward actually minted for an approved engagement (0 when skipped over cap)
+    mapping(uint256 => uint256) public mintedMembershipReward;
+    /// @notice Verification credits claimed per juror per epoch (SHI-297 S9)
+    mapping(address => mapping(uint256 => uint256)) public verificationCreditsInEpoch;
+    uint256 public constant VERIFICATION_EPOCH = 30 days;
+    uint256 internal constant DEFAULT_CREDITS_PER_EPOCH = 10;
+    /// @dev Offenders whose reportFraud call failed, keyed by VerifierManager selection id; retried by anyone
+    struct PendingReport { uint256 engagementId; address[] offenders; }
+    mapping(uint256 => PendingReport) internal pendingReports;
+
     /// @notice Window after a rejection during which the participant may appeal (SHI-131)
     uint64 public constant APPEAL_WINDOW = 7 days;
     /// @dev Appeal panels are tracked in VerifierManager under APPEAL_SELECTION_BASE + appealId so they never
@@ -83,6 +101,13 @@ contract Engagements is AccessManaged {
     uint64 public constant BLOCKHASH_WINDOW = 256;
 
     /// @notice Events for engagement lifecycle
+    /// @notice The membership token reward could not be minted (holdings cap); the engagement still resolves
+    event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
+
+    event VerificationFinalized(uint256 indexed engagementId, Types.EngagementStatus finalStatus);
+    event VerificationActionSet(uint256 indexed oldActionId, uint256 indexed newActionId);
+    event VerificationCreditClaimed(uint256 indexed engagementId, address indexed juror, uint256 indexed actionId, uint256 sbtTokenId);
+
     event EngagementSubmitted(uint256 indexed engagementId, uint256 indexed typeId, address indexed participant, string evidenceCID);
     event JurySeedCommitted(uint256 indexed engagementId, uint64 seedBlock);
     event JurorsAssigned(uint256 indexed engagementId, address[] jurors);
@@ -398,6 +423,99 @@ contract Engagements is AccessManaged {
         }
     }
 
+    /// @notice Designate the ValuableAction that credits jurors for verifying engagements (0 disables).
+    function setVerificationAction(uint256 actionId) external restricted {
+        if (actionId != 0) {
+            if (!actionRegistry.isValuableActionActive(actionId)) {
+                revert Errors.InvalidInput("Verification action not active");
+            }
+            Types.ActionCategory category = actionRegistry.getValuableAction(actionId).category;
+            if (_mapCategoryToSubtype(category) != Types.EngagementSubtype.WORK) {
+                revert Errors.InvalidInput("Verification action must be work");
+            }
+        }
+        uint256 old = verificationAction;
+        verificationAction = actionId;
+        emit VerificationActionSet(old, actionId);
+    }
+
+    /// @notice True once the engagement outcome can no longer change (appeal window over or appeal resolved).
+    function isFinal(uint256 engagementId) public view returns (bool) {
+        Engagement storage engagement = engagements[engagementId];
+        if (!engagement.resolved) return false;
+        if (engagement.status != Types.EngagementStatus.Rejected) return true;
+        uint256 appealId = appealOf[engagementId];
+        if (appealId != 0) return appeals[appealId].resolved;
+        return block.timestamp > uint256(resolvedAt[engagementId]) + APPEAL_WINDOW;
+    }
+
+    /// @notice A juror whose vote matches the FINAL outcome claims one verification credit (WORK SBT plus the
+    ///         action's membership reward). Credits are recognition; paying verifiers is done with a position.
+    function claimVerificationCredit(uint256 engagementId) external {
+        uint256 actionId = verificationAction;
+        if (actionId == 0) revert Errors.InvalidInput("Verification credits disabled");
+        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
+        if (!isFinal(engagementId)) revert Errors.InvalidInput("Outcome not final");
+        if (verificationClaimed[engagementId][msg.sender]) revert Errors.InvalidInput("Already claimed");
+
+        Engagement storage engagement = engagements[engagementId];
+        bool finalApprove = engagement.status != Types.EngagementStatus.Rejected;
+
+        bool listed;
+        bool matched;
+        for (uint256 i = 0; i < engagement.jurors.length; i++) {
+            if (engagement.jurors[i] == msg.sender) {
+                listed = true;
+                matched = engagement.hasVoted[msg.sender] && engagement.votes[msg.sender] == finalApprove;
+                break;
+            }
+        }
+        uint256 appealId = appealOf[engagementId];
+        if (!listed && appealId != 0) {
+            Appeal storage appeal = appeals[appealId];
+            for (uint256 i = 0; i < appeal.jurors.length; i++) {
+                if (appeal.jurors[i] == msg.sender) {
+                    listed = true;
+                    matched = appeal.hasVoted[msg.sender] && appeal.votes[msg.sender] == finalApprove;
+                    break;
+                }
+            }
+        }
+        if (!listed) revert Errors.NotAuthorized(msg.sender);
+        if (!matched) revert Errors.InvalidInput("No matching vote");
+
+        verificationClaimed[engagementId][msg.sender] = true;
+
+        // Per-epoch cap on credits per juror, from the community's MAX_PANELS_PER_EPOCH (fail-safe default when unset)
+        uint256 limit = MembershipTokenERC20Votes(membershipToken).paramController().getUint256(communityId, keccak256("MAX_PANELS_PER_EPOCH"));
+        if (limit == 0) limit = DEFAULT_CREDITS_PER_EPOCH;
+        if (++verificationCreditsInEpoch[msg.sender][block.timestamp / VERIFICATION_EPOCH] > limit) {
+            revert Errors.InvalidInput("Verification credit limit reached");
+        }
+
+        Types.ValuableAction memory action = actionRegistry.getValuableAction(actionId);
+        if (membershipToken != address(0) && action.membershipTokenReward > 0) {
+            try MembershipTokenERC20Votes(membershipToken).mint(
+                msg.sender,
+                action.membershipTokenReward,
+                string(abi.encodePacked("Verification credit - Engagement #", _uint2str(engagementId)))
+            ) {} catch {
+                emit MembershipRewardSkipped(engagementId, msg.sender, action.membershipTokenReward);
+            }
+        }
+
+        uint256 sbtTokenId;
+        if (valuableActionSBT != address(0)) {
+            bytes memory metadata = abi.encodePacked(
+                "{\"type\":\"verification\",\"engagement\":", _uint2str(engagementId), ",\"valuableAction\":", _uint2str(actionId), "}"
+            );
+            sbtTokenId = actionRegistry.issueVerifiedEngagement(
+                msg.sender, Types.EngagementSubtype.WORK, bytes32(actionId), metadata
+            );
+        }
+        emit VerificationCreditClaimed(engagementId, msg.sender, actionId, sbtTokenId);
+    }
+
     /// @notice Close an appeal whose voting deadline passed without quorum; the rejection stands (final)
     function resolveExpiredAppeal(uint256 appealId) external {
         if (appealId == 0 || appealId > lastAppealId) revert Errors.InvalidInput("Invalid appeal ID");
@@ -466,8 +584,10 @@ contract Engagements is AccessManaged {
 
         uint256 tokenId = engagementSbtId[engagementId];
         bool sbtClosed = false;
-        if (tokenId != 0 && valuableActionSBT != address(0)) {
-            try IValuableActionSBT(valuableActionSBT).setEndedAt(tokenId, uint64(block.timestamp)) {
+        // The SBT that issuance used (the registry's) is the one that holds this token
+        address sbt = address(actionRegistry.valuableActionSBT());
+        if (tokenId != 0 && sbt != address(0)) {
+            try IValuableActionSBT(sbt).setEndedAt(tokenId, uint64(block.timestamp)) {
                 sbtClosed = true;
             } catch {
                 sbtClosed = false;
@@ -475,7 +595,7 @@ contract Engagements is AccessManaged {
         }
 
         emit EngagementRevoked(engagementId, msg.sender);
-        emit EngagementRevocationEffects(engagementId, engagement.participant, tokenId, sbtClosed, action.membershipTokenReward);
+        emit EngagementRevocationEffects(engagementId, engagement.participant, tokenId, sbtClosed, mintedMembershipReward[engagementId]);
     }
 
     /// @notice Internal function to resolve engagement
@@ -485,11 +605,6 @@ contract Engagements is AccessManaged {
         Engagement storage engagement = engagements[engagementId];
         engagement.status = status;
         engagement.resolved = true;
-
-        // Report verification results to VerifierManager (replaces old reputation system)
-        if (verifierManager != address(0) && verifierManager.code.length > 0 && engagement.jurors.length > 0) {
-            _reportVerificationResults(engagementId, status);
-        }
 
         resolvedAt[engagementId] = uint64(block.timestamp);
         if (status == Types.EngagementStatus.Approved) {
@@ -527,11 +642,16 @@ contract Engagements is AccessManaged {
                 _uint2str(engagementId)
             ));
             
-            MembershipTokenERC20Votes(membershipToken).mint(
-                engagement.participant, 
+            // The holdings cap can reject the mint; never brick resolution because of it (SHI-285 S15).
+            try MembershipTokenERC20Votes(membershipToken).mint(
+                engagement.participant,
                 valuableAction.membershipTokenReward,
                 reason
-            );
+            ) {
+                mintedMembershipReward[engagementId] = valuableAction.membershipTokenReward;
+            } catch {
+                emit MembershipRewardSkipped(engagementId, engagement.participant, valuableAction.membershipTokenReward);
+            }
         }
         
         // Mint typed engagement SBT
@@ -552,7 +672,7 @@ contract Engagements is AccessManaged {
                 "}"
             );
 
-            engagementSbtId[engagementId] = IValuableActionSBT(valuableActionSBT).mintEngagement(
+            engagementSbtId[engagementId] = actionRegistry.issueVerifiedEngagement(
                 engagement.participant,
                 _mapCategoryToSubtype(valuableAction.category),
                 bytes32(engagement.typeId),
@@ -587,68 +707,99 @@ contract Engagements is AccessManaged {
         emit JurorsNonParticipation(engagementId, silent);
     }
 
-    /// @notice Report verification results and potential fraud to VerifierManager
-    /// @param engagementId Engagement ID that was resolved
-    /// @param finalStatus Final engagement status (Approved or Rejected)
-    function _reportVerificationResults(uint256 engagementId, Types.EngagementStatus finalStatus) internal {
+    /// @notice Report jurors who voted against the FINAL outcome (first panel and appeal panel) once it is final.
+    /// @dev Permissionless. Replaces the first-resolution report: an appeal can overturn that provisional
+    ///      outcome and a juror who was right must not be reported. Informational only: governance decides any
+    ///      sanction (no staking, no automatic slashing).
+    function finalizeVerification(uint256 engagementId) external {
+        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
+        if (!isFinal(engagementId)) revert Errors.InvalidInput("Outcome not final");
+        if (verificationFinalized[engagementId]) revert Errors.InvalidInput("Already finalized");
+        verificationFinalized[engagementId] = true;
+
         Engagement storage engagement = engagements[engagementId];
-        
-        if (engagement.jurors.length == 0) return;
-        
-        // Identify jurors who voted incorrectly (potential fraud cases)
-        address[] memory incorrectVoters = new address[](engagement.jurors.length);
-        uint256 incorrectCount = 0;
-        
+        bool finalApprove = engagement.status != Types.EngagementStatus.Rejected;
+
+        // A rejection that no panel reached by quorum (deadline expiry) proves nobody wrong: partial approvals
+        // at expiry are not offences. Report only against a quorum-backed outcome.
+        if (!finalApprove && !_rejectedByQuorum(engagementId)) {
+            emit VerificationFinalized(engagementId, engagement.status);
+            return;
+        }
+
+        address[] memory offenders = new address[](engagement.jurors.length);
+        uint256 count;
         for (uint256 i = 0; i < engagement.jurors.length; i++) {
             address juror = engagement.jurors[i];
-            
-            // Only consider jurors who actually voted
-            if (!engagement.hasVoted[juror]) {
-                continue; // Non-participation is handled separately from incorrect voting
-            }
-            
-            // Get how the juror voted (true = approved, false = rejected)
-            bool jurorApproved = engagement.votes[juror];
-            
-            // Check if juror voted against the final outcome
-            bool votedIncorrectly = (finalStatus == Types.EngagementStatus.Approved) ? !jurorApproved : jurorApproved;
-            
-            if (votedIncorrectly) {
-                incorrectVoters[incorrectCount] = juror;
-                incorrectCount++;
+            if (engagement.hasVoted[juror] && engagement.votes[juror] != finalApprove) {
+                offenders[count++] = juror;
             }
         }
-        
-        // If there are incorrect voters, report potential fraud
-        // Note: In the VPT system, this triggers governance review rather than automatic punishment
-        if (incorrectCount > 0) {
-            // Trim the array to actual size
-            address[] memory offenders = new address[](incorrectCount);
-            for (uint256 i = 0; i < incorrectCount; i++) {
-                offenders[i] = incorrectVoters[i];
-            }
-            
-            // Generate evidence CID for the fraud report
-            string memory evidenceCID = string(abi.encodePacked(
-                "engagement-", _uint2str(engagementId), 
-                "-incorrect-votes-", _uint2str(uint256(finalStatus))
-            ));
-            
-            bool reportSucceeded = true;
+        _reportOffenders(engagementId, engagementId, offenders, count);
 
-            // Report to VerifierManager for governance review
-            try IVerifierManager(verifierManager).reportFraud(
-                engagementId, offenders, evidenceCID
-            ) {
+        uint256 appealId = appealOf[engagementId];
+        if (appealId != 0) {
+            Appeal storage appeal = appeals[appealId];
+            address[] memory appealOffenders = new address[](appeal.jurors.length);
+            count = 0;
+            for (uint256 i = 0; i < appeal.jurors.length; i++) {
+                address juror = appeal.jurors[i];
+                if (appeal.hasVoted[juror] && appeal.votes[juror] != finalApprove) {
+                    appealOffenders[count++] = juror;
+                }
+            }
+            // Appeal panels are tracked in VerifierManager under APPEAL_SELECTION_BASE + appealId
+            _reportOffenders(APPEAL_SELECTION_BASE + appealId, engagementId, appealOffenders, count);
+        }
+
+        emit VerificationFinalized(engagementId, engagement.status);
+    }
+
+    /// @dev True when the first panel or the appeal panel rejected by reaching the rejection quorum.
+    function _rejectedByQuorum(uint256 engagementId) internal view returns (bool) {
+        Engagement storage engagement = engagements[engagementId];
+        uint32 required = actionRegistry.getValuableAction(engagement.typeId).jurorsMin;
+        if (engagement.rejectionsCount >= uint32(engagement.jurors.length) - required + 1) return true;
+        uint256 appealId = appealOf[engagementId];
+        if (appealId == 0) return false;
+        Appeal storage appeal = appeals[appealId];
+        return appeal.rejectionsCount >= uint32(appeal.jurors.length) - required + 1;
+    }
+
+    /// @notice Retry a reportFraud call that failed during finalizeVerification (permissionless, no recount)
+    /// @param selectionId Engagement id (first panel) or APPEAL_SELECTION_BASE + appealId (appeal panel)
+    function retryFraudReport(uint256 selectionId) external {
+        PendingReport memory pending = pendingReports[selectionId];
+        if (pending.offenders.length == 0) revert Errors.InvalidInput("No pending report");
+        delete pendingReports[selectionId];
+        string memory evidenceCID = string(abi.encodePacked("engagement-", _uint2str(pending.engagementId), "-incorrect-votes"));
+        bool ok;
+        try IVerifierManager(verifierManager).reportFraud(selectionId, pending.offenders, evidenceCID) {
+            ok = true;
+        } catch {
+            pendingReports[selectionId] = pending;
+        }
+        emit FraudReportOutcome(pending.engagementId, communityId, pending.offenders, ok, evidenceCID);
+    }
+
+    function _reportOffenders(uint256 selectionId, uint256 engagementId, address[] memory all, uint256 count) internal {
+        if (count == 0) return;
+        address[] memory offenders = new address[](count);
+        for (uint256 i = 0; i < count; i++) {
+            offenders[i] = all[i];
+            incorrectVoteCount[all[i]]++;
+        }
+
+        string memory evidenceCID = string(abi.encodePacked("engagement-", _uint2str(engagementId), "-incorrect-votes"));
+        bool reportSucceeded;
+        if (verifierManager != address(0) && verifierManager.code.length > 0) {
+            // A failing report never blocks finalization: governance can still act on the counter and events
+            try IVerifierManager(verifierManager).reportFraud(selectionId, offenders, evidenceCID) {
                 reportSucceeded = true;
-            } catch {
-                reportSucceeded = false;
-                // If fraud report fails, continue - this is not critical for engagement resolution
-                // The fraud can still be reported manually through governance
-            }
-
-            emit FraudReportOutcome(engagementId, communityId, offenders, reportSucceeded, evidenceCID);
+            } catch {}
         }
+        if (!reportSucceeded) pendingReports[selectionId] = PendingReport(engagementId, offenders);
+        emit FraudReportOutcome(engagementId, communityId, offenders, reportSucceeded, evidenceCID);
     }
 
     /// @notice Remove engagement from pending list
