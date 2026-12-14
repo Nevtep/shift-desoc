@@ -228,7 +228,10 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
     //////////////////////////////////////////////////////////////*/
     function _mintTypedToken(address to, TokenData memory data, bytes calldata metadata) internal returns (uint256 tokenId) {
         tokenId = nextTokenId++;
-        _safeMint(to, tokenId);
+        // Investment SBTs use _mint: a contract investor whose onERC721Received reverts must not be
+        // able to block a staged-release tranche for every other investor (SHI-293 review).
+        if (data.kind == TokenKind.INVESTMENT) _mint(to, tokenId);
+        else _safeMint(to, tokenId);
         _tokenData[tokenId] = data;
         _tokenRawMetadata[tokenId] = metadata;
         emit TokenIssued(tokenId, data.kind, data.communityId, to);

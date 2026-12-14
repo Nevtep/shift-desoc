@@ -61,9 +61,11 @@ abstract contract CohortStack is Test {
         params = new MockPolicyParams();
         router = new RevenueRouter(address(am), address(params), address(cohortRegistry), address(sbt), COMMUNITY_ID);
 
-        bytes4[] memory cAdmin = new bytes4[](2);
+        bytes4[] memory cAdmin = new bytes4[](4);
         cAdmin[0] = cohortRegistry.createCohort.selector;
         cAdmin[1] = cohortRegistry.setCohortActive.selector;
+        cAdmin[2] = cohortRegistry.setParamController.selector;
+        cAdmin[3] = cohortRegistry.activatePlanCohort.selector;
         am.setTargetFunctionRole(address(cohortRegistry), cAdmin, am.ADMIN_ROLE());
         am.grantRole(am.ADMIN_ROLE(), address(manager), 0);
         bytes4[] memory rec = new bytes4[](1);

@@ -192,6 +192,17 @@ contract CohortRegistry is AccessManaged {
         }
     }
     
+    /// @notice Activate a staged-release tranche cohort without the active-cohort cap
+    /// @dev Used by the cohort manager at tranche release so a release is never blocked by
+    ///      MAX_INVESTOR_COHORTS_ACTIVE (the capital was already committed by investors).
+    function activatePlanCohort(uint256 cohortId) external restricted {
+        if (cohortId == 0 || cohortId >= nextCohortId) revert Errors.InvalidInput("Invalid cohort ID");
+        Cohort storage cohort = cohorts[cohortId];
+        if (cohort.active) return;
+        cohort.active = true;
+        localActiveCohorts.push(cohortId);
+    }
+
     /// @notice Set the optional ParamController used for the active-cohort limit
     function setParamController(address newController) external restricted {
         address old = address(paramController);

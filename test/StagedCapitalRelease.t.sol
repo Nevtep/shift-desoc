@@ -48,6 +48,7 @@ contract StagedCapitalReleaseTest is CohortStack {
         t.deadline = uint64(block.timestamp + 90 days);
         t.maxInvestors = 20;
         t.attestor = attestor;
+        t.minCommit = 1e6;
     }
 
     function _bps3() internal pure returns (uint16[] memory bps) {
@@ -223,7 +224,7 @@ contract StagedCapitalReleaseTest is CohortStack {
         manager.closeCommitments(p);
         uint256 used = g - gasleft();
         emit log_named_uint("gas: closeCommitments with 20 investors", used);
-        assertLt(used, 12_000_000, "20-investor release must fit comfortably in a block");
+        assertLt(used, 7_000_000, "20-investor release must fit comfortably in a block");
     }
 
     // ---------------------------------------------------------------- T3
@@ -502,5 +503,82 @@ contract StagedCapitalReleaseTest is CohortStack {
         vm.stopPrank();
         assertEq(cohortRegistry.getCohort(c0).recoveredTotal, sale);
         assertEq(cohortRegistry.getCohort(c1).recoveredTotal, 0);
+    }
+
+    // ------------------------------------------------- review follow-ups (PR #183)
+    function testRefundThenCloseIsRejected() public {
+        uint256 p = _plan(InvestmentCohortManager.ValidationMode.INVESTORS, 6000);
+        _commit(p, a, 1_000e6);
+        _commit(p, b, 2_000e6);
+        vm.warp(block.timestamp + 91 days);
+        manager.enableRefund(p);
+        vm.prank(a);
+        manager.claimRefund(p);
+        vm.expectRevert(_err("Refund enabled"));
+        manager.closeCommitments(p);
+        // b can still be refunded in full
+        uint256 before = usdc.balanceOf(b);
+        vm.prank(b);
+        manager.claimRefund(p);
+        assertEq(usdc.balanceOf(b) - before, 2_000e6);
+        assertEq(usdc.balanceOf(address(manager)), 0);
+    }
+
+    function testCommitAfterRefundEnabledIsRejected() public {
+        uint256 p = _plan(InvestmentCohortManager.ValidationMode.INVESTORS, 6000);
+        _commit(p, a, 1_000e6);
+        bytes32 h = _hash(p);
+        vm.warp(block.timestamp + 91 days);
+        manager.enableRefund(p);
+        vm.prank(b);
+        vm.expectRevert(_err("Refund enabled"));
+        manager.commit(p, 1e6, h);
+    }
+
+    function testContractInvestorRejectingSbtCannotBlockRelease() public {
+        uint256 p = _plan(InvestmentCohortManager.ValidationMode.INVESTORS, 6000);
+        RejectingReceiver bad = new RejectingReceiver();
+        _fund(address(bad));
+        bytes32 h = _hash(p);
+        vm.prank(address(bad));
+        manager.commit(p, 500e6, h);
+        _commit(p, a, 1_000e6);
+        manager.closeCommitments(p); // must not revert
+        assertEq(sbt.balanceOf(address(bad)), 1);
+        _approveByInvestorsOf(p, 1);
+        manager.releaseTranche(p, 1);
+    }
+
+    function testMinCommitIsRequired() public {
+        InvestmentCohortManager.PlanTerms memory t = _terms(_bps3(), InvestmentCohortManager.ValidationMode.INVESTORS, 6000);
+        t.minCommit = 0;
+        vm.expectRevert(_err("Min commit required"));
+        manager.createPlan(t);
+    }
+
+    function testReleaseIsNotBlockedByActiveCohortCap() public {
+        cohortRegistry.setParamController(address(params));
+        uint256 p = _plan(InvestmentCohortManager.ValidationMode.INVESTORS, 6000);
+        _commitAll(p);
+        params.setCohortParams(COMMUNITY_ID, 1, 0); // the ordinary cohort already fills the cap
+        assertEq(cohortRegistry.getActiveCohorts().length, 1);
+        manager.closeCommitments(p); // tranche 0 must still activate its cohort
+        assertTrue(cohortRegistry.isCohortActive(_cohortOf(p, 0)));
+        _approveByInvestors(p, 1);
+        manager.releaseTranche(p, 1);
+        assertTrue(cohortRegistry.isCohortActive(_cohortOf(p, 1)));
+    }
+
+    function _approveByInvestorsOf(uint256 planId, uint256 k) internal {
+        manager.submitMilestone(planId, k, keccak256("evidence"));
+        vm.prank(a);
+        manager.voteMilestone(planId, k, true);
+    }
+}
+
+/// Contract investor whose onERC721Received always reverts.
+contract RejectingReceiver {
+    function onERC721Received(address, address, uint256, bytes calldata) external pure returns (bytes4) {
+        revert("no SBTs");
     }
 }

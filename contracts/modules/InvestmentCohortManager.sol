@@ -223,6 +223,7 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard {
         if (t.trancheBps.length != n || t.milestoneHashes.length != n - 1) revert Errors.InvalidInput("Length mismatch");
         if (t.thresholdBps <= 5000 || t.thresholdBps > 10_000) revert Errors.InvalidInput("Invalid threshold");
         if (t.voteWindow == 0 || t.deadline <= block.timestamp) revert Errors.InvalidInput("Invalid schedule");
+        if (t.minCommit == 0) revert Errors.InvalidInput("Min commit required");
         if (t.maxInvestors == 0 || t.maxInvestors > MAX_PLAN_INVESTORS) revert Errors.InvalidInput("Invalid maxInvestors");
         if (t.mode != ValidationMode.INVESTORS && t.attestor == address(0)) revert Errors.ZeroAddress();
 
@@ -253,6 +254,7 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard {
         Plan storage p = _plans[planId];
         if (p.termsHash == bytes32(0)) revert Errors.InvalidInput("Unknown plan");
         if (p.closed) revert Errors.InvalidInput("Commitments closed");
+        if (p.refundEnabled) revert Errors.InvalidInput("Refund enabled");
         if (acceptedTermsHash != p.termsHash) revert Errors.InvalidInput("Terms mismatch");
         if (amount == 0) revert Errors.InvalidInput("Zero amount");
         if (amount > type(uint128).max) revert Errors.InvalidInput("Amount too large");
@@ -276,6 +278,7 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard {
         Plan storage p = _plans[planId];
         if (p.termsHash == bytes32(0)) revert Errors.InvalidInput("Unknown plan");
         if (p.closed) revert Errors.InvalidInput("Already closed");
+        if (p.refundEnabled) revert Errors.InvalidInput("Refund enabled");
         if (p.investors.length == 0) revert Errors.InvalidInput("No commitments");
         p.closed = true;
         emit CommitmentsClosed(planId, p.totalCommit, p.investors.length);
@@ -402,7 +405,8 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard {
         p.released = uint8(k + 1);
         p.releasedTotal += uint128(total);
 
-        cohortRegistry.setCohortActive(p.terms.cohortIds[k], true);
+        // Plan cohorts are exempt from MAX_INVESTOR_COHORTS_ACTIVE: a release must never be blocked.
+        cohortRegistry.activatePlanCohort(p.terms.cohortIds[k]);
         CohortRegistry.Cohort memory cohort = cohortRegistry.getCohort(p.terms.cohortIds[k]);
         for (uint256 i = 0; i < n; i++) {
             if (shares[i] != 0) _issue(p.investors[i], cohort, shares[i], "");
