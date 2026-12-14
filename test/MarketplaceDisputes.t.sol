@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
+import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
 import {Test, console2} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
@@ -28,6 +29,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
     CommerceDisputes public disputes;
     HousingManager public housing;
     RevenueRouter public router;
+    MockArbitrator public arbitrator;
     AccessManager public accessManager;
 
     ERC20Mock public usdc;
@@ -105,6 +107,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         // Authorize marketplace as dispute caller via AccessManager
         accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
         disputes.setDisputeReceiver(address(marketplace));
+        arbitrator = _wireArbitrator(disputes);
 
         // Create housing unit
         unitId = housing.createUnit(seller, "ipfs://unit1", UNIT_PRICE, 4, 0);
@@ -268,7 +271,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         vm.prank(owner);
         vm.expectEmit(true, true, false, true);
         emit OrderDisputeResolved(orderId, disputeId, 1, seller, buyer, COMMUNITY_ID);
-        disputes.finalizeDispute(disputeId, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
+        _rule(disputes, arbitrator, disputeId, 1);
 
         // Verify buyer received refund
         assertEq(usdc.balanceOf(buyer), buyerBalanceBefore + escrowAmount);
@@ -305,7 +308,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         // Admin finalizes dispute with PAY_SELLER outcome
         uint256 sellerBalanceBefore = usdc.balanceOf(seller);
         vm.prank(owner);
-        disputes.finalizeDispute(disputeId, CommerceDisputes.DisputeOutcome.PAY_SELLER);
+        _rule(disputes, arbitrator, disputeId, 2);
 
         // Verify seller received payment
         assertEq(usdc.balanceOf(seller), sellerBalanceBefore); // operator is never a payee
@@ -350,7 +353,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
 
         // Finalize with REFUND_BUYER
         vm.prank(owner);
-        disputes.finalizeDispute(disputeId, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
+        _rule(disputes, arbitrator, disputeId, 1);
 
         // Verify dates now available
         assertTrue(housing.isAvailable(unitId, checkIn, checkOut));

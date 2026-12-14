@@ -5,6 +5,8 @@ import {Test} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
 import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
+import {CommerceDisputes} from "contracts/modules/CommerceDisputes.sol";
+import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
 import {Roles} from "contracts/libs/Roles.sol";
 import {ParamControllerMock, CohortRegistryMock, ValuableActionSBTMock} from "test/MarketplaceRevenueRouter.t.sol";
 
@@ -34,5 +36,16 @@ abstract contract StorefrontFixture is Test {
         params.setRevenuePolicy(communityId, 10_000, 0, 1, 0);
         m.setRevenueRouter(address(router));
         m.setCommunityToken(token);
+    }
+
+    /// @dev Plug a zero-cost mock arbitrator (disputes need one since SHI-295)
+    function _wireArbitrator(CommerceDisputes d) internal returns (MockArbitrator a) {
+        a = new MockArbitrator();
+        d.setArbitrator(address(a), "");
+    }
+
+    /// @dev Arbitrator gives `ruling` on a local dispute
+    function _rule(CommerceDisputes d, MockArbitrator a, uint256 disputeId, uint256 ruling) internal {
+        a.giveRuling(d.getDispute(disputeId).arbitratorDisputeId, ruling);
     }
 }

@@ -14,6 +14,7 @@ import {CredentialManager} from "contracts/modules/CredentialManager.sol";
 import {CommerceDisputes} from "contracts/modules/CommerceDisputes.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
 import {HousingManager} from "contracts/modules/HousingManager.sol";
+import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
 import {Roles} from "contracts/libs/Roles.sol";
 import {Errors} from "contracts/libs/Errors.sol";
 
@@ -233,6 +234,7 @@ contract DeploymentRoleWiringTest is Test {
         );
         accessManager.setTargetFunctionRole(address(commerceDisputes), openSel, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
         accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
+        commerceDisputes.setArbitrator(address(new MockArbitrator()), "");
 
         vm.prank(buyer);
         marketplace.openOrderDispute(orderId, "evidence-2");

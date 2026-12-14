@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
 import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
+import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
 import {Test, console2} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
@@ -29,6 +30,7 @@ import {MaliciousERC20} from "./mocks/MaliciousERC20.sol";
 contract MarketplaceHousingTest is StorefrontFixture {
     Marketplace public marketplace;
     RevenueRouter public router;
+    MockArbitrator public arbitrator;
     HousingManager public housing;
     CommerceDisputes public disputes;
     AccessManager public accessManager;
@@ -103,6 +105,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         // Configure disputes system
         accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
         disputes.setDisputeReceiver(address(marketplace));
+        arbitrator = _wireArbitrator(disputes);
 
         // Configure marketplace
         marketplace.setCommunityActive(true);
@@ -458,7 +461,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
 
         // Resolve dispute with refund
         vm.prank(owner);
-        disputes.finalizeDispute(order.disputeId, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
+        _rule(disputes, arbitrator, order.disputeId, 1);
 
         // Dates should be freed
         assertTrue(housing.isAvailable(unitId, checkIn, checkOut));

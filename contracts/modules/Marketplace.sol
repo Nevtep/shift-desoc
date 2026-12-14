@@ -176,7 +176,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         AccessManaged(manager)
     {
         if (_communityId == 0) revert Errors.InvalidInput("Community ID cannot be zero");
-        commerceDisputes = CommerceDisputes(_commerceDisputes);
+        commerceDisputes = CommerceDisputes(payable(_commerceDisputes));
         revenueRouter = RevenueRouter(_revenueRouter);
         communityId = _communityId;
     }
@@ -192,7 +192,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     }
 
     function setCommerceDisputes(address _commerceDisputes) external restricted {
-        commerceDisputes = CommerceDisputes(_commerceDisputes);
+        commerceDisputes = CommerceDisputes(payable(_commerceDisputes));
     }
 
     function setRevenueRouter(address _revenueRouter) external restricted {
