@@ -59,6 +59,20 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         CANCELLED // Order cancelled (future: pre-fulfillment cancellation)
     }
 
+    /// @notice Who funds the native arbitration fee for disputes on an offer
+    enum FeePayer {
+        BUYER,
+        COMMUNITY,
+        SPLIT
+    }
+
+    /// @notice Per-offer remedy: share of the order refunded to the buyer; the rest goes to the RevenueRouter
+    struct RefundPolicy {
+        uint16 refundBps; // 0 = no policy remedy
+        FeePayer feePayer;
+        uint16 buyerFeeShareBps; // buyer share of the arbitration fee when feePayer == SPLIT
+    }
+
     struct Offer {
         uint256 offerId;
         uint256 communityId;
@@ -95,6 +109,9 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     mapping(uint256 => Order) public orders;
     uint256 public nextOrderId = 1;
 
+    // Per-offer refund policy (default: refundBps 0, feePayer BUYER)
+    mapping(uint256 => RefundPolicy) public refundPolicies;
+
     // Dispute tracking
     mapping(uint256 => uint256) public disputeToOrder; // disputeId => orderId
 
@@ -128,6 +145,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
 
     event OrderDisputeOpened(uint256 indexed orderId, uint256 indexed disputeId);
 
+    event RefundPolicyUpdated(uint256 indexed offerId, uint16 refundBps, FeePayer feePayer, uint16 buyerFeeShareBps);
+
     event OrderDisputeCancelled(uint256 indexed orderId, uint256 indexed disputeId);
 
     event OrderDisputeResolved(
@@ -151,6 +170,10 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     error OrderNotFound(uint256 orderId);
     error InvalidStatus(OrderStatus current, OrderStatus required);
     error RoutingUnavailable();
+    error NoRefundPolicy();
+    error NoArbitrator();
+    error FeeUnderpaid(uint256 required, uint256 sent);
+    error RefundFailed();
     error CommunityTokenNotSet();
     error DisputeWindowClosed();
     error DisputeWindowActive();
@@ -254,6 +277,23 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         }
 
         emit OfferUpdated(offerId, active, basePrice);
+    }
+
+    /**
+     * @notice Set the refund policy of an offer (governance/admin)
+     * @param refundBps Share of the order refunded to the buyer as policy remedy (0 = none)
+     * @param feePayer Who funds the native arbitration fee for disputes on this offer
+     * @param buyerFeeShareBps Buyer share of the fee when `feePayer == SPLIT`
+     */
+    function setRefundPolicy(uint256 offerId, uint16 refundBps, FeePayer feePayer, uint16 buyerFeeShareBps)
+        external
+        restricted
+        offerExists(offerId)
+    {
+        if (refundBps > BPS_DENOMINATOR) revert Errors.InvalidInput("refundBps above 100%");
+        if (buyerFeeShareBps > BPS_DENOMINATOR) revert Errors.InvalidInput("buyerFeeShareBps above 100%");
+        refundPolicies[offerId] = RefundPolicy(refundBps, feePayer, buyerFeeShareBps);
+        emit RefundPolicyUpdated(offerId, refundBps, feePayer, buyerFeeShareBps);
     }
 
     // ============ Purchase & Escrow ============
@@ -383,6 +423,53 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     }
 
     /**
+     * @notice Buyer takes the offer's refund policy remedy without any dispute
+     * @dev Buyer only, FULFILLED order inside the dispute window with no open dispute. Refunds
+     *      `amount * refundBps / 10000` and routes the remainder 100% to the RevenueRouter.
+     */
+    function claimPolicyRefund(uint256 orderId) external nonReentrant orderExists(orderId) {
+        Order storage order = orders[orderId];
+        if (msg.sender != order.buyer) revert OnlyBuyer();
+        if (order.status != OrderStatus.FULFILLED) revert InvalidStatus(order.status, OrderStatus.FULFILLED);
+        if (block.timestamp > order.fulfilledAt + DISPUTE_WINDOW) revert DisputeWindowClosed();
+        if (order.disputeId != 0) revert Errors.InvalidInput("Dispute already exists");
+
+        uint16 refundBps = refundPolicies[order.offerId].refundBps;
+        if (refundBps == 0) revert NoRefundPolicy();
+
+        _applyPolicy(orderId, order, offers[order.offerId], refundBps);
+    }
+
+    /**
+     * @dev Shared by `claimPolicyRefund` and the POLICY dispute outcome. Conservation: refund + routed == amount.
+     */
+    function _applyPolicy(uint256 orderId, Order storage order, Offer storage offer, uint16 refundBps) internal {
+        uint256 refundAmount = (order.amount * refundBps) / BPS_DENOMINATOR;
+        uint256 routedAmount = order.amount - refundAmount;
+
+        order.status = refundBps == 0 ? OrderStatus.SETTLED : OrderStatus.CANCELLED;
+
+        if (refundAmount > 0) {
+            IERC20(order.paymentToken).safeTransfer(order.buyer, refundAmount);
+        }
+        if (routedAmount > 0) {
+            _routeRevenue(order, routedAmount);
+        }
+
+        if (offer.productContract != address(0)) {
+            IModuleProduct(offer.productContract).onOrderSettled(
+                offer.productId, order.resourceId, refundAmount == order.amount ? OUTCOME_REFUNDED : OUTCOME_PAID
+            );
+        }
+
+        if (refundBps == 0) {
+            emit OrderSettled(orderId, order.amount, order.paymentToken);
+        } else {
+            emit OrderCancelled(orderId, refundAmount, routedAmount, order.paymentToken);
+        }
+    }
+
+    /**
      * @notice Product-initiated fulfilment (e.g. housing check-out) of an escrowed order
      * @dev Only the offer's own product module can call, for its own resource. Starts the dispute window.
      */
@@ -443,11 +530,13 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     // ============ Dispute Handling ============
 
     /**
-     * @notice Buyer opens a dispute within 3-day window
-     * @dev Can only dispute once per order
+     * @notice Buyer opens a dispute within the 3-day window; requires an arbitrator at CommerceDisputes
+     * @dev Payable: the native arbitration fee is funded per the offer policy (buyer, community or split).
+     *      Without an arbitrator the refund policy (`claimPolicyRefund`) is the only remedy.
      */
     function openOrderDispute(uint256 orderId, string calldata evidenceURI)
         external
+        payable
         nonReentrant
         orderExists(orderId)
     {
@@ -467,8 +556,23 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         // Prevent duplicate disputes
         if (order.disputeId != 0) revert Errors.InvalidInput("Dispute already exists");
 
+        if (commerceDisputes.arbitrator() == address(0)) revert NoArbitrator();
+
+        // Fee funding per offer policy: forward only what the buyer owes, the rest is returned below
+        RefundPolicy memory policy = refundPolicies[order.offerId];
+        uint256 forwardValue = 0;
+        if (policy.feePayer == FeePayer.BUYER) {
+            uint256 cost = commerceDisputes.arbitrationCost();
+            if (msg.value < cost) revert FeeUnderpaid(cost, msg.value);
+            forwardValue = msg.value; // CommerceDisputes refunds the excess to the buyer
+        } else if (policy.feePayer == FeePayer.SPLIT) {
+            uint256 buyerShare = (commerceDisputes.arbitrationCost() * policy.buyerFeeShareBps) / BPS_DENOMINATOR;
+            if (msg.value < buyerShare) revert FeeUnderpaid(buyerShare, msg.value);
+            forwardValue = buyerShare;
+        }
+
         // Create dispute in CommerceDisputes
-        uint256 disputeId = commerceDisputes.openDispute(
+        uint256 disputeId = commerceDisputes.openDispute{value: forwardValue}(
             CommerceDisputes.DisputeType.MARKETPLACE_ORDER,
             orderId,
             order.buyer,
@@ -482,6 +586,12 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         disputeToOrder[disputeId] = orderId;
 
         emit OrderDisputeOpened(orderId, disputeId);
+
+        // Return whatever the buyer sent above their share
+        if (msg.value > forwardValue && policy.feePayer != FeePayer.BUYER) {
+            (bool ok,) = payable(order.buyer).call{value: msg.value - forwardValue}("");
+            if (!ok) revert RefundFailed();
+        }
     }
 
     /**
@@ -520,6 +630,11 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
             _settleToSeller(order, offer);
 
             emit OrderSettled(orderId, order.amount, order.paymentToken);
+        } else if (outcomeValue == 3) {
+            // POLICY: arbitrator refused to rule, apply the offer refund policy (0 bps = community is paid)
+            _applyPolicy(orderId, order, offer, refundPolicies[order.offerId].refundBps);
+        } else {
+            revert Errors.InvalidInput("Unknown dispute outcome");
         }
 
         emit OrderDisputeResolved(orderId, disputeId, outcomeValue, offer.seller, order.buyer, offer.communityId);
