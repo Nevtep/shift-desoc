@@ -10,13 +10,14 @@ import {Errors} from "../libs/Errors.sol";
 import {CohortRegistry} from "./CohortRegistry.sol";
 import {ValuableActionRegistry} from "./ValuableActionRegistry.sol";
 import {ValuableActionSBT} from "./ValuableActionSBT.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /// @title InvestmentCohortManager
 /// @notice Coordinates cohort lifecycle and investor entry scoped to cohorts
 /// @dev Investor capital goes directly to the community treasury (Safe) in the same call that
 ///      issues the investment SBT. There is no investor withdrawal and no guaranteed return:
 ///      the investor only recovers a share of future sales (recovery target) through the router.
-contract InvestmentCohortManager is AccessManaged, ReentrancyGuard {
+contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable {
     using SafeERC20 for IERC20;
 
     /*//////////////////////////////////////////////////////////////
@@ -159,7 +160,7 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard {
         uint64 startAt,
         uint64 endAt,
         bool active
-    ) external restricted returns (uint256 cohortId) {
+    ) external restricted whenNotPaused returns (uint256 cohortId) {
         cohortId = cohortRegistry.createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active);
         emit CohortCreated(cohortId, communityId, active);
     }
@@ -179,7 +180,7 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard {
     function invest(uint256 cohortId, uint256 amount, bytes32 acceptedTermsHash, bytes calldata metadata)
         external
         nonReentrant
-        returns (uint256 tokenId)
+        whenNotPaused returns (uint256 tokenId)
     {
         if (amount == 0) revert Errors.InvalidInput("Zero amount");
         if (amount > type(uint128).max) revert Errors.InvalidInput("Amount too large");
@@ -248,7 +249,7 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard {
     }
 
     /// @notice Commit capital into escrow (held here, not sent to the treasury, nothing minted yet).
-    function commit(uint256 planId, uint256 amount, bytes32 acceptedTermsHash) external nonReentrant {
+    function commit(uint256 planId, uint256 amount, bytes32 acceptedTermsHash) external nonReentrant whenNotPaused {
         Plan storage p = _plans[planId];
         if (p.termsHash == bytes32(0)) revert Errors.InvalidInput("Unknown plan");
         if (p.closed) revert Errors.InvalidInput("Commitments closed");
@@ -272,7 +273,7 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard {
     }
 
     /// @notice End the commitment window and release tranche 0 to the treasury.
-    function closeCommitments(uint256 planId) external restricted nonReentrant {
+    function closeCommitments(uint256 planId) external restricted nonReentrant whenNotPaused {
         Plan storage p = _plans[planId];
         if (p.termsHash == bytes32(0)) revert Errors.InvalidInput("Unknown plan");
         if (p.closed) revert Errors.InvalidInput("Already closed");
@@ -337,7 +338,7 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard {
     }
 
     /// @notice Release an approved tranche to the treasury (anybody may call).
-    function releaseTranche(uint256 planId, uint256 k) external nonReentrant {
+    function releaseTranche(uint256 planId, uint256 k) external nonReentrant whenNotPaused {
         Plan storage p = _plans[planId];
         if (p.refundEnabled) revert Errors.InvalidInput("Refund enabled");
         if (k == 0 || k != p.released) revert Errors.InvalidInput("Out of order");
@@ -431,7 +432,7 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard {
     }
 
     /// @notice Reclaim the unreleased part of your commitment once governance enabled the refund.
-    function claimRefund(uint256 planId) external nonReentrant {
+    function claimRefund(uint256 planId) external nonReentrant whenNotPaused {
         Plan storage p = _plans[planId];
         if (!p.refundEnabled) revert Errors.InvalidInput("Refund not enabled");
         if (refundClaimed[planId][msg.sender]) revert Errors.InvalidInput("Already claimed");
@@ -487,5 +488,17 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard {
     function escrowBalanceOf(uint256 planId) external view returns (uint256) {
         Plan storage p = _plans[planId];
         return uint256(p.totalCommit) - p.releasedTotal - p.refundedTotal;
+    }
+
+    // ============ Circuit breaker (SHI-284) ============
+
+    /// @notice Stop the fund-moving entry points of this module (restricted: governance, or the admin in Admin-managed mode)
+    function pause() external restricted {
+        _pause();
+    }
+
+    /// @notice Resume the module
+    function unpause() external restricted {
+        _unpause();
     }
 }

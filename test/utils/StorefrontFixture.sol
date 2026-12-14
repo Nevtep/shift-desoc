@@ -27,8 +27,9 @@ abstract contract StorefrontFixture is Test {
         adminSel[0] = router.setCommunityTreasury.selector;
         adminSel[1] = router.setSupportedToken.selector;
         am.setTargetFunctionRole(address(router), adminSel, am.ADMIN_ROLE());
-        bytes4[] memory distSel = new bytes4[](1);
-        distSel[0] = router.routeRevenue.selector;
+        bytes4[] memory distSel = new bytes4[](2);
+        distSel[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
+        distSel[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
         am.setTargetFunctionRole(address(router), distSel, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
         am.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, address(m), 0);
         router.setCommunityTreasury(SAFE_TREASURY);
