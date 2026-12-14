@@ -2,408 +2,154 @@
 
 ## 🎯 Purpose & Role
 
-The ParamController contract serves as the **dynamic configuration management system** for Shift DeSoc communities, enabling governance-controlled adjustment of timing parameters, eligibility rules, and economic splits without requiring contract upgrades. It acts as a centralized parameter store that other contracts query for real-time configuration values.
+`ParamController` is the **per-community parameter store** shared by every Shift community. It keeps typed parameters keyed by `communityId` (plus a fee schedule) so other modules can read policy values without redeploying. It is shared multi-community policy infrastructure: modules must read their policy from here rather than keeping shadow configuration of their own.
+
+It does **not** run governance. It has no propose/execute flow, no pending-update queue and no emergency reset: write access is the community timelock (or, only during bootstrap, the deployment authority) and nothing else.
 
 ## 🏗️ Core Architecture
 
-### Parameter Categories Structure
+### Storage
 
 ```solidity
-struct GovernanceParams {
-    uint256 debateWindow;        // Time for proposal discussion (seconds)
-    uint256 voteWindow;          // Time for voting period (seconds)
-    uint256 executionDelay;      // Timelock delay before execution (seconds)
-    uint256 proposalThreshold;   // Tokens needed to create proposals
-    uint256 quorumRequired;      // Minimum participation for valid votes
-}
+mapping(uint256 => mapping(bytes32 => uint256)) public uintParams;           // communityId => key => value
+mapping(uint256 => mapping(bytes32 => bool))    public boolParams;
+mapping(uint256 => mapping(bytes32 => address[])) public addressArrayParams;
+mapping(uint256 => FeePeriod[]) internal _periods;                           // scheduled fee periods
 
-struct EligibilityParams {
-    uint256 minSeniority;        // Minimum account age for participation
-    uint256 minSBTs;             // Minimum WorkerSBT count for voting
-    uint256 minTokenBalance;     // Minimum MembershipToken balance
-    uint256 cooldownPeriod;      // Time between proposal submissions
-}
+struct FeePeriod { uint64 start; uint64 end; uint32 bps; }
 
-struct EconomicParams {
-    uint256[3] revenueSplit;     // [workers%, treasury%, investors%]
-    uint256 feeOnWithdraw;       // Exit fee percentage (basis points)
-    uint256 inflationRate;       // Token inflation rate (basis points)
-    uint256 burnRate;            // Token burn rate per period (basis points)
-}
+ICommunityRegistry public communityRegistry;   // wired once after deployment
+address public immutable systemAdmin;          // bootstrap authority for this deployment unit
+bool public registrySet;
 ```
 
-### Configuration Management
+Parameter keys are `keccak256("KEY_NAME")` constants declared on the contract. Reads return `0` / `false` / an empty array when a key is not set.
 
-```solidity
-mapping(uint256 => GovernanceParams) public communityGovernance;
-mapping(uint256 => EligibilityParams) public communityEligibility;
-mapping(uint256 => EconomicParams) public communityEconomics;
+### Known keys
 
-struct ParameterUpdate {
-    uint256 communityId;
-    bytes32 parameterKey;        // Keccak256 hash of parameter name
-    uint256 newValue;
-    uint256 effectiveTime;       // When change becomes active
-    address proposer;
-    bool executed;
-}
+| Group | Keys |
+| --- | --- |
+| Governance windows (stored only) | `DEBATE_WINDOW`, `VOTE_WINDOW`, `EXECUTION_DELAY` |
+| Holdings cap (SHI-285) | `MAX_VOTING_SHARE_BPS`, `CAP_MIN_MEMBERS` |
+| Revenue policy | `MIN_TREASURY_BPS`, `MIN_POSITIONS_BPS`, `SPILLOVER_TARGET`, `SPILLOVER_SPLIT_BPS_TREASURY` |
+| Economic | `FEE_ON_WITHDRAW`, `BACKING_ASSETS` (address array) |
+| Cohorts | `MAX_INVESTOR_COHORTS_ACTIVE`, `COHORT_PRIORITY_SCHEME` |
+| Verifiers | `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN`, `MAX_PANELS_PER_EPOCH`, `USE_VPT_WEIGHTING`, `MAX_WEIGHT_PER_VERIFIER`, `COOLDOWN_AFTER_FRAUD` |
+| Valuable actions | `VALUABLE_ACTION_PENDING_CAP`, `VALUABLE_ACTION_PENDING_EXPIRY` (0 or unset falls back to the registry defaults) |
 
-mapping(uint256 => ParameterUpdate) public pendingUpdates;
-```
+Other modules also read their own keys through the generic `getUint256` / `getBool` getters (for example the housing cancellation window, verifier-election limits and treasury-guard settings); those keys are defined by the consuming module.
 
-**Design Philosophy**: Separating configuration from core logic enables communities to evolve their governance models over time while maintaining contract security and upgrade safety.
+### Governance windows are not Governor settings
+
+`DEBATE_WINDOW`, `VOTE_WINDOW` and `EXECUTION_DELAY` are stored and returned by `getGovernanceParams`, but **nothing enforces them**. `ShiftGovernor` does not read ParamController: its voting delay, voting period, proposal threshold and quorum are OpenZeppelin `GovernorSettings`/`Quorum` values changed through the Governor's own setters by a passed proposal (see [ShiftGovernor](./ShiftGovernor.md)), and the only execution delay is the community timelock's `getMinDelay()`.
+
+### Removed fields
+
+The former `minSeniority` and `minSBTs` eligibility parameters were stored and never enforced by any module; the removal is tracked as SHI-283 (Params truthfulness). The contract does not declare an eligibility struct or `checkEligibility`, and ParamController does not hold a proposal threshold or a quorum.
 
 ## ⚙️ Key Functions & Logic
 
-### Parameter Updates via Governance
+### Write access
 
 ```solidity
-function proposeParameterUpdate(
-    uint256 communityId,
-    string calldata parameterName,
-    uint256 newValue,
-    uint256 delaySeconds
-) external returns (uint256 updateId) {
-    // Validate proposer has sufficient governance power
-    require(_hasProposalAuthority(msg.sender, communityId), "Insufficient authority");
-
-    bytes32 paramKey = keccak256(abi.encodePacked(parameterName));
-    updateId = ++lastUpdateId;
-
-    pendingUpdates[updateId] = ParameterUpdate({
-        communityId: communityId,
-        parameterKey: paramKey,
-        newValue: newValue,
-        effectiveTime: block.timestamp + delaySeconds,
-        proposer: msg.sender,
-        executed: false
-    });
-
-    emit ParameterUpdateProposed(updateId, communityId, parameterName, newValue, delaySeconds);
+modifier onlyAuthorized(uint256 communityId) {
+    // registry must be wired
+    // timelock set  -> msg.sender must be the community timelock
+    // timelock unset (bootstrap) -> msg.sender must be systemAdmin AND a community admin
 }
 ```
 
-### Parameter Execution with Timelock
+- Once `CommunityRegistry` has a timelock for the community, only that timelock can write. A change therefore needs a passed governance proposal executed through the timelock: there is no second propose/execute layer inside ParamController.
+- Before the timelock exists, only `systemAdmin` (the bootstrap authority), and only while it is also a community admin, can write. This is the Admin-managed phase of the staged authority lifecycle.
+- `setCommunityRegistry` can be called once, by `systemAdmin`.
+
+### Generic setters and getters
 
 ```solidity
-function executeParameterUpdate(uint256 updateId) external {
-    ParameterUpdate storage update = pendingUpdates[updateId];
+function setUint256(uint256 communityId, bytes32 key, uint256 value) external onlyAuthorized(communityId)
+function setBool(uint256 communityId, bytes32 key, bool value) external onlyAuthorized(communityId)
+function setAddressArray(uint256 communityId, bytes32 key, address[] calldata value) external onlyAuthorized(communityId)
 
-    require(!update.executed, "Already executed");
-    require(block.timestamp >= update.effectiveTime, "Still in timelock");
-    require(update.effectiveTime != 0, "Invalid update");
-
-    // Apply the parameter change
-    _applyParameterChange(
-        update.communityId,
-        update.parameterKey,
-        update.newValue
-    );
-
-    update.executed = true;
-
-    emit ParameterUpdateExecuted(updateId, update.communityId, update.newValue);
-}
+function getUint256(uint256 communityId, bytes32 key) external view returns (uint256)
+function getBool(uint256 communityId, bytes32 key) external view returns (bool)
+function getAddressArray(uint256 communityId, bytes32 key) external view returns (address[] memory)
 ```
 
-### Registry Bootstrap Batch (Mar 2026)
+Events: `UintParamSet`, `BoolParamSet`, `AddressArrayParamSet`, `FeeScheduled`, `CommunityRegistrySet`.
+
+### Typed setters and getters
+
+| Setter | Getter | Validation |
+| --- | --- | --- |
+| `setVerifierParams(communityId, panelSize, min, maxPanelsPerEpoch, useVPTWeighting, maxWeightPerVerifier, cooldownAfterFraud)` | `getVerifierParams` | panel size non-zero; `min <= panelSize` |
+| `setGovernanceParams(communityId, debateWindow, voteWindow, executionDelay)` | `getGovernanceParams` | none (stored only, see above) |
+| `setHoldingCapParams(communityId, maxShareBps, minMembers)` | `getHoldingCapParams` | share in 2500..4999 bps; `minMembers >= 1`; `minMembers * maxShareBps >= 10000` (a cap that no holder distribution could satisfy is rejected) |
+| `setRevenuePolicy(communityId, minTreasuryBps, minPositionsBps, spilloverTarget, spilloverSplitBpsToTreasury)` | `getRevenuePolicy` | `minTreasuryBps + minPositionsBps <= 10000`; `spilloverTarget` 0..2; split bps <= 10000 when target is 2 |
+| `setCohortParams(communityId, maxActiveCohorts, priorityScheme)` | `getCohortParams` | max cohorts > 0; scheme 0 or 1 |
+| `scheduleFeeChange(communityId, FeePeriod)` | `currentFeeBps(communityId)` | `start < end`; `bps <= 10000` |
+
+`setUint256` applies the same holdings-cap bounds to `MAX_VOTING_SHARE_BPS` and `CAP_MIN_MEMBERS` (value `0` resets to the token's fail-safe default). Only parameters that a module actually consumes are range-validated; the governance windows are not.
+
+### Holdings cap policy (SHI-285)
+
+`MembershipTokenERC20Votes` reads `MAX_VOTING_SHARE_BPS` and `CAP_MIN_MEMBERS` on every mint and transfer. Defaults written at bootstrap and used as fail-safe values when a key is unset: **3333 bps (33.33%)** once at least **4** members hold tokens. The cap limits holdings only; delegated votes are not capped. See [MembershipTokenERC20Votes](./MembershipTokenERC20Votes.md).
+
+### Bootstrap helpers (registry-only)
 
 ```solidity
-function bootstrapConfigureFromRegistry(
-    uint256 communityId,
-    address deployerAdmin,
-    BootstrapConfig calldata config
-) external onlyCommunityRegistry
+function initializeDefaultParameters(uint256 communityId, address deployerAdmin) external onlyCommunityRegistry
+function bootstrapConfigureFromRegistry(uint256 communityId, address deployerAdmin, BootstrapConfig calldata config) external onlyCommunityRegistry
 ```
 
-**Purpose**: Provide a deterministic, one-call bootstrap path used by `CommunityRegistry.bootstrapCommunity` before timelock handoff.
+Both require the community timelock to be unset and `deployerAdmin` to be a community admin.
 
-**Guardrails**:
-
-- Callable only by CommunityRegistry (`onlyCommunityRegistry`).
-- Requires timelock for the community to be unset (bootstrap-only phase).
-- Requires the deployer passed by registry to already be a community admin.
-- Re-applies verifier/revenue validations used by individual setters.
-- Emits the same parameter events (`UintParamSet`, `BoolParamSet`) as discrete writes.
-
-### Real-time Parameter Queries
-
-```solidity
-function getGovernanceParams(uint256 communityId)
-    external view returns (GovernanceParams memory) {
-    return communityGovernance[communityId];
-}
-
-function getDebateWindow(uint256 communityId) external view returns (uint256) {
-    return communityGovernance[communityId].debateWindow;
-}
-
-function getVoteWindow(uint256 communityId) external view returns (uint256) {
-    return communityGovernance[communityId].voteWindow;
-}
-
-function checkEligibility(address user, uint256 communityId)
-    external view returns (bool eligible, string memory reason) {
-
-    EligibilityParams memory params = communityEligibility[communityId];
-
-    // Check seniority
-    uint256 userAge = block.timestamp - _getUserRegistrationTime(user);
-    if (userAge < params.minSeniority) {
-        return (false, "Insufficient account seniority");
-    }
-
-    // Check SBT count
-    uint256 sbtCount = IWorkerSBT(workerSBT).balanceOf(user);
-    if (sbtCount < params.minSBTs) {
-        return (false, "Insufficient WorkerSBT count");
-    }
-
-    // Check token balance
-    uint256 tokenBalance = IMembershipToken(membershipToken).balanceOf(user);
-    if (tokenBalance < params.minTokenBalance) {
-        return (false, "Insufficient MembershipToken balance");
-    }
-
-    return (true, "Eligible");
-}
-```
+- `initializeDefaultParameters` writes: governance windows 7 days / 3 days / 2 days (stored only), revenue policy 25% treasury / 25% positions with spillover to treasury, the holdings cap defaults (3333 bps, 4 members) and an empty `BACKING_ASSETS` list.
+- `bootstrapConfigureFromRegistry` is the deterministic one-call path used by `CommunityRegistry.bootstrapCommunity`. It re-applies the verifier and revenue validations, writes the full bundle (verifier, governance windows, revenue policy) and the holdings cap defaults, and emits the same `UintParamSet`/`BoolParamSet` events as discrete writes.
 
 ## 🛡️ Security Features
 
-### Access Control & Validation
-
-```solidity
-modifier onlyGovernance(uint256 communityId) {
-    require(_isGovernance(msg.sender, communityId), "Only governance");
-    _;
-}
-
-modifier validParameterRange(string calldata paramName, uint256 value) {
-    require(_validateParameterRange(paramName, value), "Invalid parameter range");
-    _;
-}
-
-function _validateParameterRange(string calldata paramName, uint256 value)
-    private pure returns (bool) {
-
-    bytes32 paramHash = keccak256(abi.encodePacked(paramName));
-
-    if (paramHash == keccak256("debateWindow")) {
-        return value >= 3600 && value <= 604800; // 1 hour to 1 week
-    } else if (paramHash == keccak256("voteWindow")) {
-        return value >= 3600 && value <= 604800; // 1 hour to 1 week
-    } else if (paramHash == keccak256("proposalThreshold")) {
-        return value <= 1000000e18; // Max 1M tokens
-    } else if (paramHash == keccak256("revenueSplit")) {
-        return value <= 10000; // Max 100% in basis points
-    }
-
-    return false;
-}
-```
-
-### Emergency Parameter Controls
-
-```solidity
-function emergencyParameterReset(uint256 communityId)
-    external onlyRole(EMERGENCY_ROLE) {
-
-    // Reset to safe default values
-    communityGovernance[communityId] = GovernanceParams({
-        debateWindow: 86400,        // 24 hours
-        voteWindow: 259200,         // 72 hours
-        executionDelay: 172800,     // 48 hours
-        proposalThreshold: 100e18,  // 100 tokens
-        quorumRequired: 1000        // 10% (basis points)
-    });
-
-    emit EmergencyParameterReset(communityId);
-}
-```
+- **No global override**: there is no emergency role and no `emergencyParameterReset`. A permanent reset authority would be a standing super-admin next to the timelock, which contradicts the staged authority lifecycle.
+- **Timelock-gated writes** once governance is wired; bootstrap authority is temporary and ends when the timelock is registered.
+- **Scoped by community**: every value is keyed by `communityId`; one community cannot write another's parameters.
+- **Validation** on the typed setters listed above, including the "unsatisfiable cap" guard that prevents bricking mints and transfers.
 
 ## 🔗 Integration Points
 
-### Governor Contract Integration
+Consumers read through `getUint256`/`getBool` or the typed getters:
 
-```solidity
-// ShiftGovernor queries ParamController for current settings
-interface IParamController {
-    function getDebateWindow(uint256 communityId) external view returns (uint256);
-    function getVoteWindow(uint256 communityId) external view returns (uint256);
-    function getExecutionDelay(uint256 communityId) external view returns (uint256);
-    function getProposalThreshold(uint256 communityId) external view returns (uint256);
-}
-
-// In ShiftGovernor.sol
-function _getVotingPeriod() internal view override returns (uint256) {
-    return paramController.getVoteWindow(communityId);
-}
-```
-
-### Engagements Contract Integration
-
-```solidity
-// Engagements contract checks eligibility before processing
-function submitEngagement(uint256 actionId, string calldata evidenceCID) external {
-    (bool eligible, string memory reason) = paramController.checkEligibility(msg.sender, communityId);
-    require(eligible, reason);
-
-    // Proceed with engagement processing...
-}
-```
-
-### RevenueRouter Integration
-
-```solidity
-// Revenue distribution uses dynamic split parameters
-function distributeRevenue(uint256 totalRevenue) external {
-    uint256[3] memory splits = paramController.getRevenueSplit(communityId);
-
-    uint256 workersShare = (totalRevenue * splits[0]) / 10000;
-    uint256 treasuryShare = (totalRevenue * splits[1]) / 10000;
-    uint256 investorsShare = (totalRevenue * splits[2]) / 10000;
-
-    // Distribute according to current parameters...
-}
-```
-
-## 📊 Use Case Flows
-
-### 1. Community Parameter Evolution Flow
-
-```
-Initial Launch:
-├── Conservative parameters (longer debate/vote periods)
-├── Higher participation thresholds
-└── Higher investor revenue share
-
-Community Maturity:
-├── Reduced debate periods (more efficient)
-├── Lower participation barriers (more inclusive)
-└── Increased treasury/worker revenue share
-
-Governance Proposal → ParamController Update → Timelock → Execution
-```
-
-### 2. Eligibility Parameter Adjustment Flow
-
-```
-Community Growth:
-├── Initial: minSBTs = 0 (bootstrap phase)
-├── Growth: minSBTs = 1 (proven contributors only)
-└── Mature: minSBTs = 3 (experienced governance)
-
-Seasonal Adjustments:
-├── High Activity: Lower cooldowns, faster proposals
-├── Low Activity: Higher thresholds, longer deliberation
-└── Crisis: Emergency parameter reset available
-```
-
-### 3. Economic Parameter Optimization Flow
-
-```
-Revenue Distribution Evolution:
-├── Startup: [30% workers, 20% treasury, 50% investors]
-├── Growth: [40% workers, 30% treasury, 30% investors]
-└── Mature: [60% workers, 40% treasury, 0% investors]
-
-Fee Structure Adaptation:
-├── Bear Market: Lower exit fees, encourage retention
-├── Bull Market: Higher exit fees, capitalize on speculation
-└── Stable: Balanced fees, sustainable operations
-```
+- `MembershipTokenERC20Votes`: holdings cap keys.
+- `RevenueRouter`: `getRevenuePolicy` (minimum treasury and positions shares, spillover) and `getCohortParams` (priority scheme).
+- `CohortRegistry`: `getCohortParams` (active cohort limit).
+- `CommunityRegistry`: pass-through `getGovernanceParameters` and `getEconomicParameters` views.
+- `VerifierManager`, `Engagements`, `VerifierElection`: verifier panel, weighting and election limits.
+- `ValuableActionRegistry`: pending cap and expiry.
+- `CommunityToken`: `FEE_ON_WITHDRAW`.
+- `HousingManager`, `TreasuryPolicyGuard`, `MembershipInvites`: their module-specific keys.
 
 ## 🎛️ Configuration Examples
 
-### Conservative Governance Setup
+### Revenue policy
 
 ```solidity
-communityGovernance[communityId] = GovernanceParams({
-    debateWindow: 172800,        // 48 hours debate
-    voteWindow: 604800,          // 7 days voting
-    executionDelay: 259200,      // 72 hours timelock
-    proposalThreshold: 1000e18,  // 1000 tokens to propose
-    quorumRequired: 2500         // 25% participation required
-});
+// 25% of revenue guaranteed to the treasury, 25% to positions, spillover to the treasury
+paramController.setRevenuePolicy(communityId, 2500, 2500, 1, 0);
 ```
 
-### Progressive Governance Setup
+The revenue split is a minimum-bps waterfall (guaranteed treasury and positions shares plus a spillover target), not a fixed workers/treasury/investors split. See [RevenueRouter](./RevenueRouter.md).
+
+### Holdings cap
 
 ```solidity
-communityGovernance[communityId] = GovernanceParams({
-    debateWindow: 43200,         // 12 hours debate
-    voteWindow: 172800,          // 48 hours voting
-    executionDelay: 86400,       // 24 hours timelock
-    proposalThreshold: 100e18,   // 100 tokens to propose
-    quorumRequired: 1000         // 10% participation required
-});
+// One wallet may hold at most 30% of supply once 4+ members hold tokens
+paramController.setHoldingCapParams(communityId, 3000, 4);
 ```
 
-### Inclusive Eligibility Setup
+These calls are executed by the community timelock after a governance proposal (or by the bootstrap authority before the timelock exists).
 
-```solidity
-communityEligibility[communityId] = EligibilityParams({
-    minSeniority: 604800,        // 1 week minimum age
-    minSBTs: 1,                  // At least 1 contribution
-    minTokenBalance: 10e18,      // 10 tokens minimum
-    cooldownPeriod: 86400        // 24 hours between proposals
-});
-```
+## 🚀 Planned
 
-## 🚀 Advanced Features
-
-### Parameter Scheduling
-
-```solidity
-struct ParameterSchedule {
-    uint256 startTime;
-    uint256 endTime;
-    uint256 startValue;
-    uint256 endValue;
-    bool active;
-}
-
-// Gradual parameter transitions over time
-mapping(bytes32 => ParameterSchedule) public parameterSchedules;
-
-function scheduleParameterTransition(
-    string calldata paramName,
-    uint256 targetValue,
-    uint256 durationSeconds
-) external onlyGovernance {
-    // Implement gradual parameter changes
-}
-```
-
-### Parameter Templates
-
-```solidity
-enum CommunityType {
-    STARTUP,      // Flexible, fast governance
-    ESTABLISHED,  // Balanced governance
-    CONSERVATIVE, // Slow, deliberate governance
-    EXPERIMENTAL  // Cutting-edge parameters
-}
-
-function applyParameterTemplate(uint256 communityId, CommunityType template)
-    external onlyGovernance {
-    // Apply pre-configured parameter sets
-}
-```
-
-### Cross-Community Parameter Learning
-
-```solidity
-function getSuccessfulParametersByMetric(
-    string calldata metric,
-    uint256 minCommunitySize
-) external view returns (ParameterSet[] memory) {
-    // Return parameter configurations from successful communities
-    // Enables evidence-based governance optimization
-}
-```
+> **Planned (SHI-308):** parameter templates and transitions (for example named presets a community can copy, or gradual scheduled changes of a parameter over time) and cross-community parameter comparison are not implemented. Only the fee schedule (`scheduleFeeChange`) is time-based today.
 
 ---
 
-The ParamController contract enables **living governance systems** that can adapt and optimize over time based on community needs, experience, and changing conditions, while maintaining security through validation, timelock protections, and emergency controls.
+ParamController keeps community policy values in one place, keyed by community, and changes them only through the community timelock once governance is wired.

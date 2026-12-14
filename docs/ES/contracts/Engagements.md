@@ -1,475 +1,324 @@
-# Contrato Engagements (Compromisos)
+# Contrato Engagements
 
-> **Verificación de compromisos de trabajo únicos con votación de jurados M-de-N**
+El contrato Engagements es el corazón del sistema de verificación de trabajo de Shift DeSoc. Gestiona el ciclo de vida completo de los compromisos de tipo puntual (one-shot), desde el envío inicial, pasando por la verificación M-de-N por jurados, hasta la resolución final y las apelaciones. Este contrato orquesta la interacción entre participantes, verificadores y el ecosistema en general.
 
-El contrato Engagements maneja envíos de trabajo para tareas puntuales que requieren verificación antes de recompensar con tokens de gobernanza, pagos y credenciales de reputación.
+## 🎯 Propósito y rol
 
----
+El contrato Engagements funciona como el **motor central de verificación** para el trabajo puntual que:
 
-## Resumen
+- Recibe y valida los compromisos enviados por los miembros de la comunidad
+- Se coordina con VerifierManager para la selección M-de-N de jurados desde el roster de verificadores (VerifierPowerToken1155)
+- Gestiona el proceso de votación (conteos agregados públicos, votos por jurado registrados y emitidos en `EngagementVerified`)
+- Gestiona las apelaciones de compromisos rechazados con un panel de jurados nuevo
+- Acuña el SBT tipado del compromiso y la recompensa de MembershipToken de la acción al aprobarse, y permite a los jurados reclamar un crédito de verificación por los resultados en los que acertaron
 
-| Propiedad | Valor |
-|-----------|-------|
-| **Capa** | Verificación (Capa 3) |
-| **Tipo** | Contrato Gestor |
-| **Hereda** | AccessControlUpgradeable, ReentrancyGuardUpgradeable |
-| **Dependencias** | ValuableActionRegistry, VerifierManager, MembershipToken, CommunityToken |
+Piénsalo como un **jurado para el trabajo**: los miembros de la comunidad envían evidencia, y los verificadores elegidos del roster de la comunidad la evalúan y votan. Los jurados y las apelaciones de los compromisos tratan únicamente de la verificación de trabajo: las disputas de comercio entre un comprador y la comunidad no son juzgadas por estos jurados (ver la documentación de disputas de comercio).
 
----
+> **Nota**: Engagements gestiona únicamente la verificación de trabajo puntual. Para credenciales, usa CredentialManager. Para posiciones continuas, usa PositionManager.
 
-## Propósito
+## 🏗️ Arquitectura central
 
-Engagements (Compromisos) implementa el flujo central de verificación de trabajo:
+### Tipos de compromiso (mediante EngagementSubtype)
 
-1. Trabajador envía evidencia de trabajo completado
-2. Sistema selecciona panel de verificadores M-de-N
-3. Verificadores votan aprobar/rechazar
-4. Si aprobado: acuña SBT, MembershipTokens y CommunityTokens
-5. Si rechazado: trabajador puede apelar
-
----
-
-## Arquitectura
-
-### Diagrama de Componentes
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        Engagements                                   │
-├─────────────────────────────────────────────────────────────────────┤
-│  Estado:                                                            │
-│  • engagements: mapping(engagementId → EngagementData)             │
-│  • verifierVotes: mapping(engagementId → mapping(verifier → Vote)) │
-│  • workerCooldowns: mapping(worker → mapping(typeId → timestamp))  │
-├─────────────────────────────────────────────────────────────────────┤
-│  Funciones Públicas:                                                │
-│  • submit(typeId, evidenceCID) → engagementId                      │
-│  • verify(engagementId, approve)                                    │
-│  • submitAppeal(engagementId, reason)                               │
-│  • finalizeEngagement(engagementId)                                 │
-├─────────────────────────────────────────────────────────────────────┤
-│  Dependencias:                                                      │
-│  • ValuableActionRegistry: definiciones y parámetros de acciones   │
-│  • VerifierManager: selección de panel y seguimiento               │
-│  • MembershipToken: acuñación al aprobar                           │
-│  • CommunityToken: pago al aprobar                                  │
-│  • ValuableActionSBT: credencial de reputación                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-### Estructuras de Datos
+El sistema admite tres subtipos de compromiso:
 
 ```solidity
-struct EngagementData {
-    uint256 id;
-    uint256 communityId;
-    uint256 actionTypeId;         // Referencia a ValuableAction
-    address worker;
-    string evidenceCID;           // IPFS hash de evidencia
-    EngagementStatus status;
-    uint64 submittedAt;
-    uint64 verifyDeadline;
-    uint8 approvalsCount;
-    uint8 rejectionsCount;
-    uint8 panelSize;              // N total de verificadores
-    uint8 requiredApprovals;      // M mínimo para aprobar
-    bool appealed;
-    string appealReason;
+enum EngagementSubtype {
+    WORK,        // Tarea puntual completada (recompensas, entregables)
+    ROLE,        // Rol pasado certificado (se acuña cuando una Position se cierra con SUCCESS)
+    CREDENTIAL   // Finalización de curso/formación (gestionado por CredentialManager)
 }
+```
 
+### Visibilidad de los votos
+
+Cada compromiso mantiene contadores agregados públicos y registros por jurado:
+
+```solidity
+uint32 approvalsCount;      // Total de aprobaciones
+uint32 rejectionsCount;     // Total de rechazos
+mapping(address => bool) hasVoted;  // Si el jurado participó (se lee con hasJurorVoted)
+mapping(address => bool) votes;     // Decisiones individuales (true=aprobar, false=rechazar)
+```
+
+Los votos individuales **no son secretos**: cada voto se emite en `EngagementVerified(engagementId, verifier, approve)` (y `AppealVoted` en las apelaciones), de modo que los indexadores y el Manager pueden mostrar quién votó qué. El mapping `votes` en sí es interno, y `hasJurorVoted(engagementId, juror)` expone la participación on-chain. Esto es lo que permite medir la precisión de los verificadores frente al resultado final (ver Créditos de verificación y sanciones).
+
+### Estados del ciclo de vida del compromiso
+
+```solidity
 enum EngagementStatus {
-    PENDING,      // Esperando verificación
-    APPROVED,     // M aprobaciones alcanzadas
-    REJECTED,     // Mayoría rechazó
-    EXPIRED,      // Deadline pasó sin quórum
-    APPEALED,     // Trabajador apeló
-    FINALIZED     // Recompensas distribuidas
-}
-
-struct Vote {
-    bool hasVoted;
-    bool approved;
-    uint64 timestamp;
-    string reasonCID;    // Opcional
+    Pending,     // Enviado, en espera de verificación
+    Approved,    // Verificado y aceptado
+    Rejected,    // Verificado y denegado
+    Revoked      // Anulación por gobernanza (para tipos revocables)
 }
 ```
 
----
+El remitente se almacena como `participant`.
 
-## Flujos de Trabajo
+## ⚙️ Funciones clave y lógica
 
-### Flujo 1: Envío de Compromiso
+### Envío de compromisos
+
+#### `submit(uint256 typeId, string calldata evidenceCID)`
+
+**Propósito**: Los participantes envían evidencia del trabajo completado para su verificación.
+
+**Proceso detallado**:
+
+1. **Fase de validación**:
+
+   ```solidity
+   // Asegurar que se proporciona evidencia
+   if (bytes(evidenceCID).length == 0) revert InvalidInput("Evidence CID cannot be empty");
+
+   // Comprobar que el tipo de acción existe, está activo y pertenece a esta comunidad
+   Types.ValuableAction memory action = actionRegistry.getValuableAction(typeId);
+   if (!actionRegistry.isValuableActionActive(typeId)) {
+       revert InvalidInput("Action type is not active");
+   }
+   if (actionRegistry.communityByActionId(typeId) != communityId) {
+       revert InvalidInput("Action type community mismatch");
+   }
+
+   // Comprobar que el participante no está en enfriamiento (se establece solo tras una aprobación)
+   uint64 nextAllowed = participantCooldowns[msg.sender][typeId];
+   if (block.timestamp < nextAllowed) revert InvalidInput("Participant is in cooldown period");
+
+   // Comprobar el máximo de compromisos concurrentes para este tipo de acción
+   uint256 currentConcurrent = activeEngagementCounts[msg.sender][typeId];
+   if (currentConcurrent >= action.maxConcurrent) {
+       revert InvalidInput("Too many concurrent engagements for this action type");
+   }
+   ```
+
+2. **Creación del compromiso**:
+
+   ```solidity
+   engagementId = ++lastEngagementId;
+   engagement.typeId = typeId;
+   engagement.participant = msg.sender;
+   engagement.evidenceCID = evidenceCID;
+   engagement.status = Types.EngagementStatus.Pending;
+   engagement.verifyDeadline = uint64(block.timestamp + action.verifyWindow);
+   ```
+
+   Cualquiera puede enviar; no existe una compuerta de fundador ni de moderador para el envío.
+
+3. **Bloque semilla comprometido** (SHI-190): `submit` no sortea el jurado. Almacena `jurySeedBlock = block.number + JUROR_SEED_DELAY` (2) y emite `JurySeedCommitted(engagementId, seedBlock)`. El compromiso permanece en `Pending` sin jurados.
+
+4. **Sorteo del jurado** (`selectJurors(engagementId)`, sin permisos): una vez que `block.number > jurySeedBlock`, cualquiera puede llamarla. La semilla es `keccak256(blockhash(jurySeedBlock), engagementId, communityId)` y se pasa a `VerifierManager.selectJurors`, que excluye al participante y aplica la ponderación de la comunidad. La ventana de verificación (`verifyDeadline`) se reinicia en este momento y se emite `JurorsAssigned`.
+
+   - El remitente no puede conocer `blockhash(jurySeedBlock)` al enviar, y quien llama a `selectJurors` no puede cambiarlo, por lo que nadie puede predecir ni reintentar hasta obtener un jurado conveniente.
+   - Si el bloque semilla tiene más de 256 bloques de antigüedad, su hash no está disponible; la llamada vuelve a armar el compromiso (nuevo `JurySeedCommitted`) en lugar de sortear.
+   - Confianza residual: el secuenciador/proponente L2 que produce el bloque semilla. Un VRF la eliminaría con un costo por solicitud; el esquema de comprometer sobre un bloque futuro cuesta una transacción adicional y ninguna dependencia externa.
+
+### Proceso de verificación
+
+#### `verify(uint256 engagementId, bool approve)`
+
+**Propósito**: Los jurados asignados evalúan la evidencia y emiten sus votos.
+
+**Reglas**: solo un jurado asignado (nunca el participante), una vez cada uno, antes de `verifyDeadline`, y solo mientras el compromiso no esté resuelto. El quórum proviene de la acción: `jurorsMin` aprobaciones lo aprueban; `panelSize - jurorsMin + 1` rechazos lo rechazan.
 
 ```solidity
-function submit(
-    uint256 communityId,
-    uint256 actionTypeId,
-    string calldata evidenceCID
-) external nonReentrant returns (uint256 engagementId) {
-    // 1. Validar acción existe y está activa
-    ValuableAction memory va = registry.getAction(communityId, actionTypeId);
-    require(va.active, "Action not active");
-    
-    // 2. Verificar cooldown del trabajador
-    require(
-        block.timestamp >= workerCooldowns[msg.sender][actionTypeId] + va.cooldownPeriod,
-        "Cooldown active"
-    );
-    
-    // 3. Verificar límite de compromisos concurrentes
-    require(
-        getActiveEngagements(msg.sender) < va.maxConcurrent,
-        "Too many active engagements"
-    );
-    
-    // 4. Crear compromiso
-    engagementId = _createEngagement(communityId, actionTypeId, msg.sender, evidenceCID, va);
-    
-    // 5. Solicitar panel de verificadores
-    address[] memory panel = verifierManager.selectPanel(communityId, va.panelSize);
-    _assignPanel(engagementId, panel);
-    
-    // 6. Actualizar cooldown
-    workerCooldowns[msg.sender][actionTypeId] = block.timestamp;
-    
-    emit EngagementSubmitted(engagementId, communityId, actionTypeId, msg.sender, evidenceCID);
+uint32 requiredApprovals = action.jurorsMin;
+uint32 requiredRejections = uint32(engagement.jurors.length) - requiredApprovals + 1;
+if (engagement.approvalsCount >= requiredApprovals) {
+    _resolveEngagement(engagementId, Types.EngagementStatus.Approved);
+} else if (engagement.rejectionsCount >= requiredRejections) {
+    _resolveEngagement(engagementId, Types.EngagementStatus.Rejected);
 }
 ```
 
-### Flujo 2: Verificación
+`resolveExpired(engagementId)` (sin permisos) rechaza un compromiso pendiente cuyo plazo ha vencido y registra a los jurados silenciosos (ver Tiempo de verificación y no participación).
+
+### Resolución del compromiso
+
+#### `_resolveEngagement(uint256 engagementId, Types.EngagementStatus status)`
+
+**Propósito**: Finaliza la decisión sobre el compromiso.
+
+**Proceso de resolución**:
+
+1. **Actualización de estado**: marcar el compromiso como resuelto, almacenar `resolvedAt`
+2. **Efectos de la aprobación** (`_applyApprovalEffects`, compartido con una apelación exitosa):
+
+   ```solidity
+   // Enfriamiento solo tras la aprobación, según la configuración de la ValuableAction
+   if (valuableAction.cooldownPeriod > 0) {
+       participantCooldowns[participant][typeId] = uint64(block.timestamp + valuableAction.cooldownPeriod);
+   }
+
+   // Recompensa de MembershipToken (peso de gobernanza). El rechazo por tope de tenencia nunca bloquea la resolución:
+   // en su lugar emite MembershipRewardSkipped.
+   try MembershipTokenERC20Votes(membershipToken).mint(participant, membershipTokenReward, reason) {} catch {}
+
+   // SBT tipado a través del registro (el tipo se deriva de la categoría de la acción)
+   engagementSbtId[engagementId] = actionRegistry.issueVerifiedEngagement(participant, subtype, bytes32(typeId), metadata);
+   ```
+
+3. **Limpieza**: eliminar de la lista de pendientes, liberar el contador de concurrencia del participante, emitir `EngagementResolved`.
+
+El rechazo no activa ningún enfriamiento. El interruptor de pausa del registro (`issuancePaused`) también cubre los compromisos verificados, porque la acuñación pasa por `issueVerifiedEngagement`.
+
+## 🔄 Sistema de apelaciones
+
+### Envío de la apelación
+
+#### `submitAppeal(uint256 engagementId, string calldata reason)`
+
+**Propósito**: Permite al participante impugnar un compromiso rechazado.
+
+**Reglas**: solo el participante, el compromiso debe estar `Rejected`, motivo no vacío, una apelación por compromiso, dentro de `APPEAL_WINDOW` (7 días desde `resolvedAt`). Todo rechazo puede apelarse; no existe un interruptor de revocabilidad por acción. Los detalles están en "Resolución de la apelación" más abajo.
+
+### Resolución de la apelación
+
+Las apelaciones usan la misma votación M-de-N con un panel de jurados nuevo que excluye al participante y a todos los jurados originales, y el resultado es definitivo (no hay apelaciones de apelaciones). Ver "Resolución de la apelación (SHI-131)" más abajo.
+
+## 🛡️ Seguridad y características antiabuso
+
+### Sistema de enfriamiento
 
 ```solidity
-function verify(
-    uint256 engagementId,
-    bool approve,
-    string calldata reasonCID
-) external nonReentrant {
-    EngagementData storage eng = engagements[engagementId];
-    
-    // 1. Validar estado y deadline
-    require(eng.status == EngagementStatus.PENDING, "Not pending");
-    require(block.timestamp <= eng.verifyDeadline, "Verification expired");
-    
-    // 2. Validar verificador está en panel
-    require(verifierManager.isInPanel(engagementId, msg.sender), "Not in panel");
-    
-    // 3. Validar no ha votado
-    require(!verifierVotes[engagementId][msg.sender].hasVoted, "Already voted");
-    
-    // 4. Registrar voto
-    verifierVotes[engagementId][msg.sender] = Vote({
-        hasVoted: true,
-        approved: approve,
-        timestamp: uint64(block.timestamp),
-        reasonCID: reasonCID
-    });
-    
-    // 5. Actualizar contadores
-    if (approve) {
-        eng.approvalsCount++;
-    } else {
-        eng.rejectionsCount++;
-    }
-    
-    // 6. Verificar si se alcanzó umbral
-    if (eng.approvalsCount >= eng.requiredApprovals) {
-        eng.status = EngagementStatus.APPROVED;
-        emit EngagementApproved(engagementId);
-    } else if (eng.rejectionsCount > (eng.panelSize - eng.requiredApprovals)) {
-        eng.status = EngagementStatus.REJECTED;
-        emit EngagementRejected(engagementId);
-    }
-    
-    emit VerifierVoted(engagementId, msg.sender, approve, reasonCID);
-}
+mapping(address => mapping(uint256 => uint64)) public participantCooldowns;
 ```
 
-### Flujo 3: Finalización
+**Propósito**: Previene envíos de spam y asegura calidad por encima de cantidad.
+
+**Mecanismo**: Después de que un compromiso es **aprobado** (incluso por una apelación exitosa), el participante debe esperar el `cooldownPeriod` de la acción antes de enviar otro compromiso del mismo tipo. Un rechazo no inicia un enfriamiento, por lo que un participante rechazado puede reenviar o apelar.
+
+### Cumplimiento de plazos
 
 ```solidity
-function finalizeEngagement(uint256 engagementId) external nonReentrant {
-    EngagementData storage eng = engagements[engagementId];
-    
-    require(
-        eng.status == EngagementStatus.APPROVED || 
-        eng.status == EngagementStatus.REJECTED,
-        "Not ready to finalize"
-    );
-    require(eng.status != EngagementStatus.FINALIZED, "Already finalized");
-    
-    if (eng.status == EngagementStatus.APPROVED) {
-        _distributeRewards(eng);
-    }
-    
-    eng.status = EngagementStatus.FINALIZED;
-    emit EngagementFinalized(engagementId, eng.status);
-}
-
-function _distributeRewards(EngagementData memory eng) internal {
-    ValuableAction memory va = registry.getAction(eng.communityId, eng.actionTypeId);
-    
-    // 1. Acuñar MembershipToken (poder de gobernanza)
-    membershipToken.mint(eng.worker, va.membershipTokenReward, "engagement-approved");
-    
-    // 2. Transferir CommunityToken (pago)
-    if (va.communityTokenReward > 0) {
-        communityToken.transfer(eng.worker, va.communityTokenReward);
-    }
-    
-    // 3. Acuñar SBT WORK (reputación)
-    registry.issueEngagement(
-        eng.communityId,
-        eng.worker,
-        TokenKind.WORK,
-        eng.actionTypeId,
-        _buildMetadata(eng)
-    );
-    
-    emit RewardsDistributed(eng.id, eng.worker, va.membershipTokenReward, va.communityTokenReward);
-}
+if (block.timestamp > engagement.verifyDeadline)
+    revert InvalidInput("Verification deadline passed");
 ```
 
-### Flujo 4: Apelación
+**Propósito**: Evita que se acumulen compromisos obsoletos y asegura una resolución oportuna.
+
+### Control de acceso
+
+- **Verificación por jurados**: Solo los jurados asignados pueden votar en compromisos específicos
+- **Autenticación del participante**: Solo el remitente del compromiso puede apelar
+- **Anulación por gobernanza**: `revoke` restringido (`ADMIN` de AccessManager) para compromisos aprobados de tipos de acción revocables
+
+## 📊 Arquitectura de datos y almacenamiento
+
+### Indexación eficiente
 
 ```solidity
-function submitAppeal(
-    uint256 engagementId,
-    string calldata appealReasonCID
-) external nonReentrant {
-    EngagementData storage eng = engagements[engagementId];
-    
-    // Solo trabajador puede apelar
-    require(msg.sender == eng.worker, "Only worker can appeal");
-    
-    // Solo compromisos rechazados pueden apelarse
-    require(eng.status == EngagementStatus.REJECTED, "Can only appeal rejected");
-    
-    // Solo una apelación permitida
-    require(!eng.appealed, "Already appealed");
-    
-    // Verificar ventana de apelación
-    ValuableAction memory va = registry.getAction(eng.communityId, eng.actionTypeId);
-    require(
-        block.timestamp <= eng.verifyDeadline + va.appealWindow,
-        "Appeal window closed"
-    );
-    
-    eng.appealed = true;
-    eng.appealReason = appealReasonCID;
-    eng.status = EngagementStatus.APPEALED;
-    
-    // Seleccionar nuevo panel (excluyendo verificadores originales)
-    address[] memory appealPanel = verifierManager.selectAppealPanel(
-        eng.communityId,
-        va.panelSize,
-        _getOriginalPanel(engagementId)
-    );
-    _assignAppealPanel(engagementId, appealPanel);
-    
-    emit AppealSubmitted(engagementId, appealReasonCID);
-}
+mapping(uint256 => uint256[]) public engagementsByParticipant; // indexado por uint256(uint160(participant))
+mapping(uint256 => uint256[]) public pendingEngagements;       // typeId => ids pendientes
 ```
 
----
+### Arquitectura orientada a eventos
 
-## Modelo de Privacidad
+Todos los cambios de estado importantes emiten eventos para:
 
-### Doble Capa
+- Actualizaciones de la interfaz en tiempo real
+- Análisis y monitoreo
+- Integración con sistemas externos
+- Mantenimiento de la pista de auditoría
 
-El sistema implementa privacidad de doble capa para votos de verificadores:
+## 🔍 Puntos de integración
+
+### Integración con VerifierManager
 
 ```solidity
-// PÚBLICO: Solo agregados
-function getEngagementStatus(uint256 engagementId) external view returns (
-    EngagementStatus status,
-    uint8 approvalsCount,
-    uint8 rejectionsCount,
-    uint8 panelSize
-);
-
-// INTERNO: Votos individuales (solo para verificadores del panel)
-function getVerifierVote(uint256 engagementId, address verifier) 
-    external view 
-    onlyPanelMember(engagementId)
-    returns (Vote memory);
+// Sorteo del jurado (selectJurors sin permisos en Engagements; se excluye al participante)
+IVerifierManager(verifierManager).selectJurors(engagementId, panelSize, seed, false, participant)
+// Panel de apelación
+IVerifierManager(verifierManager).selectJurorsExcluding(2**128 + appealId, panelSize, seed, false, excluded)
+// Reporte de voto incorrecto una vez que el resultado es definitivo
+IVerifierManager(verifierManager).reportFraud(selectionId, offenders, evidenceCID)
 ```
 
-**Propósito**:
-- Previene presión social sobre verificadores
-- Mantiene transparencia de resultados
-- Permite auditoría por partes relevantes
+No existe un callback de actualización de desempeño. Que la selección sea ponderada o no lo decide el parámetro de comunidad `USE_VPT_WEIGHTING`.
+
+### Integración con ValuableActionRegistry
+
+- Obtiene los parámetros de verificación (panelSize, verifyWindow, cooldowns, maxConcurrent)
+- Valida que el tipo de acción esté activo y correctamente configurado
+- Usa las especificaciones de evidencia para la validación
+- Recupera los parámetros de recompensa (`membershipTokenReward`; el campo `communityTokenReward` se almacena pero no se consume aquí)
+- Emite SBT de Engagement mediante `issueVerifiedEngagement()` (la ruta exclusiva de Engagements)
+
+### Integraciones actuales
+
+- **ValuableActionSBT**: Tokens tipados soulbound acuñados a través del registro en los compromisos aprobados
+- **MembershipTokenERC20Votes**: Acuña tokens de gobernanza según las recompensas de ValuableAction
+- **VerifierManager**: Selección de jurados desde el roster de verificadores y reportes de voto incorrecto
+- **ValuableActionRegistry**: Coordina la emisión de SBT con el subtipo adecuado
+
+### Contratos Manager relacionados
+
+- **CredentialManager**: Gestiona los compromisos del subtipo CREDENTIAL (finalización de cursos)
+- **PositionManager**: Gestiona el subtipo ROLE (se acuña cuando las posiciones se cierran con éxito)
+- **InvestmentCohortManager**: Gestiona la emisión de SBT de inversión (separada de la verificación de trabajo)
+
+## 📈 Modelo económico
+
+### Incentivos para participantes
+
+- **MembershipTokens**: peso de gobernanza proveniente del `membershipTokenReward` de la acción
+- **SBT tipado**: registro soulbound del compromiso (tipo WORK, ROLE o CREDENTIAL según la categoría de la acción)
+- **Gestión del enfriamiento**: equilibra calidad frente a cantidad por tipo de acción
+
+> **Planificado (SHI-279):** la reputación acumulada del trabajador de compromisos (puntos WORK por comunidad) está especificada pero no implementada. Es un sistema independiente de los incentivos de los verificadores.
+
+### Incentivos para verificadores
+
+Ver "Créditos de verificación y sanciones": un jurado cuyo voto coincide con el resultado final puede reclamar un crédito de verificación, y los jurados que votaron contra el resultado final se reportan a la gobernanza sin ningún recorte automático.
+
+> **Planificado (SHI-302):** la reputación acumulada de precisión del verificador (votos emitidos frente a coincidencias con el resultado final) no está implementada on-chain; será calculada por el indexador y mostrada en el Manager. Es independiente de la reputación del trabajador de compromisos (SHI-279).
+
+## 🎛️ Configuración y gobernanza
+
+### Controles de gobernanza
+
+Todas las funciones restringidas están protegidas por el AccessManager (`ADMIN`, es decir, gobernanza):
+
+- `updateContracts(verifierManager, valuableActionSBT)` (la dirección cero mantiene el valor actual; `actionRegistry` y `communityId` son inmutables)
+- `revoke(engagementId)` para compromisos aprobados de tipos de acción revocables
+- `setVerificationAction(actionId)` para designar la ValuableAction que acredita a los verificadores (0 la desactiva)
+
+Este contrato no tiene "ajustes de parámetros de emergencia"; los parámetros de verificación viven en cada ValuableAction y en ParamController.
 
 ---
 
-## Integración con VPS
+El contrato Engagements representa el núcleo operativo del sistema de verificación de trabajo puntual de Shift DeSoc, e implementa votación M-de-N con apelaciones y consecuencias explícitas, decididas por la gobernanza, para la verificación incorrecta.
 
-### Selección de Panel
+## Resolución de la apelación (SHI-131)
 
-**Semilla comprometida (SHI-190).** `submit` no sortea el jurado: guarda `jurySeedBlock = block.number + JUROR_SEED_DELAY` (2) y emite `JurySeedCommitted`. Cuando `block.number > jurySeedBlock`, cualquiera llama a `selectJurors(engagementId)`: la semilla es `keccak256(blockhash(jurySeedBlock), engagementId, communityId)`, el participante queda excluido y la ventana de verificación (`verifyDeadline`) arranca en ese momento. Ni el participante ni quien ejecuta el sorteo pueden predecir ni reintentar un jurado conveniente. Si el hash del bloque ya no está disponible (más de 256 bloques), la llamada re-arma el compromiso. Confianza residual: el secuenciador de la L2.
+- **Quién/cuándo**: solo el participante, una vez por compromiso, para un compromiso `Rejected` (incluido uno rechazado por `resolveExpired`), dentro de `APPEAL_WINDOW` (7 días desde `resolvedAt`). Los compromisos Revoked/Approved/Pending no son apelables.
+- **Panel**: `submitAppeal` compromete un bloque semilla como el jurado original (SHI-190); la función sin permisos `selectAppealJurors(appealId)` sortea un **panel nuevo** del `panelSize` de la acción mediante `VerifierManager.selectJurorsExcluding`, excluyendo al participante y a todos los jurados originales (almacenado bajo `2^128 + appealId` para que nunca colisione con los ids de compromisos). El quórum es el `jurorsMin` de la acción; la ventana de votación es el `verifyWindow` de la acción, que comienza en el sorteo. Emite `AppealJurorsAssigned`.
+- **Votos**: `voteAppeal(appealId, approve)` (solo jurados asignados a la apelación, un voto cada uno, `AppealVoted`). `jurorsMin` aprobaciones resuelven la apelación como `Approved`; `panel - jurorsMin + 1` rechazos la resuelven como `Rejected`. `resolveExpiredAppeal` cierra como `Rejected` una apelación que superó su plazo.
+- **Resultado**: una victoria mueve el compromiso de `Rejected -> Approved` con los mismos efectos que una aprobación normal (recompensa de membresía, enfriamiento, SBT tipado; `_applyApprovalEffects` compartido), emite `EngagementResolved(Approved)` y luego `AppealResolved(appealId, Approved)`. Una derrota es definitiva (`AppealResolved(.., Rejected)`). La doble resolución revierte.
+- **Jurados originales**: el reporte de voto incorrecto ya no se hace en la primera resolución. Ocurre en `finalizeVerification` una vez que el resultado es definitivo, de modo que los jurados que tenían razón tras un veredicto revertido nunca son reportados (ver más abajo).
+- **Cableado**: `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` debe concederse a `VERIFIER_MANAGER_CALLER_ROLE` (hecho en `community-deploy-lib.ts`; la lista de selectores del asistente también lo necesita).
+- **Lectura**: `getAppeal(appealId)`, `appealOf(engagementId)`.
 
-```solidity
-// Engagements solicita panel de VerifierManager
-address[] memory panel = verifierManager.selectPanel(
-    communityId,
-    panelSize
-);
+## Tiempo de verificación y no participación (SHI-133)
 
-// VerifierManager usa pesos de VerifierPowerToken1155
-// No hay staking o bonding - solo poder otorgado por gobernanza
-```
+- **No participación** = un jurado asignado que nunca votó antes de `verifyDeadline`. Cuando `resolveExpired` cierra un compromiso, cada jurado silencioso recibe `nonParticipationCount[juror]++` y el compromiso emite `JurorsNonParticipation(engagementId, jurors)` (indexado como decisión `NO_VOTE`). Las resoluciones por quórum no registran a nadie: los jurados que no tuvieron oportunidad de votar no son penalizados. El registro es visibilidad para la revisión de la gobernanza; no hay penalización automática (el voto incorrecto se gestiona mediante `finalizeVerification`).
+- **Aprobaciones parciales al vencimiento** se reflejan en el registro (`approvalsCount`/`rejectionsCount` en `EngagementResolved`) pero no en el resultado: sin quórum el compromiso queda `Rejected` y el participante puede apelar (SHI-131).
+- **`assignJurors` eliminada**: no tenía llamadores y un panel reemplazado menor que `jurorsMin` provocaría un underflow en `verify`. El panel solo lo establece `selectJurors`, que hace cumplir `jurorsMin`.
 
-### Reporte de Fraude
+## Efectos secundarios de la revocación (SHI-54)
 
-```solidity
-// Si se detecta comportamiento fraudulento
-function reportFraud(
-    uint256 engagementId,
-    address verifier,
-    string calldata evidenceCID
-) external onlyRole(MODERATOR_ROLE) {
-    verifierManager.reportFraud(verifier, engagementId, evidenceCID);
-    // VerifierManager notifica a VerifierElection para acción de gobernanza
-}
-```
+`revoke(engagementId)` (restringido a `ADMIN` de AccessManager, es decir, gobernanza) tiene un comportamiento explícito:
 
----
+- Solo puede revocarse un compromiso `Approved` y resuelto de un tipo de acción `revocable` (de lo contrario revierte; ya no falla en silencio sin hacer nada). La revocación es terminal.
+- El estado pasa a `Revoked`; el SBT tipado del compromiso sigue siendo soulbound pero queda **cerrado** (`setEndedAt`) para que los consumidores puedan saber que ya no cuenta. Si el cierre falla, la revocación igualmente tiene éxito y `EngagementRevocationEffects.sbtClosed` es false.
+- El enfriamiento establecido en la aprobación se **mantiene** (un compromiso revocado no puede explotarse de nuevo de inmediato); los contadores de compromisos activos se liberaron en la aprobación y no se tocan.
+- Los tokens de membresía ya acuñados **no** se recuperan automáticamente (pueden haber sido delegados o gastados). `EngagementRevocationEffects(engagementId, participant, sbtTokenId, sbtClosed, membershipRewardIssued)` informa el monto para que la gobernanza pueda decidir un `MembershipToken.emergencyBurn` por separado.
+- `engagementSbtId(engagementId)` expone el SBT acuñado en la aprobación.
 
-## Eventos
+## Créditos de verificación y sanciones (SHI-297, SHI-298)
 
-```solidity
-event EngagementSubmitted(
-    uint256 indexed engagementId,
-    uint256 indexed communityId,
-    uint256 indexed actionTypeId,
-    address worker,
-    string evidenceCID
-);
-
-event VerifierVoted(
-    uint256 indexed engagementId,
-    address indexed verifier,
-    bool approved,
-    string reasonCID
-);
-
-event EngagementApproved(uint256 indexed engagementId);
-
-event EngagementRejected(uint256 indexed engagementId);
-
-event EngagementFinalized(
-    uint256 indexed engagementId,
-    EngagementStatus status
-);
-
-event RewardsDistributed(
-    uint256 indexed engagementId,
-    address indexed worker,
-    uint256 membershipTokenAmount,
-    uint256 communityTokenAmount
-);
-
-event AppealSubmitted(
-    uint256 indexed engagementId,
-    string appealReasonCID
-);
-```
-
----
-
-## Parámetros de Configuración
-
-Leídos desde `ValuableActionRegistry`:
-
-| Parámetro | Descripción | Ejemplo |
-|-----------|-------------|---------|
-| `panelSize` | Tamaño total del panel (N) | 5 |
-| `jurorsMin` | Aprobaciones mínimas (M) | 3 |
-| `verifyWindow` | Tiempo para verificar | 72 horas |
-| `cooldownPeriod` | Tiempo entre compromisos | 24 horas |
-| `maxConcurrent` | Compromisos activos máximos | 3 |
-| `appealWindow` | Tiempo para apelar | 48 horas |
-| `membershipTokenReward` | Tokens de gobernanza | 100 |
-| `communityTokenReward` | Pago en CommunityToken | 50 |
-
----
-
-## Control de Acceso
-
-| Rol | Permisos |
-|-----|----------|
-| `WORKER` | Enviar compromisos, apelar rechazos |
-| `VERIFIER` | Votar en compromisos asignados |
-| `MODERATOR` | Reportar fraude, forzar expiración |
-| `GOVERNANCE` | Actualizar parámetros via timelock |
-
----
-
-## Seguridad
-
-### Protecciones Implementadas
-
-| Vector | Mitigación |
-|--------|------------|
-| Spam de envíos | Cooldowns + límites concurrentes |
-| Colusión de verificadores | Selección aleatoria ponderada |
-| Manipulación de votos | Snapshots + no cambio post-voto |
-| Reentrancia | ReentrancyGuard en todas las funciones |
-| Votos duplicados | Mapping hasVoted por verificador |
-
-### Invariantes
-
-1. Un compromiso solo puede ser finalizado una vez
-2. Un verificador solo puede votar una vez por compromiso
-3. Apelaciones solo permiten un intento
-4. Recompensas solo se distribuyen al aprobar
-5. Panel debe completarse antes de expiración
-
----
-
-## Relación con Otros Contratos
-
-```
-Engagements
-    ├── ValuableActionRegistry (definiciones de acciones)
-    ├── VerifierManager (selección de panel)
-    │   └── VerifierPowerToken1155 (pesos de poder)
-    ├── MembershipToken (acuñación al aprobar)
-    ├── CommunityToken (pago al aprobar)
-    └── ValuableActionSBT (credencial de reputación)
-```
-
----
-
-## Diferencias con Posiciones
-
-| Aspecto | Engagements (Compromisos) | Positions (Posiciones) |
-|---------|---------------------------|------------------------|
-| Duración | Tarea única | Rol continuo |
-| Verificación | Panel M-de-N | Verificador designado |
-| Salario | Pago único al aprobar | Participación en ingresos |
-| SBT | WORK (inmediato) | POSITION → ROLE (al cerrar) |
-| Apelación | Sí (panel nuevo) | Via gobernanza |
-
-## Resolución de apelaciones (SHI-131)
-
-- **Quién/cuándo**: solo el participante, una vez por compromiso, sobre un compromiso `Rejected` (incluido el rechazado por `resolveExpired`), dentro de `APPEAL_WINDOW` (7 días desde `resolvedAt`).
-- **Panel**: `submitAppeal` compromete un bloque semilla (como en SHI-190); `selectAppealJurors(appealId)` (sin permisos) sortea un **panel nuevo** del `panelSize` de la acción vía `VerifierManager.selectJurorsExcluding`, excluyendo al participante y a todos los jurados originales. Quórum = `jurorsMin`; ventana de votación = `verifyWindow`, desde el sorteo. Emite `AppealJurorsAssigned`.
-- **Votos**: `voteAppeal(appealId, approve)` (solo jurados de la apelación, un voto cada uno, `AppealVoted`). `jurorsMin` aprobaciones resuelven como `Approved`; `panel - jurorsMin + 1` rechazos como `Rejected`. `resolveExpiredAppeal` cierra como `Rejected` una apelación vencida.
-- **Resultado**: si gana, el compromiso pasa de `Rejected` a `Approved` con los mismos efectos que una aprobación normal (recompensa de membresía, cooldown, SBT) y se emiten `EngagementResolved(Approved)` y `AppealResolved`. Si pierde, es final. No hay doble resolución.
-- **Jurados originales**: no hay reporte de fraude automático al revertirse el veredicto; los votos y `AppealResolved` son la evidencia para revisión de gobernanza.
-- **Cableado**: el selector `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` debe tener `VERIFIER_MANAGER_CALLER_ROLE`.
-
-## Timeout de verificación y no participación (SHI-133)
-
-- **No participación** = jurado asignado que no votó antes de `verifyDeadline`. Cuando `resolveExpired` cierra un compromiso, cada jurado silencioso suma a `nonParticipationCount[juror]` y se emite `JurorsNonParticipation` (el indexer lo proyecta como decisión `NO_VOTE`). Las resoluciones por quórum no registran a nadie. Es visibilidad para la revisión de gobernanza; no hay penalización automática.
-- **Aprobaciones parciales al vencer** quedan en el registro pero no cambian el resultado: sin quórum el compromiso queda `Rejected` y el participante puede apelar (SHI-131).
-- **`assignJurors` eliminado**: no tenía llamadores y un panel menor que `jurorsMin` rompía `verify`. El panel solo se fija con `selectJurors`.
-
-## Efectos de la revocación (SHI-54)
-
-`revoke(engagementId)` (solo gobernanza) ahora tiene comportamiento explícito:
-
-- Solo se puede revocar un compromiso `Approved` y resuelto de una acción `revocable` (si no, revierte). La revocación es terminal.
-- El estado pasa a `Revoked`; el SBT del compromiso sigue siendo soulbound pero se **cierra** (`setEndedAt`). Si el cierre falla, la revocación igual se aplica y `sbtClosed` es false.
-- El cooldown fijado al aprobar se **mantiene**; los contadores de compromisos activos no se tocan.
-- Los tokens de membresía ya emitidos **no** se recuperan automáticamente; `EngagementRevocationEffects` informa el monto para que gobernanza decida un `emergencyBurn` aparte.
+- **`isFinal(engagementId)`**: true una vez que el resultado ya no puede cambiar: un compromiso aprobado, o uno rechazado cuya ventana de apelación pasó sin apelación o cuya apelación fue resuelta.
+- **`setVerificationAction(actionId)`** (`ADMIN`): la gobernanza designa una ValuableAction existente (activa, categoría WORK) como la acción "verificar compromisos"; `0` la desactiva. Evento `VerificationActionSet`.
+- **`claimVerificationCredit(engagementId)`**: una vez que el resultado es definitivo, un jurado (del primer panel o del panel de apelación) cuyo voto registrado coincide con el resultado final reclama **exactamente un** crédito por compromiso. El crédito emite un SBT WORK (a través de `issueVerifiedEngagement`) y el `membershipTokenReward` de la acción (omitido con `MembershipRewardSkipped` si el tope de tenencia rechaza la acuñación). Los créditos por jurado por época de 30 días están limitados por el parámetro de comunidad `MAX_PANELS_PER_EPOCH` (10 por defecto si no está definido). Evento `VerificationCreditClaimed`. Los créditos son un reconocimiento: pagar dinero a los verificadores lo hace la gobernanza otorgándoles una POSITION mediante PositionManager, que el RevenueRouter ya paga. El token de comunidad nunca es una recompensa.
+- **`finalizeVerification(engagementId)`** (sin permisos, una vez que el resultado es definitivo): los jurados cuyo voto difiere del resultado final se cuentan en `incorrectVoteCount` y se reportan a `VerifierManager.reportFraud` (evento `FraudReportOutcome`). Un rechazo al que ningún panel llegó por quórum (vencimiento del plazo) no es una infracción y no reporta a nadie. Un reporte fallido se almacena y puede reintentarse con `retryFraudReport(selectionId)`. El reporte es informativo: la **sanción sin staking** la decide la gobernanza, que puede usar `removeVerifier` o `banVerifiers` en VerifierElection.
+- Los incentivos de los verificadores y la reputación del trabajador de compromisos (SHI-279, planificado) son sistemas independientes.

@@ -1,84 +1,86 @@
 # Contrato DraftsManager
 
-## 🎯 Propósito y Función
+## 🎯 Propósito y rol
 
-DraftsManager permite el **desarrollo colaborativo de propuestas** dentro del ecosistema Shift DeSoc, proporcionando un flujo de trabajo estructurado para que las comunidades desarrollen propuestas de gobernanza a través de colaboración multi-contribuyente, control de versiones y construcción de consenso antes del escalamiento formal a votación en cadena.
+DraftsManager habilita el **desarrollo colaborativo de propuestas** dentro del ecosistema Shift DeSoc, y ofrece un flujo estructurado para que las comunidades desarrollen propuestas de gobernanza mediante colaboración entre múltiples contribuyentes, control de versiones y construcción de consenso antes de escalarlas formalmente a la votación on-chain.
 
-El contrato sirve como el puente entre las discusiones de RequestHub y las propuestas de gobernanza formales, asegurando que las ideas comunitarias sean completamente desarrolladas, revisadas y refinadas a través de procesos colaborativos antes de llegar a la etapa de votación.
+El contrato sirve como puente entre las discusiones de RequestHub y las propuestas formales de gobernanza, y asegura que las ideas de la comunidad se desarrollen, revisen y refinen a fondo mediante procesos colaborativos antes de llegar a la etapa de votación.
 
-## 🏗️ Arquitectura Central
+## 🏗️ Arquitectura central
 
-### Estructuras de Datos
+### Estructuras de datos
 
 ```solidity
 struct Draft {
-    uint256 communityId;           // Comunidad fuente
-    uint256 requestId;             // Solicitud fuente opcional
+    uint256 communityId;           // Comunidad de origen
+    uint256 requestId;             // Solicitud de origen opcional
     address author;                // Creador original
     address[] contributors;        // Todos los contribuyentes
-    ActionBundle actions;          // Acciones de gobernanza para ejecutar
+    ActionBundle actions;          // Acciones de gobernanza a ejecutar
     string[] versionCIDs;         // Historial de versiones (IPFS)
     DraftStatus status;           // Etapa actual del flujo de trabajo
-    uint64 createdAt;             // Timestamp de creación
-    uint64 reviewStartedAt;       // Inicio de fase de revisión
-    uint64 finalizedAt;           // Timestamp de finalización
+    uint64 createdAt;             // Marca de tiempo de creación
+    uint64 reviewStartedAt;       // Inicio de la fase de revisión
+    uint64 finalizedAt;           // Marca de tiempo de finalización
     uint256 proposalId;           // Propuesta de gobernanza vinculada
-    ReviewState reviews;          // Retroalimentación comunitaria
+    ReviewState reviews;          // Retroalimentación de la comunidad
     mapping(address => bool) isContributor;
 }
 
-// Almacenamiento: Array dinámico de borradores
+// Almacenamiento: arreglo dinámico de borradores
 Draft[] internal _drafts;
 
 struct ActionBundle {
     address[] targets;      // Direcciones de contratos a llamar
-    uint256[] values;       // Valores ETH para cada llamada
-    bytes[] calldatas;      // Datos de llamada de función
+    uint256[] values;       // Valores de ETH para cada llamada
+    bytes[] calldatas;      // Datos de la llamada a la función
     bytes32 actionsHash;    // Hash para verificación
 }
 
 struct ReviewState {
-    uint256 supportCount;        // Reseñas positivas
-    uint256 opposeCount;         // Retroalimentación negativa
+    uint256 supportCount;        // Revisiones positivas
+    uint256 opposeCount;         // Revisiones negativas
     uint256 neutralCount;        // Retroalimentación neutral
-    uint256 requestChangesCount; // Solicitudes de cambio
-    uint256 totalReviews;        // Conteo total de reseñas
+    uint256 requestChangesCount; // Solicitudes de cambios
+    uint256 totalReviews;        // Total de revisiones
     mapping(address => Review) reviews;
 }
 ```
 
-### Flujo de Estado
+### Flujo de estados
 
 ```
 DRAFTING → REVIEW → FINALIZED → ESCALATED → [WON/LOST]
     ↓         ↓         ↓           ↓
-Desarrollo Retroali-  Listo para  En Votación
-Colabor.   mentación  Propuesta   Gobernanza
+Desarrollo  Feedback   Listo para  En votación
+colaborativo comunitario Propuesta  de gobernanza
 ```
 
-## ⚙️ Funciones Clave y Lógica
+## ⚙️ Funciones clave y lógica
 
-### Creación y Gestión de Borradores
+### Creación y gestión de borradores
 
 ```solidity
 function createDraft(
-    uint256 communityId,
     uint256 requestId,      // Opcional: 0 si es independiente
     ActionBundle calldata actions,
     string calldata versionCID
 ) external returns (uint256 draftId)
 ```
 
-**Crea nuevo borrador colaborativo** con versión inicial y acciones de gobernanza.
+**Crea un nuevo borrador colaborativo** con una versión inicial y acciones de gobernanza.
 
-- **Integración Comunitaria**: Se vincula a contexto de comunidad específica
-- **Vinculación de Solicitud**: Conexión opcional a discusiones de RequestHub
-- **Definición de Acción**: Especifica acciones exactas de gobernanza para ejecutar
-- **Seguimiento de Versión**: Versionado de contenido IPFS inmutable
+- **Integración con la comunidad**: Usa el `communityId` inmutable fijado en el despliegue
+- **Vinculación de solicitud**: Conexión opcional con las discusiones de RequestHub
+- **Definición de acciones**: Especifica las acciones de gobernanza exactas a ejecutar
+- **Seguimiento de versiones**: Versionado inmutable del contenido en IPFS
 
-**🚧 Estado de Validación**: Actualmente acepta cualquier communityId y requestId sin validación. Las verificaciones de existencia de comunidad y solicitud están planificadas para implementación futura.
+**Validación**:
+- Obtiene las direcciones de los módulos mediante `CommunityRegistry.getCommunityModules(communityId)`, y revierte si la comunidad configurada no existe o RequestHub no está definido.
+- Si `requestId > 0`, exige que RequestHub reconozca la solicitud (propagando `Request does not exist`).
+- Recalcula `actionsHash` para protegerse contra manipulaciones.
 
-### Características Colaborativas
+### Funciones colaborativas
 
 ```solidity
 function addContributor(uint256 draftId, address contributor) external
@@ -86,401 +88,308 @@ function removeContributor(uint256 draftId, address contributor) external
 function snapshotVersion(uint256 draftId, string calldata newVersionCID) external
 ```
 
-**Colaboración multi-contribuyente** habilitando:
+**Colaboración entre múltiples contribuyentes** que habilita:
 
-- **Gestión de Permisos**: Autor y contribuyentes pueden modificar borradores
-- **Control de Versiones**: Instantáneas inmutables con contenido IPFS
-- **Edición Colaborativa**: Múltiples miembros comunitarios pueden contribuir
-- **Seguimiento de Cambios**: Rastro de auditoría completo de modificaciones
+- **Gestión de permisos**: El autor y los contribuyentes pueden modificar los borradores
+- **Control de versiones**: Instantáneas inmutables con contenido en IPFS
+- **Edición colaborativa**: Varios miembros de la comunidad pueden contribuir
+- **Seguimiento de cambios**: Pista de auditoría completa de las modificaciones
 
-### Sistema de Revisión y Consenso
+### Sistema de revisión y consenso
 
 ```solidity
 function submitReview(
     uint256 draftId,
-    ReviewType reviewType,
-    string calldata feedback
-) external {
-    Draft storage draft = _drafts[draftId];
-    require(draft.status == DraftStatus.REVIEW, "No en fase de revisión");
+    ReviewType reviewType,    // SUPPORT, OPPOSE, NEUTRAL, REQUEST_CHANGES
+    string calldata reasonCID // Retroalimentación detallada (IPFS)
+) external
 
-    ReviewState storage reviewState = draft.reviews;
-    Review storage review = reviewState.reviews[msg.sender];
-
-    // Prevenir revisiones duplicadas
-    require(review.reviewer == address(0), "Ya revisado");
-
-    // Registrar revisión
-    review.reviewer = msg.sender;
-    review.reviewType = reviewType;
-    review.feedback = feedback;
-    review.submittedAt = uint64(block.timestamp);
-
-    // Actualizar conteos
-    if (reviewType == ReviewType.SUPPORT) {
-        reviewState.supportCount++;
-    } else if (reviewType == ReviewType.OPPOSE) {
-        reviewState.opposeCount++;
-    } else if (reviewType == ReviewType.NEUTRAL) {
-        reviewState.neutralCount++;
-    } else if (reviewType == ReviewType.REQUEST_CHANGES) {
-        reviewState.requestChangesCount++;
-    }
-
-    reviewState.totalReviews++;
-
-    emit ReviewSubmitted(draftId, msg.sender, reviewType, feedback);
-}
+function finalizeForProposal(uint256 draftId) external
 ```
 
-### Transiciones de Estado
+**Construcción de consenso comunitario** mediante:
 
-```solidity
-function submitForReview(uint256 draftId) external onlyAuthorOrContributor(draftId) {
-    Draft storage draft = _drafts[draftId];
-    require(draft.status == DraftStatus.DRAFTING, "Estado inválido");
+- **Tipos de revisión**: Apoyar, oponerse, neutral o solicitar cambios
+- **Sistema de retroalimentación**: Razonamiento detallado mediante contenido en IPFS
+- **Umbrales de consenso**: Requisitos de apoyo configurables (60% por defecto)
+- **Requisitos de tiempo**: Períodos mínimos de revisión (3 días por defecto)
+- **Compuertas de calidad**: Requisitos de cantidad mínima de revisiones (3 por defecto)
 
-    draft.status = DraftStatus.REVIEW;
-    draft.reviewStartedAt = uint64(block.timestamp);
-
-    emit DraftSubmittedForReview(draftId, msg.sender);
-}
-
-function finalizeDraft(uint256 draftId) external onlyAuthorOrContributor(draftId) {
-    Draft storage draft = _drafts[draftId];
-    require(draft.status == DraftStatus.REVIEW, "Debe estar en revisión");
-    require(_hasEnoughSupport(draftId), "Soporte insuficiente");
-
-    draft.status = DraftStatus.FINALIZED;
-    draft.finalizedAt = uint64(block.timestamp);
-
-    emit DraftFinalized(draftId, msg.sender);
-}
-```
-
-## 🛡️ Características de Seguridad
-
-### Control de Acceso
-
-```solidity
-modifier onlyAuthor(uint256 draftId) {
-    require(_drafts[draftId].author == msg.sender, "Solo el autor");
-    _;
-}
-
-modifier onlyAuthorOrContributor(uint256 draftId) {
-    Draft storage draft = _drafts[draftId];
-    require(
-        draft.author == msg.sender || draft.isContributor[msg.sender],
-        "Solo autor o contribuyente"
-    );
-    _;
-}
-```
-
-### Validación de Estado
-
-```solidity
-function _validateStatusTransition(DraftStatus from, DraftStatus to) internal pure returns (bool) {
-    if (from == DraftStatus.DRAFTING && to == DraftStatus.REVIEW) return true;
-    if (from == DraftStatus.REVIEW && to == DraftStatus.FINALIZED) return true;
-    if (from == DraftStatus.FINALIZED && to == DraftStatus.ESCALATED) return true;
-    return false;
-}
-```
-
-### Integridad de Acciones
-
-```solidity
-function _validateActionBundle(ActionBundle calldata actions) internal pure {
-    require(actions.targets.length > 0, "Se requieren acciones");
-    require(
-        actions.targets.length == actions.values.length &&
-        actions.targets.length == actions.calldatas.length,
-        "Longitudes de arrays desiguales"
-    );
-
-    // Verificar hash de integridad
-    bytes32 expectedHash = keccak256(abi.encode(actions.targets, actions.values, actions.calldatas));
-    require(actions.actionsHash == expectedHash, "Hash de acciones inválido");
-}
-```
-
-## 🔄 Integración de Flujos de Trabajo
-
-### Con RequestHub
-
-```solidity
-// Los borradores pueden originarse desde discusiones de solicitud
-function createDraftFromRequest(
-    uint256 requestId,
-    ActionBundle calldata actions,
-    string calldata versionCID
-) external returns (uint256 draftId) {
-    // 🚧 TODO: Validar que la solicitud existe y está en estado apropiado
-    // require(requestHub.isRequestActive(requestId), "Solicitud no activa");
-
-    uint256 communityId = requestHub.getRequestCommunity(requestId);
-    return createDraft(communityId, requestId, actions, versionCID);
-}
-```
-
-### Con ShiftGovernor
+### Escalamiento a la gobernanza
 
 ```solidity
 function escalateToProposal(
     uint256 draftId,
-    bool isMultiChoice,   // debe coincidir con el tipo de borrador
+    bool multiChoice,   // debe coincidir con el tipo de borrador
     string calldata description
-) external onlyAuthorOrContributor(draftId) returns (uint256 proposalId) {
+) external returns (uint256 proposalId)
 
+// Los borradores de opción múltiple llevan un paquete de acciones completo por opción (2..10)
+function createMultiChoiceDraft(
+    uint256 requestId,
+    ActionBundle[] calldata options,
+    string calldata versionCID
+) external returns (uint256 draftId)
+```
+
+**Integración fluida con la gobernanza**:
+
+- **Propuestas binarias**: Votaciones de gobernanza estándar de sí/no
+- **Votación de opción múltiple**: Decisiones complejas con múltiples opciones
+- **Integración con Governor**: Envío directo a ShiftGovernor
+- **Seguimiento de propuestas**: Vinculación bidireccional con el sistema de gobernanza
+
+## 🛡️ Características de seguridad
+
+### Control de acceso
+
+```solidity
+modifier onlyAuthorOrContributor(uint256 draftId) {
     Draft storage draft = _drafts[draftId];
-    require(draft.status == DraftStatus.FINALIZED, "Debe estar finalizado");
-    require(draft.proposalId == 0, "Ya escalado");
-
-    // Crear propuesta de gobernanza
-    if (isMultiChoice) {
-        // Los borradores multi-opción llevan un bundle completo por opción (createMultiChoiceDraft)
-        proposalId = IShiftGovernor(governor).proposeMultiChoice(targets, values, calldatas, description);
-    } else {
-        proposalId = IShiftGovernor(governor).propose(
-            draft.actions.targets,
-            draft.actions.values,
-            draft.actions.calldatas,
-            description
-        );
+    if (msg.sender != draft.author && !draft.isContributor[msg.sender]) {
+        revert NotAuthorized(msg.sender);
     }
-
-    // Vincular borrador con propuesta
-    draft.proposalId = proposalId;
-    draft.status = DraftStatus.ESCALATED;
-
-    emit DraftEscalated(draftId, proposalId, msg.sender);
+    _;
 }
 ```
 
-### Con ValuableActionRegistry
+**Permisos colaborativos**:
+
+- **Control del autor**: El creador original mantiene el control total
+- **Derechos de los contribuyentes**: Los contribuyentes añadidos pueden modificar y versionar
+- **Restricciones de revisión**: Los contribuyentes no pueden revisar sus propios borradores
+- **Compuertas de estado**: Las operaciones están restringidas por la etapa actual del flujo de trabajo
+
+**Control de gobernanza por timelock**:
+
+- **Actualizaciones de resultado**: `updateProposalOutcome()` permite al autor, a los contribuyentes o al timelock de la comunidad obtenido de `CommunityRegistry`; revierte si el timelock no está definido o quien llama no está autorizado.
+- **Mutadores de administración**: `updateGovernor()` y `updateConfiguration()` son `restricted` mediante el AccessManager de la comunidad (solo gobernanza; no existe una dirección `timelock` a nivel de contrato).
+
+### Validación de consenso
 
 ```solidity
-// Los borradores pueden proponer nuevas Acciones Valiosas
-function proposeDraftWithValuableAction(
-    uint256 communityId,
-    Types.ValuableAction calldata valuableActionParams,
-    string calldata valuableActionDescription,
-    string calldata draftVersionCID
-) external returns (uint256 draftId, uint256 valuableActionId) {
+// Cumplimiento del período mínimo de revisión
+if (timeElapsed < reviewPeriod) {
+    revert ReviewPeriodNotMet(reviewPeriod - timeElapsed);
+}
 
-    // Crear Acción Valiosa propuesta
-    valuableActionId = IValuableActionRegistry(valuableActionRegistry).proposeValuableAction(
-        communityId,
-        valuableActionParams,
-        valuableActionDescription
-    );
-
-    // Crear borrador que activará la Acción Valiosa después de aprobación
-    ActionBundle memory actions;
-    actions.targets = new address[](1);
-    actions.values = new uint256[](1);
-    actions.calldatas = new bytes[](1);
-
-    actions.targets[0] = valuableActionRegistry;
-    actions.values[0] = 0;
-    actions.calldatas[0] = abi.encodeWithSignature(
-        "activateFromGovernance(uint256,uint256)",
-        valuableActionId,
-        0 // proposalId será establecido después del escalamiento
-    );
-
-    draftId = createDraft(communityId, 0, actions, draftVersionCID);
-
-    emit DraftWithValuableActionProposed(draftId, valuableActionId, communityId);
+// Validación del umbral de apoyo
+uint256 supportBps = (reviewState.supportCount * 10000) / reviewState.totalReviews;
+if (supportBps < supportThresholdBps) {
+    revert InsufficientSupport(supportBps, supportThresholdBps);
 }
 ```
 
-## 📊 Análisis y Métricas
+**Aseguramiento de calidad**:
 
-### Análisis de Consenso
+- **Compuertas de tiempo**: Previene propuestas apresuradas
+- **Requisitos de consenso**: Asegura el apoyo de la comunidad
+- **Mínimos de revisión**: Garantiza retroalimentación adecuada
+- **Validación de estado**: Hace cumplir la progresión correcta del flujo de trabajo
 
-```solidity
-function getConsensusMetrics(uint256 draftId) external view returns (
-    uint256 supportPercentage,
-    uint256 controversyScore,
-    bool hasStrongConsensus
-) {
-    ReviewState storage reviews = _drafts[draftId].reviews;
+### Validación de entradas
 
-    if (reviews.totalReviews == 0) {
-        return (0, 0, false);
-    }
+- **Contenido no vacío**: Se validan todos los CID de IPFS
+- **Verificaciones de dirección cero**: Previene direcciones de contribuyentes inválidas
+- **Transiciones de estado**: Hace cumplir una progresión válida del flujo de trabajo
+- **Límites de parámetros**: Umbrales de apoyo ≤ 100%
 
-    // Calcular porcentaje de soporte
-    supportPercentage = (reviews.supportCount * 10000) / reviews.totalReviews; // Puntos base
+## 🔗 Puntos de integración
 
-    // Puntuación de controversia basada en oposición y solicitudes de cambio
-    uint256 negativeReviews = reviews.opposeCount + reviews.requestChangesCount;
-    controversyScore = (negativeReviews * 10000) / reviews.totalReviews;
-
-    // Consenso fuerte si >70% soporte y <20% controversia
-    hasStrongConsensus = supportPercentage > 7000 && controversyScore < 2000;
-}
-```
-
-### Métricas de Colaboración
+### Integración con RequestHub
 
 ```solidity
-function getCollaborationMetrics(uint256 draftId) external view returns (
-    uint256 contributorCount,
-    uint256 versionCount,
-    uint256 daysInDevelopment,
-    uint256 reviewResponseTime
-) {
-    Draft storage draft = _drafts[draftId];
-
-    contributorCount = draft.contributors.length;
-    versionCount = draft.versionCIDs.length;
-
-    daysInDevelopment = (block.timestamp - draft.createdAt) / 1 days;
-
-    if (draft.reviewStartedAt > 0 && draft.finalizedAt > 0) {
-        reviewResponseTime = (draft.finalizedAt - draft.reviewStartedAt) / 1 hours;
-    }
-}
-```
-
-## 🎯 Casos de Uso Prácticos
-
-### Desarrollo de Propuesta Compleja
-
-```solidity
-// 1. Crear borrador para nueva política comunitaria
-uint256 draftId = createDraft(
-    communityId,
-    requestId,  // Originado desde discusión de RequestHub
-    policyActions,
-    "ipfs://QmPolicyDraftV1..."
-);
-
-// 2. Agregar expertos como contribuyentes
-addContributor(draftId, legalExpert);
-addContributor(draftId, communityManager);
-
-// 3. Iteraciones de desarrollo colaborativo
-snapshotVersion(draftId, "ipfs://QmPolicyDraftV2..."); // Revisión legal
-snapshotVersion(draftId, "ipfs://QmPolicyDraftV3..."); // Incorporar retroalimentación
-
-// 4. Someter para revisión comunitaria
-submitForReview(draftId);
-
-// 5. Miembros comunitarios proporcionan retroalimentación
-submitReview(draftId, ReviewType.SUPPORT, "Excelente política, apoyo completo");
-submitReview(draftId, ReviewType.REQUEST_CHANGES, "Necesita claridad en sección 3");
-
-// 6. Finalizar después de conseguir consenso
-finalizeDraft(draftId);
-
-// 7. Escalar a votación formal de gobernanza
-escalateToProposal(draftId, false, "Propuesta de Nueva Política Comunitaria");
-```
-
-### Propuesta Multi-Opción
-
-```solidity
-// Desarrollar propuesta de asignación de presupuesto con múltiples opciones
-uint256 draftId = createDraft(
-    communityId,
-    0,  // No vinculado a solicitud específica
-    budgetActions,
-    "ipfs://QmBudgetProposal..."
-);
-
-// Después del desarrollo y revisión colaborativa
-escalateToProposal(
-    draftId,
-    true,  // Multi-opción (borrador creado con createMultiChoiceDraft, 4 opciones)
-    "Asignación de Presupuesto Q2: Opción A (Desarrollo 60%), Opción B (Marketing 60%), Opción C (Equilibrado), Opción D (Investigación 40%)"
+// Vínculo directo desde las discusiones de la comunidad
+uint256 draftId = draftsManager.createDraft(
+    requestId,    // Vincula a una discusión específica de RequestHub
+    actions,
+    versionCID
 );
 ```
 
-## 🔍 Integración Frontend
+**Flujo fluido de discusión → propuesta**:
 
-### Getters Esenciales para UI
+- **Vinculación de solicitud**: Conexión opcional con las discusiones de la comunidad
+- **Preservación del contexto**: Mantiene el historial de la discusión
+- **Integración con recompensas**: Puede implementar desarrollo impulsado por recompensas (bounties)
+- **Continuidad comunitaria**: El mismo contexto de comunidad a lo largo de todo el proceso
+
+### Integración con ShiftGovernor
 
 ```solidity
-// Información básica del borrador
-function getDraft(uint256 draftId) external view returns (Draft memory)
-function getDraftStatus(uint256 draftId) external view returns (DraftStatus)
-function getDraftContributors(uint256 draftId) external view returns (address[] memory)
-
-// Historial de versiones
-function getVersionHistory(uint256 draftId) external view returns (string[] memory)
-function getLatestVersion(uint256 draftId) external view returns (string memory)
-
-// Estado de revisión
-function getReviewState(uint256 draftId) external view returns (ReviewState memory)
-function getUserReview(uint256 draftId, address user) external view returns (Review memory)
-
-// Consultas comunitarias
-function getCommunityDrafts(uint256 communityId) external view returns (uint256[] memory)
-function getDraftsByRequest(uint256 requestId) external view returns (uint256[] memory)
+// Creación directa de la propuesta: las opciones se reenvían como arreglos anidados
+if (multiChoice) {
+    proposalId = IGovernorLike(governor).proposeMultiChoice(targets, values, calldatas, description);
+}
 ```
 
-### Eventos para Actualizaciones en Tiempo Real
+**Flujo de gobernanza**:
+
+- **Ejecución de acciones**: Traducción directa a llamadas de gobernanza
+- **Soporte de opción múltiple**: Escenarios de votación complejos
+- **Seguimiento de propuestas**: Vinculación bidireccional de IDs
+- **Actualizaciones de resultado**: Seguimiento del estado de éxito/fracaso
+
+**Autorización del resultado**: Los resultados de las propuestas solo pueden ser actualizados por el autor del borrador, un contribuyente o el timelock de la comunidad, lo que asegura estados finales controlados por la gobernanza.
+
+### Integración con CommunityRegistry
+
+**Contexto de la comunidad**:
+
+- **Cumplimiento de parámetros**: Sigue las reglas de gobernanza de la comunidad
+- **Herencia de permisos**: Usa el sistema de roles de la comunidad
+- **Vinculación de configuración**: Umbrales específicos de la comunidad
+- **Coordinación entre comunidades**: Admite flujos de alianzas
+**Validación**: La existencia de la comunidad y la configuración de RequestHub se hacen cumplir mediante `CommunityRegistry.getCommunityModules(communityId)`, y la vinculación opcional de la solicitud se valida mediante `RequestHub.getRequest`.
+
+## 📊 Modelo económico
+
+### Alineación de incentivos
+
+El DraftsManager crea incentivos económicos para el **desarrollo de propuestas de calidad**:
+
+- **Reconocimiento de contribuyentes**: Atribución pública a todos los contribuyentes
+- **Construcción de reputación**: Los borradores de calidad mejoran la posición en la comunidad
+- **Seguimiento de resultados**: Las tasas de éxito son visibles para la mejora continua
+- **Recompensas de integración**: Puede vincularse a la concesión de puntos de WorkerSBT
+
+### Gestión de recursos
+
+**Optimización de gas**:
+
+- **Almacenamiento eficiente**: Mappings para búsquedas O(1)
+- **Orientado a eventos**: Indexación off-chain para consultas complejas
+- **Mínimo on-chain**: IPFS para el almacenamiento de contenido grande
+- **Operaciones por lotes**: Acciones combinadas para mayor eficiencia
+
+## 🎛️ Ejemplos de configuración
+
+### Parámetros de gobernanza de la comunidad
 
 ```solidity
-event DraftCreated(uint256 indexed draftId, uint256 indexed communityId, address indexed author, uint256 requestId);
-event ContributorAdded(uint256 indexed draftId, address indexed contributor, address indexed addedBy);
-event VersionSnapshot(uint256 indexed draftId, string versionCID, address indexed snapshotBy);
-event DraftSubmittedForReview(uint256 indexed draftId, address indexed submitter);
-event ReviewSubmitted(uint256 indexed draftId, address indexed reviewer, ReviewType reviewType, string feedback);
-event DraftFinalized(uint256 indexed draftId, address indexed finalizer);
-event DraftEscalated(uint256 indexed draftId, uint256 indexed proposalId, address indexed escalator);
+// Comunidad conservadora (altos requisitos de consenso)
+reviewPeriod = 7 days;
+minReviewsForEscalation = 5;
+supportThresholdBps = 7500; // se requiere 75% de apoyo
+
+// Comunidad ágil (iteración más rápida)
+reviewPeriod = 1 days;
+minReviewsForEscalation = 3;
+supportThresholdBps = 6000; // se requiere 60% de apoyo
 ```
 
-## 🎛️ Configuración de Parámetros
+### Escenarios de integración
 
-### Configuraciones de Revisión
+**RequestHub → DraftsManager → Gobernanza**:
 
 ```solidity
-struct ReviewConfig {
-    uint256 minReviewsForFinalization;    // Mínimas revisiones necesarias
-    uint256 minSupportPercentage;         // % mínimo de soporte requerido
-    uint256 maxReviewDays;               // Días máximos en revisión
-    bool requireExpertReview;            // Si se requieren revisiones de expertos
+// 1. La comunidad discute la necesidad en RequestHub
+uint256 requestId = requestHub.createRequest("Treasury Upgrade", cid, tags);
+
+// 2. Un desarrollador crea el borrador de la propuesta
+uint256 draftId = draftsManager.createDraft(requestId, actions, "v1.0");
+
+// 3. Desarrollo colaborativo
+draftsManager.addContributor(draftId, contributor1);
+draftsManager.snapshotVersion(draftId, "v2.0");
+
+// 4. Revisión de la comunidad
+draftsManager.submitForReview(draftId);
+// Varios miembros de la comunidad revisan...
+
+// 5. Escalamiento a la gobernanza
+draftsManager.finalizeForProposal(draftId);
+uint256 proposalId = draftsManager.escalateToProposal(draftId, false, description);
+
+// 6. Seguimiento del resultado
+draftsManager.updateProposalOutcome(draftId, DraftStatus.WON);
+```
+
+## Estado actual de la implementación
+
+### Funcionalidades completadas ✅
+
+- **Creación y gestión de borradores** con validación de comunidad/solicitud mediante `CommunityRegistry` y `RequestHub`
+- **Control de versiones** mediante instantáneas respaldadas en IPFS
+- **Sistema de revisión** con umbrales de apoyo configurables y mínimo de revisiones
+- **Escalamiento a la gobernanza** hacia ShiftGovernor (binario y de opción múltiple)
+- **Autorización del resultado** restringida al autor/contribuyentes o al timelock de la comunidad
+- **Controles de administración** restringidos mediante el AccessManager, con eventos `GovernorUpdated` y `ConfigurationUpdated`
+
+### Pendiente / mejoras futuras 🔄
+
+- **Analítica e información** sobre la calidad de las revisiones y el impacto de los contribuyentes
+- **Ganchos de automatización** (p. ej., simulaciones, puntuación off-chain) para asistir en las decisiones de finalización
+- **Integraciones ampliadas** con flujos de coordinación entre comunidades
+
+## 🚀 Características avanzadas
+
+### Sistema de control de versiones
+
+**Versionado tipo Git** para propuestas:
+
+- **Historial inmutable**: Todas las versiones se almacenan de forma permanente
+- **Direccionamiento por contenido**: IPFS asegura la integridad del contenido
+- **Soporte de ramas**: Varios contribuyentes pueden trabajar simultáneamente
+- **Flujo de fusión**: El proceso de revisión actúa como compuerta de fusión
+
+### No implementado
+
+Los borradores entre comunidades, la ejecución condicional o paramétrica de propuestas y la analítica on-chain (seguimiento de éxito, métricas de contribuyentes, calidad de las revisiones) son ideas, no funcionalidades de este contrato. Las propuestas de opción múltiple están implementadas (ver Escalamiento a la gobernanza); la analítica se deriva off-chain por el indexador.
+
+### Funciones administrativas (protegidas por gobernanza)
+
+**Actualizaciones controladas por AccessManager (gobernanza):**
+
+```solidity
+function updateGovernor(address newGovernor) external restricted {
+    if (newGovernor == address(0)) revert Errors.ZeroAddress();
+    address oldGovernor = governor;
+    governor = newGovernor;
+    emit GovernorUpdated(oldGovernor, newGovernor);
 }
 
-mapping(uint256 => ReviewConfig) public communityReviewConfigs;
+function updateConfiguration(
+    uint256 newReviewPeriod,
+    uint256 newMinReviews,
+    uint256 newSupportThreshold
+) external restricted {
+    if (newSupportThreshold > 10000) revert Errors.InvalidInput("Support threshold cannot exceed 100%");
+    reviewPeriod = newReviewPeriod;
+    minReviewsForEscalation = newMinReviews;
+    supportThresholdBps = newSupportThreshold;
+    emit ConfigurationUpdated(newReviewPeriod, newMinReviews, newSupportThreshold);
+}
 ```
 
-### Límites de Colaboración
+**Propiedades de seguridad**:
 
-```solidity
-uint256 constant MAX_CONTRIBUTORS = 10;      // Máximo contribuyentes por borrador
-uint256 constant MAX_VERSIONS = 50;          // Máximo versiones por borrador
-uint256 constant MAX_DRAFT_LIFETIME = 90 days; // Tiempo máximo antes de expiración automática
-```
+- La gobernanza, a través del AccessManager, es la única autoridad para las mutaciones administrativas
+- Emite eventos para la trazabilidad de los cambios de gobernanza/control
+- La validación de entradas previene estados de configuración inválidos
 
-## 📋 Características de Producción
+### Mejoras futuras
 
-### Gestión de Estado Robusta
+**Mejoras planificadas**:
 
-- **Transiciones Validadas**: Solo se permiten transiciones de estado lógicas
-- **Prevención de Condiciones de Carrera**: Protección contra modificaciones concurrentes
-- **Reversión de Estado**: Capacidad de regresar borradores a etapas anteriores si es necesario
+- **Redacción asistida por IA**: Sugerencias de contenido y optimización
+- **Pruebas automatizadas**: Simulación de propuestas antes de la votación
+- **Coordinación entre cadenas**: Gobernanza en múltiples redes
+- **Integración de reputación**: Revisiones ponderadas según el historial de contribuciones
+- **Incentivos económicos**: Recompensas en tokens por contribuciones de calidad
 
-### Escalabilidad
+### Flujos de integración
 
-- **Almacenamiento Eficiente**: Uso de arrays dinámicos en lugar de mappings donde sea apropiado
-- **Paginación de Consultas**: Soporte para recuperar grandes conjuntos de borradores por lotes
-- **Carga de Gas Optimizada**: Operaciones de escritura mínimas durante flujos de trabajo colaborativos
+**DraftsManager sirve como el eslabón crítico** en el pipeline completo de gobernanza de Shift DeSoc:
 
-### Integración de Auditoría
+RequestHub (Discusión) → DraftsManager (Desarrollo) → ShiftGovernor (Votación) → TimelockController (Ejecución)
 
-- **Seguimiento Completo de Cambios**: Cada modificación registrada con timestamps y autores
-- **Rastro de Versiones Inmutable**: Enlaces IPFS proporcionan historial inmutable
-- **Análisis de Participación**: Métricas sobre participación comunitaria y calidad de retroalimentación
+Esto crea un **sistema de gobernanza integral** donde:
 
-**Listo para Producción**: DraftsManager proporciona infraestructura colaborativa robusta para el desarrollo de propuestas de gobernanza, asegurando que las ideas comunitarias sean completamente desarrolladas y vetadas antes del escalamiento a votación formal.
+1. Las **necesidades de la comunidad** se identifican y discuten
+2. Las **soluciones colaborativas** se desarrollan y refinan
+3. La **construcción de consenso** ocurre antes de la votación formal
+4. Las **propuestas de calidad** llegan a la etapa de gobernanza
+5. Se logra la **ejecución exitosa** de las decisiones de la comunidad
 
----
-
-_Esta documentación refleja la implementación de producción con integración planificada con RequestHub, ValuableActionRegistry y ShiftGovernor, enfocándose en funcionalidad colaborativa esencial con flujos de trabajo claros._
+El resultado es una **gobernanza de mayor calidad** con mejor participación de la comunidad y procesos de toma de decisiones más reflexivos.
