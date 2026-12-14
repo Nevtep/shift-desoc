@@ -44,7 +44,23 @@ Los límites son opcionales y vienen apagados. La gobernanza define `TREASURY_WI
 **g) Reemplazar guardianes**
 `grantRole(18, nuevoGuardian, 0)` y `revokeRole(18, viejoGuardian)` mediante una propuesta normal. No hay lista de miembros on-chain: el Manager la deriva de los eventos `RoleGranted` y `RoleRevoked`.
 
+**h) Detener un módulo que maneja fondos (no el Safe)**
+Cada módulo tiene su propio `pause()`/`unpause()`, `restricted` (ADMIN por defecto: el Timelock en modo gobernanza, el deployer en modo administrado); la velocidad de emergencia en modo gobernanza es por tanto una propuesta más la demora del Timelock, salvo que el AccessManager asigne el selector a un rol más rápido. Pausar no mueve fondos ni extiende ningún plazo. Qué detiene cada uno:
+
+| Módulo | Puntos de entrada pausados | Siguen disponibles |
+| --- | --- | --- |
+| `CommunityToken` | `mint`, `redeem`, `mintTo` | transferencias (sin congelamiento, para que los pagos del router sigan funcionando) |
+| `RevenueRouter` | ambos `routeRevenue`, `claimPosition`, `claimInvestment`, `withdrawTreasury` | `registerPosition`, `unregisterPosition` |
+| `Marketplace` | `createOffer`, `purchase`, `purchaseWithBacking`, `settleOrder`, `claimPolicyRefund`, `cancelFromProduct`, `onDisputeResolved` | apertura de disputas |
+| `HousingManager` | `consume` (creación de reservas), `cancelReservation`, `onOrderSettled` | |
+| `CommerceDisputes` | `finalizeDispute`, `cancelDispute`, el callback `rule` del árbitro | `openDispute` |
+| `InvestmentCohortManager` | `createCohort`, `invest`, `commit`, `closeCommitments`, `releaseTranche`, `claimRefund` | `setCohortActive`, envío de hitos, votación y attestation |
+| `CohortRegistry` | `createCohort`, `addInvestment`, `markRecovered` | `setCohortActive` |
+| `TreasuryAdapter` | `validateSpend` devuelve `PAUSED` y los constructores de payload revierten | `isSafeTxAllowed`; **no** detiene una transacción del Safe construida antes |
+
+Una compra que necesita un router pausado revierte completa. Una pausa larga puede dejar órdenes sin liquidar o ventanas de disputa vencidas; no se extiende ninguna ventana. Para detener el Safe en sí, usa la pausa del guard (escenarios a y e). Para reemplazar un módulo, despliega uno nuevo y repunta su dirección en el registro de la comunidad; el estado no migra y los roles deben otorgarse de nuevo.
+
 ## Relacionado
 
-- El token de la comunidad tiene su propio interruptor de pausa (separado de la tesorería; no congela el Safe).
+- El interruptor de pausa del token de la comunidad es independiente de la tesorería y no congela el Safe ni las transferencias del token.
 - Retirar USDC a moneda local es una propuesta de gasto común a través del Safe; ver el playbook de off-ramp.

@@ -27,6 +27,19 @@ It holds the role-id table (`roles`), the wired entries (`entries`: module key, 
 
 Never copy the list into a consumer: derive it from the registry.
 
+## Commerce and project modules
+
+These four modules are deployed per community. Who can call what, taken from `access-matrix.json` (verified against the contracts):
+
+| Module | `ADMIN` (admin in Admin-managed mode, Timelock in Governance-managed mode) | Dedicated role | Open to any wallet or party |
+| --- | --- | --- | --- |
+| `Marketplace` | `createOffer`, `updateOffer`, `setRefundPolicy`, `setCommunityActive`, `setCommunityToken`, `setCommerceDisputes`, `setRevenueRouter`, `pause`, `unpause` | none (the Marketplace itself holds the roles below) | `purchase`, `purchaseWithBacking`, `settleOrder` (after the dispute window), `claimPolicyRefund` and `openOrderDispute` (buyer only), `markOrderFulfilled` (offer operator only) |
+| `CommerceDisputes` | `setDisputeReceiver`, `setArbitrator`, `setDisputeTemplate`, `finalizeDispute`, `cancelDispute`, `submitCommunityEvidence`, `withdrawNative`, `pause`, `unpause` | `COMMERCE_DISPUTES_CALLER_ROLE` (13) for `openDispute`, held by the Marketplace | `submitEvidence` (buyer or operator), `fundArbitration`, `rule` (only the dispute's arbitrator) |
+| `HousingManager` | `createUnit`, `updateUnit`, `setCommunityTreasury`, `setParamController`, `pause`, `unpause` | `HOUSING_MARKETPLACE_CALLER_ROLE` (14) for `consume` and `onOrderSettled`, held by the Marketplace | `checkIn`, `checkOut`, `cancelReservation` (guest only) |
+| `ProjectFactory` | `create`, `updateProject`, `setProjectStatus` (not listed in `entries`: listed in `unwired`, so they fall back to the AccessManager default, `ADMIN_ROLE`) | none | views only |
+
+Pausing a fund-handling module is `ADMIN` in both modes. `Marketplace`, `CommerceDisputes` and `HousingManager` are pausable; `ProjectFactory` is not (it handles no funds).
+
 ## Treasury guardian role
 
 `TREASURY_GUARDIAN_ROLE = 18` (`contracts/libs/Roles.sol`, `scripts/roles.ts`, `access-matrix.json` `roles`). It only lets its holders call `TreasuryPolicyGuard.pause()`; the guard checks `hasRole` directly, so no selector is mapped. `TreasuryPolicyGuard` admin operations are `ADMIN` and are added to `entries` at the freeze gate (see SHI-244, "Integration wiring needed at freeze"). See [Safe Treasury](Safe-Treasury.md).

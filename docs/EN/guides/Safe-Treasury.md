@@ -31,9 +31,19 @@ The community treasury is a **Safe v1.5.0 (SafeL2)**. The community Timelock is 
 2. **Governance-managed.** The helper handoff leaves owners `[Timelock]`, threshold 1. Spending goes through a governance proposal: the Timelock calls `execTransaction` with a pre-validated signature (`TreasuryAdapter.buildSafeExecTx`).
 3. **Redemption.** The community token is an allowed token and `CommunityToken.redeem(uint256)` is a registered call, so the Safe can redeem community tokens for USDC. The token itself is reserve-only.
 
+## How money reaches the Safe
+
+- **Sales revenue.** Every storefront sale is routed to the RevenueRouter in the community token. The treasury's share accrues in the router; the Safe (set with `RevenueRouter.setCommunityTreasury`) pulls it with `withdrawTreasury(token, amount, safe)`. Only the registered treasury address can call it, it is capped by the treasury accrual and cannot touch worker or investor entitlements, and the guard only accepts the call when the receiver is the Safe (`ROUTER_TO_NOT_SAFE` otherwise). `TreasuryAdapter.buildRouterTreasuryWithdrawTx` builds the payload.
+- **Investors.** `InvestmentCohortManager.invest` sends the investor's USDC **straight to the Safe** (`treasuryVault`). Cohorts that opt into staged release keep the capital in an escrow in the cohort manager and release it to the Safe tranche by tranche as milestones are validated. Investors cannot withdraw; see the [cohort investment guide](Cohort-Based-Investment-Guide.md).
+- **Community token fee.** The redemption fee of `CommunityToken.redeem` is paid to `treasury`, which must be the Safe (an EOA is accepted only as a labeled staging interim).
+
+## Spending
+
+The Safe spends only what the adapter policy allows: ERC-20 `transfer` to an allowed destination, `approve` to an allowed adapter or registered target, `RevenueRouter.withdrawTreasury` to itself, and registered calls. Per-transaction and window limits are optional (off by default) and advisory in the adapter; there is no "1 spend per week / 10%" rule. Converting USDC into real-world spending (an off-ramp) is external to the contracts: a proposal, validation by the adapter and the guard, execution by the Safe, then a transfer to the operator's off-ramp account. Custody, KYC and terms depend on the provider and need legal review; no provider is recommended and there is no code for it.
+
 ## Not supported here
 
-Guard replacement, module changes and owner changes are only possible through an announced admin operation. There is no token emergency path in this guide; see the [emergency runbook](Treasury-Emergency-Runbook.md) for the treasury controls.
+Guard replacement, module changes and owner changes are only possible through an announced admin operation. The community token has no emergency withdrawal (it holds only the 1:1 reserve); see the [emergency runbook](Treasury-Emergency-Runbook.md) for the treasury controls.
 
 ## Hardening notes (independent review of PR #186)
 

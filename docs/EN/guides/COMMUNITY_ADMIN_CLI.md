@@ -206,22 +206,9 @@ pnpm admin:set-params governance <communityId> <debateWindow> <voteWindow> <exec
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params governance 2 86400 259200 86400
 ```
 
-#### 3b. Eligibility Parameters
+#### 3b. Eligibility Parameters (removed)
 
-```bash
-pnpm admin:set-params eligibility <communityId> <minSeniority> <minSBTs> <proposalThresholdWei>
-```
-
-**Arguments:**
-- `minSeniority` - Minimum account age in seconds (0 = no restriction)
-- `minSBTs` - Minimum ValuableActionSBT count required (0 = no restriction)
-- `proposalThresholdWei` - Minimum MembershipTokens to create proposal (in wei)
-
-**Example:**
-```bash
-# No age/SBT restrictions, 100 tokens to propose
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params eligibility 2 0 0 100000000000000000000
-```
+> **Removed (SHI-283):** `minSeniority` and `minSBTs` no longer exist in `ParamController`: nothing ever enforced them and submission is open by design, so `setEligibilityParams` was removed (`contracts/modules/ParamController.sol` has only `setGovernanceParams` for this group). Do not use `pnpm admin:set-params eligibility`. The proposal threshold is a Governor setting changed through a proposal (`ShiftGovernor.setProposalThreshold`), not a ParamController value.
 
 #### 3c. Revenue Policy
 
@@ -319,13 +306,12 @@ The following contracts are **shared across all communities** (keyed by `communi
 ✅ ValuableActionSBT  
 ✅ RevenueRouter  
 ✅ TreasuryAdapter  
-✅ Marketplace  
-✅ HousingManager  
-✅ ProjectFactory  
 
 ### What DOES Need Per-Community Deployment
 
 ❗ **CommunityToken** - Each community gets its own 1:1 USDC-backed stablecoin
+
+❗ **Commerce modules** - `CommerceDisputes`, `Marketplace`, `HousingManager` and `ProjectFactory` are **per community**, not shared. Each takes its `communityId` (and the AccessManager) in its constructor, which is immutable, and `CommerceLayerFactory.deployLayer(communityId, ...)` deploys the four together for one community. The Manager deploy wizard and the full community deploy script create them; the admin CLI does not.
 
 **Deployment steps for CommunityToken:**
 
@@ -374,8 +360,7 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:create \
 # Step 3: Set governance parameters
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params governance 2 86400 259200 86400
 
-# Step 4: Set eligibility rules
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params eligibility 2 0 0 100000000000000000000
+# Step 4: (eligibility rules were removed; nothing to set)
 
 # Step 5: Set revenue policy
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 2 4000 3000 3000 0

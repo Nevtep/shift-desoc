@@ -40,6 +40,22 @@ In addition to CLI operations, Manager Home now includes a user-signed deploy wi
 - Verification must assert the selected post-deploy authority state rather than assuming Timelock handoff for every run.
 - Wizard deploy/address-loading flow remains unchanged; the new choice only changes the final authority holder and the verification expectation.
 
+#### Manager Write Surfaces and Authority Modes
+
+The Manager has **no global mode switch for writes**. Each write surface asks the AccessManager, for the connected wallet and the target selector, whether the wallet can call it (`canCall`, only an immediate call with no delay counts), and a read failure is treated as "not allowed" (fail closed).
+
+- **Wallet holds the role (Admin-managed, deployer acting as admin)**: the surface writes directly.
+- **Wallet does not hold the role (Governance-managed, where the Timelock holds the role)**: the surface saves a governance draft that the proposal builder prefills, when a Governor is registered; a few surfaces disable the button with a reason instead.
+- The post-deploy mode itself (`governance_managed` when the Timelock holds `ADMIN_ROLE`) is derived for display in the community overview; write surfaces do not consume it.
+
+Known gaps in the current Manager (the contracts are not affected):
+
+> **Planned (SHI-301):** one shared write-surface pattern for every Manager write. Today, in an Admin-managed community, a wallet without the role can still be offered "create proposal" that no timelock can execute; the role-change form does not check `canCall` and has no draft for AccessManager; community-token admin has raw calldata only (no governance path); the generic module form writes without simulating first; the Params banner reads a single setter; and valuable-action create assumes a governance path exists.
+
+> **Planned (SHI-305):** AccessManager delayed grants. A grant with a delay is treated as "not allowed to call now"; there is no schedule/execute flow in the Manager.
+
+> **Planned (SHI-304):** a "Move to governance" action. Today the Admin-managed to Governance-managed handoff is done with the `scripts/hardhat/handoff-community-governance.ts` script (it refuses to run while the MembershipToken total supply is 0).
+
 #### Verify Access Wiring (No Deployments JSON Dependency)
 
 Run verification with run-scoped addresses from the same wizard session (or explicit address args):
@@ -49,10 +65,14 @@ pnpm --filter @shift/web run verify:access-wiring -- \
   --rpcUrl "$RPC_BASE_SEPOLIA" --chain base_sepolia \
   --accessManager 0x... --timelock 0x... \
   --valuableActionRegistry 0x... --verifierElection 0x... --verifierManager 0x... \
-  --verifierPowerToken 0x... --positionManager 0x... --cohortRegistry 0x... \
-  --investmentCohortManager 0x... --revenueRouter 0x... --treasuryAdapter 0x... \
+  --verifierPowerToken 0x... --engagements 0x... --positionManager 0x... --credentialManager 0x... \
+  --membershipToken 0x... --valuableActionSBT 0x... --cohortRegistry 0x... --investmentCohortManager 0x... \
+  --commerceDisputes 0x... --housingManager 0x... \
+  --revenueRouter 0x... --treasuryAdapter 0x... \
   --marketplace 0x...
 ```
+
+All of these addresses are required: the script exits with an error when one is missing or is not a valid address. The checks are derived from the single access matrix (see the [Access Role Matrix](Access-Role-Matrix.md)), so the same list drives the wizard, the deploy scripts and this verification.
 
 The script prints JSON rows with:
 
