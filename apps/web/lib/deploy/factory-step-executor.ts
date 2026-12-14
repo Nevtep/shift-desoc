@@ -166,7 +166,7 @@ function normalizeGovernanceDeployment(raw: unknown): {
     membershipToken: pickAddress(raw, "membershipToken", 0, "governance.membershipToken"),
     timelock: pickAddress(raw, "timelock", 1, "governance.timelock"),
     governor: pickAddress(raw, "governor", 2, "governance.governor"),
-    // Legacy field: the factory no longer deploys a counter, so zero is the expected value.
+    // Vestigial field: the factory no longer deploys a counter, so zero is the expected value.
     countingMultiChoice: pickAddress(raw, "countingMultiChoice", 3, "governance.countingMultiChoice", {
       allowZero: true,
     }),
