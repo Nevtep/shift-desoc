@@ -54,7 +54,7 @@ Foro de discusión on-chain donde los miembros de la comunidad publican necesida
 **Funciones Clave**:
 - `createRequest(title, cid, tags)` → requestId
 - `postComment(requestId, parentId, cid)` → commentId
-- `setStatus(requestId, status)` — Controlado por moderadores
+- `setRequestStatus(requestId, status)` — Controlado por moderadores
 
 **Flujo de Estado**: `OPEN_DEBATE → FROZEN → ARCHIVED`
 

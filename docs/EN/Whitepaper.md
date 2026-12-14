@@ -1001,9 +1001,11 @@ _This is not just a business platform - it's infrastructure for human liberation
 
 Unlike traditional platforms that extract value from communities, Shift DeSoc's revenue grows **only when communities create real value**. We take a small percentage of economic activity that our platform enables, not from unpaid community labor.
 
+> **Company revenue model: planned, off-protocol.** The protocol itself charges no platform fee: every storefront sale routes 100% to the community's RevenueRouter. The figures in this section are business-planning assumptions for the company that builds the tools, not on-chain behavior and not a commitment.
+
 #### **How We Make Money**
 
-**1. Platform Fee on Value Creation (1-2%)**
+**1. Service fee on value creation (1-2%, planned, off-protocol)**
 
 - Small fee on verified work payments and project funding
 - Only charged when communities actually pay for valuable work
@@ -1055,7 +1057,7 @@ _Example_: If a community pays $1,000 for verified coding work, we keep $10-20. 
 **Year 3 (2026)**: Market Expansion
 
 - 1,000 active communities across multiple verticals
-- $15M revenue from platform fees and enterprise services
+- $15M revenue from service fees and enterprise services (planning assumption, off-protocol)
 - Focus: Market penetration and feature development
 
 **Year 5 (2028)**: Market Leadership

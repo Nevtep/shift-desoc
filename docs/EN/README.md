@@ -12,7 +12,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 | [**Architecture**](./Architecture.md) | System design and 24-contract component relationships |
 | [**Layers**](./Layers.md) | Unified 5-layer architecture reference |
 | [**Tokenomics**](./Tokenomics.md) | Token economics, revenue distribution, and cohorts |
-| [**Contracts**](./contracts/) | Individual contract documentation (24 contracts) |
+| [**Contracts**](./contracts/) | Individual contract documentation (per-contract pages) |
 | [**Guides**](./guides/) | Operational guides for community management |
 
 ---
@@ -107,23 +107,23 @@ The canonical product is the contract system itself. The web admin and indexer s
 
 ---
 
-## 📊 Current Status (January 2026)
+## 📊 Current Status (December 2026)
 
 **🚧 Early Beta (Base Sepolia Testnet)**
-- 24 contracts deployed on Base Sepolia testnet (Community ID 1 operational)
+- Contract suite deployed to Base Sepolia testnet for staging (29 contracts, libraries and interfaces excluded)
 - API-based deployment system (~$0.19 per community on testnet)
-- Full documentation coverage in EN/ES (Architecture, Layers, Tokenomics, 24 contracts)
+- Documentation in EN/ES (Architecture, Layers, Tokenomics, per-contract pages)
 - Mainnet readiness: in progress; no mainnet deployment yet
 
-### Contract Suite (24 contracts)
+### Contract Suite (29 contracts)
 
 | Layer | Contracts |
 |-------|-----------|
-| **Coordination** | CommunityRegistry, RequestHub, DraftsManager, ParamController |
+| **Core infrastructure** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager |
 | **Governance** | ShiftGovernor (native multi-choice), MembershipTokenERC20Votes, TimelockController |
-| **Verification** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, PositionManager, InvestmentCohortManager |
-| **Economic** | CommunityToken, CohortRegistry, RevenueRouter, TreasuryAdapter |
-| **Commerce** | Marketplace, CommerceDisputes, HousingManager |
+| **Verification & reputation** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
+| **Economic** | CommunityToken, CohortRegistry, InvestmentCohortManager, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
+| **Commerce & coordination** | RequestHub, DraftsManager, Marketplace, CommerceDisputes, HousingManager, ProjectFactory |
 
 ### SBT Types (via ValuableActionSBT)
 

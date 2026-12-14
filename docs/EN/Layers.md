@@ -94,7 +94,7 @@ On-chain discussion forum where community members post needs/ideas and collabora
 **Key Functions**:
 - `createRequest(title, cid, tags)` → requestId
 - `postComment(requestId, parentId, cid)` → commentId
-- `setStatus(requestId, status)` — Moderator-gated
+- `setRequestStatus(requestId, status)` — Moderator-gated
 
 **Status Flow**: `OPEN_DEBATE → FROZEN → ARCHIVED`
 

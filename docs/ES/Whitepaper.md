@@ -1340,7 +1340,9 @@ Comunidades grandes pueden implementar sistemas de verificadores anidados:
 
 **Fuentes de Ingresos Alineadas**:
 
-**1. Tarifas de Transacción (0.5% en verificaciones de trabajo)**
+> **Modelo de ingresos de la empresa: planificado, fuera del protocolo.** El protocolo no cobra comisión de plataforma: cada venta de la tienda se enruta al 100% al RevenueRouter de la comunidad. Las cifras de esta sección son supuestos de planificación de negocio de la empresa que construye las herramientas, no comportamiento on-chain ni un compromiso.
+
+**1. Tarifa de servicio sobre la creación de valor (1-2%, planificada, fuera del protocolo)**
 
 - Solo cobramos cuando el trabajo se verifica exitosamente
 - Las comunidades más activas y productivas generan más ingresos para Shift

@@ -50,7 +50,7 @@ La ruta del Manager `/communities/[communityId]` es el punto de entrada canónic
 
 - **Etapa actual (staging/pruebas)**: Activo en Base Sepolia; Base mainnet es el objetivo de lanzamiento. ParamController sigue siendo la fuente de política, no se usa staking para verificadores, la tesorería comunitaria es un Safe cuya política mantiene TreasuryAdapter y aplica TreasuryPolicyGuard (las listas permitidas siempre aplican; los límites de gasto son opcionales y están desactivados por defecto), y los despliegues en staging pueden elegir la autoridad posterior al despliegue `Admin-managed` o `Governance-managed`.
 - **Postura de control de acceso (jul 2026)**: El despliegue completo cablea roles por función en los módulos de verificación, economía y comercio. En comunidades `Governance-managed`, el Timelock mantiene la administración de AccessManager y las mutaciones privilegiadas se ejecutan mediante gobernanza. En comunidades de staging `Admin-managed`, el deployer puede conservar temporalmente la superficie de administración como autoridad activa para QA y validación de contratos.
-- **Contrato de estado de despliegue del Manager (jul 2026)**: Los despliegues en staging ejecutan `PRECHECKS -> DEPLOY_STACK -> CONFIGURE_ACCESS_PERMISSIONS -> FINALIZE_AUTHORITY_MODE -> VERIFY_DEPLOYMENT`; la finalización se bloquea a menos que se confirmen el modo de autoridad elegido y las verificaciones.
+- **Contrato de estado de despliegue del Manager (jul 2026)**: Los despliegues en staging ejecutan `PRECHECKS -> PROVISION_TREASURY_SAFE -> DEPLOY_STACK -> CONFIGURE_ACCESS_PERMISSIONS -> FINALIZE_AUTHORITY_MODE -> VERIFY_DEPLOYMENT`; la finalización se bloquea a menos que se confirmen el modo de autoridad elegido y las verificaciones.
     - `DEPLOY_STACK`: solo despliegue de bytecode mediante fábricas por capa.
     - `CONFIGURE_ACCESS_PERMISSIONS`: registro + política + cableado de módulos + otorgamiento de roles en tiempo de ejecución.
     - `FINALIZE_AUTHORITY_MODE`: o bien entrega los derechos de administración al Timelock (`Governance-managed`) o deja al deployer como administrador activo (`Admin-managed`).
@@ -58,7 +58,7 @@ La ruta del Manager `/communities/[communityId]` es el punto de entrada canónic
     - **T3 2025**: Suite alfa de contratos e investigación completadas; despliegue en staging en Base Sepolia.
     - **T4 2025**: Sitio de marketing en vivo y herramienta básica de administración entregada.
 - **Próximos hitos**:
-    - **T1 2026**: MVP en Base mainnet con infraestructura de contratos desplegada, herramienta web de administración y comunidad Shift formada para guiar el desarrollo de la app durante T2–T3 2026.
+    - **T1 2026 (postergado, aún no alcanzado; no existe despliegue en mainnet)**: MVP en Base mainnet con infraestructura de contratos desplegada, herramienta web de administración y comunidad Shift formada para guiar el desarrollo de la app durante T2–T3 2026.
     - **T4 2026**: Integrar los primeros adoptantes tempranos y ampliar los flujos de trabajo de la app guiados por la comunidad Shift.
 
 **Suite de contratos (se excluyen librerías e interfaces):**
@@ -698,7 +698,7 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 
 ##### Control D-1: Monitoreo de Integridad del Ratio de Respaldo
 
-- **Objetivo**: Detectar cualquier sub-colateralización temporal en torno a operaciones de acuñación/depósito activadas por gobernanza.
+- **Objetivo**: Detectar cualquier faltante de reservas. `mintTo` ahora exige un depósito 1:1, por lo que la razón no debería bajar de 1.00 salvo por una falla externa del token de respaldo; este control lo confirma.
 - **Señal**: `reservas USDC en CommunityToken / totalSupply de CommunityToken`.
 - **Umbrales**:
     - Saludable: `>= 1.00`
@@ -816,7 +816,7 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 
 ## 🚀 Infraestructura de Despliegue
 
-El despliegue se realiza por etapas mediante scripts y el asistente del Manager (`PRECHECKS -> DEPLOY_STACK -> CONFIGURE_ACCESS_PERMISSIONS -> FINALIZE_AUTHORITY_MODE -> VERIFY_DEPLOYMENT`), con las direcciones guardadas en `deployments/{network}.json`. Ver la sección de la hoja de ruta más abajo y las guías de [Despliegue](./guides/) para los pasos y comandos vigentes.
+El despliegue se realiza por etapas mediante scripts y el asistente del Manager (`PRECHECKS -> PROVISION_TREASURY_SAFE -> DEPLOY_STACK -> CONFIGURE_ACCESS_PERMISSIONS -> FINALIZE_AUTHORITY_MODE -> VERIFY_DEPLOYMENT`), con las direcciones guardadas en `deployments/{network}.json`. Ver la sección de la hoja de ruta más abajo y las guías de [Despliegue](./guides/) para los pasos y comandos vigentes.
 
 ## 🔧 Detalles de Implementación Técnica
 

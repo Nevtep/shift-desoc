@@ -7,10 +7,10 @@
 | Documento | Propósito |
 |-----------|-----------|
 | [**Whitepaper**](./Whitepaper.md) | Visión, modelo de negocio y caso de inversión |
-| [**Arquitectura**](./Architecture.md) | Diseño del sistema y relaciones entre 24 contratos |
+| [**Arquitectura**](./Architecture.md) | Diseño del sistema y relaciones entre los contratos |
 | [**Capas**](./Layers.md) | Referencia unificada de arquitectura de 5 capas |
 | [**Tokenomics**](./Tokenomics.md) | Economía de tokens, distribución de ingresos y cohortes |
-| [**Contratos**](./contracts/) | Documentación individual de contratos (24 contratos) |
+| [**Contratos**](./contracts/) | Documentación individual de contratos (páginas por contrato) |
 | [**Guías**](./guides/) | Guías operativas para gestión de comunidades |
 
 ---
@@ -99,23 +99,23 @@
 
 ---
 
-## 📊 Estado Actual (Enero 2026)
+## 📊 Estado Actual (Diciembre 2026)
 
 **🚧 Beta Temprana (Base Sepolia Testnet)**
-- 24 contratos desplegados en Base Sepolia (testnet) con Community ID 1 operacional
+- Suite de contratos desplegada en Base Sepolia (testnet) para staging (29 contratos, sin librerías ni interfaces)
 - Sistema de despliegue vía API (~$0.19 por comunidad en testnet)
-- Cobertura completa de documentación EN/ES (Arquitectura, Capas, Tokenomics, 24 contratos)
+- Documentación EN/ES (Arquitectura, Capas, Tokenomics, páginas por contrato)
 - Preparación para mainnet: en progreso; sin despliegue en mainnet aún
 
-### Suite de Contratos (24 contratos)
+### Suite de Contratos (29 contratos)
 
 | Capa | Contratos |
 |------|-----------|
-| **Coordinación** | CommunityRegistry, RequestHub, DraftsManager, ParamController |
+| **Infraestructura core** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager |
 | **Gobernanza** | ShiftGovernor (multi-opción nativa), MembershipTokenERC20Votes, TimelockController |
-| **Verificación** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, PositionManager, InvestmentCohortManager |
-| **Económica** | CommunityToken, CohortRegistry, RevenueRouter, TreasuryAdapter |
-| **Comercio** | Marketplace, CommerceDisputes, HousingManager |
+| **Verificación y reputación** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
+| **Económica** | CommunityToken, CohortRegistry, InvestmentCohortManager, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
+| **Comercio y coordinación** | RequestHub, DraftsManager, Marketplace, CommerceDisputes, HousingManager, ProjectFactory |
 
 ### Tipos de SBT (vía ValuableActionSBT)
 
