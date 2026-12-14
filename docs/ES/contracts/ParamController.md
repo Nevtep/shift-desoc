@@ -34,7 +34,7 @@ Las claves de parámetros son constantes `keccak256("NOMBRE_CLAVE")` declaradas 
 | Política de ingresos | `MIN_TREASURY_BPS`, `MIN_POSITIONS_BPS`, `SPILLOVER_TARGET`, `SPILLOVER_SPLIT_BPS_TREASURY` |
 | Económicos | `FEE_ON_WITHDRAW`, `BACKING_ASSETS` (arreglo de direcciones) |
 | Cohortes | `MAX_INVESTOR_COHORTS_ACTIVE`, `COHORT_PRIORITY_SCHEME` |
-| Verificadores | `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN`, `MAX_PANELS_PER_EPOCH`, `USE_VPT_WEIGHTING`, `MAX_WEIGHT_PER_VERIFIER`, `COOLDOWN_AFTER_FRAUD` |
+| Verificadores | `VERIFIER_PANEL_SIZE` (almacenada, **sin consumir**: el tamaño del panel viene del `panelSize` de cada acción), `VERIFIER_MIN` (almacenada, **sin consumir**: el quórum viene del `jurorsMin` de la acción), `MAX_PANELS_PER_EPOCH` (tope de créditos por época, leído por `Engagements`), `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER` (leídas por `VerifierManager`), `COOLDOWN_AFTER_FRAUD` (almacenada, **sin consumir**) |
 | Acciones valiosas | `VALUABLE_ACTION_PENDING_CAP`, `VALUABLE_ACTION_PENDING_EXPIRY` (0 o sin definir usa los valores por defecto del registro) |
 
 Otros módulos también leen sus propias claves mediante los getters genéricos `getUint256` / `getBool` (por ejemplo la ventana de cancelación de vivienda, los límites de elección de verificadores y los ajustes del guard de tesorería); esas claves las define el módulo que las consume.
@@ -121,7 +121,7 @@ Los consumidores leen mediante `getUint256`/`getBool` o los getters tipados:
 - `RevenueRouter`: `getRevenuePolicy` (participaciones mínimas de tesorería y posiciones, excedente) y `getCohortParams` (esquema de prioridad).
 - `CohortRegistry`: `getCohortParams` (límite de cohortes activas).
 - `CommunityRegistry`: vistas de paso `getGovernanceParameters` y `getEconomicParameters`.
-- `VerifierManager`, `Engagements`, `VerifierElection`: panel de verificadores, ponderación y límites de elección.
+- `VerifierManager`: `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER`; `Engagements`: `MAX_PANELS_PER_EPOCH`; `VerifierElection`: las claves `ELECTION_*`. `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN` y `COOLDOWN_AFTER_FRAUD` se almacenan pero ningún contrato las lee.
 - `ValuableActionRegistry`: tope y expiración de pendientes.
 - `CommunityToken`: `FEE_ON_WITHDRAW`.
 - `HousingManager`, `TreasuryPolicyGuard`, `MembershipInvites`: sus claves específicas.

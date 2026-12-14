@@ -34,7 +34,7 @@ Parameter keys are `keccak256("KEY_NAME")` constants declared on the contract. R
 | Revenue policy | `MIN_TREASURY_BPS`, `MIN_POSITIONS_BPS`, `SPILLOVER_TARGET`, `SPILLOVER_SPLIT_BPS_TREASURY` |
 | Economic | `FEE_ON_WITHDRAW`, `BACKING_ASSETS` (address array) |
 | Cohorts | `MAX_INVESTOR_COHORTS_ACTIVE`, `COHORT_PRIORITY_SCHEME` |
-| Verifiers | `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN`, `MAX_PANELS_PER_EPOCH`, `USE_VPT_WEIGHTING`, `MAX_WEIGHT_PER_VERIFIER`, `COOLDOWN_AFTER_FRAUD` |
+| Verifiers | `VERIFIER_PANEL_SIZE` (stored, **unconsumed**: panel size comes from each action's `panelSize`), `VERIFIER_MIN` (stored, **unconsumed**: quorum comes from the action's `jurorsMin`), `MAX_PANELS_PER_EPOCH` (per-epoch credit cap, read by `Engagements`), `USE_VPT_WEIGHTING` and `MAX_WEIGHT_PER_VERIFIER` (read by `VerifierManager`), `COOLDOWN_AFTER_FRAUD` (stored, **unconsumed**) |
 | Valuable actions | `VALUABLE_ACTION_PENDING_CAP`, `VALUABLE_ACTION_PENDING_EXPIRY` (0 or unset falls back to the registry defaults) |
 
 Other modules also read their own keys through the generic `getUint256` / `getBool` getters (for example the housing cancellation window, verifier-election limits and treasury-guard settings); those keys are defined by the consuming module.
@@ -121,7 +121,7 @@ Consumers read through `getUint256`/`getBool` or the typed getters:
 - `RevenueRouter`: `getRevenuePolicy` (minimum treasury and positions shares, spillover) and `getCohortParams` (priority scheme).
 - `CohortRegistry`: `getCohortParams` (active cohort limit).
 - `CommunityRegistry`: pass-through `getGovernanceParameters` and `getEconomicParameters` views.
-- `VerifierManager`, `Engagements`, `VerifierElection`: verifier panel, weighting and election limits.
+- `VerifierManager`: `USE_VPT_WEIGHTING` and `MAX_WEIGHT_PER_VERIFIER`; `Engagements`: `MAX_PANELS_PER_EPOCH`; `VerifierElection`: the `ELECTION_*` keys. `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN` and `COOLDOWN_AFTER_FRAUD` are stored but no contract reads them.
 - `ValuableActionRegistry`: pending cap and expiry.
 - `CommunityToken`: `FEE_ON_WITHDRAW`.
 - `HousingManager`, `TreasuryPolicyGuard`, `MembershipInvites`: their module-specific keys.
