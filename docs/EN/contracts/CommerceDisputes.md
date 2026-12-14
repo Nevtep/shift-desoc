@@ -2,407 +2,130 @@
 
 ## 🎯 Purpose & Role
 
-The **CommerceDisputes** contract provides a dedicated dispute resolution system for commercial transactions within the Shift DeSoc ecosystem, specifically handling disputes from the Marketplace and HousingManager modules. Unlike the Engagements contract (which handles work verification), CommerceDisputes focuses on buyer-seller transaction disputes with escrow resolution.
+**CommerceDisputes** handles disputes between a buyer and the community about a Marketplace order (housing reservations are Marketplace orders too). It is deployed once per community (constructor `(manager, communityId)`, `communityId` is immutable) and is separate from [Engagements](Engagements.md), which verifies work.
 
-**Key Separation of Concerns:**
-- **Engagements Contract**: Work verification and ValuableAction completion
-- **CommerceDisputes**: Commercial transaction dispute resolution (orders, reservations)
+Commerce disputes are **not judged by community jurors**: the community is the seller, so it cannot also be the judge. The contract offers two layers instead:
 
-This separation ensures that commercial dispute resolution doesn't interfere with the work verification system and allows for specialized workflows appropriate to each domain.
+1. **Refund policy (always available)**: each Marketplace offer carries a refund policy (`refundBps`, fee payer). The buyer can take it directly with `Marketplace.claimPolicyRefund`, and it is the fallback when an arbitrator refuses to rule. See [Marketplace](Marketplace.md).
+2. **Optional external arbitrator**: governance (or the admin in Admin-managed mode) plugs an arbitrator that implements the ERC-792 style `IArbitratorV2` interface with `setArbitrator`. Rulings come back through the `IArbitrableV2.rule` callback and evidence uses ERC-1497 events. **No provider is hardcoded**, integrated or recommended in the contract. Appeal rounds, if any, live inside the external court; Shift builds none.
 
-## 🏗️ Core Architecture
+Without an arbitrator, no dispute can be opened and the refund policy is the only remedy.
 
-### Data Structures
+Status: implemented (code: `contracts/modules/CommerceDisputes.sol`). The internal jury (`setJuryConfig`, `requestJury`, `drawJury`, `castVote`) was removed.
+
+## 🏗️ Data Structures
 
 ```solidity
-enum DisputeType {
-    MARKETPLACE_ORDER,      // Dispute over a marketplace service order
-    HOUSING_RESERVATION     // Dispute over housing reservation
-}
+enum DisputeType { MARKETPLACE_ORDER, HOUSING_RESERVATION }
 
-enum DisputeOutcome {
-    NONE,                   // Not yet decided
-    REFUND_BUYER,          // Full refund to buyer
-    PAY_SELLER             // Full payment to seller
-}
+enum DisputeOutcome { NONE, REFUND_BUYER, PAY_SELLER, POLICY }
 
-enum DisputeStatus {
-    OPEN,                   // Awaiting resolution
-    RESOLVED,              // Outcome decided and executed
-    CANCELLED              // Dispute cancelled (rare)
-}
+enum DisputeStatus { OPEN, RESOLVED, CANCELLED }
 
-struct Dispute {
+struct DisputeRecord {
     uint256 disputeId;
-    uint256 communityId;
     DisputeType disputeType;
-    uint256 relatedId;      // orderId or reservationId
+    uint256 relatedId;          // orderId for MARKETPLACE_ORDER
     address buyer;
-    address seller;
-    uint256 amount;         // Escrowed amount
-    string evidenceURI;     // IPFS evidence reference
+    address seller;             // the offer operator
+    uint256 amount;             // escrowed amount in dispute
+    string evidenceURI;
     DisputeOutcome outcome;
     DisputeStatus status;
     uint64 createdAt;
     uint64 resolvedAt;
+    address arbitrator;         // arbitrator used FOR THIS dispute
+    uint256 arbitratorDisputeId;
 }
 ```
 
-### State Management
+Other state: `disputeReceiver` (the Marketplace), `arbitrator` and `arbitratorExtraData`, `disputeTemplateId` / `disputeTemplateUri`, `activeDisputeFor[type][relatedId]` (one open dispute per resource), `ARBITRATION_TIMEOUT = 30 days`.
 
-```solidity
-// Dispute storage
-mapping(uint256 => Dispute) public disputes;
-uint256 public nextDisputeId;
+Today only the Marketplace opens disputes (it holds the caller role); `HousingManager` is not a dispute receiver. A housing reservation is disputed through its Marketplace order.
 
-// Access control
-address public owner;
-address public disputeReceiver;                      // Marketplace or receiver contract
+## ⚙️ Key Functions
 
-// Prevent duplicate disputes
-mapping(DisputeType => mapping(uint256 => uint256)) public activeDisputeFor;
-```
-
-## ⚙️ Key Functions & Logic
-
-### Opening Disputes
+### Opening a dispute
 
 ```solidity
 function openDispute(
-    uint256 communityId,
     DisputeType disputeType,
     uint256 relatedId,
     address buyer,
     address seller,
     uint256 amount,
     string calldata evidenceURI
-) external restricted returns (uint256 disputeId)
+) external payable restricted nonReentrant returns (uint256 disputeId)
 ```
 
-**Process:**
-1. AccessManager enforces caller role (Marketplace, HousingManager)
-2. Check no duplicate dispute exists for this resource
-3. Create new dispute with OPEN status
-4. Track as active dispute for the resource
-5. Emit `DisputeOpened` event
+There is **no `communityId` argument**: the contract is scoped to its own community. Only the account holding `COMMERCE_DISPUTES_CALLER_ROLE` (the Marketplace) can call it; buyers go through `Marketplace.openOrderDispute`. The function reverts `NoArbitrator` without an arbitrator and `DisputeAlreadyExists` for a resource that already has an open dispute. It creates the dispute at the arbitrator (`createDispute(2, extraData)`, two choices), emits `DisputeOpened`, `DisputeRequest`, `Dispute` and the first `Evidence`, pays the arbitration fee from `msg.value` first and then from the contract's native balance, and returns any excess to the buyer.
 
-**Example Usage (Marketplace):**
-```solidity
-// Buyer opens dispute on order
-uint256 disputeId = commerceDisputes.openDispute(
-    communityId,
-    DisputeType.MARKETPLACE_ORDER,
-    orderId,
-    buyer,
-    seller,
-    orderAmount,
-    evidenceIPFSHash
-);
-```
+### Rulings
 
-### Resolving Disputes
+The arbitrator calls `rule(arbitratorDisputeId, ruling)` (the `IArbitrableV2` callback; only the arbitrator the dispute was created with, else `NotArbitrator` / `DisputeNotFound`). It never reverts for an out-of-range ruling:
 
-```solidity
-function finalizeDispute(
-    uint256 disputeId,
-    DisputeOutcome outcome
-) external onlyOwner
-```
+| Ruling | Outcome | Marketplace effect |
+| --- | --- | --- |
+| `1` | `REFUND_BUYER` (receiver code `1`) | Full escrow back to the buyer. |
+| `2` | `PAY_SELLER` (receiver code `2`) | Whole amount routed to the RevenueRouter: the community is paid, not an individual seller. |
+| `0` or anything else | `POLICY` (receiver code `3`) | The offer refund policy applies (`refundBps` to the buyer, the rest routed). |
 
-**MVP Implementation:**
-- Admin-only resolution (owner decides outcome)
-- Binary outcomes: REFUND_BUYER or PAY_SELLER
-- Callbacks to receiver contract to execute economic decision
+Each resolution sets the dispute `RESOLVED`, emits `DisputeResolved`, and calls `IDisputeReceiver.onDisputeResolved(disputeId, code)`. Receivers must implement both callbacks of `IDisputeReceiver`: `onDisputeResolved` and `onDisputeCancelled`. A dispute cannot be resolved while no receiver is set (`NoReceiver`).
 
-**Future Enhancement:**
-Integration with VerifierManager for juror-based dispute resolution:
-```solidity
-// FUTURE: Verifier-based resolution
-function submitDisputeVote(uint256 disputeId, DisputeOutcome vote) external onlyVerifier
-function tallyDisputeVotes(uint256 disputeId) internal returns (DisputeOutcome)
-```
+### Governance escape hatches (restricted)
 
-### Dispute Callbacks
+- `finalizeDispute(disputeId, outcome)`: only after `ARBITRATION_TIMEOUT` (30 days from creation) so it cannot pre-empt the arbitrator (`ArbitrationInProgress` before). `outcome` cannot be `NONE`.
+- `cancelDispute(disputeId)`: cancels an open dispute and calls `onDisputeCancelled`; the Marketplace puts the order back to `FULFILLED` with a fresh dispute window.
 
-The contract uses the `IDisputeReceiver` interface to notify modules of resolution:
+### Evidence (ERC-1497)
 
-```solidity
-interface IDisputeReceiver {
-    function onDisputeResolved(uint256 disputeId, uint8 outcome) external;
-}
-```
+- `submitEvidence(disputeId, evidenceURI)`: the buyer or the operator, while the dispute is open.
+- `submitCommunityEvidence(disputeId, evidenceURI)` (restricted): governance/admin on behalf of the community.
+- `setDisputeTemplate(templateId, templateUri)` (restricted): template used in `DisputeRequest` and `MetaEvidence`.
 
-**Workflow:**
-1. CommerceDisputes resolves dispute with outcome
-2. Calls `disputeReceiver.onDisputeResolved(disputeId, outcome)`
-3. Receiver (Marketplace) executes economic action:
-   - `REFUND_BUYER`: Return escrowed funds to buyer
-   - `PAY_SELLER`: Release payment to seller via RevenueRouter
+### Configuration and funding (restricted)
+
+- `setDisputeReceiver(receiver)`: must be the Marketplace.
+- `setArbitrator(arbitrator, extraData)`: `address(0)` disables the hook. Disputes already open keep the arbitrator they were created with. `extraData` is arbitrator specific.
+- `arbitrationCost()`: view, native cost at the current arbitrator (reverts `NoArbitrator` if none).
+- `fundArbitration()` and the `receive` function top up the native balance that pays the arbitration fee when the offer policy says `COMMUNITY` or `SPLIT`. `withdrawNative(to, amount)` (restricted) takes back balance that is not needed.
 
 ## 🛡️ Security Features
 
-### Access Control
+- `openDispute` is role-gated; `rule` is accepted only from the dispute's own arbitrator.
+- **Pause (SHI-284)**: `pause()` blocks `rule`, `finalizeDispute` and `cancelDispute`, so no outcome is applied while paused (a `rule` call made during a pause reverts, so whether and how the ruling is delivered again after `unpause()` depends on the arbitrator). Opening disputes and submitting evidence are not paused. `pause` and `unpause` are `restricted` (ADMIN). The Marketplace pause also blocks `onDisputeResolved`.
+- Funds never sit here: the escrow stays in the Marketplace until an outcome is applied.
+- Fee accounting only touches native currency; the contract never holds the buyer's order funds.
 
-```solidity
-modifier onlyOwner() {
-    if (msg.sender != owner) revert UnauthorizedCaller();
-    _;
-}
+## 🔗 Integration and Deployment
 
-modifier onlyAuthorized() {
-    if (!authorizedCallers[msg.sender]) revert UnauthorizedCaller();
-    _;
-}
-```
+- **Marketplace**: the only opener and the dispute receiver.
+- **Roles**: the Marketplace holds `COMMERCE_DISPUTES_CALLER_ROLE`; every other function above is ADMIN (see [Access Role Matrix](../guides/Access-Role-Matrix.md)).
+- **Deploy**: `scripts/hardhat/community-deploy-lib.ts` calls `setDisputeReceiver(marketplace)`. No deploy path sets an arbitrator: governance chooses one with `setArbitrator`.
 
-**Three-Tier Security Model:**
-1. **Owner**: Can finalize disputes, manage authorized callers, set receiver
-2. **Authorized Callers**: Modules (Marketplace, HousingManager) can open disputes
-3. **Receiver Contract**: Executes economic outcomes via callback
+> **Planned (SHI-290):** the Manager deploy wizard does not yet call `setDisputeReceiver`. Until it does, set the receiver by hand on a wizard-deployed community; otherwise resolving or finalizing a dispute reverts `NoReceiver`.
 
-### Duplicate Prevention
+> **Planned (SHI-320):** the indexer still projects the removed jury events and does not yet project the arbitration events (`DisputeRequest`, `Ruling`, `Evidence`, `ArbitratorUpdated`).
 
-```solidity
-// Prevents multiple disputes for same resource
-uint256 existing = activeDisputeFor[disputeType][relatedId];
-if (existing != 0 && disputes[existing].status == DisputeStatus.OPEN) {
-    revert DisputeAlreadyExists(existing);
-}
-```
-
-**Rationale:** Only one active dispute per order/reservation at a time to prevent confusion and double-processing.
-
-### Evidence Immutability
-
-- Evidence URI stored on-chain (IPFS hash)
-- Cannot be modified after dispute creation
-- Ensures transparent resolution based on original evidence
-
-## 🔗 Integration Points
-
-### Marketplace Integration
-
-```solidity
-contract Marketplace is IDisputeReceiver {
-    CommerceDisputes public disputes;
-    
-    // Open dispute when buyer complains
-    function openOrderDispute(uint256 orderId, string calldata evidenceURI) external {
-        Order memory order = orders[orderId];
-        require(msg.sender == order.buyer, "Only buyer can dispute");
-        
-        disputes.openDispute(
-            order.communityId,
-            DisputeType.MARKETPLACE_ORDER,
-            orderId,
-            order.buyer,
-            order.seller,
-            order.price,
-            evidenceURI
-        );
-    }
-    
-    // Callback from CommerceDisputes
-    function onDisputeResolved(uint256 disputeId, uint8 outcome) external override {
-        require(msg.sender == address(disputes), "Only disputes contract");
-        
-        Dispute memory dispute = disputes.getDispute(disputeId);
-        Order storage order = orders[dispute.relatedId];
-        
-        if (outcome == 1) { // REFUND_BUYER
-            // Return escrowed funds to buyer
-            communityToken.transfer(dispute.buyer, dispute.amount);
-        } else if (outcome == 2) { // PAY_SELLER
-            // Release payment to seller via RevenueRouter
-            revenueRouter.distributeSaleRevenue(dispute.amount, dispute.seller);
-        }
-        
-        order.status = OrderStatus.DISPUTED_RESOLVED;
-    }
-}
-```
-
-### HousingManager Integration
-
-```solidity
-contract HousingManager is IDisputeReceiver {
-    // Similar pattern for housing reservation disputes
-    function openReservationDispute(uint256 reservationId, string calldata evidenceURI) external {
-        // Open dispute for housing reservation
-    }
-    
-    function onDisputeResolved(uint256 disputeId, uint8 outcome) external override {
-        // Handle housing dispute resolution
-    }
-}
-```
-
-## 📊 Economic Model
-
-### Escrow Flow
-
-```
-Buyer Purchase → Escrow Held → Dispute Opened
-                                    ↓
-                          Admin Resolution Decision
-                                    ↓
-                    ┌───────────────┴───────────────┐
-                    ↓                               ↓
-              REFUND_BUYER                    PAY_SELLER
-                    ↓                               ↓
-          Funds → Buyer                   Funds → RevenueRouter
-                                                    ↓
-                                          Distributed per revenueSplit
-```
-
-**Security Note:** Funds remain in escrow (held by Marketplace/HousingManager) until dispute resolution, preventing fraudulent withdrawal during dispute period.
-
-## 🎛️ Configuration Examples
-
-### Initial Setup
+## 🎛️ Configuration Example
 
 ```typescript
-// Deploy CommerceDisputes
-const disputes = await CommerceDisputes.deploy(governanceAddress);
+// Governance or the admin wires the module (restricted functions)
+await commerceDisputes.setDisputeReceiver(marketplaceAddress);
 
-// Authorize Marketplace to open disputes
-// AccessManager
-bytes4[] memory disputeCaller = new bytes4[](1);
-disputeCaller[0] = disputes.openDispute.selector;
-accessManager.setTargetFunctionRole(address(disputes), disputeCaller, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
-accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, marketplaceAddress, 0);
-accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, housingManagerAddress, 0);
+// Optional: plug an ERC-792 style arbitrator
+await commerceDisputes.setDisputeTemplate(templateId, "ipfs://<dispute-template>");
+await commerceDisputes.setArbitrator(arbitratorAddress, extraData);
 
-// Set Marketplace as dispute receiver
-await disputes.setDisputeReceiver(marketplaceAddress);
-```
+// Optional: fund the arbitration fee for offers whose policy says COMMUNITY or SPLIT
+await commerceDisputes.fundArbitration({ value: parseEther("0.05") });
 
-### Dispute Resolution Workflow
-
-```typescript
-// 1. Buyer opens dispute through Marketplace UI
-await marketplace.openOrderDispute(orderId, evidenceIPFSHash);
-
-// 2. Admin reviews evidence off-chain
-const dispute = await disputes.getDispute(disputeId);
-const evidence = await ipfs.cat(dispute.evidenceURI);
-
-// 3. Admin decides outcome
-if (evidenceSupportsRefund) {
-    await disputes.finalizeDispute(disputeId, DisputeOutcome.REFUND_BUYER);
-} else {
-    await disputes.finalizeDispute(disputeId, DisputeOutcome.PAY_SELLER);
-}
-
-// 4. Marketplace automatically executes outcome via callback
-```
-
-## 🚀 Advanced Features
-
-### Future Enhancements (Post-MVP)
-
-#### Verifier-Based Resolution
-
-```solidity
-// FUTURE: Democratic dispute resolution
-struct DisputeVoting {
-    mapping(address => DisputeOutcome) votes;
-    uint256 refundVotes;
-    uint256 paySellerVotes;
-    uint64 votingDeadline;
-}
-
-function submitDisputeVote(uint256 disputeId, DisputeOutcome vote) external onlyVerifier {
-    // Verifiers vote on outcome
-    // Integration with VerifierManager for M-of-N resolution
-}
-```
-
-#### Partial Outcomes
-
-```solidity
-enum DisputeOutcome {
-    NONE,
-    REFUND_BUYER,
-    PAY_SELLER,
-    SPLIT_50_50,           // 50% refund, 50% to seller
-    SPLIT_CUSTOM           // Custom percentage split
-}
-
-struct CustomSplit {
-    uint256 buyerPercentage;  // Basis points
-    uint256 sellerPercentage; // Basis points
-}
-```
-
-#### Appeal Mechanism
-
-```solidity
-function appealDispute(uint256 disputeId, string calldata appealEvidenceURI) external payable {
-    // Appeal to higher authority (governance)
-    // Requires appeal fee (prevents spam)
-}
-```
-
-#### Time-Based Auto-Resolution
-
-```solidity
-function autoResolveExpiredDispute(uint256 disputeId) external {
-    // If seller doesn't respond within X days, auto-refund buyer
-    // Prevents indefinite escrow lockup
-}
+// Buyer side (through the Marketplace, payable with the buyer's fee share)
+await marketplace.openOrderDispute(orderId, "ipfs://<evidence>", { value: fee });
 ```
 
 ## 🔍 Business Value
 
-### For Buyers
-
-- **Protection**: Escrow ensures funds aren't released until service delivered
-- **Fair Resolution**: Independent dispute process for unsatisfactory transactions
-- **Evidence-Based**: IPFS evidence ensures transparent decision-making
-
-### For Sellers
-
-- **Payment Guarantee**: Legitimate service delivery ensures payment release
-- **Reputation Protection**: False disputes can be defended with evidence
-- **Quick Resolution**: Clear dispute process prevents payment delays
-
-### For Communities
-
-- **Trust Infrastructure**: Enables commerce without centralized intermediaries
-- **Economic Security**: Protects community treasury from fraud
-- **Governance Integration**: Future verifier-based resolution aligns with DAO values
-
-### Competitive Advantages
-
-**vs Traditional Escrow Services:**
-- Decentralized (no middleman fees)
-- Transparent evidence trail
-- Community governance integration
-- Programmable outcomes
-
-**vs Other Web3 Marketplaces:**
-- Integrated with work verification system
-- Community-specific dispute handling
-- Flexible outcome options (future)
-- Democratic resolution path (future)
-
-## 📝 Summary
-
-CommerceDisputes provides **essential infrastructure for trusted commerce** within Shift DeSoc communities. By separating commercial disputes from work verification, the system maintains clarity while enabling future enhancements like verifier-based resolution, partial outcomes, and governance appeals.
-
-**Current Status:** MVP with admin resolution
-**Next Phase:** Verifier integration for democratic dispute resolution
-**Long-term Vision:** Fully autonomous dispute resolution with AI-assisted evidence review and governance oversight
-
-This contract demonstrates how **blockchain technology enables trustless commerce** by replacing centralized escrow services with transparent, programmable dispute resolution mechanisms that align with community values.
-
-## Jury path (SHI-51)
-
-Commerce disputes keep their deterministic outcomes (`REFUND_BUYER` or `PAY_SELLER`, no splits) and stay separate from Engagements verification (own panel, own votes, no Engagements semantics).
-
-1. Governance enables the path with `setJuryConfig(verifierManager, panelSize, window)` (odd panel size, voting window; `address(0)` disables it). The CommerceDisputes contract needs `VERIFIER_MANAGER_CALLER_ROLE` on `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])`.
-2. Anyone calls `requestJury(disputeId)` on an open dispute: commits a future seed block (`JurySeedCommitted`).
-3. Once that block is mined, anyone calls `drawJury(disputeId)`: the panel comes from the committed block hash (same scheme as SHI-190, re-armed after 256 blocks), excludes buyer and seller, and emits `DisputeJurorsAssigned(disputeId, jurors, deadline)`.
-4. Jurors call `castVote(disputeId, outcome)` (`DisputeVoteCast`). The first outcome with a strict majority (`panel/2 + 1`) finalizes the dispute through the same internal path as the admin one: `DisputeResolved`, then the receiver callback.
-5. Fallback: admin `finalizeDispute` is the only path when no jury was drawn, and after a drawn jury's deadline passes without a majority. While a jury is voting it reverts `JuryInProgress`. `cancelDispute` is unchanged.
+- **Buyers** keep a remedy even when no court is configured (the refund policy), and get an independent ruling when one is.
+- **The community** is protected from judging its own case and keeps a bounded governance fallback (timeout finalization, cancellation).
+- **Neutrality**: the hook follows the market standard instead of a custom interface, so a community can change arbitrator without a contract change.

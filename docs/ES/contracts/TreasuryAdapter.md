@@ -23,11 +23,13 @@ Cada setter emite `PolicyUpdated(communityId, kind, target, value)`; `setCallAll
 
 ### Los límites son opcionales y vienen APAGADOS
 
-`capBps == 0` significa **sin límite por transacción** en la ruta del Safe (`isSafeTxAllowed`). El límite por ventana vive en el guard (`TREASURY_WINDOW_BPS`, `TREASURY_WINDOW_ABS` por token; apagado por defecto). El `validateSpend` heredado sigue devolviendo `CAP_NOT_SET` cuando `capBps == 0` (la limpieza SHI-294 lo revisa).
+`capBps == 0` significa **sin límite por transacción** en la ruta del Safe (`isSafeTxAllowed`). El límite por ventana vive en el guard (`TREASURY_WINDOW_BPS`, `TREASURY_WINDOW_ABS` por token; apagado por defecto). `validateSpend` sigue la misma regla: `capBps == 0` significa sin tope por transacción y la llamada no se rechaza por ello (`CAP_NOT_SET` queda en el ABI pero nunca se devuelve).
+
+`capBps` es **orientativo**: limita una sola transacción a una fracción del saldo del Safe, viene apagado por defecto y nada obliga a un Safe a usar los constructores del adapter. El contrato **no** implementa una regla de "1 gasto por semana / 10% de la tesorería"; esa afirmación se eliminó. La protección de los inversores viene de la liberación por etapas del capital invertido contra hitos (ver [InvestmentCohortManager](InvestmentCohortManager.md)), no de un tope de gasto de la tesorería.
 
 ### Endurecimiento de `setCallAllowed`
 
-Destinos prohibidos: el Safe, el guard, el adapter, el AccessManager, el Timelock y el ParamController. Selectores prohibidos en esta vía: `transfer`, `transferFrom`, `approve`, `increaseAllowance` (tienen formas dedicadas). Todo destino registrado recibe confianza sobre los fondos que pueda retirar del Safe.
+Destinos prohibidos: la dirección cero, el Safe, el guard, el adapter, el AccessManager, el Timelock, el ParamController, el CommunityRegistry, el Governor y el helper de traspaso del guard. Selectores prohibidos en esta vía: `transfer`, `transferFrom`, `approve`, `increaseAllowance` (tienen formas dedicadas). Un token permitido (incluido el token de la comunidad) solo puede registrarse para `redeem`. Todo destino registrado recibe confianza sobre los fondos que pueda retirar del Safe.
 
 ## `isSafeTxAllowed(to, value, data, operation) -> (ok, reason)`
 
@@ -40,12 +42,26 @@ Permite exactamente:
 
 Todo lo demás se rechaza con un motivo: `TREASURY_NOT_SET`, `VALUE_NOT_ZERO`, `OP_NOT_CALL`, `BAD_CALLDATA`, `TOKEN_NOT_ALLOWED`, `DEST_NOT_ALLOWED`, `ADAPTER_NOT_ALLOWED`, `AMOUNT_EXCEEDS_CAP`, `CALL_NOT_ALLOWED`, `ROUTER_TO_NOT_SAFE`. El Manager usa esta vista para simular la decisión exacta del guard.
 
-El token de la comunidad es un token permitido y `CommunityToken.redeem(uint256)` es una llamada registrada, de modo que el Safe puede canjear tokens de la comunidad por USDC.
+El token de la comunidad es un token permitido y `CommunityToken.redeem(uint256)` es una llamada registrada, de modo que el Safe puede canjear tokens de la comunidad por USDC. `isSafeTxAllowed` es solo la política estática; la pausa del adapter no cambia su respuesta (el guard tiene su propia pausa).
 
 ## Constructores de payload (todos `view`)
 
 - `buildSafeExecTx(to, value, data)`: `(safe, 0, calldata de execTransaction)` con la firma pre-validada del Timelock (`bytes32(owner) | 0 | 0x01`, parámetros de gas en cero). Sin ronda de firmas: el Timelock es el único dueño, umbral 1.
 - `buildSafeExecTxFor(owner, to, value, data)`: igual para un dueño explícito (fase administrada).
-- Constructores heredados: `buildERC20TransferTx`, `buildSetRequestBountyTx`, `buildVaultDepositTx`, `buildVaultWithdrawTx`.
+- `buildCommunityTokenRedeemTx(tokenAmount)`: calldata de `CommunityToken.redeem(tokenAmount)` ejecutado por el Safe (el token de la comunidad debe ser un token permitido).
+- `buildRouterTreasuryWithdrawTx(router, token, amount)`: calldata de `RevenueRouter.withdrawTreasury(token, amount, safe)`; el receptor queda fijo en el Safe y el router debe ser un destino permitido.
+- Constructores que validan contra `validateSpend`: `buildERC20TransferTx`, `buildVaultDepositTx`, `buildVaultWithdrawTx` y `buildSetRequestBountyTx`.
 
 Los constructores revierten con `TxValidationFailed(reason)`; un destino permitido en la misma propuesta aún no lo está cuando el Manager arma el payload, por eso las propuestas "permitir destino + pagar" codifican la llamada al Safe directamente (el guard lee la lista al ejecutar).
+
+## Pausa (SHI-284)
+
+`pause()`/`unpause()` son `restricted` (ADMIN por defecto). Mientras está pausado, `validateSpend` devuelve `(false, "PAUSED")` y `buildERC20TransferTx`, `buildSetRequestBountyTx`, `buildVaultDepositTx` y `buildVaultWithdrawTx` revierten. El adapter no guarda ni mueve fondos, así que **pausarlo solo detiene la generación de payloads con esos constructores; no impide que un Safe ejecute una transacción construida antes.** El freno del Safe en sí es la pausa de guardián del guard (ver el [Runbook de emergencia de tesorería](../guides/Treasury-Emergency-Runbook.md)).
+
+## Off-ramp
+
+Convertir USDC de la tesorería en gasto del mundo real es externo a los contratos: una propuesta, validación del adapter y del guard, ejecución del Safe y una transferencia de USDC a la cuenta de off-ramp del operador. La custodia, el KYC y los términos varían según el proveedor y requieren revisión legal; no se recomienda ningún proveedor y no hay código on-chain para ello.
+
+## Eventos
+
+`PolicyUpdated(communityId, kind, target, value)` y `GuardSet(communityId, guard)`, más los `Paused`/`Unpaused` de OpenZeppelin. El antiguo evento `TxBuilt` se eliminó (nunca se emitía).

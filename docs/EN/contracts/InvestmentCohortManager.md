@@ -1,318 +1,91 @@
 # InvestmentCohortManager Contract
 
-The InvestmentCohortManager contract coordinates investment cohort lifecycle and Investment SBT issuance. It serves as the high-level interface for managing investor participation, delegating storage to CohortRegistry and SBT minting to ValuableActionRegistry.
+The InvestmentCohortManager is the **investor entry point** of a community. It creates cohorts, lets investors fund the community in one transaction, issues the INVESTMENT SBT that carries their revenue weight, and optionally holds capital in escrow for **staged release by milestones**. Storage lives in [CohortRegistry](CohortRegistry.md); SBT minting goes through ValuableActionRegistry.
 
-## 🎯 Purpose & Role
+## Purpose & Role
 
-The InvestmentCohortManager serves as the **investment coordination layer** that:
+- Governance (or the admin in Admin-managed mode) creates and activates cohorts.
+- An investor calls `invest`: the investment token (USDC) goes **straight to the community treasury Safe** in the same call that issues the investment SBT. The contract never holds that capital.
+- Alternatively, a cohort can be part of a **staged-release plan**: capital is committed into this contract's escrow and released to the Safe tranche by tranche as milestones are validated.
+- It enforces the cohort rules (active, not expired, terms accepted) and is pausable.
 
-- Allows governance/moderators to create and manage investment cohorts
-- Issues INVESTMENT SBTs when investments are recorded
-- Coordinates between CohortRegistry (storage) and ValuableActionRegistry (SBT minting)
-- Enforces cohort validity rules (active status, expiration)
+Investors fund the community and recover a share of future sales (a **recovery target**, never a guarantee). There is **no investor withdrawal**: capital that reached the treasury cannot be taken back, and the only refund in the system is governance-enabled and covers capital that was never released from a staged-release escrow. The whole amount can be lost. "Put money for a while and get it back" products are out of scope.
 
-Unlike work verification (Engagements) or credentials (CredentialManager), InvestmentCohortManager handles **capital participation** with Target ROI mechanics.
-
-## 🏗️ Core Architecture
-
-### Manager Pattern
-
-InvestmentCohortManager follows a coordinator pattern:
-
-```
-                  ┌─────────────────────────┐
-                  │  InvestmentCohortManager │
-                  │  (Coordination Layer)    │
-                  └───────────┬─────────────┘
-                              │
-           ┌──────────────────┼──────────────────┐
-           ▼                  ▼                  ▼
-   ┌───────────────┐  ┌───────────────────┐  ┌────────────────┐
-   │ CohortRegistry │  │ValuableActionReg │  │ValuableActionSBT│
-   │ (Storage)      │  │(Issuance Policy) │  │(Token Contract)│
-   └───────────────┘  └───────────────────┘  └────────────────┘
-```
-
-### Cohort Structure (via CohortRegistry)
+## Core Architecture
 
 ```solidity
-struct Cohort {
-    uint256 id;
-    uint256 communityId;
-    uint16 targetRoiBps;      // e.g., 15000 = 150% (immutable)
-    uint32 priorityWeight;    // Revenue distribution priority
-    uint256 investedTotal;    // Total capital in cohort
-    uint256 recoveredTotal;   // Revenue received to date
-    bool active;              // Can receive new investments
-    bytes32 termsHash;        // IPFS hash of investment terms
-    uint64 startAt;           // Cohort start time
-    uint64 endAt;             // Cohort end time (0 = no expiry)
-}
+CohortRegistry          public immutable cohortRegistry;
+ValuableActionRegistry  public immutable valuableActionRegistry;
+ValuableActionSBT       public immutable sbt;
+uint256                 public immutable communityId;
+ICommunityRegistry      public immutable communityRegistry;   // source of the treasury Safe (treasuryVault)
+IERC20                  public immutable investmentToken;     // the backing asset (USDC)
 ```
 
-## ⚙️ Key Functions & Logic
+## Key Functions & Logic
 
-### Cohort Lifecycle
+### Cohorts (restricted; ADMIN, or the Timelock in governance mode)
 
-#### `createCohort(...)`
+- `createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)` (`whenNotPaused`): delegates to the registry and emits `CohortCreated`. There is no `communityId` argument; the manager is bound to one community.
+- `setCohortActive(cohortId, active)`: not paused (a safety valve).
 
-**Purpose**: Create a new investment cohort with specified terms.
+### Direct entry: `invest(cohortId, amount, acceptedTermsHash, metadata)`
 
-**Returns**: `cohortId` - Cohort identifier
+Open to any caller, `nonReentrant`, `whenNotPaused`. Reverts when:
 
-**Access**: Governance or moderators only.
+- `amount` is zero or above `uint128`;
+- the cohort belongs to a staged-release plan (`Staged cohort`, use `commit`);
+- `acceptedTermsHash` differs from the cohort `termsHash` (`Terms mismatch`; the investor must accept the plain risk statement the hash points to);
+- the cohort is inactive or expired (`endAt`);
+- the community has no treasury Safe registered (`treasuryVault == 0`).
 
-```solidity
-function createCohort(
-    uint256 communityId,
-    uint16 targetRoiBps,
-    uint32 priorityWeight,
-    bytes32 termsHash,
-    uint64 startAt,
-    uint64 endAt,
-    bool active
-) external onlyGovOrModerator returns (uint256 cohortId) {
-    // Delegate to CohortRegistry for storage
-    cohortId = cohortRegistry.createCohort(
-        communityId, 
-        targetRoiBps, 
-        priorityWeight, 
-        termsHash, 
-        startAt, 
-        endAt, 
-        active
-    );
-    
-    emit CohortCreated(cohortId, communityId, active);
-}
-```
+It then does `investmentToken.safeTransferFrom(investor, treasuryVault, amount)`, issues one INVESTMENT SBT whose **weight equals the amount invested** (raw units of the investment token), records the investment in the registry, and emits `InvestorEntered(investor, cohortId, tokenId, treasury, amount)` and `InvestmentIssued`. The previous admin-only `issueInvestment` (a mint with no capital behind it) no longer exists: nobody can obtain weight without moving capital.
 
-**Parameters**:
-| Parameter | Description |
-|-----------|-------------|
-| `communityId` | Community this cohort belongs to |
-| `targetRoiBps` | Target ROI in basis points (e.g., 15000 = 150%) |
-| `priorityWeight` | Weight for revenue distribution (1-1000) |
-| `termsHash` | IPFS hash of investment terms document |
-| `startAt` | Timestamp when cohort becomes active |
-| `endAt` | Timestamp when cohort expires (0 = no expiry) |
-| `active` | Whether cohort is immediately active |
+### Staged release of invested capital (SHI-293)
 
-#### `setCohortActive(uint256 cohortId, bool active)`
+An optional cohort feature that protects investors **without guaranteeing returns**: capital is released to the treasury only as milestones are validated. It replaces the old, unimplemented "1 spend per week / 10%" treasury claim.
 
-**Purpose**: Activate or deactivate a cohort.
+**Plan** (`createPlan(PlanTerms)`, restricted): 2 to 8 tranches, each tied to a pre-created, inactive, empty cohort. `trancheBps` must sum to 10000; tranche 0 is released when commitments close; tranches 1..n-1 each have an acceptance-criteria hash (`milestoneHashes`). Terms: validation `mode` (`INVESTORS`, `ATTESTOR` or `BOTH`), `thresholdBps` above 50%, `voteWindow`, `deadline`, `maxInvestors` (at most `MAX_PLAN_INVESTORS = 20`), optional `attestor`, `minCommit` (required) and optional `maxTotalCommit`. `termsHash = keccak256(abi.encode(terms))`.
 
-**Access**: Governance or moderators only.
+Lifecycle:
 
-```solidity
-function setCohortActive(uint256 cohortId, bool active) 
-    external onlyGovOrModerator 
-{
-    cohortRegistry.setCohortActive(cohortId, active);
-    emit CohortActivationUpdated(cohortId, active);
-}
-```
+1. `commit(planId, amount, acceptedTermsHash)`: any investor deposits into escrow in this contract. Nothing is minted yet; `minCommit`, `maxInvestors` and `maxTotalCommit` apply.
+2. `closeCommitments(planId)` (restricted): ends the window and releases tranche 0 to the Safe.
+3. `submitMilestone(planId, k, evidenceHash)` (restricted) opens a vote window for the next unreleased tranche.
+4. Validation: committed investors `voteMilestone` (weight = their commitment) and/or the configured attestor calls `attest`. A milestone passes when the mode's condition is met and fails when it can no longer pass; after the window anyone can `finalizeMilestone` a milestone that did not pass.
+5. `releaseTranche(planId, k)` (anyone, once approved, in order) moves that tranche to the Safe, activates the tranche cohort and issues each investor an SBT for their share of the tranche. The last tranche releases each investor's exact remaining residue.
+6. Refund: `enableRefund(planId)` (restricted) is allowed only after a failed milestone or after the plan `deadline`; then each investor can `claimRefund` the part of their commitment that was **never released**. Released capital is never refundable.
 
-### Investment Issuance
+Views: `getPlan`, `getPlanTerms`, `getPlanInvestors`, `getMilestone`, `escrowBalanceOf(planId)`, `cohortPlan(cohortId)`, `committed`, `releasedOf`.
 
-#### `issueInvestment(address to, uint256 cohortId, uint32 weight, bytes calldata metadata)`
+Events: `PlanCreated`, `Committed`, `CommitmentsClosed`, `TrancheReleased`, `MilestoneSubmitted`, `MilestoneVoted`, `MilestoneAttested`, `MilestoneValidated`, `MilestoneFailed`, `RefundEnabled`, `RefundClaimed`.
 
-**Purpose**: Record an investment and mint INVESTMENT SBT.
+## Pause (SHI-284)
 
-**Returns**: `tokenId` - Minted INVESTMENT SBT token ID
+`pause()`/`unpause()` (restricted, ADMIN by default) stop `createCohort`, `invest`, `commit`, `closeCommitments`, `releaseTranche` and `claimRefund`. Cohort deactivation (`setCohortActive`), milestone submission, voting, attestation and `finalizeMilestone` stay available. The escrow is a fund-handling module and is paused by the same rule as the others. Pausing moves no funds and extends no deadline.
 
-**Access**: Governance or moderators only.
+## Integration Points
 
-```solidity
-function issueInvestment(
-    address to,
-    uint256 cohortId,
-    uint32 weight,
-    bytes calldata metadata
-) external onlyGovOrModerator returns (uint256 tokenId) {
-    // Validate cohort is active and not expired
-    CohortRegistry.Cohort memory cohort = cohortRegistry.getCohort(cohortId);
-    if (!cohort.active) 
-        revert Errors.InvalidInput("Cohort inactive");
-    if (cohort.endAt != 0 && block.timestamp > cohort.endAt) 
-        revert Errors.InvalidInput("Cohort expired");
+- **CohortRegistry:** cohort storage, investment records, recovery tracking.
+- **ValuableActionRegistry / ValuableActionSBT:** issue the INVESTMENT SBT (`weight` = invested amount). The SBT is the claim ticket for `RevenueRouter.claimInvestment`; it carries revenue weight, not governance weight.
+- **CommunityRegistry:** `treasuryVault` is the destination of invested capital and of released tranches; the deploy flow checks that it matches the community token treasury.
+- **RevenueRouter:** pays active cohorts and calls `markRecovered`; see [RevenueRouter](RevenueRouter.md).
+- **Revenue direction:** an offer's `cohortTag` makes the router pay the tagged cohort first (for example the cohort that financed a hen house).
 
-    // Issue INVESTMENT SBT via ValuableActionRegistry
-    tokenId = valuableActionRegistry.issueInvestment(
-        cohort.communityId, 
-        to, 
-        cohortId, 
-        weight, 
-        metadata
-    );
+## Cohort Terms
 
-    // Record investment in CohortRegistry for downstream eligibility
-    cohortRegistry.addInvestment(cohortId, to, weight, tokenId);
+Terms are documented off-chain and hashed into `termsHash`: recovery target, risk disclosures, distribution rules, early termination. The statement must say plainly that there is no guaranteed return and that capital cannot be withdrawn. Cohorts also expose a `startAt`/`endAt` schedule; `endAt` is enforced on entry.
 
-    emit InvestmentIssued(to, tokenId, cohortId, cohort.communityId, weight);
-}
-```
+> **Planned (SHI-289):** per-cohort investor caps (`maxInvestors`, minimum investment, total raise) for ordinary cohorts; staged-release plans already have `maxInvestors`, `minCommit` and `maxTotalCommit`.
 
-**Parameters**:
-| Parameter | Description |
-|-----------|-------------|
-| `to` | Investor address receiving the SBT |
-| `cohortId` | Which cohort this investment belongs to |
-| `weight` | Investment weight (affects revenue share) |
-| `metadata` | Additional investment metadata (terms snapshot, etc.) |
-
-## 🛡️ Security Features
-
-### Access Control
-
-| Function | Access |
-|----------|--------|
-| `createCohort` | Governance or moderators |
-| `setCohortActive` | Governance or moderators |
-| `issueInvestment` | Governance or moderators |
-| `setModerator` | Governance only |
-
-### Investment Validation
-
-- Cohort must be active to receive investments
-- Cohort must not be expired (`endAt` check)
-- Investment recorded in both SBT and CohortRegistry
-
-### Cohort Integrity
-
-- Target ROI is immutable after creation
-- Terms hash is immutable after creation
-- Cohorts auto-deactivate when Target ROI reached (via RevenueRouter)
-
-## 🔗 Integration Points
-
-### CohortRegistry
-
-- Creates and stores cohort data
-- Tracks investment totals per investor
-- Tracks recovered revenue for Target ROI calculation
-- Provides cohort queries
-
-### ValuableActionRegistry
-
-- Issues INVESTMENT SBTs via `issueInvestment()`
-- Stores SBT metadata and token data
-
-### ValuableActionSBT
-
-- Holds INVESTMENT tokens
-- Non-transferable by default
-
-### RevenueRouter
-
-- Distributes revenue to active cohorts
-- Calls `CohortRegistry.markRecovered()` on distribution
-- Respects weight for pro-rata allocation
-
-## 📊 Events
-
-```solidity
-event CohortCreated(
-    uint256 indexed cohortId, 
-    uint256 indexed communityId, 
-    bool active
-);
-
-event CohortActivationUpdated(
-    uint256 indexed cohortId, 
-    bool active
-);
-
-event InvestmentIssued(
-    address indexed investor,
-    uint256 indexed tokenId,
-    uint256 indexed cohortId,
-    uint256 communityId,
-    uint32 weight
-);
-```
-
-## 📈 Economic Model
-
-### Target ROI Mechanics
-
-1. **Cohort Creation**: Target ROI set (e.g., 150%)
-2. **Investment Recording**: Investments tracked in `investedTotal`
-3. **Revenue Distribution**: RevenueRouter pays cohorts, tracks `recoveredTotal`
-4. **Auto-Completion**: When `recoveredTotal >= investedTotal * targetRoiBps / 10000`, cohort deactivates
-
-### Weight-Based Distribution
-
-Within a cohort, revenue is distributed by weight:
-- Investor A: weight 100
-- Investor B: weight 50
-- Investor A receives 2x the revenue of Investor B
-
-### Cohort Priority
-
-Between cohorts, priority weight affects distribution:
-- Higher priority cohorts receive proportionally more
-- Formula: `cohortShare = unrecovered * priorityWeight / totalWeightedUnrecovered`
-
-## 📊 View Functions
-
-```solidity
-// Check if cohort is currently active
-function isCohortActive(uint256 cohortId) external view returns (bool)
-
-// Get community ID for a cohort
-function getCohortCommunity(uint256 cohortId) external view returns (uint256)
-
-// Get investment weight by token ID
-function getInvestmentWeightByToken(uint256 tokenId) external view returns (uint256)
-
-// Get total investment weight for an investor in a cohort
-function getInvestmentWeight(uint256 cohortId, address investor) external view returns (uint256)
-```
-
-## 🎛️ Configuration & Governance
-
-### Admin Functions
-
-- `setModerator(address account, bool status)` — Grant/revoke moderator role
-- `updateGovernance(address newGovernance)` — Transfer governance control
-
-### Cohort Terms
-
-Cohort terms should be documented off-chain and hashed:
-- Target ROI percentage
-- Expected timeline
-- Risk disclosures
-- Distribution schedule
-- Early termination conditions
-
-The `termsHash` provides an immutable link to these terms.
-
-## 🔄 Investment Flow
+## Investment Flow
 
 ```
-1. Create Cohort
-   └─ InvestmentCohortManager.createCohort()
-      └─ CohortRegistry stores cohort data
-         └─ CohortCreated event
-
-2. Record Investment
-   └─ InvestmentCohortManager.issueInvestment()
-      ├─ ValuableActionRegistry.issueInvestment()
-      │  └─ ValuableActionSBT mints INVESTMENT token
-      └─ CohortRegistry.addInvestment()
-         └─ InvestmentIssued event
-
-3. Revenue Distribution (via RevenueRouter)
-   └─ RevenueRouter.routeRevenue()
-      └─ CohortRegistry.markRecovered()
-         └─ If Target ROI reached: cohort.active = false
-
-4. Query Status
-   └─ InvestmentCohortManager.isCohortActive()
-   └─ InvestmentCohortManager.getInvestmentWeight()
+1. Create cohort            createCohort -> CohortRegistry
+2a. Direct entry            invest -> USDC straight to the Safe -> SBT (weight = amount) -> registry record
+2b. Staged entry            createPlan -> commit (escrow) -> closeCommitments (tranche 0 to the Safe)
+                            -> submitMilestone -> vote/attest -> releaseTranche (next tranche + SBTs)
+3. Revenue                  Marketplace sale -> RevenueRouter.routeRevenue(token, amount, cohortTag)
+                            -> cohort index -> investor calls claimInvestment
+4. Completion               recoveredTotal reaches the target -> cohort deactivates
 ```
-
----
-
-The InvestmentCohortManager provides a clean interface for managing investment participation in Shift communities, coordinating between storage (CohortRegistry), token issuance (ValuableActionRegistry/SBT), and revenue distribution (RevenueRouter) to deliver predictable, Target ROI-based returns to investors.
