@@ -19,9 +19,15 @@ export function accessRoleId(name: string): bigint {
   return BigInt(id);
 }
 
+/**
+ * Targets that exist only when the community runs the Safe treasury flow. The legacy EOA treasury flow
+ * (allowLegacyEoaTreasury, SHI-303 removes it) deploys no TreasuryPolicyGuard, so its rows are skipped there.
+ */
+const SAFE_FLOW_ONLY_TARGETS = new Set(["treasuryGuard"]);
+
 /** Ordered setTargetFunctionRole steps for a community stack; ADMIN entries resolve to the on-chain ADMIN_ROLE. */
 export function roleWiringPlan(addresses: Record<string, string | undefined>, adminRole: bigint): RoleWiringStep[] {
-  return matrix.entries.map((entry) => {
+  return matrix.entries.filter((entry) => addresses[entry.target] || !SAFE_FLOW_ONLY_TARGETS.has(entry.target)).map((entry) => {
     const target = addresses[entry.target];
     if (!target) throw new Error(`Access matrix target ${entry.target} has no deployed address.`);
     return {

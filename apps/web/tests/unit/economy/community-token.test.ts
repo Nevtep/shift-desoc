@@ -23,7 +23,9 @@ describe("community token helpers", () => {
 
   it("ABI has the functions the panels call", () => {
     const names = new Set((token.abi as Array<{ type: string; name?: string }>).filter((i) => i.type === "function").map((i) => i.name));
-    for (const n of ["backingMode", "pause", "unpause", "mintTo", "setTreasury", "setMaxSupply", "withdrawFromTreasury", "mint", "redeem", "calculateRedemption"]) expect(names.has(n)).toBe(true);
+    for (const n of ["pause", "unpause", "mintTo", "setTreasury", "setMaxSupply", "mint", "redeem", "calculateRedemption"]) expect(names.has(n)).toBe(true);
+    // SHI-280: the token is always backed and has no treasury withdrawal; the panels still reading these are a later UI session
+    for (const n of ["backingMode", "withdrawFromTreasury"]) expect(names.has(n)).toBe(false);
   });
 });
 

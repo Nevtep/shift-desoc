@@ -58,7 +58,6 @@ function buildConfig(founder: string): CommunityDeployConfig {
       : base.supportedTokens,
     initialMembershipTokens: parseInitialMembershipTokens(process.env.INITIAL_MEMBERSHIP_TOKENS),
     handoffToGovernance: parseHandoffFlag(process.env.HANDOFF_TO_GOVERNANCE),
-    proposalThreshold: BigInt(process.env.PROPOSAL_THRESHOLD || "0"),
     votingDelay: Number(process.env.VOTING_DELAY || base.votingDelay),
     votingPeriod: Number(process.env.VOTING_PERIOD || base.votingPeriod),
     executionDelay: Number(process.env.EXECUTION_DELAY || base.executionDelay),
@@ -371,8 +370,6 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     config.executionDelay,
     txOverrides,
   )).wait().then((r: any) => addGas(deployGasByContract, "setGovernanceParams", r.gasUsed));
-  await (await paramController.setEligibilityParams(communityId, 0, 0, config.proposalThreshold, txOverrides))
-    .wait().then((r: any) => addGas(deployGasByContract, "setEligibilityParams", r.gasUsed));
   await (await paramController.setRevenuePolicy(
     communityId,
     config.minTreasuryBps,

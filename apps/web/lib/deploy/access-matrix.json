@@ -53,9 +53,10 @@
       "signatures": [
         "issueEngagement(address,uint8,bytes32,bytes)",
         "issuePosition(address,bytes32,uint32,bytes)",
-        "issueInvestment(address,uint256,uint32,bytes)",
+        "issueInvestment(address,uint256,uint128,bytes)",
         "closePositionToken(uint256,uint8)",
-        "issueRoleFromPosition(address,bytes32,uint32,uint64,uint64,uint8,bytes)"
+        "issueRoleFromPosition(address,bytes32,uint32,uint64,uint64,uint8,bytes)",
+        "issueVerifiedEngagement(address,uint8,bytes32,bytes)"
       ]
     },
     {
@@ -64,7 +65,8 @@
       "role": "ADMIN",
       "signatures": [
         "revoke(uint256)",
-        "updateContracts(address,address)"
+        "updateContracts(address,address)",
+        "setVerificationAction(uint256)"
       ]
     },
     {
@@ -76,7 +78,9 @@
         "createElection(uint8,uint64,uint64,uint64,string)",
         "banVerifiers(address[],string)",
         "unbanVerifier(address,string)",
-        "adjustVerifierPower(address,uint256,string)"
+        "adjustVerifierPower(address,uint256,string)",
+        "addVerifier(address,uint256,string)",
+        "removeVerifier(address,string)"
       ]
     },
     {
@@ -118,7 +122,9 @@
         "setCommunityTreasury(address)",
         "setSupportedToken(address,bool)",
         "setParamController(address)",
-        "setCohortRegistry(address)"
+        "setCohortRegistry(address)",
+        "pause()",
+        "unpause()"
       ]
     },
     {
@@ -135,7 +141,8 @@
       "contract": "RevenueRouter",
       "role": "REVENUE_ROUTER_DISTRIBUTOR_ROLE",
       "signatures": [
-        "routeRevenue(address,uint256)"
+        "routeRevenue(address,uint256)",
+        "routeRevenue(address,uint256,uint256)"
       ]
     },
     {
@@ -146,7 +153,8 @@
         "setRevenueRouter(address)",
         "definePositionType(bytes32,uint32,bool)",
         "approveApplication(uint256,bytes)",
-        "closePosition(uint256,uint8,bytes)"
+        "closePosition(uint256,uint8,bytes)",
+        "rejectApplication(uint256,bytes)"
       ]
     },
     {
@@ -155,7 +163,10 @@
       "role": "ADMIN",
       "signatures": [
         "createCohort(uint16,uint32,bytes32,uint64,uint64,bool)",
-        "setCohortActive(uint256,bool)"
+        "setCohortActive(uint256,bool)",
+        "pause()",
+        "unpause()",
+        "setParamController(address)"
       ]
     },
     {
@@ -171,7 +182,8 @@
       "contract": "CohortRegistry",
       "role": "COHORT_INVESTMENT_RECORDER_ROLE",
       "signatures": [
-        "addInvestment(uint256,address,uint256,uint256)"
+        "addInvestment(uint256,address,uint256,uint256)",
+        "activatePlanCohort(uint256)"
       ]
     },
     {
@@ -181,7 +193,12 @@
       "signatures": [
         "createCohort(uint16,uint32,bytes32,uint64,uint64,bool)",
         "setCohortActive(uint256,bool)",
-        "issueInvestment(address,uint256,uint32,bytes)"
+        "pause()",
+        "unpause()",
+        "closeCommitments(uint256)",
+        "createPlan((uint256[],uint16[],bytes32[],uint8,uint16,uint64,uint64,uint32,address,uint128,uint128))",
+        "enableRefund(uint256)",
+        "submitMilestone(uint256,uint256,bytes32)"
       ]
     },
     {
@@ -191,7 +208,8 @@
       "signatures": [
         "defineCourse(bytes32,address,bool)",
         "setCourseActive(bytes32,bool)",
-        "revokeCredential(uint256,bytes32,bytes)"
+        "revokeCredential(uint256,bytes32,bytes)",
+        "setCourseVerifier(bytes32,address)"
       ]
     },
     {
@@ -211,7 +229,11 @@
         "setTokenAllowed(address,bool)",
         "setCapBps(address,uint16)",
         "setDestinationAllowed(address,bool)",
-        "setVaultAdapterAllowed(address,bool)"
+        "setVaultAdapterAllowed(address,bool)",
+        "pause()",
+        "unpause()",
+        "setCallAllowed(address,bytes4,bool)",
+        "setGuard(address)"
       ]
     },
     {
@@ -222,7 +244,12 @@
         "setCommunityActive(bool)",
         "setCommunityToken(address)",
         "setCommerceDisputes(address)",
-        "setRevenueRouter(address)"
+        "setRevenueRouter(address)",
+        "pause()",
+        "unpause()",
+        "createOffer(uint8,address,uint256,uint256,uint256,address,string)",
+        "setRefundPolicy(uint256,uint16,uint8,uint16)",
+        "updateOffer(uint256,bool,uint256)"
       ]
     },
     {
@@ -250,7 +277,7 @@
         "mintEngagement(address,uint8,bytes32,bytes)",
         "mintPosition(address,bytes32,uint32,bytes)",
         "mintRoleFromPosition(address,bytes32,uint32,uint64,uint64,uint8,bytes)",
-        "mintInvestment(address,uint256,uint32,bytes)",
+        "mintInvestment(address,uint256,uint128,bytes)",
         "setEndedAt(uint256,uint64)",
         "closePositionToken(uint256,uint8)",
         "updateTokenURI(uint256,string)"
@@ -263,7 +290,13 @@
       "signatures": [
         "setDisputeReceiver(address)",
         "finalizeDispute(uint256,uint8)",
-        "cancelDispute(uint256)"
+        "cancelDispute(uint256)",
+        "pause()",
+        "unpause()",
+        "setArbitrator(address,bytes)",
+        "setDisputeTemplate(uint256,string)",
+        "submitCommunityEvidence(uint256,string)",
+        "withdrawNative(address,uint256)"
       ]
     },
     {
@@ -279,8 +312,12 @@
       "contract": "HousingManager",
       "role": "ADMIN",
       "signatures": [
-        "createUnit(address,string,uint256,uint256,uint256)",
-        "setParamController(address)"
+        "createUnit(string,uint256,uint256,uint256)",
+        "setParamController(address)",
+        "pause()",
+        "unpause()",
+        "setCommunityTreasury(address)",
+        "updateUnit(uint256,bool,uint256)"
       ]
     },
     {
@@ -288,8 +325,20 @@
       "contract": "HousingManager",
       "role": "HOUSING_MARKETPLACE_CALLER_ROLE",
       "signatures": [
-        "consume(uint256,address,bytes,uint256)",
+        "consume(uint256,address,bytes,uint256,uint256)",
         "onOrderSettled(uint256,uint256,uint8)"
+      ]
+    },
+    {
+      "target": "treasuryGuard",
+      "contract": "TreasuryPolicyGuard",
+      "role": "ADMIN",
+      "signatures": [
+        "announceAdminOp(bytes32)",
+        "cancelAdminOp(bytes32)",
+        "setAllowedModule(address,bool)",
+        "bindTimelock(address)",
+        "unpause()"
       ]
     }
   ],
@@ -311,12 +360,6 @@
       "contract": "CommunityToken",
       "signature": "*",
       "reason": "CommunityToken restricted functions use COMMUNITY_TOKEN_* roles that the deploy flow does not wire. Not wired by the deploy flow: falls back to the AccessManager default (ADMIN_ROLE). Wiring it is a policy decision."
-    },
-    {
-      "target": "treasuryGuard",
-      "contract": "TreasuryPolicyGuard",
-      "signature": "*",
-      "reason": "SHI-244: wired at the freeze gate, once the bundled ABI includes TreasuryPolicyGuard. Admin ops are ADMIN_ROLE; pause is a hasRole check (ADMIN or TREASURY_GUARDIAN_ROLE)."
     },
     {
       "target": "projectFactory",

@@ -34,7 +34,7 @@ async function main() {
     console.log(`✅ Minted ${amount.toString()} founder tokens to ${founder}`);
   }
 
-  await handoffCommunityToGovernance(addresses);
+  await handoffCommunityToGovernance(addresses, deployment.communityId);
   const mode = await verifyCommunityDeployment(deployment.communityId, addresses, deployer.address);
   console.log(`✅ Governance handoff complete (communityId=${deployment.communityId}, authority=${mode})`);
 }

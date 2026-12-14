@@ -9,6 +9,10 @@ import { Roles } from "../../../../../../scripts/roles";
 const ROOT = path.resolve(__dirname, "../../../../../../");
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
 const snapshot = JSON.parse(read("apps/web/tests/unit/fixtures/access-matrix-before.json")) as Record<string, string[]>;
+// Freeze gate (2026-12-14): the exact, reviewed delta between the SHI-233 snapshot and the matrix after the A1/A2/A3 and
+// Safe contracts merged (new restricted selectors, pause/unpause per module, changed signatures). Equality stays exact.
+const freezeDelta = JSON.parse(read("apps/web/tests/unit/fixtures/access-matrix-freeze-delta.json")) as { added: string[]; removed: string[] };
+const FREEZE_REMOVED = new Set(freezeDelta.removed);
 
 type AbiItem = { type: string; name?: string; inputs?: AbiParam[] };
 type AbiParam = { type: string; components?: AbiParam[] };
@@ -28,7 +32,8 @@ const SHI_238_ADDED = [
   `valuableActionRegistry|proposeValuableActionByAuthority(${VA_PARAMS},bytes32)|ADMIN`,
   "valuableActionRegistry|rejectPendingValuableAction(uint256)|ADMIN"
 ];
-const withShi238 = (rows: string[]) => new Set([...rows.filter((r) => r !== SHI_238_REMOVED), ...SHI_238_ADDED]);
+const withShi238 = (rows: string[]) =>
+  new Set([...rows.filter((r) => r !== SHI_238_REMOVED && !FREEZE_REMOVED.has(r)), ...SHI_238_ADDED, ...freezeDelta.added]);
 
 const rowKey = (r: { targetKey: string; signature: string; role: string }) => `${r.targetKey}|${r.signature}|${r.role}`;
 const matrixSet = () => new Set(accessMatrixRows().map(rowKey));
@@ -50,7 +55,7 @@ describe("access matrix registry", () => {
   });
 
   it("is a superset of the verification script and access inspection sets, except their stale signatures", () => {
-    const stale = (r: string) => /^valuableActionRegistry\|(proposeValuableAction|update)\(/.test(r);
+    const stale = (r: string) => /^valuableActionRegistry\|(proposeValuableAction|update)\(/.test(r) || FREEZE_REMOVED.has(r);
     for (const r of [...snapshot.verifyScript, ...snapshot.accessInspection].filter((x) => !stale(x))) {
       expect(matrixSet().has(r)).toBe(true);
     }
@@ -87,10 +92,7 @@ describe("access matrix registry", () => {
   it("every restricted external function of the wired contracts is in the matrix or explicitly unwired", () => {
     const contracts = new Map<string, string>();
     for (const e of ACCESS_MATRIX.entries) contracts.set(e.contract, e.target);
-    // SHI-244 TEMPORARY exemption (approved by the repo owner via the coordinating session, 2026-12-14; owner: SHI-244 implementer): TreasuryPolicyGuard has no bundled ABI until the freeze gate regenerates
-    // them. REMOVE at the freeze gate, when the guard is in the bundle and the matrix (see odd/tasks/shi-244 L15).
-    const PENDING_BUNDLE = new Set(["TreasuryPolicyGuard"]);
-    for (const u of ACCESS_MATRIX.unwired) if (!PENDING_BUNDLE.has(u.contract)) contracts.set(u.contract, u.target);
+    for (const u of ACCESS_MATRIX.unwired) contracts.set(u.contract, u.target);
     const wired = new Set(accessMatrixRows().map((r) => `${r.targetKey}|${r.signature}`));
     const unwired = ACCESS_MATRIX.unwired;
     const missing: string[] = [];
