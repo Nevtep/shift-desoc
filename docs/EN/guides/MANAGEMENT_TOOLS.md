@@ -106,7 +106,7 @@ Operational notes:
 **Use for:**
 - ✅ Creating new communities
 - ✅ Granting moderator/curator roles
-- ✅ Setting governance parameters (timing, eligibility, revenue splits)
+- ✅ Setting governance parameters (timing, revenue policy, verifier parameters)
 - ✅ Configuring verifier system (VPT parameters)
 - ✅ Managing timelock roles (proposer/executor/canceller/admin)
 
@@ -281,39 +281,30 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:set-params governance <communityId> <deb
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params governance 2 86400 259200 86400
 ```
 
-#### 3b. Eligibility Parameters
+#### 3b. Eligibility Parameters (removed)
 
-```bash
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params eligibility <communityId> <minSeniority> <minSBTs> <proposalThresholdWei>
-```
-
-**Arguments:**
-- `minSeniority` - Minimum account age in seconds (0 = no restriction)
-- `minSBTs` - Minimum ValuableActionSBT count (0 = no restriction)
-- `proposalThresholdWei` - Minimum MembershipTokens to propose (in wei)
-
-**Example:**
-```bash
-# No restrictions, 100 tokens to propose
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params eligibility 2 0 0 100000000000000000000
-```
+> **Removed (SHI-283):** `minSeniority` and `minSBTs` no longer exist in `ParamController`: nothing enforced them and submission is open by design, so `setEligibilityParams` was removed. Do not use `pnpm admin:set-params eligibility`. The proposal threshold is a Governor setting changed through a proposal (`setProposalThreshold`), not a ParamController value.
 
 #### 3c. Revenue Policy
 
 ```bash
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue <communityId> <workersBps> <treasuryBps> <investorsBps> <spilloverTarget>
+cast send <paramController> "setRevenuePolicy(uint256,uint16,uint16,uint8,uint16)" <communityId> <minTreasuryBps> <minPositionsBps> <spilloverTarget> <spilloverSplitBpsToTreasury>
 ```
 
-**Arguments (all in basis points, must sum to 10000):**
-- `workersBps` - Workers share (2500 = 25%)
-- `treasuryBps` - Treasury share (2500 = 25%)
-- `investorsBps` - Investors share (5000 = 50%)
-- `spilloverTarget` - Where excess goes: `0` = workers, `1` = treasury
+> **CLI out of date.** The `admin:set-params revenue` subcommand (`scripts/manage-communities.ts:273-289`) still takes `<workersBps> <treasuryBps> <investorsBps> <spilloverTarget>` and passes `investorsBps` into the wrong argument; do not use it. The real function is `ParamController.setRevenuePolicy(communityId, minTreasuryBps, minPositionsBps, spilloverTarget, spilloverSplitBpsToTreasury)` (`contracts/modules/ParamController.sol:369`). It is a restricted write: after the timelock is registered it goes through a governance proposal.
+
+**Arguments:**
+- `minTreasuryBps` - Minimum share of every sale routed to the treasury (2500 = 25%)
+- `minPositionsBps` - Minimum share routed to the workers' position pool (2500 = 25%)
+- `spilloverTarget` - Where the excess goes: `0` = positions (workers), `1` = treasury, `2` = split between them
+- `spilloverSplitBpsToTreasury` - Only used when `spilloverTarget == 2`: share of the spillover sent to the treasury (max 10000)
+
+There is no `investorsBps`: the investor pool receives what remains after the cohort waterfall. **Constraint:** `minTreasuryBps + minPositionsBps <= 10000` (reverts `Guarantees exceed 100%`).
 
 **Example:**
 ```bash
-# 40% workers, 30% treasury, 30% investors, spillover to workers
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 2 4000 3000 3000 0
+# 25% minimum to treasury, 25% minimum to positions, spillover split 50/50
+cast send <paramController> "setRevenuePolicy(uint256,uint16,uint16,uint8,uint16)" 2 2500 2500 2 5000
 ```
 
 #### 3d. Verifier Parameters
@@ -324,15 +315,15 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:set-params verifier <communityId> <panel
 
 **Arguments:**
 - `panelSize` - Verifiers selected per claim (3-9 recommended)
-- `minApprovals` - M-of-N minimum approvals needed
-- `maxPanels` - Maximum concurrent verification panels
+- `minApprovals` - Stored as `VERIFIER_MIN` but **not consumed** (quorum comes from the action's `jurorsMin`)
+- `maxPanels` - `MAX_PANELS_PER_EPOCH`: per-epoch cap on verification credits per juror (read by `Engagements.sol:490`)
 - `useWeighting` - Use VPT amounts as weights: `true` | `false`
 - `maxWeight` - Maximum weight per verifier
-- `cooldown` - Fraud cooldown period in seconds
+- `cooldown` - Stored as `COOLDOWN_AFTER_FRAUD` but **not consumed** by any contract
 
 **Example:**
 ```bash
-# 5 verifiers, need 3 approvals, max 20 panels, weighted, 1 day cooldown
+# panelSize and minApprovals are stored but unused; maxPanels is the per-epoch credit cap
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params verifier 2 5 3 20 true 1000 86400
 ```
 
@@ -680,11 +671,10 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:create \
 # Step 2: Set governance parameters (1d debate, 3d vote, 1d delay)
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params governance 2 86400 259200 86400
 
-# Step 3: Set eligibility rules (no age/SBT restrictions, 100 tokens to propose)
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params eligibility 2 0 0 100000000000000000000
+# Step 3: (eligibility rules were removed; nothing to set)
 
-# Step 4: Set revenue policy (40% workers, 30% treasury, 30% investors)
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 2 4000 3000 3000 0
+# Step 4: Set revenue policy (minimum treasury and positions shares)
+# Revenue policy: call ParamController.setRevenuePolicy (the CLI subcommand is out of date, see 3c)
 
 # Step 5: Set verifier parameters (5 jurors, need 3, max 20 panels, weighted)
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params verifier 2 5 3 20 true 1000 86400
@@ -895,13 +885,12 @@ cast balance <YOUR_ADDRESS> --rpc-url <RPC_URL>
 # Fund from faucet (testnet) or transfer (mainnet)
 ```
 
-### "Revenue split must sum to 10000 bps"
+### "Guarantees exceed 100%"
 
 **Fix:**
 ```bash
-# Ensure workers + treasury + investors = 10000 (100%)
-# Example: 4000 + 3000 + 3000 = 10000 ✓
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 2 4000 3000 3000 0
+# Ensure minTreasuryBps + minPositionsBps <= 10000 (100%)
+# Revenue policy: call ParamController.setRevenuePolicy (the CLI subcommand is out of date, see 3c)
 ```
 
 ---
@@ -920,11 +909,8 @@ pnpm admin:grant-role <communityId> <moderator|curator> <address>
 # Set governance params
 pnpm admin:set-params governance <cid> <debate> <vote> <exec>
 
-# Set eligibility params
-pnpm admin:set-params eligibility <cid> <minAge> <minSBTs> <threshold>
-
 # Set revenue policy
-pnpm admin:set-params revenue <cid> <workers> <treasury> <investors> <spillover>
+# Revenue policy: ParamController.setRevenuePolicy (CLI subcommand out of date, see 3c)
 
 # Set verifier params
 pnpm admin:set-params verifier <cid> <panel> <min> <maxPanels> <weight> <maxW> <cool>
