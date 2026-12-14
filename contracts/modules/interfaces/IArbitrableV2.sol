@@ -5,7 +5,7 @@ import {IArbitratorV2} from "./IArbitratorV2.sol";
 
 /**
  * @title IArbitrableV2
- * @notice Arbitrable side of ERC-792 / Kleros V2 (`IArbitrableV2`)
+ * @notice Arbitrable side of ERC-792 V2 style (`IArbitrableV2`)
  * @dev Ruling 0 means "refuse to arbitrate" and MUST be handled by implementers.
  */
 interface IArbitrableV2 {

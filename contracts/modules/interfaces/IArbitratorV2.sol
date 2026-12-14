@@ -5,8 +5,8 @@ import {IArbitrableV2} from "./IArbitrableV2.sol";
 
 /**
  * @title IArbitratorV2
- * @notice Minimal arbitrator interface compatible with ERC-792 / Kleros V2 `IArbitratorV2`
- * @dev Shape taken from the public Kleros V2 interface (see ODD SHI-295 research). Shift talks to ANY
+ * @notice Minimal arbitrator interface compatible with ERC-792 V2 style `IArbitratorV2`
+ * @dev Shape follows the public ERC-792 V2 interfaces (see ODD SHI-295 research). Shift talks to ANY
  *      contract implementing it; no provider is hardcoded.
  */
 interface IArbitratorV2 {
