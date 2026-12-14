@@ -307,4 +307,65 @@ contract MembershipTokenTest is Test {
         assertEq(token.communityId(), 1);
         assertEq(tokenCommunity2.communityId(), 2);
     }
+
+    /*//////////////////////////////////////////////////////////////
+                  SHI-285 T1: explicit delegation tracking
+    //////////////////////////////////////////////////////////////*/
+
+    function _mintTo(address to, uint256 amount) internal {
+        _grantMinter(claimsContract);
+        vm.prank(claimsContract, claimsContract);
+        token.mint(to, amount, "test");
+    }
+
+    function test_FirstReceiptAutoDelegates() public {
+        _mintTo(worker1, 100 ether);
+        assertEq(token.delegates(worker1), worker1);
+        assertEq(token.getVotes(worker1), 100 ether);
+    }
+
+    function test_ZeroValueTransferDoesNotRedelegateUndelegatedHolder() public {
+        _mintTo(worker1, 100 ether);
+        vm.prank(worker1);
+        token.delegate(address(0));
+        assertEq(token.delegates(worker1), address(0));
+
+        _mintTo(worker2, 10 ether);
+        vm.prank(worker2);
+        token.transfer(worker1, 0);
+        assertEq(token.delegates(worker1), address(0));
+        assertEq(token.getVotes(worker1), 0);
+    }
+
+    function test_ZeroValueTransferFromDoesNotRedelegate() public {
+        _mintTo(worker1, 100 ether);
+        vm.prank(worker1);
+        token.delegate(address(0));
+        _mintTo(worker2, 10 ether);
+        vm.prank(worker2);
+        token.approve(address(this), 10 ether);
+        token.transferFrom(worker2, worker1, 0);
+        assertEq(token.delegates(worker1), address(0));
+    }
+
+    function test_RealReceiptAfterExplicitUndelegateDoesNotRedelegate() public {
+        _mintTo(worker1, 100 ether);
+        vm.prank(worker1);
+        token.delegate(address(0));
+        _mintTo(worker2, 10 ether);
+        vm.prank(worker2);
+        token.transfer(worker1, 5 ether);
+        assertEq(token.delegates(worker1), address(0));
+    }
+
+    function test_ZeroValueTransferToFreshAccountDoesNotDelegate() public {
+        _mintTo(worker1, 10 ether);
+        vm.prank(worker1);
+        token.transfer(worker2, 0);
+        assertEq(token.delegates(worker2), address(0));
+        // genuine first receipt afterwards still auto-delegates
+        vm.prank(worker1);
+        token.transfer(worker2, 1 ether);
+        assertEq(token.delegates(worker2), worker2);
+    }
 }

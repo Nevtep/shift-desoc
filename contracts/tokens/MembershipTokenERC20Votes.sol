@@ -31,6 +31,9 @@ contract MembershipTokenERC20Votes is ERC20, ERC20Permit, ERC20Votes, AccessMana
     
     /// @notice Community ID this token belongs to
     uint256 public immutable communityId;
+
+    /// @dev True once an account has delegated (explicitly or through the first-receipt auto-delegation).
+    mapping(address => bool) private _delegationInitialized;
     
     /*//////////////////////////////////////////////////////////////
                                 EVENTS
@@ -169,9 +172,17 @@ contract MembershipTokenERC20Votes is ERC20, ERC20Permit, ERC20Votes, AccessMana
         super._update(from, to, amount);
         // A holder who never delegated would otherwise carry zero voting power (ERC20Votes semantics).
         // Self-delegate on first receipt so a minted member can vote and propose immediately (SHI-203).
-        if (to != address(0) && delegates(to) == address(0)) {
+        // Only a genuine first receipt (value > 0) of a holder who never chose a delegate qualifies:
+        // zero-value transfers are inert and a deliberate `delegate(address(0))` is respected (SHI-285).
+        if (to != address(0) && amount > 0 && !_delegationInitialized[to]) {
             _delegate(to, to);
         }
+    }
+
+    /// @dev Records that the account made (or was given) a delegation choice, including `address(0)`.
+    function _delegate(address account, address delegatee) internal override {
+        _delegationInitialized[account] = true;
+        super._delegate(account, delegatee);
     }
     
     /// @notice Nonces function override for ERC20Permit and Nonces
