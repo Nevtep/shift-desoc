@@ -54,6 +54,49 @@ contract CommunityRegistryAdminTest is Test {
         ];
     }
 
+    /*---------------------------- module replacement (SHI-284 S8) ----------------------------*/
+
+    function testFundModulesAreReplacedByRepointingTheKey() public {
+        address oldMarketplace = address(0x4301);
+        address newMarketplace = address(0x4302);
+        address oldRouter = address(0x4401);
+        address newRouter = address(0x4402);
+        vm.etch(oldMarketplace, hex"00");
+        vm.etch(newMarketplace, hex"00");
+        vm.etch(oldRouter, hex"00");
+        vm.etch(newRouter, hex"00");
+
+        vm.startPrank(creatorA);
+        registry.setModuleAddress(idA, keccak256("marketplace"), oldMarketplace);
+        registry.setModuleAddress(idA, keccak256("revenueRouter"), oldRouter);
+
+        registry.setModuleAddress(idA, keccak256("marketplace"), newMarketplace);
+        registry.setModuleAddress(idA, keccak256("revenueRouter"), newRouter);
+        vm.stopPrank();
+
+        CommunityRegistry.ModuleAddresses memory m = registry.getCommunityModules(idA);
+        assertEq(m.marketplace, newMarketplace);
+        assertEq(m.revenueRouter, newRouter);
+    }
+
+    function testReplacementAfterHandoffRequiresTheNewAdminOnly() public {
+        address newRouter = address(0x4403);
+        vm.etch(newRouter, hex"00");
+
+        vm.startPrank(creatorA);
+        registry.grantCommunityAdmin(idA, timelock);
+        registry.revokeCommunityAdmin(idA, creatorA);
+        vm.stopPrank();
+
+        vm.prank(creatorA);
+        vm.expectRevert();
+        registry.setModuleAddress(idA, keccak256("revenueRouter"), newRouter);
+
+        vm.prank(timelock);
+        registry.setModuleAddress(idA, keccak256("revenueRouter"), newRouter);
+        assertEq(registry.getCommunityModules(idA).revenueRouter, newRouter);
+    }
+
     /*---------------------------- admin management ----------------------------*/
 
     function testCreatorIsOnlyAdminAtRegistration() public {

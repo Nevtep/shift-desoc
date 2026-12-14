@@ -271,6 +271,12 @@ contract EngagementsTest is Test {
         adminSelectors[1] = engagements.updateContracts.selector;
         accessManager.setTargetFunctionRole(address(engagements), adminSelectors, accessManager.ADMIN_ROLE());
         accessManager.grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, address(engagements), 0);
+        // SHI-284: engagement SBTs are issued through the registry so issuancePaused is honored
+        actionRegistry.setValuableActionSBT(address(valuableActionSBT));
+        bytes4[] memory verifiedIssuer = new bytes4[](1);
+        verifiedIssuer[0] = actionRegistry.issueVerifiedEngagement.selector;
+        accessManager.setTargetFunctionRole(address(actionRegistry), verifiedIssuer, Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE);
+        accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(engagements), 0);
         vm.stopPrank();
 
         communityRegistry.setModuleAddresses(
@@ -1510,6 +1516,38 @@ contract EngagementsTest is Test {
         engagements.verify(id, true);
         vm.prank(jurors[1]);
         engagements.verify(id, true);
+    }
+
+    function testPausedIssuanceBlocksApprovalAndResumesOnce() public {
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        address[] memory jurors = engagements.getEngagementJurors(id);
+        vm.prank(jurors[0]);
+        engagements.verify(id, true);
+
+        vm.prank(governance);
+        actionRegistry.setIssuancePaused(true);
+
+        uint256 balance = membershipToken.balanceOf(worker1);
+        vm.prank(jurors[1]);
+        vm.expectRevert();
+        engagements.verify(id, true);
+        assertEq(engagements.engagementSbtId(id), 0, "nothing minted while paused");
+        assertEq(membershipToken.balanceOf(worker1), balance, "membership mint is atomic with the SBT");
+
+        vm.prank(governance);
+        actionRegistry.setIssuancePaused(false);
+        vm.prank(jurors[1]);
+        engagements.verify(id, true);
+        assertEq(engagements.engagementSbtId(id), 1);
+        assertGt(membershipToken.balanceOf(worker1), balance);
+    }
+
+    function testOnlyIssuerRoleCanCallRegistryVerifiedIssue() public {
+        vm.prank(worker1);
+        vm.expectRevert();
+        actionRegistry.issueVerifiedEngagement(worker1, Types.EngagementSubtype.WORK, bytes32(ACTION_TYPE_1), "");
     }
 
     function testRevokeApprovedEngagementClosesSbtAndReportsEffects() public {

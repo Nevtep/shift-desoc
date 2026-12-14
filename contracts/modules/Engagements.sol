@@ -493,7 +493,7 @@ contract Engagements is AccessManaged {
             bytes memory metadata = abi.encodePacked(
                 "{\"type\":\"verification\",\"engagement\":", _uint2str(engagementId), ",\"valuableAction\":", _uint2str(actionId), "}"
             );
-            sbtTokenId = IValuableActionSBT(valuableActionSBT).mintEngagement(
+            sbtTokenId = actionRegistry.issueVerifiedEngagement(
                 msg.sender, Types.EngagementSubtype.WORK, bytes32(actionId), metadata
             );
         }
@@ -652,7 +652,7 @@ contract Engagements is AccessManaged {
                 "}"
             );
 
-            engagementSbtId[engagementId] = IValuableActionSBT(valuableActionSBT).mintEngagement(
+            engagementSbtId[engagementId] = actionRegistry.issueVerifiedEngagement(
                 engagement.participant,
                 _mapCategoryToSubtype(valuableAction.category),
                 bytes32(engagement.typeId),
