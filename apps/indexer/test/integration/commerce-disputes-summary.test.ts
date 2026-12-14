@@ -15,6 +15,6 @@ describe("commerce disputes helpers", () => {
 
   it("counts disputes by status and resolved outcome", () => {
     const s = summarizeDisputes([row("open"), row("resolved", "refund_buyer"), row("resolved", "pay_seller"), row("resolved", "refund_buyer"), row("cancelled")]);
-    expect(s).toEqual({ open: 1, resolved: 3, cancelled: 1, refunded: 2, paid: 1 });
+    expect(s).toEqual({ open: 1, awaitingRuling: 0, resolved: 3, cancelled: 1, refunded: 2, paid: 1, policy: 0 });
   });
 });

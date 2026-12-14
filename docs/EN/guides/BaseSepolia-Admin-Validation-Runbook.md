@@ -1,10 +1,19 @@
 # Base Sepolia Admin Tool — End-to-End Validation Runbook
 
-Purpose: a repeatable staging scenario that proves the Shift Manager can take a community from deployment to governance-managed operation, and exercise every capability described in `docs/EN`. Each step names the Manager surface, the on-chain evidence to collect, and the pass criterion. A step that has no surface is listed as a gap.
+Purpose: a manual staging procedure that proves a community can go from deployment to governance-managed operation on Base Sepolia and exercises the capabilities described in `docs/EN`. Each step names the surface, the on-chain evidence to collect, and the pass criterion.
 
-Status of this document: written against `ia/develop` after the Manager completion effort (Linear SHI-25, SHI-223). Re-run after every contract redeploy.
+Status of this document: written against the merged `ia/develop` contracts (A1 token and storefront, A2 revenue and investors, A3 authority and governance, Safe treasury, freeze-gate wiring). **This runbook has not been run against the final deployment.** It is run ONCE, after the final redeploy of the contracts, the Manager and indexer updates, the dispute hook and the Safe treasury. Until then every result below is an expectation, not a record.
+
+Step tags used in the tables:
+
+| Tag | Meaning |
+|---|---|
+| `[Gov-only]` | Only possible in Governance-managed mode. On a wizard deploy the Governor cannot queue or execute while the community is Admin-managed (the timelock roles are granted only at the governance finalization); this is by design (staged authority lifecycle). Run these steps after 2.1.6. |
+| `[Planned (SHI-xxx)]` | The contract behavior is merged but the Manager or wizard surface is not (or not yet verified). Exercise the step with `cast` against the deployed contract, or record it as not testable from the Manager. Never mark such a step as passed from the UI. |
 
 ## 0. Preconditions
+
+The redeploy itself (commands, environment names, gas and rollback) is in [Base Sepolia Redeploy Checklist](Base-Sepolia-Redeploy-Checklist.md); run it first.
 
 | Item | How to confirm |
 |---|---|
@@ -13,31 +22,34 @@ Status of this document: written against `ia/develop` after the Manager completi
 | ABIs match | `pnpm forge:build` produced no diff in `apps/web` / `apps/indexer` ABI folders |
 | Indexer running against the new deployment | `GET /health` is ready and `GET /communities` answers; start block is the redeploy block (keep RPC usage low) |
 | Manager points at the indexer | `NEXT_PUBLIC_RPC_BASE_SEPOLIA` and the indexer URL are set in the web environment |
-| Test wallets | A: deployer/admin, B: member/buyer/guest, C: second member, D: seller or host, E-G: verifiers. Funded with Base Sepolia ETH **and USDC** as listed in section 0.1. Keys stay in a local secret store and are never written to the run log |
+| Treasury | The community treasury is a Safe provisioned by the wizard (see [Safe Treasury](Safe-Treasury.md)). A deployer EOA treasury is allowed only as an explicit staging opt-in and the run log must then say "staging only, not launchable" |
+| Test wallets | A: deployer/admin, B: member/buyer/guest/investor, C: second member, D: order operator, E-G: verifiers. Funded with Base Sepolia ETH **and USDC** as listed in section 0.1. Keys stay in a local secret store and are never written to the run log |
 
 ### 0.1 Wallets, tokens and faucets
 
-ETH only pays gas. Every step that moves value also needs a token, and the runbook uses Base Sepolia USDC (6 decimals, `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, the same address as `supportedTokens` in `deployments/base_sepolia.json` and the Manager chain registry) as the payment and backing asset. The community's own token and the membership token are never obtained from a faucet: the community token is minted against USDC (when the token is backed) or by governance, and membership tokens are earned or minted at bootstrap.
+ETH only pays gas. Every step that moves value also needs a token. The runbook uses Base Sepolia USDC (6 decimals, `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, the same address as `supportedTokens` in `deployments/base_sepolia.json` and the Manager chain registry) as the backing and investment asset.
+
+The community token is **always backed 1:1 by USDC** and is reserve-only: the contract holds at least as much USDC as the token's `totalSupply`. It is never obtained from a faucet. Wallets get it by approving USDC and calling `CommunityToken.mint(usdcAmount)`, or atomically while buying an offer with `Marketplace.purchaseWithBacking`. Governance can mint to a wallet with `mintTo`, but the caller funds that mint with the same USDC deposit. There is no unbacked mode and no surplus to deposit or withdraw. The membership token (voting power) is minted at bootstrap or by the minter role.
 
 | Wallet | Role in the run | ETH (gas) | USDC |
 |---|---|---|---|
-| A | Deployer and admin; later proposer and voter; routes revenue | Highest: the whole deploy, the handoff and the admin transactions | Yes: routes revenue (2.4.3) and seeds the reserve if the community token is backed (2.4.1) |
-| B | First member, voter, engagement worker, buyer and housing guest | Yes | Yes: pays marketplace orders (2.5.2, 2.5.3) and housing (2.5.4), and mints the community token (2.4.1) |
+| A | Deployer and admin; proposer and voter; owner of the staging Safe until the handoff | Highest: the whole deploy, the handoff and the admin transactions | Yes: seeds the Safe and funds the offers' test purchases if needed |
+| B | First member, voter, engagement worker, buyer, investor and housing guest | Yes | Yes: mints community tokens, buys offers and housing, invests in a cohort |
 | C | Second member and voter | Yes | No |
-| D | Seller and housing host | Yes | No (receives USDC; needs ETH to create offers, fulfill and settle) |
+| D | Order operator (fulfills orders; never a payee) | Yes | No |
 | E, F, G | Three verifiers (2.3.2); E and F are also the election candidates (2.3.8) | Yes (every juror vote and election vote is a transaction) | No |
 
-Suggested starting balances (estimates, not measured: adjust after the first run and write the real consumption in the run log): A 0.05 ETH and 10 USDC; B 0.02 ETH and 25 USDC; C, D, E, F, G 0.01 ETH each. Offer and housing prices in the scenario should be small (1 to 5 USDC) so one funding round covers repeated runs.
+Suggested starting balances (estimates, not measured: adjust after the first run and write the real consumption in the run log): A 0.05 ETH and 10 USDC; B 0.02 ETH and 25 USDC; C, D, E, F, G 0.01 ETH each. Offer, housing and investment amounts in the scenario should be small (1 to 5 USDC) so one funding round covers repeated runs.
 
 Funds needed per step (everything not listed needs ETH only):
 
 | Step | Who | Token needed |
 |---|---|---|
-| 2.4.1 | B (and A to seed) | USDC, only when the community token is **backed**. In an unbacked token, member `mint` and `redeem` revert (`NotBacked`) and only governance `mintTo` works; in that case the pass criterion is that the Manager shows both actions unavailable with the reason. Check with `cast call <token> "backingMode()(uint8)"` before running |
-| 2.4.2 | A | None: `issueInvestment` records weight and issues the INVESTMENT SBT; it does not move tokens |
-| 2.4.3 | A (or whoever routes) | USDC: `RevenueRouter.routeRevenue` pulls the token from the caller and only accepts supported tokens |
-| 2.5.2, 2.5.3 | B | The offer's payment token: USDC when the offer accepts the stablecoin (use the USDC address above), or the community token when the offer accepts it (B then needs it from 2.4.1). Two transactions: `approve` then purchase. Each order needs its own funds; a refund returns them |
-| 2.5.4 | B | USDC for nights times price: housing reservations are Marketplace orders. Housing investors staking on a unit (`stakeForUnit`) also pay USDC, if you exercise that path |
+| 2.4.1 | B | USDC: `approve` then `CommunityToken.mint`; redeem returns USDC minus the redemption fee |
+| 2.4.2 | B | USDC for the investment (`approve`, then `invest` or `commit`); the Safe receives it |
+| 2.4.3, 2.5.2, 2.5.3 | B | USDC (via `purchaseWithBacking`) or community tokens already held (via `purchase`). Each order needs its own funds; a refund returns community tokens |
+| 2.5.4 | B | USDC or community tokens for nights times the unit price: housing reservations are Marketplace orders |
+| 2.5.3 (with arbitrator) | whoever opens the dispute | Native ETH for the arbitration fee, funded per the offer's fee policy (buyer, community or split) |
 
 How to get the funds:
 
@@ -47,12 +59,14 @@ How to get the funds:
 
 Automating the funding is tracked in SHI-278.
 
-Contract-side wiring that must hold after the redeploy (see the contracts hand-over):
+Contract-side wiring that must hold after the redeploy (confirm with the checks in section 1 and with `cast call`):
 
-1. `VerifierManager.selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` is in the caller-role list; Engagements and CommerceDisputes hold the caller role.
-2. `VerifierElection.createElection` has the same role as `setVerifierSet`.
-3. Optional: `CommerceDisputes.setJuryConfig(verifierManager, 3, 3 days)` called by governance to enable the commerce jury path.
-4. Unbacked community token: the economic layer is deployed with `treasuryStableToken = 0x0`. Note that step 2.4.1 (member mint and redeem) needs a backed token; see section 0.1 for what each mode means for the run.
+1. `Marketplace`: `communityTokens()` is the community token, `communityActive()` is true, `RevenueRouter.supportedTokens(<community token>)` is true (purchases fail closed with `RoutingUnavailable` otherwise), and the Marketplace holds the revenue-distributor role (role 6) that the RevenueRouter requires to route revenue. No wallet holds that role.
+2. `CommerceDisputes`: `disputeReceiver` is the Marketplace, and the Marketplace holds the dispute-caller role (role 13). The arbitrator is **optional**: with no arbitrator (`arbitrator() == address(0)`) only the offer refund policy applies and `openOrderDispute` reverts `NoArbitrator`. There is no commerce jury.
+3. `HousingManager`: `communityTreasury` is set (the community owns every unit) and the Marketplace holds the housing-caller role (role 14).
+4. `VerifierManager.selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` is callable by Engagements (caller role 15), and `VerifierElection.createElection` has the same role as `setVerifierSet`.
+5. Treasury: the guard (`TreasuryPolicyGuard`) is installed on the Safe, `TreasuryAdapter.guard()` is set, the community token and USDC are allowed tokens, `CommunityToken.redeem` is a registered call, and the Safe can call `RevenueRouter.withdrawTreasury`.
+6. Role 16 (`CREDENTIAL_MANAGER_APPROVER_ROLE`) is held by wallet A before step 2.3.9 (see 2.1.5b).
 
 ## 1. Scripted checks (run first, all must pass)
 
@@ -71,7 +85,7 @@ Pass: every command exits 0. Record the exit codes and the commit hash.
 
 ## 2. Scenario
 
-Each row: surface (Manager route) | action | evidence | pass criterion.
+Each row: surface (Manager route) | action | evidence | pass criterion. Routes are under `/communities/[communityId]/...`.
 
 ### 2.0 Deploying with the scripts (Admin-managed vs Governance-managed)
 
@@ -99,7 +113,7 @@ INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat
 npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_sepolia   # reports "governance-managed"
 ```
 
-Hand off an Admin-managed community later (mints founder power first; refuses while `totalSupply` is 0):
+Hand off an Admin-managed community later (mints founder power first; refuses while `totalSupply` is 0). This script is the Admin → Governance transition; a Manager button for it is `[Planned (SHI-304)]`:
 
 ```bash
 INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/handoff-community-governance.ts --network base_sepolia
@@ -107,62 +121,79 @@ INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat
 
 `verify-community-deployment.ts` accepts both phases and rejects ambiguous states (both or neither of deployer and timelock hold admin, or a Governance-managed community with zero supply).
 
+An Admin-managed community with no initial membership tokens has **zero voting power** and can never be handed to governance until a founder receives tokens. The wizard warning for that case is `[Planned (SHI-327)]`; until it lands the operator checks it by hand (2.2.2).
+
 ### 2.1 Deploy and handoff (Admin-managed → Governance-managed)
 
 | Step | Surface | Action | Evidence | Pass |
 |---|---|---|---|---|
-| 2.1.1 | `/` deploy wizard | Create a community with Admin-managed authority; complete every planned transaction | tx hashes, `CommunityRegistered` | wizard reaches ready; `verify-community-deployment` passes |
-| 2.1.2 | `/communities/[id]` overview | Read the authority readiness panel | screenshot | all checks green, none `unknown` |
-| 2.1.3 | `/communities/[id]/settings` | Edit metadata URI | `CommunityMetadataURIUpdated` | overview shows the new name |
-| 2.1.4 | `/communities/[id]/governance/roles` | Grant moderator to wallet B, then revoke | role events | B can moderate, then cannot |
-| 2.1.5 | `/communities/[id]/parameters` | Change one parameter directly (admin mode) | `ParamController` value via `cast call` | Manager value equals chain value; history route lists the change |
-| 2.1.6 | deploy wizard handoff | Switch to Governance-managed (7-transaction finalization) | timelock role grants, deployer `renounceRole` | timelock role checks green; former admin check green |
-| 2.1.7 | parameters | Try a direct write | disabled state | write disabled with "governance-managed" reason |
+| 2.1.1 | `/` deploy wizard | Create a community with Admin-managed authority and a Safe treasury; complete every planned transaction (including `PROVISION_TREASURY_SAFE`) | tx hashes, `CommunityRegistered` | wizard reaches ready; `verify-community-deployment` passes; the treasury address in the registry is the Safe |
+| 2.1.2 | `/communities/[communityId]` overview | Read the authority readiness panel | screenshot | all checks green, none `unknown` |
+| 2.1.3 | `/communities/[communityId]/settings` | Edit the metadata URI | `CommunityMetadataURIUpdated` | On chain `CommunityRegistry.updateCommunityMetadataURI` accepts only the community timelock once a timelock is registered, so an admin wallet write reverts `NotAuthorized`. Pass: the change takes effect only through a proposal (`[Gov-only]` execution, step 2.2.4). The Manager relabeling the action to the proposal path, or disabling it with a reason, is `[Planned (SHI-301)]`: until then record what the screen does and trust the chain |
+| 2.1.4 | `/communities/[communityId]/governance/roles` | Grant moderator to wallet B, then revoke | role events | B can moderate, then cannot |
+| 2.1.5 | `/communities/[communityId]/parameters` | Try to change one parameter directly | revert or disabled state | `ParamController` writes are also timelock-only once a timelock is registered: the direct write reverts and the value is unchanged (`cast call`). The Manager must show the proposal path or a disabled state with a reason `[Planned (SHI-301)]`; the real change is made in 2.2.3-2.2.4 |
+| 2.1.6 | handoff script (section 2.0) | Run the Admin → Governance transition (`handoff-community-governance.ts`) | timelock role grants, deployer `renounceRole`, registry admin handed to the timelock | `verify-community-deployment` reports "governance-managed"; former admin check green. The wizard finalization path for Governance-managed deploys produces the same state |
+| 2.1.7 | `/communities/[communityId]/parameters` | After the handoff, try a direct write | proposal path | The write is no longer available as a direct transaction: the Manager shows the proposal path (or a disabled state with the "governance-managed" reason). It never sends a direct transaction that reverts. Align the observed screen with `[Planned (SHI-301)]` if it still relabels and saves a draft |
+
+#### Admin-managed variant (steps 2.1.5a-2.1.5c)
+
+Run these after 2.1.5 and before 2.1.6, with the community still Admin-managed. They cover what an admin wallet can do directly. Everything that needs the Governor or the timelock is `[Gov-only]` and waits for 2.1.6.
+
+| Step | Surface | Action | Evidence | Pass |
+|---|---|---|---|---|
+| 2.1.5a | script output | Run `verify-community-deployment.ts` | console output | reports "admin-managed"; A holds `ADMIN_ROLE`; A also holds the timelock `DEFAULT_ADMIN_ROLE` |
+| 2.1.5b | `cast` (AccessManager) | A grants itself role 16: `cast send <accessManager> "grantRole(uint64,address,uint32)" 16 <A> 0` | `RoleGranted` | `hasRole(16, A)` returns true. The wizard and script do not leave role 16 on the admin wallet today (the script grants it to the signer only temporarily); keeping it is `[Planned (SHI-327)]`. Position approval needs `ADMIN`, not role 16 |
+| 2.1.5c | admin-only module calls | Confirm that admin-callable functions work directly: for example `Marketplace.createOffer` (2.5.1) and `HousingManager.createUnit` (2.5.4) | tx hashes | the calls succeed from A, which holds `ADMIN` |
 
 ### 2.2 Membership and governance
 
 | Step | Surface | Action | Pass |
 |---|---|---|---|
-| 2.2.1 | `/communities/[id]/members/invitations`, `/join` | Invite wallet B; B accepts | B listed as member, community-member credential held |
-| 2.2.2 | `/communities/[id]/governance/voting-power` | B self-delegates | voting power equals balance |
-| 2.2.3 | `/communities/[id]/governance/proposals/new` | Create a parameter-change proposal from the Parameters surface | calldata decodes in the detail view |
-| 2.2.4 | proposal detail | Vote (A, B), queue, execute | proposal state reaches Executed; parameter value changed on chain |
-| 2.2.5 | proposals/new | Create a multi-choice proposal | `proposeMultiChoice` envelope stored; vote with `castVoteMultiChoice` |
+| 2.2.1 | `/communities/[communityId]/members/invitations`, `/communities/[communityId]/join` | Invite wallet B; B accepts | B listed as member, community-member credential held |
+| 2.2.2 | `/communities/[communityId]/governance/voting-power` | Confirm the founder (A) was minted initial membership tokens, then B self-delegates | `totalSupply` of the membership token is greater than 0 and voting power equals balance. A community deployed Admin-managed with no founders and no amount fails here: the warning is `[Planned (SHI-327)]`, so check by hand and redeploy or mint to a founder before continuing |
+| 2.2.3 | `/communities/[communityId]/governance/proposals/new` | Create a parameter-change proposal from the Parameters surface | calldata decodes in the detail view |
+| 2.2.4 `[Gov-only]` | proposal detail | Vote (A, B), queue, execute | proposal reaches Executed; parameter value changed on chain. Quorum is 51% of total voting supply, counted by participation (For plus Abstain), and For must beat Against |
+| 2.2.5 `[Gov-only]` | proposals/new | Create a multi-choice proposal | `proposeMultiChoice` envelope stored; vote with `castVoteMultiChoice` |
 | 2.2.6 | coordination requests and drafts | Create a request with a comment; create a draft, review, escalate | events visible; escalation produces a proposal draft |
 
 ### 2.3 Verification and reputation
 
 | Step | Surface | Action | Pass |
 |---|---|---|---|
-| 2.3.1 | `/community/[id]/valuable-actions` | Create a valuable action | `ValuableActionRegistry` entry readable |
-| 2.3.2 | `/communities/[id]/verifiers` | Add three verifiers with power 100 (diff shown before signing) | roster equals `balanceOf` on VPT |
-| 2.3.3 | `/engagements` | B submits an engagement; panel selected after the seed block | panel matches `JurorsSelected`; jury panel and fraud sections render |
+| 2.3.1 | `/community/[id]/valuable-actions` | Create a valuable action, then **activate** it: a member-created action stays pending until `activateFromGovernance` (admin or governance with the proposal ref) activates it, and an expired pending action cannot be activated | `ValuableActionRegistry` entry readable; `isActive(id)` is true after activation |
+| 2.3.2 | `/communities/[communityId]/verifiers` | Add three verifiers with power 100 (diff shown before signing) | roster equals `balanceOf` on VPT |
+| 2.3.3 | `/engagements` | B submits an engagement; once the seed block has been mined, anyone draws the jury with `Engagements.selectJurors(engagementId)` (the "Draw jury" button is `[Planned (SHI-299)]`; use `cast send` until then) | panel matches `JurorsSelected`; the draw is permissionless and cannot be steered by the submitter; jury panel and fraud sections render |
 | 2.3.4 | engagement detail | Jurors vote; engagement resolves; B receives membership reward and WORK SBT | `/profile` and member SBT route list the token |
-| 2.3.5 | engagement detail | Reject an engagement, appeal, appeal jurors vote | `AppealResolved` emitted; outcome follows |
+| 2.3.5 | engagement detail | Reject an engagement, appeal with a reason, draw the appeal jury with `Engagements.selectAppealJurors(appealId)`, appeal jurors vote with `voteAppeal` | `AppealResolved` emitted; outcome follows. The appeal panel in the Manager is `[Planned (SHI-309)]`; `submitAppeal` is the only appeal call the Manager sends today, the rest uses `cast` |
 | 2.3.6 | engagement detail | Let a window expire with partial votes | non-voters recorded (`JurorsNonParticipation`) |
 | 2.3.7 | engagement detail | Revoke an approved engagement (direct, then via proposal in governance mode) | `EngagementRevoked` and revocation effects |
-| 2.3.8 | `/communities/[id]/verification/elections` | Open an election, two candidates apply, members vote, finalize | winners become the roster (SHI-225 lifecycle) |
-| 2.3.9 | `/communities/[id]/credentials`, `/positions` | Member applies; approver approves; close a position SUCCESS | CREDENTIAL, POSITION and ROLE SBT records visible |
+| 2.3.8 | `/communities/[communityId]/verification/elections` | Open an election, two candidates apply, members vote, finalize | winners become the roster (SHI-225 lifecycle) |
+| 2.3.9 | `/communities/[communityId]/credentials`, `/communities/[communityId]/positions` | Credentials: define a course whose verifier is wallet E, B applies, E approves its own course (`approveApplication`); a wallet that is neither the course verifier nor a holder of role 16 cannot approve; reject with a reason and re-apply. Positions: B applies, A approves (requires `ADMIN`, not role 16), close the position as SUCCESS | CREDENTIAL, POSITION and ROLE SBT records visible. The general approver (role 16, granted to A in 2.1.5b) is the fallback for any course |
 
 ### 2.4 Economy
 
 | Step | Surface | Action | Pass |
 |---|---|---|---|
-| 2.4.1 | `/communities/[id]/economy/token` | Member mints then redeems; admin views reserve and headroom | balances and reserve equal `cast call`; paused token disables both with reason |
-| 2.4.2 | `/communities/[id]/economy/cohorts`, `/investments` | Create a cohort; issue an investment | `InvestmentIssued`; INVESTMENT SBT |
-| 2.4.3 | `/communities/[id]/economy/revenue` | Route revenue; entitled wallet claims | claimable goes to zero; pull-based, no push distribution |
-| 2.4.4 | `/communities/[id]/economy/treasury` | Preview a Safe-ready payload for an allowed and a disallowed destination | allowed renders payload; disallowed shows the validation error; nothing executes |
-| 2.4.5 | `/communities/[id]/projects` | Create a project shell | `ProjectCreated` listed |
+| 2.4.1 | `/communities/[communityId]/economy/token` | B approves USDC and mints community tokens 1:1, then redeems part of them; the admin views the reserve | balances equal `cast call`; `USDC.balanceOf(token) >= totalSupply` before and after; redeem pays USDC minus the redemption fee (read from ParamController) and sends the fee to the treasury; no surplus exists and there is no `depositToTreasury` or `withdrawFromTreasury`. Pause the token (2.5.6) and confirm both actions are disabled with the reason |
+| 2.4.2 | `/communities/[communityId]/economy/cohorts`, `/communities/[communityId]/economy/investments` | Create a cohort with a terms hash (the plain risk statement); B approves USDC and calls `InvestmentCohortManager.invest(cohortId, amount, termsHash, metadata)` | `InvestorEntered` and `InvestmentIssued`: the USDC goes straight to the community Safe (the registry `treasuryVault`), nothing is minted, the INVESTMENT SBT records a weight equal to the amount, and the investor cannot withdraw. Staged variant: governance creates a plan (`createPlan`), B calls `commit` (USDC held in the plan escrow), `closeCommitments` releases the first tranche to the Safe, then each later tranche needs `submitMilestone`, investor votes and/or the attestor, and `releaseTranche`; after the deadline governance can `enableRefund`. The Manager surface for `invest`, plans and milestones is `[Planned (SHI-319)]`; use `cast` |
+| 2.4.3 | `/communities/[communityId]/commerce/marketplace`, then `/communities/[communityId]/economy/revenue` | Buy an offer (2.5.2) and settle it (2.5.2); then an entitled wallet claims with `claimPosition` or `claimInvestment` | the sale was routed through the RevenueRouter waterfall (workers by position points, treasury, investors by cohort); the claimable amount goes to zero after the claim; pull-based, no push distribution. Revenue is never routed by hand: the router's revenue-routing function is restricted to the Marketplace role and no wallet can call it |
+| 2.4.4 | `/communities/[communityId]/economy/treasury` | Preview a Safe-ready payload for an allowed and a disallowed destination | allowed renders the payload (`buildERC20TransferTx`); disallowed shows the validation error from `validateSpend`; nothing executes |
+| 2.4.5 | `/communities/[communityId]/economy/treasury` and the Safe | The Safe redeems the community tokens it received: `RevenueRouter.withdrawTreasury(token, amount, safe)` then `CommunityToken.redeem(amount)`; then a USDC spend to an allowed destination | In the staging Admin-managed state the single owner (A) signs the Safe transaction (`buildSafeExecTxFor`); in Governance-managed mode it is a governance spend proposal executed through the Timelock and the Safe (`buildSafeExecTx`). The spend UI is `[Planned (SHI-248)]`: use `cast` and the payload builders. Spend limits are optional and **OFF by default**, so no window override is needed; the allow-lists (tokens, destinations, registered calls) always apply. If the treasury is a deployer EOA record "staging only, not launchable" |
+| 2.4.6 | `/communities/[communityId]/projects` | Create a project shell | `ProjectCreated` listed |
 
 ### 2.5 Commerce
 
+The Marketplace is the community's own storefront: offers are created by the admin (Admin-managed) or by a governance proposal, there are no third-party sellers and no seller commission, and every sale goes entirely through the RevenueRouter waterfall. The payment token is always the community token.
+
 | Step | Surface | Action | Pass |
 |---|---|---|---|
-| 2.5.1 | `/communities/[id]/commerce/marketplace/admin` | Configure marketplace (token, router, disputes) | config matches chain |
-| 2.5.2 | `/marketplace/offers` | D creates an offer; B buys (approve + escrow); D fulfills; D settles after the window | settlement routed through RevenueRouter; settle is seller-only |
-| 2.5.3 | offer/order detail | Second order: B opens a dispute; admin finalizes REFUND_BUYER (or the jury path when enabled) | outcome recorded; order state consistent |
-| 2.5.4 | `/housing/reservations`, `/communities/[id]/commerce/housing` | Host creates a unit; guest books; check in/out; settlement | reservation and settlement visible; refund policy preview shown |
-| 2.5.5 | reservation page | Guest cancels before check-in under the policy (SHI-226) | `ReservationCancelled` and refund |
+| 2.5.1 | `/communities/[communityId]/commerce/marketplace/admin` | Configure the marketplace (token, router, disputes); admin creates an offer (`createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)`; the `operator` only fulfills orders and is never a payee) and sets the refund policy (`setRefundPolicy`: refund share in bps, who pays the arbitration fee) | config matches chain; a non-admin `createOffer` reverts. The Manager's offer form predates the storefront model (it still asks for a seller and a payment token): treat it as `[Planned (SHI-319)]` and use `cast` for the refund policy |
+| 2.5.2 | `/communities/[communityId]/commerce/marketplace` | B buys in community tokens: `purchase` (approve the community token first) or, atomically from USDC, `purchaseWithBacking(offerId, params, maxBackingAmount)` (approve USDC to the Marketplace once; it mints community tokens 1:1 into escrow). D (the operator) calls `markOrderFulfilled`; after the 3-day dispute window **anyone** calls `settleOrder` | `OrderCreated`, `OrderFulfilled`, `OrderSettled`; the whole amount is routed through the RevenueRouter. `purchaseWithBacking` and the permissionless settle are `[Planned (SHI-319)]` in the Manager: use `cast`. Re-check the reserve invariant after the purchase |
+| 2.5.3 | offer/order detail | Second order. Without an arbitrator: B calls `claimPolicyRefund(orderId)` inside the dispute window; the order refunds `refundBps` of the amount to B and routes the rest. With a test arbitrator plugged in: governance or admin calls `CommerceDisputes.setArbitrator(arbitrator, extraData)` (deploy `test/mocks/MockArbitrator.sol` for staging; the wizard does not deploy or set one, so setting it from the wizard is `[Planned (SHI-327)]`), funds `fundArbitration` if needed, B calls `openOrderDispute(orderId, evidenceURI)` with the fee per the offer policy, then the arbitrator gives a ruling | Ruling 1 refunds the buyer in community tokens, ruling 2 pays the community (settles through the router), any other ruling applies the offer refund policy. `Dispute`, `DisputeRequest`, `Ruling` and `OrderDisputeResolved` are emitted. Without an arbitrator `openOrderDispute` reverts `NoArbitrator`. Governance can `finalizeDispute` only after the 30-day arbitration timeout. No community jurors ever judge a commerce dispute |
+| 2.5.4 | `/communities/[communityId]/commerce/housing/admin`, `/housing/reservations` | Governance or admin creates a unit with `createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)` (owner = the community; hosts cannot create units), then a HOUSING offer (`kind` HOUSING, `productContract` = HousingManager, `productId` = unit id). B reserves through the Marketplace with params `abi.encode(checkInTime, checkOutTime)`; check in and out; settle after the window | `UnitCreated`, `OrderCreated`, `ReservationCreated`, `CheckedIn`, `CheckedOut`, settlement through the router; the refund policy preview is shown. Housing moves no stablecoin directly and there is no stake for a unit. The Manager's housing forms still use the pre-storefront calls: `[Planned (SHI-319)]` |
+| 2.5.5 | reservation page | Guest cancels before check-in under the unit policy (`HousingManager.cancelReservation`) | `ReservationCancelled` and the refund in community tokens. The on-chain cancellation is SHI-226; the Manager cancel button is `[Planned (SHI-296)]`: call the contract directly until it lands |
+| 2.5.6 | `cast` or Manager | Pause and unpause a fund-handling module (Marketplace, CommerceDisputes, HousingManager, CommunityToken, RevenueRouter, InvestmentCohortManager, CohortRegistry or TreasuryAdapter) with `pause()` / `unpause()` from the admin (a proposal in Governance-managed mode) | While paused, purchases, settlement, mint and redeem revert; unpausing restores them. The contract switch is SHI-284; the Manager pause control is `[Planned (SHI-319)]`. The treasury Safe is paused through its guard, not through this switch ([Treasury Emergency Runbook](Treasury-Emergency-Runbook.md)) |
+| 2.5.7 | membership token | Voting cap: with at least 4 holders (the bootstrap threshold, default) try to mint or transfer so that one holder exceeds 33.33% of the supply | the mint or transfer reverts `HoldingCapExceeded`; delegated voting power is not capped. Below the member threshold the cap does not apply. Mint with `MembershipTokenERC20Votes.mint` (minter role) and transfer with a normal ERC-20 transfer |
 
 ## 3. Cross-cutting checks
 
@@ -179,15 +210,18 @@ INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat
 * Commit hash of `ia/develop`, deployment block, factory addresses (from `deployments/base_sepolia.json`).
 * Exit codes of every command in section 1.
 * Transaction hash per scenario step and the matching event.
+* Balances (ETH and USDC) of each wallet and of the Safe before and after the run; the reserve check `USDC.balanceOf(token) >= totalSupply`.
 * One screenshot per surface in sections 2.1–2.5 (before and after).
-* The list of steps that failed, each with a Linear issue.
+* The list of steps that failed, each with a Linear issue, and the list of `[Planned]` steps exercised by `cast` instead of the Manager.
 
 ## 5. Known gaps (tracked)
 
-* WORK points are not shown: `ValuableActionSBT.mintEngagement` mints with zero points and the registry has no WORK points field.
-* Housing guest cancellation is implemented on-chain (SHI-226: `HousingManager.cancelReservation` emits `ReservationCancelled`) and the indexer handles the event, but the Manager has no cancel button on the reservation page yet. Step 2.5.5 can only be exercised by calling the contract directly until the UI lands.
+* WORK points are not shown: `ValuableActionSBT.mintEngagement` mints with zero points and the registry has no WORK points field (SHI-279).
+* The Manager still reflects the pre-storefront commerce and token model in places (offer form with seller and payment token, housing stake calls, no `purchaseWithBacking`, no `claimPolicyRefund`, no `invest` or plan screens): SHI-319. Indexer fixes for the new events: SHI-320.
+* No Manager surface yet for: Draw jury (SHI-299), the appeal panel (SHI-309), module pause (SHI-319), the Safe spend proposal flow (SHI-248), the housing cancel button (SHI-296), the Admin → Governance handoff button (SHI-304), the proposal path for metadata and parameter writes (SHI-301).
+* The wizard does not set a commerce arbitrator and does not warn about zero voting power in Admin-managed mode; role 16 is not kept by the admin wallet (SHI-327).
 * Live Base Sepolia execution of this runbook is operator-run: it needs funded test wallets and spends gas, so it is not part of CI.
 
 ## 6. Verdict
 
-The Admin Tool delivery target passes when sections 1 to 3 pass with evidence attached and section 5 contains no new gaps.
+The Admin Tool delivery target passes when sections 1 to 3 pass with evidence attached, every `[Planned]` step is either exercised by `cast` or recorded as not testable, and section 5 contains no new gaps.

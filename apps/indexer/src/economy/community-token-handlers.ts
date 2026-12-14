@@ -40,18 +40,6 @@ ponder.on("CommunityToken:TokensMinted", ({ event, context }) =>
 ponder.on("CommunityToken:TokensRedeemed", ({ event, context }) =>
   record(context, event, "redeemed", { account: event.args.from, a: event.args.tokensAmount, b: event.args.usdcAmount, c: event.args.fee })
 );
-ponder.on("CommunityToken:TreasuryDeposit", ({ event, context }) =>
-  record(context, event, "treasuryDeposit", { account: event.args.depositor, a: event.args.amount })
-);
-ponder.on("CommunityToken:TreasuryWithdrawal", ({ event, context }) =>
-  record(context, event, "treasuryWithdrawal", { account: event.args.recipient, a: event.args.amount, note: String(event.args.reason) })
-);
-ponder.on("CommunityToken:EmergencyWithdrawalRequested", ({ event, context }) =>
-  record(context, event, "emergencyRequested", { account: event.args.requester, a: event.args.requestId, b: event.args.amount })
-);
-ponder.on("CommunityToken:EmergencyWithdrawalExecuted", ({ event, context }) =>
-  record(context, event, "emergencyExecuted", { account: event.args.recipient, a: event.args.requestId, b: event.args.amount })
-);
 ponder.on("CommunityToken:RedemptionFeeUpdated", ({ event, context }) =>
   record(context, event, "redemptionFeeUpdated", { a: event.args.oldFee, b: event.args.newFee })
 );

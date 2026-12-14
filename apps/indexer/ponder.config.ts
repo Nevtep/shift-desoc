@@ -106,6 +106,16 @@ export default createConfig({
     ValuableActionSBT: makeFactoryContract("ValuableActionSBT.json"),
     RevenueRouter: makeFactoryContract("RevenueRouter.json"),
     TreasuryAdapter: makeFactoryContract("TreasuryAdapter.json"),
+    // The Safe is registered as `treasuryVault`, so the registry factory discovers it like any module (SHI-247 S2).
+    Safe: makeFactoryContract("Safe.json"),
+    // The guard is per community and announced by the adapter's GuardSet, which Ponder cannot chain as a factory:
+    // index its events on any address and let the handlers accept only the guard recorded for the community.
+    // AuthorityUpdated is dropped: it is emitted by every module and would pull in unrelated logs.
+    TreasuryPolicyGuard: {
+      network,
+      abi: loadAbi("TreasuryPolicyGuard.json").filter((item: any) => !(item?.type === "event" && item?.name === "AuthorityUpdated")),
+      startBlock,
+    },
     CohortRegistry: makeFactoryContract("CohortRegistry.json"),
     InvestmentCohortManager: makeFactoryContract("InvestmentCohortManager.json"),
     PositionManager: makeFactoryContract("PositionManager.json"),

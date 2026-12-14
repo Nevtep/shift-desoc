@@ -1,0 +1,217 @@
+# Base Sepolia Redeploy Checklist
+
+Copy-paste runbook for the full redeploy on Base Sepolia from the merged `ia/develop` (A1-A3 contracts, Safe treasury, freeze-gate wiring). It lists the real commands in order, the environment variable **names** each step reads (never values), what each script writes, how to verify the result and what to do if a step fails.
+
+Every number below comes from a local rehearsal of the same library functions, in the same order, on the in-process Hardhat network (`pnpm deploy:rehearse`, 2026-12-14): all 31 invariant checks passed. Base Sepolia itself has **not** been run with this checklist yet; the first run is the proof, and any difference from the expected results below is a finding to record.
+
+## 0. What the redeploy replaces
+
+| Layer | Before | After |
+| --- | --- | --- |
+| Shared infra (ParamController, CommunityRegistry, BootstrapCoordinator, five layer factories) | Previous deployment in `deployments/base_sepolia.json` | New addresses; the old ones are abandoned, not upgraded |
+| Community stack (25 contracts) | Previous community | New community with `communityId` read from the new registry |
+| Treasury | Deployer EOA or older Safe | Safe v1.5.0 (SafeL2) provisioned by the script, guarded by `TreasuryPolicyGuard`, owned by the community Timelock after the handoff |
+| Indexer | Indexes the old registry | Must point at the new `CommunityRegistry` and replay from the new start block |
+| Manager | Reads the old shared addresses | Must be configured with the new shared addresses |
+
+Prerequisites on your machine: a funded deployer key available to Hardhat as `PRIVATE_KEY`, `jq`, Foundry (`cast`), `pnpm`, and a Base Sepolia RPC that serves `eth_getLogs` for the indexer. The canonical Safe v1.5.0 contracts already exist on Base Sepolia (`config/safe-deployments.json`, chain `84532`); the script verifies their code hashes before using them and never deploys them.
+
+## 1. Pre-flight (no transactions)
+
+```bash
+git status --short                                  # must print nothing: commit or stash local changes first
+git checkout ia/develop && git pull
+pnpm install
+pnpm hh:compile
+node scripts/copy-web-deploy-artifacts.js --check   # bundled wizard artifacts must not drift
+pnpm forge:build                                     # regenerates ABIs; expect no diff
+git status --short apps/web apps/indexer             # must print nothing
+pnpm deploy:rehearse                                 # local end-to-end rehearsal, ends with "Rehearsal OK"
+```
+
+`pnpm deploy:rehearse` (`scripts/hardhat/rehearse-redeploy.ts`) deploys Safe v1.5.0 from the `@safe-global/safe-smart-account` artifacts on the in-process network (no fork), runs shared infra, community stack with Safe and guard, role wiring with the governance handoff and VERIFY, then asserts the invariants of section 6 and prints gas per phase. It modifies `deployments/hardhat.json` and `deployments/latest.json`; discard that with `git checkout deployments`.
+
+If `git status --short` prints anything, stop and commit or stash it first: the bundles and ABIs in the repo must be the ones you deploy.
+
+## 2. Environment (names only)
+
+Set these in your shell or in the untracked `.env` the deploy scripts load. Do not paste values into the repo, a ticket or a chat.
+
+| Name | Used by | Notes |
+| --- | --- | --- |
+| `PRIVATE_KEY` | all Hardhat scripts | Deployer. Becomes the temporary admin and the Safe's temporary owner. |
+| `RPC_BASE_SEPOLIA` | all Hardhat scripts, indexer | Falls back to the public endpoint if unset. The indexer needs a provider that serves `eth_getLogs`. |
+| `MAX_FEE_PER_GAS_GWEI`, `MAX_PRIORITY_FEE_PER_GAS_GWEI` | all Hardhat scripts | Optional. On `base_sepolia` the script refuses values above 0.1 and 0.02 gwei. |
+| `RPC_OPERATION_DELAY_MS` | all Hardhat scripts | Optional pause between operations if the RPC rate-limits. |
+| `FOUNDER_ADDRESS` | stack, wiring, verify | Founder; default guardian. Defaults to the deployer. |
+| `TREASURY_VAULT` | stack, wiring | Ignored by the Safe flow: the provisioned Safe overrides it. Leave it unset. |
+| `TREASURY_GUARDIANS` | stack, wiring, verify | Optional comma list. Defaults to the founder. Do not list the deployer in a governance-managed community: it would keep the guardian role after the handoff and VERIFY would not catch it. |
+| `INITIAL_MEMBERSHIP_TOKENS` | stack, wiring | Wei amount minted to the founder. `> 0` selects **governance-managed** (handoff to the Timelock); `0` leaves the community admin-managed. |
+| `HANDOFF_TO_GOVERNANCE` | stack, wiring | Optional `true`/`false`. `true` requires `INITIAL_MEMBERSHIP_TOKENS > 0`. |
+| `COMMUNITY_NAME`, `COMMUNITY_DESCRIPTION`, `COMMUNITY_METADATA_URI` | stack, wiring | Community identity. |
+| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, wiring | Backing and accepted tokens (Base Sepolia USDC; see the runbook). |
+| `VOTING_DELAY`, `VOTING_PERIOD`, `EXECUTION_DELAY`, `PROPOSAL_THRESHOLD` | stack, wiring | Governance timing and threshold. |
+| `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN`, `MAX_PANELS_PER_EPOCH`, `USE_VPT_WEIGHTING`, `MAX_WEIGHT_PER_VERIFIER`, `COOLDOWN_AFTER_FRAUD`, `VPT_METADATA_URI` | stack, wiring | Verification parameters. |
+| `MIN_TREASURY_BPS`, `MIN_POSITIONS_BPS`, `SPILLOVER_TARGET`, `SPILLOVER_SPLIT_BPS_TREASURY` | stack, wiring | Revenue policy. |
+| `SHIFT_FORCE_REDEPLOY_SHARED_INFRA` | shared infra | `1` forces a new shared infra even if the record points at live code. See step 3. |
+
+Export the community configuration once, in the same shell, before steps 3.2 to 3.4. Replace every `<...>` placeholder; none of these is a secret, and `PRIVATE_KEY` and `RPC_BASE_SEPOLIA` stay in your untracked environment.
+
+```bash
+export COMMUNITY_NAME="<community name>"
+export FOUNDER_ADDRESS=<founder wallet address>
+export TREASURY_GUARDIANS=<founder wallet address>[,<second guardian address>]   # never the deployer
+export INITIAL_MEMBERSHIP_TOKENS=<founder token amount in wei>                   # > 0 => governance-managed; unset or 0 ends admin-managed
+export TREASURY_STABLE_TOKEN=<Base Sepolia USDC address>
+export SUPPORTED_TOKENS=<Base Sepolia USDC address>
+unset SHIFT_ENABLE_LEGACY_DEPLOY SHIFT_ENABLE_BACKFILL SHIFT_ENABLE_MIXED_MODE    # any of these makes every deploy step throw
+```
+
+The post-deploy wiring and VERIFY scripts rebuild the config from the same variables, so **export the same values for steps 3.3 and 3.4** that you used for the deploy in step 3.2. A different `FOUNDER_ADDRESS` or `TREASURY_GUARDIANS` makes VERIFY fail on the guardian check.
+
+Strict staging mode refuses any network other than `base_sepolia` and `hardhat`. The Safe flow refuses production chains (8453) by design.
+
+## 3. Deploy, in order
+
+The one-liner `pnpm deploy:base-sepolia` runs the four scripts back to back. Run them one at a time the first time, so you can capture the start block (the indexer needs it) and stop on a failure.
+
+**3.0 Reset the deployment record.** The previous record points at live (old) shared infra, which the library would reuse. The old record stays in git history.
+
+```bash
+rm deployments/base_sepolia.json deployments/latest.json
+```
+
+(Alternative: keep the files and export `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` for step 3.1. Then `startBlock` keeps the old, lower value, so the indexer replays more blocks than needed.)
+
+**3.1 Shared infra** (9 transactions, about 13.5M gas)
+
+```bash
+npx hardhat run scripts/hardhat/deploy-shared-infra.ts --network base_sepolia
+START_BLOCK=$(jq -r .startBlock deployments/base_sepolia.json); echo "$START_BLOCK"
+```
+
+Writes `deployments/base_sepolia.json` and `deployments/latest.json` (`addresses`: `paramController`, `communityRegistry`, `bootstrapCoordinator` and the five `*LayerFactory`; `startBlock`). Prints the `NEXT_PUBLIC_*` lines for the Manager (section 5).
+
+Write the value of `START_BLOCK` down now. Step 3.2 overwrites `startBlock` in the record with the block at the **end** of the community deploy, which is later than the registry events the indexer must see.
+
+**3.2 Community stack with Safe, guard and helper** (58 transactions, about 67.6M gas)
+
+```bash
+npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
+```
+
+In order: `AccessManager`, the Safe (`SafeProxyFactory.createProxyWithNonce`, deterministic per community id, owner = deployer, threshold 1, canonical singleton and fallback handler), the community contracts, `SafeHandoffHelper`, `TreasuryPolicyGuard` (pins the helper code hash), the guard installed on the Safe (module guard first, then transaction guard, through `execTransaction`), `TreasuryAdapter.setGuard`, then the remaining modules, `registerCommunity` and the 25 `setModuleAddress` calls. Prints `✅ Community stack deployed (communityId=N)` and the authority mode it will reach.
+
+Writes the full record (`communityId`, every module address, plus `treasurySafe`, `treasuryGuard`, `safeHandoffHelper`, `safeSingleton`, `safeFallbackHandler`, `safeProxyFactory`, `safeCodeHashes`, `configuration`).
+
+**3.3 Role wiring and governance handoff** (89 transactions, about 7.1M gas)
+
+```bash
+npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
+```
+
+Applies every row of the access matrix (`apps/web/lib/deploy/access-matrix.json`, 125 selector rows), grants the guardian role, mints the founder tokens, binds the guard to the Timelock, then, in governance-managed mode, hands the Safe to the Timelock (`SafeHandoffHelper.completeHandoff`), transfers the registry admin, rotates the community-member course verifier and revokes the deployer's ADMIN. Prints `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
+
+**3.4 VERIFY** (read-only)
+
+```bash
+npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_sepolia
+```
+
+Prints `✅ Verification checks passed for communityId=N (governance-managed)`. Any thrown error names the failed invariant; do not continue to the indexer until this passes.
+
+**3.5 Record the handoff helper (optional, saves gas for the next community).** Step 3.2 deployed a `SafeHandoffHelper` because `config/safe-deployments.json` has `"safeHandoffHelper": null` for chain `84532`. To reuse it for later communities (scripts and wizard), set that field to the deployed address (`jq -r .addresses.safeHandoffHelper deployments/base_sepolia.json`) and commit. The deploy checks its code hash against the compiled artifact before it installs a guard that pins it.
+
+## 4. Commit the deployment record
+
+```bash
+git add deployments/base_sepolia.json deployments/latest.json config/safe-deployments.json
+git commit -m "chore(deployments): record the Base Sepolia redeploy"
+```
+
+Addresses are public chain data; no key or RPC URL is in these files. `deployments/latest.json` is overwritten by every network's run, so only commit it if its `network` is `base_sepolia`.
+
+## 5. Indexer and Manager
+
+**Indexer (Railway service variables, names only):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (new `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (the `START_BLOCK` from step 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, and the optional tuning variables `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`.
+
+1. Set the three registry variables, then redeploy the service.
+2. On start, `apps/indexer/scripts/prepare-start.js` compares `COMMUNITY_REGISTRY_START_BLOCK` with the value stored in the database. If it changed it clears the Ponder app metadata so indexing restarts from the new block; the old community's rows are not deleted, but they belong to an unreachable registry. For a clean read model, point `DATABASE_URL` at an empty database instead.
+3. Wait for catchup, then check `GET /health` and `GET /communities`. The new community must list the new modules, the treasury Safe and the guard.
+
+Use the block at the end of shared infra (step 3.1) as the start block, not the later block saved at the end of step 3.2: the registry emits `ModuleAddressUpdated` during the community deploy, and the indexer discovers every module from those events.
+
+**Manager (Vercel/host environment, names only):** `NEXT_PUBLIC_COMMUNITY_REGISTRY`, `NEXT_PUBLIC_PARAM_CONTROLLER`, `NEXT_PUBLIC_BOOTSTRAP_COORDINATOR`, `NEXT_PUBLIC_GOVERNANCE_LAYER_FACTORY`, `NEXT_PUBLIC_VERIFICATION_LAYER_FACTORY`, `NEXT_PUBLIC_ECONOMIC_LAYER_FACTORY`, `NEXT_PUBLIC_COMMERCE_LAYER_FACTORY`, `NEXT_PUBLIC_COORDINATION_LAYER_FACTORY` (the lines printed by step 3.1), plus `NEXT_PUBLIC_CHAIN_IDS` (`84532`), `NEXT_PUBLIC_RPC_BASE_SEPOLIA` (browser RPC read by `createShiftConfig` in `packages/shared/src/wagmi.ts`; falls back to `RPC_BASE_SEPOLIA`, then to the public endpoint), `NEXT_PUBLIC_INDEXER_API_URL`, `NEXT_PUBLIC_GRAPHQL_URL`. Redeploy the Manager after changing them.
+
+## 6. Post-deploy verification
+
+```bash
+D=deployments/base_sepolia.json
+RPC=$RPC_BASE_SEPOLIA
+SAFE=$(jq -r .addresses.treasurySafe $D);  GUARD=$(jq -r .addresses.treasuryGuard $D)
+TL=$(jq -r .addresses.timelock $D);        AM=$(jq -r .addresses.accessManager $D)
+REG=$(jq -r .addresses.communityRegistry $D); CID=$(jq -r .communityId $D)
+DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=$FOUNDER_ADDRESS
+```
+
+| Check | Command | Expected |
+| --- | --- | --- |
+| Safe owners | `cast call $SAFE "getOwners()(address[])" --rpc-url $RPC` | `[<Timelock>]` |
+| Safe threshold | `cast call $SAFE "getThreshold()(uint256)" --rpc-url $RPC` | `1` |
+| Transaction guard | `cast storage $SAFE 0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8 --rpc-url $RPC` | the guard address, left-padded |
+| Module guard | `cast storage $SAFE 0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947 --rpc-url $RPC` | the guard address, left-padded |
+| No Safe modules | `cast call $SAFE "getModulesPaginated(address,uint256)(address[],address)" 0x0000000000000000000000000000000000000001 10 --rpc-url $RPC` | `[]` |
+| Guard bound to Timelock | `cast call $GUARD "timelock()(address)" --rpc-url $RPC` | `<Timelock>` |
+| Guard pins the helper | `cast call $GUARD "handoffHelper()(address)" --rpc-url $RPC` | the recorded `safeHandoffHelper` |
+| Timelock is ADMIN | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 0 $TL --rpc-url $RPC` | `true, 0` |
+| Deployer lost ADMIN | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 0 $DEPLOYER --rpc-url $RPC` | `false, 0` |
+| Guardian granted | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $GUARDIAN --rpc-url $RPC` | `true, 0` |
+| Deployer is not a guardian | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $DEPLOYER --rpc-url $RPC` | `false, 0` |
+| Registry admin = Timelock only | `cast call $REG "communityAdmins(uint256,address)(bool)" $CID $DEPLOYER --rpc-url $RPC` (and `$TL`); `communityAdminCount(uint256)(uint256)` | `false`; `true`; `1` |
+| Treasury consumers | `CommunityToken.treasury()`, `RevenueRouter.communityTreasuries()`, `HousingManager.communityTreasury()`, `getCommunityModules(cid).treasuryVault` | all `<Safe>` |
+| Pause switches | `paused()(bool)` on each of cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, revenueRouter, treasuryAdapter, communityToken; `pausedUntil()(uint256)` on the guard | `false`; `0` |
+
+`verify-community-deployment.ts` already enforces all of these plus the access-matrix rows, the guard and helper code hashes and the member-course verifier rotation. The `cast` commands are an independent read of the chain for the run log.
+
+Then run the Base Sepolia admin validation in [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md).
+
+## 7. Expected gas and cost
+
+Gas units from the local rehearsal (execution gas; the Safe contracts are canonical and not redeployed):
+
+| Phase | Script | Transactions | Gas |
+| --- | --- | ---: | ---: |
+| Shared infra | `deploy-shared-infra.ts` | 9 | 13,467,798 |
+| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 58 | 67,600,285 |
+| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 89 | 7,100,158 |
+| VERIFY | `verify-community-deployment.ts` | 0 | 0 |
+| **Total** | | **156** | **88,168,241** |
+
+A second community on the same shared infra costs steps 3.2 and 3.3 only: about 74.7M gas (about 74.3M if the helper is reused).
+
+Largest deployments: CommunityRegistry 5.57M, Engagements 4.98M, ShiftGovernor 4.82M, InvestmentCohortManager 4.13M, ValuableActionRegistry 4.11M, DraftsManager 3.55M, VerifierElection 3.48M, TreasuryPolicyGuard 3.30M, HousingManager 3.18M, Marketplace 3.17M. Safe provisioning is cheap: proxy creation 0.25M, guard installation 0.18M, handoff 0.27M.
+
+Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 88.2M gas is about 0.0088 ETH; at 0.01 gwei about 0.0009 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
+
+## 8. If a step fails
+
+All four scripts are safe to stop after any transaction; none of them rolls back. Decide by where it stopped:
+
+| Stopped at | State | What to do |
+| --- | --- | --- |
+| 3.1 shared infra | Some shared contracts deployed, record incomplete | Re-run 3.1 with `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1`. Orphaned contracts are harmless. |
+| 3.2 before the guard is installed | New contracts without a registered community | Re-run 3.2. It creates a new `AccessManager` and community; the deterministic Safe for that community id is reused only if it has no guard. |
+| 3.2 after the guard is installed on the Safe | The next run refuses: `Treasury Safe ... already has guard ... installed by an interrupted earlier run` | The guard belongs to the unfinished stack. Resume that stack from its record instead of redeploying, or announce and execute `setGuard`/`setModuleGuard` on the Safe through that guard before retrying. Do not try to bypass the check: the Safe is bound to that guard. This path is not rehearsed. |
+| 3.3 before the deployer's ADMIN is revoked | Community registered, some roles or handoff steps missing | Re-run 3.3 with the same environment. Role grants skip roles already held, and each handoff step (Safe, member-course verifier, registry admin, ADMIN grant) checks its own state first. |
+| 3.3 after the deployer's ADMIN was revoked | `Role wiring requires the signer to hold AccessManager ADMIN_ROLE` | Run section 6. The only step that can remain is the deployer's Timelock `DEFAULT_ADMIN_ROLE`: renounce it with `cast send $TL "renounceRole(bytes32,address)" 0x0000000000000000000000000000000000000000000000000000000000000000 $DEPLOYER --private-key ...` (use your wallet tooling; never paste the key into a shared place), then re-run VERIFY. |
+| 3.4 VERIFY fails | The message names the invariant | Fix the named gap, then re-run VERIFY. `handoff-community-governance.ts` finishes an admin-managed community that must be handed off; `fix-admin-handoff.ts` only moves AccessManager ADMIN (it does not move the Safe or the registry admin), so prefer re-running 3.3. Never edit the deployment record by hand to make VERIFY pass. |
+| Nonce or stuck transaction | Later transactions queue behind it | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` replaces the pending nonce with a zero-value self-transfer. On `base_sepolia` it defaults to 0.05 / 0.01 gwei and refuses values above 0.1 / 0.02; on other networks the defaults are 20 / 5 gwei. |
+
+To abandon the whole attempt: leave the new contracts unused, restore the previous record with `git checkout deployments`, and point the indexer and Manager back at the old registry. Deployed contracts cannot be deleted and the Safe cannot be moved to another guard without the guard's own announced admin flow, so a failed attempt costs gas, not funds: the treasury Safe holds nothing until a community uses it.
+
+## 9. Known limits of this checklist
+
+- The rehearsal runs on an in-process network with Safe v1.5.0 deployed from artifacts. It does not exercise Base Sepolia RPC behavior (rate limits, nonce gaps, `eth_getLogs` range limits) or the canonical Safe code-hash check; the real run does.
+- `deploy-hardhat-staged.ts` (`pnpm deploy:hardhat`) still uses the EOA treasury flag and does not test the Safe flow. Use `pnpm deploy:rehearse` for the Safe flow.
+- `factory-deploy.ts` (`deploy:community-stack:factory`) is stale against the current factory signatures and is not part of this checklist.
+- Mainnet (8453) is refused by the Safe flow until the independent audit is done.

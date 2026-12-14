@@ -10,7 +10,56 @@ export const communities = schema.table("communities", (t) => ({
   metadataUri: t.text(),
   parentCommunityId: t.integer().notNull(),
   creator: t.text().notNull(),
+  /** `CommunityStatusChanged`; null until the registry reports a change (a new community is active). */
+  active: t.boolean(),
   createdAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Per-community registry admins (SHI-286 grant/revoke/handoff); one row per (community, account). */
+export const communityAdmins = schema.table("community_admins", (t) => ({
+  id: t.text().primaryKey(), // communityId:account
+  communityId: t.integer().notNull(),
+  account: t.text().notNull(),
+  active: t.boolean().notNull(),
+  grantedBy: t.text(),
+  revokedBy: t.text(),
+  updatedAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const communityAlliances = schema.table("community_alliances", (t) => ({
+  id: t.text().primaryKey(), // lowerId:higherId
+  communityId1: t.integer().notNull(),
+  communityId2: t.integer().notNull(),
+  formedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Pause state of every pausable fund module (SHI-284), per community and module key. */
+export const modulePauseState = schema.table("module_pause_state", (t) => ({
+  id: t.text().primaryKey(), // communityId:moduleKey
+  communityId: t.integer().notNull(),
+  moduleKey: t.text().notNull(),
+  paused: t.boolean().notNull(),
+  by: t.text().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Verification credits, fraud outcomes and other engagement-side events that have no table of their own. */
+export const engagementVerificationEvents = schema.table("engagement_verification_events", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(), // credit_claimed | action_set | finalized | fraud_outcome | reward_skipped
+  engagementId: t.bigint(),
+  account: t.text(),
+  actionId: t.bigint(),
+  tokenId: t.bigint(),
+  amount: t.bigint(),
+  flag: t.boolean(),
+  status: t.integer(),
+  detail: t.text(), // JSON: offenders, evidence cid, previous action id
+  txHash: t.text().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
 export const requests = schema.table("requests", (t) => ({
@@ -230,10 +279,69 @@ export const cohortInvestments = schema.table("cohort_investments", (t) => ({
   cohortId: t.integer().notNull(),
   tokenId: t.text().notNull(),
   investor: t.text().notNull(),
-  weight: t.integer().notNull(),
+  /** uint128 on-chain since SHI-289 (investment weight = amount); never a JS number. */
+  weight: t.bigint().notNull(),
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
   issuedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Direct investor entry (SHI-289): the capital went straight to the community treasury together with the SBT. */
+export const investorEntries = schema.table("investor_entries", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  cohortId: t.integer().notNull(),
+  investor: t.text().notNull(),
+  tokenId: t.text().notNull(),
+  treasury: t.text().notNull(),
+  amount: t.bigint().notNull(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Staged capital release plan (SHI-293); the escrow lives in InvestmentCohortManager until a tranche is released. */
+export const capitalPlans = schema.table("capital_plans", (t) => ({
+  id: t.text().primaryKey(), // communityId:planId
+  communityId: t.integer().notNull(),
+  planId: t.integer().notNull(),
+  termsHash: t.text().notNull(),
+  tranches: t.integer().notNull(),
+  cohortIds: t.text().notNull(), // JSON array
+  status: t.text().notNull(), // committing | active | refunding | completed
+  totalCommit: t.bigint().notNull(),
+  investors: t.integer().notNull(),
+  releasedTranches: t.integer().notNull(),
+  releasedTotal: t.bigint().notNull(),
+  treasury: t.text(),
+  createdAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const capitalCommitments = schema.table("capital_commitments", (t) => ({
+  id: t.text().primaryKey(), // communityId:planId:investor
+  communityId: t.integer().notNull(),
+  planId: t.integer().notNull(),
+  investor: t.text().notNull(),
+  committed: t.bigint().notNull(),
+  refunded: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const capitalMilestones = schema.table("capital_milestones", (t) => ({
+  id: t.text().primaryKey(), // communityId:planId:tranche
+  communityId: t.integer().notNull(),
+  planId: t.integer().notNull(),
+  tranche: t.integer().notNull(),
+  status: t.text().notNull(), // submitted | validated | failed | released
+  evidenceHash: t.text(),
+  windowEnd: t.bigint(),
+  votesFor: t.bigint().notNull(),
+  votesAgainst: t.bigint().notNull(),
+  attestedOk: t.integer().notNull(),
+  attestedRejected: t.integer().notNull(),
+  releasedTotal: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
 /** One row per CommunityToken event; a/b/c hold the numeric args in declaration order. */
@@ -263,6 +371,91 @@ export const treasuryPolicies = schema.table("treasury_policies", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** Community treasury Safe (SHI-247): custody facts. The Manager also reads them on chain; this table is the history-friendly mirror. */
+export const treasurySafe = schema.table("treasury_safe", (t) => ({
+  communityId: t.integer().primaryKey(),
+  safe: t.text(),
+  guard: t.text(),
+  moduleGuard: t.text(),
+  /** The community's TreasuryPolicyGuard (from `TreasuryAdapter.GuardSet`); guard events are only accepted from it. */
+  policyGuard: t.text(),
+  timelock: t.text(),
+  owners: t.text().notNull(), // JSON array of lowercase addresses
+  threshold: t.bigint().notNull(),
+  guardInstalled: t.boolean().notNull(),
+  modules: t.text().notNull(), // JSON array of lowercase addresses
+  updatedAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Append-only policy history: adapter PolicyUpdated/GuardSet, guard AllowedModuleSet/TimelockBound, Safe custody changes. */
+export const treasuryPolicyEvents = schema.table("treasury_policy_event", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  source: t.text().notNull(), // adapter | guard | safe
+  kind: t.text().notNull(),
+  target: t.text(),
+  value: t.text(), // decimal text; the meaning depends on kind
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  logIndex: t.integer().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Money that left the Safe. `windowCap` is null when no limit applies to the token (limits are OFF by default). */
+export const treasurySpends = schema.table("treasury_spend", (t) => ({
+  id: t.text().primaryKey(), // txHash:token:amount for token movements; txHash:execution:logIndex for Safe executions
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(), // limited | token_transfer | execution
+  token: t.text(),
+  amount: t.bigint(),
+  windowSpent: t.bigint(),
+  windowCap: t.bigint(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  logIndex: t.integer().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Money that reached the Safe: investor capital, cohort escrow tranches, revenue share and plain token transfers. */
+export const treasuryInflows = schema.table("treasury_inflow", (t) => ({
+  id: t.text().primaryKey(), // txHash:token:to:amount (the same money seen by two handlers is one row)
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(), // investor_entry | tranche_release | revenue_share | token_transfer | native
+  token: t.text(),
+  amount: t.bigint().notNull(),
+  from: t.text(),
+  to: t.text().notNull(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  logIndex: t.integer().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Guard admin operations (announce, then execute after the delay or cancel). */
+export const treasuryAdminOps = schema.table("treasury_admin_op", (t) => ({
+  id: t.text().primaryKey(), // communityId:opHash
+  communityId: t.integer().notNull(),
+  opHash: t.text().notNull(),
+  status: t.text().notNull(), // announced | executed | cancelled
+  eta: t.bigint().notNull(),
+  announcedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  updatedLogIndex: t.integer().notNull(),
+  updatedTxHash: t.text().notNull(),
+}));
+
+/** Guardian pause: current state per community. `pausedUntil` is the on-chain expiry; history is in treasury_policy_event. */
+export const treasuryPauses = schema.table("treasury_pause", (t) => ({
+  communityId: t.integer().primaryKey(),
+  paused: t.boolean().notNull(),
+  pausedUntil: t.bigint().notNull(),
+  by: t.text().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 /** One row per RevenueRouter allocation/distribution event. */
 export const revenueEvents = schema.table("revenue_events", (t) => ({
   id: t.text().primaryKey(),
@@ -271,6 +464,8 @@ export const revenueEvents = schema.table("revenue_events", (t) => ({
   token: t.text().notNull(),
   amount: t.bigint().notNull(),
   extra: t.bigint(),
+  /** JSON detail for kinds that carry more than one amount (`tagged`: toOthers, applied). */
+  note: t.text(),
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
   at: t.timestamp({ withTimezone: true }).notNull(),
@@ -327,6 +522,10 @@ export const marketplaceOffers = schema.table("marketplace_offers", (t) => ({
   productId: t.bigint().notNull(),
   active: t.boolean().notNull(),
   basePrice: t.bigint(),
+  /** Refund policy (SHI-288): set by `RefundPolicyUpdated`; null until the seller sets one. */
+  refundBps: t.integer(),
+  feePayer: t.integer(),
+  buyerFeeShareBps: t.integer(),
   createdAtBlock: t.bigint().notNull(),
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
@@ -347,6 +546,10 @@ export const marketplaceOrders = schema.table("marketplace_orders", (t) => ({
   refundAmount: t.bigint(),
   /** Set when the order was cancelled: the part paid out to the seller. */
   sellerAmount: t.bigint(),
+  /** Mint+pay offers (SHI-291): the part of the payment that backed community tokens minted to the buyer. */
+  backingAmount: t.bigint(),
+  /** Last dispute outcome the order went through (0 none, 1 refund, 2 pay seller, 3 policy). */
+  disputeOutcome: t.integer(),
   createdAt: t.timestamp({ withTimezone: true }).notNull(),
   fulfilledAt: t.timestamp({ withTimezone: true }),
   settledAt: t.timestamp({ withTimezone: true }),
@@ -361,6 +564,11 @@ export const projects = schema.table("projects", (t) => ({
   creator: t.text().notNull(),
   cid: t.text().notNull(),
   token1155: t.text().notNull(),
+  /** `ProjectDetailsSet` (SHI-287); null until the details event is seen. */
+  status: t.text(),
+  goal: t.bigint(),
+  cohortId: t.bigint(),
+  links: t.text(), // JSON array
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
   createdAt: t.timestamp({ withTimezone: true }).notNull(),
@@ -378,12 +586,34 @@ export const commerceDisputes = schema.table("commerce_disputes", (t) => ({
   amount: t.bigint().notNull(),
   status: t.text().notNull(),
   outcome: t.text().notNull(),
-  jurors: t.text(),
-  juryDeadline: t.bigint(),
-  refundVotes: t.integer().notNull(),
-  payoutVotes: t.integer().notNull(),
+  /** ERC-792 arbitrator and its own dispute id, set by `DisputeRequest` (SHI-295). Appeals live in the external court. */
+  arbitrator: t.text(),
+  arbitratorDisputeId: t.bigint(),
+  /** Last `Ruling`: 0 refused to rule (offer refund policy applies), 1 buyer refunded, 2 community settled. */
+  ruling: t.bigint(), // raw ERC-792 ruling (uint256); the economic outcome is `outcome`
+  templateId: t.bigint(),
   openedAt: t.timestamp({ withTimezone: true }).notNull(),
   resolvedAt: t.timestamp({ withTimezone: true }),
+}));
+
+/** Arbitrator dispute id -> commerce dispute, so `Ruling` can find its row without a scan. */
+export const disputeArbitrations = schema.table("dispute_arbitrations", (t) => ({
+  id: t.text().primaryKey(), // communityId:arbitrator:arbitratorDisputeId
+  communityId: t.integer().notNull(),
+  disputeId: t.bigint().notNull(),
+  arbitrator: t.text().notNull(),
+}));
+
+/** ERC-1497 evidence and meta-evidence, append-only. `disputeId` is null for meta-evidence (a template). */
+export const disputeEvidence = schema.table("dispute_evidence", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(), // evidence | meta_evidence
+  evidenceGroupId: t.bigint().notNull(),
+  party: t.text(),
+  uri: t.text().notNull(),
+  txHash: t.text().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
 export const jurorAssignments = schema.table("juror_assignments", (t) => ({
@@ -563,7 +793,7 @@ export const positionApplications = schema.table("position_applications", (t) =>
   appId: t.bigint().notNull(),
   applicant: t.text().notNull(),
   roleTypeId: t.text().notNull(),
-  status: t.text().notNull(), // pending | approved
+  status: t.text().notNull(), // pending | approved | rejected | withdrawn
   positionTokenId: t.bigint(),
   appliedAt: t.timestamp({ withTimezone: true }).notNull(),
   updatedAtBlock: t.bigint().notNull(),
@@ -577,7 +807,7 @@ export const credentialApplications = schema.table("credential_applications", (t
   appId: t.bigint().notNull(),
   applicant: t.text().notNull(),
   courseId: t.text().notNull(),
-  status: t.text().notNull(), // pending | approved
+  status: t.text().notNull(), // pending | approved | rejected | withdrawn
   tokenId: t.bigint(),
   appliedAt: t.timestamp({ withTimezone: true }).notNull(),
   updatedAtBlock: t.bigint().notNull(),

@@ -1,354 +1,72 @@
-# Shift DeSoc Cohort Management System
+# Guía de inversión por cohortes
 
-Esta guía completa cubre el sistema de gestión de cohortes de inversión implementado en Shift DeSoc, incluyendo el despliegue, configuración y operación del sistema económico basado en cohortes.
+## Resumen
 
-## 📋 Tabla de Contenidos
+Una **cohorte** es un grupo de inversores que financia a una comunidad y recupera parte de su capital a partir de las ventas futuras de la comunidad, en un orden de prioridad fijo, hasta alcanzar una **meta de recuperación**.
 
-1. [Configuración del Entorno](#configuración-del-entorno)
-2. [Despliegue del Sistema](#despliegue-del-sistema)
-3. [Gestión de Cohortes](#gestión-de-cohortes)
-4. [Distribución de Ingresos](#distribución-de-ingresos)
-5. [Monitoreo y Análisis](#monitoreo-y-análisis)
-6. [Casos de Uso Comunes](#casos-de-uso-comunes)
-7. [Solución de Problemas](#solución-de-problemas)
+> **Declaración de riesgo (leer primero).** **No hay retorno garantizado.** Los inversores recuperan solo lo que las ventas futuras enruten a su cohorte; el monto puede ser menor que la meta, llegar más lento de lo esperado o ser cero, y todo el capital puede perderse. El capital invertido **no puede ser retirado** por el inversor. El único reembolso del sistema lo habilita la gobernanza y cubre capital que nunca se liberó de un escrow de liberación por etapas (ver más abajo). Nada en esta guía es un pronóstico, un rendimiento ni asesoría financiera.
 
-## ⚙️ Configuración del Entorno
+Los contratos: [InvestmentCohortManager](../contracts/InvestmentCohortManager.md) (entrada y escrow), [CohortRegistry](../contracts/CohortRegistry.md) (datos de la cohorte), [RevenueRouter](../contracts/RevenueRouter.md) (cascada y reclamos).
 
-### 1. Preparación de Variables de Entorno
+> **Nota sobre `pnpm manage:cohorts`.** El script `scripts/manage-cohorts.ts` apunta a una API anterior de los contratos (`createCohort` con struct, `addInvestment` de tres argumentos, `routeRevenue(communityId, amount)`) que ya no existe; no lo uses contra el despliegue actual. Las operaciones de esta guía se hacen llamando directamente a los contratos (o desde las superficies de escritura del Manager cuando existan para cada acción).
 
-```bash
-# Copiar el archivo de configuración ejemplo
-cp .env.example .env
+## Cómo funciona una cohorte
 
-# Editar con tus valores específicos
-nano .env
-```
+1. **Creación.** La gobernanza (o el admin en modo Admin-managed) crea una cohorte con una meta de recuperación (`targetRoiBps`, por ejemplo 12000 = 120% del capital invertido, mínimo 10000), un `priorityWeight`, un `termsHash` (la declaración de riesgo y los términos en lenguaje claro, condensados en un hash) y un calendario opcional `startAt`/`endAt`. Los términos económicos no pueden cambiar tras la creación.
+2. **Entrada.** El inversor acepta el hash de términos y llama a `invest(cohortId, amount, acceptedTermsHash, metadata)`. El USDC va **directo al Safe de tesorería de la comunidad** en la misma transacción (el contrato nunca lo retiene) y el inversor recibe un SBT de INVERSIÓN cuyo `weight` es igual al monto invertido. El SBT lleva peso de ingresos, no poder de gobernanza. Una cohorte se cierra a nuevas inversiones en cuanto recuperó algo, así que nadie entra tarde y reclama ingresos pagados antes de su entrada.
+3. **Ingresos.** Cada venta de la vitrina de la comunidad se paga en el token de la comunidad y se enruta al RevenueRouter, que aplica la cascada de abajo.
+4. **Reclamos.** Los inversores retiran lo que se les debe con `claimInvestment(tokenId, token, to)`. Nada se empuja.
+5. **Finalización.** Cuando el total recuperado de una cohorte alcanza su meta, se desactiva y los ingresos posteriores la omiten.
 
-### Variables Críticas para Cohortes
+## Cascada de ingresos
 
-```bash
-# Red de despliegue
-NETWORK=base_sepolia
+Para cada venta, con la política de la comunidad en ParamController (`minTreasuryBps`, `minPositionsBps`, destino del spillover):
 
-# Clave privada del deployer (asegurar que tiene ETH)
-PRIVATE_KEY=0x...
+1. El **mínimo de tesorería** (`amount x minTreasuryBps / 10000`) va al acumulado de tesorería.
+2. El **mínimo de trabajadores** (`amount x minPositionsBps / 10000`) va al pool de trabajadores, repartido por puntos de posición (así se pagan los salarios; no hay una bóveda de nómina aparte).
+3. El **pool de inversores** es lo que sobra. Va a las cohortes activas, cada una limitada a lo que aún le falta recuperar.
+4. El **spillover** (pool de inversores sin usar, por ejemplo cuando no hay cohortes activas) sigue la política: a posiciones, a la tesorería o dividido.
 
-# Direcciones de contratos (se completan después del despliegue)
-COHORT_REGISTRY_ADDRESS=0x...
-REVENUE_ROUTER_ADDRESS=0x...
-PARAM_CONTROLLER_ADDRESS=0x...
-COMMUNITY_TOKEN_ADDRESS=0x...
+Los porcentajes del reparto son decisiones de la comunidad en ParamController. Una comunidad nueva parte de 25% tesorería, 25% posiciones, con spillover a la tesorería. No existe un parámetro `investorsBps`: el pool de inversores es el resto.
 
-# Configuración de USDC
-USDC_BASE_SEPOLIA=0x036CbD53842c5426634e7929541eC2318f3dCF7e
-```
+### Prioridad entre cohortes
 
-### 2. Instalación de Dependencias
+La prioridad entre cohortes la fija `COHORT_PRIORITY_SCHEME` (parámetros de cohorte de ParamController):
 
-```bash
-# Instalar todas las dependencias
-pnpm install
+- `0` (por defecto): el pool se reparte a prorrata del **monto sin recuperar** de cada cohorte.
+- `1`: a prorrata de `sin recuperar x priorityWeight`.
 
-# Compilar contratos
-pnpm build
+Una oferta puede llevar un **`cohortTag`**: una venta de esa oferta paga primero a la cohorte etiquetada (hasta su monto sin recuperar) y el resto sigue el esquema anterior. Úsalo, por ejemplo, cuando la comunidad publica el producto que financió una cohorte específica. La etiqueta nunca cambia las porciones de tesorería ni de trabajadores, y una etiqueta inválida o ya recuperada se ignora.
 
-# Ejecutar tests
-pnpm test
-```
+`MAX_INVESTOR_COHORTS_ACTIVE` limita cuántas cohortes pueden estar activas a la vez (0 = sin límite).
 
-## 🚀 Despliegue del Sistema
+### Ilustración de la mecánica
 
-### Despliegue Completo en Base Sepolia
+Política 25% tesorería, 25% posiciones, una cohorte activa, una venta de 1000 tokens de la comunidad: 250 a la tesorería, 250 a los trabajadores por puntos, 500 a la cohorte hasta su monto sin recuperar. Si a la cohorte solo le faltan 200, recibe 200 y los otros 300 pasan al spillover según la política. Al alcanzar la meta, la cohorte deja de recibir ingresos. Los números muestran cómo funciona el reparto; no son una proyección, y los ingresos pueden ser menores o llegar más tarde de lo que suponga cualquier plan.
 
-```bash
-# Despliegue completo del sistema incluyendo cohortes
-pnpm deploy:base-sepolia
-```
+## Liberación por etapas del capital invertido (opcional)
 
-El script de despliegue:
+Una cohorte puede optar por un **plan de liberación por etapas** que protege a los inversores sin garantizar un retorno. El capital no se envía al Safe al entrar. Los inversores hacen `commit` hacia un escrow en el InvestmentCohortManager; el primer tramo se libera al cerrar los compromisos y cada tramo siguiente solo se libera tras validar un hito por los inversores comprometidos (ponderados por su compromiso), por un attestor configurado, o por ambos. Si un hito falla, o vence el plazo del plan, la gobernanza puede habilitar un reembolso del capital que nunca se liberó. El capital ya liberado no es reembolsable. Los planes tienen de 2 a 8 tramos y como máximo 20 inversores. Ver [InvestmentCohortManager](../contracts/InvestmentCohortManager.md) para las reglas exactas.
 
-- ✅ Despliega todos los contratos core
-- ✅ Configura CohortRegistry con parámetros iniciales
-- ✅ Integra RevenueRouter con distribución en cascada
-- ✅ Verifica todos los contratos en BaseScan
-- ✅ Guarda direcciones en `.env`
+## Configurar cohortes y política
 
-### Verificación del Despliegue
+- **Parámetros de cohorte** on-chain: `targetRoiBps`, `priorityWeight` (mayor que 0), `termsHash`, `startAt`, `endAt`, `active`. Los campos antiguos `maxInvestors`, `minInvestment`, `maxTotalRaise` y `termsURI` no existen para cohortes ordinarias. Mantén el documento de términos fuera de la cadena y ancla su hash en `termsHash`.
 
-```bash
-# Verificar estado del sistema
-pnpm deploy:verify-community --network base_sepolia
+> **Planificado (SHI-289):** topes de inversores (máximo de inversores, inversión mínima, recaudación máxima) para cohortes ordinarias. Los planes de liberación por etapas ya aplican `maxInvestors`, `minCommit` y `maxTotalCommit`.
 
-# Ejecutar tests E2E
-pnpm test:e2e --network base_sepolia
+- **Política de ingresos** en ParamController: `minTreasuryBps + minPositionsBps` no puede superar 10000; destino del spillover 0 = posiciones, 1 = tesorería, 2 = dividido.
+- **Pausa:** la gobernanza puede pausar por separado el router, el cohort manager (incluido el escrow) y el registro. Mientras están pausados se detienen reclamos, entradas y liberaciones; los fondos no se mueven solos.
 
-# Analizar costos de gas
-pnpm gas-costs --network base_sepolia
-```
+## Notas para desarrolladores
 
-## 🏦 Gestión de Cohortes
+- Entrada: `InvestmentCohortManager.invest` (o `commit` para planes por etapas); eventos `InvestorEntered`, `InvestmentIssued`, `Committed`, `TrancheReleased`.
+- El SBT de inversión se lee con ValuableActionSBT; el registro expone `getInvestmentAmountByToken(tokenId)` y `getInvestmentAmount(cohortId, investor)`.
+- Monto reclamable: `RevenueRouter.getClaimableInvestment(tokenId, token)`.
+- Vistas de progreso: `CohortRegistry.getUnrecoveredAmount`, `getCohortROIProgress` (bps de la meta) y `hasReachedTargetROI`. No hay vistas de proyección ni de "meses hasta completar" y no deben construirse a partir de estas; el progreso es lo recuperado hasta ahora.
+- El router distribuye el token de la comunidad. Los inversores que quieren USDC lo canjean 1:1 (menos la comisión de canje) con `CommunityToken.redeem`.
 
-### Comandos Básicos
+## Qué hace y qué no hace el sistema
 
-```bash
-# Ver ayuda completa
-pnpm manage:cohorts help
-
-# Listar cohortes activas
-pnpm manage:cohorts list 1
-
-# Ver información detallada de cohorte
-pnpm manage:cohorts info 1
-```
-
-### Crear Nueva Cohorte
-
-```bash
-# Crear cohorte con parámetros personalizados
-pnpm manage:cohorts create [communityId] [targetROI%] [weight] [maxInvestors] [minInvest] [maxRaise] [termsURI]
-
-# Ejemplo: Cohorte conservadora
-pnpm manage:cohorts create 1 115 1500 30 2500 150000 ipfs://QmConservativeTerms
-
-# Ejemplo: Cohorte de crecimiento
-pnpm manage:cohorts create 1 130 3000 15 15000 500000 ipfs://QmGrowthTerms
-```
-
-### Parámetros de Cohorte
-
-- **communityId**: ID de la comunidad (típicamente 1)
-- **targetROI%**: ROI objetivo (115 = 115%, 130 = 130%)
-- **weight**: Peso de prioridad en distribución (1000-5000)
-- **maxInvestors**: Número máximo de inversores
-- **minInvest**: Inversión mínima en USDC
-- **maxRaise**: Recaudación máxima total
-- **termsURI**: Referencia IPFS a términos de inversión
-
-### Agregar Inversores
-
-```bash
-# Agregar inversor específico
-pnpm manage:cohorts add-investor <cohortId> <investorAddress> <amount>
-
-# Ejemplo
-pnpm manage:cohorts add-investor 1 0x742d35Cc6631C0532925a3b8D2270E49B3a7DC13 25000
-```
-
-## 💰 Distribución de Ingresos
-
-### Simular Distribución
-
-```bash
-# Simular distribución de $10,000
-pnpm manage:cohorts simulate 1 10000
-
-# Salida ejemplo:
-# 💰 Distribution Breakdown:
-#    Workers: $4,000.00 USDC (40%)
-#    Treasury: $2,500.00 USDC (25%)
-#    Investors: $3,500.00 USDC (35%)
-#
-# 📊 Cohort Distribution:
-#    Cohort 1: $2,100.00 (Weight: 3000)
-#    Cohort 2: $1,400.00 (Weight: 2000)
-```
-
-### Ejecutar Distribución Real
-
-```bash
-# Distribuir ingresos reales
-pnpm manage:cohorts distribute 1 10000
-
-# ⚠️  CUIDADO: Esta operación transfiere tokens reales
-```
-
-### Modelo de Distribución en Cascada
-
-1. **Workers Min (40%)**: Cantidad fija para trabajadores
-2. **Treasury Base (25%)**: Reservas operativas de la comunidad
-3. **Investor Pool (35%)**: Distribuido por pesos de cohorte
-4. **Spillover**: Exceso va a treasury si cohortes completadas
-
-## 📊 Monitoreo y Análisis
-
-### Información de Cohorte Detallada
-
-```bash
-pnpm manage:cohorts info 1
-```
-
-**Salida ejemplo:**
-
-```
-📊 Cohort 1 Information
-📋 Basic Information:
-   Community ID: 1
-   Target ROI: 120%
-   Priority Weight: 2500
-   Max Investors: 25
-   Current Investors: 12
-
-💰 Financial Status:
-   Total Invested: $180,000.00 USDC
-   Total Returned: $95,000.00 USDC
-   Target Total: $216,000.00 USDC
-   Current ROI: 52%
-   Progress: 43%
-
-⚖️  Distribution:
-   Current Weight: 2500
-   Active: ✅
-   Completed: ❌
-```
-
-### Listar Todas las Cohortes
-
-```bash
-pnpm manage:cohorts list 1
-```
-
-## 📋 Casos de Uso Comunes
-
-### 1. Configuración Inicial de Comunidad
-
-```bash
-# Paso 1: Desplegar sistema completo
-pnpm deploy:base-sepolia
-
-# Paso 2: Crear primera cohorte conservadora
-pnpm manage:cohorts create 1 115 2000 30 5000 200000 ipfs://QmConservativeTerms
-
-# Paso 3: Agregar inversores fundadores
-pnpm manage:cohorts add-investor 1 0xFounder1... 50000
-pnpm manage:cohorts add-investor 1 0xFounder2... 35000
-```
-
-### 2. Gestión Mensual de Ingresos
-
-```bash
-# Paso 1: Simular distribución de ingresos mensuales
-pnpm manage:cohorts simulate 1 25000
-
-# Paso 2: Revisar cohortes antes de distribución
-pnpm manage:cohorts list 1
-
-# Paso 3: Ejecutar distribución real
-pnpm manage:cohorts distribute 1 25000
-
-# Paso 4: Verificar nuevos estados de cohorte
-pnpm manage:cohorts info 1
-pnpm manage:cohorts info 2
-```
-
-### 3. Creación de Cohortes Diversificadas
-
-```bash
-# Cohorte conservadora (ROI bajo, alta capacidad)
-pnpm manage:cohorts create 1 112 1500 50 2000 300000
-
-# Cohorte equilibrada (ROI medio, capacidad media)
-pnpm manage:cohorts create 1 125 2500 25 10000 400000
-
-# Cohorte de crecimiento (ROI alto, baja capacidad)
-pnpm manage:cohorts create 1 140 4000 10 25000 500000
-```
-
-## 🔧 Solución de Problemas
-
-### Errores Comunes
-
-#### "Insufficient balance for gas"
-
-```bash
-# Verificar balance del deployer
-pnpm check:balance --network base_sepolia
-
-# Obtener ETH del faucet de Base Sepolia
-# https://www.coinbase.com/faucets/base-ethereum-sepolia-faucet
-```
-
-#### "CohortRegistry not deployed"
-
-```bash
-# Verificar despliegue completo
-pnpm deploy:verify-community --network base_sepolia
-
-# Re-desplegar si es necesario
-pnpm deploy:base-sepolia
-```
-
-#### "Investor already in cohort"
-
-```bash
-# Verificar estado de cohorte primero
-pnpm manage:cohorts info <cohortId>
-
-# Los inversores solo pueden estar en una cohorte por comunidad
-```
-
-### Validaciones de Seguridad
-
-```bash
-# Verificar permisos de contratos
-pnpm check:permissions --network base_sepolia
-
-# Analizar estado de governance
-pnpm check:governance --network base_sepolia
-
-# Verificar estado de compromisos y rewards
-pnpm check:engagements --network base_sepolia
-pnpm check:rewards --network base_sepolia
-```
-
-### Logs y Debugging
-
-```bash
-# Habilitar logging detallado
-export DEBUG=true
-
-# Ejecutar comandos con verbose output
-pnpm manage:cohorts create 1 120 2000 25 5000 250000 --verbose
-
-# Revisar transacciones en BaseScan
-# https://sepolia.basescan.org/address/<CONTRACT_ADDRESS>
-```
-
-## 🎯 Configuraciones Recomendadas
-
-### Para Comunidades Nuevas (Primeros 6 meses)
-
-```bash
-# Cohorte de lanzamiento - conservadora para atraer inversores iniciales
-pnpm manage:cohorts create 1 115 3000 20 10000 300000 ipfs://QmLaunchTerms
-```
-
-### Para Comunidades Establecidas (6+ meses)
-
-```bash
-# Portfolio diversificado de 3 cohortes
-pnpm manage:cohorts create 1 112 1800 40 5000 400000    # Conservadora
-pnpm manage:cohorts create 1 125 2500 25 15000 600000   # Equilibrada
-pnpm manage:cohorts create 1 140 3500 15 30000 800000   # Crecimiento
-```
-
-### Para Comunidades Maduras (2+ años)
-
-```bash
-# Cohortes especializadas por tipo de proyecto
-pnpm manage:cohorts create 1 118 2200 30 8000 500000    # Infraestructura
-pnpm manage:cohorts create 1 135 3200 20 20000 700000   # Productos
-pnpm manage:cohorts create 1 150 4500 10 50000 1000000  # Investigación
-```
-
-## 📞 Soporte
-
-Para soporte técnico:
-
-1. Revisar documentación en `/docs/ES/`
-2. Ejecutar `pnpm deploy:verify-community`
-3. Verificar logs en BaseScan
-4. Consultar con el equipo de desarrollo
-
----
-
-Este sistema de cohortes permite a las comunidades gestionar inversiones de forma transparente, con ROI garantizado y distribución automática basada en el rendimiento real de la comunidad. 🚀
+- Hace: llevar el capital de los inversores al Safe de tesorería de la comunidad, registrar un derecho proporcional, enrutar una parte de las ventas futuras a las cohortes en orden de prioridad, dejar de pagar a una cohorte cuando alcanza su meta y, opcionalmente, liberar capital por etapas contra hitos.
+- No hace: garantizar ni prometer ningún retorno, permitir que un inversor retire, pagar intereses ni devolver capital en un calendario. Los productos que prometen "poner dinero un tiempo y recuperarlo" son un sistema distinto y está fuera de alcance.
+- Convertir USDC de la tesorería en gasto del mundo real es un proceso externo (propuesta, validación del TreasuryAdapter, ejecución del Safe, transferencia a una cuenta de off-ramp); ver la [guía Safe Treasury](Safe-Treasury.md).

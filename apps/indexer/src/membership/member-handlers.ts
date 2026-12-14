@@ -5,6 +5,8 @@ import { communityMembers, credentialApplications, credentialCourses, credential
 import {
   projectCourseActivation,
   projectCourseDefined,
+  projectCourseVerifierUpdated,
+  projectCredentialApplicationClosed,
   projectCredentialApplied,
   projectCredentialIssued,
   projectCredentialRevoked,
@@ -108,6 +110,31 @@ ponder.on("CredentialManager:CredentialRevoked", async ({ event, context }) => {
   }));
 });
 
+const closeCredentialApplication = async (event: any, context: any, outcome: "rejected" | "withdrawn") => {
+  const resolved = await resolveOrAlert(context, event, "CredentialManager");
+  if (!resolved) return;
+  await projectCredentialApplicationClosed(context.db, { communityId: resolved.communityId, appId: BigInt(event.args.appId), outcome, ...credentialMeta(event) });
+  if (!isMemberCourse(String(event.args.courseId))) return;
+  const account = String(event.args.applicant);
+  await applyMember(context, event, resolved.communityId, account, () => ({
+    kind: "closed", outcome, communityId: resolved.communityId, account, appId: BigInt(event.args.appId), ...meta(event),
+  }));
+};
+
+ponder.on("CredentialManager:CredentialRejected", ({ event, context }) => closeCredentialApplication(event, context, "rejected"));
+ponder.on("CredentialManager:CredentialWithdrawn", ({ event, context }) => closeCredentialApplication(event, context, "withdrawn"));
+
+ponder.on("CredentialManager:CourseVerifierUpdated", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "CredentialManager");
+  if (!resolved) return;
+  await projectCourseVerifierUpdated(context.db, {
+    communityId: resolved.communityId,
+    courseId: String(event.args.courseId),
+    newVerifier: String(event.args.newVerifier),
+    ...credentialMeta(event),
+  });
+});
+
 ponder.on("CredentialManager:CourseDefined", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "CredentialManager");
   if (!resolved) return;
@@ -187,7 +214,7 @@ ponder.get("/communities/:communityId/members", async (c) => {
   const communityId = parseCommunityId(c.req.param("communityId"));
   if (!communityId) return c.json({ error: "invalid community id" }, 400);
   const status = c.req.query("status") ?? "member";
-  if (!["member", "requested", "revoked"].includes(status)) return c.json({ error: "invalid status" }, 400);
+  if (!["member", "requested", "revoked", "rejected", "withdrawn"].includes(status)) return c.json({ error: "invalid status" }, 400);
   const { limit, offset } = parsePage(c.req.query("limit"), c.req.query("offset"));
   const rows = await c.db
     .select()
@@ -258,7 +285,7 @@ ponder.get("/communities/:communityId/credential-applications", async (c) => {
   const applicant = c.req.query("applicant")?.toLowerCase();
   const status = c.req.query("status");
   if (applicant && !/^0x[0-9a-f]{40}$/.test(applicant)) return c.json({ error: "invalid applicant" }, 400);
-  if (status && !["pending", "approved"].includes(status)) return c.json({ error: "invalid status" }, 400);
+  if (status && !["pending", "approved", "rejected", "withdrawn"].includes(status)) return c.json({ error: "invalid status" }, 400);
   const { limit, offset } = parsePage(c.req.query("limit"), c.req.query("offset"));
   const conditions = [eq(credentialApplications.communityId, communityId)];
   if (applicant) conditions.push(eq(credentialApplications.applicant, applicant));

@@ -26,3 +26,20 @@ Contiene la tabla de ids de rol (`roles`), las entradas cableadas (`entries`: cl
 6. Ejecutá `pnpm --filter @shift/web test:unit`. `tests/unit/lib/deploy/access-matrix.test.ts` falla si una función `restricted` no está ni en `entries` ni en `unwired`, si una firma no está en el ABI compilado, si los ids de rol se desvían de `scripts/roles.ts`, si la allowlist quedó vieja o si un consumidor vuelve a copiar la lista.
 
 Nunca copies la lista en un consumidor: derivala del registro.
+
+## Módulos de comercio y proyectos
+
+Estos cuatro módulos se despliegan por comunidad. Quién puede llamar a qué, tomado de `access-matrix.json` (verificado contra los contratos):
+
+| Módulo | `ADMIN` (admin en modo Admin-managed, Timelock en modo Governance-managed) | Rol dedicado | Abierto a cualquier wallet o parte |
+| --- | --- | --- | --- |
+| `Marketplace` | `createOffer`, `updateOffer`, `setRefundPolicy`, `setCommunityActive`, `setCommunityToken`, `setCommerceDisputes`, `setRevenueRouter`, `pause`, `unpause` | ninguno (el propio Marketplace tiene los roles de abajo) | `purchase`, `purchaseWithBacking`, `settleOrder` (tras la ventana de disputa), `claimPolicyRefund` y `openOrderDispute` (solo el comprador), `markOrderFulfilled` (solo el operador de la oferta) |
+| `CommerceDisputes` | `setDisputeReceiver`, `setArbitrator`, `setDisputeTemplate`, `finalizeDispute`, `cancelDispute`, `submitCommunityEvidence`, `withdrawNative`, `pause`, `unpause` | `COMMERCE_DISPUTES_CALLER_ROLE` (13) para `openDispute`, en poder del Marketplace | `submitEvidence` (comprador u operador), `fundArbitration`, `rule` (solo el árbitro de la disputa) |
+| `HousingManager` | `createUnit`, `updateUnit`, `setCommunityTreasury`, `setParamController`, `pause`, `unpause` | `HOUSING_MARKETPLACE_CALLER_ROLE` (14) para `consume` y `onOrderSettled`, en poder del Marketplace | `checkIn`, `checkOut`, `cancelReservation` (solo el huésped) |
+| `ProjectFactory` | `create`, `updateProject`, `setProjectStatus` (no figuran en `entries`: están en `unwired`, así que usan el valor por defecto de AccessManager, `ADMIN_ROLE`) | ninguno | solo vistas |
+
+Pausar un módulo que maneja fondos es `ADMIN` en ambos modos. `Marketplace`, `CommerceDisputes` y `HousingManager` se pueden pausar; `ProjectFactory` no (no maneja fondos).
+
+## Rol de guardián de tesorería
+
+`TREASURY_GUARDIAN_ROLE = 18` (`contracts/libs/Roles.sol`, `scripts/roles.ts`, `roles` en `access-matrix.json`). Solo permite a sus titulares llamar a `TreasuryPolicyGuard.pause()`; el guard verifica `hasRole` directamente, por lo que no se asigna ningún selector. Las operaciones de administración de `TreasuryPolicyGuard` son `ADMIN` y se agregan a `entries` en el freeze gate (ver SHI-244, "Integration wiring needed at freeze"). Ver [Tesorería Safe](Safe-Treasury.md).

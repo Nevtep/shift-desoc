@@ -44,7 +44,23 @@ Limits are optional and off by default. Governance sets `TREASURY_WINDOW_BPS` (a
 **g) Guardians are replaced**
 `grantRole(18, newGuardian, 0)` and `revokeRole(18, oldGuardian)` through a normal proposal. There is no on-chain member list: the Manager derives it from `RoleGranted` and `RoleRevoked` events.
 
+**h) Stop a fund-handling module (not the Safe)**
+Each module has its own `pause()`/`unpause()`, `restricted` (ADMIN by default: the Timelock in governance mode, the deployer in admin-managed mode); emergency speed in governance mode is therefore a proposal plus the Timelock delay, unless the AccessManager maps the selector to a faster role. Pausing moves no funds and extends no deadline. What each one stops:
+
+| Module | Paused entry points | Stays available |
+| --- | --- | --- |
+| `CommunityToken` | `mint`, `redeem`, `mintTo` | transfers (no freeze, so router payouts keep working) |
+| `RevenueRouter` | both `routeRevenue`, `claimPosition`, `claimInvestment`, `withdrawTreasury` | `registerPosition`, `unregisterPosition` |
+| `Marketplace` | `createOffer`, `purchase`, `purchaseWithBacking`, `settleOrder`, `claimPolicyRefund`, `cancelFromProduct`, `onDisputeResolved` | dispute opening |
+| `HousingManager` | `consume` (reservation creation), `cancelReservation`, `onOrderSettled` | |
+| `CommerceDisputes` | `finalizeDispute`, `cancelDispute`, the arbitrator `rule` callback | `openDispute` |
+| `InvestmentCohortManager` | `createCohort`, `invest`, `commit`, `closeCommitments`, `releaseTranche`, `claimRefund` | `setCohortActive`, milestone submission, voting and attestation |
+| `CohortRegistry` | `createCohort`, `addInvestment`, `markRecovered` | `setCohortActive` |
+| `TreasuryAdapter` | `validateSpend` returns `PAUSED` and the payload builders revert | `isSafeTxAllowed`; it does **not** stop a Safe transaction built earlier |
+
+A purchase that needs a paused router reverts as a whole. A long pause can leave orders unsettled or dispute windows elapsed; no window is extended. To stop the Safe itself use the guard pause (scenarios a and e). To replace a module, deploy a new one and repoint its address in the community registry; state does not migrate and roles must be granted again.
+
 ## Related
 
-- The community token has its own pause switch (separate from the treasury; it does not freeze the Safe).
+- The community token's pause switch is separate from the treasury and does not freeze the Safe or token transfers.
 - Off-ramping USDC is an ordinary spend proposal through the Safe; see the off-ramp playbook.

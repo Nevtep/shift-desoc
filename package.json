@@ -18,6 +18,7 @@
     "hh:compile": "npx hardhat compile",
     "hh:test": "npx hardhat test",
     "deploy:hardhat": "npx hardhat run scripts/hardhat/deploy-hardhat-staged.ts --network hardhat",
+    "deploy:rehearse": "npx hardhat run scripts/hardhat/rehearse-redeploy.ts --network hardhat",
     "deploy:base-sepolia": "npx hardhat run scripts/hardhat/deploy-shared-infra.ts --network base_sepolia && npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia && npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia && npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_sepolia",
     "deploy:base": "npx hardhat run scripts/hardhat/deploy-shared-infra.ts --network base && npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base && npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base && npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base",
     "deploy:ethereum-sepolia": "npx hardhat run scripts/hardhat/deploy-shared-infra.ts --network ethereum_sepolia && npx hardhat run scripts/hardhat/deploy-community-stack.ts --network ethereum_sepolia && npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network ethereum_sepolia && npx hardhat run scripts/hardhat/verify-community-deployment.ts --network ethereum_sepolia",

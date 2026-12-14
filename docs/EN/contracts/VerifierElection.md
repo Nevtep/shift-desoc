@@ -2,333 +2,120 @@
 
 ## 🎯 Purpose & Role
 
-The VerifierElection contract implements **governance-controlled verifier set management** for Shift DeSoc's Verifier Power System (VPS). It manages verifier power distribution through timelock governance rather than economic bonding, ensuring democratic control over work verification quality while maintaining community accountability.
+The VerifierElection contract manages **who holds verifier power** in one community. It does not stake or bond anything: governance (through the AccessManager) sets, adds, removes, adjusts and bans verifiers, and the community can also run token-weighted elections whose winners join the roster. The verifiers it manages are the **engagement verifiers**: they are drawn into engagement juries and appeal panels by VerifierManager. They are not used for credential or position approvals (CredentialManager has per-course verifiers; PositionManager is governance-gated).
+
+One instance serves one community: `communityId` is an immutable set at deployment, and every function reads and writes that community only.
 
 ## 🏗️ Core Architecture
 
-### Verifier Set Management Structure
+### State and Wiring
 
 ```solidity
-struct VerifierSet {
-    uint64 lastUpdated;             // Last update timestamp
-    string lastReasonCID;           // IPFS hash of update reason
-}
+IVPT1155 public immutable vpt;                    // VerifierPowerToken1155 of this community
+uint256 public immutable communityId;
+IElectionParams public immutable paramController; // election rules (ELECTION_MAX_SEATS, ...)
+address public immutable communityRegistry;       // resolves the membership token used for vote weight
 
-mapping(uint256 => VerifierSet) public verifierSets;           // Community verifier sets
-mapping(uint256 => mapping(address => bool)) public bannedVerifiers;     // Banned verifiers per community
-mapping(uint256 => mapping(address => uint64)) public bannedTimestamp;  // Ban timestamps for cooldown logic
+struct VerifierSet { uint64 lastUpdated; string lastReasonCID; }
+VerifierSet public verifierSet;
+// bans: bannedVerifiers(address), bannedTimestamp(address)
 ```
 
-> **Single canonical roster (SHI-135).** The roster itself is **not** stored here. The `VerifierPowerToken1155` active roster
-> is the one source of truth: `getVerifierSet()`, `getEligibleVerifiers()`, `getCommunityStats()` and juror selection
-> (`VerifierManager`) all read it, so totals always equal the token's `totalSupply()`. This holds for every path that changes
-> a balance: `setVerifierSet`, `adjustVerifierPower`, `banVerifiers`, and direct `VerifierPowerToken1155.mint/batchMint/adminTransfer`.
-> A direct mint makes the address eligible immediately (unless it is banned here); it emits only the token's
-> `VerifierGranted`/`VerifierRevoked`, not Election events.
-> `setVerifierSet` is a full replacement: every token-roster member not in the new set (including directly minted holders) is burned.
-> It still rejects an empty set; remove the last verifier with `adjustVerifierPower(v, 0)` or a ban.
+> **Single canonical roster (SHI-135).** The roster itself is **not** stored here. The `VerifierPowerToken1155` active roster is the one source of truth: `getVerifierSet()`, `getEligibleVerifiers()`, `getCommunityStats()` and juror selection (`VerifierManager`) all read it, so totals always equal the token's `totalSupply()`. This holds for every path that changes a balance: `setVerifierSet`, `addVerifier`, `removeVerifier`, `adjustVerifierPower`, `banVerifiers`, `finalize`, and direct token calls by the token's authorized roles. Bans are election state and are filtered out of eligibility. Election events are emitted only by this contract; a direct token mint emits only the token's `VerifierGranted`/`VerifierRevoked`.
 
-### Timelock-Only Governance Model
+### Authority Model
 
-**Design Philosophy**: All verifier management requires community governance approval through timelock execution, ensuring democratic oversight without economic barriers to participation.
+All management functions are `restricted` by the community AccessManager, and the matrix in `apps/web/lib/deploy/access-matrix.json` maps them to `ADMIN` (governance, or the deployer admin before handoff). VerifierElection itself holds the token role (`VPT_ELECTION_POWER_ROLE`) that lets it mint and burn verifier power, and it is the only holder: no other path mints verifier power. There is **no default roster** and no "every member is a verifier" mode; a verifier exists only because governance or an election gave that address power.
 
 ## ⚙️ Key Functions & Logic
 
-### Complete Verifier Set Management
+### Roster Management
 
-```solidity
-function setVerifierSet(
-    uint256 communityId,
-    address[] calldata addrs,
-    uint256[] calldata weights,
-    string calldata reasonCID
-) external onlyTimelock
-```
+| Function | What it does |
+|----------|--------------|
+| `setVerifierSet(address[] addrs, uint256[] weights, string reasonCID)` | Replaces the whole roster: mints or burns to match the target weights and burns every token-roster member not in the new set. Rejects an empty set, zero weights, and banned addresses. |
+| `addVerifier(address verifier, uint256 power, string reasonCID)` | Adds ONE verifier without touching the rest of the roster. Reverts if the address already has power, has zero power, or is banned. Emits `VerifierAdded`. |
+| `removeVerifier(address verifier, string reasonCID)` | Removes ONE verifier by burning their whole power; does not ban. Reverts if the address is not a verifier. Emits `VerifierRemoved`. |
+| `adjustVerifierPower(address verifier, uint256 newPower, string reasonCID)` | Mints or burns to reach `newPower` for one verifier (0 removes). Not allowed for banned addresses. Emits `VerifierPowerAdjusted`. |
 
-**Implementation Logic**:
-1. **Validation**: Ensures array length matching and positive weights
-2. **Power Reconciliation**: Mints missing power, burns excess power via VerifierPowerToken1155
-3. **State Update**: Updates verifier set with new addresses and power distribution
-4. **Event Emission**: Records change with IPFS reason hash for transparency
+`reasonCID` is an IPFS pointer to the rationale and is stored as the last reason and in the token's events.
 
-**Use Cases**:
-- **Initial Setup**: Establish founding verifier set for new community
-- **Quality Management**: Remove underperforming verifiers, add qualified candidates
-- **Power Rebalancing**: Adjust verifier influence based on reputation and activity
+### Discipline (sanction without staking)
 
-### Individual Verifier Power Adjustment
+- `banVerifiers(address[] offenders, string reasonCID)`: marks each offender banned, records the timestamp, and burns all their power. Emits `VerifiersBanned`.
+- `unbanVerifier(address verifier, string reasonCID)`: lifts the ban (the address must be given power again to serve). Emits `VerifierUnbanned`.
 
-```solidity
-function adjustVerifierPower(
-    uint256 communityId,
-    address verifier,
-    uint256 newPower,
-    string calldata reasonCID
-) external onlyTimelock
-```
+Sanctions are decided by governance on evidence. `Engagements.finalizeVerification` reports jurors whose vote differed from the final outcome (see Engagements), and governance then chooses between doing nothing, `removeVerifier` (lose the token) or `banVerifiers`. There is no staking, bonding or automatic slashing.
 
-**Precision Operations**:
-- **Increase Power**: Mints additional VPT tokens to verifier
-- **Decrease Power**: Burns excess VPT tokens from verifier
-- **Zero Power**: Removes verifier from active set while preserving history
+### Election Lifecycle (SHI-225)
 
-### Verifier Discipline System
+`createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)` (restricted) opens an election and snapshots the membership token clock. Rules live in ParamController (`ELECTION_MAX_SEATS`, `ELECTION_MIN_WINDOW`, `ELECTION_MIN_CANDIDATE_VOTES`; `0` disables each rule).
 
-```solidity
-function banVerifiers(
-    uint256 communityId,
-    address[] calldata offenders,
-    string calldata reasonCID
-) external onlyTimelock
-```
+- `applyAsCandidate(electionId, platformCID)`: inside the application window, once per address, not banned, and at least `ELECTION_MIN_CANDIDATE_VOTES` membership votes at the snapshot when that rule is set.
+- `vote(electionId, candidate)`: after applications close and before `voteEnd`; one vote per voter. The weight is the voter's **membership token votes** at the snapshot, so the election is token-weighted, not one member one vote, and members must delegate to count.
+- `finalize(electionId)`: anyone, after `voteEnd`. The top `seats` candidates by tally (banned and zero-vote candidates skipped) receive power `1` each through the same effect as `setVerifierSet`, **which replaces the whole roster**. With no eligible winner the roster is unchanged. Emits `ElectionFinalized`.
 
-**Disciplinary Process**:
-1. **Power Revocation**: Burns all VPT tokens from banned verifiers
-2. **Exclusion Marking**: Adds to banned mapping for future selection exclusion
-3. **Timestamp Recording**: Tracks ban time for potential cooldown periods
-4. **Governance Transparency**: IPFS evidence hash requirement for accountability
+`termDuration` is **informational**: it is stored and emitted (`ElectionFinalized` carries `termEnd`) but nothing expires a verifier's power at term end, and there are no enforced term limits or automatic re-elections. Replacing or removing verifiers is a governance action or a new election.
 
-**Restoration Process**:
-```solidity
-function unbanVerifier(
-    uint256 communityId,
-    address verifier,
-    string calldata reasonCID
-) external onlyTimelock
-```
+> **Planned (SHI-306):** enforced verifier term expiry and re-election are not implemented.
+
+Events: `ElectionCreated`, `CandidateApplied`, `ElectionVoteCast`, `ElectionFinalized`. Views: `getElection`, `getCandidates`, `tally`, `hasVoted`, `electionCount`. The constructor takes `(manager, vpt, communityId, paramController, communityRegistry)`; the membership token is read from the registry.
+
+### Views
+
+- `getVerifierSet()`: roster, powers, total power, last update timestamp and reason CID
+- `getVerifierStatus(address)`: `(isVerifier, power, isBanned)`
+- `getEligibleVerifiers()`: roster members with power and not banned (what VerifierManager draws from)
+- `getBanInfo(address)`, `bannedVerifiers(address)`, `bannedTimestamp(address)`
+- `getCommunityStats()`: total verifiers, active verifiers (equal), total power, average power
 
 ## 🛡️ Security Features
 
-### Access Control Architecture
-
-| Actor | Permissions | Enforcement |
-|-------|-------------|-------------|
-| **Timelock Only** | All verifier management functions | `onlyTimelock` modifier |
-| **Public View** | Verifier status and community statistics | No restrictions |
-| **No Self-Service** | Verifiers cannot modify own power | Governance requirement |
-
-### Democratic Governance Integration
-
-- **Proposal Process**: All changes require governance proposal and voting
-- **Execution Delay**: Timelock delay allows community review of decisions
-- **Transparency Requirement**: All actions must include IPFS evidence/reasoning
-- **Immutable History**: All verifier changes permanently recorded on-chain
-
-### Anti-Manipulation Protections
-
-```solidity
-// Prevent banned verifiers from participating
-if (bannedVerifiers[communityId][verifier]) {
-    revert Errors.VerifierBanned(verifier, communityId);
-}
-
-// Prevent zero power assignments without explicit removal
-if (weight == 0 && !isRemoval) {
-    revert Errors.InvalidInput("Use removal process for zero power");
-}
-```
+- Every state-changing function except `applyAsCandidate`, `vote` and `finalize` is restricted through the AccessManager; those three are open but bounded by the election windows, one vote per voter, snapshot weights and the minimum-votes rule.
+- A banned address cannot be given power by `setVerifierSet`, `addVerifier`, `adjustVerifierPower` or an election win.
+- Verifier power is non-transferable by holders; only the token's restricted `adminTransfer` can move it (see VerifierPowerToken1155).
+- Governance powers are limited to the verifier roster; they do not touch engagement outcomes directly.
 
 ## 🔗 Integration Points
 
-### VerifierPowerToken1155 Integration
-
-```solidity
-interface IVPT1155 {
-    function mint(address to, uint256 id, uint256 amount, string calldata reasonCID) external;
-    function burn(address from, uint256 id, uint256 amount, string calldata reasonCID) external;
-    function batchMint(address[] calldata to, uint256 id, uint256[] calldata amounts, string calldata reasonCID) external;
-    function batchBurn(address[] calldata from, uint256 id, uint256[] calldata amounts, string calldata reasonCID) external;
-}
-
-// Synchronized power management
-function _syncVerifierPower(uint256 communityId, address verifier, uint256 currentPower, uint256 targetPower) private {
-    if (targetPower > currentPower) {
-        vpt.mint(verifier, communityId, targetPower - currentPower, reasonCID);
-    } else if (targetPower < currentPower) {
-        vpt.burn(verifier, communityId, currentPower - targetPower, reasonCID);
-    }
-}
-```
-
-### VerifierManager Selection Integration
-
-```solidity
-function getEligibleVerifiers(uint256 communityId) external view returns (
-    address[] memory eligibleVerifiers,
-    uint256[] memory eligiblePowers
-) {
-    // Returns non-banned verifiers with their current power levels
-    // Used by VerifierManager for M-of-N juror selection
-}
-```
-
-### Community Parameter Integration
-
-- **CommunityRegistry**: Reads community-specific verifier requirements
-- **ParamController**: Accesses governance-set verification parameters
-- **Engagements Contract**: Receives fraud reports and disciplinary recommendations
+- **VerifierPowerToken1155**: mint/burn authority and the canonical roster.
+- **VerifierManager**: reads `getEligibleVerifiers()` and `getVerifierStatus()` for juror draws.
+- **ParamController**: `ELECTION_MAX_SEATS`, `ELECTION_MIN_WINDOW`, `ELECTION_MIN_CANDIDATE_VOTES` (read with `getUint256`; `0` disables a rule). These three are the only keys this contract reads. The panel-size and minimum keys `VERIFIER_PANEL_SIZE` and `VERIFIER_MIN` are not consumed by any contract: the panel size and quorum come from each ValuableAction (`panelSize`, `jurorsMin`).
+- **CommunityRegistry**: resolves the membership token whose votes weight elections.
 
 ## 📊 Economic Model
 
-### Non-Economic Incentive Structure
+Verifier power is not an economic asset: it cannot be bought, sold or staked, and holding it pays nothing by itself. Incentives for verifying are separate:
 
-**VPS vs Traditional Bonding**:
+- **Credit and pay**: governance can designate a ValuableAction as "verify engagements" so jurors who match the final outcome claim a verification credit; paying verifiers money is done by giving them a POSITION in PositionManager (RevenueRouter pays positions). The community token is never a verifier reward.
+- **Sanction**: remove or ban, decided by governance.
 
-| Traditional Bonding | VPS (Verifier Power System) |
-|---------------------|------------------------------|
-| Economic stake required | Merit-based participation |
-| Self-bonding registration | Governance nomination |
-| Economic slashing | Social accountability |
-| Wealth-based influence | Community-controlled power |
+> **Planned (SHI-302):** cumulative verifier accuracy reputation computed by the indexer and shown in the Manager. It is independent of engagement-worker reputation (SHI-279, also planned).
 
-### Community-Controlled Quality Assurance
-
-**Reputation Mechanisms**:
-- **Performance Tracking**: VerifierManager reports accuracy statistics
-- **Peer Review**: Community evaluation of verification quality
-- **Governance Oversight**: Regular review and adjustment of verifier sets
-- **Transparent Discipline**: All bans and power changes require public justification
-
-### Sustainable Participation Model
-
-**Long-term Incentives**:
-- **Recognition**: Verifier status as community reputation signal
-- **Governance Power**: Potential voting influence based on verification contribution
-- **Future Rewards**: Token rewards for accurate verification work
-- **Community Standing**: Social capital and trust building
+> **Planned (SHI-325):** an aggregated cross-community profile view in the Manager. "Portable" reputation means that what a wallet earned in one community is publicly readable and verifiable from any other (soulbound tokens are already readable on-chain); it is not a protocol change and not a shared score.
 
 ## 🎛️ Configuration Examples
 
-### Bootstrapping New Community
-
 ```solidity
-// Initial verifier set with founding members
-address[] memory founders = [alice, bob, charlie];
-uint256[] memory powers = [100, 100, 100];  // Equal initial power
-string memory reason = "QmABC123...";        // IPFS: "Community founding verifier set"
+// Bootstrap: governance seeds founding verifiers in one call
+verifierElection.setVerifierSet(founders, powers, "QmFoundingSet...");
 
-setVerifierSet(communityId, founders, powers, reason);
+// Grow the roster one verifier at a time (no resend of the whole set)
+verifierElection.addVerifier(newVerifier, 1, "QmAdmission...");
+
+// Quality response
+verifierElection.adjustVerifierPower(verifier, 1, "QmAdjustment...");
+verifierElection.removeVerifier(verifier, "QmRemoval...");
+verifierElection.banVerifiers(offenders, "QmDisciplinaryAction...");
 ```
 
-### Scaling Established Community
+## QA: how to test (Base Sepolia)
 
-```solidity
-// Add experienced verifiers with varied power levels
-address[] memory verifiers = [existing1, existing2, newVerifier1, newVerifier2];
-uint256[] memory powers = [150, 200, 50, 75];  // Merit-based power distribution
-string memory reason = "QmDEF456...";          // IPFS: "Q4 verifier performance review"
-
-setVerifierSet(communityId, verifiers, powers, reason);
-```
-
-### Quality Management Response
-
-```solidity
-// Remove underperforming verifiers
-address[] memory offenders = [badVerifier1, badVerifier2];
-string memory evidence = "QmGHI789...";  // IPFS: Evidence of poor verification accuracy
-
-banVerifiers(communityId, offenders, evidence);
-```
-
-## 🚀 Advanced Features
-
-### Batch Operations for Efficiency
-
-```solidity
-// Efficient verifier set updates
-function setVerifierSet() supports:
-- Batch minting for new verifiers
-- Batch burning for removed verifiers  
-- Single transaction for complete set changes
-- Gas-optimized power reconciliation
-```
-
-### Community Statistics and Analytics
-
-```solidity
-function getCommunityStats() external view returns (
-    uint256 totalVerifiers,   // token roster size (zero-power holders are not roster members)
-    uint256 activeVerifiers,  // == totalVerifiers
-    uint256 totalPower,       // == vpt.totalSupply()
-    uint256 averagePower
-);
-```
-
-### Verifier Status Tracking
-
-```solidity
-function getVerifierStatus(uint256 communityId, address verifier) external view returns (
-    bool isVerifier,      // Currently has power
-    uint256 power,        // Current power amount
-    bool isBanned         // Banned status
-) {
-    // Used by VerifierManager for eligibility checks
-}
-```
-
-## Implementation Notes
-
-### Gas Optimization Strategies
-
-**Efficient Power Reconciliation**:
-```solidity
-// Minimize VPT token operations
-if (oldPower > newPower) {
-    vpt.burn(verifier, communityId, oldPower - newPower, reasonCID);
-} else if (newPower > oldPower) {
-    vpt.mint(verifier, communityId, newPower - oldPower, reasonCID);
-}
-// No operation if powers are equal
-```
-
-**Batch Processing Benefits**:
-- Single transaction for multiple verifier changes
-- Reduced gas costs compared to individual operations
-- Atomic updates prevent inconsistent intermediate states
-
-### Integration Requirements
-
-**Required Dependencies**:
-- **VerifierPowerToken1155**: VPT token minting and burning operations
-- **Timelock Controller**: Governance delay and execution control
-- **IPFS Infrastructure**: Decentralized storage for reasoning and evidence
-
-**Optional Integrations**:
-- **VerifierManager**: Juror selection and fraud reporting
-- **Engagements Contract**: Verification result tracking and quality metrics
-- **Analytics Dashboard**: Community verifier performance monitoring
-
-### Deployment Considerations
-
-**Community Initialization**:
-1. Deploy VerifierElection with timelock and VPT addresses
-2. Initialize community in VerifierPowerToken1155
-3. Set initial verifier set through governance proposal
-4. Configure VerifierManager to use VerifierElection for selection
-
-**Governance Setup**:
-- Ensure timelock has TIMELOCK_ROLE in VerifierPowerToken1155
-- Configure appropriate timelock delays for verifier changes
-- Establish community governance procedures for verifier management
-- Set up IPFS infrastructure for transparent decision documentation
+1. As admin/timelock call `addVerifier(newWallet, 1, "qm...")` (or `adjustVerifierPower(newWallet, 100, "qm...")`).
+2. `getVerifierSet()`, `getEligibleVerifiers()`, `getCommunityStats()` here and `getCommunityVerifiers(0,50)` on the VPT all list `newWallet`; totals equal `vpt.totalSupply()`.
+3. Submit engagements until the wallet is selected as juror (or panel size equals the eligible count).
+4. `removeVerifier(newWallet, "qm...")` removes it from all views; ban then unban then re-grant restores it only after the re-grant.
 
 ---
 
-The VerifierElection contract establishes **democratic verifier governance** that prioritizes community control and social accountability over economic barriers, enabling sustainable and equitable work verification systems.
-## QA: how to test (Base Sepolia)
-
-1. As admin/timelock call `adjustVerifierPower(newWallet, 100, "qm...")`.
-2. `getVerifierSet()`, `getEligibleVerifiers()`, `getCommunityStats()` here and `getCommunityVerifiers(0,50)` on the VPT all list `newWallet`; totals equal `vpt.totalSupply()`.
-3. Submit engagements until the wallet is selected as juror (or panel size == eligible count).
-4. `adjustVerifierPower(newWallet, 0)` removes it from all views; ban → unban → re-grant restores it only after the re-grant.
-
-## Election lifecycle (SHI-225)
-
-`createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)` (restricted, governance) opens an election and snapshots the membership token clock. Rules live in ParamController (`ELECTION_MAX_SEATS`, `ELECTION_MIN_WINDOW`, `ELECTION_MIN_CANDIDATE_VOTES`; 0 disables each).
-
-- `applyAsCandidate(electionId, platformCID)`: inside the application window, once per address, not banned, snapshot votes >= minimum.
-- `vote(electionId, candidate)`: after applications close and before `voteEnd`; one vote per voter; weight is the voter's membership votes at the snapshot (members must delegate to count).
-- `finalize(electionId)`: anyone, after `voteEnd`. Top `seats` candidates by tally (ties: earlier applicant; banned and zero-vote candidates skipped) receive 1 VPT through the same effect as `setVerifierSet`, which replaces the whole roster. With no eligible winner the roster is unchanged.
-
-Events: `ElectionCreated`, `CandidateApplied`, `ElectionVoteCast`, `ElectionFinalized`. Views: `getElection`, `getCandidates`, `tally`, `hasVoted`. The constructor takes `(manager, vpt, communityId, paramController, communityRegistry)`; the membership token is read from the registry.
+VerifierElection keeps verifier power under community control without bonding: governance and elections decide who verifies, and governance decides what happens to those who verify incorrectly.

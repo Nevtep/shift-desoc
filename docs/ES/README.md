@@ -7,10 +7,10 @@
 | Documento | Propósito |
 |-----------|-----------|
 | [**Whitepaper**](./Whitepaper.md) | Visión, modelo de negocio y caso de inversión |
-| [**Arquitectura**](./Architecture.md) | Diseño del sistema y relaciones entre 24 contratos |
+| [**Arquitectura**](./Architecture.md) | Diseño del sistema y relaciones entre los contratos |
 | [**Capas**](./Layers.md) | Referencia unificada de arquitectura de 5 capas |
 | [**Tokenomics**](./Tokenomics.md) | Economía de tokens, distribución de ingresos y cohortes |
-| [**Contratos**](./contracts/) | Documentación individual de contratos (24 contratos) |
+| [**Contratos**](./contracts/) | Documentación individual de contratos (páginas por contrato) |
 | [**Guías**](./guides/) | Guías operativas para gestión de comunidades |
 
 ---
@@ -26,7 +26,7 @@
 | [Layers.md](./Layers.md) | Referencia unificada de capas: coordinación, gobernanza, verificación, económica, comercio |
 | [Tokenomics.md](./Tokenomics.md) | MembershipToken, CommunityToken, ValuableActionSBT (5 tipos), cascada de ingresos, cohortes |
 
-### Documentación de Contratos (24 Contratos)
+### Documentación de Contratos (páginas por contrato)
 
 #### Capa 1: Coordinación Comunitaria (4 contratos)
 - [CommunityRegistry.md](./contracts/CommunityRegistry.md) — Metadatos de comunidad y coordinación de módulos
@@ -53,12 +53,12 @@
 #### Capa 4: Motor Económico (4 contratos)
 - [CommunityToken.md](./contracts/CommunityToken.md) — Moneda comunitaria respaldada 1:1 con USDC
 - [CohortRegistry.md](./contracts/CohortRegistry.md) — Almacenamiento y seguimiento de cohortes de inversión
-- [RevenueRouter.md](./contracts/RevenueRouter.md) — Cascada de distribución de ingresos automatizada
-- [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Controles de gasto de tesorería
+- [RevenueRouter.md](./contracts/RevenueRouter.md) — Cascada de ingresos basada en reclamos (tesorería, posiciones, cohortes)
+- [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Política estática de gasto y constructor de payloads listos para Safe para la tesorería Safe
 
 #### Capa 5: Módulos Comunitarios (3 contratos)
-- [Marketplace.md](./contracts/Marketplace.md) — Mercado de servicios descentralizado
-- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Resolución de disputas comerciales
+- [Marketplace.md](./contracts/Marketplace.md) — Tienda de la comunidad (ofertas creadas por gobernanza o admin, sin vendedores ni comisiones)
+- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Política de reembolso y gancho opcional de árbitro externo ERC-792
 - [HousingManager.md](./contracts/HousingManager.md) — Coordinación de co-vivienda
 
 ### Guías
@@ -99,23 +99,23 @@
 
 ---
 
-## 📊 Estado Actual (Enero 2026)
+## 📊 Estado Actual (Diciembre 2026)
 
 **🚧 Beta Temprana (Base Sepolia Testnet)**
-- 24 contratos desplegados en Base Sepolia (testnet) con Community ID 1 operacional
+- Suite de contratos desplegada en Base Sepolia (testnet) para staging (29 contratos, sin librerías ni interfaces)
 - Sistema de despliegue vía API (~$0.19 por comunidad en testnet)
-- Cobertura completa de documentación EN/ES (Arquitectura, Capas, Tokenomics, 24 contratos)
+- Documentación EN/ES (Arquitectura, Capas, Tokenomics, páginas por contrato)
 - Preparación para mainnet: en progreso; sin despliegue en mainnet aún
 
-### Suite de Contratos (24 contratos)
+### Suite de Contratos (29 contratos)
 
 | Capa | Contratos |
 |------|-----------|
-| **Coordinación** | CommunityRegistry, RequestHub, DraftsManager, ParamController |
+| **Infraestructura core** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager |
 | **Gobernanza** | ShiftGovernor (multi-opción nativa), MembershipTokenERC20Votes, TimelockController |
-| **Verificación** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, PositionManager, InvestmentCohortManager |
-| **Económica** | CommunityToken, CohortRegistry, RevenueRouter, TreasuryAdapter |
-| **Comercio** | Marketplace, CommerceDisputes, HousingManager |
+| **Verificación y reputación** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
+| **Económica** | CommunityToken, CohortRegistry, InvestmentCohortManager, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
+| **Comercio y coordinación** | RequestHub, DraftsManager, Marketplace, CommerceDisputes, HousingManager, ProjectFactory |
 
 ### Tipos de SBT (vía ValuableActionSBT)
 
@@ -135,7 +135,7 @@
 - **Elecciones democráticas de verificadores** aseguran responsabilidad comunitaria
 - **Verificación M-de-N** para validación de trabajo
 - **Mecanismos de apelación** para decisiones disputadas
-- **Protecciones de TreasuryAdapter** (1 gasto/semana, límite 10%, lista de stablecoins)
+- **Safe de tesorería + TreasuryPolicyGuard** (tokens, destinos y llamadas permitidos; límites de gasto opcionales, desactivados por defecto; ver [Safe-Treasury](./guides/Safe-Treasury.md))
 
 ## 📈 Pruebas y Cobertura
 
