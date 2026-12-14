@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { erc20Abi, parseEventLogs, type Abi } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
 
 import cohortRegistryArtifact from "../abis/CohortRegistry.json" assert { type: "json" };
 import investmentCohortManagerArtifact from "../abis/InvestmentCohortManager.json" assert { type: "json" };
@@ -43,7 +43,8 @@ type InvestReads = {
  */
 export function useInvestCohort(communityId: number, cohortId: number | null) {
   const chainId = useChainId();
-  const { address } = useAccount();
+  const { address, chainId: walletChainId } = useAccount();
+  const { switchChainAsync } = useSwitchChain();
   const client = usePublicClient();
   const { writeContractAsync } = useWriteContract();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
@@ -54,6 +55,21 @@ export function useInvestCohort(communityId: number, cohortId: number | null) {
   const [status, setStatus] = useState<InvestStatus>({ kind: "idle" });
   const [received, setReceived] = useState<bigint | null>(null);
   const [tick, setTick] = useState(0);
+  // Synchronous guard against a double click sending two transactions before React re-renders.
+  const inFlight = useRef(false);
+
+  // A different cohort starts clean: no stale reads, status or received weight from the previous one.
+  useEffect(() => {
+    setReads(null);
+    setReadError(false);
+    setStatus({ kind: "idle" });
+    setReceived(null);
+  }, [cohortId]);
+
+  /** The wallet must be on the configured chain before any write; asks it to switch, or fails with the wallet's own error. */
+  const ensureChain = useCallback(async () => {
+    if (walletChainId !== undefined && walletChainId !== chainId) await switchChainAsync({ chainId });
+  }, [walletChainId, chainId, switchChainAsync]);
 
   useEffect(() => {
     let cancelled = false;
@@ -102,30 +118,38 @@ export function useInvestCohort(communityId: number, cohortId: number | null) {
 
   const approve = useCallback(
     async (amount: bigint) => {
-      if (!reads || !icm) return;
+      if (!reads || !icm || inFlight.current) return;
+      inFlight.current = true;
       setStatus({ kind: "approving" });
       try {
+        await ensureChain();
         const hash = await writeContractAsync({ address: reads.token, abi: erc20Abi, functionName: "approve", args: [icm, amount] });
-        await client?.waitForTransactionReceipt({ hash });
+        const receipt = await client?.waitForTransactionReceipt({ hash });
+        if (receipt && receipt.status !== "success") throw new Error("Approval transaction reverted");
         setStatus({ kind: "idle" });
         setTick((n) => n + 1);
       } catch {
         setStatus({ kind: "error" });
+      } finally {
+        inFlight.current = false;
       }
     },
-    [reads, icm, client, writeContractAsync]
+    [reads, icm, client, writeContractAsync, ensureChain]
   );
 
   const invest = useCallback(
     async (amount: bigint) => {
-      if (!reads || !icm || !address || cohortId === null) return;
+      if (!reads || !icm || !address || cohortId === null || inFlight.current) return;
+      inFlight.current = true;
       try {
+        await ensureChain();
         setStatus({ kind: "simulating" });
         const request = { address: icm, abi: ICM_ABI, functionName: "invest", args: [BigInt(cohortId), amount, reads.termsHash, "0x"] };
         const simulation = (await client?.simulateContract({ ...request, account: address } as never)) as { request?: unknown } | undefined;
         setStatus({ kind: "sending" });
         const hash = await writeContractAsync((simulation?.request ?? request) as never);
         const receipt = await client?.waitForTransactionReceipt({ hash });
+        if (receipt && receipt.status !== "success") throw new Error("Investment transaction reverted");
         const issued = receipt ? parseEventLogs({ abi: ICM_ABI, eventName: "InvestmentIssued", logs: receipt.logs }) : [];
         const weight = (issued[0] as { args?: { weight?: bigint } } | undefined)?.args?.weight;
         setReceived(weight ?? null);
@@ -133,9 +157,11 @@ export function useInvestCohort(communityId: number, cohortId: number | null) {
         setTick((n) => n + 1);
       } catch {
         setStatus({ kind: "error" });
+      } finally {
+        inFlight.current = false;
       }
     },
-    [reads, icm, address, cohortId, client, writeContractAsync]
+    [reads, icm, address, cohortId, client, writeContractAsync, ensureChain]
   );
 
   return {

@@ -116,7 +116,6 @@ export function AppealPanel({ communityId, appeal }: Props) {
       }
       await Promise.all([refetchChain(), detail.refetch()]);
     } catch (err) {
-      console.error(err);
       const classified = classifyAppealActionError(err);
       setError(errorText(classified.kind, classified.message, t.errors));
     } finally {

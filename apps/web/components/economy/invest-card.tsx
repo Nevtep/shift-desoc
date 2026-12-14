@@ -8,7 +8,7 @@ import { useCohorts } from "../../hooks/useCohorts";
 import { useInvestCohort } from "../../hooks/useInvestments";
 import { formatRecoveryTarget } from "../../lib/economy/cohorts";
 import { planInvest } from "../../lib/economy/investments";
-import { parseTokenAmount } from "../../lib/economy/token-member";
+import { amountInputError, parseTokenAmount } from "../../lib/economy/token-member";
 import { getInvestI18n } from "../../lib/i18n-invest";
 
 /**
@@ -79,6 +79,7 @@ export function InvestCard({ communityId }: { communityId: number }) {
                 <span className="font-medium">{t.amount}</span>
                 <input value={amountInput} onChange={(e) => setAmountInput(e.target.value)} inputMode="decimal" aria-describedby={`${uid}-reason`} />
               </label>
+              {decimals !== null && amountInputError(amountInput, decimals) === "decimals" ? <p role="alert">{t.tooManyDecimals(decimals)}</p> : null}
               {amount !== null ? (
                 <p data-testid="weight-preview">
                   {t.weightPreview}: {fmt(plan.weight)}

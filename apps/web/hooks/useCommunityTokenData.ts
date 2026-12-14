@@ -83,7 +83,7 @@ export function useCommunityTokenOnchain(token?: string, refreshKey = 0): Commun
   return result;
 }
 
-export type TokenHolder = { balance: bigint; /** USDC allowance the holder gave the token (for minting). */ allowance: bigint };
+export type TokenHolder = { balance: bigint; /** USDC allowance the holder gave the token (for minting). */ allowance: bigint; /** The holder's own USDC balance (what minting spends). */ usdcBalance: bigint };
 
 /** Community-token balance and USDC allowance of `owner`; null until read or when a read fails. */
 export function useTokenHolder(token?: string, usdc?: string, owner?: string, refreshKey = 0): TokenHolder | null {
@@ -99,8 +99,9 @@ export function useTokenHolder(token?: string, usdc?: string, owner?: string, re
     Promise.all([
       client.readContract({ address: token as `0x${string}`, abi: TOKEN_ABI, functionName: "balanceOf", args: [owner] } as never),
       client.readContract({ address: usdc as `0x${string}`, abi: erc20Abi, functionName: "allowance", args: [owner as `0x${string}`, token as `0x${string}`] }),
+      client.readContract({ address: usdc as `0x${string}`, abi: erc20Abi, functionName: "balanceOf", args: [owner as `0x${string}`] }),
     ])
-      .then(([balance, allowance]) => !cancelled && setHolder({ balance: balance as bigint, allowance: allowance as bigint }))
+      .then(([balance, allowance, usdcBalance]) => !cancelled && setHolder({ balance: balance as bigint, allowance: allowance as bigint, usdcBalance: usdcBalance as bigint }))
       .catch(() => !cancelled && setHolder(null));
     return () => {
       cancelled = true;

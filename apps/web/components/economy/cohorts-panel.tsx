@@ -6,7 +6,7 @@ import { useChainId } from "wagmi";
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { useCohortDetail, useCohorts } from "../../hooks/useCohorts";
 import { useInvestmentTokenDecimals } from "../../hooks/useInvestments";
-import { cohortCaps, cohortStatus, formatRecoveryTarget, toTermsHash } from "../../lib/economy/cohorts";
+import { cohortCaps, cohortStatus, formatCohortAmount, formatRecoveryTarget, toTermsHash } from "../../lib/economy/cohorts";
 import { getEconomyI18n } from "../../lib/i18n-economy";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
 import investmentCohortManagerArtifact from "../../abis/InvestmentCohortManager.json" assert { type: "json" };
@@ -78,8 +78,8 @@ export function CohortsPanel({ communityId }: { communityId: number }) {
                 <tr key={c.id} className="cursor-pointer" onClick={() => setSelected(c.cohortId)} data-testid={`cohort-row-${c.cohortId}`}>
                   <td>#{c.cohortId}</td>
                   <td>{formatRecoveryTarget(c.targetRoiBps)}</td>
-                  <td>{c.investedTotal}</td>
-                  <td>{c.recoveredTotal}</td>
+                  <td>{formatCohortAmount(c.investedTotal, tokenDecimals)}</td>
+                  <td>{formatCohortAmount(c.recoveredTotal, tokenDecimals)}</td>
                   <td>{formatRecoveryTarget(c.roiProgressBps)}</td>
                   <td>{statusLabel[cohortStatus(c)]}</td>
                 </tr>

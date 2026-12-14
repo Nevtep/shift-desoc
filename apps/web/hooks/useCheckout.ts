@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { erc20Abi, type Abi } from "viem";
-import { useAccount, useChainId, usePublicClient, useWalletClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useSwitchChain, useWalletClient, useWriteContract } from "wagmi";
 
 import communityTokenArtifact from "../abis/CommunityToken.json" assert { type: "json" };
 import marketplaceArtifact from "../abis/Marketplace.json" assert { type: "json" };
@@ -15,6 +15,7 @@ import {
   supportsBatching,
   type CheckoutErrorKey,
   type CheckoutPlan,
+  waitForCallsStatus,
   type WalletRequest,
 } from "../lib/commerce/checkout";
 import { onchainDecimals } from "../lib/economy/community-token";
@@ -51,7 +52,8 @@ type Reads = {
 export function useCheckout(input: { communityId: number; offerId: string; price: bigint; params?: `0x${string}` }) {
   const { communityId, offerId, price, params = "0x" } = input;
   const chainId = useChainId();
-  const { address } = useAccount();
+  const { address, chainId: walletChainId } = useAccount();
+  const { switchChainAsync } = useSwitchChain();
   const client = usePublicClient();
   const { data: walletClient } = useWalletClient();
   const { writeContractAsync } = useWriteContract();
@@ -65,6 +67,13 @@ export function useCheckout(input: { communityId: number; offerId: string; price
   const [tick, setTick] = useState(0);
   const clientRef = useRef(client);
   clientRef.current = client;
+  // Synchronous guard: React state lags a click, so a double click could otherwise send two purchases.
+  const inFlight = useRef(false);
+
+  /** The wallet must be on the configured chain before any write; asks it to switch, or fails with the wallet's own error. */
+  const ensureChain = useCallback(async () => {
+    if (walletChainId !== undefined && walletChainId !== chainId) await switchChainAsync({ chainId });
+  }, [walletChainId, chainId, switchChainAsync]);
 
   useEffect(() => {
     let cancelled = false;
@@ -145,38 +154,51 @@ export function useCheckout(input: { communityId: number; offerId: string; price
   );
 
   const approve = useCallback(async () => {
-    if (!reads || !market) return;
+    if (!reads || !market || inFlight.current) return;
+    inFlight.current = true;
     setStatus({ kind: "approving" });
     try {
+      await ensureChain();
       const hash = await writeContractAsync({ address: reads.usdc, abi: erc20Abi, functionName: "approve", args: [market, price] });
-      await clientRef.current?.waitForTransactionReceipt({ hash });
+      const receipt = await clientRef.current?.waitForTransactionReceipt({ hash });
+      if (receipt && receipt.status !== "success") throw new Error("Approval transaction reverted");
       setStatus({ kind: "idle" });
       setTick((n) => n + 1);
     } catch (error) {
       setStatus({ kind: "error", key: mapCheckoutError(error) });
+    } finally {
+      inFlight.current = false;
     }
-  }, [reads, market, price, writeContractAsync]);
+  }, [reads, market, price, writeContractAsync, ensureChain]);
 
   const buy = useCallback(async () => {
-    if (!reads || !market || !address) return;
+    if (!reads || !market || !address || inFlight.current) return;
+    inFlight.current = true;
     try {
+      await ensureChain();
       if (plan.needsApproval && batching && walletClient) {
         setStatus({ kind: "sending" });
         const calls = buildCheckoutCalls({ usdc: reads.usdc, marketplace: market, offerId: BigInt(offerId), params, price, needsApproval: true });
-        await sendBatchedCalls((walletClient as unknown as { request: WalletRequest }).request.bind(walletClient), { from: address, chainId, calls });
+        const request = (walletClient as unknown as { request: WalletRequest }).request.bind(walletClient);
+        const id = await sendBatchedCalls(request, { from: address, chainId, calls });
+        await waitForCallsStatus(request, id);
       } else {
         setStatus({ kind: "simulating" });
         const request = { address: market, abi: MARKET_ABI, functionName: "purchaseWithBacking", args: [BigInt(offerId), params, price] };
         const simulation = (await clientRef.current?.simulateContract({ ...request, account: address } as never)) as { request?: unknown } | undefined;
         setStatus({ kind: "sending" });
-        await writeContractAsync((simulation?.request ?? request) as never);
+        const hash = await writeContractAsync((simulation?.request ?? request) as never);
+        const receipt = await clientRef.current?.waitForTransactionReceipt({ hash });
+        if (receipt && receipt.status !== "success") throw new Error("Purchase transaction reverted");
       }
       setStatus({ kind: "done" });
       setTick((n) => n + 1);
     } catch (error) {
       setStatus({ kind: "error", key: mapCheckoutError(error) });
+    } finally {
+      inFlight.current = false;
     }
-  }, [reads, market, address, plan.needsApproval, batching, walletClient, offerId, params, price, chainId, writeContractAsync]);
+  }, [reads, market, address, plan.needsApproval, batching, walletClient, offerId, params, price, chainId, writeContractAsync, ensureChain]);
 
   return { ready: reads !== null, readError, decimals: reads?.decimals ?? null, symbol: reads?.symbol ?? "", usdcBalance: reads?.usdcBalance ?? null, plan, batching, status, approve, buy };
 }

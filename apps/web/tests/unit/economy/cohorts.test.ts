@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cohortCaps, cohortStatus, formatRecoveryTarget, toTermsHash } from "../../../lib/economy/cohorts";
+import { cohortCaps, cohortStatus, formatCohortAmount, formatRecoveryTarget, toTermsHash } from "../../../lib/economy/cohorts";
 
 describe("cohort helpers", () => {
   it("keeps a bytes32 as is and hashes free text", () => {
@@ -33,5 +33,12 @@ describe("cohort helpers", () => {
     ]);
     // unreadable decimals: raw base units, never a guessed scale
     expect(cohortCaps({ minInvestment: "1500000" }, null)).toEqual([{ key: "minInvestment", value: "1500000" }]);
+  });
+
+  it("formats indexed base-unit totals with the token decimals, and leaves them raw when decimals or the value are unknown", () => {
+    expect(formatCohortAmount("1500000", 6)).toBe("1.5");
+    expect(formatCohortAmount("0", 6)).toBe("0");
+    expect(formatCohortAmount("1500000", null)).toBe("1500000");
+    expect(formatCohortAmount("n/a", 6)).toBe("n/a");
   });
 });

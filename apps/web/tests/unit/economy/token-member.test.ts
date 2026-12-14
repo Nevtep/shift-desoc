@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { needsApproval, parseTokenAmount, previewMint, redeemBlockReason } from "../../../lib/economy/token-member";
+import { amountInputError, needsApproval, parseTokenAmount, previewMint, redeemBlockReason } from "../../../lib/economy/token-member";
 
 describe("token member helpers", () => {
   it("parses decimal input into base units and rejects bad input", () => {
@@ -10,6 +10,19 @@ describe("token member helpers", () => {
     expect(parseTokenAmount("abc", 6)).toBeNull();
     expect(parseTokenAmount("0", 6)).toBeNull();
     expect(parseTokenAmount("-1", 6)).toBeNull();
+  });
+
+  it("rejects more fractional digits than the token decimals instead of rounding them", () => {
+    expect(parseTokenAmount("1.0000009", 6)).toBeNull();
+    expect(parseTokenAmount("1.000001", 6)).toBe(1_000_001n);
+    expect(parseTokenAmount("1.5", 0)).toBeNull();
+    expect(parseTokenAmount("2", 0)).toBe(2n);
+    expect(parseTokenAmount("0.0000001", 6)).toBeNull();
+    expect(amountInputError("1.0000009", 6)).toBe("decimals");
+    expect(amountInputError("abc", 6)).toBe("invalid");
+    expect(amountInputError("0", 6)).toBe("invalid");
+    expect(amountInputError("", 6)).toBeNull();
+    expect(amountInputError("1.5", 6)).toBeNull();
   });
 
   it("previews mint 1:1 and flags max supply overflow", () => {

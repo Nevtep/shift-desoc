@@ -158,10 +158,12 @@ describe("AppealPanel", () => {
 
     it("shows a readable reason and never sends when the simulation reverts", async () => {
       h.simulate.mockRejectedValue(Object.assign(new Error("x"), { shortMessage: "execution reverted: Insufficient jurors selected" }));
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
       renderPanel();
       await userEvent.click(await screen.findByRole("button", { name: /Draw appeal panel/i }));
       expect(await screen.findByRole("alert")).toHaveTextContent(/add verifiers first/i);
       expect(h.write).not.toHaveBeenCalled();
+      expect(consoleError).not.toHaveBeenCalled();
     });
   });
 

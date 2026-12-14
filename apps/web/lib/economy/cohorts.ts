@@ -35,6 +35,12 @@ export function formatRecoveryTarget(bps: number): string {
   return `${Number((bps / 100).toFixed(2))}%`;
 }
 
+/** Indexed `investedTotal`/`recoveredTotal` are base-unit strings; shows them in token units once decimals are known. */
+export function formatCohortAmount(raw: string, decimals: number | null): string {
+  if (decimals === null || !/^\d+$/.test(raw)) return raw;
+  return formatUnits(BigInt(raw), decimals);
+}
+
 export type CohortCap = { key: "maxInvestors" | "minInvestment" | "maxTotalRaise" | "startAt"; value: string };
 
 export function cohortCaps(c: Pick<CohortDto, "maxInvestors" | "minInvestment" | "maxTotalRaise" | "startAt">, decimals: number | null): CohortCap[] {

@@ -12,6 +12,7 @@ import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getReputationI18n } from "../../lib/i18n-reputation";
 import {
   communityDisplayName,
+  formatFirstSeen,
   isWalletAddress,
   parseWalletReputation,
   type WalletReputationCommunity
@@ -50,6 +51,12 @@ export function PublicProfile({ address }: { address: string }) {
   const normalized = address.toLowerCase();
   const explorer = addressExplorerUrl(getDefaultChainId(), normalized);
   const parsed = reputation.data === undefined ? null : parseWalletReputation(reputation.data);
+  const reputationUnavailable = reputation.isError || (reputation.data !== undefined && parsed === null);
+  const sbtItems = sbts.data?.items ?? [];
+  const sbtGroups = [...new Set(sbtItems.map((i) => i.communityId ?? 0))].map((communityId) => ({
+    communityId,
+    items: sbtItems.filter((i) => (i.communityId ?? 0) === communityId)
+  }));
 
   async function copy() {
     try {
@@ -88,7 +95,7 @@ export function PublicProfile({ address }: { address: string }) {
 
       {reputation.isLoading ? <p className="text-sm text-muted-foreground">{t.loading}</p> : null}
 
-      {reputation.isError || (reputation.data !== undefined && parsed === null) ? (
+      {reputationUnavailable ? (
         <div className="space-y-2">
           <p role="status" className="text-sm text-red-700">
             {t.unavailable}
@@ -97,6 +104,22 @@ export function PublicProfile({ address }: { address: string }) {
             {t.retry}
           </button>
         </div>
+      ) : null}
+
+      {reputationUnavailable && sbtItems.length > 0 ? (
+        <section className="space-y-3" aria-label={t.sbtList}>
+          <h2 className="text-xl font-semibold text-primary">{t.sbtList}</h2>
+          {sbtGroups.map((group) => (
+            <div key={group.communityId} className="card-tight space-y-1 text-sm">
+              <h3 className="text-base font-semibold">
+                <Link className="underline" href={`/communities/${group.communityId}` as Route}>
+                  {t.community(group.communityId)}
+                </Link>
+              </h3>
+              <SbtList items={group.items} />
+            </div>
+          ))}
+        </section>
       ) : null}
 
       {parsed && parsed.communities.length === 0 ? <p className="text-sm text-muted-foreground">{t.empty}</p> : null}
@@ -136,11 +159,12 @@ function CommunityCard({
   sbtsLoading: boolean;
 }) {
   const t = getReputationI18n().profile;
-  const name = communityDisplayName(community);
+  const name = communityDisplayName(community, t.community);
   const countsText = SBT_KIND_ORDER.filter((k) => (community.counts[k] ?? 0) > 0)
     .map((k) => `${t.kinds[k]} ${community.counts[k]}`)
     .join(" · ");
   const v = community.verifier;
+  const firstSeen = formatFirstSeen(community.firstSeenAt);
 
   return (
     <section className="card-tight space-y-3 text-sm" aria-label={name}>
@@ -150,9 +174,7 @@ function CommunityCard({
             {name}
           </Link>
         </h3>
-        {community.firstSeenAt ? (
-          <p className="text-xs text-muted-foreground">{t.firstSeen(new Date(community.firstSeenAt).toISOString().slice(0, 10))}</p>
-        ) : null}
+        {firstSeen ? <p className="text-xs text-muted-foreground">{t.firstSeen(firstSeen)}</p> : null}
       </div>
 
       <dl className="space-y-2">
@@ -190,24 +212,31 @@ function CommunityCard({
       ) : sbtItems.length > 0 ? (
         <div className="space-y-1">
           <h4 className="text-xs uppercase text-muted-foreground">{t.sbtList}</h4>
-          <ul className="space-y-1">
-            {sbtItems.map((sbt) => (
-              <li key={`${sbt.kind}-${sbt.tokenId}`} className="flex flex-wrap items-center gap-2 text-xs">
-                <span>
-                  {t.kinds[sbt.kind]} #{sbt.tokenId} — {t.sbtStatus[sbt.status]}
-                </span>
-                {sbt.txHash ? (
-                  <a className="underline" href={txExplorerUrl(getDefaultChainId(), sbt.txHash)} target="_blank" rel="noreferrer">
-                    {t.mintTx}
-                  </a>
-                ) : (
-                  <span className="text-muted-foreground">{t.noMintTx}</span>
-                )}
-              </li>
-            ))}
-          </ul>
+          <SbtList items={sbtItems} />
         </div>
       ) : null}
     </section>
+  );
+}
+
+function SbtList({ items }: { items: WalletSbtDto[] }) {
+  const t = getReputationI18n().profile;
+  return (
+    <ul className="space-y-1">
+      {items.map((sbt) => (
+        <li key={`${sbt.kind}-${sbt.tokenId}`} className="flex flex-wrap items-center gap-2 text-xs">
+          <span>
+            {t.kinds[sbt.kind]} #{sbt.tokenId} — {t.sbtStatus[sbt.status]}
+          </span>
+          {sbt.txHash ? (
+            <a className="underline" href={txExplorerUrl(getDefaultChainId(), sbt.txHash)} target="_blank" rel="noreferrer">
+              {t.mintTx}
+            </a>
+          ) : (
+            <span className="text-muted-foreground">{t.noMintTx}</span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }

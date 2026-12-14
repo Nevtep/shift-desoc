@@ -31,9 +31,20 @@ export function publicProfilePath(address: string): string {
   return `/profile/${address.toLowerCase()}`;
 }
 
-export function communityDisplayName(c: { communityId: number; communityName?: string | null }): string {
+/** `fallback` localizes the numbered name used when the projection has no community name. */
+export function communityDisplayName(
+  c: { communityId: number; communityName?: string | null },
+  fallback: (communityId: number) => string = (id) => `Community #${id}`
+): string {
   const name = c.communityName?.trim();
-  return name ? name : `Community #${c.communityId}`;
+  return name ? name : fallback(c.communityId);
+}
+
+/** `YYYY-MM-DD` of an indexer timestamp; null when absent or unparsable (never throws). */
+export function formatFirstSeen(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
 }
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);

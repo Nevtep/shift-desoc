@@ -88,4 +88,12 @@ describe("InvestCard (S5)", () => {
     render(<InvestCard communityId={1} />);
     expect(screen.getByRole("alert").textContent).toContain(t.unavailable);
   });
+
+  it("says in text when the amount has more decimals than USDC supports, and does not enable the button", () => {
+    render(<InvestCard communityId={1} />);
+    fill("1.0000009");
+    fireEvent.click(screen.getByLabelText(t.acknowledge));
+    expect(screen.getByRole("alert").textContent).toContain(t.tooManyDecimals(6));
+    expect(screen.getByRole("button", { name: t.approve })).toBeDisabled();
+  });
 });
