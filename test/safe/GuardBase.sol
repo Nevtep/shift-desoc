@@ -13,6 +13,7 @@ import {ISafe} from "contracts/interfaces/ISafe.sol";
 import {SafeOperation} from "contracts/interfaces/ISafeGuards.sol";
 import {Roles} from "contracts/libs/Roles.sol";
 import {SafeHarness} from "./SafeHarness.sol";
+import {SafeHandoffHelper} from "contracts/modules/SafeHandoffHelper.sol";
 
 contract GToken is ERC20 {
     constructor() ERC20("Mock", "MCK") {}
@@ -69,7 +70,7 @@ abstract contract GuardBase is Test {
     address internal admin1 = makeAddr("admin1");
     address internal admin2 = makeAddr("admin2");
     address internal dest = makeAddr("dest");
-    address internal helper = makeAddr("handoffHelper");
+    address internal helper;
     address internal guardian = makeAddr("guardian");
     address internal stranger = makeAddr("stranger");
 
@@ -81,6 +82,7 @@ abstract contract GuardBase is Test {
     /// @dev Builds the whole fixture; the Safe starts with `_owners()` and threshold 1 and the guard installed.
     function _deployFixture() internal {
         harness = new SafeHarness();
+        helper = address(new SafeHandoffHelper());
         manager = new AccessManager(address(this));
         pc = new ParamController(address(this));
         registry = new CommunityRegistry(address(pc));
@@ -123,6 +125,30 @@ abstract contract GuardBase is Test {
 
     function _exec(address signer, address to, bytes memory data) internal returns (bool) {
         return _execRaw(signer, to, data, SafeOperation.Call);
+    }
+
+    /// @dev Multi-owner execution with pre-validated signatures: all but the sender call approveHash first.
+    function _execMulti(address[] memory signers, address to, bytes memory data, SafeOperation op)
+        internal
+        returns (bool)
+    {
+        bytes32 h = ISafe(safe).getTransactionHash(to, 0, data, op, 0, 0, 0, address(0), address(0), ISafe(safe).nonce());
+        // signatures must be ordered by owner address (ascending)
+        for (uint256 i; i < signers.length; ++i) {
+            for (uint256 j = i + 1; j < signers.length; ++j) {
+                if (uint160(signers[j]) < uint160(signers[i])) (signers[i], signers[j]) = (signers[j], signers[i]);
+            }
+        }
+        bytes memory sigs;
+        for (uint256 i = 1; i < signers.length; ++i) {
+            vm.prank(signers[i]);
+            ISafe(safe).approveHash(h);
+        }
+        for (uint256 i; i < signers.length; ++i) {
+            sigs = bytes.concat(sigs, _sig(signers[i]));
+        }
+        vm.prank(signers[0]);
+        return ISafe(safe).execTransaction(to, 0, data, op, 0, 0, 0, address(0), payable(address(0)), sigs);
     }
 
     function _transferData(address to, uint256 amount) internal pure returns (bytes memory) {

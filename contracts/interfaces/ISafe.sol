@@ -41,6 +41,19 @@ interface ISafe {
         external
         view
         returns (address[] memory array, address next);
+    function getTransactionHash(
+        address to,
+        uint256 value,
+        bytes calldata data,
+        SafeOperation operation,
+        uint256 safeTxGas,
+        uint256 baseGas,
+        uint256 gasPrice,
+        address gasToken,
+        address refundReceiver,
+        uint256 _nonce
+    ) external view returns (bytes32);
+    function approveHash(bytes32 hashToApprove) external;
     function getStorageAt(uint256 offset, uint256 length) external view returns (bytes memory);
 
     function setGuard(address guard) external;

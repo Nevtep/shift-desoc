@@ -34,6 +34,7 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     error Paused();
     error PolicyRejected(bytes32 reason);
     error PolicyUnavailable();
+    error HandoffInvalid();
     error NotAnnounced();
     error AlreadyAnnounced();
     error AdminOpTooEarly(uint256 eta);
@@ -80,6 +81,8 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     uint256 public constant DEFAULT_ADMIN_DELAY = 2 days;
     /// @notice An announced operation can be executed from `eta` until `eta + ADMIN_GRACE`
     uint256 public constant ADMIN_GRACE = 14 days;
+    /// @dev SafeHandoffHelper.completeHandoff(address)
+    bytes4 internal constant HANDOFF_SELECTOR = bytes4(keccak256("completeHandoff(address)"));
     uint256 public constant DEFAULT_PAUSE_SECONDS = 7 days;
     uint256 public constant DEFAULT_REPAUSE_COOLDOWN = 3 days;
 
@@ -291,6 +294,11 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         if (operation == SafeOperation.DelegateCall) {
             // the only delegatecall is the stateless handoff helper, and only before the Timelock owns the Safe
             if (to != handoffHelper || isGovernanceState()) revert DelegateCallForbidden();
+            // exactly `completeHandoff(<bound timelock>)`: the helper can only ever hand the Safe to the Timelock
+            if (
+                value != 0 || timelock == address(0) || data.length != 36
+                    || bytes4(data) != HANDOFF_SELECTOR || _firstAddressArg(data) != timelock
+            ) revert HandoffInvalid();
             _mask = M_OWNERS;
             return;
         }
