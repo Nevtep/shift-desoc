@@ -96,9 +96,6 @@ contract CommunityRegistry {
         uint256 debateWindow;
         uint256 voteWindow;
         uint256 executionDelay;
-        uint256 minSeniority;
-        uint256 minSBTs;
-        uint256 proposalThreshold;
         uint16 minTreasuryBps;
         uint16 minPositionsBps;
         uint8 spilloverTarget;
@@ -261,9 +258,6 @@ contract CommunityRegistry {
                 debateWindow: bootstrapParams.debateWindow,
                 voteWindow: bootstrapParams.voteWindow,
                 executionDelay: bootstrapParams.executionDelay,
-                minSeniority: bootstrapParams.minSeniority,
-                minSBTs: bootstrapParams.minSBTs,
-                proposalThreshold: bootstrapParams.proposalThreshold,
                 minTreasuryBps: bootstrapParams.minTreasuryBps,
                 minPositionsBps: bootstrapParams.minPositionsBps,
                 spilloverTarget: bootstrapParams.spilloverTarget,
@@ -736,19 +730,6 @@ contract CommunityRegistry {
         return paramController.getGovernanceParams(communityId);
     }
     
-    /// @notice Get community eligibility rules
-    /// @param communityId Community ID
-    /// @return minSeniority Minimum seniority in seconds
-    /// @return minSBTs Minimum SBT count
-    /// @return proposalThreshold Minimum tokens for proposals
-    function getEligibilityRules(uint256 communityId) external view returns (
-        uint256 minSeniority,
-        uint256 minSBTs,
-        uint256 proposalThreshold
-    ) {
-        _requireValidCommunity(communityId);
-        return paramController.getEligibilityParams(communityId);
-    }
     
     /// @notice Get revenue policy parameters for a community
     /// @param communityId Community ID

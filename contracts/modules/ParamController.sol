@@ -19,9 +19,6 @@ contract ParamController {
         uint256 debateWindow;
         uint256 voteWindow;
         uint256 executionDelay;
-        uint256 minSeniority;
-        uint256 minSBTs;
-        uint256 proposalThreshold;
         uint16 minTreasuryBps;
         uint16 minPositionsBps;
         uint8 spilloverTarget;
@@ -57,10 +54,6 @@ contract ParamController {
     bytes32 public constant VOTE_WINDOW = keccak256("VOTE_WINDOW");
     bytes32 public constant EXECUTION_DELAY = keccak256("EXECUTION_DELAY");
     
-    /// @notice Parameter keys for eligibility rules
-    bytes32 public constant MIN_SENIORITY = keccak256("MIN_SENIORITY");
-    bytes32 public constant MIN_SBTS = keccak256("MIN_SBTS");
-    bytes32 public constant PROPOSAL_THRESHOLD = keccak256("PROPOSAL_THRESHOLD");
     
     /// @notice Parameter keys for economic system
     bytes32 public constant MIN_TREASURY_BPS = keccak256("MIN_TREASURY_BPS");
@@ -306,40 +299,6 @@ contract ParamController {
         executionDelay = uintParams[communityId][EXECUTION_DELAY];
     }
     
-    /// @notice Set eligibility parameters for a community
-    /// @param communityId Community identifier
-    /// @param minSeniority Minimum account age to participate (seconds)
-    /// @param minSBTs Minimum SBT count to participate
-    /// @param proposalThreshold Minimum tokens to create proposal
-    function setEligibilityParams(
-        uint256 communityId,
-        uint256 minSeniority,
-        uint256 minSBTs,
-        uint256 proposalThreshold
-    ) external onlyAuthorized(communityId) {
-        uintParams[communityId][MIN_SENIORITY] = minSeniority;
-        uintParams[communityId][MIN_SBTS] = minSBTs;
-        uintParams[communityId][PROPOSAL_THRESHOLD] = proposalThreshold;
-        
-        emit UintParamSet(communityId, MIN_SENIORITY, minSeniority);
-        emit UintParamSet(communityId, MIN_SBTS, minSBTs);
-        emit UintParamSet(communityId, PROPOSAL_THRESHOLD, proposalThreshold);
-    }
-    
-    /// @notice Get eligibility parameters for a community
-    /// @param communityId Community identifier
-    /// @return minSeniority Minimum account age to participate (seconds)
-    /// @return minSBTs Minimum SBT count to participate
-    /// @return proposalThreshold Minimum tokens to create proposal
-    function getEligibilityParams(uint256 communityId) external view returns (
-        uint256 minSeniority,
-        uint256 minSBTs,
-        uint256 proposalThreshold
-    ) {
-        minSeniority = uintParams[communityId][MIN_SENIORITY];
-        minSBTs = uintParams[communityId][MIN_SBTS];
-        proposalThreshold = uintParams[communityId][PROPOSAL_THRESHOLD];
-    }
     
 
     
@@ -449,15 +408,6 @@ contract ParamController {
         emit UintParamSet(communityId, VOTE_WINDOW, 3 days);
         emit UintParamSet(communityId, EXECUTION_DELAY, 2 days);
 
-        // Default eligibility rules (no restrictions by default)
-        uintParams[communityId][MIN_SENIORITY] = 0;
-        uintParams[communityId][MIN_SBTS] = 0;
-        uintParams[communityId][PROPOSAL_THRESHOLD] = 1e18;
-
-        emit UintParamSet(communityId, MIN_SENIORITY, 0);
-        emit UintParamSet(communityId, MIN_SBTS, 0);
-        emit UintParamSet(communityId, PROPOSAL_THRESHOLD, 1e18);
-
         // Default revenue policy (25% treasury, 25% positions, spillover to treasury)
         uintParams[communityId][MIN_TREASURY_BPS] = 2500;
         uintParams[communityId][MIN_POSITIONS_BPS] = 2500;
@@ -521,14 +471,6 @@ contract ParamController {
         emit UintParamSet(communityId, DEBATE_WINDOW, config.debateWindow);
         emit UintParamSet(communityId, VOTE_WINDOW, config.voteWindow);
         emit UintParamSet(communityId, EXECUTION_DELAY, config.executionDelay);
-
-        uintParams[communityId][MIN_SENIORITY] = config.minSeniority;
-        uintParams[communityId][MIN_SBTS] = config.minSBTs;
-        uintParams[communityId][PROPOSAL_THRESHOLD] = config.proposalThreshold;
-
-        emit UintParamSet(communityId, MIN_SENIORITY, config.minSeniority);
-        emit UintParamSet(communityId, MIN_SBTS, config.minSBTs);
-        emit UintParamSet(communityId, PROPOSAL_THRESHOLD, config.proposalThreshold);
 
         uintParams[communityId][MIN_TREASURY_BPS] = config.minTreasuryBps;
         uintParams[communityId][MIN_POSITIONS_BPS] = config.minPositionsBps;

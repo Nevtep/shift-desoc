@@ -47,17 +47,6 @@ contract ParameterIntegrationTest is Test {
         assertEq(voteWindow, 5 days);
         assertEq(executionDelay, 3 days);
         
-        // Set eligibility parameters
-        vm.prank(admin);
-        paramController.setEligibilityParams(communityId, 30 days, 3, 5e18);
-        
-        (uint256 minSeniority, uint256 minSBTs, uint256 proposalThreshold) = 
-            registry.getEligibilityRules(communityId);
-            
-        assertEq(minSeniority, 30 days);
-        assertEq(minSBTs, 3);
-        assertEq(proposalThreshold, 5e18);
-        
         // Set revenue policy and backing assets
         address[] memory assets = new address[](2);
         assets[0] = address(0x1234);
@@ -134,8 +123,6 @@ contract ParameterIntegrationTest is Test {
         paramController.setGovernanceParams(communityId1, 7 days, 3 days, 2 days);
         paramController.setGovernanceParams(communityId2, 14 days, 7 days, 5 days);
         
-        paramController.setEligibilityParams(communityId1, 0, 1, 1e18);
-        paramController.setEligibilityParams(communityId2, 30 days, 5, 10e18);
         vm.stopPrank();
         
         // Verify isolation
@@ -150,16 +137,6 @@ contract ParameterIntegrationTest is Test {
         assertEq(vote2, 7 days);
         assertEq(exec2, 5 days);
         
-        (uint256 seniority1, uint256 sbts1, uint256 threshold1) = registry.getEligibilityRules(communityId1);
-        (uint256 seniority2, uint256 sbts2, uint256 threshold2) = registry.getEligibilityRules(communityId2);
-        
-        assertEq(seniority1, 0);
-        assertEq(sbts1, 1);
-        assertEq(threshold1, 1e18);
-        
-        assertEq(seniority2, 30 days);
-        assertEq(sbts2, 5);
-        assertEq(threshold2, 10e18);
     }
     
     function testParameterManagementViaParamController() public {
