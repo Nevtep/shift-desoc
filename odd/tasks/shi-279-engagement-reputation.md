@@ -1,7 +1,7 @@
 # SHI-279 Engagement reputation (WORK points): cumulative per community, no decay
 Linear: SHI-279 (Improvement, `domain:contracts`, `workflow:needs-spec`). Delivery branch: `imp/SHI-279/engagement-reputation` (PRs against `ia/develop`). Runners: Foundry (contracts), vitest (web), indexer unit/integration + `check:events`/`check:compat`.
 Risk: item 1 and 3 (persisted token data format; ABI/selector of `mintEngagement` and the `ValuableAction` struct consumed by Engagements, Registry, indexer and Manager). Independent verifier required for T3, T4 and T6.
-Status: SPECIFIED, not implemented. Items marked "recommended" are pending owner confirmation (see Open questions).
+Status: SPECIFIED and CONFIRMED (owner, 2026-12-13), not implemented. All open questions are resolved.
 
 ## Objective
 Engagement reputation: every approved engagement that is configured to carry points records them on the holder's WORK SBT (`TokenData.points`). The holder's reputation in a community is the cumulative sum of the points of their active WORK tokens. It is shown in the Manager and fed by the indexer. No decay of any kind.
@@ -31,7 +31,7 @@ Owner decisions (2026-12-13, quoted from SHI-279 verbatim):
 - S4 "Both halves ship: fix the documentation (EN and ES) AND implement the points in the code."
 - S5 "Non-goals: Decay of any kind. Changing POSITION/ROLE revenue-weight points."
 
-Design specs (recommended, derived from the audit; owner to confirm):
+Design specs (derived from the audit; confirmed by owner 2026-12-13, "confirmo las 6"):
 - S6 Per-action points live in the registry as a new field `uint32 engagementPoints` appended at the END of `Types.ValuableAction` (precedent: `positionPoints` already lives there; the value is per action, while ParamController is keyed by `communityId` only and has no per-action key; no shadow config). Set by whoever creates/proposes the action (member proposal or authority), exactly like `membershipTokenReward`. `0` means "no reputation for this action" and is valid.
 - S7 Decouple from governance power: `Engagements` stops deriving points from `membershipTokenReward` and the implicit default `10`. Points come only from `engagementPoints`. `membershipTokenReward` keeps its meaning (MembershipToken minted) and its `!= 0` validation.
 - S8 New signature `mintEngagement(address to, Types.EngagementSubtype subtype, bytes32 actionTypeId, uint32 points, bytes metadata)`. Only subtype WORK may carry points; the SBT reverts `InvalidInput("Points only for WORK")` when `points > 0` for CREDENTIAL or ROLE. `Registry.issueEngagement` (authority issuance, no verification) keeps its signature and passes `0`: reputation is earned through verified work only.
@@ -94,15 +94,16 @@ Each task is one reviewable work unit (about 400 changed lines or less) and one 
 - Differential check (T4): run existing `RevenueRouter`/position/credential tests against base and change; no output difference.
 - QA (Base Sepolia): complete an engagement for an action with `engagementPoints > 0`; the contributor's profile shows the cumulative reputation and the completed action; the provider view shows the badge; docs EN/ES no longer mention decay; runbook Known gap removed.
 
-## Open questions (owner)
-1. S6: confirm the points live as `engagementPoints` on the registry `ValuableAction` (recommended) rather than ParamController.
-2. S7: confirm full decoupling and `0` = no reputation (no implicit default 10), with the Manager form prefilling 10.
-3. S9: confirm an additive `EngagementPointsRecorded` event rather than changing `TokenIssued` or having the indexer read `getTokenData`.
-4. S11: confirm no backfill and that staging communities are redeployed (registry struct and SBT selector change).
-5. Docs scope: also fix the verifier-side "Reputation Decay" claims (Whitepaper EN 1433, Architecture ES 1764), the `updateReputation` diagram lines and the fictional `workerSBT.getWorkerPoints` consumer snippets (F10)? Recommended: yes, as reword/removal only, since they are the same unimplemented-decay family.
-6. S13: provider view = marketplace seller badge via the indexer only. Confirm, or name another provider surface.
+## Open questions (all RESOLVED, confirmed by owner 2026-12-13)
+1. RESOLVED: S6: confirm the points live as `engagementPoints` on the registry `ValuableAction` (recommended) rather than ParamController.
+2. RESOLVED: S7: confirm full decoupling and `0` = no reputation (no implicit default 10), with the Manager form prefilling 10.
+3. RESOLVED: S9: confirm an additive `EngagementPointsRecorded` event rather than changing `TokenIssued` or having the indexer read `getTokenData`.
+4. RESOLVED: S11: confirm no backfill and that staging communities are redeployed (registry struct and SBT selector change).
+5. RESOLVED: Docs scope: also fix the verifier-side "Reputation Decay" claims (Whitepaper EN 1433, Architecture ES 1764), the `updateReputation` diagram lines and the fictional `workerSBT.getWorkerPoints` consumer snippets (F10)? Decision: yes, as reword/removal only, since they are the same unimplemented-decay family.
+6. RESOLVED: S13: provider view = marketplace seller badge via the indexer only. Confirm, or name another provider surface.
 
 ## Log
 - L1 2026-12-13 Request (SHI-279, owner): "Engagement reputation (WORK points): cumulative per community, no decay; fix docs EN/ES and implement in contracts, indexer and Manager". Owner decisions are quoted verbatim in S1-S5.
 - L2 2026-12-13 Audit completed on `d4b1702` (ia/develop): findings F1-F10 above. Engram recovery: no prior memory on WORK points in project `shift-desoc`.
 - L3 2026-12-13 Key risk found: `TokenIssued` carries no points and `setEndedAt` emits no event, hence S9 (additive event) and closure via `EngagementRevocationEffects`; wallet `totalPoints` would mix reputation with revenue points, hence the separate `reputationPoints` (S12).
+- L4 2026-12-13 Owner confirmation of the six open questions, verbatim: "confirmo las 6". S6-S15 are firm decisions; the Docs scope question (5) is resolved as yes (reword/removal only); the provider view (6) is the marketplace seller badge via the indexer.
