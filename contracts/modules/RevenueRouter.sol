@@ -37,6 +37,12 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
     uint256 internal _activePositionPoints;
     mapping(address => uint256) internal _positionsIndex;
     mapping(uint256 => mapping(address => uint256)) public positionIndexPaid; // tokenId => token => index snapshot
+    mapping(uint256 => mapping(address => uint256)) public positionOwed; // tokenId => token => settled, unclaimed amount
+
+    /// @dev Every token ever supported (bounded) so registration can snapshot all indices.
+    uint256 public constant MAX_LISTED_TOKENS = 16;
+    address[] internal _tokenList;
+    mapping(address => bool) internal _tokenListed;
 
     // Cohort (investment) accounting
     mapping(uint256 => mapping(address => uint256)) public cohortIndex; // cohortId => token => index
@@ -80,6 +86,11 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
 
     function setSupportedToken(address token, bool supported) external restricted {
         if (token == address(0)) revert Errors.ZeroAddress();
+        if (supported && !_tokenListed[token]) {
+            if (_tokenList.length >= MAX_LISTED_TOKENS) revert Errors.InvalidInput("Too many tokens");
+            _tokenListed[token] = true;
+            _tokenList.push(token);
+        }
         _supportedTokens[token] = supported;
         emit TokenSupportUpdated(communityId, token, supported);
     }
@@ -109,6 +120,13 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
         if (data.points == 0) revert Errors.InvalidInput("Zero points");
         if (data.communityId != communityId) revert Errors.InvalidInput("Community mismatch");
 
+        // A position earns only revenue routed after it joined: snapshot every token index.
+        uint256 n = _tokenList.length;
+        for (uint256 i = 0; i < n; i++) {
+            address t = _tokenList[i];
+            positionIndexPaid[tokenId][t] = _positionsIndex[t];
+        }
+
         positionRegistered[tokenId] = true;
         positionPoints[tokenId] = data.points;
         _activePositionPoints += data.points;
@@ -119,6 +137,15 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
     function unregisterPosition(uint256 tokenId) external restricted {
         if (!positionRegistered[tokenId]) revert Errors.InvalidInput("Not registered");
         uint32 points = positionPoints[tokenId];
+
+        // Settle what was earned while registered; nothing accrues afterwards.
+        uint256 n = _tokenList.length;
+        for (uint256 i = 0; i < n; i++) {
+            address t = _tokenList[i];
+            uint256 index = _positionsIndex[t];
+            positionOwed[tokenId][t] += (uint256(points) * (index - positionIndexPaid[tokenId][t])) / INDEX_SCALE;
+            positionIndexPaid[tokenId][t] = index;
+        }
 
         positionRegistered[tokenId] = false;
         positionPoints[tokenId] = 0;
@@ -261,13 +288,11 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
         address tokenOwner = _ownerOf(tokenId);
         if (msg.sender != tokenOwner) revert Errors.NotAuthorized(msg.sender);
 
-        uint32 points = data.points;
         uint256 accruedIndex = _positionsIndex[token];
-        uint256 paidIndex = positionIndexPaid[tokenId][token];
-        uint256 deltaIndex = accruedIndex - paidIndex;
-        uint256 claimable = (uint256(points) * deltaIndex) / INDEX_SCALE;
+        uint256 claimable = _positionClaimable(tokenId, token);
 
         positionIndexPaid[tokenId][token] = accruedIndex;
+        positionOwed[tokenId][token] = 0;
         if (claimable == 0) return;
 
         IERC20(token).safeTransfer(to, claimable);
@@ -318,11 +343,8 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
     function getClaimablePosition(uint256 tokenId, address token) external view returns (uint256) {
         IValuableActionSBT.TokenData memory data = valuableActionSBT.getTokenData(tokenId);
         if (data.kind != IValuableActionSBT.TokenKind.POSITION) return 0;
-        // Position token data is authoritative for community and points.
         if (data.communityId != communityId) return 0;
-        uint32 points = data.points;
-        uint256 deltaIndex = _positionsIndex[token] - positionIndexPaid[tokenId][token];
-        return (uint256(points) * deltaIndex) / INDEX_SCALE;
+        return _positionClaimable(tokenId, token);
     }
 
     function getClaimableInvestment(uint256 tokenId, address token) external view returns (uint256) {
@@ -338,6 +360,15 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
     /*//////////////////////////////////////////////////////////////
                                  INTERNALS
     //////////////////////////////////////////////////////////////*/
+    /// @dev Settled amount plus, only while registered, the live accrual at the registered points.
+    function _positionClaimable(uint256 tokenId, address token) internal view returns (uint256 claimable) {
+        claimable = positionOwed[tokenId][token];
+        if (positionRegistered[tokenId]) {
+            uint256 deltaIndex = _positionsIndex[token] - positionIndexPaid[tokenId][token];
+            claimable += (uint256(positionPoints[tokenId]) * deltaIndex) / INDEX_SCALE;
+        }
+    }
+
     function _ownerOf(uint256 tokenId) internal view returns (address owner) {
         (bool ok, bytes memory res) = address(valuableActionSBT).staticcall(abi.encodeWithSignature("ownerOf(uint256)", tokenId));
         if (!ok || res.length == 0) revert Errors.InvalidInput("ownerOf failed");
