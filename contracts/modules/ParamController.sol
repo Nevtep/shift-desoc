@@ -68,6 +68,10 @@ contract ParamController {
     bytes32 public constant COHORT_PRIORITY_SCHEME = keccak256("COHORT_PRIORITY_SCHEME");
     
     /// @notice Parameter keys for verifier system
+    /// @notice Membership token holdings cap keys (SHI-285)
+    bytes32 public constant MAX_VOTING_SHARE_BPS = keccak256("MAX_VOTING_SHARE_BPS");
+    bytes32 public constant CAP_MIN_MEMBERS = keccak256("CAP_MIN_MEMBERS");
+
     bytes32 public constant VERIFIER_PANEL_SIZE = keccak256("VERIFIER_PANEL_SIZE");
     bytes32 public constant VERIFIER_MIN = keccak256("VERIFIER_MIN");
     bytes32 public constant MAX_PANELS_PER_EPOCH = keccak256("MAX_PANELS_PER_EPOCH");
@@ -304,6 +308,29 @@ contract ParamController {
     
 
     
+    /// @notice Set the membership holdings cap policy
+    /// @param maxShareBps Max share of total supply one holder may acquire (2500..4999 bps)
+    /// @param minMembers Holder count from which the cap applies (bootstrap rule), at least 1
+    function setHoldingCapParams(uint256 communityId, uint16 maxShareBps, uint32 minMembers)
+        external
+        onlyAuthorized(communityId)
+    {
+        if (maxShareBps < 2500 || maxShareBps > 4999) revert Errors.InvalidInput("Cap share out of range");
+        if (minMembers == 0) revert Errors.InvalidInput("Cap min members is zero");
+
+        uintParams[communityId][MAX_VOTING_SHARE_BPS] = maxShareBps;
+        uintParams[communityId][CAP_MIN_MEMBERS] = minMembers;
+
+        emit UintParamSet(communityId, MAX_VOTING_SHARE_BPS, maxShareBps);
+        emit UintParamSet(communityId, CAP_MIN_MEMBERS, minMembers);
+    }
+
+    /// @notice Get the membership holdings cap policy (0 values mean "not initialized")
+    function getHoldingCapParams(uint256 communityId) external view returns (uint16 maxShareBps, uint32 minMembers) {
+        maxShareBps = uint16(uintParams[communityId][MAX_VOTING_SHARE_BPS]);
+        minMembers = uint32(uintParams[communityId][CAP_MIN_MEMBERS]);
+    }
+
     /// @notice Set revenue policy parameters for distribution
     /// @param communityId Community identifier
     /// @param minTreasuryBps Minimum share for treasury (bps)
@@ -419,6 +446,12 @@ contract ParamController {
         emit UintParamSet(communityId, SPILLOVER_TARGET, 1);
         emit UintParamSet(communityId, SPILLOVER_SPLIT_BPS_TREASURY, 0);
 
+        // Default membership holdings cap (33.33% once at least 4 members hold tokens)
+        uintParams[communityId][MAX_VOTING_SHARE_BPS] = 3333;
+        uintParams[communityId][CAP_MIN_MEMBERS] = 4;
+        emit UintParamSet(communityId, MAX_VOTING_SHARE_BPS, 3333);
+        emit UintParamSet(communityId, CAP_MIN_MEMBERS, 4);
+
         // Default backing assets empty
         address[] memory emptyAssets = new address[](0);
         addressArrayParams[communityId][BACKING_ASSETS] = emptyAssets;
@@ -481,5 +514,11 @@ contract ParamController {
         emit UintParamSet(communityId, MIN_POSITIONS_BPS, config.minPositionsBps);
         emit UintParamSet(communityId, SPILLOVER_TARGET, config.spilloverTarget);
         emit UintParamSet(communityId, SPILLOVER_SPLIT_BPS_TREASURY, config.spilloverSplitBpsToTreasury);
+
+        // Default membership holdings cap (33.33% once at least 4 members hold tokens)
+        uintParams[communityId][MAX_VOTING_SHARE_BPS] = 3333;
+        uintParams[communityId][CAP_MIN_MEMBERS] = 4;
+        emit UintParamSet(communityId, MAX_VOTING_SHARE_BPS, 3333);
+        emit UintParamSet(communityId, CAP_MIN_MEMBERS, 4);
     }
 }

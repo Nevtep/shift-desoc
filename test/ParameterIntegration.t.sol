@@ -182,4 +182,50 @@ contract ParameterIntegrationTest is Test {
         assertEq(voteWindow, 1 days);
         assertEq(executionDelay, 1 days);
     }
+
+    /*//////////////////////////////////////////////////////////////
+                  SHI-285: holding cap parameters
+    //////////////////////////////////////////////////////////////*/
+
+    function _communityWithTimelock() internal returns (uint256 communityId) {
+        vm.prank(user1);
+        communityId = registry.registerCommunity("Cap Community", "Desc", "ipfs://cap", 0);
+        vm.prank(user1);
+        registry.setModuleAddress(communityId, keccak256("timelock"), admin);
+    }
+
+    function testHoldingCapDefaultsAfterInitialize() public {
+        vm.prank(user1);
+        uint256 communityId = registry.registerCommunity("Cap Community", "Desc", "ipfs://cap", 0);
+        vm.prank(user1);
+        registry.initializeDefaultParameters(communityId);
+        (uint16 maxShareBps, uint32 minMembers) = paramController.getHoldingCapParams(communityId);
+        assertEq(maxShareBps, 3333);
+        assertEq(minMembers, 4);
+    }
+
+    function testSetHoldingCapParamsValidatesRange() public {
+        uint256 communityId = _communityWithTimelock();
+        vm.startPrank(admin);
+        paramController.setHoldingCapParams(communityId, 2500, 1);
+        paramController.setHoldingCapParams(communityId, 4999, 10);
+        (uint16 share, uint32 members) = paramController.getHoldingCapParams(communityId);
+        assertEq(share, 4999);
+        assertEq(members, 10);
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cap share out of range"));
+        paramController.setHoldingCapParams(communityId, 2499, 4);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cap share out of range"));
+        paramController.setHoldingCapParams(communityId, 5000, 4);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cap min members is zero"));
+        paramController.setHoldingCapParams(communityId, 3333, 0);
+        vm.stopPrank();
+    }
+
+    function testSetHoldingCapParamsUnauthorizedReverts() public {
+        uint256 communityId = _communityWithTimelock();
+        vm.prank(address(0xBAD));
+        vm.expectRevert();
+        paramController.setHoldingCapParams(communityId, 3333, 4);
+    }
 }
