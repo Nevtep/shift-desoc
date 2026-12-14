@@ -124,6 +124,8 @@ contract VerifierElection is AccessManaged {
         address verifier,
         string reasonCID
     );
+    event VerifierAdded(uint256 indexed communityId, address indexed verifier, uint256 power, string reasonCID);
+    event VerifierRemoved(uint256 indexed communityId, address indexed verifier, uint256 powerBurned, string reasonCID);
     event VerifierPowerAdjusted(
         uint256 indexed communityId,
         address indexed verifier,
@@ -458,6 +460,34 @@ contract VerifierElection is AccessManaged {
         verifierSet.lastUpdated = uint64(block.timestamp);
 
         emit VerifierPowerAdjusted(communityId, verifier, currentPower, newPower, reasonCID);
+    }
+
+    /// @notice Add ONE verifier without touching the rest of the roster (explicit; there is no default roster)
+    /// @dev Use `adjustVerifierPower` to change the power of an existing verifier.
+    function addVerifier(address verifier, uint256 power, string calldata reasonCID) external restricted {
+        if (verifier == address(0)) revert Errors.ZeroAddress();
+        if (power == 0) revert Errors.InvalidInput("Zero power not allowed");
+        if (_bannedVerifiers[verifier]) revert Errors.InvalidInput("Cannot assign power to banned verifier");
+        if (vpt.balanceOf(verifier, communityId) > 0) revert Errors.InvalidInput("Already a verifier");
+
+        vpt.mint(verifier, power, reasonCID);
+
+        verifierSet.lastUpdated = uint64(block.timestamp);
+        verifierSet.lastReasonCID = reasonCID;
+        emit VerifierAdded(communityId, verifier, power, reasonCID);
+    }
+
+    /// @notice Remove ONE verifier by burning their whole power; does not ban (sanction level 2)
+    function removeVerifier(address verifier, string calldata reasonCID) external restricted {
+        if (verifier == address(0)) revert Errors.ZeroAddress();
+        uint256 power = vpt.balanceOf(verifier, communityId);
+        if (power == 0) revert Errors.InvalidInput("Not a verifier");
+
+        vpt.burn(verifier, power, reasonCID);
+
+        verifierSet.lastUpdated = uint64(block.timestamp);
+        verifierSet.lastReasonCID = reasonCID;
+        emit VerifierRemoved(communityId, verifier, power, reasonCID);
     }
 
     /// @notice Get verifier set information for a community
