@@ -458,6 +458,8 @@ function DraftEscalateForm({
       });
 
       const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+      // A mined-but-reverted escalation resolves the wait: it must not be confirmed or routed as success.
+      if (receipt.status !== "success") throw new Error(t.txReverted(txHash));
       const parsedProposalId = parseEscalatedProposalId(receipt.logs);
       const proposalsBase = `/communities/${communityId}/governance/proposals`;
 
