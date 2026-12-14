@@ -163,7 +163,7 @@ modifier onlyAuthorOrContributor(uint256 draftId) {
 **Timelock governance control**:
 
 - **Outcome updates**: `updateProposalOutcome()` allows the author, contributors, or the community timelock fetched from `CommunityRegistry`; reverts if the timelock is unset or caller is unauthorized.
-- **Admin mutators**: `updateGovernor()` and `updateConfiguration()` are gated by a contract-level `timelock` address to ensure governance-only updates.
+- **Admin mutators**: `updateGovernor()` and `updateConfiguration()` are `restricted` through the community AccessManager (governance-only; there is no contract-level `timelock` address).
 
 ### Consensus Validation
 
@@ -314,7 +314,7 @@ draftsManager.updateProposalOutcome(draftId, DraftStatus.WON);
 - **Review System** with configurable support thresholds and minimum reviews
 - **Governance Escalation** to ShiftGovernor (binary and multi-choice)
 - **Outcome Authorization** restricted to author/contributors or community timelock
-- **Admin Controls** gated by contract-level timelock with `GovernorUpdated` and `ConfigurationUpdated` events
+- **Admin Controls** restricted through the AccessManager, with `GovernorUpdated` and `ConfigurationUpdated` events
 
 ### Pending / Future Enhancements 🔄
 
@@ -333,44 +333,16 @@ draftsManager.updateProposalOutcome(draftId, DraftStatus.WON);
 - **Branching Support**: Multiple contributors can work simultaneously
 - **Merge Workflow**: Review process acts as merge gate
 
-### Multi-Community Coordination
+### Not implemented
 
-**Cross-community proposals**:
-
-- **Alliance Support**: Drafts can span allied communities
-- **Parent-Child Relations**: Hierarchical community governance
-- **Federation Models**: Coordinated governance across communities
-- **Resource Sharing**: Shared development costs and benefits
-
-### Governance Innovation
-
-**Advanced voting patterns**:
-
-- **Multi-Choice Proposals**: Complex decision trees
-- **Conditional Execution**: Dependent action sequences
-- **Parametric Governance**: Dynamic parameter adjustment
-- **Experimental Features**: A/B testing for governance changes
-
-### Analytics & Insights
-
-**Data-driven governance**:
-
-- **Success Tracking**: Proposal outcome analytics
-- **Contributor Metrics**: Development participation rates
-- **Review Quality**: Feedback effectiveness measurement
-- **Community Health**: Engagement and consensus indicators
+Cross-community drafts, conditional or parametric proposal execution, and on-chain analytics (success tracking, contributor metrics, review quality) are ideas, not features of this contract. Multi-choice proposals are implemented (see Governance Escalation); analytics are derived off-chain by the indexer.
 
 ### Administrative Functions (Governance-Gated)
 
-**Timelock-controlled updates:**
+**AccessManager-controlled updates (governance):**
 
 ```solidity
-modifier onlyTimelock() {
-    if (msg.sender != timelock) revert NotAuthorized(msg.sender);
-    _;
-}
-
-function updateGovernor(address newGovernor) external onlyTimelock {
+function updateGovernor(address newGovernor) external restricted {
     if (newGovernor == address(0)) revert Errors.ZeroAddress();
     address oldGovernor = governor;
     governor = newGovernor;
@@ -381,7 +353,7 @@ function updateConfiguration(
     uint256 newReviewPeriod,
     uint256 newMinReviews,
     uint256 newSupportThreshold
-) external onlyTimelock {
+) external restricted {
     if (newSupportThreshold > 10000) revert Errors.InvalidInput("Support threshold cannot exceed 100%");
     reviewPeriod = newReviewPeriod;
     minReviewsForEscalation = newMinReviews;
@@ -392,7 +364,7 @@ function updateConfiguration(
 
 **Security Properties**:
 
-- Timelock (via governance) is the sole authority for admin mutations
+- Governance, through the AccessManager, is the sole authority for admin mutations
 - Emits events for traceability of governance/control changes
 - Input validation prevents invalid configuration states
 
@@ -400,7 +372,6 @@ function updateConfiguration(
 
 **Planned improvements**:
 
-- **Authorization System**: Proper governance-gated admin functions
 - **AI-Assisted Drafting**: Content suggestions and optimization
 - **Automated Testing**: Proposal simulation before voting
 - **Cross-Chain Coordination**: Multi-network governance

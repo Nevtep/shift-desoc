@@ -2,503 +2,447 @@
 
 ## 🎯 Propósito y Función
 
-El **RequestHub** implementa un foro de discusión descentralizado completamente en cadena donde los miembros de la comunidad publican necesidades, ideas y colaboran en el desarrollo de soluciones que eventualmente se convierten en propuestas accionables. Sirve como punto de entrada para toda la actividad comunitaria, proporcionando el espacio de deliberación colaborativa que alimenta el pipeline de gobernanza de Shift DeSoc.
+RequestHub es el **punto de entrada descentralizado de discusión** para la coordinación comunitaria en el ecosistema Shift DeSoc. Funciona como un foro on-chain donde los miembros publican necesidades, colaboran en soluciones y llevan las discusiones hacia propuestas de gobernanza accionables. Este contrato implementa la "Capa de Coordinación Comunitaria" que conecta la discusión informal con los procesos formales de gobernanza.
+
+**Funciones Clave:**
+
+- Foro de discusión comunitaria con comentarios jerárquicos
+- Gestión del ciclo de vida de solicitudes (OPEN_DEBATE → FROZEN → ARCHIVED)
+- Sistema de moderación con control de acceso basado en roles
+- Mecanismos de límite de frecuencia y prevención de spam
+- Configuración opcional de recompensas (bounty), con los fondos en el Safe de tesorería de la comunidad
+- Integración con ValuableAction: un engagement de una sola vez completa el trabajo y paga la recompensa de forma atómica
 
 ## 🏗️ Arquitectura Central
 
 ### Estructuras de Datos
 
 ```solidity
-struct RequestMeta {
-    uint256 id;                     // ID único de la request
-    uint256 communityId;            // Comunidad donde se publica
-    address author;                 // Creador de la request
-    string title;                   // Título descriptivo
-    string contentCID;              // Contenido principal en IPFS
-    RequestStatus status;           // Estado actual
-    uint256 createdAt;              // Timestamp de creación
-    uint256 lastActivityAt;         // Última actividad (comentarios/actualizaciones)
-    string[] tags;                  // Tags para categorización y descubrimiento
-    uint256 upvotes;               // Votos de apoyo de la comunidad
-    uint256 bountyAmount;          // Recompensa opcional adjunta
-    uint256 linkedActionTypeId;    // ActionType asociado para reclamos
-    uint256[] linkedDraftIds;      // Borradores derivados de esta request
+/// Entidad principal de solicitud con metadatos y contenido de la discusión
+struct Request {
+    uint256 communityId;      // Comunidad propietaria
+    address author;           // Creador de la solicitud
+    string title;             // Título legible
+    string cid;               // Hash de contenido IPFS
+    Status status;            // OPEN_DEBATE | FROZEN | ARCHIVED
+    uint64 createdAt;         // Marca de tiempo de creación
+    uint64 lastActivity;      // Último comentario (seguimiento de actividad)
+    string[] tags;            // Categorización para descubrimiento
+    uint256 commentCount;     // Métrica de actividad de la discusión
+    address bountyToken;      // ERC20 usado para el pago de la recompensa
+    uint256 bountyAmount;     // Monto opcional de recompensa (0 si no hay)
+    uint256 linkedValuableAction; // ValuableAction de una sola vez (0 si no hay)
+    bool consumed;            // True cuando el engagement se completó
+    address winner;           // Destinatario final
 }
 
-enum RequestStatus {
-    OPEN_DEBATE,    // Abierta para discusión activa
-    FROZEN,         // Congelada por moderadores (sin nuevos comentarios)
-    ARCHIVED,       // Archivada (inactiva pero visible)
-    RESOLVED        // Resuelta através de draft/propuesta aprobada
-}
-
+/// Estructura de comentario que soporta discusiones en hilos
 struct Comment {
-    uint256 id;                     // ID único del comentario
-    uint256 requestId;              // Request padre
-    uint256 parentCommentId;        // Comentario padre (0 si es raíz)
-    address author;                 // Autor del comentario
-    string contentCID;              // Contenido en IPFS
-    uint256 createdAt;              // Timestamp de creación
-    uint256 upvotes;               // Votos de apoyo
-    bool hidden;                    // Oculto por moderación
+    uint256 requestId;        // Solicitud padre
+    address author;           // Autor del comentario
+    string cid;               // Hash de contenido IPFS
+    uint256 parentCommentId;  // Jerarquía en hilos (0 para nivel superior)
+    uint64 createdAt;         // Marca de tiempo de creación
+    bool isModerated;         // Oculto por un moderador
 }
 ```
 
-### Sistema de Threads
+### Gestión de Estado
 
-- **Estructura Jerárquica**: Comentarios anidados con referencias padre-hijo
-- **Indexación Temporal**: Ordenamiento cronológico de actividad
-- **Categorización**: Sistema de tags flexible para organización
-- **Moderación**: Controles granulares de contenido y spam
+**Almacenamiento de Solicitudes:**
+
+```solidity
+mapping(uint256 => Request) public requests;              // Todas las solicitudes por ID
+uint256[] internal localRequests;                         // IDs de solicitudes de la comunidad vinculada
+uint256 public nextRequestId = 1;                         // IDs autoincrementales
+uint256 public boundCommunityId;                          // Definido por la primera solicitud
+bool public communityBound;
+mapping(uint256 => address) public approvedWinner;        // Destinatario preaprobado de la recompensa por solicitud
+```
+
+Cada despliegue de RequestHub atiende a una comunidad: el primer `createRequest` vincula el hub a ese id de comunidad y las solicitudes posteriores para otra comunidad revierten con `Community mismatch`.
+
+**Almacenamiento de Comentarios:**
+
+```solidity
+mapping(uint256 => Comment) public comments;              // Todos los comentarios por ID
+mapping(uint256 => uint256[]) public requestComments;     // Solicitud → IDs de comentarios
+uint256 public nextCommentId = 1;                         // IDs autoincrementales
+```
+
+**Almacenamiento del Límite de Frecuencia:**
+
+```solidity
+mapping(address => uint256) public userRequestCount;  // usuario → solicitudes creadas hoy
+mapping(address => uint256) public userLastPostTime;  // usuario → marca de tiempo de la última solicitud o comentario
+```
 
 ## ⚙️ Funciones y Lógica Clave
 
-### Creación de Requests
+### Gestión de Solicitudes
+
+#### `createRequest(communityId, title, cid, tags) → requestId`
+
+Crea una nueva discusión comunitaria con validación y límite de frecuencia:
 
 ```solidity
 function createRequest(
+    uint256 communityId,
     string calldata title,
-    string calldata contentCID,
-    string[] calldata tags,
-    uint256 bountyAmount,
-    uint256 actionTypeId
-) external payable returns (uint256 requestId) {
+    string calldata cid,
+    string[] calldata tags
+) external returns (uint256 requestId) {
+    _bindOrRequireCommunity(communityId); // Vincula el hub a la primera comunidad (modo de comunidad única)
+    // El contador diario se reinicia cuando la última publicación del usuario es de un día anterior
+    _requireNotRateLimited(msg.sender);   // Protección anti-spam
 
-    // Verificar elegibilidad del autor
-    require(_isEligibleToPost(msg.sender), "No elegible para publicar");
-    require(bytes(title).length > 0 && bytes(title).length <= 200, "Título inválido");
-    require(tags.length <= MAX_TAGS, "Demasiados tags");
+    // Validación de entradas
+    if (bytes(title).length == 0) revert Errors.InvalidInput("Title cannot be empty");
+    if (bytes(cid).length == 0) revert Errors.InvalidInput("Content CID cannot be empty");
 
-    // Verificar stake anti-spam si es requerido
-    if (postingStakeRequired) {
-        require(msg.value >= POSTING_STAKE, "Stake insuficiente");
-        postingStakes[msg.sender] += msg.value;
-    }
+    // Crear la solicitud con estado inicial OPEN_DEBATE
+    requestId = nextRequestId++;
+    Request storage request = requests[requestId];
+    request.communityId = communityId;
+    request.author = msg.sender;
+    request.title = title;
+    request.cid = cid;
+    request.status = Status.OPEN_DEBATE;
+    request.createdAt = uint64(block.timestamp);
+    request.lastActivity = uint64(block.timestamp);
+    request.tags = tags;
 
-    // Crear nueva request
-    requestId = ++nextRequestId;
-    RequestMeta storage newRequest = requests[requestId];
-
-    newRequest.id = requestId;
-    newRequest.communityId = _getCommunityId(msg.sender);
-    newRequest.author = msg.sender;
-    newRequest.title = title;
-    newRequest.contentCID = contentCID;
-    newRequest.status = RequestStatus.OPEN_DEBATE;
-    newRequest.createdAt = block.timestamp;
-    newRequest.lastActivityAt = block.timestamp;
-    newRequest.tags = tags;
-    newRequest.bountyAmount = bountyAmount;
-    newRequest.linkedActionTypeId = actionTypeId;
-
-    // Actualizar índices
-    authorRequests[msg.sender].push(requestId);
-    communityRequests[newRequest.communityId].push(requestId);
-
-    // Actualizar rate limiting
-    lastPostTime[msg.sender] = block.timestamp;
-
-    emit RequestCreated(requestId, msg.sender, title, contentCID);
-
-    // Configurar bounty si se especifica
-    if (bountyAmount > 0 && actionTypeId != 0) {
-        _setupBounty(requestId, bountyAmount, actionTypeId);
-    }
-
-    return requestId;
+    // Actualizar el índice de la comunidad y el límite de frecuencia
+    localRequests.push(requestId);
+    userRequestCount[msg.sender]++;
+    userLastPostTime[msg.sender] = block.timestamp;
+    emit RequestCreated(requestId, communityId, msg.sender, title, cid, tags);
 }
 ```
 
 ### Sistema de Comentarios
 
+#### `postComment(requestId, parentCommentId, cid) → commentId`
+
+Soporta discusiones en hilos con validación:
+
 ```solidity
 function postComment(
     uint256 requestId,
     uint256 parentCommentId,
-    string calldata contentCID
+    string calldata cid
 ) external returns (uint256 commentId) {
-
-    RequestMeta storage request = requests[requestId];
-    require(request.id != 0, "Request no existe");
-    require(request.status == RequestStatus.OPEN_DEBATE, "Request cerrada para comentarios");
-    require(_canComment(msg.sender, requestId), "No autorizado para comentar");
-
-    // Verificar rate limiting
-    require(
-        lastCommentTime[msg.sender] + COMMENT_COOLDOWN <= block.timestamp,
-        "En cooldown de comentarios"
-    );
-
-    // Verificar comentario padre si existe
-    if (parentCommentId != 0) {
-        require(comments[parentCommentId].requestId == requestId, "Comentario padre inválido");
+    Request storage request = requests[requestId];
+    if (request.author == address(0)) revert Errors.InvalidInput("Request does not exist");
+    if (request.status == Status.FROZEN || request.status == Status.ARCHIVED) {
+        revert Errors.InvalidInput("Request is not open for comments");
     }
 
-    // Crear nuevo comentario
-    commentId = ++nextCommentId;
-    Comment storage newComment = comments[commentId];
+    _requireNotRateLimited(msg.sender);
+    if (bytes(cid).length == 0) revert Errors.InvalidInput("Content CID cannot be empty");
 
-    newComment.id = commentId;
-    newComment.requestId = requestId;
-    newComment.parentCommentId = parentCommentId;
-    newComment.author = msg.sender;
-    newComment.contentCID = contentCID;
-    newComment.createdAt = block.timestamp;
+    // Validar la jerarquía del comentario padre
+    if (parentCommentId != 0) {
+        Comment storage parentComment = comments[parentCommentId];
+        if (parentComment.requestId != requestId) {
+            revert Errors.InvalidInput("Parent comment not in this request");
+        }
+    }
 
-    // Actualizar actividad de request
-    request.lastActivityAt = block.timestamp;
+    // Crear el comentario y actualizar el seguimiento de actividad
+    commentId = nextCommentId++;
+    Comment storage comment = comments[commentId];
+    comment.requestId = requestId;
+    comment.author = msg.sender;
+    comment.cid = cid;
+    comment.parentCommentId = parentCommentId;
+    comment.createdAt = uint64(block.timestamp);
 
-    // Actualizar índices
+    // Actualizar metadatos e índices de la solicitud
     requestComments[requestId].push(commentId);
-    authorComments[msg.sender].push(commentId);
-
-    // Actualizar rate limiting
-    lastCommentTime[msg.sender] = block.timestamp;
-
-    emit CommentPosted(commentId, requestId, msg.sender, parentCommentId, contentCID);
-
-    return commentId;
+    request.lastActivity = uint64(block.timestamp);
+    request.commentCount++;
+    userLastPostTime[msg.sender] = block.timestamp;  // los comentarios mueven la marca de tiempo pero nunca el contador diario
 }
 ```
 
-### Sistema de Votación de Apoyo
+### Sistema de Moderación
+
+#### Moderación Basada en Roles
 
 ```solidity
-function upvoteRequest(uint256 requestId) external {
-    RequestMeta storage request = requests[requestId];
-    require(request.id != 0, "Request no existe");
-    require(!hasUpvoted[requestId][msg.sender], "Ya votaste");
-    require(_canVote(msg.sender), "No elegible para votar");
-
-    hasUpvoted[requestId][msg.sender] = true;
-    request.upvotes++;
-
-    // Otorgar reputación al autor si alcanza umbral
-    if (request.upvotes == UPVOTE_REPUTATION_THRESHOLD) {
-        _rewardAuthor(request.author, UPVOTE_REPUTATION_REWARD);
+function _requireModerator(uint256 communityId, address user) internal view {
+    if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
+        !communityRegistry.communityAdmins(communityId, user)) {
+        revert Errors.NotAuthorized(user);
     }
-
-    emit RequestUpvoted(requestId, msg.sender, request.upvotes);
-}
-
-function upvoteComment(uint256 commentId) external {
-    Comment storage comment = comments[commentId];
-    require(comment.id != 0, "Comentario no existe");
-    require(!hasUpvotedComment[commentId][msg.sender], "Ya votaste");
-    require(_canVote(msg.sender), "No elegible para votar");
-
-    hasUpvotedComment[commentId][msg.sender] = true;
-    comment.upvotes++;
-
-    emit CommentUpvoted(commentId, msg.sender, comment.upvotes);
 }
 ```
+
+Un moderador es quien tiene `MODERATOR_ROLE` en la comunidad o un admin de esa comunidad. No existe anulación de admin global.
+
+**Poderes de Moderación:**
+
+- `setRequestStatus(requestId, newStatus)` - Cambiar el estado de la solicitud (FROZEN para detener nuevos comentarios)
+- `moderateComment(commentId, hide)` - Ocultar/mostrar comentarios individuales
+- `setApprovedWinner(requestId, winner)` - Preaprobar al destinatario de un engagement de una sola vez (no se puede borrar)
+- Las decisiones de moderación pueden revertirse por la gobernanza actuando mediante la configuración de admins y roles de la comunidad
+
+### Sistema de Límite de Frecuencia
+
+#### Protección Anti-Spam
+
+```solidity
+function _requireNotRateLimited(address user) internal view {
+    uint256 lastPost = userLastPostTime[user];
+
+    // Omitir el límite en la primera publicación (lastPost == 0)
+    if (lastPost == 0) return;
+
+    // Límite diario: máximo 10 solicitudes por día
+    uint256 dayStart = (block.timestamp / 1 days) * 1 days;
+    if (lastPost >= dayStart && userRequestCount[user] >= 10) {
+        revert Errors.InvalidInput("Rate limit exceeded");
+    }
+
+    // Tiempo mínimo entre publicaciones: 1 minuto
+    if (block.timestamp - lastPost < 60) {
+        revert Errors.InvalidInput("Post too soon after previous post");
+    }
+}
+```
+
+Los límites son por usuario, no por comunidad: un RequestHub atiende a una sola comunidad, por lo que los contadores se indexan solo por usuario. Solo `createRequest` incrementa el contador diario (y lo reinicia en un día nuevo). Los comentarios están sujetos al espaciado de 1 minuto y se bloquean mientras el usuario está en el límite diario de solicitudes, pero no cuentan para el tope de 10 por día.
 
 ## 🛡️ Características de Seguridad
 
-### Control de Spam y Moderación
+### Integración de Control de Acceso
+
+- **Validación de Comunidad:** Todas las operaciones validan la comunidad mediante `CommunityRegistry`
+- **Moderación Basada en Roles:** Los roles de moderador y admin los define la gobernanza de la comunidad
+- **Privilegios del Creador**: Los autores de solicitudes tienen permisos especiales para vincular ValuableActions
+
+### Límite de Frecuencia y Prevención de Spam
+
+- **Limitación temporal:** 60 segundos mínimo entre dos publicaciones cualesquiera (solicitudes o comentarios) de un usuario
+- **Límites diarios:** Máximo 10 solicitudes por usuario por día (los comentarios no cuentan para el tope)
+- **Excepción de primera publicación:** No se penaliza a los usuarios nuevos por falta de historial
+- **Por usuario en este hub:** el hub atiende a una comunidad, por lo que los límites se indexan solo por usuario
+- **No pausable:** RequestHub no tiene interruptor de pausa; la pausa de módulos que manejan fondos se aplica a los módulos de tesorería y comercio, y una recompensa la custodia el Safe de tesorería, no este contrato
+
+### Validación de Entradas
 
 ```solidity
-// Moderación basada en roles
-modifier onlyModerator(uint256 requestId) {
-    uint256 communityId = requests[requestId].communityId;
-    require(
-        hasRole(GLOBAL_MODERATOR_ROLE, msg.sender) ||
-        communityRegistry.hasRole(communityId, msg.sender, COMMUNITY_MODERATOR_ROLE),
-        "No es moderador"
-    );
-    _;
+// Validación de contenido
+if (bytes(title).length == 0) revert Errors.InvalidInput("Title cannot be empty");
+if (bytes(cid).length == 0) revert Errors.InvalidInput("Content CID cannot be empty");
+
+// Validación de jerarquía
+if (parentCommentId != 0) {
+    Comment storage parentComment = comments[parentCommentId];
+    if (parentComment.requestId != requestId) {
+        revert Errors.InvalidInput("Parent comment not in this request");
+    }
 }
 
-function freezeRequest(uint256 requestId, string calldata reason)
-    external onlyModerator(requestId) {
-    RequestMeta storage request = requests[requestId];
-    require(request.status == RequestStatus.OPEN_DEBATE, "Solo requests abiertas pueden congelarse");
-
-    request.status = RequestStatus.FROZEN;
-
-    emit RequestFrozen(requestId, msg.sender, reason);
-}
-
-function hideComment(uint256 commentId, string calldata reason)
-    external onlyModerator(comments[commentId].requestId) {
-    Comment storage comment = comments[commentId];
-    require(!comment.hidden, "Comentario ya oculto");
-
-    comment.hidden = true;
-
-    emit CommentHidden(commentId, msg.sender, reason);
+// Validación de comunidad (la primera solicitud vincula el hub; las siguientes deben coincidir)
+try communityRegistry.getCommunity(communityId) returns (CommunityRegistry.Community memory) {
+    // La comunidad existe
+} catch {
+    revert Errors.InvalidInput("Community does not exist");
 }
 ```
 
-### Rate Limiting y Anti-Spam
+### Salvaguardas de Moderación
 
-```solidity
-function _isEligibleToPost(address user) internal view returns (bool) {
-    // Verificar rate limiting
-    if (lastPostTime[user] + POST_COOLDOWN > block.timestamp) {
-        return false;
-    }
-
-    // Verificar requisitos de membership
-    if (requireWorkerSBT && workerSBT.balanceOf(user) == 0) {
-        return false;
-    }
-
-    // Verificar minimum token balance
-    if (membershipToken.balanceOf(user) < MIN_TOKEN_BALANCE) {
-        return false;
-    }
-
-    // Verificar que no esté en lista negra
-    if (isBlacklisted[user]) {
-        return false;
-    }
-
-    return true;
-}
-
-// Sistema de stake recuperable para prevenir spam
-function reclaimPostingStake(uint256 requestId) external {
-    RequestMeta storage request = requests[requestId];
-    require(request.author == msg.sender, "No eres el autor");
-    require(
-        request.status != RequestStatus.FROZEN || // No congelada
-        block.timestamp > request.createdAt + STAKE_LOCK_PERIOD, // O periodo expirado
-        "Stake aún bloqueado"
-    );
-
-    uint256 stakeAmount = postingStakes[msg.sender];
-    require(stakeAmount > 0, "Sin stake para reclamar");
-
-    postingStakes[msg.sender] = 0;
-    payable(msg.sender).transfer(stakeAmount);
-
-    emit StakeReclaimed(msg.sender, stakeAmount);
-}
-```
+- **Protección de Estado:** Las solicitudes congeladas/archivadas impiden nuevos comentarios
+- **Supervisión de la gobernanza:** la comunidad puede cambiar quién tiene el rol de moderador y el conjunto de admins mediante gobernanza
+- **Rastro de Auditoría:** Todos los cambios de estado y la moderación de comentarios se registran mediante eventos
 
 ## 🔗 Puntos de Integración
 
-### Con DraftsManager
+### Integración con CommunityRegistry
 
 ```solidity
-function createDraftFromRequest(uint256 requestId, string calldata draftTitle)
-    external returns (uint256 draftId) {
-    RequestMeta storage request = requests[requestId];
-    require(request.id != 0, "Request no existe");
-    require(_canCreateDraft(msg.sender, requestId), "No autorizado");
+// Validación de comunidad y metadatos
+CommunityRegistry public immutable communityRegistry;
 
-    // Crear draft vinculado en DraftsManager
-    draftId = draftsManager.createDraftFromRequest(requestId, draftTitle, msg.sender);
-
-    // Actualizar vínculos
-    request.linkedDraftIds.push(draftId);
-    requestDrafts[requestId].push(draftId);
-
-    emit DraftCreatedFromRequest(requestId, draftId, msg.sender);
-
-    return draftId;
-}
-
-// Callback desde DraftsManager cuando draft es aprobado
-function notifyRequestResolved(uint256 requestId, uint256 approvedDraftId)
-    external onlyDraftsManager {
-    RequestMeta storage request = requests[requestId];
-    request.status = RequestStatus.RESOLVED;
-
-    emit RequestResolved(requestId, approvedDraftId);
+// Comprobación de roles para moderación
+function _requireModerator(uint256 communityId, address user) internal view {
+    if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
+        !communityRegistry.communityAdmins(communityId, user)) {
+        revert Errors.NotAuthorized(user);
+    }
 }
 ```
 
-### Con Compromisos (Sistema de Bounties)
+### Integración con ValuableAction (Verificación de Trabajo)
 
 ```solidity
-function _setupBounty(uint256 requestId, uint256 bountyAmount, uint256 actionTypeId) internal {
-    require(actionTypeRegistry.isValidActionType(actionTypeId), "ActionType inválido");
+// Vincular solicitudes con el sistema de verificación de trabajo
+function linkValuableAction(uint256 requestId, uint256 valuableActionId) external {
+    Request storage request = requests[requestId];
+    if (request.author == address(0)) revert Errors.InvalidInput("Request does not exist");
 
-    // Reservar fondos para bounty
-    bytes32 bountyId = keccak256(abi.encodePacked("bounty", requestId));
-    communityToken.reserveFunds(bountyId, bountyAmount, address(this));
+    // Solo el autor de la solicitud o un admin de la comunidad pueden vincular ValuableActions
+    if (msg.sender != request.author) {
+        _requireCommunityAdmin(request.communityId, msg.sender);
+    }
 
-    requestBounties[requestId] = BountyInfo({
-        amount: bountyAmount,
-        actionTypeId: actionTypeId,
-        active: true,
-        engagementIds: new uint256[](0)
-    });
+    // La acción debe estar activa y ser de categoría ENGAGEMENT_ONE_SHOT
+    if (!valuableActionRegistry.isValuableActionActive(valuableActionId)) revert Errors.InvalidValuableAction(valuableActionId);
+    // ... en caso contrario revert Errors.InvalidInput("Not a one-shot action")
 
-    emit BountyCreated(requestId, actionTypeId, bountyAmount);
+    request.linkedValuableAction = valuableActionId;
+    emit ValuableActionLinking(requestId, valuableActionId, msg.sender);
 }
+```
 
-function submitBountyEngagement(uint256 requestId, string calldata evidenceCID)
-    external returns (uint256 engagementId) {
-    BountyInfo storage bounty = requestBounties[requestId];
-    require(bounty.active, "Bounty no activo");
+### Recompensa y flujo de engagement de una sola vez
 
-    // Crear compromiso en contrato Compromisos
-    engagementId = engagements.submitEngagement(bounty.actionTypeId, evidenceCID, abi.encode(requestId));
+El escrow de recompensas está implementado. La recompensa se configura en una solicitud y se financia hacia el **Safe de tesorería de la comunidad** (`treasuryVault` en CommunityRegistry); RequestHub no la custodia.
 
-    // Vincular compromiso a bounty
-    bounty.engagementIds.push(engagementId);
-    engagementToBounty[engagementId] = requestId;
+```solidity
+// Cualquiera puede financiar o aumentar una recompensa hasta que se apruebe un ganador o la solicitud se consuma.
+// Solo transfiere el incremento (delta) desde quien llama hacia el vault de tesorería de la comunidad.
+function addBounty(uint256 requestId, address token, uint256 amount) external
+```
 
-    emit BountyEngagementSubmitted(requestId, engagementId, msg.sender);
-}
+- Revierte si el token es cero, el monto es cero, el vault de tesorería no está definido, ya se aprobó un ganador o la solicitud ya se consumió.
+- El token queda fijado por la primera llamada (`Bounty token mismatch` después) y el monto solo puede aumentar (`Bounty cannot decrease`).
+- Quien llama debe haber aprobado a RequestHub para mover `delta` del token; la transferencia va directo al vault de tesorería.
+
+```solidity
+// Autor o admin de la comunidad; solo se puede vincular una ValuableAction ENGAGEMENT_ONE_SHOT activa
+function linkValuableAction(uint256 requestId, uint256 valuableActionId) external
+
+// Moderador o admin de la comunidad; no se puede cambiar una vez definido
+function setApprovedWinner(uint256 requestId, address winner) external
+
+// Lo llama el ganador aprobado
+function completeEngagement(uint256 requestId, bytes calldata metadata)
+    external nonReentrant returns (uint256 engagementTokenId)
+```
+
+`completeEngagement` es un único paso atómico: requiere una ValuableAction vinculada y un ganador aprobado, marca la solicitud como consumida, emite un engagement WORK mediante `ValuableActionRegistry.issueEngagement` y luego paga la recompensa con `transferFrom(treasuryVault, winner, amount)`. Por lo tanto, el Safe debe haber otorgado a RequestHub una asignación (allowance) ERC20 suficiente para el pago; de lo contrario toda la transacción revierte. Emite `BountyReady` y `OneShotEngagementCompleted`.
+
+### Sistema de Eventos para Integración Off-chain
+
+```solidity
+event RequestCreated(uint256 indexed requestId, uint256 indexed communityId, address indexed author, string title, string cid, string[] tags);
+event CommentPosted(uint256 indexed requestId, uint256 indexed commentId, address indexed author, string cid, uint256 parentCommentId);
+event RequestStatusChanged(uint256 indexed requestId, Status indexed newStatus, address indexed moderator);
+event CommentModerated(uint256 indexed requestId, uint256 indexed commentId, address indexed moderator, bool hidden);
+event BountyAdded(uint256 indexed requestId, uint256 indexed communityId, address indexed token, uint256 amount, address funder);
+event ValuableActionLinking(uint256 indexed requestId, uint256 indexed valuableActionId, address indexed linker);
+event ApprovedWinnerSet(uint256 indexed requestId, address indexed winner, address indexed setter);
+event BountyReady(uint256 indexed requestId, uint256 indexed communityId, address indexed winner, address token, uint256 amount);
+event OneShotEngagementCompleted(uint256 indexed requestId, address indexed winner, address bountyToken, uint256 bountyAmount, uint256 engagementTokenId);
 ```
 
 ## 📊 Modelo Económico
 
-### Sistema de Bounties
+### Sistema de Recompensas
 
-```solidity
-struct BountyInfo {
-    uint256 amount;              // Cantidad de recompensa
-    uint256 actionTypeId;        // Tipo de trabajo requerido
-    bool active;                 // Estado del bounty
-    uint256[] engagementIds;     // Compromisos enviados
-    uint256 winnerEngagementId;  // Compromiso ganador (0 si no hay)
-}
+- **Incentivos Directos:** Los miembros pueden financiar una recompensa en una solicitud; los fondos van al Safe de tesorería de la comunidad.
+- **Token ERC20:** un token por solicitud, fijado por la primera llamada de financiación; el monto solo puede aumentar.
+- **Pago:** vinculado a una ValuableAction de una sola vez y a un ganador aprobado; se paga de forma atómica junto con el SBT de engagement, desde el Safe mediante una asignación.
+- **Financiación acumulativa:** una llamada define el nuevo total, y solo la diferencia se transfiere desde quien llama.
 
-function awardBounty(uint256 requestId, uint256 winningEngagementId)
-    external onlyEngagementsContract {
-    BountyInfo storage bounty = requestBounties[requestId];
-    require(bounty.active, "Bounty no activo");
-    require(_isValidEngagement(winningEngagementId, requestId), "Compromiso inválido");
+### Economía del Límite de Frecuencia
 
-    bounty.active = false;
-    bounty.winnerEngagementId = winningEngagementId;
-
-    // Transferir bounty al ganador
-    address winner = engagements.getEngagementWorker(winningEngagementId);
-    bytes32 bountyPaymentId = keccak256(abi.encodePacked("bounty_award", requestId));
-    communityToken.executePayment(bountyPaymentId, winner, bounty.amount);
-
-    emit BountyAwarded(requestId, winningEngagementId, winner, bounty.amount);
-}
-```
-
-### Incentivos de Participación
-
-```solidity
-// Recompensas por contenido de calidad
-function rewardQualityContent(uint256 requestId) external onlyGovernance {
-    RequestMeta storage request = requests[requestId];
-
-    if (request.upvotes >= QUALITY_THRESHOLD) {
-        uint256 reward = QUALITY_CONTENT_REWARD;
-        membershipToken.mint(request.author, reward);
-
-        emit QualityContentRewarded(requestId, request.author, reward);
-    }
-}
-
-// Penalizaciones por spam
-function penalizeSpamContent(uint256 requestId) external onlyModerator(requestId) {
-    RequestMeta storage request = requests[requestId];
-
-    // Confiscar posting stake
-    uint256 stake = postingStakes[request.author];
-    if (stake > 0) {
-        postingStakes[request.author] = 0;
-        // Enviar stake confiscado a tesorería comunitaria
-        communityTreasury.transfer(stake);
-    }
-
-    // Aplicar cooldown extendido
-    lastPostTime[request.author] = block.timestamp + SPAM_PENALTY_COOLDOWN;
-
-    emit SpamPenaltyApplied(requestId, request.author, stake);
-}
-```
+- **Primeras Publicaciones Gratuitas:** Sin barreras para nuevos miembros de la comunidad
+- **Calidad sobre Cantidad:** Los límites diarios de solicitudes fomentan contribuciones reflexivas
+- **Un hub por comunidad:** participar en varias comunidades implica usar un hub por comunidad
 
 ## 🎛️ Ejemplos de Configuración
 
-### Configuración para Comunidad de Desarrollo
+### Configuración de Despliegue
 
 ```solidity
-// Parámetros para comunidad técnica activa
-RequestHubConfig memory devConfig = RequestHubConfig({
-    postCooldown: 1 hours,           // Permitir posts frecuentes
-    commentCooldown: 5 minutes,      // Comentarios rápidos
-    postingStake: 0.01 ether,        // Stake bajo para participación
-    minTokenBalance: 10e18,          // 10 tokens mínimo
-    requireWorkerSBT: false,         // No requerir SBT para posts iniciales
-    maxTags: 5,                      // Hasta 5 tags por post
-    qualityThreshold: 25,            // 25 upvotes para recompensa
-    spamPenaltyCooldown: 7 days      // Cooldown semanal por spam
-});
+// Desplegar con integración de CommunityRegistry y ValuableActionRegistry
+RequestHub requestHub = new RequestHub(address(communityRegistry), address(valuableActionRegistry));
 ```
 
-### Configuración para Comunidad de Contenido
+### Parámetros del Límite de Frecuencia
 
 ```solidity
-// Parámetros para comunidad de creadores
-RequestHubConfig memory contentConfig = RequestHubConfig({
-    postCooldown: 6 hours,           // Posts más espaciados
-    commentCooldown: 2 minutes,      // Comentarios muy frecuentes
-    postingStake: 0.005 ether,       // Stake menor para creativos
-    minTokenBalance: 5e18,           // Barrera de entrada más baja
-    requireWorkerSBT: false,         // Acceso abierto inicial
-    maxTags: 10,                     // Más tags para categorización
-    qualityThreshold: 50,            // Umbral más alto para contenido
-    spamPenaltyCooldown: 3 days      // Recuperación más rápida
-});
+// Fijos en _requireNotRateLimited (no configurables mediante ParamController)
+// 10 solicitudes por usuario por día UTC (el contador se reinicia en la primera solicitud del usuario de un día nuevo)
+// 60 segundos mínimo entre dos publicaciones cualesquiera de un usuario
+```
+
+### Flujo de Moderación
+
+```solidity
+// 1. Otorgar el rol de moderador mediante CommunityRegistry
+communityRegistry.grantCommunityRole(communityId, moderatorAddress, MODERATOR_ROLE);
+
+// 2. El moderador puede gestionar el contenido
+requestHub.setRequestStatus(spamRequestId, Status.FROZEN);     // Detener nuevos comentarios
+requestHub.moderateComment(inappropriateCommentId, true);     // Ocultar comentario
+
+// 3. La gobernanza puede cambiar quién tiene el rol de moderador (otorgar/revocar mediante el conjunto de admins de la comunidad)
 ```
 
 ## 🚀 Características Avanzadas
 
-### Descubrimiento y Búsqueda
+### Descubrimiento por Etiquetas
 
 ```solidity
-function getRequestsByTag(string calldata tag, uint256 limit)
-    external view returns (uint256[] memory requestIds) {
-    // Implementar búsqueda por tag con paginación
-}
+// Filtrado eficiente por etiquetas para descubrir contenido
+function getRequestsByTag(uint256 communityId, string calldata tag) external view returns (uint256[] memory)
+function getRequestsByTag(string calldata tag) external view returns (uint256[] memory)  // comunidad vinculada
+// Filtra on-chain (consume mucho gas; se recomienda indexar off-chain). Devuelve los IDs de solicitudes que coinciden.
+```
 
-function getTrendingRequests(uint256 timeWindow, uint256 limit)
-    external view returns (uint256[] memory) {
-    // Requests con más actividad reciente
-}
+### Seguimiento de Actividad
 
-function getRequestsNeedingAttention(uint256 communityId)
-    external view returns (uint256[] memory) {
-    // Requests con bounties sin resolver, alta actividad, etc.
+```solidity
+// Métricas de actividad de la solicitud para analizar la salud de la comunidad
+struct Request {
+    uint64 createdAt;         // Hora de creación
+    uint64 lastActivity;      // Hora del último comentario
+    uint256 commentCount;     // Nivel de participación en la discusión
+    // ... otros campos
 }
 ```
 
-### Análisis de Comunidad
+### Hilos Jerárquicos de Comentarios
 
 ```solidity
-function getCommunityMetrics(uint256 communityId) external view returns (
-    uint256 totalRequests,
-    uint256 activeRequests,
-    uint256 totalBounties,
-    uint256 averageResolutionTime,
-    uint256 participationRate
-) {
-    // Calcular métricas de salud de la comunidad
+// Soporte para discusiones anidadas de comentarios
+struct Comment {
+    uint256 parentCommentId;  // 0 para nivel superior, commentId para respuestas
+    // Permite construir árboles de comentarios off-chain
 }
 ```
 
-### Notificaciones y Feeds
+### No implementado
 
-```solidity
-event RequestActivity(
-    uint256 indexed requestId,
-    address indexed actor,
-    ActivityType activityType,
-    uint256 timestamp
-);
+Estas ideas no están construidas y todavía no tienen un issue asociado: escalado automático de una solicitud a borrador/propuesta, sondeos de señalización de consenso, moderación ponderada por reputación, distribución de recompensas a varios destinatarios o con bloqueo temporal, stake-to-post y compartir solicitudes entre comunidades. No debe confiarse en ellas.
 
-enum ActivityType {
-    CREATED,
-    COMMENTED,
-    UPVOTED,
-    DRAFT_CREATED,
-    BOUNTY_CLAIMED,
-    RESOLVED
-}
-```
+## 📈 Patrones de Uso
 
-El RequestHub proporciona el espacio de deliberación colaborativa esencial donde las comunidades identifican necesidades, discuten soluciones y coordinan el trabajo que impulsa el ecosistema Shift DeSoc hacia adelante.
+### Ciclo de Vida de la Discusión Comunitaria
+
+1. **Creación de Solicitud:** Un miembro identifica una necesidad/oportunidad
+2. **Fase de Discusión:** Debate abierto y desarrollo de soluciones
+3. **Escalado:** Los miembros llevan a mano las solicitudes con buen respaldo a DraftsManager y ShiftGovernor (no hay escalado automático)
+4. **Asignación de Trabajo**: Solicitudes vinculadas a ValuableActions de una sola vez con un ganador aprobado
+5. **Resolución:** El ganador llama a `completeEngagement` (SBT de engagement más pago de la recompensa); un moderador archiva la solicitud
+
+### Flujos de Moderación
+
+1. **Moderación Proactiva:** Los moderadores congelan solicitudes problemáticas
+2. **Moderación Reactiva:** Gestión de contenido a nivel de comentario
+3. **Revisión de la gobernanza:** la comunidad puede cambiar moderadores y admins mediante gobernanza
+4. **Evolución de Políticas:** Actualizaciones de las guías de moderación impulsadas por la comunidad
+
+### Flujos de Integración
+
+1. **Solicitud → Engagements**: Vincular solicitudes con la verificación de trabajo mediante ValuableActions
+2. **Discusión → Propuestas:** la discusión ocurre aquí; los borradores y propuestas se crean en DraftsManager y ShiftGovernor (sin escalado automático)
+3. **Recompensas → Pago:** se financian en el Safe de tesorería; las paga `completeEngagement` mediante una asignación ERC20 del Safe
+
+Esta implementación de RequestHub proporciona la capa de discusión fundamental para la coordinación comunitaria descentralizada, permitiendo la identificación estructurada de necesidades comunitarias y el desarrollo colaborativo de soluciones, con un camino manual hacia los procesos formales de gobernanza.

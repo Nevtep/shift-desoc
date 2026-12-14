@@ -1,18 +1,18 @@
 # Engagements Contract
 
-The Engagements contract is the heart of Shift DeSoc's work verification system. It manages the complete lifecycle of one-shot engagement submissions, from initial submission through M-of-N juror verification to final resolution and appeals. This contract orchestrates the interaction between workers, verifiers, and the broader ecosystem.
+The Engagements contract is the heart of Shift DeSoc's work verification system. It manages the complete lifecycle of one-shot engagement submissions, from initial submission through M-of-N juror verification to final resolution and appeals. This contract orchestrates the interaction between participants, verifiers, and the broader ecosystem.
 
 ## 🎯 Purpose & Role
 
 The Engagements contract serves as the **central verification engine** for one-shot work that:
 
 - Receives and validates engagement submissions from community members
-- Coordinates with VerifierManager for democratic M-of-N juror selection using VPS
-- Manages the voting process with both anonymous aggregates and individual tracking
-- Handles appeals and dispute resolution
-- Integrates with reputation systems and token rewards
+- Coordinates with VerifierManager for M-of-N juror selection from the verifier roster (VerifierPowerToken1155)
+- Manages the voting process (public aggregate counts, per-juror votes recorded and emitted in `EngagementVerified`)
+- Handles appeals of rejected engagements with a fresh juror panel
+- Mints the typed engagement SBT and the action's MembershipToken reward on approval, and lets jurors claim a verification credit for outcomes they got right
 
-Think of it as a **decentralized court system** where community members submit evidence of work, and qualified jurors evaluate and vote on the validity of those engagements.
+Think of it as a **jury for work** where community members submit evidence, and verifiers drawn from the community roster evaluate and vote on it. Engagement juries and appeals are about work verification only: commerce disputes between a buyer and the community are not judged by these jurors (see the commerce disputes docs).
 
 > **Note**: Engagements handles one-shot work verification only. For credentials, use CredentialManager. For ongoing positions, use PositionManager.
 
@@ -30,37 +30,18 @@ enum EngagementSubtype {
 }
 ```
 
-### Dual Privacy System
+### Vote Visibility
 
-The Engagements contract implements a sophisticated **two-layer privacy model** that balances transparency with accountability:
-
-#### Layer 1: Anonymous Aggregates (Always Public)
+Each engagement keeps public aggregate counters and per-juror records:
 
 ```solidity
-uint32 approvalsCount;      // Total approvals - no individual identity
-uint32 rejectionsCount;     // Total rejections - no individual identity
-```
-
-**Benefits:**
-
-- Public can see "4 out of 7 jurors approved" without knowing who
-- Maintains juror privacy for normal operations
-- Enables quick UI displays and majority calculations
-- Provides transparency without compromising individual voting patterns
-
-#### Layer 2: Individual Vote Tracking (System Internal)
-
-```solidity
-mapping(address => bool) hasVoted;  // Whether juror participated
+uint32 approvalsCount;      // Total approvals
+uint32 rejectionsCount;     // Total rejections
+mapping(address => bool) hasVoted;  // Whether juror participated (read with hasJurorVoted)
 mapping(address => bool) votes;     // Individual decisions (true=approve, false=reject)
 ```
 
-**Benefits:**
-
-- Enables reputation system to reward accurate verifiers
-- Supports appeal processes with detailed vote analysis
-- Allows detection of malicious voting patterns
-- Creates accountability without public exposure
+Individual votes are **not secret**: every vote is emitted in `EngagementVerified(engagementId, verifier, approve)` (and `AppealVoted` for appeals), so indexers and the Manager can show who voted what. The `votes` mapping itself is internal, and `hasJurorVoted(engagementId, juror)` exposes participation on-chain. This is what allows verifier accuracy to be measured against the final outcome (see Verification credits and sanctions).
 
 ### Engagement Lifecycle States
 
@@ -73,13 +54,15 @@ enum EngagementStatus {
 }
 ```
 
+The submitter is stored as `participant`.
+
 ## ⚙️ Key Functions & Logic
 
 ### Engagement Submission
 
 #### `submit(uint256 typeId, string calldata evidenceCID)`
 
-**Purpose**: Workers submit evidence of completed work for verification.
+**Purpose**: Participants submit evidence of completed work for verification.
 
 **Detailed Process**:
 
@@ -89,18 +72,21 @@ enum EngagementStatus {
    // Ensure evidence is provided
    if (bytes(evidenceCID).length == 0) revert InvalidInput("Evidence CID cannot be empty");
 
-   // Check action type exists and is active
+   // Check action type exists, is active and belongs to this community
    Types.ValuableAction memory action = actionRegistry.getValuableAction(typeId);
    if (!actionRegistry.isValuableActionActive(typeId)) {
        revert InvalidInput("Action type is not active");
    }
+   if (actionRegistry.communityByActionId(typeId) != communityId) {
+       revert InvalidInput("Action type community mismatch");
+   }
 
-   // Check worker isn't in cooldown period
-   uint64 nextAllowed = workerCooldowns[msg.sender][typeId];
-   if (block.timestamp < nextAllowed) revert InvalidInput("Worker is in cooldown period");
+   // Check the participant isn't in cooldown (set after an approval only)
+   uint64 nextAllowed = participantCooldowns[msg.sender][typeId];
+   if (block.timestamp < nextAllowed) revert InvalidInput("Participant is in cooldown period");
 
    // Check max concurrent engagements for this action type
-   uint256 currentConcurrent = _countActiveEngagements(msg.sender, typeId);
+   uint256 currentConcurrent = activeEngagementCounts[msg.sender][typeId];
    if (currentConcurrent >= action.maxConcurrent) {
        revert InvalidInput("Too many concurrent engagements for this action type");
    }
@@ -111,11 +97,13 @@ enum EngagementStatus {
    ```solidity
    engagementId = ++lastEngagementId;
    engagement.typeId = typeId;
-   engagement.worker = msg.sender;
+   engagement.participant = msg.sender;
    engagement.evidenceCID = evidenceCID;
    engagement.status = Types.EngagementStatus.Pending;
    engagement.verifyDeadline = uint64(block.timestamp + action.verifyWindow);
    ```
+
+   Anyone can submit; there is no founder or moderator gate on submission.
 
 3. **Committed seed block** (SHI-190): `submit` does not draw the jury. It stores `jurySeedBlock = block.number + JUROR_SEED_DELAY` (2) and emits `JurySeedCommitted(engagementId, seedBlock)`. The engagement stays `Pending` with no jurors.
 
@@ -131,80 +119,48 @@ enum EngagementStatus {
 
 **Purpose**: Assigned jurors evaluate evidence and cast their votes.
 
-**Voting Logic**:
+**Rules**: only an assigned juror (never the participant), once each, before `verifyDeadline`, and only while the engagement is unresolved. The quorum comes from the action: `jurorsMin` approvals approve it; `panelSize - jurorsMin + 1` rejections reject it.
 
 ```solidity
-// Prevent double voting
-if (engagement.hasVoted[msg.sender]) revert InvalidInput("Juror already voted");
-
-// Record both participation and decision
-engagement.hasVoted[msg.sender] = true;
-engagement.votes[msg.sender] = approve;
-
-// Update anonymous aggregates
-if (approve) {
-    engagement.approvalsCount++;
-} else {
-    engagement.rejectionsCount++;
-}
-
-// Check for resolution
-uint32 requiredApprovals = uint32(engagement.jurors.length / 2 + 1);
+uint32 requiredApprovals = action.jurorsMin;
+uint32 requiredRejections = uint32(engagement.jurors.length) - requiredApprovals + 1;
 if (engagement.approvalsCount >= requiredApprovals) {
     _resolveEngagement(engagementId, Types.EngagementStatus.Approved);
-} else if (engagement.rejectionsCount >= requiredApprovals) {
+} else if (engagement.rejectionsCount >= requiredRejections) {
     _resolveEngagement(engagementId, Types.EngagementStatus.Rejected);
 }
 ```
 
-**Privacy Protection**: Individual votes are recorded but not exposed in public APIs. Only aggregate counts are visible to external observers.
+`resolveExpired(engagementId)` (permissionless) rejects a pending engagement whose deadline has passed and records silent jurors (see Verification timeout and non-participation).
 
-### Engagement Resolution & Reputation Updates
+### Engagement Resolution
 
 #### `_resolveEngagement(uint256 engagementId, Types.EngagementStatus status)`
 
-**Purpose**: Finalizes engagement decision and updates all related systems.
+**Purpose**: Finalizes the engagement decision.
 
 **Resolution Process**:
 
-1. **Status Update**: Mark engagement as resolved with final status
-2. **Reputation Integration**:
-   ```solidity
-   if (verifierManager != address(0) && engagement.jurors.length > 0) {
-       _updateVerifierPerformance(engagementId, status);
-   }
-   ```
-3. **Worker Rewards** (if approved):
+1. **Status Update**: mark the engagement resolved, store `resolvedAt`
+2. **Approval effects** (`_applyApprovalEffects`, shared with a successful appeal):
 
    ```solidity
-   // Set cooldown based on ValuableAction configuration
+   // Cooldown after approval only, from the ValuableAction configuration
    if (valuableAction.cooldownPeriod > 0) {
-       workerCooldowns[engagement.worker][engagement.typeId] = 
-           uint64(block.timestamp + valuableAction.cooldownPeriod);
+       participantCooldowns[participant][typeId] = uint64(block.timestamp + valuableAction.cooldownPeriod);
    }
 
-   // Mint MembershipTokens for governance participation
-   if (membershipToken != address(0) && valuableAction.membershipTokenReward > 0) {
-       MembershipTokenERC20Votes(membershipToken).mint(
-           engagement.worker,
-           valuableAction.membershipTokenReward,
-           "ValuableAction completion"
-       );
-   }
+   // MembershipToken reward (governance weight). A holdings-cap rejection never blocks resolution:
+   // it emits MembershipRewardSkipped instead.
+   try MembershipTokenERC20Votes(membershipToken).mint(participant, membershipTokenReward, reason) {} catch {}
 
-   // Mint SBT via ValuableActionRegistry
-   if (valuableActionRegistry != address(0)) {
-       valuableActionRegistry.issueEngagement(
-           communityId,
-           engagement.worker,
-           EngagementSubtype.WORK,
-           engagement.typeId,
-           metadata
-       );
-   }
+   // Typed SBT through the registry (kind derived from the action category)
+   engagementSbtId[engagementId] = actionRegistry.issueVerifiedEngagement(participant, subtype, bytes32(typeId), metadata);
    ```
 
-4. **Cleanup**: Remove from pending engagements lists
+3. **Cleanup**: remove from the pending list, release the participant's concurrent counter, emit `EngagementResolved`.
+
+Rejection triggers no cooldown. The registry's pause switch (`issuancePaused`) covers verified engagements too, because the mint goes through `issueVerifiedEngagement`.
 
 ## 🔄 Appeals System
 
@@ -212,34 +168,25 @@ if (engagement.approvalsCount >= requiredApprovals) {
 
 #### `submitAppeal(uint256 engagementId, string calldata reason)`
 
-**Purpose**: Allows workers to contest rejected engagements.
+**Purpose**: Allows the participant to contest a rejected engagement.
 
-**Appeal Process**:
-
-1. **Eligibility Check**: Only engagement worker can appeal rejected engagements
-2. **Revocability Check**: Action type must allow appeals
-3. **New Verification Round**: Appeals get fresh juror panels
-4. **Independent Review**: Appeal jurors don't see original votes
+**Rules**: participant only, engagement must be `Rejected`, reason not empty, one appeal per engagement, within `APPEAL_WINDOW` (7 days from `resolvedAt`). Every rejection can be appealed; there is no per-action revocability toggle. The details are in "Appeal resolution" below.
 
 ### Appeal Resolution
 
-Appeals follow the same M-of-N voting process as original engagements, but with:
-
-- Different juror panel (prevents bias)
-- Higher scrutiny threshold (configurable)
-- Final decision (no appeals of appeals)
+Appeals use the same M-of-N voting with a fresh juror panel that excludes the participant and every original juror, and the outcome is final (no appeals of appeals). See "Appeal resolution (SHI-131)" below.
 
 ## 🛡️ Security & Anti-Gaming Features
 
 ### Cooldown System
 
 ```solidity
-mapping(address => mapping(uint256 => uint64)) public workerCooldowns;
+mapping(address => mapping(uint256 => uint64)) public participantCooldowns;
 ```
 
 **Purpose**: Prevents spam submissions and ensures quality over quantity.
 
-**Mechanism**: After engagement approval, worker must wait cooldown period before submitting another engagement of the same type.
+**Mechanism**: After an engagement is **approved** (including by a successful appeal), the participant must wait the action's `cooldownPeriod` before submitting another engagement of the same type. A rejection does not start a cooldown, so a rejected participant can resubmit or appeal.
 
 ### Deadline Enforcement
 
@@ -253,16 +200,16 @@ if (block.timestamp > engagement.verifyDeadline)
 ### Access Control
 
 - **Juror Verification**: Only assigned jurors can vote on specific engagements
-- **Worker Authentication**: Only engagement submitter can appeal
-- **Governance Override**: Can revoke approved engagements for revocable action types
+- **Participant Authentication**: Only the engagement submitter can appeal
+- **Governance Override**: Restricted `revoke` (AccessManager `ADMIN`) for approved engagements of revocable action types
 
 ## 📊 Data Architecture & Storage
 
 ### Efficient Indexing
 
 ```solidity
-mapping(uint256 => uint256[]) public engagementsByWorker;    // Fast worker lookup
-mapping(uint256 => uint256[]) public pendingEngagements;     // Fast status queries
+mapping(uint256 => uint256[]) public engagementsByParticipant; // keyed by uint256(uint160(participant))
+mapping(uint256 => uint256[]) public pendingEngagements;       // typeId => pending ids
 ```
 
 ### Event-Driven Architecture
@@ -274,39 +221,35 @@ All major state changes emit events for:
 - Integration with external systems
 - Audit trail maintenance
 
-### Gas Optimization
-
-- **Batch operations** where possible
-- **Lazy deletion** (mark as resolved instead of deleting)
-- **Efficient array management** (swap-and-pop for removals)
-- **Minimal storage writes** (pack related data)
-
 ## 🔍 Integration Points
 
 ### VerifierManager Integration
 
 ```solidity
-// Automatic juror selection
-IVerifierManager(verifierManager).selectJurors(engagementId, communityId, seed)
-
-// Reputation feedback loop
-IVerifierManager(verifierManager).updatePerformance(engagementId, jurors, successful)
+// Jury draw (permissionless selectJurors on Engagements; the participant is excluded)
+IVerifierManager(verifierManager).selectJurors(engagementId, panelSize, seed, false, participant)
+// Appeal panel
+IVerifierManager(verifierManager).selectJurorsExcluding(2**128 + appealId, panelSize, seed, false, excluded)
+// Incorrect-vote report after the outcome is final
+IVerifierManager(verifierManager).reportFraud(selectionId, offenders, evidenceCID)
 ```
+
+There is no performance-update callback. Whether selection is weighted is decided by the community parameter `USE_VPT_WEIGHTING`.
 
 ### ValuableActionRegistry Integration
 
 - Fetches verification parameters (panelSize, verifyWindow, cooldowns, maxConcurrent)
 - Validates action type is active and properly configured
 - Uses evidence specifications for validation
-- Retrieves reward parameters (membershipTokenReward, communityTokenReward)
-- Issues Engagement SBTs via `issueEngagement()`
+- Retrieves reward parameters (`membershipTokenReward`; the `communityTokenReward` field is stored but not consumed here)
+- Issues Engagement SBTs via `issueVerifiedEngagement()` (the Engagements-only path)
 
 ### Current Integrations
 
-- **ValuableActionSBT**: Mints soulbound tokens with WorkerPoints on approved engagements
+- **ValuableActionSBT**: Soulbound typed tokens minted through the registry on approved engagements
 - **MembershipTokenERC20Votes**: Mints governance tokens based on ValuableAction rewards
-- **VerifierManager**: Handles democratic juror selection and performance tracking via VPS
-- **ValuableActionRegistry**: Coordinates SBT issuance with proper subtype
+- **VerifierManager**: Juror selection from the verifier roster and incorrect-vote reports
+- **ValuableActionRegistry**: Coordinates SBT issuance with the proper subtype
 
 ### Related Manager Contracts
 
@@ -316,37 +259,35 @@ IVerifierManager(verifierManager).updatePerformance(engagementId, jurors, succes
 
 ## 📈 Economic Model
 
-### Worker Incentives
+### Participant Incentives
 
-- **MembershipTokens**: Governance voting power based on ValuableAction rewards
-- **ValuableActionSBT + WorkerPoints**: Soulbound reputation tokens with quantified contribution tracking
-- **Rich Metadata**: SBTs include engagement details, timestamps, and point values
-- **Cooldown Management**: Balances quality vs. quantity based on action type configuration
+- **MembershipTokens**: governance weight from the action's `membershipTokenReward`
+- **Typed SBT**: soulbound record of the engagement (WORK, ROLE or CREDENTIAL kind per the action category)
+- **Cooldown Management**: balances quality vs. quantity per action type
+
+> **Planned (SHI-279):** cumulative engagement-worker reputation (WORK points per community) is specified but not implemented. It is a separate system, independent of verifier incentives.
 
 ### Verifier Incentives
 
-- **Reputation Rewards**: Accurate voting increases selection probability
-- **Reputation Penalties**: Inaccurate voting decreases future earnings
-- **Participation Tracking**: Non-voting has reputation consequences
+See "Verification credits and sanctions": a juror whose vote matches the final outcome can claim one verification credit, and jurors who voted against the final outcome are reported to governance without any automatic slash.
+
+> **Planned (SHI-302):** cumulative verifier accuracy reputation (votes cast vs. matches with the final outcome) is not implemented on-chain; it will be computed by the indexer and shown in the Manager. It is independent of engagement-worker reputation (SHI-279).
 
 ## 🎛️ Configuration & Governance
 
 ### Governance Controls
 
-- Update contract addresses (VerifierManager, VerifierElection, ValuableActionSBT, etc.)
-- Note: ValuableActionRegistry is immutable and cannot be updated
-- Revoke approved engagements (for revocable action types)
-- Emergency parameter adjustments
+All restricted functions are gated by the AccessManager (`ADMIN`, i.e. governance):
 
-### Upgradeability
+- `updateContracts(verifierManager, valuableActionSBT)` (zero address keeps the current value; `actionRegistry` and `communityId` are immutable)
+- `revoke(engagementId)` for approved engagements of revocable action types
+- `setVerificationAction(actionId)` to designate the ValuableAction that credits verifiers (0 disables)
 
-- **Modular design**: Components can be upgraded independently
-- **Interface stability**: Standard interfaces maintain compatibility
-- **Data migration**: State can be preserved during upgrades
+There are no "emergency parameter adjustments" in this contract; verification parameters live in each ValuableAction and in ParamController.
 
 ---
 
-The Engagements contract represents the operational core of Shift DeSoc's one-shot work verification system, implementing sophisticated privacy-preserving voting with reputation-based quality assurance. Its dual-layer approach ensures both transparency and accountability while maintaining a smooth user experience and robust economic incentives.
+The Engagements contract represents the operational core of Shift DeSoc's one-shot work verification system, implementing M-of-N voting with appeals and explicit, governance-decided consequences for incorrect verification.
 
 ## Appeal resolution (SHI-131)
 
@@ -354,22 +295,30 @@ The Engagements contract represents the operational core of Shift DeSoc's one-sh
 - **Panel**: `submitAppeal` commits a seed block like the original jury (SHI-190); the permissionless `selectAppealJurors(appealId)` draws a **fresh panel** of the action's `panelSize` through `VerifierManager.selectJurorsExcluding`, excluding the participant and every original juror (stored under `2^128 + appealId` so it never collides with engagement ids). Quorum is the action's `jurorsMin`; the voting window is the action's `verifyWindow`, starting at the draw. Emits `AppealJurorsAssigned`.
 - **Votes**: `voteAppeal(appealId, approve)` (assigned appeal jurors only, one vote each, `AppealVoted`). `jurorsMin` approvals resolve the appeal as `Approved`; `panel - jurorsMin + 1` rejections resolve it as `Rejected`. `resolveExpiredAppeal` closes an appeal past its deadline as `Rejected`.
 - **Outcome**: a win moves the engagement `Rejected -> Approved` with the same effects as a normal approval (membership reward, cooldown, typed SBT; shared `_applyApprovalEffects`), emits `EngagementResolved(Approved)` then `AppealResolved(appealId, Approved)`. A loss is final (`AppealResolved(.., Rejected)`). Double resolution reverts.
-- **Original jurors**: no automatic fraud report when an appeal overturns the verdict; the votes and `AppealResolved` are the on-chain evidence for governance review.
+- **Original jurors**: the incorrect-vote report is no longer made at first resolution. It happens in `finalizeVerification` once the outcome is final, so jurors who were right after an overturned verdict are never reported (see below).
 - **Wiring**: `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` must be granted to `VERIFIER_MANAGER_CALLER_ROLE` (done in `community-deploy-lib.ts`; the wizard's selector list needs it too).
 - **Read**: `getAppeal(appealId)`, `appealOf(engagementId)`.
 
 ## Verification timeout and non-participation (SHI-133)
 
-- **Non-participation** = an assigned juror who never voted by `verifyDeadline`. When `resolveExpired` closes an engagement, every silent juror gets `nonParticipationCount[juror]++` and the engagement emits `JurorsNonParticipation(engagementId, jurors)` (indexed as decision `NO_VOTE`). Quorum resolutions do not record anyone: jurors who had no chance to vote are not penalised. The record is visibility for governance review; there is no automatic penalty (incorrect voting stays a separate `reportFraud` path).
+- **Non-participation** = an assigned juror who never voted by `verifyDeadline`. When `resolveExpired` closes an engagement, every silent juror gets `nonParticipationCount[juror]++` and the engagement emits `JurorsNonParticipation(engagementId, jurors)` (indexed as decision `NO_VOTE`). Quorum resolutions do not record anyone: jurors who had no chance to vote are not penalised. The record is visibility for governance review; there is no automatic penalty (incorrect voting is handled by `finalizeVerification`).
 - **Partial approvals at expiry** are reflected in the record (`approvalsCount`/`rejectionsCount` in `EngagementResolved`) but not in the outcome: without quorum the engagement is `Rejected` and the participant may appeal (SHI-131).
 - **`assignJurors` removed**: it had no caller and a replaced panel smaller than `jurorsMin` would underflow `verify`. The panel is only set by `selectJurors`, which enforces `jurorsMin`.
 
 ## Revocation side effects (SHI-54)
 
-`revoke(engagementId)` (governance only) now has explicit behavior:
+`revoke(engagementId)` (restricted to AccessManager `ADMIN`, i.e. governance) has explicit behavior:
 
 - Only an `Approved`, resolved engagement of a `revocable` action type can be revoked (otherwise it reverts; it no longer silently does nothing). Revocation is terminal.
 - Status becomes `Revoked`; the typed engagement SBT stays soulbound but is **closed** (`setEndedAt`) so consumers can tell it no longer counts. If closing fails the revocation still succeeds and `EngagementRevocationEffects.sbtClosed` is false.
 - The cooldown set at approval is **kept** (a revoked engagement cannot be farmed again immediately); active-engagement counters were released at approval and are untouched.
 - Membership tokens already minted are **not** clawed back automatically (they may be delegated or spent). `EngagementRevocationEffects(engagementId, participant, sbtTokenId, sbtClosed, membershipRewardIssued)` reports the amount so governance can decide a separate `MembershipToken.emergencyBurn`.
 - `engagementSbtId(engagementId)` exposes the SBT minted at approval.
+
+## Verification credits and sanctions (SHI-297, SHI-298)
+
+- **`isFinal(engagementId)`**: true once the outcome cannot change: an approved engagement, or a rejected one whose appeal window passed without an appeal or whose appeal was resolved.
+- **`setVerificationAction(actionId)`** (`ADMIN`): governance designates one existing ValuableAction (active, WORK category) as the "verify engagements" action; `0` turns it off. Event `VerificationActionSet`.
+- **`claimVerificationCredit(engagementId)`**: once the outcome is final, a juror (first panel or appeal panel) whose recorded vote matches the final outcome claims **exactly one** credit per engagement. The credit issues a WORK SBT (through `issueVerifiedEngagement`) and the action's `membershipTokenReward` (skipped with `MembershipRewardSkipped` if the holdings cap rejects the mint). Credits per juror per 30-day epoch are capped by the community parameter `MAX_PANELS_PER_EPOCH` (default 10 when unset). Event `VerificationCreditClaimed`. Credits are recognition: paying verifiers in money is done by governance giving them a POSITION through PositionManager, which the RevenueRouter already pays. The community token is never a reward.
+- **`finalizeVerification(engagementId)`** (permissionless, once the outcome is final): jurors whose vote differs from the final outcome are counted in `incorrectVoteCount` and reported to `VerifierManager.reportFraud` (event `FraudReportOutcome`). A rejection that no panel reached by quorum (deadline expiry) is not an offence and reports nobody. A failed report is stored and can be retried with `retryFraudReport(selectionId)`. The report is informational: **sanction without staking** is decided by governance, which can `removeVerifier` or `banVerifiers` in VerifierElection.
+- Verifier incentives and engagement-worker reputation (SHI-279, planned) are independent systems.
