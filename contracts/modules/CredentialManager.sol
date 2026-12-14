@@ -15,6 +15,7 @@ contract CredentialManager is AccessManaged {
     //////////////////////////////////////////////////////////////*/
     event CourseDefined(bytes32 indexed courseId, uint256 indexed communityId, address indexed verifier, bool active);
     event CourseActivationUpdated(bytes32 indexed courseId, bool active);
+    event CourseVerifierUpdated(bytes32 indexed courseId, address indexed oldVerifier, address indexed newVerifier);
     event CredentialApplied(uint256 indexed appId, address indexed applicant, bytes32 indexed courseId, uint256 communityId);
     event CredentialIssued(
         uint256 indexed appId,
@@ -100,6 +101,16 @@ contract CredentialManager is AccessManaged {
         emit CourseDefined(courseId, communityId, verifier, active);
     }
 
+    /// @notice Hand a course to a new verifier (teacher or auto-grading contract). Governance/admin only.
+    function setCourseVerifier(bytes32 courseId, address newVerifier) external restricted {
+        Course storage course = courses[courseId];
+        if (!course.exists) revert Errors.InvalidInput("Unknown courseId");
+        if (newVerifier == address(0)) revert Errors.ZeroAddress();
+        address oldVerifier = course.verifier;
+        course.verifier = newVerifier;
+        emit CourseVerifierUpdated(courseId, oldVerifier, newVerifier);
+    }
+
     function setCourseActive(bytes32 courseId, bool active) external restricted {
         Course storage course = courses[courseId];
         if (!course.exists) revert Errors.InvalidInput("Unknown courseId");
@@ -130,14 +141,24 @@ contract CredentialManager is AccessManaged {
         emit CredentialApplied(appId, msg.sender, courseId, communityId);
     }
 
-    function approveApplication(uint256 appId) external restricted returns (uint256 tokenId) {
+    /// @dev The course verifier acts for its own course only; every other caller needs the AccessManager
+    ///      permission for the called selector (approver role, fallback).
+    function _checkVerifierOrApprover(bytes32 courseId) internal {
+        Course storage course = courses[courseId];
+        if (course.exists && msg.sender == course.verifier) return;
+        _checkCanCall(msg.sender, msg.data);
+    }
+
+    function approveApplication(uint256 appId) external returns (uint256 tokenId) {
+        _checkVerifierOrApprover(applications[appId].courseId);
         tokenId = _approve(appId);
     }
 
     /// @notice Issue a credential without a prior application (invitations, bootstrap admission).
     /// @dev Same approver role as `approveApplication`. If the applicant already has a pending
     ///      application for the course it is resolved instead of leaving a dangling request.
-    function grantCredential(bytes32 courseId, address applicant) external restricted returns (uint256 tokenId) {
+    function grantCredential(bytes32 courseId, address applicant) external returns (uint256 tokenId) {
+        _checkVerifierOrApprover(courseId);
         if (applicant == address(0)) revert Errors.ZeroAddress();
         if (!courses[courseId].exists) revert Errors.InvalidInput("Unknown courseId");
 
@@ -166,6 +187,11 @@ contract CredentialManager is AccessManaged {
             revert Errors.InvalidInput("Credential already issued");
         }
 
+        // Effects before the external call: a contract verifier or holder cannot re-enter into a second issuance.
+        application.status = STATUS_APPROVED;
+        hasCredential[application.courseId][application.applicant] = true;
+        pendingApplicationId[application.courseId][application.applicant] = 0;
+
         bytes memory metadata = abi.encode(application.courseId, appId);
         tokenId = valuableActionRegistry.issueEngagement(
             application.applicant,
@@ -174,11 +200,8 @@ contract CredentialManager is AccessManaged {
             metadata
         );
 
-        application.status = STATUS_APPROVED;
         application.tokenId = tokenId;
-        hasCredential[application.courseId][application.applicant] = true;
         credentialTokenId[application.courseId][application.applicant] = tokenId;
-        pendingApplicationId[application.courseId][application.applicant] = 0;
         applicationIdByToken[tokenId] = appId;
         issuanceMetadata[tokenId] = metadata;
 

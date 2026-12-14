@@ -51,6 +51,37 @@ contract CommunityRegistryMock {
     }
 }
 
+/// @notice Contract verifier that auto-approves and tries to re-enter from the SBT receive hook.
+contract ReentrantVerifier {
+    CredentialManager public manager;
+    uint256 public appId;
+    bytes32 public courseId;
+    address public applicant;
+    bool public reentered;
+    bool public reentryReverted;
+
+    function set(CredentialManager m, uint256 _appId, bytes32 _courseId, address _applicant) external {
+        manager = m;
+        appId = _appId;
+        courseId = _courseId;
+        applicant = _applicant;
+    }
+
+    function approve() external returns (uint256) {
+        return manager.approveApplication(appId);
+    }
+
+    /// @dev Called by the SBT when it mints to this contract is not applicable; the applicant hook is simulated
+    ///      by calling back from the registry path through `onERC721Received` when applicant == this.
+    function onERC721Received(address, address, uint256, bytes calldata) external returns (bytes4) {
+        if (!reentered) {
+            reentered = true;
+            try manager.grantCredential(courseId, applicant) {} catch { reentryReverted = true; }
+        }
+        return this.onERC721Received.selector;
+    }
+}
+
 contract CredentialManagerTest is Test {
     ValuableActionRegistry registry;
     ValuableActionSBT sbt;
@@ -61,6 +92,14 @@ contract CredentialManagerTest is Test {
     address governance = makeAddr("governance");
     address verifier = makeAddr("verifier");
     address user = makeAddr("user");
+    address teacher = makeAddr("teacher");
+    address teacher2 = makeAddr("teacher2");
+    bytes32 constant COURSE_A = bytes32("course:solidity");
+    bytes32 constant COURSE_B = bytes32("course:rust");
+
+    event CourseVerifierUpdated(bytes32 indexed courseId, address indexed oldVerifier, address indexed newVerifier);
+    event CredentialRejected(uint256 indexed appId, bytes32 indexed courseId, address indexed applicant, bytes reason);
+    event CredentialWithdrawn(uint256 indexed appId, bytes32 indexed courseId, address indexed applicant);
 
     uint256 constant COMMUNITY_ID = 1;
     bytes32 constant COURSE_ID = bytes32("course:web3");
@@ -139,6 +178,9 @@ contract CredentialManagerTest is Test {
         accessManager.grantRole(Roles.CREDENTIAL_MANAGER_APPROVER_ROLE, governance, 0);
         registry.setIssuanceModule(address(manager), true);
         manager.defineCourse(COURSE_ID, verifier, true);
+        // SHI-282: teachers hold NO AccessManager role; they are only per-course verifiers
+        manager.defineCourse(COURSE_A, teacher, true);
+        manager.defineCourse(COURSE_B, teacher2, true);
         vm.stopPrank();
     }
 
@@ -360,5 +402,103 @@ contract CredentialManagerTest is Test {
         vm.expectRevert(abi.encodeWithSelector(Errors.ZeroAddress.selector));
         vm.prank(verifier);
         manager.grantCredential(MEMBER_COURSE, address(0));
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                 SHI-282 T1: course verifier gate
+    //////////////////////////////////////////////////////////////*/
+
+    function testCourseVerifierApprovesOwnCourseWithoutAnyRole() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(COURSE_A, "");
+        vm.prank(teacher);
+        uint256 tokenId = manager.approveApplication(appId);
+        assertTrue(manager.hasCredential(COURSE_A, user));
+        assertEq(manager.credentialTokenId(COURSE_A, user), tokenId);
+    }
+
+    function testCourseVerifierCannotApproveAnotherCourse() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(COURSE_B, "");
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, teacher));
+        vm.prank(teacher);
+        manager.approveApplication(appId);
+    }
+
+    function testStrangerStillReverts() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(COURSE_A, "");
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
+        vm.prank(user);
+        manager.approveApplication(appId);
+    }
+
+    function testApproverRoleFallbackStillApprovesAnyCourse() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(COURSE_A, "");
+        vm.prank(verifier); // role 16 holder, not the verifier of COURSE_A
+        manager.approveApplication(appId);
+        assertTrue(manager.hasCredential(COURSE_A, user));
+    }
+
+    function testCourseVerifierGrantsOnlyForOwnCourse() public {
+        vm.prank(teacher);
+        manager.grantCredential(COURSE_A, user);
+        assertTrue(manager.hasCredential(COURSE_A, user));
+
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, teacher));
+        vm.prank(teacher);
+        manager.grantCredential(COURSE_B, user);
+    }
+
+    function testCourseVerifierCannotDefineReactivateOrRevoke() public {
+        vm.startPrank(teacher);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, teacher));
+        manager.defineCourse(bytes32("x"), teacher, true);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, teacher));
+        manager.setCourseActive(COURSE_A, false);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, teacher));
+        manager.setCourseVerifier(COURSE_A, user);
+        vm.stopPrank();
+    }
+
+    function testSetCourseVerifierIsRestrictedAndValidated() public {
+        vm.startPrank(governance);
+        vm.expectEmit(true, true, true, true);
+        emit CourseVerifierUpdated(COURSE_A, teacher, teacher2);
+        manager.setCourseVerifier(COURSE_A, teacher2);
+        assertEq(manager.getCourse(COURSE_A).verifier, teacher2);
+
+        vm.expectRevert(Errors.ZeroAddress.selector);
+        manager.setCourseVerifier(COURSE_A, address(0));
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Unknown courseId"));
+        manager.setCourseVerifier(bytes32("nope"), teacher);
+        vm.stopPrank();
+
+        // old verifier lost the power, new one has it; pending applications keep working
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(COURSE_A, "");
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, teacher));
+        vm.prank(teacher);
+        manager.approveApplication(appId);
+        vm.prank(teacher2);
+        manager.approveApplication(appId);
+    }
+
+    function testContractVerifierCannotDoubleIssueByReentry() public {
+        ReentrantVerifier rv = new ReentrantVerifier();
+        vm.prank(governance);
+        manager.setCourseVerifier(COURSE_A, address(rv));
+
+        // the applicant is the contract itself so the SBT mint calls back into it
+        vm.prank(address(rv));
+        uint256 appId = manager.applyForCredential(COURSE_A, "");
+        rv.set(manager, appId, COURSE_A, address(rv));
+
+        rv.approve();
+        assertTrue(manager.hasCredential(COURSE_A, address(rv)));
+        // a re-entrant second grant cannot create another credential for the same course and holder
+        assertEq(manager.applicationIdByToken(manager.credentialTokenId(COURSE_A, address(rv))), appId);
+        assertEq(manager.nextAppId(), appId + 1, "no extra application created by re-entry");
     }
 }
