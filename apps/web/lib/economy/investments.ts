@@ -6,34 +6,64 @@ export type InvestmentDto = {
   cohortId: number;
   tokenId: string;
   investor: string;
-  weight: number;
+  /** The deposited amount in base units (SBT weight == amount); a string when it exceeds a safe integer. */
+  weight: number | string;
   txHash: string;
   blockNumber: string;
   issuedAt: string;
 };
 
 /** Sum of investment weight per cohort for one investor, ordered by cohort id. */
-export function totalsByCohort(items: InvestmentDto[], investor?: string): Array<{ cohortId: number; weight: number; tokens: number }> {
+export function totalsByCohort(items: InvestmentDto[], investor?: string): Array<{ cohortId: number; weight: bigint; tokens: number }> {
   const wanted = investor?.toLowerCase();
-  const map = new Map<number, { cohortId: number; weight: number; tokens: number }>();
+  const map = new Map<number, { cohortId: number; weight: bigint; tokens: number }>();
   for (const item of items) {
     if (wanted && item.investor.toLowerCase() !== wanted) continue;
-    const cur = map.get(item.cohortId) ?? { cohortId: item.cohortId, weight: 0, tokens: 0 };
-    cur.weight += item.weight;
+    const cur = map.get(item.cohortId) ?? { cohortId: item.cohortId, weight: 0n, tokens: 0 };
+    cur.weight += BigInt(item.weight);
     cur.tokens += 1;
     map.set(item.cohortId, cur);
   }
   return [...map.values()].sort((a, b) => a.cohortId - b.cohortId);
 }
 
-/** Investment weight is a uint32 on-chain; reject zero and overflow before the wallet prompt. */
-export function parseWeight(value: unknown): number {
-  const n = Number(value);
-  if (!Number.isInteger(n) || n <= 0 || n > 0xffffffff) throw new Error("Weight must be an integer between 1 and 4294967295");
-  return n;
-}
-
 export function metadataToBytes(text: string): `0x${string}` {
   const trimmed = text.trim();
   return trimmed ? stringToHex(trimmed) : "0x";
+}
+
+/** InvestmentCohortManager.invest issues an SBT whose weight equals the deposited amount. */
+export function previewInvestmentWeight(amount: bigint): bigint {
+  return amount;
+}
+
+export type InvestBlock = "wallet-disconnected" | "loading" | "amount" | "paused" | "cohort-inactive" | "cohort-expired" | "staged-cohort" | "insufficient-usdc";
+
+export type CohortOpenState = { active: boolean; expired: boolean; staged: boolean };
+
+export type InvestPlan = { needsApproval: boolean; weight: bigint; blocked: InvestBlock | null };
+
+/** Everything the Invest card needs to decide: one USDC approval (if short) then one deposit call. */
+export function planInvest(input: {
+  amount: bigint | null;
+  balance: bigint | null;
+  allowance: bigint | null;
+  walletConnected: boolean;
+  paused: boolean;
+  cohort: CohortOpenState | null;
+}): InvestPlan {
+  const amount = input.amount ?? 0n;
+  const base = { needsApproval: input.allowance === null || input.allowance < (input.amount ?? 1n), weight: previewInvestmentWeight(amount) };
+  const blocked = ((): InvestBlock | null => {
+    if (!input.walletConnected) return "wallet-disconnected";
+    if (input.cohort === null || input.balance === null || input.allowance === null) return "loading";
+    if (input.amount === null) return "amount";
+    if (input.paused) return "paused";
+    if (!input.cohort.active) return "cohort-inactive";
+    if (input.cohort.expired) return "cohort-expired";
+    if (input.cohort.staged) return "staged-cohort";
+    if (input.balance < input.amount) return "insufficient-usdc";
+    return null;
+  })();
+  return { ...base, blocked };
 }

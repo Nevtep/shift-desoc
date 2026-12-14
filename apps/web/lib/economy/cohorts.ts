@@ -1,4 +1,4 @@
-import { keccak256, stringToHex } from "viem";
+import { formatUnits, keccak256, stringToHex } from "viem";
 
 export type CohortDto = {
   id: string;
@@ -13,6 +13,11 @@ export type CohortDto = {
   recoveredTotal: string;
   roiProgressBps: number;
   updatedAt: string;
+  /** Caps, only when the indexer reports them (staged-release sizing). */
+  maxInvestors?: number | null;
+  minInvestment?: string | null;
+  maxTotalRaise?: string | null;
+  startAt?: number | null;
 };
 
 export type CohortInvestorDto = { investor: string; weight: number; tokens: number };
@@ -24,8 +29,20 @@ export function cohortStatus(c: { active: boolean; completed: boolean }): Cohort
   return c.active ? "active" : "inactive";
 }
 
-export function formatRoiBps(bps: number): string {
+/** Recovery target (basis points of the invested amount) as a percentage. */
+export function formatRecoveryTarget(bps: number): string {
   return `${Number((bps / 100).toFixed(2))}%`;
+}
+
+export type CohortCap = { key: "maxInvestors" | "minInvestment" | "maxTotalRaise" | "startAt"; value: string };
+
+export function cohortCaps(c: Pick<CohortDto, "maxInvestors" | "minInvestment" | "maxTotalRaise" | "startAt">, decimals: number | null): CohortCap[] {
+  const out: CohortCap[] = [];
+  if (c.maxInvestors) out.push({ key: "maxInvestors", value: String(c.maxInvestors) });
+  if (c.minInvestment) out.push({ key: "minInvestment", value: decimals === null ? c.minInvestment : formatUnits(BigInt(c.minInvestment), decimals) });
+  if (c.maxTotalRaise) out.push({ key: "maxTotalRaise", value: decimals === null ? c.maxTotalRaise : formatUnits(BigInt(c.maxTotalRaise), decimals) });
+  if (c.startAt) out.push({ key: "startAt", value: new Date(c.startAt * 1000).toISOString().slice(0, 10) });
+  return out;
 }
 
 /** A bytes32 stays as-is; any other non-empty text is keccak256-hashed (the contract stores only the hash). */
