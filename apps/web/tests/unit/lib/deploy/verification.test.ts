@@ -261,3 +261,69 @@ describe("SHI-236 member checks", () => {
   });
 });
 
+describe("verification of the freeze wiring (Safe treasury, registry admin, Engagements issuer role)", () => {
+  const base = {
+    communityId: 1,
+    modules: { valuableActionRegistryMatches: true },
+    vptInitialized: true,
+    roles: {
+      rrPositionManager: true,
+      verifierManagerCallerEngagements: true,
+      rrDistributor: true,
+      commerceDisputesCaller: true,
+      cohortRevenueRouter: true,
+      housingMarketplaceCaller: true,
+      cohortInvestmentRecorder: true,
+      vaIssuerRequestHub: true,
+      vaIssuerPositionManager: true,
+      vaIssuerInvestmentCohortManager: true,
+      vaIssuerCredentialManager: true,
+      membershipMinterEngagements: true,
+      vaSbtManagerRegistry: true,
+    },
+    marketplaceActive: true,
+    revenueTreasurySet: true,
+  };
+  const find = (checks: ReturnType<typeof evaluateVerificationSnapshot>, key: string) => checks.find((c) => c.key === key);
+
+  it("adds nothing when the snapshot carries none of the new facts (legacy run)", () => {
+    expect(evaluateVerificationSnapshot(base)).toHaveLength(17);
+  });
+
+  it("fails the Safe checks with the reason the on-chain read gave", () => {
+    const checks = evaluateVerificationSnapshot({
+      ...base,
+      treasury: { safeConfig: { ok: false, reason: "Safe owners mismatch: 0xabc" }, guardInstalled: false, adapterGuardSet: false },
+    });
+    expect(find(checks, "TREASURY_SAFE_CONFIG")).toMatchObject({ passed: false, failureReason: expect.stringContaining("Safe owners mismatch") });
+    expect(find(checks, "TREASURY_GUARD_INSTALLED")?.passed).toBe(false);
+    expect(find(checks, "TREASURY_ADAPTER_GUARD")?.passed).toBe(false);
+    expect(allVerificationChecksPassed(checks)).toBe(false);
+  });
+
+  it("passes the Safe checks when owners, guards and the adapter agree", () => {
+    const checks = evaluateVerificationSnapshot({ ...base, treasury: { safeConfig: { ok: true }, guardInstalled: true, adapterGuardSet: true } });
+    for (const key of ["TREASURY_SAFE_CONFIG", "TREASURY_GUARD_INSTALLED", "TREASURY_ADAPTER_GUARD"]) expect(find(checks, key)?.passed).toBe(true);
+  });
+
+  it("requires Engagements to hold the registry issuer role when the snapshot reports it", () => {
+    const missing = evaluateVerificationSnapshot({ ...base, roles: { ...base.roles, vaIssuerEngagements: false } });
+    expect(find(missing, "ROLE_VA_ISSUER_ENGAGEMENTS")).toMatchObject({ passed: false });
+    const ok = evaluateVerificationSnapshot({ ...base, roles: { ...base.roles, vaIssuerEngagements: true } });
+    expect(find(ok, "ROLE_VA_ISSUER_ENGAGEMENTS")?.passed).toBe(true);
+  });
+
+  it("governance-managed: the registry admin set must be exactly the timelock", () => {
+    const authority = { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: { governorProposer: true, governorExecutor: true, governorCanceller: true, deployerTimelockAdmin: false } };
+    const good = evaluateVerificationSnapshot({ ...base, authority, membershipTokenSupply: 1n, registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: false, adminCount: 1 } }, "governance_managed");
+    expect(find(good, "REGISTRY_ADMIN_TIMELOCK")?.passed).toBe(true);
+    const bad = evaluateVerificationSnapshot({ ...base, authority, membershipTokenSupply: 1n, registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: true, adminCount: 2 } }, "governance_managed");
+    expect(find(bad, "REGISTRY_ADMIN_TIMELOCK")).toMatchObject({ passed: false });
+  });
+
+  it("admin-managed: the registry admin check is not applied", () => {
+    const checks = evaluateVerificationSnapshot({ ...base, registryAdmin: { timelockIsAdmin: false, deployerIsAdmin: true, adminCount: 1 } }, "admin_managed");
+    expect(find(checks, "REGISTRY_ADMIN_TIMELOCK")).toBeUndefined();
+  });
+});
+

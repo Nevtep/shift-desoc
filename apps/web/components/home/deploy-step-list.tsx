@@ -45,12 +45,14 @@ function TxItem({
 }) {
   const SHORT_LABELS: Record<string, string> = {
     PRECHECKS: t.preflight,
+    PROVISION_TREASURY_SAFE: t.treasurySafe,
     DEPLOY_STACK: t.deployLayers,
     CONFIGURE_ACCESS_PERMISSIONS: t.wireRegistry,
     FINALIZE_AUTHORITY_MODE: t.handoff,
     VERIFY_DEPLOYMENT: t.verify
   };
   const TX_LABELS: Record<string, string> = {
+    PROVISION_TREASURY_SAFE: t.treasurySafe,
     DEPLOY_STACK: t.layerDeployment,
     CONFIGURE_ACCESS_PERMISSIONS: t.permissionWiring,
     FINALIZE_AUTHORITY_MODE: t.adminHandoff
@@ -67,6 +69,19 @@ function TxItem({
     grantTimelockCanceller: t.grantTimelockCanceller,
     renounceTimelockAdmin: t.renounceTimelockAdmin,
     grantTimelockAdmin: t.grantTimelock,
+    createTreasurySafe: t.createTreasurySafe,
+    deployTreasuryGuard: t.deployTreasuryGuard,
+    installModuleGuard: t.installModuleGuard,
+    installTransactionGuard: t.installTransactionGuard,
+    setAdapterGuard: t.setAdapterGuard,
+    allowCommunityTokenTreasury: t.allowCommunityTokenTreasury,
+    allowCommunityTokenRedeem: t.allowCommunityTokenRedeem,
+    bindGuardTimelock: t.bindGuardTimelock,
+    setCohortParamController: t.setCohortParamController,
+    setHousingParamController: t.setHousingParamController,
+    setHousingTreasury: t.setHousingTreasury,
+    handoffTreasurySafe: t.handoffTreasurySafe,
+    transferRegistryAdmin: t.transferRegistryAdmin,
     revokeCoordinatorAdmin: t.revokeBootstrap,
     revokeDeployerAdmin: t.revokeDeployer
   };
@@ -131,6 +146,7 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
   const t = getI18n().deploySteps;
   const SHORT_LABELS: Record<string, string> = {
     PRECHECKS: t.preflight,
+    PROVISION_TREASURY_SAFE: t.treasurySafe,
     DEPLOY_STACK: t.deployLayers,
     CONFIGURE_ACCESS_PERMISSIONS: t.wireRegistry,
     FINALIZE_AUTHORITY_MODE: t.handoff,

@@ -7,7 +7,10 @@ export type CommunityDeploymentConfig = {
   communityName: string;
   communityDescription: string;
   communityMetadataUri: string;
+  /** EOA treasury (opt-in). Ignored unless `allowEoaTreasury`; the wizard creates a Safe otherwise (SHI-245/SHI-303). */
   treasuryVault: string;
+  /** SHI-303: explicit opt-in to an EOA treasury instead of the guarded Safe. Never set by default. */
+  allowEoaTreasury?: boolean;
   treasuryStableToken: string;
   supportedTokensCsv: string;
   /** Post-deploy authority outcome. Empty until the admin chooses; required to start. */
@@ -44,7 +47,8 @@ export function createDefaultDeploymentConfig(connectedAddress?: `0x${string}`):
     communityName: "",
     communityDescription: "",
     communityMetadataUri: "",
-    treasuryVault: fallback,
+    treasuryVault: "",
+    allowEoaTreasury: false,
     treasuryStableToken: "",
     supportedTokensCsv: "",
     authorityMode: "",
@@ -86,7 +90,7 @@ export function validateDeploymentConfig(config: CommunityDeploymentConfig): Dep
 
   if (!config.communityName.trim()) errors.push("Community name is required.");
   if (!config.communityDescription.trim()) errors.push("Community description is required.");
-  if (!config.treasuryVault.trim()) errors.push("Treasury vault address is required.");
+  if (config.allowEoaTreasury && !config.treasuryVault.trim()) errors.push("Treasury vault address is required.");
   if (!config.treasuryStableToken.trim()) errors.push("Treasury stable token address is required.");
   if (!config.supportedTokensCsv.trim()) errors.push("At least one supported token address is required.");
 
@@ -94,7 +98,7 @@ export function validateDeploymentConfig(config: CommunityDeploymentConfig): Dep
     errors.push("Authority mode is required (Admin-managed or Governance-managed).");
   }
 
-  if (config.treasuryVault.trim() && !isAddress(config.treasuryVault)) {
+  if (config.allowEoaTreasury && config.treasuryVault.trim() && !isAddress(config.treasuryVault)) {
     errors.push("Treasury vault must be a valid 0x address.");
   }
 

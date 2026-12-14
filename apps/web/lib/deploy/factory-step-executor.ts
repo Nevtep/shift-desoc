@@ -9,6 +9,8 @@ import { ACCESS_MATRIX, accessRoleId, type AccessRoleName } from "./access-matri
 import {
   ACCESS_MANAGED_AUTHORITY_ABI,
   BOOTSTRAP_COORDINATOR_ABI,
+  COHORT_REGISTRY_ABI,
+  HOUSING_MANAGER_ABI,
   SHIFT_TIMELOCK_ABI,
   COMMUNITY_REGISTRY_ABI,
   MARKETPLACE_ABI,
@@ -19,6 +21,14 @@ import {
   VALUABLE_ACTION_REGISTRY_ABI,
   VERIFIER_POWER_TOKEN_ABI,
 } from "./compiled-abis";
+import { assertSafeFlowChainAllowed, loadSafeConstants } from "./safe-treasury";
+import {
+  type SafeStepDeps,
+  completeTreasuryHandoff,
+  ensureHandoffHelperStep,
+  provisionTreasurySafeStep,
+  setupTreasuryGuardStep,
+} from "./safe-treasury-steps";
 import type {
   CommunityDeploymentConfig,
 } from "./config";
@@ -73,6 +83,21 @@ type SharedInfra = {
   communityRegistry: `0x${string}`;
   paramController: `0x${string}`;
 };
+
+/**
+ * SHI-245/SHI-303: the community treasury is the Safe this run created. An EOA/free-form vault is honoured only behind
+ * the explicit EOA-treasury flag; otherwise the run must have provisioned the Safe first.
+ */
+export function resolveTreasuryVault(
+  addresses: { treasurySafe?: `0x${string}` } | undefined,
+  context: Pick<DeployContext, "config">,
+): `0x${string}` {
+  if (addresses?.treasurySafe && isNonZeroAddress(addresses.treasurySafe)) return addresses.treasurySafe;
+  if (context.config.allowEoaTreasury) return requireAddressArg(context.config.treasuryVault, "treasury vault");
+  throw new Error(
+    "The treasury Safe has not been created for this run. Run the PROVISION_TREASURY_SAFE step first (an EOA treasury needs the explicit EOA-treasury flag).",
+  );
+}
 
 
 
@@ -1053,6 +1078,93 @@ async function loadFactoryArtifacts() {
   return factoryArtifactsPromise;
 }
 
+let safeArtifactsPromise: Promise<{
+  guard: { abi: Abi; bytecode: `0x${string}` };
+  helper: { abi: Abi; bytecode: `0x${string}`; deployedBytecode: `0x${string}` };
+}> | null = null;
+
+async function loadSafeArtifacts() {
+  if (!safeArtifactsPromise) {
+    safeArtifactsPromise = (async () => {
+      const [guard, helper] = await Promise.all([
+        import("./bundled-contracts/TreasuryPolicyGuard.json"),
+        import("./bundled-contracts/SafeHandoffHelper.json"),
+      ]);
+      return {
+        guard: { abi: guard.abi as Abi, bytecode: guard.bytecode as `0x${string}` },
+        helper: {
+          abi: helper.abi as Abi,
+          bytecode: helper.bytecode as `0x${string}`,
+          deployedBytecode: (helper as unknown as { deployedBytecode: `0x${string}` }).deployedBytecode,
+        },
+      };
+    })();
+  }
+  return safeArtifactsPromise;
+}
+
+/**
+ * SHI-245/SHI-303: creates the community treasury Safe (and the SafeHandoffHelper the guard pins) BEFORE the stack is
+ * deployed, because the economic layer, the registry and the access wiring all reference the treasury address.
+ * Canonical Safe contracts are verified by code hash first, and an existing Safe is verified before reuse.
+ */
+async function executeProvisionTreasurySafe(
+  params: {
+    publicClient: PublicClient;
+    writeContractAsync: WriteContractAsync;
+    deployContractAsync?: DeployContractAsync;
+    connectedAddress?: `0x${string}`;
+  },
+  session: DeploymentWizardSession,
+  context: DeployContext,
+): Promise<StepExecutionResult> {
+  if (context.config.allowEoaTreasury) return { txHashes: [] };
+  assertSafeFlowChainAllowed(context.chainId);
+  if (!params.deployContractAsync) throw new Error("Wallet deploy client unavailable. Reconnect wallet and retry deployment.");
+  const deployContractAsync = params.deployContractAsync;
+  const txHashes: `0x${string}`[] = [];
+  const { publicClient, writeContractAsync, connectedAddress } = params;
+  const sender = requireAddressArg(connectedAddress ?? session.deployerAddress, "deployment sender");
+  const sharedInfra = resolveSharedInfra(context.preflight);
+  const constants = loadSafeConstants(context.chainId);
+  const nextCommunityId = (await publicClient.readContract({
+    address: sharedInfra.communityRegistry,
+    abi: COMMUNITY_REGISTRY_ABI,
+    functionName: "nextCommunityId",
+  })) as bigint;
+
+  const nonceCursor = { next: await initializeNonceCursor(publicClient, connectedAddress) };
+  const consumeNonce = () => {
+    if (typeof nonceCursor.next !== "bigint") return undefined;
+    const current = nonceCursor.next;
+    nonceCursor.next += 1n;
+    return current;
+  };
+  const deps: SafeStepDeps = {
+    publicClient,
+    connected: sender,
+    write: async (action) => {
+      await writeAndConfirm(writeContractAsync, publicClient, txHashes, action, connectedAddress, consumeNonce(), context.onTxConfirmed);
+    },
+    deploy: (action) => deployAndConfirm(deployContractAsync, publicClient, txHashes, action, connectedAddress, consumeNonce(), context.onTxConfirmed),
+  };
+
+  // A resumed run reuses the Safe it already created (the next community id has not moved if no registry write happened).
+  const { safe } = await provisionTreasurySafeStep(deps, {
+    infra: { safeL2: constants.safeL2, safeProxyFactory: constants.safeProxyFactory, fallbackHandler: constants.fallbackHandler },
+    codeHashes: constants.codeHashes,
+    communityId: nextCommunityId,
+  });
+  const artifacts = await loadSafeArtifacts();
+  const { helper } = await ensureHandoffHelperStep(deps, {
+    existing: session.deploymentAddresses?.safeHandoffHelper ?? constants.safeHandoffHelper,
+    artifact: artifacts.helper,
+  });
+  const patch = { treasurySafe: safe, safeHandoffHelper: helper };
+  context.onDeploymentAddresses?.(patch);
+  return { txHashes };
+}
+
 async function executeDeployStackWithFactories(
   params: {
     publicClient: PublicClient;
@@ -1277,6 +1389,8 @@ async function executeDeployStackWithFactories(
         nextCommunityId,
         context.config.communityName,
         accessManager,
+        // SHI-285: the membership token reads the voting-cap and quorum params from the shared ParamController
+        sharedInfra.paramController,
         21600n,
         sender,
         artifacts.creationCodes.membershipToken,
@@ -1487,7 +1601,7 @@ async function executeDeployStackWithFactories(
     supportedTokens[0] ?? context.config.treasuryStableToken,
     "treasury stable token",
   );
-  const treasuryVault = requireAddressArg(context.config.treasuryVault, "treasury vault");
+  const treasuryVault = resolveTreasuryVault(runAddresses, context);
 
   let economic:
     | {
@@ -1917,7 +2031,7 @@ async function registerAndWireCommunity(
     return current;
   };
 
-  const treasuryVault = requireAddressArg(context.config.treasuryVault, "treasury vault");
+  const treasuryVault = resolveTreasuryVault(runAddresses, context);
   const modulePayload = buildModulePayload(runAddresses, treasuryVault);
 
   const bootstrapCall = {
@@ -1939,9 +2053,6 @@ async function registerAndWireCommunity(
         debateWindow: 7200n,
         voteWindow: 86400n,
         executionDelay: 21600n,
-        minSeniority: 0n,
-        minSBTs: 0n,
-        proposalThreshold: 0n,
         minTreasuryBps: 1000,
         minPositionsBps: 2000,
         spilloverTarget: 1,
@@ -1972,6 +2083,7 @@ async function executeConfigureAccessPermissions(
   params: {
     publicClient: PublicClient;
     writeContractAsync: WriteContractAsync;
+    deployContractAsync?: DeployContractAsync;
     connectedAddress?: `0x${string}`;
   },
   session: DeploymentWizardSession,
@@ -2243,8 +2355,41 @@ async function executeConfigureAccessPermissions(
     );
   }
 
+  // SHI-245: the guard is deployed and installed on the Safe BEFORE the access wiring references it. Every step reads the
+  // chain first, so a resumed run only sends what is missing.
+  let treasuryGuard = hydratedRunAddresses.treasuryGuard;
+  if (hydratedRunAddresses.treasurySafe) {
+    if (!params.deployContractAsync) throw new Error("Wallet deploy client unavailable. Reconnect wallet and retry.");
+    const safeArtifacts = await loadSafeArtifacts();
+    const deployContractAsync = params.deployContractAsync;
+    const safeDeps: SafeStepDeps = {
+      publicClient,
+      connected: requireAddressArg(connectedAddress ?? session.deployerAddress, "deployment sender"),
+      write: executeRestrictedWrite,
+      deploy: (action) =>
+        deployAndConfirm(deployContractAsync, publicClient, txHashes, action, connectedAddress, consumeNonce(), context.onTxConfirmed),
+    };
+    const guardResult = await setupTreasuryGuardStep(safeDeps, {
+      safe: hydratedRunAddresses.treasurySafe,
+      communityId: BigInt(communityId),
+      accessManager,
+      adapter: requireAddressArg(treasuryAdapter, "run.treasuryAdapter"),
+      paramController: resolveSharedInfra(context.preflight).paramController,
+      communityToken: requireAddressArg(communityToken, "run.communityToken"),
+      timelock: requireAddressArg(timelock, "run.timelock"),
+      helper: requireAddressArg(hydratedRunAddresses.safeHandoffHelper, "run.safeHandoffHelper"),
+      helperCodehash: keccak256(safeArtifacts.helper.deployedBytecode),
+      guardArtifact: safeArtifacts.guard,
+      existingGuard: treasuryGuard,
+    });
+    treasuryGuard = guardResult.guard;
+    context.onDeploymentAddresses?.({ treasuryGuard });
+  }
+
   // Canonical matrix: apps/web/lib/deploy/access-matrix.json (SHI-233). Add restricted functions there only.
   const matrixTargets: Record<string, `0x${string}`> = {
+    // Safe flow only: the EOA treasury deploys no guard, so its matrix rows are skipped below.
+    ...(treasuryGuard ? { treasuryGuard } : {}),
     valuableActionRegistry,
     engagements,
     verifierElection,
@@ -2262,7 +2407,7 @@ async function executeConfigureAccessPermissions(
     commerceDisputes,
     housingManager
   };
-  const selectorRoleAssignments = ACCESS_MATRIX.entries.map((entry) => {
+  const selectorRoleAssignments = ACCESS_MATRIX.entries.filter((entry) => matrixTargets[entry.target] || entry.target !== "treasuryGuard").map((entry) => {
     const target = matrixTargets[entry.target];
     if (!target) throw new Error(`Access matrix target ${entry.target} has no deployed address in the wizard run.`);
     return {
@@ -2314,6 +2459,12 @@ async function executeConfigureAccessPermissions(
     {
       role: ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE,
       account: requestHub as `0x${string}`,
+      executionDelay: 0
+    },
+    // SHI-284: verified engagements mint their SBT through ValuableActionRegistry.issueVerifiedEngagement.
+    {
+      role: ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE,
+      account: engagements as `0x${string}`,
       executionDelay: 0
     },
     {
@@ -2433,9 +2584,10 @@ async function executeConfigureAccessPermissions(
         treasuryAdapter,
         marketplace,
         communityToken,
-        treasuryVault: context.config.treasuryVault as `0x${string}`,
+        treasuryVault: resolveTreasuryVault(hydratedRunAddresses, context),
         supportedTokens: tokens,
-        tokenCapBps: 1000,
+        // D4: spend limits are optional and OFF by default for a Safe treasury; only the EOA flow keeps the 10% cap.
+        tokenCapBps: hydratedRunAddresses.treasurySafe ? 0 : 1000,
         verifierMetadataURI: "ipfs://shift/vpt"
       }
     ]
@@ -2512,6 +2664,21 @@ async function executeConfigureAccessPermissions(
     args: [BigInt(communityId), keccak256(stringToBytes("membershipInvites")), membershipInvites],
   });
 
+  // Freeze wiring: policy readers and the housing treasury, set while the deployer still holds ADMIN_ROLE.
+  const paramController = resolveSharedInfra(context.preflight).paramController;
+  const readAddress = async (address: `0x${string}`, abi: Abi, functionName: string) =>
+    String(await publicClient.readContract({ address, abi, functionName }));
+  if ((await readAddress(cohortRegistry, COHORT_REGISTRY_ABI, "paramController")).toLowerCase() !== paramController.toLowerCase()) {
+    await executeRestrictedWrite({ address: cohortRegistry, abi: COHORT_REGISTRY_ABI, functionName: "setParamController", args: [paramController] });
+  }
+  if ((await readAddress(housingManager, HOUSING_MANAGER_ABI, "paramController")).toLowerCase() !== paramController.toLowerCase()) {
+    await executeRestrictedWrite({ address: housingManager, abi: HOUSING_MANAGER_ABI, functionName: "setParamController", args: [paramController] });
+  }
+  const communityTreasury = resolveTreasuryVault(hydratedRunAddresses, context);
+  if ((await readAddress(housingManager, HOUSING_MANAGER_ABI, "communityTreasury")).toLowerCase() !== communityTreasury.toLowerCase()) {
+    await executeRestrictedWrite({ address: housingManager, abi: HOUSING_MANAGER_ABI, functionName: "setCommunityTreasury", args: [communityTreasury] });
+  }
+
   return { txHashes };
 }
 
@@ -2535,6 +2702,7 @@ async function executeGovernanceManagedFinalization(
   params: {
     publicClient: PublicClient;
     writeContractAsync: WriteContractAsync;
+    deployContractAsync?: DeployContractAsync;
     connectedAddress?: `0x${string}`;
   },
   session: DeploymentWizardSession,
@@ -2620,6 +2788,40 @@ async function executeGovernanceManagedFinalization(
       abi: SHIFT_TIMELOCK_ABI,
       functionName: "renounceRole",
       args: [timelockAdminRole, handoffFrom]
+    }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+  }
+
+  // SHI-245/SHI-286: the Safe and the registry admin move to the timelock while the deployer still holds both. Both
+  // steps read the chain first, so a resume never repeats them.
+  if (runAddresses.treasurySafe) {
+    if (!params.deployContractAsync) throw new Error("Wallet deploy client unavailable. Reconnect wallet and retry.");
+    const deployContractAsync = params.deployContractAsync;
+    await completeTreasuryHandoff(
+      {
+        publicClient,
+        connected: requireAddressArg(connectedAddress ?? session.deployerAddress, "deployment sender"),
+        write: async (action) => {
+          await writeAndConfirm(writeContractAsync, publicClient, txHashes, action, connectedAddress, consumeNonce(), context.onTxConfirmed);
+        },
+        deploy: (action) =>
+          deployAndConfirm(deployContractAsync, publicClient, txHashes, action, connectedAddress, consumeNonce(), context.onTxConfirmed),
+      },
+      { safe: runAddresses.treasurySafe, helper: requireAddressArg(runAddresses.safeHandoffHelper, "run.safeHandoffHelper"), timelock },
+    );
+  }
+  const registry = resolveSharedInfra(context.preflight).communityRegistry;
+  const timelockIsRegistryAdmin = (await publicClient.readContract({
+    address: registry,
+    abi: COMMUNITY_REGISTRY_ABI,
+    functionName: "communityAdmins",
+    args: [BigInt(communityId), timelock]
+  })) as boolean;
+  if (!timelockIsRegistryAdmin) {
+    await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
+      address: registry,
+      abi: COMMUNITY_REGISTRY_ABI,
+      functionName: "transferCommunityAdmin",
+      args: [BigInt(communityId), timelock]
     }, connectedAddress, consumeNonce(), context.onTxConfirmed);
   }
 
@@ -2720,6 +2922,7 @@ async function executeGovernanceManagedFinalization(
 type FinalizeParams = {
   publicClient: PublicClient;
   writeContractAsync: WriteContractAsync;
+  deployContractAsync?: DeployContractAsync;
   connectedAddress?: `0x${string}`;
 };
 
@@ -2802,7 +3005,7 @@ async function assertCommunityWiringComplete(
   const runAddresses = requireRunScopedAddresses(session);
   const sharedInfra = resolveSharedInfra(context.preflight);
   const id = BigInt(session.communityId);
-  const expected = buildModulePayload(runAddresses, requireAddressArg(context.config.treasuryVault, "treasury vault"));
+  const expected = buildModulePayload(runAddresses, resolveTreasuryVault(runAddresses, context));
 
   const modules = (await publicClient.readContract({
     address: sharedInfra.communityRegistry,
@@ -2867,6 +3070,8 @@ export function createFactoryDeployStepExecutor(params: {
       case "PRECHECKS":
       case "VERIFY_DEPLOYMENT":
         return { txHashes: [] };
+      case "PROVISION_TREASURY_SAFE":
+        return executeProvisionTreasurySafe(params, session, context);
       case "DEPLOY_STACK":
         return executeDeployStackWithFactories(params, session, context);
       case "CONFIGURE_ACCESS_PERMISSIONS": {

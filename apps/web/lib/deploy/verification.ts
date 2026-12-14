@@ -6,6 +6,11 @@ import type {
 } from "./types";
 
 const CHECK_LABELS: Record<VerificationCheckKey, string> = {
+  TREASURY_SAFE_CONFIG: "Treasury Safe owners, threshold, singleton and guards match the deployment",
+  TREASURY_GUARD_INSTALLED: "Treasury Safe has the policy guard installed (module guard and transaction guard)",
+  TREASURY_ADAPTER_GUARD: "TreasuryAdapter points at the installed guard",
+  REGISTRY_ADMIN_TIMELOCK: "CommunityRegistry admin is exactly the timelock",
+  ROLE_VA_ISSUER_ENGAGEMENTS: "Engagements has VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   MODULE_WIRING_VALUABLE_ACTION_REGISTRY: "CommunityRegistry valuableActionRegistry module wiring",
   VPT_COMMUNITY_INITIALIZED: "VerifierPowerToken community initialized",
   ROLE_RR_POSITION_MANAGER: "PositionManager has REVENUE_ROUTER_POSITION_MANAGER_ROLE",
@@ -276,7 +281,57 @@ export function evaluateVerificationSnapshot(
         }
       ]
     : baseChecks;
-  return authorityMode ? [...checks, ...evaluateAuthorityChecks(snapshot, authorityMode)] : checks;
+  const roleExtras: VerificationCheckResult[] =
+    snapshot.roles.vaIssuerEngagements === undefined
+      ? []
+      : [
+          {
+            key: "ROLE_VA_ISSUER_ENGAGEMENTS",
+            label: CHECK_LABELS.ROLE_VA_ISSUER_ENGAGEMENTS,
+            passed: snapshot.roles.vaIssuerEngagements,
+            failureReason: snapshot.roles.vaIssuerEngagements ? undefined : "Engagements missing VALUABLE_ACTION_REGISTRY_ISSUER_ROLE"
+          }
+        ];
+  const treasury = snapshot.treasury;
+  const treasuryChecks: VerificationCheckResult[] = treasury
+    ? [
+        {
+          key: "TREASURY_SAFE_CONFIG",
+          label: CHECK_LABELS.TREASURY_SAFE_CONFIG,
+          passed: treasury.safeConfig.ok,
+          failureReason: treasury.safeConfig.ok ? undefined : `Treasury Safe check failed: ${treasury.safeConfig.reason ?? "unreadable"}`
+        },
+        {
+          key: "TREASURY_GUARD_INSTALLED",
+          label: CHECK_LABELS.TREASURY_GUARD_INSTALLED,
+          passed: treasury.guardInstalled,
+          failureReason: treasury.guardInstalled ? undefined : "The treasury Safe does not have the policy guard installed"
+        },
+        {
+          key: "TREASURY_ADAPTER_GUARD",
+          label: CHECK_LABELS.TREASURY_ADAPTER_GUARD,
+          passed: treasury.adapterGuardSet,
+          failureReason: treasury.adapterGuardSet ? undefined : "TreasuryAdapter guard is not the installed guard"
+        }
+      ]
+    : [];
+  const registryAdmin = snapshot.registryAdmin;
+  const registryChecks: VerificationCheckResult[] =
+    registryAdmin && authorityMode === "governance_managed"
+      ? [
+          {
+            key: "REGISTRY_ADMIN_TIMELOCK",
+            label: CHECK_LABELS.REGISTRY_ADMIN_TIMELOCK,
+            passed: registryAdmin.timelockIsAdmin && !registryAdmin.deployerIsAdmin && registryAdmin.adminCount === 1,
+            failureReason:
+              registryAdmin.timelockIsAdmin && !registryAdmin.deployerIsAdmin && registryAdmin.adminCount === 1
+                ? undefined
+                : "CommunityRegistry admins must be exactly the timelock (the deployer is still an admin, or the admin count is not 1)"
+          }
+        ]
+      : [];
+  const all = [...checks, ...roleExtras, ...treasuryChecks, ...registryChecks];
+  return authorityMode ? [...all, ...evaluateAuthorityChecks(snapshot, authorityMode)] : all;
 }
 
 export function allVerificationChecksPassed(results: VerificationCheckResult[]): boolean {

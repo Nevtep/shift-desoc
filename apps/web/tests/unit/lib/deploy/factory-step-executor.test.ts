@@ -115,6 +115,7 @@ function makeContext() {
       communityDescription: "Test",
       communityMetadataUri: "",
       treasuryVault: "0x1111111111111111111111111111111111111111",
+      allowEoaTreasury: true, // SHI-303: these cases pin the explicit EOA-treasury flow; the Safe flow has its own tests
       treasuryStableToken: "0x2222222222222222222222222222222222222222",
       supportedTokensCsv: "0x2222222222222222222222222222222222222222"
     },
@@ -308,7 +309,8 @@ describe("factory-step-executor strict staging guards", () => {
     const result = await executor("CONFIGURE_ACCESS_PERMISSIONS", makeSession(), makeContext());
 
     expect(result.communityId).toBe(1);
-    expect(result.txHashes?.length ?? 0).toBe(4);
+    // bootstrapCommunity, access wiring, membership, extension module + the three policy-reader/treasury wiring writes
+    expect(result.txHashes?.length ?? 0).toBe(7);
     expect(writeContractAsync).toHaveBeenCalled();
 
     const bootstrapCall = writeContractAsync.mock.calls.find(
@@ -618,6 +620,7 @@ describe("factory-step-executor strict staging guards", () => {
 });
 
 describe("FINALIZE_AUTHORITY_MODE branches", () => {
+  const REGISTRY = "0x1000000000000000000000000000000000000001";
   const ACCESS_MANAGER = "0x1000000000000000000000000000000000000003";
   const TIMELOCK = "0x1000000000000000000000000000000000000005";
   const DEPLOYER = "0xabc1230000000000000000000000000000000000";
@@ -653,6 +656,8 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
         if (address?.toLowerCase() === TIMELOCK && functionName === "hasRole") {
           return Boolean(timelockState[`${roleName(args?.[0])}:${String(args?.[1]).toLowerCase()}`]);
         }
+        // SHI-286: before the handoff the timelock is not yet a registry admin, so the executor must transfer it.
+        if (functionName === "communityAdmins") return Boolean(timelockState.REGISTRY_ADMIN);
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "authority") return ACCESS_MANAGER;
         if (functionName === "hasRole") return [Boolean(state[String(args?.[1]).toLowerCase()]), 0];
@@ -669,6 +674,8 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
         const key = `${roleName(call.args[0])}:${target}`;
         if (call.functionName === "grantRole") timelockState[key] = true;
         if (call.functionName === "renounceRole") timelockState[key] = false;
+      } else if (call.functionName === "transferCommunityAdmin") {
+        timelockState.REGISTRY_ADMIN = true;
       } else {
         if (call.functionName === "revokeRole") state[target] = false;
         if (call.functionName === "grantRole") state[target] = true;
@@ -748,7 +755,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
       { [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: true }
     );
     const result = await executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext());
-    expect(result.txHashes ?? []).toHaveLength(7);
+    expect(result.txHashes ?? []).toHaveLength(8);
     const calls = writeContractAsync.mock.calls.map(([c]) => [
       c.functionName,
       String(c.address).toLowerCase(),
@@ -760,6 +767,8 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
       ["grantRole", TIMELOCK, GOVERNOR],
       ["grantRole", TIMELOCK, GOVERNOR],
       ["renounceRole", TIMELOCK, DEPLOYER],
+      // SHI-286: the registry admin moves to the timelock while the deployer still holds it.
+      ["transferCommunityAdmin", REGISTRY, TIMELOCK],
       ["grantRole", ACCESS_MANAGER, TIMELOCK],
       ["revokeRole", ACCESS_MANAGER, COORDINATOR],
       ["revokeRole", ACCESS_MANAGER, DEPLOYER]
@@ -780,7 +789,8 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
         [`PROPOSER_ROLE:${GOVERNOR}`]: true,
         [`EXECUTOR_ROLE:${GOVERNOR}`]: true,
         [`CANCELLER_ROLE:${GOVERNOR}`]: false,
-        [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: false
+        [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: false,
+        REGISTRY_ADMIN: true
       }
     );
     await executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext());
@@ -800,7 +810,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
       );
       await executor("FINALIZE_AUTHORITY_MODE", sessionFor(mode), makeContext());
       const sent = writeContractAsync.mock.calls.map(([c]) => c.functionName);
-      expect(sent).toEqual(getPlannedTransactions("FINALIZE_AUTHORITY_MODE", mode).map((tx) => tx.functionName));
+      expect(sent).toEqual(getPlannedTransactions("FINALIZE_AUTHORITY_MODE", mode, { eoaTreasury: true }).map((tx) => tx.functionName));
     }
     delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
@@ -903,7 +913,7 @@ describe("SHI-182: one registration path, community id only from this session's 
     await executor("CONFIGURE_ACCESS_PERMISSIONS", session, makeContext());
 
     expect(writeContractAsync.mock.calls.map(([c]) => c.functionName)).toEqual(
-      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS").map((tx) => tx.functionName)
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { eoaTreasury: true }).map((tx) => tx.functionName)
     );
   });
 
@@ -925,7 +935,7 @@ describe("SHI-182: one registration path, community id only from this session's 
 
     const sent = writeContractAsync.mock.calls.map(([c]) => c);
     expect(sent.map((c) => c.functionName)).toEqual(
-      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { initialization: true }).map((tx) => tx.functionName)
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { initialization: true, eoaTreasury: true }).map((tx) => tx.functionName)
     );
     const init = sent.find((c) => c.functionName === "bootstrapInitialization");
     const cfg = init.args[1];
@@ -953,7 +963,8 @@ describe("SHI-182: one registration path, community id only from this session's 
     expect(sent.map((c) => c.functionName)).toEqual(
       getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", "governance_managed", {
         initialization: true,
-        founderAdmissions: 2
+        founderAdmissions: 2,
+        eoaTreasury: true
       }).map((tx) => tx.functionName)
     );
     const inits = sent.filter((c) => c.functionName === "bootstrapInitialization");
@@ -985,7 +996,7 @@ describe("SHI-182: one registration path, community id only from this session's 
       [session.deployerAddress, founderA, founderB].map((a) => a.toLowerCase())
     );
     expect(sent.map((c) => c.functionName)).toEqual(
-      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { initialization: true, founderAdmissions: 2 }).map(
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { initialization: true, founderAdmissions: 2, eoaTreasury: true }).map(
         (tx) => tx.functionName
       )
     );

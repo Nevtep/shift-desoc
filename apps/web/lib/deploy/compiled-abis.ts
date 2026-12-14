@@ -1,11 +1,15 @@
 import type { Abi } from "viem";
 
 import bootstrapCoordinatorArtifact from "../../abis/BootstrapCoordinator.json" assert { type: "json" };
+import cohortRegistryArtifact from "../../abis/CohortRegistry.json" assert { type: "json" };
 import communityRegistryArtifact from "../../abis/CommunityRegistry.json" assert { type: "json" };
+import housingManagerArtifact from "../../abis/HousingManager.json" assert { type: "json" };
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
 import membershipTokenArtifact from "../../abis/MembershipTokenERC20Votes.json" assert { type: "json" };
 import paramControllerArtifact from "../../abis/ParamController.json" assert { type: "json" };
+import treasuryPolicyGuardArtifact from "../../abis/TreasuryPolicyGuard.json" assert { type: "json" };
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
+import safeHandoffHelperArtifact from "../../abis/SafeHandoffHelper.json" assert { type: "json" };
 import shiftAccessManagerArtifact from "../../abis/ShiftAccessManager.json" assert { type: "json" };
 import shiftTimelockArtifact from "../../abis/ShiftTimelockController.json" assert { type: "json" };
 import treasuryAdapterArtifact from "../../abis/TreasuryAdapter.json" assert { type: "json" };
@@ -23,6 +27,10 @@ export const VERIFIER_POWER_TOKEN_ABI = verifierPowerTokenArtifact.abi as Abi;
 export const VALUABLE_ACTION_REGISTRY_ABI = valuableActionRegistryArtifact.abi as Abi;
 export const REVENUE_ROUTER_ABI = revenueRouterArtifact.abi as Abi;
 export const TREASURY_ADAPTER_ABI = treasuryAdapterArtifact.abi as Abi;
+export const COHORT_REGISTRY_ABI = cohortRegistryArtifact.abi as Abi;
+export const HOUSING_MANAGER_ABI = housingManagerArtifact.abi as Abi;
+export const TREASURY_POLICY_GUARD_ABI = treasuryPolicyGuardArtifact.abi as Abi;
+export const SAFE_HANDOFF_HELPER_ABI = safeHandoffHelperArtifact.abi as Abi;
 export const MARKETPLACE_ABI = marketplaceArtifact.abi as Abi;
 export const BOOTSTRAP_COORDINATOR_ABI = bootstrapCoordinatorArtifact.abi as Abi;
 // Every AccessManaged module exposes `authority()`; ValuableActionRegistry is the one the wizard probes.
@@ -38,6 +46,10 @@ export const COMPILED_ABIS = {
   VALUABLE_ACTION_REGISTRY_ABI,
   REVENUE_ROUTER_ABI,
   TREASURY_ADAPTER_ABI,
+  COHORT_REGISTRY_ABI,
+  HOUSING_MANAGER_ABI,
+  TREASURY_POLICY_GUARD_ABI,
+  SAFE_HANDOFF_HELPER_ABI,
   MARKETPLACE_ABI,
   BOOTSTRAP_COORDINATOR_ABI,
   ACCESS_MANAGED_AUTHORITY_ABI,

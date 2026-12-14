@@ -2,6 +2,7 @@ import type { CommunityDeploymentConfig } from "./config";
 
 export type StepKey =
   | "PRECHECKS"
+  | "PROVISION_TREASURY_SAFE"
   | "DEPLOY_STACK"
   | "CONFIGURE_ACCESS_PERMISSIONS"
   | "FINALIZE_AUTHORITY_MODE"
@@ -16,6 +17,11 @@ export type StepStatus = "pending" | "running" | "succeeded" | "failed" | "skipp
 export type WizardStatus = "idle" | "preflight-blocked" | "in-progress" | "failed" | "completed";
 
 export type VerificationCheckKey =
+  | "TREASURY_SAFE_CONFIG"
+  | "TREASURY_GUARD_INSTALLED"
+  | "TREASURY_ADAPTER_GUARD"
+  | "REGISTRY_ADMIN_TIMELOCK"
+  | "ROLE_VA_ISSUER_ENGAGEMENTS"
   | "MEMBER_CREDENTIAL_TYPE_DEFINED"
   | "MEMBER_DEPLOYER_IS_MEMBER"
   | "MODULE_WIRING_VALUABLE_ACTION_REGISTRY"
@@ -66,6 +72,10 @@ export type DeploymentRunAddresses = {
   cohortRegistry?: `0x${string}`;
   investmentCohortManager?: `0x${string}`;
   treasuryAdapter: `0x${string}`;
+  /** SHI-245: the treasury Safe, its TreasuryPolicyGuard and the SafeHandoffHelper (absent only in the EOA flow). */
+  treasurySafe?: `0x${string}`;
+  treasuryGuard?: `0x${string}`;
+  safeHandoffHelper?: `0x${string}`;
   communityToken: `0x${string}`;
   revenueRouter: `0x${string}`;
   commerceDisputes?: `0x${string}`;
@@ -192,6 +202,8 @@ export type VerificationSnapshot = {
     vaIssuerCredentialManager: boolean;
     membershipMinterEngagements: boolean;
     vaSbtManagerRegistry: boolean;
+    /** SHI-284: Engagements mints verified-engagement SBTs through the registry (issuer role). Read only when known. */
+    vaIssuerEngagements?: boolean;
   };
   marketplaceActive: boolean;
   revenueTreasurySet: boolean;
@@ -199,6 +211,15 @@ export type VerificationSnapshot = {
   membershipTokenSupply?: bigint;
   /** SHI-236: `community-member` credential type defined, and the deployer holds the member SBT. Read with the authority probe. */
   membership?: { typeDefined: boolean; deployerIsMember: boolean };
+  /** SHI-245: Safe treasury facts. Present only for runs that created a Safe (not the EOA flow). */
+  treasury?: {
+    /** Owners, threshold, singleton, fallback handler, module guard and tx guard read live against the expectation. */
+    safeConfig: { ok: boolean; reason?: string };
+    guardInstalled: boolean;
+    adapterGuardSet: boolean;
+  };
+  /** SHI-286: CommunityRegistry admin set, read with the authority probe. */
+  registryAdmin?: { timelockIsAdmin: boolean; deployerIsAdmin: boolean; adminCount: number };
   /** Present only when the reader was given the wallets to probe (mode-aware verification). */
   authority?: AuthorityAdminHolders;
 };

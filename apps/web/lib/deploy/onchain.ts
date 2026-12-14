@@ -7,7 +7,8 @@ import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "js
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
-import { ACCESS_MANAGED_AUTHORITY_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI } from "./compiled-abis";
+import { ACCESS_MANAGED_AUTHORITY_ABI, COMMUNITY_REGISTRY_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI } from "./compiled-abis";
+import { assertSafeConfig, loadSafeConstants } from "./safe-treasury";
 import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
 
 const communityRegistryAbi = communityRegistryArtifact.abi as Abi;
@@ -392,6 +393,71 @@ export async function readVerificationSnapshot(
     }
   }
 
+  // SHI-284: Engagements mints verified-engagement SBTs through the registry, which needs the issuer role.
+  let vaIssuerEngagements: boolean | undefined;
+  try {
+    vaIssuerEngagements = pickBool(
+      await publicClient.readContract({
+        address: accessManager,
+        abi: accessManagerAbi,
+        functionName: "hasRole",
+        args: [ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, engagements]
+      })
+    );
+  } catch {
+    vaIssuerEngagements = undefined;
+  }
+
+  // SHI-286: the registry admin set must be exactly the timelock after the governance handoff.
+  let registryAdmin: VerificationSnapshot["registryAdmin"];
+  if (authorityProbe) {
+    try {
+      const timelockAddress = (authorityProbe.timelock ?? deploymentAddresses?.timelock) as `0x${string}`;
+      const [timelockIsAdmin, deployerIsAdmin, adminCount] = await Promise.all([
+        publicClient.readContract({ address: communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName: "communityAdmins", args: [BigInt(communityId), timelockAddress] }),
+        publicClient.readContract({ address: communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName: "communityAdmins", args: [BigInt(communityId), authorityProbe.deployer] }),
+        publicClient.readContract({ address: communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName: "communityAdminCount", args: [BigInt(communityId)] })
+      ]);
+      registryAdmin = { timelockIsAdmin: Boolean(timelockIsAdmin), deployerIsAdmin: Boolean(deployerIsAdmin), adminCount: Number(adminCount) };
+    } catch {
+      registryAdmin = undefined;
+    }
+  }
+
+  // SHI-245: the treasury Safe is read live against what the run created (a swapped owner, guard or singleton fails).
+  let treasurySafe: VerificationSnapshot["treasury"];
+  if (authorityProbe && deploymentAddresses?.treasurySafe && deploymentAddresses.treasuryGuard) {
+    const safeAddress = deploymentAddresses.treasurySafe;
+    const guardAddress = deploymentAddresses.treasuryGuard;
+    const timelockAddress = (authorityProbe.timelock ?? deploymentAddresses.timelock) as `0x${string}`;
+    const governanceHandedOff = Boolean(authority?.timelock);
+    let safeConfig: { ok: boolean; reason?: string };
+    try {
+      const constants = loadSafeConstants(chainId);
+      await assertSafeConfig(publicClient, safeAddress, {
+        singleton: constants.safeL2,
+        owners: [governanceHandedOff ? timelockAddress : authorityProbe.deployer],
+        threshold: 1,
+        fallbackHandler: constants.fallbackHandler,
+        guard: guardAddress,
+        moduleGuard: guardAddress,
+        noModules: true
+      });
+      safeConfig = { ok: true };
+    } catch (error) {
+      safeConfig = { ok: false, reason: error instanceof Error ? error.message : String(error) };
+    }
+    let adapterGuardSet = false;
+    try {
+      const adapter = deploymentAddresses.treasuryAdapter;
+      const guard = (await publicClient.readContract({ address: adapter, abi: TREASURY_ADAPTER_ABI, functionName: "guard" })) as string;
+      adapterGuardSet = guard.toLowerCase() === guardAddress.toLowerCase();
+    } catch {
+      adapterGuardSet = false;
+    }
+    treasurySafe = { safeConfig, guardInstalled: safeConfig.ok, adapterGuardSet };
+  }
+
   // SHI-231: governance power must exist before the handoff; read it when the run-scoped token is known.
   let membershipTokenSupply: bigint | undefined;
   if (deploymentAddresses?.membershipToken) {
@@ -412,6 +478,8 @@ export async function readVerificationSnapshot(
     ...(authority ? { authority } : {}),
     ...(membershipTokenSupply !== undefined ? { membershipTokenSupply } : {}),
     ...(membership ? { membership } : {}),
+    ...(registryAdmin ? { registryAdmin } : {}),
+    ...(treasurySafe ? { treasury: treasurySafe } : {}),
     modules: {
       valuableActionRegistryMatches:
         valuableActionRegistry.toLowerCase() !== "0x0000000000000000000000000000000000000000"
@@ -430,7 +498,8 @@ export async function readVerificationSnapshot(
       vaIssuerInvestmentCohortManager,
       vaIssuerCredentialManager,
       membershipMinterEngagements,
-      vaSbtManagerRegistry
+      vaSbtManagerRegistry,
+      ...(vaIssuerEngagements === undefined ? {} : { vaIssuerEngagements })
     },
     marketplaceActive: communityActive,
     revenueTreasurySet: treasury.toLowerCase() !== "0x0000000000000000000000000000000000000000"

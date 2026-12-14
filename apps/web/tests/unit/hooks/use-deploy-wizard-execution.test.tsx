@@ -383,7 +383,7 @@ describe("useDeployWizard execution flow", () => {
     interrupted.communityId = 77;
     interrupted.status = "failed";
     interrupted.deploymentConfig = { ...validConfig(), authorityMode: "admin_managed" };
-    interrupted.steps = ["PRECHECKS", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"].reduce(
+    interrupted.steps = ["PRECHECKS", "PROVISION_TREASURY_SAFE", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"].reduce(
       (steps, key) => transitionStep(steps, key as any, "succeeded"),
       applyAuthorityModeToSteps(interrupted.steps, "admin_managed")
     );
@@ -462,7 +462,7 @@ describe("useDeployWizard execution flow", () => {
       interrupted.status = "failed";
       interrupted.deploymentConfig = { ...validConfig(), authorityMode: "admin_managed" };
       (interrupted as any).bootstrapCoordinator = ORIGINAL;
-      interrupted.steps = ["PRECHECKS", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"].reduce(
+      interrupted.steps = ["PRECHECKS", "PROVISION_TREASURY_SAFE", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"].reduce(
         (steps, key) => transitionStep(steps, key as any, "succeeded"),
         applyAuthorityModeToSteps(interrupted.steps, "admin_managed")
       );
