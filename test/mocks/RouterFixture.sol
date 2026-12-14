@@ -38,6 +38,18 @@ contract MockPolicyParams {
         splitBps = split;
     }
 
+    uint256 public maxActiveCohorts;
+    uint8 public priorityScheme;
+
+    function setCohortParams(uint256, uint256 maxActive, uint8 scheme) external {
+        maxActiveCohorts = maxActive;
+        priorityScheme = scheme;
+    }
+
+    function getCohortParams(uint256) external view returns (uint256, uint8) {
+        return (maxActiveCohorts, priorityScheme);
+    }
+
     function getRevenuePolicy(uint256) external view returns (uint16, uint16, uint8, uint16) {
         return (minTreasuryBps, minPositionsBps, spilloverTarget, splitBps);
     }
@@ -103,8 +115,9 @@ abstract contract RouterFixture is Test {
         adm[3] = router.setCohortRegistry.selector;
         am.setTargetFunctionRole(address(router), adm, am.ADMIN_ROLE());
 
-        bytes4[] memory dist = new bytes4[](1);
-        dist[0] = router.routeRevenue.selector;
+        bytes4[] memory dist = new bytes4[](2);
+        dist[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
+        dist[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
         am.setTargetFunctionRole(address(router), dist, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
 
         bytes4[] memory pos = new bytes4[](2);
@@ -112,9 +125,10 @@ abstract contract RouterFixture is Test {
         pos[1] = router.unregisterPosition.selector;
         am.setTargetFunctionRole(address(router), pos, Roles.REVENUE_ROUTER_POSITION_MANAGER_ROLE);
 
-        bytes4[] memory cadm = new bytes4[](2);
+        bytes4[] memory cadm = new bytes4[](3);
         cadm[0] = cohorts.createCohort.selector;
         cadm[1] = cohorts.setCohortActive.selector;
+        cadm[2] = cohorts.setParamController.selector;
         am.setTargetFunctionRole(address(cohorts), cadm, am.ADMIN_ROLE());
         bytes4[] memory crec = new bytes4[](1);
         crec[0] = cohorts.addInvestment.selector;
@@ -139,6 +153,11 @@ abstract contract RouterFixture is Test {
     function _route(uint256 amount) internal {
         vm.prank(distributor);
         router.routeRevenue(address(token), amount);
+    }
+
+    function _routeTagged(uint256 amount, uint256 tag) internal {
+        vm.prank(distributor);
+        router.routeRevenue(address(token), amount, tag);
     }
 
     /// @dev Creates an active cohort and records one investment token for `investor`.

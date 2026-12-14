@@ -107,6 +107,9 @@ contract CohortRegistryMock2 {
         }
         return cohorts[cohortId].investedTotal;
     }
+    function getCohortWeight(uint256 cohortId, bool) external view returns (uint256) {
+        return cohorts[cohortId].active ? cohorts[cohortId].investedTotal : 0;
+    }
     function getUnrecoveredAmount(uint256 cohortId) external view returns (uint256) {
         return cohorts[cohortId].active ? cohorts[cohortId].investedTotal : 0;
     }
@@ -195,7 +198,7 @@ contract RevenueRouterCohortTest is Test {
         accessManager.setTargetFunctionRole(address(router), adminSelectors, accessManager.ADMIN_ROLE());
 
         bytes4[] memory distributorSelectors = new bytes4[](1);
-        distributorSelectors[0] = router.routeRevenue.selector;
+        distributorSelectors[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
         accessManager.setTargetFunctionRole(address(router), distributorSelectors, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
 
         bytes4[] memory positionSelectors = new bytes4[](2);

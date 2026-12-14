@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManaged.sol";
 import {Errors} from "contracts/libs/Errors.sol";
 import {Roles} from "contracts/libs/Roles.sol";
+import {IParamController} from "contracts/modules/interfaces/IParamController.sol";
 
 /// @title CohortRegistry
 /// @notice Manages investment cohorts with immutable terms and Target ROI tracking
@@ -38,6 +39,10 @@ contract CohortRegistry is AccessManaged {
     
     /// @notice Global state
     uint256 public nextCohortId = 1;
+
+    /// @notice Optional policy source for MAX_INVESTOR_COHORTS_ACTIVE (zero = no limit)
+    IParamController public paramController;
+    event ParamControllerUpdated(address oldController, address newController);
     
     /// @notice Events
     event CohortCreated(
@@ -89,6 +94,7 @@ contract CohortRegistry is AccessManaged {
         if (priorityWeight == 0) revert Errors.InvalidInput("Priority weight must be > 0");
         if (termsHash == bytes32(0)) revert Errors.InvalidInput("Terms hash cannot be empty");
         if (endAt != 0 && endAt <= startAt) revert Errors.InvalidInput("Invalid schedule");
+        if (active) _requireActiveSlot();
         
         cohortId = nextCohortId++;
         
@@ -175,6 +181,7 @@ contract CohortRegistry is AccessManaged {
         if (cohortId == 0 || cohortId >= nextCohortId) revert Errors.InvalidInput("Invalid cohort ID");
         Cohort storage cohort = cohorts[cohortId];
         if (cohort.active == active) return;
+        if (active) _requireActiveSlot();
 
         cohort.active = active;
         if (active) {
@@ -184,6 +191,13 @@ contract CohortRegistry is AccessManaged {
         }
     }
     
+    /// @notice Set the optional ParamController used for the active-cohort limit
+    function setParamController(address newController) external restricted {
+        address old = address(paramController);
+        paramController = IParamController(newController);
+        emit ParamControllerUpdated(old, newController);
+    }
+
     /// @notice Get cohort information
     /// @param cohortId Cohort identifier
     /// @return Cohort struct
@@ -286,6 +300,15 @@ contract CohortRegistry is AccessManaged {
         return (cohort.recoveredTotal * 10000) / targetTotal;
     }
     
+    /// @dev Reverts when the community's MAX_INVESTOR_COHORTS_ACTIVE (> 0) is already reached.
+    function _requireActiveSlot() internal view {
+        if (address(paramController) == address(0)) return;
+        (uint256 maxActive,) = paramController.getCohortParams(communityId);
+        if (maxActive != 0 && localActiveCohorts.length >= maxActive) {
+            revert Errors.InvalidInput("Too many active cohorts");
+        }
+    }
+
     /// @notice Remove cohort from active list (internal helper)
     /// @param cohortId Cohort identifier to remove
     function _removeFromActiveCohorts(uint256 cohortId) internal {

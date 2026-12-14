@@ -175,7 +175,7 @@ contract DeploymentRoleWiringTest is Test {
         revenueRouter.routeRevenue(address(stable), 100e18);
 
         bytes4[] memory routeSel = new bytes4[](1);
-        routeSel[0] = revenueRouter.routeRevenue.selector;
+        routeSel[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
         accessManager.setTargetFunctionRole(address(revenueRouter), routeSel, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
         accessManager.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, distributor, 0);
 
