@@ -153,7 +153,7 @@ INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat
 ## 5. Known gaps (tracked)
 
 * WORK points are not shown: `ValuableActionSBT.mintEngagement` mints with zero points and the registry has no WORK points field.
-* Housing guest cancellation depends on SHI-226; the Manager shows the refund policy preview until it lands.
+* Housing guest cancellation is implemented on-chain (SHI-226: `HousingManager.cancelReservation` emits `ReservationCancelled`) and the indexer handles the event, but the Manager has no cancel button on the reservation page yet. Step 2.5.5 can only be exercised by calling the contract directly until the UI lands.
 * Live Base Sepolia execution of this runbook is operator-run: it needs funded test wallets and spends gas, so it is not part of CI.
 
 ## 6. Verdict
