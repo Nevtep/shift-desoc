@@ -153,7 +153,7 @@ INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat
 ## 5. Brechas conocidas (con seguimiento)
 
 * Los puntos WORK no se muestran: `ValuableActionSBT.mintEngagement` acuña con cero puntos y el registro no tiene campo de puntos WORK.
-* La cancelación de housing por el huésped depende de SHI-226; mientras tanto el Manager muestra la vista previa de la política de reembolso.
+* La cancelación de housing por el huésped ya está implementada on-chain (SHI-226: `HousingManager.cancelReservation` emite `ReservationCancelled`) y el indexer procesa el evento, pero el Manager todavía no tiene botón de cancelar en la página de la reserva. El paso 2.5.5 solo se puede ejecutar llamando al contrato directamente hasta que llegue la UI.
 * La ejecución real en Base Sepolia de este runbook la corre un operador: necesita wallets de prueba fondeadas y gasta gas, por lo que no forma parte del CI.
 
 ## 6. Veredicto
