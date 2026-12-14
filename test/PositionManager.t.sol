@@ -152,10 +152,11 @@ contract PositionManagerTest is Test {
         vm.startPrank(governance, governance);
         accessManager.grantRole(MOD_ROLE, moderator, 0);
         accessManager.grantRole(MOD_ROLE, governance, 0);
-        bytes4[] memory selectors = new bytes4[](3);
+        bytes4[] memory selectors = new bytes4[](4);
         selectors[0] = manager.definePositionType.selector;
         selectors[1] = manager.approveApplication.selector;
         selectors[2] = manager.closePosition.selector;
+        selectors[3] = manager.rejectApplication.selector;
         accessManager.setTargetFunctionRole(address(manager), selectors, MOD_ROLE);
         vm.stopPrank();
     }
@@ -266,5 +267,63 @@ contract PositionManagerTest is Test {
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
         vm.prank(user);
         manager.closePosition(positionTokenId, PositionManager.CloseOutcome.SUCCESS, "");
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                 SHI-282 T3: reject and withdraw positions
+    //////////////////////////////////////////////////////////////*/
+
+    event PositionRejected(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId, bytes reason);
+    event PositionWithdrawn(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId);
+
+    function testRoleHolderRejectsPendingPositionApplication() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForPosition(ROLE_TYPE, "evidence");
+
+        vm.expectEmit(true, true, true, true);
+        emit PositionRejected(appId, user, ROLE_TYPE, bytes("not now"));
+        vm.prank(moderator);
+        manager.rejectApplication(appId, bytes("not now"));
+
+        (, , , uint8 status, ) = manager.applications(appId);
+        assertEq(status, 3);
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Application not pending"));
+        vm.prank(moderator);
+        manager.approveApplication(appId, "");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Application not pending"));
+        vm.prank(moderator);
+        manager.rejectApplication(appId, "");
+    }
+
+    function testStrangerCannotRejectPosition() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForPosition(ROLE_TYPE, "evidence");
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
+        vm.prank(user);
+        manager.rejectApplication(appId, "");
+    }
+
+    function testApplicantWithdrawsPositionApplication() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForPosition(ROLE_TYPE, "evidence");
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, moderator));
+        vm.prank(moderator);
+        manager.withdrawApplication(appId);
+
+        vm.expectEmit(true, true, true, true);
+        emit PositionWithdrawn(appId, user, ROLE_TYPE);
+        vm.prank(user);
+        manager.withdrawApplication(appId);
+        (, , , uint8 status, ) = manager.applications(appId);
+        assertEq(status, 4);
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Application not pending"));
+        vm.prank(moderator);
+        manager.approveApplication(appId, "");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Application not pending"));
+        vm.prank(user);
+        manager.withdrawApplication(appId);
     }
 }
