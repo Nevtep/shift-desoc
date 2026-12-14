@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dateToUnix, encodeStayParams, reservationActions, stayQuote, validateStay } from "../../../lib/commerce/housing";
+import { cancelBlockReason, dateToUnix, encodeStayParams, reservationActions, stayQuote, validateStay } from "../../../lib/commerce/housing";
 
 const DAY = 86_400;
 
@@ -29,9 +29,23 @@ describe("housing helpers", () => {
 
   it("derives guest reservation actions", () => {
     expect(reservationActions({ status: "pending", isGuest: true, now: 100, checkIn: 50 })).toEqual(["checkIn"]);
-    expect(reservationActions({ status: "pending", isGuest: true, now: 10, checkIn: 50 })).toEqual([]);
     expect(reservationActions({ status: "checked_in", isGuest: true, now: 100, checkIn: 50 })).toEqual(["checkOut"]);
     expect(reservationActions({ status: "checked_in", isGuest: false, now: 100, checkIn: 50 })).toEqual([]);
+  });
+
+  it("offers cancel to the guest before check-in only (HousingManager.cancelReservation)", () => {
+    expect(reservationActions({ status: "pending", isGuest: true, now: 10, checkIn: 50 })).toEqual(["cancel"]);
+    expect(reservationActions({ status: "pending", isGuest: true, now: 50, checkIn: 50 })).toEqual(["checkIn"]);
+    expect(reservationActions({ status: "pending", isGuest: false, now: 10, checkIn: 50 })).toEqual([]);
+    expect(reservationActions({ status: "checked_in", isGuest: true, now: 10, checkIn: 50 })).toEqual(["checkOut"]);
+  });
+
+  it("explains why cancel is not available", () => {
+    expect(cancelBlockReason({ status: "pending", isGuest: true, now: 10, checkIn: 50 })).toBeNull();
+    expect(cancelBlockReason({ status: "pending", isGuest: true, now: 60, checkIn: 50 })).toBe("check-in-started");
+    expect(cancelBlockReason({ status: "checked_in", isGuest: true, now: 10, checkIn: 50 })).toBe("check-in-started");
+    expect(cancelBlockReason({ status: "cancelled", isGuest: true, now: 10, checkIn: 50 })).toBe("not-pending");
+    expect(cancelBlockReason({ status: "pending", isGuest: false, now: 10, checkIn: 50 })).toBe("not-guest");
   });
 });
 

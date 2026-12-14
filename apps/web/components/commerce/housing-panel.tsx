@@ -1,15 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { erc20Abi, formatUnits, type Abi } from "viem";
+import { formatUnits, type Abi } from "viem";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import housingArtifact from "../../abis/HousingManager.json" assert { type: "json" };
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
 import { useCommunityModules } from "../../hooks/useCommunityModules";
+import { useCommunityTokenOnchain } from "../../hooks/useCommunityTokenData";
 import { useHousingData } from "../../hooks/useHousingData";
-import { dateToUnix, encodeStayParams, refundPreview, reservationActions, stayQuote, validateStay, type ReservationDto, type UnitDto } from "../../lib/commerce/housing";
+import { cancelBlockReason, dateToUnix, encodeStayParams, refundPreview, reservationActions, stayQuote, validateStay, type ReservationDto, type UnitDto } from "../../lib/commerce/housing";
 import { getHousingI18n } from "../../lib/i18n-commerce-housing";
+import { CheckoutButton } from "./checkout-button";
 
 const HOUSING_ABI = housingArtifact.abi as Abi;
 const MARKET_ABI = marketplaceArtifact.abi as Abi;
@@ -25,7 +27,10 @@ export function HousingPanel({ communityId }: { communityId: number }) {
   const market = modules?.marketplace as `0x${string}` | undefined;
   const { data, refetch } = useHousingData(communityId, address);
   const [dates, setDates] = useState<Record<string, { in: string; out: string }>>({});
-  const [stake, setStake] = useState<Record<string, string>>({});
+  const [offerByUnit, setOfferByUnit] = useState<Record<string, string | null>>({});
+  const { state: tokenState } = useCommunityTokenOnchain(modules?.communityToken);
+  const dec = tokenState?.decimals ?? null;
+  const fmt = (v: bigint) => (dec === null ? v.toString() : formatUnits(v, dec));
   const [message, setMessage] = useState<string | null>(null);
   const [messageIsError, setMessageIsError] = useState(false);
   const [refunds, setRefunds] = useState<Record<string, { refund: bigint; retained: bigint; bps: bigint } | "unavailable">>({});
@@ -53,6 +58,24 @@ export function HousingPanel({ communityId }: { communityId: number }) {
     };
   }, [housing, client, data, address]);
 
+  useEffect(() => {
+    if (!market || !housing || !client || !data) return;
+    let cancelled = false;
+    (async () => {
+      const next = (await client.readContract({ address: market, abi: MARKET_ABI, functionName: "nextOfferId" } as never)) as bigint;
+      const found: Record<string, string | null> = Object.fromEntries(data.units.map((u) => [u.unitId, null]));
+      for (let id = next - 1n; id >= 1n && id > next - 60n; id--) {
+        const o = (await client.readContract({ address: market, abi: MARKET_ABI, functionName: "getOffer", args: [id] } as never)) as Record<string, unknown>;
+        const unit = String(o.productId);
+        if (Number(o.kind) === 1 && String(o.productContract).toLowerCase() === housing.toLowerCase() && o.active && unit in found && found[unit] === null) found[unit] = id.toString();
+      }
+      if (!cancelled) setOfferByUnit(found);
+    })().catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [market, housing, client, data]);
+
   const run = useCallback(
     async (fn: () => Promise<unknown>) => {
       setMessage(null);
@@ -74,38 +97,8 @@ export function HousingPanel({ communityId }: { communityId: number }) {
   const me = address.toLowerCase();
   const now = Math.floor(Date.now() / 1000);
 
-  const findHousingOffer = async (unitId: string): Promise<bigint | null> => {
-    if (!client) return null;
-    const next = (await client.readContract({ address: market, abi: MARKET_ABI, functionName: "nextOfferId" } as never)) as bigint;
-    for (let id = next - 1n; id >= 1n && id > next - 60n; id--) {
-      const o = (await client.readContract({ address: market, abi: MARKET_ABI, functionName: "getOffer", args: [id] } as never)) as Record<string, unknown>;
-      if (Number(o.kind) === 1 && String(o.productContract).toLowerCase() === housing.toLowerCase() && String(o.productId) === unitId && o.active) return id;
-    }
-    return null;
-  };
-
-  const book = async (u: UnitDto, checkIn: number, checkOut: number) => {
-    if (!client) return;
-    const offerId = await findHousingOffer(u.unitId);
-    if (offerId === null) throw new Error("no-offer");
-    const stable = (await client.readContract({ address: housing, abi: HOUSING_ABI, functionName: "stablecoin" } as never)) as `0x${string}`;
-    const params = encodeStayParams(checkIn, checkOut);
-    const total = stayQuote(BigInt(u.basePrice), checkIn, checkOut).total;
-    const allowance = (await client.readContract({ address: stable, abi: erc20Abi, functionName: "allowance", args: [address, market] })) as bigint;
-    if (allowance < total) await writeContractAsync({ address: stable, abi: erc20Abi, functionName: "approve", args: [market, total] });
-    await writeContractAsync({ address: market, abi: MARKET_ABI, functionName: "purchase", args: [offerId, stable, params] });
-  };
-
-  const stakeFor = async (u: UnitDto, amount: bigint) => {
-    if (!client) return;
-    const stable = (await client.readContract({ address: housing, abi: HOUSING_ABI, functionName: "stablecoin" } as never)) as `0x${string}`;
-    const allowance = (await client.readContract({ address: stable, abi: erc20Abi, functionName: "allowance", args: [address, housing] })) as bigint;
-    if (allowance < amount) await writeContractAsync({ address: stable, abi: erc20Abi, functionName: "approve", args: [housing, amount] });
-    await writeContractAsync({ address: housing, abi: HOUSING_ABI, functionName: "stakeForUnit", args: [BigInt(u.unitId), amount] });
-  };
-
-  const reservationAction = (r: ReservationDto, fn: "checkIn" | "checkOut") =>
-    run(() => writeContractAsync({ address: housing, abi: HOUSING_ABI, functionName: fn, args: [BigInt(r.reservationId)] }));
+  const reservationAction = (r: ReservationDto, fn: "checkIn" | "checkOut" | "cancel") =>
+    run(() => writeContractAsync({ address: housing, abi: HOUSING_ABI, functionName: fn === "cancel" ? "cancelReservation" : fn, args: [BigInt(r.reservationId)] }));
 
   return (
     <div className="space-y-6" data-testid="housing">
@@ -118,21 +111,14 @@ export function HousingPanel({ communityId }: { communityId: number }) {
           const cout = dateToUnix(d.out);
           const error = cin !== null && cout !== null ? validateStay(cin, cout) : null;
           const quote = cin !== null && cout !== null && !error ? stayQuote(BigInt(u.basePrice), cin, cout) : null;
-          const isOwner = u.owner === me;
-          const amount = (() => {
-            try {
-              return stake[u.unitId] ? BigInt(stake[u.unitId]) : 0n;
-            } catch {
-              return 0n;
-            }
-          })();
+          const offerId = offerByUnit[u.unitId];
           return (
             <article key={u.id} className="card-tight space-y-2 text-sm" data-testid={`unit-${u.unitId}`}>
               <p>
-                #{u.unitId} · {t.owner}: {u.owner} · {t.nightly}: {formatUnits(BigInt(u.basePrice), 6)} · {t.staked}: {u.stakedBacking}
+                #{u.unitId} · {t.owner}: {u.owner} · {t.nightly}: {fmt(BigInt(u.basePrice))}
               </p>
               {!u.active ? <p>{t.paused}</p> : null}
-              {u.active && !isOwner ? (
+              {u.active ? (
                 <div className="space-y-1">
                   <label>
                     {t.checkIn}
@@ -145,28 +131,16 @@ export function HousingPanel({ communityId }: { communityId: number }) {
                   {error ? <p role="alert">{t.errors[error]}</p> : null}
                   {quote ? (
                     <p>
-                      {t.quote}: {formatUnits(quote.total, 6)} ({quote.nights} {t.nights})
+                      {t.quote}: {fmt(quote.total)} ({quote.nights} {t.nights})
                     </p>
                   ) : null}
-                  <button type="button" disabled={!quote} onClick={() => quote && cin !== null && cout !== null && run(() => book(u, cin, cout))}>
-                    {t.book}
-                  </button>
+                  {quote && cin !== null && cout !== null && offerId ? (
+                    <CheckoutButton communityId={communityId} offerId={offerId} price={quote.total} params={encodeStayParams(cin, cout)} />
+                  ) : (
+                    <p>{!quote ? t.bookReasons["invalid-dates"] : offerId === null ? t.bookReasons["no-offer"] : t.bookReasons["invalid-dates"]}</p>
+                  )}
                 </div>
               ) : null}
-              {isOwner ? (
-                <button type="button" onClick={() => run(() => writeContractAsync({ address: housing, abi: HOUSING_ABI, functionName: "updateUnit", args: [BigInt(u.unitId), !u.active, 0n] }))}>
-                  {u.active ? t.pause : t.resume}
-                </button>
-              ) : null}
-              <div className="space-y-1">
-                <input aria-label={t.stakeAmount} placeholder={t.stakeAmount} inputMode="numeric" value={stake[u.unitId] ?? ""} onChange={(e) => setStake({ ...stake, [u.unitId]: e.target.value })} />
-                <button type="button" disabled={amount <= 0n} onClick={() => run(() => stakeFor(u, amount))}>
-                  {t.stake}
-                </button>
-                <button type="button" disabled={amount <= 0n} onClick={() => run(() => writeContractAsync({ address: housing, abi: HOUSING_ABI, functionName: "unstakeFromUnit", args: [BigInt(u.unitId), amount] }))}>
-                  {t.unstake}
-                </button>
-              </div>
             </article>
           );
         })}
@@ -176,7 +150,9 @@ export function HousingPanel({ communityId }: { communityId: number }) {
         <h2 className="text-lg font-semibold">{t.myReservations}</h2>
         {data && data.reservations.length === 0 ? <p>{t.noReservations}</p> : null}
         {data?.reservations.map((r) => {
-          const actions = reservationActions({ status: r.status, isGuest: r.guest === me, now, checkIn: Number(r.checkInDate) });
+          const stateInput = { status: r.status, isGuest: r.guest === me, now, checkIn: Number(r.checkInDate) };
+          const actions = reservationActions(stateInput);
+          const cancelState = { show: stateInput.isGuest && (r.status === "pending" || r.status === "checked_in"), reason: cancelBlockReason(stateInput) };
           return (
             <article key={r.id} className="card-tight space-y-1 text-sm" data-testid={`reservation-${r.reservationId}`}>
               <p>
@@ -185,16 +161,24 @@ export function HousingPanel({ communityId }: { communityId: number }) {
               {refunds[r.reservationId] === "unavailable" ? <p data-testid={`refund-unavailable-${r.reservationId}`}>{t.refundUnavailable}</p> : null}
               {refunds[r.reservationId] && refunds[r.reservationId] !== "unavailable" ? (
                 <p data-testid={`refund-preview-${r.reservationId}`}>
-                  {t.refundIfCancelled}: {formatUnits((refunds[r.reservationId] as { refund: bigint }).refund, 6)} ({String((refunds[r.reservationId] as { bps: bigint }).bps / 100n)}%) · {formatUnits((refunds[r.reservationId] as { retained: bigint }).retained, 6)} {t.refundRetained}
+                  {t.refundIfCancelled}: {fmt((refunds[r.reservationId] as { refund: bigint }).refund)} ({String((refunds[r.reservationId] as { bps: bigint }).bps / 100n)}%) · {fmt((refunds[r.reservationId] as { retained: bigint }).retained)} {t.refundRetained}
                 </p>
               ) : null}
-              {r.status === "pending" && r.guest === me ? <p>{t.refundNoCancel}</p> : null}
               {r.status === "refunded" ? <p>{t.refundRefunded}</p> : null}
               {actions.map((a) => (
                 <button key={a} type="button" onClick={() => reservationAction(r, a)}>
-                  {a === "checkIn" ? t.doCheckIn : t.doCheckOut}
+                  {a === "checkIn" ? t.doCheckIn : a === "checkOut" ? t.doCheckOut : t.cancel}
                 </button>
               ))}
+              {cancelState.show && !actions.includes("cancel") ? (
+                <>
+                  <button type="button" disabled aria-describedby={`cancel-reason-${r.reservationId}`}>
+                    {t.cancel}
+                  </button>
+                  <p id={`cancel-reason-${r.reservationId}`}>{cancelState.reason ? t.cancelReasons[cancelState.reason] : null}</p>
+                </>
+              ) : null}
+              {actions.includes("cancel") ? <p>{t.cancelHint}</p> : null}
             </article>
           );
         })}

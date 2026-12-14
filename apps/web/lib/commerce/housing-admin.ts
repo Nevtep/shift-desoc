@@ -6,9 +6,9 @@ export function validateCancellationBps(bps: bigint): boolean {
 }
 
 /**
- * Marketplace.createOffer args for a HOUSING unit: kind 1, the unit's own nightly price is used by
- * HousingManager.quote (basePrice is ignored), stablecoin only, no community-token discount.
+ * Marketplace.createOffer args for a HOUSING unit: kind 1; HousingManager.quote ignores basePrice (the unit's
+ * own nightly price is used); no payment-token fields: the community token is the only payment token.
  */
-export function buildHousingOfferArgs(input: { housing: `0x${string}`; unitId: bigint; stablecoin: `0x${string}`; metadataURI: string }) {
-  return [1, input.housing, input.unitId, 0n, input.stablecoin, false, true, 0n, input.stablecoin, 0n, input.metadataURI] as const;
+export function buildHousingOfferArgs(input: { housing: `0x${string}`; unitId: bigint; operator: `0x${string}`; metadataURI: string }) {
+  return [1, input.housing, input.unitId, 0n, 0n, input.operator, input.metadataURI] as const;
 }

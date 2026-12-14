@@ -6,7 +6,7 @@ const DAY = 86_400;
 
 export type ReservationStatus = "pending" | "checked_in" | "checked_out" | "cancelled" | "refunded";
 
-export type UnitDto = { id: string; unitId: string; owner: string; basePrice: string; active: boolean; stakedBacking: string };
+export type UnitDto = { id: string; unitId: string; owner: string; basePrice: string; active: boolean };
 
 export type ReservationDto = {
   id: string;
@@ -21,7 +21,7 @@ export type ReservationDto = {
 
 export type HousingResponse = {
   communityId: number;
-  summary: { units: number; activeUnits: number; totalStaked: string; reservations: Record<ReservationStatus, number> };
+  summary: { units: number; activeUnits: number; reservations: Record<ReservationStatus, number> };
   units: UnitDto[];
   reservations: ReservationDto[];
 };
@@ -54,13 +54,23 @@ export function encodeStayParams(checkIn: number, checkOut: number): `0x${string
   return encodeAbiParameters([{ type: "uint64" }, { type: "uint64" }], [BigInt(checkIn), BigInt(checkOut)]);
 }
 
-export type ReservationAction = "checkIn" | "checkOut";
+export type ReservationAction = "checkIn" | "checkOut" | "cancel";
 
 export function reservationActions(input: { status: ReservationStatus; isGuest: boolean; now: number; checkIn: number }): ReservationAction[] {
   if (!input.isGuest) return [];
-  if (input.status === "pending" && input.now >= input.checkIn) return ["checkIn"];
+  if (input.status === "pending") return input.now >= input.checkIn ? ["checkIn"] : ["cancel"];
   if (input.status === "checked_in") return ["checkOut"];
   return [];
+}
+
+export type CancelBlockReason = "not-guest" | "not-pending" | "check-in-started" | null;
+
+/** Why `HousingManager.cancelReservation` would revert (OnlyGuest, InvalidStatus, "Check-in already started"). */
+export function cancelBlockReason(input: { status: ReservationStatus; isGuest: boolean; now: number; checkIn: number }): CancelBlockReason {
+  if (!input.isGuest) return "not-guest";
+  if (input.status === "checked_in" || (input.status === "pending" && input.now >= input.checkIn)) return "check-in-started";
+  if (input.status !== "pending") return "not-pending";
+  return null;
 }
 
 /** Mirrors HousingManager.getCancellationRefundBps: refund share of the total, in bps (10000 = 100%). */

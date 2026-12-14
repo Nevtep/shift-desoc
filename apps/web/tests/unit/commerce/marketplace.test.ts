@@ -1,21 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { discountedPrice, disputeDeadline, orderActions, paymentOptions } from "../../../lib/commerce/marketplace";
+import { describeOrderPayment, disputeDeadline, formatOfferPrice, orderActions } from "../../../lib/commerce/marketplace";
 
-const offer = { acceptCommunityToken: true, acceptStablecoin: true, communityTokenDiscountBps: 1000n, stablecoin: "0xS", basePrice: 200n };
-
-describe("marketplace helpers", () => {
-  it("applies the community token discount in bps", () => {
-    expect(discountedPrice(200n, 1000n)).toBe(180n);
-    expect(discountedPrice(200n, 0n)).toBe(200n);
+describe("marketplace helpers (single payment token: the community token)", () => {
+  it("formats an offer price with the on-chain token decimals, never a hard-coded 6", () => {
+    expect(formatOfferPrice(1_500_000n, 6)).toBe("1.5");
+    expect(formatOfferPrice(1_500_000_000_000_000_000n, 18)).toBe("1.5");
+    expect(formatOfferPrice(100n, 0)).toBe("100");
   });
 
-  it("lists payment options with the right price per token", () => {
-    expect(paymentOptions(offer, "0xT")).toEqual([
-      { token: "0xT", kind: "community-token", price: 180n },
-      { token: "0xS", kind: "stablecoin", price: 200n },
-    ]);
-    expect(paymentOptions({ ...offer, acceptStablecoin: false }, "0xT")).toHaveLength(1);
+  it("flags legacy orders paid with another token without breaking", () => {
+    expect(describeOrderPayment("0xAA", "0xaa")).toBe("community-token");
+    expect(describeOrderPayment("0xBB", "0xaa")).toBe("legacy");
+    expect(describeOrderPayment("0xBB", undefined)).toBe("unknown");
   });
 
   it("computes the dispute deadline from fulfilledAt (3 days)", () => {
@@ -23,12 +20,17 @@ describe("marketplace helpers", () => {
   });
 
   it("derives allowed order actions by role and state", () => {
-    expect(orderActions({ status: "escrowed", isBuyer: false, isSeller: true, canOpenDispute: false, canSettle: false })).toEqual(["fulfill"]);
-    expect(orderActions({ status: "fulfilled", isBuyer: true, isSeller: false, canOpenDispute: true, canSettle: false })).toEqual(["dispute"]);
-    expect(orderActions({ status: "fulfilled", isBuyer: false, isSeller: true, canOpenDispute: false, canSettle: true })).toEqual(["settle"]);
-    // Marketplace.settleOrder reverts OnlySeller: a buyer or bystander never gets the settle action.
-    expect(orderActions({ status: "fulfilled", isBuyer: false, isSeller: false, canOpenDispute: false, canSettle: true })).toEqual([]);
-    expect(orderActions({ status: "fulfilled", isBuyer: true, isSeller: false, canOpenDispute: false, canSettle: true })).toEqual([]);
-    expect(orderActions({ status: "settled", isBuyer: true, isSeller: false, canOpenDispute: false, canSettle: false })).toEqual([]);
+    const base = { isBuyer: false, isSeller: false, isConnected: true, canOpenDispute: false, canSettle: false };
+    expect(orderActions({ ...base, status: "escrowed", isSeller: true })).toEqual(["fulfill"]);
+    expect(orderActions({ ...base, status: "fulfilled", isBuyer: true, canOpenDispute: true })).toEqual(["dispute"]);
+    expect(orderActions({ ...base, status: "settled", isBuyer: true })).toEqual([]);
+  });
+
+  it("lets any connected wallet settle once the window passed (settleOrder is permissionless)", () => {
+    const base = { status: "fulfilled" as const, isBuyer: false, isSeller: false, canOpenDispute: false, canSettle: true };
+    expect(orderActions({ ...base, isConnected: true })).toEqual(["settle"]);
+    expect(orderActions({ ...base, isConnected: true, isSeller: true })).toEqual(["settle"]);
+    expect(orderActions({ ...base, isConnected: false })).toEqual([]);
+    expect(orderActions({ ...base, isConnected: true, canSettle: false })).toEqual([]);
   });
 });
