@@ -21,7 +21,7 @@ interface IValuableActionSBT {
         bytes32 roleTypeId;
         uint256 cohortId;
         uint32 points;
-        uint32 weight;
+        uint128 weight;
         uint64 issuedAt;
         uint64 endedAt;
         uint64 expiry;
@@ -64,7 +64,7 @@ interface IValuableActionSBT {
     function mintInvestment(
         address to,
         uint256 cohortId,
-        uint32 weight,
+        uint128 weight,
         bytes calldata metadata
     ) external returns (uint256 tokenId);
 

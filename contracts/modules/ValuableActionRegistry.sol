@@ -45,7 +45,7 @@ contract ValuableActionRegistry is AccessManaged {
     event PositionIssued(address indexed to, uint256 indexed tokenId, bytes32 indexed positionTypeId, uint32 points);
 
     /// @notice Emitted when an investment SBT is issued
-    event InvestmentIssued(address indexed to, uint256 indexed tokenId, uint256 indexed cohortId, uint32 weight);
+    event InvestmentIssued(address indexed to, uint256 indexed tokenId, uint256 indexed cohortId, uint128 weight);
 
     /// @notice Emitted when a role record is issued from a closed position
     event RoleIssued(address indexed to, uint256 indexed tokenId, bytes32 indexed roleTypeId, uint32 points, uint64 issuedAt, uint64 endedAt, uint8 closeOutcome);
@@ -345,7 +345,7 @@ contract ValuableActionRegistry is AccessManaged {
     function issueInvestment(
         address to,
         uint256 cohortId,
-        uint32 weight,
+        uint128 weight,
         bytes calldata metadata
     ) external restricted issuanceEnabled returns (uint256 tokenId) {
         if (to == address(0)) revert Errors.ZeroAddress();

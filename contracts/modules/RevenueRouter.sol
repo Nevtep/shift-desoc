@@ -37,6 +37,12 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
     uint256 internal _activePositionPoints;
     mapping(address => uint256) internal _positionsIndex;
     mapping(uint256 => mapping(address => uint256)) public positionIndexPaid; // tokenId => token => index snapshot
+    mapping(uint256 => mapping(address => uint256)) public positionOwed; // tokenId => token => settled, unclaimed amount
+
+    /// @dev Every token ever supported (bounded) so registration can snapshot all indices.
+    uint256 public constant MAX_LISTED_TOKENS = 16;
+    address[] internal _tokenList;
+    mapping(address => bool) internal _tokenListed;
 
     // Cohort (investment) accounting
     mapping(uint256 => mapping(address => uint256)) public cohortIndex; // cohortId => token => index
@@ -46,6 +52,15 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
     event TreasuryAllocated(uint256 indexed communityId, address indexed token, uint256 amount);
     event PositionsAllocated(uint256 indexed communityId, address indexed token, uint256 amount, uint256 indexAfter);
     event CohortsAllocated(uint256 indexed communityId, address indexed token, uint256 amount);
+    event TreasuryWithdrawn(uint256 indexed communityId, address indexed token, uint256 amount, address indexed to);
+    event TaggedRevenueRouted(
+        uint256 indexed communityId,
+        address indexed token,
+        uint256 cohortTag,
+        uint256 toTagged,
+        uint256 toOthers,
+        bool applied
+    );
     event SpilloverAllocated(uint256 indexed communityId, address indexed token, uint256 amount, uint8 target);
 
     event CommunityTreasuryUpdated(uint256 indexed communityId, address oldTreasury, address newTreasury);
@@ -80,6 +95,11 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
 
     function setSupportedToken(address token, bool supported) external restricted {
         if (token == address(0)) revert Errors.ZeroAddress();
+        if (supported && !_tokenListed[token]) {
+            if (_tokenList.length >= MAX_LISTED_TOKENS) revert Errors.InvalidInput("Too many tokens");
+            _tokenListed[token] = true;
+            _tokenList.push(token);
+        }
         _supportedTokens[token] = supported;
         emit TokenSupportUpdated(communityId, token, supported);
     }
@@ -109,6 +129,13 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
         if (data.points == 0) revert Errors.InvalidInput("Zero points");
         if (data.communityId != communityId) revert Errors.InvalidInput("Community mismatch");
 
+        // A position earns only revenue routed after it joined: snapshot every token index.
+        uint256 n = _tokenList.length;
+        for (uint256 i = 0; i < n; i++) {
+            address t = _tokenList[i];
+            positionIndexPaid[tokenId][t] = _positionsIndex[t];
+        }
+
         positionRegistered[tokenId] = true;
         positionPoints[tokenId] = data.points;
         _activePositionPoints += data.points;
@@ -119,6 +146,15 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
     function unregisterPosition(uint256 tokenId) external restricted {
         if (!positionRegistered[tokenId]) revert Errors.InvalidInput("Not registered");
         uint32 points = positionPoints[tokenId];
+
+        // Settle what was earned while registered; nothing accrues afterwards.
+        uint256 n = _tokenList.length;
+        for (uint256 i = 0; i < n; i++) {
+            address t = _tokenList[i];
+            uint256 index = _positionsIndex[t];
+            positionOwed[tokenId][t] += (uint256(points) * (index - positionIndexPaid[tokenId][t])) / INDEX_SCALE;
+            positionIndexPaid[tokenId][t] = index;
+        }
 
         positionRegistered[tokenId] = false;
         positionPoints[tokenId] = 0;
@@ -132,11 +168,18 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
     /*//////////////////////////////////////////////////////////////
                                   REVENUE ROUTING
     //////////////////////////////////////////////////////////////*/
-    function routeRevenue(address token, uint256 amount)
-        external
-        restricted
-        nonReentrant
-    {
+    /// @notice Route revenue to every active cohort (equivalent to tag 0).
+    function routeRevenue(address token, uint256 amount) external restricted nonReentrant {
+        _routeRevenue(token, amount, 0);
+    }
+
+    /// @notice Route revenue giving `cohortTag` first claim on the investor-pool share.
+    /// @dev A stale or invalid tag is treated as 0 and never reverts the sale.
+    function routeRevenue(address token, uint256 amount, uint256 cohortTag) external restricted nonReentrant {
+        _routeRevenue(token, amount, cohortTag);
+    }
+
+    function _routeRevenue(address token, uint256 amount, uint256 cohortTag) internal {
         if (amount == 0) revert Errors.InvalidInput("Zero amount");
         if (!_supportedTokens[token]) revert Errors.InvalidInput("Unsupported token");
 
@@ -154,7 +197,7 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
 
         (uint256 positionsUsed, uint256 positionsUnallocated) = _accruePositions(token, positionsPool);
 
-        uint256 cohortDistributed = _distributeToCohorts(token, remaining);
+        uint256 cohortDistributed = _distributeToCohorts(token, remaining, cohortTag);
 
         uint256 spilloverPool = remaining - cohortDistributed + positionsUnallocated;
         (uint256 spillToTreasury, uint256 spillToPositionsUsed, uint256 spillPositionsUnallocated) =
@@ -191,35 +234,85 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
         return (amount, 0);
     }
 
-    function _distributeToCohorts(address token, uint256 pool)
+    function _distributeToCohorts(address token, uint256 pool, uint256 cohortTag)
         internal
         returns (uint256 distributed)
     {
         if (pool == 0) return 0;
         uint256[] memory active = cohortRegistry.getActiveCohorts();
-        if (active.length == 0) return 0;
 
-        uint256 totalWeight = 0;
-        uint256[] memory weights = new uint256[](active.length);
-
-        for (uint256 i = 0; i < active.length; i++) {
-            weights[i] = cohortRegistry.getCohortWeight(active[i]);
-            totalWeight += weights[i];
+        uint256 skip = 0;
+        uint256 toTagged = 0;
+        bool applied = false;
+        if (cohortTag != 0) {
+            if (_isActiveCohort(active, cohortTag)) {
+                uint256 need = cohortRegistry.getUnrecoveredAmount(cohortTag);
+                if (need > 0) {
+                    applied = true;
+                    skip = cohortTag;
+                    toTagged = _payCohort(token, cohortTag, pool < need ? pool : need);
+                    distributed = toTagged;
+                }
+            }
         }
 
+        uint256 toOthers = 0;
+        if (pool > distributed && active.length > 0) {
+            toOthers = _payProRata(token, pool - distributed, active, skip);
+            distributed += toOthers;
+        }
+
+        if (cohortTag != 0) {
+            emit TaggedRevenueRouted(communityId, token, cohortTag, toTagged, toOthers, applied);
+        }
+    }
+
+    function _isActiveCohort(uint256[] memory active, uint256 cohortId) internal pure returns (bool) {
+        for (uint256 i = 0; i < active.length; i++) {
+            if (active[i] == cohortId) return true;
+        }
+        return false;
+    }
+
+    /// @dev Pro rata split of `pool` over `active` (minus `skip`) by the configured priority scheme.
+    function _payProRata(address token, uint256 pool, uint256[] memory active, uint256 skip)
+        internal
+        returns (uint256 distributed)
+    {
+        bool weighted = _priorityWeighted();
+        uint256 totalWeight = 0;
+        uint256[] memory weights = new uint256[](active.length);
+        for (uint256 i = 0; i < active.length; i++) {
+            if (active[i] == skip) continue;
+            weights[i] = cohortRegistry.getCohortWeight(active[i], weighted);
+            totalWeight += weights[i];
+        }
         if (totalWeight == 0) return 0;
 
         for (uint256 i = 0; i < active.length; i++) {
-            uint256 weight = weights[i];
-            if (weight == 0) continue;
-            uint256 cohortId = active[i];
-            uint256 cohortPayment = (pool * weight) / totalWeight;
-            if (cohortPayment == 0) continue;
+            if (weights[i] == 0) continue;
+            uint256 payment = (pool * weights[i]) / totalWeight;
+            distributed += _payCohort(token, active[i], payment);
+        }
+    }
 
-            uint256 deltaIndex = (cohortPayment * INDEX_SCALE) / weight;
-            cohortIndex[cohortId][token] += deltaIndex;
-            cohortRegistry.markRecovered(active[i], cohortPayment);
-            distributed += cohortPayment;
+    /// @dev Caps at the unrecovered amount (excess stays in the pool for spillover), advances the
+    ///      cohort index over the invested total (the claim weights) and records the recovery.
+    function _payCohort(address token, uint256 cohortId, uint256 payment) internal returns (uint256 paid) {
+        uint256 unrecovered = cohortRegistry.getUnrecoveredAmount(cohortId);
+        paid = payment > unrecovered ? unrecovered : payment;
+        if (paid == 0) return 0;
+        uint256 invested = cohortRegistry.getCohort(cohortId).investedTotal;
+        cohortIndex[cohortId][token] += (paid * INDEX_SCALE) / invested;
+        cohortRegistry.markRecovered(cohortId, paid);
+    }
+
+    /// @dev COHORT_PRIORITY_SCHEME: 1 = weight by unrecovered x priorityWeight; unset/0 = unrecovered only.
+    function _priorityWeighted() internal view returns (bool) {
+        try paramController.getCohortParams(communityId) returns (uint256, uint8 scheme) {
+            return scheme == 1;
+        } catch {
+            return false;
         }
     }
 
@@ -261,13 +354,11 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
         address tokenOwner = _ownerOf(tokenId);
         if (msg.sender != tokenOwner) revert Errors.NotAuthorized(msg.sender);
 
-        uint32 points = data.points;
         uint256 accruedIndex = _positionsIndex[token];
-        uint256 paidIndex = positionIndexPaid[tokenId][token];
-        uint256 deltaIndex = accruedIndex - paidIndex;
-        uint256 claimable = (uint256(points) * deltaIndex) / INDEX_SCALE;
+        uint256 claimable = _positionClaimable(tokenId, token);
 
         positionIndexPaid[tokenId][token] = accruedIndex;
+        positionOwed[tokenId][token] = 0;
         if (claimable == 0) return;
 
         IERC20(token).safeTransfer(to, claimable);
@@ -309,7 +400,7 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
 
         _treasuryAccrual[token] -= amount;
         IERC20(token).safeTransfer(to, amount);
-        emit TreasuryAllocated(communityId, token, amount);
+        emit TreasuryWithdrawn(communityId, token, amount, to);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -318,11 +409,8 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
     function getClaimablePosition(uint256 tokenId, address token) external view returns (uint256) {
         IValuableActionSBT.TokenData memory data = valuableActionSBT.getTokenData(tokenId);
         if (data.kind != IValuableActionSBT.TokenKind.POSITION) return 0;
-        // Position token data is authoritative for community and points.
         if (data.communityId != communityId) return 0;
-        uint32 points = data.points;
-        uint256 deltaIndex = _positionsIndex[token] - positionIndexPaid[tokenId][token];
-        return (uint256(points) * deltaIndex) / INDEX_SCALE;
+        return _positionClaimable(tokenId, token);
     }
 
     function getClaimableInvestment(uint256 tokenId, address token) external view returns (uint256) {
@@ -338,6 +426,15 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
     /*//////////////////////////////////////////////////////////////
                                  INTERNALS
     //////////////////////////////////////////////////////////////*/
+    /// @dev Settled amount plus, only while registered, the live accrual at the registered points.
+    function _positionClaimable(uint256 tokenId, address token) internal view returns (uint256 claimable) {
+        claimable = positionOwed[tokenId][token];
+        if (positionRegistered[tokenId]) {
+            uint256 deltaIndex = _positionsIndex[token] - positionIndexPaid[tokenId][token];
+            claimable += (uint256(positionPoints[tokenId]) * deltaIndex) / INDEX_SCALE;
+        }
+    }
+
     function _ownerOf(uint256 tokenId) internal view returns (address owner) {
         (bool ok, bytes memory res) = address(valuableActionSBT).staticcall(abi.encodeWithSignature("ownerOf(uint256)", tokenId));
         if (!ok || res.length == 0) revert Errors.InvalidInput("ownerOf failed");

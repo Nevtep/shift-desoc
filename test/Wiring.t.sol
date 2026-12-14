@@ -121,7 +121,9 @@ contract WiringTest is Test {
             address(cohortRegistry),
             address(valuableActionRegistry),
             address(sbt),
-            communityId
+            communityId,
+            address(communityRegistry),
+            address(token)
         );
         requestHub = new RequestHub(address(communityRegistry), address(valuableActionRegistry));
         credentialManager = new CredentialManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
@@ -183,11 +185,13 @@ contract WiringTest is Test {
         positionSelectors[3] = positionManager.closePosition.selector;
         accessManager.setTargetFunctionRole(address(positionManager), positionSelectors, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory investmentSelectors = new bytes4[](3);
+        bytes4[] memory investmentSelectors = new bytes4[](2);
         investmentSelectors[0] = investmentManager.createCohort.selector;
         investmentSelectors[1] = investmentManager.setCohortActive.selector;
-        investmentSelectors[2] = investmentManager.issueInvestment.selector;
         accessManager.setTargetFunctionRole(address(investmentManager), investmentSelectors, accessManager.ADMIN_ROLE());
+        bytes4[] memory investPublic = new bytes4[](1);
+        investPublic[0] = investmentManager.invest.selector;
+        accessManager.setTargetFunctionRole(address(investmentManager), investPublic, accessManager.PUBLIC_ROLE());
 
         accessManager.grantRole(accessManager.ADMIN_ROLE(), address(investmentManager), 0);
 
@@ -217,7 +221,7 @@ contract WiringTest is Test {
         accessManager.setTargetFunctionRole(address(router), routerAdminSelectors, accessManager.ADMIN_ROLE());
 
         bytes4[] memory routerDistributorSelectors = new bytes4[](1);
-        routerDistributorSelectors[0] = router.routeRevenue.selector;
+        routerDistributorSelectors[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
         accessManager.setTargetFunctionRole(address(router), routerDistributorSelectors, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
 
         bytes4[] memory routerPositionSelectors = new bytes4[](2);
@@ -343,8 +347,11 @@ contract WiringTest is Test {
             true
         );
 
-        vm.prank(governance);
-        uint256 investmentTokenId = investmentManager.issueInvestment(investor, cohortId, 1_000, bytes("meta"));
+        token.mint(investor, 1_000);
+        vm.startPrank(investor);
+        token.approve(address(investmentManager), 1_000);
+        uint256 investmentTokenId = investmentManager.invest(cohortId, 1_000, bytes32("terms"), bytes("meta"));
+        vm.stopPrank();
 
         token.mint(distributor, 1_000e18);
         vm.startPrank(distributor, distributor);
@@ -376,7 +383,7 @@ contract WiringTest is Test {
         vm.prank(requestWinner);
         requestHub.completeEngagement(requestId, bytes("meta"));
         assertEq(token.balanceOf(requestWinner), 100e18);
-        assertEq(token.balanceOf(treasury), 0);
+        assertEq(token.balanceOf(treasury), 1_000, "only the investment went straight to the treasury");
         assertEq(token.balanceOf(address(requestHub)), 0);
 
         uint256 treasuryAfterRequest = router.treasuryAccrual(address(token));
