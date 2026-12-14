@@ -21,10 +21,12 @@ describe("param groups", () => {
   });
 
   it("maps a getter tuple to named values and back to setter args", () => {
-    const gov = PARAM_GROUPS.find((g) => g.id === "governance")!;
-    const values = mapGroupResult(gov, [172800n, 259200n, 86400n]);
-    expect(values).toEqual({ debateWindow: "172800", voteWindow: "259200", executionDelay: "86400" });
-    expect(buildSetterArgs(gov, 7, { debateWindow: 1n, voteWindow: 2n, executionDelay: 3n })).toEqual([7n, 1n, 2n, 3n]);
+    const rev = PARAM_GROUPS.find((g) => g.id === "revenue")!;
+    const values = mapGroupResult(rev, [1000, 1500, 2, 4000]);
+    expect(values).toEqual({ minTreasuryBps: "1000", minPositionsBps: "1500", spilloverTarget: "2", spilloverSplitBpsToTreasury: "4000" });
+    expect(
+      buildSetterArgs(rev, 7, { minTreasuryBps: 1000, minPositionsBps: 1500, spilloverTarget: 2, spilloverSplitBpsToTreasury: 4000 }),
+    ).toEqual([7n, 1000, 1500, 2, 4000]);
   });
 
   it("maps object-style results and booleans", () => {

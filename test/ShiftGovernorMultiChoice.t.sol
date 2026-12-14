@@ -352,6 +352,24 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
         assertEq(uint8(governor.state(id2)), uint8(IGovernor.ProposalState.Defeated));
     }
 
+    function testMultiChoiceFortyPercentParticipationIsDefeatedAndSixtyPassesQuorum() public {
+        Opts memory o = _threeOptions();
+        uint256 id = _propose(o, "mc40");
+        _toActive(id);
+        vm.prank(voterB); // 40 of 100
+        governor.castVoteMultiChoice(id, _w(0, 0, 1 ether), "");
+        vm.roll(governor.proposalDeadline(id) + 1);
+        assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Defeated));
+
+        Opts memory p = _threeOptions();
+        uint256 id2 = _propose(p, "mc60");
+        _toActive(id2);
+        vm.prank(voter); // 60 of 100 reaches the 51% quorum
+        governor.castVoteMultiChoice(id2, _w(0, 0, 1 ether), "");
+        vm.roll(governor.proposalDeadline(id2) + 1);
+        assertEq(uint8(governor.state(id2)), uint8(IGovernor.ProposalState.Succeeded));
+    }
+
     function testRevertingWinnerCallRollsBackTheWholeBundle() public {
         Opts memory o = _threeOptions();
         // Option 1: write slot 20 then revert.

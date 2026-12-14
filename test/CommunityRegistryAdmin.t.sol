@@ -97,6 +97,21 @@ contract CommunityRegistryAdminTest is Test {
         assertEq(registry.getCommunityModules(idA).revenueRouter, newRouter);
     }
 
+    /// @dev Documented risk: while the creator is still admin the timelock admin can be revoked again,
+    ///      so the permanent-admin removal only holds once the creator revokes itself (transferCommunityAdmin does both).
+    function testCreatorCanRevokeTimelockAdminUntilItHandsOff() public {
+        vm.startPrank(creatorA);
+        registry.grantCommunityAdmin(idA, timelock);
+        registry.revokeCommunityAdmin(idA, timelock);
+        assertEq(registry.communityAdminCount(idA), 1);
+        registry.transferCommunityAdmin(idA, timelock);
+        vm.stopPrank();
+        assertFalse(registry.communityAdmins(idA, creatorA));
+        vm.prank(creatorA);
+        vm.expectRevert();
+        registry.grantCommunityAdmin(idA, creatorA);
+    }
+
     /*---------------------------- admin management ----------------------------*/
 
     function testCreatorIsOnlyAdminAtRegistration() public {
