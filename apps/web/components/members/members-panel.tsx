@@ -8,6 +8,8 @@ import { useAccount, useChainId } from "wagmi";
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { CREDENTIAL_MANAGER_ABI, useIsMember, useMembers } from "../../hooks/useMembers";
 import { getMembersI18n } from "../../lib/i18n-members";
+import { getReputationI18n } from "../../lib/i18n-reputation";
+import { publicProfilePath } from "../../lib/profile/reputation";
 import { MEMBER_COURSE_ID, shortAddress } from "../../lib/members/members";
 import { ModuleCallForm } from "../admin/module-call-form";
 import { MembershipBadge } from "./membership-badge";
@@ -15,6 +17,7 @@ import { TxButton } from "./tx-button";
 
 export function MembersPanel({ communityId }: { communityId: number }) {
   const t = getMembersI18n();
+  const profileLabel = getReputationI18n().profile.memberProfileLink;
   const chainId = useChainId();
   const account = useAccount();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
@@ -85,7 +88,15 @@ export function MembersPanel({ communityId }: { communityId: number }) {
             <tbody>
               {active.members.map((m) => (
                 <tr key={m.id} data-testid="member-row">
-                  <td className="py-1 font-mono">{shortAddress(m.account)}</td>
+                  <td className="py-1 font-mono">
+                    <Link
+                      className="underline"
+                      href={publicProfilePath(m.account) as Route}
+                      aria-label={profileLabel(shortAddress(m.account))}
+                    >
+                      {shortAddress(m.account)}
+                    </Link>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -100,7 +111,13 @@ export function MembersPanel({ communityId }: { communityId: number }) {
         <ul className="space-y-2">
           {requests.members.map((m) => (
             <li key={m.id} data-testid="request-row" className="flex flex-wrap items-center gap-3">
-              <span className="font-mono text-sm">{shortAddress(m.account)}</span>
+              <Link
+                className="font-mono text-sm underline"
+                href={publicProfilePath(m.account) as Route}
+                aria-label={profileLabel(shortAddress(m.account))}
+              >
+                {shortAddress(m.account)}
+              </Link>
               <button className="btn-ghost" onClick={() => setReviewing(m.account)}>
                 {t.reviewButton}
               </button>

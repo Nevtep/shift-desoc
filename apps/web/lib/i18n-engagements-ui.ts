@@ -119,6 +119,85 @@ const engagementsUi = {
       maxActive: (active: string, max: string) =>
         `Ya tenés ${active} de ${max} engagements pendientes permitidos para esta acción.`
     },
+    drawJury: {
+      description:
+        "Cualquier persona puede sortear el jurado de este engagement una vez que pasó su bloque semilla. El panel se elige entre los verificadores elegibles.",
+      draw: "Sortear jurado",
+      drawing: "Sorteando jurado...",
+      seedWait: (n: number) => `El bloque semilla todavía no se alcanzó (${n} ${n === 1 ? "bloque restante" : "bloques restantes"})`,
+      seedUnknown: "Leyendo el bloque semilla…",
+      connectWallet: "Conectá una billetera para sortear el jurado.",
+      reverted: "La transacción del sorteo revirtió on-chain.",
+      drawn: "Jurado sorteado. El panel ya está asignado on-chain.",
+      drawnIndexed: "Jurado sorteado e indexado.",
+      drawnNotIndexed: "Jurado sorteado on-chain, pero el indexador todavía no se puso al día. Recargá más tarde para ver el panel.",
+      rearmed: (block: string) => `La semilla expiró; el sorteo se rearmó. Intentá de nuevo después del bloque ${block}.`,
+      addVerifiers: "Ir a verificadores",
+      errors: {
+        seedNotReached: "El bloque semilla todavía no se alcanzó. Intentá de nuevo en unos bloques.",
+        insufficientJurors: "No hay suficientes verificadores elegibles: agregá verificadores primero.",
+        alreadyDrawn: "El jurado de este engagement ya fue sorteado.",
+        notPending: "Este engagement ya no está pendiente.",
+        cancelled: "La transacción se canceló en la billetera."
+      }
+    },
+    appealPanel: {
+      panelHeading: "Panel de la apelación",
+      loadingChain: "Leyendo la apelación desde la cadena…",
+      chainUnavailable: "No se pudo leer la apelación desde la cadena; las acciones no están disponibles.",
+      indexerUnavailable: "No se pudieron leer las decisiones del panel desde el indexador; se muestra el panel de la cadena sin votos registrados.",
+      drawDescription:
+        "Todavía no se sorteó un panel para esta apelación. Cualquier persona puede sortearlo una vez que pasó el bloque semilla.",
+      draw: "Sortear panel de apelación",
+      drawing: "Sorteando panel...",
+      seedWait: (n: number) => `El bloque semilla todavía no se alcanzó (${n} ${n === 1 ? "bloque restante" : "bloques restantes"})`,
+      seedUnknown: "Leyendo el bloque semilla…",
+      connectWallet: "Conectá una billetera para continuar.",
+      reverted: "La transacción revirtió on-chain.",
+      drawn: "Panel sorteado. Los jurados ya están asignados on-chain.",
+      rearmed: (block: string) =>
+        `La semilla expiró; el sorteo se rearmó (el contrato no emite un evento). Intentá de nuevo después del bloque ${block}.`,
+      juror: "Jurado",
+      decision: "Decisión",
+      decisions: {
+        APPROVE: "Aprobó",
+        REJECT: "Rechazó",
+        NO_VOTE: "No votó",
+        pending: "Todavía no votó",
+        unknown: "Sin registro"
+      },
+      tally: (approvals: number, rejections: number) => `Votos: ${approvals} a favor / ${rejections} en contra`,
+      deadline: (when: string) => `La votación cierra el ${when}`,
+      deadlinePassed: (when: string) => `La votación cerró el ${when}`,
+      yourVote: "Tu voto como jurado asignado",
+      voteApprove: "Votar aprobar",
+      voteReject: "Votar rechazar",
+      voting: "Enviando voto...",
+      voted: "Voto enviado.",
+      voteConnectWallet: "Conectá una billetera para votar.",
+      resolveDescription:
+        "El plazo de la apelación venció sin resolverse. Cualquier persona puede cerrarla; una apelación vencida se rechaza.",
+      resolve: "Resolver apelación vencida",
+      resolving: "Resolviendo...",
+      resolved: "Apelación resuelta.",
+      outcomeApproved: "Apelación aprobada: engagement aprobado",
+      outcomeRejected: "Apelación rechazada: el rechazo se mantiene (definitivo)",
+      outcomeUnknown: "Apelación resuelta",
+      transaction: "Transacción",
+      errors: {
+        notAssigned: "No estás asignado a este panel.",
+        alreadyVoted: "Ya votaste en esta apelación.",
+        deadlineNotReached: "El plazo de la apelación todavía no venció.",
+        deadlinePassed: "El plazo de la apelación venció; la votación está cerrada.",
+        notDrawn: "El panel de la apelación todavía no se sorteó.",
+        alreadyResolved: "Esta apelación ya está resuelta.",
+        invalidAppeal: "Esta apelación no existe on-chain.",
+        seedNotReached: "El bloque semilla todavía no se alcanzó. Intentá de nuevo en unos bloques.",
+        insufficientJurors: "No hay suficientes verificadores elegibles: agregá verificadores primero.",
+        alreadyDrawn: "El panel de esta apelación ya fue sorteado.",
+        cancelled: "La transacción se canceló en la billetera."
+      }
+    },
     tracker: {
       confirmedNoId:
         "Confirmado on-chain. No se pudo leer el id del engagement desde el recibo; revisá la lista de engagements cuando el indexador se ponga al día.",
@@ -422,6 +501,85 @@ const engagementsUi = {
       cooldown: (until: string) => `You are in cooldown for this action until ${until}.`,
       maxActive: (active: string, max: string) =>
         `You already have ${active} of ${max} allowed pending engagements for this action.`
+    },
+    drawJury: {
+      description:
+        "Anyone can draw the jury for this engagement once its seed block has passed. The panel is picked from eligible verifiers.",
+      draw: "Draw jury",
+      drawing: "Drawing jury...",
+      seedWait: (n: number) => `Seed block not reached yet (${n} ${n === 1 ? "block" : "blocks"} left)`,
+      seedUnknown: "Reading the seed block…",
+      connectWallet: "Connect a wallet to draw the jury.",
+      reverted: "The draw transaction reverted on-chain.",
+      drawn: "Jury drawn. The panel is now assigned on-chain.",
+      drawnIndexed: "Jury drawn and indexed.",
+      drawnNotIndexed: "Jury drawn on-chain, but the indexer has not caught up yet. Reload later to see the panel.",
+      rearmed: (block: string) => `The seed expired; the draw was re-armed. Try again after block ${block}.`,
+      addVerifiers: "Go to verifiers",
+      errors: {
+        seedNotReached: "The seed block has not been reached yet. Try again in a few blocks.",
+        insufficientJurors: "Not enough eligible verifiers: add verifiers first.",
+        alreadyDrawn: "The jury has already been drawn for this engagement.",
+        notPending: "This engagement is no longer pending.",
+        cancelled: "The transaction was cancelled in the wallet."
+      }
+    },
+    appealPanel: {
+      panelHeading: "Appeal panel",
+      loadingChain: "Reading the appeal from the chain…",
+      chainUnavailable: "The appeal could not be read from the chain; actions are unavailable.",
+      indexerUnavailable: "Panel decisions could not be read from the indexer; showing the chain panel without recorded votes.",
+      drawDescription:
+        "No panel has been drawn for this appeal yet. Anyone can draw it once the seed block has passed.",
+      draw: "Draw appeal panel",
+      drawing: "Drawing panel...",
+      seedWait: (n: number) => `Seed block not reached yet (${n} ${n === 1 ? "block" : "blocks"} left)`,
+      seedUnknown: "Reading the seed block…",
+      connectWallet: "Connect a wallet to continue.",
+      reverted: "The transaction reverted on-chain.",
+      drawn: "Panel drawn. The jurors are now assigned on-chain.",
+      rearmed: (block: string) =>
+        `The seed expired; the draw was re-armed (the contract emits no event). Try again after block ${block}.`,
+      juror: "Juror",
+      decision: "Decision",
+      decisions: {
+        APPROVE: "Approved",
+        REJECT: "Rejected",
+        NO_VOTE: "Did not vote",
+        pending: "Not voted yet",
+        unknown: "Not recorded"
+      },
+      tally: (approvals: number, rejections: number) => `Votes: ${approvals} approve / ${rejections} reject`,
+      deadline: (when: string) => `Voting closes ${when}`,
+      deadlinePassed: (when: string) => `Voting closed ${when}`,
+      yourVote: "Your vote as an assigned juror",
+      voteApprove: "Vote approve",
+      voteReject: "Vote reject",
+      voting: "Sending vote...",
+      voted: "Vote sent.",
+      voteConnectWallet: "Connect a wallet to vote.",
+      resolveDescription:
+        "The appeal deadline passed without a resolution. Anyone can close it; an expired appeal is rejected.",
+      resolve: "Resolve expired appeal",
+      resolving: "Resolving...",
+      resolved: "Appeal resolved.",
+      outcomeApproved: "Appeal approved: engagement approved",
+      outcomeRejected: "Appeal rejected: the rejection stands (final)",
+      outcomeUnknown: "Appeal resolved",
+      transaction: "Transaction",
+      errors: {
+        notAssigned: "You are not assigned to this panel.",
+        alreadyVoted: "You have already voted on this appeal.",
+        deadlineNotReached: "The appeal deadline has not passed yet.",
+        deadlinePassed: "The appeal deadline passed; voting is closed.",
+        notDrawn: "The appeal panel has not been drawn yet.",
+        alreadyResolved: "This appeal is already resolved.",
+        invalidAppeal: "This appeal does not exist on-chain.",
+        seedNotReached: "The seed block has not been reached yet. Try again in a few blocks.",
+        insufficientJurors: "Not enough eligible verifiers: add verifiers first.",
+        alreadyDrawn: "The panel for this appeal has already been drawn.",
+        cancelled: "The transaction was cancelled in the wallet."
+      }
     },
     tracker: {
       confirmedNoId:

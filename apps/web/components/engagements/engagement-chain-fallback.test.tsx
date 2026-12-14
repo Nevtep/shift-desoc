@@ -15,6 +15,8 @@ const chainState = vi.hoisted(() => ({
 }));
 
 vi.mock("../../hooks/useEngagementChainState", () => ({
+  useJurySeedState: () => ({ seedBlock: null, currentBlock: null, isLoading: false, isError: false, refetch: () => undefined }),
+  useAppealChainState: () => ({ chain: null, currentBlock: null, isLoading: false, isError: false, refetch: async () => undefined }),
   useEngagementChainState: (params: { communityId: number; engagementId: number; enabled: boolean }) => {
     chainState.lastParams = params;
     return params.enabled ? chainState.current : { chain: null, isLoading: false, isError: false };

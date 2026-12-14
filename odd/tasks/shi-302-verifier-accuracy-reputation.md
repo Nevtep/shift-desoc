@@ -41,7 +41,7 @@ Indexer projection `verifier_reputation` plus endpoints; Manager display on the 
 - T2 (S3). Schema tables appended to `ponder.schema.ts`; handler wiring after SHI-309's. Inline. Risk: item 3 (indexer schema/event compatibility) = high: own commit, `check:events`, `check:compat`.
 - T3 (S6). Independence tests.
 - T4 (S7). Endpoint additions with tests.
-- T5 (S8). Failing component tests, then `apps/web/components/verifiers/verifier-reputation.tsx` and roster column; hook in `apps/web/hooks/useVerifiers.ts`; i18n.
+- T5 (S8). Failing component tests, then `apps/web/components/verifiers/verifier-reputation.tsx` and roster column; hook in `apps/web/hooks/useVerifiers.ts`; i18n. **Status: web DONE 2026-12-14 (branch feat/manager-gap-fix)**
 - T6. QA text for Linear and hand-off note to SHI-325 (response shape of `/verifiers/:address/reputation`).
 
 Edit surfaces (declared): `apps/indexer/src/verifiers/reputation.ts` (new), `apps/indexer/ponder.schema.ts` (append-only), `apps/indexer/src/index.ts` (two handler hooks and endpoint additions only), `apps/indexer/test/unit/verifier-reputation*.test.ts` (new), `apps/web/components/verifiers/*` (new files plus roster), `apps/web/hooks/useVerifiers.ts`, `apps/web/lib/i18n*`. Must not touch SHI-279 files (`apps/indexer/src/engagements/*reputation*`, `odd/tasks/shi-279-*`).
@@ -61,3 +61,9 @@ Dependencies: SHI-299 (id safety), SHI-309 (appeal vote rows). No contract depen
 
 - L1 (2026-12-14, owner request via triage): "Cumulative verifier reputation = accuracy of a verifier's votes against the final engagement outcome, computed by the indexer from existing events and shown in the Manager. Independent from engagement-worker reputation (WORK points, SHI-279): no row or code may link the two. Feeds the cross-community profile view. Not a protocol change."
 - L2 (2026-12-14): grounded in ponder.schema.ts:402-411, index.ts:1462-1517,1518-1565, Engagements.sol:430-442 (verified). S2/S4 formulas are design (inferred from the owner definition).
+- L3 (2026-12-14, web session, branch feat/manager-gap-fix): T5 web landed; indexer T1-T4 are the other session's.
+  - Files: `components/verifiers/verifier-reputation.tsx` (detail block), roster "Accuracy" column in `verifier-roster.tsx`, `lib/verifiers/reputation.ts` (parse + `formatAccuracy`), types on `VerifierRosterItem.reputation` / `VerifierDetail.reputation` in `lib/verifiers/roster.ts`, strings `verifier` section of new `lib/i18n-reputation.ts` (EN/ES, parity green).
+  - ASSUMED shape (S7): verifier detail has top-level `reputation: {votes, matches, missed, accuracyBps|null}`; each roster item carries the same optional `reputation`. A missing/malformed object renders "Reputation is not available from the indexer yet." (never zeros); `votes = 0` renders "No resolved votes yet"; the roster hides the column entirely when no row has the field (older indexer), shows "—" for rows lacking it. Copy states plainly it is vote accuracy against the final outcome, not a reward. Text only, no colour-only encoding.
+  - `GET /verifiers/:address/reputation` is consumed by SHI-325 through `GET /wallets/:address/reputation` (per-community `verifier` object), so no extra hook was added to `useVerifiers.ts`.
+  - RED/GREEN: `components/verifiers/verifier-reputation.test.tsx` failed first on the missing component/lib, then GREEN (12 tests: parser, block, detail, roster column).
+  - QA (Base Sepolia): after engagements (including one appealed) resolve, each verifier detail shows votes cast, "x of y votes matched the final outcome" and accuracy %, the roster shows the Accuracy column; a verifier with only NO_VOTE shows "No resolved votes yet".

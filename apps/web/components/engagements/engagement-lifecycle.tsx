@@ -16,6 +16,7 @@ import {
   type EngagementSbtsQueryResult
 } from "../../lib/graphql/queries";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
+import { AppealPanel } from "./appeal-panel";
 
 function TxLink({ txHash }: { txHash: string }) {
   const chainId = useChainId();
@@ -116,6 +117,7 @@ function EngagementAppeals({ engagement, appeals }: { engagement: EngagementNode
               <p className="mt-1 text-xs text-muted-foreground">
                 {formatDistanceToNow(new Date(appeal.submittedAt), { addSuffix: true })} — <TxLink txHash={appeal.txHash} />
               </p>
+              <AppealPanel communityId={engagement.communityId} appeal={{ appealId: appeal.appealId, status: appeal.status }} />
             </li>
           ))}
         </ul>

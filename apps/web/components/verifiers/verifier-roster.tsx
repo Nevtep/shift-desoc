@@ -7,6 +7,8 @@ import { VerifierReadinessBanner } from "./verifier-readiness-banner";
 import { VerifierStatusChip } from "./verifier-status-chip";
 import { useVerifierRoster } from "../../hooks/useVerifiers";
 import { getI18n } from "../../lib/i18n";
+import { getReputationI18n } from "../../lib/i18n-reputation";
+import { formatAccuracy, parseVerifierReputation } from "../../lib/verifiers/reputation";
 import { communityVerifiersPath, formatShare, shortAddress } from "../../lib/verifiers/roster";
 
 export type VerifierRosterProps = {
@@ -17,6 +19,7 @@ export type VerifierRosterProps = {
 
 export function VerifierRoster({ communityId, requiredVerifiers }: VerifierRosterProps) {
   const t = getI18n().verifiers;
+  const rep = getReputationI18n().verifier;
   const { data, isLoading, isError, refetch } = useVerifierRoster(communityId);
   const banner = <VerifierReadinessBanner communityId={communityId} />;
 
@@ -50,6 +53,9 @@ export function VerifierRoster({ communityId, requiredVerifiers }: VerifierRoste
       ? t.shortfall.replace("{have}", String(summary.eligibleVerifiers)).replace("{n}", String(requiredVerifiers))
       : null;
 
+  // Older indexers do not send `reputation`: omit the column instead of a column of dashes.
+  const showAccuracy = items.some((row) => row.reputation !== undefined);
+
   return (
     <div className="space-y-5">
       {banner}
@@ -81,6 +87,7 @@ export function VerifierRoster({ communityId, requiredVerifiers }: VerifierRoste
                 <th className="py-2 pr-3">{t.table.power}</th>
                 <th className="py-2 pr-3">{t.table.share}</th>
                 <th className="py-2 pr-3">{t.table.status}</th>
+                {showAccuracy ? <th className="py-2 pr-3">{rep.columnAccuracy}</th> : null}
                 <th className="py-2" />
               </tr>
             </thead>
@@ -95,6 +102,7 @@ export function VerifierRoster({ communityId, requiredVerifiers }: VerifierRoste
                   <td className="py-2 pr-3">
                     <VerifierStatusChip status={row.status} />
                   </td>
+                  {showAccuracy ? <td className="py-2 pr-3">{accuracyCell(row.reputation, rep)}</td> : null}
                   <td className="py-2 text-right">
                     <Link
                       className="text-sm font-semibold text-secondary underline"
@@ -115,6 +123,13 @@ export function VerifierRoster({ communityId, requiredVerifiers }: VerifierRoste
       </p>
     </div>
   );
+}
+
+function accuracyCell(raw: unknown, rep: ReturnType<typeof getReputationI18n>["verifier"]): string {
+  const data = parseVerifierReputation(raw);
+  if (!data) return "—";
+  if (data.votes === 0) return rep.noVotes;
+  return `${formatAccuracy(data.accuracyBps)} (${data.matches}/${data.votes})`;
 }
 
 function SummaryCell({ label, value }: { label: string; value: string }) {

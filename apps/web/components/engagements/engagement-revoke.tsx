@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { useModuleAdminAuthority, useModuleExecutor, useModuleGovernanceProposal } from "../../hooks/useModuleAdmin";
+import { useModuleAdmin } from "../../hooks/useModuleAdmin";
 import { buildRevokeCall, canOfferRevoke, describeRevokeCall, explainRevokeRevert, REVOKE_ADMIN_CONFIG, type RevokeCall } from "../../lib/engagements/revoke";
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getRevokeI18n } from "../../lib/i18n-revoke";
@@ -93,9 +93,7 @@ export function EngagementRevokePanel({ engagementId, status, authority, chainId
 }
 
 export function EngagementRevokeContainer({ communityId, engagementId, status }: { communityId: number; engagementId: number; status: string | null | undefined }) {
-  const authority = useModuleAdminAuthority(communityId, REVOKE_ADMIN_CONFIG);
-  const { execute, chainId } = useModuleExecutor(communityId, REVOKE_ADMIN_CONFIG);
-  const proposal = useModuleGovernanceProposal(communityId, REVOKE_ADMIN_CONFIG.targetId);
+  const { authority, execute, chainId, proposal } = useModuleAdmin(communityId, REVOKE_ADMIN_CONFIG);
   if (!canOfferRevoke(status)) return null;
   return <EngagementRevokePanel engagementId={engagementId} status={status} authority={authority} chainId={chainId} execute={execute} proposal={proposal} />;
 }

@@ -12,6 +12,8 @@ import type { ChainEngagement } from "../../lib/engagements/chain-state";
 const h = vi.hoisted(() => ({ chain: { current: null as ChainEngagement | null }, voted: { current: false as boolean | undefined } }));
 
 vi.mock("../../hooks/useEngagementChainState", () => ({
+  useJurySeedState: () => ({ seedBlock: null, currentBlock: null, isLoading: false, isError: false, refetch: () => undefined }),
+  useAppealChainState: () => ({ chain: null, currentBlock: null, isLoading: false, isError: false, refetch: async () => undefined }),
   useEngagementChainState: () => ({ chain: h.chain.current, isLoading: false, isError: false })
 }));
 

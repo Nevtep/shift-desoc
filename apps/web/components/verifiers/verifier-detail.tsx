@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useChainId } from "wagmi";
 
+import { VerifierReputation } from "./verifier-reputation";
 import { VerifierStatusChip } from "./verifier-status-chip";
 import { useVerifierDetail } from "../../hooks/useVerifiers";
 import { txExplorerUrl } from "../../lib/engagements/explorer";
@@ -53,6 +54,8 @@ export function VerifierDetailView({ communityId, address }: { communityId: numb
           </div>
         ) : null}
       </header>
+
+      <VerifierReputation reputation={data.reputation} />
 
       <section className="space-y-2">
         <h2 className="text-lg font-semibold text-primary">{t.detail.history}</h2>
