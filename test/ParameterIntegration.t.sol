@@ -227,6 +227,27 @@ contract ParameterIntegrationTest is Test {
         vm.stopPrank();
     }
 
+    function testGenericSetUint256KeepsTheHoldingCapBounds() public {
+        uint256 communityId = _communityWithTimelock();
+        vm.startPrank(admin);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cap share out of range"));
+        paramController.setUint256(communityId, keccak256("MAX_VOTING_SHARE_BPS"), 10_000);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cap share out of range"));
+        paramController.setUint256(communityId, keccak256("MAX_VOTING_SHARE_BPS"), 2499);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cap min members out of range"));
+        paramController.setUint256(communityId, keccak256("CAP_MIN_MEMBERS"), uint256(type(uint32).max) + 1);
+        // default share 3333 needs at least 4 members
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cap unsatisfiable"));
+        paramController.setUint256(communityId, keccak256("CAP_MIN_MEMBERS"), 3);
+        paramController.setUint256(communityId, keccak256("CAP_MIN_MEMBERS"), 5);
+        paramController.setUint256(communityId, keccak256("MAX_VOTING_SHARE_BPS"), 4000);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cap unsatisfiable"));
+        paramController.setUint256(communityId, keccak256("CAP_MIN_MEMBERS"), 2);
+        // zero resets to the fail-safe default
+        paramController.setUint256(communityId, keccak256("CAP_MIN_MEMBERS"), 0);
+        vm.stopPrank();
+    }
+
     function testSetHoldingCapParamsUnauthorizedReverts() public {
         uint256 communityId = _communityWithTimelock();
         vm.prank(address(0xBAD));

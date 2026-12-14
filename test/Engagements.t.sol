@@ -1120,12 +1120,13 @@ contract EngagementsTest is Test {
     function testOverCapMembershipRewardIsSkippedAndEngagementStillResolves() public {
         uint256 id = _rejectedEngagement();
         (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
-        // The cap applies from the first member; the sole holder would reach 100% > 33%.
-        // worker1 must already be a real member (>= MIN_MEMBER_BALANCE) for the cap to count them.
-        vm.prank(address(engagements));
-        membershipToken.mint(worker1, 1 ether, "seed");
-        vm.prank(governance);
-        paramController.setUint256(COMMUNITY_ID, keccak256("CAP_MIN_MEMBERS"), 1);
+        // Four real members (the default cap threshold) with worker1 far above 33%: the reward mint is over cap.
+        vm.startPrank(address(engagements));
+        membershipToken.mint(worker1, 100 ether, "seed");
+        membershipToken.mint(address(0xA001), 1 ether, "seed");
+        membershipToken.mint(address(0xA002), 1 ether, "seed");
+        membershipToken.mint(address(0xA003), 1 ether, "seed");
+        vm.stopPrank();
         uint256 balBefore = membershipToken.balanceOf(worker1);
 
         vm.prank(panel[0]);

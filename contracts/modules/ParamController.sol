@@ -163,6 +163,18 @@ contract ParamController {
     /// @param key Parameter key
     /// @param value Parameter value
     function setUint256(uint256 communityId, bytes32 key, uint256 value) external onlyAuthorized(communityId) {
+        // The holdings-cap keys keep the same bounds as setHoldingCapParams (0 resets to the token's fail-safe default)
+        if (key == MAX_VOTING_SHARE_BPS) {
+            if (value != 0) {
+                if (value < 2500 || value > 4999) revert Errors.InvalidInput("Cap share out of range");
+                _requireCapSatisfiable(value, _effectiveMinMembers(communityId));
+            }
+        } else if (key == CAP_MIN_MEMBERS) {
+            if (value != 0) {
+                if (value > type(uint32).max) revert Errors.InvalidInput("Cap min members out of range");
+                _requireCapSatisfiable(_effectiveShareBps(communityId), value);
+            }
+        }
         uintParams[communityId][key] = value;
         emit UintParamSet(communityId, key, value);
     }
@@ -317,14 +329,29 @@ contract ParamController {
     {
         if (maxShareBps < 2500 || maxShareBps > 4999) revert Errors.InvalidInput("Cap share out of range");
         if (minMembers == 0) revert Errors.InvalidInput("Cap min members is zero");
-        // With fewer than 1/maxShare holders no distribution can satisfy the cap, which would brick mints and transfers
-        if (uint256(minMembers) * uint256(maxShareBps) < 10_000) revert Errors.InvalidInput("Cap unsatisfiable");
+        _requireCapSatisfiable(maxShareBps, minMembers);
 
         uintParams[communityId][MAX_VOTING_SHARE_BPS] = maxShareBps;
         uintParams[communityId][CAP_MIN_MEMBERS] = minMembers;
 
         emit UintParamSet(communityId, MAX_VOTING_SHARE_BPS, maxShareBps);
         emit UintParamSet(communityId, CAP_MIN_MEMBERS, minMembers);
+    }
+
+    /// @dev With fewer than 1/maxShare holders no distribution can satisfy the cap, which would brick mints and transfers
+    function _requireCapSatisfiable(uint256 maxShareBps, uint256 minMembers) internal pure {
+        if (minMembers * maxShareBps < 10_000) revert Errors.InvalidInput("Cap unsatisfiable");
+    }
+
+    /// @dev Effective values mirror the token's fail-safe defaults (3333 bps / 4 members when unset)
+    function _effectiveShareBps(uint256 communityId) internal view returns (uint256 v) {
+        v = uintParams[communityId][MAX_VOTING_SHARE_BPS];
+        if (v == 0) v = 3333;
+    }
+
+    function _effectiveMinMembers(uint256 communityId) internal view returns (uint256 v) {
+        v = uintParams[communityId][CAP_MIN_MEMBERS];
+        if (v == 0) v = 4;
     }
 
     /// @notice Get the membership holdings cap policy (0 values mean "not initialized")
