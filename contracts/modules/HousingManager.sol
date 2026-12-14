@@ -255,7 +255,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         if (checkOutTime <= checkInTime) revert InvalidDateRange(checkInTime, checkOutTime);
 
         // Calculate nights
-        uint256 nights = (checkOutTime - checkInTime) / 1 days;
+        uint256 nights = _nightsBetween(checkInTime, checkOutTime);
         if (nights < MIN_STAY_NIGHTS) revert MinStayNotMet(nights, MIN_STAY_NIGHTS);
         if (nights > MAX_STAY_NIGHTS) revert MaxStayExceeded(nights, MAX_STAY_NIGHTS);
 
@@ -285,7 +285,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         (uint64 checkInTime, uint64 checkOutTime) = abi.decode(params, (uint64, uint64));
 
         // Validate availability
-        uint256 nights = (checkOutTime - checkInTime) / 1 days;
+        uint256 nights = _nightsBetween(checkInTime, checkOutTime);
         if (nights > MAX_STAY_NIGHTS) revert MaxStayExceeded(nights, MAX_STAY_NIGHTS);
         if (!_isAvailable(productId, checkInTime, checkOutTime)) {
             revert UnitNotAvailable(productId, checkInTime, checkOutTime);
@@ -457,6 +457,11 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
     }
 
     // ============ Availability Helpers ============
+
+    /// @dev Nights are the occupied day buckets, the same ones `_markOccupied` blocks, so price and occupancy agree
+    function _nightsBetween(uint64 checkInTime, uint64 checkOutTime) internal pure returns (uint256) {
+        return (_dayTimestamp(checkOutTime) - _dayTimestamp(checkInTime)) / 1 days;
+    }
 
     function _isAvailable(uint256 unitId, uint64 checkInTime, uint64 checkOutTime) internal view returns (bool) {
         uint256 current = _dayTimestamp(checkInTime);

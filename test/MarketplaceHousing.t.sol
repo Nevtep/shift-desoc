@@ -587,6 +587,20 @@ contract MarketplaceHousingTest is StorefrontFixture {
         assertTrue(found);
     }
 
+    function test_QuoteChargesOccupiedDayBuckets() public {
+        // 23:00 on day D to 01:00 on day D+2: raw span is 26h (floor = 1 night) but two day buckets are occupied
+        uint64 day = uint64((block.timestamp / 1 days + 10) * 1 days);
+        uint64 checkIn = day + 23 hours;
+        uint64 checkOut = day + 2 days + 1 hours;
+        bytes memory params = abi.encode(checkIn, checkOut);
+        assertEq(housing.quote(unitId, params, 0), PRICE_PER_NIGHT * 2);
+
+        vm.prank(guest1);
+        uint256 orderId = marketplace.purchase(offerId, params);
+        assertEq(marketplace.getOrder(orderId).amount, PRICE_PER_NIGHT * 2);
+        assertFalse(housing.isAvailable(unitId, day + 1 days, day + 2 days));
+    }
+
     function test_RevertWhen_ReservationExceedsMaxStay() public {
         uint64 checkIn = uint64(block.timestamp + 1 days);
         uint64 checkOut = checkIn + 91 days;

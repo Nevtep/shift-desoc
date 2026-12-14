@@ -97,3 +97,4 @@ Risk: item 1/3 (money path, ABI, constructor change) for T2/T3/T4; T5 is UI only
 - Indexer: remove `UnitStaked`/`UnitUnstaked` handlers (`apps/indexer/src/commerce/housing-handlers.ts`) and any `stakedBacking` column; store `ReservationCreated.orderId` (now real).
 - Web: `apps/web/lib/commerce/housing-admin.ts` / `housing-admin-panel.tsx` drop the unit-owner and stake inputs; Manager cancel button (S7, T5) in `housing-panel.tsx` is a later Manager session.
 - R-02: governance path for the housing refund keys `HOUSING_CANCEL_CUTOFF` / `HOUSING_CANCEL_LATE_REFUND_BPS` stays with A3.
+- L7 (review of PR #184) `quote`/`consume` computed nights as `(checkOut - checkIn) / 1 days` while occupancy blocks day buckets, so non-aligned timestamps (e.g. 23:00 to 01:00 two days later) charged 1 night and blocked 2. Pre-existing on the base commit. Fixed: nights are the occupied day buckets (`_nightsBetween`); test `test_QuoteChargesOccupiedDayBuckets`.

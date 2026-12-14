@@ -421,6 +421,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         if (offer.productContract != address(0)) {
             finalPrice = IModuleProduct(offer.productContract).quote(offer.productId, params, offer.basePrice);
         }
+        // A zero-amount order could never settle (the router rejects zero), so it is refused up front
+        if (finalPrice == 0) revert Errors.InvalidInput("Zero price");
     }
 
     // ============ Order Fulfillment ============
@@ -457,7 +459,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         }
 
         // Ensure dispute window has passed
-        if (block.timestamp < order.fulfilledAt + DISPUTE_WINDOW) {
+        if (block.timestamp <= order.fulfilledAt + DISPUTE_WINDOW) {
             revert DisputeWindowActive();
         }
 
@@ -506,7 +508,9 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         uint256 refundAmount = (order.amount * refundBps) / BPS_DENOMINATOR;
         uint256 routedAmount = order.amount - refundAmount;
 
-        order.status = refundBps == 0 ? OrderStatus.SETTLED : OrderStatus.CANCELLED;
+        bool fullRefund = refundAmount == order.amount;
+        order.status =
+            refundBps == 0 ? OrderStatus.SETTLED : (fullRefund ? OrderStatus.REFUNDED : OrderStatus.CANCELLED);
 
         if (refundAmount > 0) {
             IERC20(order.paymentToken).safeTransfer(order.buyer, refundAmount);
@@ -517,12 +521,14 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
 
         if (offer.productContract != address(0)) {
             IModuleProduct(offer.productContract).onOrderSettled(
-                offer.productId, order.resourceId, refundAmount == order.amount ? OUTCOME_REFUNDED : OUTCOME_PAID
+                offer.productId, order.resourceId, fullRefund ? OUTCOME_REFUNDED : OUTCOME_PAID
             );
         }
 
         if (refundBps == 0) {
             emit OrderSettled(orderId, order.amount, order.paymentToken);
+        } else if (fullRefund) {
+            emit OrderRefunded(orderId, refundAmount, order.paymentToken);
         } else {
             emit OrderCancelled(orderId, refundAmount, routedAmount, order.paymentToken);
         }
