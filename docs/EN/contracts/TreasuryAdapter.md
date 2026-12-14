@@ -1,210 +1,51 @@
-# TreasuryAdapter Contract
+# TreasuryAdapter
 
-## 🎯 Purpose & Role
+## Purpose
 
-The TreasuryAdapter contract is designed to serve as the **treasury management interface** for Shift DeSoc communities, providing a secure bridge between community governance and external treasury management systems like Gnosis Safe or Zodiac modules.
+`TreasuryAdapter` is the **static policy source** of a community treasury and the builder of Safe-ready payloads. It never custodies funds and never executes a transfer: the community treasury is a **Safe v1.5.0 (SafeL2)** owned by the community Timelock, and `TreasuryPolicyGuard` enforces the policy at execution time by reading this contract.
 
-**⚠️ CURRENT STATUS: STUB IMPLEMENTATION**
+See [Safe-Treasury guide](../guides/Safe-Treasury.md) for the full model (provisioning, guard, handoff, emergency controls).
 
-This contract is currently a placeholder that will be implemented in Phase 2 of the Shift DeSoc development roadmap.
+> Independent audit required before any mainnet deployment (guard, adapter changes and `SafeHandoffHelper`). Base Sepolia only until then.
 
-## 🏗️ Planned Architecture
+## Policy it holds
 
-### Future Treasury Management Structure
+| Policy | Setter (AccessManager `restricted`, Timelock in governance mode) | Read |
+| --- | --- | --- |
+| Allowed tokens (max 16, enumerable) | `setTokenAllowed(token, allowed)` | `tokenAllowed`, `allowedTokens()` |
+| Allowed destinations (ERC-20 `transfer` recipients) | `setDestinationAllowed(target, allowed)` | `destinationAllowed` |
+| Vault adapters (valid `approve` spenders) | `setVaultAdapterAllowed(adapter, allowed)` | `vaultAdapterAllowed` |
+| Registered calls `(target, selector)` | `setCallAllowed(target, selector, allowed)` | `callAllowed` |
+| Per-transaction cap, bps of the Safe balance | `setCapBps(token, bps)` | `capBps`, `maxSpendPerTx` |
+| Policy guard (set once) | `setGuard(guard)` | `guard()`, event `GuardSet` |
 
-```solidity
-// Planned implementation structure
-contract TreasuryAdapter {
-    struct TreasuryOperation {
-        address target;           // Target contract for operation
-        uint256 value;           // ETH value to send
-        bytes data;              // Encoded function call data
-        uint8 operation;         // Call type (0=call, 1=delegatecall)
-        uint256 nonce;           // Operation nonce
-        bool executed;           // Execution status
-    }
+Every setter emits `PolicyUpdated(communityId, kind, target, value)`; `setCallAllowed` uses `kind = "CALL"` and `value = (uint32(selector) << 1) | allowed`.
 
-    struct TreasuryConfig {
-        address safeAddress;      // Gnosis Safe address
-        uint256 threshold;        // Required signatures
-        address[] owners;         // Treasury signers
-        uint256 dailyLimit;      // Daily spending limit
-    }
-}
-```
+### Limits are optional and OFF by default
 
-### Integration Points (Planned)
+`capBps == 0` means **no per-transaction limit** on the Safe path (`isSafeTxAllowed`). The window limit lives in the guard (`TREASURY_WINDOW_BPS`, per-token `TREASURY_WINDOW_ABS`, default off). The legacy `validateSpend` keeps returning `CAP_NOT_SET` when `capBps == 0` (the TreasuryAdapter cleanup of SHI-294 revisits it).
 
-The TreasuryAdapter will integrate with:
+### Hardening of `setCallAllowed`
 
-- **Gnosis Safe**: Multi-signature treasury management
-- **Zodiac Modules**: Governance-driven treasury operations
-- **Governor Contracts**: Proposal-based spending authorization
-- **CommunityRegistry**: Community-specific treasury configuration
+Forbidden targets: the Safe, the guard, the adapter, the AccessManager, the Timelock and the ParamController. Forbidden selectors on this path: `transfer`, `transferFrom`, `approve`, `increaseAllowance` (they have dedicated shapes). Every registered target is trusted with the funds it can pull from the Safe.
 
-## ⚙️ Current Implementation
+## `isSafeTxAllowed(to, value, data, operation) -> (ok, reason)`
 
-```solidity
-contract TreasuryAdapter {
-    error NotConfigured();
+Allows exactly:
 
-    function execute(address, uint256, bytes calldata, uint8)
-        external pure returns (bool) {
-        // Fase 2: Safe/Zodiac integration
-        revert NotConfigured();
-    }
-}
-```
+1. `ERC20.transfer(recipient, amount)` on an allowed token to an allowed destination (cap checked only when `capBps > 0`);
+2. `ERC20.approve(spender, amount)` on an allowed token, spender = vault adapter or registered target (cap checked only when `capBps > 0`);
+3. `RevenueRouter.withdrawTreasury(token, amount, to)` registered through `setCallAllowed`, only with `to == Safe`;
+4. any other `(target, selector)` registered through `setCallAllowed` (value 0, Call).
 
-**Current Functionality**:
+Everything else is rejected with a reason: `TREASURY_NOT_SET`, `VALUE_NOT_ZERO`, `OP_NOT_CALL`, `BAD_CALLDATA`, `TOKEN_NOT_ALLOWED`, `DEST_NOT_ALLOWED`, `ADAPTER_NOT_ALLOWED`, `AMOUNT_EXCEEDS_CAP`, `CALL_NOT_ALLOWED`, `ROUTER_TO_NOT_SAFE`. The Manager uses this view to simulate the exact decision the guard will take.
 
-- ❌ All functions revert with `NotConfigured()` error
-- ❌ No treasury operations supported
-- ❌ Placeholder for future implementation
+The community token is an allowed token and `CommunityToken.redeem(uint256)` is a registered call, so the Safe can redeem community tokens for USDC.
 
-## 🛡️ Planned Security Features
+## Builders (all `view`)
 
-### Multi-Signature Security
+- `buildSafeExecTx(to, value, data)`: `(safe, 0, execTransaction calldata)` with the pre-validated signature of the Timelock (`bytes32(owner) | 0 | 0x01`, zero gas parameters). No signature round: the Timelock is the single owner, threshold 1.
+- `buildSafeExecTxFor(owner, to, value, data)`: same for an explicit owner (admin-managed phase).
+- Legacy builders: `buildERC20TransferTx`, `buildSetRequestBountyTx`, `buildVaultDepositTx`, `buildVaultWithdrawTx`.
 
-- Integration with Gnosis Safe for multi-signature treasury control
-- Configurable signature thresholds per community
-- Time-locked high-value transactions
-
-### Governance Integration
-
-- Treasury operations authorized through governance proposals
-- Spending limits enforced automatically
-- Audit trail for all treasury activities
-
-### Emergency Controls
-
-- Emergency pause functionality for treasury operations
-- Recovery procedures for compromised keys
-- Community override mechanisms for emergency situations
-
-## 🔗 Planned Integration Points
-
-### Governor Integration
-
-```solidity
-// Planned: Governance-authorized treasury operations
-interface ITreasuryAdapter {
-    function executeGovernanceTransaction(
-        address target,
-        uint256 value,
-        bytes calldata data,
-        uint256 proposalId
-    ) external returns (bool success);
-}
-```
-
-### Safe Integration
-
-```solidity
-// Planned: Gnosis Safe integration
-interface IGnosisSafe {
-    function execTransaction(
-        address to,
-        uint256 value,
-        bytes calldata data,
-        Enum.Operation operation,
-        uint256 safeTxGas,
-        uint256 baseGas,
-        uint256 gasPrice,
-        address gasToken,
-        address payable refundReceiver,
-        bytes calldata signatures
-    ) external payable returns (bool success);
-}
-```
-
-## 📊 Planned Use Case Flows
-
-### 1. Governance-Authorized Treasury Spending
-
-```
-Governance Proposal → Community Vote → Proposal Passes →
-TreasuryAdapter → Gnosis Safe → Multi-Sig Approval →
-Transaction Execution → Audit Log
-```
-
-### 2. Recurring Treasury Operations
-
-```
-Community Setup → Treasury Budget Approval →
-Automated Payments → Monthly Reviews →
-Parameter Adjustments via Governance
-```
-
-### 3. Emergency Treasury Management
-
-```
-Emergency Detected → Emergency Role Activation →
-Treasury Freeze → Community Notification →
-Recovery Process → Normal Operations Resume
-```
-
-## 🚀 Development Roadmap
-
-### Phase 2 Implementation Plan
-
-1. **Gnosis Safe Integration**
-   - Safe deployment and configuration
-   - Multi-signature transaction handling
-   - Owner management and threshold updates
-
-2. **Governance Bridge**
-   - Proposal-to-transaction mapping
-   - Automated execution of approved proposals
-   - Spending limit enforcement
-
-3. **Treasury Analytics**
-   - Spending reporting and dashboards
-   - Budget tracking and alerts
-   - Community treasury health metrics
-
-4. **Security Hardening**
-   - Comprehensive testing with real treasury operations
-   - Security audit and penetration testing
-   - Emergency procedures implementation
-
-### Integration Dependencies
-
-The TreasuryAdapter implementation depends on:
-
-- **Completed Phase 1**: All core governance and verification systems
-- **Gnosis Safe Deployment**: Community treasury setup
-- **Zodiac Modules**: Advanced treasury management features
-- **Frontend Integration**: Treasury management UI components
-
-## 💡 Technical Considerations
-
-### Gas Optimization
-
-- Batch treasury operations for efficiency
-- Optimized signature verification
-- Minimal proxy patterns for Safe deployment
-
-### Upgrade Path
-
-- Proxy pattern for future enhancements
-- Backward compatibility with existing communities
-- Migration tools for treasury configuration
-
-### Monitoring & Analytics
-
-- Treasury health monitoring
-- Spending pattern analysis
-- Risk assessment automation
-
----
-
-**Note**: The TreasuryAdapter is intentionally implemented as a stub to clearly indicate its Phase 2 status. Communities can still operate fully using alternative treasury management approaches while this integration is developed.
-
-For immediate treasury needs, communities can:
-
-1. Use standard Gnosis Safe directly for multi-sig operations
-2. Implement simple governance-authorized transfers via Governor
-3. Utilize manual treasury management processes with community oversight
-
-The stub implementation ensures the system architecture accounts for future treasury integration without blocking current deployment and community creation.
+Builders revert with `TxValidationFailed(reason)`; a destination that is allowed in the same proposal is not yet allowed when the Manager builds the payload, so "allow destination + pay" proposals encode the Safe call directly (the guard reads the allowlist at execution time).
