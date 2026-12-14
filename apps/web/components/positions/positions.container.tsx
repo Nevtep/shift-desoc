@@ -6,7 +6,7 @@ import { useAccount } from "wagmi";
 import { APPLY_CONFIGS } from "../../lib/applications/applications";
 import { roleTypeLabel } from "../../lib/positions/positions";
 import { POSITION_ADMIN_CONFIG, usePositionApplications, usePositionTypes, usePositions, usePositionsReadiness } from "../../hooks/usePositions";
-import { useModuleAdminAuthority, useModuleExecutor, useModuleGovernanceProposal } from "../../hooks/useModuleAdmin";
+import { useModuleAdmin, useModuleExecutor } from "../../hooks/useModuleAdmin";
 import { getPositionsI18n } from "../../lib/i18n-positions";
 
 export function PositionsContainer({ communityId }: { communityId: number }) {
@@ -17,9 +17,7 @@ export function PositionsContainer({ communityId }: { communityId: number }) {
   const applier = useModuleExecutor(communityId, APPLY_CONFIGS.position);
   const applications = usePositionApplications(communityId);
   const { readiness, enabled, isLoading: readinessLoading } = usePositionsReadiness(communityId);
-  const authority = useModuleAdminAuthority(communityId, POSITION_ADMIN_CONFIG);
-  const { execute, chainId } = useModuleExecutor(communityId, POSITION_ADMIN_CONFIG);
-  const proposal = useModuleGovernanceProposal(communityId, POSITION_ADMIN_CONFIG.targetId);
+  const { authority, execute, chainId, proposal } = useModuleAdmin(communityId, POSITION_ADMIN_CONFIG);
 
   if (positions.isLoading || types.isLoading || applications.isLoading) return <p className="text-sm text-muted-foreground">{t.loading}</p>;
   if (positions.isError || types.isError || applications.isError) return <p role="alert" className="text-sm text-red-700">{t.indexerError}</p>;

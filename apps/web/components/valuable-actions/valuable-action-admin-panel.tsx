@@ -2,14 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { type Address } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import type { Abi } from "viem";
+import { useChainId, usePublicClient } from "wagmi";
 
 import type { ValuableActionDto } from "../../lib/graphql/queries";
-import {
-  useValuableActionAuthorityMode,
-  useValuableActionDirectWriteAuthority,
-} from "../../hooks/useValuableActionAuthorityMode";
+import { useValuableActionAuthorityMode } from "../../hooks/useValuableActionAuthorityMode";
+import { useWriteSurface } from "../../hooks/useWriteSurface";
 import {
   useValuableActionAdminMutations,
   type ValuableActionMutationPayload,
@@ -31,6 +29,7 @@ import { ValuableActionForm, type ValuableActionFormValue } from "./valuable-act
 import { ValuableActionSubmitPreview } from "./valuable-action-submit-preview";
 import { describeProposeFailure } from "../../lib/valuable-actions/propose-failure";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
+import { describeWriteSurface } from "../../lib/i18n-write-surface";
 
 function extractWriteFailureMessage(error: unknown): string {
   if (error instanceof Error && error.message) {
@@ -85,10 +84,8 @@ export function ValuableActionAdminPanel({
   readinessStatus = "healthy",
 }: Props) {
   const t = getEngagementsUiI18n().valuableActions.admin;
-  const { address } = useAccount();
   const chainId = useChainId();
   const publicClient = usePublicClient();
-  const { writeContractAsync, isPending: isWriting } = useWriteContract();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const [previewPayload, setPreviewPayload] = useState<ValuableActionFormValue | null>(null);
   const [createdActionId, setCreatedActionId] = useState<number | null>(null);
@@ -98,82 +95,59 @@ export function ValuableActionAdminPanel({
   const [activationStatusMessage, setActivationStatusMessage] = useState<string | null>(null);
   const [activationErrorMessage, setActivationErrorMessage] = useState<string | null>(null);
   const [isTogglingActivation, setIsTogglingActivation] = useState(false);
+  const [isWriting, setIsWriting] = useState(false);
   const mutations = useValuableActionAdminMutations();
   const isCreateFlow = !action;
 
   const authorityCheckEnabled = boundaryValid && isConnected && communityId > 0;
+  const registryAbi = COMMUNITY_MODULE_ABIS.valuableActionRegistry as Abi;
+  const registryWriter = { communityId, targetId: "valuableActionRegistry" as const, abi: registryAbi };
 
-  const adminAuthority = useValuableActionDirectWriteAuthority({
-    operation: "edit",
-    walletAddress: address,
-    registryAddress: modules?.valuableActionRegistry,
-    accessManagerAddress: modules?.accessManager,
-    publicClient,
-    // Creating needs no AccessManager role: any member proposes with their own wallet (the contract checks membership).
+  // Creating is not `restricted` on-chain: any member proposes with their own wallet (the contract checks membership).
+  const createWriter = useWriteSurface({
+    ...registryWriter,
+    functionName: "proposeValuableAction",
+    unrestricted: true,
+    enabled: authorityCheckEnabled && isCreateFlow,
+  });
+  const editWriter = useWriteSurface({
+    ...registryWriter,
+    functionName: "update",
+    enabled: authorityCheckEnabled && !isCreateFlow,
+  });
+  const activationWriter = useWriteSurface({
+    ...registryWriter,
+    functionName: action?.isActive ? "deactivate" : "activateFromGovernance",
     enabled: authorityCheckEnabled && !isCreateFlow,
   });
 
-  const activationAuthority = useValuableActionDirectWriteAuthority({
-    operation: action?.isActive ? "deactivate" : "activate",
-    walletAddress: address,
-    registryAddress: modules?.valuableActionRegistry,
-    accessManagerAddress: modules?.accessManager,
-    publicClient,
-    enabled: authorityCheckEnabled && !isCreateFlow,
-  });
-
+  const adminWriter = isCreateFlow ? createWriter : editWriter;
   const adminMode = useValuableActionAuthorityMode({
     operation: isCreateFlow ? "create" : "edit",
     boundaryValid,
-    hasDirectWrite: isCreateFlow ? true : adminAuthority.hasDirectWrite,
-    hasGovernancePath: true,
+    hasDirectWrite: adminWriter.surface.kind === "direct",
+    hasGovernancePath: adminWriter.surface.kind === "proposal",
     isConnected,
   });
 
   const activationMode = useValuableActionAuthorityMode({
     operation: action?.isActive ? "deactivate" : "activate",
     boundaryValid,
-    hasDirectWrite: activationAuthority.hasDirectWrite,
-    hasGovernancePath: true,
+    hasDirectWrite: activationWriter.surface.kind === "direct",
+    hasGovernancePath: activationWriter.surface.kind === "proposal",
     isConnected,
   });
 
-  const blockedReason = adminMode.mode === "blocked" ? adminMode.reasonMessage : null;
+  // Disabled by the contracts (not by the boundary/wallet checks): say why, with the real reason.
+  const blockedReason =
+    adminMode.mode !== "blocked"
+      ? null
+      : adminMode.reasonCode === "no_authority_path"
+        ? describeWriteSurface(adminWriter.surface, { functionName: adminWriter.functionName })
+        : adminMode.reasonMessage;
   const readinessBlocked = readinessStatus === "unavailable";
   const createBlockedByReadiness = readinessBlocked && !canCreate;
   const mutationBlocked = isCreateFlow ? createBlockedByReadiness : readinessBlocked;
-
-  async function submitDirectRegistryWrite(args: {
-    functionName: "proposeValuableAction" | "update";
-    args: readonly unknown[];
-  }) {
-    if (!modules?.valuableActionRegistry) {
-      throw new Error(t.registryMissing);
-    }
-    if (!publicClient) {
-      throw new Error(t.publicClientUnavailable);
-    }
-    if (!address) {
-      throw new Error(t.connectWallet);
-    }
-
-    await publicClient.simulateContract({
-      address: modules.valuableActionRegistry,
-      abi: COMMUNITY_MODULE_ABIS.valuableActionRegistry,
-      functionName: args.functionName,
-      args: args.args,
-      account: address as Address,
-    });
-
-    const txHash = await writeContractAsync({
-      address: modules.valuableActionRegistry,
-      abi: COMMUNITY_MODULE_ABIS.valuableActionRegistry,
-      functionName: args.functionName,
-      args: args.args,
-    });
-
-    return publicClient.waitForTransactionReceipt({ hash: txHash });
-  }
 
   async function handleCreateSubmit(basePayload: ValuableActionMutationPayload) {
     try {
@@ -182,20 +156,20 @@ export function ValuableActionAdminPanel({
       if (!result.contractPayload) {
         throw new Error(t.payloadFailed);
       }
-      if (!publicClient || !modules?.valuableActionRegistry) {
+      if (!modules?.valuableActionRegistry) {
         throw new Error(t.registryMissing);
       }
 
-      const receipt = await submitDirectRegistryWrite({
-        functionName: "proposeValuableAction",
-        args: [result.contractPayload],
-      });
+      setIsWriting(true);
+      const { receipt } = await createWriter.execute([result.contractPayload]);
 
-      const decodedActionId = extractCreatedActionIdFromReceipt(receipt);
+      const decodedActionId = extractCreatedActionIdFromReceipt(receipt as Parameters<typeof extractCreatedActionIdFromReceipt>[0]);
       setCreatedActionId(decodedActionId);
       setStatusMessage(decodedActionId !== null ? t.proposedOnChain : t.proposedNoId);
     } catch (error) {
       setErrorMessage(describeProposeFailure(error, t, extractWriteFailureMessage));
+    } finally {
+      setIsWriting(false);
     }
   }
 
@@ -214,7 +188,7 @@ export function ValuableActionAdminPanel({
       if (adminMode.mode !== "direct_write") {
         const draftSaved = persistGovernanceDraft(buildValuableActionEditDraftKey(communityId, actionId), editPayload);
         setEditGovernanceCta(true);
-        setStatusMessage(buildGovernanceFallbackMessage(adminAuthority.status, "edit", draftSaved));
+        setStatusMessage(buildGovernanceFallbackMessage("unauthorized", "edit", draftSaved));
         return;
       }
 
@@ -223,10 +197,8 @@ export function ValuableActionAdminPanel({
       }
 
       try {
-        await submitDirectRegistryWrite({
-          functionName: "update",
-          args: [BigInt(actionId), result.contractPayload],
-        });
+        setIsWriting(true);
+        await editWriter.execute([BigInt(actionId), result.contractPayload]);
         setStatusMessage(t.updatedOnChain(actionId));
       } catch (writeError) {
         if (isAccessManagedUnauthorized(writeError)) {
@@ -236,6 +208,8 @@ export function ValuableActionAdminPanel({
           return;
         }
         throw writeError;
+      } finally {
+        setIsWriting(false);
       }
     } catch (error) {
       setErrorMessage(extractWriteFailureMessage(error));
@@ -255,30 +229,14 @@ export function ValuableActionAdminPanel({
       if (!modules?.valuableActionRegistry) {
         throw new Error(t.registryMissing);
       }
-      if (!publicClient) {
-        throw new Error(t.publicClientUnavailable);
-      }
-      if (!address) {
-        throw new Error(t.connectWallet);
-      }
 
       if (action?.isActive) {
-        await publicClient.simulateContract({
-          address: modules.valuableActionRegistry,
-          abi: COMMUNITY_MODULE_ABIS.valuableActionRegistry,
-          functionName: "deactivate",
-          args: [BigInt(actionId)],
-          account: address as Address,
-        });
-        const txHash = await writeContractAsync({
-          address: modules.valuableActionRegistry,
-          abi: COMMUNITY_MODULE_ABIS.valuableActionRegistry,
-          functionName: "deactivate",
-          args: [BigInt(actionId)],
-        });
-        await publicClient.waitForTransactionReceipt({ hash: txHash });
+        await activationWriter.execute([BigInt(actionId)]);
         setActivationStatusMessage(t.deactivatedOnChain(actionId));
       } else {
+        if (!publicClient) {
+          throw new Error(t.publicClientUnavailable);
+        }
         const proposalRef = await publicClient.readContract({
           address: modules.valuableActionRegistry,
           abi: COMMUNITY_MODULE_ABIS.valuableActionRegistry,
@@ -294,20 +252,7 @@ export function ValuableActionAdminPanel({
           return;
         }
 
-        await publicClient.simulateContract({
-          address: modules.valuableActionRegistry,
-          abi: COMMUNITY_MODULE_ABIS.valuableActionRegistry,
-          functionName: "activateFromGovernance",
-          args: [BigInt(actionId), proposalRef],
-          account: address as Address,
-        });
-        const txHash = await writeContractAsync({
-          address: modules.valuableActionRegistry,
-          abi: COMMUNITY_MODULE_ABIS.valuableActionRegistry,
-          functionName: "activateFromGovernance",
-          args: [BigInt(actionId), proposalRef],
-        });
-        await publicClient.waitForTransactionReceipt({ hash: txHash });
+        await activationWriter.execute([BigInt(actionId), proposalRef]);
         setActivationStatusMessage(t.activatedOnChain(actionId));
       }
     } catch (error) {
@@ -328,7 +273,7 @@ export function ValuableActionAdminPanel({
       {mutationBlocked ? (
         <p className="text-sm text-amber-600">{t.projectionUnavailable}</p>
       ) : null}
-      {adminAuthority.isChecking ? (
+      {adminWriter.isChecking ? (
         <p className="text-xs text-muted-foreground">{t.verifyingAuthority}</p>
       ) : null}
       {!isCreateFlow && adminMode.mode === "direct_write" ? (

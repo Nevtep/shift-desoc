@@ -11,9 +11,13 @@ vi.mock("wagmi", () => ({
   useWriteContract: () => ({ writeContractAsync: write }),
 }));
 vi.mock("../../../hooks/useModuleCallAuthority", () => ({
-  useModuleCallAuthority: () => ({ isChecking: false, status: "ready", hasDirectWrite: true }),
+  useModuleCallAuthority: () => ({ isChecking: false, status: "verified", hasDirectWrite: true }),
+}));
+vi.mock("../../../hooks/useCommunityModules", () => ({
+  useCommunityModules: () => ({ isLoading: false, modules: {} }),
 }));
 
+import tokenArtifact from "../../../abis/CommunityToken.json" assert { type: "json" };
 import { ModuleCallForm, type ModuleCallFormLabels } from "../../../components/admin/module-call-form";
 import { RoleChangeForm } from "../../../components/roles/role-change-form";
 import { TxButton } from "../../../components/members/tx-button";
@@ -59,8 +63,8 @@ describe("form accessibility", () => {
         communityId={1}
         targetId="communityRegistry"
         target={ME}
-        abi={[]}
-        functionName="f"
+        abi={tokenArtifact.abi as never}
+        functionName="pause"
         fields={[{ name: "x", label: "X field", kind: "text" }]}
         buildArgs={() => {
           throw new Error("bad input");

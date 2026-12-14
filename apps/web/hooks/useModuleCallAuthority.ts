@@ -3,18 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Abi } from "viem";
 
-import { SHIFT_ACCESS_MANAGER_ABI } from "../lib/deploy/compiled-abis";
+import { readCanCall, type CanCallReader } from "../lib/admin/can-call";
 import { resolveFunctionSelector } from "../lib/admin/module-call";
-import { mapCanCallToDirectAuthority, type ValuableActionDirectAuthorityStatus } from "./useValuableActionAuthorityMode";
+import type { ValuableActionDirectAuthorityStatus } from "./useValuableActionAuthorityMode";
 
-type MinimalPublicClient = {
-  readContract(args: {
-    address: `0x${string}`;
-    abi: readonly unknown[];
-    functionName: string;
-    args: readonly unknown[];
-  }): Promise<unknown>;
-};
+type MinimalPublicClient = CanCallReader;
 
 export type ModuleCallAuthority = {
   status: ValuableActionDirectAuthorityStatus;
@@ -23,8 +16,8 @@ export type ModuleCallAuthority = {
 };
 
 /**
- * Asks the community AccessManager whether the wallet can call `functionName` on `target` right now.
- * Fail-closed: anything but an immediate grant keeps the governance proposal as the only path.
+ * Asks the community AccessManager whether `walletAddress` can call `functionName` on `target` right now.
+ * This is the only wallet `canCall` hook (SHI-301 S4); `useWriteSurface` builds on it. Fail-closed.
  */
 export function useModuleCallAuthority(input: {
   walletAddress?: string;
@@ -54,16 +47,11 @@ export function useModuleCallAuthority(input: {
     }
     setIsChecking(true);
     setStatus("unknown");
-    publicClient
-      .readContract({
-        address: accessManager as `0x${string}`,
-        abi: SHIFT_ACCESS_MANAGER_ABI,
-        functionName: "canCall",
-        args: [walletAddress, target, selector],
-      })
-      .then((result) => !cancelled && setStatus(mapCanCallToDirectAuthority(result)))
-      .catch(() => !cancelled && setStatus("unavailable"))
-      .finally(() => !cancelled && setIsChecking(false));
+    void readCanCall({ client: publicClient, accessManager, who: walletAddress, target, selector }).then((next) => {
+      if (cancelled) return;
+      setStatus(next);
+      setIsChecking(false);
+    });
     return () => {
       cancelled = true;
     };

@@ -3,16 +3,36 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const ME = "0x00000000000000000000000000000000000000a1";
 const OTHER = "0x00000000000000000000000000000000000000b2";
+const TIMELOCK = "0x00000000000000000000000000000000000000d4";
+const GOVERNOR = "0x00000000000000000000000000000000000000e5";
 const simulate = vi.fn();
 const write = vi.fn();
+const net = { wallet: [true, 0] as [boolean, number], timelock: [false, 0] as [boolean, number], governor: false };
+const client = {
+  simulateContract: simulate,
+  waitForTransactionReceipt: vi.fn(),
+  readContract: async ({ functionName, args }: { functionName: string; args: readonly unknown[] }) => {
+    if (functionName === "canCall") return args[0] === ME ? net.wallet : net.timelock;
+    if (functionName === "getTargetFunctionRole") return 0n;
+    throw new Error("unexpected");
+  },
+};
 
 vi.mock("wagmi", () => ({
   useChainId: () => 84532,
   useAccount: () => ({ status: "connected", address: ME }),
-  usePublicClient: () => ({ simulateContract: simulate }),
+  usePublicClient: () => client,
   useWriteContract: () => ({ writeContractAsync: write }),
 }));
 
+vi.mock("../../../hooks/useCommunityModules", () => ({
+  useCommunityModules: () => ({
+    isLoading: false,
+    modules: net.governor ? { accessManager: AM, governor: GOVERNOR, timelock: TIMELOCK } : { accessManager: AM },
+  }),
+}));
+
+import { moduleCallDraftKey, parseCallDraft } from "../../../lib/admin/module-call";
 import { RoleChangeForm } from "../../../components/roles/role-change-form";
 
 const AM = "0x3333333333333333333333333333333333333333";
@@ -21,6 +41,10 @@ describe("RoleChangeForm", () => {
   beforeEach(() => {
     simulate.mockReset();
     write.mockReset();
+    net.wallet = [true, 0];
+    net.timelock = [false, 0];
+    net.governor = false;
+    window.sessionStorage.clear();
   });
 
   it("blocks revoking the last ADMIN without sending anything", () => {
@@ -37,27 +61,58 @@ describe("RoleChangeForm", () => {
     render(
       <RoleChangeForm communityId={1} source="access" action="grant" accessManager={AM} context={{ adminHolders: [ME, OTHER], protectedAccounts: [] }} initial={{ roleKey: "16", account: OTHER }} />
     );
-    fireEvent.click(screen.getByRole("button", { name: /Otorgar|Grant/ }));
+    const button = screen.getByRole("button", { name: /Otorgar|Grant/ });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
     await waitFor(() => expect(write).toHaveBeenCalledWith({ functionName: "grantRole" }));
     expect(simulate.mock.calls[0][0]).toMatchObject({ functionName: "grantRole", args: [16n, OTHER, 0] });
     expect(simulate.mock.calls[0][0]).not.toHaveProperty("gas");
   });
 
-  it("falls back to the governance path when the simulation reverts", async () => {
-    simulate.mockRejectedValue(new Error("AccessManagerUnauthorizedAccount"));
+  it("shows the simulation revert reason and never writes", async () => {
+    simulate.mockRejectedValue(Object.assign(new Error("long"), { shortMessage: "AccessManagerUnauthorizedAccount" }));
     render(
       <RoleChangeForm communityId={1} source="access" action="grant" accessManager={AM} context={{ adminHolders: [ME, OTHER], protectedAccounts: [] }} initial={{ roleKey: "16", account: OTHER }} />
     );
-    fireEvent.click(screen.getByRole("button", { name: /Otorgar|Grant/ }));
-    await waitFor(() => expect(screen.getByTestId("governance-fallback")).toBeInTheDocument());
+    const button = screen.getByRole("button", { name: /Otorgar|Grant/ });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/AccessManagerUnauthorizedAccount/));
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("F-02: Governance-managed stores an accessManager proposal draft instead of sending", async () => {
+    net.wallet = [false, 0];
+    net.timelock = [true, 0];
+    net.governor = true;
+    render(
+      <RoleChangeForm communityId={1} source="access" action="grant" accessManager={AM} context={{ adminHolders: [ME, OTHER], protectedAccounts: [] }} initial={{ roleKey: "16", account: OTHER }} />
+    );
+    const button = screen.getByRole("button", { name: /Otorgar|Grant/ });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByTestId("governance-fallback")).toBeInTheDocument());
+    expect(parseCallDraft(window.sessionStorage.getItem(moduleCallDraftKey(1)))).toMatchObject({ targetId: "accessManager", functionName: "grantRole" });
+    expect(simulate).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("F-02: Admin-managed wallet without the role is disabled with the role named", async () => {
+    net.wallet = [false, 0];
+    render(
+      <RoleChangeForm communityId={1} source="access" action="grant" accessManager={AM} context={{ adminHolders: [ME, OTHER], protectedAccounts: [] }} initial={{ roleKey: "16", account: OTHER }} />
+    );
+    await waitFor(() => expect(screen.getByTestId("role-write-surface").textContent).toMatch(/needs role Admin|requiere el rol Admin/));
+    expect(screen.getByRole("button", { name: /Otorgar|Grant/ })).toBeDisabled();
   });
 
   it("requires explicit confirmation to remove ADMIN from a protected account", async () => {
     render(
       <RoleChangeForm communityId={1} source="access" action="revoke" accessManager={AM} context={{ adminHolders: [ME, OTHER], protectedAccounts: [OTHER] }} initial={{ roleKey: "0", account: OTHER }} />
     );
-    fireEvent.click(screen.getByRole("button", { name: /Revocar|Revoke/ }));
+    const button = screen.getByRole("button", { name: /Revocar|Revoke/ });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
     expect(simulate).not.toHaveBeenCalled();
     expect(await screen.findByRole("alert")).toBeInTheDocument();
   });

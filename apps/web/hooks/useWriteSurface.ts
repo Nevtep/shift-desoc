@@ -1,0 +1,212 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import type { Abi, Address } from "viem";
+
+import { getContractConfig } from "../lib/contracts";
+import { getTargetAbi, type ActionTargetId } from "../lib/actions/registry";
+import { resolveTargetAddress } from "../lib/actions/target-resolution";
+import { readTargetFunctionRole, type CanCallReader } from "../lib/admin/can-call";
+import { buildModuleCallProposalHref, persistModuleCallDraft, resolveFunctionSelector } from "../lib/admin/module-call";
+import {
+  decideWriteSurface,
+  writeFailureReason,
+  type CanCallStatus,
+  type RegistryTimelockGate,
+  type WriteSurface,
+} from "../lib/admin/write-surface";
+import { getWriteSurfaceI18n } from "../lib/i18n-write-surface";
+import { useCommunityModules } from "./useCommunityModules";
+import { useModuleCallAuthority } from "./useModuleCallAuthority";
+
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+export type UseWriteSurfaceInput = {
+  communityId: number;
+  /** Governance proposal target; also resolves the module address when `target` is not given. */
+  targetId?: ActionTargetId;
+  /** Explicit module address (wins over the one resolved from `targetId`). */
+  target?: string;
+  /** Explicit AccessManager address (defaults to the community's). */
+  accessManager?: string;
+  abi?: Abi;
+  functionName: string;
+  /** The function is not `restricted` on-chain (e.g. holder claims): always direct for a connected wallet. */
+  unrestricted?: boolean;
+  /** CommunityRegistry/ParamController writer: once a registry timelock exists only it may write (R-02). */
+  timelockGated?: boolean;
+  enabled?: boolean;
+};
+
+export type WriteSurfaceExecution = { txHash: `0x${string}`; receipt?: unknown };
+
+/**
+ * The one decision behind every Manager write (SHI-301): direct call, governance proposal or disabled with a
+ * reason, derived from the contracts (AccessManager `canCall` for the wallet and for the timelock, the
+ * registry timelock) and never from a mode switch. `execute` always simulates before it sends.
+ */
+export function useWriteSurface(input: UseWriteSurfaceInput) {
+  const { communityId, targetId, functionName, unrestricted = false, timelockGated = false, enabled = true } = input;
+  const abi = useMemo(() => input.abi ?? (targetId ? getTargetAbi(targetId) : undefined), [input.abi, targetId]);
+  const chainId = useChainId();
+  const account = useAccount();
+  const publicClient = usePublicClient();
+  const { writeContractAsync } = useWriteContract();
+  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const clientRef = useRef(publicClient);
+  clientRef.current = publicClient;
+
+  const target = useMemo<string | undefined>(() => {
+    if (input.target) return input.target;
+    if (!targetId) return undefined;
+    try {
+      return resolveTargetAddress(targetId, chainId, modules ?? {}) ?? undefined;
+    } catch {
+      return undefined;
+    }
+  }, [input.target, targetId, chainId, modules]);
+  const accessManager = input.accessManager ?? modules?.accessManager;
+  const governor = modules?.governor;
+  const timelock = modules?.timelock;
+  const connected = account.status === "connected" && Boolean(account.address);
+  const selector = useMemo(() => (abi ? resolveFunctionSelector(abi, functionName) : null), [abi, functionName]);
+  const checkEnabled = enabled && connected && Boolean(target) && Boolean(abi) && !unrestricted;
+
+  const wallet = useModuleCallAuthority({
+    walletAddress: account.address,
+    target,
+    accessManager,
+    abi: abi ?? [],
+    functionName,
+    publicClient: publicClient as CanCallReader | null | undefined,
+    enabled: checkEnabled,
+  });
+  const executor = useModuleCallAuthority({
+    walletAddress: timelock,
+    target,
+    accessManager,
+    abi: abi ?? [],
+    functionName,
+    publicClient: publicClient as CanCallReader | null | undefined,
+    enabled: checkEnabled && Boolean(governor),
+  });
+  const walletCanCall: CanCallStatus = unrestricted ? "verified" : wallet.hasDirectWrite ? "verified" : wallet.status;
+  const executorCanCall: CanCallStatus = executor.hasDirectWrite ? "verified" : executor.status;
+
+  // Role guarding the selector, only read when the wallet is plainly unauthorized (row 7 wording).
+  const [role, setRole] = useState<{ key: string; id: number | null } | null>(null);
+  const roleKey = `${accessManager}:${target}:${selector}`;
+  useEffect(() => {
+    if (walletCanCall !== "unauthorized") return;
+    let cancelled = false;
+    void readTargetFunctionRole({ client: clientRef.current as CanCallReader | null, accessManager, target, selector }).then(
+      (id) => !cancelled && setRole({ key: roleKey, id })
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [walletCanCall, roleKey, accessManager, target, selector]);
+  const roleId = role?.key === roleKey ? role.id ?? undefined : undefined;
+
+  // CommunityRegistry.getTimelock(communityId): the same read ParamController/CommunityRegistry gate on.
+  const [gateState, setGateState] = useState<{ key: string; gate: RegistryTimelockGate } | null>(null);
+  const gateKey = `${chainId}:${communityId}`;
+  useEffect(() => {
+    if (!timelockGated || !enabled) return;
+    let cancelled = false;
+    void (async () => {
+      let gate: RegistryTimelockGate = "unavailable";
+      try {
+        const registry = getContractConfig("communityRegistry", chainId);
+        const client = clientRef.current as CanCallReader | null | undefined;
+        if (client) {
+          const timelockAddress = await client.readContract({
+            address: registry.address,
+            abi: registry.abi,
+            functionName: "getTimelock",
+            args: [BigInt(communityId)],
+          });
+          const value = typeof timelockAddress === "string" ? timelockAddress.toLowerCase() : "";
+          gate = !value ? "unavailable" : value === ZERO_ADDRESS ? "none" : "timelock-required";
+        }
+      } catch {
+        gate = "unavailable";
+      }
+      if (!cancelled) setGateState({ key: gateKey, gate });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [timelockGated, enabled, chainId, communityId, gateKey]);
+  const registryTimelockGate: RegistryTimelockGate = !timelockGated
+    ? "none"
+    : gateState?.key === gateKey
+      ? gateState.gate
+      : "unknown";
+
+  const surface: WriteSurface = useMemo(
+    () =>
+      decideWriteSurface({
+        walletConnected: connected,
+        moduleResolved: Boolean(target) && Boolean(abi) && Boolean(selector || unrestricted),
+        walletCanCall,
+        executorCanCall,
+        governorPresent: Boolean(governor),
+        registryTimelockGate,
+        roleId,
+      }),
+    [connected, target, abi, selector, unrestricted, walletCanCall, executorCanCall, governor, registryTimelockGate, roleId]
+  );
+
+  const execute = useCallback(
+    async (args: readonly unknown[], options: { waitForReceipt?: boolean } = {}): Promise<WriteSurfaceExecution> => {
+      const t = getWriteSurfaceI18n();
+      if (surface.kind !== "direct") throw new Error(t.notDirect);
+      const client = clientRef.current;
+      if (!client || !target || !abi) throw new Error(t.moduleUnavailable);
+      const request = { address: target as Address, abi, functionName, args };
+      try {
+        const simulation = (await client.simulateContract({ ...request, account: account.address } as never)) as
+          | { request?: unknown }
+          | undefined;
+        const txHash = (await writeContractAsync((simulation?.request ?? request) as never)) as `0x${string}`;
+        const receipt =
+          options.waitForReceipt === false || !client.waitForTransactionReceipt
+            ? undefined
+            : await client.waitForTransactionReceipt({ hash: txHash });
+        return { txHash, receipt };
+      } catch (error) {
+        throw new Error(writeFailureReason(error), { cause: error });
+      }
+    },
+    [surface.kind, target, abi, functionName, account.address, writeContractAsync]
+  );
+
+  const prepareProposal = useCallback(
+    (args: readonly unknown[], summary: string): boolean => {
+      if (surface.kind !== "proposal" || !targetId) return false;
+      return persistModuleCallDraft(communityId, {
+        targetId,
+        functionName,
+        args: [...args],
+        summary: summary.split("\n")[0],
+      });
+    },
+    [surface.kind, targetId, communityId, functionName]
+  );
+
+  return {
+    surface,
+    isChecking: surface.kind === "disabled" && surface.reason === "checking",
+    target,
+    chainId,
+    functionName,
+    hasProposalTarget: Boolean(targetId),
+    proposalHref: buildModuleCallProposalHref(communityId) as string,
+    execute,
+    prepareProposal,
+  };
+}
+
+export type WriteSurfaceController = ReturnType<typeof useWriteSurface>;

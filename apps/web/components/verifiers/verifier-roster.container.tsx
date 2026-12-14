@@ -4,14 +4,13 @@ import { CommunityFraudReports } from "../fraud/community-fraud-reports";
 import { VerifierAdminPanel } from "./verifier-admin-panel";
 import { VerifierRoster } from "./verifier-roster";
 import { useRequiredVerifiers, useVerifierRoster } from "../../hooks/useVerifiers";
-import { useVerifierAdminAuthority, useVerifierElectionExecutor, useVerifierGovernanceProposal } from "../../hooks/useVerifierAdmin";
+import { useModuleAdmin } from "../../hooks/useModuleAdmin";
+import { VERIFIER_ADMIN_CONFIG } from "../../hooks/useVerifierAdmin";
 
 export function VerifierRosterContainer({ communityId }: { communityId: number }) {
   const { required } = useRequiredVerifiers(communityId);
   const roster = useVerifierRoster(communityId);
-  const authority = useVerifierAdminAuthority(communityId);
-  const { execute, chainId } = useVerifierElectionExecutor(communityId);
-  const proposal = useVerifierGovernanceProposal(communityId);
+  const { authority, execute, chainId, proposal } = useModuleAdmin(communityId, VERIFIER_ADMIN_CONFIG);
 
   return (
     <div className="space-y-8">

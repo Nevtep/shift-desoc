@@ -1,6 +1,8 @@
 import type { Abi } from "viem";
 
 import communityRegistryArtifact from "../../abis/CommunityRegistry.json" assert { type: "json" };
+import communityTokenArtifact from "../../abis/CommunityToken.json" assert { type: "json" };
+import shiftAccessManagerArtifact from "../../abis/ShiftAccessManager.json" assert { type: "json" };
 import cohortRegistryArtifact from "../../abis/CohortRegistry.json" assert { type: "json" };
 import commerceDisputesArtifact from "../../abis/CommerceDisputes.json" assert { type: "json" };
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
@@ -37,6 +39,18 @@ const TARGET_DEFINITIONS: Record<ActionTargetId, ActionTargetDefinition> = {
     label: "CommunityRegistry",
     description: "Community metadata, module wiring, and role management",
     abi: communityRegistryArtifact.abi as Abi
+  },
+  communityToken: {
+    id: "communityToken",
+    label: "CommunityToken",
+    description: "Community token pause, mint, treasury, and supply controls",
+    abi: communityTokenArtifact.abi as Abi
+  },
+  accessManager: {
+    id: "accessManager",
+    label: "ShiftAccessManager",
+    description: "Community role grants, revocations, and target function role wiring",
+    abi: shiftAccessManagerArtifact.abi as Abi
   },
   cohortRegistry: {
     id: "cohortRegistry",

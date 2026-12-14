@@ -1,0 +1,75 @@
+import { getClientLocale, type AppLocale } from "./i18n";
+import { getRolesI18n } from "./i18n-roles";
+import { accessRoleLabelKey } from "./roles/roles";
+import type { WriteSurface, WriteSurfaceReason } from "./admin/write-surface";
+
+const writeSurface = {
+  es: {
+    reasons: {
+      wallet_disconnected: "Conectá una wallet",
+      module_unresolved: "Este módulo no está disponible para esta comunidad",
+      timelock_without_governor: "Las escrituras pasan por el timelock de la comunidad; no hay un governor registrado",
+      delayed_grant: "Permiso con demora: todavía no se admite programar la ejecución",
+      needs_role: "Deshabilitado: requiere el rol {role}",
+      needs_function_role: "Deshabilitado: requiere el rol que protege {function}",
+      checking: "Verificando autoridad…",
+      unverifiable: "No se pudo verificar la autoridad",
+    },
+    banner: {
+      direct: "Edición directa permitida",
+      proposal: "Los cambios pasan por una propuesta de gobernanza",
+    },
+    moduleUnavailable: "Este módulo no está disponible para esta comunidad.",
+    notDirect: "Esta acción no se puede ejecutar directamente con esta wallet.",
+    simulating: "Simulando…",
+    simulationFailed: "La simulación falló; no se envió nada:",
+  },
+  en: {
+    reasons: {
+      wallet_disconnected: "Connect a wallet",
+      module_unresolved: "This module is not available for this community",
+      timelock_without_governor: "Writes go through the community timelock; no governor is registered",
+      delayed_grant: "Delayed grant: scheduling is not supported yet",
+      needs_role: "Disabled: needs role {role}",
+      needs_function_role: "Disabled: needs the role that guards {function}",
+      checking: "Checking authority...",
+      unverifiable: "Authority could not be verified",
+    },
+    banner: {
+      direct: "Direct edit allowed",
+      proposal: "Changes go through a governance proposal",
+    },
+    moduleUnavailable: "This module is not available for this community.",
+    notDirect: "This action cannot be executed directly with this wallet.",
+    simulating: "Simulating…",
+    simulationFailed: "The simulation failed; nothing was sent:",
+  },
+} as const;
+
+export function getWriteSurfaceI18n(locale: AppLocale = getClientLocale()) {
+  return writeSurface[locale];
+}
+
+/** Text for a disabled surface; role ids resolve to the role names the roles screen shows. */
+export function describeWriteSurfaceReason(
+  reason: WriteSurfaceReason,
+  options: { roleId?: number; functionName?: string; locale?: AppLocale } = {}
+): string {
+  const locale = options.locale ?? getClientLocale();
+  const template: string = writeSurface[locale].reasons[reason];
+  const names = getRolesI18n(locale).roleNames as Record<string, string>;
+  const roleKey = options.roleId === undefined ? null : accessRoleLabelKey(options.roleId);
+  const role = options.roleId === undefined ? "" : (roleKey && names[roleKey]) || `#${options.roleId}`;
+  return template.replace("{role}", role).replace("{function}", options.functionName ?? "");
+}
+
+/** One line for a banner: direct / proposal / the disabled reason. */
+export function describeWriteSurface(
+  surface: WriteSurface,
+  options: { functionName?: string; locale?: AppLocale } = {}
+): string {
+  const locale = options.locale ?? getClientLocale();
+  if (surface.kind === "direct") return writeSurface[locale].banner.direct;
+  if (surface.kind === "proposal") return writeSurface[locale].banner.proposal;
+  return describeWriteSurfaceReason(surface.reason, { roleId: surface.roleId, functionName: options.functionName, locale });
+}

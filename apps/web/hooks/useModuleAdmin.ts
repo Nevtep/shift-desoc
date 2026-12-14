@@ -6,10 +6,11 @@ import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi
 import type { Abi, Address } from "viem";
 
 import { useCommunityModules, type CommunityModules } from "./useCommunityModules";
-import { mapCanCallToDirectAuthority, type ValuableActionDirectAuthorityStatus } from "./useValuableActionAuthorityMode";
+import type { ValuableActionDirectAuthorityStatus } from "./useValuableActionAuthorityMode";
+import { readCanCall, readTargetFunctionRole, type CanCallReader } from "../lib/admin/can-call";
 import { buildModuleCallProposalHref, persistModuleCallDraft, resolveFunctionSelector } from "../lib/admin/module-call";
+import { decideWriteSurface, type WriteSurface } from "../lib/admin/write-surface";
 import type { ActionTargetId } from "../lib/actions/registry";
-import { SHIFT_ACCESS_MANAGER_ABI } from "../lib/deploy/compiled-abis";
 
 /** Which community module an admin screen drives, and how its queries refresh after a write. */
 export type ModuleAdminConfig<F extends string> = {
@@ -23,63 +24,147 @@ export type ModuleAdminConfig<F extends string> = {
 
 export type ModuleCall = { functionName: string; args: readonly unknown[] };
 
-const all = <F extends string>(fns: readonly F[], status: ValuableActionDirectAuthorityStatus) =>
-  Object.fromEntries(fns.map((fn) => [fn, status])) as Record<F, ValuableActionDirectAuthorityStatus>;
+/** Status vocabulary the admin panels already render for a function the wallet cannot write directly. */
+function toPanelStatus(surface: WriteSurface): ValuableActionDirectAuthorityStatus {
+  if (surface.kind === "direct") return "verified";
+  if (surface.kind === "proposal") return "unauthorized";
+  switch (surface.reason) {
+    case "checking":
+    case "wallet_disconnected":
+      return "unknown";
+    case "delayed_grant":
+      return "delayed";
+    case "needs_role":
+    case "needs_function_role":
+    case "timelock_without_governor":
+      return "unauthorized";
+    default:
+      return "unavailable";
+  }
+}
 
-/** AccessManager `canCall(wallet, module, selector)` for each admin function; fails closed. */
-export function useModuleAdminAuthority<F extends string>(communityId: number, config: ModuleAdminConfig<F>) {
-  const { address: wallet } = useAccount();
+const checking = (fns: readonly string[]) =>
+  Object.fromEntries(fns.map((fn) => [fn, { kind: "disabled", reason: "checking" } satisfies WriteSurface])) as Record<string, WriteSurface>;
+
+/**
+ * `useWriteSurface` for an admin screen that drives several functions of one module (SHI-301): every function
+ * gets the same decision (direct / proposal / disabled) from the same reads. `authority` and `proposal` keep the
+ * shape the admin panels already consume, but are derived from the decision, so a wallet that lacks the role in
+ * an Admin-managed community is never offered a proposal no timelock can execute (F-01).
+ */
+export function useModuleAdmin<F extends string>(communityId: number, config: ModuleAdminConfig<F>) {
+  const { address: wallet, status: accountStatus } = useAccount();
   const chainId = useChainId();
   const publicClient = usePublicClient();
+  const queryClient = useQueryClient();
+  const { writeContractAsync } = useWriteContract();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
-  const [authority, setAuthorityState] = useState(() => all(config.functions, "unknown"));
-  // Keep the same object when nothing changed so a re-render never retriggers the effect below.
-  const setAuthority = useCallback(
-    (next: Record<F, ValuableActionDirectAuthorityStatus>) =>
-      setAuthorityState((prev) => (config.functions.every((fn) => prev[fn] === next[fn]) ? prev : next)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
-  );
-  const hasModules = Boolean(modules);
   const target = modules?.[config.moduleKey] as Address | undefined;
   const accessManager = modules?.accessManager;
+  const governor = modules?.governor;
+  const timelock = modules?.timelock;
+  const connected = accountStatus === "connected" && Boolean(wallet);
+  const [surfaces, setSurfaces] = useState<Record<string, WriteSurface>>(() => checking(config.functions));
 
   useEffect(() => {
     let cancelled = false;
-    if (!wallet || !target || !accessManager || !publicClient) {
-      setAuthority(all(config.functions, wallet && hasModules ? "unavailable" : "unknown"));
+    if (!connected || !target || !accessManager || !publicClient) {
+      const reason = !connected ? "wallet_disconnected" : "module_unresolved";
+      setSurfaces(Object.fromEntries(config.functions.map((fn) => [fn, { kind: "disabled", reason } satisfies WriteSurface])));
       return;
     }
-    setAuthority(all(config.functions, "unknown"));
+    setSurfaces(checking(config.functions));
+    const client = publicClient as unknown as CanCallReader;
     void Promise.all(
       config.functions.map(async (fn) => {
         const selector = resolveFunctionSelector(config.abi, fn);
-        if (!selector) return [fn, "unavailable"] as const;
-        try {
-          const result = await publicClient.readContract({
-            address: accessManager,
-            abi: SHIFT_ACCESS_MANAGER_ABI,
-            functionName: "canCall",
-            args: [wallet, target, selector]
-          });
-          return [fn, mapCanCallToDirectAuthority(result)] as const;
-        } catch {
-          return [fn, "unavailable"] as const;
-        }
+        const [walletCanCall, executorCanCall] = await Promise.all([
+          readCanCall({ client, accessManager, who: wallet, target, selector }),
+          governor && timelock ? readCanCall({ client, accessManager, who: timelock, target, selector }) : Promise.resolve("unavailable" as const),
+        ]);
+        const roleId =
+          walletCanCall === "unauthorized" ? await readTargetFunctionRole({ client, accessManager, target, selector }) : null;
+        const surface = decideWriteSurface({
+          walletConnected: true,
+          moduleResolved: Boolean(selector),
+          walletCanCall,
+          executorCanCall,
+          governorPresent: Boolean(governor && timelock),
+          registryTimelockGate: "none",
+          roleId: roleId ?? undefined,
+        });
+        return [fn, surface] as const;
       })
     ).then((pairs) => {
-      if (!cancelled) setAuthority(Object.fromEntries(pairs) as Record<F, ValuableActionDirectAuthorityStatus>);
+      if (!cancelled) setSurfaces(Object.fromEntries(pairs));
     });
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wallet, target, accessManager, publicClient, hasModules]);
+  }, [connected, wallet, target, accessManager, publicClient, governor, timelock]);
 
-  return authority;
+  const authority = useMemo(
+    () => Object.fromEntries(config.functions.map((fn) => [fn, toPanelStatus(surfaces[fn] ?? { kind: "disabled", reason: "checking" })])) as Record<F, ValuableActionDirectAuthorityStatus>,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [surfaces]
+  );
+
+  // A proposal is offered only when the timelock can execute every function that is not directly callable;
+  // a function disabled by the contracts keeps the whole panel fail-closed for the non-direct ones.
+  const proposalAvailable = useMemo(
+    () =>
+      Boolean(governor && timelock) &&
+      config.functions.every((fn) => surfaces[fn]?.kind === "direct" || surfaces[fn]?.kind === "proposal"),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [surfaces, governor, timelock]
+  );
+
+  const prepare = useCallback(
+    (call: ModuleCall, summary: string) =>
+      surfaces[call.functionName]?.kind === "proposal" &&
+      persistModuleCallDraft(communityId, {
+        targetId: config.targetId,
+        functionName: call.functionName,
+        args: [...call.args],
+        summary: summary.split("\n")[0],
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [surfaces, communityId, config.targetId]
+  );
+
+  const execute = useCallback(
+    async (call: ModuleCall) => {
+      if (surfaces[call.functionName]?.kind !== "direct") throw new Error("This action cannot be executed directly with this wallet.");
+      if (!publicClient || !target) throw new Error("This module is not available for this community.");
+      const request = { address: target, abi: config.abi, functionName: call.functionName, args: call.args } as never;
+      await publicClient.simulateContract({ ...(request as object), account: wallet } as never);
+      const txHash = await writeContractAsync(request);
+      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      // The indexer lags the chain: refresh a few times instead of keeping shadow state.
+      for (const delay of [2_000, 6_000, 12_000, 24_000]) {
+        setTimeout(() => {
+          for (const key of config.invalidate) void queryClient.invalidateQueries({ queryKey: [key, communityId] });
+        }, delay);
+      }
+      return { txHash };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [surfaces, publicClient, target, wallet, writeContractAsync, queryClient, communityId]
+  );
+
+  const proposal = useMemo(
+    () => ({ available: proposalAvailable, href: buildModuleCallProposalHref(communityId) as string, prepare }),
+    [proposalAvailable, communityId, prepare]
+  );
+
+  return { surfaces: surfaces as Record<F, WriteSurface>, authority, proposal, execute, chainId };
 }
 
-/** Simulates, signs and waits for a module call; refreshes indexer-backed queries a few times afterwards. */
+/**
+ * Simulates, signs and waits for a call that needs no AccessManager role (member applications, voting).
+ * Restricted functions go through `useModuleAdmin` / `useWriteSurface`, never through this.
+ */
 export function useModuleExecutor<F extends string>(communityId: number, config: ModuleAdminConfig<F>) {
   const chainId = useChainId();
   const publicClient = usePublicClient();
@@ -96,7 +181,6 @@ export function useModuleExecutor<F extends string>(communityId: number, config:
       await publicClient.simulateContract({ ...(request as object), account } as never);
       const txHash = await writeContractAsync(request);
       await publicClient.waitForTransactionReceipt({ hash: txHash });
-      // The indexer lags the chain: refresh a few times instead of keeping shadow state.
       for (const delay of [2_000, 6_000, 12_000, 24_000]) {
         setTimeout(() => {
           for (const key of config.invalidate) void queryClient.invalidateQueries({ queryKey: [key, communityId] });
@@ -109,22 +193,4 @@ export function useModuleExecutor<F extends string>(communityId: number, config:
   );
 
   return useMemo(() => ({ execute, chainId }), [execute, chainId]);
-}
-
-/** Governance path: stores the exact call as a `module_call` proposal draft; needs a community governor. */
-export function useModuleGovernanceProposal(communityId: number, targetId: ActionTargetId) {
-  const chainId = useChainId();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
-  const available = Boolean(modules?.governor);
-  const prepare = useCallback(
-    (call: ModuleCall, summary: string) =>
-      persistModuleCallDraft(communityId, {
-        targetId,
-        functionName: call.functionName,
-        args: [...call.args],
-        summary: summary.split("\n")[0]
-      }),
-    [communityId, targetId]
-  );
-  return { available, href: buildModuleCallProposalHref(communityId) as string, prepare };
 }
