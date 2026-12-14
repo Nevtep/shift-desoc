@@ -10,7 +10,56 @@ export const communities = schema.table("communities", (t) => ({
   metadataUri: t.text(),
   parentCommunityId: t.integer().notNull(),
   creator: t.text().notNull(),
+  /** `CommunityStatusChanged`; null until the registry reports a change (a new community is active). */
+  active: t.boolean(),
   createdAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Per-community registry admins (SHI-286 grant/revoke/handoff); one row per (community, account). */
+export const communityAdmins = schema.table("community_admins", (t) => ({
+  id: t.text().primaryKey(), // communityId:account
+  communityId: t.integer().notNull(),
+  account: t.text().notNull(),
+  active: t.boolean().notNull(),
+  grantedBy: t.text(),
+  revokedBy: t.text(),
+  updatedAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const communityAlliances = schema.table("community_alliances", (t) => ({
+  id: t.text().primaryKey(), // lowerId:higherId
+  communityId1: t.integer().notNull(),
+  communityId2: t.integer().notNull(),
+  formedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Pause state of every pausable fund module (SHI-284), per community and module key. */
+export const modulePauseState = schema.table("module_pause_state", (t) => ({
+  id: t.text().primaryKey(), // communityId:moduleKey
+  communityId: t.integer().notNull(),
+  moduleKey: t.text().notNull(),
+  paused: t.boolean().notNull(),
+  by: t.text().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Verification credits, fraud outcomes and other engagement-side events that have no table of their own. */
+export const engagementVerificationEvents = schema.table("engagement_verification_events", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(), // credit_claimed | action_set | finalized | fraud_outcome | reward_skipped
+  engagementId: t.bigint(),
+  account: t.text(),
+  actionId: t.bigint(),
+  tokenId: t.bigint(),
+  amount: t.bigint(),
+  flag: t.boolean(),
+  status: t.integer(),
+  detail: t.text(), // JSON: offenders, evidence cid, previous action id
+  txHash: t.text().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
 export const requests = schema.table("requests", (t) => ({
@@ -430,6 +479,11 @@ export const projects = schema.table("projects", (t) => ({
   creator: t.text().notNull(),
   cid: t.text().notNull(),
   token1155: t.text().notNull(),
+  /** `ProjectDetailsSet` (SHI-287); null until the details event is seen. */
+  status: t.text(),
+  goal: t.bigint(),
+  cohortId: t.bigint(),
+  links: t.text(), // JSON array
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
   createdAt: t.timestamp({ withTimezone: true }).notNull(),
@@ -654,7 +708,7 @@ export const positionApplications = schema.table("position_applications", (t) =>
   appId: t.bigint().notNull(),
   applicant: t.text().notNull(),
   roleTypeId: t.text().notNull(),
-  status: t.text().notNull(), // pending | approved
+  status: t.text().notNull(), // pending | approved | rejected | withdrawn
   positionTokenId: t.bigint(),
   appliedAt: t.timestamp({ withTimezone: true }).notNull(),
   updatedAtBlock: t.bigint().notNull(),
@@ -668,7 +722,7 @@ export const credentialApplications = schema.table("credential_applications", (t
   appId: t.bigint().notNull(),
   applicant: t.text().notNull(),
   courseId: t.text().notNull(),
-  status: t.text().notNull(), // pending | approved
+  status: t.text().notNull(), // pending | approved | rejected | withdrawn
   tokenId: t.bigint(),
   appliedAt: t.timestamp({ withTimezone: true }).notNull(),
   updatedAtBlock: t.bigint().notNull(),

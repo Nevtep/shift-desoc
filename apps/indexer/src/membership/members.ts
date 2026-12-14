@@ -10,7 +10,7 @@ export const buildMemberId = (communityId: number, account: string) => `${commun
 
 type Meta = { blockNumber: bigint; txHash: string };
 
-export type MemberStatus = "requested" | "member" | "revoked";
+export type MemberStatus = "requested" | "member" | "revoked" | "rejected" | "withdrawn";
 
 export type MemberState = {
   communityId: number;
@@ -25,7 +25,8 @@ export type MemberState = {
 export type MemberEvent =
   | ({ kind: "applied"; communityId: number; account: string; appId: bigint } & Meta)
   | ({ kind: "issued"; communityId: number; account: string; tokenId: bigint } & Meta)
-  | ({ kind: "revoked"; communityId: number; account: string; tokenId: bigint } & Meta);
+  | ({ kind: "revoked"; communityId: number; account: string; tokenId: bigint } & Meta)
+  | ({ kind: "closed"; outcome: "rejected" | "withdrawn"; communityId: number; account: string; appId: bigint } & Meta);
 
 export function reduceMember(current: MemberState | null, event: MemberEvent): MemberState {
   const account = event.account.toLowerCase();
@@ -51,6 +52,10 @@ export function reduceMember(current: MemberState | null, event: MemberEvent): M
       // Only the revocation of the current membership token ends membership.
       if (current?.status !== "member" || current.tokenId !== event.tokenId) return current ?? base;
       return { ...current, status: "revoked", ...stamp };
+    case "closed":
+      // Rejection or withdrawal only closes the still-open request it names (rejectApplication / withdrawApplication).
+      if (current?.status !== "requested" || current.appId !== event.appId) return current ?? base;
+      return { ...current, status: event.outcome, ...stamp };
   }
 }
 

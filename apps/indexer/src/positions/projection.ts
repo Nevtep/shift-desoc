@@ -1,3 +1,4 @@
+import { nextApplicationStatus } from "../lifecycle/applications";
 import { positionApplications, positionTypes, positions } from "../../ponder.schema";
 
 // `db` is Ponder's context.db; typed loosely like the other projection helpers in this indexer.
@@ -97,5 +98,20 @@ export async function projectPositionClosed(
     closedAt: new Date(Number(input.endedAt) * 1000),
     closedTxHash: input.txHash,
     updatedAtBlock: input.blockNumber,
+  });
+}
+
+/** `rejectApplication` / `withdrawApplication` (SHI-282): only a still-pending application can be closed. */
+export async function projectPositionApplicationClosed(
+  db: Db,
+  input: { communityId: number; appId: bigint; outcome: "rejected" | "withdrawn" } & PositionMeta
+) {
+  const id = buildApplicationKey(input.communityId, input.appId);
+  const existing = await db.find(positionApplications, { id });
+  if (!existing) return;
+  await db.update(positionApplications, { id }).set({
+    status: nextApplicationStatus(existing.status, input.outcome),
+    updatedAtBlock: input.blockNumber,
+    lastEventTxHash: input.txHash,
   });
 }

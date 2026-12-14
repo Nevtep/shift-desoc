@@ -1,3 +1,4 @@
+import { nextApplicationStatus } from "../lifecycle/applications";
 import { decodeAbiParameters, hexToString, type Hex } from "viem";
 
 import { credentialApplications, credentialCourses, credentials } from "../../ponder.schema";
@@ -120,4 +121,31 @@ export async function projectCredentialRevoked(
     revocationReason: decodeRevocationReason(input.metadata),
     updatedAtBlock: input.blockNumber,
   });
+}
+
+export async function projectCredentialApplicationClosed(
+  db: Db,
+  input: { communityId: number; appId: bigint; outcome: "rejected" | "withdrawn" } & CredentialMeta
+) {
+  const id = buildCredentialApplicationId(input.communityId, input.appId);
+  const existing = await db.find(credentialApplications, { id });
+  if (!existing) return;
+  await db.update(credentialApplications, { id }).set({
+    status: nextApplicationStatus(existing.status, input.outcome),
+    updatedAtBlock: input.blockNumber,
+    lastEventTxHash: input.txHash,
+  });
+}
+
+/** `setCourseVerifier` (SHI-282): the course keeps its row, only the verifier changes. */
+export async function projectCourseVerifierUpdated(
+  db: Db,
+  input: { communityId: number; courseId: string; newVerifier: string } & CredentialMeta
+) {
+  const id = buildCourseKey(input.communityId, input.courseId);
+  const existing = await db.find(credentialCourses, { id });
+  if (!existing) return;
+  await db
+    .update(credentialCourses, { id })
+    .set({ verifier: input.newVerifier.toLowerCase(), updatedAtBlock: input.blockNumber, lastEventTxHash: input.txHash, updatedAt: input.occurredAt });
 }

@@ -5,7 +5,7 @@ type Db = any;
 
 export type VerifierStatus = "ACTIVE" | "BANNED" | "NOT_ELIGIBLE";
 
-export type VerifierEventKind = "GRANTED" | "REVOKED" | "POWER_ADJUSTED" | "SET_UPDATED" | "BANNED" | "UNBANNED";
+export type VerifierEventKind = "GRANTED" | "REVOKED" | "POWER_ADJUSTED" | "SET_UPDATED" | "BANNED" | "UNBANNED" | "ADDED" | "REMOVED";
 
 export type EventMeta = {
   txHash: string;
@@ -169,4 +169,16 @@ export async function projectVerifierUnbanned(
     })
     .onConflictDoUpdate({ isBanned: false, banReasonCid: null, ...evidence("VerifierUnbanned", input) });
   await recordEvent(db, { ...input, kind: "UNBANNED" });
+}
+
+/**
+ * Incremental roster changes (SHI-298): `addVerifier`/`removeVerifier` mint or burn the power token in the same tx, so
+ * the balance is already projected from VerifierGranted/VerifierRevoked. These rows only add the roster audit trail.
+ */
+export async function projectVerifierAdded(db: Db, input: EventMeta & { communityId: number; verifier: string; power: bigint; reasonCid: string }) {
+  await recordEvent(db, { ...input, kind: "ADDED", amount: input.power });
+}
+
+export async function projectVerifierRemoved(db: Db, input: EventMeta & { communityId: number; verifier: string; powerBurned: bigint; reasonCid: string }) {
+  await recordEvent(db, { ...input, kind: "REMOVED", amount: input.powerBurned });
 }
