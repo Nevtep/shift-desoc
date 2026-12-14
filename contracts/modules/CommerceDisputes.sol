@@ -2,25 +2,29 @@
 pragma solidity ^0.8.24;
 
 import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManaged.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {IDisputeReceiver} from "./interfaces/IDisputeReceiver.sol";
+import {IArbitratorV2} from "./interfaces/IArbitratorV2.sol";
+import {IArbitrableV2} from "./interfaces/IArbitrableV2.sol";
+import {IEvidence} from "./interfaces/IEvidence.sol";
 import {Errors} from "../libs/Errors.sol";
-import {IVerifierManager} from "../core/interfaces/IVerifierManager.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /**
  * @title CommerceDisputes
- * @notice Handles disputes for commerce transactions (Marketplace orders, housing reservations)
- * @dev Dedicated to commerce disputes; ValuableAction verification lives in Engagements
+ * @notice Disputes for commerce transactions (Marketplace orders, housing reservations)
+ * @dev Commerce disputes are NOT judged by community jurors: the community is the seller (judge and party).
+ *      Instead an optional external arbitrator (ERC-792 / ERC-1497, `IArbitrableV2` shape) is plugged in by
+ *      governance with `setArbitrator`; no provider is hardcoded. Without an arbitrator no dispute can be
+ *      opened and the per-offer refund policy of the Marketplace is the only remedy.
  *
- * Implementation Notes:
- * - Supports two outcomes: REFUND_BUYER, PAY_SELLER (deterministic, no splits)
- * - Jury path (SHI-51): when a VerifierManager is configured, anyone can request a jury for an open dispute.
- *   The panel is drawn from a future block hash (like Engagements, SHI-190), excludes buyer and seller, and
- *   a strict majority of the panel finalizes the dispute on-chain. Engagements semantics are NOT reused.
- * - Admin `finalizeDispute` stays as the fallback: it is the only path when no jury was drawn, and after a
- *   drawn jury's deadline passes without a majority. While a jury is voting it reverts (`JuryInProgress`).
- * - Single receiver model (Marketplace only for now)
+ * Rulings (S5): 1 = buyer, 2 = community, 0 or anything else = refused -> the offer refund policy applies.
+ * Receiver outcomes: 1 = REFUND_BUYER, 2 = PAY_SELLER (community), 3 = POLICY.
+ *
+ * Governance escape hatch: `finalizeDispute` only after `ARBITRATION_TIMEOUT`; `cancelDispute` restores a
+ * settleable state through `IDisputeReceiver.onDisputeCancelled`.
  */
-contract CommerceDisputes is AccessManaged {
+contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvidence, Pausable {
     // ============ Types ============
 
     enum DisputeType {
@@ -32,56 +36,55 @@ contract CommerceDisputes is AccessManaged {
     enum DisputeOutcome {
         NONE, // Not yet decided
         REFUND_BUYER, // Full refund to buyer
-        PAY_SELLER // Full payment to seller via RevenueRouter
-        // FUTURE: SPLIT, CUSTOM for partial outcomes
+        PAY_SELLER, // Full payment to the community via RevenueRouter
+        POLICY // Arbitrator refused: apply the offer refund policy
     }
 
     enum DisputeStatus {
         OPEN, // Dispute created, awaiting resolution
-        RESOLVED, // Verifiers decided outcome
+        RESOLVED, // Arbitrator (or governance after timeout) decided
         CANCELLED // Dispute cancelled (rare)
     }
 
-    struct Dispute {
+    struct DisputeRecord {
         uint256 disputeId;
         DisputeType disputeType;
         uint256 relatedId; // orderId for MARKETPLACE_ORDER, reservationId for HOUSING
         address buyer;
-        address seller;
+        address seller; // offer operator
         uint256 amount; // Escrowed amount in dispute
         string evidenceURI; // IPFS or similar reference
         DisputeOutcome outcome;
         DisputeStatus status;
         uint64 createdAt;
         uint64 resolvedAt;
+        address arbitrator; // arbitrator used FOR THIS dispute
+        uint256 arbitratorDisputeId; // id at that arbitrator
     }
 
     // ============ State ============
 
     uint256 public immutable communityId;
 
-    mapping(uint256 => Dispute) public disputes;
+    /// @notice Governance may only finalize a dispute after the arbitrator had this long to rule
+    uint64 public constant ARBITRATION_TIMEOUT = 30 days;
+
+    mapping(uint256 => DisputeRecord) public disputes;
     uint256 public nextDisputeId = 1;
 
     // Access control
     address public disputeReceiver; // Marketplace or other receiver
 
-    // Jury path (SHI-51)
-    /// @dev Panels are stored in VerifierManager under JURY_SELECTION_BASE + disputeId (never collides with engagement ids)
-    uint256 internal constant JURY_SELECTION_BASE = 2 << 128;
-    uint64 public constant JURY_SEED_DELAY = 2;
-    uint64 public constant BLOCKHASH_WINDOW = 256;
+    // Optional external arbitrator (address(0) disables the hook)
+    address public arbitrator;
+    bytes public arbitratorExtraData;
 
-    address public verifierManager; // address(0) disables the jury path
-    uint8 public juryPanelSize = 3; // odd, so a strict majority always exists
-    uint64 public juryWindow = 3 days;
+    // Dispute template used in DisputeRequest / MetaEvidence
+    uint256 public disputeTemplateId;
+    string public disputeTemplateUri;
 
-    mapping(uint256 => uint64) public jurySeedBlock; // disputeId => block whose hash seeds the draw
-    mapping(uint256 => address[]) internal _jurors;
-    mapping(uint256 => uint64) public juryDeadline;
-    mapping(uint256 => mapping(address => bool)) public hasJurorVoted;
-    mapping(uint256 => uint32) public refundVotes;
-    mapping(uint256 => uint32) public payoutVotes;
+    /// @dev (arbitrator, arbitrator-side dispute id) => local dispute id
+    mapping(address => mapping(uint256 => uint256)) internal _localDisputeId;
 
     // Prevent duplicate disputes for same resource
     mapping(DisputeType => mapping(uint256 => uint256)) public activeDisputeFor; // [type][relatedId] => disputeId
@@ -104,12 +107,11 @@ contract CommerceDisputes is AccessManaged {
 
     event DisputeCancelled(uint256 indexed disputeId);
 
-    event JuryConfigUpdated(address verifierManager, uint8 panelSize, uint64 window);
-    event JurySeedCommitted(uint256 indexed disputeId, uint64 seedBlock);
-    event DisputeJurorsAssigned(uint256 indexed disputeId, address[] jurors, uint64 deadline);
-    event DisputeVoteCast(uint256 indexed disputeId, address indexed juror, DisputeOutcome outcome);
-
     event DisputeReceiverUpdated(address indexed oldReceiver, address indexed newReceiver);
+    event ArbitratorUpdated(address indexed oldArbitrator, address indexed newArbitrator, bytes extraData);
+    event DisputeTemplateUpdated(uint256 templateId, string templateUri);
+    event ArbitrationFunded(address indexed from, uint256 amount);
+    event NativeWithdrawn(address indexed to, uint256 amount);
 
     // ============ Errors ============
 
@@ -118,15 +120,12 @@ contract CommerceDisputes is AccessManaged {
     error DisputeNotOpen(uint256 disputeId);
     error InvalidOutcome();
     error NoReceiver();
-    error JuryDisabled();
-    error JuryAlreadyRequested(uint256 disputeId);
-    error JuryNotRequested(uint256 disputeId);
-    error JuryInProgress(uint256 disputeId);
-    error JuryNotAssigned(uint256 disputeId);
-    error SeedBlockNotReached(uint256 disputeId);
-    error NotJuror(address account);
-    error AlreadyVoted(address account);
-    error JuryDeadlinePassed(uint256 disputeId);
+    error NoArbitrator();
+    error NotArbitrator(address account);
+    error NotParty(address account);
+    error ArbitrationInProgress(uint256 disputeId);
+    error InsufficientArbitrationFunds(uint256 required, uint256 available);
+    error RefundFailed();
 
     // ============ Constructor ============
 
@@ -149,32 +148,66 @@ contract CommerceDisputes is AccessManaged {
     }
 
     /**
-     * @notice Configure the jury path (address(0) verifierManager disables it)
-     * @param manager VerifierManager that draws the panel (must grant this contract VERIFIER_MANAGER_CALLER_ROLE)
-     * @param panelSize Odd number of jurors
-     * @param window Seconds jurors have to vote once drawn
+     * @notice Plug an ERC-792 / `IArbitratorV2` compatible arbitrator (address(0) disables the hook)
+     * @dev Disputes already open keep the arbitrator they were created with
+     * @param newArbitrator Arbitrator contract (on Base a gateway or proxy implementing the interface)
+     * @param extraData Arbitrator specific data, e.g. abi.encodePacked(uint96 courtID, uint256 minJurors)
      */
-    function setJuryConfig(address manager, uint8 panelSize, uint64 window) external restricted {
-        if (panelSize == 0 || panelSize % 2 == 0) revert Errors.InvalidInput("Panel size must be odd");
-        if (window == 0) revert Errors.InvalidInput("Window cannot be zero");
-        verifierManager = manager;
-        juryPanelSize = panelSize;
-        juryWindow = window;
-        emit JuryConfigUpdated(manager, panelSize, window);
+    function setArbitrator(address newArbitrator, bytes calldata extraData) external restricted {
+        address old = arbitrator;
+        arbitrator = newArbitrator;
+        arbitratorExtraData = extraData;
+        emit ArbitratorUpdated(old, newArbitrator, extraData);
+    }
+
+    /// @notice Template used for `DisputeRequest` and ERC-1497 `MetaEvidence`
+    function setDisputeTemplate(uint256 templateId, string calldata templateUri) external restricted {
+        disputeTemplateId = templateId;
+        disputeTemplateUri = templateUri;
+        emit DisputeTemplateUpdated(templateId, templateUri);
+        emit MetaEvidence(templateId, templateUri);
+    }
+
+    /// @notice Top up the native balance that funds COMMUNITY / SPLIT arbitration fees
+    function fundArbitration() external payable {
+        emit ArbitrationFunded(msg.sender, msg.value);
+    }
+
+    receive() external payable {
+        emit ArbitrationFunded(msg.sender, msg.value);
+    }
+
+    /// @notice Governance withdraws native balance that is not needed for arbitration fees
+    function withdrawNative(address to, uint256 amount) external restricted nonReentrant {
+        if (to == address(0)) revert Errors.ZeroAddress();
+        if (amount > address(this).balance) {
+            revert InsufficientArbitrationFunds(amount, address(this).balance);
+        }
+        (bool ok,) = to.call{value: amount}("");
+        if (!ok) revert RefundFailed();
+        emit NativeWithdrawn(to, amount);
     }
 
     // ============ Core Dispute Functions ============
 
+    /// @notice Native cost of one dispute at the current arbitrator
+    function arbitrationCost() public view returns (uint256) {
+        if (arbitrator == address(0)) revert NoArbitrator();
+        return IArbitratorV2(arbitrator).arbitrationCost(arbitratorExtraData);
+    }
+
     /**
-     * @notice Open a new dispute scoped to this contract's immutable community
-     * @dev Only callable by authorized modules (e.g. Marketplace)
+     * @notice Open a new dispute scoped to this contract's immutable community and create it at the arbitrator
+     * @dev Only callable by authorized modules (e.g. Marketplace). `msg.value` pays the arbitration fee first;
+     *      a shortfall is covered from this contract's native balance; any excess is refunded to `buyer`.
      * @param disputeType Type of dispute (order, reservation, etc)
      * @param relatedId ID of the disputed resource (orderId, reservationId)
-     * @param buyer Buyer/guest address
-     * @param seller Seller/host address
+     * @param buyer Buyer/guest address (receives refunds of excess fee)
+     * @param seller Seller/operator address
      * @param amount Escrowed amount in dispute
      * @param evidenceURI IPFS or other reference to dispute evidence
-     * @return disputeId The created dispute ID     */
+     * @return disputeId The created dispute ID
+     */
     function openDispute(
         DisputeType disputeType,
         uint256 relatedId,
@@ -182,27 +215,22 @@ contract CommerceDisputes is AccessManaged {
         address seller,
         uint256 amount,
         string calldata evidenceURI
-    ) external restricted returns (uint256 disputeId) {
-        return _openDispute(disputeType, relatedId, buyer, seller, amount, evidenceURI);
-    }
+    ) external payable restricted nonReentrant returns (uint256 disputeId) {
+        address arb = arbitrator;
+        if (arb == address(0)) revert NoArbitrator();
 
-    function _openDispute(
-        DisputeType disputeType,
-        uint256 relatedId,
-        address buyer,
-        address seller,
-        uint256 amount,
-        string calldata evidenceURI
-    ) internal returns (uint256 disputeId) {
         // Prevent duplicate disputes for same resource
         uint256 existing = activeDisputeFor[disputeType][relatedId];
         if (existing != 0 && disputes[existing].status == DisputeStatus.OPEN) {
             revert DisputeAlreadyExists(existing);
         }
 
+        uint256 cost = IArbitratorV2(arb).arbitrationCost(arbitratorExtraData);
+        if (address(this).balance < cost) revert InsufficientArbitrationFunds(cost, address(this).balance);
+
         disputeId = nextDisputeId++;
 
-        disputes[disputeId] = Dispute({
+        disputes[disputeId] = DisputeRecord({
             disputeId: disputeId,
             disputeType: disputeType,
             relatedId: relatedId,
@@ -213,32 +241,67 @@ contract CommerceDisputes is AccessManaged {
             outcome: DisputeOutcome.NONE,
             status: DisputeStatus.OPEN,
             createdAt: uint64(block.timestamp),
-            resolvedAt: 0
+            resolvedAt: 0,
+            arbitrator: arb,
+            arbitratorDisputeId: 0
         });
 
         activeDisputeFor[disputeType][relatedId] = disputeId;
 
         emit DisputeOpened(disputeId, disputeType, relatedId, communityId, buyer, seller, amount);
+
+        // Interaction: create the dispute at the arbitrator (state above is already written)
+        uint256 arbitratorDisputeId = IArbitratorV2(arb).createDispute{value: cost}(2, arbitratorExtraData);
+        disputes[disputeId].arbitratorDisputeId = arbitratorDisputeId;
+        _localDisputeId[arb][arbitratorDisputeId] = disputeId;
+
+        emit DisputeRequest(IArbitratorV2(arb), arbitratorDisputeId, disputeId, disputeTemplateId, disputeTemplateUri);
+        emit Dispute(IArbitratorV2(arb), arbitratorDisputeId, disputeTemplateId, disputeId);
+        emit Evidence(IArbitratorV2(arb), disputeId, msg.sender, evidenceURI);
+
+        // Refund any fee the caller sent above the cost
+        if (msg.value > cost) {
+            (bool ok,) = payable(buyer).call{value: msg.value - cost}("");
+            if (!ok) revert RefundFailed();
+        }
+    }
+
+    /**
+     * @notice ERC-792/V2 callback: the arbitrator of a dispute gives the ruling
+     * @dev Never reverts for an out-of-range ruling so a cross-chain relay cannot be bricked
+     */
+    function rule(uint256 arbitratorDisputeId, uint256 ruling) external override nonReentrant whenNotPaused {
+        uint256 disputeId = _localDisputeId[msg.sender][arbitratorDisputeId];
+        if (disputeId == 0) {
+            if (arbitrator != address(0) && _localDisputeId[arbitrator][arbitratorDisputeId] != 0) {
+                revert NotArbitrator(msg.sender);
+            }
+            revert DisputeNotFound(arbitratorDisputeId);
+        }
+
+        emit Ruling(IArbitratorV2(msg.sender), arbitratorDisputeId, ruling);
+
+        DisputeOutcome outcome = ruling == 1
+            ? DisputeOutcome.REFUND_BUYER
+            : ruling == 2 ? DisputeOutcome.PAY_SELLER : DisputeOutcome.POLICY;
+        _finalize(disputeId, outcome);
     }
 
     /**
      * @notice Finalize a dispute with an outcome
-     * @dev Admin fallback: unavailable while a drawn jury is still within its voting window
-     * @param disputeId The dispute to finalize
-     * @param outcome The resolution (REFUND_BUYER or PAY_SELLER)
+     * @dev Governance fallback, only after `ARBITRATION_TIMEOUT` so it cannot pre-empt the arbitrator
      */
-    function finalizeDispute(uint256 disputeId, DisputeOutcome outcome) external restricted {
-        Dispute storage dispute = disputes[disputeId];
+    function finalizeDispute(uint256 disputeId, DisputeOutcome outcome) external restricted nonReentrant whenNotPaused {
+        DisputeRecord storage dispute = disputes[disputeId];
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
-        // A jury that is still voting decides; admin is only the fallback after its deadline
-        if (_jurors[disputeId].length != 0 && dispute.status == DisputeStatus.OPEN && block.timestamp <= juryDeadline[disputeId]) {
-            revert JuryInProgress(disputeId);
+        if (dispute.status == DisputeStatus.OPEN && block.timestamp < dispute.createdAt + ARBITRATION_TIMEOUT) {
+            revert ArbitrationInProgress(disputeId);
         }
         _finalize(disputeId, outcome);
     }
 
     function _finalize(uint256 disputeId, DisputeOutcome outcome) internal {
-        Dispute storage dispute = disputes[disputeId];
+        DisputeRecord storage dispute = disputes[disputeId];
 
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
         if (dispute.status != DisputeStatus.OPEN) revert DisputeNotOpen(disputeId);
@@ -256,105 +319,37 @@ contract CommerceDisputes is AccessManaged {
         // Callback to receiver (Marketplace) to execute economic outcome
         if (disputeReceiver == address(0)) revert NoReceiver();
 
-        // Convert outcome enum to uint8 for interface
-        uint8 outcomeValue = outcome == DisputeOutcome.REFUND_BUYER ? 1 : 2;
+        // 1 = REFUND_BUYER, 2 = PAY_SELLER (community), 3 = POLICY
+        uint8 outcomeValue = outcome == DisputeOutcome.REFUND_BUYER ? 1 : outcome == DisputeOutcome.PAY_SELLER ? 2 : 3;
 
         IDisputeReceiver(disputeReceiver).onDisputeResolved(disputeId, outcomeValue);
     }
 
-    // ============ Jury Path (SHI-51) ============
+    // ============ Evidence (ERC-1497) ============
 
-    /// @notice Commit to a future block whose hash will seed the panel draw (permissionless, open disputes only)
-    function requestJury(uint256 disputeId) external {
-        if (verifierManager == address(0)) revert JuryDisabled();
-        Dispute storage dispute = disputes[disputeId];
+    /// @notice Buyer or operator submits evidence while the dispute is open
+    function submitEvidence(uint256 disputeId, string calldata evidenceURI) external nonReentrant {
+        DisputeRecord storage dispute = disputes[disputeId];
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
         if (dispute.status != DisputeStatus.OPEN) revert DisputeNotOpen(disputeId);
-        if (jurySeedBlock[disputeId] != 0) revert JuryAlreadyRequested(disputeId);
-
-        uint64 seedBlock = uint64(block.number) + JURY_SEED_DELAY;
-        jurySeedBlock[disputeId] = seedBlock;
-        emit JurySeedCommitted(disputeId, seedBlock);
+        if (msg.sender != dispute.buyer && msg.sender != dispute.seller) revert NotParty(msg.sender);
+        emit Evidence(IArbitratorV2(dispute.arbitrator), disputeId, msg.sender, evidenceURI);
     }
 
-    /// @notice Draw the panel once the seed block is mined (permissionless); buyer and seller are excluded
-    function drawJury(uint256 disputeId) external {
-        Dispute storage dispute = disputes[disputeId];
+    /// @notice Governance/admin submits evidence on behalf of the community
+    function submitCommunityEvidence(uint256 disputeId, string calldata evidenceURI) external restricted {
+        DisputeRecord storage dispute = disputes[disputeId];
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
         if (dispute.status != DisputeStatus.OPEN) revert DisputeNotOpen(disputeId);
-        uint64 seedBlock = jurySeedBlock[disputeId];
-        if (seedBlock == 0) revert JuryNotRequested(disputeId);
-        if (_jurors[disputeId].length != 0) revert JuryAlreadyRequested(disputeId);
-        if (block.number <= seedBlock) revert SeedBlockNotReached(disputeId);
-
-        if (block.number - seedBlock > BLOCKHASH_WINDOW) {
-            uint64 newSeed = uint64(block.number) + JURY_SEED_DELAY;
-            jurySeedBlock[disputeId] = newSeed;
-            emit JurySeedCommitted(disputeId, newSeed);
-            return;
-        }
-
-        address[] memory excluded = new address[](2);
-        excluded[0] = dispute.buyer;
-        excluded[1] = dispute.seller;
-        address[] memory selected = IVerifierManager(verifierManager).selectJurorsExcluding(
-            JURY_SELECTION_BASE + disputeId,
-            juryPanelSize,
-            uint256(keccak256(abi.encode(blockhash(seedBlock), disputeId, communityId))),
-            false,
-            excluded
-        );
-
-        _jurors[disputeId] = selected;
-        uint64 deadline = uint64(block.timestamp) + juryWindow;
-        juryDeadline[disputeId] = deadline;
-        emit DisputeJurorsAssigned(disputeId, selected, deadline);
-    }
-
-    /// @notice Cast a vote as an assigned juror; a strict majority finalizes the dispute deterministically
-    function castVote(uint256 disputeId, DisputeOutcome outcome) external {
-        Dispute storage dispute = disputes[disputeId];
-        if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
-        if (dispute.status != DisputeStatus.OPEN) revert DisputeNotOpen(disputeId);
-        if (_jurors[disputeId].length == 0) revert JuryNotAssigned(disputeId);
-        if (outcome != DisputeOutcome.REFUND_BUYER && outcome != DisputeOutcome.PAY_SELLER) revert InvalidOutcome();
-        if (block.timestamp > juryDeadline[disputeId]) revert JuryDeadlinePassed(disputeId);
-
-        bool isJuror = false;
-        address[] storage panel = _jurors[disputeId];
-        for (uint256 i = 0; i < panel.length; i++) {
-            if (panel[i] == msg.sender) {
-                isJuror = true;
-                break;
-            }
-        }
-        if (!isJuror) revert NotJuror(msg.sender);
-        if (hasJurorVoted[disputeId][msg.sender]) revert AlreadyVoted(msg.sender);
-
-        hasJurorVoted[disputeId][msg.sender] = true;
-        if (outcome == DisputeOutcome.REFUND_BUYER) refundVotes[disputeId]++;
-        else payoutVotes[disputeId]++;
-        emit DisputeVoteCast(disputeId, msg.sender, outcome);
-
-        uint32 majority = uint32(panel.length / 2 + 1);
-        if (refundVotes[disputeId] >= majority) {
-            _finalize(disputeId, DisputeOutcome.REFUND_BUYER);
-        } else if (payoutVotes[disputeId] >= majority) {
-            _finalize(disputeId, DisputeOutcome.PAY_SELLER);
-        }
-    }
-
-    /// @notice Jurors assigned to a dispute
-    function getJurors(uint256 disputeId) external view returns (address[] memory) {
-        return _jurors[disputeId];
+        emit Evidence(IArbitratorV2(dispute.arbitrator), disputeId, msg.sender, evidenceURI);
     }
 
     /**
      * @notice Cancel an open dispute (governance decision)
-     * @dev Rare case, requires owner intervention
+     * @dev Rare case, requires owner intervention; the receiver restores a settleable state
      */
-    function cancelDispute(uint256 disputeId) external restricted {
-        Dispute storage dispute = disputes[disputeId];
+    function cancelDispute(uint256 disputeId) external restricted nonReentrant whenNotPaused {
+        DisputeRecord storage dispute = disputes[disputeId];
 
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
         if (dispute.status != DisputeStatus.OPEN) revert DisputeNotOpen(disputeId);
@@ -366,6 +361,10 @@ contract CommerceDisputes is AccessManaged {
         delete activeDisputeFor[dispute.disputeType][dispute.relatedId];
 
         emit DisputeCancelled(disputeId);
+
+        // Restore a settleable state on the receiver (e.g. Marketplace order back to FULFILLED)
+        if (disputeReceiver == address(0)) revert NoReceiver();
+        IDisputeReceiver(disputeReceiver).onDisputeCancelled(disputeId);
     }
 
     // ============ View Functions ============
@@ -373,7 +372,7 @@ contract CommerceDisputes is AccessManaged {
     /**
      * @notice Get full dispute details
      */
-    function getDispute(uint256 disputeId) external view returns (Dispute memory) {
+    function getDispute(uint256 disputeId) external view returns (DisputeRecord memory) {
         return disputes[disputeId];
     }
 
@@ -385,4 +384,15 @@ contract CommerceDisputes is AccessManaged {
         return disputeId != 0 && disputes[disputeId].status == DisputeStatus.OPEN;
     }
 
+    // ============ Circuit breaker (SHI-284) ============
+
+    /// @notice Stop the fund-moving entry points of this module (restricted: governance, or the admin in Admin-managed mode)
+    function pause() external restricted {
+        _pause();
+    }
+
+    /// @notice Resume the module
+    function unpause() external restricted {
+        _unpause();
+    }
 }

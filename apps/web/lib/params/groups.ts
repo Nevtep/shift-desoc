@@ -16,18 +16,6 @@ const f = (name: string, kind: FormFieldSpec["kind"], unit: ParamUnit): ParamFie
 /** ParamController group getters/setters. Group setters enforce the contract invariants; raw key setters are not exposed. */
 export const PARAM_GROUPS: ParamGroup[] = [
   {
-    id: "governance",
-    getter: "getGovernanceParams",
-    setter: "setGovernanceParams",
-    fields: [f("debateWindow", "uint", "seconds"), f("voteWindow", "uint", "seconds"), f("executionDelay", "uint", "seconds")],
-  },
-  {
-    id: "eligibility",
-    getter: "getEligibilityParams",
-    setter: "setEligibilityParams",
-    fields: [f("minSeniority", "uint", "seconds"), f("minSBTs", "uint", "count"), f("proposalThreshold", "uint", "count")],
-  },
-  {
     id: "revenue",
     getter: "getRevenuePolicy",
     setter: "setRevenuePolicy",

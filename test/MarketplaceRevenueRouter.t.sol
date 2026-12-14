@@ -162,7 +162,7 @@ contract ValuableActionSBTMock is IValuableActionSBT {
     // Interface compliance
     function mintEngagement(address, Types.EngagementSubtype, bytes32, bytes calldata) external pure returns (uint256) { revert("unused"); }
     function mintPosition(address, bytes32, uint32, bytes calldata) external pure returns (uint256) { revert("unused"); }
-    function mintInvestment(address to, uint256 cohortId, uint32 weight, bytes calldata) external returns (uint256 tokenId) {
+    function mintInvestment(address to, uint256 cohortId, uint128 weight, bytes calldata) external returns (uint256 tokenId) {
         uint256 localCommunityId = 1;
         tokenId = _mintInvestment(to, localCommunityId, cohortId, weight);
     }
@@ -171,15 +171,15 @@ contract ValuableActionSBTMock is IValuableActionSBT {
     function closePositionToken(uint256, uint8) external pure { revert("unused"); }
 
     // Legacy helper kept for local tests that still pass explicit communityId.
-    function mintInvestment(address to, uint256 communityId, uint256 cohortId, uint32 weight, bytes calldata) external returns (uint256 tokenId) {
+    function mintInvestment(address to, uint256 communityId, uint256 cohortId, uint128 weight, bytes calldata) external returns (uint256 tokenId) {
         tokenId = _mintInvestment(to, communityId, cohortId, weight);
     }
 
-    function mintInvestment(address to, uint256 communityId, uint256 cohortId, uint32 weight) external returns (uint256 tokenId) {
+    function mintInvestment(address to, uint256 communityId, uint256 cohortId, uint128 weight) external returns (uint256 tokenId) {
         tokenId = _mintInvestment(to, communityId, cohortId, weight);
     }
 
-    function _mintInvestment(address to, uint256 communityId, uint256 cohortId, uint32 weight) private returns (uint256 tokenId) {
+    function _mintInvestment(address to, uint256 communityId, uint256 cohortId, uint128 weight) private returns (uint256 tokenId) {
         tokenId = nextId++;
         owners[tokenId] = to;
         data[tokenId] = TokenData({
@@ -239,8 +239,9 @@ contract MarketplaceRevenueRouterTest is Test {
         adminSelectors[3] = router.setCohortRegistry.selector;
         accessManager.setTargetFunctionRole(address(router), adminSelectors, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory distributorSelectors = new bytes4[](1);
-        distributorSelectors[0] = router.routeRevenue.selector;
+        bytes4[] memory distributorSelectors = new bytes4[](2);
+        distributorSelectors[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
+        distributorSelectors[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
         accessManager.setTargetFunctionRole(address(router), distributorSelectors, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
 
         bytes4[] memory positionSelectors = new bytes4[](2);
@@ -407,8 +408,9 @@ contract MarketplaceSettlementRegressionTest is Test {
         routerAdminSelectors[1] = router.setSupportedToken.selector;
         accessManager.setTargetFunctionRole(address(router), routerAdminSelectors, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory routerDistributorSelectors = new bytes4[](1);
-        routerDistributorSelectors[0] = router.routeRevenue.selector;
+        bytes4[] memory routerDistributorSelectors = new bytes4[](2);
+        routerDistributorSelectors[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
+        routerDistributorSelectors[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
         accessManager.setTargetFunctionRole(
             address(router), routerDistributorSelectors, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE
         );
@@ -422,7 +424,7 @@ contract MarketplaceSettlementRegressionTest is Test {
         vm.stopPrank();
 
         marketplace.setCommunityActive(true);
-        marketplace.setCommunityToken(address(0xCAFE));
+        marketplace.setCommunityToken(address(token));
         router.setCommunityTreasury(treasury);
 
         token.mint(buyer, 1_000e18);
@@ -433,20 +435,7 @@ contract MarketplaceSettlementRegressionTest is Test {
     }
 
     function _createGenericOffer() internal returns (uint256 offerId) {
-        vm.prank(seller);
-        offerId = marketplace.createOffer(
-            Marketplace.OfferKind.GENERIC,
-            address(0),
-            0,
-            100e18,
-            address(token),
-            false,
-            true,
-            0,
-            address(token),
-            0,
-            "ipfs://offer"
-        );
+        offerId = marketplace.createOffer(Marketplace.OfferKind.GENERIC, address(0), 0, 100e18, 0, seller, "ipfs://offer");
     }
 
     function testSettleRoutesWhenTokenSupported() public {
@@ -455,7 +444,7 @@ contract MarketplaceSettlementRegressionTest is Test {
         uint256 offerId = _createGenericOffer();
 
         vm.prank(buyer);
-        uint256 orderId = marketplace.purchase(offerId, address(token), "");
+        uint256 orderId = marketplace.purchase(offerId, "");
 
         vm.prank(seller);
         marketplace.markOrderFulfilled(orderId);
@@ -472,24 +461,12 @@ contract MarketplaceSettlementRegressionTest is Test {
         assertEq(token.balanceOf(seller), 0);
     }
 
-    function testSettleFallsBackWhenTokenUnsupported() public {
+    function testPurchaseRevertsWhenTokenUnsupportedByRouter() public {
         uint256 offerId = _createGenericOffer();
 
         vm.prank(buyer);
-        uint256 orderId = marketplace.purchase(offerId, address(token), "");
-
-        vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
-
-        vm.warp(block.timestamp + 3 days + 1);
-
-        uint256 sellerBefore = token.balanceOf(seller);
-        vm.prank(seller);
-        marketplace.settleOrder(orderId);
-
-        Marketplace.Order memory order = marketplace.getOrder(orderId);
-        assertEq(uint8(order.status), uint8(Marketplace.OrderStatus.SETTLED));
-        assertEq(token.balanceOf(seller), sellerBefore + order.amount);
-        assertEq(router.treasuryAccrual(address(token)), 0);
+        vm.expectRevert(Marketplace.RoutingUnavailable.selector);
+        marketplace.purchase(offerId, "");
+        assertEq(token.balanceOf(address(marketplace)), 0);
     }
 }

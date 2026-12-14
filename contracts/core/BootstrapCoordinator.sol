@@ -240,7 +240,9 @@ contract BootstrapCoordinator {
 
         (, , bool courseExists) = credentials.courses(memberCourse);
         if (!courseExists) {
-            credentials.defineCourse(memberCourse, cfg.founder, true);
+            // The invites contract (not a person) verifies the member course, so the creator keeps no
+            // unilateral admission power after the authority handoff (SHI-286).
+            credentials.defineCourse(memberCourse, cfg.membershipInvites, true);
         }
 
         (bool invitesApprover,) = manager.hasRole(cfg.approverRole, cfg.membershipInvites);

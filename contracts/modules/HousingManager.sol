@@ -5,10 +5,9 @@ import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManage
 import {IModuleProduct} from "./interfaces/IModuleProduct.sol";
 import {ERC1155} from "@openzeppelin/contracts/token/ERC1155/ERC1155.sol";
 import {ERC1155Supply} from "@openzeppelin/contracts/token/ERC1155/extensions/ERC1155Supply.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Errors} from "../libs/Errors.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /**
  * @title HousingManager
@@ -34,9 +33,10 @@ interface IHousingParams {
 
 interface IHousingMarketplace {
     function cancelFromProduct(uint256 resourceId, uint256 refundBps) external returns (uint256 refundAmount);
+    function fulfillFromProduct(uint256 resourceId) external;
 }
 
-contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, ReentrancyGuard {
+contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, ReentrancyGuard, Pausable {
     uint256 public immutable communityId;
 
     // ============ Constants ============
@@ -57,10 +57,9 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         uint256 communityId;
         address owner; // Owner of UnitToken (ERC1155)
         string metadataURI;
-        uint256 basePrice; // Price per night in stablecoin
+        uint256 basePrice; // Price per night in community tokens
         uint256 capacity; // Max guests
         bool active; // Whether unit can be reserved
-        uint256 stakedBacking; // Total USDC staked by investors
         uint256 cancellationPolicyBps; // Custom refund % if set (0 = use default tiers)
     }
 
@@ -100,11 +99,8 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
     // Marketplace integration
     mapping(uint256 => uint256) public orderToReservation; // orderId => reservationId
 
-    // Staking tracking (separate from UnitToken ownership)
-    mapping(uint256 => mapping(address => uint256)) public investorStakes; // unitId => investor => amount
-
-    // Stablecoin for investor staking
-    address public stablecoin;
+    // Community treasury (Safe): owner of every unit token; set by the community authority path
+    address public communityTreasury;
 
     // Community policy source (ParamController); unset = built-in default tiers
     IHousingParams public paramController;
@@ -123,9 +119,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
 
     event UnitUpdated(uint256 indexed unitId, bool active, uint256 basePrice);
 
-    event UnitStaked(uint256 indexed unitId, address indexed investor, uint256 amount, uint256 totalStaked);
-
-    event UnitUnstaked(uint256 indexed unitId, address indexed investor, uint256 amount, uint256 totalStaked);
+    event CommunityTreasurySet(address treasury);
 
     event ReservationCreated(
         uint256 indexed reservationId,
@@ -152,7 +146,8 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
     error InvalidDateRange(uint64 checkIn, uint64 checkOut);
     error UnitNotAvailable(uint256 unitId, uint64 checkIn, uint64 checkOut);
     error MaxStayExceeded(uint256 nights, uint256 maxAllowed);
-    error OnlyUnitOwner();
+    error TreasuryNotSet();
+    error UnitsExist();
     error OnlyGuest();
     error InvalidStatus(ReservationStatus current, ReservationStatus required);
     error MinStayNotMet(uint256 nights, uint256 required);
@@ -173,27 +168,38 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
 
     // ============ Constructor ============
 
-    constructor(address manager, address _stablecoin, uint256 _communityId) ERC1155("") AccessManaged(manager) {
-        if (_stablecoin == address(0)) revert Errors.ZeroAddress();
+    constructor(address manager, uint256 _communityId) ERC1155("") AccessManaged(manager) {
         if (_communityId == 0) revert Errors.InvalidInput("Community ID cannot be zero");
 
-        stablecoin = _stablecoin;
         communityId = _communityId;
     }
 
     // ============ Unit Management ============
 
     /**
-     * @notice Create a new housing unit
-     * @dev Mints UnitToken (ERC1155) to owner
+     * @notice Set the community treasury that owns every unit token
+     * @dev Restricted (admin in Admin-managed mode, timelock in Governance-managed mode)
+     */
+    function setCommunityTreasury(address treasury) external restricted {
+        if (treasury == address(0)) revert Errors.ZeroAddress();
+        // Unit owner and ERC1155 balances are fixed at creation: the treasury cannot change once units exist
+        if (nextUnitId > 1) revert UnitsExist();
+        communityTreasury = treasury;
+        emit CommunityTreasurySet(treasury);
+    }
+
+    /**
+     * @notice Create a new housing unit owned by the community
+     * @dev Mints the single UnitToken (ERC1155) to the community treasury
      */
     function createUnit(
-        address unitOwner,
         string calldata metadataURI,
         uint256 basePrice,
         uint256 capacity,
         uint256 cancellationPolicyBps
     ) external restricted returns (uint256 unitId) {
+        address unitOwner = communityTreasury;
+        if (unitOwner == address(0)) revert TreasuryNotSet();
         unitId = nextUnitId++;
 
         units[unitId] = Unit({
@@ -204,7 +210,6 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
             basePrice: basePrice,
             capacity: capacity,
             active: true,
-            stakedBacking: 0,
             cancellationPolicyBps: cancellationPolicyBps
         });
 
@@ -216,11 +221,10 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
 
     /**
      * @notice Update unit status and pricing
-     * @dev Only unit owner can modify
+     * @dev Restricted: the unit owner is the community, which acts through its authority path
      */
-    function updateUnit(uint256 unitId, bool active, uint256 basePrice) external unitExists(unitId) {
+    function updateUnit(uint256 unitId, bool active, uint256 basePrice) external restricted unitExists(unitId) {
         Unit storage unit = units[unitId];
-        if (msg.sender != unit.owner) revert OnlyUnitOwner();
 
         unit.active = active;
         if (basePrice > 0) {
@@ -228,46 +232,6 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         }
 
         emit UnitUpdated(unitId, active, basePrice);
-    }
-
-    // ============ Investor Staking ============
-
-    /**
-     * @notice Stake USDC to back a unit
-     * @dev Staking is tracked separately from UnitToken ownership
-     */
-    function stakeForUnit(uint256 unitId, uint256 amount) external nonReentrant unitExists(unitId) {
-        Unit storage unit = units[unitId];
-
-        if (amount == 0) revert Errors.InvalidInput("Zero amount");
-
-        // Pull stablecoin from investor
-        SafeERC20.safeTransferFrom(IERC20(stablecoin), msg.sender, address(this), amount);
-
-        investorStakes[unitId][msg.sender] += amount;
-        unit.stakedBacking += amount;
-
-        emit UnitStaked(unitId, msg.sender, amount, unit.stakedBacking);
-    }
-
-    /**
-     * @notice Unstake USDC from a unit
-     * @dev Can only unstake what you previously staked
-     */
-    function unstakeFromUnit(uint256 unitId, uint256 amount) external nonReentrant unitExists(unitId) {
-        Unit storage unit = units[unitId];
-        uint256 currentStake = investorStakes[unitId][msg.sender];
-
-        if (amount == 0) revert Errors.InvalidInput("Zero amount");
-        if (amount > currentStake) revert Errors.InvalidInput("Insufficient stake");
-
-        investorStakes[unitId][msg.sender] -= amount;
-        unit.stakedBacking -= amount;
-
-        // Return stablecoin to investor
-        SafeERC20.safeTransfer(IERC20(stablecoin), msg.sender, amount);
-
-        emit UnitUnstaked(unitId, msg.sender, amount, unit.stakedBacking);
     }
 
     // ============ IModuleProduct Implementation ============
@@ -295,7 +259,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         if (checkOutTime <= checkInTime) revert InvalidDateRange(checkInTime, checkOutTime);
 
         // Calculate nights
-        uint256 nights = (checkOutTime - checkInTime) / 1 days;
+        uint256 nights = _nightsBetween(checkInTime, checkOutTime);
         if (nights < MIN_STAY_NIGHTS) revert MinStayNotMet(nights, MIN_STAY_NIGHTS);
         if (nights > MAX_STAY_NIGHTS) revert MaxStayExceeded(nights, MAX_STAY_NIGHTS);
 
@@ -309,13 +273,14 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
      * @param buyer The guest address
      * @param params ABI-encoded (uint64 checkIn, uint64 checkOut)
      * @param amountPaid Amount in escrow (from Marketplace)
+     * @param orderId Marketplace order id this reservation belongs to
      * @return resourceId The reservationId
      */
-    function consume(uint256 productId, address buyer, bytes calldata params, uint256 amountPaid)
+    function consume(uint256 productId, address buyer, bytes calldata params, uint256 amountPaid, uint256 orderId)
         external
         override
         restricted
-        returns (uint256 resourceId)
+        whenNotPaused returns (uint256 resourceId)
     {
         Unit storage unit = units[productId];
         if (unit.unitId == 0) revert UnitNotFound(productId);
@@ -324,7 +289,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         (uint64 checkInTime, uint64 checkOutTime) = abi.decode(params, (uint64, uint64));
 
         // Validate availability
-        uint256 nights = (checkOutTime - checkInTime) / 1 days;
+        uint256 nights = _nightsBetween(checkInTime, checkOutTime);
         if (nights > MAX_STAY_NIGHTS) revert MaxStayExceeded(nights, MAX_STAY_NIGHTS);
         if (!_isAvailable(productId, checkInTime, checkOutTime)) {
             revert UnitNotAvailable(productId, checkInTime, checkOutTime);
@@ -338,7 +303,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         reservations[resourceId] = Reservation({
             reservationId: resourceId,
             unitId: productId,
-            orderId: 0, // Set by caller (Marketplace) if needed
+            orderId: orderId,
             guest: buyer,
             checkInDate: checkInTime,
             checkOutDate: checkOutTime,
@@ -349,8 +314,9 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         });
 
         reservationMarketplace[resourceId] = msg.sender;
+        orderToReservation[orderId] = resourceId;
 
-        emit ReservationCreated(resourceId, productId, 0, buyer, checkInTime, checkOutTime);
+        emit ReservationCreated(resourceId, productId, orderId, buyer, checkInTime, checkOutTime);
     }
 
     /**
@@ -359,7 +325,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
      * @param resourceId The reservationId
      * @param outcome 1=PAID (settled), 2=REFUNDED (dispute)
      */
-    function onOrderSettled(uint256 productId, uint256 resourceId, uint8 outcome) external override restricted {
+    function onOrderSettled(uint256 productId, uint256 resourceId, uint8 outcome) external override restricted whenNotPaused {
         productId; // unused in current flow; reserved for future logic
         Reservation storage reservation = reservations[resourceId];
         if (reservation.reservationId == 0) return; // Graceful handling for non-existent
@@ -412,6 +378,13 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         reservation.checkedOutAt = uint64(block.timestamp);
 
         emit CheckedOut(reservationId, reservation.checkedOutAt);
+
+        // Check-out fulfils the order so it can be settled after the dispute window. Tolerant on purpose:
+        // an order the operator already fulfilled must not block the guest's check-out.
+        address market = reservationMarketplace[reservationId];
+        if (market != address(0)) {
+            try IHousingMarketplace(market).fulfillFromProduct(reservationId) {} catch {}
+        }
     }
 
     /**
@@ -426,7 +399,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
      * @notice Guest cancels a reservation before check-in and is refunded per the community policy
      * @dev Frees the dates and unwinds the Marketplace escrow; settlement stays seller-only
      */
-    function cancelReservation(uint256 reservationId) external nonReentrant reservationExists(reservationId) {
+    function cancelReservation(uint256 reservationId) external nonReentrant reservationExists(reservationId) whenNotPaused {
         Reservation storage reservation = reservations[reservationId];
 
         if (msg.sender != reservation.guest) revert OnlyGuest();
@@ -489,6 +462,11 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
 
     // ============ Availability Helpers ============
 
+    /// @dev Nights are the occupied day buckets, the same ones `_markOccupied` blocks, so price and occupancy agree
+    function _nightsBetween(uint64 checkInTime, uint64 checkOutTime) internal pure returns (uint256) {
+        return (_dayTimestamp(checkOutTime) - _dayTimestamp(checkInTime)) / 1 days;
+    }
+
     function _isAvailable(uint256 unitId, uint64 checkInTime, uint64 checkOutTime) internal view returns (bool) {
         uint256 current = _dayTimestamp(checkInTime);
         uint256 end = _dayTimestamp(checkOutTime);
@@ -540,8 +518,15 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         return _isAvailable(unitId, checkInTime, checkOutTime);
     }
 
-    function getInvestorStake(uint256 unitId, address investor) external view returns (uint256) {
-        return investorStakes[unitId][investor];
+    // ============ Circuit breaker (SHI-284) ============
+
+    /// @notice Stop the fund-moving entry points of this module (restricted: governance, or the admin in Admin-managed mode)
+    function pause() external restricted {
+        _pause();
+    }
+
+    /// @notice Resume the module
+    function unpause() external restricted {
+        _unpause();
     }
 }
-

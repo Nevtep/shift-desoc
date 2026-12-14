@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test, console} from "forge-std/Test.sol";
+import {Test, console, Vm} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {Engagements} from "../contracts/modules/Engagements.sol";
@@ -171,6 +171,12 @@ contract EngagementsTest is Test {
         uint256 membershipRewardIssued
     );
     event AppealResolved(uint256 indexed appealId, Types.EngagementStatus status);
+    event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
+    event VerificationFinalized(uint256 indexed engagementId, Types.EngagementStatus finalStatus);
+    event FraudReportOutcome(uint256 indexed engagementId, uint256 indexed communityId, address[] offenders, bool success, string evidenceCID);
+    event VerificationActionSet(uint256 indexed oldActionId, uint256 indexed newActionId);
+    event VerificationCreditClaimed(uint256 indexed engagementId, address indexed juror, uint256 indexed actionId, uint256 sbtTokenId);
+    event TokenMinted(address indexed to, Types.EngagementSubtype subtype, bytes32 refId, bytes metadata);
 
     function setUp() public {
         // Deploy core VPT infrastructure
@@ -193,7 +199,7 @@ contract EngagementsTest is Test {
             governance,
             COMMUNITY_ID
         );
-        membershipToken = new MembershipTokenERC20Votes("Test Community Token", "TCT", COMMUNITY_ID, address(accessManager));
+        membershipToken = new MembershipTokenERC20Votes("Test Community Token", "TCT", COMMUNITY_ID, address(accessManager), address(paramController));
         valuableActionSBT = new MockValuableActionSBT();
 
         vm.prank(governance);
@@ -265,6 +271,12 @@ contract EngagementsTest is Test {
         adminSelectors[1] = engagements.updateContracts.selector;
         accessManager.setTargetFunctionRole(address(engagements), adminSelectors, accessManager.ADMIN_ROLE());
         accessManager.grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, address(engagements), 0);
+        // SHI-284: engagement SBTs are issued through the registry so issuancePaused is honored
+        actionRegistry.setValuableActionSBT(address(valuableActionSBT));
+        bytes4[] memory verifiedIssuer = new bytes4[](1);
+        verifiedIssuer[0] = actionRegistry.issueVerifiedEngagement.selector;
+        accessManager.setTargetFunctionRole(address(actionRegistry), verifiedIssuer, Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE);
+        accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(engagements), 0);
         vm.stopPrank();
 
         communityRegistry.setModuleAddresses(
@@ -1105,6 +1117,378 @@ contract EngagementsTest is Test {
         assertTrue(appealResolved);
     }
 
+    function testOverCapMembershipRewardIsSkippedAndEngagementStillResolves() public {
+        uint256 id = _rejectedEngagement();
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
+        // Four real members (the default cap threshold) with worker1 far above 33%: the reward mint is over cap.
+        vm.startPrank(address(engagements));
+        membershipToken.mint(worker1, 100 ether, "seed");
+        membershipToken.mint(address(0xA001), 1 ether, "seed");
+        membershipToken.mint(address(0xA002), 1 ether, "seed");
+        membershipToken.mint(address(0xA003), 1 ether, "seed");
+        vm.stopPrank();
+        uint256 balBefore = membershipToken.balanceOf(worker1);
+
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, true);
+        vm.expectEmit(true, true, false, false);
+        emit MembershipRewardSkipped(id, worker1, 0);
+        vm.prank(panel[1]);
+        engagements.voteAppeal(appealId, true);
+
+        (, , , Types.EngagementStatus status, , , , , , bool resolved) = engagements.getEngagement(id);
+        assertEq(uint8(status), uint8(Types.EngagementStatus.Approved));
+        assertTrue(resolved);
+        assertEq(membershipToken.balanceOf(worker1), balBefore, "reward forgone");
+        assertGt(engagements.getParticipantCooldown(worker1, ACTION_TYPE_1), 0, "other effects still applied");
+
+        // revocation reports the reward actually minted, which is zero when it was skipped over cap
+        vm.expectEmit(true, true, false, true);
+        emit EngagementRevocationEffects(id, worker1, 1, true, 0);
+        vm.prank(governance);
+        engagements.revoke(id);
+    }
+
+    /*//////////////////////////////////////////////////////////////
+              SHI-297: verifying engagements is a paid action
+    //////////////////////////////////////////////////////////////*/
+
+    function _enableVerificationAction() internal {
+        vm.prank(governance);
+        engagements.setVerificationAction(ACTION_TYPE_1);
+    }
+
+    function _approvedByFirstPanel() internal returns (uint256 id, address[] memory jurors) {
+        vm.prank(worker1);
+        id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        jurors = engagements.getEngagementJurors(id);
+        vm.prank(jurors[0]);
+        engagements.verify(id, true);
+        vm.prank(jurors[1]);
+        engagements.verify(id, true);
+    }
+
+    function testSetVerificationActionGuards() public {
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, worker1));
+        vm.prank(worker1);
+        engagements.setVerificationAction(ACTION_TYPE_1);
+
+        vm.startPrank(governance);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Verification action not active"));
+        engagements.setVerificationAction(2); // proposed, never activated
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Verification action not active"));
+        engagements.setVerificationAction(999);
+
+        vm.expectEmit(true, true, false, false);
+        emit VerificationActionSet(0, ACTION_TYPE_1);
+        engagements.setVerificationAction(ACTION_TYPE_1);
+        assertEq(engagements.verificationAction(), ACTION_TYPE_1);
+
+        vm.expectEmit(true, true, false, false);
+        emit VerificationActionSet(ACTION_TYPE_1, 0);
+        engagements.setVerificationAction(0);
+        vm.stopPrank();
+    }
+
+    function testIsFinalForFirstResolutionAndAppealWindow() public {
+        // unresolved
+        vm.prank(worker1);
+        uint256 pending = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        assertFalse(engagements.isFinal(pending));
+
+        // approved is final immediately
+        (uint256 approved,) = _approvedByFirstPanel();
+        assertTrue(engagements.isFinal(approved));
+
+        // rejected is final only after the appeal window
+        vm.warp(block.timestamp + 2 hours); // clear the worker cooldown
+        uint256 rejected = _rejectedEngagement();
+        assertFalse(engagements.isFinal(rejected));
+        vm.warp(block.timestamp + engagements.APPEAL_WINDOW() + 1);
+        assertTrue(engagements.isFinal(rejected));
+    }
+
+    function testIsFinalWaitsForTheAppealToResolve() public {
+        uint256 id = _rejectedEngagement();
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
+        assertFalse(engagements.isFinal(id), "open appeal keeps the outcome open");
+
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, false);
+        vm.prank(panel[1]);
+        engagements.voteAppeal(appealId, false);
+        assertTrue(engagements.isFinal(id), "appeal confirmed the rejection");
+    }
+
+    function testMajorityJurorClaimsExactlyOneCreditAndMembershipReward() public {
+        _enableVerificationAction();
+        (uint256 id, address[] memory jurors) = _approvedByFirstPanel();
+        uint256 balBefore = membershipToken.balanceOf(jurors[0]);
+        uint256 workerSbt = engagements.engagementSbtId(id);
+
+        vm.expectEmit(true, true, true, true);
+        emit VerificationCreditClaimed(id, jurors[0], ACTION_TYPE_1, 1);
+        vm.prank(jurors[0]);
+        engagements.claimVerificationCredit(id);
+
+        assertEq(membershipToken.balanceOf(jurors[0]), balBefore + 100);
+        assertTrue(engagements.verificationClaimed(id, jurors[0]));
+        assertEq(engagements.engagementSbtId(id), workerSbt, "worker data untouched");
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Already claimed"));
+        vm.prank(jurors[0]);
+        engagements.claimVerificationCredit(id);
+    }
+
+    function testVerificationCreditsAreLimitedPerEpoch() public {
+        _enableVerificationAction();
+        vm.prank(governance);
+        paramController.setUint256(COMMUNITY_ID, keccak256("MAX_PANELS_PER_EPOCH"), 1);
+
+        (uint256 id1, address[] memory jurors1) = _approvedByFirstPanel();
+        address repeated = jurors1[0];
+        vm.prank(repeated);
+        engagements.claimVerificationCredit(id1);
+        assertEq(engagements.verificationCreditsInEpoch(repeated, block.timestamp / engagements.VERIFICATION_EPOCH()), 1);
+
+        // draw further panels until the same juror is selected again (5 verifiers, panels of 3)
+        uint256 id2;
+        bool found;
+        for (uint256 n; n < 12 && !found; n++) {
+            vm.warp(block.timestamp + 2 hours); // worker cooldown
+            vm.roll(block.number + 3);
+            vm.prank(worker1);
+            id2 = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+            _select(id2);
+            address[] memory panel = engagements.getEngagementJurors(id2);
+            uint256 votes;
+            for (uint256 i; i < panel.length && votes < 2; i++) {
+                if (panel[i] == repeated) found = true;
+            }
+            if (found) {
+                for (uint256 i; i < panel.length && votes < 2; i++) {
+                    vm.prank(panel[i]);
+                    engagements.verify(id2, true);
+                    votes++;
+                }
+            }
+        }
+        assertTrue(found, "the same juror was drawn again");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Verification credit limit reached"));
+        vm.prank(repeated);
+        engagements.claimVerificationCredit(id2);
+
+        vm.warp(block.timestamp + 31 days);
+        vm.prank(repeated);
+        engagements.claimVerificationCredit(id2);
+    }
+
+    function testClaimGates() public {
+        (uint256 id, address[] memory jurors) = _approvedByFirstPanel();
+
+        // feature disabled by default
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Verification credits disabled"));
+        vm.prank(jurors[0]);
+        engagements.claimVerificationCredit(id);
+
+        _enableVerificationAction();
+
+        // not a juror
+        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, worker2));
+        vm.prank(worker2);
+        engagements.claimVerificationCredit(id);
+
+        // juror who never voted
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No matching vote"));
+        vm.prank(jurors[2]);
+        engagements.claimVerificationCredit(id);
+
+        // unresolved engagement
+        vm.prank(worker2);
+        uint256 pending = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Outcome not final"));
+        vm.prank(jurors[0]);
+        engagements.claimVerificationCredit(pending);
+    }
+
+    function testRejectedOutcomePaysRejectersOnlyAfterFinality() public {
+        _enableVerificationAction();
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        address[] memory jurors = engagements.getEngagementJurors(id);
+        vm.prank(jurors[0]);
+        engagements.verify(id, true); // minority
+        vm.prank(jurors[1]);
+        engagements.verify(id, false);
+        vm.prank(jurors[2]);
+        engagements.verify(id, false); // rejected
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Outcome not final"));
+        vm.prank(jurors[1]);
+        engagements.claimVerificationCredit(id);
+
+        vm.warp(block.timestamp + engagements.APPEAL_WINDOW() + 1);
+        vm.prank(jurors[1]);
+        engagements.claimVerificationCredit(id);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No matching vote"));
+        vm.prank(jurors[0]);
+        engagements.claimVerificationCredit(id);
+    }
+
+    function testAppealFlipPaysAppealJurorsNotTheOverturnedPanel() public {
+        _enableVerificationAction();
+        uint256 id = _rejectedEngagement();
+        address[] memory first = engagements.getEngagementJurors(id);
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, true);
+        vm.prank(panel[1]);
+        engagements.voteAppeal(appealId, true);
+
+        // first panel rejected an engagement that is now approved: no credit
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No matching vote"));
+        vm.prank(first[0]);
+        engagements.claimVerificationCredit(id);
+
+        vm.prank(panel[0]);
+        engagements.claimVerificationCredit(id);
+        assertTrue(engagements.verificationClaimed(id, panel[0]));
+    }
+
+    /*//////////////////////////////////////////////////////////////
+          SHI-298: fraud report measured against the FINAL outcome
+    //////////////////////////////////////////////////////////////*/
+
+    bytes32 internal constant FRAUD_TOPIC = keccak256("FraudReportOutcome(uint256,uint256,address[],bool,string)");
+
+    function _countFraudLogs(Vm.Log[] memory logs) internal pure returns (uint256 n) {
+        for (uint256 i; i < logs.length; i++) if (logs[i].topics[0] == FRAUD_TOPIC) n++;
+    }
+
+    function testNoFraudReportAtFirstResolution() public {
+        vm.recordLogs();
+        (uint256 id,) = _approvedByFirstPanel();
+        assertEq(_countFraudLogs(vm.getRecordedLogs()), 0);
+        assertFalse(engagements.verificationFinalized(id));
+    }
+
+    function testFinalizeVerificationReportsOnlyVotersAgainstTheFinalOutcome() public {
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        address[] memory jurors = engagements.getEngagementJurors(id);
+        vm.prank(jurors[0]);
+        engagements.verify(id, true);
+        vm.prank(jurors[1]);
+        engagements.verify(id, true); // approved at 2 approvals
+        vm.prank(jurors[2]);
+        // jurors[2] never voted: not an offender
+
+        assertTrue(engagements.isFinal(id));
+        vm.expectEmit(true, false, false, true);
+        emit VerificationFinalized(id, Types.EngagementStatus.Approved);
+        engagements.finalizeVerification(id); // permissionless, no offenders so no FraudReportOutcome
+        assertTrue(engagements.verificationFinalized(id));
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Already finalized"));
+        engagements.finalizeVerification(id);
+    }
+
+    function testRetryOfUnsuccessfulFraudReportCountsOffenderOnce() public {
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        address[] memory jurors = engagements.getEngagementJurors(id);
+        vm.prank(jurors[2]);
+        engagements.verify(id, false); // will be outvoted
+        vm.prank(jurors[0]);
+        engagements.verify(id, true);
+        vm.prank(jurors[1]);
+        engagements.verify(id, true);
+
+        bytes4 sel = bytes4(keccak256("reportFraud(uint256,address[],string)"));
+        vm.mockCallRevert(address(verifierManager), abi.encodeWithSelector(sel), "down");
+        engagements.finalizeVerification(id);
+        assertTrue(engagements.verificationFinalized(id));
+        assertEq(engagements.incorrectVoteCount(jurors[2]), 1);
+
+        vm.clearMockedCalls();
+        vm.recordLogs();
+        engagements.retryFraudReport(id);
+        assertEq(_countFraudLogs(vm.getRecordedLogs()), 1, "retry emits the outcome");
+        assertEq(engagements.incorrectVoteCount(jurors[2]), 1, "offender counted once");
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No pending report"));
+        engagements.retryFraudReport(id);
+    }
+
+    function testRejectionWithoutQuorumReportsNobody() public {
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        address[] memory jurors = engagements.getEngagementJurors(id);
+        vm.prank(jurors[0]);
+        engagements.verify(id, true); // partial approval, no quorum
+        uint256 t0 = block.timestamp;
+        vm.warp(t0 + 30 days);
+        engagements.resolveExpired(id);
+        vm.warp(t0 + 60 days);
+        assertTrue(engagements.isFinal(id));
+        engagements.finalizeVerification(id);
+        assertEq(engagements.incorrectVoteCount(jurors[0]), 0, "an approver is not wrong when quorum was never reached");
+    }
+
+    function testFinalizeBeforeFinalityReverts() public {
+        uint256 id = _rejectedEngagement();
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Outcome not final"));
+        engagements.finalizeVerification(id);
+    }
+
+    function testOutvotedJurorVindicatedByAppealIsNotReported() public {
+        _eightVerifiers();
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        address[] memory first = engagements.getEngagementJurors(id);
+        vm.prank(first[0]);
+        engagements.verify(id, true); // right, will be vindicated
+        vm.prank(first[1]);
+        engagements.verify(id, false);
+        vm.prank(first[2]);
+        engagements.verify(id, false); // rejected 2-1
+
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, true);
+        vm.prank(panel[1]);
+        engagements.voteAppeal(appealId, true); // flipped to Approved
+
+        vm.recordLogs();
+        engagements.finalizeVerification(id);
+        assertEq(_countFraudLogs(vm.getRecordedLogs()), 1, "first-panel report only; appeal panel was right");
+        assertEq(engagements.incorrectVoteCount(first[0]), 0, "vindicated juror is not an offender");
+        assertEq(engagements.incorrectVoteCount(first[1]), 1);
+        assertEq(engagements.incorrectVoteCount(first[2]), 1);
+        assertEq(engagements.incorrectVoteCount(panel[0]), 0);
+    }
+
+    function testAppealPanelJurorAgainstTheFinalOutcomeIsReported() public {
+        uint256 id = _rejectedEngagement();
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, true); // loses
+        vm.prank(panel[1]);
+        engagements.voteAppeal(appealId, false);
+        vm.prank(panel[2]);
+        engagements.voteAppeal(appealId, false); // rejection confirmed
+
+        engagements.finalizeVerification(id);
+        assertEq(engagements.incorrectVoteCount(panel[0]), 1);
+        assertEq(engagements.incorrectVoteCount(panel[1]), 0);
+    }
+
     function testAppealLossIsFinalAndNoDoubleResolution() public {
         uint256 id = _rejectedEngagement();
         (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
@@ -1231,6 +1615,38 @@ contract EngagementsTest is Test {
         engagements.verify(id, true);
     }
 
+    function testPausedIssuanceBlocksApprovalAndResumesOnce() public {
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        address[] memory jurors = engagements.getEngagementJurors(id);
+        vm.prank(jurors[0]);
+        engagements.verify(id, true);
+
+        vm.prank(governance);
+        actionRegistry.setIssuancePaused(true);
+
+        uint256 balance = membershipToken.balanceOf(worker1);
+        vm.prank(jurors[1]);
+        vm.expectRevert();
+        engagements.verify(id, true);
+        assertEq(engagements.engagementSbtId(id), 0, "nothing minted while paused");
+        assertEq(membershipToken.balanceOf(worker1), balance, "membership mint is atomic with the SBT");
+
+        vm.prank(governance);
+        actionRegistry.setIssuancePaused(false);
+        vm.prank(jurors[1]);
+        engagements.verify(id, true);
+        assertEq(engagements.engagementSbtId(id), 1);
+        assertGt(membershipToken.balanceOf(worker1), balance);
+    }
+
+    function testOnlyIssuerRoleCanCallRegistryVerifiedIssue() public {
+        vm.prank(worker1);
+        vm.expectRevert();
+        actionRegistry.issueVerifiedEngagement(worker1, Types.EngagementSubtype.WORK, bytes32(ACTION_TYPE_1), "");
+    }
+
     function testRevokeApprovedEngagementClosesSbtAndReportsEffects() public {
         uint256 id = _approvedEngagement();
         assertEq(engagements.engagementSbtId(id), 1);
@@ -1253,6 +1669,18 @@ contract EngagementsTest is Test {
         assertEq(membershipToken.balanceOf(worker1), balance);
         assertEq(engagements.getParticipantCooldown(worker1, ACTION_TYPE_1), cooldown);
         assertEq(engagements.activeEngagementCounts(worker1, ACTION_TYPE_1), active);
+    }
+
+    function testRevokeClosesTheSbtThatIssuanceUsed() public {
+        uint256 id = _approvedEngagement();
+        MockValuableActionSBT other = new MockValuableActionSBT();
+        vm.prank(governance);
+        engagements.updateContracts(address(0), address(other)); // local pointer diverges from the registry's SBT
+
+        vm.prank(governance);
+        engagements.revoke(id);
+        assertEq(valuableActionSBT.endedAt(1), block.timestamp, "registry SBT closed");
+        assertEq(other.endedAt(1), 0, "diverged local pointer untouched");
     }
 
     function testRevokeSucceedsWhenSbtCannotBeClosed() public {

@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {Test} from "forge-std/Test.sol";
+import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
+import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import {CommerceDisputes} from "contracts/modules/CommerceDisputes.sol";
+import {IDisputeReceiver} from "contracts/modules/interfaces/IDisputeReceiver.sol";
+import {IArbitratorV2} from "contracts/modules/interfaces/IArbitratorV2.sol";
+import {Roles} from "contracts/libs/Roles.sol";
+import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
+
+contract RecordingReceiver is IDisputeReceiver {
+    mapping(uint256 => uint8) public outcomeOf;
+    mapping(uint256 => uint256) public resolvedCount;
+    mapping(uint256 => bool) public cancelled;
+
+    function onDisputeResolved(uint256 disputeId, uint8 outcome) external {
+        outcomeOf[disputeId] = outcome;
+        resolvedCount[disputeId]++;
+    }
+
+    function onDisputeCancelled(uint256 disputeId) external {
+        cancelled[disputeId] = true;
+    }
+}
+
+/// @dev Buyer that tries to re-enter the dispute contract when it receives the fee refund
+contract ReentrantBuyer {
+    CommerceDisputes public target;
+    bool public reentered;
+
+    function set(CommerceDisputes t) external {
+        target = t;
+    }
+
+    receive() external payable {
+        reentered = true;
+        target.withdrawNative(address(this), 1);
+    }
+}
+
+contract CommerceDisputesArbitrationTest is Test {
+    AccessManager am;
+    CommerceDisputes disputes;
+    RecordingReceiver receiver;
+    MockArbitrator arb;
+
+    address caller = address(0xCA11);
+    address random = address(0xBAD);
+    address payable buyer = payable(address(0xB0B));
+    address seller = address(0x5E11);
+
+    event DisputeRequest(
+        IArbitratorV2 indexed _arbitrator,
+        uint256 indexed _arbitratorDisputeID,
+        uint256 _externalDisputeID,
+        uint256 _templateId,
+        string _templateUri
+    );
+    event Ruling(IArbitratorV2 indexed _arbitrator, uint256 indexed _disputeID, uint256 _ruling);
+    event Evidence(IArbitratorV2 indexed _arbitrator, uint256 indexed _evidenceGroupID, address indexed _party, string _evidence);
+
+    bytes constant EXTRA = abi.encodePacked(uint96(1), uint256(3));
+
+    function setUp() public {
+        am = new AccessManager(address(this));
+        disputes = new CommerceDisputes(address(am), 1);
+        receiver = new RecordingReceiver();
+        arb = new MockArbitrator();
+
+        bytes4[] memory sel = new bytes4[](1);
+        sel[0] = disputes.openDispute.selector;
+        am.setTargetFunctionRole(address(disputes), sel, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
+        am.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, caller, 0);
+
+        disputes.setDisputeReceiver(address(receiver));
+        disputes.setArbitrator(address(arb), EXTRA);
+        vm.deal(caller, 100 ether);
+    }
+
+    function _open(uint256 relatedId, uint256 value) internal returns (uint256 id) {
+        vm.prank(caller);
+        id = disputes.openDispute{value: value}(
+            CommerceDisputes.DisputeType.MARKETPLACE_ORDER, relatedId, buyer, seller, 100e18, "ipfs://initial"
+        );
+    }
+
+    // ---- S3: governance-set hook, standard interfaces
+
+    function testOnlyGovernanceSetsArbitrator() public {
+        vm.prank(random);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, random));
+        disputes.setArbitrator(address(arb), EXTRA);
+    }
+
+    function testZeroArbitratorDisablesHook() public {
+        disputes.setArbitrator(address(0), "");
+        vm.prank(caller);
+        vm.expectRevert(CommerceDisputes.NoArbitrator.selector);
+        disputes.openDispute(CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x");
+    }
+
+    function testOpenDisputeCreatesArbitratorDisputeAndEmitsStandardEvents() public {
+        disputes.setDisputeTemplate(7, "ipfs://template");
+        vm.expectEmit(true, true, false, true, address(disputes));
+        emit DisputeRequest(IArbitratorV2(address(arb)), 1, 1, 7, "ipfs://template");
+        vm.expectEmit(true, true, true, true, address(disputes));
+        emit Evidence(IArbitratorV2(address(arb)), 1, caller, "ipfs://initial");
+        uint256 id = _open(10, 0);
+
+        assertEq(id, 1);
+        CommerceDisputes.DisputeRecord memory d = disputes.getDispute(id);
+        assertEq(d.arbitrator, address(arb));
+        assertEq(d.arbitratorDisputeId, 1);
+        assertEq(arb.lastChoices(), 2);
+        assertEq(arb.lastExtraData(), EXTRA);
+        assertEq(arb.arbitrableOf(1), address(disputes));
+    }
+
+    function testOpenDisputeIsRestrictedToCallerRole() public {
+        vm.prank(random);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, random));
+        disputes.openDispute(CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x");
+    }
+
+    // ---- S5/S6: rulings
+
+    function _ruleAndRead(uint256 relatedId, uint256 ruling) internal returns (uint8) {
+        uint256 id = _open(relatedId, 0);
+        arb.giveRuling(arb.nextId() - 1, ruling);
+        return receiver.outcomeOf(id);
+    }
+
+    function testRulingMapping() public {
+        assertEq(_ruleAndRead(1, 1), 1); // buyer
+        assertEq(_ruleAndRead(2, 2), 2); // community
+        assertEq(_ruleAndRead(3, 0), 3); // refused -> policy
+        assertEq(_ruleAndRead(4, 99), 3); // out of range never bricks the relay
+    }
+
+    function testRuleEmitsStandardRulingEvent() public {
+        _open(1, 0);
+        vm.expectEmit(true, true, false, true, address(disputes));
+        emit Ruling(IArbitratorV2(address(arb)), 1, 2);
+        arb.giveRuling(1, 2);
+    }
+
+    function testOnlyTheArbitratorOfThatDisputeRules() public {
+        _open(1, 0);
+        vm.prank(random);
+        vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.NotArbitrator.selector, random));
+        disputes.rule(1, 1);
+
+        // new arbitrator cannot rule old disputes, the old one still can
+        MockArbitrator arb2 = new MockArbitrator();
+        disputes.setArbitrator(address(arb2), EXTRA);
+        vm.prank(address(arb2));
+        vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotFound.selector, 1));
+        disputes.rule(1, 1);
+        arb.giveRuling(1, 1);
+        assertEq(receiver.outcomeOf(1), 1);
+    }
+
+    function testRuleOfUnknownIdRevertsDisputeNotFound() public {
+        _open(1, 0);
+        vm.prank(address(arb));
+        vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotFound.selector, 99));
+        disputes.rule(99, 1);
+    }
+
+    function testRulingAppliedAtMostOnce() public {
+        uint256 id = _open(1, 0);
+        arb.giveRuling(1, 1);
+        vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotOpen.selector, id));
+        arb.giveRuling(1, 2);
+        assertEq(receiver.resolvedCount(id), 1);
+    }
+
+    // ---- S7: native fees
+
+    function testBuyerPaysAndExcessIsRefunded() public {
+        arb.setCost(1 ether);
+        uint256 before = buyer.balance;
+        _open(1, 3 ether);
+        assertEq(address(arb).balance, 1 ether);
+        assertEq(buyer.balance, before + 2 ether);
+        assertEq(address(disputes).balance, 0);
+    }
+
+    function testCommunityFundedFeeComesFromBalance() public {
+        arb.setCost(1 ether);
+        disputes.fundArbitration{value: 5 ether}();
+        _open(1, 0);
+        assertEq(address(arb).balance, 1 ether);
+        assertEq(address(disputes).balance, 4 ether);
+    }
+
+    function testSplitFeeShortfallFromBalance() public {
+        arb.setCost(1 ether);
+        (bool ok,) = address(disputes).call{value: 1 ether}(""); // receive()
+        assertTrue(ok);
+        _open(1, 0.4 ether);
+        assertEq(address(arb).balance, 1 ether);
+        assertEq(address(disputes).balance, 0.4 ether);
+    }
+
+    function testInsufficientFundsReverts() public {
+        arb.setCost(1 ether);
+        vm.prank(caller);
+        vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.InsufficientArbitrationFunds.selector, 1 ether, 0.5 ether));
+        disputes.openDispute{value: 0.5 ether}(CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x");
+    }
+
+    function testWithdrawNativeIsRestricted() public {
+        disputes.fundArbitration{value: 1 ether}();
+        vm.prank(random);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, random));
+        disputes.withdrawNative(random, 1 ether);
+        disputes.withdrawNative(address(0x77), 1 ether);
+        assertEq(address(0x77).balance, 1 ether);
+    }
+
+    function testReentrantRefundRecipientCannotDrainOrBreakState() public {
+        ReentrantBuyer evil = new ReentrantBuyer();
+        evil.set(disputes);
+        arb.setCost(1 ether);
+        disputes.fundArbitration{value: 2 ether}();
+        vm.prank(caller);
+        vm.expectRevert(); // refund call fails (re-entry blocked) -> whole open reverts
+        disputes.openDispute{value: 2 ether}(
+            CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, payable(address(evil)), seller, 1, "x"
+        );
+        assertEq(disputes.nextDisputeId(), 1);
+        assertEq(address(disputes).balance, 2 ether);
+    }
+
+    // ---- S8: evidence
+
+    function testEvidenceByPartiesAndGovernance() public {
+        uint256 id = _open(1, 0);
+        vm.expectEmit(true, true, true, true, address(disputes));
+        emit Evidence(IArbitratorV2(address(arb)), id, buyer, "ipfs://b");
+        vm.prank(buyer);
+        disputes.submitEvidence(id, "ipfs://b");
+        vm.prank(seller);
+        disputes.submitEvidence(id, "ipfs://s");
+
+        vm.prank(random);
+        vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.NotParty.selector, random));
+        disputes.submitEvidence(id, "x");
+
+        vm.expectEmit(true, true, true, true, address(disputes));
+        emit Evidence(IArbitratorV2(address(arb)), id, address(this), "ipfs://c");
+        disputes.submitCommunityEvidence(id, "ipfs://c");
+
+        vm.prank(random);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, random));
+        disputes.submitCommunityEvidence(id, "x");
+    }
+
+    function testEvidenceClosedAfterResolution() public {
+        uint256 id = _open(1, 0);
+        arb.giveRuling(1, 1);
+        vm.prank(buyer);
+        vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotOpen.selector, id));
+        disputes.submitEvidence(id, "late");
+    }
+
+    // ---- S9: governance escape hatch
+
+    function testFinalizeOnlyAfterArbitrationTimeout() public {
+        uint256 id = _open(1, 0);
+        vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.ArbitrationInProgress.selector, id));
+        disputes.finalizeDispute(id, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
+
+        vm.warp(block.timestamp + disputes.ARBITRATION_TIMEOUT());
+        disputes.finalizeDispute(id, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
+        assertEq(receiver.outcomeOf(id), 1);
+        vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotOpen.selector, id));
+        disputes.finalizeDispute(id, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
+    }
+
+    function testCancelCallsReceiverAndLocksLateRuling() public {
+        uint256 id = _open(1, 0);
+        disputes.cancelDispute(id);
+        assertTrue(receiver.cancelled(id));
+        vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotOpen.selector, id));
+        arb.giveRuling(1, 1);
+    }
+
+    // ---- S1: jury is gone
+
+    function testJuryApiIsGone() public {
+        string[5] memory sigs = [
+            "requestJury(uint256)",
+            "drawJury(uint256)",
+            "castVote(uint256,uint8)",
+            "setJuryConfig(address,uint8,uint64)",
+            "verifierManager()"
+        ];
+        for (uint256 i = 0; i < sigs.length; i++) {
+            (bool ok,) = address(disputes).call(abi.encodeWithSelector(bytes4(keccak256(bytes(sigs[i]))), uint256(1), uint256(1)));
+            assertFalse(ok, sigs[i]);
+        }
+    }
+}

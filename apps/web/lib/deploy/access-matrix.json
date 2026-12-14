@@ -317,6 +317,12 @@
       "contract": "TreasuryPolicyGuard",
       "signature": "*",
       "reason": "SHI-244: wired at the freeze gate, once the bundled ABI includes TreasuryPolicyGuard. Admin ops are ADMIN_ROLE; pause is a hasRole check (ADMIN or TREASURY_GUARDIAN_ROLE)."
+    },
+    {
+      "target": "projectFactory",
+      "contract": "ProjectFactory",
+      "signature": "*",
+      "reason": "ProjectFactory writes (create, updateProject, setProjectStatus) are restricted but not wired by the deploy flow. Not wired by the deploy flow: falls back to the AccessManager default (ADMIN_ROLE). Wiring it is a policy decision."
     }
   ]
 }

@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
+import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
+import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
 import {Test, console2} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
 import {HousingManager} from "contracts/modules/HousingManager.sol";
 import {CommerceDisputes} from "contracts/modules/CommerceDisputes.sol";
 import {ERC20Mock} from "@openzeppelin/contracts/mocks/token/ERC20Mock.sol";
 import {Roles} from "contracts/libs/Roles.sol";
-import {MaliciousERC20} from "./mocks/MaliciousERC20.sol";
 
 /**
  * @title MarketplaceHousing Integration Test
@@ -24,8 +27,10 @@ import {MaliciousERC20} from "./mocks/MaliciousERC20.sol";
  * - Cancellation refund calculations
  * - Edge cases (overlapping dates, min stay violations)
  */
-contract MarketplaceHousingTest is Test {
+contract MarketplaceHousingTest is StorefrontFixture {
     Marketplace public marketplace;
+    RevenueRouter public router;
+    MockArbitrator public arbitrator;
     HousingManager public housing;
     CommerceDisputes public disputes;
     AccessManager public accessManager;
@@ -64,7 +69,8 @@ contract MarketplaceHousingTest is Test {
         accessManager = new AccessManager(owner);
         disputes = new CommerceDisputes(address(accessManager), COMMUNITY_ID);
         marketplace = new Marketplace(address(accessManager), address(disputes), address(0), COMMUNITY_ID);
-        housing = new HousingManager(address(accessManager), address(usdc), COMMUNITY_ID);
+        housing = new HousingManager(address(accessManager), COMMUNITY_ID);
+        housing.setCommunityTreasury(address(0x7EA5));
 
         bytes4[] memory marketplaceAdmin = new bytes4[](4);
         marketplaceAdmin[0] = marketplace.setCommunityActive.selector;
@@ -100,13 +106,14 @@ contract MarketplaceHousingTest is Test {
         // Configure disputes system
         accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
         disputes.setDisputeReceiver(address(marketplace));
+        arbitrator = _wireArbitrator(disputes);
 
         // Configure marketplace
         marketplace.setCommunityActive(true);
+        router = _wireRouter(accessManager, marketplace, address(usdc), COMMUNITY_ID);
 
         // Create housing unit
         unitId = housing.createUnit(
-            unitOwner,
             "ipfs://unit1-metadata",
             PRICE_PER_NIGHT,
             UNIT_CAPACITY,
@@ -114,21 +121,7 @@ contract MarketplaceHousingTest is Test {
         );
 
         // Unit owner creates marketplace offer
-        vm.startPrank(unitOwner);
-        offerId = marketplace.createOffer(
-            Marketplace.OfferKind.HOUSING,
-            address(housing),
-            unitId,
-            PRICE_PER_NIGHT,
-            address(usdc),
-            false, // No community token
-            true, // Accept stablecoin
-            0, // No discount
-            address(usdc),
-            0, // All cohorts
-            "ipfs://housing-offer1"
-        );
-        vm.stopPrank();
+        offerId = marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housing), unitId, PRICE_PER_NIGHT, 0, unitOwner, "ipfs://housing-offer1");
 
         // Mint tokens to guests
         usdc.mint(guest1, 10000e6);
@@ -144,13 +137,13 @@ contract MarketplaceHousingTest is Test {
     // ============ Unit & Offer Creation Tests ============
 
     function test_UnitCreationMintsToken() public {
-        // Verify unit owner received ERC1155 token
-        assertEq(housing.balanceOf(unitOwner, unitId), 1);
+        // The community treasury received the ERC1155 token
+        assertEq(housing.balanceOf(address(0x7EA5), unitId), 1);
 
         HousingManager.Unit memory unit = housing.getUnit(unitId);
         assertEq(unit.unitId, unitId);
         assertEq(unit.communityId, COMMUNITY_ID);
-        assertEq(unit.owner, unitOwner);
+        assertEq(unit.owner, address(0x7EA5));
         assertEq(unit.basePrice, PRICE_PER_NIGHT);
         assertEq(unit.capacity, UNIT_CAPACITY);
         assertTrue(unit.active);
@@ -200,10 +193,11 @@ contract MarketplaceHousingTest is Test {
         uint64 checkOut = checkIn + 3 days;
         bytes memory params = abi.encode(checkIn, checkOut);
 
+        uint256 expectedOrderId = marketplace.nextOrderId();
         vm.prank(guest1);
         vm.expectEmit(true, true, true, true);
-        emit ReservationCreated(1, unitId, 0, guest1, checkIn, checkOut);
-        uint256 orderId = marketplace.purchase(offerId, address(usdc), params);
+        emit ReservationCreated(1, unitId, expectedOrderId, guest1, checkIn, checkOut);
+        uint256 orderId = marketplace.purchase(offerId, params);
 
         // Verify order created
         Marketplace.Order memory order = marketplace.getOrder(orderId);
@@ -231,7 +225,7 @@ contract MarketplaceHousingTest is Test {
         assertTrue(housing.isAvailable(unitId, checkIn, checkOut));
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Now unavailable
         assertFalse(housing.isAvailable(unitId, checkIn, checkOut));
@@ -244,12 +238,12 @@ contract MarketplaceHousingTest is Test {
 
         // First booking succeeds
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Second booking with overlapping dates fails
         vm.prank(guest2);
         vm.expectRevert();
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
     }
 
     function test_NonOverlappingReservationsAllowed() public {
@@ -259,7 +253,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params1 = abi.encode(checkIn1, checkOut1);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params1);
+        marketplace.purchase(offerId, params1);
 
         // Second reservation: days 4-7 (starts when first ends)
         uint64 checkIn2 = checkOut1; // No overlap
@@ -267,7 +261,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params2 = abi.encode(checkIn2, checkOut2);
 
         vm.prank(guest2);
-        uint256 orderId2 = marketplace.purchase(offerId, address(usdc), params2);
+        uint256 orderId2 = marketplace.purchase(offerId, params2);
 
         // Both reservations should exist
         assertGt(orderId2, 0);
@@ -281,7 +275,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Fast forward to check-in date
         vm.warp(checkIn);
@@ -302,7 +296,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Try to check in immediately (before checkInDate)
         vm.prank(guest1);
@@ -316,7 +310,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         vm.warp(checkIn);
 
@@ -332,7 +326,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         vm.warp(checkIn);
         vm.prank(guest1);
@@ -355,7 +349,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Try to check out without checking in
         vm.prank(guest1);
@@ -371,7 +365,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        uint256 orderId = marketplace.purchase(offerId, address(usdc), params);
+        uint256 orderId = marketplace.purchase(offerId, params);
 
         // Complete stay lifecycle
         vm.warp(checkIn);
@@ -382,21 +376,21 @@ contract MarketplaceHousingTest is Test {
         vm.prank(guest1);
         housing.checkOut(1);
 
-        // Seller marks fulfilled
-        vm.prank(unitOwner);
-        marketplace.markOrderFulfilled(orderId);
+        // Check-out fulfilled the order (SHI-290): no operator action needed
+        assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.FULFILLED));
 
         // Wait for dispute window
         vm.warp(block.timestamp + 3 days + 1 seconds);
 
-        // Settle order
+        // Anyone settles
         uint256 sellerBalanceBefore = usdc.balanceOf(unitOwner);
-        vm.prank(unitOwner);
+        vm.prank(guest2);
         marketplace.settleOrder(orderId);
 
         // Verify seller received payment
         Marketplace.Order memory order = marketplace.getOrder(orderId);
-        assertEq(usdc.balanceOf(unitOwner), sellerBalanceBefore + order.amount);
+        assertEq(usdc.balanceOf(unitOwner), sellerBalanceBefore);
+        assertEq(router.treasuryAccrual(address(usdc)), order.amount);
     }
 
     // ============ Cancellation Policy Tests ============
@@ -407,7 +401,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Cancel 8 days before check-in (>7 days = 100% refund)
         vm.warp(checkIn - 8 days);
@@ -421,7 +415,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Cancel 5 days before check-in (3-7 days = 50% refund)
         vm.warp(checkIn - 5 days);
@@ -435,7 +429,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Cancel 2 days before check-in (<3 days = 0% refund)
         vm.warp(checkIn - 2 days);
@@ -451,7 +445,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        uint256 orderId = marketplace.purchase(offerId, address(usdc), params);
+        uint256 orderId = marketplace.purchase(offerId, params);
 
         // Verify dates occupied
         assertFalse(housing.isAvailable(unitId, checkIn, checkOut));
@@ -468,7 +462,7 @@ contract MarketplaceHousingTest is Test {
 
         // Resolve dispute with refund
         vm.prank(owner);
-        disputes.finalizeDispute(order.disputeId, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
+        _rule(disputes, arbitrator, order.disputeId, 1);
 
         // Dates should be freed
         assertTrue(housing.isAvailable(unitId, checkIn, checkOut));
@@ -479,28 +473,13 @@ contract MarketplaceHousingTest is Test {
     function test_MultipleUnitsIndependentAvailability() public {
         // Create second unit
         uint256 unitId2 = housing.createUnit(
-            unitOwner,
             "ipfs://unit2",
             PRICE_PER_NIGHT * 2, // Different price
             4,
             0
         );
 
-        vm.startPrank(unitOwner);
-        uint256 offerId2 = marketplace.createOffer(
-            Marketplace.OfferKind.HOUSING,
-            address(housing),
-            unitId2,
-            PRICE_PER_NIGHT * 2,
-            address(usdc),
-            false,
-            true,
-            0,
-            address(usdc),
-            0,
-            "ipfs://unit2-offer"
-        );
-        vm.stopPrank();
+        uint256 offerId2 = marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housing), unitId2, PRICE_PER_NIGHT * 2, 0, unitOwner, "ipfs://unit2-offer");
 
         // Book unit 1
         uint64 checkIn = uint64(block.timestamp + 1 days);
@@ -508,7 +487,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Unit 1 unavailable
         assertFalse(housing.isAvailable(unitId, checkIn, checkOut));
@@ -518,18 +497,122 @@ contract MarketplaceHousingTest is Test {
 
         // Book unit 2 for same dates
         vm.prank(guest2);
-        uint256 orderId2 = marketplace.purchase(offerId2, address(usdc), params);
+        uint256 orderId2 = marketplace.purchase(offerId2, params);
         assertGt(orderId2, 0);
     }
 
     // ============ View Function Tests ============
 
-    function test_GetInvestorStake() public {
-        // No stake initially
-        assertEq(housing.getInvestorStake(unitId, guest1), 0);
+    function test_StakeAndStablecoinSurfaceIsGone() public {
+        bytes memory dead;
+        bool ok;
+        (ok, dead) = address(housing).staticcall(abi.encodeWithSignature("stablecoin()"));
+        assertFalse(ok);
+        (ok, dead) = address(housing).staticcall(abi.encodeWithSignature("getInvestorStake(uint256,address)", unitId, guest1));
+        assertFalse(ok);
+        (ok, dead) = address(housing).staticcall(abi.encodeWithSignature("investorStakes(uint256,address)", unitId, guest1));
+        assertFalse(ok);
+        (ok, dead) = address(housing).call(abi.encodeWithSignature("stakeForUnit(uint256,uint256)", unitId, 1));
+        assertFalse(ok);
+        (ok, dead) = address(housing).call(abi.encodeWithSignature("unstakeFromUnit(uint256,uint256)", unitId, 1));
+        assertFalse(ok);
+    }
 
-        // After staking (would need staking implementation)
-        // This is tested more thoroughly in HousingManager unit tests
+    function test_UnitIsOwnedByCommunityTreasury() public view {
+        address treasury = housing.communityTreasury();
+        assertEq(treasury, address(0x7EA5));
+        assertEq(housing.balanceOf(treasury, unitId), 1);
+        assertEq(housing.totalSupply(unitId), 1);
+        (, , address unitOwnerOnChain,,,,,) = housing.units(unitId);
+        assertEq(unitOwnerOnChain, treasury);
+    }
+
+    function test_CreateUnitRevertsWhileTreasuryUnset() public {
+        HousingManager fresh = new HousingManager(address(accessManager), COMMUNITY_ID);
+        vm.expectRevert(HousingManager.TreasuryNotSet.selector);
+        fresh.createUnit("ipfs://x", 1e6, 2, 0);
+    }
+
+    function test_CreateUnitAndSetTreasuryAreRestricted() public {
+        vm.prank(guest1);
+        vm.expectRevert();
+        housing.createUnit("ipfs://x", 1e6, 2, 0);
+        vm.prank(guest1);
+        vm.expectRevert();
+        housing.setCommunityTreasury(guest1);
+    }
+
+    function test_CommunityTreasuryIsLockedOnceUnitsExist() public {
+        // unitId was created in setUp: the treasury owns its ERC1155, so it cannot be swapped afterwards
+        vm.expectRevert(HousingManager.UnitsExist.selector);
+        housing.setCommunityTreasury(address(0xBEEF));
+        assertEq(housing.communityTreasury(), address(0x7EA5));
+    }
+
+    function test_CommunityTreasuryCanBeResetBeforeAnyUnit() public {
+        HousingManager fresh = new HousingManager(address(accessManager), COMMUNITY_ID);
+        fresh.setCommunityTreasury(address(0x1));
+        fresh.setCommunityTreasury(address(0x2));
+        assertEq(fresh.communityTreasury(), address(0x2));
+    }
+
+    function test_SetCommunityTreasuryRejectsZero() public {
+        vm.expectRevert();
+        housing.setCommunityTreasury(address(0));
+    }
+
+    function test_UpdateUnitIsRestricted() public {
+        // the former unit owner can no longer update; only the authority path can
+        vm.prank(unitOwner);
+        vm.expectRevert();
+        housing.updateUnit(unitId, false, 1);
+
+        housing.updateUnit(unitId, false, 7e6); // test contract is the AccessManager admin
+        (,,,, uint256 price,, bool active,) = housing.units(unitId);
+        assertFalse(active);
+        assertEq(price, 7e6);
+    }
+
+    function test_ReservationLinksToItsOrder() public {
+        uint64 checkIn = uint64(block.timestamp + 1 days);
+        uint64 checkOut = checkIn + 2 days;
+        bytes memory params = abi.encode(checkIn, checkOut);
+
+        uint256 expectedOrder = marketplace.nextOrderId();
+        vm.recordLogs();
+        vm.prank(guest1);
+        uint256 orderId = marketplace.purchase(offerId, params);
+        assertEq(orderId, expectedOrder);
+
+        uint256 resourceId = marketplace.getOrder(orderId).resourceId;
+        (, , uint256 reservationOrderId,,,,,,,) = housing.reservations(resourceId);
+        assertEq(reservationOrderId, orderId);
+        assertEq(housing.orderToReservation(orderId), resourceId);
+
+        // ReservationCreated carries the real order id (topic 3)
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bool found;
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].emitter == address(housing) && logs[i].topics[0] == HousingManager.ReservationCreated.selector) {
+                assertEq(uint256(logs[i].topics[3]), orderId);
+                found = true;
+            }
+        }
+        assertTrue(found);
+    }
+
+    function test_QuoteChargesOccupiedDayBuckets() public {
+        // 23:00 on day D to 01:00 on day D+2: raw span is 26h (floor = 1 night) but two day buckets are occupied
+        uint64 day = uint64((block.timestamp / 1 days + 10) * 1 days);
+        uint64 checkIn = day + 23 hours;
+        uint64 checkOut = day + 2 days + 1 hours;
+        bytes memory params = abi.encode(checkIn, checkOut);
+        assertEq(housing.quote(unitId, params, 0), PRICE_PER_NIGHT * 2);
+
+        vm.prank(guest1);
+        uint256 orderId = marketplace.purchase(offerId, params);
+        assertEq(marketplace.getOrder(orderId).amount, PRICE_PER_NIGHT * 2);
+        assertFalse(housing.isAvailable(unitId, day + 1 days, day + 2 days));
     }
 
     function test_RevertWhen_ReservationExceedsMaxStay() public {
@@ -539,7 +622,7 @@ contract MarketplaceHousingTest is Test {
 
         vm.prank(guest1);
         vm.expectRevert();
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
     }
 
     function test_MaxStayBoundaryAllowed() public {
@@ -548,47 +631,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        uint256 orderId = marketplace.purchase(offerId, address(usdc), params);
+        uint256 orderId = marketplace.purchase(offerId, params);
         assertGt(orderId, 0);
-    }
-}
-
-contract HousingManagerReentrancyTest is Test {
-    AccessManager public accessManager;
-    HousingManager public housing;
-    MaliciousERC20 public maliciousToken;
-
-    address public owner = address(this);
-    address public unitOwner = address(0xABC1);
-    address public attacker = address(0xABC2);
-
-    uint256 public constant COMMUNITY_ID = 1;
-
-    function setUp() public {
-        maliciousToken = new MaliciousERC20();
-        accessManager = new AccessManager(owner);
-        housing = new HousingManager(address(accessManager), address(maliciousToken), COMMUNITY_ID);
-
-        bytes4[] memory housingAdmin = new bytes4[](1);
-        housingAdmin[0] = housing.createUnit.selector;
-        accessManager.setTargetFunctionRole(address(housing), housingAdmin, accessManager.ADMIN_ROLE());
-
-        maliciousToken.mint(attacker, 1_000e18);
-    }
-
-    function testUnstakeReentrancyBlocked() public {
-        uint256 unitId = housing.createUnit(unitOwner, "ipfs://unit", 1e18, 2, 0);
-
-        vm.startPrank(attacker);
-        maliciousToken.approve(address(housing), type(uint256).max);
-        housing.stakeForUnit(unitId, 100e18);
-
-        maliciousToken.setAttackTarget(address(housing), unitId, 10e18, true);
-
-        vm.expectRevert();
-        housing.unstakeFromUnit(unitId, 10e18);
-        vm.stopPrank();
-
-        assertEq(housing.getInvestorStake(unitId, attacker), 100e18);
     }
 }

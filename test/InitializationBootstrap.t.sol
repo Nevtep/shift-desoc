@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {Errors} from "contracts/libs/Errors.sol";
+import {MockCapParams} from "test/mocks/MockCapParams.sol";
 import {Roles} from "contracts/libs/Roles.sol";
 import {Types} from "contracts/libs/Types.sol";
 import {ShiftAccessManager} from "contracts/core/ShiftAccessManager.sol";
@@ -36,7 +37,7 @@ contract InitializationBootstrapTest is Test {
         accessManager = new ShiftAccessManager(address(this));
         coordinator = new BootstrapCoordinator();
         communityRegistry = new CommunityRegistryMock();
-        membership = new MembershipTokenERC20Votes("Member", "MEM", COMMUNITY_ID, address(accessManager));
+        membership = new MembershipTokenERC20Votes("Member", "MEM", COMMUNITY_ID, address(accessManager), address(new MockCapParams()));
         vpt = new VerifierPowerToken1155(address(accessManager), "ipfs://vpt", COMMUNITY_ID);
         election = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID, address(0xE1EC), address(0xE1EC1));
         registry = new ValuableActionRegistry(address(accessManager), address(communityRegistry), address(this), COMMUNITY_ID);

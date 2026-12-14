@@ -2,7 +2,7 @@
 
 Objective: make an offer's `cohortTag` real. A tagged sale still goes through the community waterfall; the investor-pool share goes to the tagged cohort first, spillover to the others after it recovers. Wire `COHORT_PRIORITY_SCHEME` and `MAX_INVESTOR_COHORTS_ACTIVE`, or hide them.
 Branch: `feat/SHI-292/cohort-tag` from `ia/develop`, cut after SHI-281 (I05), SHI-289 (I06) and the A1 storefront work SHI-288 (I03) are merged. Delivery strategy: ask-on-risk, own ~400-line slice for the money path. Test runner: `forge test` (`pnpm forge:test`).
-Status: SPEC ONLY. Order: **I05 -> I06 -> I07 (this)**.
+Status: IMPLEMENTED except T5/T6 (see L5). Order: **I05 -> I06 -> I07 (this)**.
 
 ## Objective
 
@@ -49,10 +49,10 @@ Owner decision (consult C5 as relayed by the parent session; the triage still li
 
 All RED first. Route: inline (single contract family, sequential). Risk: item 1 (money) for T1-T4; T1 also adds an event (item 3, additive). Independent verifier required.
 
-- **T1 (S1, S2, S3, S4, S5, S6, S9)** RED `test/RevenueRouterTag.t.sol` against the real `CohortRegistry`: scenarios "two cohorts, tagged sale pays A first", "tag above A's unrecovered spills to B", "tag after A completed", "invalid/other-community/inactive tag", "tag 0", "no active cohorts per spillover target", "tag does not change treasury/positions". Then implement the overload and a `_distributeToCohorts(token, pool, tag)` that pays the tagged cohort first, then the rest. Files: `RevenueRouter.sol`, tests. Own commit slice.
-- **T2 (S7)** RED `test/RevenueRouterScheme.t.sol` (scheme 0 vs 1 with priority weights 1 and 5), then wire `getCohortParams`. Files: `RevenueRouter.sol` (reads only). Risk: item 1.
-- **T3 (S8)** RED in `test/CohortRegistry.t.sol` (max active cohorts), then `CohortRegistry.setParamController` + enforcement. If not sized or rejected: hide in Manager Params (I11) and log it. Risk: item 1/3 (new setter, deploy wiring: wizard executor sets the controller; seam below).
-- **T4 (S10)** extend the fuzz/invariant handler from SHI-281 with tagged routing. Test only.
+- [x] **T1 (S1, S2, S3, S4, S5, S6, S9)** RED `test/RevenueRouterTag.t.sol` against the real `CohortRegistry`: scenarios "two cohorts, tagged sale pays A first", "tag above A's unrecovered spills to B", "tag after A completed", "invalid/other-community/inactive tag", "tag 0", "no active cohorts per spillover target", "tag does not change treasury/positions". Then implement the overload and a `_distributeToCohorts(token, pool, tag)` that pays the tagged cohort first, then the rest. Files: `RevenueRouter.sol`, tests. Own commit slice.
+- [x] **T2 (S7)** RED `test/RevenueRouterScheme.t.sol` (scheme 0 vs 1 with priority weights 1 and 5), then wire `getCohortParams`. Files: `RevenueRouter.sol` (reads only). Risk: item 1.
+- [x] **T3 (S8)** RED in `test/CohortRegistry.t.sol` (max active cohorts), then `CohortRegistry.setParamController` + enforcement. If not sized or rejected: hide in Manager Params (I11) and log it. Risk: item 1/3 (new setter, deploy wiring: wizard executor sets the controller; seam below).
+- [x] **T4 (S10)** extend the fuzz/invariant handler from SHI-281 with tagged routing. Test only.
 - **T5 (S11)** after I03 is merged on `ia/develop`: change the single payout call to pass `offer.cohortTag`, update `test/MarketplaceRevenueRouter.t.sol`, add the end-to-end tagged purchase test. Cross-surface exception: only the payout call-site line of `Marketplace.sol`, executed sequentially after I03 and never in parallel with an A1 writer.
 - **T6** regenerate ABIs (`pnpm hh:compile`, copy scripts), `check:events`/`check:compat` for the new event and overload.
 
@@ -84,3 +84,16 @@ All RED first. Route: inline (single contract family, sequential). Risk: item 1 
 - L2 Source: Linear SHI-292 (Feature, High, `domain:contracts`), triage I07 and consult C5. The owner's C5 confirmation is taken from the parent session brief, not from a new owner message.
 - L3 Grounding: Marketplace.sol:76,221,243,445-467; RevenueRouter.sol:135-179,194-224; CohortRegistry.sol:246-263; ParamController.sol:400-433 on `e5c01ca`. Static reading only.
 - L4 Implementation order: I05 -> I06 -> I07; blocked by SHI-288 (I03), SHI-281, SHI-289.
+- L5 (2026-12-14) Implemented (A2 session), commit `35020bc`. RED: new suites did not compile (no overload, no `getCohortParams` on the router interface, no `CohortRegistry.setParamController`), then GREEN: `forge test --match-path "test/{RevenueRouter*,CohortRegistry*,MarketplaceRevenueRouter,Wiring,DeploymentRoleWiring,InvestmentCohortManager}.t.sol"` = 14 suites, 80 passed, 0 failed (Tag 9 incl. fuzz conservation, Scheme 4, MaxActive 5).
+  - Spec deviations: **T5 NOT done** (Marketplace.sol is outside this session's edit surface; A1 owns it): the one-line change `revenueRouter.routeRevenue(order.paymentToken, amount, offer.cohortTag)` plus the end-to-end test remain for the freeze/integration session. **T6** (ABI regeneration) deferred to the freeze gate. OQ2/OQ3 defaults taken (wire both). Because the function is now overloaded, existing tests that used `router.routeRevenue.selector` were changed to `bytes4(keccak256("routeRevenue(address,uint256)"))` with no assertion changed.
+  - Behaviour note: default scheme (unset) is now UNWEIGHTED, so `priorityWeight` is ignored unless the community sets scheme 1 (S7).
+  - The capped excess of an untagged sale is NOT re-split to other cohorts (single pass); tagged sales do spill to the others (S4).
+
+### Integration wiring needed at freeze
+
+- `routeRevenue(address,uint256,uint256)` needs the same function role as the 2-arg selector (`REVENUE_ROUTER_DISTRIBUTOR_ROLE`, 6) in the wizard executor / deploy lib. With the overload, `router.routeRevenue.selector` is ambiguous in Solidity and `routeRevenue` by name is ambiguous in ethers/viem ABIs (`apps/web/components/economy/revenue-panel.tsx` uses `functionName="routeRevenue"` with args; `scripts/manage-cohorts.ts:310` calls it by name): use explicit signatures.
+- New event `TaggedRevenueRouted(communityId, token, cohortTag, toTagged, toOthers, applied)`: indexer handler and `check:events` allow-list.
+- `CohortRegistry.setParamController(address)` (restricted, ADMIN): the wizard must call it with the community `ParamController` (otherwise no limit applies) and map its selector to the admin role. `CohortRegistry` also depends on `IParamController.getCohortParams`.
+- Marketplace payout call site: pass `offer.cohortTag` (A1 / freeze integration).
+
+- L-int (integration session, commit a6f0ab9) T5 DONE: `Marketplace._routeRevenue` now calls `routeRevenue(token, amount, offers[order.offerId].cohortTag)` for every payout (settle, policy refund remainder, housing cancel remainder). End-to-end test `test/MarketplaceCohortTag.t.sol`: a tagged offer gives that cohort the whole sale (RED observed 50e6 != 100e6 before the change), an untagged offer still spreads across cohorts. Fixtures that wire the Marketplace as router distributor now map BOTH overloads by explicit signature (`StorefrontFixture`, `MarketplaceStorefront`, `MarketplaceRevenueRouter`, `Wiring`, `DeploymentRoleWiring`); the deploy lib / `access-matrix.json` must map `routeRevenue(address,uint256,uint256)` to `REVENUE_ROUTER_DISTRIBUTOR_ROLE` too or EVERY Marketplace settlement reverts (T6 and wiring stay for freeze).

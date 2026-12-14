@@ -35,9 +35,9 @@ Out of scope: Manager buy flow UX (A4, I16/SHI-319), EIP-2612 permit variant and
 
 ## Tasks (strict TDD)
 
-- T1 RED tests in new `test/MarketplacePurchaseWithBacking.t.sol` (fixture from `test/MarketplaceRevenueRouter.t.sol`/`MarketplaceHousing.t.sol` with a 6-decimals USDC mock): S1 happy path with GENERIC and HOUSING offers, S2 slippage, S5 failures (paused, max supply, no allowance), S4 no-roles, S6 invariant handler update (`test/CommunityTokenInvariant.t.sol`), S7 refund then redeem. Route: inline. Risk: item 1/3.
-- T2 `Marketplace.sol`: `_createOrder` refactor + `purchaseWithBacking` + event; minimal `ICommunityTokenBacking` interface (`USDC()`, `mint(uint256)`). Route: inline. Own commit. Risk: item 1/3, high.
-- T3 ABI regeneration (`pnpm hh:compile`, `node scripts/copy-web-deploy-artifacts.js`, `node scripts/copy-web-abis.js`, `node scripts/copy-ponder-abis.js`), compile-level fixes only; indexer handler for `OrderBackingMinted` is optional and belongs to A4 (I17/SHI-320). Route: inline. Risk: item 3.
+- [x] T1 RED tests in new `test/MarketplacePurchaseWithBacking.t.sol` (fixture from `test/MarketplaceRevenueRouter.t.sol`/`MarketplaceHousing.t.sol` with a 6-decimals USDC mock): S1 happy path with GENERIC and HOUSING offers, S2 slippage, S5 failures (paused, max supply, no allowance), S4 no-roles, S6 invariant handler update (`test/CommunityTokenInvariant.t.sol`), S7 refund then redeem. Route: inline. Risk: item 1/3.
+- [x] T2 `Marketplace.sol`: `_createOrder` refactor + `purchaseWithBacking` + event; minimal `ICommunityTokenBacking` interface (`USDC()`, `mint(uint256)`). Route: inline. Own commit. Risk: item 1/3, high.
+- [~] T3 ABI regeneration (`pnpm hh:compile`, `node scripts/copy-web-deploy-artifacts.js`, `node scripts/copy-web-abis.js`, `node scripts/copy-ponder-abis.js`), compile-level fixes only; indexer handler for `OrderBackingMinted` is optional and belongs to A4 (I17/SHI-320). Route: inline. Risk: item 3.
 
 ## Edit surfaces (C1-exclusive)
 
@@ -78,3 +78,11 @@ Risk: item 1/3 (money path and ABI). Independent verifier required for T2; separ
 - L2 (2026-12-14) Grounding: read `CommunityToken.sol:154-245`, `Marketplace.sol:275-316`. Design choice (Marketplace calls the public `mint` and escrows the tokens; no minter role) is mine, justified by the owner's "no extra privileges" direction; verify against SHI-280/288 final signatures before implementing.
 - L3 (2026-12-14) Seam text aligned with the SHI-280 owner correction (no token treasury pot).
 - L4 Spec-only document; no code changed. Mirror: Engram topic `odd/shi-291-mint-and-pay-offer/tasks`.
+- L5 (2026-12-14, implementation) Commit "feat(contracts): mint and pay an offer in one transaction". RED: new `test/MarketplacePurchaseWithBacking.t.sol` did not compile (`purchaseWithBacking` not found); GREEN: 12 tests in that file pass; `test/CommunityTokenInvariant.t.sol` extended with a `buyWithBacking` handler action (18446 calls, 0 reverts, invariant holds); full `forge test`: 710 passed, 0 failed (46 suites).
+- L6 Decisions: `purchase` and `purchaseWithBacking` share `_requirePurchasable` and `_createOrder`; errors `PriceAboveMax(price, max)` and `MintShortfall(expected, minted)`; the `ICommunityTokenBacking` interface is declared in `Marketplace.sol` (`USDC()`, `mint(uint256)`). The housing path is covered with a 6-decimals fixture (3 nights quoted 30e6). The approval to the token is reset to 0 after the mint. Q1/Q2 defaults kept (slippage argument, no permit).
+- L7 Deviation: T3 (ABIs, web fixes) deferred to freeze per the DEPLOY WIRING RULE.
+
+## Integration wiring needed at freeze
+
+- `Marketplace` ABI: `purchaseWithBacking(uint256 offerId, bytes params, uint256 maxBackingAmount) returns (uint256)`, event `OrderBackingMinted(orderId, buyer, backingAmount)`, errors `PriceAboveMax`, `MintShortfall`. No new role, no constructor change, no deploy step.
+- Manager buy flow: one USDC approval to the MARKETPLACE (not to the token), then `purchaseWithBacking(offerId, params, quotedPrice)`; token holders keep using `purchase`. Indexer: optional handler for `OrderBackingMinted` (A4).
