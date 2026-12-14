@@ -115,4 +115,19 @@ describe("EmergencyPanel", () => {
     expect(screen.getByRole("button", { name: "Pausar tesorería" })).toBeTruthy();
     expect(screen.getByText("Panel de emergencia")).toBeTruthy();
   });
+
+  it("shows the state as unavailable and disables pause when the pause read failed (never 'running')", () => {
+    setup({ authority: { canPause: true, isAdmin: false }, pause: { paused: null, pausedUntil: null, repauseAvailableAt: null } });
+    expect(screen.queryByText("Active")).toBeNull();
+    expect(screen.getByText(/Unavailable/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Pause treasury" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("The pause state could not be read.")).toBeTruthy();
+  });
+
+  it("localizes the limits token label and the validation errors", () => {
+    setup({ locale: "es", authority: { canPause: false, isAdmin: true } });
+    expect(screen.getAllByText("Token").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Preparar propuesta: Tope de ventana absoluto por token" }));
+    expect(screen.getByRole("alert").textContent).toBe("Token: se esperaba una dirección 0x");
+  });
 });

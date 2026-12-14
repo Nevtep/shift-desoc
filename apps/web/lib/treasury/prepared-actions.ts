@@ -1,4 +1,4 @@
-import { decodeFunctionData } from "viem";
+import { decodeFunctionData, getAbiItem, toFunctionSignature } from "viem";
 
 import adapterArtifact from "../../abis/TreasuryAdapter.json" assert { type: "json" };
 import safeArtifact from "../../abis/ISafe.json" assert { type: "json" };
@@ -20,7 +20,9 @@ export function spendDraftToPreparedActions(actions: readonly StoredAction[]): P
     let argsPreview: string[] = [];
     try {
       const decoded = decodeFunctionData({ abi, data: action.data }) as unknown as { functionName: string; args?: unknown[] };
-      functionSignature = decoded.functionName;
+      // The allowlist holds full signatures (name(types)); the bare function name never matches it.
+      const item = getAbiItem({ abi, name: decoded.functionName, args: decoded.args } as never) as unknown;
+      functionSignature = item ? toFunctionSignature(item as never) : decoded.functionName;
       argsPreview = (decoded.args ?? []).map((arg) => String(arg));
     } catch {
       // keep the raw fallback label; the calldata is still exact

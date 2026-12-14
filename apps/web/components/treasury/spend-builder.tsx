@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import type { AppLocale } from "../../lib/i18n";
 import { fillTemplate } from "../../lib/i18n-economy-treasury";
 import { getTreasurySpendI18n } from "../../lib/i18n-treasury-spend";
+import { formErrorText } from "../../lib/treasury/errors";
 import { preflightRows, type PreflightChain, type PreflightResult } from "../../lib/treasury/preflight";
 import { MAX_PAY_ROWS, type SafeWrapReader, type TreasuryAction } from "../../lib/treasury/spend-builder";
 import { assembleSpend, emptySpendForm, type SpendContext, type SpendForm, type SpendTemplate } from "../../lib/treasury/spend-form";
@@ -32,7 +33,8 @@ type Checked = { actions: TreasuryAction[]; result: PreflightResult; pending: st
 
 export function SpendBuilder(props: SpendBuilderProps) {
   const locale: AppLocale = props.locale ?? "en";
-  const t = getTreasurySpendI18n(locale).builder;
+  const i18n = getTreasurySpendI18n(locale);
+  const t = i18n.builder;
   const uid = useId();
   const [form, setForm] = useState<SpendForm>(() => emptySpendForm("pay", props.context));
   const [checked, setChecked] = useState<Checked | null>(null);
@@ -40,7 +42,12 @@ export function SpendBuilder(props: SpendBuilderProps) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<"ok" | "error" | null>(null);
 
+  // Only the latest check may publish its result: an older in-flight one must never overwrite a newer form state.
+  const requestId = useRef(0);
+
   const update = (next: SpendForm) => {
+    requestId.current += 1;
+    setBusy(false);
     setForm(next);
     setChecked(null);
     setSaved(null);
@@ -53,23 +60,26 @@ export function SpendBuilder(props: SpendBuilderProps) {
     setError(null);
     setSaved(null);
     if (!props.reader || !props.chain) {
-      setError(t.reasons.UNAVAILABLE);
+      setError(t.unavailableCheck);
       return;
     }
+    const id = ++requestId.current;
     setBusy(true);
     try {
-      const assembled = await assembleSpend(props.reader, form, props.context);
+      const assembled = await assembleSpend(props.reader, form, { ...props.context, summaries: i18n.summaries });
       const result = await preflightRows(props.chain, assembled.rows, {
         now: props.now,
         windowSeconds: props.windowSeconds ?? null,
         pendingDestinations: assembled.pendingDestinations,
       });
+      if (id !== requestId.current) return;
       setChecked({ actions: assembled.actions, result, pending: assembled.pendingDestinations });
     } catch (e) {
+      if (id !== requestId.current) return;
       setChecked(null);
-      setError(e instanceof Error ? e.message : String(e));
+      setError(formErrorText(e, i18n));
     } finally {
-      setBusy(false);
+      if (id === requestId.current) setBusy(false);
     }
   }
 
@@ -99,6 +109,7 @@ export function SpendBuilder(props: SpendBuilderProps) {
         <span>{t.template}</span>
         <select
           className="w-full rounded-md border px-2 py-1"
+          disabled={busy}
           value={form.template}
           onChange={(e) => update(emptySpendForm(e.target.value as SpendTemplate, props.context))}
         >
@@ -116,7 +127,7 @@ export function SpendBuilder(props: SpendBuilderProps) {
       {form.template !== "redeem" ? (
         <label className="block space-y-1">
           <span>{t.token}</span>
-          <input className="w-full rounded-md border px-2 py-1 font-mono text-xs" value={form.token} onChange={(e) => update({ ...form, token: e.target.value })} />
+          <input className="w-full rounded-md border px-2 py-1 font-mono text-xs" disabled={busy} value={form.token} onChange={(e) => update({ ...form, token: e.target.value })} />
         </label>
       ) : null}
 
@@ -124,11 +135,11 @@ export function SpendBuilder(props: SpendBuilderProps) {
         <>
           <label className="block space-y-1">
             <span>{t.vaultAdapter}</span>
-            <input className="w-full rounded-md border px-2 py-1 font-mono text-xs" value={form.vaultAdapter} onChange={(e) => update({ ...form, vaultAdapter: e.target.value })} />
+            <input className="w-full rounded-md border px-2 py-1 font-mono text-xs" disabled={busy} value={form.vaultAdapter} onChange={(e) => update({ ...form, vaultAdapter: e.target.value })} />
           </label>
           <label className="block space-y-1">
             <span>{t.vaultMode}</span>
-            <select className="rounded-md border px-2 py-1" value={form.vaultMode} onChange={(e) => update({ ...form, vaultMode: e.target.value as "deposit" | "withdraw" })}>
+            <select className="rounded-md border px-2 py-1" disabled={busy} value={form.vaultMode} onChange={(e) => update({ ...form, vaultMode: e.target.value as "deposit" | "withdraw" })}>
               <option value="deposit">{t.deposit}</option>
               <option value="withdraw">{t.withdraw}</option>
             </select>
@@ -143,14 +154,14 @@ export function SpendBuilder(props: SpendBuilderProps) {
             <div key={i} className="grid gap-2 sm:grid-cols-[1fr_12rem_auto]">
               <label className="space-y-1">
                 <span>{`${t.recipient} ${i + 1}`}</span>
-                <input className="w-full rounded-md border px-2 py-1 font-mono text-xs" value={row.to} onChange={(e) => setRow(i, { to: e.target.value })} />
+                <input className="w-full rounded-md border px-2 py-1 font-mono text-xs" disabled={busy} value={row.to} onChange={(e) => setRow(i, { to: e.target.value })} />
               </label>
               <label className="space-y-1">
                 <span>{`${t.amount} ${i + 1}`}</span>
-                <input className="w-full rounded-md border px-2 py-1" inputMode="numeric" value={row.amount} onChange={(e) => setRow(i, { amount: e.target.value })} />
+                <input className="w-full rounded-md border px-2 py-1" inputMode="numeric" disabled={busy} value={row.amount} onChange={(e) => setRow(i, { amount: e.target.value })} />
               </label>
               {multi && form.rows.length > 1 ? (
-                <button type="button" className="btn-secondary self-end" onClick={() => update({ ...form, rows: form.rows.filter((_, j) => j !== i) })}>
+                <button type="button" className="btn-secondary self-end" disabled={busy} onClick={() => update({ ...form, rows: form.rows.filter((_, j) => j !== i) })}>
                   {t.removeRow}
                 </button>
               ) : null}
@@ -158,7 +169,7 @@ export function SpendBuilder(props: SpendBuilderProps) {
           ))}
           {multi ? (
             <div className="space-y-1">
-              <button type="button" className="btn-secondary" disabled={form.rows.length >= maxRows} onClick={() => update({ ...form, rows: [...form.rows, { to: "", amount: "" }] })}>
+              <button type="button" className="btn-secondary" disabled={busy || form.rows.length >= maxRows} onClick={() => update({ ...form, rows: [...form.rows, { to: "", amount: "" }] })}>
                 {t.addRow}
               </button>
               {form.rows.length >= maxRows ? <p>{fillTemplate(t.rowLimit, { max: MAX_PAY_ROWS })}</p> : null}
@@ -168,7 +179,7 @@ export function SpendBuilder(props: SpendBuilderProps) {
       ) : (
         <label className="block space-y-1">
           <span>{t.amount}</span>
-          <input className="w-full rounded-md border px-2 py-1" inputMode="numeric" value={form.amount} onChange={(e) => update({ ...form, amount: e.target.value })} />
+          <input className="w-full rounded-md border px-2 py-1" inputMode="numeric" disabled={busy} value={form.amount} onChange={(e) => update({ ...form, amount: e.target.value })} />
         </label>
       )}
 
@@ -213,7 +224,7 @@ export function SpendBuilder(props: SpendBuilderProps) {
       ) : null}
 
       <div className="space-y-1">
-        <button type="button" className="btn-primary" disabled={createState.disabled} aria-describedby={createState.reason ? `${uid}-why` : undefined} onClick={create}>
+        <button type="button" className="btn-primary" disabled={createState.disabled || busy} aria-describedby={createState.reason ? `${uid}-why` : undefined} onClick={create}>
           {t.create}
         </button>
         {createState.reason ? <p id={`${uid}-why`}>{createState.reason}</p> : null}

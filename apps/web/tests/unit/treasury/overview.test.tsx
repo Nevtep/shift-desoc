@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { getAddress, zeroAddress } from "viem";
 
 import { TreasuryOverviewView, type TreasuryOverviewViewProps } from "../../../components/treasury/treasury-overview";
+import { mergeActivityPages } from "../../../lib/treasury/activity-pages";
 import type { CustodyFacts } from "../../../lib/treasury/custody";
 import type { TreasurySummary } from "../../../lib/economy/treasury";
 
@@ -188,5 +189,32 @@ describe("TreasuryOverviewView", () => {
   it("never uses the retired 'Safe-ready transaction' or 'not a wallet' copy", () => {
     const { container } = view();
     expect(container.textContent).not.toMatch(/Safe-ready|not a wallet|no es una billetera|listas para la Safe/i);
+  });
+
+  it("formats activity amounts with the token decimals known from the balances (raw units only when unknown)", () => {
+    view({
+      activity: {
+        items: [
+          { id: "spend:1", kind: "spend", at: null, token: USDC, amount: 1_500_000n, counterparty: null, txHash: null, status: null, eta: null, label: null },
+          { id: "spend:2", kind: "spend", at: null, token: OTHER, amount: 42n, counterparty: null, txHash: null, status: null, eta: null, label: null },
+        ],
+        loading: false,
+        failed: false,
+        onLoadMore: null,
+      },
+    });
+    expect(screen.getByTestId("activity-spend:1").textContent).toContain("1.5 USDC");
+    expect(screen.getByTestId("activity-spend:2").textContent).toContain("42");
+  });
+});
+
+describe("mergeActivityPages", () => {
+  const item = (id: string) => ({ id, kind: "spend" as const, at: null, token: null, amount: null, counterparty: null, txHash: null, status: null, eta: null, label: null });
+  it("accumulates pages in offset order and dedupes by id", () => {
+    const out = mergeActivityPages({ 20: [item("b"), item("c")], 0: [item("a"), item("b")] });
+    expect(out?.map((i) => i.id)).toEqual(["a", "b", "c"]);
+  });
+  it("is null before any page loaded", () => {
+    expect(mergeActivityPages({})).toBeNull();
   });
 });

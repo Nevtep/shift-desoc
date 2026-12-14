@@ -36,14 +36,42 @@ export function persistSpendDraft(
   }
 }
 
+const ADDR = /^0x[0-9a-fA-F]{40}$/;
+const HEX = /^0x([0-9a-fA-F]{2})*$/;
+
+function isStoredAction(v: unknown): v is StoredAction {
+  if (!v || typeof v !== "object") return false;
+  const a = v as Record<string, unknown>;
+  const inner = a.inner as { to?: unknown; data?: unknown } | undefined;
+  return (
+    (a.kind === "spend" || a.kind === "allowDestination") &&
+    typeof a.target === "string" && ADDR.test(a.target) &&
+    typeof a.value === "bigint" &&
+    typeof a.data === "string" && HEX.test(a.data) &&
+    typeof a.summary === "string" &&
+    (a.row === undefined || Number.isInteger(a.row)) &&
+    (inner === undefined || (typeof inner.to === "string" && ADDR.test(inner.to) && typeof inner.data === "string" && HEX.test(inner.data)))
+  );
+}
+
+/** Parses a stored draft; sessionStorage is not trusted, so any malformed entry rejects the whole draft. */
 export function parseSpendDraft(raw: string | null): StoredAction[] | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw, reviver) as unknown;
-    return Array.isArray(parsed) ? (parsed as StoredAction[]) : null;
+    return Array.isArray(parsed) && parsed.every(isStoredAction) ? (parsed as StoredAction[]) : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * A draft is only used when it still points at THIS community's contracts: Safe executions go to the treasury Safe,
+ * allowlist actions to the TreasuryAdapter, and nothing carries native value.
+ */
+export function validateSpendDraftTargets(actions: readonly StoredAction[], modules: { safe?: Address | null; adapter?: Address | null }): boolean {
+  const same = (a: string, b?: string | null) => !!b && a.toLowerCase() === b.toLowerCase();
+  return actions.every((a) => a.value === 0n && (a.kind === "spend" ? same(a.target, modules.safe) : same(a.target, modules.adapter)));
 }
 
 /** The composer's single-call representation of one treasury action. */

@@ -1,13 +1,16 @@
-import { keccak256, toBytes, type Address, type Hex } from "viem";
+import { encodeFunctionData, keccak256, toBytes, zeroAddress, type Address, type Hex } from "viem";
 
 import adapterArtifact from "../../abis/TreasuryAdapter.json" assert { type: "json" };
+import safeArtifact from "../../abis/ISafe.json" assert { type: "json" };
 import guardArtifact from "../../abis/TreasuryPolicyGuard.json" assert { type: "json" };
 import paramControllerArtifact from "../../abis/ParamController.json" assert { type: "json" };
+import { preValidatedSignature } from "../deploy/safe-treasury";
 import { deriveAdminOpStatus, type AdminOpStatus } from "./emergency";
 import type { PreflightChain } from "./preflight";
 import type { SafeWrapReader } from "./spend-builder";
 
 const ADAPTER_ABI = adapterArtifact.abi as readonly unknown[];
+const SAFE_ABI = safeArtifact.abi as readonly unknown[];
 const GUARD_ABI = guardArtifact.abi as readonly unknown[];
 const PARAM_ABI = paramControllerArtifact.abi as readonly unknown[];
 
@@ -15,12 +18,21 @@ export type ReadClient = {
   readContract(args: { address: Address; abi: readonly unknown[]; functionName: string; args?: readonly unknown[] }): Promise<unknown>;
 };
 
-/** `TreasuryAdapter.buildSafeExecTx(to, value, data)`: the Safe execution the Timelock sends (SHI-248 S1). */
-export function createSafeWrapReader(client: ReadClient, adapter: Address): SafeWrapReader {
+/**
+ * Wraps an inner call in `Safe.execTransaction` exactly like `TreasuryAdapter._buildSafeExecTx` (Call, no gas/refund, the
+ * Timelock's pre-validated signature) but LOCALLY. The adapter's own `buildSafeExecTx` runs `isSafeTxAllowed` and reverts for
+ * a destination or call that is not allowed yet, which is precisely the "allow destination + pay" and "redeem" case; the
+ * pre-flight check (with pending destinations) is what validates these rows (SHI-248 S1).
+ */
+export function createSafeWrapReader(input: { safe: Address; timelock: Address }): SafeWrapReader {
   return {
     async buildSafeExecTx(to, value, data) {
-      const [target, v, out] = (await client.readContract({ address: adapter, abi: ADAPTER_ABI, functionName: "buildSafeExecTx", args: [to, value, data] })) as readonly [Address, bigint, Hex];
-      return { target, value: v, data: out };
+      const out = encodeFunctionData({
+        abi: SAFE_ABI,
+        functionName: "execTransaction",
+        args: [to, value, data, 0, 0n, 0n, 0n, zeroAddress, zeroAddress, preValidatedSignature(input.timelock)],
+      } as never);
+      return { target: input.safe, value: 0n, data: out };
     },
   };
 }

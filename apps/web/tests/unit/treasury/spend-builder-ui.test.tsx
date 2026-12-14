@@ -173,4 +173,38 @@ describe("SpendBuilder", () => {
     expect(screen.getByRole("button", { name: "Comprobar" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Crear propuesta" })).toBeTruthy();
   });
+
+  it("disables the inputs while a check is in flight and drops a stale result", async () => {
+    let release: (v: { target: `0x${string}`; value: bigint; data: `0x${string}` }) => void = () => undefined;
+    const slow = {
+      buildSafeExecTx: vi.fn(
+        () => new Promise<{ target: `0x${string}`; value: bigint; data: `0x${string}` }>((resolve) => { release = resolve; })
+      ),
+    };
+    const { persist } = setup({ reader: slow as never });
+    fillPay();
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await waitFor(() => expect((screen.getByLabelText("Token (address)") as HTMLInputElement).disabled).toBe(true));
+    expect((screen.getByLabelText("Amount (base units) 1") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("combobox") as HTMLSelectElement).disabled).toBe(true);
+    release({ target: SAFE, value: 0n, data: "0x1234" });
+    await waitFor(() => expect(screen.getAllByText("Allowed").length).toBeGreaterThan(0));
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it("shows a localized message, never a raw revert, when assembling fails unexpectedly", async () => {
+    const boom = { buildSafeExecTx: vi.fn(async () => { throw new Error("The contract function \"buildSafeExecTx\" reverted with 0xdeadbeef"); }) };
+    setup({ reader: boom as never });
+    fillPay();
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("The treasury action could not be assembled. Check the inputs and try again."));
+    expect(document.body.textContent).not.toContain("0xdeadbeef");
+  });
+
+  it("localizes form validation errors", async () => {
+    setup({ locale: "es" });
+    fireEvent.change(screen.getByLabelText("Token (address)"), { target: { value: "nope" } });
+    fireEvent.click(screen.getByRole("button", { name: "Comprobar" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Token: se esperaba una dirección 0x"));
+  });
 });

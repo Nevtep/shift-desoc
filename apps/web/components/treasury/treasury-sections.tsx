@@ -257,6 +257,7 @@ export function LimitsSection({ limits, balances, paused, pausedUntil, now, unav
 
 export function ActivitySection({
   items,
+  balances,
   loading,
   unavailable,
   chainId,
@@ -265,6 +266,8 @@ export function ActivitySection({
   onLoadMore,
 }: {
   items: ActivityItem[] | null;
+  /** Token decimals/symbols known from the balances; an amount of an unknown token is shown in raw base units. */
+  balances?: TreasuryBalance[] | null;
   loading: boolean;
   unavailable: boolean;
   chainId: number;
@@ -275,6 +278,7 @@ export function ActivitySection({
   const loc: AppLocale = locale ?? "en";
   const t = getTreasuryI18n(loc);
   const a = t.activity;
+  const meta = (token: string | null) => (token ? balances?.find((b) => b.token.toLowerCase() === token.toLowerCase()) : undefined);
   return (
     <section className="card-tight space-y-2 text-sm" aria-labelledby="treasury-activity">
       <h2 id="treasury-activity" className="text-base font-semibold">{a.title}</h2>
@@ -289,7 +293,7 @@ export function ActivitySection({
               <li key={i.id} data-testid={`activity-${i.id}`}>
                 <strong>{a.kinds[i.kind]}</strong>
                 {i.at ? ` · ${formatTimestamp(i.at, loc)}` : ""}
-                {i.amount !== null ? ` · ${i.amount.toString()}` : ""}
+                {i.amount !== null ? ` · ${formatAmount(i.amount, meta(i.token)?.decimals ?? null, meta(i.token)?.symbol ?? null)}` : ""}
                 {i.token ? ` · ${shortAddress(i.token)}` : ""}
                 {i.counterparty ? ` · ${shortAddress(i.counterparty)}` : ""}
                 {i.label ? ` · ${i.label}` : ""}

@@ -1,3 +1,5 @@
+import type { Address } from "viem";
+
 import { resolveTargetAddress, type CommunityModuleAddressMap } from "../actions/target-resolution";
 
 import type {
@@ -110,4 +112,39 @@ export function validateComposerAllowlist(params: {
   }
 
   return { ok: true };
+}
+
+type ModuleLike = Partial<Record<string, Address | undefined>> | null | undefined;
+
+/**
+ * Community module addresses the composer resolves targets with. The treasury Safe (`treasuryVault`), the community token and
+ * the access manager come from the module record; the TreasuryPolicyGuard is not a registry module, it is `TreasuryAdapter.guard()`
+ * and is passed in (on-chain custody read).
+ */
+export function buildModuleAddressMap(modules: ModuleLike, extras: { treasuryPolicyGuard?: Address | null } = {}): CommunityModuleAddressMap {
+  const m = modules ?? {};
+  return {
+    membershipToken: m.membershipToken,
+    draftsManager: m.draftsManager,
+    engagements: m.engagementsManager,
+    valuableActionRegistry: m.valuableActionRegistry,
+    verifierPowerToken: m.verifierPowerToken,
+    verifierElection: m.verifierElection,
+    verifierManager: m.verifierManager,
+    valuableActionSBT: m.valuableActionSBT,
+    positionManager: m.positionManager,
+    credentialManager: m.credentialManager,
+    cohortRegistry: m.cohortRegistry,
+    investmentCohortManager: m.investmentCohortManager,
+    revenueRouter: m.revenueRouter,
+    treasuryAdapter: m.treasuryAdapter,
+    paramController: m.paramController,
+    commerceDisputes: m.commerceDisputes,
+    marketplace: m.marketplace,
+    housingManager: m.housingManager,
+    communityToken: m.communityToken,
+    accessManager: m.accessManager,
+    treasuryVault: m.treasuryVault,
+    treasuryPolicyGuard: extras.treasuryPolicyGuard ?? undefined,
+  };
 }

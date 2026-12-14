@@ -66,7 +66,15 @@ export function decodeTreasuryAction(action: { target: Address; data: Hex }, ctx
   const selector = action.data.length >= 10 ? (action.data.slice(0, 10) as Hex) : null;
   if (eq(action.target, ctx.safe)) {
     const outer = tryDecode<{ functionName: string; args: readonly unknown[] }>(SAFE_ABI, action.data);
-    if (outer?.functionName === "execTransaction") return decodeInner(outer.args[0] as Address, outer.args[2] as Hex, ctx);
+    if (outer?.functionName === "execTransaction") {
+      const to = outer.args[0] as Address;
+      const inner = outer.args[2] as Hex;
+      // Only a plain, zero-value Call is the pay/redeem/... the guard reasons about; a DelegateCall or a value-carrying
+      // call is never labeled as a known action, whatever calldata it carries.
+      const plainCall = Number(outer.args[3]) === 0 && (outer.args[1] as bigint) === 0n;
+      if (!plainCall) return inner.length >= 10 ? { kind: "safeCall", to, selector: inner.slice(0, 10) as Hex } : { kind: "unknown", target: to, selector: null };
+      return decodeInner(to, inner, ctx);
+    }
   }
   if (eq(action.target, ctx.adapter)) {
     const call = tryDecode<{ functionName: string; args: readonly unknown[] }>(ADAPTER_ABI, action.data);

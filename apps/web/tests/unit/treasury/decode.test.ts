@@ -78,3 +78,26 @@ describe("projectWindowUsage", () => {
     expect(projectWindowUsage({ kind: "active", started: false, expired: false, spent: 0n, cap: 0n, remaining: null, percentUsed: 0, startedAt: 0, resetAt: null }, 1n)).toBeNull();
   });
 });
+
+describe("decodeTreasuryAction only trusts plain zero-value Calls", () => {
+  const outer = (operation: number, value: bigint, inner: `0x${string}`) =>
+    ({
+      target: SAFE,
+      data: enc({
+        abi: isafe.abi as never,
+        functionName: "execTransaction",
+        args: [USDC, value, inner, operation, 0n, 0n, 0n, "0x0000000000000000000000000000000000000000", "0x0000000000000000000000000000000000000000", preValidatedSignature(TIMELOCK)],
+      }),
+    }) as { target: Address; data: `0x${string}` };
+  const transfer = enc({ abi: [{ type: "function", name: "transfer", stateMutability: "nonpayable", inputs: [{ name: "to", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ type: "bool" }] }], functionName: "transfer", args: [ALICE, 5n] });
+
+  it("shows a DelegateCall to a token as a generic Safe call, not as a pay", () => {
+    expect(decodeTreasuryAction(outer(1, 0n, transfer), ctx).kind).toBe("safeCall");
+  });
+  it("shows a value-carrying call as a generic Safe call, not as a pay", () => {
+    expect(decodeTreasuryAction(outer(0, 1n, transfer), ctx).kind).toBe("safeCall");
+  });
+  it("still decodes the plain zero-value Call as a pay", () => {
+    expect(decodeTreasuryAction(outer(0, 0n, transfer), ctx)).toEqual({ kind: "pay", token: USDC, to: ALICE, amount: 5n });
+  });
+});

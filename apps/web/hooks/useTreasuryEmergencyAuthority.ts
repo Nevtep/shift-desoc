@@ -5,28 +5,33 @@ import { useAccount, usePublicClient } from "wagmi";
 import type { Address } from "viem";
 
 import accessManagerArtifact from "../abis/ShiftAccessManager.json" assert { type: "json" };
-import guardArtifact from "../abis/TreasuryPolicyGuard.json" assert { type: "json" };
-import { resolveFunctionSelector } from "../lib/admin/module-call";
 import type { EmergencyAuthority } from "../lib/treasury/emergency";
 
 type ReadClient = { readContract(args: { address: Address; abi: readonly unknown[]; functionName: string; args?: readonly unknown[] }): Promise<unknown> };
 
+/** `TreasuryPolicyGuard.TREASURY_GUARDIAN_ROLE` (contracts/libs/Roles.sol). */
+export const TREASURY_GUARDIAN_ROLE = 18n;
+
+const memberNow = (r: unknown): boolean | null => {
+  // AccessManager.hasRole returns (isMember, executionDelay); the guard only honors delay 0.
+  if (Array.isArray(r)) return r[0] === true && Number(r[1] ?? 0) === 0;
+  return typeof r === "boolean" ? r : null;
+};
+
 /**
- * On-chain role reads for the emergency panel: `canCall(wallet, guard, pause())` for guardians and `hasRole(ADMIN_ROLE, wallet)`
- * for ADMIN. Anything unreadable stays `null` (fail closed: the panel stays hidden).
+ * On-chain role reads for the emergency panel. `TreasuryPolicyGuard.pause()` is NOT `restricted`: it checks
+ * `hasRole(0)` (ADMIN) or `hasRole(TREASURY_GUARDIAN_ROLE)` itself, so `canCall(wallet, guard, pause)` is always false.
+ * Anything unreadable stays `null` (fail closed: the panel stays hidden).
  */
 export async function readEmergencyAuthority(client: ReadClient, input: { accessManager: Address; guard: Address; wallet: Address }): Promise<EmergencyAuthority> {
   const abi = accessManagerArtifact.abi as readonly unknown[];
-  const selector = resolveFunctionSelector(guardArtifact.abi as never, "pause");
-  const canPause = selector
-    ? await client
-        .readContract({ address: input.accessManager, abi, functionName: "canCall", args: [input.wallet, input.guard, selector] })
-        .then((r) => (Array.isArray(r) ? r[0] === true : typeof r === "boolean" ? r : null), () => null)
-    : null;
+  const hasRole = (role: bigint) =>
+    client.readContract({ address: input.accessManager, abi, functionName: "hasRole", args: [role, input.wallet] }).then(memberNow, () => null);
+  const guardian = await hasRole(TREASURY_GUARDIAN_ROLE);
   const isAdmin = await client
     .readContract({ address: input.accessManager, abi, functionName: "ADMIN_ROLE" })
-    .then((role) => client.readContract({ address: input.accessManager, abi, functionName: "hasRole", args: [role, input.wallet] }))
-    .then((r) => (Array.isArray(r) ? r[0] === true : typeof r === "boolean" ? r : null), () => null);
+    .then((role) => hasRole(role as bigint), () => null);
+  const canPause = guardian === true || isAdmin === true ? true : guardian === null || isAdmin === null ? null : false;
   return { canPause, isAdmin };
 }
 

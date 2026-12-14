@@ -5,7 +5,7 @@ import { getAddress, type Address } from "viem";
 import isafe from "../../../abis/ISafe.json" assert { type: "json" };
 import adapterAbi from "../../../abis/TreasuryAdapter.json" assert { type: "json" };
 import { moduleCallDraftKey, parseCallDraft } from "../../../lib/admin/module-call";
-import { actionToModuleCallDraft, parseSpendDraft, persistGuardCallDraft, persistSpendDraft, spendDraftKey } from "../../../lib/treasury/draft";
+import { actionToModuleCallDraft, parseSpendDraft, persistGuardCallDraft, persistSpendDraft, spendDraftKey, validateSpendDraftTargets } from "../../../lib/treasury/draft";
 
 const SAFE = getAddress("0x00000000000000000000000000000000000000a1");
 const ADAPTER = getAddress("0x00000000000000000000000000000000000000a2");
@@ -63,5 +63,27 @@ describe("treasury spend drafts", () => {
     const parsed = parseCallDraft(storage.map.get(moduleCallDraftKey(7)) ?? null);
     expect(parsed).toMatchObject({ targetId: "treasuryPolicyGuard", functionName: "unpause", args: [] });
     void GUARD;
+  });
+
+  it("rejects a stored draft whose entries are malformed (schema)", () => {
+    const bad = (entry: unknown) => parseSpendDraft(JSON.stringify([entry]));
+    const ok = { kind: "spend", target: SAFE, value: { $bigint: "0" }, data: execData, summary: "pay" };
+    expect(bad(ok)).toHaveLength(1);
+    expect(bad({ ...ok, kind: "selfdestruct" })).toBeNull();
+    expect(bad({ ...ok, target: "0x1234" })).toBeNull();
+    expect(bad({ ...ok, data: "not hex" })).toBeNull();
+    expect(bad({ ...ok, value: "1" })).toBeNull();
+    expect(bad({ ...ok, summary: 5 })).toBeNull();
+    expect(bad(null)).toBeNull();
+  });
+
+  it("re-checks every target against the community module map before the draft is used", () => {
+    const spend = { kind: "spend" as const, target: SAFE, value: 0n, data: execData, summary: "pay" };
+    const allow = { kind: "allowDestination" as const, target: ADAPTER, value: 0n, data: "0x" as const, summary: "allow" };
+    expect(validateSpendDraftTargets([allow, spend], { safe: SAFE, adapter: ADAPTER })).toBe(true);
+    expect(validateSpendDraftTargets([spend], { safe: GUARD, adapter: ADAPTER })).toBe(false);
+    expect(validateSpendDraftTargets([allow], { safe: SAFE, adapter: GUARD })).toBe(false);
+    expect(validateSpendDraftTargets([spend], { safe: undefined, adapter: ADAPTER })).toBe(false);
+    expect(validateSpendDraftTargets([{ ...spend, value: 1n }], { safe: SAFE, adapter: ADAPTER })).toBe(false);
   });
 });

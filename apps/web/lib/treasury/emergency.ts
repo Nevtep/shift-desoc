@@ -2,12 +2,17 @@ import { encodeAbiParameters, encodeFunctionData, keccak256, toBytes, type Addre
 
 import adapterArtifact from "../../abis/TreasuryAdapter.json" assert { type: "json" };
 import paramControllerArtifact from "../../abis/ParamController.json" assert { type: "json" };
+import { fillTemplate } from "../i18n-economy-treasury";
+import { getTreasurySpendI18n } from "../i18n-treasury-spend";
+import { TreasuryFormError } from "./errors";
+import type { SummaryTemplates } from "./spend-builder";
 
 /** On-chain role reads, `null` while unknown (fail closed: nothing is shown). */
 export type EmergencyAuthority = { canPause: boolean | null; isAdmin: boolean | null };
-export type PauseState = { paused: boolean; pausedUntil: number; repauseAvailableAt: number };
+/** `null` = the on-chain read failed (unknown, never defaulted to "running"). */
+export type PauseState = { paused: boolean | null; pausedUntil: number | null; repauseAvailableAt: number | null };
 
-export type PauseDisabledReason = "alreadyPaused" | "cooldown" | "notAuthorized";
+export type PauseDisabledReason = "alreadyPaused" | "cooldown" | "notAuthorized" | "unavailable";
 
 export type EmergencyView = {
   visible: boolean;
@@ -17,20 +22,27 @@ export type EmergencyView = {
   limitsHelper: boolean;
   pauseRemaining: number;
   cooldownRemaining: number;
+  /** False while the pause state could not be read. */
+  stateKnown: boolean;
 };
 
 export function deriveEmergencyView(input: { authority: EmergencyAuthority; pause: PauseState; now: number }): EmergencyView {
   const { authority, pause, now } = input;
   const canPause = authority.canPause === true;
   const isAdmin = authority.isAdmin === true;
-  const paused = pause.paused && now < pause.pausedUntil;
-  const pauseRemaining = paused ? pause.pausedUntil - now : 0;
-  const cooldownRemaining = pause.repauseAvailableAt > now ? pause.repauseAvailableAt - now : 0;
+  const stateKnown = pause.pausedUntil !== null && pause.repauseAvailableAt !== null;
+  const pausedUntil = pause.pausedUntil ?? 0;
+  const repauseAvailableAt = pause.repauseAvailableAt ?? 0;
+  const paused = stateKnown && now < pausedUntil;
+  const pauseRemaining = paused ? pausedUntil - now : 0;
+  const cooldownRemaining = stateKnown && repauseAvailableAt > now ? repauseAvailableAt - now : 0;
   const mayPause = canPause || isAdmin;
   let disabledReason: PauseDisabledReason | null = null;
   if (!mayPause) disabledReason = "notAuthorized";
-  else if (paused) disabledReason = "alreadyPaused";
-  else if (cooldownRemaining > 0) disabledReason = "cooldown";
+  else if (!stateKnown) disabledReason = "unavailable";
+  // TreasuryPolicyGuard.pause(): ADMIN may pause any time and extend an active pause; only a guardian is held by the cooldown.
+  else if (!isAdmin && paused) disabledReason = "alreadyPaused";
+  else if (!isAdmin && cooldownRemaining > 0) disabledReason = "cooldown";
   return {
     visible: canPause || isAdmin,
     pause: { available: mayPause && disabledReason === null, disabledReason },
@@ -39,6 +51,7 @@ export function deriveEmergencyView(input: { authority: EmergencyAuthority; paus
     limitsHelper: isAdmin,
     pauseRemaining,
     cooldownRemaining,
+    stateKnown,
   };
 }
 
@@ -75,6 +88,8 @@ export type LimitsProposalInput =
   | { kind: "windowAbs"; communityId: number; paramController: Address; token: Address; value: bigint }
   | { kind: "capBps"; adapter: Address; token: Address; bps: number };
 
+export type LimitsSummaryOption = { summaries?: SummaryTemplates };
+
 export type LimitsProposalAction = {
   target: Address;
   value: bigint;
@@ -89,26 +104,28 @@ const KEYS = {
 } as const;
 
 /** A limits helper action. Value 0 (or capBps 0) turns that limit OFF, which is the default. */
-export function buildLimitsProposalAction(input: LimitsProposalInput): LimitsProposalAction {
+export function buildLimitsProposalAction(input: LimitsProposalInput & LimitsSummaryOption): LimitsProposalAction {
+  const sm = input.summaries ?? getTreasurySpendI18n("en").summaries;
   if (input.kind === "capBps") {
-    if (!Number.isInteger(input.bps) || input.bps < 0 || input.bps > 10_000) throw new Error("Cap must be an integer between 0 and 10000 bps");
+    if (!Number.isInteger(input.bps) || input.bps < 0 || input.bps > 10_000) throw new TreasuryFormError("capRange");
     const args = [input.token, input.bps];
     return {
       target: input.adapter,
       value: 0n,
       data: encodeFunctionData({ abi: adapterArtifact.abi, functionName: "setCapBps", args } as never),
-      summary: input.bps === 0 ? `Turn the per-transaction cap off for ${input.token}` : `Set the per-transaction cap of ${input.token} to ${input.bps} bps`,
+      summary: input.bps === 0 ? fillTemplate(sm.capOff, { token: input.token }) : fillTemplate(sm.capSet, { token: input.token, bps: input.bps }),
       composer: { targetId: "treasuryAdapter", functionName: "setCapBps", args },
     };
   }
   const key = input.kind === "windowAbs" ? windowAbsKey(input.token) : KEYS[input.kind];
   const args = [BigInt(input.communityId), key, input.value];
-  const label = input.kind === "windowBps" ? "window cap (bps of the balance)" : input.kind === "windowSeconds" ? "window length (seconds)" : `window cap of ${input.token}`;
+  const label =
+    input.kind === "windowBps" ? sm.labelWindowBps : input.kind === "windowSeconds" ? sm.labelWindowSeconds : fillTemplate(sm.labelWindowAbs, { token: input.token });
   return {
     target: input.paramController,
     value: 0n,
     data: encodeFunctionData({ abi: paramControllerArtifact.abi, functionName: "setUint256", args } as never),
-    summary: input.value === 0n ? `Turn the ${label} off` : `Set the ${label} to ${input.value.toString()}`,
+    summary: input.value === 0n ? fillTemplate(sm.limitOff, { label }) : fillTemplate(sm.limitSet, { label, value: input.value.toString() }),
     composer: { targetId: "paramController", functionName: "setUint256", args },
   };
 }

@@ -12,7 +12,7 @@ describe("spendDraftToPreparedActions", () => {
     const data = encodeFunctionData({ abi: adapterArtifact.abi as Abi, functionName: "setDestinationAllowed", args: [TOKEN, true] });
     const rows = spendDraftToPreparedActions([{ kind: "allowDestination", target: ADAPTER, value: 0n, data, summary: "allow" }]);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ target: ADAPTER, value: 0n, calldata: data, targetId: "treasuryAdapter", functionSignature: "setDestinationAllowed" });
+    expect(rows[0]).toMatchObject({ target: ADAPTER, value: 0n, calldata: data, targetId: "treasuryAdapter", functionSignature: "setDestinationAllowed(address,bool)" });
     expect(rows[0].argsPreview).toEqual([TOKEN, "true"]);
   });
 

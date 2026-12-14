@@ -1,11 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { getAddress, stringToHex } from "viem";
+import { decodeFunctionData, getAddress, stringToHex } from "viem";
+
+import isafe from "../../../abis/ISafe.json" assert { type: "json" };
+import { preValidatedSignature } from "../../../lib/deploy/safe-treasury";
 
 import { createPreflightChain, createSafeWrapReader, readAdminOpStatus, readWindowSeconds } from "../../../lib/treasury/chain-readers";
 
 const ADAPTER = getAddress("0x00000000000000000000000000000000000000a2");
 const GUARD = getAddress("0x00000000000000000000000000000000000000a3");
 const PC = getAddress("0x00000000000000000000000000000000000000e1");
+const TIMELOCK = getAddress("0x00000000000000000000000000000000000000a4");
 const SAFE = getAddress("0x00000000000000000000000000000000000000a1");
 const USDC = getAddress("0x00000000000000000000000000000000000000c1");
 
@@ -25,10 +29,17 @@ function client(values: Record<string, unknown>) {
 }
 
 describe("createSafeWrapReader", () => {
-  it("maps TreasuryAdapter.buildSafeExecTx to a governor action", async () => {
-    const c = client({ [`${ADAPTER}:buildSafeExecTx`]: [SAFE, 0n, "0x1234"] });
-    const out = await createSafeWrapReader(c as never, ADAPTER).buildSafeExecTx(USDC, 0n, "0xa9");
-    expect(out).toEqual({ target: SAFE, value: 0n, data: "0x1234" });
+  it("wraps locally with the Timelock pre-validated signature and never reads TreasuryAdapter (which validates and reverts)", async () => {
+    const out = await createSafeWrapReader({ safe: SAFE, timelock: TIMELOCK }).buildSafeExecTx(USDC, 0n, "0xa9059cbb");
+    expect(out.target).toBe(SAFE);
+    expect(out.value).toBe(0n);
+    const outer = decodeFunctionData({ abi: isafe.abi as never, data: out.data }) as unknown as { functionName: string; args: readonly unknown[] };
+    expect(outer.functionName).toBe("execTransaction");
+    expect(outer.args[0]).toBe(USDC);
+    expect(outer.args[1]).toBe(0n);
+    expect(outer.args[2]).toBe("0xa9059cbb");
+    expect(outer.args[3]).toBe(0);
+    expect(outer.args[9]).toBe(preValidatedSignature(TIMELOCK));
   });
 });
 

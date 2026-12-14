@@ -18,7 +18,9 @@ import {
   type LimitsProposalInput,
   type PauseState,
 } from "../../lib/treasury/emergency";
+import { TreasuryFormError, formErrorText, type TreasuryFormField } from "../../lib/treasury/errors";
 import { formatTimestamp } from "../../lib/treasury/format";
+import { PauseRevertedError } from "../../lib/treasury/pause-flow";
 
 export type EmergencyPanelProps = {
   communityId: number;
@@ -34,7 +36,7 @@ export type EmergencyPanelProps = {
   /** Status of the admin operation whose hash is typed (read from `guard.adminOpEta`). */
   adminOp: { hash: string; status: AdminOpStatus } | null;
   onHashChange?: (hash: string | null) => void;
-  /** Sends `guard.pause()`; resolves to the transaction hash. */
+  /** Sends `guard.pause()` and resolves to the transaction hash once the receipt is confirmed (rejects when it reverts). */
   onPause: () => Promise<string>;
   persist: {
     guardCall: (call: { functionName: string; args: unknown[]; summary: string }) => boolean;
@@ -46,7 +48,8 @@ export type EmergencyPanelProps = {
 const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
 
 export function EmergencyPanel(props: EmergencyPanelProps) {
-  const t = getTreasurySpendI18n(props.locale ?? "en").emergency;
+  const i18n = getTreasurySpendI18n(props.locale ?? "en");
+  const t = i18n.emergency;
   const locale: AppLocale = props.locale ?? "en";
   const uid = useId();
   const view = deriveEmergencyView({ authority: props.authority, pause: props.pause, now: props.now });
@@ -57,16 +60,19 @@ export function EmergencyPanel(props: EmergencyPanelProps) {
 
   if (!view.visible) return null;
 
-  const paused = props.pause.paused && props.now < props.pause.pausedUntil;
+  const paused = view.stateKnown && props.pause.paused === true && props.now < (props.pause.pausedUntil ?? 0);
 
   async function doPause() {
     setBusy(true);
     setMessage(null);
     try {
       const tx = await props.onPause();
-      setMessage({ kind: "ok", text: fillTemplate(t.pauseSubmitted, { hash: tx }) });
+      setMessage({ kind: "ok", text: fillTemplate(t.pauseConfirmed, { hash: tx }) });
     } catch (error) {
-      setMessage({ kind: "error", text: `${t.pauseFailed}: ${(error as { shortMessage?: string })?.shortMessage ?? (error instanceof Error ? error.message : String(error))}` });
+      setMessage({
+        kind: "error",
+        text: error instanceof PauseRevertedError ? t.pauseReverted : `${t.pauseFailed}: ${(error as { shortMessage?: string })?.shortMessage ?? (error instanceof Error ? error.message : String(error))}`,
+      });
     } finally {
       setBusy(false);
     }
@@ -80,7 +86,7 @@ export function EmergencyPanel(props: EmergencyPanelProps) {
   function adminOpCall(functionName: "announceAdminOp" | "cancelAdminOp", summary: string) {
     const value = hash.trim();
     if (!BYTES32.test(value)) {
-      setMessage({ kind: "error", text: `${t.opHash}: expected 32 bytes (0x + 64 hex)` });
+      setMessage({ kind: "error", text: formErrorText(new TreasuryFormError("bytes32Expected", { field: "opHash" }), i18n) });
       return;
     }
     const ok = props.persist.guardCall({ functionName, args: [value], summary: `${summary} ${value}` });
@@ -89,20 +95,20 @@ export function EmergencyPanel(props: EmergencyPanelProps) {
 
   function prepareLimit(label: string, build: () => LimitsProposalInput) {
     try {
-      const action = buildLimitsProposalAction(build());
+      const action = buildLimitsProposalAction({ ...build(), summaries: i18n.summaries });
       const ok = props.persist.moduleCall({ targetId: action.composer.targetId, functionName: action.composer.functionName, args: action.composer.args, summary: action.summary });
       setMessage({ kind: ok ? "ok" : "error", text: ok ? `${label}: ${t.limitsSaved}` : t.limitsFailed });
     } catch (error) {
-      setMessage({ kind: "error", text: error instanceof Error ? error.message : String(error) });
+      setMessage({ kind: "error", text: formErrorText(error, i18n) });
     }
   }
 
-  const uint = (raw: string, label: string): bigint => {
-    if (!/^\d+$/.test(raw.trim())) throw new Error(`${label}: expected a non-negative integer`);
+  const uint = (raw: string, field: TreasuryFormField): bigint => {
+    if (!/^\d+$/.test(raw.trim())) throw new TreasuryFormError("uintExpected", { field });
     return BigInt(raw.trim());
   };
-  const addr = (raw: string, label: string): Address => {
-    if (!/^0x[0-9a-fA-F]{40}$/.test(raw.trim())) throw new Error(`${label}: expected a 0x address`);
+  const addr = (raw: string, field: TreasuryFormField): Address => {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(raw.trim())) throw new TreasuryFormError("addressExpected", { field });
     return raw.trim() as Address;
   };
 
@@ -126,7 +132,7 @@ export function EmergencyPanel(props: EmergencyPanelProps) {
       <div className="space-y-1">
         <p>
           <strong>{t.state}:</strong>{" "}
-          <span>{paused ? fillTemplate(t.pausedUntil, { until: formatTimestamp(props.pause.pausedUntil, locale) }) : t.running}</span>
+          <span>{!view.stateKnown ? t.stateUnavailable : paused ? fillTemplate(t.pausedUntil, { until: formatTimestamp(props.pause.pausedUntil ?? 0, locale) }) : t.running}</span>
           {paused ? (
             <>
               {" · "}
@@ -194,19 +200,19 @@ export function EmergencyPanel(props: EmergencyPanelProps) {
           </datalist>
           {props.paramController ? (
             <>
-              <LimitRow label={t.windowBps} value={limitInputs.windowBps} onChange={(v) => setLimitInputs((s) => ({ ...s, windowBps: v }))} action={t.limitsPropose}
-                onSubmit={() => prepareLimit(t.windowBps, () => ({ kind: "windowBps", communityId: props.communityId, paramController: props.paramController as Address, value: uint(limitInputs.windowBps, t.value) }))} />
-              <LimitRow label={t.windowSeconds} value={limitInputs.windowSeconds} onChange={(v) => setLimitInputs((s) => ({ ...s, windowSeconds: v }))} action={t.limitsPropose}
-                onSubmit={() => prepareLimit(t.windowSeconds, () => ({ kind: "windowSeconds", communityId: props.communityId, paramController: props.paramController as Address, value: uint(limitInputs.windowSeconds, t.value) }))} />
-              <LimitRow label={t.windowAbs} value={limitInputs.windowAbs} onChange={(v) => setLimitInputs((s) => ({ ...s, windowAbs: v }))} action={t.limitsPropose}
+              <LimitRow tokenLabel={t.token} label={t.windowBps} value={limitInputs.windowBps} onChange={(v) => setLimitInputs((s) => ({ ...s, windowBps: v }))} action={t.limitsPropose}
+                onSubmit={() => prepareLimit(t.windowBps, () => ({ kind: "windowBps", communityId: props.communityId, paramController: props.paramController as Address, value: uint(limitInputs.windowBps, "value") }))} />
+              <LimitRow tokenLabel={t.token} label={t.windowSeconds} value={limitInputs.windowSeconds} onChange={(v) => setLimitInputs((s) => ({ ...s, windowSeconds: v }))} action={t.limitsPropose}
+                onSubmit={() => prepareLimit(t.windowSeconds, () => ({ kind: "windowSeconds", communityId: props.communityId, paramController: props.paramController as Address, value: uint(limitInputs.windowSeconds, "value") }))} />
+              <LimitRow tokenLabel={t.token} label={t.windowAbs} value={limitInputs.windowAbs} onChange={(v) => setLimitInputs((s) => ({ ...s, windowAbs: v }))} action={t.limitsPropose}
                 token={{ value: limitInputs.windowAbsToken, listId: `${uid}-tokens`, onChange: (v) => setLimitInputs((s) => ({ ...s, windowAbsToken: v })) }}
-                onSubmit={() => prepareLimit(t.windowAbs, () => ({ kind: "windowAbs", communityId: props.communityId, paramController: props.paramController as Address, token: addr(limitInputs.windowAbsToken, "Token"), value: uint(limitInputs.windowAbs, t.value) }))} />
+                onSubmit={() => prepareLimit(t.windowAbs, () => ({ kind: "windowAbs", communityId: props.communityId, paramController: props.paramController as Address, token: addr(limitInputs.windowAbsToken, "token"), value: uint(limitInputs.windowAbs, "value") }))} />
             </>
           ) : null}
           {props.adapter ? (
-            <LimitRow label={t.capBps} value={limitInputs.capBps} onChange={(v) => setLimitInputs((s) => ({ ...s, capBps: v }))} action={t.limitsPropose}
+            <LimitRow tokenLabel={t.token} label={t.capBps} value={limitInputs.capBps} onChange={(v) => setLimitInputs((s) => ({ ...s, capBps: v }))} action={t.limitsPropose}
               token={{ value: limitInputs.capToken, listId: `${uid}-tokens`, onChange: (v) => setLimitInputs((s) => ({ ...s, capToken: v })) }}
-              onSubmit={() => prepareLimit(t.capBps, () => ({ kind: "capBps", adapter: props.adapter as Address, token: addr(limitInputs.capToken, "Token"), bps: Number(uint(limitInputs.capBps, t.value)) }))} />
+              onSubmit={() => prepareLimit(t.capBps, () => ({ kind: "capBps", adapter: props.adapter as Address, token: addr(limitInputs.capToken, "token"), bps: Number(uint(limitInputs.capBps, "value")) }))} />
           ) : null}
         </div>
       ) : null}
@@ -225,13 +231,14 @@ function LimitRow(props: {
   action: string;
   onSubmit: () => void;
   token?: { value: string; listId: string; onChange: (v: string) => void };
+  tokenLabel: string;
 }) {
   const id = useId();
   return (
     <div className="flex flex-wrap items-end gap-2">
       {props.token ? (
         <label className="space-y-1">
-          <span>Token</span>
+          <span>{props.tokenLabel}</span>
           <input className="rounded-md border px-2 py-1 font-mono text-xs" list={props.token.listId} value={props.token.value} onChange={(e) => props.token?.onChange(e.target.value)} placeholder="0x…" />
         </label>
       ) : null}

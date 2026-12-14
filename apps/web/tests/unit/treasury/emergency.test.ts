@@ -99,3 +99,23 @@ describe("buildLimitsProposalAction", () => {
     expect(() => buildLimitsProposalAction({ kind: "capBps", adapter: ADAPTER, token: USDC, bps: 10_001 })).toThrow();
   });
 });
+
+describe("deriveEmergencyView: ADMIN is not subject to the guardian cooldown or the already-paused block", () => {
+  it("lets ADMIN pause during the cooldown and extend an active pause (TreasuryPolicyGuard.pause)", () => {
+    const cooling = deriveEmergencyView({ authority: { canPause: false, isAdmin: true }, pause: { paused: false, pausedUntil: NOW - 5, repauseAvailableAt: NOW + 100 }, now: NOW });
+    expect(cooling.pause).toEqual({ available: true, disabledReason: null });
+    const paused = deriveEmergencyView({ authority: { canPause: false, isAdmin: true }, pause: { paused: true, pausedUntil: NOW + 5, repauseAvailableAt: NOW + 100 }, now: NOW });
+    expect(paused.pause).toEqual({ available: true, disabledReason: null });
+  });
+
+  it("keeps the cooldown for a guardian that is also not ADMIN", () => {
+    const cooling = deriveEmergencyView({ authority: { canPause: true, isAdmin: false }, pause: { paused: false, pausedUntil: NOW - 5, repauseAvailableAt: NOW + 100 }, now: NOW });
+    expect(cooling.pause.disabledReason).toBe("cooldown");
+  });
+
+  it("treats unknown pause facts as unavailable, never as running", () => {
+    const v = deriveEmergencyView({ authority: { canPause: true, isAdmin: false }, pause: { paused: false, pausedUntil: null, repauseAvailableAt: null }, now: NOW });
+    expect(v.pause).toEqual({ available: false, disabledReason: "unavailable" });
+    expect(v.stateKnown).toBe(false);
+  });
+});

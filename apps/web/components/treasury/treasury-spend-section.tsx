@@ -2,17 +2,19 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Address, Hex } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 
-import guardArtifact from "../../abis/TreasuryPolicyGuard.json" assert { type: "json" };
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { useTreasuryCustody } from "../../hooks/useTreasuryCustody";
+import { useTreasuryBackingToken } from "../../hooks/useTreasuryBackingToken";
+import { useTreasuryPause } from "../../hooks/useTreasuryPause";
 import { useTreasuryEmergencyAuthority } from "../../hooks/useTreasuryEmergencyAuthority";
 import { persistModuleCallDraft } from "../../lib/admin/module-call";
 import { getClientLocale, type AppLocale } from "../../lib/i18n";
 import { createPreflightChain, createSafeWrapReader, readAdminOpStatus, readWindowSeconds, type ReadClient } from "../../lib/treasury/chain-readers";
 import { persistGuardCallDraft, persistSpendDraft } from "../../lib/treasury/draft";
 import type { AdminOpStatus } from "../../lib/treasury/emergency";
+import { createTokenMetaReader } from "../../lib/treasury/token-meta";
 import { EmergencyPanel } from "./emergency-panel";
 import { SpendBuilder } from "./spend-builder";
 
@@ -24,7 +26,6 @@ export function TreasurySpendSection({ communityId, locale }: { communityId: num
   const chainId = useChainId();
   const account = useAccount();
   const publicClient = usePublicClient();
-  const { writeContractAsync } = useWriteContract();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const safe = isAddress(modules?.treasuryVault) ? modules?.treasuryVault : undefined;
   const adapter = isAddress(modules?.treasuryAdapter) ? modules?.treasuryAdapter : undefined;
@@ -33,8 +34,14 @@ export function TreasurySpendSection({ communityId, locale }: { communityId: num
   const paramController = isAddress(modules?.paramController) ? modules?.paramController : null;
 
   const client = publicClient as unknown as ReadClient | undefined;
-  const reader = useMemo(() => (client && adapter ? createSafeWrapReader(client, adapter) : null), [client, adapter]);
+  const timelock = isAddress(modules?.timelock) ? modules?.timelock : undefined;
+  const reader = useMemo(() => (safe && timelock ? createSafeWrapReader({ safe, timelock }) : null), [safe, timelock]);
   const chain = useMemo(() => (client && adapter && guard ? createPreflightChain(client, adapter, guard) : null), [client, adapter, guard]);
+
+  const communityToken = isAddress(modules?.communityToken) ? modules?.communityToken : undefined;
+  const tokenMeta = useMemo(() => (client ? createTokenMetaReader(client) : undefined), [client]);
+  const usdc = useTreasuryBackingToken(communityToken);
+  const pauseTreasury = useTreasuryPause(guard);
 
   const [windowSeconds, setWindowSeconds] = useState<number | null>(null);
   useEffect(() => {
@@ -78,8 +85,10 @@ export function TreasurySpendSection({ communityId, locale }: { communityId: num
           context={{
             safe,
             adapter,
-            communityToken: isAddress(modules?.communityToken) ? modules?.communityToken : null,
+            communityToken: communityToken ?? null,
             router: isAddress(modules?.revenueRouter) ? modules?.revenueRouter : null,
+            usdc,
+            tokenMeta,
           }}
           reader={reader}
           chain={chain}
@@ -95,14 +104,14 @@ export function TreasurySpendSection({ communityId, locale }: { communityId: num
           communityId={communityId}
           locale={loc}
           authority={authority}
-          pause={{ paused: facts.paused === true, pausedUntil: facts.pausedUntil ?? 0, repauseAvailableAt: facts.repauseAvailableAt ?? 0 }}
+          pause={{ paused: facts.paused, pausedUntil: facts.pausedUntil, repauseAvailableAt: facts.repauseAvailableAt }}
           now={now}
           guard={guard}
           adapter={adapter ?? null}
           paramController={paramController}
           adminOp={adminOp}
           onHashChange={setOpHash}
-          onPause={async () => String(await writeContractAsync({ address: guard, abi: guardArtifact.abi, functionName: "pause" } as never))}
+          onPause={pauseTreasury}
           persist={{
             guardCall: (call) => persistGuardCallDraft(communityId, call),
             moduleCall: (draft) => persistModuleCallDraft(communityId, draft),

@@ -11,6 +11,7 @@ import { useTreasuryCustody } from "../../hooks/useTreasuryCustody";
 import type { ActivityItem, TreasurySummary } from "../../lib/economy/treasury";
 import type { AppLocale } from "../../lib/i18n";
 import { getClientLocale } from "../../lib/i18n";
+import { mergeActivityPages } from "../../lib/treasury/activity-pages";
 import type { CustodyFacts } from "../../lib/treasury/custody";
 import { ActivitySection, BalancesSection, CustodySection, LimitsSection } from "./treasury-sections";
 
@@ -52,7 +53,7 @@ export function TreasuryOverviewView(props: TreasuryOverviewViewProps) {
         unavailable={summary.failed}
         locale={locale}
       />
-      <ActivitySection items={activity.items} loading={activity.loading} unavailable={activity.failed} chainId={props.chainId} now={now} locale={locale} onLoadMore={activity.onLoadMore} />
+      <ActivitySection items={activity.items} balances={summary.data?.balances ?? null} loading={activity.loading} unavailable={activity.failed} chainId={props.chainId} now={now} locale={locale} onLoadMore={activity.onLoadMore} />
     </div>
   );
 }
@@ -75,14 +76,23 @@ export function TreasuryOverview({ communityId, locale }: { communityId: number;
   const summary = useTreasury(communityId);
   const [offset, setOffset] = useState(0);
   const activity = useTreasuryActivity(communityId, offset);
-  const [older, setOlder] = useState<ActivityItem[]>([]);
+  // Pages accumulate: loading the next page never blanks the list, and overlapping ids are dropped.
+  const [pages, setPages] = useState<Record<number, ActivityItem[]>>({});
 
   // The module registry is the on-chain source of the Safe; the indexer value is only a fallback label.
   const safe = (isAddress(modules?.treasuryVault) ? modules?.treasuryVault : isAddress(summary.data?.safe) ? summary.data?.safe : undefined) as Address | undefined;
   const adapter = isAddress(modules?.treasuryAdapter) ? modules?.treasuryAdapter : undefined;
   const custody = useTreasuryCustody({ safe, adapter });
 
-  const items = useMemo(() => (activity.data ? [...older, ...activity.data.items] : null), [older, activity.data]);
+  useEffect(() => {
+    setPages({});
+    setOffset(0);
+  }, [communityId]);
+  useEffect(() => {
+    const data = activity.data;
+    if (data) setPages((prev) => ({ ...prev, [offset]: data.items }));
+  }, [activity.data, offset]);
+  const items = useMemo(() => mergeActivityPages(pages), [pages]);
   const nextOffset = activity.data?.nextOffset ?? null;
 
   return (
@@ -96,13 +106,10 @@ export function TreasuryOverview({ communityId, locale }: { communityId: number;
       custody={{ data: custody.data, loading: custody.isLoading, failed: custody.isError }}
       activity={{
         items,
-        loading: activity.isLoading,
+        loading: activity.isLoading && items === null,
         failed: activity.isError,
         onLoadMore: nextOffset !== null
-          ? () => {
-              setOlder(items ?? []);
-              setOffset(nextOffset);
-            }
+          ? () => setOffset(nextOffset)
           : null,
       }}
     />
