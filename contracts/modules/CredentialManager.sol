@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManaged.sol";
+import {IAccessManager} from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
 import {Errors} from "../libs/Errors.sol";
 import {Types} from "../libs/Types.sol";
 import {ValuableActionRegistry} from "./ValuableActionRegistry.sol";
@@ -149,7 +150,8 @@ contract CredentialManager is AccessManaged {
     ///      permission for the called selector (approver role, fallback).
     function _checkVerifierOrApprover(bytes32 courseId) internal {
         Course storage course = courses[courseId];
-        if (course.exists && msg.sender == course.verifier) return;
+        // Emergency closure (AccessManager.setTargetClosed) must stop the course verifier too
+        if (course.exists && msg.sender == course.verifier && !IAccessManager(authority()).isTargetClosed(address(this))) return;
         _checkCanCall(msg.sender, msg.data);
     }
 

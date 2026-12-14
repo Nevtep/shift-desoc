@@ -418,6 +418,31 @@ contract CredentialManagerTest is Test {
         assertEq(manager.credentialTokenId(COURSE_A, user), tokenId);
     }
 
+    function testClosedTargetBlocksTheCourseVerifierOnEveryPath() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(COURSE_A, "");
+        vm.prank(user);
+        uint256 appId2 = manager.applyForCredential(COURSE_B, "");
+        vm.prank(governance);
+        accessManager.setTargetClosed(address(manager), true);
+
+        vm.startPrank(teacher);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, teacher));
+        manager.approveApplication(appId);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, teacher));
+        manager.grantCredential(COURSE_A, user);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, teacher));
+        manager.rejectApplication(appId, "");
+        vm.stopPrank();
+        appId2; // second application stays pending
+
+        vm.prank(governance);
+        accessManager.setTargetClosed(address(manager), false);
+        vm.prank(teacher);
+        manager.approveApplication(appId);
+        assertTrue(manager.hasCredential(COURSE_A, user));
+    }
+
     function testCourseVerifierCannotApproveAnotherCourse() public {
         vm.prank(user);
         uint256 appId = manager.applyForCredential(COURSE_B, "");
