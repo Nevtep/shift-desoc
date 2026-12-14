@@ -7,6 +7,7 @@ import {
   parseInitialTokenAmount,
   hasInitialization,
   countFounderAdmissions,
+  treasuryGuardianAddresses,
 } from "../../../../lib/deploy/initialization";
 
 const A = "0x1111111111111111111111111111111111111111";
@@ -154,5 +155,10 @@ describe("SHI-236 founder admissions", () => {
   it("counts founder wallets other than the deployer, deduplicated", () => {
     expect(countFounderAdmissions(config({ founderWalletsCsv: `${A},${B},${C},${B}` }), A as `0x${string}`)).toBe(2);
     expect(countFounderAdmissions(config({ founderWalletsCsv: "" }), A as `0x${string}`)).toBe(0);
+  });
+
+  it("defaults treasury guardians to the deployer plus the founder wallets (SHI-246)", () => {
+    expect(treasuryGuardianAddresses(config({ founderWalletsCsv: `${B},${C},${A},${B}` }), A as `0x${string}`)).toEqual([A, B, C]);
+    expect(treasuryGuardianAddresses(config({ founderWalletsCsv: "" }), A as `0x${string}`)).toEqual([A]);
   });
 });

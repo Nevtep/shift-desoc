@@ -10,6 +10,7 @@ import {
   parseHandoffFlag,
   parseInitialMembershipTokens,
   resolveAuthorityMode,
+  resolveTreasuryGuardians,
   verifyCommunityDeployment,
   wireCommunityRoles,
 } from "../../scripts/hardhat/community-deploy-lib";
@@ -84,6 +85,40 @@ describe("Community deploy authority mode (SHI-232)", function () {
       expect(() => resolveAuthorityMode({ ...base, initialMembershipTokens: 0n, handoffToGovernance: true })).to.throw(
         /INITIAL_MEMBERSHIP_TOKENS/,
       );
+    });
+  });
+
+  describe("treasury guardians (SHI-246)", function () {
+    const GUARDIAN_ROLE = 18n;
+
+    it("defaults to the founder, accepts an empty list and deduplicates", function () {
+      const a = "0x0000000000000000000000000000000000000001";
+      const b = "0x0000000000000000000000000000000000000002";
+      const base = defaultCommunityDeployConfig(a);
+      expect(resolveTreasuryGuardians(base)).to.deep.equal([a]);
+      expect(resolveTreasuryGuardians({ ...base, treasuryGuardians: [] })).to.deep.equal([]);
+      expect(resolveTreasuryGuardians({ ...base, treasuryGuardians: [b, b.toUpperCase().replace("0X", "0x")] })).to.deep.equal([b]);
+    });
+
+    it("grants the guardian role to the configured accounts and VERIFY fails when a grant is missing", async function () {
+      const [, extra] = await ethers.getSigners();
+      const { communityId, addresses, config, deployer } = await deployFresh({
+        initialMembershipTokens: 0n,
+        treasuryGuardians: [],
+      });
+      await wireCommunityRoles(communityId, addresses, { ...config, treasuryGuardians: [extra.address] });
+      const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+      expect((await accessManager.hasRole(GUARDIAN_ROLE, extra.address))[0]).to.equal(true);
+      expect((await accessManager.hasRole(GUARDIAN_ROLE, deployer))[0], "no implicit guardian beyond config").to.equal(false);
+
+      expect(await verifyCommunityDeployment(communityId, addresses, deployer, [extra.address])).to.equal("admin-managed");
+      let error: unknown;
+      try {
+        await verifyCommunityDeployment(communityId, addresses, deployer, [deployer]);
+      } catch (e) {
+        error = e;
+      }
+      expect(String(error)).to.match(/missing TREASURY_GUARDIAN_ROLE/);
     });
   });
 

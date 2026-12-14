@@ -62,6 +62,11 @@ export type CommunityDeployConfig = {
   treasuryVault: string;
   treasuryStableToken: string;
   supportedTokens: string[];
+  /**
+   * SHI-246: accounts granted TREASURY_GUARDIAN_ROLE (may pause treasury outflows, nothing else).
+   * `undefined` = default to the founder; an empty list is valid (no guardian).
+   */
+  treasuryGuardians?: string[];
   initialMembershipTokens: bigint;
   /**
    * Explicit handoff choice. `undefined` = automatic: hand off to governance only when
@@ -280,6 +285,18 @@ function assertStrictStagingMode(net: string): void {
       `Legacy deploy modes are disabled in strict staging mode. Unset: ${enabledLegacyFlags.join(", ")}.`
     );
   }
+}
+
+/** SHI-246: configured guardians, defaulting to the founder; deduplicated, lower-cased for comparison only. */
+export function resolveTreasuryGuardians(config: Pick<CommunityDeployConfig, "founderAddress" | "treasuryGuardians">): string[] {
+  const list = config.treasuryGuardians ?? [config.founderAddress];
+  const seen = new Set<string>();
+  return list.filter((a) => {
+    const k = a.toLowerCase();
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 export function defaultCommunityDeployConfig(founderAddress: string): CommunityDeployConfig {
@@ -1041,6 +1058,9 @@ export async function wireCommunityRoles(
 
   await grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, addresses.marketplace);
 
+  // SHI-246: guardians can pause treasury outflows (never unpause, never spend); the grant is ordinary AccessManager.
+  for (const guardian of resolveTreasuryGuardians(config)) await grantRole(Roles.TREASURY_GUARDIAN_ROLE, guardian);
+
   const proposerRole = await timelock.PROPOSER_ROLE();
   const executorRole = await timelock.EXECUTOR_ROLE();
   const cancellerRole = await timelock.CANCELLER_ROLE();
@@ -1307,6 +1327,7 @@ export async function verifyCommunityDeployment(
   communityId: number,
   addresses: CommunityStackAddresses,
   deployerAddress?: string,
+  treasuryGuardians?: string[],
 ): Promise<AuthorityMode> {
   assertStrictStagingMode(networkName());
   const accessManager = await ethers.getContractAt("AccessManager", addresses.accessManager);
@@ -1345,6 +1366,13 @@ export async function verifyCommunityDeployment(
 
   const [housingCaller] = await accessManager.hasRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, addresses.marketplace);
   if (!housingCaller) throw new Error("Marketplace missing HOUSING_MARKETPLACE_CALLER_ROLE");
+
+  // SHI-246 S7: every expected guardian holds the role (AccessManager has no member enumeration, so "no extra
+  // guardians" is checked by the indexed RoleGranted/RoleRevoked history in the Manager, not here).
+  for (const guardian of treasuryGuardians ?? []) {
+    const [isGuardian] = await accessManager.hasRole(Roles.TREASURY_GUARDIAN_ROLE, guardian);
+    if (!isGuardian) throw new Error(`Treasury guardian ${guardian} is missing TREASURY_GUARDIAN_ROLE`);
+  }
 
   const [issuerRole] = await accessManager.hasRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.requestHub);
   if (!issuerRole) throw new Error("RequestHub missing VALUABLE_ACTION_REGISTRY_ISSUER_ROLE");

@@ -3,7 +3,7 @@ import { assertChainEnabled } from "../chains/registry";
 import { decodeEventLog, encodeDeployData, encodeFunctionData, keccak256, stringToBytes } from "viem";
 import { getAddress } from "viem";
 
-import { buildInitializationPlan, founderAdmissionAddresses, hasInitialization } from "./initialization";
+import { buildInitializationPlan, founderAdmissionAddresses, hasInitialization, treasuryGuardianAddresses } from "./initialization";
 import type { StepExecutor, StepExecutionResult, WriteContractAsync } from "./step-executor-types";
 import { ACCESS_MATRIX, accessRoleId, type AccessRoleName } from "./access-matrix";
 import {
@@ -2305,6 +2305,12 @@ async function executeConfigureAccessPermissions(
       account: marketplace as `0x${string}`,
       executionDelay: 0
     },
+    // SHI-246: founding admins may pause treasury outflows (never unpause or spend); changed later by proposal.
+    ...treasuryGuardianAddresses(context.config, founder).map((account) => ({
+      role: ROLES.TREASURY_GUARDIAN_ROLE,
+      account: account as `0x${string}`,
+      executionDelay: 0
+    })),
     {
       role: ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE,
       account: requestHub as `0x${string}`,
