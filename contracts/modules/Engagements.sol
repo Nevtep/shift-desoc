@@ -75,6 +75,10 @@ contract Engagements is AccessManaged {
     uint256 public verificationAction;
     /// @notice engagementId => juror => verification credit already claimed
     mapping(uint256 => mapping(address => bool)) public verificationClaimed;
+    /// @notice engagementId => the final-outcome fraud report already ran
+    mapping(uint256 => bool) public verificationFinalized;
+    /// @notice juror => engagements where they voted against the final outcome (signal for governance, no automatic sanction)
+    mapping(address => uint32) public incorrectVoteCount;
 
     /// @notice Window after a rejection during which the participant may appeal (SHI-131)
     uint64 public constant APPEAL_WINDOW = 7 days;
@@ -91,6 +95,7 @@ contract Engagements is AccessManaged {
     /// @notice The membership token reward could not be minted (holdings cap); the engagement still resolves
     event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
 
+    event VerificationFinalized(uint256 indexed engagementId, Types.EngagementStatus finalStatus);
     event VerificationActionSet(uint256 indexed oldActionId, uint256 indexed newActionId);
     event VerificationCreditClaimed(uint256 indexed engagementId, address indexed juror, uint256 indexed actionId, uint256 sbtTokenId);
 
@@ -583,11 +588,6 @@ contract Engagements is AccessManaged {
         engagement.status = status;
         engagement.resolved = true;
 
-        // Report verification results to VerifierManager (replaces old reputation system)
-        if (verifierManager != address(0) && verifierManager.code.length > 0 && engagement.jurors.length > 0) {
-            _reportVerificationResults(engagementId, status);
-        }
-
         resolvedAt[engagementId] = uint64(block.timestamp);
         if (status == Types.EngagementStatus.Approved) {
             _applyApprovalEffects(engagementId);
@@ -687,68 +687,64 @@ contract Engagements is AccessManaged {
         emit JurorsNonParticipation(engagementId, silent);
     }
 
-    /// @notice Report verification results and potential fraud to VerifierManager
-    /// @param engagementId Engagement ID that was resolved
-    /// @param finalStatus Final engagement status (Approved or Rejected)
-    function _reportVerificationResults(uint256 engagementId, Types.EngagementStatus finalStatus) internal {
+    /// @notice Report jurors who voted against the FINAL outcome (first panel and appeal panel) once it is final.
+    /// @dev Permissionless. Replaces the first-resolution report: an appeal can overturn that provisional
+    ///      outcome and a juror who was right must not be reported. Informational only: governance decides any
+    ///      sanction (no staking, no automatic slashing).
+    function finalizeVerification(uint256 engagementId) external {
+        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
+        if (!isFinal(engagementId)) revert Errors.InvalidInput("Outcome not final");
+        if (verificationFinalized[engagementId]) revert Errors.InvalidInput("Already finalized");
+        verificationFinalized[engagementId] = true;
+
         Engagement storage engagement = engagements[engagementId];
-        
-        if (engagement.jurors.length == 0) return;
-        
-        // Identify jurors who voted incorrectly (potential fraud cases)
-        address[] memory incorrectVoters = new address[](engagement.jurors.length);
-        uint256 incorrectCount = 0;
-        
+        bool finalApprove = engagement.status != Types.EngagementStatus.Rejected;
+
+        address[] memory offenders = new address[](engagement.jurors.length);
+        uint256 count;
         for (uint256 i = 0; i < engagement.jurors.length; i++) {
             address juror = engagement.jurors[i];
-            
-            // Only consider jurors who actually voted
-            if (!engagement.hasVoted[juror]) {
-                continue; // Non-participation is handled separately from incorrect voting
-            }
-            
-            // Get how the juror voted (true = approved, false = rejected)
-            bool jurorApproved = engagement.votes[juror];
-            
-            // Check if juror voted against the final outcome
-            bool votedIncorrectly = (finalStatus == Types.EngagementStatus.Approved) ? !jurorApproved : jurorApproved;
-            
-            if (votedIncorrectly) {
-                incorrectVoters[incorrectCount] = juror;
-                incorrectCount++;
+            if (engagement.hasVoted[juror] && engagement.votes[juror] != finalApprove) {
+                offenders[count++] = juror;
             }
         }
-        
-        // If there are incorrect voters, report potential fraud
-        // Note: In the VPT system, this triggers governance review rather than automatic punishment
-        if (incorrectCount > 0) {
-            // Trim the array to actual size
-            address[] memory offenders = new address[](incorrectCount);
-            for (uint256 i = 0; i < incorrectCount; i++) {
-                offenders[i] = incorrectVoters[i];
-            }
-            
-            // Generate evidence CID for the fraud report
-            string memory evidenceCID = string(abi.encodePacked(
-                "engagement-", _uint2str(engagementId), 
-                "-incorrect-votes-", _uint2str(uint256(finalStatus))
-            ));
-            
-            bool reportSucceeded = true;
+        _reportOffenders(engagementId, engagementId, offenders, count);
 
-            // Report to VerifierManager for governance review
-            try IVerifierManager(verifierManager).reportFraud(
-                engagementId, offenders, evidenceCID
-            ) {
+        uint256 appealId = appealOf[engagementId];
+        if (appealId != 0) {
+            Appeal storage appeal = appeals[appealId];
+            address[] memory appealOffenders = new address[](appeal.jurors.length);
+            count = 0;
+            for (uint256 i = 0; i < appeal.jurors.length; i++) {
+                address juror = appeal.jurors[i];
+                if (appeal.hasVoted[juror] && appeal.votes[juror] != finalApprove) {
+                    appealOffenders[count++] = juror;
+                }
+            }
+            // Appeal panels are tracked in VerifierManager under APPEAL_SELECTION_BASE + appealId
+            _reportOffenders(APPEAL_SELECTION_BASE + appealId, engagementId, appealOffenders, count);
+        }
+
+        emit VerificationFinalized(engagementId, engagement.status);
+    }
+
+    function _reportOffenders(uint256 selectionId, uint256 engagementId, address[] memory all, uint256 count) internal {
+        if (count == 0) return;
+        address[] memory offenders = new address[](count);
+        for (uint256 i = 0; i < count; i++) {
+            offenders[i] = all[i];
+            incorrectVoteCount[all[i]]++;
+        }
+
+        string memory evidenceCID = string(abi.encodePacked("engagement-", _uint2str(engagementId), "-incorrect-votes"));
+        bool reportSucceeded;
+        if (verifierManager != address(0) && verifierManager.code.length > 0) {
+            // A failing report never blocks finalization: governance can still act on the counter and events
+            try IVerifierManager(verifierManager).reportFraud(selectionId, offenders, evidenceCID) {
                 reportSucceeded = true;
-            } catch {
-                reportSucceeded = false;
-                // If fraud report fails, continue - this is not critical for engagement resolution
-                // The fraud can still be reported manually through governance
-            }
-
-            emit FraudReportOutcome(engagementId, communityId, offenders, reportSucceeded, evidenceCID);
+            } catch {}
         }
+        emit FraudReportOutcome(engagementId, communityId, offenders, reportSucceeded, evidenceCID);
     }
 
     /// @notice Remove engagement from pending list

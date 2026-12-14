@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test, console} from "forge-std/Test.sol";
+import {Test, console, Vm} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {Engagements} from "../contracts/modules/Engagements.sol";
@@ -172,6 +172,8 @@ contract EngagementsTest is Test {
     );
     event AppealResolved(uint256 indexed appealId, Types.EngagementStatus status);
     event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
+    event VerificationFinalized(uint256 indexed engagementId, Types.EngagementStatus finalStatus);
+    event FraudReportOutcome(uint256 indexed engagementId, uint256 indexed communityId, address[] offenders, bool success, string evidenceCID);
     event VerificationActionSet(uint256 indexed oldActionId, uint256 indexed newActionId);
     event VerificationCreditClaimed(uint256 indexed engagementId, address indexed juror, uint256 indexed actionId, uint256 sbtTokenId);
     event TokenMinted(address indexed to, Types.EngagementSubtype subtype, bytes32 refId, bytes metadata);
@@ -1294,6 +1296,94 @@ contract EngagementsTest is Test {
         vm.prank(panel[0]);
         engagements.claimVerificationCredit(id);
         assertTrue(engagements.verificationClaimed(id, panel[0]));
+    }
+
+    /*//////////////////////////////////////////////////////////////
+          SHI-298: fraud report measured against the FINAL outcome
+    //////////////////////////////////////////////////////////////*/
+
+    bytes32 internal constant FRAUD_TOPIC = keccak256("FraudReportOutcome(uint256,uint256,address[],bool,string)");
+
+    function _countFraudLogs(Vm.Log[] memory logs) internal pure returns (uint256 n) {
+        for (uint256 i; i < logs.length; i++) if (logs[i].topics[0] == FRAUD_TOPIC) n++;
+    }
+
+    function testNoFraudReportAtFirstResolution() public {
+        vm.recordLogs();
+        (uint256 id,) = _approvedByFirstPanel();
+        assertEq(_countFraudLogs(vm.getRecordedLogs()), 0);
+        assertFalse(engagements.verificationFinalized(id));
+    }
+
+    function testFinalizeVerificationReportsOnlyVotersAgainstTheFinalOutcome() public {
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        address[] memory jurors = engagements.getEngagementJurors(id);
+        vm.prank(jurors[0]);
+        engagements.verify(id, true);
+        vm.prank(jurors[1]);
+        engagements.verify(id, true); // approved at 2 approvals
+        vm.prank(jurors[2]);
+        // jurors[2] never voted: not an offender
+
+        assertTrue(engagements.isFinal(id));
+        vm.expectEmit(true, false, false, true);
+        emit VerificationFinalized(id, Types.EngagementStatus.Approved);
+        engagements.finalizeVerification(id); // permissionless, no offenders so no FraudReportOutcome
+        assertTrue(engagements.verificationFinalized(id));
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Already finalized"));
+        engagements.finalizeVerification(id);
+    }
+
+    function testFinalizeBeforeFinalityReverts() public {
+        uint256 id = _rejectedEngagement();
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Outcome not final"));
+        engagements.finalizeVerification(id);
+    }
+
+    function testOutvotedJurorVindicatedByAppealIsNotReported() public {
+        _eightVerifiers();
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        address[] memory first = engagements.getEngagementJurors(id);
+        vm.prank(first[0]);
+        engagements.verify(id, true); // right, will be vindicated
+        vm.prank(first[1]);
+        engagements.verify(id, false);
+        vm.prank(first[2]);
+        engagements.verify(id, false); // rejected 2-1
+
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, true);
+        vm.prank(panel[1]);
+        engagements.voteAppeal(appealId, true); // flipped to Approved
+
+        vm.recordLogs();
+        engagements.finalizeVerification(id);
+        assertEq(_countFraudLogs(vm.getRecordedLogs()), 1, "first-panel report only; appeal panel was right");
+        assertEq(engagements.incorrectVoteCount(first[0]), 0, "vindicated juror is not an offender");
+        assertEq(engagements.incorrectVoteCount(first[1]), 1);
+        assertEq(engagements.incorrectVoteCount(first[2]), 1);
+        assertEq(engagements.incorrectVoteCount(panel[0]), 0);
+    }
+
+    function testAppealPanelJurorAgainstTheFinalOutcomeIsReported() public {
+        uint256 id = _rejectedEngagement();
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, true); // loses
+        vm.prank(panel[1]);
+        engagements.voteAppeal(appealId, false);
+        vm.prank(panel[2]);
+        engagements.voteAppeal(appealId, false); // rejection confirmed
+
+        engagements.finalizeVerification(id);
+        assertEq(engagements.incorrectVoteCount(panel[0]), 1);
+        assertEq(engagements.incorrectVoteCount(panel[1]), 0);
     }
 
     function testAppealLossIsFinalAndNoDoubleResolution() public {
