@@ -114,6 +114,8 @@ Register batch C9: after I06 and this spec. At the freeze gate the owner decides
   4. Gap recorded: `apps/web/lib/deploy/access-matrix.json` was NOT edited. I tried: `access-matrix.test.ts` couples the matrix to the deploy executor/bundled ABIs (5 failures), which the freeze-only rule forbids touching, so it was reverted.
   5. `_priorityWeighted` try/catch only catches reverts (a successful call with undecodable return data would revert the sale); router floor-division dust stays in the router (SHI-281 OQ3, bounded by the invariant test). 20-investor gas assert tightened to 7M (measured 5.93M).
 
+- L8 (2026-12-14) Copilot review: duplicate cohort ids in one plan (`[c,c]`) passed `createPlan` and made tranche 1 unreleasable. RED `testDuplicateCohortInsideOnePlanIsRejected` then fixed by binding each cohort inside the validation loop. `forge test` StagedCapitalRelease 29 passed, InvestorEntry 14 passed. SBT weights stay recorded atomically in `_release` (the `_mint` change from L7 removes the receipt DoS).
+
 ### Integration wiring needed at freeze (additions)
 
 - `access-matrix.json` must gain: `RevenueRouter` `routeRevenue(address,uint256,uint256)` (role 6); `InvestmentCohortManager` ADMIN: `createPlan((uint256[],uint16[],bytes32[],uint8,uint16,uint64,uint64,uint32,address,uint128,uint128))`, `closeCommitments(uint256)`, `submitMilestone(uint256,uint256,bytes32)`, `enableRefund(uint256)`, and REMOVE `issueInvestment(address,uint256,uint32,bytes)` (also from the ValuableActionRegistry issuer list, which becomes `uint128`); `CohortRegistry` ADMIN-equivalent for the manager: `setParamController(address)` and `activatePlanCohort(uint256)`. Public: `invest`, `commit`, `voteMilestone`, `attest`, `finalizeMilestone`, `releaseTranche`, `claimRefund`.
