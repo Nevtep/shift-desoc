@@ -5,7 +5,12 @@ import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManage
 import {Errors} from "../libs/Errors.sol";
 import {ISafe, SafeSlots} from "../interfaces/ISafe.sol";
 import {ISafeTransactionGuard, ISafeModuleGuard, ISafeERC165, SafeOperation} from "../interfaces/ISafeGuards.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {TreasuryAdapter} from "./TreasuryAdapter.sol";
+
+interface IGuardParams {
+    function getUint256(uint256 communityId, bytes32 key) external view returns (uint256);
+}
 
 /// @title TreasuryPolicyGuard
 /// @notice Safe v1.5.0 transaction guard AND module guard for one community treasury.
@@ -27,12 +32,32 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     error Paused();
     error PolicyRejected(bytes32 reason);
     error PolicyUnavailable();
+    error CapExceeded(address token, uint256 outflow, uint256 max);
+    error WindowCapExceeded(address token, uint256 windowSpent, uint256 windowCap);
 
     /*//////////////////////////////////////////////////////////////
                                  EVENTS
     //////////////////////////////////////////////////////////////*/
 
     event TimelockBound(uint256 indexed communityId, address indexed timelock);
+    event SpendExecuted(
+        uint256 indexed communityId, address indexed token, uint256 amount, uint256 windowSpent, uint256 windowCap
+    );
+
+    /*//////////////////////////////////////////////////////////////
+                    PARAMETERS (ParamController keys)
+    //////////////////////////////////////////////////////////////*/
+
+    /// @notice Fixed window length in seconds; unset (0) = 30 days
+    bytes32 public constant KEY_WINDOW_SECONDS = keccak256("TREASURY_WINDOW_SECONDS");
+    /// @notice Window cap as bps of the window-start balance; unset (0) = window limit OFF (D4)
+    bytes32 public constant KEY_WINDOW_BPS = keccak256("TREASURY_WINDOW_BPS");
+    uint256 public constant DEFAULT_WINDOW_SECONDS = 30 days;
+
+    /// @notice Per-token absolute window cap key; value 0 = no absolute cap (window limit OFF unless bps > 0)
+    function windowAbsKey(address token) public pure returns (bytes32) {
+        return keccak256(abi.encode("TREASURY_WINDOW_ABS", token));
+    }
 
     /*//////////////////////////////////////////////////////////////
                                IMMUTABLES
@@ -55,6 +80,23 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     uint256 public pausedUntil;
     /// @dev Shared by the transaction and module paths and both after-hooks
     bool internal _inFlight;
+
+    struct Window {
+        uint256 start;
+        uint256 cap;
+        uint256 spent;
+    }
+
+    struct Snap {
+        address token;
+        uint256 pre;
+    }
+
+    mapping(address => Window) internal _windows;
+    /// @dev pre-execution balances of the tokens with an ACTIVE limit only (empty when every limit is off)
+    Snap[] internal _snaps;
+    address internal _approveToken;
+    uint256 internal _approveAmount;
 
     /*//////////////////////////////////////////////////////////////
                               CONSTRUCTOR
@@ -107,6 +149,17 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         return owners.length == 1 && owners[0] == tl && ISafe(safe).getThreshold() == 1;
     }
 
+    /// @notice Window status for one token; `active == false` when no window limit applies (limits are optional)
+    function windowStatus(address token)
+        external
+        view
+        returns (bool active, uint256 windowStart, uint256 windowCap, uint256 windowSpent)
+    {
+        (active,) = _windowActive(token);
+        Window memory w = _windows[token];
+        return (active, w.start, w.cap, w.spent);
+    }
+
     function isPaused() public view returns (bool) {
         return block.timestamp < pausedUntil;
     }
@@ -145,8 +198,9 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         _checkSpend(to, value, data, operation);
     }
 
-    function checkAfterExecution(bytes32, bool) external override onlySafe {
+    function checkAfterExecution(bytes32, bool success) external override onlySafe {
         _exit();
+        _afterSpend(success);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -166,8 +220,9 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         return keccak256(abi.encode(to, value, data, operation, module));
     }
 
-    function checkAfterModuleExecution(bytes32, bool) external override onlySafe {
+    function checkAfterModuleExecution(bytes32, bool success) external override onlySafe {
         _exit();
+        _afterSpend(success);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -184,8 +239,9 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         _inFlight = false;
     }
 
-    /// @dev Spend path: native value never, not paused, static policy from the adapter (fail closed on revert)
-    function _checkSpend(address to, uint256 value, bytes memory data, SafeOperation operation) internal view {
+    /// @dev Spend path: native value never, not paused, static policy from the adapter (fail closed on revert),
+    ///      then snapshots ONLY for tokens with an active limit (none when every limit is off).
+    function _checkSpend(address to, uint256 value, bytes memory data, SafeOperation operation) internal {
         if (value != 0) revert ValueForbidden();
         if (block.timestamp < pausedUntil) revert Paused();
         try adapter.isSafeTxAllowed(to, value, data, operation) returns (bool ok, bytes32 reason) {
@@ -193,5 +249,89 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         } catch {
             revert PolicyUnavailable();
         }
+        _snapshot();
+        if (data.length == 68 && bytes4(data) == IERC20.approve.selector) {
+            uint256 amount;
+            assembly {
+                amount := mload(add(data, 68)) // 32 (length) + 4 (selector) + 32 (spender) -> amount word
+            }
+            _approveToken = to;
+            _approveAmount = amount;
+        }
+    }
+
+    function _snapshot() internal {
+        address[] memory tokens;
+        try adapter.allowedTokens() returns (address[] memory list) {
+            tokens = list;
+        } catch {
+            revert PolicyUnavailable();
+        }
+        if (tokens.length == 0) return;
+        uint256 bps = _param(KEY_WINDOW_BPS);
+        for (uint256 i; i < tokens.length; ++i) {
+            address t = tokens[i];
+            bool active = adapter.capBps(t) > 0 || bps > 0 || _param(windowAbsKey(t)) > 0;
+            if (active) _snaps.push(Snap({token: t, pre: IERC20(t).balanceOf(safe)}));
+        }
+    }
+
+    function _afterSpend(bool success) internal {
+        uint256 n = _snaps.length;
+        address approveToken = _approveToken;
+        uint256 approveAmount = _approveAmount;
+        if (approveToken != address(0)) {
+            delete _approveToken;
+            delete _approveAmount;
+        }
+        if (n == 0) return;
+        Snap[] memory snaps = _snaps;
+        delete _snaps;
+        if (!success) return;
+        for (uint256 i; i < n; ++i) {
+            uint256 post = IERC20(snaps[i].token).balanceOf(safe);
+            uint256 outflow = snaps[i].pre > post ? snaps[i].pre - post : 0;
+            uint256 charge = snaps[i].token == approveToken ? outflow + approveAmount : outflow;
+            _account(snaps[i].token, snaps[i].pre, outflow, charge);
+        }
+    }
+
+    function _account(address token, uint256 pre, uint256 outflow, uint256 charge) internal {
+        uint256 capBps = adapter.capBps(token);
+        if (capBps > 0) {
+            uint256 max = (capBps * pre) / 10_000;
+            if (outflow > max) revert CapExceeded(token, outflow, max);
+        }
+        (bool windowOn, uint256 abs) = _windowActive(token);
+        if (!windowOn) {
+            if (outflow > 0) emit SpendExecuted(communityId, token, outflow, 0, 0);
+            return;
+        }
+        if (charge == 0) return;
+        Window storage w = _windows[token];
+        if (w.start == 0 || block.timestamp >= w.start + _windowSeconds()) {
+            uint256 bps = _param(KEY_WINDOW_BPS);
+            if (bps > 10_000) bps = 10_000;
+            w.start = block.timestamp;
+            w.spent = 0;
+            w.cap = abs > 0 ? abs : (pre * bps) / 10_000;
+        }
+        w.spent += charge;
+        if (w.spent > w.cap) revert WindowCapExceeded(token, w.spent, w.cap);
+        emit SpendExecuted(communityId, token, charge, w.spent, w.cap);
+    }
+
+    function _windowActive(address token) internal view returns (bool active, uint256 abs) {
+        abs = _param(windowAbsKey(token));
+        active = abs > 0 || _param(KEY_WINDOW_BPS) > 0;
+    }
+
+    function _windowSeconds() internal view returns (uint256 v) {
+        v = _param(KEY_WINDOW_SECONDS);
+        if (v == 0) v = DEFAULT_WINDOW_SECONDS;
+    }
+
+    function _param(bytes32 key) internal view returns (uint256) {
+        return IGuardParams(paramController).getUint256(communityId, key);
     }
 }

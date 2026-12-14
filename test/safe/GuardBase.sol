@@ -20,6 +20,24 @@ contract GToken is ERC20 {
     function mint(address to, uint256 amount) external {
         _mint(to, amount);
     }
+
+    /// @dev test-only: moves tokens without allowance (stands in for a registered, trusted call target)
+    function forceTransfer(address from, address to, uint256 amount) external {
+        _transfer(from, to, amount);
+    }
+}
+
+/// @notice token whose balanceOf always reverts (proves that limits OFF never reads balances)
+contract RevertingBalanceToken is ERC20 {
+    constructor() ERC20("Rev", "REV") {}
+
+    function mint(address to, uint256 amount) external {
+        _mint(to, amount);
+    }
+
+    function balanceOf(address) public pure override returns (uint256) {
+        revert("balanceOf disabled");
+    }
 }
 
 interface IModuleExec {
@@ -66,6 +84,7 @@ abstract contract GuardBase is Test {
         manager = new AccessManager(address(this));
         pc = new ParamController(address(this));
         registry = new CommunityRegistry(address(pc));
+        pc.setCommunityRegistry(address(registry));
         communityId = registry.registerCommunity("c", "d", "ipfs://x", 0);
 
         address[] memory owners = _owners();
@@ -115,6 +134,7 @@ abstract contract GuardBase is Test {
     }
 
     function _setParam(bytes32 key, uint256 value) internal {
+        vm.prank(timelock); // governance writes parameters through the community Timelock
         pc.setUint256(communityId, key, value);
     }
 }
