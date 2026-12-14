@@ -1,4 +1,4 @@
-import { encodeFunctionData, keccak256, toBytes, zeroAddress, type Address, type Hex } from "viem";
+import { encodeFunctionData, erc20Abi, keccak256, toBytes, zeroAddress, type Address, type Hex } from "viem";
 
 import adapterArtifact from "../../abis/TreasuryAdapter.json" assert { type: "json" };
 import safeArtifact from "../../abis/ISafe.json" assert { type: "json" };
@@ -56,6 +56,23 @@ export function createPreflightChain(client: ReadClient, adapter: Address, guard
     },
     async isPaused() {
       return (await read(guard, GUARD_ABI, "isPaused")) as boolean;
+    },
+    async balanceOf(token) {
+      const safe = (await read(guard, GUARD_ABI, "safe")) as Address;
+      return (await read(token, erc20Abi, "balanceOf", [safe])) as bigint;
+    },
+    async windowPolicy(token) {
+      const [pc, communityId, bpsKey, absKey] = (await Promise.all([
+        read(guard, GUARD_ABI, "paramController"),
+        read(guard, GUARD_ABI, "communityId"),
+        read(guard, GUARD_ABI, "KEY_WINDOW_BPS"),
+        read(guard, GUARD_ABI, "windowAbsKey", [token]),
+      ])) as [Address, bigint, Hex, Hex];
+      const [bps, abs] = (await Promise.all([
+        read(pc, PARAM_ABI, "getUint256", [communityId, bpsKey]),
+        read(pc, PARAM_ABI, "getUint256", [communityId, absKey]),
+      ])) as [bigint, bigint];
+      return { abs, bps };
     },
   };
 }

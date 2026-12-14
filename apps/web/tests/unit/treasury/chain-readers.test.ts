@@ -62,6 +62,23 @@ describe("createPreflightChain", () => {
   });
 });
 
+describe("createPreflightChain projection reads", () => {
+  it("reads the Safe balance of the token and the guard window policy (absolute cap and bps)", async () => {
+    const c = client({
+      [`${GUARD}:safe`]: SAFE,
+      [`${USDC}:balanceOf`]: 1000n,
+      [`${GUARD}:paramController`]: PC,
+      [`${GUARD}:communityId`]: 4n,
+      [`${GUARD}:KEY_WINDOW_BPS`]: `0x${"22".repeat(32)}`,
+      [`${GUARD}:windowAbsKey`]: `0x${"33".repeat(32)}`,
+      [`${PC}:getUint256`]: 7n,
+    });
+    const chain = createPreflightChain(c as never, ADAPTER, GUARD);
+    expect(await chain.balanceOf!(USDC)).toBe(1000n);
+    expect(await chain.windowPolicy!(USDC)).toEqual({ abs: 7n, bps: 7n });
+  });
+});
+
 describe("readWindowSeconds", () => {
   it("uses the community parameter when set, the guard default otherwise, null when unreadable", async () => {
     const set = client({ [`${PC}:getUint256`]: 7200n, [`${GUARD}:DEFAULT_WINDOW_SECONDS`]: 86400n });

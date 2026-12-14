@@ -135,15 +135,17 @@ export function getCanonicalAllowlistMeta(): TimelockAllowlistMeta {
  */
 const SUPPLEMENTAL_SIGNATURES: Partial<Record<AllowlistTargetId, readonly string[]>> = {
   accessManager: ["grantRole(uint64,address,uint32)", "revokeRole(uint64,address)"],
-  communityToken: ["pause()", "setMaxSupply(uint256)", "setTreasury(address)", "unpause()"],
+  communityToken: ["mintTo(address,uint256)", "pause()", "setMaxSupply(uint256)", "setTreasury(address)", "unpause()"],
+  // Window-limit drafts call setUint256 (the generated profile only carries the typed setters).
+  paramController: ["setUint256(uint256,bytes32,uint256)"],
   treasuryPolicyGuard: ["announceAdminOp(bytes32)", "cancelAdminOp(bytes32)", "unpause()"],
   treasuryVault: ["execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"]
 };
 
 export function getAllowlistedSignatures(targetId: AllowlistTargetId): string[] {
   const target = CANONICAL_PROFILE.targets.find((entry) => entry.targetId === targetId);
-  if (target) return [...target.signatures];
-  return [...(SUPPLEMENTAL_SIGNATURES[targetId] ?? [])];
+  const merged = new Set([...(target?.signatures ?? []), ...(SUPPLEMENTAL_SIGNATURES[targetId] ?? [])]);
+  return [...merged].sort();
 }
 
 export function getAllowlistedSignatureSet(targetId: AllowlistTargetId): Set<string> {

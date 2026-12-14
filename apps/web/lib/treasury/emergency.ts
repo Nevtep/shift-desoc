@@ -125,7 +125,11 @@ export function buildLimitsProposalAction(input: LimitsProposalInput & LimitsSum
     target: input.paramController,
     value: 0n,
     data: encodeFunctionData({ abi: paramControllerArtifact.abi, functionName: "setUint256", args } as never),
-    summary: input.value === 0n ? fillTemplate(sm.limitOff, { label }) : fillTemplate(sm.limitSet, { label, value: input.value.toString() }),
+    summary:
+      input.value === 0n
+        ? // The guard substitutes DEFAULT_WINDOW_SECONDS for an unset window length: 0 restores it, it never disables anything.
+          fillTemplate(input.kind === "windowSeconds" ? sm.limitDefault : sm.limitOff, { label })
+        : fillTemplate(sm.limitSet, { label, value: input.value.toString() }),
     composer: { targetId: "paramController", functionName: "setUint256", args },
   };
 }

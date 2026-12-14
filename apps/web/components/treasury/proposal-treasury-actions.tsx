@@ -51,20 +51,21 @@ export function ProposalTreasuryActions({
     [actions, ctx]
   );
 
-  // Window usage for the first spend's token; limits off or unknown means no projection.
-  const window: WindowState | null = useMemo(() => {
+  // Window usage for the first spend's token (carried with it so only that token's outflows are projected). An inactive
+  // window is off whatever usage the indexer kept; limits off or unknown means no projection.
+  const windowInfo: { token: Address; state: WindowState } | null = useMemo(() => {
     if (!ctx || !touchesTreasury || !Array.isArray(summary?.limits)) return null;
     for (const action of actions) {
       const decoded = decodeTreasuryAction(action, ctx);
       if (decoded.kind !== "pay") continue;
       const usage = summary.limits.find((u) => eq(u.token, decoded.token));
-      if (!usage) return null;
+      if (!usage || !usage.windowActive) return null;
       const state = deriveIndexedWindowState(usage.windowSpent, usage.windowCap);
-      return state.kind === "active" ? state : null;
+      return state.kind === "active" ? { token: decoded.token, state } : null;
     }
     return null;
   }, [actions, ctx, summary?.limits, touchesTreasury]);
 
   if (!ctx || !touchesTreasury) return null;
-  return <DecodedTreasuryActions actions={actions} ctx={ctx} window={window} executedHref={executedHref} locale={locale} />;
+  return <DecodedTreasuryActions actions={actions} ctx={ctx} window={windowInfo?.state ?? null} windowToken={windowInfo?.token ?? null} executedHref={executedHref} locale={locale} />;
 }

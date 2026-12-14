@@ -20,7 +20,7 @@ vi.mock("../../../hooks/useTreasuryPolicy", () => ({ useTreasuryPolicy: () => ({
 vi.mock("../../../hooks/useTreasuryCustody", () => ({ useTreasuryCustody: () => ({ data: null, isLoading: false, isError: false, refetch: vi.fn() }) }));
 vi.mock("../../../hooks/useTreasuryBackingToken", () => ({ useTreasuryBackingToken: () => null }));
 vi.mock("../../../hooks/useTreasuryPause", () => ({ useTreasuryPause: () => vi.fn() }));
-vi.mock("../../../hooks/useModuleCallAuthority", () => ({ useModuleCallAuthority: () => ({ status: "unavailable", hasDirectWrite: false, isChecking: false }) }));
+vi.mock("../../../hooks/useModuleCallAuthority", () => ({ useModuleCallAuthority: () => ({ status: "unavailable", hasDirectWrite: false, isChecking: false }), useCommunityAdminAuthority: () => ({ status: "unavailable", hasDirectWrite: false, isChecking: false }) }));
 
 import { TreasuryPanel } from "../../../components/economy/treasury-panel";
 

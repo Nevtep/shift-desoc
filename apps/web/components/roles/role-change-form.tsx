@@ -54,6 +54,8 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
     target: source === "access" ? accessManager : undefined,
     accessManager,
     functionName,
+    // CommunityRegistry authorizes grant/revokeCommunityRole through communityAdmins, not the AccessManager.
+    authority: source === "access" ? "accessManager" : "communityAdmin",
   });
   const { surface } = writer;
   const abi: Abi = getTargetAbi(source === "access" ? "accessManager" : "communityRegistry");

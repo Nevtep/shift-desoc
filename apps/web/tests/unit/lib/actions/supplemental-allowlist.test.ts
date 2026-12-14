@@ -19,4 +19,16 @@ describe("supplemental allowlist targets", () => {
       expect([...sigs].sort()).toEqual(sigs);
     }
   });
+
+  it("merges supplements into a generated target instead of returning early (ParamController keeps generated entries and gains setUint256)", () => {
+    const sigs = getAllowlistedSignatures("paramController");
+    expect(sigs).toContain("setUint256(uint256,bytes32,uint256)");
+    expect(sigs).toContain("setGovernanceParams(uint256,uint256,uint256,uint256)");
+    expect([...sigs].sort()).toEqual(sigs);
+    expect(new Set(sigs).size).toBe(sigs.length);
+  });
+
+  it("allowlists the restricted CommunityToken.mintTo(address,uint256)", () => {
+    expect(getAllowlistedSignatures("communityToken")).toContain("mintTo(address,uint256)");
+  });
 });

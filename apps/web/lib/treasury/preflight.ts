@@ -13,6 +13,10 @@ export type PreflightChain = {
   windowStatus(token: Address): Promise<WindowStatusRaw>;
   /** `TreasuryPolicyGuard.isPaused()`. */
   isPaused(): Promise<boolean>;
+  /** Safe balance of the token. Needed to project the per-tx cap and the cap of a new window after earlier spends. */
+  balanceOf?(token: Address): Promise<bigint>;
+  /** Window cap policy the guard applies when it baselines a window: the absolute cap (wins when > 0) and the bps of the balance. */
+  windowPolicy?(token: Address): Promise<{ abs: bigint; bps: bigint }>;
 };
 
 export type PreflightRow = {
@@ -49,6 +53,7 @@ export async function preflightRows(
 ): Promise<PreflightResult> {
   const pending = new Set((opts.pendingDestinations ?? []).map((a) => a.toLowerCase()));
   const totals: Record<string, bigint> = {};
+  const baselines: Record<string, bigint> = {};
   const results: RowResult[] = [];
 
   let paused: boolean | null = null;
@@ -68,7 +73,7 @@ export async function preflightRows(
       continue;
     }
     try {
-      results.push(await evaluateRow(chain, row, totals, pending, opts));
+      results.push(await evaluateRow(chain, row, totals, baselines, pending, opts));
     } catch {
       results.push({ ok: false, code: "UNAVAILABLE", perTx: null, window: null, pendingSimulated: false });
     }
@@ -81,6 +86,7 @@ async function evaluateRow(
   chain: PreflightChain,
   row: PreflightRow,
   totals: Record<string, bigint>,
+  baselines: Record<string, bigint>,
   pending: Set<string>,
   opts: { now: number; windowSeconds?: number | null }
 ): Promise<RowResult> {
@@ -97,24 +103,49 @@ async function evaluateRow(
   const spend = row.spend;
   if (!spend) return { ok: code === "OK", code, perTx: null, window: null, pendingSimulated };
 
+  const key = spend.token.toLowerCase();
+  const before = totals[key] ?? 0n;
+  // The guard evaluates each Safe action against the balance before it executes, so earlier outflows shrink later caps.
+  let balance: bigint | null = null;
+  const projectedBalance = async (): Promise<bigint> => {
+    if (balance !== null) return balance;
+    if (!chain.balanceOf) throw new Error("balance unavailable");
+    const current = await chain.balanceOf(spend.token);
+    balance = current > before ? current - before : 0n;
+    return balance;
+  };
+
   // Per-tx cap: only when capBps > 0 (capBps == 0 means no limit and maxSpendPerTx is never read).
   const bps = await chain.capBps(spend.token);
   let perTx: PerTxState = derivePerTxState(bps, null);
   if (bps > 0) {
-    const max = await chain.maxSpendPerTx(spend.token);
+    const max = before === 0n ? await chain.maxSpendPerTx(spend.token) : (BigInt(bps) * (await projectedBalance())) / 10_000n;
     perTx = derivePerTxState(bps, max);
     if (code === "OK" && spend.amount > max) code = "AMOUNT_EXCEEDS_CAP";
   }
 
   // Window: only when active.
   const raw = await chain.windowStatus(spend.token);
-  const key = spend.token.toLowerCase();
-  const before = totals[key] ?? 0n;
   totals[key] = before + spend.amount;
   let window = deriveWindowState(raw, opts.windowSeconds ?? null, opts.now);
-  if (window.kind === "active" && window.remaining !== null) {
-    if (code === "OK" && before + spend.amount > window.remaining) code = "WINDOW_EXCEEDED";
-    window = { ...window, remaining: window.remaining > before ? window.remaining - before : 0n };
+  if (window.kind === "active") {
+    let cap: bigint | null = null;
+    if (window.remaining !== null) {
+      cap = window.remaining;
+    } else if (baselines[key] !== undefined) {
+      // An earlier row of this proposal baselines the window: the cap is fixed from that row's balance.
+      cap = baselines[key];
+    } else {
+      if (!chain.windowPolicy) throw new Error("window policy unavailable");
+      const { abs, bps: wbps } = await chain.windowPolicy(spend.token);
+      const pctBps = wbps > 10_000n ? 10_000n : wbps;
+      cap = abs > 0n ? abs : (((await projectedBalance()) * pctBps) / 10_000n);
+      baselines[key] = cap;
+      window = { ...window, cap };
+    }
+    // `remaining` of a usable window is what is left now; of a new window it is the whole baseline cap.
+    if (code === "OK" && before + spend.amount > cap) code = "WINDOW_EXCEEDED";
+    window = { ...window, remaining: cap > before ? cap - before : 0n };
   }
   return { ok: code === "OK", code, perTx, window, pendingSimulated };
 }

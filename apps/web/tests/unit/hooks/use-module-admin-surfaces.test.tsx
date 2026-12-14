@@ -102,4 +102,13 @@ describe("useModuleAdmin (multi-function write surface)", () => {
     await waitFor(() => expect(result.current.authority.grantCredential).toBe("delayed"));
     expect(result.current.proposal.available).toBe(false);
   });
+
+  it("execute throws when the receipt is a revert instead of reporting success", async () => {
+    net.walletDefault = [true, 0];
+    client.simulateContract.mockResolvedValue({});
+    client.waitForTransactionReceipt.mockResolvedValue({ status: "reverted" });
+    const { result } = run();
+    await waitFor(() => expect(result.current.authority.grantCredential).toBe("verified"));
+    await expect(result.current.execute({ functionName: "grantCredential", args: [] })).rejects.toThrow();
+  });
 });

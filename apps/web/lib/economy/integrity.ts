@@ -43,3 +43,36 @@ export function sumEscrows(balances: Array<bigint | null>): bigint | null {
   }
   return total;
 }
+
+/**
+ * Escrow of every staged-release plan `1..next-1`, read in bounded batches. Never silently truncates: more
+ * plans than `maxPlans`, or any failed read, is `null` (unavailable) so the total is never understated.
+ */
+export async function readAllEscrows(
+  nextPlanId: bigint,
+  readOne: (planId: bigint) => Promise<bigint | null>,
+  options: { batchSize?: number; maxPlans?: number } = {}
+): Promise<{ plans: number; total: bigint } | null> {
+  const batchSize = Math.max(1, options.batchSize ?? 50);
+  const maxPlans = options.maxPlans ?? 500;
+  const count = nextPlanId > 1n ? nextPlanId - 1n : 0n;
+  if (count > BigInt(maxPlans)) return null;
+  const plans = Number(count);
+  const balances: Array<bigint | null> = [];
+  for (let start = 1; start <= plans; start += batchSize) {
+    const ids = Array.from({ length: Math.min(batchSize, plans - start + 1) }, (_, i) => BigInt(start + i));
+    const batch = await Promise.all(
+      ids.map(async (id) => {
+        try {
+          return await readOne(id);
+        } catch {
+          return null;
+        }
+      })
+    );
+    balances.push(...batch);
+    if (batch.includes(null)) return null;
+  }
+  const total = sumEscrows(balances);
+  return total === null ? null : { plans, total };
+}

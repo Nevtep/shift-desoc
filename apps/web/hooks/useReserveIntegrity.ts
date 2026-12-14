@@ -9,11 +9,10 @@ import investmentCohortManagerArtifact from "../abis/InvestmentCohortManager.jso
 import { useCommunityModules } from "./useCommunityModules";
 import { useRevenue } from "./useRevenue";
 import { onchainDecimals } from "../lib/economy/community-token";
-import { accrualsFromRevenue, sumEscrows, type Accruals } from "../lib/economy/integrity";
+import { accrualsFromRevenue, readAllEscrows, type Accruals } from "../lib/economy/integrity";
 
 const TOKEN_ABI = communityTokenArtifact.abi as Abi;
 const ICM_ABI = investmentCohortManagerArtifact.abi as Abi;
-const MAX_PLANS = 25;
 
 export type ReserveIntegrity = {
   loading: boolean;
@@ -80,10 +79,8 @@ export function useReserveIntegrity(communityId: number): ReserveIntegrity {
       if (icm) {
         const next = await attempt<bigint>(() => read(icm, ICM_ABI, "nextPlanId"));
         if (next !== null) {
-          const ids = Array.from({ length: Math.min(Math.max(Number(next) - 1, 0), MAX_PLANS) }, (_, i) => BigInt(i + 1));
-          const balances = await Promise.all(ids.map((id) => attempt<bigint>(() => read(icm, ICM_ABI, "escrowBalanceOf", [id]))));
-          const total = sumEscrows(balances);
-          escrow = total === null ? null : { plans: ids.length, total };
+          // Every plan, in bounded batches; unavailable (never a truncated total) past the read limit.
+          escrow = await readAllEscrows(next, (id) => read(icm, ICM_ABI, "escrowBalanceOf", [id]) as Promise<bigint>);
         }
       }
       if (!cancelled) {

@@ -18,7 +18,7 @@ import {
 } from "../lib/admin/write-surface";
 import { getWriteSurfaceI18n } from "../lib/i18n-write-surface";
 import { useCommunityModules } from "./useCommunityModules";
-import { useModuleCallAuthority } from "./useModuleCallAuthority";
+import { useCommunityAdminAuthority, useModuleCallAuthority } from "./useModuleCallAuthority";
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
@@ -36,6 +36,11 @@ export type UseWriteSurfaceInput = {
   unrestricted?: boolean;
   /** CommunityRegistry/ParamController writer: once a registry timelock exists only it may write (R-02). */
   timelockGated?: boolean;
+  /**
+   * Who authorizes the call on-chain. `accessManager` (default): AccessManager `canCall`. `communityAdmin`:
+   * CommunityRegistry `communityAdmins(communityId, caller)` (`grantCommunityRole`/`revokeCommunityRole`).
+   */
+  authority?: "accessManager" | "communityAdmin";
   enabled?: boolean;
 };
 
@@ -47,7 +52,7 @@ export type WriteSurfaceExecution = { txHash: `0x${string}`; receipt?: unknown }
  * registry timelock) and never from a mode switch. `execute` always simulates before it sends.
  */
 export function useWriteSurface(input: UseWriteSurfaceInput) {
-  const { communityId, targetId, functionName, unrestricted = false, timelockGated = false, enabled = true } = input;
+  const { communityId, targetId, functionName, unrestricted = false, timelockGated = false, enabled = true, authority = "accessManager" } = input;
   const abi = useMemo(() => input.abi ?? (targetId ? getTargetAbi(targetId) : undefined), [input.abi, targetId]);
   const chainId = useChainId();
   const account = useAccount();
@@ -73,24 +78,52 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
   const selector = useMemo(() => (abi ? resolveFunctionSelector(abi, functionName) : null), [abi, functionName]);
   const checkEnabled = enabled && connected && Boolean(target) && Boolean(abi) && !unrestricted;
 
-  const wallet = useModuleCallAuthority({
+  const viaAccessManager = authority === "accessManager";
+  const registryConfig = useMemo(() => {
+    if (viaAccessManager) return null;
+    try {
+      return getContractConfig("communityRegistry", chainId);
+    } catch {
+      return null;
+    }
+  }, [viaAccessManager, chainId]);
+
+  const accessWallet = useModuleCallAuthority({
     walletAddress: account.address,
     target,
     accessManager,
     abi: abi ?? [],
     functionName,
     publicClient: publicClient as CanCallReader | null | undefined,
-    enabled: checkEnabled,
+    enabled: checkEnabled && viaAccessManager,
   });
-  const executor = useModuleCallAuthority({
+  const accessExecutor = useModuleCallAuthority({
     walletAddress: timelock,
     target,
     accessManager,
     abi: abi ?? [],
     functionName,
     publicClient: publicClient as CanCallReader | null | undefined,
-    enabled: checkEnabled && Boolean(governor),
+    enabled: checkEnabled && viaAccessManager && Boolean(governor),
   });
+  const adminWallet = useCommunityAdminAuthority({
+    communityId,
+    walletAddress: account.address,
+    registry: registryConfig?.address,
+    abi: registryConfig?.abi,
+    publicClient: publicClient as CanCallReader | null | undefined,
+    enabled: checkEnabled && !viaAccessManager,
+  });
+  const adminExecutor = useCommunityAdminAuthority({
+    communityId,
+    walletAddress: timelock,
+    registry: registryConfig?.address,
+    abi: registryConfig?.abi,
+    publicClient: publicClient as CanCallReader | null | undefined,
+    enabled: checkEnabled && !viaAccessManager && Boolean(governor),
+  });
+  const wallet = viaAccessManager ? accessWallet : adminWallet;
+  const executor = viaAccessManager ? accessExecutor : adminExecutor;
   const walletCanCall: CanCallStatus = unrestricted ? "verified" : wallet.hasDirectWrite ? "verified" : wallet.status;
   const executorCanCall: CanCallStatus = executor.hasDirectWrite ? "verified" : executor.status;
 
@@ -98,7 +131,7 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
   const [role, setRole] = useState<{ key: string; id: number | null } | null>(null);
   const roleKey = `${accessManager}:${target}:${selector}`;
   useEffect(() => {
-    if (walletCanCall !== "unauthorized") return;
+    if (walletCanCall !== "unauthorized" || !viaAccessManager) return;
     let cancelled = false;
     void readTargetFunctionRole({ client: clientRef.current as CanCallReader | null, accessManager, target, selector }).then(
       (id) => !cancelled && setRole({ key: roleKey, id })
@@ -106,7 +139,7 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
     return () => {
       cancelled = true;
     };
-  }, [walletCanCall, roleKey, accessManager, target, selector]);
+  }, [walletCanCall, viaAccessManager, roleKey, accessManager, target, selector]);
   const roleId = role?.key === roleKey ? role.id ?? undefined : undefined;
 
   // CommunityRegistry.getTimelock(communityId): the same read ParamController/CommunityRegistry gate on.
@@ -175,6 +208,8 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
           options.waitForReceipt === false || !client.waitForTransactionReceipt
             ? undefined
             : await client.waitForTransactionReceipt({ hash: txHash });
+        // A mined-but-reverted transaction resolves the wait: report it as a failure, never as success.
+        if ((receipt as { status?: string } | undefined)?.status === "reverted") throw new Error(t.reverted);
         return { txHash, receipt };
       } catch (error) {
         throw new Error(writeFailureReason(error), { cause: error });

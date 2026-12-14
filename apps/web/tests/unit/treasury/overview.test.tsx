@@ -83,7 +83,7 @@ describe("TreasuryOverviewView", () => {
   it("limits active: shows the window progress, remaining and reset", () => {
     view({
       summary: {
-        data: summary({ limits: [{ token: USDC, windowActive: true, windowSpent: 300_000n, windowCap: 1_000_000n }] }),
+        data: summary({ limits: [{ token: USDC, capBps: null, windowActive: true, windowSpent: 300_000n, windowCap: 1_000_000n }] }),
         loading: false,
         failed: false,
       },
@@ -96,12 +96,32 @@ describe("TreasuryOverviewView", () => {
   });
 
   it("a token with a null window cap shows no limit for that token", () => {
-    view({ summary: { data: summary({ limits: [{ token: USDC, windowActive: false, windowSpent: null, windowCap: null }] }), loading: false, failed: false } });
+    view({ summary: { data: summary({ limits: [{ token: USDC, capBps: null, windowActive: false, windowSpent: null, windowCap: null }] }), loading: false, failed: false } });
     expect(within(screen.getByTestId(`limit-${USDC}`)).getByText(/no limit/)).toBeTruthy();
   });
 
+  it("a per-tx cap alone is shown as the per-transaction cap, not as no limit", () => {
+    view({ summary: { data: summary({ limits: [{ token: USDC, capBps: 500, windowActive: false, windowSpent: null, windowCap: null }] }), loading: false, failed: false } });
+    const row = within(screen.getByTestId(`limit-${USDC}`));
+    expect(row.getByText(/Per-transaction cap: 5%/)).toBeTruthy();
+    expect(row.queryByText(/no limit/)).toBeNull();
+  });
+
+  it("windowActive=false means the window is off even with historical usage; the per-tx cap still shows", () => {
+    view({ summary: { data: summary({ limits: [{ token: USDC, capBps: 500, windowActive: false, windowSpent: 300_000n, windowCap: 1_000_000n }] }), loading: false, failed: false } });
+    expect(document.querySelector("progress")).toBeNull();
+    expect(within(screen.getByTestId(`limit-${USDC}`)).getByText(/Per-transaction cap: 5%/)).toBeTruthy();
+  });
+
+  it("a per-tx cap is rendered next to an active window", () => {
+    view({ summary: { data: summary({ limits: [{ token: USDC, capBps: 1000, windowActive: true, windowSpent: 300_000n, windowCap: 1_000_000n }] }), loading: false, failed: false } });
+    const row = within(screen.getByTestId(`limit-${USDC}`));
+    expect(row.getByText(/Per-transaction cap: 10%/)).toBeTruthy();
+    expect(document.querySelector("progress")).not.toBeNull();
+  });
+
   it("an active window with no recorded spend says the window starts with the next spend, never zero spent", () => {
-    view({ summary: { data: summary({ limits: [{ token: USDC, windowActive: true, windowSpent: null, windowCap: null }] }), loading: false, failed: false } });
+    view({ summary: { data: summary({ limits: [{ token: USDC, capBps: null, windowActive: true, windowSpent: null, windowCap: null }] }), loading: false, failed: false } });
     const row = within(screen.getByTestId(`limit-${USDC}`));
     expect(row.getByText(/starts with the next spend/)).toBeTruthy();
     expect(document.querySelector("progress")).toBeNull();

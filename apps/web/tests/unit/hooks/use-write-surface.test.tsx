@@ -18,6 +18,7 @@ const net = {
   timelockCanCall: [false, 0] as [boolean, number],
   role: 8n as bigint | Error,
   registryTimelock: ZERO as string | Error,
+  registryAdmin: {} as Record<string, boolean>,
   modules: { communityToken: TOKEN, accessManager: AM } as Record<string, string>,
   connected: true,
 };
@@ -30,6 +31,7 @@ const readContract = vi.fn(async ({ functionName, args }: { functionName: string
     if (net.role instanceof Error) throw net.role;
     return net.role;
   }
+  if (functionName === "communityAdmins") return net.registryAdmin[String(args[1])] ?? false;
   if (functionName === "getTimelock") {
     if (net.registryTimelock instanceof Error) throw net.registryTimelock;
     return net.registryTimelock;
@@ -62,6 +64,7 @@ beforeEach(() => {
   net.timelockCanCall = [false, 0];
   net.role = 8n;
   net.registryTimelock = ZERO;
+  net.registryAdmin = {};
   net.modules = { communityToken: TOKEN, accessManager: AM };
   net.connected = true;
   window.sessionStorage.clear();
@@ -171,5 +174,30 @@ describe("useWriteSurface", () => {
     net.modules = {};
     const missing = surfaceOf();
     expect(missing.result.current.surface).toEqual({ kind: "disabled", reason: "module_unresolved" });
+  });
+
+  it("execute throws when the receipt is a revert (never reports success)", async () => {
+    net.walletCanCall = [true, 0];
+    simulate.mockResolvedValue({ request: {} });
+    write.mockResolvedValue("0xhash");
+    waitReceipt.mockResolvedValue({ status: "reverted" });
+    const { result } = surfaceOf();
+    await waitFor(() => expect(result.current.surface.kind).toBe("direct"));
+    await expect(result.current.execute([])).rejects.toThrow();
+  });
+
+  it("authority=communityAdmin: direct for a registry community admin even when AccessManager canCall is false", async () => {
+    net.walletCanCall = [false, 0];
+    net.registryAdmin = { [ME]: true };
+    const { result } = surfaceOf({ authority: "communityAdmin" });
+    await waitFor(() => expect(result.current.surface.kind).toBe("direct"));
+    expect(readContract.mock.calls.some(([a]) => a.functionName === "communityAdmins" && a.args[0] === 1n && a.args[1] === ME)).toBe(true);
+  });
+
+  it("authority=communityAdmin: disabled for an AccessManager-authorized wallet that is not a registry admin", async () => {
+    net.walletCanCall = [true, 0];
+    net.registryAdmin = {};
+    const { result } = surfaceOf({ authority: "communityAdmin" });
+    await waitFor(() => expect(result.current.surface.kind).toBe("disabled"));
   });
 });

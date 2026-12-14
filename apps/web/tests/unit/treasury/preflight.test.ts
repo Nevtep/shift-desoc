@@ -19,6 +19,8 @@ function chain(over: Partial<PreflightChain> = {}): PreflightChain & Record<stri
     maxSpendPerTx: vi.fn(async () => 0n),
     windowStatus: vi.fn(async () => ({ active: false, windowStart: 0n, windowCap: 0n, windowSpent: 0n })),
     isPaused: vi.fn(async () => false),
+    balanceOf: vi.fn(async () => 1000n),
+    windowPolicy: vi.fn(async () => ({ abs: 0n, bps: 1000n })),
     ...over,
   } as never;
 }
@@ -79,7 +81,7 @@ describe("preflightRows", () => {
 
   it("does not block on the window when it elapsed or never started (it re-baselines on the next spend)", async () => {
     const c = chain({ windowStatus: vi.fn(async () => ({ active: true, windowStart: 0n, windowCap: 0n, windowSpent: 0n })) });
-    const result = await preflightRows(c, [row(ALICE, 10_000n)], { now: NOW, windowSeconds: 3600 });
+    const result = await preflightRows(c, [row(ALICE, 50n)], { now: NOW, windowSeconds: 3600 });
     expect(result.rows[0].ok).toBe(true);
   });
 
@@ -129,5 +131,51 @@ describe("preflightRows", () => {
     const result = await preflightRows(c, [{ inner: { to: USDC, data: "0x" as Hex } }], { now: NOW });
     expect(result.rows[0].ok).toBe(true);
     expect(c.windowStatus).not.toHaveBeenCalled();
+  });
+
+  it("recomputes the per-tx cap against the projected balance after earlier spends (two 100 payments, balance 1000, 10% cap)", async () => {
+    const c = chain({ capBps: vi.fn(async () => 1000), maxSpendPerTx: vi.fn(async () => 100n) });
+    const result = await preflightRows(c, [row(ALICE, 100n), row(BOB, 100n)], { now: NOW });
+    expect(result.rows[0]).toMatchObject({ ok: true, code: "OK" });
+    expect(result.rows[1]).toMatchObject({ ok: false, code: "AMOUNT_EXCEEDS_CAP" });
+    expect(result.rows[1].perTx).toEqual({ kind: "cap", bps: 1000, max: 90n });
+    expect(result.canCreate).toBe(false);
+  });
+
+  it("fails closed when the projected per-tx cap needs a balance the chain cannot read", async () => {
+    const c = chain({ capBps: vi.fn(async () => 1000), maxSpendPerTx: vi.fn(async () => 100n), balanceOf: undefined });
+    const result = await preflightRows(c, [row(ALICE, 10n), row(BOB, 10n)], { now: NOW });
+    expect(result.rows[0].ok).toBe(true);
+    expect(result.rows[1]).toMatchObject({ ok: false, code: "UNAVAILABLE" });
+  });
+
+  it("derives the cap of a never-started window from policy and balance (bps of the balance)", async () => {
+    const c = chain({
+      windowStatus: vi.fn(async () => ({ active: true, windowStart: 0n, windowCap: 0n, windowSpent: 0n })),
+      windowPolicy: vi.fn(async () => ({ abs: 0n, bps: 1000n })),
+    });
+    const ok = await preflightRows(c, [row(ALICE, 100n)], { now: NOW, windowSeconds: 3600 });
+    expect(ok.rows[0].ok).toBe(true);
+    const bad = await preflightRows(c, [row(ALICE, 101n)], { now: NOW, windowSeconds: 3600 });
+    expect(bad.rows[0]).toMatchObject({ ok: false, code: "WINDOW_EXCEEDED" });
+  });
+
+  it("uses the absolute window cap for an expired window and keeps the baseline cap across rows", async () => {
+    const c = chain({
+      windowStatus: vi.fn(async () => ({ active: true, windowStart: 1n, windowCap: 9999n, windowSpent: 9999n })),
+      windowPolicy: vi.fn(async () => ({ abs: 150n, bps: 0n })),
+    });
+    const result = await preflightRows(c, [row(ALICE, 100n), row(BOB, 100n)], { now: NOW, windowSeconds: 60 });
+    expect(result.rows[0].ok).toBe(true);
+    expect(result.rows[1]).toMatchObject({ ok: false, code: "WINDOW_EXCEEDED" });
+  });
+
+  it("is UNAVAILABLE when the cap of a new window cannot be derived", async () => {
+    const c = chain({
+      windowStatus: vi.fn(async () => ({ active: true, windowStart: 0n, windowCap: 0n, windowSpent: 0n })),
+      windowPolicy: undefined,
+    });
+    const result = await preflightRows(c, [row(ALICE, 10n)], { now: NOW, windowSeconds: 3600 });
+    expect(result.rows[0]).toMatchObject({ ok: false, code: "UNAVAILABLE" });
   });
 });

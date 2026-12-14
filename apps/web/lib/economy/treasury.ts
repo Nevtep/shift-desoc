@@ -15,6 +15,8 @@ export type TreasuryBalance = { token: string; symbol: string | null; decimals: 
 /** Per-token window state as the indexer reports it (`limits.tokens[]`). */
 export type TreasuryWindowUsage = {
   token: string;
+  /** Per-transaction cap in bps of the balance (adapter `capBps`); null when the indexer has none, 0 means no cap. */
+  capBps: number | null;
   /** The guard enforces a window for this token (per-token abs cap or the global window bps). */
   windowActive: boolean;
   /** Last window usage the guard reported; null when no limited spend was seen. */
@@ -99,7 +101,7 @@ function normalizeLimits(raw: unknown): TreasurySummary["limits"] {
     if (!isRecord(entry)) return [];
     const token = str(entry.token);
     if (!token) return [];
-    return [{ token, windowActive: entry.windowActive === true, windowSpent: big(entry.windowSpent), windowCap: big(entry.windowCap) }];
+    return [{ token, capBps: num(entry.capBps), windowActive: entry.windowActive === true, windowSpent: big(entry.windowSpent), windowCap: big(entry.windowCap) }];
   });
   return tokens.length > 0 ? tokens : null;
 }

@@ -4,6 +4,8 @@ import { getAddress } from "viem";
 
 import adapterAbi from "../../../abis/TreasuryAdapter.json" assert { type: "json" };
 import { ProposalTreasuryActions } from "../../../components/treasury/proposal-treasury-actions";
+import isafe from "../../../abis/ISafe.json" assert { type: "json" };
+import { buildPayActions } from "../../../lib/treasury/spend-builder";
 import { enc } from "./helpers";
 
 const SAFE = getAddress("0x00000000000000000000000000000000000000a1");
@@ -55,9 +57,32 @@ describe("ProposalTreasuryActions", () => {
   });
 
   it("projects the window only from real per-token usage (spent and cap both known)", () => {
-    state.summary = { guard: TX_GUARD, policyGuard: GUARD, limits: [{ token: "0x00000000000000000000000000000000000000e1", windowActive: true, windowSpent: null, windowCap: null }] };
+    state.summary = { guard: TX_GUARD, policyGuard: GUARD, limits: [{ token: "0x00000000000000000000000000000000000000e1", capBps: null, windowActive: true, windowSpent: null, windowCap: null }] };
     const { container } = render(<ProposalTreasuryActions communityId={1} actions={[allowAlice]} locale="en" />);
     expect(container.querySelector("progress")).toBeNull();
+  });
+
+  const reader = {
+    async buildSafeExecTx(to: `0x${string}`, value: bigint, data: `0x${string}`) {
+      const z = "0x0000000000000000000000000000000000000000";
+      return { target: SAFE, value: 0n, data: enc({ abi: isafe.abi as never, functionName: "execTransaction", args: [to, value, data, 0, 0n, 0n, 0n, z, z, "0x"] }) };
+    },
+  };
+  const TOKEN = getAddress("0x00000000000000000000000000000000000000c1");
+
+  it("projects the window usage when the token's window is active", async () => {
+    state.summary = { guard: TX_GUARD, policyGuard: GUARD, limits: [{ token: TOKEN, capBps: null, windowActive: true, windowSpent: 200n, windowCap: 500n }] };
+    const actions = await buildPayActions(reader, { adapter: ADAPTER, token: TOKEN, rows: [{ to: ALICE, amount: 100n }] });
+    render(<ProposalTreasuryActions communityId={1} actions={actions} locale="en" />);
+    expect(screen.getByText("Resulting window usage: 300 of 500")).toBeTruthy();
+  });
+
+  it("does not project usage when windowActive is false, even with historical spent and cap", async () => {
+    state.summary = { guard: TX_GUARD, policyGuard: GUARD, limits: [{ token: TOKEN, capBps: 500, windowActive: false, windowSpent: 200n, windowCap: 500n }] };
+    const actions = await buildPayActions(reader, { adapter: ADAPTER, token: TOKEN, rows: [{ to: ALICE, amount: 100n }] });
+    render(<ProposalTreasuryActions communityId={1} actions={actions} locale="en" />);
+    expect(screen.getByText(`Pay 100 of ${TOKEN} to ${ALICE}`)).toBeTruthy();
+    expect(screen.queryByText(/Resulting window usage/)).toBeNull();
   });
 
   it("falls back to the on-chain guard and never throws when the indexer summary is missing", () => {

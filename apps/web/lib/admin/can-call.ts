@@ -61,3 +61,30 @@ export async function readTargetFunctionRole(input: {
     return null;
   }
 }
+
+/**
+ * CommunityRegistry `communityAdmins(communityId, who)`: the check `grantCommunityRole` / `revokeCommunityRole`
+ * (`_requireCommunityAdmin`) actually enforce, which is independent of the AccessManager. Fail-closed: only
+ * `true` is `verified`, `false` is `unauthorized`, anything else (or a read error) is `unavailable`.
+ */
+export async function readCommunityAdmin(input: {
+  client?: CanCallReader | null;
+  registry?: string;
+  abi?: readonly unknown[];
+  communityId: number;
+  who?: string;
+}): Promise<CanCallStatus> {
+  const { client, registry, abi, communityId, who } = input;
+  if (!client || !registry || !abi || !who || !(communityId > 0)) return "unavailable";
+  try {
+    const result = await client.readContract({
+      address: registry as `0x${string}`,
+      abi,
+      functionName: "communityAdmins",
+      args: [BigInt(communityId), who],
+    });
+    return result === true ? "verified" : result === false ? "unauthorized" : "unavailable";
+  } catch {
+    return "unavailable";
+  }
+}

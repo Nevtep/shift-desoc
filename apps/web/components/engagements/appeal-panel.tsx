@@ -45,7 +45,8 @@ export function AppealPanel({ communityId, appeal }: Props) {
   const [busy, setBusy] = useState<"draw" | "vote" | "resolve" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [votedLocally, setVotedLocally] = useState(false);
+  // Keyed by wallet + appeal: the marker belongs to the juror that voted, not to the mounted panel.
+  const [votedKey, setVotedKey] = useState<string | null>(null);
 
   const indexedStatus = normalizeEngagementStatus(appeal.status);
   const isIndexedResolved = indexedStatus === "APPROVED" || indexedStatus === "REJECTED";
@@ -74,7 +75,8 @@ export function AppealPanel({ communityId, appeal }: Props) {
   const me = address?.toLowerCase();
   const myRow = me ? panel.find((row) => row.juror.toLowerCase() === me) : undefined;
   const assignedToMe = Boolean(me && chain?.jurors.some((j) => j.toLowerCase() === me));
-  const alreadyVoted = votedLocally || myRow?.decision === "APPROVE" || myRow?.decision === "REJECT";
+  const voteKey = me ? `${me}:${appeal.appealId}` : null;
+  const alreadyVoted = (voteKey !== null && votedKey === voteKey) || myRow?.decision === "APPROVE" || myRow?.decision === "REJECT";
 
   async function run(kind: "draw" | "vote" | "resolve", functionName: string, args: readonly unknown[]) {
     setError(null);
@@ -109,7 +111,7 @@ export function AppealPanel({ communityId, appeal }: Props) {
           setNotice({ kind: "info", text: t.rearmed((receipt.blockNumber + 2n).toString()) });
         }
       } else if (kind === "vote") {
-        setVotedLocally(true);
+        setVotedKey(`${address.toLowerCase()}:${appeal.appealId}`);
         setNotice({ kind: "ok", text: t.voted, txHash: hash });
       } else {
         setNotice({ kind: "ok", text: t.resolved, txHash: hash });

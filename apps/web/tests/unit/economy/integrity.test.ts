@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { accrualsFromRevenue, assessIntegrity, sumEscrows } from "../../../lib/economy/integrity";
+import { accrualsFromRevenue, assessIntegrity, readAllEscrows, sumEscrows } from "../../../lib/economy/integrity";
 
 describe("assessIntegrity (S8)", () => {
   it("is covered when reserve equals supply (edge) or exceeds it", () => {
@@ -48,5 +48,41 @@ describe("sumEscrows", () => {
     expect(sumEscrows([1n, 2n])).toBe(3n);
     expect(sumEscrows([])).toBe(0n);
     expect(sumEscrows([1n, null])).toBeNull();
+  });
+});
+
+describe("readAllEscrows (bounded batches, never truncates silently)", () => {
+  it("reads every plan beyond 25 in batches no larger than the batch size", async () => {
+    let inflight = 0;
+    let peak = 0;
+    const read = vi.fn(async (id: bigint) => {
+      inflight += 1;
+      peak = Math.max(peak, inflight);
+      await Promise.resolve();
+      inflight -= 1;
+      return id;
+    });
+    const out = await readAllEscrows(61n, read, { batchSize: 10, maxPlans: 200 });
+    expect(read).toHaveBeenCalledTimes(60);
+    expect(peak).toBeLessThanOrEqual(10);
+    expect(out).toEqual({ plans: 60, total: (60n * 61n) / 2n });
+  });
+
+  it("is unavailable (null) when the plan count exceeds the read limit instead of dropping plans", async () => {
+    const read = vi.fn(async () => 1n);
+    expect(await readAllEscrows(502n, read, { batchSize: 10, maxPlans: 500 })).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("is unavailable when any single read fails", async () => {
+    const read = async (id: bigint) => {
+      if (id === 3n) throw new Error("rpc");
+      return 1n;
+    };
+    expect(await readAllEscrows(5n, read, { batchSize: 2, maxPlans: 100 })).toBeNull();
+  });
+
+  it("zero plans is a real zero total", async () => {
+    expect(await readAllEscrows(1n, async () => 1n, { batchSize: 2, maxPlans: 100 })).toEqual({ plans: 0, total: 0n });
   });
 });

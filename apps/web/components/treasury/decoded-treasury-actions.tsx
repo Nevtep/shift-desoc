@@ -42,12 +42,15 @@ export function DecodedTreasuryActions({
   actions,
   ctx,
   window,
+  windowToken = null,
   executedHref,
   locale,
 }: {
   actions: ReadonlyArray<{ target: Address; data: Hex }>;
   ctx: DecodeContext;
   window: WindowState | null;
+  /** Token the window belongs to: only its outflows count toward the projection. */
+  windowToken?: Address | null;
   /** Explorer link of the executed spend (indexer `SpendExecuted`/Safe event), once executed. */
   executedHref: string | null;
   locale?: AppLocale;
@@ -60,7 +63,8 @@ export function DecodedTreasuryActions({
       <ol className="list-decimal space-y-1 pl-5">
         {actions.map((action, i) => {
           const decoded = decodeTreasuryAction(action, ctx);
-          const amount = decoded.kind === "pay" || decoded.kind === "redeem" ? decoded.amount : null;
+          // Only payments of the window's token count: other tokens have their own windows and a redemption carries no token.
+          const amount = decoded.kind === "pay" && windowToken && decoded.token.toLowerCase() === windowToken.toLowerCase() ? decoded.amount : null;
           if (amount !== null) running += amount;
           const projection = amount !== null && window ? projectWindowUsage(window, running) : null;
           return (

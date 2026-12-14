@@ -59,9 +59,9 @@ describe("normalizeTreasurySummary (real GET /communities/:id/treasury)", () => 
       },
     });
     expect(s?.limits).toEqual([
-      { token: T, windowActive: true, windowSpent: 200n, windowCap: 500n },
-      { token: A, windowActive: true, windowSpent: null, windowCap: null },
-      { token: B, windowActive: false, windowSpent: null, windowCap: null },
+      { token: T, capBps: 500, windowActive: true, windowSpent: 200n, windowCap: 500n },
+      { token: A, capBps: null, windowActive: true, windowSpent: null, windowCap: null },
+      { token: B, capBps: null, windowActive: false, windowSpent: null, windowCap: null },
     ]);
   });
 

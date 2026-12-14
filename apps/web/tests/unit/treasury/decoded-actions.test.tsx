@@ -31,10 +31,21 @@ describe("DecodedTreasuryActions", () => {
   it("shows resulting window usage only when the window is active", async () => {
     const actions = await buildPayActions(reader, { adapter: ADAPTER, token: USDC, rows: [{ to: ALICE, amount: 100n }] });
     const active = { kind: "active", started: true, expired: false, spent: 200n, cap: 500n, remaining: 300n, percentUsed: 40, startedAt: 1, resetAt: 9 } as const;
-    const { rerender } = render(<DecodedTreasuryActions locale="en" actions={actions} ctx={ctx} window={active} executedHref={null} />);
+    const { rerender } = render(<DecodedTreasuryActions locale="en" actions={actions} ctx={ctx} window={active} windowToken={USDC} executedHref={null} />);
     expect(screen.getByText("Resulting window usage: 300 of 500")).toBeTruthy();
     rerender(<DecodedTreasuryActions locale="en" actions={actions} ctx={ctx} window={{ kind: "off" }} executedHref={null} />);
     expect(screen.queryByText(/Resulting window usage/)).toBeNull();
+  });
+
+  it("projects only the outflows of the window's own token", async () => {
+    const OTHER = getAddress("0x00000000000000000000000000000000000000c2");
+    const a = await buildPayActions(reader, { adapter: ADAPTER, token: OTHER, rows: [{ to: ALICE, amount: 400n }] });
+    const b = await buildPayActions(reader, { adapter: ADAPTER, token: USDC, rows: [{ to: ALICE, amount: 100n }] });
+    const active = { kind: "active", started: true, expired: false, spent: 200n, cap: 500n, remaining: 300n, percentUsed: 40, startedAt: 1, resetAt: 9 } as const;
+    render(<DecodedTreasuryActions locale="en" actions={[...a, ...b]} ctx={ctx} window={active} windowToken={USDC} executedHref={null} />);
+    const lines = screen.getAllByText(/Resulting window usage/);
+    expect(lines).toHaveLength(1);
+    expect(lines[0].textContent).toBe("Resulting window usage: 300 of 500");
   });
 
   it("links to the executed spend after execution", async () => {

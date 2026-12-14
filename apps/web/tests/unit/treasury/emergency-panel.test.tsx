@@ -76,6 +76,7 @@ describe("EmergencyPanel", () => {
     const { persist } = setup({ authority: { canPause: false, isAdmin: true }, pause: { paused: true, pausedUntil: NOW + 600, repauseAvailableAt: NOW + 5000 } });
     fireEvent.click(screen.getByRole("button", { name: "Resume (proposal)" }));
     expect(persist.guardCall).toHaveBeenCalledWith(expect.objectContaining({ functionName: "unpause", args: [] }));
+    expect(screen.getByRole("link", { name: "Open the proposal composer" }).getAttribute("href")).toBe("/communities/7/governance/proposals/new?template=module_call");
   });
 
   it("ADMIN: announces a guard-replacement operation by hash and shows its ETA countdown", () => {
@@ -87,6 +88,7 @@ describe("EmergencyPanel", () => {
     fireEvent.change(screen.getByLabelText("Operation hash (bytes32)"), { target: { value: `0x${"22".repeat(32)}` } });
     fireEvent.click(screen.getByRole("button", { name: "Announce (proposal)" }));
     expect(persist.guardCall).toHaveBeenCalledWith(expect.objectContaining({ functionName: "announceAdminOp", args: [`0x${"22".repeat(32)}`] }));
+    expect(screen.getByRole("link", { name: "Open the proposal composer" }).getAttribute("href")).toContain("template=module_call");
   });
 
   it("ADMIN: rejects an invalid operation hash with a message instead of saving", () => {
@@ -103,6 +105,15 @@ describe("EmergencyPanel", () => {
     fireEvent.change(screen.getByLabelText("Window cap (bps of the balance)"), { target: { value: "2500" } });
     fireEvent.click(screen.getByRole("button", { name: "Prepare proposal: Window cap (bps of the balance)" }));
     expect(persist.moduleCall).toHaveBeenCalledWith(expect.objectContaining({ targetId: "paramController", functionName: "setUint256" }));
+    expect(screen.getByRole("link", { name: "Open the proposal composer" }).getAttribute("href")).toContain("template=module_call");
+  });
+
+  it("does not offer the composer link when the draft could not be saved", () => {
+    const persist = { guardCall: vi.fn(() => false), moduleCall: vi.fn(() => false) };
+    setup({ authority: { canPause: false, isAdmin: true }, persist });
+    fireEvent.change(screen.getByLabelText("Window cap (bps of the balance)"), { target: { value: "2500" } });
+    fireEvent.click(screen.getByRole("button", { name: "Prepare proposal: Window cap (bps of the balance)" }));
+    expect(screen.queryByRole("link", { name: "Open the proposal composer" })).toBeNull();
   });
 
   it("links to the guardian role proposal shortcut", () => {

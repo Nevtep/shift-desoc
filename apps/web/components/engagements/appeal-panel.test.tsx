@@ -9,7 +9,8 @@ import type { ChainAppeal } from "../../lib/engagements/chain-state";
 import { server } from "../../tests/unit/server";
 import { apiBaseUrl } from "../../tests/unit/mocks/handlers";
 import { buildMockedHooks } from "../../tests/unit/mocks/wagmiMock";
-import { mockWagmiHooks, renderWithProviders } from "../../tests/unit/utils";
+import { render } from "@testing-library/react";
+import { TestWrapper, mockWagmiHooks, renderWithProviders } from "../../tests/unit/utils";
 import abiJson from "../../abis/Engagements.json";
 
 const ENGAGEMENTS = "0x0000000000000000000000000000000000000008" as const;
@@ -199,6 +200,22 @@ describe("AppealPanel", () => {
       expect(h.write.mock.calls[0][0]).toMatchObject({ functionName: "voteAppeal", args: [3n, true] });
       expect(await screen.findByText(/Vote sent/i)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Vote approve/i })).not.toBeInTheDocument();
+    });
+
+    it("keys the local vote marker by wallet: switching to another assigned juror shows their vote buttons", async () => {
+      // A fresh element each time so React re-renders the same mounted panel (state survives).
+      const ui = () => (
+        <TestWrapper>
+          <AppealPanel communityId={84532} appeal={{ appealId: 3, status: "PENDING" }} />
+        </TestWrapper>
+      );
+      const view = render(ui());
+      await userEvent.click(await screen.findByRole("button", { name: /Vote approve/i }));
+      await screen.findByText(/Vote sent/i);
+      expect(screen.queryByRole("button", { name: /Vote approve/i })).not.toBeInTheDocument();
+      mockWagmiHooks({ connected: true, address: THIRD });
+      view.rerender(ui());
+      expect(await screen.findByRole("button", { name: /Vote approve/i })).toBeInTheDocument();
     });
 
     it("votes reject with false", async () => {

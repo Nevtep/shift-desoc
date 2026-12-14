@@ -5,7 +5,7 @@ import type { Route } from "next";
 import { useId, useState } from "react";
 import type { Address } from "viem";
 
-import type { ModuleCallDraft } from "../../lib/admin/module-call";
+import { buildModuleCallProposalHref, type ModuleCallDraft } from "../../lib/admin/module-call";
 import type { AppLocale } from "../../lib/i18n";
 import { fillTemplate } from "../../lib/i18n-economy-treasury";
 import { getTreasurySpendI18n } from "../../lib/i18n-treasury-spend";
@@ -54,7 +54,7 @@ export function EmergencyPanel(props: EmergencyPanelProps) {
   const uid = useId();
   const view = deriveEmergencyView({ authority: props.authority, pause: props.pause, now: props.now });
   const [hash, setHash] = useState("");
-  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string; draft?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [limitInputs, setLimitInputs] = useState({ windowBps: "", windowSeconds: "", windowAbs: "", windowAbsToken: "", capBps: "", capToken: "" });
 
@@ -90,14 +90,14 @@ export function EmergencyPanel(props: EmergencyPanelProps) {
       return;
     }
     const ok = props.persist.guardCall({ functionName, args: [value], summary: `${summary} ${value}` });
-    setMessage({ kind: ok ? "ok" : "error", text: ok ? t.limitsSaved : t.limitsFailed });
+    setMessage({ kind: ok ? "ok" : "error", text: ok ? t.limitsSaved : t.limitsFailed, draft: ok });
   }
 
   function prepareLimit(label: string, build: () => LimitsProposalInput) {
     try {
       const action = buildLimitsProposalAction({ ...build(), summaries: i18n.summaries });
       const ok = props.persist.moduleCall({ targetId: action.composer.targetId, functionName: action.composer.functionName, args: action.composer.args, summary: action.summary });
-      setMessage({ kind: ok ? "ok" : "error", text: ok ? `${label}: ${t.limitsSaved}` : t.limitsFailed });
+      setMessage({ kind: ok ? "ok" : "error", text: ok ? `${label}: ${t.limitsSaved}` : t.limitsFailed, draft: ok });
     } catch (error) {
       setMessage({ kind: "error", text: formErrorText(error, i18n) });
     }
@@ -156,7 +156,7 @@ export function EmergencyPanel(props: EmergencyPanelProps) {
             aria-describedby={`${uid}-unpause-help`}
             onClick={() => {
               const ok = props.persist.guardCall({ functionName: "unpause", args: [], summary: t.unpause });
-              setMessage({ kind: ok ? "ok" : "error", text: ok ? t.limitsSaved : t.limitsFailed });
+              setMessage({ kind: ok ? "ok" : "error", text: ok ? t.limitsSaved : t.limitsFailed, draft: ok });
             }}
           >
             {t.unpause}
@@ -218,7 +218,15 @@ export function EmergencyPanel(props: EmergencyPanelProps) {
       ) : null}
 
       {message ? (
-        <p role={message.kind === "error" ? "alert" : "status"}>{message.text}</p>
+        <p role={message.kind === "error" ? "alert" : "status"}>
+          {message.text}
+          {message.draft ? (
+            <>
+              {" "}
+              <Link className="underline" href={buildModuleCallProposalHref(props.communityId)}>{t.openComposer}</Link>
+            </>
+          ) : null}
+        </p>
       ) : null}
     </section>
   );

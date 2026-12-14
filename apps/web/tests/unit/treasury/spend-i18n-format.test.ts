@@ -37,8 +37,18 @@ describe("summaries come from i18n and show token decimals", () => {
   });
 
   it("limits summaries use the locale templates", () => {
+    const a = buildLimitsProposalAction({ kind: "windowBps", communityId: 1, paramController: PC, value: 0n, summaries: es.summaries });
+    expect(a.summary).toBe("Apagar el tope de ventana (bps del saldo)");
+  });
+
+  it("window length 0 restores the 30-day default instead of turning anything off (TreasuryPolicyGuard._windowSeconds)", () => {
     const a = buildLimitsProposalAction({ kind: "windowSeconds", communityId: 1, paramController: PC, value: 0n, summaries: es.summaries });
-    expect(a.summary).toBe("Apagar la duración de la ventana (segundos)");
+    expect(a.summary).toBe("Restaurar la duración de la ventana (segundos) a su valor por defecto (30 días)");
+    const en = buildLimitsProposalAction({ kind: "windowSeconds", communityId: 1, paramController: PC, value: 0n });
+    expect(en.summary).toBe("Restore the window length (seconds) to its default (30 days)");
+    expect(en.summary).not.toMatch(/off/i);
+    const set = buildLimitsProposalAction({ kind: "windowSeconds", communityId: 1, paramController: PC, value: 3600n });
+    expect(set.summary).toBe("Set the window length (seconds) to 3600");
   });
 });
 

@@ -11,6 +11,7 @@ import { readCanCall, readTargetFunctionRole, type CanCallReader } from "../lib/
 import { buildModuleCallProposalHref, persistModuleCallDraft, resolveFunctionSelector } from "../lib/admin/module-call";
 import { decideWriteSurface, type WriteSurface } from "../lib/admin/write-surface";
 import type { ActionTargetId } from "../lib/actions/registry";
+import { getWriteSurfaceI18n } from "../lib/i18n-write-surface";
 
 /** Which community module an admin screen drives, and how its queries refresh after a write. */
 export type ModuleAdminConfig<F extends string> = {
@@ -140,7 +141,9 @@ export function useModuleAdmin<F extends string>(communityId: number, config: Mo
       const request = { address: target, abi: config.abi, functionName: call.functionName, args: call.args } as never;
       await publicClient.simulateContract({ ...(request as object), account: wallet } as never);
       const txHash = await writeContractAsync(request);
-      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+      // A mined-but-reverted transaction resolves the wait: it is a failure, never "updated on-chain".
+      if ((receipt as { status?: string } | undefined)?.status === "reverted") throw new Error(getWriteSurfaceI18n().reverted);
       // The indexer lags the chain: refresh a few times instead of keeping shadow state.
       for (const delay of [2_000, 6_000, 12_000, 24_000]) {
         setTimeout(() => {
@@ -180,7 +183,8 @@ export function useModuleExecutor<F extends string>(communityId: number, config:
       const request = { address: target, abi: config.abi, functionName: call.functionName, args: call.args } as never;
       await publicClient.simulateContract({ ...(request as object), account } as never);
       const txHash = await writeContractAsync(request);
-      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+      if ((receipt as { status?: string } | undefined)?.status === "reverted") throw new Error(getWriteSurfaceI18n().reverted);
       for (const delay of [2_000, 6_000, 12_000, 24_000]) {
         setTimeout(() => {
           for (const key of config.invalidate) void queryClient.invalidateQueries({ queryKey: [key, communityId] });

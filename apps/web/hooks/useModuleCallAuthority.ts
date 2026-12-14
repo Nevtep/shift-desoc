@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Abi } from "viem";
 
-import { readCanCall, type CanCallReader } from "../lib/admin/can-call";
+import { readCanCall, readCommunityAdmin, type CanCallReader } from "../lib/admin/can-call";
 import { resolveFunctionSelector } from "../lib/admin/module-call";
 import type { ValuableActionDirectAuthorityStatus } from "./useValuableActionAuthorityMode";
 
@@ -56,6 +56,49 @@ export function useModuleCallAuthority(input: {
       cancelled = true;
     };
   }, [enabled, walletAddress, target, accessManager, publicClient, selector]);
+
+  return { status, hasDirectWrite: status === "verified", isChecking };
+}
+
+/**
+ * Whether `walletAddress` is a CommunityRegistry community admin (`communityAdmins`). This is the authority
+ * `grantCommunityRole`/`revokeCommunityRole` check on-chain (not the AccessManager). Fail-closed.
+ */
+export function useCommunityAdminAuthority(input: {
+  communityId: number;
+  walletAddress?: string;
+  registry?: string;
+  abi?: Abi;
+  publicClient?: MinimalPublicClient | null;
+  enabled?: boolean;
+}): ModuleCallAuthority {
+  const { communityId, walletAddress, registry, abi, publicClient, enabled = true } = input;
+  const [status, setStatus] = useState<ValuableActionDirectAuthorityStatus>("unknown");
+  const [isChecking, setIsChecking] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!enabled) {
+      setStatus("unknown");
+      setIsChecking(false);
+      return;
+    }
+    if (!walletAddress || !registry || !abi || !publicClient) {
+      setStatus("unavailable");
+      setIsChecking(false);
+      return;
+    }
+    setIsChecking(true);
+    setStatus("unknown");
+    void readCommunityAdmin({ client: publicClient, registry, abi, communityId, who: walletAddress }).then((next) => {
+      if (cancelled) return;
+      setStatus(next);
+      setIsChecking(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, communityId, walletAddress, registry, abi, publicClient]);
 
   return { status, hasDirectWrite: status === "verified", isChecking };
 }

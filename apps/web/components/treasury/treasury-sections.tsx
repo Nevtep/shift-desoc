@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { addressExplorerUrl, txExplorerUrl } from "../../lib/chains/registry";
 import type { AppLocale } from "../../lib/i18n";
+import { formatCapBps } from "../../lib/economy/treasury";
 import { fillTemplate, getTreasuryI18n } from "../../lib/i18n-economy-treasury";
 import type { ActivityItem, TreasuryBalance, TreasuryWindowUsage } from "../../lib/economy/treasury";
 import { deriveCustodyAlerts, type CustodyFacts } from "../../lib/treasury/custody";
@@ -214,38 +215,43 @@ export function LimitsSection({ limits, balances, paused, pausedUntil, now, unav
           {limits.map((u) => {
             const m = meta(u.token);
             const label = m?.symbol ?? shortAddress(u.token);
+            const perTxBps = u.capBps !== null && u.capBps > 0 ? u.capBps : null;
+            const perTx = perTxBps !== null ? <p>{fillTemplate(l.perTxCap, { percent: formatCapBps(String(perTxBps)) })}</p> : null;
+            // windowActive=false means the window is off, whatever the indexer kept from past usage.
+            if (!u.windowActive) {
+              return (
+                <li key={u.token} className="space-y-1" data-testid={`limit-${u.token}`}>
+                  <strong>{label}</strong>
+                  {perTx ?? <>: {l.limitOff}</>}
+                </li>
+              );
+            }
             if (u.windowCap === null && u.windowSpent === null) {
               return (
-                <li key={u.token} data-testid={`limit-${u.token}`}>
-                  <strong>{label}</strong>: {u.windowActive ? l.notStarted : l.limitOff}
+                <li key={u.token} className="space-y-1" data-testid={`limit-${u.token}`}>
+                  <strong>{label}</strong>: {l.notStarted}
+                  {perTx}
                 </li>
               );
             }
             const state = deriveIndexedWindowState(u.windowSpent, u.windowCap);
             if (state.kind !== "active") {
               return (
-                <li key={u.token} data-testid={`limit-${u.token}`}>
+                <li key={u.token} className="space-y-1" data-testid={`limit-${u.token}`}>
                   <strong>{label}</strong>: {t.unavailable}
+                  {perTx}
                 </li>
               );
             }
             return (
               <li key={u.token} className="space-y-1" data-testid={`limit-${u.token}`}>
                 <strong>{label}</strong>
-                {(
-                  <>
-                    <p>
-                      {l.spent}: {formatAmount(state.spent, m?.decimals ?? null, null)} / {l.cap}: {formatAmount(state.cap, m?.decimals ?? null, null)} ({state.percentUsed}%)
-                    </p>
-                    <progress
-                      className="w-full"
-                      max={100}
-                      value={state.percentUsed}
-                      aria-label={fillTemplate(l.progress, { token: label, percent: state.percentUsed })}
-                    />
-                    {state.remaining !== null ? <p>{l.remaining}: {formatAmount(state.remaining, m?.decimals ?? null, null)}</p> : null}
-                  </>
-                )}
+                {perTx}
+                <p>
+                  {l.spent}: {formatAmount(state.spent, m?.decimals ?? null, null)} / {l.cap}: {formatAmount(state.cap, m?.decimals ?? null, null)} ({state.percentUsed}%)
+                </p>
+                <progress className="w-full" max={100} value={state.percentUsed} aria-label={fillTemplate(l.progress, { token: label, percent: state.percentUsed })} />
+                {state.remaining !== null ? <p>{l.remaining}: {formatAmount(state.remaining, m?.decimals ?? null, null)}</p> : null}
               </li>
             );
           })}
