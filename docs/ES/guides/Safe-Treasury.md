@@ -31,9 +31,19 @@ La tesorería de la comunidad es un **Safe v1.5.0 (SafeL2)**. El Timelock de la 
 2. **Gobernanza.** El traspaso con el helper deja dueños `[Timelock]`, umbral 1. El gasto pasa por una propuesta: el Timelock llama `execTransaction` con firma pre-validada (`TreasuryAdapter.buildSafeExecTx`).
 3. **Canje.** El token de la comunidad es un token permitido y `CommunityToken.redeem(uint256)` es una llamada registrada, así que el Safe puede canjear tokens por USDC. El token es solo reserva.
 
+## Cómo llega el dinero al Safe
+
+- **Ingresos por ventas.** Cada venta de la vitrina se enruta al RevenueRouter en el token de la comunidad. La parte de la tesorería se acumula en el router; el Safe (fijado con `RevenueRouter.setCommunityTreasury`) la retira con `withdrawTreasury(token, amount, safe)`. Solo la dirección de tesorería registrada puede llamarla, está limitada por el acumulado de tesorería y no puede tocar los derechos de trabajadores ni inversores, y el guard solo acepta la llamada cuando el receptor es el Safe (`ROUTER_TO_NOT_SAFE` en otro caso). `TreasuryAdapter.buildRouterTreasuryWithdrawTx` arma el payload.
+- **Inversores.** `InvestmentCohortManager.invest` envía el USDC del inversor **directo al Safe** (`treasuryVault`). Las cohortes que optan por la liberación por etapas mantienen el capital en un escrow del cohort manager y lo liberan al Safe tramo a tramo conforme se validan hitos. Los inversores no pueden retirar; ver la [guía de inversión por cohortes](COHORT_MANAGEMENT.md).
+- **Comisión del token de la comunidad.** La comisión de canje de `CommunityToken.redeem` se paga a `treasury`, que debe ser el Safe (un EOA solo se acepta como interino de staging etiquetado).
+
+## Gasto
+
+El Safe gasta solo lo que permite la política del adapter: `transfer` ERC-20 a un destino permitido, `approve` a un adaptador o destino registrado permitido, `RevenueRouter.withdrawTreasury` hacia sí mismo y llamadas registradas. Los límites por transacción y por ventana son opcionales (apagados por defecto) y orientativos en el adapter; no existe una regla de "1 gasto por semana / 10%". Convertir USDC en gasto del mundo real (off-ramp) es externo a los contratos: una propuesta, validación del adapter y del guard, ejecución del Safe y luego una transferencia a la cuenta de off-ramp del operador. La custodia, el KYC y los términos dependen del proveedor y requieren revisión legal; no se recomienda ningún proveedor y no hay código para ello.
+
 ## Fuera de alcance
 
-Cambiar guard, módulos o dueños solo es posible mediante una operación administrativa anunciada. Esta guía no cubre una vía de emergencia del token; ver el [runbook de emergencia](Treasury-Emergency-Runbook.md) para los controles de tesorería.
+Cambiar guard, módulos o dueños solo es posible mediante una operación administrativa anunciada. El token de la comunidad no tiene retiro de emergencia (guarda solo la reserva 1:1); ver el [runbook de emergencia](Treasury-Emergency-Runbook.md) para los controles de tesorería.
 
 ## Notas de endurecimiento (revisión independiente del PR #186)
 
