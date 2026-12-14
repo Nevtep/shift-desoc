@@ -207,6 +207,8 @@ contract CommunityRegistry {
         uint256 indexed newParentCommunityId
     );
     
+    mapping(bytes32 => bool) private _fixedModuleKey;
+
     /// @notice Emitted when communities form an alliance
     event CommunityAllianceFormed(
         uint256 indexed communityId1,
@@ -221,6 +223,18 @@ contract CommunityRegistry {
     constructor(address _paramController) {
         if (_paramController == address(0)) revert Errors.ZeroAddress();
         paramController = ParamController(_paramController);
+        bytes32[26] memory keys = [
+            keccak256("accessManager"), keccak256("membershipToken"), keccak256("governor"), keccak256("timelock"),
+            keccak256("countingMultiChoice"), keccak256("requestHub"), keccak256("draftsManager"),
+            keccak256("engagementsManager"), keccak256("valuableActionRegistry"), keccak256("verifierPowerToken"),
+            keccak256("verifierElection"), keccak256("verifierManager"), keccak256("valuableActionSBT"),
+            keccak256("positionManager"), keccak256("credentialManager"), keccak256("cohortRegistry"),
+            keccak256("investmentCohortManager"), keccak256("revenueRouter"), keccak256("treasuryVault"),
+            keccak256("treasuryAdapter"), keccak256("communityToken"), keccak256("paramController"),
+            keccak256("commerceDisputes"), keccak256("marketplace"), keccak256("housingManager"),
+            keccak256("projectFactory")
+        ];
+        for (uint256 i; i < 26; ++i) _fixedModuleKey[keys[i]] = true;
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -495,32 +509,7 @@ contract CommunityRegistry {
 
         // Zero fields mean "leave unchanged"; every non-zero field must be a contract
         // (treasuryVault may be an EOA until the Safe-only treasury lands).
-        _requireBatchModule(keccak256("accessManager"), modules.accessManager);
-        _requireBatchModule(keccak256("membershipToken"), modules.membershipToken);
-        _requireBatchModule(keccak256("governor"), modules.governor);
-        _requireBatchModule(keccak256("timelock"), modules.timelock);
-        _requireBatchModule(keccak256("countingMultiChoice"), modules.countingMultiChoice);
-        _requireBatchModule(keccak256("requestHub"), modules.requestHub);
-        _requireBatchModule(keccak256("draftsManager"), modules.draftsManager);
-        _requireBatchModule(keccak256("engagementsManager"), modules.engagementsManager);
-        _requireBatchModule(keccak256("valuableActionRegistry"), modules.valuableActionRegistry);
-        _requireBatchModule(keccak256("verifierPowerToken"), modules.verifierPowerToken);
-        _requireBatchModule(keccak256("verifierElection"), modules.verifierElection);
-        _requireBatchModule(keccak256("verifierManager"), modules.verifierManager);
-        _requireBatchModule(keccak256("valuableActionSBT"), modules.valuableActionSBT);
-        _requireBatchModule(keccak256("positionManager"), modules.positionManager);
-        _requireBatchModule(keccak256("credentialManager"), modules.credentialManager);
-        _requireBatchModule(keccak256("cohortRegistry"), modules.cohortRegistry);
-        _requireBatchModule(keccak256("investmentCohortManager"), modules.investmentCohortManager);
-        _requireBatchModule(keccak256("revenueRouter"), modules.revenueRouter);
-        _requireBatchModule(keccak256("treasuryVault"), modules.treasuryVault);
-        _requireBatchModule(keccak256("treasuryAdapter"), modules.treasuryAdapter);
-        _requireBatchModule(keccak256("communityToken"), modules.communityToken);
-        _requireBatchModule(keccak256("paramController"), modules.paramController);
-        _requireBatchModule(keccak256("commerceDisputes"), modules.commerceDisputes);
-        _requireBatchModule(keccak256("marketplace"), modules.marketplace);
-        _requireBatchModule(keccak256("housingManager"), modules.housingManager);
-        _requireBatchModule(keccak256("projectFactory"), modules.projectFactory);
+        _requireBatchModules(modules);
 
 
         if (modules.accessManager != address(0)) {
@@ -920,20 +909,9 @@ contract CommunityRegistry {
         }
     }
     
-    /// @dev Single list of the keys handled by `setModuleAddress` (the `ModuleAddresses` struct fields).
-    function _isFixedModuleKey(bytes32 k) internal pure returns (bool) {
-        return k == keccak256("accessManager") || k == keccak256("membershipToken") || k == keccak256("governor")
-            || k == keccak256("timelock") || k == keccak256("countingMultiChoice") || k == keccak256("requestHub")
-            || k == keccak256("draftsManager") || k == keccak256("engagementsManager")
-            || k == keccak256("valuableActionRegistry") || k == keccak256("verifierPowerToken")
-            || k == keccak256("verifierElection") || k == keccak256("verifierManager")
-            || k == keccak256("valuableActionSBT") || k == keccak256("positionManager")
-            || k == keccak256("credentialManager") || k == keccak256("cohortRegistry")
-            || k == keccak256("investmentCohortManager") || k == keccak256("revenueRouter")
-            || k == keccak256("treasuryVault") || k == keccak256("treasuryAdapter")
-            || k == keccak256("communityToken") || k == keccak256("paramController")
-            || k == keccak256("commerceDisputes") || k == keccak256("marketplace")
-            || k == keccak256("housingManager") || k == keccak256("projectFactory");
+    /// @dev Keys handled by `setModuleAddress` (the `ModuleAddresses` struct fields); set once in the constructor.
+    function _isFixedModuleKey(bytes32 k) internal view returns (bool) {
+        return _fixedModuleKey[k];
     }
 
     /// @dev Non-zero and (except treasuryVault) deployed code.
@@ -944,9 +922,16 @@ contract CommunityRegistry {
         }
     }
 
-    /// @dev Batch variant: zero means "unchanged".
-    function _requireBatchModule(bytes32 moduleKey, address moduleAddress) internal view {
-        if (moduleAddress != address(0)) _requireModuleAddress(moduleKey, moduleAddress);
+    /// @dev Batch variant: every non-zero entry of the struct must be a deployed module (zero means "unchanged").
+    ///      The struct is 26 consecutive address words; index 18 is `treasuryVault` (code-exempt, may be a Safe).
+    function _requireBatchModules(ModuleAddresses calldata modules) internal view {
+        for (uint256 i; i < 26; ++i) {
+            address a;
+            assembly {
+                a := calldataload(add(modules, mul(i, 32)))
+            }
+            if (a != address(0) && i != 18 && a.code.length == 0) revert Errors.InvalidInput("Module has no code");
+        }
     }
 
     /*//////////////////////////////////////////////////////////////
