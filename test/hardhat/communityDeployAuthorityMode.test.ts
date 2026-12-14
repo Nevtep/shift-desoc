@@ -162,7 +162,7 @@ describe("Community deploy authority mode (SHI-232)", function () {
 
       let error: unknown;
       try {
-        await handoffCommunityToGovernance(addresses);
+        await handoffCommunityToGovernance(addresses, communityId);
       } catch (e) {
         error = e;
       }
@@ -170,7 +170,7 @@ describe("Community deploy authority mode (SHI-232)", function () {
       expect((await authority(addresses, deployer)).deployerAdmin).to.equal(true);
 
       await mintFounderTokens(addresses, config.founderAddress, FOUNDER_TOKENS);
-      await handoffCommunityToGovernance(addresses);
+      await handoffCommunityToGovernance(addresses, communityId);
 
       const state = await authority(addresses, deployer);
       expect(state.deployerAdmin).to.equal(false);

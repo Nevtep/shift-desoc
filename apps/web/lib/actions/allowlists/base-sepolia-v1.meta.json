@@ -18,15 +18,18 @@
     "marketplace": [],
     "paramController": [],
     "positionManager": [],
-    "revenueRouter": [],
+    "revenueRouter": [
+      "routeRevenue"
+    ],
     "treasuryAdapter": [],
+    "treasuryGuard": [],
     "valuableActionRegistry": [],
     "verifierElection": [],
     "verifierPowerToken": []
   },
-  "profileHash": "25f2353433f1d2dc86e4590d8ae39cc2a4b3978dea032cd971ca920c42537525",
+  "profileHash": "85b52257478713c381f7966973bbae2be25b434f856460370e522151c3d10b8a",
   "profileId": "base-sepolia-v1",
-  "signatureCount": 60,
+  "signatureCount": 99,
   "skippedTargets": [],
-  "targetCount": 15
+  "targetCount": 16
 }

@@ -270,22 +270,6 @@ class CommunityAdmin {
     console.log("✅ Governance params updated");
   }
 
-  async setEligibilityParams(
-    communityId: number,
-    minSeniority: number,
-    minSBTs: number,
-    proposalThreshold: bigint,
-  ): Promise<void> {
-    const tx = await this.contracts.paramController.setEligibilityParams(
-      communityId,
-      minSeniority,
-      minSBTs,
-      proposalThreshold,
-    );
-    await tx.wait();
-    console.log("✅ Eligibility params updated");
-  }
-
   async setRevenuePolicy(
     communityId: number,
     minWorkersBps: number,
@@ -416,30 +400,6 @@ async function main() {
             await admin.setGovernanceParams(communityId, debate, vote, execution);
             break;
           }
-          case "eligibility": {
-            const communityId = Number(process.env.COMMUNITY_ID || process.argv[4]);
-            const minSeniority = Number(process.env.ELIGIBILITY_MIN_SENIORITY || process.argv[5]);
-            const minSBTs = Number(process.env.ELIGIBILITY_MIN_SBTS || process.argv[6]);
-            const proposalThreshold = process.env.ELIGIBILITY_PROPOSAL_THRESHOLD || process.argv[7]
-              ? BigInt(process.env.ELIGIBILITY_PROPOSAL_THRESHOLD || process.argv[7])
-              : undefined;
-            if (
-              !communityId ||
-              Number.isNaN(minSeniority) ||
-              Number.isNaN(minSBTs) ||
-              proposalThreshold === undefined
-            ) {
-              console.log("Usage: set-params eligibility <communityId> <minSeniority> <minSBTs> <proposalThresholdWei>");
-              return;
-            }
-            await admin.setEligibilityParams(
-              communityId,
-              minSeniority,
-              minSBTs,
-              proposalThreshold,
-            );
-            break;
-          }
           case "revenue": {
             const communityId = Number(process.env.COMMUNITY_ID || process.argv[4]);
             const workers = Number(process.env.REVENUE_WORKERS_BPS || process.argv[5]);
@@ -498,7 +458,7 @@ async function main() {
             break;
           }
           default:
-            console.log("set-params subcommands: governance | eligibility | revenue | verifier");
+            console.log("set-params subcommands: governance | revenue | verifier");
         }
         break;
       }
@@ -535,7 +495,6 @@ function printHelp() {
   console.log("  create <name> <description> <metadataURI> [parentId]");
   console.log("  grant-role <communityId> <moderator|curator> <address>");
   console.log("  set-params governance <communityId> <debateWindow> <voteWindow> <executionDelay>");
-  console.log("  set-params eligibility <communityId> <minSeniority> <minSBTs> <proposalThresholdWei>");
   console.log("  set-params revenue <communityId> <workersBps> <treasuryBps> <investorsBps> <spilloverTarget0or1>");
   console.log("  set-params verifier <communityId> <panelSize> <minApprovals> <maxPanels> <useWeighting> <maxWeight> <cooldown>");
   console.log("  timelock-roles <grant|renounce> <proposer|executor|canceller|admin> [address]");

@@ -2,6 +2,7 @@ import type { AuthorityMode, DeploymentStepState, DeploymentWizardSession, StepK
 
 export const WIZARD_STEP_ORDER: StepKey[] = [
   "PRECHECKS",
+  "PROVISION_TREASURY_SAFE",
   "DEPLOY_STACK",
   "CONFIGURE_ACCESS_PERMISSIONS",
   "FINALIZE_AUTHORITY_MODE",
@@ -10,6 +11,19 @@ export const WIZARD_STEP_ORDER: StepKey[] = [
 
 export type PlannedTransactionId =
   | "bootstrapCommunity"
+  | "createTreasurySafe"
+  | "deployTreasuryGuard"
+  | "installModuleGuard"
+  | "installTransactionGuard"
+  | "setAdapterGuard"
+  | "allowCommunityTokenTreasury"
+  | "allowCommunityTokenRedeem"
+  | "bindGuardTimelock"
+  | "setCohortParamController"
+  | "setHousingParamController"
+  | "setHousingTreasury"
+  | "handoffTreasurySafe"
+  | "transferRegistryAdmin"
   | "bootstrapAccessAndRuntime"
   | "bootstrapMembership"
   | "admitFounderMember"
@@ -30,6 +44,19 @@ export type PlannedTransaction = {
 };
 
 const PLAN_BOOTSTRAP_COMMUNITY: PlannedTransaction = { id: "bootstrapCommunity", contract: "CommunityRegistry", functionName: "bootstrapCommunity" };
+const PLAN_CREATE_SAFE: PlannedTransaction = { id: "createTreasurySafe", contract: "SafeProxyFactory", functionName: "createProxyWithNonce" };
+const PLAN_DEPLOY_GUARD: PlannedTransaction = { id: "deployTreasuryGuard", contract: "TreasuryPolicyGuard", functionName: "constructor" };
+const PLAN_INSTALL_MODULE_GUARD: PlannedTransaction = { id: "installModuleGuard", contract: "Safe", functionName: "setModuleGuard" };
+const PLAN_INSTALL_TX_GUARD: PlannedTransaction = { id: "installTransactionGuard", contract: "Safe", functionName: "setGuard" };
+const PLAN_ADAPTER_GUARD: PlannedTransaction = { id: "setAdapterGuard", contract: "TreasuryAdapter", functionName: "setGuard" };
+const PLAN_ALLOW_TOKEN: PlannedTransaction = { id: "allowCommunityTokenTreasury", contract: "TreasuryAdapter", functionName: "setTokenAllowed" };
+const PLAN_ALLOW_REDEEM: PlannedTransaction = { id: "allowCommunityTokenRedeem", contract: "TreasuryAdapter", functionName: "setCallAllowed" };
+const PLAN_BIND_TIMELOCK: PlannedTransaction = { id: "bindGuardTimelock", contract: "TreasuryPolicyGuard", functionName: "bindTimelock" };
+const PLAN_COHORT_PARAMS: PlannedTransaction = { id: "setCohortParamController", contract: "CohortRegistry", functionName: "setParamController" };
+const PLAN_HOUSING_PARAMS: PlannedTransaction = { id: "setHousingParamController", contract: "HousingManager", functionName: "setParamController" };
+const PLAN_HOUSING_TREASURY: PlannedTransaction = { id: "setHousingTreasury", contract: "HousingManager", functionName: "setCommunityTreasury" };
+const PLAN_HANDOFF_SAFE: PlannedTransaction = { id: "handoffTreasurySafe", contract: "Safe", functionName: "execTransaction" };
+const PLAN_TRANSFER_REGISTRY_ADMIN: PlannedTransaction = { id: "transferRegistryAdmin", contract: "CommunityRegistry", functionName: "transferCommunityAdmin" };
 const PLAN_BOOTSTRAP_ACCESS: PlannedTransaction = { id: "bootstrapAccessAndRuntime", contract: "BootstrapCoordinator", functionName: "bootstrapAccessAndRuntime" };
 const PLAN_BOOTSTRAP_MEMBERSHIP: PlannedTransaction = { id: "bootstrapMembership", contract: "BootstrapCoordinator", functionName: "bootstrapMembership" };
 const PLAN_ADMIT_FOUNDER: PlannedTransaction = { id: "admitFounderMember", contract: "BootstrapCoordinator", functionName: "bootstrapMembership" };
@@ -50,18 +77,28 @@ const PLAN_REVOKE_DEPLOYER: PlannedTransaction = { id: "revokeDeployerAdmin", co
 export function getPlannedTransactions(
   key: StepKey,
   authorityMode?: AuthorityMode | "",
-  options?: { initialization?: boolean; founderAdmissions?: number }
+  options?: { initialization?: boolean; founderAdmissions?: number; eoaTreasury?: boolean }
 ): PlannedTransaction[] {
+  const safeFlow = !options?.eoaTreasury;
+  if (key === "PROVISION_TREASURY_SAFE") return safeFlow ? [PLAN_CREATE_SAFE] : [];
   if (key === "CONFIGURE_ACCESS_PERMISSIONS") {
     // The initialization transaction (SHI-203) is planned only when the admin filled the initialization form.
     return [
       PLAN_BOOTSTRAP_COMMUNITY,
+      // SHI-245: the guard is deployed and installed on the Safe before the access wiring references it.
+      ...(safeFlow
+        ? [PLAN_DEPLOY_GUARD, PLAN_INSTALL_MODULE_GUARD, PLAN_INSTALL_TX_GUARD, PLAN_ADAPTER_GUARD, PLAN_ALLOW_TOKEN, PLAN_ALLOW_REDEEM, PLAN_BIND_TIMELOCK]
+        : []),
       PLAN_BOOTSTRAP_ACCESS,
       PLAN_BOOTSTRAP_MEMBERSHIP,
       // SHI-236: every founder other than the deployer is admitted as a member with one more call each.
       ...Array.from({ length: options?.founderAdmissions ?? 0 }, () => PLAN_ADMIT_FOUNDER),
       ...(options?.initialization ? [PLAN_BOOTSTRAP_INITIALIZATION] : []),
-      PLAN_EXTENSION_MODULE
+      PLAN_EXTENSION_MODULE,
+      // Freeze wiring: policy readers and the housing treasury, set while the deployer still holds ADMIN_ROLE.
+      PLAN_COHORT_PARAMS,
+      PLAN_HOUSING_PARAMS,
+      PLAN_HOUSING_TREASURY
     ];
   }
   if (key === "FINALIZE_AUTHORITY_MODE") {
@@ -72,6 +109,9 @@ export function getPlannedTransactions(
           PLAN_TIMELOCK_EXECUTOR,
           PLAN_TIMELOCK_CANCELLER,
           PLAN_TIMELOCK_RENOUNCE,
+          // SHI-245/SHI-286: the Safe and the registry admin move to the timelock while the deployer still holds both.
+          ...(safeFlow ? [PLAN_HANDOFF_SAFE] : []),
+          PLAN_TRANSFER_REGISTRY_ADMIN,
           PLAN_GRANT_TIMELOCK,
           PLAN_REVOKE_COORDINATOR,
           PLAN_REVOKE_DEPLOYER
@@ -85,6 +125,11 @@ export const STEP_META: Record<StepKey, { name: string; purpose: string; expecte
     name: "Preflight",
     purpose: "Validate wallet, network, shared infra, and funds before writes.",
     expectedTxCount: 0
+  },
+  PROVISION_TREASURY_SAFE: {
+    name: "Create Treasury Safe",
+    purpose: "Create the community treasury Safe (v1.5.0, canonical contracts verified by code hash) owned by the deployer wallet.",
+    expectedTxCount: 1
   },
   DEPLOY_STACK: {
     name: "Deploy Contract Layers",

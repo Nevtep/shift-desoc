@@ -6,6 +6,15 @@ import type {
 } from "./types";
 
 const CHECK_LABELS: Record<VerificationCheckKey, string> = {
+  TREASURY_SAFE_CONFIG: "Treasury Safe owners, threshold, singleton and guards match the deployment",
+  TREASURY_GUARD_INSTALLED: "Treasury Safe has the policy guard installed (module guard and transaction guard)",
+  TREASURY_CONSUMERS_SAFE: "Registry, RevenueRouter and CommunityToken treasuries are the Safe",
+  TREASURY_GUARD_TIMELOCK: "Treasury guard is bound to the community timelock",
+  TREASURY_GUARD_HELPER_PINNED: "Treasury guard pins the audited handoff helper",
+  TREASURY_GUARDIANS: "Treasury guardians hold the guardian role",
+  TREASURY_ADAPTER_GUARD: "TreasuryAdapter points at the installed guard",
+  REGISTRY_ADMIN_TIMELOCK: "CommunityRegistry admin is exactly the timelock",
+  ROLE_VA_ISSUER_ENGAGEMENTS: "Engagements has VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   MODULE_WIRING_VALUABLE_ACTION_REGISTRY: "CommunityRegistry valuableActionRegistry module wiring",
   VPT_COMMUNITY_INITIALIZED: "VerifierPowerToken community initialized",
   ROLE_RR_POSITION_MANAGER: "PositionManager has REVENUE_ROUTER_POSITION_MANAGER_ROLE",
@@ -276,7 +285,129 @@ export function evaluateVerificationSnapshot(
         }
       ]
     : baseChecks;
-  return authorityMode ? [...checks, ...evaluateAuthorityChecks(snapshot, authorityMode)] : checks;
+  const unreadable = new Set(snapshot.unreadable ?? []);
+  const roleExtras: VerificationCheckResult[] =
+    snapshot.roles.vaIssuerEngagements === undefined
+      ? unreadable.has("vaIssuerEngagements")
+        ? [
+            {
+              key: "ROLE_VA_ISSUER_ENGAGEMENTS",
+              label: CHECK_LABELS.ROLE_VA_ISSUER_ENGAGEMENTS,
+              passed: false,
+              failureReason: "The Engagements issuer role could not be read from the chain"
+            }
+          ]
+        : []
+      : [
+          {
+            key: "ROLE_VA_ISSUER_ENGAGEMENTS",
+            label: CHECK_LABELS.ROLE_VA_ISSUER_ENGAGEMENTS,
+            passed: snapshot.roles.vaIssuerEngagements,
+            failureReason: snapshot.roles.vaIssuerEngagements ? undefined : "Engagements missing VALUABLE_ACTION_REGISTRY_ISSUER_ROLE"
+          }
+        ];
+  const treasury = snapshot.treasury;
+  const treasuryKeys = [
+    "TREASURY_SAFE_CONFIG",
+    "TREASURY_GUARD_INSTALLED",
+    "TREASURY_ADAPTER_GUARD",
+    "TREASURY_CONSUMERS_SAFE",
+    "TREASURY_GUARD_TIMELOCK",
+    "TREASURY_GUARD_HELPER_PINNED",
+    "TREASURY_GUARDIANS"
+  ] as const;
+  const treasuryChecks: VerificationCheckResult[] = treasury
+    ? [
+        {
+          key: "TREASURY_SAFE_CONFIG",
+          label: CHECK_LABELS.TREASURY_SAFE_CONFIG,
+          passed: treasury.safeConfig.ok,
+          failureReason: treasury.safeConfig.ok ? undefined : `Treasury Safe check failed: ${treasury.safeConfig.reason ?? "unreadable"}`
+        },
+        {
+          key: "TREASURY_GUARD_INSTALLED",
+          label: CHECK_LABELS.TREASURY_GUARD_INSTALLED,
+          passed: treasury.guardInstalled,
+          failureReason: treasury.guardInstalled ? undefined : "The treasury Safe does not have the policy guard installed"
+        },
+        {
+          key: "TREASURY_ADAPTER_GUARD",
+          label: CHECK_LABELS.TREASURY_ADAPTER_GUARD,
+          passed: treasury.adapterGuardSet,
+          failureReason: treasury.adapterGuardSet ? undefined : "TreasuryAdapter guard is not the installed guard"
+        },
+        (() => {
+          const c = treasury.consumersAreSafe;
+          const wrong = [
+            c.registryVault ? null : "CommunityRegistry treasuryVault",
+            c.revenueRouter ? null : "RevenueRouter",
+            c.communityToken ? null : "CommunityToken"
+          ].filter((name): name is string => name !== null);
+          return {
+            key: "TREASURY_CONSUMERS_SAFE" as const,
+            label: CHECK_LABELS.TREASURY_CONSUMERS_SAFE,
+            passed: wrong.length === 0,
+            failureReason: wrong.length === 0 ? undefined : `Not pointing at the treasury Safe: ${wrong.join(", ")}`
+          };
+        })(),
+        {
+          key: "TREASURY_GUARD_TIMELOCK",
+          label: CHECK_LABELS.TREASURY_GUARD_TIMELOCK,
+          passed: treasury.guardBoundToTimelock,
+          failureReason: treasury.guardBoundToTimelock ? undefined : "The treasury guard is not bound to the community timelock"
+        },
+        {
+          key: "TREASURY_GUARD_HELPER_PINNED",
+          label: CHECK_LABELS.TREASURY_GUARD_HELPER_PINNED,
+          passed: treasury.guardPinsHelper,
+          failureReason: treasury.guardPinsHelper ? undefined : "The treasury guard pins a different handoff helper than the audited artifact"
+        },
+        {
+          key: "TREASURY_GUARDIANS",
+          label: CHECK_LABELS.TREASURY_GUARDIANS,
+          passed: treasury.missingGuardians.length === 0,
+          failureReason:
+            treasury.missingGuardians.length === 0
+              ? undefined
+              : `Missing TREASURY_GUARDIAN_ROLE: ${treasury.missingGuardians.join(", ")}`
+        }
+      ]
+    : snapshot.treasuryExpected
+      ? treasuryKeys.map((key) => ({
+          key,
+          label: CHECK_LABELS[key],
+          passed: false,
+          failureReason: unreadable.has("treasury")
+            ? "The treasury Safe facts could not be read from the chain"
+            : "No treasury Safe was recorded for this run (a Safe is required unless the EOA treasury was explicitly chosen)"
+        }))
+      : [];
+  const registryAdmin = snapshot.registryAdmin;
+  const registryChecks: VerificationCheckResult[] =
+    authorityMode !== "governance_managed"
+      ? []
+      : registryAdmin
+        ? [
+            {
+              key: "REGISTRY_ADMIN_TIMELOCK",
+              label: CHECK_LABELS.REGISTRY_ADMIN_TIMELOCK,
+              passed: registryAdmin.timelockIsAdmin && !registryAdmin.deployerIsAdmin && registryAdmin.adminCount === 1,
+              failureReason:
+                registryAdmin.timelockIsAdmin && !registryAdmin.deployerIsAdmin && registryAdmin.adminCount === 1
+                  ? undefined
+                  : "CommunityRegistry admins must be exactly the timelock (the deployer is still an admin, or the admin count is not 1)"
+            }
+          ]
+        : [
+            {
+              key: "REGISTRY_ADMIN_TIMELOCK",
+              label: CHECK_LABELS.REGISTRY_ADMIN_TIMELOCK,
+              passed: false,
+              failureReason: "The CommunityRegistry admin set could not be read, so the handoff is not verified"
+            }
+          ];
+  const all = [...checks, ...roleExtras, ...treasuryChecks, ...registryChecks];
+  return authorityMode ? [...all, ...evaluateAuthorityChecks(snapshot, authorityMode)] : all;
 }
 
 export function allVerificationChecksPassed(results: VerificationCheckResult[]): boolean {

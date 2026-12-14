@@ -257,7 +257,7 @@ describe("useDeployResume", () => {
     session.status = "in-progress";
     session.communityId = 1;
     session.targetType = "registered";
-    for (const key of ["PRECHECKS", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"] as const) {
+    for (const key of ["PRECHECKS", "PROVISION_TREASURY_SAFE", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"] as const) {
       session.steps = transitionStep(session.steps, key, "succeeded");
     }
     saveSession(session);
@@ -272,7 +272,7 @@ describe("useDeployResume", () => {
   it("SHI-176: makes an interrupted (running) FINALIZE_AUTHORITY_MODE step runnable again", async () => {
     const session = createInitialSession("0xabc1230000000000000000000000000000000000", 84532);
     session.status = "in-progress";
-    for (const key of ["PRECHECKS", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"] as const) {
+    for (const key of ["PRECHECKS", "PROVISION_TREASURY_SAFE", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"] as const) {
       session.steps = transitionStep(session.steps, key, "succeeded");
     }
     session.steps = transitionStep(session.steps, "FINALIZE_AUTHORITY_MODE", "running");

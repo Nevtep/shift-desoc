@@ -32,6 +32,8 @@ const SOURCES = [
   "contracts/modules/RevenueRouter.sol",
   "contracts/tokens/CommunityToken.sol",
   "contracts/modules/TreasuryAdapter.sol",
+  "contracts/modules/TreasuryPolicyGuard.sol",
+  "contracts/modules/SafeHandoffHelper.sol",
   "contracts/modules/CommerceDisputes.sol",
   "contracts/modules/Marketplace.sol",
   "contracts/modules/HousingManager.sol",
@@ -41,6 +43,9 @@ const SOURCES = [
   "contracts/modules/MembershipInvites.sol",
   "contracts/core/ShiftAccessManager.sol",
 ];
+
+/** Contracts whose runtime code the wizard must be able to hash (SHI-244: the guard's pinned delegatecall helper). */
+const RUNTIME_CODE_CONTRACTS = new Set(["SafeHandoffHelper"]);
 
 function render(sourceName) {
   const contractName = path.basename(sourceName, ".sol");
@@ -53,6 +58,8 @@ function render(sourceName) {
     throw new Error(`${contractName} has no creation bytecode`);
   }
   const bundled = { contractName, sourceName, abi: artifact.abi, bytecode: artifact.bytecode };
+  // The treasury guard pins the runtime code hash of the helper it may delegatecall; the wizard hashes this to refuse a swapped helper.
+  if (RUNTIME_CODE_CONTRACTS.has(contractName)) bundled.deployedBytecode = artifact.deployedBytecode;
   return { contractName, content: `${JSON.stringify(bundled, null, 2)}\n` };
 }
 

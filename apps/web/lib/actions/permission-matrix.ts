@@ -116,6 +116,13 @@ const TARGETS: Record<string, PermissionMatrixContractTarget> = {
     contractName: "TreasuryAdapter",
     abiFileName: "TreasuryAdapter.json"
   },
+  // SHI-244: the per-community TreasuryPolicyGuard (Safe flow) is an AccessManaged target like the others.
+  treasuryGuard: {
+    targetVariable: "treasuryGuard",
+    targetKey: "treasuryGuard",
+    contractName: "TreasuryPolicyGuard",
+    abiFileName: "TreasuryPolicyGuard.json"
+  },
   marketplace: {
     targetVariable: "marketplace",
     targetKey: "marketplace",

@@ -1197,6 +1197,8 @@ export async function wireCommunityRoles(
   await grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, addresses.credentialManager);
 
   await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.requestHub);
+  // SHI-284: verified engagements mint their SBT through ValuableActionRegistry.issueVerifiedEngagement
+  await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.engagements);
   await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.positionManager);
   await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.investmentCohortManager);
   await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.credentialManager);
@@ -1205,6 +1207,22 @@ export async function wireCommunityRoles(
   await grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, addresses.marketplace);
 
   await grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, addresses.marketplace);
+
+  // Freeze wiring: policy readers and the housing treasury are set once, while the deployer still holds ADMIN_ROLE.
+  const cohortRegistry = await ethers.getContractAt("CohortRegistry", addresses.cohortRegistry, signer);
+  if ((await cohortRegistry.paramController()).toLowerCase() !== addresses.paramController.toLowerCase()) {
+    await (await cohortRegistry.setParamController(addresses.paramController, txOverrides)).wait();
+  }
+  const housingManager = await ethers.getContractAt("HousingManager", addresses.housingManager, signer);
+  if ((await housingManager.paramController()).toLowerCase() !== addresses.paramController.toLowerCase()) {
+    await (await housingManager.setParamController(addresses.paramController, txOverrides)).wait();
+  }
+  // The housing treasury is the community treasury (the Safe in the Safe flow), read from the registry so it has one source.
+  const registryForTreasury = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry, signer);
+  const communityTreasury = (await registryForTreasury.getCommunityModules(communityId)).treasuryVault;
+  if ((await housingManager.communityTreasury()).toLowerCase() !== communityTreasury.toLowerCase()) {
+    await (await housingManager.setCommunityTreasury(communityTreasury, txOverrides)).wait();
+  }
 
   // SHI-246: guardians can pause treasury outflows (never unpause, never spend); the grant is ordinary AccessManager.
   for (const guardian of resolveTreasuryGuardians(config)) await grantRole(Roles.TREASURY_GUARDIAN_ROLE, guardian);
@@ -1262,7 +1280,7 @@ export async function wireCommunityRoles(
   await ensureCommunityMembers(addresses, [deployer, config.founderAddress], config.founderAddress);
 
   if (authorityMode === "governance-managed") {
-    await handoffCommunityToGovernance(addresses);
+    await handoffCommunityToGovernance(addresses, communityId);
   } else {
     console.log(adminManagedHandoffInstructions(networkName()));
   }
@@ -1460,7 +1478,7 @@ async function handoffTreasurySafe(signer: any, addresses: CommunityStackAddress
  * signer's ADMIN_ROLE and renounces its timelock DEFAULT_ADMIN_ROLE. Refuses when the community has no
  * founder voting power (totalSupply == 0), which would leave nobody able to govern.
  */
-export async function handoffCommunityToGovernance(addresses: CommunityStackAddresses): Promise<void> {
+export async function handoffCommunityToGovernance(addresses: CommunityStackAddresses, communityId: number): Promise<void> {
   assertStrictStagingMode(networkName());
   await syncDeploymentSignerNonce();
   const signer = await getDeploymentSigner();
@@ -1487,6 +1505,19 @@ export async function handoffCommunityToGovernance(addresses: CommunityStackAddr
   // SHI-245 S6/S7: the Safe goes to the Timelock while the deployer is still its owner and AccessManager admin.
   if (addresses.treasurySafe && addresses.treasuryGuard) {
     await handoffTreasurySafe(signer, addresses);
+  }
+
+  // SHI-282/SHI-286: no personal wallet survives the handoff. The member course verifier and the registry admin
+  // move to the timelock while the deployer still holds ADMIN_ROLE and the creator slot in the registry.
+  const credentialManager = await ethers.getContractAt("CredentialManager", addresses.credentialManager, signer);
+  const memberCourse = await credentialManager.MEMBER_COURSE();
+  const course = await credentialManager.getCourse(memberCourse);
+  if (course.exists && course.verifier.toLowerCase() !== addresses.timelock.toLowerCase()) {
+    await (await credentialManager.setCourseVerifier(memberCourse, addresses.timelock, txOverrides)).wait();
+  }
+  const communityRegistry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry, signer);
+  if (!(await communityRegistry.communityAdmins(communityId, addresses.timelock))) {
+    await (await communityRegistry.transferCommunityAdmin(communityId, addresses.timelock, txOverrides)).wait();
   }
 
   const [timelockAlreadyAdmin] = await accessManager.hasRole(adminRole, addresses.timelock);
@@ -1687,6 +1718,20 @@ export async function verifyCommunityDeployment(
   if (timelockIsAdmin) {
     if (totalSupply === 0n) {
       throw new Error("Governance-managed community has MembershipToken totalSupply 0: nobody can govern it");
+    }
+    // SHI-286: the registry admin set is exactly the timelock, and the member course answers to it.
+    if (!(await communityRegistry.communityAdmins(communityId, addresses.timelock))) {
+      throw new Error("Governance-managed community: the timelock is not a CommunityRegistry admin");
+    }
+    if (await communityRegistry.communityAdmins(communityId, deployer)) {
+      throw new Error("Governance-managed community: the deployer is still a CommunityRegistry admin");
+    }
+    if ((await communityRegistry.communityAdminCount(communityId)) !== 1n) {
+      throw new Error("Governance-managed community: CommunityRegistry communityAdminCount must be 1 (the timelock)");
+    }
+    const memberCourse = await credentialManager.MEMBER_COURSE();
+    if ((await credentialManager.getCourse(memberCourse)).verifier.toLowerCase() !== addresses.timelock.toLowerCase()) {
+      throw new Error("Governance-managed community: the community-member course verifier is not the timelock");
     }
     console.log("ℹ️  Authority mode: GOVERNANCE-MANAGED (timelock holds ADMIN_ROLE, founder voting power exists)");
     return "governance-managed";

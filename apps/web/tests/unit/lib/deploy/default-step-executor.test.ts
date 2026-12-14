@@ -115,6 +115,7 @@ function makeContext() {
       communityDescription: "Test",
       communityMetadataUri: "",
       treasuryVault: "0x1111111111111111111111111111111111111111",
+      allowEoaTreasury: true, // SHI-303: these cases pin the explicit EOA-treasury flow; the Safe flow has its own tests
       treasuryStableToken: "0x2222222222222222222222222222222222222222",
       supportedTokensCsv: "0x2222222222222222222222222222222222222222"
     },

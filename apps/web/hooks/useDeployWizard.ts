@@ -49,15 +49,18 @@ import {
   transitionStep,
   WIZARD_STEP_ORDER
 } from "../lib/deploy/wizard-machine";
+import { verificationExpectations } from "../lib/deploy/initialization";
 import { allVerificationChecksPassed, evaluateVerificationSnapshot } from "../lib/deploy/verification";
 
 type AuthorityProbe = Parameters<typeof readVerificationSnapshotFromChain>[4];
+type VerificationExpectations = Parameters<typeof readVerificationSnapshotFromChain>[5];
 
 export type VerificationSnapshotReader = (
   communityId: number,
   chainId: number,
   deploymentAddresses?: DeploymentWizardSession["deploymentAddresses"],
-  authorityProbe?: AuthorityProbe
+  authorityProbe?: AuthorityProbe,
+  expectations?: VerificationExpectations
 ) => Promise<VerificationSnapshot>;
 
 export type UseDeployWizardOptions = {
@@ -211,20 +214,23 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
             communityId: number,
             currentChainId: number,
             deploymentAddresses?: DeploymentWizardSession["deploymentAddresses"],
-            probe?: AuthorityProbe
+            probe?: AuthorityProbe,
+            expectations?: VerificationExpectations
           ) =>
               readVerificationSnapshotFromChain(
                 publicClient!,
                 currentChainId,
                 communityId,
                 deploymentAddresses,
-                probe
+                probe,
+                expectations
               ));
       const snapshot = await reader(
         activeSession.communityId,
         chainId,
         activeSession.deploymentAddresses,
-        authorityProbe
+        authorityProbe,
+        verificationExpectations(activeSession.deploymentConfig, activeSession.deployerAddress)
       );
       const results = evaluateVerificationSnapshot(snapshot, authorityMode);
       setVerificationResults(results);
@@ -430,9 +436,10 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
         }
 
         if (result.deploymentAddresses) {
+          // Merge, never replace: earlier steps (Safe, helper, guard) published addresses this result does not carry.
           active = {
             ...active,
-            deploymentAddresses: result.deploymentAddresses
+            deploymentAddresses: { ...(active.deploymentAddresses ?? {}), ...result.deploymentAddresses }
           };
         }
 

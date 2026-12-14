@@ -104,11 +104,24 @@ export function founderAdmissionAddresses(config: Partial<CommunityDeploymentCon
 }
 
 /**
- * SHI-246: accounts granted TREASURY_GUARDIAN_ROLE at deploy (pause treasury outflows only). Default = the founding
- * admins: the deployer plus every founder wallet, deduplicated.
+ * SHI-246: accounts granted TREASURY_GUARDIAN_ROLE at deploy (pause treasury outflows only). Admin-managed keeps the
+ * deployer as acting admin, so it is a guardian with the founders. Governance-managed hands every power to the timelock,
+ * so the deployer is never granted the role (it would survive the handoff); founders only, like the Hardhat default.
  */
 export function treasuryGuardianAddresses(config: Partial<CommunityDeploymentConfig>, deployer: Address): Address[] {
-  return [deployer, ...founderAdmissionAddresses(config, deployer)];
+  const founders = founderAdmissionAddresses(config, deployer);
+  return config.authorityMode === "governance_managed" ? founders : [deployer, ...founders];
+}
+
+/** What VERIFY must prove for a run: Safe flow unless the EOA opt-in is set, and the guardians this config granted. */
+export function verificationExpectations(
+  config: Partial<CommunityDeploymentConfig> | undefined,
+  deployer: Address | undefined
+): { eoaTreasury: boolean; guardians: Address[] } {
+  return {
+    eoaTreasury: Boolean(config?.allowEoaTreasury),
+    guardians: deployer && config ? treasuryGuardianAddresses(config, deployer) : []
+  };
 }
 
 export function countFounderAdmissions(config: Partial<CommunityDeploymentConfig> | undefined, deployer?: Address): number {

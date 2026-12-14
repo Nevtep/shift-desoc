@@ -8,6 +8,8 @@ const bundleDir = path.join(webRoot, "lib/deploy/bundled-contracts");
 const executorPath = path.join(webRoot, "lib/deploy/factory-step-executor.ts");
 
 const EXPECTED_CONTRACTS = [
+  "SafeHandoffHelper",
+  "TreasuryPolicyGuard",
   "GovernanceLayerFactory",
   "VerificationLayerFactory",
   "EconomicLayerFactory",
