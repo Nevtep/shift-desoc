@@ -7,8 +7,9 @@ import {Roles} from "contracts/libs/Roles.sol";
 import {IParamController} from "contracts/modules/interfaces/IParamController.sol";
 
 /// @title CohortRegistry
-/// @notice Manages investment cohorts with immutable terms and Target ROI tracking
-/// @dev Investment cohorts guarantee Target ROI returns with priority weighting and spillover mechanics
+/// @notice Manages investment cohorts with immutable terms and recovery-target tracking
+/// @dev A recovery target, NOT a guarantee: investors recover a share of future sales until the target
+///      (`targetRoiBps`) is reached; the whole amount can be lost and cannot be withdrawn.
 contract CohortRegistry is AccessManaged {
     /// @notice Immutable community scope for this registry instance
     uint256 public immutable communityId;
@@ -17,7 +18,7 @@ contract CohortRegistry is AccessManaged {
     struct Cohort {
         uint256 id;                 // Unique cohort identifier
         uint256 communityId;        // Associated community
-        uint16 targetRoiBps;        // Target ROI in basis points (e.g., 15000 = 150%)
+        uint16 targetRoiBps;        // Recovery target in basis points of invested capital (e.g., 15000 = 150%); not a guarantee
         uint64 createdAt;           // Creation timestamp
         uint64 startAt;             // Optional start time (0 = immediate)
         uint64 endAt;               // Optional end/expiry time (0 = none)

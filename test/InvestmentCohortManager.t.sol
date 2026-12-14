@@ -9,6 +9,9 @@ import {CohortRegistry} from "contracts/modules/CohortRegistry.sol";
 import {ValuableActionRegistry} from "contracts/modules/ValuableActionRegistry.sol";
 import {ValuableActionSBT} from "contracts/modules/ValuableActionSBT.sol";
 import {CommunityRegistry} from "contracts/modules/CommunityRegistry.sol";
+import {MockERC20Dec} from "test/mocks/RouterFixture.sol";
+import {MockCommunityRegistry} from "test/mocks/MockCommunityRegistry.sol";
+import {ICommunityRegistry} from "contracts/modules/interfaces/ICommunityRegistry.sol";
 import {Types} from "contracts/libs/Types.sol";
 import {Errors} from "contracts/libs/Errors.sol";
 import {Roles} from "contracts/libs/Roles.sol";
@@ -24,6 +27,8 @@ contract InvestmentCohortManagerTest is Test {
     InvestmentCohortManager manager;
     AccessManager accessManager;
     CommunityRegistryMock communityRegistry;
+    MockERC20Dec usdc;
+    address treasury = makeAddr("treasury");
 
     address governance = makeAddr("governance");
     address moderator = makeAddr("moderator");
@@ -38,10 +43,16 @@ contract InvestmentCohortManagerTest is Test {
     function setUp() public {
         accessManager = new AccessManager(governance);
         communityRegistry = new CommunityRegistryMock();
+        usdc = new MockERC20Dec(6);
+        MockCommunityRegistry modules = new MockCommunityRegistry();
+        ICommunityRegistry.ModuleAddresses memory mods;
+        mods.treasuryVault = treasury;
+        modules.setCommunityModules(COMMUNITY_ID, mods);
+        usdc.mint(investor, 1_000_000e6);
         cohortRegistry = new CohortRegistry(address(accessManager), COMMUNITY_ID);
         registry = new ValuableActionRegistry(address(accessManager), address(communityRegistry), governance, COMMUNITY_ID);
         sbt = new ValuableActionSBT(address(accessManager), COMMUNITY_ID);
-        manager = new InvestmentCohortManager(address(accessManager), address(cohortRegistry), address(registry), address(sbt), COMMUNITY_ID);
+        manager = new InvestmentCohortManager(address(accessManager), address(cohortRegistry), address(registry), address(sbt), COMMUNITY_ID, address(modules), address(usdc));
 
         vm.startPrank(governance);
         // CohortRegistry admin and ops wiring
@@ -83,11 +94,13 @@ contract InvestmentCohortManagerTest is Test {
         vm.startPrank(governance);
         accessManager.grantRole(MOD_ROLE, moderator, 0);
         accessManager.grantRole(MOD_ROLE, governance, 0);
-        bytes4[] memory selectors = new bytes4[](3);
+        bytes4[] memory selectors = new bytes4[](2);
         selectors[0] = manager.createCohort.selector;
         selectors[1] = manager.setCohortActive.selector;
-        selectors[2] = manager.issueInvestment.selector;
         accessManager.setTargetFunctionRole(address(manager), selectors, MOD_ROLE);
+        bytes4[] memory pub = new bytes4[](1);
+        pub[0] = manager.invest.selector;
+        accessManager.setTargetFunctionRole(address(manager), pub, accessManager.PUBLIC_ROLE());
         vm.stopPrank();
     }
 
@@ -107,8 +120,11 @@ contract InvestmentCohortManagerTest is Test {
         vm.prank(governance);
         uint256 cohortId = manager.createCohort(TARGET_ROI, PRIORITY, TERMS_HASH, 0, 0, true);
 
-        vm.prank(moderator);
-        uint256 tokenId = manager.issueInvestment(investor, cohortId, 500, bytes("meta"));
+        vm.startPrank(investor);
+        usdc.approve(address(manager), 500);
+        uint256 tokenId = manager.invest(cohortId, 500, TERMS_HASH, bytes("meta"));
+        vm.stopPrank();
+        assertEq(usdc.balanceOf(treasury), 500);
 
         ValuableActionSBT.TokenData memory data = sbt.getTokenData(tokenId);
         assertEq(uint256(data.kind), uint256(ValuableActionSBT.TokenKind.INVESTMENT));
@@ -142,18 +158,22 @@ contract InvestmentCohortManagerTest is Test {
         uint256 cohortId = manager.createCohort(TARGET_ROI, PRIORITY, TERMS_HASH, 0, endAt, true);
 
         vm.warp(endAt + 1);
+        vm.startPrank(investor);
+        usdc.approve(address(manager), 1);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cohort expired"));
-        vm.prank(governance);
-        manager.issueInvestment(investor, cohortId, 1, "");
+        manager.invest(cohortId, 1, TERMS_HASH, "");
+        vm.stopPrank();
     }
 
     function testIssueInvestmentRejectsInactiveCohort() public {
         vm.prank(governance);
         uint256 cohortId = manager.createCohort(TARGET_ROI, PRIORITY, TERMS_HASH, 0, 0, false);
 
+        vm.startPrank(investor);
+        usdc.approve(address(manager), 1);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cohort inactive"));
-        vm.prank(governance);
-        manager.issueInvestment(investor, cohortId, 1, "");
+        manager.invest(cohortId, 1, TERMS_HASH, "");
+        vm.stopPrank();
     }
 
     function testUnauthorizedReverts() public {
@@ -166,6 +186,6 @@ contract InvestmentCohortManagerTest is Test {
 
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, investor));
         vm.prank(investor);
-        manager.issueInvestment(investor, cohortId, 1, "");
+        manager.setCohortActive(cohortId, false);
     }
 }
