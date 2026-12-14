@@ -218,3 +218,79 @@ describe("DeployWizard", () => {
     expect(screen.getByRole("button", { name: /^Next$/i })).toBeEnabled();
   });
 });
+
+// SHI-247 T5 / SHI-303: PROVISION_TREASURY_SAFE step UI.
+import { DeploySafeTreasuryPanel } from "../../../components/home/deploy-step-safe-treasury";
+import { DeployStepList } from "../../../components/home/deploy-step-list";
+import { safeWalletUrl } from "../../../lib/treasury/safe-wallet-link";
+import { createInitialSteps, transitionStep } from "../../../lib/deploy/wizard-machine";
+
+const SAFE = "0x1111111111111111111111111111111111111111" as const;
+const GUARD = "0x2222222222222222222222222222222222222222" as const;
+
+describe("safeWalletUrl", () => {
+  it("builds a Safe{Wallet} link with the chain short name and null for unknown chains", () => {
+    expect(safeWalletUrl(84532, SAFE)).toBe(`https://app.safe.global/home?safe=basesep:${SAFE}`);
+    expect(safeWalletUrl(8453, SAFE)).toBe(`https://app.safe.global/home?safe=base:${SAFE}`);
+    expect(safeWalletUrl(31337, SAFE)).toBeNull();
+  });
+});
+
+describe("DeploySafeTreasuryPanel", () => {
+  it.each(["en", "es"] as const)("shows read-only field, addresses, link and signing warning (%s)", (locale) => {
+    render(
+      <DeploySafeTreasuryPanel locale={locale} chainId={84532} status="succeeded" safe={SAFE} guard={GUARD} eoaTreasury={null} />
+    );
+    const label = locale === "en" ? /Treasury Safe \(created for you\)/i : /Safe del tesoro \(creada para ti\)/i;
+    const field = screen.getByLabelText(label) as HTMLInputElement;
+    expect(field).toHaveAttribute("readonly");
+    expect(field.value).toBe(SAFE);
+    expect(screen.getByText(GUARD)).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: locale === "en" ? /View in Safe\{Wallet\}/i : /Ver en Safe\{Wallet\}/i });
+    expect(link).toHaveAttribute("href", `https://app.safe.global/home?safe=basesep:${SAFE}`);
+    expect(screen.getByRole("note")).toHaveTextContent(locale === "en" ? /verify the decoded calldata/i : /verifica el calldata decodificado/i);
+    expect(screen.queryByText(/not launchable|no lanzable/i)).not.toBeInTheDocument();
+  });
+
+  it("tells a pending run the Safe will be created, without an address or link", () => {
+    render(<DeploySafeTreasuryPanel locale="en" chainId={84532} status="pending" safe={undefined} guard={undefined} eoaTreasury={null} />);
+    expect((screen.getByLabelText(/Treasury Safe \(created for you\)/i) as HTMLInputElement).value).toBe("");
+    expect(screen.getByText(/created when you start/i)).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("explains that resume reuses the Safe after a failed step", () => {
+    render(<DeploySafeTreasuryPanel locale="en" chainId={84532} status="failed" safe={SAFE} guard={undefined} eoaTreasury={null} />);
+    expect(screen.getByText(/Resume checks the chain/i)).toBeInTheDocument();
+  });
+
+  it("labels an accepted EOA treasury as staging only, not launchable, in text", () => {
+    render(<DeploySafeTreasuryPanel locale="en" chainId={84532} status="pending" safe={undefined} guard={undefined} eoaTreasury={GUARD} />);
+    expect(screen.getByText(/staging only, not launchable/i)).toBeInTheDocument();
+    expect(screen.getByText(GUARD)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Treasury Safe \(created for you\)/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("DeployStepList safe treasury panel", () => {
+  it("renders the panel when safeTreasury info is passed and nothing otherwise", () => {
+    const steps = transitionStep(transitionStep(createInitialSteps("admin_managed"), "PRECHECKS", "succeeded"), "PROVISION_TREASURY_SAFE", "running");
+    const { rerender } = renderWithProviders(<DeployStepList steps={steps} authorityMode="admin_managed" />);
+    expect(screen.queryByLabelText(/Treasury Safe \(created for you\)/i)).not.toBeInTheDocument();
+    rerender(
+      <DeployStepList steps={steps} authorityMode="admin_managed" safeTreasury={{ chainId: 84532, safe: SAFE, guard: GUARD, eoaTreasury: null }} />
+    );
+    expect(screen.getByLabelText(/Treasury Safe \(created for you\)/i)).toBeInTheDocument();
+  });
+});
+
+describe("DeployWizard safe treasury panel", () => {
+  it("shows the read-only Safe field before the deployment starts and no EOA label by default", async () => {
+    mockWagmiHooks({ connected: true, address: "0xabc1230000000000000000000000000000000000", chainId: 84532 });
+    renderWithProviders(<DeployWizard />);
+    await openWizard();
+    const field = (await screen.findByLabelText(/Treasury Safe \(created for you\)/i)) as HTMLInputElement;
+    expect(field).toHaveAttribute("readonly");
+    expect(screen.queryByText(/staging only, not launchable/i)).not.toBeInTheDocument();
+  });
+});

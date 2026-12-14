@@ -4,6 +4,7 @@ import { Check, Loader2 } from "lucide-react";
 import type { AuthorityMode, DeploymentStepState } from "../../lib/deploy/types";
 import { STEP_META, WIZARD_STEP_ORDER, getPlannedTransactions, type PlannedTransaction } from "../../lib/deploy/wizard-machine";
 import { getI18n } from "../../lib/i18n";
+import { DeploySafeTreasuryPanel, type SafeTreasuryInfo } from "./deploy-step-safe-treasury";
 
 type Props = {
   steps: DeploymentStepState[];
@@ -15,6 +16,8 @@ type Props = {
   founderAdmissions?: number;
   /** Builds the explorer URL for a confirmed transaction hash. */
   txUrl?: (txHash: `0x${string}`) => string;
+  /** SHI-247 S8: Safe/guard facts for the PROVISION_TREASURY_SAFE panel; the panel is hidden when omitted. */
+  safeTreasury?: SafeTreasuryInfo;
 };
 
 function TxItem({
@@ -142,7 +145,7 @@ function TxItem({
   );
 }
 
-export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, hasInitialization, founderAdmissions, txUrl }: Props) {
+export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, hasInitialization, founderAdmissions, txUrl, safeTreasury }: Props) {
   const t = getI18n().deploySteps;
   const SHORT_LABELS: Record<string, string> = {
     PRECHECKS: t.preflight,
@@ -208,6 +211,12 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
             ))}
           </div>
         </div>
+      ) : null}
+      {safeTreasury ? (
+        <DeploySafeTreasuryPanel
+          {...safeTreasury}
+          status={order.find((s) => s.key === "PROVISION_TREASURY_SAFE")?.status ?? "pending"}
+        />
       ) : null}
       {betweenTxListAndStepper}
       <div className="flex w-full items-start justify-center gap-1 sm:gap-2">
