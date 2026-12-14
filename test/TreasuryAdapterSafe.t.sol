@@ -153,11 +153,11 @@ contract TreasuryAdapterSafeTest is Test {
         assertEq(reason, adapter.REASON_OK());
     }
 
-    function testValidateSpendKeepsCapNotSetBehavior() public view {
-        // differential pin: validateSpend is unchanged (SHI-294 owns changing it)
+    function testValidateSpendCapZeroMatchesSafePath() public view {
+        // SHI-294 S4 changed validateSpend deliberately: cap 0 = no per-tx cap, same as the Safe path
         (bool ok, bytes32 reason) = adapter.validateSpend(address(token), dest, 1 ether);
-        assertFalse(ok);
-        assertEq(reason, adapter.REASON_CAP_NOT_SET());
+        assertTrue(ok);
+        assertEq(reason, adapter.REASON_OK());
     }
 
     function testTransferRespectsCapWhenOn() public {

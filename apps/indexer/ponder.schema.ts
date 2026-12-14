@@ -263,19 +263,6 @@ export const treasuryPolicies = schema.table("treasury_policies", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
-/** Safe-ready transactions the adapter validated and built (TxBuilt). */
-export const treasuryTxBuilds = schema.table("treasury_tx_builds", (t) => ({
-  id: t.text().primaryKey(),
-  communityId: t.integer().notNull(),
-  txKind: t.text().notNull(),
-  target: t.text().notNull(),
-  value: t.bigint().notNull(),
-  dataHash: t.text().notNull(),
-  txHash: t.text().notNull(),
-  blockNumber: t.bigint().notNull(),
-  at: t.timestamp({ withTimezone: true }).notNull(),
-}));
-
 /** One row per RevenueRouter allocation/distribution event. */
 export const revenueEvents = schema.table("revenue_events", (t) => ({
   id: t.text().primaryKey(),
@@ -689,7 +676,6 @@ export const schemaTables = {
   cohortInvestments,
   communityTokenEvents,
   treasuryPolicies,
-  treasuryTxBuilds,
   revenueEvents,
   revenueTokens,
   revenueConfig,

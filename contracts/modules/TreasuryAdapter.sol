@@ -21,7 +21,6 @@ contract TreasuryAdapter is AccessManaged {
 
     event PolicyUpdated(uint256 indexed communityId, bytes32 indexed kind, address indexed target, uint256 value);
     event GuardSet(uint256 indexed communityId, address indexed guard);
-    event TxBuilt(uint256 indexed communityId, bytes32 indexed txKind, address indexed target, uint256 value, bytes32 dataHash);
 
     /*//////////////////////////////////////////////////////////////
                                  ERRORS
@@ -60,7 +59,8 @@ contract TreasuryAdapter is AccessManaged {
     mapping(address => bool) internal _tokenAllowed;
     mapping(address => bool) internal _destinationAllowed;
     mapping(address => bool) internal _vaultAdapterAllowed;
-    mapping(address => uint16) internal _capBps; // 0 = disabled (validateSpend: CAP_NOT_SET; Safe path: per-tx limit off)
+    /// @dev Advisory per-tx cap in bps of the vault balance; 0 = no per-tx cap (limits are optional, off by default).
+    mapping(address => uint16) internal _capBps;
 
     /// @notice Maximum number of simultaneously allowed tokens (bounds the guard's accounting loop)
     uint256 public constant MAX_ALLOWED_TOKENS = 16;
@@ -156,17 +156,15 @@ contract TreasuryAdapter is AccessManaged {
         return (balance * cap) / 10_000;
     }
 
+    /// @notice Advisory validation of a payload built through this adapter. Nothing forces a Safe to use the
+    ///         builders: spending is enforced by TreasuryPolicyGuard (SHI-244). `capBps == 0` means no per-tx cap
+    ///         (limits are optional and off by default); `REASON_CAP_NOT_SET` is kept in the ABI but never returned.
     function validateSpend(address token, address to, uint256 amount) public view returns (bool ok, bytes32 reason) {
         address treasuryVault = _getTreasuryVault();
         if (treasuryVault == address(0)) return (false, REASON_TREASURY_NOT_SET);
         if (!_tokenAllowed[token]) return (false, REASON_TOKEN_NOT_ALLOWED);
         if (!_destinationAllowed[to]) return (false, REASON_DEST_NOT_ALLOWED);
-        uint16 cap = _capBps[token];
-        if (cap == 0) return (false, REASON_CAP_NOT_SET);
-
-        uint256 maxSpend = maxSpendPerTx(token);
-        if (amount > maxSpend) return (false, REASON_AMOUNT_EXCEEDS_CAP);
-
+        if (_capBps[token] != 0 && amount > maxSpendPerTx(token)) return (false, REASON_AMOUNT_EXCEEDS_CAP);
         return (true, REASON_OK);
     }
 
@@ -221,6 +219,37 @@ contract TreasuryAdapter is AccessManaged {
         target = token;
         value = 0;
         data = abi.encodeCall(IERC20.transfer, (to, amount));
+    }
+
+    /// @notice Calldata for `CommunityToken.redeem(tokenAmount)` to be executed by the Safe (reserve-only token).
+    function buildCommunityTokenRedeemTx(uint256 tokenAmount)
+        external
+        view
+        returns (address target, uint256 value, bytes memory data)
+    {
+        CommunityRegistry.ModuleAddresses memory m = communityRegistry.getCommunityModules(communityId);
+        if (m.treasuryVault == address(0)) revert TxValidationFailed(REASON_TREASURY_NOT_SET);
+        if (m.communityToken == address(0) || !_tokenAllowed[m.communityToken]) {
+            revert TxValidationFailed(REASON_TOKEN_NOT_ALLOWED);
+        }
+        target = m.communityToken;
+        value = 0;
+        data = abi.encodeCall(IRedeemLike.redeem, (tokenAmount));
+    }
+
+    /// @notice Calldata for `RevenueRouter.withdrawTreasury(token, amount, vault)`; `to` is fixed to the Safe.
+    function buildRouterTreasuryWithdrawTx(address router, address token, uint256 amount)
+        external
+        view
+        returns (address target, uint256 value, bytes memory data)
+    {
+        address vault = _getTreasuryVault();
+        if (vault == address(0)) revert TxValidationFailed(REASON_TREASURY_NOT_SET);
+        if (!_tokenAllowed[token]) revert TxValidationFailed(REASON_TOKEN_NOT_ALLOWED);
+        if (!_destinationAllowed[router]) revert TxValidationFailed(REASON_DEST_NOT_ALLOWED);
+        target = router;
+        value = 0;
+        data = abi.encodeCall(IRouterWithdrawLike.withdrawTreasury, (token, amount, vault));
     }
 
     /// @notice Safe `execTransaction` payload for the Timelock (sole owner, threshold 1, pre-validated signature)
@@ -387,6 +416,14 @@ contract TreasuryAdapter is AccessManaged {
     function capBps(address token) external view returns (uint16) {
         return _capBps[token];
     }
+}
+
+interface IRedeemLike {
+    function redeem(uint256 tokenAmount) external returns (uint256);
+}
+
+interface IRouterWithdrawLike {
+    function withdrawTreasury(address token, uint256 amount, address to) external;
 }
 
 interface RequestHubLike {

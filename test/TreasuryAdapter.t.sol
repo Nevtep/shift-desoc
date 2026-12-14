@@ -171,9 +171,10 @@ contract TreasuryAdapterTest is Test {
         assertEq(reasonDest, adapter.REASON_DEST_NOT_ALLOWED());
 
         adapter.setCapBps(address(token), 0);
+        // SHI-294 S4: cap 0 means no per-tx cap (limits optional, off by default)
         (bool okCap, bytes32 reasonCap) = adapter.validateSpend(address(token), destination, 1 ether);
-        assertFalse(okCap);
-        assertEq(reasonCap, adapter.REASON_CAP_NOT_SET());
+        assertTrue(okCap);
+        assertEq(reasonCap, adapter.REASON_OK());
 
         adapter.setCapBps(address(token), 500); // 5%
         (bool okAmt, bytes32 reasonAmt) = adapter.validateSpend(address(token), destination, 60 ether);
