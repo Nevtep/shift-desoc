@@ -134,6 +134,9 @@ contract CommunityRegistry {
     
     /// @notice Community admins for easier access: communityId => user => isAdmin
     mapping(uint256 => mapping(address => bool)) public communityAdmins;
+
+    /// @notice Number of admins per community (never drops below 1)
+    mapping(uint256 => uint256) public communityAdminCount;
     
     /// @notice Next community ID to be assigned
     uint256 public nextCommunityId = 1;
@@ -156,6 +159,12 @@ contract CommunityRegistry {
         uint256 parentCommunityId
     );
     
+    /// @notice Emitted when an account becomes admin of a community
+    event CommunityAdminGranted(uint256 indexed communityId, address indexed account, address indexed grantedBy);
+
+    /// @notice Emitted when an account stops being admin of a community
+    event CommunityAdminRevoked(uint256 indexed communityId, address indexed account, address indexed revokedBy);
+
     /// @notice Emitted when a module address is updated
     event ModuleAddressUpdated(
         uint256 indexed communityId,
@@ -295,6 +304,8 @@ contract CommunityRegistry {
         
         // Grant creator admin role for this community
         communityAdmins[communityId][creator] = true;
+        communityAdminCount[communityId] = 1;
+        emit CommunityAdminGranted(communityId, creator, creator);
         
         // Increment active community count
         activeCommunityCount++;
@@ -360,6 +371,7 @@ contract CommunityRegistry {
     ) external {
         _requireValidCommunity(communityId);
         _requireCommunityAdmin(communityId);
+        _requireModuleAddress(moduleKey, moduleAddress);
         
         Community storage community = communities[communityId];
         address oldAddress;
@@ -458,6 +470,8 @@ contract CommunityRegistry {
         _requireValidCommunity(communityId);
         _requireCommunityAdmin(communityId);
         if (moduleKey == bytes32(0)) revert Errors.InvalidInput("Missing module key");
+        if (_isFixedModuleKey(moduleKey)) revert Errors.InvalidInput("Reserved module key");
+        _requireModuleAddress(moduleKey, moduleAddress);
 
         address oldAddress = extensionModules[communityId][moduleKey];
         extensionModules[communityId][moduleKey] = moduleAddress;
@@ -478,6 +492,36 @@ contract CommunityRegistry {
 
     function _setModuleAddresses(uint256 communityId, ModuleAddresses calldata modules) internal {
         Community storage community = communities[communityId];
+
+        // Zero fields mean "leave unchanged"; every non-zero field must be a contract
+        // (treasuryVault may be an EOA until the Safe-only treasury lands).
+        _requireBatchModule(keccak256("accessManager"), modules.accessManager);
+        _requireBatchModule(keccak256("membershipToken"), modules.membershipToken);
+        _requireBatchModule(keccak256("governor"), modules.governor);
+        _requireBatchModule(keccak256("timelock"), modules.timelock);
+        _requireBatchModule(keccak256("countingMultiChoice"), modules.countingMultiChoice);
+        _requireBatchModule(keccak256("requestHub"), modules.requestHub);
+        _requireBatchModule(keccak256("draftsManager"), modules.draftsManager);
+        _requireBatchModule(keccak256("engagementsManager"), modules.engagementsManager);
+        _requireBatchModule(keccak256("valuableActionRegistry"), modules.valuableActionRegistry);
+        _requireBatchModule(keccak256("verifierPowerToken"), modules.verifierPowerToken);
+        _requireBatchModule(keccak256("verifierElection"), modules.verifierElection);
+        _requireBatchModule(keccak256("verifierManager"), modules.verifierManager);
+        _requireBatchModule(keccak256("valuableActionSBT"), modules.valuableActionSBT);
+        _requireBatchModule(keccak256("positionManager"), modules.positionManager);
+        _requireBatchModule(keccak256("credentialManager"), modules.credentialManager);
+        _requireBatchModule(keccak256("cohortRegistry"), modules.cohortRegistry);
+        _requireBatchModule(keccak256("investmentCohortManager"), modules.investmentCohortManager);
+        _requireBatchModule(keccak256("revenueRouter"), modules.revenueRouter);
+        _requireBatchModule(keccak256("treasuryVault"), modules.treasuryVault);
+        _requireBatchModule(keccak256("treasuryAdapter"), modules.treasuryAdapter);
+        _requireBatchModule(keccak256("communityToken"), modules.communityToken);
+        _requireBatchModule(keccak256("paramController"), modules.paramController);
+        _requireBatchModule(keccak256("commerceDisputes"), modules.commerceDisputes);
+        _requireBatchModule(keccak256("marketplace"), modules.marketplace);
+        _requireBatchModule(keccak256("housingManager"), modules.housingManager);
+        _requireBatchModule(keccak256("projectFactory"), modules.projectFactory);
+
 
         if (modules.accessManager != address(0)) {
             emit ModuleAddressUpdated(communityId, keccak256("accessManager"), community.accessManager, modules.accessManager);
@@ -876,6 +920,80 @@ contract CommunityRegistry {
         }
     }
     
+    /// @dev Single list of the keys handled by `setModuleAddress` (the `ModuleAddresses` struct fields).
+    function _isFixedModuleKey(bytes32 k) internal pure returns (bool) {
+        return k == keccak256("accessManager") || k == keccak256("membershipToken") || k == keccak256("governor")
+            || k == keccak256("timelock") || k == keccak256("countingMultiChoice") || k == keccak256("requestHub")
+            || k == keccak256("draftsManager") || k == keccak256("engagementsManager")
+            || k == keccak256("valuableActionRegistry") || k == keccak256("verifierPowerToken")
+            || k == keccak256("verifierElection") || k == keccak256("verifierManager")
+            || k == keccak256("valuableActionSBT") || k == keccak256("positionManager")
+            || k == keccak256("credentialManager") || k == keccak256("cohortRegistry")
+            || k == keccak256("investmentCohortManager") || k == keccak256("revenueRouter")
+            || k == keccak256("treasuryVault") || k == keccak256("treasuryAdapter")
+            || k == keccak256("communityToken") || k == keccak256("paramController")
+            || k == keccak256("commerceDisputes") || k == keccak256("marketplace")
+            || k == keccak256("housingManager") || k == keccak256("projectFactory");
+    }
+
+    /// @dev Non-zero and (except treasuryVault) deployed code.
+    function _requireModuleAddress(bytes32 moduleKey, address moduleAddress) internal view {
+        if (moduleAddress == address(0)) revert Errors.ZeroAddress();
+        if (moduleKey != keccak256("treasuryVault") && moduleAddress.code.length == 0) {
+            revert Errors.InvalidInput("Module has no code");
+        }
+    }
+
+    /// @dev Batch variant: zero means "unchanged".
+    function _requireBatchModule(bytes32 moduleKey, address moduleAddress) internal view {
+        if (moduleAddress != address(0)) _requireModuleAddress(moduleKey, moduleAddress);
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                         ADMIN MANAGEMENT
+    //////////////////////////////////////////////////////////////*/
+
+    /// @notice Add an admin to a community (caller must be an admin of THAT community)
+    function grantCommunityAdmin(uint256 communityId, address account) external {
+        _requireValidCommunity(communityId);
+        _requireCommunityAdmin(communityId);
+        _grantAdmin(communityId, account);
+    }
+
+    /// @notice Remove an admin of a community; the last admin can never be removed
+    function revokeCommunityAdmin(uint256 communityId, address account) external {
+        _requireValidCommunity(communityId);
+        _requireCommunityAdmin(communityId);
+        _revokeAdmin(communityId, account);
+    }
+
+    /// @notice Atomic handoff: grant `newAdmin` and revoke the caller (used for the timelock handoff)
+    function transferCommunityAdmin(uint256 communityId, address newAdmin) external {
+        _requireValidCommunity(communityId);
+        _requireCommunityAdmin(communityId);
+        _grantAdmin(communityId, newAdmin);
+        _revokeAdmin(communityId, msg.sender);
+    }
+
+    function _grantAdmin(uint256 communityId, address account) internal {
+        if (account == address(0)) revert Errors.ZeroAddress();
+        if (communityAdmins[communityId][account]) revert Errors.InvalidInput("Already admin");
+        if (account == communities[communityId].timelock && account.code.length == 0) {
+            revert Errors.InvalidInput("Admin timelock has no code");
+        }
+        communityAdmins[communityId][account] = true;
+        communityAdminCount[communityId] += 1;
+        emit CommunityAdminGranted(communityId, account, msg.sender);
+    }
+
+    function _revokeAdmin(uint256 communityId, address account) internal {
+        if (!communityAdmins[communityId][account]) revert Errors.InvalidInput("Not admin");
+        if (communityAdminCount[communityId] == 1) revert Errors.InvalidInput("Last admin");
+        communityAdmins[communityId][account] = false;
+        communityAdminCount[communityId] -= 1;
+        emit CommunityAdminRevoked(communityId, account, msg.sender);
+    }
+
     /// @notice Require that caller is community admin
     /// @param communityId Community ID to check  
     function _requireCommunityAdmin(uint256 communityId) internal view {

@@ -10,10 +10,17 @@ contract ParameterIntegrationTest is Test {
     CommunityRegistry public registry;
     ParamController public paramController;
     
-    address public admin = address(0x1);
+    address public admin = address(0xAD01);
     address public user1 = address(0x101);
     
     function setUp() public {
+        // SHI-286: module addresses must be contracts; give the placeholders code
+        vm.etch(admin, hex"00");
+        for (uint160 a = 0x1000; a <= 0x1021; a++) vm.etch(address(a), hex"00");
+        vm.etch(address(0xBEEF), hex"00");
+        vm.etch(address(0x1234), hex"00");
+        vm.etch(address(0x5678), hex"00");
+        vm.etch(address(0xABCD), hex"00");
         vm.startPrank(admin);
         paramController = new ParamController(admin);
         registry = new CommunityRegistry(address(paramController));
