@@ -33,13 +33,13 @@ abstract contract GovernorTimelockFixture is Test {
 
     function _deployFixture() internal {
         accessManager = new AccessManager(deployer);
-        membershipToken = new MembershipTokenERC20Votes("Membership", "MEM", 1, address(accessManager));
+        paramController = new ParamController(deployer);
+        membershipToken = new MembershipTokenERC20Votes("Membership", "MEM", 1, address(accessManager), address(paramController));
 
         // Bootstrap: deployer is the temporary timelock admin (factories never grant roles).
         timelock = new ShiftTimelockController(MIN_DELAY, new address[](0), new address[](0), deployer);
         governor = new ShiftGovernor(address(membershipToken), timelock);
 
-        paramController = new ParamController(deployer);
         communityRegistry = new CommunityRegistry(address(paramController));
         paramController.setCommunityRegistry(address(communityRegistry));
         communityId = communityRegistry.registerCommunity("Comm", "Desc", "ipfs://meta", 0);

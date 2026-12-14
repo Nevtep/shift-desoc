@@ -193,7 +193,7 @@ contract EngagementsTest is Test {
             governance,
             COMMUNITY_ID
         );
-        membershipToken = new MembershipTokenERC20Votes("Test Community Token", "TCT", COMMUNITY_ID, address(accessManager));
+        membershipToken = new MembershipTokenERC20Votes("Test Community Token", "TCT", COMMUNITY_ID, address(accessManager), address(paramController));
         valuableActionSBT = new MockValuableActionSBT();
 
         vm.prank(governance);

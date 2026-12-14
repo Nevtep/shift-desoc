@@ -103,7 +103,7 @@ contract WiringTest is Test {
         communityId = communityRegistry.registerCommunity("Comm", "Desc", "ipfs://meta", 0);
         communityIdTwo = communityRegistry.registerCommunity("Comm 2", "Desc 2", "ipfs://meta-2", 0);
         accessManager = new AccessManager(governance);
-        membershipToken = new MembershipTokenERC20Votes("Membership", "MEM", 1, address(accessManager));
+        membershipToken = new MembershipTokenERC20Votes("Membership", "MEM", 1, address(accessManager), address(paramController));
         timelockController = new TimelockController(1 days, new address[](0), new address[](0), governance);
         governorContract = new ShiftGovernor(address(membershipToken), timelockController);
         valuableActionRegistry = new ValuableActionRegistry(
