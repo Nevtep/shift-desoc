@@ -163,8 +163,13 @@ describe("SHI-236 founder admissions", () => {
     expect(treasuryGuardianAddresses(config({ ...admin, founderWalletsCsv: "" }), A as `0x${string}`)).toEqual([A]);
   });
 
-  it("governance-managed: founders only; the deployer would keep the role after the handoff", () => {
-    expect(treasuryGuardianAddresses(config({ founderWalletsCsv: `${B},${C},${A},${B}` }), A as `0x${string}`)).toEqual([B, C]);
+  it("governance-managed: every listed founder, the deployer included when listed", () => {
+    expect(treasuryGuardianAddresses(config({ founderWalletsCsv: `${B},${C},${A},${B}` }), A as `0x${string}`)).toEqual([B, C, A]);
+    expect(treasuryGuardianAddresses(config({ founderWalletsCsv: A }), A as `0x${string}`)).toEqual([A]);
+  });
+
+  it("governance-managed: a deployer that is not listed is not a guardian", () => {
+    expect(treasuryGuardianAddresses(config({ founderWalletsCsv: `${B},${C}` }), A as `0x${string}`)).toEqual([B, C]);
     expect(treasuryGuardianAddresses(config({ founderWalletsCsv: "" }), A as `0x${string}`)).toEqual([]);
   });
 });

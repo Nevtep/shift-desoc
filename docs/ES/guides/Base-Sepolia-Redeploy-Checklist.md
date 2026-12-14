@@ -45,7 +45,7 @@ Defínelas en tu shell o en el `.env` sin versionar que cargan los scripts. No p
 | `RPC_OPERATION_DELAY_MS` | scripts Hardhat | Pausa opcional entre operaciones si el RPC limita la tasa. |
 | `FOUNDER_ADDRESS` | stack, cableado, verify | Fundador; guardián por defecto. Por defecto, el deployer. |
 | `TREASURY_VAULT` | stack, cableado | El flujo Safe lo ignora: el Safe aprovisionado lo reemplaza. Déjala sin definir. |
-| `TREASURY_GUARDIANS` | stack, cableado, verify | Lista opcional separada por comas. Por defecto, el fundador. No incluyas al deployer en una comunidad gobernada: conservaría el rol de guardián tras el traspaso y VERIFY no lo detectaría. |
+| `TREASURY_GUARDIANS` | stack, cableado, verify | Lista opcional separada por comas. Por defecto, el fundador. En una comunidad gobernada, incluye al deployer solo si también es fundador: conserva el rol de guardián tras el traspaso y VERIFY no marca un deployer incluido por error. El asistente aplica la misma regla a sus billeteras fundadoras. |
 | `INITIAL_MEMBERSHIP_TOKENS` | stack, cableado | Monto en wei acuñado al fundador. `> 0` elige **gobernanza** (traspaso al Timelock); `0` deja la comunidad administrada. |
 | `HANDOFF_TO_GOVERNANCE` | stack, cableado | Opcional `true`/`false`. `true` exige `INITIAL_MEMBERSHIP_TOKENS > 0`. |
 | `COMMUNITY_NAME`, `COMMUNITY_DESCRIPTION`, `COMMUNITY_METADATA_URI` | stack, cableado | Identidad de la comunidad. |
@@ -60,7 +60,7 @@ Exporta la configuración de la comunidad una sola vez, en la misma shell, antes
 ```bash
 export COMMUNITY_NAME="<nombre de la comunidad>"
 export FOUNDER_ADDRESS=<dirección de la billetera del fundador>
-export TREASURY_GUARDIANS=<dirección de la billetera del fundador>[,<dirección del segundo guardián>]   # nunca el deployer
+export TREASURY_GUARDIANS=<dirección de la billetera del fundador>[,<dirección del segundo guardián>]   # el deployer solo si es fundador
 export INITIAL_MEMBERSHIP_TOKENS=<cantidad de tokens del fundador en wei>                               # > 0 => gobernanza; sin definir o 0 termina administrada
 export TREASURY_STABLE_TOKEN=<dirección de USDC en Base Sepolia>
 export SUPPORTED_TOKENS=<dirección de USDC en Base Sepolia>
@@ -151,7 +151,7 @@ RPC=$RPC_BASE_SEPOLIA
 SAFE=$(jq -r .addresses.treasurySafe $D);  GUARD=$(jq -r .addresses.treasuryGuard $D)
 TL=$(jq -r .addresses.timelock $D);        AM=$(jq -r .addresses.accessManager $D)
 REG=$(jq -r .addresses.communityRegistry $D); CID=$(jq -r .communityId $D)
-DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=$FOUNDER_ADDRESS
+DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=${FOUNDER_ADDRESS:-$DEPLOYER}
 ```
 
 | Comprobación | Comando | Esperado |
@@ -165,13 +165,13 @@ DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=$FOUNDER_ADDRESS
 | El guard fija el helper | `cast call $GUARD "handoffHelper()(address)" --rpc-url $RPC` | el `safeHandoffHelper` registrado |
 | El Timelock es ADMIN | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 0 $TL --rpc-url $RPC` | `true, 0` |
 | El deployer perdió ADMIN | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 0 $DEPLOYER --rpc-url $RPC` | `false, 0` |
-| Guardián otorgado | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $GUARDIAN --rpc-url $RPC` | `true, 0` |
-| El deployer no es guardián | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $DEPLOYER --rpc-url $RPC` | `false, 0` |
+| Guardianes otorgados | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $GUARDIAN --rpc-url $RPC`, una vez por cada dirección de `TREASURY_GUARDIANS` (sin definir: `$GUARDIAN` como está arriba) | `true, 0` |
+| Rol de guardián del deployer | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $DEPLOYER --rpc-url $RPC` | `true, 0` si el deployer es uno de esos guardianes (el caso por defecto cuando el fundador es el deployer); si no, `false, 0` |
 | Admin del registro = solo el Timelock | `cast call $REG "communityAdmins(uint256,address)(bool)" $CID $DEPLOYER --rpc-url $RPC` (y con `$TL`); `communityAdminCount(uint256)(uint256)` | `false`; `true`; `1` |
 | Consumidores de la tesorería | `CommunityToken.treasury()`, `RevenueRouter.communityTreasuries()`, `HousingManager.communityTreasury()`, `getCommunityModules(cid).treasuryVault` | todos `<Safe>` |
 | Interruptores de pausa | `paused()(bool)` en cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, revenueRouter, treasuryAdapter, communityToken; `pausedUntil()(uint256)` en el guard | `false`; `0` |
 
-`verify-community-deployment.ts` ya exige todo esto, además de las filas de la matriz de acceso, los code hashes del guard y del helper y la rotación del verificador del curso de miembro. Los comandos `cast` son una lectura independiente de la cadena para el registro de la ejecución.
+`verify-community-deployment.ts` exige la mayoría de estos puntos, además de las filas de la matriz de acceso, los code hashes del guard y del helper y la rotación del verificador del curso de miembro. No comprueba los interruptores de pausa, la tesorería de `HousingManager` ni que ninguna dirección fuera de los guardianes esperados tenga el rol (es decir, tampoco la fila del deployer cuando espera `false`), así que ejecuta tú esos comandos `cast`. El resto son una lectura independiente de la cadena para el registro de la ejecución.
 
 Después ejecuta la validación de administración en Base Sepolia de [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md).
 

@@ -521,7 +521,9 @@ export async function readVerificationSnapshot(
       consumersAreSafe,
       guardBoundToTimelock,
       guardPinsHelper,
-      missingGuardians
+      missingGuardians,
+      // Role holders cannot be listed on-chain, so this is the configured list: empty means nobody was granted.
+      noGuardians: expectations?.guardians?.length === 0
     };
   }
 

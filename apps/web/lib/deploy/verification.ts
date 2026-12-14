@@ -365,9 +365,10 @@ export function evaluateVerificationSnapshot(
         {
           key: "TREASURY_GUARDIANS",
           label: CHECK_LABELS.TREASURY_GUARDIANS,
-          passed: treasury.missingGuardians.length === 0,
-          failureReason:
-            treasury.missingGuardians.length === 0
+          passed: !treasury.noGuardians && treasury.missingGuardians.length === 0,
+          failureReason: treasury.noGuardians
+            ? "No treasury guardian is configured: list at least one founder wallet, or grant the role by proposal"
+            : treasury.missingGuardians.length === 0
               ? undefined
               : `Missing TREASURY_GUARDIAN_ROLE: ${treasury.missingGuardians.join(", ")}`
         }
