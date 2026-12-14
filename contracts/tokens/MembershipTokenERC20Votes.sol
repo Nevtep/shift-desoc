@@ -36,8 +36,11 @@ contract MembershipTokenERC20Votes is ERC20, ERC20Permit, ERC20Votes, AccessMana
     /// @notice ParamController holding the holdings-cap policy (SHI-285)
     IParamController public immutable paramController;
 
-    /// @notice Number of accounts with a positive balance
+    /// @notice Number of accounts holding at least MIN_MEMBER_BALANCE (dust balances do not count as members)
     uint256 public holderCount;
+
+    /// @notice Minimum balance for an account to count towards the holdings-cap member threshold (1 token)
+    uint256 public constant MIN_MEMBER_BALANCE = 1 ether;
 
     /// @dev Fail-safe defaults used when the ParamController has no value for a key.
     uint256 internal constant DEFAULT_MAX_SHARE_BPS = 3333;
@@ -86,6 +89,9 @@ contract MembershipTokenERC20Votes is ERC20, ERC20Permit, ERC20Votes, AccessMana
         if (_communityId == 0) revert Errors.InvalidInput("Community ID cannot be zero");
         if (manager == address(0)) revert Errors.ZeroAddress();
         if (_paramController == address(0)) revert Errors.ZeroAddress();
+        // The cap reads the controller on every transfer: a code-less address would revert them all.
+        // The controller is immutable; repointing the registry's paramController key does not move this token.
+        if (_paramController.code.length == 0) revert Errors.InvalidInput("ParamController has no code");
 
         communityId = _communityId;
         paramController = IParamController(_paramController);
@@ -204,8 +210,8 @@ contract MembershipTokenERC20Votes is ERC20, ERC20Permit, ERC20Votes, AccessMana
         super._update(from, to, amount);
 
         if (amount > 0 && from != to) {
-            if (from != address(0) && fromBefore > 0 && fromBefore == amount) holderCount--;
-            if (to != address(0) && toBefore == 0) holderCount++;
+            if (from != address(0) && fromBefore >= MIN_MEMBER_BALANCE && balanceOf(from) < MIN_MEMBER_BALANCE) holderCount--;
+            if (to != address(0) && toBefore < MIN_MEMBER_BALANCE && balanceOf(to) >= MIN_MEMBER_BALANCE) holderCount++;
             // Cap on acquisition (mint or transfer). A transfer that drops the holder count is checked against
             // the larger of the two counts so consolidating members cannot slip under the bootstrap threshold.
             if (to != address(0) && !_inBatch) {

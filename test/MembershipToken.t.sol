@@ -398,6 +398,37 @@ contract MembershipTokenTest is Test {
         _batch(to, amt);
     }
 
+    function test_DustHoldersDoNotActivateTheCap() public {
+        _mintTo(m1, 500 ether);
+        _mintTo(m2, 500 ether);
+        vm.prank(m1);
+        token.transfer(m3, 1);
+        vm.prank(m2);
+        token.transfer(m4, 1);
+        // dust does not count as membership: founders keep moving funds freely
+        assertEq(token.holderCount(), 2);
+        vm.prank(m1);
+        token.transfer(m2, 100 ether);
+        _mintTo(m1, 10 ether);
+    }
+
+    function test_HolderCountsOnlyAtOrAboveMinimumBalance() public {
+        _mintTo(m1, 1 ether);
+        assertEq(token.holderCount(), 1);
+        _mintTo(m2, 1 ether - 1);
+        assertEq(token.holderCount(), 1);
+        _mintTo(m2, 1); // now exactly the minimum
+        assertEq(token.holderCount(), 2);
+        vm.prank(m2);
+        token.transfer(m3, 1); // drops m2 below the minimum
+        assertEq(token.holderCount(), 1);
+    }
+
+    function test_ConstructorRejectsParamControllerWithoutCode() public {
+        vm.expectRevert(abi.encodeWithSignature("InvalidInput(string)", "ParamController has no code"));
+        new MembershipTokenERC20Votes("T", "T", COMMUNITY_ID, address(accessManager), address(0xdead));
+    }
+
     function test_NoCapBelowMinMembers() public {
         _mintTo(m1, 1000 ether);
         _mintTo(m2, 1 ether);

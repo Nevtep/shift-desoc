@@ -317,6 +317,8 @@ contract ParamController {
     {
         if (maxShareBps < 2500 || maxShareBps > 4999) revert Errors.InvalidInput("Cap share out of range");
         if (minMembers == 0) revert Errors.InvalidInput("Cap min members is zero");
+        // With fewer than 1/maxShare holders no distribution can satisfy the cap, which would brick mints and transfers
+        if (uint256(minMembers) * uint256(maxShareBps) < 10_000) revert Errors.InvalidInput("Cap unsatisfiable");
 
         uintParams[communityId][MAX_VOTING_SHARE_BPS] = maxShareBps;
         uintParams[communityId][CAP_MIN_MEMBERS] = minMembers;

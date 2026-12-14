@@ -207,7 +207,7 @@ contract ParameterIntegrationTest is Test {
     function testSetHoldingCapParamsValidatesRange() public {
         uint256 communityId = _communityWithTimelock();
         vm.startPrank(admin);
-        paramController.setHoldingCapParams(communityId, 2500, 1);
+        paramController.setHoldingCapParams(communityId, 2500, 4);
         paramController.setHoldingCapParams(communityId, 4999, 10);
         (uint16 share, uint32 members) = paramController.getHoldingCapParams(communityId);
         assertEq(share, 4999);
@@ -219,6 +219,11 @@ contract ParameterIntegrationTest is Test {
         paramController.setHoldingCapParams(communityId, 5000, 4);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cap min members is zero"));
         paramController.setHoldingCapParams(communityId, 3333, 0);
+        // unsatisfiable: minMembers * maxShareBps < 10000 would brick every mint and transfer
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cap unsatisfiable"));
+        paramController.setHoldingCapParams(communityId, 4999, 2);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cap unsatisfiable"));
+        paramController.setHoldingCapParams(communityId, 2500, 3);
         vm.stopPrank();
     }
 

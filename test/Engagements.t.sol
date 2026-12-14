@@ -1121,6 +1121,9 @@ contract EngagementsTest is Test {
         uint256 id = _rejectedEngagement();
         (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
         // The cap applies from the first member; the sole holder would reach 100% > 33%.
+        // worker1 must already be a real member (>= MIN_MEMBER_BALANCE) for the cap to count them.
+        vm.prank(address(engagements));
+        membershipToken.mint(worker1, 1 ether, "seed");
         vm.prank(governance);
         paramController.setUint256(COMMUNITY_ID, keccak256("CAP_MIN_MEMBERS"), 1);
         uint256 balBefore = membershipToken.balanceOf(worker1);
@@ -1341,6 +1344,50 @@ contract EngagementsTest is Test {
 
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Already finalized"));
         engagements.finalizeVerification(id);
+    }
+
+    function testRetryOfUnsuccessfulFraudReportCountsOffenderOnce() public {
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        address[] memory jurors = engagements.getEngagementJurors(id);
+        vm.prank(jurors[2]);
+        engagements.verify(id, false); // will be outvoted
+        vm.prank(jurors[0]);
+        engagements.verify(id, true);
+        vm.prank(jurors[1]);
+        engagements.verify(id, true);
+
+        bytes4 sel = bytes4(keccak256("reportFraud(uint256,address[],string)"));
+        vm.mockCallRevert(address(verifierManager), abi.encodeWithSelector(sel), "down");
+        engagements.finalizeVerification(id);
+        assertTrue(engagements.verificationFinalized(id));
+        assertEq(engagements.incorrectVoteCount(jurors[2]), 1);
+
+        vm.clearMockedCalls();
+        vm.recordLogs();
+        engagements.retryFraudReport(id);
+        assertEq(_countFraudLogs(vm.getRecordedLogs()), 1, "retry emits the outcome");
+        assertEq(engagements.incorrectVoteCount(jurors[2]), 1, "offender counted once");
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No pending report"));
+        engagements.retryFraudReport(id);
+    }
+
+    function testRejectionWithoutQuorumReportsNobody() public {
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        address[] memory jurors = engagements.getEngagementJurors(id);
+        vm.prank(jurors[0]);
+        engagements.verify(id, true); // partial approval, no quorum
+        uint256 t0 = block.timestamp;
+        vm.warp(t0 + 30 days);
+        engagements.resolveExpired(id);
+        vm.warp(t0 + 60 days);
+        assertTrue(engagements.isFinal(id));
+        engagements.finalizeVerification(id);
+        assertEq(engagements.incorrectVoteCount(jurors[0]), 0, "an approver is not wrong when quorum was never reached");
     }
 
     function testFinalizeBeforeFinalityReverts() public {
