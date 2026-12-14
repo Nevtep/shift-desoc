@@ -118,11 +118,15 @@ const GAS_FALLBACK_BY_FUNCTION: Record<string, bigint> = {
   revokeRole: 250000n
 };
 
-function requireAddressArg(value: unknown, label: string): `0x${string}` {
+function requireAddressArg(
+  value: unknown,
+  label: string,
+  options?: { allowZero?: boolean }
+): `0x${string}` {
   if (typeof value !== "string" || !/^0x[a-fA-F0-9]{40}$/.test(value)) {
     throw new Error(`Invalid ${label}: expected 20-byte 0x address, received ${String(value)}.`);
   }
-  if (value.toLowerCase() === ZERO_ADDRESS) {
+  if (value.toLowerCase() === ZERO_ADDRESS && !options?.allowZero) {
     throw new Error(`Invalid ${label}: received zero address.`);
   }
   return value as `0x${string}`;
@@ -141,9 +145,15 @@ function requireRunScopedAddresses(session: DeploymentWizardSession): Deployment
   return session.deploymentAddresses;
 }
 
-function pickAddress(raw: unknown, key: string, index: number, label: string): `0x${string}` {
+function pickAddress(
+  raw: unknown,
+  key: string,
+  index: number,
+  label: string,
+  options?: { allowZero?: boolean }
+): `0x${string}` {
   const value = (raw as Record<string, unknown>)?.[key] ?? (raw as unknown[] | undefined)?.[index];
-  return requireAddressArg(value, label);
+  return requireAddressArg(value, label, options);
 }
 
 function normalizeGovernanceDeployment(raw: unknown): {
@@ -156,7 +166,10 @@ function normalizeGovernanceDeployment(raw: unknown): {
     membershipToken: pickAddress(raw, "membershipToken", 0, "governance.membershipToken"),
     timelock: pickAddress(raw, "timelock", 1, "governance.timelock"),
     governor: pickAddress(raw, "governor", 2, "governance.governor"),
-    countingMultiChoice: pickAddress(raw, "countingMultiChoice", 3, "governance.countingMultiChoice"),
+    // Vestigial field: the factory no longer deploys a counter, so zero is the expected value.
+    countingMultiChoice: pickAddress(raw, "countingMultiChoice", 3, "governance.countingMultiChoice", {
+      allowZero: true,
+    }),
   };
 }
 
@@ -289,7 +302,9 @@ function decodeGovernanceDeploymentFromReceipt(
         membershipToken: requireAddressArg(args.membershipToken, "governance.event.membershipToken"),
         timelock: requireAddressArg(args.timelock, "governance.event.timelock"),
         governor: requireAddressArg(args.governor, "governance.event.governor"),
-        countingMultiChoice: requireAddressArg(args.countingMultiChoice, "governance.event.countingMultiChoice"),
+        countingMultiChoice: requireAddressArg(args.countingMultiChoice, "governance.event.countingMultiChoice", {
+          allowZero: true,
+        }),
       };
     } catch {
       // Ignore unrelated logs.

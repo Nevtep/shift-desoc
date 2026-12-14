@@ -102,8 +102,8 @@ contract Marketplace {
 ## Refunds and settlement (implemented behaviour)
 
 - **Settlement:** `settleOrder(orderId)` is callable only by the offer's seller (`OnlySeller`), only for `FULFILLED` orders, and only after `DISPUTE_WINDOW` (3 days) has passed since `markOrderFulfilled`. Funds route through `RevenueRouter`.
-- **Refunds:** there is no direct refund function. The only refund path is a dispute: the buyer calls `openOrderDispute(orderId, evidenceURI)` on a `FULFILLED` order inside the dispute window, `CommerceDisputes` resolves it (jury or admin fallback), and `onDisputeResolved(disputeId, 2)` marks the order `REFUNDED` and returns escrow to the buyer (`OrderRefunded`). Outcome `1` pays the seller (`OrderSettled`).
-- **No pre-fulfilment cancel:** an `ESCROWED` order can only move forward (seller marks fulfilled); the buyer cannot cancel or refund before delivery.
+- **Refunds (generic orders):** there is no direct refund function. The only refund path is a dispute: the buyer calls `openOrderDispute(orderId, evidenceURI)` on a `FULFILLED` order inside the dispute window, `CommerceDisputes` resolves it (jury or admin fallback), and `onDisputeResolved(disputeId, outcome)` applies the outcome. Outcome `1` (refund buyer) marks the order `REFUNDED` and returns escrow to the buyer (`OrderRefunded`). Outcome `2` (pay seller) marks it `SETTLED` and pays the seller path (`OrderSettled`).
+- **Cancelling an escrowed order:** a generic `ESCROWED` order can only move forward (seller marks fulfilled); the buyer cannot cancel it. The exception is the housing path: when a guest calls `HousingManager.cancelReservation` before check-in, the product module calls `Marketplace.cancelFromProduct(resourceId, refundBps)`. That moves the `ESCROWED` order to `CANCELLED`, returns `refundBps` of the escrow to the buyer and routes the remainder to the seller path, emitting `OrderCancelled(orderId, refundAmount, sellerAmount, paymentToken)`. Only the offer's own product module can call it.
 
 ## 🛡️ Planned Security Features
 

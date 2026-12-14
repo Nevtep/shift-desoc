@@ -356,6 +356,10 @@ export const marketplaceOrders = schema.table("marketplace_orders", (t) => ({
   amount: t.bigint().notNull(),
   status: t.text().notNull(),
   disputeId: t.bigint(),
+  /** Set when the order was cancelled (housing cancellation): the part returned to the buyer. */
+  refundAmount: t.bigint(),
+  /** Set when the order was cancelled: the part paid out to the seller. */
+  sellerAmount: t.bigint(),
   createdAt: t.timestamp({ withTimezone: true }).notNull(),
   fulfilledAt: t.timestamp({ withTimezone: true }),
   settledAt: t.timestamp({ withTimezone: true }),

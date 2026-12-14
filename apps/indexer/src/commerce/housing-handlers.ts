@@ -4,7 +4,7 @@ import { ponder } from "@/generated";
 import { housingReservations, housingUnits } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-utils";
-import { summarizeHousing, type ReservationStatus } from "./housing";
+import { nextReservationStatus, summarizeHousing, type ReservationStatus } from "./housing";
 
 const key = (communityId: number, id: bigint) => `${communityId}:${id}`;
 
@@ -99,7 +99,12 @@ ponder.on("HousingManager:ReservationCancelled", async ({ event, context }) => {
 });
 ponder.on("HousingManager:ReservationRefunded", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "HousingManager");
-  if (resolved) await setReservationStatus(context, resolved.communityId, BigInt(event.args.reservationId), "refunded", BigInt(event.block.timestamp));
+  if (!resolved) return;
+  const reservationId = BigInt(event.args.reservationId);
+  // A cancellation emits ReservationCancelled and then ReservationRefunded: keep the cancelled state.
+  const current = await context.db.find(housingReservations, { id: key(resolved.communityId, reservationId) });
+  const status = nextReservationStatus(current?.status as ReservationStatus | undefined, "refunded");
+  await setReservationStatus(context, resolved.communityId, reservationId, status, BigInt(event.block.timestamp));
 });
 
 ponder.get("/communities/:communityId/housing", async (c) => {

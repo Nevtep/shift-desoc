@@ -2915,6 +2915,8 @@ type marketplaceOrders {
   amount: BigInt!
   status: String!
   disputeId: BigInt
+  refundAmount: BigInt
+  sellerAmount: BigInt
   createdAt: String!
   fulfilledAt: String
   settledAt: String
@@ -3020,6 +3022,22 @@ input marketplaceOrdersFilter {
   disputeId_lt: BigInt
   disputeId_gte: BigInt
   disputeId_lte: BigInt
+  refundAmount: BigInt
+  refundAmount_not: BigInt
+  refundAmount_in: [BigInt]
+  refundAmount_not_in: [BigInt]
+  refundAmount_gt: BigInt
+  refundAmount_lt: BigInt
+  refundAmount_gte: BigInt
+  refundAmount_lte: BigInt
+  sellerAmount: BigInt
+  sellerAmount_not: BigInt
+  sellerAmount_in: [BigInt]
+  sellerAmount_not_in: [BigInt]
+  sellerAmount_gt: BigInt
+  sellerAmount_lt: BigInt
+  sellerAmount_gte: BigInt
+  sellerAmount_lte: BigInt
   createdAt: String
   createdAt_not: String
   createdAt_in: [String]

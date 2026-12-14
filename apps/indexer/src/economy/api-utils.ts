@@ -5,9 +5,16 @@ export const parseCommunityId = (raw: string | undefined): number | null => {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 };
 
+/** A safe integer from a query string value, or the fallback for blank, fractional, non-finite or unsafe input. */
+const safeIntegerOr = (raw: string | undefined, fallback: number): number => {
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) ? parsed : fallback;
+};
+
 export const parsePage = (limitRaw: string | undefined, offsetRaw: string | undefined) => {
-  const limit = Math.min(Math.max(Number(limitRaw) || 50, 1), 200);
-  const offset = Math.max(Number(offsetRaw) || 0, 0);
+  const limit = Math.min(Math.max(safeIntegerOr(limitRaw, 50), 1), 200);
+  const offset = Math.max(safeIntegerOr(offsetRaw, 0), 0);
   return { limit, offset };
 };
 

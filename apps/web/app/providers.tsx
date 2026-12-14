@@ -16,13 +16,14 @@ import {
 import type { Config as WagmiConfigType } from "wagmi";
 import { WagmiProvider } from "wagmi";
 import { createShiftConfig, getEnv } from "@shift/shared";
+import { getEnabledChainIds } from "../lib/chains/registry";
 import { installDevEmptyObjectConsoleFilter } from "../lib/dev-quiet-walletconnect";
 import { createDeadlineFetch } from "../lib/graphql/request-deadline";
 import { ToastProvider } from "../components/ui/toaster";
 
 const GraphQLClientContext = createContext<GraphQLClient | null>(null);
 const ApiBaseUrlContext = createContext<string | null>(null);
-const wagmiConfigSingleton: WagmiConfigType = createShiftConfig({ env: getEnv() });
+const wagmiConfigSingleton: WagmiConfigType = createShiftConfig({ env: getEnv(), chainIds: getEnabledChainIds() });
 
 export function useGraphQLClient() {
   const client = useContext(GraphQLClientContext);

@@ -498,3 +498,21 @@ describe("useDeployWizard execution flow", () => {
     });
   });
 });
+
+describe("useDeployWizard preflight identity", () => {
+  it("keeps runPreflight stable across re-renders so effects depending on it do not loop", () => {
+    mockWagmiHooks({
+      connected: true,
+      address: "0xabc1230000000000000000000000000000000000",
+      chainId: 84532
+    });
+
+    const { result, rerender } = renderHook(() => useDeployWizard(), { wrapper: TestWrapper });
+    const first = result.current.runPreflight;
+
+    rerender();
+    rerender();
+
+    expect(result.current.runPreflight).toBe(first);
+  });
+});
