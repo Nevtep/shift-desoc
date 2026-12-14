@@ -166,9 +166,10 @@ contract CredentialManagerTest is Test {
         accessManager.grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, address(registry), 0);
         accessManager.grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, address(manager), 0);
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(manager), 0);
-        bytes4[] memory credentialApproverSelectors = new bytes4[](2);
+        bytes4[] memory credentialApproverSelectors = new bytes4[](3);
         credentialApproverSelectors[0] = manager.approveApplication.selector;
         credentialApproverSelectors[1] = manager.grantCredential.selector;
+        credentialApproverSelectors[2] = manager.rejectApplication.selector;
         accessManager.setTargetFunctionRole(
             address(manager),
             credentialApproverSelectors,
@@ -500,5 +501,89 @@ contract CredentialManagerTest is Test {
         // a re-entrant second grant cannot create another credential for the same course and holder
         assertEq(manager.applicationIdByToken(manager.credentialTokenId(COURSE_A, address(rv))), appId);
         assertEq(manager.nextAppId(), appId + 1, "no extra application created by re-entry");
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                 SHI-282 T2: reject and withdraw
+    //////////////////////////////////////////////////////////////*/
+
+    function testVerifierRejectsAndApplicantCanReapply() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(COURSE_A, "");
+
+        vm.expectEmit(true, true, true, true);
+        emit CredentialRejected(appId, COURSE_A, user, bytes("incomplete"));
+        vm.prank(teacher);
+        manager.rejectApplication(appId, bytes("incomplete"));
+
+        assertEq(manager.getApplication(appId).status, 4);
+        assertEq(manager.pendingApplicationId(COURSE_A, user), 0);
+
+        vm.prank(user);
+        uint256 appId2 = manager.applyForCredential(COURSE_A, "");
+        assertEq(appId2, appId + 1);
+    }
+
+    function testRejectGateIsVerifierOrApproverOnly() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(COURSE_B, "");
+
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, teacher));
+        vm.prank(teacher); // verifier of another course
+        manager.rejectApplication(appId, "");
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
+        vm.prank(user);
+        manager.rejectApplication(appId, "");
+
+        vm.prank(verifier); // approver role fallback
+        manager.rejectApplication(appId, "no");
+        assertEq(manager.getApplication(appId).status, 4);
+    }
+
+    function testCannotRejectNonPending() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(COURSE_A, "");
+        vm.prank(teacher);
+        manager.approveApplication(appId);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Application not pending"));
+        vm.prank(teacher);
+        manager.rejectApplication(appId, "");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Application not pending"));
+        vm.prank(user);
+        manager.withdrawApplication(appId);
+    }
+
+    function testApplicantWithdrawsAndCanReapply() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(COURSE_A, "");
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, teacher));
+        vm.prank(teacher);
+        manager.withdrawApplication(appId);
+
+        vm.expectEmit(true, true, true, true);
+        emit CredentialWithdrawn(appId, COURSE_A, user);
+        vm.prank(user);
+        manager.withdrawApplication(appId);
+
+        assertEq(manager.getApplication(appId).status, 5);
+        assertEq(manager.pendingApplicationId(COURSE_A, user), 0);
+        vm.prank(user);
+        manager.applyForCredential(COURSE_A, "");
+
+        // cannot withdraw twice
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Application not pending"));
+        vm.prank(user);
+        manager.withdrawApplication(appId);
+    }
+
+    function testRejectedApplicationCannotBeApproved() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(COURSE_A, "");
+        vm.prank(teacher);
+        manager.rejectApplication(appId, "");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Application not pending"));
+        vm.prank(teacher);
+        manager.approveApplication(appId);
     }
 }

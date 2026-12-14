@@ -24,6 +24,8 @@ contract CredentialManager is AccessManaged {
         bytes32 courseId,
         uint256 communityId
     );
+    event CredentialRejected(uint256 indexed appId, bytes32 indexed courseId, address indexed applicant, bytes reason);
+    event CredentialWithdrawn(uint256 indexed appId, bytes32 indexed courseId, address indexed applicant);
     event CredentialRevoked(uint256 indexed tokenId, bytes32 indexed courseId, address indexed applicant, bytes metadata);
 
     /*//////////////////////////////////////////////////////////////
@@ -38,7 +40,7 @@ contract CredentialManager is AccessManaged {
     struct CredentialApplication {
         address applicant;
         bytes32 courseId;
-        uint8 status; // 1 = pending, 2 = approved, 3 = revoked
+        uint8 status; // 1 = pending, 2 = approved, 3 = revoked, 4 = rejected, 5 = withdrawn
         uint256 tokenId;
     }
 
@@ -49,6 +51,8 @@ contract CredentialManager is AccessManaged {
     uint8 private constant STATUS_PENDING = 1;
     uint8 private constant STATUS_APPROVED = 2;
     uint8 private constant STATUS_REVOKED = 3;
+    uint8 private constant STATUS_REJECTED = 4;
+    uint8 private constant STATUS_WITHDRAWN = 5;
 
     ValuableActionRegistry public immutable valuableActionRegistry;
     ValuableActionSBT public immutable sbt;
@@ -152,6 +156,28 @@ contract CredentialManager is AccessManaged {
     function approveApplication(uint256 appId) external returns (uint256 tokenId) {
         _checkVerifierOrApprover(applications[appId].courseId);
         tokenId = _approve(appId);
+    }
+
+    /// @notice Reject a pending application (course verifier or approver role); the applicant may re-apply.
+    function rejectApplication(uint256 appId, bytes calldata reason) external {
+        CredentialApplication storage application = applications[appId];
+        _checkVerifierOrApprover(application.courseId);
+        if (application.status != STATUS_PENDING) revert Errors.InvalidInput("Application not pending");
+
+        application.status = STATUS_REJECTED;
+        pendingApplicationId[application.courseId][application.applicant] = 0;
+        emit CredentialRejected(appId, application.courseId, application.applicant, reason);
+    }
+
+    /// @notice Applicant withdraws their own pending application.
+    function withdrawApplication(uint256 appId) external {
+        CredentialApplication storage application = applications[appId];
+        if (msg.sender != application.applicant) revert Errors.NotAuthorized(msg.sender);
+        if (application.status != STATUS_PENDING) revert Errors.InvalidInput("Application not pending");
+
+        application.status = STATUS_WITHDRAWN;
+        pendingApplicationId[application.courseId][application.applicant] = 0;
+        emit CredentialWithdrawn(appId, application.courseId, application.applicant);
     }
 
     /// @notice Issue a credential without a prior application (invitations, bootstrap admission).
