@@ -38,24 +38,6 @@ ponder.on("HousingManager:UnitUpdated", async ({ event, context }) => {
   });
 });
 
-ponder.on("HousingManager:UnitStaked", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "HousingManager");
-  if (!resolved) return;
-  await context.db.update(housingUnits, { id: key(resolved.communityId, BigInt(event.args.unitId)) }).set({
-    stakedBacking: BigInt(event.args.totalStaked),
-    updatedAt: toDate(BigInt(event.block.timestamp)),
-  });
-});
-
-ponder.on("HousingManager:UnitUnstaked", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "HousingManager");
-  if (!resolved) return;
-  await context.db.update(housingUnits, { id: key(resolved.communityId, BigInt(event.args.unitId)) }).set({
-    stakedBacking: BigInt(event.args.totalStaked),
-    updatedAt: toDate(BigInt(event.block.timestamp)),
-  });
-});
-
 ponder.on("HousingManager:ReservationCreated", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "HousingManager");
   if (!resolved) return;

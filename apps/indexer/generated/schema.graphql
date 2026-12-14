@@ -19,6 +19,14 @@ type Meta {
 type Query {
   communities(id: Int!): communities
   communitiess(where: communitiesFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): communitiesPage!
+  communityAdmins(id: String!): communityAdmins
+  communityAdminss(where: communityAdminsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): communityAdminsPage!
+  communityAlliances(id: String!): communityAlliances
+  communityAlliancess(where: communityAlliancesFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): communityAlliancesPage!
+  modulePauseState(id: String!): modulePauseState
+  modulePauseStates(where: modulePauseStateFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): modulePauseStatePage!
+  engagementVerificationEvents(id: String!): engagementVerificationEvents
+  engagementVerificationEventss(where: engagementVerificationEventsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): engagementVerificationEventsPage!
   requests(id: String!): requests
   requestss(where: requestsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): requestsPage!
   comments(id: String!): comments
@@ -49,12 +57,30 @@ type Query {
   cohortss(where: cohortsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): cohortsPage!
   cohortInvestments(id: String!): cohortInvestments
   cohortInvestmentss(where: cohortInvestmentsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): cohortInvestmentsPage!
+  investorEntries(id: String!): investorEntries
+  investorEntriess(where: investorEntriesFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): investorEntriesPage!
+  capitalPlans(id: String!): capitalPlans
+  capitalPlanss(where: capitalPlansFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): capitalPlansPage!
+  capitalCommitments(id: String!): capitalCommitments
+  capitalCommitmentss(where: capitalCommitmentsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): capitalCommitmentsPage!
+  capitalMilestones(id: String!): capitalMilestones
+  capitalMilestoness(where: capitalMilestonesFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): capitalMilestonesPage!
   communityTokenEvents(id: String!): communityTokenEvents
   communityTokenEventss(where: communityTokenEventsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): communityTokenEventsPage!
   treasuryPolicies(id: String!): treasuryPolicies
   treasuryPoliciess(where: treasuryPoliciesFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): treasuryPoliciesPage!
-  treasuryTxBuilds(id: String!): treasuryTxBuilds
-  treasuryTxBuildss(where: treasuryTxBuildsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): treasuryTxBuildsPage!
+  treasurySafe(communityId: Int!): treasurySafe
+  treasurySafes(where: treasurySafeFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): treasurySafePage!
+  treasuryPolicyEvents(id: String!): treasuryPolicyEvents
+  treasuryPolicyEventss(where: treasuryPolicyEventsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): treasuryPolicyEventsPage!
+  treasurySpends(id: String!): treasurySpends
+  treasurySpendss(where: treasurySpendsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): treasurySpendsPage!
+  treasuryInflows(id: String!): treasuryInflows
+  treasuryInflowss(where: treasuryInflowsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): treasuryInflowsPage!
+  treasuryAdminOps(id: String!): treasuryAdminOps
+  treasuryAdminOpss(where: treasuryAdminOpsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): treasuryAdminOpsPage!
+  treasuryPauses(communityId: Int!): treasuryPauses
+  treasuryPausess(where: treasuryPausesFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): treasuryPausesPage!
   revenueEvents(id: String!): revenueEvents
   revenueEventss(where: revenueEventsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): revenueEventsPage!
   revenueTokens(id: String!): revenueTokens
@@ -73,6 +99,10 @@ type Query {
   projectss(where: projectsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): projectsPage!
   commerceDisputes(id: String!): commerceDisputes
   commerceDisputess(where: commerceDisputesFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): commerceDisputesPage!
+  disputeArbitrations(id: String!): disputeArbitrations
+  disputeArbitrationss(where: disputeArbitrationsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): disputeArbitrationsPage!
+  disputeEvidence(id: String!): disputeEvidence
+  disputeEvidences(where: disputeEvidenceFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): disputeEvidencePage!
   jurorAssignments(id: String!): jurorAssignments
   jurorAssignmentss(where: jurorAssignmentsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): jurorAssignmentsPage!
   jurorSelections(id: String!): jurorSelections
@@ -125,6 +155,7 @@ type communities {
   metadataUri: String
   parentCommunityId: Int!
   creator: String!
+  active: Boolean
   createdAt: String!
 }
 
@@ -191,6 +222,10 @@ input communitiesFilter {
   creator_ends_with: String
   creator_not_starts_with: String
   creator_not_ends_with: String
+  active: Boolean
+  active_not: Boolean
+  active_in: [Boolean]
+  active_not_in: [Boolean]
   createdAt: String
   createdAt_not: String
   createdAt_in: [String]
@@ -201,6 +236,372 @@ input communitiesFilter {
   createdAt_ends_with: String
   createdAt_not_starts_with: String
   createdAt_not_ends_with: String
+}
+
+type communityAdmins {
+  id: String!
+  communityId: Int!
+  account: String!
+  active: Boolean!
+  grantedBy: String
+  revokedBy: String
+  updatedAtBlock: BigInt!
+  updatedAt: String!
+}
+
+type communityAdminsPage {
+  items: [communityAdmins!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input communityAdminsFilter {
+  AND: [communityAdminsFilter]
+  OR: [communityAdminsFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  account: String
+  account_not: String
+  account_in: [String]
+  account_not_in: [String]
+  account_contains: String
+  account_not_contains: String
+  account_starts_with: String
+  account_ends_with: String
+  account_not_starts_with: String
+  account_not_ends_with: String
+  active: Boolean
+  active_not: Boolean
+  active_in: [Boolean]
+  active_not_in: [Boolean]
+  grantedBy: String
+  grantedBy_not: String
+  grantedBy_in: [String]
+  grantedBy_not_in: [String]
+  grantedBy_contains: String
+  grantedBy_not_contains: String
+  grantedBy_starts_with: String
+  grantedBy_ends_with: String
+  grantedBy_not_starts_with: String
+  grantedBy_not_ends_with: String
+  revokedBy: String
+  revokedBy_not: String
+  revokedBy_in: [String]
+  revokedBy_not_in: [String]
+  revokedBy_contains: String
+  revokedBy_not_contains: String
+  revokedBy_starts_with: String
+  revokedBy_ends_with: String
+  revokedBy_not_starts_with: String
+  revokedBy_not_ends_with: String
+  updatedAtBlock: BigInt
+  updatedAtBlock_not: BigInt
+  updatedAtBlock_in: [BigInt]
+  updatedAtBlock_not_in: [BigInt]
+  updatedAtBlock_gt: BigInt
+  updatedAtBlock_lt: BigInt
+  updatedAtBlock_gte: BigInt
+  updatedAtBlock_lte: BigInt
+  updatedAt: String
+  updatedAt_not: String
+  updatedAt_in: [String]
+  updatedAt_not_in: [String]
+  updatedAt_contains: String
+  updatedAt_not_contains: String
+  updatedAt_starts_with: String
+  updatedAt_ends_with: String
+  updatedAt_not_starts_with: String
+  updatedAt_not_ends_with: String
+}
+
+type communityAlliances {
+  id: String!
+  communityId1: Int!
+  communityId2: Int!
+  formedAt: String!
+}
+
+type communityAlliancesPage {
+  items: [communityAlliances!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input communityAlliancesFilter {
+  AND: [communityAlliancesFilter]
+  OR: [communityAlliancesFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId1: Int
+  communityId1_not: Int
+  communityId1_in: [Int]
+  communityId1_not_in: [Int]
+  communityId1_gt: Int
+  communityId1_lt: Int
+  communityId1_gte: Int
+  communityId1_lte: Int
+  communityId2: Int
+  communityId2_not: Int
+  communityId2_in: [Int]
+  communityId2_not_in: [Int]
+  communityId2_gt: Int
+  communityId2_lt: Int
+  communityId2_gte: Int
+  communityId2_lte: Int
+  formedAt: String
+  formedAt_not: String
+  formedAt_in: [String]
+  formedAt_not_in: [String]
+  formedAt_contains: String
+  formedAt_not_contains: String
+  formedAt_starts_with: String
+  formedAt_ends_with: String
+  formedAt_not_starts_with: String
+  formedAt_not_ends_with: String
+}
+
+type modulePauseState {
+  id: String!
+  communityId: Int!
+  moduleKey: String!
+  paused: Boolean!
+  by: String!
+  updatedAtBlock: BigInt!
+  updatedAt: String!
+}
+
+type modulePauseStatePage {
+  items: [modulePauseState!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input modulePauseStateFilter {
+  AND: [modulePauseStateFilter]
+  OR: [modulePauseStateFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  moduleKey: String
+  moduleKey_not: String
+  moduleKey_in: [String]
+  moduleKey_not_in: [String]
+  moduleKey_contains: String
+  moduleKey_not_contains: String
+  moduleKey_starts_with: String
+  moduleKey_ends_with: String
+  moduleKey_not_starts_with: String
+  moduleKey_not_ends_with: String
+  paused: Boolean
+  paused_not: Boolean
+  paused_in: [Boolean]
+  paused_not_in: [Boolean]
+  by: String
+  by_not: String
+  by_in: [String]
+  by_not_in: [String]
+  by_contains: String
+  by_not_contains: String
+  by_starts_with: String
+  by_ends_with: String
+  by_not_starts_with: String
+  by_not_ends_with: String
+  updatedAtBlock: BigInt
+  updatedAtBlock_not: BigInt
+  updatedAtBlock_in: [BigInt]
+  updatedAtBlock_not_in: [BigInt]
+  updatedAtBlock_gt: BigInt
+  updatedAtBlock_lt: BigInt
+  updatedAtBlock_gte: BigInt
+  updatedAtBlock_lte: BigInt
+  updatedAt: String
+  updatedAt_not: String
+  updatedAt_in: [String]
+  updatedAt_not_in: [String]
+  updatedAt_contains: String
+  updatedAt_not_contains: String
+  updatedAt_starts_with: String
+  updatedAt_ends_with: String
+  updatedAt_not_starts_with: String
+  updatedAt_not_ends_with: String
+}
+
+type engagementVerificationEvents {
+  id: String!
+  communityId: Int!
+  kind: String!
+  engagementId: BigInt
+  account: String
+  actionId: BigInt
+  tokenId: BigInt
+  amount: BigInt
+  flag: Boolean
+  status: Int
+  detail: String
+  txHash: String!
+  at: String!
+}
+
+type engagementVerificationEventsPage {
+  items: [engagementVerificationEvents!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input engagementVerificationEventsFilter {
+  AND: [engagementVerificationEventsFilter]
+  OR: [engagementVerificationEventsFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  kind: String
+  kind_not: String
+  kind_in: [String]
+  kind_not_in: [String]
+  kind_contains: String
+  kind_not_contains: String
+  kind_starts_with: String
+  kind_ends_with: String
+  kind_not_starts_with: String
+  kind_not_ends_with: String
+  engagementId: BigInt
+  engagementId_not: BigInt
+  engagementId_in: [BigInt]
+  engagementId_not_in: [BigInt]
+  engagementId_gt: BigInt
+  engagementId_lt: BigInt
+  engagementId_gte: BigInt
+  engagementId_lte: BigInt
+  account: String
+  account_not: String
+  account_in: [String]
+  account_not_in: [String]
+  account_contains: String
+  account_not_contains: String
+  account_starts_with: String
+  account_ends_with: String
+  account_not_starts_with: String
+  account_not_ends_with: String
+  actionId: BigInt
+  actionId_not: BigInt
+  actionId_in: [BigInt]
+  actionId_not_in: [BigInt]
+  actionId_gt: BigInt
+  actionId_lt: BigInt
+  actionId_gte: BigInt
+  actionId_lte: BigInt
+  tokenId: BigInt
+  tokenId_not: BigInt
+  tokenId_in: [BigInt]
+  tokenId_not_in: [BigInt]
+  tokenId_gt: BigInt
+  tokenId_lt: BigInt
+  tokenId_gte: BigInt
+  tokenId_lte: BigInt
+  amount: BigInt
+  amount_not: BigInt
+  amount_in: [BigInt]
+  amount_not_in: [BigInt]
+  amount_gt: BigInt
+  amount_lt: BigInt
+  amount_gte: BigInt
+  amount_lte: BigInt
+  flag: Boolean
+  flag_not: Boolean
+  flag_in: [Boolean]
+  flag_not_in: [Boolean]
+  status: Int
+  status_not: Int
+  status_in: [Int]
+  status_not_in: [Int]
+  status_gt: Int
+  status_lt: Int
+  status_gte: Int
+  status_lte: Int
+  detail: String
+  detail_not: String
+  detail_in: [String]
+  detail_not_in: [String]
+  detail_contains: String
+  detail_not_contains: String
+  detail_starts_with: String
+  detail_ends_with: String
+  detail_not_starts_with: String
+  detail_not_ends_with: String
+  txHash: String
+  txHash_not: String
+  txHash_in: [String]
+  txHash_not_in: [String]
+  txHash_contains: String
+  txHash_not_contains: String
+  txHash_starts_with: String
+  txHash_ends_with: String
+  txHash_not_starts_with: String
+  txHash_not_ends_with: String
+  at: String
+  at_not: String
+  at_in: [String]
+  at_not_in: [String]
+  at_contains: String
+  at_not_contains: String
+  at_starts_with: String
+  at_ends_with: String
+  at_not_starts_with: String
+  at_not_ends_with: String
 }
 
 type requests {
@@ -1949,7 +2350,7 @@ type cohortInvestments {
   cohortId: Int!
   tokenId: String!
   investor: String!
-  weight: Int!
+  weight: BigInt!
   txHash: String!
   blockNumber: BigInt!
   issuedAt: String!
@@ -2010,14 +2411,14 @@ input cohortInvestmentsFilter {
   investor_ends_with: String
   investor_not_starts_with: String
   investor_not_ends_with: String
-  weight: Int
-  weight_not: Int
-  weight_in: [Int]
-  weight_not_in: [Int]
-  weight_gt: Int
-  weight_lt: Int
-  weight_gte: Int
-  weight_lte: Int
+  weight: BigInt
+  weight_not: BigInt
+  weight_in: [BigInt]
+  weight_not_in: [BigInt]
+  weight_gt: BigInt
+  weight_lt: BigInt
+  weight_gte: BigInt
+  weight_lte: BigInt
   txHash: String
   txHash_not: String
   txHash_in: [String]
@@ -2046,6 +2447,498 @@ input cohortInvestmentsFilter {
   issuedAt_ends_with: String
   issuedAt_not_starts_with: String
   issuedAt_not_ends_with: String
+}
+
+type investorEntries {
+  id: String!
+  communityId: Int!
+  cohortId: Int!
+  investor: String!
+  tokenId: String!
+  treasury: String!
+  amount: BigInt!
+  txHash: String!
+  blockNumber: BigInt!
+  at: String!
+}
+
+type investorEntriesPage {
+  items: [investorEntries!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input investorEntriesFilter {
+  AND: [investorEntriesFilter]
+  OR: [investorEntriesFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  cohortId: Int
+  cohortId_not: Int
+  cohortId_in: [Int]
+  cohortId_not_in: [Int]
+  cohortId_gt: Int
+  cohortId_lt: Int
+  cohortId_gte: Int
+  cohortId_lte: Int
+  investor: String
+  investor_not: String
+  investor_in: [String]
+  investor_not_in: [String]
+  investor_contains: String
+  investor_not_contains: String
+  investor_starts_with: String
+  investor_ends_with: String
+  investor_not_starts_with: String
+  investor_not_ends_with: String
+  tokenId: String
+  tokenId_not: String
+  tokenId_in: [String]
+  tokenId_not_in: [String]
+  tokenId_contains: String
+  tokenId_not_contains: String
+  tokenId_starts_with: String
+  tokenId_ends_with: String
+  tokenId_not_starts_with: String
+  tokenId_not_ends_with: String
+  treasury: String
+  treasury_not: String
+  treasury_in: [String]
+  treasury_not_in: [String]
+  treasury_contains: String
+  treasury_not_contains: String
+  treasury_starts_with: String
+  treasury_ends_with: String
+  treasury_not_starts_with: String
+  treasury_not_ends_with: String
+  amount: BigInt
+  amount_not: BigInt
+  amount_in: [BigInt]
+  amount_not_in: [BigInt]
+  amount_gt: BigInt
+  amount_lt: BigInt
+  amount_gte: BigInt
+  amount_lte: BigInt
+  txHash: String
+  txHash_not: String
+  txHash_in: [String]
+  txHash_not_in: [String]
+  txHash_contains: String
+  txHash_not_contains: String
+  txHash_starts_with: String
+  txHash_ends_with: String
+  txHash_not_starts_with: String
+  txHash_not_ends_with: String
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_in: [BigInt]
+  blockNumber_not_in: [BigInt]
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  at: String
+  at_not: String
+  at_in: [String]
+  at_not_in: [String]
+  at_contains: String
+  at_not_contains: String
+  at_starts_with: String
+  at_ends_with: String
+  at_not_starts_with: String
+  at_not_ends_with: String
+}
+
+type capitalPlans {
+  id: String!
+  communityId: Int!
+  planId: Int!
+  termsHash: String!
+  tranches: Int!
+  cohortIds: String!
+  status: String!
+  totalCommit: BigInt!
+  investors: Int!
+  releasedTranches: Int!
+  releasedTotal: BigInt!
+  treasury: String
+  createdAt: String!
+  updatedAt: String!
+}
+
+type capitalPlansPage {
+  items: [capitalPlans!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input capitalPlansFilter {
+  AND: [capitalPlansFilter]
+  OR: [capitalPlansFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  planId: Int
+  planId_not: Int
+  planId_in: [Int]
+  planId_not_in: [Int]
+  planId_gt: Int
+  planId_lt: Int
+  planId_gte: Int
+  planId_lte: Int
+  termsHash: String
+  termsHash_not: String
+  termsHash_in: [String]
+  termsHash_not_in: [String]
+  termsHash_contains: String
+  termsHash_not_contains: String
+  termsHash_starts_with: String
+  termsHash_ends_with: String
+  termsHash_not_starts_with: String
+  termsHash_not_ends_with: String
+  tranches: Int
+  tranches_not: Int
+  tranches_in: [Int]
+  tranches_not_in: [Int]
+  tranches_gt: Int
+  tranches_lt: Int
+  tranches_gte: Int
+  tranches_lte: Int
+  cohortIds: String
+  cohortIds_not: String
+  cohortIds_in: [String]
+  cohortIds_not_in: [String]
+  cohortIds_contains: String
+  cohortIds_not_contains: String
+  cohortIds_starts_with: String
+  cohortIds_ends_with: String
+  cohortIds_not_starts_with: String
+  cohortIds_not_ends_with: String
+  status: String
+  status_not: String
+  status_in: [String]
+  status_not_in: [String]
+  status_contains: String
+  status_not_contains: String
+  status_starts_with: String
+  status_ends_with: String
+  status_not_starts_with: String
+  status_not_ends_with: String
+  totalCommit: BigInt
+  totalCommit_not: BigInt
+  totalCommit_in: [BigInt]
+  totalCommit_not_in: [BigInt]
+  totalCommit_gt: BigInt
+  totalCommit_lt: BigInt
+  totalCommit_gte: BigInt
+  totalCommit_lte: BigInt
+  investors: Int
+  investors_not: Int
+  investors_in: [Int]
+  investors_not_in: [Int]
+  investors_gt: Int
+  investors_lt: Int
+  investors_gte: Int
+  investors_lte: Int
+  releasedTranches: Int
+  releasedTranches_not: Int
+  releasedTranches_in: [Int]
+  releasedTranches_not_in: [Int]
+  releasedTranches_gt: Int
+  releasedTranches_lt: Int
+  releasedTranches_gte: Int
+  releasedTranches_lte: Int
+  releasedTotal: BigInt
+  releasedTotal_not: BigInt
+  releasedTotal_in: [BigInt]
+  releasedTotal_not_in: [BigInt]
+  releasedTotal_gt: BigInt
+  releasedTotal_lt: BigInt
+  releasedTotal_gte: BigInt
+  releasedTotal_lte: BigInt
+  treasury: String
+  treasury_not: String
+  treasury_in: [String]
+  treasury_not_in: [String]
+  treasury_contains: String
+  treasury_not_contains: String
+  treasury_starts_with: String
+  treasury_ends_with: String
+  treasury_not_starts_with: String
+  treasury_not_ends_with: String
+  createdAt: String
+  createdAt_not: String
+  createdAt_in: [String]
+  createdAt_not_in: [String]
+  createdAt_contains: String
+  createdAt_not_contains: String
+  createdAt_starts_with: String
+  createdAt_ends_with: String
+  createdAt_not_starts_with: String
+  createdAt_not_ends_with: String
+  updatedAt: String
+  updatedAt_not: String
+  updatedAt_in: [String]
+  updatedAt_not_in: [String]
+  updatedAt_contains: String
+  updatedAt_not_contains: String
+  updatedAt_starts_with: String
+  updatedAt_ends_with: String
+  updatedAt_not_starts_with: String
+  updatedAt_not_ends_with: String
+}
+
+type capitalCommitments {
+  id: String!
+  communityId: Int!
+  planId: Int!
+  investor: String!
+  committed: BigInt!
+  refunded: BigInt!
+  updatedAt: String!
+}
+
+type capitalCommitmentsPage {
+  items: [capitalCommitments!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input capitalCommitmentsFilter {
+  AND: [capitalCommitmentsFilter]
+  OR: [capitalCommitmentsFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  planId: Int
+  planId_not: Int
+  planId_in: [Int]
+  planId_not_in: [Int]
+  planId_gt: Int
+  planId_lt: Int
+  planId_gte: Int
+  planId_lte: Int
+  investor: String
+  investor_not: String
+  investor_in: [String]
+  investor_not_in: [String]
+  investor_contains: String
+  investor_not_contains: String
+  investor_starts_with: String
+  investor_ends_with: String
+  investor_not_starts_with: String
+  investor_not_ends_with: String
+  committed: BigInt
+  committed_not: BigInt
+  committed_in: [BigInt]
+  committed_not_in: [BigInt]
+  committed_gt: BigInt
+  committed_lt: BigInt
+  committed_gte: BigInt
+  committed_lte: BigInt
+  refunded: BigInt
+  refunded_not: BigInt
+  refunded_in: [BigInt]
+  refunded_not_in: [BigInt]
+  refunded_gt: BigInt
+  refunded_lt: BigInt
+  refunded_gte: BigInt
+  refunded_lte: BigInt
+  updatedAt: String
+  updatedAt_not: String
+  updatedAt_in: [String]
+  updatedAt_not_in: [String]
+  updatedAt_contains: String
+  updatedAt_not_contains: String
+  updatedAt_starts_with: String
+  updatedAt_ends_with: String
+  updatedAt_not_starts_with: String
+  updatedAt_not_ends_with: String
+}
+
+type capitalMilestones {
+  id: String!
+  communityId: Int!
+  planId: Int!
+  tranche: Int!
+  status: String!
+  evidenceHash: String
+  windowEnd: BigInt
+  votesFor: BigInt!
+  votesAgainst: BigInt!
+  attestedOk: Int!
+  attestedRejected: Int!
+  releasedTotal: BigInt!
+  updatedAt: String!
+}
+
+type capitalMilestonesPage {
+  items: [capitalMilestones!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input capitalMilestonesFilter {
+  AND: [capitalMilestonesFilter]
+  OR: [capitalMilestonesFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  planId: Int
+  planId_not: Int
+  planId_in: [Int]
+  planId_not_in: [Int]
+  planId_gt: Int
+  planId_lt: Int
+  planId_gte: Int
+  planId_lte: Int
+  tranche: Int
+  tranche_not: Int
+  tranche_in: [Int]
+  tranche_not_in: [Int]
+  tranche_gt: Int
+  tranche_lt: Int
+  tranche_gte: Int
+  tranche_lte: Int
+  status: String
+  status_not: String
+  status_in: [String]
+  status_not_in: [String]
+  status_contains: String
+  status_not_contains: String
+  status_starts_with: String
+  status_ends_with: String
+  status_not_starts_with: String
+  status_not_ends_with: String
+  evidenceHash: String
+  evidenceHash_not: String
+  evidenceHash_in: [String]
+  evidenceHash_not_in: [String]
+  evidenceHash_contains: String
+  evidenceHash_not_contains: String
+  evidenceHash_starts_with: String
+  evidenceHash_ends_with: String
+  evidenceHash_not_starts_with: String
+  evidenceHash_not_ends_with: String
+  windowEnd: BigInt
+  windowEnd_not: BigInt
+  windowEnd_in: [BigInt]
+  windowEnd_not_in: [BigInt]
+  windowEnd_gt: BigInt
+  windowEnd_lt: BigInt
+  windowEnd_gte: BigInt
+  windowEnd_lte: BigInt
+  votesFor: BigInt
+  votesFor_not: BigInt
+  votesFor_in: [BigInt]
+  votesFor_not_in: [BigInt]
+  votesFor_gt: BigInt
+  votesFor_lt: BigInt
+  votesFor_gte: BigInt
+  votesFor_lte: BigInt
+  votesAgainst: BigInt
+  votesAgainst_not: BigInt
+  votesAgainst_in: [BigInt]
+  votesAgainst_not_in: [BigInt]
+  votesAgainst_gt: BigInt
+  votesAgainst_lt: BigInt
+  votesAgainst_gte: BigInt
+  votesAgainst_lte: BigInt
+  attestedOk: Int
+  attestedOk_not: Int
+  attestedOk_in: [Int]
+  attestedOk_not_in: [Int]
+  attestedOk_gt: Int
+  attestedOk_lt: Int
+  attestedOk_gte: Int
+  attestedOk_lte: Int
+  attestedRejected: Int
+  attestedRejected_not: Int
+  attestedRejected_in: [Int]
+  attestedRejected_not_in: [Int]
+  attestedRejected_gt: Int
+  attestedRejected_lt: Int
+  attestedRejected_gte: Int
+  attestedRejected_lte: Int
+  releasedTotal: BigInt
+  releasedTotal_not: BigInt
+  releasedTotal_in: [BigInt]
+  releasedTotal_not_in: [BigInt]
+  releasedTotal_gt: BigInt
+  releasedTotal_lt: BigInt
+  releasedTotal_gte: BigInt
+  releasedTotal_lte: BigInt
+  updatedAt: String
+  updatedAt_not: String
+  updatedAt_in: [String]
+  updatedAt_not_in: [String]
+  updatedAt_contains: String
+  updatedAt_not_contains: String
+  updatedAt_starts_with: String
+  updatedAt_ends_with: String
+  updatedAt_not_starts_with: String
+  updatedAt_not_ends_with: String
 }
 
 type communityTokenEvents {
@@ -2269,27 +3162,162 @@ input treasuryPoliciesFilter {
   updatedAt_not_ends_with: String
 }
 
-type treasuryTxBuilds {
-  id: String!
+type treasurySafe {
   communityId: Int!
-  txKind: String!
-  target: String!
-  value: BigInt!
-  dataHash: String!
-  txHash: String!
-  blockNumber: BigInt!
-  at: String!
+  safe: String
+  guard: String
+  moduleGuard: String
+  policyGuard: String
+  timelock: String
+  owners: String!
+  threshold: BigInt!
+  guardInstalled: Boolean!
+  modules: String!
+  updatedAtBlock: BigInt!
+  updatedAt: String!
 }
 
-type treasuryTxBuildsPage {
-  items: [treasuryTxBuilds!]!
+type treasurySafePage {
+  items: [treasurySafe!]!
   pageInfo: PageInfo!
   totalCount: Int!
 }
 
-input treasuryTxBuildsFilter {
-  AND: [treasuryTxBuildsFilter]
-  OR: [treasuryTxBuildsFilter]
+input treasurySafeFilter {
+  AND: [treasurySafeFilter]
+  OR: [treasurySafeFilter]
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  safe: String
+  safe_not: String
+  safe_in: [String]
+  safe_not_in: [String]
+  safe_contains: String
+  safe_not_contains: String
+  safe_starts_with: String
+  safe_ends_with: String
+  safe_not_starts_with: String
+  safe_not_ends_with: String
+  guard: String
+  guard_not: String
+  guard_in: [String]
+  guard_not_in: [String]
+  guard_contains: String
+  guard_not_contains: String
+  guard_starts_with: String
+  guard_ends_with: String
+  guard_not_starts_with: String
+  guard_not_ends_with: String
+  moduleGuard: String
+  moduleGuard_not: String
+  moduleGuard_in: [String]
+  moduleGuard_not_in: [String]
+  moduleGuard_contains: String
+  moduleGuard_not_contains: String
+  moduleGuard_starts_with: String
+  moduleGuard_ends_with: String
+  moduleGuard_not_starts_with: String
+  moduleGuard_not_ends_with: String
+  policyGuard: String
+  policyGuard_not: String
+  policyGuard_in: [String]
+  policyGuard_not_in: [String]
+  policyGuard_contains: String
+  policyGuard_not_contains: String
+  policyGuard_starts_with: String
+  policyGuard_ends_with: String
+  policyGuard_not_starts_with: String
+  policyGuard_not_ends_with: String
+  timelock: String
+  timelock_not: String
+  timelock_in: [String]
+  timelock_not_in: [String]
+  timelock_contains: String
+  timelock_not_contains: String
+  timelock_starts_with: String
+  timelock_ends_with: String
+  timelock_not_starts_with: String
+  timelock_not_ends_with: String
+  owners: String
+  owners_not: String
+  owners_in: [String]
+  owners_not_in: [String]
+  owners_contains: String
+  owners_not_contains: String
+  owners_starts_with: String
+  owners_ends_with: String
+  owners_not_starts_with: String
+  owners_not_ends_with: String
+  threshold: BigInt
+  threshold_not: BigInt
+  threshold_in: [BigInt]
+  threshold_not_in: [BigInt]
+  threshold_gt: BigInt
+  threshold_lt: BigInt
+  threshold_gte: BigInt
+  threshold_lte: BigInt
+  guardInstalled: Boolean
+  guardInstalled_not: Boolean
+  guardInstalled_in: [Boolean]
+  guardInstalled_not_in: [Boolean]
+  modules: String
+  modules_not: String
+  modules_in: [String]
+  modules_not_in: [String]
+  modules_contains: String
+  modules_not_contains: String
+  modules_starts_with: String
+  modules_ends_with: String
+  modules_not_starts_with: String
+  modules_not_ends_with: String
+  updatedAtBlock: BigInt
+  updatedAtBlock_not: BigInt
+  updatedAtBlock_in: [BigInt]
+  updatedAtBlock_not_in: [BigInt]
+  updatedAtBlock_gt: BigInt
+  updatedAtBlock_lt: BigInt
+  updatedAtBlock_gte: BigInt
+  updatedAtBlock_lte: BigInt
+  updatedAt: String
+  updatedAt_not: String
+  updatedAt_in: [String]
+  updatedAt_not_in: [String]
+  updatedAt_contains: String
+  updatedAt_not_contains: String
+  updatedAt_starts_with: String
+  updatedAt_ends_with: String
+  updatedAt_not_starts_with: String
+  updatedAt_not_ends_with: String
+}
+
+type treasuryPolicyEvents {
+  id: String!
+  communityId: Int!
+  source: String!
+  kind: String!
+  target: String
+  value: String
+  txHash: String!
+  blockNumber: BigInt!
+  logIndex: Int!
+  at: String!
+}
+
+type treasuryPolicyEventsPage {
+  items: [treasuryPolicyEvents!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input treasuryPolicyEventsFilter {
+  AND: [treasuryPolicyEventsFilter]
+  OR: [treasuryPolicyEventsFilter]
   id: String
   id_not: String
   id_in: [String]
@@ -2308,16 +3336,26 @@ input treasuryTxBuildsFilter {
   communityId_lt: Int
   communityId_gte: Int
   communityId_lte: Int
-  txKind: String
-  txKind_not: String
-  txKind_in: [String]
-  txKind_not_in: [String]
-  txKind_contains: String
-  txKind_not_contains: String
-  txKind_starts_with: String
-  txKind_ends_with: String
-  txKind_not_starts_with: String
-  txKind_not_ends_with: String
+  source: String
+  source_not: String
+  source_in: [String]
+  source_not_in: [String]
+  source_contains: String
+  source_not_contains: String
+  source_starts_with: String
+  source_ends_with: String
+  source_not_starts_with: String
+  source_not_ends_with: String
+  kind: String
+  kind_not: String
+  kind_in: [String]
+  kind_not_in: [String]
+  kind_contains: String
+  kind_not_contains: String
+  kind_starts_with: String
+  kind_ends_with: String
+  kind_not_starts_with: String
+  kind_not_ends_with: String
   target: String
   target_not: String
   target_in: [String]
@@ -2328,24 +3366,16 @@ input treasuryTxBuildsFilter {
   target_ends_with: String
   target_not_starts_with: String
   target_not_ends_with: String
-  value: BigInt
-  value_not: BigInt
-  value_in: [BigInt]
-  value_not_in: [BigInt]
-  value_gt: BigInt
-  value_lt: BigInt
-  value_gte: BigInt
-  value_lte: BigInt
-  dataHash: String
-  dataHash_not: String
-  dataHash_in: [String]
-  dataHash_not_in: [String]
-  dataHash_contains: String
-  dataHash_not_contains: String
-  dataHash_starts_with: String
-  dataHash_ends_with: String
-  dataHash_not_starts_with: String
-  dataHash_not_ends_with: String
+  value: String
+  value_not: String
+  value_in: [String]
+  value_not_in: [String]
+  value_contains: String
+  value_not_contains: String
+  value_starts_with: String
+  value_ends_with: String
+  value_not_starts_with: String
+  value_not_ends_with: String
   txHash: String
   txHash_not: String
   txHash_in: [String]
@@ -2364,6 +3394,14 @@ input treasuryTxBuildsFilter {
   blockNumber_lt: BigInt
   blockNumber_gte: BigInt
   blockNumber_lte: BigInt
+  logIndex: Int
+  logIndex_not: Int
+  logIndex_in: [Int]
+  logIndex_not_in: [Int]
+  logIndex_gt: Int
+  logIndex_lt: Int
+  logIndex_gte: Int
+  logIndex_lte: Int
   at: String
   at_not: String
   at_in: [String]
@@ -2376,6 +3414,440 @@ input treasuryTxBuildsFilter {
   at_not_ends_with: String
 }
 
+type treasurySpends {
+  id: String!
+  communityId: Int!
+  kind: String!
+  token: String
+  amount: BigInt
+  windowSpent: BigInt
+  windowCap: BigInt
+  txHash: String!
+  blockNumber: BigInt!
+  logIndex: Int!
+  at: String!
+}
+
+type treasurySpendsPage {
+  items: [treasurySpends!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input treasurySpendsFilter {
+  AND: [treasurySpendsFilter]
+  OR: [treasurySpendsFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  kind: String
+  kind_not: String
+  kind_in: [String]
+  kind_not_in: [String]
+  kind_contains: String
+  kind_not_contains: String
+  kind_starts_with: String
+  kind_ends_with: String
+  kind_not_starts_with: String
+  kind_not_ends_with: String
+  token: String
+  token_not: String
+  token_in: [String]
+  token_not_in: [String]
+  token_contains: String
+  token_not_contains: String
+  token_starts_with: String
+  token_ends_with: String
+  token_not_starts_with: String
+  token_not_ends_with: String
+  amount: BigInt
+  amount_not: BigInt
+  amount_in: [BigInt]
+  amount_not_in: [BigInt]
+  amount_gt: BigInt
+  amount_lt: BigInt
+  amount_gte: BigInt
+  amount_lte: BigInt
+  windowSpent: BigInt
+  windowSpent_not: BigInt
+  windowSpent_in: [BigInt]
+  windowSpent_not_in: [BigInt]
+  windowSpent_gt: BigInt
+  windowSpent_lt: BigInt
+  windowSpent_gte: BigInt
+  windowSpent_lte: BigInt
+  windowCap: BigInt
+  windowCap_not: BigInt
+  windowCap_in: [BigInt]
+  windowCap_not_in: [BigInt]
+  windowCap_gt: BigInt
+  windowCap_lt: BigInt
+  windowCap_gte: BigInt
+  windowCap_lte: BigInt
+  txHash: String
+  txHash_not: String
+  txHash_in: [String]
+  txHash_not_in: [String]
+  txHash_contains: String
+  txHash_not_contains: String
+  txHash_starts_with: String
+  txHash_ends_with: String
+  txHash_not_starts_with: String
+  txHash_not_ends_with: String
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_in: [BigInt]
+  blockNumber_not_in: [BigInt]
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  logIndex: Int
+  logIndex_not: Int
+  logIndex_in: [Int]
+  logIndex_not_in: [Int]
+  logIndex_gt: Int
+  logIndex_lt: Int
+  logIndex_gte: Int
+  logIndex_lte: Int
+  at: String
+  at_not: String
+  at_in: [String]
+  at_not_in: [String]
+  at_contains: String
+  at_not_contains: String
+  at_starts_with: String
+  at_ends_with: String
+  at_not_starts_with: String
+  at_not_ends_with: String
+}
+
+type treasuryInflows {
+  id: String!
+  communityId: Int!
+  kind: String!
+  token: String
+  amount: BigInt!
+  from: String
+  to: String!
+  txHash: String!
+  blockNumber: BigInt!
+  logIndex: Int!
+  at: String!
+}
+
+type treasuryInflowsPage {
+  items: [treasuryInflows!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input treasuryInflowsFilter {
+  AND: [treasuryInflowsFilter]
+  OR: [treasuryInflowsFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  kind: String
+  kind_not: String
+  kind_in: [String]
+  kind_not_in: [String]
+  kind_contains: String
+  kind_not_contains: String
+  kind_starts_with: String
+  kind_ends_with: String
+  kind_not_starts_with: String
+  kind_not_ends_with: String
+  token: String
+  token_not: String
+  token_in: [String]
+  token_not_in: [String]
+  token_contains: String
+  token_not_contains: String
+  token_starts_with: String
+  token_ends_with: String
+  token_not_starts_with: String
+  token_not_ends_with: String
+  amount: BigInt
+  amount_not: BigInt
+  amount_in: [BigInt]
+  amount_not_in: [BigInt]
+  amount_gt: BigInt
+  amount_lt: BigInt
+  amount_gte: BigInt
+  amount_lte: BigInt
+  from: String
+  from_not: String
+  from_in: [String]
+  from_not_in: [String]
+  from_contains: String
+  from_not_contains: String
+  from_starts_with: String
+  from_ends_with: String
+  from_not_starts_with: String
+  from_not_ends_with: String
+  to: String
+  to_not: String
+  to_in: [String]
+  to_not_in: [String]
+  to_contains: String
+  to_not_contains: String
+  to_starts_with: String
+  to_ends_with: String
+  to_not_starts_with: String
+  to_not_ends_with: String
+  txHash: String
+  txHash_not: String
+  txHash_in: [String]
+  txHash_not_in: [String]
+  txHash_contains: String
+  txHash_not_contains: String
+  txHash_starts_with: String
+  txHash_ends_with: String
+  txHash_not_starts_with: String
+  txHash_not_ends_with: String
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_in: [BigInt]
+  blockNumber_not_in: [BigInt]
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  logIndex: Int
+  logIndex_not: Int
+  logIndex_in: [Int]
+  logIndex_not_in: [Int]
+  logIndex_gt: Int
+  logIndex_lt: Int
+  logIndex_gte: Int
+  logIndex_lte: Int
+  at: String
+  at_not: String
+  at_in: [String]
+  at_not_in: [String]
+  at_contains: String
+  at_not_contains: String
+  at_starts_with: String
+  at_ends_with: String
+  at_not_starts_with: String
+  at_not_ends_with: String
+}
+
+type treasuryAdminOps {
+  id: String!
+  communityId: Int!
+  opHash: String!
+  status: String!
+  eta: BigInt!
+  announcedAt: String!
+  updatedAt: String!
+  updatedAtBlock: BigInt!
+  updatedLogIndex: Int!
+  updatedTxHash: String!
+}
+
+type treasuryAdminOpsPage {
+  items: [treasuryAdminOps!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input treasuryAdminOpsFilter {
+  AND: [treasuryAdminOpsFilter]
+  OR: [treasuryAdminOpsFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  opHash: String
+  opHash_not: String
+  opHash_in: [String]
+  opHash_not_in: [String]
+  opHash_contains: String
+  opHash_not_contains: String
+  opHash_starts_with: String
+  opHash_ends_with: String
+  opHash_not_starts_with: String
+  opHash_not_ends_with: String
+  status: String
+  status_not: String
+  status_in: [String]
+  status_not_in: [String]
+  status_contains: String
+  status_not_contains: String
+  status_starts_with: String
+  status_ends_with: String
+  status_not_starts_with: String
+  status_not_ends_with: String
+  eta: BigInt
+  eta_not: BigInt
+  eta_in: [BigInt]
+  eta_not_in: [BigInt]
+  eta_gt: BigInt
+  eta_lt: BigInt
+  eta_gte: BigInt
+  eta_lte: BigInt
+  announcedAt: String
+  announcedAt_not: String
+  announcedAt_in: [String]
+  announcedAt_not_in: [String]
+  announcedAt_contains: String
+  announcedAt_not_contains: String
+  announcedAt_starts_with: String
+  announcedAt_ends_with: String
+  announcedAt_not_starts_with: String
+  announcedAt_not_ends_with: String
+  updatedAt: String
+  updatedAt_not: String
+  updatedAt_in: [String]
+  updatedAt_not_in: [String]
+  updatedAt_contains: String
+  updatedAt_not_contains: String
+  updatedAt_starts_with: String
+  updatedAt_ends_with: String
+  updatedAt_not_starts_with: String
+  updatedAt_not_ends_with: String
+  updatedAtBlock: BigInt
+  updatedAtBlock_not: BigInt
+  updatedAtBlock_in: [BigInt]
+  updatedAtBlock_not_in: [BigInt]
+  updatedAtBlock_gt: BigInt
+  updatedAtBlock_lt: BigInt
+  updatedAtBlock_gte: BigInt
+  updatedAtBlock_lte: BigInt
+  updatedLogIndex: Int
+  updatedLogIndex_not: Int
+  updatedLogIndex_in: [Int]
+  updatedLogIndex_not_in: [Int]
+  updatedLogIndex_gt: Int
+  updatedLogIndex_lt: Int
+  updatedLogIndex_gte: Int
+  updatedLogIndex_lte: Int
+  updatedTxHash: String
+  updatedTxHash_not: String
+  updatedTxHash_in: [String]
+  updatedTxHash_not_in: [String]
+  updatedTxHash_contains: String
+  updatedTxHash_not_contains: String
+  updatedTxHash_starts_with: String
+  updatedTxHash_ends_with: String
+  updatedTxHash_not_starts_with: String
+  updatedTxHash_not_ends_with: String
+}
+
+type treasuryPauses {
+  communityId: Int!
+  paused: Boolean!
+  pausedUntil: BigInt!
+  by: String!
+  updatedAtBlock: BigInt!
+  updatedAt: String!
+}
+
+type treasuryPausesPage {
+  items: [treasuryPauses!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input treasuryPausesFilter {
+  AND: [treasuryPausesFilter]
+  OR: [treasuryPausesFilter]
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  paused: Boolean
+  paused_not: Boolean
+  paused_in: [Boolean]
+  paused_not_in: [Boolean]
+  pausedUntil: BigInt
+  pausedUntil_not: BigInt
+  pausedUntil_in: [BigInt]
+  pausedUntil_not_in: [BigInt]
+  pausedUntil_gt: BigInt
+  pausedUntil_lt: BigInt
+  pausedUntil_gte: BigInt
+  pausedUntil_lte: BigInt
+  by: String
+  by_not: String
+  by_in: [String]
+  by_not_in: [String]
+  by_contains: String
+  by_not_contains: String
+  by_starts_with: String
+  by_ends_with: String
+  by_not_starts_with: String
+  by_not_ends_with: String
+  updatedAtBlock: BigInt
+  updatedAtBlock_not: BigInt
+  updatedAtBlock_in: [BigInt]
+  updatedAtBlock_not_in: [BigInt]
+  updatedAtBlock_gt: BigInt
+  updatedAtBlock_lt: BigInt
+  updatedAtBlock_gte: BigInt
+  updatedAtBlock_lte: BigInt
+  updatedAt: String
+  updatedAt_not: String
+  updatedAt_in: [String]
+  updatedAt_not_in: [String]
+  updatedAt_contains: String
+  updatedAt_not_contains: String
+  updatedAt_starts_with: String
+  updatedAt_ends_with: String
+  updatedAt_not_starts_with: String
+  updatedAt_not_ends_with: String
+}
+
 type revenueEvents {
   id: String!
   communityId: Int!
@@ -2383,6 +3855,7 @@ type revenueEvents {
   token: String!
   amount: BigInt!
   extra: BigInt
+  note: String
   txHash: String!
   blockNumber: BigInt!
   at: String!
@@ -2451,6 +3924,16 @@ input revenueEventsFilter {
   extra_lt: BigInt
   extra_gte: BigInt
   extra_lte: BigInt
+  note: String
+  note_not: String
+  note_in: [String]
+  note_not_in: [String]
+  note_contains: String
+  note_not_contains: String
+  note_starts_with: String
+  note_ends_with: String
+  note_not_starts_with: String
+  note_not_ends_with: String
   txHash: String
   txHash_not: String
   txHash_in: [String]
@@ -2797,6 +4280,9 @@ type marketplaceOffers {
   productId: BigInt!
   active: Boolean!
   basePrice: BigInt
+  refundBps: Int
+  feePayer: Int
+  buyerFeeShareBps: Int
   createdAtBlock: BigInt!
   updatedAt: String!
 }
@@ -2884,6 +4370,30 @@ input marketplaceOffersFilter {
   basePrice_lt: BigInt
   basePrice_gte: BigInt
   basePrice_lte: BigInt
+  refundBps: Int
+  refundBps_not: Int
+  refundBps_in: [Int]
+  refundBps_not_in: [Int]
+  refundBps_gt: Int
+  refundBps_lt: Int
+  refundBps_gte: Int
+  refundBps_lte: Int
+  feePayer: Int
+  feePayer_not: Int
+  feePayer_in: [Int]
+  feePayer_not_in: [Int]
+  feePayer_gt: Int
+  feePayer_lt: Int
+  feePayer_gte: Int
+  feePayer_lte: Int
+  buyerFeeShareBps: Int
+  buyerFeeShareBps_not: Int
+  buyerFeeShareBps_in: [Int]
+  buyerFeeShareBps_not_in: [Int]
+  buyerFeeShareBps_gt: Int
+  buyerFeeShareBps_lt: Int
+  buyerFeeShareBps_gte: Int
+  buyerFeeShareBps_lte: Int
   createdAtBlock: BigInt
   createdAtBlock_not: BigInt
   createdAtBlock_in: [BigInt]
@@ -2917,6 +4427,8 @@ type marketplaceOrders {
   disputeId: BigInt
   refundAmount: BigInt
   sellerAmount: BigInt
+  backingAmount: BigInt
+  disputeOutcome: Int
   createdAt: String!
   fulfilledAt: String
   settledAt: String
@@ -3038,6 +4550,22 @@ input marketplaceOrdersFilter {
   sellerAmount_lt: BigInt
   sellerAmount_gte: BigInt
   sellerAmount_lte: BigInt
+  backingAmount: BigInt
+  backingAmount_not: BigInt
+  backingAmount_in: [BigInt]
+  backingAmount_not_in: [BigInt]
+  backingAmount_gt: BigInt
+  backingAmount_lt: BigInt
+  backingAmount_gte: BigInt
+  backingAmount_lte: BigInt
+  disputeOutcome: Int
+  disputeOutcome_not: Int
+  disputeOutcome_in: [Int]
+  disputeOutcome_not_in: [Int]
+  disputeOutcome_gt: Int
+  disputeOutcome_lt: Int
+  disputeOutcome_gte: Int
+  disputeOutcome_lte: Int
   createdAt: String
   createdAt_not: String
   createdAt_in: [String]
@@ -3087,6 +4615,10 @@ type projects {
   creator: String!
   cid: String!
   token1155: String!
+  status: String
+  goal: BigInt
+  cohortId: BigInt
+  links: String
   txHash: String!
   blockNumber: BigInt!
   createdAt: String!
@@ -3157,6 +4689,42 @@ input projectsFilter {
   token1155_ends_with: String
   token1155_not_starts_with: String
   token1155_not_ends_with: String
+  status: String
+  status_not: String
+  status_in: [String]
+  status_not_in: [String]
+  status_contains: String
+  status_not_contains: String
+  status_starts_with: String
+  status_ends_with: String
+  status_not_starts_with: String
+  status_not_ends_with: String
+  goal: BigInt
+  goal_not: BigInt
+  goal_in: [BigInt]
+  goal_not_in: [BigInt]
+  goal_gt: BigInt
+  goal_lt: BigInt
+  goal_gte: BigInt
+  goal_lte: BigInt
+  cohortId: BigInt
+  cohortId_not: BigInt
+  cohortId_in: [BigInt]
+  cohortId_not_in: [BigInt]
+  cohortId_gt: BigInt
+  cohortId_lt: BigInt
+  cohortId_gte: BigInt
+  cohortId_lte: BigInt
+  links: String
+  links_not: String
+  links_in: [String]
+  links_not_in: [String]
+  links_contains: String
+  links_not_contains: String
+  links_starts_with: String
+  links_ends_with: String
+  links_not_starts_with: String
+  links_not_ends_with: String
   txHash: String
   txHash_not: String
   txHash_in: [String]
@@ -3198,10 +4766,10 @@ type commerceDisputes {
   amount: BigInt!
   status: String!
   outcome: String!
-  jurors: String
-  juryDeadline: BigInt
-  refundVotes: Int!
-  payoutVotes: Int!
+  arbitrator: String
+  arbitratorDisputeId: BigInt
+  ruling: BigInt
+  templateId: BigInt
   openedAt: String!
   resolvedAt: String
 }
@@ -3307,40 +4875,40 @@ input commerceDisputesFilter {
   outcome_ends_with: String
   outcome_not_starts_with: String
   outcome_not_ends_with: String
-  jurors: String
-  jurors_not: String
-  jurors_in: [String]
-  jurors_not_in: [String]
-  jurors_contains: String
-  jurors_not_contains: String
-  jurors_starts_with: String
-  jurors_ends_with: String
-  jurors_not_starts_with: String
-  jurors_not_ends_with: String
-  juryDeadline: BigInt
-  juryDeadline_not: BigInt
-  juryDeadline_in: [BigInt]
-  juryDeadline_not_in: [BigInt]
-  juryDeadline_gt: BigInt
-  juryDeadline_lt: BigInt
-  juryDeadline_gte: BigInt
-  juryDeadline_lte: BigInt
-  refundVotes: Int
-  refundVotes_not: Int
-  refundVotes_in: [Int]
-  refundVotes_not_in: [Int]
-  refundVotes_gt: Int
-  refundVotes_lt: Int
-  refundVotes_gte: Int
-  refundVotes_lte: Int
-  payoutVotes: Int
-  payoutVotes_not: Int
-  payoutVotes_in: [Int]
-  payoutVotes_not_in: [Int]
-  payoutVotes_gt: Int
-  payoutVotes_lt: Int
-  payoutVotes_gte: Int
-  payoutVotes_lte: Int
+  arbitrator: String
+  arbitrator_not: String
+  arbitrator_in: [String]
+  arbitrator_not_in: [String]
+  arbitrator_contains: String
+  arbitrator_not_contains: String
+  arbitrator_starts_with: String
+  arbitrator_ends_with: String
+  arbitrator_not_starts_with: String
+  arbitrator_not_ends_with: String
+  arbitratorDisputeId: BigInt
+  arbitratorDisputeId_not: BigInt
+  arbitratorDisputeId_in: [BigInt]
+  arbitratorDisputeId_not_in: [BigInt]
+  arbitratorDisputeId_gt: BigInt
+  arbitratorDisputeId_lt: BigInt
+  arbitratorDisputeId_gte: BigInt
+  arbitratorDisputeId_lte: BigInt
+  ruling: BigInt
+  ruling_not: BigInt
+  ruling_in: [BigInt]
+  ruling_not_in: [BigInt]
+  ruling_gt: BigInt
+  ruling_lt: BigInt
+  ruling_gte: BigInt
+  ruling_lte: BigInt
+  templateId: BigInt
+  templateId_not: BigInt
+  templateId_in: [BigInt]
+  templateId_not_in: [BigInt]
+  templateId_gt: BigInt
+  templateId_lt: BigInt
+  templateId_gte: BigInt
+  templateId_lte: BigInt
   openedAt: String
   openedAt_not: String
   openedAt_in: [String]
@@ -3361,6 +4929,158 @@ input commerceDisputesFilter {
   resolvedAt_ends_with: String
   resolvedAt_not_starts_with: String
   resolvedAt_not_ends_with: String
+}
+
+type disputeArbitrations {
+  id: String!
+  communityId: Int!
+  disputeId: BigInt!
+  arbitrator: String!
+}
+
+type disputeArbitrationsPage {
+  items: [disputeArbitrations!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input disputeArbitrationsFilter {
+  AND: [disputeArbitrationsFilter]
+  OR: [disputeArbitrationsFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  disputeId: BigInt
+  disputeId_not: BigInt
+  disputeId_in: [BigInt]
+  disputeId_not_in: [BigInt]
+  disputeId_gt: BigInt
+  disputeId_lt: BigInt
+  disputeId_gte: BigInt
+  disputeId_lte: BigInt
+  arbitrator: String
+  arbitrator_not: String
+  arbitrator_in: [String]
+  arbitrator_not_in: [String]
+  arbitrator_contains: String
+  arbitrator_not_contains: String
+  arbitrator_starts_with: String
+  arbitrator_ends_with: String
+  arbitrator_not_starts_with: String
+  arbitrator_not_ends_with: String
+}
+
+type disputeEvidence {
+  id: String!
+  communityId: Int!
+  kind: String!
+  evidenceGroupId: BigInt!
+  party: String
+  uri: String!
+  txHash: String!
+  at: String!
+}
+
+type disputeEvidencePage {
+  items: [disputeEvidence!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input disputeEvidenceFilter {
+  AND: [disputeEvidenceFilter]
+  OR: [disputeEvidenceFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  kind: String
+  kind_not: String
+  kind_in: [String]
+  kind_not_in: [String]
+  kind_contains: String
+  kind_not_contains: String
+  kind_starts_with: String
+  kind_ends_with: String
+  kind_not_starts_with: String
+  kind_not_ends_with: String
+  evidenceGroupId: BigInt
+  evidenceGroupId_not: BigInt
+  evidenceGroupId_in: [BigInt]
+  evidenceGroupId_not_in: [BigInt]
+  evidenceGroupId_gt: BigInt
+  evidenceGroupId_lt: BigInt
+  evidenceGroupId_gte: BigInt
+  evidenceGroupId_lte: BigInt
+  party: String
+  party_not: String
+  party_in: [String]
+  party_not_in: [String]
+  party_contains: String
+  party_not_contains: String
+  party_starts_with: String
+  party_ends_with: String
+  party_not_starts_with: String
+  party_not_ends_with: String
+  uri: String
+  uri_not: String
+  uri_in: [String]
+  uri_not_in: [String]
+  uri_contains: String
+  uri_not_contains: String
+  uri_starts_with: String
+  uri_ends_with: String
+  uri_not_starts_with: String
+  uri_not_ends_with: String
+  txHash: String
+  txHash_not: String
+  txHash_in: [String]
+  txHash_not_in: [String]
+  txHash_contains: String
+  txHash_not_contains: String
+  txHash_starts_with: String
+  txHash_ends_with: String
+  txHash_not_starts_with: String
+  txHash_not_ends_with: String
+  at: String
+  at_not: String
+  at_in: [String]
+  at_not_in: [String]
+  at_contains: String
+  at_not_contains: String
+  at_starts_with: String
+  at_ends_with: String
+  at_not_starts_with: String
+  at_not_ends_with: String
 }
 
 type jurorAssignments {

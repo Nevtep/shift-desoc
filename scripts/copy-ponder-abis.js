@@ -38,10 +38,13 @@ function collectProtocolContractNames() {
   return names.sort();
 }
 
+// ABIs of contracts this repo does not compile (the Safe is a canonical external contract): kept across copies.
+const HAND_MAINTAINED_ABIS = new Set(["Safe.json"]);
+
 function clearJsonFiles(dir) {
   if (!fs.existsSync(dir)) return;
   for (const fileName of fs.readdirSync(dir)) {
-    if (fileName.endsWith(".json")) {
+    if (fileName.endsWith(".json") && !HAND_MAINTAINED_ABIS.has(fileName)) {
       fs.unlinkSync(path.join(dir, fileName));
     }
   }

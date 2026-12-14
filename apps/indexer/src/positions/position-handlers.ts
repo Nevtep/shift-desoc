@@ -7,6 +7,7 @@ import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-u
 import { deriveEngagementReadiness, fetchChainHeadBlock, fetchIndexedBlock } from "../engagements/readiness";
 import {
   projectPositionApplied,
+  projectPositionApplicationClosed,
   projectPositionAssigned,
   projectPositionClosed,
   projectPositionTypeDefined,
@@ -67,6 +68,18 @@ ponder.on("PositionManager:PositionClosed", async ({ event, context }) => {
   });
 });
 
+ponder.on("PositionManager:PositionRejected", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "PositionManager");
+  if (!resolved) return;
+  await projectPositionApplicationClosed(context.db, { communityId: resolved.communityId, appId: BigInt(event.args.appId), outcome: "rejected", ...meta(event) });
+});
+
+ponder.on("PositionManager:PositionWithdrawn", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "PositionManager");
+  if (!resolved) return;
+  await projectPositionApplicationClosed(context.db, { communityId: resolved.communityId, appId: BigInt(event.args.appId), outcome: "withdrawn", ...meta(event) });
+});
+
 ponder.get("/communities/:communityId/positions", async (c) => {
   const communityId = parseCommunityId(c.req.param("communityId"));
   if (!communityId) return c.json({ error: "invalid community id" }, 400);
@@ -93,7 +106,7 @@ ponder.get("/communities/:communityId/position-applications", async (c) => {
   const communityId = parseCommunityId(c.req.param("communityId"));
   if (!communityId) return c.json({ error: "invalid community id" }, 400);
   const status = c.req.query("status") ?? "pending";
-  if (!["pending", "approved"].includes(status)) return c.json({ error: "invalid status" }, 400);
+  if (!["pending", "approved", "rejected", "withdrawn"].includes(status)) return c.json({ error: "invalid status" }, 400);
   const { limit, offset } = parsePage(c.req.query("limit"), c.req.query("offset"));
   const rows = await c.db
     .select()

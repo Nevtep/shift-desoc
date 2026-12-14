@@ -1,10 +1,6 @@
 export type TokenEventKind =
   | "minted"
   | "redeemed"
-  | "treasuryDeposit"
-  | "treasuryWithdrawal"
-  | "emergencyRequested"
-  | "emergencyExecuted"
   | "redemptionFeeUpdated"
   | "treasuryUpdated"
   | "maxSupplyUpdated";
@@ -18,7 +14,9 @@ export type TokenSummary = {
   redeemedTokens: bigint;
   redeemedBacking: bigint;
   fees: bigint;
+  /** Deprecated: the token is reserve-only (SHI-280), there is no treasury deposit. Always 0, kept so API consumers do not break. */
   treasuryDeposited: bigint;
+  /** Deprecated: see `treasuryDeposited`. */
   treasuryWithdrawn: bigint;
 };
 
@@ -34,12 +32,6 @@ export function summarizeToken(events: TokenEventRow[]): TokenSummary {
         out.redeemedTokens += e.a;
         out.redeemedBacking += e.b;
         out.fees += e.c;
-        break;
-      case "treasuryDeposit":
-        out.treasuryDeposited += e.a;
-        break;
-      case "treasuryWithdrawal":
-        out.treasuryWithdrawn += e.a;
         break;
       default:
     }
