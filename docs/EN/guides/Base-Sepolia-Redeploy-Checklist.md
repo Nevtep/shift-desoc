@@ -45,7 +45,7 @@ Set these in your shell or in the untracked `.env` the deploy scripts load. Do n
 | `RPC_OPERATION_DELAY_MS` | all Hardhat scripts | Optional pause between operations if the RPC rate-limits. |
 | `FOUNDER_ADDRESS` | stack, wiring, verify | Founder; default guardian. Defaults to the deployer. |
 | `TREASURY_VAULT` | stack, wiring | Ignored by the Safe flow: the provisioned Safe overrides it. Leave it unset. |
-| `TREASURY_GUARDIANS` | stack, wiring, verify | Optional comma list. Defaults to the founder. Do not list the deployer in a governance-managed community: it would keep the guardian role after the handoff and VERIFY would not catch it. |
+| `TREASURY_GUARDIANS` | stack, wiring, verify | Optional comma list. Defaults to the founder. In a governance-managed community, list the deployer only if they are also a founder: they keep the guardian role after the handoff, and VERIFY does not flag a deployer listed by mistake. The wizard applies the same rule to its founder wallets. |
 | `INITIAL_MEMBERSHIP_TOKENS` | stack, wiring | Wei amount minted to the founder. `> 0` selects **governance-managed** (handoff to the Timelock); `0` leaves the community admin-managed. |
 | `HANDOFF_TO_GOVERNANCE` | stack, wiring | Optional `true`/`false`. `true` requires `INITIAL_MEMBERSHIP_TOKENS > 0`. |
 | `COMMUNITY_NAME`, `COMMUNITY_DESCRIPTION`, `COMMUNITY_METADATA_URI` | stack, wiring | Community identity. |
@@ -60,7 +60,7 @@ Export the community configuration once, in the same shell, before steps 3.2 to 
 ```bash
 export COMMUNITY_NAME="<community name>"
 export FOUNDER_ADDRESS=<founder wallet address>
-export TREASURY_GUARDIANS=<founder wallet address>[,<second guardian address>]   # never the deployer
+export TREASURY_GUARDIANS=<founder wallet address>[,<second guardian address>]   # the deployer only if they are a founder
 export INITIAL_MEMBERSHIP_TOKENS=<founder token amount in wei>                   # > 0 => governance-managed; unset or 0 ends admin-managed
 export TREASURY_STABLE_TOKEN=<Base Sepolia USDC address>
 export SUPPORTED_TOKENS=<Base Sepolia USDC address>

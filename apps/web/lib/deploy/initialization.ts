@@ -105,22 +105,25 @@ export function founderAdmissionAddresses(config: Partial<CommunityDeploymentCon
 
 /**
  * SHI-246: accounts granted TREASURY_GUARDIAN_ROLE at deploy (pause treasury outflows only). Admin-managed keeps the
- * deployer as acting admin, so it is a guardian with the founders. Governance-managed hands every power to the timelock,
- * so the deployer is never granted the role (it would survive the handoff); founders only, like the Hardhat default.
+ * deployer as acting admin, so it is a guardian with the founders. Governance-managed grants it to the listed founders
+ * only: a deployer that is also a listed founder keeps it after the handoff; an unlisted deployer never gets it.
  */
 export function treasuryGuardianAddresses(config: Partial<CommunityDeploymentConfig>, deployer: Address): Address[] {
-  const founders = founderAdmissionAddresses(config, deployer);
-  return config.authorityMode === "governance_managed" ? founders : [deployer, ...founders];
+  if (config.authorityMode === "governance_managed") return parseFounderWallets(config.founderWalletsCsv).addresses;
+  return [deployer, ...founderAdmissionAddresses(config, deployer)];
 }
 
-/** What VERIFY must prove for a run: Safe flow unless the EOA opt-in is set, and the guardians this config granted. */
+/**
+ * What VERIFY must prove for a run: Safe flow unless the EOA opt-in is set, and the guardians this config granted.
+ * `guardians` is undefined when there is no config to say who they should be.
+ */
 export function verificationExpectations(
   config: Partial<CommunityDeploymentConfig> | undefined,
   deployer: Address | undefined
-): { eoaTreasury: boolean; guardians: Address[] } {
+): { eoaTreasury: boolean; guardians?: Address[] } {
   return {
     eoaTreasury: Boolean(config?.allowEoaTreasury),
-    guardians: deployer && config ? treasuryGuardianAddresses(config, deployer) : []
+    guardians: deployer && config ? treasuryGuardianAddresses(config, deployer) : undefined
   };
 }
 

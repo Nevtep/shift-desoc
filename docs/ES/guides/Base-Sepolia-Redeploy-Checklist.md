@@ -45,7 +45,7 @@ Defínelas en tu shell o en el `.env` sin versionar que cargan los scripts. No p
 | `RPC_OPERATION_DELAY_MS` | scripts Hardhat | Pausa opcional entre operaciones si el RPC limita la tasa. |
 | `FOUNDER_ADDRESS` | stack, cableado, verify | Fundador; guardián por defecto. Por defecto, el deployer. |
 | `TREASURY_VAULT` | stack, cableado | El flujo Safe lo ignora: el Safe aprovisionado lo reemplaza. Déjala sin definir. |
-| `TREASURY_GUARDIANS` | stack, cableado, verify | Lista opcional separada por comas. Por defecto, el fundador. No incluyas al deployer en una comunidad gobernada: conservaría el rol de guardián tras el traspaso y VERIFY no lo detectaría. |
+| `TREASURY_GUARDIANS` | stack, cableado, verify | Lista opcional separada por comas. Por defecto, el fundador. En una comunidad gobernada, incluye al deployer solo si también es fundador: conserva el rol de guardián tras el traspaso y VERIFY no marca un deployer incluido por error. El asistente aplica la misma regla a sus billeteras fundadoras. |
 | `INITIAL_MEMBERSHIP_TOKENS` | stack, cableado | Monto en wei acuñado al fundador. `> 0` elige **gobernanza** (traspaso al Timelock); `0` deja la comunidad administrada. |
 | `HANDOFF_TO_GOVERNANCE` | stack, cableado | Opcional `true`/`false`. `true` exige `INITIAL_MEMBERSHIP_TOKENS > 0`. |
 | `COMMUNITY_NAME`, `COMMUNITY_DESCRIPTION`, `COMMUNITY_METADATA_URI` | stack, cableado | Identidad de la comunidad. |
@@ -60,7 +60,7 @@ Exporta la configuración de la comunidad una sola vez, en la misma shell, antes
 ```bash
 export COMMUNITY_NAME="<nombre de la comunidad>"
 export FOUNDER_ADDRESS=<dirección de la billetera del fundador>
-export TREASURY_GUARDIANS=<dirección de la billetera del fundador>[,<dirección del segundo guardián>]   # nunca el deployer
+export TREASURY_GUARDIANS=<dirección de la billetera del fundador>[,<dirección del segundo guardián>]   # el deployer solo si es fundador
 export INITIAL_MEMBERSHIP_TOKENS=<cantidad de tokens del fundador en wei>                               # > 0 => gobernanza; sin definir o 0 termina administrada
 export TREASURY_STABLE_TOKEN=<dirección de USDC en Base Sepolia>
 export SUPPORTED_TOKENS=<dirección de USDC en Base Sepolia>

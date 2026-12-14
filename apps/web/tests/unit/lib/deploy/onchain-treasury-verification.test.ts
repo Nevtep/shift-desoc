@@ -160,7 +160,18 @@ describe("treasury guardians follow the authority mode (deployer must not keep t
   it("admin-managed: the deployer and every founder", () => {
     expect(treasuryGuardianAddresses({ ...config, authorityMode: "admin_managed" }, DEPLOYER)).toEqual([DEPLOYER, FOUNDER]);
   });
-  it("governance-managed: founders only, never the deployer", () => {
+  it("governance-managed: an unlisted deployer is never a guardian", () => {
     expect(treasuryGuardianAddresses({ ...config, authorityMode: "governance_managed" }, DEPLOYER)).toEqual([FOUNDER]);
+  });
+});
+
+describe("zero treasury guardians", () => {
+  it("flags a run that configured none, and stays silent when the expected list is unknown", async () => {
+    const hash = await expectedHelperHash();
+    const run = { deployer: DEPLOYER, timelock: TIMELOCK } as any;
+    const none = await readVerificationSnapshot(client({}, hash), 84532, 3, RUN, run, { guardians: [] });
+    const unknown = await readVerificationSnapshot(client({}, hash), 84532, 3, RUN, run, {});
+    expect(none?.treasury?.noGuardians).toBe(true);
+    expect(unknown?.treasury?.noGuardians).toBe(false);
   });
 });

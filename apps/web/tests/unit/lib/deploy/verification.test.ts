@@ -407,5 +407,14 @@ describe("verification of the freeze wiring (Safe treasury, registry admin, Enga
       });
       expect(find(checks, "TREASURY_GUARDIANS")).toMatchObject({ passed: false, failureReason: expect.stringContaining("0xabc") });
     });
+
+    it("fails a guarded treasury that has no guardian at all", () => {
+      const checks = evaluateVerificationSnapshot({
+        ...base,
+        treasuryExpected: true,
+        treasury: { ...goodTreasury, missingGuardians: [], noGuardians: true },
+      });
+      expect(find(checks, "TREASURY_GUARDIANS")).toMatchObject({ passed: false, failureReason: expect.stringContaining("No treasury guardian") });
+    });
   });
 });

@@ -229,6 +229,8 @@ export type VerificationSnapshot = {
     guardPinsHelper: boolean;
     /** Expected guardians that do not hold TREASURY_GUARDIAN_ROLE. */
     missingGuardians: string[];
+    /** The run granted the guardian role to nobody, so no one can pause treasury outflows. */
+    noGuardians?: boolean;
   };
   /** True for runs that must carry Safe facts (everything but the explicit EOA-treasury opt-in): missing facts then fail. */
   treasuryExpected?: boolean;
