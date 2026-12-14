@@ -83,7 +83,8 @@ function log(message: string, meta?: unknown): void {
 }
 
 export function useDeployWizard(options: UseDeployWizardOptions = {}) {
-  const supportedChainIds = options.supportedChainIds ?? getEnabledChainIds();
+  // getEnabledChainIds() builds a new array on every call; memoize so runPreflight keeps a stable identity.
+  const supportedChainIds = useMemo(() => options.supportedChainIds ?? getEnabledChainIds(), [options.supportedChainIds]);
   const estimateInput = options.estimateInput;
   const designMode = options.designMode ?? false;
   const { status, address, chainId: walletChainId } = useAccount();
