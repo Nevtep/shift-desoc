@@ -1,5 +1,14 @@
 export type ReservationStatus = "pending" | "checked_in" | "checked_out" | "cancelled" | "refunded";
 
+/**
+ * Next reservation status for an incoming lifecycle event. A cancellation emits ReservationCancelled and then
+ * ReservationRefunded in the same transaction; the refund must not overwrite the more specific cancelled state.
+ */
+export function nextReservationStatus(current: ReservationStatus | undefined, incoming: ReservationStatus): ReservationStatus {
+  if (current === "cancelled" && incoming === "refunded") return "cancelled";
+  return incoming;
+}
+
 export function nightsBetween(checkIn: bigint, checkOut: bigint): number {
   if (checkOut <= checkIn) return 0;
   return Number((checkOut - checkIn) / 86_400n);

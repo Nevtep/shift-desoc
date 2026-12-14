@@ -98,6 +98,17 @@ ponder.on("Marketplace:OrderRefunded", async ({ event, context }) => {
   await setStatus(context, resolved.communityId, BigInt(event.args.orderId), { status: "refunded", settledAt: toDate(BigInt(event.block.timestamp)) });
 });
 
+ponder.on("Marketplace:OrderCancelled", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Marketplace");
+  if (!resolved) return;
+  await setStatus(context, resolved.communityId, BigInt(event.args.orderId), {
+    status: "cancelled",
+    refundAmount: BigInt(event.args.refundAmount),
+    sellerAmount: BigInt(event.args.sellerAmount),
+    settledAt: toDate(BigInt(event.block.timestamp)),
+  });
+});
+
 ponder.get("/communities/:communityId/marketplace/offers", async (c) => {
   const communityId = parseCommunityId(c.req.param("communityId"));
   if (!communityId) return c.json({ error: "invalid community id" }, 400);
@@ -117,6 +128,6 @@ ponder.get("/communities/:communityId/marketplace/orders", async (c) => {
   const account = c.req.query("account")?.toLowerCase();
   const all = await c.db.select().from(marketplaceOrders).where(eq(marketplaceOrders.communityId, communityId)).orderBy(desc(marketplaceOrders.createdAt));
   const mine = account ? all.filter((o) => o.buyer === account || o.seller === account) : all;
-  const summary = summarizeOrders(all.map((o) => ({ status: o.status as OrderStatus, amount: o.amount })));
+  const summary = summarizeOrders(all.map((o) => ({ status: o.status as OrderStatus, amount: o.amount, refundAmount: o.refundAmount, sellerAmount: o.sellerAmount })));
   return c.json(serialize({ communityId, summary, orders: mine.slice(offset, offset + limit) }));
 });
