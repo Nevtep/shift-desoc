@@ -18,7 +18,7 @@ import {Errors} from "../libs/Errors.sol";
  *
  * Key Features:
  * - Multi-offer types (GENERIC, HOUSING) via ModuleProduct adapters
- * - Community token + stablecoin payments with configurable discounts
+ * - Single payment token: the community token (no stablecoin path, no discount)
  * - Escrow-based order fulfillment with 3-day dispute window
  * - Integration with CommerceDisputes for buyer protection
  * - Revenue routing through cohort system via RevenueRouter
@@ -62,16 +62,11 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     struct Offer {
         uint256 offerId;
         uint256 communityId;
-        address seller;
+        address seller; // OPERATOR: fulfils/settles, never a payee
         OfferKind kind;
         address productContract; // ModuleProduct adapter (0 for GENERIC)
         uint256 productId; // Module-specific ID (e.g. unitId for HOUSING)
-        uint256 basePrice; // Nominal price in pricingCurrency
-        address pricingCurrency; // Reference currency (usually stablecoin)
-        bool acceptCommunityToken; // Allow payment with community token
-        bool acceptStablecoin; // Allow payment with stablecoin
-        uint256 communityTokenDiscountBps; // Discount when paying with community token
-        address stablecoin; // Allowed stablecoin if acceptStablecoin=true
+        uint256 basePrice; // Price in community-token units (1:1 with the backing stablecoin units)
         bool active; // Whether offer can be purchased
         uint256 cohortTag; // 0 = distribute to all cohorts, else specific cohortId
         string metadataURI; // Off-chain description, terms, etc.
@@ -81,7 +76,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         uint256 orderId;
         uint256 offerId;
         address buyer;
-        address paymentToken; // community token or stablecoin
+        address paymentToken; // always the community token
         uint256 amount; // Amount in escrow
         OrderStatus status;
         uint64 createdAt;
@@ -153,12 +148,12 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     error OfferNotActive(uint256 offerId);
     error OrderNotFound(uint256 orderId);
     error InvalidStatus(OrderStatus current, OrderStatus required);
-    error PaymentTokenNotAccepted(address token);
+    error RoutingUnavailable();
+    error CommunityTokenNotSet();
     error DisputeWindowClosed();
     error DisputeWindowActive();
     error OnlyBuyer();
     error OnlySeller();
-    error InvalidDiscount();
     error CommunityNotActive(uint256 communityId);
 
     // ============ Modifiers ============
@@ -205,55 +200,51 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     // ============ Offer Management ============
 
     /**
-     * @notice Create a new marketplace offer
-     * @dev Seller must approve Marketplace to manage productContract resources if applicable
+     * @notice Create a storefront offer (governance proposal, or admin in Admin-managed mode)
+     * @param operator Address that fulfils/settles orders of this offer; never a payee
      */
     function createOffer(
         OfferKind kind,
         address productContract,
         uint256 productId,
         uint256 basePrice,
-        address pricingCurrency,
-        bool acceptCommunityToken,
-        bool acceptStablecoin,
-        uint256 communityTokenDiscountBps,
-        address stablecoin,
         uint256 cohortTag,
+        address operator,
         string calldata metadataURI
-    ) external returns (uint256 offerId) {
+    ) external restricted returns (uint256 offerId) {
         if (!_communityActive) revert CommunityNotActive(communityId);
-        if (communityTokenDiscountBps > BPS_DENOMINATOR) revert InvalidDiscount();
+        if (operator == address(0)) revert Errors.ZeroAddress();
+        if (kind == OfferKind.HOUSING && productContract == address(0)) {
+            revert Errors.InvalidInput("HOUSING requires product");
+        }
+        if (kind == OfferKind.GENERIC && productContract != address(0)) {
+            revert Errors.InvalidInput("GENERIC has no product");
+        }
 
         offerId = nextOfferId++;
 
         offers[offerId] = Offer({
             offerId: offerId,
             communityId: communityId,
-            seller: msg.sender,
+            seller: operator,
             kind: kind,
             productContract: productContract,
             productId: productId,
             basePrice: basePrice,
-            pricingCurrency: pricingCurrency,
-            acceptCommunityToken: acceptCommunityToken,
-            acceptStablecoin: acceptStablecoin,
-            communityTokenDiscountBps: communityTokenDiscountBps,
-            stablecoin: stablecoin,
             active: true,
             cohortTag: cohortTag,
             metadataURI: metadataURI
         });
 
-        emit OfferCreated(offerId, communityId, msg.sender, kind, productContract, productId);
+        emit OfferCreated(offerId, communityId, operator, kind, productContract, productId);
     }
 
     /**
      * @notice Update offer status and pricing
-     * @dev Only seller can modify their offers
+     * @dev Governance/admin only: the operator cannot change or take down offers
      */
-    function updateOffer(uint256 offerId, bool active, uint256 basePrice) external offerExists(offerId) {
+    function updateOffer(uint256 offerId, bool active, uint256 basePrice) external restricted offerExists(offerId) {
         Offer storage offer = offers[offerId];
-        if (msg.sender != offer.seller) revert OnlySeller();
 
         offer.active = active;
         if (basePrice > 0) {
@@ -266,23 +257,29 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     // ============ Purchase & Escrow ============
 
     /**
-     * @notice Purchase an offer (GENERIC or HOUSING)
+     * @notice Purchase an offer (GENERIC or HOUSING), always paid in the community token
      * @param offerId The offer to purchase
-     * @param paymentToken Token to pay with (community token or stablecoin)
      * @param params Module-specific parameters (e.g. dates for HOUSING)
      * @return orderId The created order ID
      */
-    function purchase(uint256 offerId, address paymentToken, bytes calldata params)
+    function purchase(uint256 offerId, bytes calldata params)
         external
         nonReentrant
         offerExists(offerId)
         returns (uint256 orderId)
     {
         Offer storage offer = offers[offerId];
+        if (!_communityActive) revert CommunityNotActive(communityId);
         if (!offer.active) revert OfferNotActive(offerId);
 
-        // Validate payment token and calculate final price
-        uint256 finalPrice = _calculatePrice(offer, paymentToken, params);
+        address paymentToken = _communityToken;
+        if (paymentToken == address(0)) revert CommunityTokenNotSet();
+        // Fail closed: never create escrow that cannot be routed to the waterfall later
+        if (address(revenueRouter) == address(0) || !revenueRouter.supportedTokens(paymentToken)) {
+            revert RoutingUnavailable();
+        }
+
+        uint256 finalPrice = _calculatePrice(offer, params);
 
         // Pull payment into escrow
         IERC20(paymentToken).safeTransferFrom(msg.sender, address(this), finalPrice);
@@ -316,38 +313,12 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     }
 
     /**
-     * @notice Calculate final price considering discounts and module pricing
+     * @notice Final price: module quote for product offers, else the offer base price
      */
-    function _calculatePrice(Offer storage offer, address paymentToken, bytes calldata params)
-        internal
-        view
-        returns (uint256 finalPrice)
-    {
-        // Validate payment token is accepted
-        bool isCommunityToken = paymentToken == _communityToken;
-        bool isStablecoin = paymentToken == offer.stablecoin;
-
-        if (isCommunityToken && !offer.acceptCommunityToken) {
-            revert PaymentTokenNotAccepted(paymentToken);
-        }
-        if (isStablecoin && !offer.acceptStablecoin) {
-            revert PaymentTokenNotAccepted(paymentToken);
-        }
-        if (!isCommunityToken && !isStablecoin) {
-            revert PaymentTokenNotAccepted(paymentToken);
-        }
-
-        // Get base price from module or use offer.basePrice
-        uint256 basePrice = offer.basePrice;
+    function _calculatePrice(Offer storage offer, bytes calldata params) internal view returns (uint256 finalPrice) {
+        finalPrice = offer.basePrice;
         if (offer.productContract != address(0)) {
-            basePrice = IModuleProduct(offer.productContract).quote(offer.productId, params, offer.basePrice);
-        }
-
-        // Apply community token discount if applicable
-        if (isCommunityToken && offer.communityTokenDiscountBps > 0) {
-            finalPrice = (basePrice * (BPS_DENOMINATOR - offer.communityTokenDiscountBps)) / BPS_DENOMINATOR;
-        } else {
-            finalPrice = basePrice;
+            finalPrice = IModuleProduct(offer.productContract).quote(offer.productId, params, offer.basePrice);
         }
     }
 
@@ -402,7 +373,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
      * @notice Internal settlement logic via RevenueRouter
      */
     function _settleToSeller(Order storage order, Offer storage offer) internal {
-        _payoutSeller(order, offer, order.amount);
+        _routeRevenue(order, order.amount);
 
         // Notify product module of settlement
         if (offer.productContract != address(0)) {
@@ -436,34 +407,19 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
             IERC20(order.paymentToken).safeTransfer(order.buyer, refundAmount);
         }
         if (sellerAmount > 0) {
-            _payoutSeller(order, offer, sellerAmount);
+            _routeRevenue(order, sellerAmount);
         }
 
         emit OrderCancelled(orderId, refundAmount, sellerAmount, order.paymentToken);
     }
 
-    function _payoutSeller(Order storage order, Offer storage offer, uint256 amount) internal {
-        bool shouldRoute = false;
-        if (address(revenueRouter) != address(0)) {
-            shouldRoute = revenueRouter.supportedTokens(order.paymentToken);
-        }
-
-        // Route settlement through RevenueRouter for cohort distribution when token is supported
-        if (shouldRoute) {
-            // Approve RevenueRouter to pull funds
-            IERC20(order.paymentToken).forceApprove(address(revenueRouter), amount);
-            
-            // Route revenue through cohort system
-            // Note: RevenueRouter will distribute according to community policy:
-            // - Workers minimum guarantee
-            // - Treasury base allocation
-            // - Investor cohorts based on unrecovered amounts
-            // - Spillover handling
-            revenueRouter.routeRevenue(order.paymentToken, amount);
-        } else {
-            // Fallback: direct transfer to seller when routing is unavailable/incompatible
-            IERC20(order.paymentToken).safeTransfer(offer.seller, amount);
-        }
+    /**
+     * @dev 100% of every sale goes to the RevenueRouter waterfall (workers, treasury, investors).
+     *      The seller/operator is never paid. I07 (cohortTag) changes only this function.
+     */
+    function _routeRevenue(Order storage order, uint256 amount) internal {
+        IERC20(order.paymentToken).forceApprove(address(revenueRouter), amount);
+        revenueRouter.routeRevenue(order.paymentToken, amount);
     }
 
     // ============ Dispute Handling ============

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
+import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
 import {Test, console2} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
@@ -24,8 +26,9 @@ import {MaliciousERC20} from "./mocks/MaliciousERC20.sol";
  * - Cancellation refund calculations
  * - Edge cases (overlapping dates, min stay violations)
  */
-contract MarketplaceHousingTest is Test {
+contract MarketplaceHousingTest is StorefrontFixture {
     Marketplace public marketplace;
+    RevenueRouter public router;
     HousingManager public housing;
     CommerceDisputes public disputes;
     AccessManager public accessManager;
@@ -103,6 +106,7 @@ contract MarketplaceHousingTest is Test {
 
         // Configure marketplace
         marketplace.setCommunityActive(true);
+        router = _wireRouter(accessManager, marketplace, address(usdc), COMMUNITY_ID);
 
         // Create housing unit
         unitId = housing.createUnit(
@@ -114,21 +118,7 @@ contract MarketplaceHousingTest is Test {
         );
 
         // Unit owner creates marketplace offer
-        vm.startPrank(unitOwner);
-        offerId = marketplace.createOffer(
-            Marketplace.OfferKind.HOUSING,
-            address(housing),
-            unitId,
-            PRICE_PER_NIGHT,
-            address(usdc),
-            false, // No community token
-            true, // Accept stablecoin
-            0, // No discount
-            address(usdc),
-            0, // All cohorts
-            "ipfs://housing-offer1"
-        );
-        vm.stopPrank();
+        offerId = marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housing), unitId, PRICE_PER_NIGHT, 0, unitOwner, "ipfs://housing-offer1");
 
         // Mint tokens to guests
         usdc.mint(guest1, 10000e6);
@@ -203,7 +193,7 @@ contract MarketplaceHousingTest is Test {
         vm.prank(guest1);
         vm.expectEmit(true, true, true, true);
         emit ReservationCreated(1, unitId, 0, guest1, checkIn, checkOut);
-        uint256 orderId = marketplace.purchase(offerId, address(usdc), params);
+        uint256 orderId = marketplace.purchase(offerId, params);
 
         // Verify order created
         Marketplace.Order memory order = marketplace.getOrder(orderId);
@@ -231,7 +221,7 @@ contract MarketplaceHousingTest is Test {
         assertTrue(housing.isAvailable(unitId, checkIn, checkOut));
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Now unavailable
         assertFalse(housing.isAvailable(unitId, checkIn, checkOut));
@@ -244,12 +234,12 @@ contract MarketplaceHousingTest is Test {
 
         // First booking succeeds
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Second booking with overlapping dates fails
         vm.prank(guest2);
         vm.expectRevert();
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
     }
 
     function test_NonOverlappingReservationsAllowed() public {
@@ -259,7 +249,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params1 = abi.encode(checkIn1, checkOut1);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params1);
+        marketplace.purchase(offerId, params1);
 
         // Second reservation: days 4-7 (starts when first ends)
         uint64 checkIn2 = checkOut1; // No overlap
@@ -267,7 +257,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params2 = abi.encode(checkIn2, checkOut2);
 
         vm.prank(guest2);
-        uint256 orderId2 = marketplace.purchase(offerId, address(usdc), params2);
+        uint256 orderId2 = marketplace.purchase(offerId, params2);
 
         // Both reservations should exist
         assertGt(orderId2, 0);
@@ -281,7 +271,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Fast forward to check-in date
         vm.warp(checkIn);
@@ -302,7 +292,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Try to check in immediately (before checkInDate)
         vm.prank(guest1);
@@ -316,7 +306,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         vm.warp(checkIn);
 
@@ -332,7 +322,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         vm.warp(checkIn);
         vm.prank(guest1);
@@ -355,7 +345,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Try to check out without checking in
         vm.prank(guest1);
@@ -371,7 +361,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        uint256 orderId = marketplace.purchase(offerId, address(usdc), params);
+        uint256 orderId = marketplace.purchase(offerId, params);
 
         // Complete stay lifecycle
         vm.warp(checkIn);
@@ -396,7 +386,8 @@ contract MarketplaceHousingTest is Test {
 
         // Verify seller received payment
         Marketplace.Order memory order = marketplace.getOrder(orderId);
-        assertEq(usdc.balanceOf(unitOwner), sellerBalanceBefore + order.amount);
+        assertEq(usdc.balanceOf(unitOwner), sellerBalanceBefore);
+        assertEq(router.treasuryAccrual(address(usdc)), order.amount);
     }
 
     // ============ Cancellation Policy Tests ============
@@ -407,7 +398,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Cancel 8 days before check-in (>7 days = 100% refund)
         vm.warp(checkIn - 8 days);
@@ -421,7 +412,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Cancel 5 days before check-in (3-7 days = 50% refund)
         vm.warp(checkIn - 5 days);
@@ -435,7 +426,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Cancel 2 days before check-in (<3 days = 0% refund)
         vm.warp(checkIn - 2 days);
@@ -451,7 +442,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        uint256 orderId = marketplace.purchase(offerId, address(usdc), params);
+        uint256 orderId = marketplace.purchase(offerId, params);
 
         // Verify dates occupied
         assertFalse(housing.isAvailable(unitId, checkIn, checkOut));
@@ -486,21 +477,7 @@ contract MarketplaceHousingTest is Test {
             0
         );
 
-        vm.startPrank(unitOwner);
-        uint256 offerId2 = marketplace.createOffer(
-            Marketplace.OfferKind.HOUSING,
-            address(housing),
-            unitId2,
-            PRICE_PER_NIGHT * 2,
-            address(usdc),
-            false,
-            true,
-            0,
-            address(usdc),
-            0,
-            "ipfs://unit2-offer"
-        );
-        vm.stopPrank();
+        uint256 offerId2 = marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housing), unitId2, PRICE_PER_NIGHT * 2, 0, unitOwner, "ipfs://unit2-offer");
 
         // Book unit 1
         uint64 checkIn = uint64(block.timestamp + 1 days);
@@ -508,7 +485,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
 
         // Unit 1 unavailable
         assertFalse(housing.isAvailable(unitId, checkIn, checkOut));
@@ -518,7 +495,7 @@ contract MarketplaceHousingTest is Test {
 
         // Book unit 2 for same dates
         vm.prank(guest2);
-        uint256 orderId2 = marketplace.purchase(offerId2, address(usdc), params);
+        uint256 orderId2 = marketplace.purchase(offerId2, params);
         assertGt(orderId2, 0);
     }
 
@@ -539,7 +516,7 @@ contract MarketplaceHousingTest is Test {
 
         vm.prank(guest1);
         vm.expectRevert();
-        marketplace.purchase(offerId, address(usdc), params);
+        marketplace.purchase(offerId, params);
     }
 
     function test_MaxStayBoundaryAllowed() public {
@@ -548,7 +525,7 @@ contract MarketplaceHousingTest is Test {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        uint256 orderId = marketplace.purchase(offerId, address(usdc), params);
+        uint256 orderId = marketplace.purchase(offerId, params);
         assertGt(orderId, 0);
     }
 }

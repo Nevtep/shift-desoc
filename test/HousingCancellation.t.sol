@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
+import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
 import {Test} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {ERC20Mock} from "@openzeppelin/contracts/mocks/token/ERC20Mock.sol";
@@ -21,15 +23,17 @@ contract MockCancelParams {
     }
 }
 
-contract HousingCancellationTest is Test {
+contract HousingCancellationTest is StorefrontFixture {
     Marketplace marketplace;
     HousingManager housing;
     CommerceDisputes disputes;
     AccessManager am;
     ERC20Mock usdc;
     MockCancelParams params;
+    RevenueRouter router;
 
     address unitOwner = address(0x10);
+    address seller = address(0x30);
     address guest = address(0x20);
     address other = address(0x21);
 
@@ -69,13 +73,11 @@ contract HousingCancellationTest is Test {
         am.grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, address(marketplace), 0);
 
         marketplace.setCommunityActive(true);
+        router = _wireRouter(am, marketplace, address(usdc), COMMUNITY_ID);
         housing.setParamController(address(params));
 
         uint256 unitId = housing.createUnit(unitOwner, "ipfs://u", PRICE, 2, 0);
-        vm.prank(unitOwner);
-        offerId = marketplace.createOffer(
-            Marketplace.OfferKind.HOUSING, address(housing), unitId, PRICE, address(usdc), false, true, 0, address(usdc), 0, "ipfs://o"
-        );
+        offerId = marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housing), unitId, PRICE, 0, seller, "ipfs://o");
 
         usdc.mint(guest, 10000e6);
         vm.prank(guest);
@@ -91,7 +93,7 @@ contract HousingCancellationTest is Test {
     function _book() internal returns (uint256 reservationId, uint256 orderId, uint256 paid) {
         uint256 before = usdc.balanceOf(guest);
         vm.prank(guest);
-        orderId = marketplace.purchase(offerId, address(usdc), abi.encode(checkIn, checkOut));
+        orderId = marketplace.purchase(offerId, abi.encode(checkIn, checkOut));
         paid = before - usdc.balanceOf(guest);
         reservationId = marketplace.getOrder(orderId).resourceId;
     }
@@ -109,7 +111,7 @@ contract HousingCancellationTest is Test {
         housing.cancelReservation(rid);
 
         assertEq(usdc.balanceOf(guest), balBefore + paid);
-        assertEq(usdc.balanceOf(unitOwner), 0);
+        assertEq(router.treasuryAccrual(address(usdc)), 0);
         assertEq(uint8(housing.getReservation(rid).status), uint8(HousingManager.ReservationStatus.CANCELLED));
         assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.CANCELLED));
         assertTrue(housing.isAvailable(1, checkIn, checkOut));
@@ -125,7 +127,7 @@ contract HousingCancellationTest is Test {
 
         uint256 refund = (paid * 2500) / 10000;
         assertEq(usdc.balanceOf(guest), balBefore + refund);
-        assertEq(usdc.balanceOf(unitOwner), paid - refund);
+        assertEq(router.treasuryAccrual(address(usdc)), paid - refund);
         assertEq(usdc.balanceOf(address(marketplace)), 0);
     }
 
@@ -135,7 +137,7 @@ contract HousingCancellationTest is Test {
         vm.warp(checkIn - 1 days);
         vm.prank(guest);
         housing.cancelReservation(rid);
-        assertEq(usdc.balanceOf(unitOwner), paid);
+        assertEq(router.treasuryAccrual(address(usdc)), paid);
     }
 
     function testCancelAtOrAfterCheckInReverts() public {
