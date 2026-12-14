@@ -472,7 +472,8 @@ describe("factory-step-executor strict staging guards", () => {
             membershipToken: "0x3000000000000000000000000000000000000001",
             timelock: "0x3000000000000000000000000000000000000002",
             governor: "0x3000000000000000000000000000000000000003",
-            countingMultiChoice: "0x3000000000000000000000000000000000000004"
+            // The legacy counter field is always zero now (counting lives inside ShiftGovernor).
+            countingMultiChoice: "0x0000000000000000000000000000000000000000"
           };
         }
         if (functionName === "lastDeploymentByCaller") {
