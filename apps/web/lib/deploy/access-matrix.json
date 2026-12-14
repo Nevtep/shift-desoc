@@ -16,6 +16,7 @@
     "VERIFIER_MANAGER_CALLER_ROLE": 15,
     "CREDENTIAL_MANAGER_APPROVER_ROLE": 16,
     "VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE": 17,
+    "TREASURY_GUARDIAN_ROLE": 18,
     "VPT_ELECTION_POWER_ROLE": 1001
   },
   "entries": [
@@ -310,6 +311,12 @@
       "contract": "CommunityToken",
       "signature": "*",
       "reason": "CommunityToken restricted functions use COMMUNITY_TOKEN_* roles that the deploy flow does not wire. Not wired by the deploy flow: falls back to the AccessManager default (ADMIN_ROLE). Wiring it is a policy decision."
+    },
+    {
+      "target": "treasuryGuard",
+      "contract": "TreasuryPolicyGuard",
+      "signature": "*",
+      "reason": "SHI-244: wired at the freeze gate, once the bundled ABI includes TreasuryPolicyGuard. Admin ops are ADMIN_ROLE; pause is a hasRole check (ADMIN or TREASURY_GUARDIAN_ROLE)."
     },
     {
       "target": "projectFactory",

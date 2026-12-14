@@ -26,3 +26,7 @@ It holds the role-id table (`roles`), the wired entries (`entries`: module key, 
 6. Run `pnpm --filter @shift/web test:unit`. `tests/unit/lib/deploy/access-matrix.test.ts` fails when a `restricted` function is missing from both `entries` and `unwired`, when a signature is not in the compiled ABI, when role ids drift from `scripts/roles.ts`, when the allowlist is stale or when a consumer copies the list again.
 
 Never copy the list into a consumer: derive it from the registry.
+
+## Treasury guardian role
+
+`TREASURY_GUARDIAN_ROLE = 18` (`contracts/libs/Roles.sol`, `scripts/roles.ts`, `access-matrix.json` `roles`). It only lets its holders call `TreasuryPolicyGuard.pause()`; the guard checks `hasRole` directly, so no selector is mapped. `TreasuryPolicyGuard` admin operations are `ADMIN` and are added to `entries` at the freeze gate (see SHI-244, "Integration wiring needed at freeze"). See [Safe Treasury](Safe-Treasury.md).

@@ -1,241 +1,51 @@
-# Contrato TreasuryAdapter
+# TreasuryAdapter
 
-## 🎯 Propósito y Función
+## Propósito
 
-El contrato TreasuryAdapter está diseñado para servir como la **interfaz de gestión de tesorería** para las comunidades Shift DeSoc, proporcionando un puente seguro entre la gobernanza comunitaria y los sistemas externos de gestión de tesorería como Gnosis Safe o módulos Zodiac.
-
-**⚠️ ESTADO ACTUAL: IMPLEMENTACIÓN STUB**
+`TreasuryAdapter` es la **fuente de política estática** de la tesorería de una comunidad y el constructor de payloads listos para el Safe. Nunca custodia fondos ni ejecuta transferencias: la tesorería es un **Safe v1.5.0 (SafeL2)** cuyo único dueño es el Timelock de la comunidad, y `TreasuryPolicyGuard` aplica la política al ejecutar leyendo este contrato.
 
-Este contrato es actualmente un marcador de posición que será implementado en la Fase 2 de la hoja de ruta de desarrollo de Shift DeSoc.
+Ver la [guía Safe-Treasury](../guides/Safe-Treasury.md) para el modelo completo (aprovisionamiento, guard, traspaso, controles de emergencia).
 
-## 🏗️ Arquitectura Planificada
+> Se requiere auditoría independiente antes de cualquier despliegue en mainnet (guard, cambios del adapter y `SafeHandoffHelper`). Solo Base Sepolia hasta entonces.
 
-### Estructura Futura de Gestión de Tesorería
-
-```solidity
-// Estructura de implementación planificada
-contract TreasuryAdapter {
-    struct TreasuryOperation {
-        address target;           // Contrato objetivo para la operación
-        uint256 value;           // Valor ETH a enviar
-        bytes data;              // Datos de llamada de función codificados
-        uint8 operation;         // Tipo de llamada (0=call, 1=delegatecall)
-        uint256 nonce;           // Nonce de operación
-        bool executed;           // Estado de ejecución
-    }
-
-    struct TreasuryConfig {
-        address safeAddress;      // Dirección de Gnosis Safe
-        uint256 threshold;        // Firmas requeridas
-        address[] owners;         // Firmantes de tesorería
-        uint256 dailyLimit;      // Límite de gasto diario
-    }
-}
-```
-
-### Puntos de Integración (Planificados)
-
-El TreasuryAdapter se integrará con:
-
-- **Gnosis Safe**: Gestión de tesorería multi-firma
-- **Módulos Zodiac**: Operaciones de tesorería impulsadas por gobernanza
-- **Contratos Governor**: Autorización de gasto basada en propuestas
-- **CommunityRegistry**: Configuración de tesorería específica de la comunidad
-
-## ⚙️ Implementación Actual
-
-```solidity
-contract TreasuryAdapter {
-    error NotConfigured();
-
-    function execute(address, uint256, bytes calldata, uint8)
-        external pure returns (bool) {
-        // Fase 2: Integración Safe/Zodiac
-        revert NotConfigured();
-    }
-}
-```
+## Política que guarda
 
-**Funcionalidad Actual**:
+| Política | Setter (`restricted` de AccessManager; Timelock en modo gobernanza) | Lectura |
+| --- | --- | --- |
+| Tokens permitidos (máx. 16, enumerable) | `setTokenAllowed(token, allowed)` | `tokenAllowed`, `allowedTokens()` |
+| Destinos permitidos (receptores de `transfer` ERC-20) | `setDestinationAllowed(target, allowed)` | `destinationAllowed` |
+| Adaptadores de bóveda (spenders válidos de `approve`) | `setVaultAdapterAllowed(adapter, allowed)` | `vaultAdapterAllowed` |
+| Llamadas registradas `(target, selector)` | `setCallAllowed(target, selector, allowed)` | `callAllowed` |
+| Tope por transacción, bps del saldo del Safe | `setCapBps(token, bps)` | `capBps`, `maxSpendPerTx` |
+| Guard de política (una sola vez) | `setGuard(guard)` | `guard()`, evento `GuardSet` |
 
-- ❌ Todas las funciones revierten con error `NotConfigured()`
-- ❌ No se soportan operaciones de tesorería
-- ❌ Marcador de posición para implementación futura
+Cada setter emite `PolicyUpdated(communityId, kind, target, value)`; `setCallAllowed` usa `kind = "CALL"` y `value = (uint32(selector) << 1) | allowed`.
 
-## 🛡️ Características de Seguridad Planificadas
+### Los límites son opcionales y vienen APAGADOS
 
-### Seguridad Multi-Firma
+`capBps == 0` significa **sin límite por transacción** en la ruta del Safe (`isSafeTxAllowed`). El límite por ventana vive en el guard (`TREASURY_WINDOW_BPS`, `TREASURY_WINDOW_ABS` por token; apagado por defecto). El `validateSpend` heredado sigue devolviendo `CAP_NOT_SET` cuando `capBps == 0` (la limpieza SHI-294 lo revisa).
 
-- Integración con Gnosis Safe para control de tesorería multi-firma
-- Umbrales de firma configurables por comunidad
-- Transacciones de alto valor con timelock
+### Endurecimiento de `setCallAllowed`
 
-### Integración de Gobernanza
+Destinos prohibidos: el Safe, el guard, el adapter, el AccessManager, el Timelock y el ParamController. Selectores prohibidos en esta vía: `transfer`, `transferFrom`, `approve`, `increaseAllowance` (tienen formas dedicadas). Todo destino registrado recibe confianza sobre los fondos que pueda retirar del Safe.
 
-- Operaciones de tesorería autorizadas a través de propuestas de gobernanza
-- Límites de gasto aplicados automáticamente
-- Rastro de auditoría para todas las actividades de tesorería
+## `isSafeTxAllowed(to, value, data, operation) -> (ok, reason)`
 
-### Controles de Emergencia
+Permite exactamente:
 
-- Funcionalidad de pausa de emergencia para operaciones de tesorería
-- Procedimientos de recuperación para claves comprometidas
-- Mecanismos de anulación comunitaria para situaciones de emergencia
+1. `ERC20.transfer(recipient, amount)` sobre un token permitido hacia un destino permitido (tope solo si `capBps > 0`);
+2. `ERC20.approve(spender, amount)` sobre un token permitido, spender = adaptador de bóveda o destino registrado (tope solo si `capBps > 0`);
+3. `RevenueRouter.withdrawTreasury(token, amount, to)` registrado con `setCallAllowed`, solo con `to == Safe`;
+4. cualquier otro `(target, selector)` registrado con `setCallAllowed` (valor 0, Call).
 
-## 🔄 Integración Futura Planificada
+Todo lo demás se rechaza con un motivo: `TREASURY_NOT_SET`, `VALUE_NOT_ZERO`, `OP_NOT_CALL`, `BAD_CALLDATA`, `TOKEN_NOT_ALLOWED`, `DEST_NOT_ALLOWED`, `ADAPTER_NOT_ALLOWED`, `AMOUNT_EXCEEDS_CAP`, `CALL_NOT_ALLOWED`, `ROUTER_TO_NOT_SAFE`. El Manager usa esta vista para simular la decisión exacta del guard.
 
-### Con Gnosis Safe
+El token de la comunidad es un token permitido y `CommunityToken.redeem(uint256)` es una llamada registrada, de modo que el Safe puede canjear tokens de la comunidad por USDC.
 
-```solidity
-// Integración planificada con Safe para operaciones de tesorería
-interface IGnosisSafe {
-    function execTransaction(
-        address to,
-        uint256 value,
-        bytes calldata data,
-        Enum.Operation operation,
-        uint256 safeTxGas,
-        uint256 baseGas,
-        uint256 gasPrice,
-        address gasToken,
-        address payable refundReceiver,
-        bytes memory signatures
-    ) external returns (bool success);
-}
-```
+## Constructores de payload (todos `view`)
 
-### Con ShiftGovernor
+- `buildSafeExecTx(to, value, data)`: `(safe, 0, calldata de execTransaction)` con la firma pre-validada del Timelock (`bytes32(owner) | 0 | 0x01`, parámetros de gas en cero). Sin ronda de firmas: el Timelock es el único dueño, umbral 1.
+- `buildSafeExecTxFor(owner, to, value, data)`: igual para un dueño explícito (fase administrada).
+- Constructores heredados: `buildERC20TransferTx`, `buildSetRequestBountyTx`, `buildVaultDepositTx`, `buildVaultWithdrawTx`.
 
-```solidity
-// Las propuestas de gobernanza podrán activar operaciones de tesorería
-function executeGovernanceProposal(
-    uint256 proposalId,
-    address[] calldata targets,
-    uint256[] calldata values,
-    bytes[] calldata calldatas
-) external onlyGovernor {
-    // Ejecutar operaciones de tesorería autorizadas por gobernanza
-}
-```
-
-### Con CommunityRegistry
-
-```solidity
-// Configuración de tesorería específica de la comunidad
-function getTreasuryConfig(uint256 communityId) external view returns (TreasuryConfig memory) {
-    // Recuperar configuración de tesorería desde CommunityRegistry
-}
-```
-
-## 📊 Casos de Uso Planificados
-
-### Gestión de Tesorería Comunitaria
-
-- Pagos automatizados de salarios a trabajadores
-- Distribución de ingresos según configuración de RevenueRouter
-- Financiamiento de propuestas aprobadas por gobernanza
-- Gestión de reservas y inversiones comunitarias
-
-### Operaciones Multi-Firma
-
-- Transacciones de alto valor requieren múltiples firmas
-- Límites de gasto diario para operaciones rutinarias
-- Aprobación de gobernanza para gastos extraordinarios
-
-### Integración con DeFi
-
-- Participación en protocolos de préstamos/yield farming
-- Gestión de colateral para CommunityToken
-- Diversificación de activos de tesorería
-
-## 🎛️ Configuración Planificada
-
-### Parámetros de Tesorería
-
-```solidity
-struct TreasuryParams {
-    uint256 dailySpendLimit;        // Límite de gasto diario sin gobernanza
-    uint256 highValueThreshold;     // Umbral para transacciones de alto valor
-    uint256 emergencyReserve;       // Reserva mínima de emergencia
-    address[] authorizedAssets;     // Activos autorizados para la tesorería
-}
-```
-
-### Roles y Permisos
-
-```solidity
-bytes32 public constant TREASURY_MANAGER_ROLE = keccak256("TREASURY_MANAGER_ROLE");
-bytes32 public constant EMERGENCY_ROLE = keccak256("EMERGENCY_ROLE");
-bytes32 public constant SIGNER_ROLE = keccak256("SIGNER_ROLE");
-```
-
-## 📋 Hoja de Ruta de Desarrollo
-
-### Fase 1 (Actual)
-
-- ✅ Contrato stub implementado
-- ✅ Interfaz básica definida
-- ⏳ Integración con CommunityRegistry pendiente
-
-### Fase 2 (Planificada)
-
-- 🔄 Integración con Gnosis Safe
-- 🔄 Implementación de operaciones multi-firma
-- 🔄 Sistema de límites de gasto
-- 🔄 Integración con gobernanza ShiftGovernor
-
-### Fase 3 (Futura)
-
-- 🔄 Módulos Zodiac para automatización
-- 🔄 Integración DeFi avanzada
-- 🔄 Herramientas de análisis de tesorería
-- 🔄 Gestión multi-cadena
-
-## 🔍 Estado de Implementación
-
-### Funcionalidad Actual
-
-```solidity
-// Todas las funciones principales están marcadas como stub
-function execute(address target, uint256 value, bytes calldata data, uint8 operation)
-    external pure returns (bool) {
-    revert NotConfigured();
-}
-
-function isExecutor(address account) external pure returns (bool) {
-    revert NotConfigured();
-}
-
-function configure(TreasuryConfig calldata config) external pure {
-    revert NotConfigured();
-}
-```
-
-### Dependencias de Integración
-
-- **CommunityRegistry**: Configuración de tesorería por comunidad
-- **ShiftGovernor**: Autorización de propuestas de gasto
-- **RevenueRouter**: Recepción de distribuciones de ingresos
-- **CommunityToken**: Gestión de activos comunitarios
-
-## 📝 Notas de Desarrollo
-
-### Consideraciones de Diseño
-
-1. **Seguridad First**: Toda operación de tesorería debe ser verificada y autorizada
-2. **Flexibilidad**: Soporte para múltiples tipos de tesorería (Safe, EOA, contratos personalizados)
-3. **Transparencia**: Todas las operaciones deben ser auditables y rastreables
-4. **Escalabilidad**: Diseño para soportar múltiples comunidades con configuraciones diferentes
-
-### Riesgos de Implementación
-
-- **Integración Compleja**: Gnosis Safe tiene API compleja que requiere manejo cuidadoso
-- **Gestión de Claves**: Multi-firma requiere gestión segura de claves privadas
-- **Limits de Gas**: Operaciones complejas pueden exceder límites de gas de bloque
-- **Atomicidad**: Operaciones de tesorería deben ser atómicas para evitar estados inconsistentes
-
-**Estado de Producción**: TreasuryAdapter está en fase de planificación con implementación stub. La funcionalidad completa será desarrollada en Fase 2 después de completar la integración con CommunityRegistry y establecer patrones de gobernanza.
-
----
-
-_Esta documentación describe el estado actual del stub y la visión futura para la gestión de tesorería robusta y segura en el ecosistema Shift DeSoc._
+Los constructores revierten con `TxValidationFailed(reason)`; un destino permitido en la misma propuesta aún no lo está cuando el Manager arma el payload, por eso las propuestas "permitir destino + pagar" codifican la llamada al Safe directamente (el guard lee la lista al ejecutar).

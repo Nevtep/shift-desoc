@@ -1,9 +1,9 @@
-import { desc, eq } from "@ponder/core";
+import { eq } from "@ponder/core";
 import { ponder } from "@/generated";
 
-import { treasuryPolicies, treasuryTxBuilds } from "../../ponder.schema";
+import { treasuryPolicies } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
-import { parseCommunityId, parsePage, serialize, toDate } from "./api-utils";
+import { parseCommunityId, serialize, toDate } from "./api-utils";
 import { buildPolicyId, decodePolicyKind, groupPolicies, type PolicyRow } from "./treasury";
 
 ponder.on("TreasuryAdapter:PolicyUpdated", async ({ event, context }) => {
@@ -25,38 +25,10 @@ ponder.on("TreasuryAdapter:PolicyUpdated", async ({ event, context }) => {
     .onConflictDoUpdate(values);
 });
 
-ponder.on("TreasuryAdapter:TxBuilt", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "TreasuryAdapter");
-  if (!resolved) return;
-  await context.db
-    .insert(treasuryTxBuilds)
-    .values({
-      id: `${event.transaction.hash}:${event.log.logIndex}`,
-      communityId: resolved.communityId,
-      txKind: String(event.args.txKind),
-      target: String(event.args.target).toLowerCase(),
-      value: BigInt(event.args.value),
-      dataHash: String(event.args.dataHash),
-      txHash: String(event.transaction.hash),
-      blockNumber: BigInt(event.block.number),
-      at: toDate(BigInt(event.block.timestamp)),
-    })
-    .onConflictDoNothing();
-});
-
 ponder.get("/communities/:communityId/treasury", async (c) => {
   const communityId = parseCommunityId(c.req.param("communityId"));
   if (!communityId) return c.json({ error: "invalid community id" }, 400);
-  const { limit, offset } = parsePage(c.req.query("limit"), c.req.query("offset"));
-  const [policies, builds] = await Promise.all([
-    c.db.select().from(treasuryPolicies).where(eq(treasuryPolicies.communityId, communityId)),
-    c.db
-      .select()
-      .from(treasuryTxBuilds)
-      .where(eq(treasuryTxBuilds.communityId, communityId))
-      .orderBy(desc(treasuryTxBuilds.blockNumber))
-      .limit(limit)
-      .offset(offset),
-  ]);
-  return c.json(serialize({ communityId, policies: groupPolicies(policies as PolicyRow[]), builds }));
+  const policies = await c.db.select().from(treasuryPolicies).where(eq(treasuryPolicies.communityId, communityId));
+  // `builds` is kept as an empty list for response-shape compatibility: the adapter event it mirrored was never emitted (SHI-294).
+  return c.json(serialize({ communityId, policies: groupPolicies(policies as PolicyRow[]), builds: [] }));
 });

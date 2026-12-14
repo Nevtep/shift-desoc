@@ -1,3 +1,4 @@
+import { deployStableToken } from "../../scripts/hardhat/local-stable-token";
 import { expect } from "chai";
 import hre from "hardhat";
 import {
@@ -15,9 +16,10 @@ describe("Community deploy dry-run", function () {
     const [deployer] = await ethers.getSigners();
 
     const config = defaultCommunityDeployConfig(deployer.address);
+    config.allowLegacyEoaTreasury = true; // legacy dry run: no Safe on the local network
     config.communityName = "DryRun Community";
     config.treasuryVault = deployer.address;
-    config.treasuryStableToken = deployer.address;
+    config.treasuryStableToken = await deployStableToken(deployer);
     config.supportedTokens = [deployer.address];
 
     const { communityId, addresses } = await deployCommunityStack(config);

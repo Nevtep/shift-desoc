@@ -103,6 +103,14 @@ export function founderAdmissionAddresses(config: Partial<CommunityDeploymentCon
   );
 }
 
+/**
+ * SHI-246: accounts granted TREASURY_GUARDIAN_ROLE at deploy (pause treasury outflows only). Default = the founding
+ * admins: the deployer plus every founder wallet, deduplicated.
+ */
+export function treasuryGuardianAddresses(config: Partial<CommunityDeploymentConfig>, deployer: Address): Address[] {
+  return [deployer, ...founderAdmissionAddresses(config, deployer)];
+}
+
 export function countFounderAdmissions(config: Partial<CommunityDeploymentConfig> | undefined, deployer?: Address): number {
   return config ? founderAdmissionAddresses(config, deployer).length : 0;
 }

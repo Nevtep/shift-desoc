@@ -50,6 +50,9 @@ async function main() {
     communityDescription: process.env.COMMUNITY_DESCRIPTION || base.communityDescription,
     communityMetadataURI: process.env.COMMUNITY_METADATA_URI || base.communityMetadataURI,
     founderAddress: process.env.FOUNDER_ADDRESS || base.founderAddress,
+    treasuryGuardians: process.env.TREASURY_GUARDIANS
+      ? process.env.TREASURY_GUARDIANS.split(",").map((x) => x.trim()).filter(Boolean)
+      : undefined,
     treasuryVault: process.env.TREASURY_VAULT || base.treasuryVault,
     treasuryStableToken: process.env.TREASURY_STABLE_TOKEN || base.treasuryStableToken,
     supportedTokens: parseAddresses(process.env.SUPPORTED_TOKENS).length

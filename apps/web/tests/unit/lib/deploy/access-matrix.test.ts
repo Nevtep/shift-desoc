@@ -87,7 +87,10 @@ describe("access matrix registry", () => {
   it("every restricted external function of the wired contracts is in the matrix or explicitly unwired", () => {
     const contracts = new Map<string, string>();
     for (const e of ACCESS_MATRIX.entries) contracts.set(e.contract, e.target);
-    for (const u of ACCESS_MATRIX.unwired) contracts.set(u.contract, u.target);
+    // SHI-244 TEMPORARY exemption (approved by the repo owner via the coordinating session, 2026-12-14; owner: SHI-244 implementer): TreasuryPolicyGuard has no bundled ABI until the freeze gate regenerates
+    // them. REMOVE at the freeze gate, when the guard is in the bundle and the matrix (see odd/tasks/shi-244 L15).
+    const PENDING_BUNDLE = new Set(["TreasuryPolicyGuard"]);
+    for (const u of ACCESS_MATRIX.unwired) if (!PENDING_BUNDLE.has(u.contract)) contracts.set(u.contract, u.target);
     const wired = new Set(accessMatrixRows().map((r) => `${r.targetKey}|${r.signature}`));
     const unwired = ACCESS_MATRIX.unwired;
     const missing: string[] = [];

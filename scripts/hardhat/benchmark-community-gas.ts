@@ -1,3 +1,4 @@
+import { deployStableToken } from "./local-stable-token";
 import hre from "hardhat";
 import {
   CommunityDeployConfig,
@@ -45,6 +46,7 @@ function buildConfig(founder: string): CommunityDeployConfig {
   const base = defaultCommunityDeployConfig(founder);
   return {
     ...base,
+    allowLegacyEoaTreasury: true, // local benchmark: no canonical Safe v1.5.0
     communityName: process.env.COMMUNITY_NAME || base.communityName,
     communityDescription: process.env.COMMUNITY_DESCRIPTION || base.communityDescription,
     communityMetadataURI: process.env.COMMUNITY_METADATA_URI || base.communityMetadataURI,
@@ -418,6 +420,7 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
 async function main() {
   const [deployer] = await ethers.getSigners();
   const config = buildConfig(deployer.address);
+  if (!process.env.TREASURY_STABLE_TOKEN) config.treasuryStableToken = await deployStableToken(deployer);
 
   // Deploy shared infra once to remove its cost from both comparisons.
   await deploySharedInfraIfMissing();

@@ -23,6 +23,8 @@ library Roles {
     uint64 public constant VERIFIER_MANAGER_CALLER_ROLE = 15;
     uint64 public constant CREDENTIAL_MANAGER_APPROVER_ROLE = 16;
     uint64 public constant VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE = 17;
+    /// @dev Pauses community treasury outflows only (TreasuryPolicyGuard.pause); never unpauses or moves funds
+    uint64 public constant TREASURY_GUARDIAN_ROLE = 18;
 
     // CommunityRegistry roles (bytes32) kept here for single-source-of-truth
     bytes32 public constant COMMUNITY_GOVERNANCE_ROLE = keccak256("GOVERNANCE_ROLE");

@@ -1,3 +1,4 @@
+import { deployStableToken } from "./local-stable-token";
 import hre from "hardhat";
 import {
   CommunityDeployConfig,
@@ -51,12 +52,13 @@ async function main() {
 
   const config: CommunityDeployConfig = {
     ...base,
+    allowLegacyEoaTreasury: true, // local Hardhat network: no canonical Safe v1.5.0
     communityName: process.env.COMMUNITY_NAME || base.communityName,
     communityDescription: process.env.COMMUNITY_DESCRIPTION || base.communityDescription,
     communityMetadataURI: process.env.COMMUNITY_METADATA_URI || base.communityMetadataURI,
     founderAddress: process.env.FOUNDER_ADDRESS || base.founderAddress,
     treasuryVault: process.env.TREASURY_VAULT || base.treasuryVault,
-    treasuryStableToken: process.env.TREASURY_STABLE_TOKEN || base.treasuryStableToken,
+    treasuryStableToken: process.env.TREASURY_STABLE_TOKEN || (await deployStableToken(deployer)),
     supportedTokens: parseAddresses(process.env.SUPPORTED_TOKENS).length
       ? parseAddresses(process.env.SUPPORTED_TOKENS)
       : base.supportedTokens,
