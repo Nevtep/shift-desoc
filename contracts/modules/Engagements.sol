@@ -71,6 +71,11 @@ contract Engagements is AccessManaged {
     mapping(uint256 => uint64) public resolvedAt; // engagementId => timestamp of the first resolution
     mapping(uint256 => uint256) public appealOf; // engagementId => appealId (one appeal per engagement)
 
+    /// @notice ValuableAction governance designated as "verify engagements" (0 = feature off) (SHI-297)
+    uint256 public verificationAction;
+    /// @notice engagementId => juror => verification credit already claimed
+    mapping(uint256 => mapping(address => bool)) public verificationClaimed;
+
     /// @notice Window after a rejection during which the participant may appeal (SHI-131)
     uint64 public constant APPEAL_WINDOW = 7 days;
     /// @dev Appeal panels are tracked in VerifierManager under APPEAL_SELECTION_BASE + appealId so they never
@@ -85,6 +90,9 @@ contract Engagements is AccessManaged {
     /// @notice Events for engagement lifecycle
     /// @notice The membership token reward could not be minted (holdings cap); the engagement still resolves
     event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
+
+    event VerificationActionSet(uint256 indexed oldActionId, uint256 indexed newActionId);
+    event VerificationCreditClaimed(uint256 indexed engagementId, address indexed juror, uint256 indexed actionId, uint256 sbtTokenId);
 
     event EngagementSubmitted(uint256 indexed engagementId, uint256 indexed typeId, address indexed participant, string evidenceCID);
     event JurySeedCommitted(uint256 indexed engagementId, uint64 seedBlock);
@@ -399,6 +407,92 @@ contract Engagements is AccessManaged {
         } else if (appeal.rejectionsCount >= requiredRejections) {
             _resolveAppeal(appealId, Types.EngagementStatus.Rejected);
         }
+    }
+
+    /// @notice Designate the ValuableAction that credits jurors for verifying engagements (0 disables).
+    function setVerificationAction(uint256 actionId) external restricted {
+        if (actionId != 0) {
+            if (!actionRegistry.isValuableActionActive(actionId)) {
+                revert Errors.InvalidInput("Verification action not active");
+            }
+            Types.ActionCategory category = actionRegistry.getValuableAction(actionId).category;
+            if (_mapCategoryToSubtype(category) != Types.EngagementSubtype.WORK) {
+                revert Errors.InvalidInput("Verification action must be work");
+            }
+        }
+        uint256 old = verificationAction;
+        verificationAction = actionId;
+        emit VerificationActionSet(old, actionId);
+    }
+
+    /// @notice True once the engagement outcome can no longer change (appeal window over or appeal resolved).
+    function isFinal(uint256 engagementId) public view returns (bool) {
+        Engagement storage engagement = engagements[engagementId];
+        if (!engagement.resolved) return false;
+        if (engagement.status != Types.EngagementStatus.Rejected) return true;
+        uint256 appealId = appealOf[engagementId];
+        if (appealId != 0) return appeals[appealId].resolved;
+        return block.timestamp > uint256(resolvedAt[engagementId]) + APPEAL_WINDOW;
+    }
+
+    /// @notice A juror whose vote matches the FINAL outcome claims one verification credit (WORK SBT plus the
+    ///         action's membership reward). Credits are recognition; paying verifiers is done with a position.
+    function claimVerificationCredit(uint256 engagementId) external {
+        uint256 actionId = verificationAction;
+        if (actionId == 0) revert Errors.InvalidInput("Verification credits disabled");
+        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
+        if (!isFinal(engagementId)) revert Errors.InvalidInput("Outcome not final");
+        if (verificationClaimed[engagementId][msg.sender]) revert Errors.InvalidInput("Already claimed");
+
+        Engagement storage engagement = engagements[engagementId];
+        bool finalApprove = engagement.status != Types.EngagementStatus.Rejected;
+
+        bool listed;
+        bool matched;
+        for (uint256 i = 0; i < engagement.jurors.length; i++) {
+            if (engagement.jurors[i] == msg.sender) {
+                listed = true;
+                matched = engagement.hasVoted[msg.sender] && engagement.votes[msg.sender] == finalApprove;
+                break;
+            }
+        }
+        uint256 appealId = appealOf[engagementId];
+        if (!listed && appealId != 0) {
+            Appeal storage appeal = appeals[appealId];
+            for (uint256 i = 0; i < appeal.jurors.length; i++) {
+                if (appeal.jurors[i] == msg.sender) {
+                    listed = true;
+                    matched = appeal.hasVoted[msg.sender] && appeal.votes[msg.sender] == finalApprove;
+                    break;
+                }
+            }
+        }
+        if (!listed) revert Errors.NotAuthorized(msg.sender);
+        if (!matched) revert Errors.InvalidInput("No matching vote");
+
+        verificationClaimed[engagementId][msg.sender] = true;
+
+        Types.ValuableAction memory action = actionRegistry.getValuableAction(actionId);
+        if (membershipToken != address(0) && action.membershipTokenReward > 0) {
+            try MembershipTokenERC20Votes(membershipToken).mint(
+                msg.sender,
+                action.membershipTokenReward,
+                string(abi.encodePacked("Verification credit - Engagement #", _uint2str(engagementId)))
+            ) {} catch {
+                emit MembershipRewardSkipped(engagementId, msg.sender, action.membershipTokenReward);
+            }
+        }
+
+        uint256 sbtTokenId;
+        if (valuableActionSBT != address(0)) {
+            bytes memory metadata = abi.encodePacked(
+                "{\"type\":\"verification\",\"engagement\":", _uint2str(engagementId), ",\"valuableAction\":", _uint2str(actionId), "}"
+            );
+            sbtTokenId = IValuableActionSBT(valuableActionSBT).mintEngagement(
+                msg.sender, Types.EngagementSubtype.WORK, bytes32(actionId), metadata
+            );
+        }
+        emit VerificationCreditClaimed(engagementId, msg.sender, actionId, sbtTokenId);
     }
 
     /// @notice Close an appeal whose voting deadline passed without quorum; the rejection stands (final)
