@@ -128,6 +128,13 @@ contract StagedCapitalReleaseTest is CohortStack {
         manager.createPlan(t);
     }
 
+    function testDuplicateCohortInsideOnePlanIsRejected() public {
+        InvestmentCohortManager.PlanTerms memory t = _terms(_bps3(), InvestmentCohortManager.ValidationMode.INVESTORS, 6000);
+        t.cohortIds[1] = t.cohortIds[0];
+        vm.expectRevert(_err("Cohort already bound"));
+        manager.createPlan(t);
+    }
+
     function testOnlyAdminCreatesPlan() public {
         InvestmentCohortManager.PlanTerms memory t = _terms(_bps3(), InvestmentCohortManager.ValidationMode.INVESTORS, 6000);
         vm.prank(a);

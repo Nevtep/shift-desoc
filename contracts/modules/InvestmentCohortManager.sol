@@ -227,25 +227,23 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard {
         if (t.maxInvestors == 0 || t.maxInvestors > MAX_PLAN_INVESTORS) revert Errors.InvalidInput("Invalid maxInvestors");
         if (t.mode != ValidationMode.INVESTORS && t.attestor == address(0)) revert Errors.ZeroAddress();
 
+        planId = nextPlanId++;
         uint256 sum;
         for (uint256 i = 0; i < n; i++) {
             if (t.trancheBps[i] == 0) revert Errors.InvalidInput("Zero tranche");
             sum += t.trancheBps[i];
             uint256 cid = t.cohortIds[i];
             if (cohortPlan[cid] != 0) revert Errors.InvalidInput("Cohort already bound");
+            cohortPlan[cid] = planId; // bind now so a duplicate id inside this plan is rejected
             CohortRegistry.Cohort memory c = cohortRegistry.getCohort(cid);
             if (c.active || c.investedTotal != 0) revert Errors.InvalidInput("Cohort must be inactive and empty");
             if (i > 0 && t.milestoneHashes[i - 1] == bytes32(0)) revert Errors.InvalidInput("Empty milestone");
         }
         if (sum != 10_000) revert Errors.InvalidInput("Tranches must sum to 10000");
 
-        planId = nextPlanId++;
         Plan storage p = _plans[planId];
         p.terms = t;
         p.termsHash = keccak256(abi.encode(t));
-        for (uint256 i = 0; i < n; i++) {
-            cohortPlan[t.cohortIds[i]] = planId; // also rejects duplicates inside one plan on the next iteration
-        }
         emit PlanCreated(planId, p.termsHash, n, t.cohortIds);
     }
 
