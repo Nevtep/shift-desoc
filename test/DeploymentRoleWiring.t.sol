@@ -95,7 +95,8 @@ contract DeploymentRoleWiringTest is Test {
         credentialManager = new CredentialManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
         commerceDisputes = new CommerceDisputes(address(accessManager), communityId);
         marketplace = new Marketplace(address(accessManager), address(commerceDisputes), address(revenueRouter), communityId);
-        housingManager = new HousingManager(address(accessManager), address(stable), communityId);
+        housingManager = new HousingManager(address(accessManager), communityId);
+        housingManager.setCommunityTreasury(address(0x7EA5));
 
         communityRegistry.setModuleAddress(communityId, keccak256("timelock"), governance);
         communityRegistry.setModuleAddress(communityId, keccak256("governor"), governance);
@@ -265,7 +266,7 @@ contract DeploymentRoleWiringTest is Test {
         vm.prank(seller);
         stable.approve(address(housingManager), type(uint256).max);
 
-        uint256 unitId = housingManager.createUnit(seller, "", 5e18, 2, 0);
+        uint256 unitId = housingManager.createUnit("", 5e18, 2, 0);
 
         uint256 offerId = marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housingManager), unitId, 0, 0, seller, "");
 

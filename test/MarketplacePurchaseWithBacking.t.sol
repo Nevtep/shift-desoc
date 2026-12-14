@@ -37,7 +37,8 @@ contract MarketplacePurchaseWithBackingTest is StorefrontFixture {
         );
         disputes = new CommerceDisputes(address(am), 1);
         marketplace = new Marketplace(address(am), address(disputes), address(0), 1);
-        housing = new HousingManager(address(am), address(usdc), 1);
+        housing = new HousingManager(address(am), 1);
+        housing.setCommunityTreasury(address(0x7EA5));
         router = _wireRouter(am, marketplace, address(token), 1);
         marketplace.setCommunityActive(true);
 
@@ -109,7 +110,7 @@ contract MarketplacePurchaseWithBackingTest is StorefrontFixture {
     }
 
     function testHousingOfferQuotedAndMinted() public {
-        uint256 unitId = housing.createUnit(operator, "ipfs://u", 10e6, 4, 0);
+        uint256 unitId = housing.createUnit("ipfs://u", 10e6, 4, 0);
         uint256 offerId =
             marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housing), unitId, 10e6, 0, operator, "ipfs://h");
         bytes memory params = abi.encode(uint64(block.timestamp + 1 days), uint64(block.timestamp + 4 days));

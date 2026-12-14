@@ -31,9 +31,10 @@ interface IModuleProduct {
      * @param buyer Address of the buyer
      * @param params ABI-encoded module-specific parameters
      * @param amountPaid Amount that was paid and escrowed
+     * @param orderId Marketplace order id the resource belongs to (assigned before this call)
      * @return resourceId Module-specific resource identifier (e.g. reservationId)
      */
-    function consume(uint256 productId, address buyer, bytes calldata params, uint256 amountPaid)
+    function consume(uint256 productId, address buyer, bytes calldata params, uint256 amountPaid, uint256 orderId)
         external
         returns (uint256 resourceId);
 

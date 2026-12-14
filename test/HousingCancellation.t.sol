@@ -54,7 +54,8 @@ contract HousingCancellationTest is StorefrontFixture {
         am = new AccessManager(address(this));
         disputes = new CommerceDisputes(address(am), COMMUNITY_ID);
         marketplace = new Marketplace(address(am), address(disputes), address(0), COMMUNITY_ID);
-        housing = new HousingManager(address(am), address(usdc), COMMUNITY_ID);
+        housing = new HousingManager(address(am), COMMUNITY_ID);
+        housing.setCommunityTreasury(address(0x7EA5));
         params = new MockCancelParams();
 
         bytes4[] memory mAdmin = new bytes4[](1);
@@ -76,7 +77,7 @@ contract HousingCancellationTest is StorefrontFixture {
         router = _wireRouter(am, marketplace, address(usdc), COMMUNITY_ID);
         housing.setParamController(address(params));
 
-        uint256 unitId = housing.createUnit(unitOwner, "ipfs://u", PRICE, 2, 0);
+        uint256 unitId = housing.createUnit("ipfs://u", PRICE, 2, 0);
         offerId = marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housing), unitId, PRICE, 0, seller, "ipfs://o");
 
         usdc.mint(guest, 10000e6);

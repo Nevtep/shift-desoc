@@ -384,11 +384,13 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         bytes calldata params
     ) internal returns (uint256 orderId) {
         // For non-GENERIC offers, call ModuleProduct to create resource
+        uint256 expectedOrderId = nextOrderId;
         uint256 resourceId = 0;
         if (offer.kind != OfferKind.GENERIC && offer.productContract != address(0)) {
-            resourceId = IModuleProduct(offer.productContract).consume(offer.productId, msg.sender, params, finalPrice);
+            resourceId = IModuleProduct(offer.productContract).consume(
+                offer.productId, msg.sender, params, finalPrice, expectedOrderId
+            );
         }
-        uint256 expectedOrderId = nextOrderId;
         if (resourceId != 0 && offer.productContract != address(0)) {
             productResourceOrder[offer.productContract][resourceId] = expectedOrderId;
         }

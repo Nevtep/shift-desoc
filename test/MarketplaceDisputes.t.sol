@@ -67,7 +67,8 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         accessManager = new AccessManager(owner);
         disputes = new CommerceDisputes(address(accessManager), COMMUNITY_ID);
         marketplace = new Marketplace(address(accessManager), address(disputes), address(0), COMMUNITY_ID); // No RevenueRouter for now
-        housing = new HousingManager(address(accessManager), address(usdc), COMMUNITY_ID);
+        housing = new HousingManager(address(accessManager), COMMUNITY_ID);
+        housing.setCommunityTreasury(address(0x7EA5));
 
         bytes4[] memory marketplaceAdmin = new bytes4[](4);
         marketplaceAdmin[0] = marketplace.setCommunityActive.selector;
@@ -110,7 +111,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         arbitrator = _wireArbitrator(disputes);
 
         // Create housing unit
-        unitId = housing.createUnit(seller, "ipfs://unit1", UNIT_PRICE, 4, 0);
+        unitId = housing.createUnit("ipfs://unit1", UNIT_PRICE, 4, 0);
 
         // Seller creates marketplace offer
         offerId = marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housing), unitId, UNIT_PRICE, 0, seller, "ipfs://offer1");

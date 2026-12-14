@@ -5,13 +5,13 @@ import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
 import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
 import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
 import {Test, console2} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
 import {HousingManager} from "contracts/modules/HousingManager.sol";
 import {CommerceDisputes} from "contracts/modules/CommerceDisputes.sol";
 import {ERC20Mock} from "@openzeppelin/contracts/mocks/token/ERC20Mock.sol";
 import {Roles} from "contracts/libs/Roles.sol";
-import {MaliciousERC20} from "./mocks/MaliciousERC20.sol";
 
 /**
  * @title MarketplaceHousing Integration Test
@@ -69,7 +69,8 @@ contract MarketplaceHousingTest is StorefrontFixture {
         accessManager = new AccessManager(owner);
         disputes = new CommerceDisputes(address(accessManager), COMMUNITY_ID);
         marketplace = new Marketplace(address(accessManager), address(disputes), address(0), COMMUNITY_ID);
-        housing = new HousingManager(address(accessManager), address(usdc), COMMUNITY_ID);
+        housing = new HousingManager(address(accessManager), COMMUNITY_ID);
+        housing.setCommunityTreasury(address(0x7EA5));
 
         bytes4[] memory marketplaceAdmin = new bytes4[](4);
         marketplaceAdmin[0] = marketplace.setCommunityActive.selector;
@@ -113,7 +114,6 @@ contract MarketplaceHousingTest is StorefrontFixture {
 
         // Create housing unit
         unitId = housing.createUnit(
-            unitOwner,
             "ipfs://unit1-metadata",
             PRICE_PER_NIGHT,
             UNIT_CAPACITY,
@@ -137,13 +137,13 @@ contract MarketplaceHousingTest is StorefrontFixture {
     // ============ Unit & Offer Creation Tests ============
 
     function test_UnitCreationMintsToken() public {
-        // Verify unit owner received ERC1155 token
-        assertEq(housing.balanceOf(unitOwner, unitId), 1);
+        // The community treasury received the ERC1155 token
+        assertEq(housing.balanceOf(address(0x7EA5), unitId), 1);
 
         HousingManager.Unit memory unit = housing.getUnit(unitId);
         assertEq(unit.unitId, unitId);
         assertEq(unit.communityId, COMMUNITY_ID);
-        assertEq(unit.owner, unitOwner);
+        assertEq(unit.owner, address(0x7EA5));
         assertEq(unit.basePrice, PRICE_PER_NIGHT);
         assertEq(unit.capacity, UNIT_CAPACITY);
         assertTrue(unit.active);
@@ -193,9 +193,10 @@ contract MarketplaceHousingTest is StorefrontFixture {
         uint64 checkOut = checkIn + 3 days;
         bytes memory params = abi.encode(checkIn, checkOut);
 
+        uint256 expectedOrderId = marketplace.nextOrderId();
         vm.prank(guest1);
         vm.expectEmit(true, true, true, true);
-        emit ReservationCreated(1, unitId, 0, guest1, checkIn, checkOut);
+        emit ReservationCreated(1, unitId, expectedOrderId, guest1, checkIn, checkOut);
         uint256 orderId = marketplace.purchase(offerId, params);
 
         // Verify order created
@@ -472,7 +473,6 @@ contract MarketplaceHousingTest is StorefrontFixture {
     function test_MultipleUnitsIndependentAvailability() public {
         // Create second unit
         uint256 unitId2 = housing.createUnit(
-            unitOwner,
             "ipfs://unit2",
             PRICE_PER_NIGHT * 2, // Different price
             4,
@@ -503,12 +503,88 @@ contract MarketplaceHousingTest is StorefrontFixture {
 
     // ============ View Function Tests ============
 
-    function test_GetInvestorStake() public {
-        // No stake initially
-        assertEq(housing.getInvestorStake(unitId, guest1), 0);
+    function test_StakeAndStablecoinSurfaceIsGone() public {
+        bytes memory dead;
+        bool ok;
+        (ok, dead) = address(housing).staticcall(abi.encodeWithSignature("stablecoin()"));
+        assertFalse(ok);
+        (ok, dead) = address(housing).staticcall(abi.encodeWithSignature("getInvestorStake(uint256,address)", unitId, guest1));
+        assertFalse(ok);
+        (ok, dead) = address(housing).staticcall(abi.encodeWithSignature("investorStakes(uint256,address)", unitId, guest1));
+        assertFalse(ok);
+        (ok, dead) = address(housing).call(abi.encodeWithSignature("stakeForUnit(uint256,uint256)", unitId, 1));
+        assertFalse(ok);
+        (ok, dead) = address(housing).call(abi.encodeWithSignature("unstakeFromUnit(uint256,uint256)", unitId, 1));
+        assertFalse(ok);
+    }
 
-        // After staking (would need staking implementation)
-        // This is tested more thoroughly in HousingManager unit tests
+    function test_UnitIsOwnedByCommunityTreasury() public view {
+        address treasury = housing.communityTreasury();
+        assertEq(treasury, address(0x7EA5));
+        assertEq(housing.balanceOf(treasury, unitId), 1);
+        assertEq(housing.totalSupply(unitId), 1);
+        (, , address unitOwnerOnChain,,,,,) = housing.units(unitId);
+        assertEq(unitOwnerOnChain, treasury);
+    }
+
+    function test_CreateUnitRevertsWhileTreasuryUnset() public {
+        HousingManager fresh = new HousingManager(address(accessManager), COMMUNITY_ID);
+        vm.expectRevert(HousingManager.TreasuryNotSet.selector);
+        fresh.createUnit("ipfs://x", 1e6, 2, 0);
+    }
+
+    function test_CreateUnitAndSetTreasuryAreRestricted() public {
+        vm.prank(guest1);
+        vm.expectRevert();
+        housing.createUnit("ipfs://x", 1e6, 2, 0);
+        vm.prank(guest1);
+        vm.expectRevert();
+        housing.setCommunityTreasury(guest1);
+    }
+
+    function test_SetCommunityTreasuryRejectsZero() public {
+        vm.expectRevert();
+        housing.setCommunityTreasury(address(0));
+    }
+
+    function test_UpdateUnitIsRestricted() public {
+        // the former unit owner can no longer update; only the authority path can
+        vm.prank(unitOwner);
+        vm.expectRevert();
+        housing.updateUnit(unitId, false, 1);
+
+        housing.updateUnit(unitId, false, 7e6); // test contract is the AccessManager admin
+        (,,,, uint256 price,, bool active,) = housing.units(unitId);
+        assertFalse(active);
+        assertEq(price, 7e6);
+    }
+
+    function test_ReservationLinksToItsOrder() public {
+        uint64 checkIn = uint64(block.timestamp + 1 days);
+        uint64 checkOut = checkIn + 2 days;
+        bytes memory params = abi.encode(checkIn, checkOut);
+
+        uint256 expectedOrder = marketplace.nextOrderId();
+        vm.recordLogs();
+        vm.prank(guest1);
+        uint256 orderId = marketplace.purchase(offerId, params);
+        assertEq(orderId, expectedOrder);
+
+        uint256 resourceId = marketplace.getOrder(orderId).resourceId;
+        (, , uint256 reservationOrderId,,,,,,,) = housing.reservations(resourceId);
+        assertEq(reservationOrderId, orderId);
+        assertEq(housing.orderToReservation(orderId), resourceId);
+
+        // ReservationCreated carries the real order id (topic 3)
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bool found;
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].emitter == address(housing) && logs[i].topics[0] == HousingManager.ReservationCreated.selector) {
+                assertEq(uint256(logs[i].topics[3]), orderId);
+                found = true;
+            }
+        }
+        assertTrue(found);
     }
 
     function test_RevertWhen_ReservationExceedsMaxStay() public {
@@ -529,45 +605,5 @@ contract MarketplaceHousingTest is StorefrontFixture {
         vm.prank(guest1);
         uint256 orderId = marketplace.purchase(offerId, params);
         assertGt(orderId, 0);
-    }
-}
-
-contract HousingManagerReentrancyTest is Test {
-    AccessManager public accessManager;
-    HousingManager public housing;
-    MaliciousERC20 public maliciousToken;
-
-    address public owner = address(this);
-    address public unitOwner = address(0xABC1);
-    address public attacker = address(0xABC2);
-
-    uint256 public constant COMMUNITY_ID = 1;
-
-    function setUp() public {
-        maliciousToken = new MaliciousERC20();
-        accessManager = new AccessManager(owner);
-        housing = new HousingManager(address(accessManager), address(maliciousToken), COMMUNITY_ID);
-
-        bytes4[] memory housingAdmin = new bytes4[](1);
-        housingAdmin[0] = housing.createUnit.selector;
-        accessManager.setTargetFunctionRole(address(housing), housingAdmin, accessManager.ADMIN_ROLE());
-
-        maliciousToken.mint(attacker, 1_000e18);
-    }
-
-    function testUnstakeReentrancyBlocked() public {
-        uint256 unitId = housing.createUnit(unitOwner, "ipfs://unit", 1e18, 2, 0);
-
-        vm.startPrank(attacker);
-        maliciousToken.approve(address(housing), type(uint256).max);
-        housing.stakeForUnit(unitId, 100e18);
-
-        maliciousToken.setAttackTarget(address(housing), unitId, 10e18, true);
-
-        vm.expectRevert();
-        housing.unstakeFromUnit(unitId, 10e18);
-        vm.stopPrank();
-
-        assertEq(housing.getInvestorStake(unitId, attacker), 100e18);
     }
 }
