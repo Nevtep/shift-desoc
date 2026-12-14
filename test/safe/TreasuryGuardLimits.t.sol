@@ -57,6 +57,7 @@ contract TreasuryGuardLimitsTest is GuardBase {
         module = new GModule();
         _selfCall(timelock, abi.encodeCall(ISafeEnable.enableModule, (address(module))));
         _installGuard(timelock);
+        guard.setAllowedModule(address(module), true); // modules must be allow-listed (post-invariant)
     }
 
     function _pay(uint256 amount) internal returns (bool) {

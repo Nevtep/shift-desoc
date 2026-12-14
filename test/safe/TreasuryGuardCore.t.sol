@@ -19,6 +19,7 @@ contract TreasuryGuardCoreTest is GuardBase {
         // enable the module while the Safe is still unguarded (first install window), then guard it
         _selfCall(timelock, abi.encodeCall(ISafe.enableModule, (address(module))));
         _installGuard(timelock);
+        guard.setAllowedModule(address(module), true); // modules must be allow-listed (post-invariant)
     }
 
     function _slot(bytes32 slot) internal view returns (address) {

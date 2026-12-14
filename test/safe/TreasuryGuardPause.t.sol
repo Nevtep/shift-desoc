@@ -19,6 +19,7 @@ contract TreasuryGuardPauseTest is GuardBase {
         module = new GModule();
         _selfCall(timelock, abi.encodeWithSignature("enableModule(address)", address(module)));
         _installGuard(timelock);
+        guard.setAllowedModule(address(module), true); // modules must be allow-listed (post-invariant)
     }
 
     function _pay() internal returns (bool) {

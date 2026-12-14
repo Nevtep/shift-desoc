@@ -34,6 +34,14 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     error Paused();
     error PolicyRejected(bytes32 reason);
     error PolicyUnavailable();
+    error NotAnnounced();
+    error AlreadyAnnounced();
+    error AdminOpTooEarly(uint256 eta);
+    error AdminOpExpired(uint256 eta);
+    error NotTimelockSender();
+    error ModuleNotAllowed(address module);
+    error ZeroGuard();
+    error InvariantViolated(bytes32 what);
     error NotPaused();
     error RepauseCooldown(uint256 availableAt);
     error CapExceeded(address token, uint256 outflow, uint256 max);
@@ -44,6 +52,10 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     //////////////////////////////////////////////////////////////*/
 
     event TimelockBound(uint256 indexed communityId, address indexed timelock);
+    event AdminOpAnnounced(uint256 indexed communityId, bytes32 indexed opHash, uint256 eta);
+    event AdminOpCancelled(uint256 indexed communityId, bytes32 indexed opHash);
+    event AdminOpExecuted(uint256 indexed communityId, bytes32 indexed opHash);
+    event AllowedModuleSet(uint256 indexed communityId, address indexed module, bool allowed);
     event TreasuryPaused(uint256 indexed communityId, address indexed by, uint256 until);
     event TreasuryUnpaused(uint256 indexed communityId, address indexed by);
     event SpendExecuted(
@@ -63,6 +75,11 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     bytes32 public constant KEY_PAUSE_SECONDS = keccak256("TREASURY_PAUSE_SECONDS");
     /// @notice Guardian re-pause cooldown after a pause ended or was lifted; unset = 3 days
     bytes32 public constant KEY_REPAUSE_COOLDOWN = keccak256("TREASURY_REPAUSE_COOLDOWN");
+    /// @notice Delay between announcing an admin operation and executing it (both states); unset = 2 days
+    bytes32 public constant KEY_ADMIN_DELAY = keccak256("TREASURY_ADMIN_DELAY");
+    uint256 public constant DEFAULT_ADMIN_DELAY = 2 days;
+    /// @notice An announced operation can be executed from `eta` until `eta + ADMIN_GRACE`
+    uint256 public constant ADMIN_GRACE = 14 days;
     uint256 public constant DEFAULT_PAUSE_SECONDS = 7 days;
     uint256 public constant DEFAULT_REPAUSE_COOLDOWN = 3 days;
 
@@ -94,6 +111,22 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     uint256 public repauseAvailableAt;
     /// @dev Shared by the transaction and module paths and both after-hooks
     bool internal _inFlight;
+
+    /// @notice Announced admin operations: opHash => eta (0 = none)
+    mapping(bytes32 => uint256) public adminOpEta;
+    mapping(address => bool) public allowedModules;
+
+    // post-invariant snapshot of the Safe configuration taken before every transaction
+    bytes32 internal _preOwners;
+    bytes32 internal _preFallback;
+    bytes32 internal _preGuard;
+    bytes32 internal _preModuleGuard;
+    /// @dev aspects the current transaction is allowed to change (announced op / handoff)
+    uint8 internal _mask;
+    uint8 internal constant M_OWNERS = 1;
+    uint8 internal constant M_GUARD = 2;
+    uint8 internal constant M_MODULE_GUARD = 4;
+    uint8 internal constant M_FALLBACK = 8;
 
     struct Window {
         uint256 start;
@@ -149,6 +182,37 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         if (timelock != address(0)) revert TimelockAlreadyBound();
         timelock = _timelock;
         emit TimelockBound(communityId, _timelock);
+    }
+
+    /// @notice Announce an admin operation on the Safe (self-call). Executable after the delay, within the grace.
+    function announceAdminOp(bytes32 opHash) external restricted {
+        uint256 current = adminOpEta[opHash];
+        if (current != 0 && block.timestamp <= current + ADMIN_GRACE) revert AlreadyAnnounced();
+        uint256 eta = block.timestamp + _paramOr(KEY_ADMIN_DELAY, DEFAULT_ADMIN_DELAY);
+        adminOpEta[opHash] = eta;
+        emit AdminOpAnnounced(communityId, opHash, eta);
+    }
+
+    function cancelAdminOp(bytes32 opHash) external restricted {
+        if (adminOpEta[opHash] == 0) revert NotAnnounced();
+        delete adminOpEta[opHash];
+        emit AdminOpCancelled(communityId, opHash);
+    }
+
+    /// @notice Allow-list a module; it still needs an announced `enableModule` on the Safe
+    function setAllowedModule(address module, bool allowed) external restricted {
+        if (module == address(0)) revert Errors.ZeroAddress();
+        allowedModules[module] = allowed;
+        emit AllowedModuleSet(communityId, module, allowed);
+    }
+
+    /// @notice Hash to announce for a Safe self-call
+    function adminOpHash(address to, uint256 value, bytes memory data, SafeOperation operation)
+        public
+        pure
+        returns (bytes32)
+    {
+        return keccak256(abi.encode(to, value, data, operation));
     }
 
     /// @notice Freeze outflows. TREASURY_GUARDIAN: subject to the re-pause cooldown. ADMIN: any time.
@@ -218,22 +282,29 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         address,
         address payable,
         bytes memory,
-        address
+        address msgSender
     ) external override onlySafe {
         _enter();
         if (gasPrice != 0) revert GasRefundForbidden();
+        _takeSnapshot();
 
         if (operation == SafeOperation.DelegateCall) {
             // the only delegatecall is the stateless handoff helper, and only before the Timelock owns the Safe
             if (to != handoffHelper || isGovernanceState()) revert DelegateCallForbidden();
+            _mask = M_OWNERS;
             return;
         }
-        if (to == safe) revert SelfCallForbidden();
+        if (to == safe) {
+            _checkAdminOp(to, value, data, operation, msgSender);
+            return;
+        }
+        _mask = 0;
         _checkSpend(to, value, data, operation);
     }
 
     function checkAfterExecution(bytes32, bool success) external override onlySafe {
         _exit();
+        _checkInvariants();
         _afterSpend(success);
     }
 
@@ -248,6 +319,8 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         returns (bytes32)
     {
         _enter();
+        _takeSnapshot();
+        _mask = 0;
         if (operation == SafeOperation.DelegateCall) revert DelegateCallForbidden();
         if (to == safe) revert SelfCallForbidden();
         _checkSpend(to, value, data, operation);
@@ -256,6 +329,7 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
 
     function checkAfterModuleExecution(bytes32, bool success) external override onlySafe {
         _exit();
+        _checkInvariants();
         _afterSpend(success);
     }
 
@@ -271,6 +345,90 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     function _exit() internal {
         if (!_inFlight) revert NotInFlight();
         _inFlight = false;
+    }
+
+    /// @dev Admin ops (self-calls): only the nine Safe configuration selectors, only announced, only after the
+    ///      delay and within the grace. Reads NO external contract besides the Safe itself (never bricks recovery).
+    function _checkAdminOp(address to, uint256 value, bytes memory data, SafeOperation operation, address msgSender)
+        internal
+    {
+        if (value != 0) revert ValueForbidden();
+        if (data.length < 4) revert SelfCallForbidden();
+        bytes4 sel = bytes4(data);
+        uint8 mask;
+        if (sel == ISafe.setGuard.selector) mask = M_GUARD;
+        else if (sel == ISafe.setModuleGuard.selector) mask = M_MODULE_GUARD;
+        else if (sel == ISafe.setFallbackHandler.selector) mask = M_FALLBACK;
+        else if (
+            sel == ISafe.swapOwner.selector || sel == ISafe.removeOwner.selector
+                || sel == ISafe.addOwnerWithThreshold.selector || sel == ISafe.changeThreshold.selector
+        ) mask = M_OWNERS;
+        else if (sel != ISafe.enableModule.selector && sel != ISafe.disableModule.selector) revert SelfCallForbidden();
+
+        bytes32 h = adminOpHash(to, value, data, operation);
+        uint256 eta = adminOpEta[h];
+        if (eta == 0) revert NotAnnounced();
+        if (block.timestamp < eta) revert AdminOpTooEarly(eta);
+        if (block.timestamp > eta + ADMIN_GRACE) revert AdminOpExpired(eta);
+        delete adminOpEta[h];
+        if (isGovernanceState() && msgSender != timelock) revert NotTimelockSender();
+
+        if (sel == ISafe.enableModule.selector || sel == ISafe.setGuard.selector || sel == ISafe.setModuleGuard.selector)
+        {
+            address arg = _firstAddressArg(data);
+            if (sel == ISafe.enableModule.selector) {
+                if (!allowedModules[arg]) revert ModuleNotAllowed(arg);
+            } else if (arg == address(0)) {
+                revert ZeroGuard();
+            }
+        }
+        _mask = mask;
+        emit AdminOpExecuted(communityId, h);
+    }
+
+    function _firstAddressArg(bytes memory data) internal pure returns (address arg) {
+        if (data.length < 36) revert SelfCallForbidden();
+        assembly {
+            arg := and(mload(add(data, 36)), 0xffffffffffffffffffffffffffffffffffffffff)
+        }
+    }
+
+    function _takeSnapshot() internal {
+        ISafe s = ISafe(safe);
+        _preOwners = keccak256(abi.encode(s.getOwners(), s.getThreshold()));
+        _preFallback = bytes32(s.getStorageAt(uint256(SafeSlots.FALLBACK_HANDLER), 1));
+        _preGuard = bytes32(s.getStorageAt(uint256(SafeSlots.GUARD), 1));
+        _preModuleGuard = bytes32(s.getStorageAt(uint256(SafeSlots.MODULE_GUARD), 1));
+    }
+
+    /// @dev Post-invariants read only the Safe: configuration unchanged unless an announced op allowed it,
+    ///      and every enabled module is allow-listed.
+    function _checkInvariants() internal view {
+        ISafe s = ISafe(safe);
+        uint8 mask = _mask;
+        if (mask & M_OWNERS == 0 && keccak256(abi.encode(s.getOwners(), s.getThreshold())) != _preOwners) {
+            revert InvariantViolated("OWNERS");
+        }
+        if (mask & M_FALLBACK == 0 && bytes32(s.getStorageAt(uint256(SafeSlots.FALLBACK_HANDLER), 1)) != _preFallback) {
+            revert InvariantViolated("FALLBACK");
+        }
+        if (mask & M_GUARD == 0 && bytes32(s.getStorageAt(uint256(SafeSlots.GUARD), 1)) != _preGuard) {
+            revert InvariantViolated("GUARD");
+        }
+        if (
+            mask & M_MODULE_GUARD == 0
+                && bytes32(s.getStorageAt(uint256(SafeSlots.MODULE_GUARD), 1)) != _preModuleGuard
+        ) revert InvariantViolated("MODULE_GUARD");
+
+        address cursor = address(1);
+        for (uint256 page; page < 16; ++page) {
+            (address[] memory mods, address next) = s.getModulesPaginated(cursor, 32);
+            for (uint256 i; i < mods.length; ++i) {
+                if (!allowedModules[mods[i]]) revert InvariantViolated("MODULES");
+            }
+            if (next == address(1) || next == address(0)) break;
+            cursor = next;
+        }
     }
 
     /// @dev Spend path: native value never, not paused, static policy from the adapter (fail closed on revert),
