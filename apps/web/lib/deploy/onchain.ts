@@ -1,4 +1,4 @@
-import type { Abi, PublicClient } from "viem";
+import { keccak256, type Abi, type PublicClient } from "viem";
 
 import { getContractAddress } from "../contracts";
 import accessManagerArtifact from "../../abis/ShiftAccessManager.json" assert { type: "json" };
@@ -7,7 +7,8 @@ import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "js
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
-import { ACCESS_MANAGED_AUTHORITY_ABI, COMMUNITY_REGISTRY_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI } from "./compiled-abis";
+import { ACCESS_MANAGED_AUTHORITY_ABI, COMMUNITY_REGISTRY_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI } from "./compiled-abis";
+import communityTokenArtifact from "../../abis/CommunityToken.json" assert { type: "json" };
 import { assertSafeConfig, loadSafeConstants } from "./safe-treasury";
 import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
 
@@ -28,7 +29,8 @@ const ROLES = {
   REVENUE_ROUTER_POSITION_MANAGER_ROLE: 7n,
   COMMERCE_DISPUTES_CALLER_ROLE: 13n,
   HOUSING_MARKETPLACE_CALLER_ROLE: 14n,
-  VERIFIER_MANAGER_CALLER_ROLE: 15n
+  VERIFIER_MANAGER_CALLER_ROLE: 15n,
+  TREASURY_GUARDIAN_ROLE: 18n
 };
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -114,8 +116,14 @@ export async function readVerificationSnapshot(
   chainId: number,
   communityId: number,
   deploymentAddresses?: DeploymentRunAddresses,
-  authorityProbe?: Omit<AuthorityProbeTargets, "timelock"> & { timelock?: `0x${string}` }
+  authorityProbe?: Omit<AuthorityProbeTargets, "timelock"> & { timelock?: `0x${string}` },
+  /**
+   * What this run must prove. `eoaTreasury` is the explicit opt-out of the Safe flow; `guardians` are the accounts that
+   * must hold TREASURY_GUARDIAN_ROLE (the wizard passes the ones it granted).
+   */
+  expectations?: { eoaTreasury?: boolean; guardians?: readonly `0x${string}`[] }
 ): Promise<VerificationSnapshot> {
+  const unreadable: NonNullable<VerificationSnapshot["unreadable"]> = [];
   const communityRegistry = getContractAddress("communityRegistry", chainId);
   const modules = (await publicClient.readContract({
     address: communityRegistry,
@@ -132,6 +140,7 @@ export async function readVerificationSnapshot(
     verifierPowerToken: `0x${string}`;
     revenueRouter: `0x${string}`;
     marketplace: `0x${string}`;
+    treasuryVault: `0x${string}`;
   };
 
   // These modules have no run-scoped fallback: a zero entry means the registry wiring step never completed.
@@ -406,6 +415,7 @@ export async function readVerificationSnapshot(
     );
   } catch {
     vaIssuerEngagements = undefined;
+    unreadable.push("vaIssuerEngagements");
   }
 
   // SHI-286: the registry admin set must be exactly the timelock after the governance handoff.
@@ -421,22 +431,26 @@ export async function readVerificationSnapshot(
       registryAdmin = { timelockIsAdmin: Boolean(timelockIsAdmin), deployerIsAdmin: Boolean(deployerIsAdmin), adminCount: Number(adminCount) };
     } catch {
       registryAdmin = undefined;
+      unreadable.push("registryAdmin");
     }
   }
 
   // SHI-245: the treasury Safe is read live against what the run created (a swapped owner, guard or singleton fails).
+  // A Safe-flow run that recorded no Safe/guard is reported as expected-but-absent, which fails (never skipped).
+  const treasuryExpected = !expectations?.eoaTreasury;
   let treasurySafe: VerificationSnapshot["treasury"];
-  if (authorityProbe && deploymentAddresses?.treasurySafe && deploymentAddresses.treasuryGuard) {
+  if (treasuryExpected && deploymentAddresses?.treasurySafe && deploymentAddresses.treasuryGuard) {
     const safeAddress = deploymentAddresses.treasurySafe;
     const guardAddress = deploymentAddresses.treasuryGuard;
-    const timelockAddress = (authorityProbe.timelock ?? deploymentAddresses.timelock) as `0x${string}`;
+    const timelockAddress = (authorityProbe?.timelock ?? deploymentAddresses.timelock) as `0x${string}`;
     const governanceHandedOff = Boolean(authority?.timelock);
+    const lower = (value: unknown) => String(value).toLowerCase();
     let safeConfig: { ok: boolean; reason?: string };
     try {
       const constants = loadSafeConstants(chainId);
       await assertSafeConfig(publicClient, safeAddress, {
         singleton: constants.safeL2,
-        owners: [governanceHandedOff ? timelockAddress : authorityProbe.deployer],
+        owners: [governanceHandedOff ? timelockAddress : (authorityProbe?.deployer as `0x${string}`)],
         threshold: 1,
         fallbackHandler: constants.fallbackHandler,
         guard: guardAddress,
@@ -447,15 +461,68 @@ export async function readVerificationSnapshot(
     } catch (error) {
       safeConfig = { ok: false, reason: error instanceof Error ? error.message : String(error) };
     }
-    let adapterGuardSet = false;
-    try {
-      const adapter = deploymentAddresses.treasuryAdapter;
-      const guard = (await publicClient.readContract({ address: adapter, abi: TREASURY_ADAPTER_ABI, functionName: "guard" })) as string;
-      adapterGuardSet = guard.toLowerCase() === guardAddress.toLowerCase();
-    } catch {
-      adapterGuardSet = false;
+    const attempt = async <T,>(read: () => Promise<T>, fallback: T): Promise<T> => {
+      try {
+        return await read();
+      } catch {
+        return fallback;
+      }
+    };
+    const adapterGuardSet = await attempt(
+      async () =>
+        lower(await publicClient.readContract({ address: deploymentAddresses.treasuryAdapter, abi: TREASURY_ADAPTER_ABI, functionName: "guard" })) ===
+        lower(guardAddress),
+      false
+    );
+    // every consumer of the treasury points at the guarded Safe (parity with the Hardhat VERIFY)
+    const consumersAreSafe = {
+      registryVault: lower(modules.treasuryVault) === lower(safeAddress),
+      revenueRouter: await attempt(
+        async () => lower(await publicClient.readContract({ address: revenueRouterFromRegistry, abi: revenueRouterAbi, functionName: "communityTreasuries" })) === lower(safeAddress),
+        false
+      ),
+      communityToken: await attempt(
+        async () =>
+          lower(await publicClient.readContract({ address: deploymentAddresses.communityToken, abi: communityTokenArtifact.abi as Abi, functionName: "treasury" })) ===
+          lower(safeAddress),
+        false
+      )
+    };
+    const guardBoundToTimelock = await attempt(
+      async () => lower(await publicClient.readContract({ address: guardAddress, abi: TREASURY_POLICY_GUARD_ABI, functionName: "timelock" })) === lower(timelockAddress),
+      false
+    );
+    const guardPinsHelper = await attempt(async () => {
+      const helperArtifact = (await import("./bundled-contracts/SafeHandoffHelper.json")) as unknown as {
+        default?: { deployedBytecode: `0x${string}` };
+        deployedBytecode?: `0x${string}`;
+      };
+      const bytecode = (helperArtifact.default ?? helperArtifact).deployedBytecode;
+      if (!bytecode) return false;
+      const pinned = await publicClient.readContract({ address: guardAddress, abi: TREASURY_POLICY_GUARD_ABI, functionName: "handoffHelperCodehash" });
+      const helper = await publicClient.readContract({ address: guardAddress, abi: TREASURY_POLICY_GUARD_ABI, functionName: "handoffHelper" });
+      return lower(pinned) === lower(keccak256(bytecode)) && lower(helper) === lower(deploymentAddresses.safeHandoffHelper ?? "");
+    }, false);
+    const missingGuardians: string[] = [];
+    for (const guardian of expectations?.guardians ?? []) {
+      const held = await attempt(
+        async () =>
+          pickBool(
+            await publicClient.readContract({ address: accessManager, abi: accessManagerAbi, functionName: "hasRole", args: [ROLES.TREASURY_GUARDIAN_ROLE, guardian] })
+          ),
+        false
+      );
+      if (!held) missingGuardians.push(guardian);
     }
-    treasurySafe = { safeConfig, guardInstalled: safeConfig.ok, adapterGuardSet };
+    treasurySafe = {
+      safeConfig,
+      guardInstalled: safeConfig.ok,
+      adapterGuardSet,
+      consumersAreSafe,
+      guardBoundToTimelock,
+      guardPinsHelper,
+      missingGuardians
+    };
   }
 
   // SHI-231: governance power must exist before the handoff; read it when the run-scoped token is known.
@@ -480,6 +547,8 @@ export async function readVerificationSnapshot(
     ...(membership ? { membership } : {}),
     ...(registryAdmin ? { registryAdmin } : {}),
     ...(treasurySafe ? { treasury: treasurySafe } : {}),
+    treasuryExpected,
+    ...(unreadable.length > 0 ? { unreadable } : {}),
     modules: {
       valuableActionRegistryMatches:
         valuableActionRegistry.toLowerCase() !== "0x0000000000000000000000000000000000000000"

@@ -20,6 +20,10 @@ export type VerificationCheckKey =
   | "TREASURY_SAFE_CONFIG"
   | "TREASURY_GUARD_INSTALLED"
   | "TREASURY_ADAPTER_GUARD"
+  | "TREASURY_CONSUMERS_SAFE"
+  | "TREASURY_GUARD_TIMELOCK"
+  | "TREASURY_GUARD_HELPER_PINNED"
+  | "TREASURY_GUARDIANS"
   | "REGISTRY_ADMIN_TIMELOCK"
   | "ROLE_VA_ISSUER_ENGAGEMENTS"
   | "MEMBER_CREDENTIAL_TYPE_DEFINED"
@@ -217,7 +221,19 @@ export type VerificationSnapshot = {
     safeConfig: { ok: boolean; reason?: string };
     guardInstalled: boolean;
     adapterGuardSet: boolean;
+    /** Registry `treasuryVault`, RevenueRouter treasury and CommunityToken treasury all equal the Safe. */
+    consumersAreSafe: { registryVault: boolean; revenueRouter: boolean; communityToken: boolean };
+    /** The guard's bound timelock is the community timelock. */
+    guardBoundToTimelock: boolean;
+    /** The guard pins the audited SafeHandoffHelper code hash and the recorded helper address. */
+    guardPinsHelper: boolean;
+    /** Expected guardians that do not hold TREASURY_GUARDIAN_ROLE. */
+    missingGuardians: string[];
   };
+  /** True for runs that must carry Safe facts (everything but the explicit EOA-treasury opt-in): missing facts then fail. */
+  treasuryExpected?: boolean;
+  /** Facts the reader tried to read and could not (RPC error); each one fails its check instead of being skipped. */
+  unreadable?: Array<"vaIssuerEngagements" | "registryAdmin" | "treasury">;
   /** SHI-286: CommunityRegistry admin set, read with the authority probe. */
   registryAdmin?: { timelockIsAdmin: boolean; deployerIsAdmin: boolean; adminCount: number };
   /** Present only when the reader was given the wallets to probe (mode-aware verification). */

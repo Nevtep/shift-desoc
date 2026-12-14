@@ -5,6 +5,7 @@ import { useAccount, useChainId } from "wagmi";
 import { parseAbiItem } from "viem";
 import { getContractAddress } from "../lib/contracts";
 import { deployDebugLog } from "../lib/deploy/debug-log";
+import { verificationExpectations } from "../lib/deploy/initialization";
 import { findResumeCandidate, listSessions, saveSession } from "../lib/deploy/session-store";
 import type { DeploymentWizardSession, VerificationSnapshot } from "../lib/deploy/types";
 import type { CommunityDeploymentConfig } from "../lib/deploy/config";
@@ -267,7 +268,10 @@ export function useDeployResume(
                   publicClient.raw,
                   chainId,
                   candidateCommunityId,
-                  undefined
+                  undefined,
+                  undefined,
+                  // No session here, so no Safe address is known: a recovered community is verified strictly (a Safe is expected).
+                  verificationExpectations(undefined, address)
                 )
               : null;
 
@@ -369,7 +373,9 @@ export function useDeployResume(
             publicClient.raw,
             chainId,
             session.communityId,
-            session.deploymentAddresses
+            session.deploymentAddresses,
+            undefined,
+            verificationExpectations(deploymentConfig ?? session.deploymentConfig, address)
           );
           const checks = evaluateVerificationSnapshot({
             ...snapshot

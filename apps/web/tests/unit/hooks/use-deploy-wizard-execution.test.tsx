@@ -72,7 +72,8 @@ describe("useDeployWizard execution flow", () => {
             marketplaceActive: true,
             membershipTokenSupply: 10n ** 18n,
             revenueTreasurySet: true,
-            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
+            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY },
+            registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: false, adminCount: 1 }
           })
         }),
       { wrapper: TestWrapper }
@@ -179,7 +180,8 @@ describe("useDeployWizard execution flow", () => {
               marketplaceActive: verificationCallCount > 1,
               membershipTokenSupply: 10n ** 18n,
               revenueTreasurySet: verificationCallCount > 1,
-              authority: { deployer: false, timelock: verificationCallCount > 1, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
+              authority: { deployer: false, timelock: verificationCallCount > 1, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY },
+              registryAdmin: { timelockIsAdmin: verificationCallCount > 1, deployerIsAdmin: verificationCallCount <= 1, adminCount: 1 }
             };
           }
         }),
@@ -286,7 +288,8 @@ describe("useDeployWizard execution flow", () => {
             marketplaceActive: true,
             membershipTokenSupply: 10n ** 18n,
             revenueTreasurySet: true,
-            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
+            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY },
+            registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: false, adminCount: 1 }
           })
         }),
       { wrapper: TestWrapper }

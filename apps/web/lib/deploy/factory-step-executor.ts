@@ -90,10 +90,14 @@ type SharedInfra = {
  */
 export function resolveTreasuryVault(
   addresses: { treasurySafe?: `0x${string}` } | undefined,
-  context: Pick<DeployContext, "config">,
+  context: Pick<DeployContext, "config" | "chainId">,
 ): `0x${string}` {
   if (addresses?.treasurySafe && isNonZeroAddress(addresses.treasurySafe)) return addresses.treasurySafe;
-  if (context.config.allowEoaTreasury) return requireAddressArg(context.config.treasuryVault, "treasury vault");
+  if (context.config.allowEoaTreasury) {
+    // The opt-in never reaches a production chain: the same refusal as the Safe flow.
+    assertSafeFlowChainAllowed(context.chainId);
+    return requireAddressArg(context.config.treasuryVault, "treasury vault");
+  }
   throw new Error(
     "The treasury Safe has not been created for this run. Run the PROVISION_TREASURY_SAFE step first (an EOA treasury needs the explicit EOA-treasury flag).",
   );
@@ -1118,8 +1122,8 @@ async function executeProvisionTreasurySafe(
   session: DeploymentWizardSession,
   context: DeployContext,
 ): Promise<StepExecutionResult> {
-  if (context.config.allowEoaTreasury) return { txHashes: [] };
   assertSafeFlowChainAllowed(context.chainId);
+  if (context.config.allowEoaTreasury) return { txHashes: [] };
   if (!params.deployContractAsync) throw new Error("Wallet deploy client unavailable. Reconnect wallet and retry deployment.");
   const deployContractAsync = params.deployContractAsync;
   const txHashes: `0x${string}`[] = [];
