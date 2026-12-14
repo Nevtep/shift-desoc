@@ -7,6 +7,7 @@ import {ERC1155} from "@openzeppelin/contracts/token/ERC1155/ERC1155.sol";
 import {ERC1155Supply} from "@openzeppelin/contracts/token/ERC1155/extensions/ERC1155Supply.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Errors} from "../libs/Errors.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /**
  * @title HousingManager
@@ -35,7 +36,7 @@ interface IHousingMarketplace {
     function fulfillFromProduct(uint256 resourceId) external;
 }
 
-contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, ReentrancyGuard {
+contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, ReentrancyGuard, Pausable {
     uint256 public immutable communityId;
 
     // ============ Constants ============
@@ -279,7 +280,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         external
         override
         restricted
-        returns (uint256 resourceId)
+        whenNotPaused returns (uint256 resourceId)
     {
         Unit storage unit = units[productId];
         if (unit.unitId == 0) revert UnitNotFound(productId);
@@ -324,7 +325,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
      * @param resourceId The reservationId
      * @param outcome 1=PAID (settled), 2=REFUNDED (dispute)
      */
-    function onOrderSettled(uint256 productId, uint256 resourceId, uint8 outcome) external override restricted {
+    function onOrderSettled(uint256 productId, uint256 resourceId, uint8 outcome) external override restricted whenNotPaused {
         productId; // unused in current flow; reserved for future logic
         Reservation storage reservation = reservations[resourceId];
         if (reservation.reservationId == 0) return; // Graceful handling for non-existent
@@ -398,7 +399,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
      * @notice Guest cancels a reservation before check-in and is refunded per the community policy
      * @dev Frees the dates and unwinds the Marketplace escrow; settlement stays seller-only
      */
-    function cancelReservation(uint256 reservationId) external nonReentrant reservationExists(reservationId) {
+    function cancelReservation(uint256 reservationId) external nonReentrant reservationExists(reservationId) whenNotPaused {
         Reservation storage reservation = reservations[reservationId];
 
         if (msg.sender != reservation.guest) revert OnlyGuest();
@@ -516,5 +517,16 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
     function isAvailable(uint256 unitId, uint64 checkInTime, uint64 checkOutTime) external view returns (bool) {
         return _isAvailable(unitId, checkInTime, checkOutTime);
     }
-}
 
+    // ============ Circuit breaker (SHI-284) ============
+
+    /// @notice Stop the fund-moving entry points of this module (restricted: governance, or the admin in Admin-managed mode)
+    function pause() external restricted {
+        _pause();
+    }
+
+    /// @notice Resume the module
+    function unpause() external restricted {
+        _unpause();
+    }
+}

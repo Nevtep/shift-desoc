@@ -8,6 +8,7 @@ import {IArbitratorV2} from "./interfaces/IArbitratorV2.sol";
 import {IArbitrableV2} from "./interfaces/IArbitrableV2.sol";
 import {IEvidence} from "./interfaces/IEvidence.sol";
 import {Errors} from "../libs/Errors.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /**
  * @title CommerceDisputes
@@ -23,7 +24,7 @@ import {Errors} from "../libs/Errors.sol";
  * Governance escape hatch: `finalizeDispute` only after `ARBITRATION_TIMEOUT`; `cancelDispute` restores a
  * settleable state through `IDisputeReceiver.onDisputeCancelled`.
  */
-contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvidence {
+contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvidence, Pausable {
     // ============ Types ============
 
     enum DisputeType {
@@ -269,7 +270,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
      * @notice ERC-792/V2 callback: the arbitrator of a dispute gives the ruling
      * @dev Never reverts for an out-of-range ruling so a cross-chain relay cannot be bricked
      */
-    function rule(uint256 arbitratorDisputeId, uint256 ruling) external override nonReentrant {
+    function rule(uint256 arbitratorDisputeId, uint256 ruling) external override nonReentrant whenNotPaused {
         uint256 disputeId = _localDisputeId[msg.sender][arbitratorDisputeId];
         if (disputeId == 0) {
             if (arbitrator != address(0) && _localDisputeId[arbitrator][arbitratorDisputeId] != 0) {
@@ -290,7 +291,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
      * @notice Finalize a dispute with an outcome
      * @dev Governance fallback, only after `ARBITRATION_TIMEOUT` so it cannot pre-empt the arbitrator
      */
-    function finalizeDispute(uint256 disputeId, DisputeOutcome outcome) external restricted nonReentrant {
+    function finalizeDispute(uint256 disputeId, DisputeOutcome outcome) external restricted nonReentrant whenNotPaused {
         DisputeRecord storage dispute = disputes[disputeId];
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
         if (dispute.status == DisputeStatus.OPEN && block.timestamp < dispute.createdAt + ARBITRATION_TIMEOUT) {
@@ -347,7 +348,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
      * @notice Cancel an open dispute (governance decision)
      * @dev Rare case, requires owner intervention; the receiver restores a settleable state
      */
-    function cancelDispute(uint256 disputeId) external restricted nonReentrant {
+    function cancelDispute(uint256 disputeId) external restricted nonReentrant whenNotPaused {
         DisputeRecord storage dispute = disputes[disputeId];
 
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
@@ -383,4 +384,15 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
         return disputeId != 0 && disputes[disputeId].status == DisputeStatus.OPEN;
     }
 
+    // ============ Circuit breaker (SHI-284) ============
+
+    /// @notice Stop the fund-moving entry points of this module (restricted: governance, or the admin in Admin-managed mode)
+    function pause() external restricted {
+        _pause();
+    }
+
+    /// @notice Resume the module
+    function unpause() external restricted {
+        _unpause();
+    }
 }

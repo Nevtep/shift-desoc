@@ -5,11 +5,12 @@ import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManage
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Errors} from "../libs/Errors.sol";
 import {CommunityRegistry} from "./CommunityRegistry.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /// @title TreasuryAdapter
 /// @notice Policy + Safe transaction builder for community treasuries
 /// @dev Does not custody funds or execute transfers; returns Safe-ready payloads only
-contract TreasuryAdapter is AccessManaged {
+contract TreasuryAdapter is AccessManaged, Pausable {
 
     uint256 public immutable communityId;
 
@@ -103,6 +104,7 @@ contract TreasuryAdapter is AccessManaged {
     }
 
     function validateSpend(address token, address to, uint256 amount) public view returns (bool ok, bytes32 reason) {
+        if (paused()) return (false, "PAUSED");
         address treasuryVault = _getTreasuryVault();
         if (treasuryVault == address(0)) return (false, REASON_TREASURY_NOT_SET);
         if (!_tokenAllowed[token]) return (false, REASON_TOKEN_NOT_ALLOWED);
@@ -123,7 +125,7 @@ contract TreasuryAdapter is AccessManaged {
     function buildERC20TransferTx(address token, address to, uint256 amount)
         external
         view
-        returns (address target, uint256 value, bytes memory data)
+        whenNotPaused returns (address target, uint256 value, bytes memory data)
     {
         (bool ok, bytes32 reason) = validateSpend(token, to, amount);
         if (!ok) revert TxValidationFailed(reason);
@@ -136,7 +138,7 @@ contract TreasuryAdapter is AccessManaged {
     function buildSetRequestBountyTx(address requestHub, uint256 requestId, address token, uint256 amount)
         external
         view
-        returns (address target, uint256 value, bytes memory data)
+        whenNotPaused returns (address target, uint256 value, bytes memory data)
     {
         if (!_tokenAllowed[token]) revert TxValidationFailed(REASON_TOKEN_NOT_ALLOWED);
         if (!_destinationAllowed[requestHub]) revert TxValidationFailed(REASON_DEST_NOT_ALLOWED);
@@ -149,7 +151,7 @@ contract TreasuryAdapter is AccessManaged {
     function buildVaultDepositTx(address adapter, address token, uint256 amount, bytes calldata params)
         external
         view
-        returns (address target, uint256 value, bytes memory data)
+        whenNotPaused returns (address target, uint256 value, bytes memory data)
     {
         _validateAdapter(adapter);
         (bool ok, bytes32 reason) = validateSpend(token, adapter, amount);
@@ -165,7 +167,7 @@ contract TreasuryAdapter is AccessManaged {
         uint256 amount,
         address to,
         bytes calldata params
-    ) external view returns (address target, uint256 value, bytes memory data) {
+    ) external view whenNotPaused returns (address target, uint256 value, bytes memory data) {
         _validateAdapter(adapter);
         // destination allowlist applies to receiver of withdrawn funds
         (bool ok, bytes32 reason) = validateSpend(token, to, amount);
@@ -200,6 +202,18 @@ contract TreasuryAdapter is AccessManaged {
 
     function capBps(address token) external view returns (uint16) {
         return _capBps[token];
+    }
+
+    // ============ Circuit breaker (SHI-284) ============
+
+    /// @notice Stop the fund-moving entry points of this module (restricted: governance, or the admin in Admin-managed mode)
+    function pause() external restricted {
+        _pause();
+    }
+
+    /// @notice Resume the module
+    function unpause() external restricted {
+        _unpause();
     }
 }
 

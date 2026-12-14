@@ -10,6 +10,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Errors} from "../libs/Errors.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /// @dev Minimal view of the community token used by `purchaseWithBacking` (public `mint`, no roles)
 interface ICommunityTokenBacking {
@@ -35,7 +36,7 @@ interface ICommunityTokenBacking {
  * - CommerceDisputes handles all dispute resolution
  * - RevenueRouter distributes settlement proceeds
  */
-contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
+contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausable {
     using SafeERC20 for IERC20;
 
     // ============ Constants ============
@@ -249,7 +250,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         uint256 cohortTag,
         address operator,
         string calldata metadataURI
-    ) external restricted returns (uint256 offerId) {
+    ) external restricted whenNotPaused returns (uint256 offerId) {
         if (!_communityActive) revert CommunityNotActive(communityId);
         if (operator == address(0)) revert Errors.ZeroAddress();
         if (kind == OfferKind.HOUSING && productContract == address(0)) {
@@ -321,7 +322,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         external
         nonReentrant
         offerExists(offerId)
-        returns (uint256 orderId)
+        whenNotPaused returns (uint256 orderId)
     {
         Offer storage offer = offers[offerId];
         address paymentToken = _requirePurchasable(offer, offerId);
@@ -346,7 +347,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         external
         nonReentrant
         offerExists(offerId)
-        returns (uint256 orderId)
+        whenNotPaused returns (uint256 orderId)
     {
         Offer storage offer = offers[offerId];
         address paymentToken = _requirePurchasable(offer, offerId);
@@ -455,7 +456,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
      * @notice Settle order after dispute window expires
      * @dev Permissionless once the window has passed; funds go only through the RevenueRouter
      */
-    function settleOrder(uint256 orderId) external nonReentrant orderExists(orderId) {
+    function settleOrder(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
         Order storage order = orders[orderId];
         Offer storage offer = offers[order.offerId];
 
@@ -493,7 +494,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
      * @dev Buyer only, FULFILLED order inside the dispute window with no open dispute. Refunds
      *      `amount * refundBps / 10000` and routes the remainder 100% to the RevenueRouter.
      */
-    function claimPolicyRefund(uint256 orderId) external nonReentrant orderExists(orderId) {
+    function claimPolicyRefund(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
         Order storage order = orders[orderId];
         if (msg.sender != order.buyer) revert OnlyBuyer();
         if (order.status != OrderStatus.FULFILLED) revert InvalidStatus(order.status, OrderStatus.FULFILLED);
@@ -564,7 +565,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     function cancelFromProduct(uint256 resourceId, uint256 refundBps)
         external
         nonReentrant
-        returns (uint256 refundAmount)
+        whenNotPaused returns (uint256 refundAmount)
     {
         uint256 orderId = productResourceOrder[msg.sender][resourceId];
         if (orderId == 0) revert OrderNotFound(orderId);
@@ -669,7 +670,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
      * @notice IDisputeReceiver callback from CommerceDisputes
      * @dev Executes economic outcome (refund or settlement)
      */
-    function onDisputeResolved(uint256 disputeId, uint8 outcomeValue) external override nonReentrant {
+    function onDisputeResolved(uint256 disputeId, uint8 outcomeValue) external override nonReentrant whenNotPaused {
         if (msg.sender != address(commerceDisputes)) {
             revert Errors.UnauthorizedCaller(msg.sender);
         }
@@ -763,5 +764,17 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
 
     function communityActive() external view returns (bool) {
         return _communityActive;
+    }
+
+    // ============ Circuit breaker (SHI-284) ============
+
+    /// @notice Stop the fund-moving entry points of this module (restricted: governance, or the admin in Admin-managed mode)
+    function pause() external restricted {
+        _pause();
+    }
+
+    /// @notice Resume the module
+    function unpause() external restricted {
+        _unpause();
     }
 }

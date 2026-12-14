@@ -5,12 +5,13 @@ import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManage
 import {Errors} from "contracts/libs/Errors.sol";
 import {Roles} from "contracts/libs/Roles.sol";
 import {IParamController} from "contracts/modules/interfaces/IParamController.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /// @title CohortRegistry
 /// @notice Manages investment cohorts with immutable terms and recovery-target tracking
 /// @dev A recovery target, NOT a guarantee: investors recover a share of future sales until the target
 ///      (`targetRoiBps`) is reached; the whole amount can be lost and cannot be withdrawn.
-contract CohortRegistry is AccessManaged {
+contract CohortRegistry is AccessManaged, Pausable {
     /// @notice Immutable community scope for this registry instance
     uint256 public immutable communityId;
 
@@ -90,7 +91,7 @@ contract CohortRegistry is AccessManaged {
         uint64 startAt,
         uint64 endAt,
         bool active
-    ) external restricted returns (uint256 cohortId) {
+    ) external restricted whenNotPaused returns (uint256 cohortId) {
         if (targetRoiBps < 10000) revert Errors.InvalidInput("Target ROI must be >= 100%");
         if (priorityWeight == 0) revert Errors.InvalidInput("Priority weight must be > 0");
         if (termsHash == bytes32(0)) revert Errors.InvalidInput("Terms hash cannot be empty");
@@ -129,7 +130,7 @@ contract CohortRegistry is AccessManaged {
         address investor,
         uint256 amount,
         uint256 tokenId
-    ) external restricted {
+    ) external restricted whenNotPaused {
         if (cohortId == 0 || cohortId >= nextCohortId) revert Errors.InvalidInput("Invalid cohort ID");
         if (investor == address(0)) revert Errors.ZeroAddress();
         if (amount == 0) revert Errors.InvalidInput("Investment amount must be > 0");
@@ -155,7 +156,7 @@ contract CohortRegistry is AccessManaged {
     /// @notice Mark revenue as recovered by a cohort (called by RevenueRouter)
     /// @param cohortId Cohort identifier
     /// @param amount Amount recovered
-    function markRecovered(uint256 cohortId, uint256 amount) external restricted {
+    function markRecovered(uint256 cohortId, uint256 amount) external restricted whenNotPaused {
         if (cohortId == 0 || cohortId >= nextCohortId) revert Errors.InvalidInput("Invalid cohort ID");
         if (amount == 0) return; // No-op if no amount
         
@@ -333,5 +334,17 @@ contract CohortRegistry is AccessManaged {
                 break;
             }
         }
+    }
+
+    // ============ Circuit breaker (SHI-284) ============
+
+    /// @notice Stop the fund-moving entry points of this module (restricted: governance, or the admin in Admin-managed mode)
+    function pause() external restricted {
+        _pause();
+    }
+
+    /// @notice Resume the module
+    function unpause() external restricted {
+        _unpause();
     }
 }

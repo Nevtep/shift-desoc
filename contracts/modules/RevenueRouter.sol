@@ -10,11 +10,12 @@ import {Roles} from "../libs/Roles.sol";
 import {IValuableActionSBT} from "../core/interfaces/IValuableActionSBT.sol";
 import {IParamController} from "./interfaces/IParamController.sol";
 import {ICohortRegistry} from "./interfaces/ICohortRegistry.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /// @title RevenueRouter
 /// @notice Deterministic revenue splitter with minimum guarantees and spillover, using pull-based indices
 /// @dev No minting or lifecycle management; relies on external managers to register active positions
-contract RevenueRouter is AccessManaged, ReentrancyGuard {
+contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
     using SafeERC20 for IERC20;
 
     uint256 public constant MAX_BPS = 10_000;
@@ -169,13 +170,13 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
                                   REVENUE ROUTING
     //////////////////////////////////////////////////////////////*/
     /// @notice Route revenue to every active cohort (equivalent to tag 0).
-    function routeRevenue(address token, uint256 amount) external restricted nonReentrant {
+    function routeRevenue(address token, uint256 amount) external restricted nonReentrant whenNotPaused {
         _routeRevenue(token, amount, 0);
     }
 
     /// @notice Route revenue giving `cohortTag` first claim on the investor-pool share.
     /// @dev A stale or invalid tag is treated as 0 and never reverts the sale.
-    function routeRevenue(address token, uint256 amount, uint256 cohortTag) external restricted nonReentrant {
+    function routeRevenue(address token, uint256 amount, uint256 cohortTag) external restricted nonReentrant whenNotPaused {
         _routeRevenue(token, amount, cohortTag);
     }
 
@@ -346,7 +347,7 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
     /*//////////////////////////////////////////////////////////////
                                   CLAIMS
     //////////////////////////////////////////////////////////////*/
-    function claimPosition(uint256 tokenId, address token, address to) external nonReentrant {
+    function claimPosition(uint256 tokenId, address token, address to) external nonReentrant whenNotPaused {
         if (to == address(0)) revert Errors.ZeroAddress();
         IValuableActionSBT.TokenData memory data = valuableActionSBT.getTokenData(tokenId);
         if (data.kind != IValuableActionSBT.TokenKind.POSITION) revert Errors.InvalidInput("Not position token");
@@ -364,7 +365,7 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
         IERC20(token).safeTransfer(to, claimable);
     }
 
-    function claimInvestment(uint256 tokenId, address token, address to) external nonReentrant {
+    function claimInvestment(uint256 tokenId, address token, address to) external nonReentrant whenNotPaused {
         if (to == address(0)) revert Errors.ZeroAddress();
         IValuableActionSBT.TokenData memory data = valuableActionSBT.getTokenData(tokenId);
         if (data.kind != IValuableActionSBT.TokenKind.INVESTMENT) revert Errors.InvalidInput("Not investment token");
@@ -388,7 +389,7 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
         IERC20(token).safeTransfer(to, claimable);
     }
 
-    function withdrawTreasury(address token, uint256 amount, address to) external nonReentrant {
+    function withdrawTreasury(address token, uint256 amount, address to) external nonReentrant whenNotPaused {
         if (to == address(0)) revert Errors.ZeroAddress();
         address treasury = _communityTreasury;
         if (treasury == address(0)) revert Errors.ZeroAddress();
@@ -458,5 +459,17 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
 
     function positionsIndex(address token) external view returns (uint256) {
         return _positionsIndex[token];
+    }
+
+    // ============ Circuit breaker (SHI-284) ============
+
+    /// @notice Stop the fund-moving entry points of this module (restricted: governance, or the admin in Admin-managed mode)
+    function pause() external restricted {
+        _pause();
+    }
+
+    /// @notice Resume the module
+    function unpause() external restricted {
+        _unpause();
     }
 }
