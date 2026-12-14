@@ -1,6 +1,6 @@
 // Bundles the Hardhat creation code + ABI the Manager deploy wizard needs into
 // apps/web/lib/deploy/bundled-contracts so the web app builds from a clean clone
-// (root artifacts/ is gitignored). Run after `pnpm hh:compile`.
+// (root artifacts/ is gitignored). Run after `pnpm hh:compile --force` (incremental viaIR output can drift).
 //   node scripts/copy-web-deploy-artifacts.js          write the bundle
 //   node scripts/copy-web-deploy-artifacts.js --check  fail if the bundle drifted
 const fs = require("fs");
@@ -51,7 +51,7 @@ function render(sourceName) {
   const contractName = path.basename(sourceName, ".sol");
   const from = path.join(artifactsDir, sourceName, `${contractName}.json`);
   if (!fs.existsSync(from)) {
-    throw new Error(`Missing Hardhat artifact ${path.relative(root, from)}. Run \`pnpm hh:compile\` first.`);
+    throw new Error(`Missing Hardhat artifact ${path.relative(root, from)}. Run \`pnpm hh:compile --force\` first.`);
   }
   const artifact = JSON.parse(fs.readFileSync(from, "utf8"));
   if (!artifact.bytecode || artifact.bytecode === "0x") {
@@ -95,7 +95,7 @@ for (const { contractName, content } of rendered) {
 if (check && drifted.length > 0) {
   console.error(
     `[copy-web-deploy-artifacts] Bundle is stale for: ${drifted.join(", ")}.\n` +
-      "Run `pnpm hh:compile && node scripts/copy-web-deploy-artifacts.js` and commit the result."
+      "Run `pnpm hh:compile --force && node scripts/copy-web-deploy-artifacts.js` and commit the result."
   );
   process.exit(1);
 }

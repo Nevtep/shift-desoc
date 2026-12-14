@@ -22,16 +22,23 @@ Prerequisites on your machine: a funded deployer key available to Hardhat as `PR
 git status --short                                  # must print nothing: commit or stash local changes first
 git checkout ia/develop && git pull
 pnpm install
-pnpm hh:compile
+pnpm hh:compile --force                              # full recompile; see the note below
 node scripts/copy-web-deploy-artifacts.js --check   # bundled wizard artifacts must not drift
-pnpm forge:build                                     # regenerates ABIs; expect no diff
+pnpm forge:build                                     # regenerates ABIs; a metadata-only diff is normal
+# must end in "ABI entries changed in: none"
+node -e 'const x=require("child_process").execSync,fs=require("fs");const f=x("git diff --name-only -- apps/web/abis apps/indexer/abis").toString().split("\n").filter(Boolean);const bad=f.filter(p=>JSON.stringify(JSON.parse(x("git show HEAD:"+p,{maxBuffer:1e8})).abi)!==JSON.stringify(JSON.parse(fs.readFileSync(p)).abi));console.log(f.length+" files changed, ABI entries changed in: "+(bad.join(", ")||"none"))'
+git restore apps/web/abis apps/indexer/abis          # only after the line above says none
 git status --short apps/web apps/indexer             # must print nothing
 pnpm deploy:rehearse                                 # local end-to-end rehearsal, ends with "Rehearsal OK"
 ```
 
+Compile with `--force`. The build uses `viaIR`, so creation bytecode depends on which files are compiled together: after an incremental compile, `--check` can report contracts as stale although their source and ABI did not change (reproduced with `PositionManager`, `CredentialManager` and `TreasuryAdapter`). The deploy and rehearsal scripts use the same Hardhat artifacts, so do not change contracts or recompile between this step and step 3; if you do, repeat this step. Never commit a regenerated bundle that comes from an incremental compile.
+
+`pnpm forge:build` regenerates the JSON files under `apps/web/abis` and `apps/indexer/abis`. On a clean checkout they may be identical; on a checkout with an older build cache all of them can differ only in build metadata (`metadata`, `rawMetadata` and the metadata tail of the bytecode). The forge lint notes it prints, and the `[copy-web-abis]` / `[copy-ponder-abis]` `Missing ... ISafeGuards.sol/ISafeGuards.json` warning, are expected: `ISafeGuards.sol` declares only an enum and interfaces with other names, so no artifact of that name exists.
+
 `pnpm deploy:rehearse` (`scripts/hardhat/rehearse-redeploy.ts`) deploys Safe v1.5.0 from the `@safe-global/safe-smart-account` artifacts on the in-process network (no fork), runs shared infra, community stack with Safe and guard, role wiring with the governance handoff and VERIFY, then asserts the invariants of section 6 and prints gas per phase. It modifies `deployments/hardhat.json` and `deployments/latest.json`; discard that with `git checkout deployments`.
 
-If `git status --short` prints anything, stop and commit or stash it first: the bundles and ABIs in the repo must be the ones you deploy.
+If the first `git status --short` prints anything, or the ABI check names a file, stop: the bundles and ABIs in the repo must be the ones you deploy.
 
 ## 2. Environment (names only)
 

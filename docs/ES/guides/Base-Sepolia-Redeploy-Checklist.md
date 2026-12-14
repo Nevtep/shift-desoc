@@ -22,16 +22,23 @@ Requisitos en tu máquina: una clave de deployer con fondos disponible para Hard
 git status --short                                  # no debe imprimir nada: haz commit o stash de los cambios locales antes
 git checkout ia/develop && git pull
 pnpm install
-pnpm hh:compile
+pnpm hh:compile --force                              # recompilación completa; ver la nota de abajo
 node scripts/copy-web-deploy-artifacts.js --check   # los artefactos del asistente no deben haber cambiado
-pnpm forge:build                                     # regenera ABIs; no debe haber diff
+pnpm forge:build                                     # regenera ABIs; un diff solo de metadatos es normal
+# debe terminar en "ABI entries changed in: none"
+node -e 'const x=require("child_process").execSync,fs=require("fs");const f=x("git diff --name-only -- apps/web/abis apps/indexer/abis").toString().split("\n").filter(Boolean);const bad=f.filter(p=>JSON.stringify(JSON.parse(x("git show HEAD:"+p,{maxBuffer:1e8})).abi)!==JSON.stringify(JSON.parse(fs.readFileSync(p)).abi));console.log(f.length+" files changed, ABI entries changed in: "+(bad.join(", ")||"none"))'
+git restore apps/web/abis apps/indexer/abis          # solo si la línea anterior dice none
 git status --short apps/web apps/indexer             # no debe imprimir nada
 pnpm deploy:rehearse                                 # ensayo local de punta a punta, termina con "Rehearsal OK"
 ```
 
+Compila con `--force`. La compilación usa `viaIR`, así que el bytecode de creación depende de qué archivos se compilan juntos: después de una compilación incremental, `--check` puede marcar contratos como desactualizados aunque su código y su ABI no hayan cambiado (reproducido con `PositionManager`, `CredentialManager` y `TreasuryAdapter`). Los scripts de despliegue y de ensayo usan los mismos artefactos de Hardhat, así que no cambies contratos ni recompiles entre este paso y el paso 3; si lo haces, repite este paso. Nunca hagas commit de un bundle regenerado a partir de una compilación incremental.
+
+`pnpm forge:build` regenera los JSON de `apps/web/abis` y `apps/indexer/abis`. En un checkout limpio pueden quedar idénticos; en un checkout con una caché de compilación anterior pueden diferir todos, solo en los metadatos de compilación (`metadata`, `rawMetadata` y la cola de metadatos del bytecode). Las notas de lint de forge que imprime, y el aviso `Missing ... ISafeGuards.sol/ISafeGuards.json` de `[copy-web-abis]` / `[copy-ponder-abis]`, son esperados: `ISafeGuards.sol` solo declara un enum e interfaces con otros nombres, así que no existe un artefacto con ese nombre.
+
 `pnpm deploy:rehearse` (`scripts/hardhat/rehearse-redeploy.ts`) despliega Safe v1.5.0 desde los artefactos de `@safe-global/safe-smart-account` en la red en proceso (sin fork), ejecuta infra compartida, stack con Safe y guard, cableado de roles con el traspaso a gobernanza y VERIFY, comprueba los invariantes de la sección 6 e imprime el gas por fase. Modifica `deployments/hardhat.json` y `deployments/latest.json`; descártalo con `git checkout deployments`.
 
-Si `git status --short` imprime algo, detente y haz commit o stash primero: los bundles y ABIs del repositorio deben ser los que despliegas.
+Si el primer `git status --short` imprime algo, o la comprobación de ABIs nombra algún archivo, detente: los bundles y ABIs del repositorio deben ser los que despliegas.
 
 ## 2. Entorno (solo nombres)
 
