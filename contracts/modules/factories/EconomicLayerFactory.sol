@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {Errors} from "contracts/libs/Errors.sol";
 
 contract EconomicLayerFactory {
@@ -47,7 +48,8 @@ contract EconomicLayerFactory {
         if (communityRegistry == address(0)) revert Errors.ZeroAddress();
         if (valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
         if (valuableActionSBT == address(0)) revert Errors.ZeroAddress();
-        // treasuryStableToken == address(0) deploys an Unbacked community token (SHI-186)
+        // The community token is always backed 1:1 by this stablecoin (no unbacked mode)
+        if (treasuryStableToken == address(0)) revert Errors.ZeroAddress();
         if (treasuryVault == address(0)) revert Errors.ZeroAddress();
 
         deployment.cohortRegistry = _deployWithArgs(cohortRegistryCreationCode, abi.encode(accessManager, communityId));
@@ -76,7 +78,7 @@ contract EconomicLayerFactory {
                 string.concat(communityName, " Token"),
                 string.concat("SCT-", _toString(communityId)),
                 treasuryVault,
-                1000000 ether,
+                1_000_000 * 10 ** IERC20Metadata(treasuryStableToken).decimals(), // 1M whole tokens
                 paramController,
                 accessManager
             )

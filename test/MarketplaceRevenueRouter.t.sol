@@ -422,7 +422,7 @@ contract MarketplaceSettlementRegressionTest is Test {
         vm.stopPrank();
 
         marketplace.setCommunityActive(true);
-        marketplace.setCommunityToken(address(0xCAFE));
+        marketplace.setCommunityToken(address(token));
         router.setCommunityTreasury(treasury);
 
         token.mint(buyer, 1_000e18);
@@ -433,20 +433,7 @@ contract MarketplaceSettlementRegressionTest is Test {
     }
 
     function _createGenericOffer() internal returns (uint256 offerId) {
-        vm.prank(seller);
-        offerId = marketplace.createOffer(
-            Marketplace.OfferKind.GENERIC,
-            address(0),
-            0,
-            100e18,
-            address(token),
-            false,
-            true,
-            0,
-            address(token),
-            0,
-            "ipfs://offer"
-        );
+        offerId = marketplace.createOffer(Marketplace.OfferKind.GENERIC, address(0), 0, 100e18, 0, seller, "ipfs://offer");
     }
 
     function testSettleRoutesWhenTokenSupported() public {
@@ -455,7 +442,7 @@ contract MarketplaceSettlementRegressionTest is Test {
         uint256 offerId = _createGenericOffer();
 
         vm.prank(buyer);
-        uint256 orderId = marketplace.purchase(offerId, address(token), "");
+        uint256 orderId = marketplace.purchase(offerId, "");
 
         vm.prank(seller);
         marketplace.markOrderFulfilled(orderId);
@@ -472,24 +459,12 @@ contract MarketplaceSettlementRegressionTest is Test {
         assertEq(token.balanceOf(seller), 0);
     }
 
-    function testSettleFallsBackWhenTokenUnsupported() public {
+    function testPurchaseRevertsWhenTokenUnsupportedByRouter() public {
         uint256 offerId = _createGenericOffer();
 
         vm.prank(buyer);
-        uint256 orderId = marketplace.purchase(offerId, address(token), "");
-
-        vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
-
-        vm.warp(block.timestamp + 3 days + 1);
-
-        uint256 sellerBefore = token.balanceOf(seller);
-        vm.prank(seller);
-        marketplace.settleOrder(orderId);
-
-        Marketplace.Order memory order = marketplace.getOrder(orderId);
-        assertEq(uint8(order.status), uint8(Marketplace.OrderStatus.SETTLED));
-        assertEq(token.balanceOf(seller), sellerBefore + order.amount);
-        assertEq(router.treasuryAccrual(address(token)), 0);
+        vm.expectRevert(Marketplace.RoutingUnavailable.selector);
+        marketplace.purchase(offerId, "");
+        assertEq(token.balanceOf(address(marketplace)), 0);
     }
 }

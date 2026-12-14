@@ -11,6 +11,12 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Errors} from "../libs/Errors.sol";
 
+/// @dev Minimal view of the community token used by `purchaseWithBacking` (public `mint`, no roles)
+interface ICommunityTokenBacking {
+    function USDC() external view returns (IERC20);
+    function mint(uint256 usdcAmount) external returns (uint256 tokensAmount);
+}
+
 /**
  * @title Marketplace
  * @notice Canonical commerce surface for community transactions
@@ -18,7 +24,7 @@ import {Errors} from "../libs/Errors.sol";
  *
  * Key Features:
  * - Multi-offer types (GENERIC, HOUSING) via ModuleProduct adapters
- * - Community token + stablecoin payments with configurable discounts
+ * - Single payment token: the community token (no stablecoin path, no discount)
  * - Escrow-based order fulfillment with 3-day dispute window
  * - Integration with CommerceDisputes for buyer protection
  * - Revenue routing through cohort system via RevenueRouter
@@ -59,19 +65,28 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         CANCELLED // Order cancelled (future: pre-fulfillment cancellation)
     }
 
+    /// @notice Who funds the native arbitration fee for disputes on an offer
+    enum FeePayer {
+        BUYER,
+        COMMUNITY,
+        SPLIT
+    }
+
+    /// @notice Per-offer remedy: share of the order refunded to the buyer; the rest goes to the RevenueRouter
+    struct RefundPolicy {
+        uint16 refundBps; // 0 = no policy remedy
+        FeePayer feePayer;
+        uint16 buyerFeeShareBps; // buyer share of the arbitration fee when feePayer == SPLIT
+    }
+
     struct Offer {
         uint256 offerId;
         uint256 communityId;
-        address seller;
+        address seller; // OPERATOR: fulfils/settles, never a payee
         OfferKind kind;
         address productContract; // ModuleProduct adapter (0 for GENERIC)
         uint256 productId; // Module-specific ID (e.g. unitId for HOUSING)
-        uint256 basePrice; // Nominal price in pricingCurrency
-        address pricingCurrency; // Reference currency (usually stablecoin)
-        bool acceptCommunityToken; // Allow payment with community token
-        bool acceptStablecoin; // Allow payment with stablecoin
-        uint256 communityTokenDiscountBps; // Discount when paying with community token
-        address stablecoin; // Allowed stablecoin if acceptStablecoin=true
+        uint256 basePrice; // Price in community-token units (1:1 with the backing stablecoin units)
         bool active; // Whether offer can be purchased
         uint256 cohortTag; // 0 = distribute to all cohorts, else specific cohortId
         string metadataURI; // Off-chain description, terms, etc.
@@ -81,7 +96,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         uint256 orderId;
         uint256 offerId;
         address buyer;
-        address paymentToken; // community token or stablecoin
+        address paymentToken; // always the community token
         uint256 amount; // Amount in escrow
         OrderStatus status;
         uint64 createdAt;
@@ -99,6 +114,12 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
 
     mapping(uint256 => Order) public orders;
     uint256 public nextOrderId = 1;
+
+    // Per-offer refund policy (default: refundBps 0, feePayer BUYER)
+    mapping(uint256 => RefundPolicy) public refundPolicies;
+
+    /// @dev Policy captured when the order is created; later offer policy changes never alter paid orders
+    mapping(uint256 => RefundPolicy) public orderPolicies;
 
     // Dispute tracking
     mapping(uint256 => uint256) public disputeToOrder; // disputeId => orderId
@@ -133,6 +154,12 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
 
     event OrderDisputeOpened(uint256 indexed orderId, uint256 indexed disputeId);
 
+    event RefundPolicyUpdated(uint256 indexed offerId, uint16 refundBps, FeePayer feePayer, uint16 buyerFeeShareBps);
+
+    event OrderBackingMinted(uint256 indexed orderId, address indexed buyer, uint256 backingAmount);
+
+    event OrderDisputeCancelled(uint256 indexed orderId, uint256 indexed disputeId);
+
     event OrderDisputeResolved(
         uint256 indexed orderId,
         uint256 indexed disputeId,
@@ -153,12 +180,18 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     error OfferNotActive(uint256 offerId);
     error OrderNotFound(uint256 orderId);
     error InvalidStatus(OrderStatus current, OrderStatus required);
-    error PaymentTokenNotAccepted(address token);
+    error RoutingUnavailable();
+    error PriceAboveMax(uint256 price, uint256 maxBackingAmount);
+    error MintShortfall(uint256 expected, uint256 minted);
+    error NoRefundPolicy();
+    error NoArbitrator();
+    error FeeUnderpaid(uint256 required, uint256 sent);
+    error RefundFailed();
+    error CommunityTokenNotSet();
     error DisputeWindowClosed();
     error DisputeWindowActive();
     error OnlyBuyer();
     error OnlySeller();
-    error InvalidDiscount();
     error CommunityNotActive(uint256 communityId);
 
     // ============ Modifiers ============
@@ -179,7 +212,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         AccessManaged(manager)
     {
         if (_communityId == 0) revert Errors.InvalidInput("Community ID cannot be zero");
-        commerceDisputes = CommerceDisputes(_commerceDisputes);
+        commerceDisputes = CommerceDisputes(payable(_commerceDisputes));
         revenueRouter = RevenueRouter(_revenueRouter);
         communityId = _communityId;
     }
@@ -195,7 +228,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     }
 
     function setCommerceDisputes(address _commerceDisputes) external restricted {
-        commerceDisputes = CommerceDisputes(_commerceDisputes);
+        commerceDisputes = CommerceDisputes(payable(_commerceDisputes));
     }
 
     function setRevenueRouter(address _revenueRouter) external restricted {
@@ -205,55 +238,51 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     // ============ Offer Management ============
 
     /**
-     * @notice Create a new marketplace offer
-     * @dev Seller must approve Marketplace to manage productContract resources if applicable
+     * @notice Create a storefront offer (governance proposal, or admin in Admin-managed mode)
+     * @param operator Address that fulfils/settles orders of this offer; never a payee
      */
     function createOffer(
         OfferKind kind,
         address productContract,
         uint256 productId,
         uint256 basePrice,
-        address pricingCurrency,
-        bool acceptCommunityToken,
-        bool acceptStablecoin,
-        uint256 communityTokenDiscountBps,
-        address stablecoin,
         uint256 cohortTag,
+        address operator,
         string calldata metadataURI
-    ) external returns (uint256 offerId) {
+    ) external restricted returns (uint256 offerId) {
         if (!_communityActive) revert CommunityNotActive(communityId);
-        if (communityTokenDiscountBps > BPS_DENOMINATOR) revert InvalidDiscount();
+        if (operator == address(0)) revert Errors.ZeroAddress();
+        if (kind == OfferKind.HOUSING && productContract == address(0)) {
+            revert Errors.InvalidInput("HOUSING requires product");
+        }
+        if (kind == OfferKind.GENERIC && productContract != address(0)) {
+            revert Errors.InvalidInput("GENERIC has no product");
+        }
 
         offerId = nextOfferId++;
 
         offers[offerId] = Offer({
             offerId: offerId,
             communityId: communityId,
-            seller: msg.sender,
+            seller: operator,
             kind: kind,
             productContract: productContract,
             productId: productId,
             basePrice: basePrice,
-            pricingCurrency: pricingCurrency,
-            acceptCommunityToken: acceptCommunityToken,
-            acceptStablecoin: acceptStablecoin,
-            communityTokenDiscountBps: communityTokenDiscountBps,
-            stablecoin: stablecoin,
             active: true,
             cohortTag: cohortTag,
             metadataURI: metadataURI
         });
 
-        emit OfferCreated(offerId, communityId, msg.sender, kind, productContract, productId);
+        emit OfferCreated(offerId, communityId, operator, kind, productContract, productId);
     }
 
     /**
      * @notice Update offer status and pricing
-     * @dev Only seller can modify their offers
+     * @dev Governance/admin only: the operator cannot change or take down offers
      */
-    function updateOffer(uint256 offerId, bool active, uint256 basePrice) external offerExists(offerId) {
+    function updateOffer(uint256 offerId, bool active, uint256 basePrice) external restricted offerExists(offerId) {
         Offer storage offer = offers[offerId];
-        if (msg.sender != offer.seller) revert OnlySeller();
 
         offer.active = active;
         if (basePrice > 0) {
@@ -263,36 +292,108 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         emit OfferUpdated(offerId, active, basePrice);
     }
 
+    /**
+     * @notice Set the refund policy of an offer (governance/admin)
+     * @param refundBps Share of the order refunded to the buyer as policy remedy (0 = none)
+     * @param feePayer Who funds the native arbitration fee for disputes on this offer
+     * @param buyerFeeShareBps Buyer share of the fee when `feePayer == SPLIT`
+     */
+    function setRefundPolicy(uint256 offerId, uint16 refundBps, FeePayer feePayer, uint16 buyerFeeShareBps)
+        external
+        restricted
+        offerExists(offerId)
+    {
+        if (refundBps > BPS_DENOMINATOR) revert Errors.InvalidInput("refundBps above 100%");
+        if (buyerFeeShareBps > BPS_DENOMINATOR) revert Errors.InvalidInput("buyerFeeShareBps above 100%");
+        refundPolicies[offerId] = RefundPolicy(refundBps, feePayer, buyerFeeShareBps);
+        emit RefundPolicyUpdated(offerId, refundBps, feePayer, buyerFeeShareBps);
+    }
+
     // ============ Purchase & Escrow ============
 
     /**
-     * @notice Purchase an offer (GENERIC or HOUSING)
+     * @notice Purchase an offer (GENERIC or HOUSING), always paid in the community token
      * @param offerId The offer to purchase
-     * @param paymentToken Token to pay with (community token or stablecoin)
      * @param params Module-specific parameters (e.g. dates for HOUSING)
      * @return orderId The created order ID
      */
-    function purchase(uint256 offerId, address paymentToken, bytes calldata params)
+    function purchase(uint256 offerId, bytes calldata params)
         external
         nonReentrant
         offerExists(offerId)
         returns (uint256 orderId)
     {
         Offer storage offer = offers[offerId];
-        if (!offer.active) revert OfferNotActive(offerId);
-
-        // Validate payment token and calculate final price
-        uint256 finalPrice = _calculatePrice(offer, paymentToken, params);
+        address paymentToken = _requirePurchasable(offer, offerId);
+        uint256 finalPrice = _calculatePrice(offer, params);
 
         // Pull payment into escrow
         IERC20(paymentToken).safeTransferFrom(msg.sender, address(this), finalPrice);
 
+        orderId = _createOrder(offerId, offer, paymentToken, finalPrice, params);
+    }
+
+    /**
+     * @notice Mint community tokens from the backing asset and pay the offer in ONE call
+     * @dev The buyer approves the backing asset (e.g. USDC) to the Marketplace once. The Marketplace pulls the
+     *      exact price, mints community tokens 1:1 into its own escrow through the public `mint` (no minter
+     *      role needed) and creates the order. Refunds and dispute outcomes pay the buyer in community tokens.
+     * @param offerId The offer to purchase
+     * @param params Module-specific parameters (e.g. dates for HOUSING)
+     * @param maxBackingAmount Slippage guard: revert when the quoted price is higher
+     */
+    function purchaseWithBacking(uint256 offerId, bytes calldata params, uint256 maxBackingAmount)
+        external
+        nonReentrant
+        offerExists(offerId)
+        returns (uint256 orderId)
+    {
+        Offer storage offer = offers[offerId];
+        address paymentToken = _requirePurchasable(offer, offerId);
+        uint256 finalPrice = _calculatePrice(offer, params);
+        if (finalPrice > maxBackingAmount) revert PriceAboveMax(finalPrice, maxBackingAmount);
+
+        IERC20 backing = ICommunityTokenBacking(paymentToken).USDC();
+        backing.safeTransferFrom(msg.sender, address(this), finalPrice);
+        backing.forceApprove(paymentToken, finalPrice);
+        uint256 minted = ICommunityTokenBacking(paymentToken).mint(finalPrice);
+        backing.forceApprove(paymentToken, 0);
+        if (minted != finalPrice) revert MintShortfall(finalPrice, minted);
+
+        orderId = _createOrder(offerId, offer, paymentToken, finalPrice, params);
+
+        emit OrderBackingMinted(orderId, msg.sender, finalPrice);
+    }
+
+    /// @dev Shared purchase checks; returns the community token (the only payment token)
+    function _requirePurchasable(Offer storage offer, uint256 offerId) internal view returns (address paymentToken) {
+        if (!_communityActive) revert CommunityNotActive(communityId);
+        if (!offer.active) revert OfferNotActive(offerId);
+
+        paymentToken = _communityToken;
+        if (paymentToken == address(0)) revert CommunityTokenNotSet();
+        // Fail closed: never create escrow that cannot be routed to the waterfall later
+        if (address(revenueRouter) == address(0) || !revenueRouter.supportedTokens(paymentToken)) {
+            revert RoutingUnavailable();
+        }
+    }
+
+    /// @dev Shared order creation (module `consume` + order record); payment is already in escrow
+    function _createOrder(
+        uint256 offerId,
+        Offer storage offer,
+        address paymentToken,
+        uint256 finalPrice,
+        bytes calldata params
+    ) internal returns (uint256 orderId) {
         // For non-GENERIC offers, call ModuleProduct to create resource
+        uint256 expectedOrderId = nextOrderId;
         uint256 resourceId = 0;
         if (offer.kind != OfferKind.GENERIC && offer.productContract != address(0)) {
-            resourceId = IModuleProduct(offer.productContract).consume(offer.productId, msg.sender, params, finalPrice);
+            resourceId = IModuleProduct(offer.productContract).consume(
+                offer.productId, msg.sender, params, finalPrice, expectedOrderId
+            );
         }
-        uint256 expectedOrderId = nextOrderId;
         if (resourceId != 0 && offer.productContract != address(0)) {
             productResourceOrder[offer.productContract][resourceId] = expectedOrderId;
         }
@@ -312,43 +413,21 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
             disputeId: 0
         });
 
+        orderPolicies[orderId] = refundPolicies[offerId];
+
         emit OrderCreated(orderId, offerId, msg.sender, paymentToken, finalPrice);
     }
 
     /**
-     * @notice Calculate final price considering discounts and module pricing
+     * @notice Final price: module quote for product offers, else the offer base price
      */
-    function _calculatePrice(Offer storage offer, address paymentToken, bytes calldata params)
-        internal
-        view
-        returns (uint256 finalPrice)
-    {
-        // Validate payment token is accepted
-        bool isCommunityToken = paymentToken == _communityToken;
-        bool isStablecoin = paymentToken == offer.stablecoin;
-
-        if (isCommunityToken && !offer.acceptCommunityToken) {
-            revert PaymentTokenNotAccepted(paymentToken);
-        }
-        if (isStablecoin && !offer.acceptStablecoin) {
-            revert PaymentTokenNotAccepted(paymentToken);
-        }
-        if (!isCommunityToken && !isStablecoin) {
-            revert PaymentTokenNotAccepted(paymentToken);
-        }
-
-        // Get base price from module or use offer.basePrice
-        uint256 basePrice = offer.basePrice;
+    function _calculatePrice(Offer storage offer, bytes calldata params) internal view returns (uint256 finalPrice) {
+        finalPrice = offer.basePrice;
         if (offer.productContract != address(0)) {
-            basePrice = IModuleProduct(offer.productContract).quote(offer.productId, params, offer.basePrice);
+            finalPrice = IModuleProduct(offer.productContract).quote(offer.productId, params, offer.basePrice);
         }
-
-        // Apply community token discount if applicable
-        if (isCommunityToken && offer.communityTokenDiscountBps > 0) {
-            finalPrice = (basePrice * (BPS_DENOMINATOR - offer.communityTokenDiscountBps)) / BPS_DENOMINATOR;
-        } else {
-            finalPrice = basePrice;
-        }
+        // A zero-amount order could never settle (the router rejects zero), so it is refused up front
+        if (finalPrice == 0) revert Errors.InvalidInput("Zero price");
     }
 
     // ============ Order Fulfillment ============
@@ -374,19 +453,18 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
 
     /**
      * @notice Settle order after dispute window expires
-     * @dev Sends funds to seller via RevenueRouter
+     * @dev Permissionless once the window has passed; funds go only through the RevenueRouter
      */
     function settleOrder(uint256 orderId) external nonReentrant orderExists(orderId) {
         Order storage order = orders[orderId];
         Offer storage offer = offers[order.offerId];
 
-        if (msg.sender != offer.seller) revert OnlySeller();
         if (order.status != OrderStatus.FULFILLED) {
             revert InvalidStatus(order.status, OrderStatus.FULFILLED);
         }
 
         // Ensure dispute window has passed
-        if (block.timestamp < order.fulfilledAt + DISPUTE_WINDOW) {
+        if (block.timestamp <= order.fulfilledAt + DISPUTE_WINDOW) {
             revert DisputeWindowActive();
         }
 
@@ -402,12 +480,80 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
      * @notice Internal settlement logic via RevenueRouter
      */
     function _settleToSeller(Order storage order, Offer storage offer) internal {
-        _payoutSeller(order, offer, order.amount);
+        _routeRevenue(order, order.amount);
 
         // Notify product module of settlement
         if (offer.productContract != address(0)) {
             IModuleProduct(offer.productContract).onOrderSettled(offer.productId, order.resourceId, OUTCOME_PAID);
         }
+    }
+
+    /**
+     * @notice Buyer takes the offer's refund policy remedy without any dispute
+     * @dev Buyer only, FULFILLED order inside the dispute window with no open dispute. Refunds
+     *      `amount * refundBps / 10000` and routes the remainder 100% to the RevenueRouter.
+     */
+    function claimPolicyRefund(uint256 orderId) external nonReentrant orderExists(orderId) {
+        Order storage order = orders[orderId];
+        if (msg.sender != order.buyer) revert OnlyBuyer();
+        if (order.status != OrderStatus.FULFILLED) revert InvalidStatus(order.status, OrderStatus.FULFILLED);
+        if (block.timestamp > order.fulfilledAt + DISPUTE_WINDOW) revert DisputeWindowClosed();
+        if (order.disputeId != 0) revert Errors.InvalidInput("Dispute already exists");
+
+        uint16 refundBps = orderPolicies[orderId].refundBps;
+        if (refundBps == 0) revert NoRefundPolicy();
+
+        _applyPolicy(orderId, order, offers[order.offerId], refundBps);
+    }
+
+    /**
+     * @dev Shared by `claimPolicyRefund` and the POLICY dispute outcome. Conservation: refund + routed == amount.
+     */
+    function _applyPolicy(uint256 orderId, Order storage order, Offer storage offer, uint16 refundBps) internal {
+        uint256 refundAmount = (order.amount * refundBps) / BPS_DENOMINATOR;
+        uint256 routedAmount = order.amount - refundAmount;
+
+        bool fullRefund = refundAmount == order.amount;
+        order.status =
+            refundBps == 0 ? OrderStatus.SETTLED : (fullRefund ? OrderStatus.REFUNDED : OrderStatus.CANCELLED);
+
+        if (refundAmount > 0) {
+            IERC20(order.paymentToken).safeTransfer(order.buyer, refundAmount);
+        }
+        if (routedAmount > 0) {
+            _routeRevenue(order, routedAmount);
+        }
+
+        if (offer.productContract != address(0)) {
+            IModuleProduct(offer.productContract).onOrderSettled(
+                offer.productId, order.resourceId, fullRefund ? OUTCOME_REFUNDED : OUTCOME_PAID
+            );
+        }
+
+        if (refundBps == 0) {
+            emit OrderSettled(orderId, order.amount, order.paymentToken);
+        } else if (fullRefund) {
+            emit OrderRefunded(orderId, refundAmount, order.paymentToken);
+        } else {
+            emit OrderCancelled(orderId, refundAmount, routedAmount, order.paymentToken);
+        }
+    }
+
+    /**
+     * @notice Product-initiated fulfilment (e.g. housing check-out) of an escrowed order
+     * @dev Only the offer's own product module can call, for its own resource. Starts the dispute window.
+     */
+    function fulfillFromProduct(uint256 resourceId) external {
+        uint256 orderId = productResourceOrder[msg.sender][resourceId];
+        if (orderId == 0) revert OrderNotFound(orderId);
+
+        Order storage order = orders[orderId];
+        if (order.status != OrderStatus.ESCROWED) revert InvalidStatus(order.status, OrderStatus.ESCROWED);
+
+        order.status = OrderStatus.FULFILLED;
+        order.fulfilledAt = uint64(block.timestamp);
+
+        emit OrderFulfilled(orderId, order.fulfilledAt);
     }
 
     /**
@@ -436,44 +582,31 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
             IERC20(order.paymentToken).safeTransfer(order.buyer, refundAmount);
         }
         if (sellerAmount > 0) {
-            _payoutSeller(order, offer, sellerAmount);
+            _routeRevenue(order, sellerAmount);
         }
 
         emit OrderCancelled(orderId, refundAmount, sellerAmount, order.paymentToken);
     }
 
-    function _payoutSeller(Order storage order, Offer storage offer, uint256 amount) internal {
-        bool shouldRoute = false;
-        if (address(revenueRouter) != address(0)) {
-            shouldRoute = revenueRouter.supportedTokens(order.paymentToken);
-        }
-
-        // Route settlement through RevenueRouter for cohort distribution when token is supported
-        if (shouldRoute) {
-            // Approve RevenueRouter to pull funds
-            IERC20(order.paymentToken).forceApprove(address(revenueRouter), amount);
-            
-            // Route revenue through cohort system
-            // Note: RevenueRouter will distribute according to community policy:
-            // - Workers minimum guarantee
-            // - Treasury base allocation
-            // - Investor cohorts based on unrecovered amounts
-            // - Spillover handling
-            revenueRouter.routeRevenue(order.paymentToken, amount);
-        } else {
-            // Fallback: direct transfer to seller when routing is unavailable/incompatible
-            IERC20(order.paymentToken).safeTransfer(offer.seller, amount);
-        }
+    /**
+     * @dev 100% of every sale goes to the RevenueRouter waterfall (workers, treasury, investors).
+     *      The seller/operator is never paid. I07 (cohortTag) changes only this function.
+     */
+    function _routeRevenue(Order storage order, uint256 amount) internal {
+        IERC20(order.paymentToken).forceApprove(address(revenueRouter), amount);
+        revenueRouter.routeRevenue(order.paymentToken, amount);
     }
 
     // ============ Dispute Handling ============
 
     /**
-     * @notice Buyer opens a dispute within 3-day window
-     * @dev Can only dispute once per order
+     * @notice Buyer opens a dispute within the 3-day window; requires an arbitrator at CommerceDisputes
+     * @dev Payable: the native arbitration fee is funded per the offer policy (buyer, community or split).
+     *      Without an arbitrator the refund policy (`claimPolicyRefund`) is the only remedy.
      */
     function openOrderDispute(uint256 orderId, string calldata evidenceURI)
         external
+        payable
         nonReentrant
         orderExists(orderId)
     {
@@ -493,8 +626,23 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         // Prevent duplicate disputes
         if (order.disputeId != 0) revert Errors.InvalidInput("Dispute already exists");
 
+        if (commerceDisputes.arbitrator() == address(0)) revert NoArbitrator();
+
+        // Fee funding per offer policy: forward only what the buyer owes, the rest is returned below
+        RefundPolicy memory policy = orderPolicies[orderId];
+        uint256 forwardValue = 0;
+        if (policy.feePayer == FeePayer.BUYER) {
+            uint256 cost = commerceDisputes.arbitrationCost();
+            if (msg.value < cost) revert FeeUnderpaid(cost, msg.value);
+            forwardValue = msg.value; // CommerceDisputes refunds the excess to the buyer
+        } else if (policy.feePayer == FeePayer.SPLIT) {
+            uint256 buyerShare = (commerceDisputes.arbitrationCost() * policy.buyerFeeShareBps) / BPS_DENOMINATOR;
+            if (msg.value < buyerShare) revert FeeUnderpaid(buyerShare, msg.value);
+            forwardValue = buyerShare;
+        }
+
         // Create dispute in CommerceDisputes
-        uint256 disputeId = commerceDisputes.openDispute(
+        uint256 disputeId = commerceDisputes.openDispute{value: forwardValue}(
             CommerceDisputes.DisputeType.MARKETPLACE_ORDER,
             orderId,
             order.buyer,
@@ -508,6 +656,12 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         disputeToOrder[disputeId] = orderId;
 
         emit OrderDisputeOpened(orderId, disputeId);
+
+        // Return whatever the buyer sent above their share
+        if (msg.value > forwardValue && policy.feePayer != FeePayer.BUYER) {
+            (bool ok,) = payable(order.buyer).call{value: msg.value - forwardValue}("");
+            if (!ok) revert RefundFailed();
+        }
     }
 
     /**
@@ -546,9 +700,39 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
             _settleToSeller(order, offer);
 
             emit OrderSettled(orderId, order.amount, order.paymentToken);
+        } else if (outcomeValue == 3) {
+            // POLICY: arbitrator refused to rule, apply the offer refund policy (0 bps = community is paid)
+            _applyPolicy(orderId, order, offer, orderPolicies[orderId].refundBps);
+        } else {
+            revert Errors.InvalidInput("Unknown dispute outcome");
         }
 
         emit OrderDisputeResolved(orderId, disputeId, outcomeValue, offer.seller, order.buyer, offer.communityId);
+    }
+
+    /**
+     * @notice IDisputeReceiver callback when governance cancels a dispute
+     * @dev Order returns to FULFILLED with a fresh dispute window so it can be settled (or disputed once more)
+     */
+    function onDisputeCancelled(uint256 disputeId) external override nonReentrant {
+        if (msg.sender != address(commerceDisputes)) {
+            revert Errors.UnauthorizedCaller(msg.sender);
+        }
+
+        uint256 orderId = disputeToOrder[disputeId];
+        if (orderId == 0) revert OrderNotFound(orderId);
+
+        Order storage order = orders[orderId];
+        if (order.status != OrderStatus.DISPUTED) {
+            revert InvalidStatus(order.status, OrderStatus.DISPUTED);
+        }
+
+        order.status = OrderStatus.FULFILLED;
+        order.fulfilledAt = uint64(block.timestamp);
+        order.disputeId = 0;
+        delete disputeToOrder[disputeId];
+
+        emit OrderDisputeCancelled(orderId, disputeId);
     }
 
     // ============ View Functions ============

@@ -14,4 +14,11 @@ interface IDisputeReceiver {
      * @param outcome The dispute outcome (1 = REFUND_BUYER, 2 = PAY_SELLER)
      */
     function onDisputeResolved(uint256 disputeId, uint8 outcome) external;
+
+    /**
+     * @notice Called by CommerceDisputes when governance cancels an open dispute
+     * @dev Receiver must restore a settleable state for the disputed subject
+     * @param disputeId The dispute identifier from CommerceDisputes
+     */
+    function onDisputeCancelled(uint256 disputeId) external;
 }
