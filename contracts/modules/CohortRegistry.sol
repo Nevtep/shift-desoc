@@ -127,6 +127,8 @@ contract CohortRegistry is AccessManaged {
         if (investor == address(0)) revert Errors.ZeroAddress();
         if (amount == 0) revert Errors.InvalidInput("Investment amount must be > 0");
         if (!cohorts[cohortId].active) revert Errors.InvalidInput("Cohort is not active");
+        // Index math cannot treat late money fairly once payments started.
+        if (cohorts[cohortId].recoveredTotal != 0) revert Errors.InvalidInput("Cohort closed to new investment");
         if (tokenId == 0) revert Errors.InvalidInput("Invalid tokenId");
         
         // Add to investor's total in this cohort

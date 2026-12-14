@@ -241,11 +241,16 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard {
             if (weight == 0) continue;
             uint256 cohortId = active[i];
             uint256 cohortPayment = (pool * weight) / totalWeight;
+            // Never pay a cohort above what it still needs; the excess follows the spillover policy.
+            uint256 unrecovered = cohortRegistry.getUnrecoveredAmount(cohortId);
+            if (cohortPayment > unrecovered) cohortPayment = unrecovered;
             if (cohortPayment == 0) continue;
 
-            uint256 deltaIndex = (cohortPayment * INDEX_SCALE) / weight;
-            cohortIndex[cohortId][token] += deltaIndex;
-            cohortRegistry.markRecovered(active[i], cohortPayment);
+            // Claims are paid on the invested amount, so the index divisor is the invested total
+            // (the sum of claim weights), not the priority-weighted unrecovered amount.
+            uint256 invested = cohortRegistry.getCohort(cohortId).investedTotal;
+            cohortIndex[cohortId][token] += (cohortPayment * INDEX_SCALE) / invested;
+            cohortRegistry.markRecovered(cohortId, cohortPayment);
             distributed += cohortPayment;
         }
     }

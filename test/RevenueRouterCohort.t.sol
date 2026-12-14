@@ -107,6 +107,9 @@ contract CohortRegistryMock2 {
         }
         return cohorts[cohortId].investedTotal;
     }
+    function getUnrecoveredAmount(uint256 cohortId) external view returns (uint256) {
+        return cohorts[cohortId].active ? cohorts[cohortId].investedTotal : 0;
+    }
     function markRecovered(uint256, uint256) external {}
 }
 
