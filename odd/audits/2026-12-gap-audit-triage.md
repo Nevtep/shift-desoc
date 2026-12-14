@@ -341,7 +341,7 @@ Common labels: every issue carries one type label (Feature/Improvement/Bug) and 
 | C9 Staged release | I30 | after I06 | I06, S0, spec | R1 only if ready, else R2 | 5 | yes (high) |
 | C10 ProjectFactory | I33 | after C3 consult | consult C3 | R1 only if answered | 2 | yes |
 | Freeze gate | merge SHI-279 first, merge C1..C10 into the integration branch, `pnpm forge:test`, `pnpm forge:cov`, `pnpm cov:gate`, indexer `check:events`/`check:compat` | - | C1..C10, S0 | - | 1 | spot check |
-| **R1 Redeploy** | Base Sepolia deploy, regenerate ABIs, wizard executor wiring (`setDisputeReceiver`, `setJuryConfig`, housing params, roles, pause roles), Railway indexer re-point, addresses recorded | - | freeze gate | **1** | 1 | - |
+| **R1 Redeploy** | Base Sepolia deploy, regenerate ABIs, wizard executor wiring (`setDisputeReceiver`, optional arbitrator, housing params, roles, pause roles), Railway indexer re-point, addresses recorded | - | freeze gate | **1** | 1 | - |
 | M1 App follow-ups | I16, I17, I28, I31, I32, I08 Manager part (cancel button), I24 wizard changes | yes, separate worktrees | R1 ABIs | no | 14 | no |
 | D1 Docs on frozen contracts | I19, I20 (I18, I22 already done), then I21 ES | I19/I20 parallel, I21 last | freeze gate | no | 11 | no |
 | **Runbook** | I24 manual run, once, on the final deploy | - | R1, M1, D1, Safe | contingency R2 | 2 | - |
