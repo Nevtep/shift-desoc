@@ -107,7 +107,7 @@ export function CohortsPanel({ communityId }: { communityId: number }) {
           <ul className="text-sm">
             {detail.investors.map((i) => (
               <li key={i.investor}>
-                {i.investor} — {i.weight} ({i.tokens})
+                {i.investor} — {i.weightExact ?? i.weight} ({i.tokens})
               </li>
             ))}
           </ul>

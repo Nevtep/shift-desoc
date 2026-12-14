@@ -73,8 +73,8 @@ export function TreasuryOverview({ communityId, locale }: { communityId: number;
   const now = useNow();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const summary = useTreasury(communityId);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const activity = useTreasuryActivity(communityId, cursor);
+  const [offset, setOffset] = useState(0);
+  const activity = useTreasuryActivity(communityId, offset);
   const [older, setOlder] = useState<ActivityItem[]>([]);
 
   // The module registry is the on-chain source of the Safe; the indexer value is only a fallback label.
@@ -83,7 +83,7 @@ export function TreasuryOverview({ communityId, locale }: { communityId: number;
   const custody = useTreasuryCustody({ safe, adapter });
 
   const items = useMemo(() => (activity.data ? [...older, ...activity.data.items] : null), [older, activity.data]);
-  const nextCursor = activity.data?.nextCursor ?? null;
+  const nextOffset = activity.data?.nextOffset ?? null;
 
   return (
     <TreasuryOverviewView
@@ -98,10 +98,10 @@ export function TreasuryOverview({ communityId, locale }: { communityId: number;
         items,
         loading: activity.isLoading,
         failed: activity.isError,
-        onLoadMore: nextCursor
+        onLoadMore: nextOffset !== null
           ? () => {
               setOlder(items ?? []);
-              setCursor(nextCursor);
+              setOffset(nextOffset);
             }
           : null,
       }}

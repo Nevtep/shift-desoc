@@ -41,7 +41,7 @@ export function PositionsContainer({ communityId }: { communityId: number }) {
       <MemberApplyPanel
         kind="position"
         options={(types.data?.items ?? []).map((p) => ({ id: p.roleTypeId, label: roleTypeLabel(p.roleTypeId), active: p.active }))}
-        applications={(applications.data?.items ?? []).map((a) => ({ appId: a.appId, applicant: a.applicant, optionId: a.roleTypeId, status: a.status }))}
+        applications={(applications.data?.items ?? []).flatMap((a) => (a.status === "pending" || a.status === "approved" ? [{ appId: a.appId, applicant: a.applicant, optionId: a.roleTypeId, status: a.status }] : []))}
         wallet={wallet}
         chainId={applier.chainId}
         execute={applier.execute}

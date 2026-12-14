@@ -42,7 +42,7 @@ export function CredentialsContainer({ communityId }: { communityId: number }) {
       <MemberApplyPanel
         kind="credential"
         options={(courses.data?.items ?? []).map((c) => ({ id: c.courseId, label: courseLabel(c.courseId), active: c.active }))}
-        applications={(applications.data?.items ?? []).map((a) => ({ appId: a.appId, applicant: a.applicant, optionId: a.courseId, status: a.status }))}
+        applications={(applications.data?.items ?? []).flatMap((a) => (a.status === "pending" || a.status === "approved" ? [{ appId: a.appId, applicant: a.applicant, optionId: a.courseId, status: a.status }] : []))}
         wallet={wallet}
         chainId={applier.chainId}
         execute={applier.execute}

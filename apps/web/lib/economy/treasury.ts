@@ -1,23 +1,35 @@
-export type PolicyEntryDto = { target: string; value: string; enabled: boolean };
+export type PolicyEntryDto = {
+  target: string;
+  value: string;
+  enabled: boolean;
+  /** 4-byte selector of a `setCallAllowed` row (`call` entries only); null for the other kinds. */
+  selector: string | null;
+};
 
 /**
- * Indexer projections (SHI-247 S5). The page treats them as history/derived data: a missing field is `null`
- * (unknown), never a fabricated zero or empty list. Custody facts are read on chain (lib/treasury/custody.ts).
+ * Indexer projections (SHI-247 S5), shaped like the REAL endpoints in apps/indexer/src/economy/safe-treasury-handlers.ts.
+ * The page treats them as history/derived data: a missing field is `null` (unknown), never a fabricated zero or empty
+ * list. Custody facts are read on chain (lib/treasury/custody.ts).
  */
 export type TreasuryBalance = { token: string; symbol: string | null; decimals: number | null; balance: bigint };
+/** Per-token window state as the indexer reports it (`limits.tokens[]`). */
 export type TreasuryWindowUsage = {
   token: string;
-  windowSpent: bigint;
-  /** null means no window limit for this token. */
+  /** The guard enforces a window for this token (per-token abs cap or the global window bps). */
+  windowActive: boolean;
+  /** Last window usage the guard reported; null when no limited spend was seen. */
+  windowSpent: bigint | null;
+  /** null means the indexer has no cap for this token (no limited spend seen yet). */
   windowCap: bigint | null;
-  windowStart: number | null;
-  windowSeconds: number | null;
 };
 export type TreasurySummary = {
   communityId: number;
   safe: string | null;
+  /** The Safe's transaction guard slot. */
   guard: string | null;
   moduleGuard: string | null;
+  /** The adapter's TreasuryPolicyGuard (target of guard admin calls). */
+  policyGuard: string | null;
   timelock: string | null;
   owners: string[] | null;
   threshold: number | null;
@@ -26,6 +38,7 @@ export type TreasurySummary = {
   pausedUntil: number | null;
   /** "off" = no spend limit configured anywhere; null = the indexer did not say. */
   limits: "off" | TreasuryWindowUsage[] | null;
+  /** The indexer does not serve balances: always null (unavailable), never a fabricated zero. */
   balances: TreasuryBalance[] | null;
 };
 
@@ -43,14 +56,15 @@ export type ActivityItem = {
   eta: number | null;
   label: string | null;
 };
-export type TreasuryActivity = { items: ActivityItem[]; nextCursor: string | null };
+/** `nextOffset` is null when the whole merged feed was read (or the total is unknown): no "load more". */
+export type TreasuryActivity = { items: ActivityItem[]; total: number | null; nextOffset: number | null };
 
 export type TreasuryPolicy = {
   token: PolicyEntryDto[];
   destination: PolicyEntryDto[];
   vaultAdapter: PolicyEntryDto[];
   capBps: PolicyEntryDto[];
-  /** `target:selector` entries registered through `setCallAllowed`. */
+  /** `setCallAllowed` rows: `target` is the callee, `selector` the 4-byte selector. */
   call: PolicyEntryDto[];
 };
 
@@ -66,68 +80,73 @@ const big = (v: unknown): bigint | null => {
   if (typeof v === "string" && /^\d+$/.test(v)) return BigInt(v);
   return null;
 };
+/** ISO timestamp (the indexer serializes Dates) or unix seconds -> unix seconds. */
+const seconds = (v: unknown): number | null => {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.length > 0) {
+    if (/^\d+$/.test(v)) return Number(v);
+    const ms = Date.parse(v);
+    return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
+  }
+  return null;
+};
+
+function normalizeLimits(raw: unknown): TreasurySummary["limits"] {
+  if (!isRecord(raw) || typeof raw.enabled !== "boolean") return null;
+  if (!raw.enabled) return "off";
+  if (!Array.isArray(raw.tokens) || raw.tokens.length === 0) return null;
+  const tokens = raw.tokens.flatMap((entry): TreasuryWindowUsage[] => {
+    if (!isRecord(entry)) return [];
+    const token = str(entry.token);
+    if (!token) return [];
+    return [{ token, windowActive: entry.windowActive === true, windowSpent: big(entry.windowSpent), windowCap: big(entry.windowCap) }];
+  });
+  return tokens.length > 0 ? tokens : null;
+}
 
 export function normalizeTreasurySummary(raw: unknown): TreasurySummary | null {
   if (!isRecord(raw)) return null;
-  let limits: TreasurySummary["limits"] = null;
-  if (raw.limits === "off") limits = "off";
-  else if (Array.isArray(raw.limits)) {
-    limits = raw.limits.flatMap((entry) => {
-      if (!isRecord(entry)) return [];
-      const token = str(entry.token);
-      const spent = big(entry.windowSpent);
-      if (!token || spent === null) return [];
-      return [{ token, windowSpent: spent, windowCap: big(entry.windowCap), windowStart: num(entry.windowStart), windowSeconds: num(entry.windowSeconds) }];
-    });
-  }
-  const balances = Array.isArray(raw.balances)
-    ? raw.balances.flatMap((entry) => {
-        if (!isRecord(entry)) return [];
-        const token = str(entry.token);
-        const balance = big(entry.balance);
-        if (!token || balance === null) return [];
-        return [{ token, symbol: str(entry.symbol), decimals: num(entry.decimals), balance }];
-      })
-    : null;
+  const safe = isRecord(raw.safe) ? raw.safe : null;
+  const pause = isRecord(raw.paused) ? raw.paused : null;
+  const pausedUntil = pause ? big(pause.pausedUntil) : null;
   return {
     communityId: num(raw.communityId) ?? 0,
-    safe: str(raw.safe),
-    guard: str(raw.guard),
-    moduleGuard: str(raw.moduleGuard),
-    timelock: str(raw.timelock),
-    owners: Array.isArray(raw.owners) ? raw.owners.filter((o): o is string => typeof o === "string") : null,
-    threshold: num(raw.threshold),
-    guardInstalled: typeof raw.guardInstalled === "boolean" ? raw.guardInstalled : null,
-    paused: typeof raw.paused === "boolean" ? raw.paused : null,
-    pausedUntil: num(raw.pausedUntil),
-    limits,
-    balances,
+    safe: safe ? str(safe.address) : null,
+    guard: safe ? str(safe.guard) : null,
+    moduleGuard: safe ? str(safe.moduleGuard) : null,
+    policyGuard: safe ? str(safe.policyGuard) : null,
+    timelock: safe ? str(safe.timelock) : null,
+    owners: safe && Array.isArray(safe.owners) ? safe.owners.filter((o): o is string => typeof o === "string") : null,
+    threshold: safe ? num(safe.threshold) : null,
+    guardInstalled: safe && typeof safe.guardInstalled === "boolean" ? safe.guardInstalled : null,
+    paused: pause && typeof pause.paused === "boolean" ? pause.paused : null,
+    pausedUntil: pausedUntil !== null && pausedUntil > 0n ? Number(pausedUntil) : null,
+    limits: normalizeLimits(raw.limits),
+    balances: null,
   };
 }
+
+const ACTIVITY_TYPES: Record<string, ActivityKind> = { inflow: "inflow", spend: "spend", admin_op: "adminOp", policy_change: "policy" };
 
 export function normalizeActivity(raw: unknown): TreasuryActivity | null {
   if (!isRecord(raw) || !Array.isArray(raw.items)) return null;
   const items = raw.items.flatMap((entry): ActivityItem[] => {
     if (!isRecord(entry)) return [];
-    const kind = (ACTIVITY_KINDS as readonly string[]).includes(String(entry.kind)) ? (entry.kind as ActivityKind) : null;
-    const id = str(entry.id);
-    if (!kind || !id) return [];
-    return [
-      {
-        id,
-        kind,
-        at: num(entry.at),
-        token: str(entry.token),
-        amount: big(entry.amount),
-        counterparty: str(entry.counterparty),
-        txHash: str(entry.txHash),
-        status: str(entry.status),
-        eta: num(entry.eta),
-        label: str(entry.label),
-      },
-    ];
+    const type = String(entry.type);
+    const kind = ACTIVITY_TYPES[type];
+    const rowId = str(entry.id);
+    if (!kind || !rowId) return [];
+    const base: ActivityItem = { id: `${type}:${rowId}`, kind, at: seconds(entry.at), token: null, amount: null, counterparty: null, txHash: str(entry.txHash), status: null, eta: null, label: null };
+    if (kind === "inflow") return [{ ...base, token: str(entry.token), amount: big(entry.amount), counterparty: str(entry.from), label: str(entry.kind) }];
+    if (kind === "spend") return [{ ...base, token: str(entry.token), amount: big(entry.amount), label: str(entry.kind) }];
+    if (kind === "adminOp") return [{ ...base, at: seconds(entry.updatedAt), txHash: str(entry.updatedTxHash), status: str(entry.status), eta: num(entry.eta) }];
+    const source = str(entry.source);
+    const policyKind = str(entry.kind);
+    return [{ ...base, counterparty: str(entry.target), label: source && policyKind ? `${source} · ${policyKind}` : policyKind }];
   });
-  return { items, nextCursor: str(raw.nextCursor) };
+  const total = num(raw.total);
+  const next = num(raw.nextOffset);
+  return { items, total, nextOffset: total !== null && next !== null && next < total ? next : null };
 }
 
 function entries(v: unknown): PolicyEntryDto[] {
@@ -136,7 +155,7 @@ function entries(v: unknown): PolicyEntryDto[] {
     if (!isRecord(e)) return [];
     const target = str(e.target);
     if (!target) return [];
-    return [{ target, value: String(e.value ?? ""), enabled: e.enabled === true }];
+    return [{ target, value: String(e.value ?? ""), enabled: e.enabled === true, selector: str(e.selector) }];
   });
 }
 

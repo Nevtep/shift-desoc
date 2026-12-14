@@ -72,7 +72,7 @@ export function DisputesPanel({ communityId }: { communityId: number }) {
         <section className="card-tight text-sm">
           <h2 className="text-lg font-semibold">{t.summary}</h2>
           <p>
-            {t.open}: {data.summary.open} · {t.resolved}: {data.summary.resolved} · {t.cancelled}: {data.summary.cancelled} · {t.refunded}: {data.summary.refunded} · {t.paid}: {data.summary.paid}
+            {t.open}: {data.summary.open} · {t.resolved}: {data.summary.resolved} · {t.cancelled}: {data.summary.cancelled} · {t.refunded}: {data.summary.refunded} · {t.paid}: {data.summary.paid}{data.summary.awaitingRuling !== undefined ? ` · ${t.awaitingRuling}: ${data.summary.awaitingRuling}` : ""}{data.summary.policy !== undefined ? ` · ${t.policy}: ${data.summary.policy}` : ""}
           </p>
         </section>
       ) : null}

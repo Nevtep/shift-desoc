@@ -9,12 +9,13 @@ import { enc } from "./helpers";
 const SAFE = getAddress("0x00000000000000000000000000000000000000a1");
 const ADAPTER = getAddress("0x00000000000000000000000000000000000000a2");
 const GUARD = getAddress("0x00000000000000000000000000000000000000a3");
+const TX_GUARD = getAddress("0x00000000000000000000000000000000000000a9");
 const ALICE = getAddress("0x00000000000000000000000000000000000000d1");
 const OTHER = getAddress("0x00000000000000000000000000000000000000f1");
 
 const state = vi.hoisted(() => ({
   modules: null as null | Record<string, string | undefined>,
-  summary: null as null | { guard: string | null; limits: unknown },
+  summary: null as null | { guard: string | null; policyGuard: string | null; limits: unknown },
   custody: null as null | { policyGuard: string | null },
 }));
 
@@ -27,7 +28,7 @@ const allowAlice = { target: ADAPTER, data: enc({ abi: adapterAbi.abi as never, 
 
 beforeEach(() => {
   state.modules = { treasuryVault: SAFE, treasuryAdapter: ADAPTER };
-  state.summary = { guard: GUARD, limits: "off" };
+  state.summary = { guard: TX_GUARD, policyGuard: GUARD, limits: "off" };
   state.custody = { policyGuard: GUARD };
 });
 
@@ -46,6 +47,17 @@ describe("ProposalTreasuryActions", () => {
     state.modules = null;
     const { container } = render(<ProposalTreasuryActions communityId={1} actions={[allowAlice]} locale="en" />);
     expect(container.innerHTML).toBe("");
+  });
+
+  it("decodes against the policy guard, not the Safe transaction guard slot", () => {
+    render(<ProposalTreasuryActions communityId={1} actions={[{ target: GUARD, data: "0xdeadbeef" }]} locale="en" />);
+    expect(screen.getByText(`Unrecognized action on ${GUARD}`)).toBeTruthy();
+  });
+
+  it("projects the window only from real per-token usage (spent and cap both known)", () => {
+    state.summary = { guard: TX_GUARD, policyGuard: GUARD, limits: [{ token: "0x00000000000000000000000000000000000000e1", windowActive: true, windowSpent: null, windowCap: null }] };
+    const { container } = render(<ProposalTreasuryActions communityId={1} actions={[allowAlice]} locale="en" />);
+    expect(container.querySelector("progress")).toBeNull();
   });
 
   it("falls back to the on-chain guard and never throws when the indexer summary is missing", () => {

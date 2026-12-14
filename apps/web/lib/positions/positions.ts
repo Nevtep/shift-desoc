@@ -10,7 +10,7 @@ export type PositionApplicationDto = {
   appId: string;
   applicant: string;
   roleTypeId: string;
-  status: "pending" | "approved";
+  status: "pending" | "approved" | "rejected" | "withdrawn";
   positionTokenId: string | null;
   appliedAt: string;
 };

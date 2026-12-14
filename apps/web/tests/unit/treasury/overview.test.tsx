@@ -33,6 +33,7 @@ const summary = (over: Partial<TreasurySummary> = {}): TreasurySummary => ({
   safe: SAFE,
   guard: GUARD,
   moduleGuard: GUARD,
+  policyGuard: GUARD,
   timelock: TIMELOCK,
   owners: [TIMELOCK],
   threshold: 1,
@@ -81,7 +82,7 @@ describe("TreasuryOverviewView", () => {
   it("limits active: shows the window progress, remaining and reset", () => {
     view({
       summary: {
-        data: summary({ limits: [{ token: USDC, windowSpent: 300_000n, windowCap: 1_000_000n, windowStart: 9000, windowSeconds: 3600 }] }),
+        data: summary({ limits: [{ token: USDC, windowActive: true, windowSpent: 300_000n, windowCap: 1_000_000n }] }),
         loading: false,
         failed: false,
       },
@@ -94,8 +95,15 @@ describe("TreasuryOverviewView", () => {
   });
 
   it("a token with a null window cap shows no limit for that token", () => {
-    view({ summary: { data: summary({ limits: [{ token: USDC, windowSpent: 0n, windowCap: null, windowStart: null, windowSeconds: null }] }), loading: false, failed: false } });
+    view({ summary: { data: summary({ limits: [{ token: USDC, windowActive: false, windowSpent: null, windowCap: null }] }), loading: false, failed: false } });
     expect(within(screen.getByTestId(`limit-${USDC}`)).getByText(/no limit/)).toBeTruthy();
+  });
+
+  it("an active window with no recorded spend says the window starts with the next spend, never zero spent", () => {
+    view({ summary: { data: summary({ limits: [{ token: USDC, windowActive: true, windowSpent: null, windowCap: null }] }), loading: false, failed: false } });
+    const row = within(screen.getByTestId(`limit-${USDC}`));
+    expect(row.getByText(/starts with the next spend/)).toBeTruthy();
+    expect(document.querySelector("progress")).toBeNull();
   });
 
   it("paused: banner with pausedUntil and countdown, plus the paused custody alert", () => {

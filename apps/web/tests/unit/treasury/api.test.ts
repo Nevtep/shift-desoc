@@ -3,91 +3,125 @@ import { describe, expect, it } from "vitest";
 import { normalizeActivity, normalizePolicy, normalizeTreasurySummary } from "../../../lib/economy/treasury";
 
 const A = "0x00000000000000000000000000000000000000a1";
+const B = "0x00000000000000000000000000000000000000b2";
 const T = "0x00000000000000000000000000000000000000c1";
 
-describe("normalizeTreasurySummary", () => {
+const realSafe = { address: A, guard: B, moduleGuard: B, policyGuard: T, timelock: A, owners: [A, B], threshold: 2, guardInstalled: true, modules: [B] };
+const offLimits = { enabled: false, windowBps: "0", windowSeconds: "2592000", tokens: [] };
+
+describe("normalizeTreasurySummary (real GET /communities/:id/treasury)", () => {
   it("returns null for a non-object payload (unavailable, never an empty treasury)", () => {
     expect(normalizeTreasurySummary(null)).toBeNull();
     expect(normalizeTreasurySummary("x")).toBeNull();
   });
 
-  it("maps the GET /communities/:id/treasury shape", () => {
+  it("maps the nested safe object, the paused object and limits off", () => {
     const s = normalizeTreasurySummary({
       communityId: 4,
-      safe: A,
-      guard: A,
-      moduleGuard: A,
-      timelock: A,
-      owners: [A],
-      threshold: 1,
-      guardInstalled: true,
-      paused: false,
-      pausedUntil: null,
-      limits: "off",
-      balances: [{ token: T, symbol: "USDC", decimals: 6, balance: "1500000" }],
+      policies: {},
+      builds: [],
+      safe: realSafe,
+      paused: { paused: false, pausedUntil: "0", by: null },
+      limits: offLimits,
     });
-    expect(s).toMatchObject({ safe: A, owners: [A], threshold: 1, limits: "off", paused: false });
-    expect(s?.balances).toEqual([{ token: T, symbol: "USDC", decimals: 6, balance: 1500000n }]);
+    expect(s).toMatchObject({ safe: A, guard: B, moduleGuard: B, policyGuard: T, timelock: A, owners: [A, B], threshold: 2, guardInstalled: true, paused: false, limits: "off" });
+    expect(s?.pausedUntil).toBeNull();
+    expect(s?.balances).toBeNull(); // the indexer does not serve balances: unavailable, never zero
+  });
+
+  it("safe null (no Safe registered) keeps custody facts unknown", () => {
+    const s = normalizeTreasurySummary({ communityId: 4, safe: null, paused: { paused: false, pausedUntil: "0", by: null }, limits: offLimits });
+    expect(s).toMatchObject({ safe: null, owners: null, threshold: null, guardInstalled: null, policyGuard: null });
+  });
+
+  it("maps an active pause with its expiry", () => {
+    const s = normalizeTreasurySummary({ communityId: 4, safe: null, paused: { paused: true, pausedUntil: "2000", by: A }, limits: offLimits });
+    expect(s).toMatchObject({ paused: true, pausedUntil: 2000 });
   });
 
   it("keeps missing facts null instead of fabricating zero or empty", () => {
     const s = normalizeTreasurySummary({ communityId: 4 });
-    expect(s).toMatchObject({ safe: null, owners: null, threshold: null, paused: null, limits: null, balances: null });
+    expect(s).toMatchObject({ safe: null, owners: null, threshold: null, paused: null, pausedUntil: null, limits: null, balances: null });
   });
 
-  it("maps per-token window usage as bigint, with a nullable cap meaning no limit for that token", () => {
-    const s = normalizeTreasurySummary({ communityId: 4, limits: [{ token: T, windowSpent: "200", windowCap: "500", windowStart: 1000, windowSeconds: 3600 }, { token: A, windowSpent: "0", windowCap: null }] });
+  it("maps per-token window usage; null spent/cap stay null and windowActive is kept", () => {
+    const s = normalizeTreasurySummary({
+      communityId: 4,
+      limits: {
+        enabled: true,
+        windowBps: "1000",
+        windowSeconds: "3600",
+        tokens: [
+          { token: T, capBps: "500", windowAbs: "0", windowActive: true, windowSpent: "200", windowCap: "500" },
+          { token: A, capBps: null, windowAbs: "0", windowActive: true, windowSpent: null, windowCap: null },
+          { token: B, capBps: null, windowAbs: "0", windowActive: false, windowSpent: null, windowCap: null },
+        ],
+      },
+    });
     expect(s?.limits).toEqual([
-      { token: T, windowSpent: 200n, windowCap: 500n, windowStart: 1000, windowSeconds: 3600 },
-      { token: A, windowSpent: 0n, windowCap: null, windowStart: null, windowSeconds: null },
+      { token: T, windowActive: true, windowSpent: 200n, windowCap: 500n },
+      { token: A, windowActive: true, windowSpent: null, windowCap: null },
+      { token: B, windowActive: false, windowSpent: null, windowCap: null },
     ]);
   });
 
-  it("drops a malformed balance rather than reading it as zero", () => {
-    const s = normalizeTreasurySummary({ communityId: 4, balances: [{ token: T, balance: "abc" }, { token: A, balance: "5" }] });
-    expect(s?.balances).toEqual([{ token: A, symbol: null, decimals: null, balance: 5n }]);
+  it("enabled limits without a readable token list is unknown, not off", () => {
+    expect(normalizeTreasurySummary({ communityId: 4, limits: { enabled: true, windowBps: "1", windowSeconds: "1", tokens: [] } })?.limits).toBeNull();
+    expect(normalizeTreasurySummary({ communityId: 4, limits: { windowBps: "0" } })?.limits).toBeNull();
   });
 });
 
-describe("normalizeActivity", () => {
-  it("maps paginated items and the cursor", () => {
+describe("normalizeActivity (real GET /treasury/activity)", () => {
+  it("maps the four item types, ISO timestamps and offset pagination", () => {
     const a = normalizeActivity({
+      communityId: 4,
+      total: 10,
+      nextOffset: 4,
       items: [
-        { id: "1", kind: "inflow", at: 1000, token: T, amount: "10", counterparty: A, txHash: "0xabc" },
-        { id: "2", kind: "adminOp", at: 1100, status: "announced", eta: 2000 },
-        { id: "3", kind: "wat", at: 1 },
+        { type: "inflow", id: "i1", kind: "revenue_share", token: T, amount: "10", from: B, to: A, txHash: "0xabc", blockNumber: "5", logIndex: 1, at: "1970-01-01T00:16:40.000Z" },
+        { type: "spend", id: "s1", kind: "limited", token: T, amount: "7", windowSpent: "7", windowCap: "100", txHash: "0xdef", blockNumber: "4", logIndex: 0, at: "1970-01-01T00:16:50.000Z" },
+        { type: "admin_op", id: "4:0xop", opHash: "0xop", status: "announced", eta: "2000", announcedAt: "1970-01-01T00:16:40.000Z", updatedAt: "1970-01-01T00:18:20.000Z", updatedTxHash: "0x123", blockNumber: "3", logIndex: 2 },
+        { type: "policy_change", id: "0x9:1", source: "adapter", kind: "token", target: T, value: "1", txHash: "0x999", blockNumber: "2", logIndex: 1, at: "1970-01-01T00:17:00.000Z" },
+        { type: "wat", id: "x" },
       ],
-      nextCursor: "c2",
     });
-    expect(a?.items.map((i) => i.kind)).toEqual(["inflow", "adminOp"]);
-    expect(a?.items[0]).toMatchObject({ amount: 10n, token: T });
-    expect(a?.items[1]).toMatchObject({ eta: 2000, status: "announced" });
-    expect(a?.nextCursor).toBe("c2");
+    expect(a?.items.map((i) => i.kind)).toEqual(["inflow", "spend", "adminOp", "policy"]);
+    expect(a?.items[0]).toMatchObject({ amount: 10n, token: T, counterparty: B, at: 1000, txHash: "0xabc", label: "revenue_share" });
+    expect(a?.items[1]).toMatchObject({ amount: 7n, label: "limited" });
+    expect(a?.items[2]).toMatchObject({ eta: 2000, status: "announced", txHash: "0x123", at: 1100 });
+    expect(a?.items[3]).toMatchObject({ counterparty: T, label: "adapter · token" });
+    expect(new Set(a?.items.map((i) => i.id)).size).toBe(4);
+    expect(a?.total).toBe(10);
+    expect(a?.nextOffset).toBe(4);
   });
+
+  it("nextOffset is null once the whole feed was read", () => {
+    expect(normalizeActivity({ total: 2, nextOffset: 2, items: [] })?.nextOffset).toBeNull();
+    expect(normalizeActivity({ items: [] })?.nextOffset).toBeNull(); // no total: cannot tell, no load-more
+  });
+
   it("returns null for an invalid payload", () => {
     expect(normalizeActivity(undefined)).toBeNull();
     expect(normalizeActivity({ items: "no" })).toBeNull();
   });
 });
 
-describe("normalizePolicy", () => {
-  it("maps entries and keeps unset caps off", () => {
+describe("normalizePolicy (real GET /treasury/policy)", () => {
+  it("maps entries, call selectors and ignores the limits key", () => {
     const p = normalizePolicy({
+      communityId: 4,
+      limits: offLimits,
       policies: {
         token: [{ target: T, value: "1", enabled: true }],
         destination: [],
         vaultAdapter: [],
         capBps: [{ target: T, value: "0", enabled: false }],
-        call: [{ target: `${A}:0x1e9a6950`, value: "1", enabled: true }],
+        call: [{ target: A, value: "1", enabled: true, selector: "0x1e9a6950" }],
       },
     });
     expect(p?.token).toHaveLength(1);
-    expect(p?.call).toHaveLength(1);
-    expect(p?.capBps[0]).toMatchObject({ target: T, enabled: false });
-  });
-  it("tolerates the pre-SHI-247 shape without call entries", () => {
-    const p = normalizePolicy({ policies: { token: [], destination: [], vaultAdapter: [], capBps: [] } });
-    expect(p?.call).toEqual([]);
+    expect(p?.call[0]).toMatchObject({ target: A, selector: "0x1e9a6950", enabled: true });
+    expect(p?.capBps[0]).toMatchObject({ target: T, enabled: false, selector: null });
   });
   it("returns null for an invalid payload", () => {
     expect(normalizePolicy({})).toBeNull();

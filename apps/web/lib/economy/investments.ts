@@ -8,10 +8,17 @@ export type InvestmentDto = {
   investor: string;
   /** The deposited amount in base units (SBT weight == amount); a string when it exceeds a safe integer. */
   weight: number | string;
+  /** Exact decimal string of the uint128 weight; `weight` is a JSON number and loses precision past 2^53. */
+  weightExact?: string;
   txHash: string;
   blockNumber: string;
   issuedAt: string;
 };
+
+/** The exact weight as a decimal string (`weightExact` when the indexer sends it). */
+export function investmentWeight(item: Pick<InvestmentDto, "weight" | "weightExact">): string {
+  return item.weightExact ?? String(item.weight);
+}
 
 /** Sum of investment weight per cohort for one investor, ordered by cohort id. */
 export function totalsByCohort(items: InvestmentDto[], investor?: string): Array<{ cohortId: number; weight: bigint; tokens: number }> {
@@ -20,7 +27,7 @@ export function totalsByCohort(items: InvestmentDto[], investor?: string): Array
   for (const item of items) {
     if (wanted && item.investor.toLowerCase() !== wanted) continue;
     const cur = map.get(item.cohortId) ?? { cohortId: item.cohortId, weight: 0n, tokens: 0 };
-    cur.weight += BigInt(item.weight);
+    cur.weight += BigInt(investmentWeight(item));
     cur.tokens += 1;
     map.set(item.cohortId, cur);
   }

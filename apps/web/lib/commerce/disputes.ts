@@ -1,5 +1,5 @@
-export type DisputeStatus = "open" | "resolved" | "cancelled";
-export type DisputeOutcome = "none" | "refund_buyer" | "pay_seller";
+export type DisputeStatus = "open" | "awaiting_ruling" | "resolved" | "cancelled";
+export type DisputeOutcome = "none" | "refund_buyer" | "pay_seller" | "policy";
 
 export type DisputeDto = {
   id: string;
@@ -19,7 +19,7 @@ export type DisputeDto = {
 
 export type DisputesResponse = {
   communityId: number;
-  summary: { open: number; resolved: number; cancelled: number; refunded: number; paid: number };
+  summary: { open: number; resolved: number; cancelled: number; refunded: number; paid: number; awaitingRuling?: number; policy?: number };
   disputes: DisputeDto[];
 };
 

@@ -5,10 +5,10 @@ import { useMemo } from "react";
 import { useApiQuery } from "./useApiQuery";
 import { normalizeActivity, type TreasuryActivity } from "../lib/economy/treasury";
 
-/** `GET /communities/:id/treasury/activity` (SHI-247 S5): first page only; pagination via `nextCursor`. */
-export function useTreasuryActivity(communityId: number, cursor?: string | null) {
-  const path = `/communities/${communityId}/treasury/activity${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`;
-  const query = useApiQuery<unknown>(["treasury-activity", communityId, cursor ?? null], path, {
+/** `GET /communities/:id/treasury/activity`: merged feed, offset/limit pagination (`nextOffset`). */
+export function useTreasuryActivity(communityId: number, offset = 0) {
+  const path = `/communities/${communityId}/treasury/activity${offset > 0 ? `?offset=${offset}` : ""}`;
+  const query = useApiQuery<unknown>(["treasury-activity", communityId, offset], path, {
     staleTime: 10_000,
     retry: false,
     enabled: Number.isFinite(communityId) && communityId > 0,

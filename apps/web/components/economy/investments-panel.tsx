@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useAccount } from "wagmi";
 
 import { useInvestments } from "../../hooks/useInvestments";
-import { totalsByCohort } from "../../lib/economy/investments";
+import { investmentWeight, totalsByCohort } from "../../lib/economy/investments";
 import { getEconomyI18n } from "../../lib/i18n-economy";
 import { InvestCard } from "./invest-card";
 
@@ -63,7 +63,7 @@ export function InvestmentsPanel({ communityId }: { communityId: number }) {
                   <td>#{i.tokenId}</td>
                   <td>#{i.cohortId}</td>
                   <td>{i.investor}</td>
-                  <td>{i.weight}</td>
+                  <td>{investmentWeight(i)}</td>
                   <td>{i.txHash.slice(0, 10)}…</td>
                 </tr>
               ))}

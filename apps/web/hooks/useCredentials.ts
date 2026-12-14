@@ -48,7 +48,7 @@ export function useCredentialsReadiness(communityId: number) {
   return { ...query, readiness, enabled };
 }
 
-export type CredentialApplicationDto = { id: string; appId: string; applicant: string; courseId: string; status: "pending" | "approved" };
+export type CredentialApplicationDto = { id: string; appId: string; applicant: string; courseId: string; status: "pending" | "approved" | "rejected" | "withdrawn" };
 
 export function useCredentialApplications(communityId: number) {
   return useApiQuery<{ items: CredentialApplicationDto[] }>(

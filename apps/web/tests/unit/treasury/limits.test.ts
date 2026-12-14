@@ -61,3 +61,18 @@ describe("summarizeLimits", () => {
     expect(summarizeLimits([off, { perTx: { kind: "unknown" }, window: { kind: "off" } }])).toBe("unknown");
   });
 });
+
+import { deriveIndexedWindowState } from "../../../lib/treasury/limits";
+
+describe("deriveIndexedWindowState (indexer usage: no window start)", () => {
+  it("unknown cap or spend is never turned into zero", () => {
+    expect(deriveIndexedWindowState(null, null)).toEqual({ kind: "unknown" });
+    expect(deriveIndexedWindowState(5n, null)).toEqual({ kind: "unknown" });
+  });
+  it("derives spent, cap, remaining and percent", () => {
+    expect(deriveIndexedWindowState(300n, 1000n)).toMatchObject({ kind: "active", spent: 300n, cap: 1000n, remaining: 700n, percentUsed: 30, resetAt: null });
+  });
+  it("clamps overspend", () => {
+    expect(deriveIndexedWindowState(2000n, 1000n)).toMatchObject({ remaining: 0n, percentUsed: 100 });
+  });
+});

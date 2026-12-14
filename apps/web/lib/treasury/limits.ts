@@ -47,6 +47,16 @@ export function deriveWindowState(raw: WindowStatusRaw | null, windowSeconds: nu
   };
 }
 
+/**
+ * Window usage as the indexer reports it: the last guard-reported (spent, cap) pair without the window start, so no
+ * reset time and no expiry can be derived. Null spent or cap is unknown, never zero.
+ */
+export function deriveIndexedWindowState(spent: bigint | null, cap: bigint | null): WindowState {
+  if (spent === null || cap === null) return { kind: "unknown" };
+  const percentUsed = cap > 0n ? Math.min(100, Number((spent * 100n) / cap)) : spent > 0n ? 100 : 0;
+  return { kind: "active", started: true, expired: false, spent, cap, remaining: cap > spent ? cap - spent : 0n, percentUsed, startedAt: 0, resetAt: null };
+}
+
 /** `capBps == 0` means no per-tx cap. */
 export function derivePerTxState(capBps: number | null, max: bigint | null): PerTxState {
   if (capBps === null) return { kind: "unknown" };

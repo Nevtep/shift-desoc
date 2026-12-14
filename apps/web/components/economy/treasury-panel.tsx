@@ -26,8 +26,8 @@ function PolicyList({ title, entries, fmt, t }: { title: string; entries: Policy
       {entries.length === 0 ? <p>{t.none}</p> : null}
       <ul>
         {entries.map((e) => (
-          <li key={e.target}>
-            <code className="break-all text-xs">{e.target}</code> — {fmt ? fmt(e) : e.enabled ? t.enabled : t.disabled}
+          <li key={e.selector ? `${e.target}:${e.selector}` : e.target}>
+            <code className="break-all text-xs">{e.target}</code>{e.selector ? <code className="text-xs"> {e.selector}</code> : null} — {fmt ? fmt(e) : e.enabled ? t.enabled : t.disabled}
           </li>
         ))}
       </ul>

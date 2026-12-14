@@ -1,9 +1,24 @@
 import { describe, expect, it } from "vitest";
 
-import { metadataToBytes, planInvest, previewInvestmentWeight, totalsByCohort, type InvestmentDto } from "../../../lib/economy/investments";
+import { investmentWeight, metadataToBytes, planInvest, previewInvestmentWeight, totalsByCohort, type InvestmentDto } from "../../../lib/economy/investments";
 
 const row = (over: Partial<InvestmentDto>): InvestmentDto => ({
   id: "1:1", communityId: 1, cohortId: 1, tokenId: "1", investor: "0xAa", weight: 10, txHash: "0x", blockNumber: "1", issuedAt: "", ...over,
+});
+
+describe("investment weight exactness", () => {
+  it("sums weightExact (a decimal string) when the JSON number lost precision", () => {
+    const items = [
+      row({ weight: 9007199254740992, weightExact: "9007199254740993" }),
+      row({ tokenId: "2", weight: 1, weightExact: "1" }),
+    ];
+    expect(totalsByCohort(items)).toEqual([{ cohortId: 1, weight: 9007199254740994n, tokens: 2 }]);
+    expect(investmentWeight(items[0]!)).toBe("9007199254740993");
+  });
+  it("falls back to weight when the indexer sends no weightExact", () => {
+    expect(investmentWeight(row({ weight: "5" }))).toBe("5");
+    expect(investmentWeight(row({ weight: 7 }))).toBe("7");
+  });
 });
 
 describe("investment helpers", () => {

@@ -20,7 +20,8 @@ export type CohortDto = {
   startAt?: number | null;
 };
 
-export type CohortInvestorDto = { investor: string; weight: number; tokens: number };
+/** `weightExact` is the exact decimal string; `weight` loses precision past 2^53. */
+export type CohortInvestorDto = { investor: string; weight: number; weightExact?: string; tokens: number };
 
 export type CohortStatus = "active" | "inactive" | "completed";
 

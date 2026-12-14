@@ -9,7 +9,7 @@ import { useTreasury } from "../../hooks/useTreasury";
 import { useTreasuryCustody } from "../../hooks/useTreasuryCustody";
 import type { AppLocale } from "../../lib/i18n";
 import { decodeTreasuryAction, type DecodeContext } from "../../lib/treasury/decode";
-import { deriveWindowState, type WindowState } from "../../lib/treasury/limits";
+import { deriveIndexedWindowState, type WindowState } from "../../lib/treasury/limits";
 import { DecodedTreasuryActions } from "./decoded-treasury-actions";
 
 type Action = { target: Address; data: Hex };
@@ -36,7 +36,7 @@ export function ProposalTreasuryActions({
   const summary = useTreasury(communityId).data;
   const safe = modules?.treasuryVault;
   const adapter = modules?.treasuryAdapter;
-  const indexerGuard = summary?.guard ?? null;
+  const indexerGuard = summary?.policyGuard ?? null;
   // The on-chain read is only needed when the indexer does not know the guard.
   const custody = useTreasuryCustody({ safe: indexerGuard ? undefined : safe, adapter: indexerGuard ? undefined : adapter }).data;
   const guard = (indexerGuard ?? custody?.policyGuard ?? null) as Address | null;
@@ -58,12 +58,9 @@ export function ProposalTreasuryActions({
       const decoded = decodeTreasuryAction(action, ctx);
       if (decoded.kind !== "pay") continue;
       const usage = summary.limits.find((u) => eq(u.token, decoded.token));
-      if (!usage || usage.windowCap === null) return null;
-      return deriveWindowState(
-        { active: true, windowStart: BigInt(usage.windowStart ?? 0), windowCap: usage.windowCap, windowSpent: usage.windowSpent },
-        usage.windowSeconds,
-        Math.floor(Date.now() / 1000)
-      );
+      if (!usage) return null;
+      const state = deriveIndexedWindowState(usage.windowSpent, usage.windowCap);
+      return state.kind === "active" ? state : null;
     }
     return null;
   }, [actions, ctx, summary?.limits, touchesTreasury]);

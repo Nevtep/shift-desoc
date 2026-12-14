@@ -9,7 +9,7 @@ import type { ActivityItem, TreasuryBalance, TreasuryWindowUsage } from "../../l
 import { deriveCustodyAlerts, type CustodyFacts } from "../../lib/treasury/custody";
 import { formatCountdown } from "../../lib/treasury/emergency";
 import { formatAmount, formatTimestamp, shortAddress } from "../../lib/treasury/format";
-import { deriveWindowState } from "../../lib/treasury/limits";
+import { deriveIndexedWindowState } from "../../lib/treasury/limits";
 
 type Tr = ReturnType<typeof getTreasuryI18n>;
 
@@ -214,23 +214,25 @@ export function LimitsSection({ limits, balances, paused, pausedUntil, now, unav
           {limits.map((u) => {
             const m = meta(u.token);
             const label = m?.symbol ?? shortAddress(u.token);
-            if (u.windowCap === null) {
+            if (u.windowCap === null && u.windowSpent === null) {
               return (
                 <li key={u.token} data-testid={`limit-${u.token}`}>
-                  <strong>{label}</strong>: {l.limitOff}
+                  <strong>{label}</strong>: {u.windowActive ? l.notStarted : l.limitOff}
                 </li>
               );
             }
-            const state = deriveWindowState(
-              { active: true, windowStart: BigInt(u.windowStart ?? 0), windowCap: u.windowCap, windowSpent: u.windowSpent },
-              u.windowSeconds,
-              now
-            );
-            if (state.kind !== "active") return null;
+            const state = deriveIndexedWindowState(u.windowSpent, u.windowCap);
+            if (state.kind !== "active") {
+              return (
+                <li key={u.token} data-testid={`limit-${u.token}`}>
+                  <strong>{label}</strong>: {t.unavailable}
+                </li>
+              );
+            }
             return (
               <li key={u.token} className="space-y-1" data-testid={`limit-${u.token}`}>
                 <strong>{label}</strong>
-                {!state.started ? <p>{l.notStarted}</p> : state.expired ? <p>{l.expired}</p> : (
+                {(
                   <>
                     <p>
                       {l.spent}: {formatAmount(state.spent, m?.decimals ?? null, null)} / {l.cap}: {formatAmount(state.cap, m?.decimals ?? null, null)} ({state.percentUsed}%)
@@ -242,7 +244,6 @@ export function LimitsSection({ limits, balances, paused, pausedUntil, now, unav
                       aria-label={fillTemplate(l.progress, { token: label, percent: state.percentUsed })}
                     />
                     {state.remaining !== null ? <p>{l.remaining}: {formatAmount(state.remaining, m?.decimals ?? null, null)}</p> : null}
-                    {state.resetAt ? <p>{l.resets}: {formatTimestamp(state.resetAt, locale)}</p> : null}
                   </>
                 )}
               </li>
