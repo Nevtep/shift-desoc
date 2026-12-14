@@ -13,6 +13,8 @@ Etiquetas usadas en las tablas de pasos:
 
 ## 0. Precondiciones
 
+El redespliegue en sí (comandos, nombres de variables, gas y reversión) está en [Lista de verificación del redespliegue en Base Sepolia](Base-Sepolia-Redeploy-Checklist.md); ejecútala primero.
+
 | Ítem | Cómo confirmarlo |
 |---|---|
 | Contratos desplegados una sola vez en Base Sepolia desde el `ia/develop` final | `deployments/base_sepolia.json` lista la infraestructura compartida y las factories; el hash del commit queda en el registro de la corrida |
