@@ -60,7 +60,7 @@ pnpm --filter @shift/indexer run check:compat
 
 - Manager (A4, I16/SHI-319): the member/outsider "Buy" flow reads `communityTokens()`, then `CommunityToken.USDC()`/`decimals()`; it needs a single approval of USDC to the MARKETPLACE (not to the token) and then `purchaseWithBacking(offerId, params, maxBackingAmount)`. Users who already hold community tokens approve the Marketplace for the token and call `purchase`.
 - Indexer (A4, I17/SHI-320): new event `OrderBackingMinted(orderId, buyer, backingAmount)`; `OrderCreated` unchanged.
-- A2 (I06/SHI-289 investor deposit) is independent: it uses `CommunityToken.depositToTreasury`, not this path.
+- A2 (I06/SHI-289 investor deposit) is independent: investor capital never enters the token (owner correction 2026-12-14; SHI-280 removes `depositToTreasury`), so it is independent of this path.
 - Wizard/Bootstrap: no new wiring (S4).
 
 ## Open questions
@@ -76,4 +76,5 @@ Risk: item 1/3 (money path and ABI). Independent verifier required for T2; separ
 
 - L1 (2026-12-14) Owner request, verbatim from the parent session: "Write the ODD feature documents ... SHI-291 (I02 mint and pay an offer in one transaction) ... outsiders enter with an atomic mint+pay function (one approval, one call), governance holds every restricted function with no permanent god-admin". Triage: "I02 Mint and pay an offer in one transaction ... One USDC approval, one call mints and pays (S6, no generic execute). QA: a wallet with only USDC buys an offer in one tx."
 - L2 (2026-12-14) Grounding: read `CommunityToken.sol:154-245`, `Marketplace.sol:275-316`. Design choice (Marketplace calls the public `mint` and escrows the tokens; no minter role) is mine, justified by the owner's "no extra privileges" direction; verify against SHI-280/288 final signatures before implementing.
-- L3 Spec-only document; no code changed. Mirror: Engram topic `odd/shi-291-mint-and-pay-offer/tasks`.
+- L3 (2026-12-14) Seam text aligned with the SHI-280 owner correction (no token treasury pot).
+- L4 Spec-only document; no code changed. Mirror: Engram topic `odd/shi-291-mint-and-pay-offer/tasks`.
