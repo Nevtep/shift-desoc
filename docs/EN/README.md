@@ -28,7 +28,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 | [Layers.md](./Layers.md) | Unified layer reference merging coordination, governance, verification, economic, commerce |
 | [Tokenomics.md](./Tokenomics.md) | MembershipToken, CommunityToken, ValuableActionSBT (5 types), revenue waterfall, cohorts |
 
-### Contract Documentation (24 Contracts)
+### Contract Documentation (per-contract pages)
 
 #### Layer 1: Community Coordination (4 contracts)
 - [CommunityRegistry.md](./contracts/CommunityRegistry.md) — Community metadata and module coordination

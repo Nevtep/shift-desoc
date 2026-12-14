@@ -26,7 +26,7 @@
 | [Layers.md](./Layers.md) | Referencia unificada de capas: coordinación, gobernanza, verificación, económica, comercio |
 | [Tokenomics.md](./Tokenomics.md) | MembershipToken, CommunityToken, ValuableActionSBT (5 tipos), cascada de ingresos, cohortes |
 
-### Documentación de Contratos (24 Contratos)
+### Documentación de Contratos (páginas por contrato)
 
 #### Capa 1: Coordinación Comunitaria (4 contratos)
 - [CommunityRegistry.md](./contracts/CommunityRegistry.md) — Metadatos de comunidad y coordinación de módulos
