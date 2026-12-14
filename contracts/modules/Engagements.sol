@@ -79,6 +79,9 @@ contract Engagements is AccessManaged {
     mapping(uint256 => bool) public verificationFinalized;
     /// @notice juror => engagements where they voted against the final outcome (signal for governance, no automatic sanction)
     mapping(address => uint32) public incorrectVoteCount;
+    /// @dev Offenders whose reportFraud call failed, keyed by VerifierManager selection id; retried by anyone
+    struct PendingReport { uint256 engagementId; address[] offenders; }
+    mapping(uint256 => PendingReport) internal pendingReports;
 
     /// @notice Window after a rejection during which the participant may appeal (SHI-131)
     uint64 public constant APPEAL_WINDOW = 7 days;
@@ -700,6 +703,13 @@ contract Engagements is AccessManaged {
         Engagement storage engagement = engagements[engagementId];
         bool finalApprove = engagement.status != Types.EngagementStatus.Rejected;
 
+        // A rejection that no panel reached by quorum (deadline expiry) proves nobody wrong: partial approvals
+        // at expiry are not offences. Report only against a quorum-backed outcome.
+        if (!finalApprove && !_rejectedByQuorum(engagementId)) {
+            emit VerificationFinalized(engagementId, engagement.status);
+            return;
+        }
+
         address[] memory offenders = new address[](engagement.jurors.length);
         uint256 count;
         for (uint256 i = 0; i < engagement.jurors.length; i++) {
@@ -728,6 +738,33 @@ contract Engagements is AccessManaged {
         emit VerificationFinalized(engagementId, engagement.status);
     }
 
+    /// @dev True when the first panel or the appeal panel rejected by reaching the rejection quorum.
+    function _rejectedByQuorum(uint256 engagementId) internal view returns (bool) {
+        Engagement storage engagement = engagements[engagementId];
+        uint32 required = actionRegistry.getValuableAction(engagement.typeId).jurorsMin;
+        if (engagement.rejectionsCount >= uint32(engagement.jurors.length) - required + 1) return true;
+        uint256 appealId = appealOf[engagementId];
+        if (appealId == 0) return false;
+        Appeal storage appeal = appeals[appealId];
+        return appeal.rejectionsCount >= uint32(appeal.jurors.length) - required + 1;
+    }
+
+    /// @notice Retry a reportFraud call that failed during finalizeVerification (permissionless, no recount)
+    /// @param selectionId Engagement id (first panel) or APPEAL_SELECTION_BASE + appealId (appeal panel)
+    function retryFraudReport(uint256 selectionId) external {
+        PendingReport memory pending = pendingReports[selectionId];
+        if (pending.offenders.length == 0) revert Errors.InvalidInput("No pending report");
+        delete pendingReports[selectionId];
+        string memory evidenceCID = string(abi.encodePacked("engagement-", _uint2str(pending.engagementId), "-incorrect-votes"));
+        bool ok;
+        try IVerifierManager(verifierManager).reportFraud(selectionId, pending.offenders, evidenceCID) {
+            ok = true;
+        } catch {
+            pendingReports[selectionId] = pending;
+        }
+        emit FraudReportOutcome(pending.engagementId, communityId, pending.offenders, ok, evidenceCID);
+    }
+
     function _reportOffenders(uint256 selectionId, uint256 engagementId, address[] memory all, uint256 count) internal {
         if (count == 0) return;
         address[] memory offenders = new address[](count);
@@ -744,6 +781,7 @@ contract Engagements is AccessManaged {
                 reportSucceeded = true;
             } catch {}
         }
+        if (!reportSucceeded) pendingReports[selectionId] = PendingReport(engagementId, offenders);
         emit FraudReportOutcome(engagementId, communityId, offenders, reportSucceeded, evidenceCID);
     }
 
