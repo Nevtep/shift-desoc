@@ -13,6 +13,8 @@ Step tags used in the tables:
 
 ## 0. Preconditions
 
+The redeploy itself (commands, environment names, gas and rollback) is in [Base Sepolia Redeploy Checklist](Base-Sepolia-Redeploy-Checklist.md); run it first.
+
 | Item | How to confirm |
 |---|---|
 | Contracts deployed once on Base Sepolia from the final `ia/develop` | `deployments/base_sepolia.json` lists the shared infra and factories; commit hash recorded in the run log |
