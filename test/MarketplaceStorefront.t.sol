@@ -47,8 +47,9 @@ contract MarketplaceStorefrontTest is Test {
         routerAdmin[0] = router.setCommunityTreasury.selector;
         routerAdmin[1] = router.setSupportedToken.selector;
         am.setTargetFunctionRole(address(router), routerAdmin, am.ADMIN_ROLE());
-        bytes4[] memory routerDist = new bytes4[](1);
-        routerDist[0] = router.routeRevenue.selector;
+        bytes4[] memory routerDist = new bytes4[](2);
+        routerDist[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
+        routerDist[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
         am.setTargetFunctionRole(address(router), routerDist, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
         am.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, address(marketplace), 0);
 

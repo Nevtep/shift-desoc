@@ -239,8 +239,9 @@ contract MarketplaceRevenueRouterTest is Test {
         adminSelectors[3] = router.setCohortRegistry.selector;
         accessManager.setTargetFunctionRole(address(router), adminSelectors, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory distributorSelectors = new bytes4[](1);
+        bytes4[] memory distributorSelectors = new bytes4[](2);
         distributorSelectors[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
+        distributorSelectors[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
         accessManager.setTargetFunctionRole(address(router), distributorSelectors, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
 
         bytes4[] memory positionSelectors = new bytes4[](2);
@@ -407,8 +408,9 @@ contract MarketplaceSettlementRegressionTest is Test {
         routerAdminSelectors[1] = router.setSupportedToken.selector;
         accessManager.setTargetFunctionRole(address(router), routerAdminSelectors, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory routerDistributorSelectors = new bytes4[](1);
+        bytes4[] memory routerDistributorSelectors = new bytes4[](2);
         routerDistributorSelectors[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
+        routerDistributorSelectors[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
         accessManager.setTargetFunctionRole(
             address(router), routerDistributorSelectors, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE
         );

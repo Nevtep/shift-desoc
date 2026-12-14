@@ -61,7 +61,9 @@ contract EconomicLayerFactory {
                 deployment.cohortRegistry,
                 valuableActionRegistry,
                 valuableActionSBT,
-                communityId
+                communityId,
+                communityRegistry,
+                treasuryStableToken // investors pay the backing stablecoin straight to the treasury vault
             )
         );
 

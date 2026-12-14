@@ -590,11 +590,12 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
 
     /**
      * @dev 100% of every sale goes to the RevenueRouter waterfall (workers, treasury, investors).
-     *      The seller/operator is never paid. I07 (cohortTag) changes only this function.
+     *      The seller/operator is never paid. The offer cohortTag is passed through (SHI-292).
      */
     function _routeRevenue(Order storage order, uint256 amount) internal {
         IERC20(order.paymentToken).forceApprove(address(revenueRouter), amount);
-        revenueRouter.routeRevenue(order.paymentToken, amount);
+        // The offer's cohortTag gives that cohort first claim on the investor pool (0 = all cohorts)
+        revenueRouter.routeRevenue(order.paymentToken, amount, offers[order.offerId].cohortTag);
     }
 
     // ============ Dispute Handling ============

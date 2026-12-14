@@ -220,8 +220,9 @@ contract WiringTest is Test {
         routerAdminSelectors[3] = router.setCohortRegistry.selector;
         accessManager.setTargetFunctionRole(address(router), routerAdminSelectors, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory routerDistributorSelectors = new bytes4[](1);
+        bytes4[] memory routerDistributorSelectors = new bytes4[](2);
         routerDistributorSelectors[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
+        routerDistributorSelectors[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
         accessManager.setTargetFunctionRole(address(router), routerDistributorSelectors, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
 
         bytes4[] memory routerPositionSelectors = new bytes4[](2);
