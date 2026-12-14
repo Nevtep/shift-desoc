@@ -371,6 +371,86 @@ export const treasuryPolicies = schema.table("treasury_policies", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** Community treasury Safe (SHI-247): custody facts. The Manager also reads them on chain; this table is the history-friendly mirror. */
+export const treasurySafe = schema.table("treasury_safe", (t) => ({
+  communityId: t.integer().primaryKey(),
+  safe: t.text(),
+  guard: t.text(),
+  moduleGuard: t.text(),
+  /** The community's TreasuryPolicyGuard (from `TreasuryAdapter.GuardSet`); guard events are only accepted from it. */
+  policyGuard: t.text(),
+  timelock: t.text(),
+  owners: t.text().notNull(), // JSON array of lowercase addresses
+  threshold: t.bigint().notNull(),
+  guardInstalled: t.boolean().notNull(),
+  modules: t.text().notNull(), // JSON array of lowercase addresses
+  updatedAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Append-only policy history: adapter PolicyUpdated/GuardSet, guard AllowedModuleSet/TimelockBound, Safe custody changes. */
+export const treasuryPolicyEvents = schema.table("treasury_policy_event", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  source: t.text().notNull(), // adapter | guard | safe
+  kind: t.text().notNull(),
+  target: t.text(),
+  value: t.text(), // decimal text; the meaning depends on kind
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Money that left the Safe. `windowCap` is null when no limit applies to the token (limits are OFF by default). */
+export const treasurySpends = schema.table("treasury_spend", (t) => ({
+  id: t.text().primaryKey(), // txHash:token (token = "execution" for a Safe transaction with no token detail)
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(), // limited | token_transfer | execution
+  token: t.text(),
+  amount: t.bigint(),
+  windowSpent: t.bigint(),
+  windowCap: t.bigint(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Money that reached the Safe: investor capital, cohort escrow tranches, revenue share and plain token transfers. */
+export const treasuryInflows = schema.table("treasury_inflow", (t) => ({
+  id: t.text().primaryKey(), // txHash:token:to
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(), // investor_entry | tranche_release | revenue_share | token_transfer | native
+  token: t.text(),
+  amount: t.bigint().notNull(),
+  from: t.text(),
+  to: t.text().notNull(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Guard admin operations (announce, then execute after the delay or cancel). */
+export const treasuryAdminOps = schema.table("treasury_admin_op", (t) => ({
+  id: t.text().primaryKey(), // communityId:opHash
+  communityId: t.integer().notNull(),
+  opHash: t.text().notNull(),
+  status: t.text().notNull(), // announced | executed | cancelled
+  eta: t.bigint().notNull(),
+  announcedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedTxHash: t.text().notNull(),
+}));
+
+/** Guardian pause: current state per community. `pausedUntil` is the on-chain expiry; history is in treasury_policy_event. */
+export const treasuryPauses = schema.table("treasury_pause", (t) => ({
+  communityId: t.integer().primaryKey(),
+  paused: t.boolean().notNull(),
+  pausedUntil: t.bigint().notNull(),
+  by: t.text().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 /** One row per RevenueRouter allocation/distribution event. */
 export const revenueEvents = schema.table("revenue_events", (t) => ({
   id: t.text().primaryKey(),

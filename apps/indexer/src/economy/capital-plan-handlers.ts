@@ -4,6 +4,7 @@ import { ponder } from "@/generated";
 import { capitalCommitments, capitalMilestones, capitalPlans } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { findRow } from "../store/find-row";
+import { recordTreasuryInflow } from "./safe-inflows";
 import { parseCommunityId, parsePage, serialize, toDate } from "./api-utils";
 import {
   buildCommitmentId,
@@ -154,8 +155,10 @@ ponder.on("InvestmentCohortManager:TrancheReleased", async ({ event, context }) 
   const planId = Number(event.args.planId);
   const tranche = Number(event.args.tranche);
   const total = BigInt(event.args.total);
-  await applyPlan(event, context, planId, { kind: "released", tranche, total }, String(event.args.treasury).toLowerCase());
+  const resolved = await applyPlan(event, context, planId, { kind: "released", tranche, total }, String(event.args.treasury).toLowerCase());
   await applyMilestone(event, context, planId, tranche, { kind: "released", total });
+  // The escrowed tranche reaches the community Safe (SHI-293): it is a treasury inflow.
+  if (resolved) await recordTreasuryInflow(context, event, resolved.communityId, "tranche_release", null, total, String(event.log.address), String(event.args.treasury));
 });
 
 ponder.on("InvestmentCohortManager:MilestoneSubmitted", async ({ event, context }) => {

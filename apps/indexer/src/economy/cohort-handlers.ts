@@ -6,6 +6,7 @@ import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "./api-utils";
 import { buildCohortId, reduceCohort, type CohortEvent, type CohortState } from "./cohorts";
 import { findRow } from "../store/find-row";
+import { recordTreasuryInflow } from "./safe-inflows";
 
 const loadCohort = async (context: any, communityId: number, cohortId: number): Promise<CohortState | null> => {
   const row = await findRow(context.db, cohorts, buildCohortId(communityId, cohortId));
@@ -162,6 +163,7 @@ ponder.on("InvestmentCohortManager:InvestorEntered", async ({ event, context }) 
       at: toDate(BigInt(event.block.timestamp)),
     })
     .onConflictDoNothing();
+  await recordTreasuryInflow(context, event, resolved.communityId, "investor_entry", null, BigInt(event.args.amount), String(event.args.investor), String(event.args.treasury));
 });
 
 // A cohort created through the manager reports whether it starts active.

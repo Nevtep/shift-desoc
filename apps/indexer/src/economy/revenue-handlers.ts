@@ -4,11 +4,12 @@ import { ponder } from "@/generated";
 import { revenueConfig, revenueEvents, revenueTokens } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "./api-utils";
+import { recordTreasuryInflow } from "./safe-inflows";
 import { summarizeRevenue, type RevenueEventKind, type RevenueEventRow } from "./revenue";
 
 const record = async (context: any, event: any, kind: RevenueEventKind, extra?: bigint) => {
   const resolved = await resolveOrAlert(context, event, "RevenueRouter");
-  if (!resolved) return;
+  if (!resolved) return null;
   await context.db
     .insert(revenueEvents)
     .values({
@@ -23,12 +24,18 @@ const record = async (context: any, event: any, kind: RevenueEventKind, extra?: 
       at: toDate(BigInt(event.block.timestamp)),
     })
     .onConflictDoNothing();
+  return resolved;
 };
 
 ponder.on("RevenueRouter:RevenueDistributed", ({ event, context }) => record(context, event, "distributed"));
 ponder.on("RevenueRouter:TreasuryAllocated", ({ event, context }) => record(context, event, "treasury"));
 // `withdrawTreasury` emits this instead of `TreasuryAllocated` (SHI-281 T4), so a pull never counts as revenue.
-ponder.on("RevenueRouter:TreasuryWithdrawn", ({ event, context }) => record(context, event, "withdrawn"));
+ponder.on("RevenueRouter:TreasuryWithdrawn", async ({ event, context }) => {
+  const resolved = await record(context, event, "withdrawn");
+  if (!resolved) return;
+  // The share lands in the community Safe (owner decision D3): show it as a treasury inflow too.
+  await recordTreasuryInflow(context, event, resolved.communityId, "revenue_share", String(event.args.token), BigInt(event.args.amount), String(event.log.address), String(event.args.to));
+});
 ponder.on("RevenueRouter:PositionsAllocated", ({ event, context }) =>
   record(context, event, "positions", BigInt(event.args.indexAfter))
 );

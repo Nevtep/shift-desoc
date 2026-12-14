@@ -73,6 +73,7 @@ import {
   type ValuableActionProjectionState,
 } from "./valuable-actions/projection";
 import { findRow } from "./store/find-row";
+import { projectTreasurySafeRegistered } from "./economy/safe-treasury-handlers";
 
 // --- API ROUTES (Hono via Ponder) -------------------------------------------------
 
@@ -749,6 +750,12 @@ ponder.on("CommunityRegistry:CommunityParentUpdated", async ({ event, context })
 
 ponder.on("CommunityRegistry:ModuleAddressUpdated", async ({ event, context }) => {
   const meta = getEventMeta(event);
+  const moduleKey = normalizeModuleKey(String(event.args.moduleKey));
+
+  // The treasury Safe is registered under the treasuryVault key (SHI-245): start its custody projection (SHI-247).
+  if (moduleKey === "TREASURY_VAULT" && String(event.args.newAddress) !== "0x0000000000000000000000000000000000000000") {
+    await projectTreasurySafeRegistered(context, event, { communityId: Number(event.args.communityId), safe: String(event.args.newAddress) });
+  }
 
   await applyModuleAddressUpdate(
     {
@@ -757,7 +764,7 @@ ponder.on("CommunityRegistry:ModuleAddressUpdated", async ({ event, context }) =
     },
     {
       communityId: Number(event.args.communityId),
-      moduleKey: normalizeModuleKey(String(event.args.moduleKey)),
+      moduleKey,
       oldAddress: String(event.args.oldAddress),
       newAddress: String(event.args.newAddress),
       blockNumber: meta.blockNumber,

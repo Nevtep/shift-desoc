@@ -16,6 +16,8 @@ export const contractModuleKeyAllowlists: Record<string, readonly ModuleKey[]> =
   ParamController: [moduleKeys.PARAM_CONTROLLER],
   TreasuryVault: [moduleKeys.TREASURY_VAULT],
   TreasuryAdapter: [moduleKeys.TREASURY_ADAPTER],
+  // The community treasury Safe is registered under the treasuryVault key (SHI-245); same mapping as TreasuryVault.
+  Safe: [moduleKeys.TREASURY_VAULT],
   CohortRegistry: [moduleKeys.COHORT_REGISTRY],
   InvestmentCohortManager: [moduleKeys.INVESTMENT_COHORT_MANAGER],
   PositionManager: [moduleKeys.POSITION_MANAGER],
