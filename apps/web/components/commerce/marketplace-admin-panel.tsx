@@ -98,7 +98,7 @@ export function MarketplaceAdminPanel({ communityId }: { communityId: number }) 
         <h2 className="text-lg font-semibold">{t.allOrders}</h2>
         {orders ? (
           <p>
-            {t.openEscrow}: {orders.summary.openEscrow} · {t.settled}: {orders.summary.settledVolume} · {t.refunded}: {orders.summary.refundedVolume}
+            {t.openEscrow}: {orders.summary.openEscrow} · {t.settled}: {orders.summary.settledVolume} · {t.refunded}: {orders.summary.refundedVolume} · {t.cancelledRefund}: {orders.summary.cancelledRefundVolume} · {t.cancelledSeller}: {orders.summary.cancelledSellerVolume}
           </p>
         ) : null}
         {orders && orders.orders.length === 0 ? <p>{t.noOrders}</p> : null}

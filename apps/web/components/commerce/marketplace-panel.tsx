@@ -187,7 +187,7 @@ export function MarketplacePanel({ communityId }: { communityId: number }) {
         <h2 className="text-lg font-semibold">{t.myOrders}</h2>
         {ordersData ? (
           <p className="text-sm">
-            {t.escrowOpen}: {ordersData.summary.openEscrow} · {t.settledVolume}: {ordersData.summary.settledVolume} · {t.refundedVolume}: {ordersData.summary.refundedVolume}
+            {t.escrowOpen}: {ordersData.summary.openEscrow} · {t.settledVolume}: {ordersData.summary.settledVolume} · {t.refundedVolume}: {ordersData.summary.refundedVolume} · {t.cancelledRefundVolume}: {ordersData.summary.cancelledRefundVolume} · {t.cancelledSellerVolume}: {ordersData.summary.cancelledSellerVolume}
           </p>
         ) : null}
         {ordersData && ordersData.orders.length === 0 ? <p>{t.noOrders}</p> : null}

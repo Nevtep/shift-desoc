@@ -2,7 +2,7 @@
 export const DISPUTE_WINDOW_SECONDS = 3 * 24 * 3600;
 const BPS = 10_000n;
 
-export type OrderStatus = "escrowed" | "fulfilled" | "disputed" | "settled" | "refunded";
+export type OrderStatus = "escrowed" | "fulfilled" | "disputed" | "settled" | "refunded" | "cancelled";
 
 export type OfferDto = {
   id: string;
@@ -25,6 +25,9 @@ export type OrderDto = {
   amount: string;
   status: OrderStatus;
   disputeId: string | null;
+  /** Cancelled orders only: the part returned to the buyer / paid to the seller. */
+  refundAmount?: string | null;
+  sellerAmount?: string | null;
   createdAt: string;
   fulfilledAt: string | null;
   settledAt: string | null;
@@ -32,7 +35,15 @@ export type OrderDto = {
 
 export type OrdersResponse = {
   communityId: number;
-  summary: { counts: Record<OrderStatus, number>; settledVolume: string; refundedVolume: string; openEscrow: string };
+  summary: {
+    counts: Record<OrderStatus, number>;
+    settledVolume: string;
+    refundedVolume: string;
+    /** Housing cancellations: amount returned to buyers / paid to sellers. */
+    cancelledRefundVolume: string;
+    cancelledSellerVolume: string;
+    openEscrow: string;
+  };
   orders: OrderDto[];
 };
 

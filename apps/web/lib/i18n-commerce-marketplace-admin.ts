@@ -27,6 +27,8 @@ const a = {
     openEscrow: "En custodia",
     settled: "Liquidado",
     refunded: "Reembolsado",
+    cancelledRefund: "Devuelto en cancelaciones",
+    cancelledSeller: "Pagado al vendedor en cancelaciones",
     notDeployed: "El marketplace no está desplegado en esta comunidad.",
   },
   en: {
@@ -55,6 +57,8 @@ const a = {
     openEscrow: "In escrow",
     settled: "Settled",
     refunded: "Refunded",
+    cancelledRefund: "Returned on cancellations",
+    cancelledSeller: "Paid to seller on cancellations",
     notDeployed: "The marketplace is not deployed for this community.",
   },
 } as const;
