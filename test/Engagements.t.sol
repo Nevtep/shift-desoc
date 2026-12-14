@@ -1141,6 +1141,12 @@ contract EngagementsTest is Test {
         assertTrue(resolved);
         assertEq(membershipToken.balanceOf(worker1), balBefore, "reward forgone");
         assertGt(engagements.getParticipantCooldown(worker1, ACTION_TYPE_1), 0, "other effects still applied");
+
+        // revocation reports the reward actually minted, which is zero when it was skipped over cap
+        vm.expectEmit(true, true, false, true);
+        emit EngagementRevocationEffects(id, worker1, 1, true, 0);
+        vm.prank(governance);
+        engagements.revoke(id);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -1233,6 +1239,49 @@ contract EngagementsTest is Test {
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Already claimed"));
         vm.prank(jurors[0]);
         engagements.claimVerificationCredit(id);
+    }
+
+    function testVerificationCreditsAreLimitedPerEpoch() public {
+        _enableVerificationAction();
+        vm.prank(governance);
+        paramController.setUint256(COMMUNITY_ID, keccak256("MAX_PANELS_PER_EPOCH"), 1);
+
+        (uint256 id1, address[] memory jurors1) = _approvedByFirstPanel();
+        address repeated = jurors1[0];
+        vm.prank(repeated);
+        engagements.claimVerificationCredit(id1);
+        assertEq(engagements.verificationCreditsInEpoch(repeated, block.timestamp / engagements.VERIFICATION_EPOCH()), 1);
+
+        // draw further panels until the same juror is selected again (5 verifiers, panels of 3)
+        uint256 id2;
+        bool found;
+        for (uint256 n; n < 12 && !found; n++) {
+            vm.warp(block.timestamp + 2 hours); // worker cooldown
+            vm.roll(block.number + 3);
+            vm.prank(worker1);
+            id2 = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+            _select(id2);
+            address[] memory panel = engagements.getEngagementJurors(id2);
+            uint256 votes;
+            for (uint256 i; i < panel.length && votes < 2; i++) {
+                if (panel[i] == repeated) found = true;
+            }
+            if (found) {
+                for (uint256 i; i < panel.length && votes < 2; i++) {
+                    vm.prank(panel[i]);
+                    engagements.verify(id2, true);
+                    votes++;
+                }
+            }
+        }
+        assertTrue(found, "the same juror was drawn again");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Verification credit limit reached"));
+        vm.prank(repeated);
+        engagements.claimVerificationCredit(id2);
+
+        vm.warp(block.timestamp + 31 days);
+        vm.prank(repeated);
+        engagements.claimVerificationCredit(id2);
     }
 
     function testClaimGates() public {
@@ -1620,6 +1669,18 @@ contract EngagementsTest is Test {
         assertEq(membershipToken.balanceOf(worker1), balance);
         assertEq(engagements.getParticipantCooldown(worker1, ACTION_TYPE_1), cooldown);
         assertEq(engagements.activeEngagementCounts(worker1, ACTION_TYPE_1), active);
+    }
+
+    function testRevokeClosesTheSbtThatIssuanceUsed() public {
+        uint256 id = _approvedEngagement();
+        MockValuableActionSBT other = new MockValuableActionSBT();
+        vm.prank(governance);
+        engagements.updateContracts(address(0), address(other)); // local pointer diverges from the registry's SBT
+
+        vm.prank(governance);
+        engagements.revoke(id);
+        assertEq(valuableActionSBT.endedAt(1), block.timestamp, "registry SBT closed");
+        assertEq(other.endedAt(1), 0, "diverged local pointer untouched");
     }
 
     function testRevokeSucceedsWhenSbtCannotBeClosed() public {

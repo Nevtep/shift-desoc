@@ -79,6 +79,12 @@ contract Engagements is AccessManaged {
     mapping(uint256 => bool) public verificationFinalized;
     /// @notice juror => engagements where they voted against the final outcome (signal for governance, no automatic sanction)
     mapping(address => uint32) public incorrectVoteCount;
+    /// @notice Membership reward actually minted for an approved engagement (0 when skipped over cap)
+    mapping(uint256 => uint256) public mintedMembershipReward;
+    /// @notice Verification credits claimed per juror per epoch (SHI-297 S9)
+    mapping(address => mapping(uint256 => uint256)) public verificationCreditsInEpoch;
+    uint256 public constant VERIFICATION_EPOCH = 30 days;
+    uint256 internal constant DEFAULT_CREDITS_PER_EPOCH = 10;
     /// @dev Offenders whose reportFraud call failed, keyed by VerifierManager selection id; retried by anyone
     struct PendingReport { uint256 engagementId; address[] offenders; }
     mapping(uint256 => PendingReport) internal pendingReports;
@@ -480,6 +486,13 @@ contract Engagements is AccessManaged {
 
         verificationClaimed[engagementId][msg.sender] = true;
 
+        // Per-epoch cap on credits per juror, from the community's MAX_PANELS_PER_EPOCH (fail-safe default when unset)
+        uint256 limit = MembershipTokenERC20Votes(membershipToken).paramController().getUint256(communityId, keccak256("MAX_PANELS_PER_EPOCH"));
+        if (limit == 0) limit = DEFAULT_CREDITS_PER_EPOCH;
+        if (++verificationCreditsInEpoch[msg.sender][block.timestamp / VERIFICATION_EPOCH] > limit) {
+            revert Errors.InvalidInput("Verification credit limit reached");
+        }
+
         Types.ValuableAction memory action = actionRegistry.getValuableAction(actionId);
         if (membershipToken != address(0) && action.membershipTokenReward > 0) {
             try MembershipTokenERC20Votes(membershipToken).mint(
@@ -571,8 +584,10 @@ contract Engagements is AccessManaged {
 
         uint256 tokenId = engagementSbtId[engagementId];
         bool sbtClosed = false;
-        if (tokenId != 0 && valuableActionSBT != address(0)) {
-            try IValuableActionSBT(valuableActionSBT).setEndedAt(tokenId, uint64(block.timestamp)) {
+        // The SBT that issuance used (the registry's) is the one that holds this token
+        address sbt = address(actionRegistry.valuableActionSBT());
+        if (tokenId != 0 && sbt != address(0)) {
+            try IValuableActionSBT(sbt).setEndedAt(tokenId, uint64(block.timestamp)) {
                 sbtClosed = true;
             } catch {
                 sbtClosed = false;
@@ -580,7 +595,7 @@ contract Engagements is AccessManaged {
         }
 
         emit EngagementRevoked(engagementId, msg.sender);
-        emit EngagementRevocationEffects(engagementId, engagement.participant, tokenId, sbtClosed, action.membershipTokenReward);
+        emit EngagementRevocationEffects(engagementId, engagement.participant, tokenId, sbtClosed, mintedMembershipReward[engagementId]);
     }
 
     /// @notice Internal function to resolve engagement
@@ -632,7 +647,9 @@ contract Engagements is AccessManaged {
                 engagement.participant,
                 valuableAction.membershipTokenReward,
                 reason
-            ) {} catch {
+            ) {
+                mintedMembershipReward[engagementId] = valuableAction.membershipTokenReward;
+            } catch {
                 emit MembershipRewardSkipped(engagementId, engagement.participant, valuableAction.membershipTokenReward);
             }
         }
