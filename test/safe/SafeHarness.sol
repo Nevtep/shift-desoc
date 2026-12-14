@@ -5,6 +5,7 @@ import {SafeL2} from "@safe-global/safe-smart-account/contracts/SafeL2.sol";
 import {SafeProxyFactory} from "@safe-global/safe-smart-account/contracts/proxies/SafeProxyFactory.sol";
 import {CompatibilityFallbackHandler} from
     "@safe-global/safe-smart-account/contracts/handler/CompatibilityFallbackHandler.sol";
+import {TokenCallbackHandler} from "@safe-global/safe-smart-account/contracts/handler/TokenCallbackHandler.sol";
 import {ISafe} from "contracts/interfaces/ISafe.sol";
 import {SafeOperation} from "contracts/interfaces/ISafeGuards.sol";
 
@@ -12,17 +13,28 @@ import {SafeOperation} from "contracts/interfaces/ISafeGuards.sol";
 contract SafeHarness {
     SafeL2 public singleton;
     SafeProxyFactory public factory;
+    /// @dev CompatibilityFallbackHandler: ships EIP-1271 isValidSignature (kept only to prove the bypass it enables).
     CompatibilityFallbackHandler public fallbackHandler;
+    /// @dev The handler the treasury Safe uses: token callbacks only, NO EIP-1271 (SHI-244 review finding 1).
+    TokenCallbackHandler public tokenHandler;
 
     constructor() {
         singleton = new SafeL2();
         factory = new SafeProxyFactory();
         fallbackHandler = new CompatibilityFallbackHandler();
+        tokenHandler = new TokenCallbackHandler();
     }
 
     function createSafe(address[] memory owners, uint256 threshold, uint256 saltNonce) public returns (address safe) {
+        return createSafeWith(owners, threshold, saltNonce, address(tokenHandler));
+    }
+
+    function createSafeWith(address[] memory owners, uint256 threshold, uint256 saltNonce, address handler)
+        public
+        returns (address safe)
+    {
         bytes memory setup = abi.encodeCall(
-            ISafe.setup, (owners, threshold, address(0), "", address(fallbackHandler), address(0), 0, payable(address(0)))
+            ISafe.setup, (owners, threshold, address(0), "", handler, address(0), 0, payable(address(0)))
         );
         safe = address(factory.createProxyWithNonce(address(singleton), setup, saltNonce));
     }

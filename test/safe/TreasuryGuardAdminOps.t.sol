@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {GuardBase, GModule, GToken} from "./GuardBase.sol";
+import {Errors} from "contracts/libs/Errors.sol";
 import {TreasuryPolicyGuard} from "contracts/modules/TreasuryPolicyGuard.sol";
 import {ISafe, SafeSlots} from "contracts/interfaces/ISafe.sol";
 import {SafeOperation} from "contracts/interfaces/ISafeGuards.sol";
@@ -31,7 +32,7 @@ abstract contract AdminOpsBase is GuardBase {
         // first-install window: enable a module before the guard exists
         _selfCall(_signer(), abi.encodeCall(ISafe.enableModule, (address(module))));
         _installGuard(_signer());
-        guard2 = new TreasuryPolicyGuard(safe, communityId, address(manager), address(adapter), address(pc), helper);
+        guard2 = new TreasuryPolicyGuard(safe, communityId, address(manager), address(adapter), address(pc), helper, helper.codehash);
         _afterDeploy();
     }
 
@@ -182,7 +183,7 @@ abstract contract AdminOpsBase is GuardBase {
     }
 
     function testSetAllowedModuleRejectsZero() public {
-        vm.expectRevert();
+        vm.expectPartialRevert(Errors.ZeroAddress.selector);
         guard.setAllowedModule(address(0), true);
     }
 
@@ -295,14 +296,19 @@ abstract contract AdminOpsBase is GuardBase {
         vm.stopPrank();
     }
 
-    function testPostInvariantExistingUnallowedModuleFailsEverySpend() public {
-        // `module` was enabled in the first-install window and is no longer allow-listed: every later tx is rejected
-        guard.setAllowedModule(address(module), false);
-        vm.expectRevert(abi.encodeWithSelector(TreasuryPolicyGuard.InvariantViolated.selector, bytes32("MODULES")));
-        _exec(_signer(), address(token), _transferData(dest, 1 ether));
-        // allow-listing it (or disabling it through an announced op) restores service
+    /// @dev review finding 4: de-listing an enabled module would fail every spend; it is refused instead
+    function testDelistingAnEnabledModuleIsRefusedAndServiceContinues() public {
         guard.setAllowedModule(address(module), true);
+        vm.expectRevert(abi.encodeWithSelector(TreasuryPolicyGuard.ModuleEnabled.selector, address(module)));
+        guard.setAllowedModule(address(module), false);
+        assertTrue(guard.allowedModules(address(module)));
         assertTrue(_exec(_signer(), address(token), _transferData(dest, 1 ether)));
+    }
+
+    function testDelistingAModuleThatIsNotEnabledIsAllowed() public {
+        guard.setAllowedModule(address(module2), true);
+        guard.setAllowedModule(address(module2), false);
+        assertFalse(guard.allowedModules(address(module2)));
     }
 }
 

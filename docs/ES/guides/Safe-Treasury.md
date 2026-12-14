@@ -34,3 +34,14 @@ La tesorería de la comunidad es un **Safe v1.5.0 (SafeL2)**. El Timelock de la 
 ## Fuera de alcance
 
 Cambiar guard, módulos o dueños solo es posible mediante una operación administrativa anunciada. Esta guía no cubre una vía de emergencia del token; ver el [runbook de emergencia](Treasury-Emergency-Runbook.md) para los controles de tesorería.
+
+## Notas de endurecimiento (revisión independiente del PR #186)
+
+- **Sin EIP-1271.** El Safe de tesorería usa el fallback handler que solo atiende callbacks de tokens, nunca el handler de compatibilidad. Las aprobaciones por firma (ERC-2612 permit, Permit2, cualquier consumidor de `isValidSignature`) no pueden crear allowances por fuera del guard porque no pasan por `execTransaction`. `approveHash` solo preaprueba hashes de transacciones del Safe, que igual se ejecutan a través del guard. Riesgo residual: un token o protocolo que acepta una firma EOA simple del dueño no queda cubierto mientras el dueño sea el EOA del deployer; el Timelock es un contrato y no tiene esa firma.
+- **Helper fijado.** El guard guarda el code hash de `SafeHandoffHelper` y lo vuelve a verificar antes del único delegatecall permitido; el deploy rechaza un helper distinto del artefacto compilado.
+- **Los parámetros de tiempo están acotados** (mínimo 1 hora; demora administrativa hasta 30 días, pausa hasta 14 días, enfriamiento hasta 30 días). Una pausa nunca acorta una pausa activa.
+- **Los anuncios se consumen solo si la llamada al Safe tiene éxito.** Una llamada interna fallida (con `safeTxGas`) deja el anuncio utilizable hasta que termine su gracia.
+- **Las llamadas permitidas** no pueden apuntar al registry, Governor, Timelock, ParamController, adapter, guard, helper ni al Safe, y un token de la comunidad solo se puede llamar mediante `redeem`.
+- **Casos límite de la contabilidad.** Un allowance otorgado con los límites apagados sigue siendo utilizable cuando se encienden, y un `approve` se cobra completo al momento de aprobarlo (no cuando se gasta).
+- **Un solo firmante.** Los scripts de traspaso asumen que el deployer es el único dueño con umbral 1; un Safe administrado con varios dueños necesita su propio flujo de firmas.
+- **Congelamiento por guardián.** Un guardián puede congelar las salidas hasta 7 de cada 10 días (7 días de pausa, 3 de enfriamiento). ADMIN puede reanudar en cualquier momento y revocar el rol del guardián en la misma propuesta; usar varios guardianes independientes para tener disponibilidad.

@@ -96,7 +96,7 @@ abstract contract GuardBase is Test {
         registry.setModuleAddress(communityId, keccak256("paramController"), address(pc));
 
         adapter = new TreasuryAdapter(address(manager), address(registry), communityId);
-        guard = new TreasuryPolicyGuard(safe, communityId, address(manager), address(adapter), address(pc), helper);
+        guard = new TreasuryPolicyGuard(safe, communityId, address(manager), address(adapter), address(pc), helper, helper.codehash);
         adapter.setGuard(address(guard));
 
         token = new GToken();

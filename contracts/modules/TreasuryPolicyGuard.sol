@@ -44,6 +44,7 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     error ZeroGuard();
     error InvariantViolated(bytes32 what);
     error NotPaused();
+    error ModuleEnabled(address module);
     error RepauseCooldown(uint256 availableAt);
     error CapExceeded(address token, uint256 outflow, uint256 max);
     error WindowCapExceeded(address token, uint256 windowSpent, uint256 windowCap);
@@ -85,6 +86,11 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     bytes4 internal constant HANDOFF_SELECTOR = bytes4(keccak256("completeHandoff(address)"));
     uint256 public constant DEFAULT_PAUSE_SECONDS = 7 days;
     uint256 public constant DEFAULT_REPAUSE_COOLDOWN = 3 days;
+    /// @dev Parameter bounds: a zero or absurd value can neither disable the delay nor overflow/brick the guard
+    uint256 public constant MIN_TIMING = 1 hours;
+    uint256 public constant MAX_ADMIN_DELAY = 30 days;
+    uint256 public constant MAX_PAUSE = 14 days;
+    uint256 public constant MAX_COOLDOWN = 30 days;
 
     /// @notice Per-token absolute window cap key; value 0 = no absolute cap (window limit OFF unless bps > 0)
     function windowAbsKey(address token) public pure returns (bytes32) {
@@ -101,6 +107,8 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     address public immutable paramController;
     /// @notice Stateless SafeHandoffHelper: the only delegatecall target, admin state only
     address public immutable handoffHelper;
+    /// @notice Runtime code hash the helper must have (pinned at construction, re-checked before the delegatecall)
+    bytes32 public immutable handoffHelperCodehash;
 
     /*//////////////////////////////////////////////////////////////
                                  STORAGE
@@ -124,6 +132,8 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     bytes32 internal _preFallback;
     bytes32 internal _preGuard;
     bytes32 internal _preModuleGuard;
+    /// @dev announced op being executed; consumed in the after-hook only when the Safe call succeeded
+    bytes32 internal _pendingOp;
     /// @dev aspects the current transaction is allowed to change (announced op / handoff)
     uint8 internal _mask;
     uint8 internal constant M_OWNERS = 1;
@@ -158,7 +168,8 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         address _authority,
         address _adapter,
         address _paramController,
-        address _handoffHelper
+        address _handoffHelper,
+        bytes32 _handoffHelperCodehash
     ) AccessManaged(_authority) {
         if (_safe == address(0) || _authority == address(0) || _adapter == address(0)) revert Errors.ZeroAddress();
         if (_paramController == address(0) || _handoffHelper == address(0)) revert Errors.ZeroAddress();
@@ -167,7 +178,12 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         communityId = _communityId;
         adapter = TreasuryAdapter(_adapter);
         paramController = _paramController;
+        // the delegatecall target is a trust root: it must carry the audited code before the guard exists
+        if (_handoffHelper.codehash != _handoffHelperCodehash || _handoffHelperCodehash == bytes32(0)) {
+            revert HandoffInvalid();
+        }
         handoffHelper = _handoffHelper;
+        handoffHelperCodehash = _handoffHelperCodehash;
     }
 
     modifier onlySafe() {
@@ -183,6 +199,10 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     function bindTimelock(address _timelock) external restricted {
         if (_timelock == address(0)) revert Errors.ZeroAddress();
         if (timelock != address(0)) revert TimelockAlreadyBound();
+        // must be the community Timelock recorded in the registry (once-only, so a wrong value cannot be fixed)
+        if (adapter.communityRegistry().getCommunityModules(communityId).timelock != _timelock) {
+            revert Errors.InvalidInput("timelock is not the registry timelock");
+        }
         timelock = _timelock;
         emit TimelockBound(communityId, _timelock);
     }
@@ -191,7 +211,7 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     function announceAdminOp(bytes32 opHash) external restricted {
         uint256 current = adminOpEta[opHash];
         if (current != 0 && block.timestamp <= current + ADMIN_GRACE) revert AlreadyAnnounced();
-        uint256 eta = block.timestamp + _paramOr(KEY_ADMIN_DELAY, DEFAULT_ADMIN_DELAY);
+        uint256 eta = block.timestamp + _paramClamped(KEY_ADMIN_DELAY, DEFAULT_ADMIN_DELAY, MIN_TIMING, MAX_ADMIN_DELAY);
         adminOpEta[opHash] = eta;
         emit AdminOpAnnounced(communityId, opHash, eta);
     }
@@ -205,6 +225,8 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     /// @notice Allow-list a module; it still needs an announced `enableModule` on the Safe
     function setAllowedModule(address module, bool allowed) external restricted {
         if (module == address(0)) revert Errors.ZeroAddress();
+        // de-listing an enabled module would fail the post-invariant of every spend
+        if (!allowed && ISafe(safe).isModuleEnabled(module)) revert ModuleEnabled(module);
         allowedModules[module] = allowed;
         emit AllowedModuleSet(communityId, module, allowed);
     }
@@ -224,9 +246,11 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
             if (!_hasRole(Roles.TREASURY_GUARDIAN_ROLE, msg.sender)) revert Errors.NotAuthorized(msg.sender);
             if (block.timestamp < repauseAvailableAt) revert RepauseCooldown(repauseAvailableAt);
         }
-        uint256 until = block.timestamp + _paramOr(KEY_PAUSE_SECONDS, DEFAULT_PAUSE_SECONDS);
+        uint256 until = block.timestamp + _paramClamped(KEY_PAUSE_SECONDS, DEFAULT_PAUSE_SECONDS, MIN_TIMING, MAX_PAUSE);
+        // a pause never shortens an active one (an ADMIN pause cannot be used to cut a longer pause short)
+        if (until < pausedUntil) until = pausedUntil;
         pausedUntil = until;
-        repauseAvailableAt = until + _paramOr(KEY_REPAUSE_COOLDOWN, DEFAULT_REPAUSE_COOLDOWN);
+        repauseAvailableAt = until + _paramClamped(KEY_REPAUSE_COOLDOWN, DEFAULT_REPAUSE_COOLDOWN, MIN_TIMING, MAX_COOLDOWN);
         emit TreasuryPaused(communityId, msg.sender, until);
     }
 
@@ -234,7 +258,7 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     function unpause() external restricted {
         if (block.timestamp >= pausedUntil) revert NotPaused();
         pausedUntil = block.timestamp;
-        repauseAvailableAt = block.timestamp + _paramOr(KEY_REPAUSE_COOLDOWN, DEFAULT_REPAUSE_COOLDOWN);
+        repauseAvailableAt = block.timestamp + _paramClamped(KEY_REPAUSE_COOLDOWN, DEFAULT_REPAUSE_COOLDOWN, MIN_TIMING, MAX_COOLDOWN);
         emit TreasuryUnpaused(communityId, msg.sender);
     }
 
@@ -294,6 +318,7 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         if (operation == SafeOperation.DelegateCall) {
             // the only delegatecall is the stateless handoff helper, and only before the Timelock owns the Safe
             if (to != handoffHelper || isGovernanceState()) revert DelegateCallForbidden();
+            if (to.codehash != handoffHelperCodehash) revert HandoffInvalid();
             // exactly `completeHandoff(<bound timelock>)`: the helper can only ever hand the Safe to the Timelock
             if (
                 value != 0 || timelock == address(0) || data.length != 36
@@ -313,6 +338,14 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     function checkAfterExecution(bytes32, bool success) external override onlySafe {
         _exit();
         _checkInvariants();
+        bytes32 op = _pendingOp;
+        if (op != bytes32(0)) {
+            _pendingOp = bytes32(0);
+            if (success) {
+                delete adminOpEta[op];
+                emit AdminOpExecuted(communityId, op);
+            }
+        }
         _afterSpend(success);
     }
 
@@ -378,7 +411,7 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         if (eta == 0) revert NotAnnounced();
         if (block.timestamp < eta) revert AdminOpTooEarly(eta);
         if (block.timestamp > eta + ADMIN_GRACE) revert AdminOpExpired(eta);
-        delete adminOpEta[h];
+        _pendingOp = h;
         if (isGovernanceState() && msgSender != timelock) revert NotTimelockSender();
 
         if (sel == ISafe.enableModule.selector || sel == ISafe.setGuard.selector || sel == ISafe.setModuleGuard.selector)
@@ -391,7 +424,6 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
             }
         }
         _mask = mask;
-        emit AdminOpExecuted(communityId, h);
     }
 
     function _firstAddressArg(bytes memory data) internal pure returns (address arg) {
@@ -543,6 +575,13 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         } catch {
             return fallbackValue;
         }
+    }
+
+    /// @dev Like `_paramOr`, clamped to [min, max]
+    function _paramClamped(bytes32 key, uint256 fallbackValue, uint256 min, uint256 max) internal view returns (uint256 v) {
+        v = _paramOr(key, fallbackValue);
+        if (v < min) v = min;
+        else if (v > max) v = max;
     }
 
     function _param(bytes32 key) internal view returns (uint256) {

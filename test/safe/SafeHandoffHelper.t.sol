@@ -53,7 +53,7 @@ contract SafeHandoffHelperTest is GuardBase {
         assertEq(address(uint160(uint256(bytes32(ISafe(safe).getStorageAt(uint256(SafeSlots.GUARD), 1))))), address(guard));
         assertTrue(_exec(timelock, address(token), _transferData(dest, 1 ether)));
         // admins are out
-        vm.expectRevert();
+        vm.expectRevert(bytes("GS026"));
         _exec(admin1, address(token), _transferData(dest, 1 ether));
     }
 
@@ -126,7 +126,7 @@ contract SafeHandoffHelperTest is GuardBase {
     function testGuardRejectsHandoffWhenTimelockNotBound() public {
         // a second community fixture is overkill: use a fresh guard that is not bound
         TreasuryPolicyGuard unbound =
-            new TreasuryPolicyGuard(safe, communityId, address(manager), address(adapter), address(pc), helper);
+            new TreasuryPolicyGuard(safe, communityId, address(manager), address(adapter), address(pc), helper, helper.codehash);
         vm.prank(safe);
         vm.expectRevert(TreasuryPolicyGuard.HandoffInvalid.selector);
         unbound.checkTransaction(
@@ -139,7 +139,7 @@ contract SafeHandoffHelperTest is GuardBase {
         address[] memory o = _owners();
         safe = harness.createSafe(o, 2, 21);
         registry.setModuleAddress(communityId, keccak256("treasuryVault"), safe);
-        guard = new TreasuryPolicyGuard(safe, communityId, address(manager), address(adapter), address(pc), helper);
+        guard = new TreasuryPolicyGuard(safe, communityId, address(manager), address(adapter), address(pc), helper, helper.codehash);
         _installGuard2of3();
         guard.bindTimelock(timelock);
         assertTrue(_handoff(_two()));

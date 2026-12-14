@@ -24,6 +24,12 @@ contract SpendHandler is CommonBase, StdCheats, StdUtils {
     uint256 public badTokenFailures;
     uint256 public windowViolations;
 
+    // independent ghost ledger: real Safe balances, never the guard's own accounting
+    uint256 internal ghostStart;
+    uint256 internal ghostStartBalance;
+    uint256 internal ghostBps;
+    uint256 internal ghostOut;
+
     constructor(
         ISafe _safe,
         TreasuryPolicyGuard _guard,
@@ -50,6 +56,8 @@ contract SpendHandler is CommonBase, StdCheats, StdUtils {
 
     function spend(uint256 amount) external {
         amount = bound(amount, 1, 400 ether);
+        uint256 pre = token.balanceOf(address(safe));
+        uint256 bpsNow = _bps();
         vm.prank(timelock);
         try safe.execTransaction(
             address(token),
@@ -64,8 +72,17 @@ contract SpendHandler is CommonBase, StdCheats, StdUtils {
             _sig()
         ) {
             ++okSpends;
-            (bool active,, uint256 cap, uint256 spent) = guard.windowStatus(address(token));
-            if (active && spent > cap) ++windowViolations;
+            if (bpsNow > 0) {
+                if (ghostStart == 0 || block.timestamp >= ghostStart + 30 days) {
+                    ghostStart = block.timestamp;
+                    ghostStartBalance = pre;
+                    ghostBps = bpsNow;
+                    ghostOut = 0;
+                }
+                ghostOut += pre - token.balanceOf(address(safe));
+                // the real outflow inside one window may never exceed the cap fixed at the window start
+                if (ghostOut > (ghostStartBalance * ghostBps) / 10_000) ++windowViolations;
+            }
         } catch {}
     }
 
@@ -89,12 +106,19 @@ contract SpendHandler is CommonBase, StdCheats, StdUtils {
         }
     }
 
+    function _bps() internal view returns (uint256) {
+        (bool ok, bytes memory ret) =
+            pcAddr.staticcall(abi.encodeWithSignature("getUint256(uint256,bytes32)", communityId, guard.KEY_WINDOW_BPS()));
+        require(ok, "param read failed");
+        return abi.decode(ret, (uint256));
+    }
+
     function setWindowBps(uint256 bps) external {
         vm.prank(timelock);
         (bool ok,) = pcAddr.call(
             abi.encodeWithSignature("setUint256(uint256,bytes32,uint256)", communityId, guard.KEY_WINDOW_BPS(), bound(bps, 0, 10_000))
         );
-        ok;
+        require(ok, "setWindowBps must succeed (a swallowed failure would make the invariant vacuous)");
     }
 
     function warp(uint256 secs) external {
@@ -120,8 +144,6 @@ contract TreasuryGuardInvariantsTest is GuardBase {
     /// @dev "Safe outflow per window <= cap when the window is active"
     function invariant_windowSpentNeverExceedsCap() public view {
         assertEq(handler.windowViolations(), 0);
-        (bool active,, uint256 cap, uint256 spent) = guard.windowStatus(address(token));
-        if (active) assertLe(spent, cap);
     }
 
     /// @dev "limits off => no token reads": a token whose balanceOf reverts is never blocked

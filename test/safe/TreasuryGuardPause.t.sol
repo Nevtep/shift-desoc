@@ -90,7 +90,7 @@ contract TreasuryGuardPauseTest is GuardBase {
         guard.pause();
         vm.warp(block.timestamp + 1 days);
         vm.prank(guardian);
-        vm.expectRevert();
+        vm.expectPartialRevert(TreasuryPolicyGuard.RepauseCooldown.selector);
         guard.pause();
     }
 
@@ -106,7 +106,7 @@ contract TreasuryGuardPauseTest is GuardBase {
         // and a guardian is still locked out afterwards
         vm.warp(guard.pausedUntil() + 1 days);
         vm.prank(guardian);
-        vm.expectRevert();
+        vm.expectPartialRevert(TreasuryPolicyGuard.RepauseCooldown.selector);
         guard.pause();
     }
 

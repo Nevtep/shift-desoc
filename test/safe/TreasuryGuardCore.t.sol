@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {GuardBase, GModule, GToken} from "./GuardBase.sol";
 import {TreasuryPolicyGuard} from "contracts/modules/TreasuryPolicyGuard.sol";
 import {ISafe, SafeSlots} from "contracts/interfaces/ISafe.sol";
@@ -55,7 +56,7 @@ contract TreasuryGuardCoreTest is GuardBase {
         assertFalse(guard.isGovernanceState(), "unbound timelock = admin state");
 
         vm.prank(stranger);
-        vm.expectRevert();
+        vm.expectPartialRevert(IAccessManaged.AccessManagedUnauthorized.selector);
         guard.bindTimelock(timelock);
 
         vm.expectRevert(abi.encodeWithSelector(Errors.ZeroAddress.selector));
@@ -116,7 +117,7 @@ contract TreasuryGuardCoreTest is GuardBase {
     }
 
     function testSelfCallsRejectedUntilAnnounced() public {
-        vm.expectRevert();
+        vm.expectPartialRevert(TreasuryPolicyGuard.NotAnnounced.selector);
         _selfCall(timelock, abi.encodeCall(ISafe.changeThreshold, (1)));
     }
 

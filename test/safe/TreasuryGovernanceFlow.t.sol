@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {IGovernor} from "@openzeppelin/contracts/governance/IGovernor.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
@@ -127,9 +128,9 @@ contract TreasuryGovernanceFlowTest is GuardBase {
     /*//////////////////////////// tests ////////////////////////////*/
 
     function testDeployerHasNoPowerAfterHandoff() public {
-        vm.expectRevert();
+        vm.expectPartialRevert(IAccessManaged.AccessManagedUnauthorized.selector);
         adapter.setDestinationAllowed(dest, true);
-        vm.expectRevert();
+        vm.expectRevert(bytes("GS026"));
         _exec(address(this), address(token), _transferData(dest, 1));
         address[] memory owners = ISafe(safe).getOwners();
         assertEq(owners.length, 1);
@@ -157,7 +158,7 @@ contract TreasuryGovernanceFlowTest is GuardBase {
         tl.cancel(opId);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Canceled));
         vm.warp(block.timestamp + MIN_DELAY);
-        vm.expectRevert();
+        vm.expectPartialRevert(IGovernor.GovernorUnexpectedProposalState.selector);
         governor.execute(c.targets, c.values, c.datas, c.descriptionHash);
         assertEq(token.balanceOf(dest), 0);
     }
@@ -178,7 +179,7 @@ contract TreasuryGovernanceFlowTest is GuardBase {
         Call memory bad = _call(safe, _safeCall(address(token), _transferData(never, 1 ether)));
         _propose(bad, "pay a never-allowed destination");
         vm.warp(block.timestamp + MIN_DELAY);
-        vm.expectRevert();
+        vm.expectPartialRevert(TreasuryPolicyGuard.PolicyRejected.selector);
         governor.execute(bad.targets, bad.values, bad.datas, bad.descriptionHash);
     }
 
@@ -195,7 +196,7 @@ contract TreasuryGovernanceFlowTest is GuardBase {
         Call memory over = _call(safe, _safeCall(address(token), _transferData(dest, 100 ether))); // 10% of 600 = 60
         _propose(over, "spend above the window cap");
         vm.warp(block.timestamp + MIN_DELAY);
-        vm.expectRevert();
+        vm.expectPartialRevert(TreasuryPolicyGuard.WindowCapExceeded.selector);
         governor.execute(over.targets, over.values, over.datas, over.descriptionHash);
         Call memory ok = _call(safe, _safeCall(address(token), _transferData(dest, 60 ether)));
         _propose(ok, "spend within the window cap");
@@ -229,7 +230,7 @@ contract TreasuryGovernanceFlowTest is GuardBase {
     function testAdminOpsFromGovernanceAreAnnounceThenExecute() public {
         // recovery: replace the guard through governance. Announce first (ADMIN = Timelock), then execute.
         TreasuryPolicyGuard guard2 =
-            new TreasuryPolicyGuard(safe, communityId, address(manager), address(adapter), address(pc), helper);
+            new TreasuryPolicyGuard(safe, communityId, address(manager), address(adapter), address(pc), helper, helper.codehash);
         bytes memory inner = abi.encodeCall(ISafe.setGuard, (address(guard2)));
         Call memory announce = _call(address(guard), abi.encodeCall(TreasuryPolicyGuard.announceAdminOp, (guard.adminOpHash(safe, 0, inner, SafeOperation.Call))));
         _propose(announce, "announce guard replacement");

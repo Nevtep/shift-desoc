@@ -88,7 +88,7 @@ export type CommunityDeployConfig = {
    */
   allowLegacyEoaTreasury?: boolean;
   /** SHI-245: Safe v1.5.0 contract addresses override (local networks); default = canonical constants by chain id. */
-  safeInfra?: SafeInfra;
+  safeInfra?: SafeInfra & { codeHashes: { safeL2: string; safeProxyFactory: string; fallbackHandler: string } };
   /** SHI-245: already deployed SafeHandoffHelper; default = constants for the chain, else deployed by the script. */
   safeHandoffHelper?: string;
   initialMembershipTokens: bigint;
@@ -313,14 +313,28 @@ function assertStrictStagingMode(net: string): void {
 
 const SAFE_FLOW_REFUSED_CHAINS = new Set([8453]); // mainnet: refused until the SHI-244 contracts are audited (S12)
 
-async function resolveSafeInfra(config: CommunityDeployConfig): Promise<SafeInfra> {
+/** Mainnet is refused for every Safe step (provision, handoff, verify) until the SHI-244 contracts are audited. */
+async function assertSafeFlowChainAllowed(): Promise<void> {
   const chainId = Number((await ethers.provider.getNetwork()).chainId);
   if (SAFE_FLOW_REFUSED_CHAINS.has(chainId)) {
     throw new Error("Safe treasury flow is refused on mainnet until an independent audit of the guard exists (SHI-244 S21)");
   }
-  if (config.safeInfra) return config.safeInfra;
+}
+
+async function resolveSafeInfra(
+  config: CommunityDeployConfig,
+): Promise<{ infra: SafeInfra; codeHashes: NonNullable<CommunityDeployConfig["safeInfra"]>["codeHashes"] }> {
+  await assertSafeFlowChainAllowed();
+  const chainId = Number((await ethers.provider.getNetwork()).chainId);
+  if (config.safeInfra) {
+    const { codeHashes, ...infra } = config.safeInfra;
+    return { infra, codeHashes };
+  }
   const c = loadSafeConstants(chainId);
-  return { safeL2: c.safeL2, safeProxyFactory: c.safeProxyFactory, compatibilityFallbackHandler: c.compatibilityFallbackHandler };
+  return {
+    infra: { safeL2: c.safeL2, safeProxyFactory: c.safeProxyFactory, fallbackHandler: c.fallbackHandler },
+    codeHashes: c.codeHashes,
+  };
 }
 
 /** SHI-246: configured guardians, defaulting to the founder; deduplicated, lower-cased for comparison only. */
@@ -795,11 +809,13 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
   let treasurySafe: string | undefined;
   let safeInfra: SafeInfra | undefined;
   if (!config.allowLegacyEoaTreasury) {
-    const infra = await resolveSafeInfra(config);
+    const resolved = await resolveSafeInfra(config);
+    const infra = resolved.infra;
     safeInfra = infra;
     ({ safe: treasurySafe } = await provisionTreasurySafe({
       signer,
       infra,
+      codeHashes: resolved.codeHashes,
       communityId: nextCommunityId,
       owners: [deployer],
       threshold: 1,
@@ -932,6 +948,12 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
       console.log(`ℹ️  Deployed SafeHandoffHelper at ${helper}; record it in config/safe-deployments.json for this chain.`);
     }
     safeHandoffHelper = helper;
+    // the helper is the guard's only delegatecall target: its code must be the audited artifact BEFORE the guard exists
+    const helperArtifact = await hre.artifacts.readArtifact("SafeHandoffHelper");
+    const helperCodehash = ethers.keccak256(helperArtifact.deployedBytecode);
+    if (ethers.keccak256(await ethers.provider.getCode(helper)) !== helperCodehash) {
+      throw new Error("SafeHandoffHelper code hash does not match the compiled artifact: refusing to deploy the guard");
+    }
     const guard = await deploy<any>(
       "TreasuryPolicyGuard",
       treasurySafe,
@@ -940,6 +962,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
       await treasuryAdapter.getAddress(),
       shared.paramController,
       helper,
+      helperCodehash,
     );
     treasuryGuardAddress = await guard.getAddress();
     await installTreasuryGuard({ signer, safe: treasurySafe, guard: treasuryGuardAddress, txOverrides });
@@ -1040,7 +1063,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
           treasuryGuard: treasuryGuardAddress,
           safeHandoffHelper,
           safeSingleton: safeInfra.safeL2,
-          safeFallbackHandler: safeInfra.compatibilityFallbackHandler,
+          safeFallbackHandler: safeInfra.fallbackHandler,
         }
       : {}),
     requestHub: await requestHub.getAddress(),
@@ -1367,6 +1390,7 @@ function expectedSafeInfra(addresses: CommunityStackAddresses): { singleton: str
 
 /** Hands the treasury Safe to the Timelock (owners [timelock], threshold 1); idempotent and fully re-verified. */
 async function handoffTreasurySafe(signer: any, addresses: CommunityStackAddresses): Promise<void> {
+  await assertSafeFlowChainAllowed();
   const safeAddress = addresses.treasurySafe!;
   const guardAddress = addresses.treasuryGuard!;
   const txOverrides = getTxOverrides();
@@ -1522,6 +1546,7 @@ export async function verifyCommunityDeployment(
 
   // SHI-245 S8: every consumer of the treasury points at the guarded Safe.
   if (addresses.treasurySafe && addresses.treasuryGuard) {
+    await assertSafeFlowChainAllowed();
     const safeAddr = addresses.treasurySafe.toLowerCase();
     if (String(modules.treasuryVault).toLowerCase() !== safeAddr) throw new Error("Registry treasuryVault is not the treasury Safe");
     if ((await revenueRouter.communityTreasuries()).toLowerCase() !== safeAddr) throw new Error("RevenueRouter treasury is not the Safe");
@@ -1535,11 +1560,11 @@ export async function verifyCommunityDeployment(
       ["function getOwners() view returns (address[])", "function getThreshold() view returns (uint256)"],
       ethers.provider,
     );
-    const liveOwners: string[] = await safeRead.getOwners();
     const [timelockAdmin] = await accessManager.hasRole(await accessManager.ADMIN_ROLE(), addresses.timelock);
-    // governance-managed: exactly [timelock], threshold 1; admin-managed: the deployer (when known) and nobody else
-    const owners = timelockAdmin ? [addresses.timelock] : deployerAddress ? [deployerAddress] : liveOwners;
-    const threshold = timelockAdmin ? 1 : Number(await safeRead.getThreshold());
+    // governance-managed: exactly [timelock], threshold 1; admin-managed: exactly the known deployer (never the live value)
+    if (!timelockAdmin && !deployerAddress) throw new Error("VERIFY of an admin-managed Safe needs the deployer address");
+    const owners = timelockAdmin ? [addresses.timelock] : [deployerAddress!];
+    const threshold = 1;
     await assertSafeConfig(ethers.provider, addresses.treasurySafe, {
       singleton: infra.singleton,
       owners,
@@ -1549,6 +1574,18 @@ export async function verifyCommunityDeployment(
       moduleGuard: addresses.treasuryGuard,
       noModules: true,
     });
+    // the guard must be bound to the real Timelock and pin the audited helper code
+    const guardRead = await ethers.getContractAt("TreasuryPolicyGuard", addresses.treasuryGuard);
+    if ((await guardRead.timelock()).toLowerCase() !== addresses.timelock.toLowerCase()) {
+      throw new Error("TreasuryPolicyGuard is not bound to the community Timelock");
+    }
+    const helperArtifact = await hre.artifacts.readArtifact("SafeHandoffHelper");
+    if ((await guardRead.handoffHelperCodehash()) !== ethers.keccak256(helperArtifact.deployedBytecode)) {
+      throw new Error("TreasuryPolicyGuard pins a different SafeHandoffHelper code hash than the audited artifact");
+    }
+    if ((await guardRead.handoffHelper()).toLowerCase() !== (addresses.safeHandoffHelper ?? "").toLowerCase()) {
+      throw new Error("TreasuryPolicyGuard helper differs from the recorded SafeHandoffHelper");
+    }
   }
 
   // SHI-246 S7: every expected guardian holds the role (AccessManager has no member enumeration, so "no extra

@@ -127,6 +127,10 @@ contract TreasuryAdapter is AccessManaged {
                 selector == IERC20.transfer.selector || selector == IERC20.transferFrom.selector
                     || selector == IERC20.approve.selector || selector == INCREASE_ALLOWANCE
             ) revert Errors.InvalidInput("selector has a dedicated shape");
+            // an allowed token may only be called through its explicit redeem path (no mint/burn/permit/hooks)
+            if (_tokenAllowed[target] && selector != IRedeemLike.redeem.selector) {
+                revert Errors.InvalidInput("token call must be redeem");
+            }
         }
         if (_callAllowed[target][selector] != allowed) {
             _callAllowed[target][selector] = allowed;
@@ -374,8 +378,11 @@ contract TreasuryAdapter is AccessManaged {
         view
         returns (bool)
     {
+        // also forbidden from the start (before setGuard): the registry, the Governor and the guard's helper
         return target == address(0) || target == m.treasuryVault || target == guard || target == address(this)
-            || target == authority() || target == m.timelock || target == m.paramController;
+            || target == authority() || target == m.timelock || target == m.paramController
+            || target == address(communityRegistry) || target == m.governor
+            || (guard != address(0) && target == TreasuryPolicyGuardLike(guard).handoffHelper());
     }
 
     function _syncTokenList(address token, bool allowed) internal {
@@ -416,6 +423,10 @@ contract TreasuryAdapter is AccessManaged {
     function capBps(address token) external view returns (uint16) {
         return _capBps[token];
     }
+}
+
+interface TreasuryPolicyGuardLike {
+    function handoffHelper() external view returns (address);
 }
 
 interface IRedeemLike {

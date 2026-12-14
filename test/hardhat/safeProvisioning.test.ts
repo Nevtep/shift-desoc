@@ -25,6 +25,11 @@ async function deployFromArtifact(rel: string, signer: any) {
 describe("Safe provisioning library (SHI-245)", function () {
   this.timeout(300_000);
 
+  async function hashesOf(i: SafeInfra) {
+    const h = async (a: string) => ethers.keccak256(await ethers.provider.getCode(a));
+    return { safeL2: await h(i.safeL2), safeProxyFactory: await h(i.safeProxyFactory), fallbackHandler: await h(i.fallbackHandler) };
+  }
+
   async function infra(): Promise<{ infra: SafeInfra; signer: any; other: any }> {
     const [signer, other] = await ethers.getSigners();
     return {
@@ -33,7 +38,7 @@ describe("Safe provisioning library (SHI-245)", function () {
       infra: {
         safeL2: await deployFromArtifact("SafeL2.sol/SafeL2.json", signer),
         safeProxyFactory: await deployFromArtifact("proxies/SafeProxyFactory.sol/SafeProxyFactory.json", signer),
-        compatibilityFallbackHandler: await deployFromArtifact("handler/CompatibilityFallbackHandler.sol/CompatibilityFallbackHandler.json", signer),
+        fallbackHandler: await deployFromArtifact("handler/TokenCallbackHandler.sol/TokenCallbackHandler.json", signer),
       },
     };
   }
@@ -45,6 +50,26 @@ describe("Safe provisioning library (SHI-245)", function () {
     expect(() => loadSafeConstants(31337)).to.throw(/No canonical Safe/);
   });
 
+  it("uses the token-callback handler (no EIP-1271) from the canonical constants", () => {
+    const c = loadSafeConstants(84532);
+    expect(c.fallbackHandler).to.equal("0x54e86d004d71a8D2112ec75FaCE57D730b0433F3");
+  });
+
+  it("refuses to create anything when the Safe contracts carry unexpected code (S20, any chain)", async () => {
+    const { infra: i, signer } = await infra();
+    const owner = await signer.getAddress();
+    const bad = { ...(await hashesOf(i)), safeL2: ethers.ZeroHash };
+    const before = await ethers.provider.getTransactionCount(owner);
+    let error: unknown;
+    try {
+      await provisionTreasurySafe({ signer, infra: i, codeHashes: bad, communityId: 21, owners: [owner], threshold: 1 });
+    } catch (e) {
+      error = e;
+    }
+    expect(String(error)).to.match(/Code hash mismatch for safeL2/);
+    expect(await ethers.provider.getTransactionCount(owner), "nothing was sent").to.equal(before);
+  });
+
   it("derives a stable salt per community", () => {
     expect(treasurySaltNonce(1)).to.equal(treasurySaltNonce(1n));
     expect(treasurySaltNonce(1)).to.not.equal(treasurySaltNonce(2));
@@ -53,14 +78,14 @@ describe("Safe provisioning library (SHI-245)", function () {
   it("creates the Safe at the predicted address and a rerun creates nothing", async () => {
     const { infra: i, signer } = await infra();
     const owner = await signer.getAddress();
-    const setup = buildSetupData([owner], 1, i.compatibilityFallbackHandler);
+    const setup = buildSetupData([owner], 1, i.fallbackHandler);
     const predicted = await predictSafeAddress(ethers.provider, i, setup, treasurySaltNonce(7));
 
-    const first = await provisionTreasurySafe({ signer, infra: i, communityId: 7, owners: [owner], threshold: 1 });
+    const first = await provisionTreasurySafe({ signer, infra: i, codeHashes: await hashesOf(i), communityId: 7, owners: [owner], threshold: 1 });
     expect(first).to.deep.equal({ safe: predicted, created: true });
 
     const nonceBefore = await ethers.provider.getTransactionCount(owner);
-    const again = await provisionTreasurySafe({ signer, infra: i, communityId: 7, owners: [owner], threshold: 1 });
+    const again = await provisionTreasurySafe({ signer, infra: i, codeHashes: await hashesOf(i), communityId: 7, owners: [owner], threshold: 1 });
     expect(again).to.deep.equal({ safe: predicted, created: false });
     expect(await ethers.provider.getTransactionCount(owner), "rerun sends no transaction").to.equal(nonceBefore);
   });
@@ -68,12 +93,12 @@ describe("Safe provisioning library (SHI-245)", function () {
   it("fails when the predicted address already holds a Safe with another owner set", async () => {
     const { infra: i, signer, other } = await infra();
     const owner = await signer.getAddress();
-    const hostile = buildSetupData([other.address], 1, i.compatibilityFallbackHandler);
+    const hostile = buildSetupData([other.address], 1, i.fallbackHandler);
     // an attacker deploys at the SAME nonce but with a different initializer: it lands at a different address,
     // so we simulate the pre-deployment by creating the victim address with the wrong owners via the same salt+setup
-    const victimSetup = buildSetupData([owner], 1, i.compatibilityFallbackHandler);
+    const victimSetup = buildSetupData([owner], 1, i.fallbackHandler);
     const victim = await predictSafeAddress(ethers.provider, i, victimSetup, treasurySaltNonce(9));
-    await provisionTreasurySafe({ signer, infra: i, communityId: 9, owners: [owner], threshold: 1 });
+    await provisionTreasurySafe({ signer, infra: i, codeHashes: await hashesOf(i), communityId: 9, owners: [owner], threshold: 1 });
     // same address, but we now expect a different configuration: assertSafeConfig must reject it
     let error: unknown;
     try {
@@ -81,7 +106,7 @@ describe("Safe provisioning library (SHI-245)", function () {
         singleton: i.safeL2,
         owners: [other.address],
         threshold: 1,
-        fallbackHandler: i.compatibilityFallbackHandler,
+        fallbackHandler: i.fallbackHandler,
       });
     } catch (e) {
       error = e;
@@ -93,8 +118,8 @@ describe("Safe provisioning library (SHI-245)", function () {
   it("detects a wrong threshold, singleton and an unexpected guard", async () => {
     const { infra: i, signer } = await infra();
     const owner = await signer.getAddress();
-    const { safe } = await provisionTreasurySafe({ signer, infra: i, communityId: 11, owners: [owner], threshold: 1 });
-    const base = { singleton: i.safeL2, owners: [owner], threshold: 1, fallbackHandler: i.compatibilityFallbackHandler };
+    const { safe } = await provisionTreasurySafe({ signer, infra: i, codeHashes: await hashesOf(i), communityId: 11, owners: [owner], threshold: 1 });
+    const base = { singleton: i.safeL2, owners: [owner], threshold: 1, fallbackHandler: i.fallbackHandler };
     await assertSafeConfig(ethers.provider, safe, { ...base, guard: ethers.ZeroAddress, moduleGuard: ethers.ZeroAddress, noModules: true });
     for (const [bad, re] of [
       [{ ...base, threshold: 2 }, /threshold/],

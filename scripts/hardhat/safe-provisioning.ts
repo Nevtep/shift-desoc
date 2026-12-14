@@ -15,12 +15,13 @@ export const SAFE_SINGLETON_SLOT = 0n;
 export type SafeInfra = {
   safeL2: string;
   safeProxyFactory: string;
-  compatibilityFallbackHandler: string;
+  /** TokenCallbackHandler: token callbacks only, NO EIP-1271 isValidSignature (permit/Permit2 cannot bypass the guard). */
+  fallbackHandler: string;
 };
 
 export type SafeChainConstants = SafeInfra & {
   /** keccak256 of the deployed runtime code, per contract. */
-  codeHashes: { safeL2: string; safeProxyFactory: string; compatibilityFallbackHandler: string };
+  codeHashes: { safeL2: string; safeProxyFactory: string; fallbackHandler: string };
   safeHandoffHelper: string | null;
 };
 
@@ -59,11 +60,11 @@ export function loadSafeConstants(chainId: number | bigint, file?: string): Safe
   return {
     safeL2: pick("safeL2").address,
     safeProxyFactory: pick("safeProxyFactory").address,
-    compatibilityFallbackHandler: pick("compatibilityFallbackHandler").address,
+    fallbackHandler: pick("tokenCallbackHandler").address,
     codeHashes: {
       safeL2: pick("safeL2").codeHash,
       safeProxyFactory: pick("safeProxyFactory").codeHash,
-      compatibilityFallbackHandler: pick("compatibilityFallbackHandler").codeHash,
+      fallbackHandler: pick("tokenCallbackHandler").codeHash,
     },
     safeHandoffHelper: helper ?? null,
   };
@@ -137,7 +138,7 @@ export async function assertSafeConfig(provider: any, safeAddress: string, expec
 
 /** Verifies that the canonical Safe contracts at `infra` carry the recorded runtime code hashes. */
 export async function assertSafeInfraCodeHashes(provider: any, infra: SafeInfra, hashes: SafeChainConstants["codeHashes"]): Promise<void> {
-  for (const k of ["safeL2", "safeProxyFactory", "compatibilityFallbackHandler"] as const) {
+  for (const k of ["safeL2", "safeProxyFactory", "fallbackHandler"] as const) {
     const code = await provider.getCode(infra[k]);
     if (code === "0x") throw new Error(`No code at ${k} ${infra[k]}`);
     if (lower(keccak256(code)) !== lower(hashes[k])) throw new Error(`Code hash mismatch for ${k}`);
@@ -153,6 +154,8 @@ export type ProvisionResult = { safe: string; created: boolean };
 export async function provisionTreasurySafe(args: {
   signer: any;
   infra: SafeInfra;
+  /** Expected runtime code hashes of the three Safe contracts: checked BEFORE anything is created (S20, every chain). */
+  codeHashes: SafeChainConstants["codeHashes"];
   communityId: number | bigint;
   owners: string[];
   threshold: number;
@@ -160,10 +163,11 @@ export async function provisionTreasurySafe(args: {
 }): Promise<ProvisionResult> {
   const { signer, infra, communityId, owners, threshold } = args;
   const provider = signer.provider;
-  const setup = buildSetupData(owners, threshold, infra.compatibilityFallbackHandler);
+  await assertSafeInfraCodeHashes(provider, infra, args.codeHashes);
+  const setup = buildSetupData(owners, threshold, infra.fallbackHandler);
   const nonce = treasurySaltNonce(communityId);
   const predicted = await predictSafeAddress(provider, infra, setup, nonce);
-  const expectation: SafeExpectation = { singleton: infra.safeL2, owners, threshold, fallbackHandler: infra.compatibilityFallbackHandler };
+  const expectation: SafeExpectation = { singleton: infra.safeL2, owners, threshold, fallbackHandler: infra.fallbackHandler };
   if ((await provider.getCode(predicted)) !== "0x") {
     await assertSafeConfig(provider, predicted, expectation);
     return { safe: predicted, created: false };

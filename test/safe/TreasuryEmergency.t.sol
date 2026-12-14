@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {GuardBase} from "./GuardBase.sol";
+import {Errors} from "contracts/libs/Errors.sol";
 import {TreasuryPolicyGuard} from "contracts/modules/TreasuryPolicyGuard.sol";
 import {ISafe} from "contracts/interfaces/ISafe.sol";
 import {SafeOperation} from "contracts/interfaces/ISafeGuards.sol";
@@ -47,10 +48,10 @@ contract TreasuryEmergencyTest is GuardBase {
     function testGuardianCannotWriteParamsOrMoveFunds() public {
         bytes32 key = guard.KEY_PAUSE_SECONDS(); // read before pranking: expectRevert applies to the next call
         vm.prank(guardian);
-        vm.expectRevert();
+        vm.expectPartialRevert(Errors.NotAuthorized.selector);
         pc.setUint256(communityId, key, 1);
         vm.prank(guardian);
-        vm.expectRevert();
+        vm.expectRevert(bytes("GS026"));
         ISafe(safe).execTransaction(
             address(token), 0, _transferData(dest, 1 ether), SafeOperation.Call, 0, 0, 0, address(0), payable(address(0)), _sig(guardian)
         );
@@ -74,7 +75,7 @@ contract TreasuryEmergencyTest is GuardBase {
     function testRevokedGuardianLosesThePausePower() public {
         manager.revokeRole(Roles.TREASURY_GUARDIAN_ROLE, guardian);
         vm.prank(guardian);
-        vm.expectRevert();
+        vm.expectPartialRevert(Errors.NotAuthorized.selector);
         guard.pause();
         assertFalse(guard.isPaused());
     }

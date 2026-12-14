@@ -26,10 +26,15 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
 
   async function deploy(overrides: Partial<CommunityDeployConfig>) {
     const [deployer] = await ethers.getSigners();
-    const safeInfra: SafeInfra = {
+    const raw: SafeInfra = {
       safeL2: await deployFromArtifact("SafeL2.sol/SafeL2.json", deployer),
       safeProxyFactory: await deployFromArtifact("proxies/SafeProxyFactory.sol/SafeProxyFactory.json", deployer),
-      compatibilityFallbackHandler: await deployFromArtifact("handler/CompatibilityFallbackHandler.sol/CompatibilityFallbackHandler.json", deployer),
+      fallbackHandler: await deployFromArtifact("handler/TokenCallbackHandler.sol/TokenCallbackHandler.json", deployer),
+    };
+    const hashOf = async (a: string) => ethers.keccak256(await ethers.provider.getCode(a));
+    const safeInfra = {
+      ...raw,
+      codeHashes: { safeL2: await hashOf(raw.safeL2), safeProxyFactory: await hashOf(raw.safeProxyFactory), fallbackHandler: await hashOf(raw.fallbackHandler) },
     };
     const config: CommunityDeployConfig = {
       ...defaultCommunityDeployConfig(deployer.address),
@@ -39,6 +44,7 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
       safeInfra,
       ...overrides,
     };
+    if ((overrides as any).safeInfraTamper) config.safeInfra = { ...config.safeInfra!, codeHashes: { ...config.safeInfra!.codeHashes, safeProxyFactory: ethers.ZeroHash } };
     const { communityId, addresses } = await deployCommunityStack(config);
     return { communityId, addresses, config, deployer: deployer.address };
   }
@@ -101,9 +107,19 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
 
   it("derives the Safe from the community id (deterministic address)", async function () {
     const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: 0n });
-    const setup = buildSetupData([deployer], 1, config.safeInfra!.compatibilityFallbackHandler);
+    const setup = buildSetupData([deployer], 1, config.safeInfra!.fallbackHandler);
     const predicted = await predictSafeAddress(ethers.provider, config.safeInfra!, setup, treasurySaltNonce(communityId));
     expect(addresses.treasurySafe).to.equal(predicted);
+  });
+
+  it("refuses a deploy whose Safe contracts have unexpected code, before creating the Safe", async function () {
+    let error: unknown;
+    try {
+      await deploy({ initialMembershipTokens: 0n, safeInfraTamper: true } as any);
+    } catch (e) {
+      error = e;
+    }
+    expect(String(error)).to.match(/Code hash mismatch/);
   });
 
   it("refuses mainnet and unknown chains without constants for the Safe flow", async function () {

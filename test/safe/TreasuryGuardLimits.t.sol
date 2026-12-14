@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {GuardBase, GModule, GToken, RevertingBalanceToken} from "./GuardBase.sol";
@@ -142,7 +143,7 @@ contract TreasuryGuardLimitsTest is GuardBase {
         _setParam(guard.KEY_WINDOW_BPS(), 2_000);
         _setParam(_absKey(address(token)), 50 ether);
         assertTrue(_pay(50 ether));
-        vm.expectRevert();
+        vm.expectPartialRevert(TreasuryPolicyGuard.WindowCapExceeded.selector);
         _pay(1);
     }
 
@@ -151,7 +152,7 @@ contract TreasuryGuardLimitsTest is GuardBase {
         (bool active,,,) = guard.windowStatus(address(token));
         assertTrue(active);
         assertTrue(_pay(30 ether));
-        vm.expectRevert();
+        vm.expectPartialRevert(TreasuryPolicyGuard.WindowCapExceeded.selector);
         _pay(1);
     }
 
@@ -161,7 +162,7 @@ contract TreasuryGuardLimitsTest is GuardBase {
         uint256 start = block.timestamp;
         vm.warp(start + WINDOW - 1);
         assertTrue(_pay(100 ether)); // same window
-        vm.expectRevert();
+        vm.expectPartialRevert(TreasuryPolicyGuard.WindowCapExceeded.selector);
         _pay(1);
         vm.warp(start + WINDOW); // exact boundary: new window, cap = 20% of 800
         assertTrue(_pay(160 ether));
@@ -183,7 +184,7 @@ contract TreasuryGuardLimitsTest is GuardBase {
         _setParam(guard.KEY_WINDOW_BPS(), 1_000);
         assertTrue(_pay(50 ether)); // cap 100
         _setParam(guard.KEY_WINDOW_BPS(), 9_000);
-        vm.expectRevert();
+        vm.expectPartialRevert(TreasuryPolicyGuard.WindowCapExceeded.selector);
         _pay(51 ether); // cap fixed at window start
     }
 
@@ -203,7 +204,7 @@ contract TreasuryGuardLimitsTest is GuardBase {
         (,, uint256 cap, uint256 spent) = guard.windowStatus(address(token));
         assertEq(cap, 200 ether);
         assertEq(spent, 150 ether);
-        vm.expectRevert();
+        vm.expectPartialRevert(TreasuryPolicyGuard.WindowCapExceeded.selector);
         _pay(51 ether);
         assertTrue(_pay(50 ether));
     }
@@ -218,7 +219,7 @@ contract TreasuryGuardLimitsTest is GuardBase {
     function testModuleTransactionAboveWindowCapReverts() public {
         _setParam(_absKey(address(token)), 10 ether);
         assertTrue(module.exec(safe, address(token), _transferData(dest, 10 ether), SafeOperation.Call));
-        vm.expectRevert();
+        vm.expectPartialRevert(TreasuryPolicyGuard.WindowCapExceeded.selector);
         module.exec(safe, address(token), _transferData(dest, 1 ether), SafeOperation.Call);
     }
 
@@ -259,7 +260,7 @@ contract TreasuryGuardLimitsTest is GuardBase {
         assertEq(spent, 200 ether); // burned tokens are the outflow
         (bool activeUsdc,,,) = guard.windowStatus(address(usdc));
         assertFalse(activeUsdc); // the USDC inflow was never a negative outflow
-        vm.expectRevert();
+        vm.expectPartialRevert(TreasuryPolicyGuard.WindowCapExceeded.selector);
         _exec(timelock, address(ct), abi.encodeCall(MockCommunityToken.redeem, (101 ether)));
     }
 
@@ -268,7 +269,7 @@ contract TreasuryGuardLimitsTest is GuardBase {
         _setParam(_absKey(address(ct)), 100 ether);
         _setParam(_absKey(address(usdc)), 100 ether);
         // outflow of ct = 150 > cap 100 even though usdc inflow (150) is larger: never netted across tokens
-        vm.expectRevert();
+        vm.expectPartialRevert(TreasuryPolicyGuard.WindowCapExceeded.selector);
         _exec(timelock, address(ct), abi.encodeCall(MockCommunityToken.redeem, (150 ether)));
     }
 
