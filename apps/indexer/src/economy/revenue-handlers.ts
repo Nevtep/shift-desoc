@@ -34,7 +34,14 @@ ponder.on("RevenueRouter:TreasuryWithdrawn", async ({ event, context }) => {
   const resolved = await record(context, event, "withdrawn");
   if (!resolved) return;
   // The share lands in the community Safe (owner decision D3): show it as a treasury inflow too.
-  await recordTreasuryInflow(context, event, resolved.communityId, "revenue_share", String(event.args.token), BigInt(event.args.amount), String(event.log.address), String(event.args.to));
+  await recordTreasuryInflow(context, event, {
+    communityId: resolved.communityId,
+    kind: "revenue_share",
+    token: String(event.args.token),
+    amount: BigInt(event.args.amount),
+    from: String(event.log.address),
+    to: String(event.args.to),
+  });
 });
 ponder.on("RevenueRouter:PositionsAllocated", ({ event, context }) =>
   record(context, event, "positions", BigInt(event.args.indexAfter))
@@ -92,20 +99,26 @@ ponder.get("/communities/:communityId/revenue", async (c) => {
   const communityId = parseCommunityId(c.req.param("communityId"));
   if (!communityId) return c.json({ error: "invalid community id" }, 400);
   const { limit, offset } = parsePage(c.req.query("limit"), c.req.query("offset"));
-  const [events, tokens, config] = await Promise.all([
-    c.db.select().from(revenueEvents).where(eq(revenueEvents.communityId, communityId)).orderBy(desc(revenueEvents.blockNumber)),
+  // Totals need every event's kind/token/amount/tx (the orphan reclassification is tx-scoped): four narrow columns. The
+  // list the page shows is cut in SQL, newest first with the id as a stable tie-break inside a block.
+  const [all, events, tokens, config] = await Promise.all([
+    c.db
+      .select({ kind: revenueEvents.kind, token: revenueEvents.token, amount: revenueEvents.amount, txHash: revenueEvents.txHash })
+      .from(revenueEvents)
+      .where(eq(revenueEvents.communityId, communityId)),
+    c.db.select().from(revenueEvents).where(eq(revenueEvents.communityId, communityId)).orderBy(desc(revenueEvents.blockNumber), desc(revenueEvents.id)).limit(limit).offset(offset),
     c.db.select().from(revenueTokens).where(eq(revenueTokens.communityId, communityId)),
     c.db.select().from(revenueConfig).where(eq(revenueConfig.communityId, communityId)).limit(1),
   ]);
-  const totals = summarizeRevenue(events as RevenueEventRow[]);
+  const totals = summarizeRevenue(all as RevenueEventRow[]);
   return c.json(
     serialize({
       communityId,
       treasury: config[0]?.treasury ?? null,
       tokens,
       totals,
-      events: events.slice(offset, offset + limit),
-      nextOffset: offset + Math.min(limit, Math.max(events.length - offset, 0)),
+      events,
+      nextOffset: offset + events.length,
     })
   );
 });

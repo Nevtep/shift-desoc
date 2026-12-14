@@ -1,33 +1,43 @@
-import { treasuryInflows } from "../../ponder.schema";
+import { treasuryInflows, treasurySafe } from "../../ponder.schema";
 import { toDate } from "./api-utils";
 
+export type InflowInput = {
+  communityId: number;
+  kind: "investor_entry" | "tranche_release" | "revenue_share" | "token_transfer" | "native";
+  token: string | null;
+  amount: bigint;
+  from: string | null;
+  /** Where the money went. Recorded only when it is the community's Safe. */
+  to: string;
+};
+
 /**
- * Money that reached the community treasury. Called from the handler of whichever event explains the inflow
- * (Ponder allows one handler per event, so the cause's own handler fans out here).
+ * Money that reached the community Safe. Called from the handler of whichever event explains the inflow (Ponder allows
+ * one handler per event, so each cause's own handler fans out here). The row id is the movement (tx, token, recipient,
+ * amount): the plain token transfer and the protocol event that explains it are the same money, so the specific kind
+ * replaces the generic one and nothing is counted twice, while two different amounts in one transaction stay two rows.
  */
-export const recordTreasuryInflow = async (
-  context: any,
-  event: any,
-  communityId: number,
-  kind: string,
-  token: string | null,
-  amount: bigint,
-  from: string | null,
-  to: string
-) => {
-  const id = `${String(event.transaction.hash).toLowerCase()}:${token?.toLowerCase() ?? "native"}:${to.toLowerCase()}`;
+export const recordTreasuryInflow = async (context: any, event: any, input: InflowInput) => {
+  if (input.amount <= 0n) return;
+  const safe = await context.db.find(treasurySafe, { communityId: input.communityId });
+  const to = input.to.toLowerCase();
+  if (!safe?.safe || safe.safe !== to) return;
+  const token = input.token ? input.token.toLowerCase() : null;
   const values = {
-    communityId,
-    kind,
-    token: token ? token.toLowerCase() : null,
-    amount,
-    from: from ? from.toLowerCase() : null,
-    to: to.toLowerCase(),
+    communityId: input.communityId,
+    kind: input.kind,
+    token,
+    amount: input.amount,
+    from: input.from ? input.from.toLowerCase() : null,
+    to,
     txHash: String(event.transaction.hash),
     blockNumber: BigInt(event.block.number),
+    logIndex: Number(event.log.logIndex),
     at: toDate(BigInt(event.block.timestamp)),
   };
-  // A generic token transfer is the weakest label: a specific cause (revenue share) logged in the same tx replaces it.
-  if (kind === "token_transfer") await context.db.insert(treasuryInflows).values({ id, ...values }).onConflictDoNothing();
-  else await context.db.insert(treasuryInflows).values({ id, ...values }).onConflictDoUpdate({ kind });
+  const id = `${values.txHash.toLowerCase()}:${token ?? "native"}:${to}:${input.amount}`;
+  const row = context.db.insert(treasuryInflows).values({ id, ...values });
+  // A generic token transfer is the weakest label: a specific cause logged for the same movement replaces it.
+  if (input.kind === "token_transfer") await row.onConflictDoNothing();
+  else await row.onConflictDoUpdate({ kind: input.kind });
 };

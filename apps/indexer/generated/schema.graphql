@@ -3305,6 +3305,7 @@ type treasuryPolicyEvents {
   value: String
   txHash: String!
   blockNumber: BigInt!
+  logIndex: Int!
   at: String!
 }
 
@@ -3393,6 +3394,14 @@ input treasuryPolicyEventsFilter {
   blockNumber_lt: BigInt
   blockNumber_gte: BigInt
   blockNumber_lte: BigInt
+  logIndex: Int
+  logIndex_not: Int
+  logIndex_in: [Int]
+  logIndex_not_in: [Int]
+  logIndex_gt: Int
+  logIndex_lt: Int
+  logIndex_gte: Int
+  logIndex_lte: Int
   at: String
   at_not: String
   at_in: [String]
@@ -3415,6 +3424,7 @@ type treasurySpends {
   windowCap: BigInt
   txHash: String!
   blockNumber: BigInt!
+  logIndex: Int!
   at: String!
 }
 
@@ -3507,6 +3517,14 @@ input treasurySpendsFilter {
   blockNumber_lt: BigInt
   blockNumber_gte: BigInt
   blockNumber_lte: BigInt
+  logIndex: Int
+  logIndex_not: Int
+  logIndex_in: [Int]
+  logIndex_not_in: [Int]
+  logIndex_gt: Int
+  logIndex_lt: Int
+  logIndex_gte: Int
+  logIndex_lte: Int
   at: String
   at_not: String
   at_in: [String]
@@ -3529,6 +3547,7 @@ type treasuryInflows {
   to: String!
   txHash: String!
   blockNumber: BigInt!
+  logIndex: Int!
   at: String!
 }
 
@@ -3625,6 +3644,14 @@ input treasuryInflowsFilter {
   blockNumber_lt: BigInt
   blockNumber_gte: BigInt
   blockNumber_lte: BigInt
+  logIndex: Int
+  logIndex_not: Int
+  logIndex_in: [Int]
+  logIndex_not_in: [Int]
+  logIndex_gt: Int
+  logIndex_lt: Int
+  logIndex_gte: Int
+  logIndex_lte: Int
   at: String
   at_not: String
   at_in: [String]
@@ -3645,6 +3672,8 @@ type treasuryAdminOps {
   eta: BigInt!
   announcedAt: String!
   updatedAt: String!
+  updatedAtBlock: BigInt!
+  updatedLogIndex: Int!
   updatedTxHash: String!
 }
 
@@ -3723,6 +3752,22 @@ input treasuryAdminOpsFilter {
   updatedAt_ends_with: String
   updatedAt_not_starts_with: String
   updatedAt_not_ends_with: String
+  updatedAtBlock: BigInt
+  updatedAtBlock_not: BigInt
+  updatedAtBlock_in: [BigInt]
+  updatedAtBlock_not_in: [BigInt]
+  updatedAtBlock_gt: BigInt
+  updatedAtBlock_lt: BigInt
+  updatedAtBlock_gte: BigInt
+  updatedAtBlock_lte: BigInt
+  updatedLogIndex: Int
+  updatedLogIndex_not: Int
+  updatedLogIndex_in: [Int]
+  updatedLogIndex_not_in: [Int]
+  updatedLogIndex_gt: Int
+  updatedLogIndex_lt: Int
+  updatedLogIndex_gte: Int
+  updatedLogIndex_lte: Int
   updatedTxHash: String
   updatedTxHash_not: String
   updatedTxHash_in: [String]

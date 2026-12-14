@@ -28,12 +28,16 @@ describe("minimal Safe v1.5.0 ABI (SHI-247 S1)", () => {
     expect(events.map((e) => e.name).sort()).toEqual(
       [
         "AddedOwner",
+        "ApproveHash",
+        "ChangedFallbackHandler",
         "ChangedGuard",
         "ChangedModuleGuard",
         "ChangedThreshold",
         "DisabledModule",
         "EnabledModule",
         "ExecutionFailure",
+        "ExecutionFromModuleFailure",
+        "ExecutionFromModuleSuccess",
         "ExecutionSuccess",
         "RemovedOwner",
         "SafeReceived",
@@ -52,6 +56,10 @@ describe("minimal Safe v1.5.0 ABI (SHI-247 S1)", () => {
     expect(selector("ChangedModuleGuard")).toBe(toEventSelector("ChangedModuleGuard(address)"));
     expect(selector("EnabledModule")).toBe(toEventSelector("EnabledModule(address)"));
     expect(selector("DisabledModule")).toBe(toEventSelector("DisabledModule(address)"));
+    expect(selector("ExecutionFromModuleSuccess")).toBe(toEventSelector("ExecutionFromModuleSuccess(address)"));
+    expect(selector("ExecutionFromModuleFailure")).toBe(toEventSelector("ExecutionFromModuleFailure(address)"));
+    expect(selector("ChangedFallbackHandler")).toBe(toEventSelector("ChangedFallbackHandler(address)"));
+    expect(selector("ApproveHash")).toBe(toEventSelector("ApproveHash(bytes32,address)"));
     expect(selector("SafeReceived")).toBe(toEventSelector("SafeReceived(address,uint256)"));
   });
 });
@@ -164,7 +172,7 @@ describe("limits are optional and OFF by default (owner decision D4)", () => {
   });
 
   it("builds a spend id per tx and token", () => {
-    expect(buildSpendId("0xAB", "0xTok")).toBe("0xab:0xtok");
+    expect(buildSpendId("0xAB", "0xTok", 5n)).toBe("0xab:0xtok:5");
   });
 });
 

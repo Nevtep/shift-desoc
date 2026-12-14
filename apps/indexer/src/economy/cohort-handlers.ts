@@ -6,6 +6,7 @@ import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "./api-utils";
 import { buildCohortId, reduceCohort, type CohortEvent, type CohortState } from "./cohorts";
 import { findRow } from "../store/find-row";
+import { readInvestmentToken } from "./investment-token";
 import { recordTreasuryInflow } from "./safe-inflows";
 
 const loadCohort = async (context: any, communityId: number, cohortId: number): Promise<CohortState | null> => {
@@ -163,7 +164,14 @@ ponder.on("InvestmentCohortManager:InvestorEntered", async ({ event, context }) 
       at: toDate(BigInt(event.block.timestamp)),
     })
     .onConflictDoNothing();
-  await recordTreasuryInflow(context, event, resolved.communityId, "investor_entry", null, BigInt(event.args.amount), String(event.args.investor), String(event.args.treasury));
+  await recordTreasuryInflow(context, event, {
+    communityId: resolved.communityId,
+    kind: "investor_entry",
+    token: await readInvestmentToken(context, String(event.log.address)),
+    amount: BigInt(event.args.amount),
+    from: String(event.args.investor),
+    to: String(event.args.treasury),
+  });
 });
 
 // A cohort created through the manager reports whether it starts active.
@@ -176,6 +184,12 @@ ponder.on("InvestmentCohortManager:CohortCreated", async ({ event, context }) =>
 });
 
 // --- API -------------------------------------------------------------------------
+
+/**
+ * `weight` is a uint128 on chain and a bigint column here. Consumers written against the old uint32 column read it as a
+ * JSON number, so it stays a number (exact up to 2^53) and `weightExact` carries the full decimal string.
+ */
+const numericWeight = (weight: bigint) => ({ weight: Number(weight), weightExact: weight.toString() });
 
 const roiProgressBps = (invested: bigint, recovered: bigint, targetRoiBps: number) => {
   const target = (invested * BigInt(targetRoiBps)) / 10000n;
@@ -226,8 +240,8 @@ ponder.get("/communities/:communityId/cohorts/:cohortId", async (c) => {
   return c.json(
     serialize({
       cohort: { ...row, roiProgressBps: roiProgressBps(row.investedTotal, row.recoveredTotal, row.targetRoiBps) },
-      investors: [...byInvestor.values()],
-      investments,
+      investors: [...byInvestor.values()].map((i) => ({ ...i, ...numericWeight(i.weight) })),
+      investments: investments.map((i) => ({ ...i, ...numericWeight(i.weight) })),
     })
   );
 });
@@ -248,7 +262,7 @@ ponder.get("/communities/:communityId/investments", async (c) => {
     .orderBy(desc(cohortInvestments.blockNumber))
     .limit(limit)
     .offset(offset);
-  return c.json(serialize({ communityId, items: rows, nextOffset: offset + rows.length }));
+  return c.json(serialize({ communityId, items: rows.map((r) => ({ ...r, ...numericWeight(r.weight) })), nextOffset: offset + rows.length }));
 });
 
 ponder.get("/communities/:communityId/investor-entries", async (c) => {

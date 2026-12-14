@@ -123,23 +123,36 @@ ponder.on("CommerceDisputes:DisputeCancelled", async ({ event, context }) => {
   });
 });
 
+/**
+ * The commerce jury was removed with the ERC-792 move (SHI-320 S7). The columns are gone, but the list keeps these
+ * keys with neutral values so a consumer that still reads them renders "no jurors, 0 votes" instead of crashing.
+ */
+const LEGACY_JURY_FIELDS = { jurors: null, juryDeadline: null, refundVotes: 0, payoutVotes: 0 } as const;
+
 ponder.get("/communities/:communityId/disputes", async (c) => {
   const communityId = parseCommunityId(c.req.param("communityId"));
   if (!communityId) return c.json({ error: "invalid community id" }, 400);
   const { limit, offset } = parsePage(c.req.query("limit"), c.req.query("offset"));
-  const all = await c.db.select().from(commerceDisputes).where(eq(commerceDisputes.communityId, communityId)).orderBy(desc(commerceDisputes.disputeId));
-  const summary = summarizeDisputes(all.map((d) => ({ status: d.status as DisputeStatus, outcome: d.outcome as DisputeOutcome })));
-  return c.json(serialize({ communityId, summary, disputes: all.slice(offset, offset + limit) }));
+  // The summary needs every dispute's status and outcome (two narrow columns); the list itself is paged in SQL.
+  const [statuses, page] = await Promise.all([
+    c.db.select({ status: commerceDisputes.status, outcome: commerceDisputes.outcome }).from(commerceDisputes).where(eq(commerceDisputes.communityId, communityId)),
+    c.db.select().from(commerceDisputes).where(eq(commerceDisputes.communityId, communityId)).orderBy(desc(commerceDisputes.disputeId)).limit(limit).offset(offset),
+  ]);
+  const summary = summarizeDisputes(statuses.map((d) => ({ status: d.status as DisputeStatus, outcome: d.outcome as DisputeOutcome })));
+  return c.json(serialize({ communityId, summary, disputes: page.map((d) => ({ ...LEGACY_JURY_FIELDS, ...d })) }));
 });
 
 ponder.get("/communities/:communityId/disputes/:disputeId/evidence", async (c) => {
   const communityId = parseCommunityId(c.req.param("communityId"));
   const disputeId = Number(c.req.param("disputeId"));
   if (!communityId || !Number.isInteger(disputeId) || disputeId < 0) return c.json({ error: "invalid identifiers" }, 400);
+  const { limit, offset } = parsePage(c.req.query("limit"), c.req.query("offset"));
   const rows = await c.db
     .select()
     .from(disputeEvidence)
     .where(and(eq(disputeEvidence.communityId, communityId), eq(disputeEvidence.evidenceGroupId, BigInt(disputeId)), eq(disputeEvidence.kind, "evidence")))
-    .orderBy(asc(disputeEvidence.at));
-  return c.json(serialize({ communityId, disputeId, evidence: rows }));
+    .orderBy(asc(disputeEvidence.at), asc(disputeEvidence.id))
+    .limit(limit)
+    .offset(offset);
+  return c.json(serialize({ communityId, disputeId, evidence: rows, nextOffset: offset + rows.length }));
 });

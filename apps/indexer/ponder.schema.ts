@@ -398,12 +398,13 @@ export const treasuryPolicyEvents = schema.table("treasury_policy_event", (t) =>
   value: t.text(), // decimal text; the meaning depends on kind
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
+  logIndex: t.integer().notNull(),
   at: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
 /** Money that left the Safe. `windowCap` is null when no limit applies to the token (limits are OFF by default). */
 export const treasurySpends = schema.table("treasury_spend", (t) => ({
-  id: t.text().primaryKey(), // txHash:token (token = "execution" for a Safe transaction with no token detail)
+  id: t.text().primaryKey(), // txHash:token:amount for token movements; txHash:execution:logIndex for Safe executions
   communityId: t.integer().notNull(),
   kind: t.text().notNull(), // limited | token_transfer | execution
   token: t.text(),
@@ -412,12 +413,13 @@ export const treasurySpends = schema.table("treasury_spend", (t) => ({
   windowCap: t.bigint(),
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
+  logIndex: t.integer().notNull(),
   at: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
 /** Money that reached the Safe: investor capital, cohort escrow tranches, revenue share and plain token transfers. */
 export const treasuryInflows = schema.table("treasury_inflow", (t) => ({
-  id: t.text().primaryKey(), // txHash:token:to
+  id: t.text().primaryKey(), // txHash:token:to:amount (the same money seen by two handlers is one row)
   communityId: t.integer().notNull(),
   kind: t.text().notNull(), // investor_entry | tranche_release | revenue_share | token_transfer | native
   token: t.text(),
@@ -426,6 +428,7 @@ export const treasuryInflows = schema.table("treasury_inflow", (t) => ({
   to: t.text().notNull(),
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
+  logIndex: t.integer().notNull(),
   at: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
@@ -438,6 +441,8 @@ export const treasuryAdminOps = schema.table("treasury_admin_op", (t) => ({
   eta: t.bigint().notNull(),
   announcedAt: t.timestamp({ withTimezone: true }).notNull(),
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  updatedLogIndex: t.integer().notNull(),
   updatedTxHash: t.text().notNull(),
 }));
 

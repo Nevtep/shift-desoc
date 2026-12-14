@@ -1,34 +1,37 @@
-import { and, desc, eq } from "@ponder/core";
+import { and, count, desc, eq } from "@ponder/core";
 import { ponder } from "@/generated";
 import { parseAbi } from "viem";
 
 import {
   treasuryAdminOps,
   treasuryInflows,
-  treasuryPolicies,
   treasuryPauses,
+  treasuryPolicies,
   treasuryPolicyEvents,
   treasurySafe,
   treasurySpends,
 } from "../../ponder.schema";
-import { resolveOrAlert } from "../discovery/resolve-or-alert";
-import { findRow } from "../store/find-row";
-import { groupPolicies, type PolicyRow } from "./treasury";
-import { recordTreasuryInflow as inflow } from "./safe-inflows";
+import { writeUnmappedEmitterTelemetry } from "../discovery/unmapped-emitter-telemetry";
 import { parseCommunityId, parsePage, serialize, toDate } from "./api-utils";
+import { recordTreasuryInflow } from "./safe-inflows";
 import {
   buildAdminOpId,
   buildSpendId,
   deriveLimits,
+  isNotAContractFunction,
   isPausedAt,
-  type LimitPolicy,
+  normalizeWindowCap,
   reduceAdminOp,
   reduceSafe,
   reduceTreasuryPause,
   type AdminOpState,
+  type LimitPolicy,
   type SafeEvent,
   type SafeState,
 } from "./safe-treasury";
+import { groupPolicies, type PolicyRow } from "./treasury";
+import { findRow } from "../store/find-row";
+import { resolveExpectedModule } from "./treasury-resolve";
 
 const safeReadAbi = parseAbi(["function getOwners() view returns (address[])", "function getThreshold() view returns (uint256)"]);
 
@@ -43,6 +46,16 @@ const rowToSafe = (row: any): SafeState => ({
   threshold: row.threshold,
   guardInstalled: row.guardInstalled,
   modules: JSON.parse(row.modules) as string[],
+});
+
+/** `treasury_safe` is keyed by communityId (not `id`), so it cannot go through `findRow`. */
+const loadSafeRow = (db: any, communityId: number) => db.find(treasurySafe, { communityId }) as Promise<any | null>;
+
+const where = (event: any) => ({
+  txHash: String(event.transaction.hash),
+  blockNumber: BigInt(event.block.number),
+  logIndex: Number(event.log.logIndex),
+  at: toDate(BigInt(event.block.timestamp)),
 });
 
 const saveSafe = async (context: any, state: SafeState, event: any) => {
@@ -71,32 +84,33 @@ const policyEvent = async (
   target?: string | null,
   value?: string | null
 ) => {
+  const w = where(event);
   await context.db
     .insert(treasuryPolicyEvents)
     .values({
-      id: `${event.transaction.hash}:${event.log.logIndex}`,
+      id: `${w.txHash}:${w.logIndex}`,
       communityId,
       source,
       kind,
       target: target ? target.toLowerCase() : null,
       value: value ?? null,
-      txHash: String(event.transaction.hash),
-      blockNumber: BigInt(event.block.number),
-      at: toDate(BigInt(event.block.timestamp)),
+      ...w,
     })
     .onConflictDoNothing();
 };
 
 /** Called from the CommunityRegistry `ModuleAddressUpdated(treasuryVault)` handler: the Safe was registered. */
-export async function projectTreasurySafeRegistered(
-  context: any,
-  event: any,
-  input: { communityId: number; safe: string }
-) {
-  // The Safe is set up before the registry learns about it, so SafeSetup is never mapped to the community: read the
-  // facts it carried (owners and threshold) on chain at the registration block.
-  let owners: string[] = [];
-  let threshold = 0n;
+export async function projectTreasurySafeRegistered(context: any, event: any, input: { communityId: number; safe: string }) {
+  // The Safe is set up before the registry learns about it, so SafeSetup is never mapped to the community: read the facts
+  // it carried (owners and threshold) on chain. Only "this is not a Safe" answers are tolerated; any transport error is
+  // rethrown so Ponder retries the block instead of recording a Safe with no owners.
+  const code = await context.client.getCode({ address: input.safe });
+  if (!code || code === "0x") {
+    console.warn("[indexer][treasury-safe] treasuryVault has no code (not a Safe), skipped", { communityId: input.communityId, safe: input.safe });
+    return;
+  }
+  let owners: string[];
+  let threshold: bigint;
   try {
     const [o, th] = await Promise.all([
       context.client.readContract({ abi: safeReadAbi, address: input.safe, functionName: "getOwners" }),
@@ -104,21 +118,30 @@ export async function projectTreasurySafeRegistered(
     ]);
     owners = [...(o as readonly string[])];
     threshold = BigInt(th as bigint);
-  } catch {
-    // An EOA treasury (legacy dry runs) is not a Safe: keep the row with no custody facts.
+  } catch (error) {
+    if (!isNotAContractFunction(error)) throw error;
+    console.warn("[indexer][treasury-safe] treasuryVault does not implement the Safe getters, skipped", { communityId: input.communityId, safe: input.safe });
+    return;
   }
-  const row = await findRow(context.db, treasurySafe, input.communityId as unknown as string);
+  const row = await loadSafeRow(context.db, input.communityId);
   const next = reduceSafe(row ? rowToSafe(row) : null, { kind: "registered", communityId: input.communityId, safe: input.safe, owners, threshold });
   await saveSafe(context, next, event);
   await policyEvent(context, event, input.communityId, "safe", "registered", input.safe, threshold.toString());
 }
 
 const applySafe = async (event: any, context: any, build: SafeEvent, kind: string, target?: string, value?: string) => {
-  const resolved = await resolveOrAlert(context, event, "Safe");
+  const resolved = await resolveExpectedModule(context, event, "Safe");
   if (!resolved) return;
-  const row = await findRow(context.db, treasurySafe, resolved.communityId as unknown as string);
+  const row = await loadSafeRow(context.db, resolved.communityId);
   if (!row) return;
   await saveSafe(context, reduceSafe(rowToSafe(row), build), event);
+  await policyEvent(context, event, resolved.communityId, "safe", kind, target, value);
+};
+
+/** A Safe event that changes no tracked state but belongs in the custody history. */
+const noteSafe = async (event: any, context: any, kind: string, target?: string, value?: string) => {
+  const resolved = await resolveExpectedModule(context, event, "Safe");
+  if (!resolved) return;
   await policyEvent(context, event, resolved.communityId, "safe", kind, target, value);
 };
 
@@ -143,46 +166,58 @@ ponder.on("Safe:EnabledModule", ({ event, context }) =>
 ponder.on("Safe:DisabledModule", ({ event, context }) =>
   applySafe(event, context, { kind: "moduleDisabled", module: String(event.args.module) }, "module_disabled", String(event.args.module))
 );
+ponder.on("Safe:ChangedFallbackHandler", ({ event, context }) =>
+  noteSafe(event, context, "fallback_handler_changed", String(event.args.handler))
+);
+ponder.on("Safe:ApproveHash", ({ event, context }) =>
+  noteSafe(event, context, "hash_approved", String(event.args.owner), String(event.args.approvedHash))
+);
 
-// A Safe transaction ran. Tokens that left it are shown by the guard (limits on) or the token transfer handlers; this row
-// proves that something executed even when the token is not indexed (limits are off by default, so no SpendExecuted).
-const execution = async (event: any, context: any, outcome: "success" | "failure") => {
-  const resolved = await resolveOrAlert(context, event, "Safe");
+// A Safe transaction (owner-signed or module-initiated) ran. Tokens that left it are shown by the guard (limits on) or
+// the token transfer handler; this row proves that something executed even when the token is not indexed (limits are off
+// by default, so there is no SpendExecuted).
+const execution = async (event: any, context: any, kind: string, module?: string) => {
+  const resolved = await resolveExpectedModule(context, event, "Safe");
   if (!resolved) return;
+  const w = where(event);
   await context.db
     .insert(treasurySpends)
     .values({
-      id: `${String(event.transaction.hash).toLowerCase()}:execution:${event.log.logIndex}`,
+      id: `${w.txHash.toLowerCase()}:execution:${w.logIndex}`,
       communityId: resolved.communityId,
       kind: "execution",
       token: null,
       amount: null,
       windowSpent: null,
       windowCap: null,
-      txHash: String(event.transaction.hash),
-      blockNumber: BigInt(event.block.number),
-      at: toDate(BigInt(event.block.timestamp)),
+      ...w,
     })
     .onConflictDoNothing();
-  await policyEvent(context, event, resolved.communityId, "safe", outcome === "success" ? "execution_success" : "execution_failure", null, String(event.args.payment));
+  await policyEvent(context, event, resolved.communityId, "safe", kind, module ?? null, null);
 };
-ponder.on("Safe:ExecutionSuccess", ({ event, context }) => execution(event, context, "success"));
-ponder.on("Safe:ExecutionFailure", ({ event, context }) => execution(event, context, "failure"));
+ponder.on("Safe:ExecutionSuccess", ({ event, context }) => execution(event, context, "execution_success"));
+ponder.on("Safe:ExecutionFailure", ({ event, context }) => execution(event, context, "execution_failure"));
+ponder.on("Safe:ExecutionFromModuleSuccess", ({ event, context }) => execution(event, context, "module_execution_success", String(event.args.module)));
+ponder.on("Safe:ExecutionFromModuleFailure", ({ event, context }) => execution(event, context, "module_execution_failure", String(event.args.module)));
 
 ponder.on("Safe:SafeReceived", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "Safe");
+  const resolved = await resolveExpectedModule(context, event, "Safe");
   if (!resolved) return;
-  await inflow(context, event, resolved.communityId, "native", null, BigInt(event.args.value), String(event.args.sender), String(event.log.address));
+  await recordTreasuryInflow(context, event, {
+    communityId: resolved.communityId,
+    kind: "native",
+    token: null,
+    amount: BigInt(event.args.value),
+    from: String(event.args.sender),
+    to: String(event.log.address),
+  });
 });
-
-// --- inflows ----------------------------------------------------------------------------------------------------------
-
 
 // Community-token transfers into and out of the Safe. The token is the one ERC-20 whose address is a protocol module.
 ponder.on("CommunityToken:Transfer", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "CommunityToken");
+  const resolved = await resolveExpectedModule(context, event, "CommunityToken");
   if (!resolved) return;
-  const row = await findRow(context.db, treasurySafe, resolved.communityId as unknown as string);
+  const row = await loadSafeRow(context.db, resolved.communityId);
   const safe = row?.safe as string | null | undefined;
   if (!safe) return;
   const from = String(event.args.from).toLowerCase();
@@ -190,22 +225,21 @@ ponder.on("CommunityToken:Transfer", async ({ event, context }) => {
   const token = String(event.log.address).toLowerCase();
   const amount = BigInt(event.args.value);
   if (to === safe && from !== safe) {
-    await inflow(context, event, resolved.communityId, "token_transfer", token, amount, from, to);
+    await recordTreasuryInflow(context, event, { communityId: resolved.communityId, kind: "token_transfer", token, amount, from, to });
   } else if (from === safe && to !== safe) {
-    // Limits are off by default, so no SpendExecuted: record the outflow without a window. The guard's row replaces it.
+    // Limits are off by default, so no SpendExecuted: record the outflow without a window. The guard's row, when it
+    // exists for the same movement, replaces this one.
     await context.db
       .insert(treasurySpends)
       .values({
-        id: buildSpendId(String(event.transaction.hash), token),
+        id: buildSpendId(String(event.transaction.hash), token, amount),
         communityId: resolved.communityId,
         kind: "token_transfer",
         token,
         amount,
         windowSpent: null,
         windowCap: null,
-        txHash: String(event.transaction.hash),
-        blockNumber: BigInt(event.block.number),
-        at: toDate(BigInt(event.block.timestamp)),
+        ...where(event),
       })
       .onConflictDoNothing();
   }
@@ -213,132 +247,164 @@ ponder.on("CommunityToken:Transfer", async ({ event, context }) => {
 
 // --- guard events ---------------------------------------------------------------------------------------------------
 
-/** Guard events are accepted only from the guard the community's adapter announced (the contract has no fixed address). */
-const guardCommunity = async (context: any, event: any): Promise<number | null> => {
+/**
+ * Guard events are accepted only from the guard the community's adapter announced (the contract has no fixed address and
+ * the ABI is indexed on any emitter). A rejected event leaves unmapped-emitter telemetry: it is either spam, or a guard
+ * event that preceded `GuardSet` and was dropped.
+ */
+const guardCommunity = async (context: any, event: any, eventName: string): Promise<number | null> => {
   const communityId = Number(event.args.communityId);
-  if (!Number.isInteger(communityId) || communityId <= 0) return null;
-  const row = await findRow(context.db, treasurySafe, communityId as unknown as string);
-  if (!row?.policyGuard || row.policyGuard !== String(event.log.address).toLowerCase()) return null;
-  return communityId;
+  const emitter = String(event.log.address).toLowerCase();
+  if (Number.isInteger(communityId) && communityId > 0) {
+    const row = await loadSafeRow(context.db, communityId);
+    if (row?.policyGuard && row.policyGuard === emitter) return communityId;
+  }
+  const w = where(event);
+  await writeUnmappedEmitterTelemetry({
+    db: context.db,
+    chainId: Number(context.network?.chainId ?? 0),
+    emitterAddress: emitter,
+    moduleKeyHint: "TREASURY_POLICY_GUARD",
+    eventName: `TreasuryPolicyGuard:${eventName}`,
+    blockNumber: w.blockNumber,
+    txHash: w.txHash,
+    logIndex: w.logIndex,
+    timestamp: w.at,
+  });
+  return null;
 };
 
 ponder.on("TreasuryAdapter:GuardSet", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "TreasuryAdapter");
+  const resolved = await resolveExpectedModule(context, event, "TreasuryAdapter");
   if (!resolved) return;
-  const row = await findRow(context.db, treasurySafe, resolved.communityId as unknown as string);
+  const row = await loadSafeRow(context.db, resolved.communityId);
   const next = reduceSafe(row ? rowToSafe(row) : null, { kind: "policyGuardSet", guard: String(event.args.guard), communityId: resolved.communityId });
   await saveSafe(context, next, event);
   await policyEvent(context, event, resolved.communityId, "adapter", "guard_set", String(event.args.guard));
 });
 
 ponder.on("TreasuryPolicyGuard:TimelockBound", async ({ event, context }) => {
-  const communityId = await guardCommunity(context, event);
+  const communityId = await guardCommunity(context, event, "TimelockBound");
   if (communityId === null) return;
-  const row = await findRow(context.db, treasurySafe, communityId as unknown as string);
+  const row = await loadSafeRow(context.db, communityId);
   if (row) await saveSafe(context, reduceSafe(rowToSafe(row), { kind: "timelockBound", timelock: String(event.args.timelock) }), event);
   await policyEvent(context, event, communityId, "guard", "timelock_bound", String(event.args.timelock));
 });
 
 ponder.on("TreasuryPolicyGuard:AllowedModuleSet", async ({ event, context }) => {
-  const communityId = await guardCommunity(context, event);
+  const communityId = await guardCommunity(context, event, "AllowedModuleSet");
   if (communityId === null) return;
   await policyEvent(context, event, communityId, "guard", event.args.allowed ? "module_allowed" : "module_disallowed", String(event.args.module));
 });
 
 ponder.on("TreasuryPolicyGuard:SpendExecuted", async ({ event, context }) => {
-  const communityId = await guardCommunity(context, event);
+  const communityId = await guardCommunity(context, event, "SpendExecuted");
   if (communityId === null) return;
   const token = String(event.args.token).toLowerCase();
-  const values = {
-    kind: "limited",
-    amount: BigInt(event.args.amount),
-    windowSpent: BigInt(event.args.windowSpent),
-    windowCap: BigInt(event.args.windowCap),
-  };
+  const amount = BigInt(event.args.amount);
+  // The guard reports (amount, 0, 0) when no limit applies to the token: that is a plain transfer, not a limited one.
+  const cap = normalizeWindowCap(BigInt(event.args.windowCap));
+  const values =
+    cap === null
+      ? { kind: "token_transfer", amount, windowSpent: null, windowCap: null }
+      : { kind: "limited", amount, windowSpent: BigInt(event.args.windowSpent), windowCap: cap };
   await context.db
     .insert(treasurySpends)
-    .values({
-      id: buildSpendId(String(event.transaction.hash), token),
-      communityId,
-      token,
-      txHash: String(event.transaction.hash),
-      blockNumber: BigInt(event.block.number),
-      at: toDate(BigInt(event.block.timestamp)),
-      ...values,
-    })
+    .values({ id: buildSpendId(String(event.transaction.hash), token, amount), communityId, token, ...where(event), ...values })
     .onConflictDoUpdate(values);
 });
 
-ponder.on("TreasuryPolicyGuard:TreasuryPaused", async ({ event, context }) => {
-  const communityId = await guardCommunity(context, event);
-  if (communityId === null) return;
-  const next = reduceTreasuryPause(null, { kind: "paused", by: String(event.args.by), until: BigInt(event.args.until) });
+const savePause = async (context: any, event: any, communityId: number, next: ReturnType<typeof reduceTreasuryPause>, kind: string, value: string | null) => {
   const values = { paused: next.paused, pausedUntil: next.until, by: next.by, updatedAtBlock: BigInt(event.block.number), updatedAt: toDate(BigInt(event.block.timestamp)) };
   await context.db.insert(treasuryPauses).values({ communityId, ...values }).onConflictDoUpdate(values);
-  await policyEvent(context, event, communityId, "guard", "paused", String(event.args.by), String(event.args.until));
+  await policyEvent(context, event, communityId, "guard", kind, next.by, value);
+};
+
+ponder.on("TreasuryPolicyGuard:TreasuryPaused", async ({ event, context }) => {
+  const communityId = await guardCommunity(context, event, "TreasuryPaused");
+  if (communityId === null) return;
+  const until = BigInt(event.args.until);
+  await savePause(context, event, communityId, reduceTreasuryPause(null, { kind: "paused", by: String(event.args.by), until }), "paused", until.toString());
 });
 
 ponder.on("TreasuryPolicyGuard:TreasuryUnpaused", async ({ event, context }) => {
-  const communityId = await guardCommunity(context, event);
+  const communityId = await guardCommunity(context, event, "TreasuryUnpaused");
   if (communityId === null) return;
-  const next = reduceTreasuryPause(null, { kind: "unpaused", by: String(event.args.by) });
-  const values = { paused: next.paused, pausedUntil: next.until, by: next.by, updatedAtBlock: BigInt(event.block.number), updatedAt: toDate(BigInt(event.block.timestamp)) };
-  await context.db.insert(treasuryPauses).values({ communityId, ...values }).onConflictDoUpdate(values);
-  await policyEvent(context, event, communityId, "guard", "unpaused", String(event.args.by));
+  await savePause(context, event, communityId, reduceTreasuryPause(null, { kind: "unpaused", by: String(event.args.by) }), "unpaused", null);
 });
 
 const applyAdminOp = async (
   event: any,
   context: any,
-  build: (communityId: number) => Parameters<typeof reduceAdminOp>[1],
-  kind: string
+  eventName: string,
+  kind: string,
+  build: (communityId: number) => Parameters<typeof reduceAdminOp>[1]
 ) => {
-  const communityId = await guardCommunity(context, event);
+  const communityId = await guardCommunity(context, event, eventName);
   if (communityId === null) return;
   const opHash = String(event.args.opHash);
   const id = buildAdminOpId(communityId, opHash);
   const row = await findRow(context.db, treasuryAdminOps, id);
   const current: AdminOpState | null = row ? { communityId, opHash: row.opHash, status: row.status, eta: row.eta } : null;
-  const event_ = build(communityId);
-  if (!current && event_.kind !== "announced") return; // announced before the start block
-  const next = reduceAdminOp(current, event_);
-  const at = toDate(BigInt(event.block.timestamp));
-  const values = { status: next.status, eta: next.eta, updatedAt: at, updatedTxHash: String(event.transaction.hash) };
-  await context.db
-    .insert(treasuryAdminOps)
-    .values({ id, communityId, opHash: next.opHash, announcedAt: at, ...values })
-    .onConflictDoUpdate(event_.kind === "announced" ? { ...values, announcedAt: at } : values);
+  const op = build(communityId);
+  if (!current && op.kind !== "announced") return; // announced before the start block
+  const next = reduceAdminOp(current, op);
+  const w = where(event);
+  const values = { status: next.status, eta: next.eta, updatedAt: w.at, updatedAtBlock: w.blockNumber, updatedLogIndex: w.logIndex, updatedTxHash: w.txHash };
+  await context.db.insert(treasuryAdminOps).values({ id, communityId, opHash: next.opHash, announcedAt: w.at, ...values }).onConflictDoUpdate(values);
   await policyEvent(context, event, communityId, "guard", kind, opHash, next.eta.toString());
 };
 
 ponder.on("TreasuryPolicyGuard:AdminOpAnnounced", ({ event, context }) =>
-  applyAdminOp(event, context, (communityId) => ({ kind: "announced", communityId, opHash: String(event.args.opHash), eta: BigInt(event.args.eta) }), "admin_op_announced")
+  applyAdminOp(event, context, "AdminOpAnnounced", "admin_op_announced", (communityId) => ({ kind: "announced", communityId, opHash: String(event.args.opHash), eta: BigInt(event.args.eta) }))
 );
-ponder.on("TreasuryPolicyGuard:AdminOpCancelled", ({ event, context }) => applyAdminOp(event, context, () => ({ kind: "cancelled" }), "admin_op_cancelled"));
-ponder.on("TreasuryPolicyGuard:AdminOpExecuted", ({ event, context }) => applyAdminOp(event, context, () => ({ kind: "executed" }), "admin_op_executed"));
+ponder.on("TreasuryPolicyGuard:AdminOpCancelled", ({ event, context }) =>
+  applyAdminOp(event, context, "AdminOpCancelled", "admin_op_cancelled", () => ({ kind: "cancelled" }))
+);
+ponder.on("TreasuryPolicyGuard:AdminOpExecuted", ({ event, context }) =>
+  applyAdminOp(event, context, "AdminOpExecuted", "admin_op_executed", () => ({ kind: "executed" }))
+);
 
 // --- API ------------------------------------------------------------------------------------------------------------
 
 const nowSeconds = () => BigInt(Math.floor(Date.now() / 1000));
 
+/** Stable shape for the spend-limit state: `enabled` is false (and `tokens` empty) while limits are off. */
+const limitsView = (policies: LimitPolicy[], spends: Array<{ token: string | null; windowSpent: bigint | null; windowCap: bigint | null; blockNumber: bigint; logIndex: number }>) => {
+  const view = deriveLimits(
+    policies,
+    spends.map((r) => ({ token: r.token ?? "", windowSpent: r.windowSpent, windowCap: r.windowCap, at: Number(r.blockNumber) * 1_000_000 + r.logIndex }))
+  );
+  return { enabled: view.mode === "on", tokens: view.tokens };
+};
+
+const byChainOrder = (a: { blockNumber: bigint; logIndex: number; id: string }, b: { blockNumber: bigint; logIndex: number; id: string }) =>
+  a.blockNumber !== b.blockNumber ? (a.blockNumber > b.blockNumber ? -1 : 1) : a.logIndex !== b.logIndex ? b.logIndex - a.logIndex : b.id.localeCompare(a.id);
+
 ponder.get("/communities/:communityId/treasury/activity", async (c) => {
   const communityId = parseCommunityId(c.req.param("communityId"));
   if (!communityId) return c.json({ error: "invalid community id" }, 400);
   const { limit, offset } = parsePage(c.req.query("limit"), c.req.query("offset"));
-  const [inflows, spends, adminOps, policyChanges] = await Promise.all([
-    c.db.select().from(treasuryInflows).where(eq(treasuryInflows.communityId, communityId)).orderBy(desc(treasuryInflows.blockNumber)),
-    c.db.select().from(treasurySpends).where(eq(treasurySpends.communityId, communityId)).orderBy(desc(treasurySpends.blockNumber)),
-    c.db.select().from(treasuryAdminOps).where(eq(treasuryAdminOps.communityId, communityId)).orderBy(desc(treasuryAdminOps.updatedAt)),
-    c.db.select().from(treasuryPolicyEvents).where(eq(treasuryPolicyEvents.communityId, communityId)).orderBy(desc(treasuryPolicyEvents.blockNumber)),
+  const take = offset + limit; // each source is cut in SQL at the page end; the merge below never sees more than 4 x take rows
+  const [inflows, spends, adminOps, policyChanges, c1, c2, c3, c4] = await Promise.all([
+    c.db.select().from(treasuryInflows).where(eq(treasuryInflows.communityId, communityId)).orderBy(desc(treasuryInflows.blockNumber), desc(treasuryInflows.logIndex), desc(treasuryInflows.id)).limit(take),
+    c.db.select().from(treasurySpends).where(eq(treasurySpends.communityId, communityId)).orderBy(desc(treasurySpends.blockNumber), desc(treasurySpends.logIndex), desc(treasurySpends.id)).limit(take),
+    c.db.select().from(treasuryAdminOps).where(eq(treasuryAdminOps.communityId, communityId)).orderBy(desc(treasuryAdminOps.updatedAtBlock), desc(treasuryAdminOps.updatedLogIndex), desc(treasuryAdminOps.id)).limit(take),
+    c.db.select().from(treasuryPolicyEvents).where(eq(treasuryPolicyEvents.communityId, communityId)).orderBy(desc(treasuryPolicyEvents.blockNumber), desc(treasuryPolicyEvents.logIndex), desc(treasuryPolicyEvents.id)).limit(take),
+    c.db.select({ n: count() }).from(treasuryInflows).where(eq(treasuryInflows.communityId, communityId)),
+    c.db.select({ n: count() }).from(treasurySpends).where(eq(treasurySpends.communityId, communityId)),
+    c.db.select({ n: count() }).from(treasuryAdminOps).where(eq(treasuryAdminOps.communityId, communityId)),
+    c.db.select({ n: count() }).from(treasuryPolicyEvents).where(eq(treasuryPolicyEvents.communityId, communityId)),
   ]);
-  // One chronological feed so the page shows inflows, spends, admin ops and policy changes together.
   const feed = [
-    ...inflows.map((r) => ({ type: "inflow" as const, at: r.at, blockNumber: r.blockNumber, ...r })),
-    ...spends.map((r) => ({ type: "spend" as const, at: r.at, blockNumber: r.blockNumber, ...r })),
-    ...adminOps.map((r) => ({ type: "admin_op" as const, at: r.updatedAt, blockNumber: 0n, ...r })),
-    ...policyChanges.map((r) => ({ type: "policy_change" as const, at: r.at, blockNumber: r.blockNumber, ...r })),
-  ].sort((a, b) => b.at.getTime() - a.at.getTime());
-  return c.json(serialize({ communityId, total: feed.length, items: feed.slice(offset, offset + limit), nextOffset: offset + Math.min(limit, Math.max(feed.length - offset, 0)) }));
+    ...inflows.map((r) => ({ type: "inflow" as const, ...r })),
+    ...spends.map((r) => ({ type: "spend" as const, ...r })),
+    ...adminOps.map((r) => ({ type: "admin_op" as const, ...r, blockNumber: r.updatedAtBlock, logIndex: r.updatedLogIndex })),
+    ...policyChanges.map((r) => ({ type: "policy_change" as const, ...r })),
+  ].sort(byChainOrder);
+  const total = Number(c1[0]?.n ?? 0) + Number(c2[0]?.n ?? 0) + Number(c3[0]?.n ?? 0) + Number(c4[0]?.n ?? 0);
+  const items = feed.slice(offset, offset + limit);
+  return c.json(serialize({ communityId, total, items, nextOffset: offset + items.length }));
 });
 
 ponder.get("/communities/:communityId/treasury/policy", async (c) => {
@@ -348,11 +414,7 @@ ponder.get("/communities/:communityId/treasury/policy", async (c) => {
     c.db.select().from(treasuryPolicies).where(eq(treasuryPolicies.communityId, communityId)),
     c.db.select().from(treasurySpends).where(and(eq(treasurySpends.communityId, communityId), eq(treasurySpends.kind, "limited"))),
   ]);
-  const limits = deriveLimits(
-    policies as Array<{ kind: string; target: string; value: bigint }>,
-    spends.map((r) => ({ token: r.token ?? "", windowSpent: r.windowSpent, windowCap: r.windowCap, at: Number(r.blockNumber) }))
-  );
-  return c.json(serialize({ communityId, policies: groupPolicies(policies as PolicyRow[]), limits: limits.mode === "off" ? "off" : limits.tokens }));
+  return c.json(serialize({ communityId, policies: groupPolicies(policies as PolicyRow[]), limits: limitsView(policies as LimitPolicy[], spends) }));
 });
 
 /** Used by the /treasury endpoint: the custody, pause and limits facts of one community. */
@@ -365,15 +427,6 @@ export async function buildTreasuryView(reader: any, communityId: number) {
   ]);
   const safe = safes[0];
   const pause = pauses[0];
-  const limits = deriveLimits(
-    policies as LimitPolicy[],
-    (spends as Array<{ token: string | null; windowSpent: bigint | null; windowCap: bigint | null; blockNumber: bigint }>).map((r) => ({
-      token: r.token ?? "",
-      windowSpent: r.windowSpent,
-      windowCap: r.windowCap,
-      at: Number(r.blockNumber),
-    }))
-  );
   return {
     safe: safe
       ? {
@@ -388,7 +441,9 @@ export async function buildTreasuryView(reader: any, communityId: number) {
           modules: JSON.parse(safe.modules) as string[],
         }
       : null,
-    paused: pause ? { paused: isPausedAt({ paused: pause.paused, until: pause.pausedUntil, by: pause.by }, nowSeconds()), pausedUntil: pause.pausedUntil, by: pause.by } : { paused: false, pausedUntil: 0n, by: null },
-    limits: limits.mode === "off" ? "off" : limits.tokens,
+    paused: pause
+      ? { paused: isPausedAt({ paused: pause.paused, until: pause.pausedUntil, by: pause.by }, nowSeconds()), pausedUntil: pause.pausedUntil, by: pause.by }
+      : { paused: false, pausedUntil: 0n, by: null },
+    limits: limitsView(policies as LimitPolicy[], spends),
   };
 }
