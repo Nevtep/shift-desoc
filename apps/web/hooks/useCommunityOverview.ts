@@ -253,7 +253,7 @@ export function useCommunityOverview(communityId: number) {
       }
       setAccessLoading(true);
       try {
-        const formerAdmin = await readCommunityCreator(apiBaseUrl, communityId);
+        const formerAdmin = await readCommunityCreator(apiBaseUrl, communityId, chainId);
         const reads = await readAccessResults(
           publicClient,
           modules,
@@ -273,7 +273,7 @@ export function useCommunityOverview(communityId: number) {
     return () => {
       cancelled = true;
     };
-  }, [modules, publicClient, connectedWallet, contextKey, apiBaseUrl]);
+  }, [modules, publicClient, connectedWallet, contextKey, apiBaseUrl, chainId, communityId]);
 
   useEffect(() => {
     let cancelled = false;
