@@ -1,3 +1,4 @@
+import { deployStableToken } from "../../scripts/hardhat/local-stable-token";
 import { expect } from "chai";
 import hre from "hardhat";
 import {
@@ -30,7 +31,7 @@ describe("Community deploy authority mode (SHI-232)", function () {
       ...defaultCommunityDeployConfig(deployer.address),
       communityName: "Authority Mode Community",
       treasuryVault: deployer.address,
-      treasuryStableToken: deployer.address,
+      treasuryStableToken: await deployStableToken(deployer),
       supportedTokens: [deployer.address],
       allowLegacyEoaTreasury: true, // the local Hardhat network has no canonical Safe (see communityDeploySafe.test.ts)
       ...overrides,

@@ -72,6 +72,7 @@ contract SafeDeploymentsTest is Test {
         ParamController pc = new ParamController(address(this));
         CommunityRegistry registry = new CommunityRegistry(address(pc));
         uint256 id = registry.registerCommunity("c", "d", "ipfs://x", 0);
+        vm.etch(address(0xBEEF), hex"00");
         registry.setModuleAddress(id, keccak256("timelock"), address(0xBEEF));
         assertEq(registry.getCommunityModules(id).timelock, address(0xBEEF));
     }

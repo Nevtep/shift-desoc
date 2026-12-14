@@ -1,3 +1,4 @@
+import { deployStableToken } from "./local-stable-token";
 import hre from "hardhat";
 import {
   CommunityDeployConfig,
@@ -419,6 +420,7 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
 async function main() {
   const [deployer] = await ethers.getSigners();
   const config = buildConfig(deployer.address);
+  if (!process.env.TREASURY_STABLE_TOKEN) config.treasuryStableToken = await deployStableToken(deployer);
 
   // Deploy shared infra once to remove its cost from both comparisons.
   await deploySharedInfraIfMissing();

@@ -45,7 +45,7 @@ contract TreasuryGovernanceFlowTest is GuardBase {
         timelock = address(tl);
         _deployFixture();
 
-        membership = new MembershipTokenERC20Votes("Membership", "MEM", 1, address(manager));
+        membership = new MembershipTokenERC20Votes("Membership", "MEM", 1, address(manager), address(pc));
         governor = new ShiftGovernor(address(membership), tl);
         tl.grantRole(tl.PROPOSER_ROLE(), address(governor));
         tl.grantRole(tl.EXECUTOR_ROLE(), address(governor));

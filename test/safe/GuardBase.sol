@@ -89,6 +89,7 @@ abstract contract GuardBase is Test {
         pc.setCommunityRegistry(address(registry));
         communityId = registry.registerCommunity("c", "d", "ipfs://x", 0);
 
+        if (timelock.code.length == 0) vm.etch(timelock, hex"00"); // the registry only accepts deployed modules; the Timelock is a contract in production
         address[] memory owners = _owners();
         safe = harness.createSafe(owners, 1, 7);
         registry.setModuleAddress(communityId, keccak256("treasuryVault"), safe);

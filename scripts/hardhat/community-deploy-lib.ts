@@ -749,7 +749,7 @@ export async function registerAndConfigureCommunity(
     config.executionDelay,
     txOverrides,
   )).wait();
-  await (await paramController.setEligibilityParams(communityId, 0, 0, config.proposalThreshold, txOverrides)).wait();
+  // SHI-283 removed the eligibility params (minSeniority/minSBTs); holding-cap params keep their on-chain defaults.
   await (await paramController.setRevenuePolicy(
     communityId,
     config.minTreasuryBps,
@@ -856,6 +856,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     `sMEM-${nextCommunityId}`,
     nextCommunityId,
     accessManagerAddress,
+    shared.paramController,
   );
 
   const timelock = await deployTimelockController(
@@ -931,6 +932,8 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     await valuableActionRegistry.getAddress(),
     await valuableActionSBT.getAddress(),
     nextCommunityId,
+    shared.communityRegistry,
+    requireAddress(config.treasuryStableToken, "treasuryStableToken"),
   );
   const revenueRouter = await deploy<any>(
     "RevenueRouter",
@@ -1017,10 +1020,9 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
   const housingManager = await deploy<any>(
     "HousingManager",
     accessManagerAddress,
-    requireAddress(config.treasuryStableToken, "treasuryStableToken"),
     nextCommunityId,
   );
-  const projectFactory = await deploy<any>("ProjectFactory", nextCommunityId);
+  const projectFactory = await deploy<any>("ProjectFactory", accessManagerAddress, nextCommunityId);
 
   const moduleAddresses: CommunityModuleAddresses = {
     accessManager: accessManagerAddress,

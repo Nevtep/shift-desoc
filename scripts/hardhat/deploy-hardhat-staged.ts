@@ -1,3 +1,4 @@
+import { deployStableToken } from "./local-stable-token";
 import hre from "hardhat";
 import {
   CommunityDeployConfig,
@@ -57,7 +58,7 @@ async function main() {
     communityMetadataURI: process.env.COMMUNITY_METADATA_URI || base.communityMetadataURI,
     founderAddress: process.env.FOUNDER_ADDRESS || base.founderAddress,
     treasuryVault: process.env.TREASURY_VAULT || base.treasuryVault,
-    treasuryStableToken: process.env.TREASURY_STABLE_TOKEN || base.treasuryStableToken,
+    treasuryStableToken: process.env.TREASURY_STABLE_TOKEN || (await deployStableToken(deployer)),
     supportedTokens: parseAddresses(process.env.SUPPORTED_TOKENS).length
       ? parseAddresses(process.env.SUPPORTED_TOKENS)
       : base.supportedTokens,

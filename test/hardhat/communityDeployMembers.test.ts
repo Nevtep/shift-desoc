@@ -1,3 +1,4 @@
+import { deployStableToken } from "../../scripts/hardhat/local-stable-token";
 import { expect } from "chai";
 import hre from "hardhat";
 import {
@@ -26,7 +27,7 @@ describe("Community deploy member SBT (SHI-236)", function () {
       ...defaultCommunityDeployConfig(founder.address),
       communityName: "Member SBT Community",
       treasuryVault: deployer.address,
-      treasuryStableToken: deployer.address,
+      treasuryStableToken: await deployStableToken(deployer),
       supportedTokens: [deployer.address],
       allowLegacyEoaTreasury: true,
       ...overrides,
@@ -106,7 +107,7 @@ describe("Community member backfill (SHI-236)", function () {
       ...defaultCommunityDeployConfig(deployer.address),
       communityName: "Backfill Community",
       treasuryVault: deployer.address,
-      treasuryStableToken: deployer.address,
+      treasuryStableToken: await deployStableToken(deployer),
       supportedTokens: [deployer.address],
       allowLegacyEoaTreasury: true,
       initialMembershipTokens: FOUNDER_TOKENS,

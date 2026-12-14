@@ -30,10 +30,20 @@ contract TreasuryAdapterSpendPathTest is Test {
         registry = new CommunityRegistry(address(pc));
         id = registry.registerCommunity("c", "d", "ipfs://x", 0);
         registry.setModuleAddress(id, keccak256("treasuryVault"), vault);
+        vm.etch(communityToken, hex"00");
         registry.setModuleAddress(id, keccak256("communityToken"), communityToken);
         adapter = new TreasuryAdapter(address(manager), address(registry), id);
         adapter.setTokenAllowed(communityToken, true);
         adapter.setDestinationAllowed(router, true);
+    }
+
+
+    /// @dev The registry no longer accepts clearing a module, so "not set" is a community that never registered it.
+    function _unconfiguredAdapter() internal returns (TreasuryAdapter a) {
+        uint256 id2 = registry.registerCommunity("c2", "d", "ipfs://y", 0);
+        a = new TreasuryAdapter(address(new AccessManager(address(this))), address(registry), id2);
+        a.setTokenAllowed(communityToken, true);
+        a.setDestinationAllowed(router, true);
     }
 
     function testRedeemBuilderEncodesCall() public view {
@@ -44,9 +54,9 @@ contract TreasuryAdapterSpendPathTest is Test {
     }
 
     function testRedeemBuilderRevertsWhenTreasuryNotSet() public {
-        registry.setModuleAddress(id, keccak256("treasuryVault"), address(0));
-        vm.expectRevert(abi.encodeWithSelector(TreasuryAdapter.TxValidationFailed.selector, adapter.REASON_TREASURY_NOT_SET()));
-        adapter.buildCommunityTokenRedeemTx(1 ether);
+        TreasuryAdapter a = _unconfiguredAdapter();
+        vm.expectRevert(abi.encodeWithSelector(TreasuryAdapter.TxValidationFailed.selector, a.REASON_TREASURY_NOT_SET()));
+        a.buildCommunityTokenRedeemTx(1 ether);
     }
 
     function testRedeemBuilderRevertsWhenTokenNotAllowed() public {
@@ -56,9 +66,10 @@ contract TreasuryAdapterSpendPathTest is Test {
     }
 
     function testRedeemBuilderRevertsWhenNoCommunityToken() public {
-        registry.setModuleAddress(id, keccak256("communityToken"), address(0));
-        vm.expectRevert(abi.encodeWithSelector(TreasuryAdapter.TxValidationFailed.selector, adapter.REASON_TOKEN_NOT_ALLOWED()));
-        adapter.buildCommunityTokenRedeemTx(1 ether);
+        TreasuryAdapter a = _unconfiguredAdapter();
+        registry.setModuleAddress(a.communityId(), keccak256("treasuryVault"), vault);
+        vm.expectRevert(abi.encodeWithSelector(TreasuryAdapter.TxValidationFailed.selector, a.REASON_TOKEN_NOT_ALLOWED()));
+        a.buildCommunityTokenRedeemTx(1 ether);
     }
 
     function testRouterWithdrawBuilderFixesDestinationToVault() public view {
@@ -79,9 +90,9 @@ contract TreasuryAdapterSpendPathTest is Test {
     }
 
     function testRouterWithdrawBuilderRevertsWhenTreasuryNotSet() public {
-        registry.setModuleAddress(id, keccak256("treasuryVault"), address(0));
-        vm.expectRevert(abi.encodeWithSelector(TreasuryAdapter.TxValidationFailed.selector, adapter.REASON_TREASURY_NOT_SET()));
-        adapter.buildRouterTreasuryWithdrawTx(router, communityToken, 1 ether);
+        TreasuryAdapter a = _unconfiguredAdapter();
+        vm.expectRevert(abi.encodeWithSelector(TreasuryAdapter.TxValidationFailed.selector, a.REASON_TREASURY_NOT_SET()));
+        a.buildRouterTreasuryWithdrawTx(router, communityToken, 1 ether);
     }
 
     function testBuildersAreViewOnlyAndHoldNothing() public view {

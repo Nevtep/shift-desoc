@@ -1,3 +1,4 @@
+import { deployStableToken } from "../../scripts/hardhat/local-stable-token";
 import { expect } from "chai";
 import hre from "hardhat";
 import {
@@ -39,7 +40,7 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
     const config: CommunityDeployConfig = {
       ...defaultCommunityDeployConfig(deployer.address),
       communityName: "Safe Community",
-      treasuryStableToken: deployer.address,
+      treasuryStableToken: await deployStableToken(deployer),
       supportedTokens: [deployer.address],
       safeInfra,
       ...overrides,
@@ -186,7 +187,7 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
 
   it("refuses mainnet and unknown chains without constants for the Safe flow", async function () {
     const [deployer] = await ethers.getSigners();
-    const config: CommunityDeployConfig = { ...defaultCommunityDeployConfig(deployer.address), treasuryStableToken: deployer.address, supportedTokens: [deployer.address] };
+    const config: CommunityDeployConfig = { ...defaultCommunityDeployConfig(deployer.address), treasuryStableToken: await deployStableToken(deployer), supportedTokens: [deployer.address] };
     let error: unknown;
     try {
       await deployCommunityStack(config); // hardhat chain 31337: no canonical constants and no override

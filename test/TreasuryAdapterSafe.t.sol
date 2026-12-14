@@ -54,6 +54,7 @@ contract TreasuryAdapterSafeTest is Test {
         registry = new CommunityRegistry(address(pc));
         communityId = registry.registerCommunity("c", "d", "ipfs://x", 0);
         registry.setModuleAddress(communityId, keccak256("treasuryVault"), safe);
+        vm.etch(timelock, hex"00");
         registry.setModuleAddress(communityId, keccak256("timelock"), timelock);
         registry.setModuleAddress(communityId, keccak256("paramController"), address(pc));
         adapter = new TreasuryAdapter(address(manager), address(registry), communityId);
@@ -321,9 +322,14 @@ contract TreasuryAdapterSafeTest is Test {
     }
 
     function testBuildSafeExecTxRevertsWhenTimelockNotBound() public {
-        registry.setModuleAddress(communityId, keccak256("timelock"), address(0));
+        // the registry no longer accepts clearing a module: use a community that never registered a timelock
+        uint256 id2 = registry.registerCommunity("c2", "d", "ipfs://y", 0);
+        registry.setModuleAddress(id2, keccak256("treasuryVault"), safe);
+        TreasuryAdapter a = new TreasuryAdapter(address(manager), address(registry), id2);
+        a.setTokenAllowed(address(token), true);
+        a.setDestinationAllowed(dest, true);
         vm.expectRevert(abi.encodeWithSelector(Errors.ZeroAddress.selector));
-        adapter.buildSafeExecTx(address(token), 0, _transfer(dest, 1));
+        a.buildSafeExecTx(address(token), 0, _transfer(dest, 1));
     }
 
     function testGuardSetOnceByAdmin() public {
