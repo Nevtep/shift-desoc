@@ -3,6 +3,14 @@ import path from "path";
 import hre from "hardhat";
 import { Roles } from "../roles";
 import { accessRoleId, roleWiringPlan } from "./access-matrix";
+import {
+  SafeInfra,
+  assertSafeConfig,
+  completeSafeHandoff,
+  installTreasuryGuard,
+  loadSafeConstants,
+  provisionTreasurySafe,
+} from "./safe-provisioning";
 
 const { ethers, network } = hre;
 
@@ -36,6 +44,13 @@ export type CommunityStackAddresses = SharedInfra & {
   revenueRouter: string;
   communityToken: string;
   treasuryAdapter: string;
+  /** SHI-245: the treasury Safe, its TreasuryPolicyGuard and the SafeHandoffHelper (absent in legacy EOA mode). */
+  treasurySafe?: string;
+  treasuryGuard?: string;
+  safeHandoffHelper?: string;
+  /** Safe v1.5.0 singleton and fallback handler the treasury Safe was created with (verified live by VERIFY). */
+  safeSingleton?: string;
+  safeFallbackHandler?: string;
   requestHub: string;
   draftsManager: string;
   commerceDisputes: string;
@@ -67,6 +82,15 @@ export type CommunityDeployConfig = {
    * `undefined` = default to the founder; an empty list is valid (no guardian).
    */
   treasuryGuardians?: string[];
+  /**
+   * SHI-245 (D6): "no launch without the Safe". Default false: the treasury is a Safe provisioned by the deploy.
+   * `true` keeps the free-form `treasuryVault` (legacy dry runs and tests only; SHI-303 removes it).
+   */
+  allowLegacyEoaTreasury?: boolean;
+  /** SHI-245: Safe v1.5.0 contract addresses override (local networks); default = canonical constants by chain id. */
+  safeInfra?: SafeInfra;
+  /** SHI-245: already deployed SafeHandoffHelper; default = constants for the chain, else deployed by the script. */
+  safeHandoffHelper?: string;
   initialMembershipTokens: bigint;
   /**
    * Explicit handoff choice. `undefined` = automatic: hand off to governance only when
@@ -285,6 +309,18 @@ function assertStrictStagingMode(net: string): void {
       `Legacy deploy modes are disabled in strict staging mode. Unset: ${enabledLegacyFlags.join(", ")}.`
     );
   }
+}
+
+const SAFE_FLOW_REFUSED_CHAINS = new Set([8453]); // mainnet: refused until the SHI-244 contracts are audited (S12)
+
+async function resolveSafeInfra(config: CommunityDeployConfig): Promise<SafeInfra> {
+  const chainId = Number((await ethers.provider.getNetwork()).chainId);
+  if (SAFE_FLOW_REFUSED_CHAINS.has(chainId)) {
+    throw new Error("Safe treasury flow is refused on mainnet until an independent audit of the guard exists (SHI-244 S21)");
+  }
+  if (config.safeInfra) return config.safeInfra;
+  const c = loadSafeConstants(chainId);
+  return { safeL2: c.safeL2, safeProxyFactory: c.safeProxyFactory, compatibilityFallbackHandler: c.compatibilityFallbackHandler };
 }
 
 /** SHI-246: configured guardians, defaulting to the founder; deduplicated, lower-cased for comparison only. */
@@ -755,6 +791,23 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
   const communityRegistry = await ethers.getContractAt("CommunityRegistry", shared.communityRegistry, signer);
   const nextCommunityId = Number(await communityRegistry.nextCommunityId());
 
+  // SHI-245: the treasury is a real Safe, created BEFORE anything that references `treasuryVault`.
+  let treasurySafe: string | undefined;
+  let safeInfra: SafeInfra | undefined;
+  if (!config.allowLegacyEoaTreasury) {
+    const infra = await resolveSafeInfra(config);
+    safeInfra = infra;
+    ({ safe: treasurySafe } = await provisionTreasurySafe({
+      signer,
+      infra,
+      communityId: nextCommunityId,
+      owners: [deployer],
+      threshold: 1,
+      txOverrides,
+    }));
+    config = { ...config, treasuryVault: treasurySafe };
+  }
+
   const membershipToken = await deploy<any>(
     "MembershipTokenERC20Votes",
     `${config.communityName} Membership`,
@@ -859,6 +912,39 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
   );
 
   const treasuryAdapter = await deploy<any>("TreasuryAdapter", accessManagerAddress, shared.communityRegistry, nextCommunityId);
+
+  // SHI-245 S4: guard installed (module guard first, then transaction guard) before the stack touches the Safe.
+  let treasuryGuardAddress: string | undefined;
+  let safeHandoffHelper: string | undefined;
+  if (treasurySafe) {
+    const chainId = Number((await ethers.provider.getNetwork()).chainId);
+    let helper = config.safeHandoffHelper;
+    if (!helper) {
+      try {
+        helper = loadSafeConstants(chainId).safeHandoffHelper ?? undefined;
+      } catch {
+        helper = undefined;
+      }
+    }
+    if (!helper) {
+      const deployedHelper = await deploy<any>("SafeHandoffHelper");
+      helper = await deployedHelper.getAddress();
+      console.log(`ℹ️  Deployed SafeHandoffHelper at ${helper}; record it in config/safe-deployments.json for this chain.`);
+    }
+    safeHandoffHelper = helper;
+    const guard = await deploy<any>(
+      "TreasuryPolicyGuard",
+      treasurySafe,
+      nextCommunityId,
+      accessManagerAddress,
+      await treasuryAdapter.getAddress(),
+      shared.paramController,
+      helper,
+    );
+    treasuryGuardAddress = await guard.getAddress();
+    await installTreasuryGuard({ signer, safe: treasurySafe, guard: treasuryGuardAddress, txOverrides });
+    await (await treasuryAdapter.setGuard(treasuryGuardAddress, txOverrides)).wait();
+  }
   const requestHub = await deploy<any>(
     "RequestHub",
     shared.communityRegistry,
@@ -948,6 +1034,15 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     revenueRouter: await revenueRouter.getAddress(),
     communityToken: await communityToken.getAddress(),
     treasuryAdapter: await treasuryAdapter.getAddress(),
+    ...(treasurySafe && safeInfra
+      ? {
+          treasurySafe,
+          treasuryGuard: treasuryGuardAddress,
+          safeHandoffHelper,
+          safeSingleton: safeInfra.safeL2,
+          safeFallbackHandler: safeInfra.compatibilityFallbackHandler,
+        }
+      : {}),
     requestHub: await requestHub.getAddress(),
     draftsManager: await draftsManager.getAddress(),
     commerceDisputes: await commerceDisputes.getAddress(),
@@ -1083,11 +1178,21 @@ export async function wireCommunityRoles(
   await (await valuableActionRegistry.addFounder(config.founderAddress, txOverrides)).wait();
 
   await (await positionManager.setRevenueRouter(addresses.revenueRouter, txOverrides)).wait();
-  await (await revenueRouter.setCommunityTreasury(config.treasuryVault, txOverrides)).wait();
+  const treasuryVault = addresses.treasurySafe ?? config.treasuryVault;
+  await (await revenueRouter.setCommunityTreasury(treasuryVault, txOverrides)).wait();
   for (const token of config.supportedTokens) {
     await (await revenueRouter.setSupportedToken(token, true, txOverrides)).wait();
     await (await treasuryAdapter.setTokenAllowed(token, true, txOverrides)).wait();
-    await (await treasuryAdapter.setCapBps(token, 1000, txOverrides)).wait();
+    // SHI-245 (D4): spend limits are optional and OFF by default; only the legacy EOA flow keeps the old 10% cap.
+    if (!addresses.treasurySafe) await (await treasuryAdapter.setCapBps(token, 1000, txOverrides)).wait();
+  }
+  if (addresses.treasurySafe && addresses.treasuryGuard) {
+    // D3: the community token is a treasury token and the Safe may redeem it for USDC through a registered call.
+    await (await treasuryAdapter.setTokenAllowed(addresses.communityToken, true, txOverrides)).wait();
+    const redeemSelector = new ethers.Interface(["function redeem(uint256)"]).getFunction("redeem")!.selector;
+    await (await treasuryAdapter.setCallAllowed(addresses.communityToken, redeemSelector, true, txOverrides)).wait();
+    const guard = await ethers.getContractAt("TreasuryPolicyGuard", addresses.treasuryGuard, signer);
+    if ((await guard.timelock()) === ethers.ZeroAddress) await (await guard.bindTimelock(addresses.timelock, txOverrides)).wait();
   }
   await (await treasuryAdapter.setDestinationAllowed(addresses.requestHub, true, txOverrides)).wait();
 
@@ -1253,6 +1358,49 @@ export async function mintFounderTokens(
   }
 }
 
+function expectedSafeInfra(addresses: CommunityStackAddresses): { singleton: string; fallbackHandler: string } {
+  if (!addresses.safeSingleton || !addresses.safeFallbackHandler) {
+    throw new Error("Deployment record misses the Safe singleton / fallback handler addresses");
+  }
+  return { singleton: addresses.safeSingleton, fallbackHandler: addresses.safeFallbackHandler };
+}
+
+/** Hands the treasury Safe to the Timelock (owners [timelock], threshold 1); idempotent and fully re-verified. */
+async function handoffTreasurySafe(signer: any, addresses: CommunityStackAddresses): Promise<void> {
+  const safeAddress = addresses.treasurySafe!;
+  const guardAddress = addresses.treasuryGuard!;
+  const txOverrides = getTxOverrides();
+  const safe = new ethers.Contract(safeAddress, ["function getOwners() view returns (address[])"], ethers.provider);
+  const infra = expectedSafeInfra(addresses);
+  const expected = {
+    singleton: infra.singleton,
+    owners: [addresses.timelock],
+    threshold: 1,
+    fallbackHandler: infra.fallbackHandler,
+    guard: guardAddress,
+    moduleGuard: guardAddress,
+    noModules: true,
+  };
+  const owners: string[] = await safe.getOwners();
+  if (owners.length === 1 && owners[0].toLowerCase() === addresses.timelock.toLowerCase()) {
+    await assertSafeConfig(ethers.provider, safeAddress, expected);
+    return; // already handed off: no-op
+  }
+  const helper = addresses.safeHandoffHelper;
+  if (!helper) throw new Error("Safe handoff requires the SafeHandoffHelper address");
+  const artifact = await hre.artifacts.readArtifact("SafeHandoffHelper");
+  const liveCode = await ethers.provider.getCode(helper);
+  if (ethers.keccak256(liveCode) !== ethers.keccak256(artifact.deployedBytecode)) {
+    throw new Error("SafeHandoffHelper code hash mismatch: refusing the delegatecall");
+  }
+  const guard = await ethers.getContractAt("TreasuryPolicyGuard", guardAddress, signer);
+  if ((await guard.timelock()).toLowerCase() !== addresses.timelock.toLowerCase()) {
+    throw new Error("TreasuryPolicyGuard is not bound to the community Timelock");
+  }
+  await completeSafeHandoff({ signer, safe: safeAddress, helper, timelock: addresses.timelock, txOverrides });
+  await assertSafeConfig(ethers.provider, safeAddress, expected);
+}
+
 /**
  * Admin-managed -> Governance-managed handoff: grants the timelock AccessManager ADMIN_ROLE, revokes the
  * signer's ADMIN_ROLE and renounces its timelock DEFAULT_ADMIN_ROLE. Refuses when the community has no
@@ -1280,6 +1428,11 @@ export async function handoffCommunityToGovernance(addresses: CommunityStackAddr
   const [deployerIsAdmin] = await accessManager.hasRole(adminRole, deployer);
   if (!deployerIsAdmin) {
     throw new Error("Handoff requires the signer to hold AccessManager ADMIN_ROLE (community already handed off?)");
+  }
+
+  // SHI-245 S6/S7: the Safe goes to the Timelock while the deployer is still its owner and AccessManager admin.
+  if (addresses.treasurySafe && addresses.treasuryGuard) {
+    await handoffTreasurySafe(signer, addresses);
   }
 
   const [timelockAlreadyAdmin] = await accessManager.hasRole(adminRole, addresses.timelock);
@@ -1366,6 +1519,37 @@ export async function verifyCommunityDeployment(
 
   const [housingCaller] = await accessManager.hasRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, addresses.marketplace);
   if (!housingCaller) throw new Error("Marketplace missing HOUSING_MARKETPLACE_CALLER_ROLE");
+
+  // SHI-245 S8: every consumer of the treasury points at the guarded Safe.
+  if (addresses.treasurySafe && addresses.treasuryGuard) {
+    const safeAddr = addresses.treasurySafe.toLowerCase();
+    if (String(modules.treasuryVault).toLowerCase() !== safeAddr) throw new Error("Registry treasuryVault is not the treasury Safe");
+    if ((await revenueRouter.communityTreasuries()).toLowerCase() !== safeAddr) throw new Error("RevenueRouter treasury is not the Safe");
+    const token = await ethers.getContractAt("CommunityToken", addresses.communityToken);
+    if ((await token.treasury()).toLowerCase() !== safeAddr) throw new Error("CommunityToken treasury is not the Safe");
+    const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
+    if ((await adapter.guard()).toLowerCase() !== addresses.treasuryGuard.toLowerCase()) throw new Error("TreasuryAdapter guard is not set");
+    const infra = expectedSafeInfra(addresses);
+    const safeRead = new ethers.Contract(
+      addresses.treasurySafe,
+      ["function getOwners() view returns (address[])", "function getThreshold() view returns (uint256)"],
+      ethers.provider,
+    );
+    const liveOwners: string[] = await safeRead.getOwners();
+    const [timelockAdmin] = await accessManager.hasRole(await accessManager.ADMIN_ROLE(), addresses.timelock);
+    // governance-managed: exactly [timelock], threshold 1; admin-managed: the deployer (when known) and nobody else
+    const owners = timelockAdmin ? [addresses.timelock] : deployerAddress ? [deployerAddress] : liveOwners;
+    const threshold = timelockAdmin ? 1 : Number(await safeRead.getThreshold());
+    await assertSafeConfig(ethers.provider, addresses.treasurySafe, {
+      singleton: infra.singleton,
+      owners,
+      threshold,
+      fallbackHandler: infra.fallbackHandler,
+      guard: addresses.treasuryGuard,
+      moduleGuard: addresses.treasuryGuard,
+      noModules: true,
+    });
+  }
 
   // SHI-246 S7: every expected guardian holds the role (AccessManager has no member enumeration, so "no extra
   // guardians" is checked by the indexed RoleGranted/RoleRevoked history in the Manager, not here).

@@ -51,6 +51,7 @@ async function main() {
 
   const config: CommunityDeployConfig = {
     ...base,
+    allowLegacyEoaTreasury: true, // local Hardhat network: no canonical Safe v1.5.0
     communityName: process.env.COMMUNITY_NAME || base.communityName,
     communityDescription: process.env.COMMUNITY_DESCRIPTION || base.communityDescription,
     communityMetadataURI: process.env.COMMUNITY_METADATA_URI || base.communityMetadataURI,

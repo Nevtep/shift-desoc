@@ -15,6 +15,7 @@ describe("Community deploy dry-run", function () {
     const [deployer] = await ethers.getSigners();
 
     const config = defaultCommunityDeployConfig(deployer.address);
+    config.allowLegacyEoaTreasury = true; // legacy dry run: no Safe on the local network
     config.communityName = "DryRun Community";
     config.treasuryVault = deployer.address;
     config.treasuryStableToken = deployer.address;

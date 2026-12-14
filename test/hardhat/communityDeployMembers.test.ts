@@ -28,6 +28,7 @@ describe("Community deploy member SBT (SHI-236)", function () {
       treasuryVault: deployer.address,
       treasuryStableToken: deployer.address,
       supportedTokens: [deployer.address],
+      allowLegacyEoaTreasury: true,
       ...overrides,
     };
     const { communityId, addresses } = await deployCommunityStack(config);
@@ -107,6 +108,7 @@ describe("Community member backfill (SHI-236)", function () {
       treasuryVault: deployer.address,
       treasuryStableToken: deployer.address,
       supportedTokens: [deployer.address],
+      allowLegacyEoaTreasury: true,
       initialMembershipTokens: FOUNDER_TOKENS,
     };
     const { communityId, addresses } = await deployCommunityStack(config);

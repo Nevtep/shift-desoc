@@ -32,6 +32,7 @@ describe("Community deploy authority mode (SHI-232)", function () {
       treasuryVault: deployer.address,
       treasuryStableToken: deployer.address,
       supportedTokens: [deployer.address],
+      allowLegacyEoaTreasury: true, // the local Hardhat network has no canonical Safe (see communityDeploySafe.test.ts)
       ...overrides,
     };
     const { communityId, addresses } = await deployCommunityStack(config);

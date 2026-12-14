@@ -45,6 +45,7 @@ function buildConfig(founder: string): CommunityDeployConfig {
   const base = defaultCommunityDeployConfig(founder);
   return {
     ...base,
+    allowLegacyEoaTreasury: true, // local benchmark: no canonical Safe v1.5.0
     communityName: process.env.COMMUNITY_NAME || base.communityName,
     communityDescription: process.env.COMMUNITY_DESCRIPTION || base.communityDescription,
     communityMetadataURI: process.env.COMMUNITY_METADATA_URI || base.communityMetadataURI,
