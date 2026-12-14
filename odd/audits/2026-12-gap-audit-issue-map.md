@@ -45,7 +45,7 @@ Linear refused further creation: "You've exceeded the free issue limit for this 
 | I## | Title | Project | Blocked by (after creation) |
 |---|---|---|---|
 | I16 | Manager for the new commerce, token and investor model | Shift Manager | SHI-280, SHI-288, SHI-289, SHI-291 |
-| I17 | Indexer fixes for commerce and economy | Shift Manager | SHI-290, SHI-294, SHI-295 |
+| I17 | Indexer fixes for commerce and economy (the `OrderCancelled` projection and `ReservationRefunded` not overwriting `cancelled` are fixed in a separate PR, branch `fix/copilot-pr148-comments`; I17 keeps the remaining items) | Shift Manager | SHI-290, SHI-294, SHI-295 |
 | I18 | Docs EN: governance, verification and credentials | Shift Protocol | none |
 | I19 | Docs EN: token, revenue, cohorts, treasury, investor risk wording | Shift Protocol | SHI-280..SHI-296 (I01..I09) |
 | I20 | Docs EN: marketplace, housing, disputes and projects | Shift Protocol | SHI-288, SHI-290, SHI-295, SHI-296 |
@@ -58,3 +58,19 @@ Linear refused further creation: "You've exceeded the free issue limit for this 
 ## Overlaps with existing issues (linked in descriptions, not duplicated)
 
 SHI-244..248 (Safe treasury), SHI-83 and SHI-85 (registry module replacement, upgradeability), SHI-226 (housing cancellation), SHI-243 (member-SBT gate), SHI-260 (Academy credentials), SHI-278 (runbook automation), SHI-279 (engagement reputation). SHI-239 and SHI-242 have no overlap.
+
+## Review gates
+
+Copilot reviews are requested per area, not per PR. Issue PRs merge into an area branch without Copilot; one independent verifier per area for high-risk contract areas, not per issue.
+
+| Area | Scope | Issues |
+|---|---|---|
+| A1 | Token, storefront, disputes | I01, I02, I03, I04, I08, I35 |
+| A2 | Revenue, investors, treasury | I05, I06, I07, I09, I30 |
+| A3 | Authority, governance, verification | I10, I11, I25, I26, I33, I34, I27, I29 |
+| A4 | Manager/indexer follow-ups after the redeploy | I12-I17, I24, I28, I31, I32 |
+
+## Addenda from the PR #148 Copilot review
+
+- I26 (SHI-285): zero-value transfers must not re-delegate a holder who deliberately undelegated.
+- I34 (SHI-286): the batch `setModuleAddresses` must reject fixed-module keys.
