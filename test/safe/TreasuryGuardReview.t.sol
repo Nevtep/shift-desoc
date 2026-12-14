@@ -5,7 +5,7 @@ import {TreasuryPolicyGuard} from "contracts/modules/TreasuryPolicyGuard.sol";
 import {TreasuryAdapter} from "contracts/modules/TreasuryAdapter.sol";
 import {Errors} from "contracts/libs/Errors.sol";
 import {ISafe, SafeOperation} from "contracts/interfaces/ISafe.sol";
-import {GuardBase, GToken} from "./GuardBase.sol";
+import {GuardBase, GToken, GModule} from "./GuardBase.sol";
 
 /// @notice Independent-review hardening of PR #186 (findings 2, 4-9): each test fails on the pre-review code.
 contract TreasuryGuardReviewTest is GuardBase {
@@ -117,5 +117,31 @@ contract TreasuryGuardReviewTest is GuardBase {
         bool ok = ISafe(safe).execTransaction(safe, 0, data, SafeOperation.Call, 100_000, 0, 0, address(0), payable(address(0)), _sig(timelock));
         assertFalse(ok, "inner call failed");
         assertEq(guard.adminOpEta(h), eta, "announcement not consumed by a failed op");
+    }
+
+    // Copilot 1a: more modules than the post-invariant scan covers must fail closed, not pass unscanned
+    function testModuleScanFailsClosedBeyondTheScannedPages() public {
+        // fresh fixture with the guard NOT yet installed so 513 modules can be enabled first
+        _deployFixture();
+        for (uint256 i; i < 513; ++i) {
+            address m = address(uint160(0x10000 + i));
+            _selfCall(timelock, abi.encodeCall(ISafe.enableModule, (m)));
+            guard.setAllowedModule(m, true);
+        }
+        _installGuard(timelock);
+        vm.expectRevert(abi.encodeWithSelector(TreasuryPolicyGuard.InvariantViolated.selector, bytes32("MODULES_UNSCANNED")));
+        _exec(timelock, address(token), _transferData(dest, 1 ether));
+    }
+
+    // Copilot 1b: a module that is not allow-listed can never spend through the module path
+    function testModuleTransactionRequiresAllowListedModule() public {
+        _deployFixture();
+        GModule m = new GModule();
+        _selfCall(timelock, abi.encodeCall(ISafe.enableModule, (address(m)))); // first-install window, never allow-listed
+        _installGuard(timelock);
+        vm.expectRevert(abi.encodeWithSelector(TreasuryPolicyGuard.ModuleNotAllowed.selector, address(m)));
+        m.exec(safe, address(token), _transferData(dest, 1 ether), SafeOperation.Call);
+        guard.setAllowedModule(address(m), true);
+        assertTrue(m.exec(safe, address(token), _transferData(dest, 1 ether), SafeOperation.Call));
     }
 }

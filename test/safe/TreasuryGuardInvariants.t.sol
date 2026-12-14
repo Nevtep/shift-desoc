@@ -19,10 +19,13 @@ contract SpendHandler is CommonBase, StdCheats, StdUtils {
     address public dest;
     address public pcAddr;
     uint256 public communityId;
+    bool public windowsEnabled;
+    bytes32 internal keyWindowBps;
 
     uint256 public okSpends;
     uint256 public badTokenFailures;
     uint256 public windowViolations;
+    uint256 public limitedSpends;
 
     // independent ghost ledger: real Safe balances, never the guard's own accounting
     uint256 internal ghostStart;
@@ -38,8 +41,11 @@ contract SpendHandler is CommonBase, StdCheats, StdUtils {
         address _timelock,
         address _dest,
         address _pc,
-        uint256 _communityId
+        uint256 _communityId,
+        bool _windowsEnabled
     ) {
+        windowsEnabled = _windowsEnabled;
+        keyWindowBps = _guard.KEY_WINDOW_BPS();
         safe = _safe;
         guard = _guard;
         token = _token;
@@ -73,6 +79,7 @@ contract SpendHandler is CommonBase, StdCheats, StdUtils {
         ) {
             ++okSpends;
             if (bpsNow > 0) {
+                ++limitedSpends;
                 if (ghostStart == 0 || block.timestamp >= ghostStart + 30 days) {
                     ghostStart = block.timestamp;
                     ghostStartBalance = pre;
@@ -88,6 +95,7 @@ contract SpendHandler is CommonBase, StdCheats, StdUtils {
 
     /// @dev the reverting-balance token must always be spendable: the guard never reads it (limits off)
     function spendBadToken(uint256 amount) external {
+        if (windowsEnabled) return; // with a window limit on, the guard legitimately reads balances
         amount = bound(amount, 1, 1 ether);
         vm.prank(timelock);
         try safe.execTransaction(
@@ -108,15 +116,16 @@ contract SpendHandler is CommonBase, StdCheats, StdUtils {
 
     function _bps() internal view returns (uint256) {
         (bool ok, bytes memory ret) =
-            pcAddr.staticcall(abi.encodeWithSignature("getUint256(uint256,bytes32)", communityId, guard.KEY_WINDOW_BPS()));
+            pcAddr.staticcall(abi.encodeWithSignature("getUint256(uint256,bytes32)", communityId, keyWindowBps));
         require(ok, "param read failed");
         return abi.decode(ret, (uint256));
     }
 
     function setWindowBps(uint256 bps) external {
+        if (!windowsEnabled) return;
         vm.prank(timelock);
         (bool ok,) = pcAddr.call(
-            abi.encodeWithSignature("setUint256(uint256,bytes32,uint256)", communityId, guard.KEY_WINDOW_BPS(), bound(bps, 0, 10_000))
+            abi.encodeWithSignature("setUint256(uint256,bytes32,uint256)", communityId, keyWindowBps, bound(bps, 0, 10_000))
         );
         require(ok, "setWindowBps must succeed (a swallowed failure would make the invariant vacuous)");
     }
@@ -126,7 +135,9 @@ contract SpendHandler is CommonBase, StdCheats, StdUtils {
     }
 }
 
-contract TreasuryGuardInvariantsTest is GuardBase {
+abstract contract InvariantsBase is GuardBase {
+    function _windowsEnabled() internal pure virtual returns (bool);
+
     SpendHandler internal handler;
     RevertingBalanceToken internal bad;
 
@@ -135,10 +146,19 @@ contract TreasuryGuardInvariantsTest is GuardBase {
         _installGuard(timelock);
         bad = new RevertingBalanceToken();
         bad.mint(safe, 1_000_000 ether);
-        adapter.setTokenAllowed(address(bad), true);
+        // with a window limit on the guard snapshots EVERY allowed token, so a token whose balanceOf reverts
+        // (fail closed) can only coexist with limits that are off: it joins the limits-off campaign only
+        if (!_windowsEnabled()) adapter.setTokenAllowed(address(bad), true);
         token.mint(safe, 1_000_000 ether);
-        handler = new SpendHandler(ISafe(safe), guard, token, bad, timelock, dest, address(pc), communityId);
+        handler = new SpendHandler(ISafe(safe), guard, token, bad, timelock, dest, address(pc), communityId, _windowsEnabled());
         targetContract(address(handler));
+    }
+}
+
+/// @dev random window limits on and off: real Safe outflow never exceeds the cap fixed at the window start
+contract TreasuryGuardWindowInvariantsTest is InvariantsBase {
+    function _windowsEnabled() internal pure override returns (bool) {
+        return true;
     }
 
     /// @dev "Safe outflow per window <= cap when the window is active"
@@ -146,8 +166,35 @@ contract TreasuryGuardInvariantsTest is GuardBase {
         assertEq(handler.windowViolations(), 0);
     }
 
+    /// @dev guards against a vacuous campaign: spends under an active window limit really happened
+    function afterInvariant() public view {
+        assertGt(handler.limitedSpends(), 0, "no spend ever ran under an active window limit");
+    }
+}
+
+/// @dev limits never configured: a token whose balanceOf reverts is never blocked
+contract TreasuryGuardLimitsOffInvariantsTest is InvariantsBase {
+    function _windowsEnabled() internal pure override returns (bool) {
+        return false;
+    }
+
     /// @dev "limits off => no token reads": a token whose balanceOf reverts is never blocked
     function invariant_limitsOffNeverReadsBalances() public view {
         assertEq(handler.badTokenFailures(), 0);
+    }
+}
+
+contract TreasuryGuardHandlerSanityTest is InvariantsBase {
+    function _windowsEnabled() internal pure override returns (bool) {
+        return true;
+    }
+
+    function testHandlerReallyTurnsLimitsOnAndSpendsUnderThem() public {
+        handler.setWindowBps(5_000);
+        handler.spend(10 ether);
+        assertEq(handler.okSpends(), 1, "spend executed");
+        assertEq(handler.limitedSpends(), 1);
+        (bool active,,,) = guard.windowStatus(address(token));
+        assertTrue(active, "limit is really on in the guard");
     }
 }

@@ -7,7 +7,7 @@ import {
   verifyCommunityDeployment,
   wireCommunityRoles,
 } from "../../scripts/hardhat/community-deploy-lib";
-import { SafeInfra, buildSetupData, predictSafeAddress, treasurySaltNonce } from "../../scripts/hardhat/safe-provisioning";
+import { SafeInfra, buildSetupData, installTreasuryGuard, predictSafeAddress, provisionTreasurySafe, treasurySaltNonce } from "../../scripts/hardhat/safe-provisioning";
 
 const { ethers } = hre;
 const ART = "@safe-global/safe-smart-account/build/artifacts/contracts";
@@ -103,6 +103,68 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
       error = e;
     }
     expect(String(error)).to.match(/TreasuryAdapter guard is not set|guard mismatch/);
+  });
+
+  it("VERIFY fails when a Safe contract no longer carries the recorded code hash", async function () {
+    const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: 0n });
+    await wireCommunityRoles(communityId, addresses, config);
+    const tampered = { ...addresses, safeCodeHashes: { ...addresses.safeCodeHashes!, safeL2: ethers.ZeroHash } };
+    let error: unknown;
+    try {
+      await verifyCommunityDeployment(communityId, tampered, deployer);
+    } catch (e) {
+      error = e;
+    }
+    expect(String(error)).to.match(/Code hash mismatch for safeL2/);
+    let missing: unknown;
+    try {
+      await verifyCommunityDeployment(communityId, { ...addresses, safeCodeHashes: undefined }, deployer);
+    } catch (e) {
+      missing = e;
+    }
+    expect(String(missing)).to.match(/misses the Safe code hashes/);
+  });
+
+  it("VERIFY without an explicit guardian list still checks the default guardians", async function () {
+    const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: 0n });
+    await wireCommunityRoles(communityId, addresses, config);
+    expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("admin-managed");
+    const manager = await ethers.getContractAt("AccessManager", addresses.accessManager);
+    await (await manager.revokeRole(18, deployer)).wait(); // TREASURY_GUARDIAN_ROLE
+    let error: unknown;
+    try {
+      await verifyCommunityDeployment(communityId, addresses, deployer);
+    } catch (e) {
+      error = e;
+    }
+    expect(String(error)).to.match(/missing TREASURY_GUARDIAN_ROLE/);
+  });
+
+  it("a rerun after an interrupted guard install stops early with the recovery path (no half stack)", async function () {
+    const first = await deploy({ initialMembershipTokens: 0n });
+    const [signer] = await ethers.getSigners();
+    const nextId = first.communityId + 1;
+    const { safe } = await provisionTreasurySafe({
+      signer,
+      infra: first.config.safeInfra!,
+      codeHashes: first.config.safeInfra!.codeHashes,
+      communityId: nextId,
+      owners: [first.deployer],
+      threshold: 1,
+    });
+    // the interrupted run got as far as installing ITS guard on the deterministic Safe
+    await installTreasuryGuard({ signer, safe, guard: first.addresses.treasuryGuard! });
+    const registry = await ethers.getContractAt("CommunityRegistry", first.addresses.communityRegistry);
+    const before = await registry.communityCount?.().catch(() => undefined);
+    let error: unknown;
+    try {
+      await deployCommunityStack({ ...first.config, initialMembershipTokens: 0n });
+    } catch (e) {
+      error = e;
+    }
+    expect(String(error)).to.match(/interrupted earlier run/);
+    expect(String(error)).to.match(/Resume that run/);
+    if (before !== undefined) expect(await registry.communityCount()).to.equal(before);
   });
 
   it("derives the Safe from the community id (deterministic address)", async function () {

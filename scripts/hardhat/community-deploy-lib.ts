@@ -8,6 +8,8 @@ import {
   assertSafeConfig,
   completeSafeHandoff,
   installTreasuryGuard,
+  assertSafeInfraCodeHashes,
+  SAFE_GUARD_SLOT,
   loadSafeConstants,
   provisionTreasurySafe,
 } from "./safe-provisioning";
@@ -51,6 +53,9 @@ export type CommunityStackAddresses = SharedInfra & {
   /** Safe v1.5.0 singleton and fallback handler the treasury Safe was created with (verified live by VERIFY). */
   safeSingleton?: string;
   safeFallbackHandler?: string;
+  safeProxyFactory?: string;
+  /** Runtime code hashes of the Safe contracts at deploy time (recorded, then re-checked by VERIFY). */
+  safeCodeHashes?: { safeL2: string; safeProxyFactory: string; fallbackHandler: string };
   requestHub: string;
   draftsManager: string;
   commerceDisputes: string;
@@ -335,6 +340,14 @@ async function resolveSafeInfra(
     infra: { safeL2: c.safeL2, safeProxyFactory: c.safeProxyFactory, fallbackHandler: c.fallbackHandler },
     codeHashes: c.codeHashes,
   };
+}
+
+/** Guardians a verify/handoff script expects when no config object is at hand: env list, else founder, else deployer. */
+export function treasuryGuardiansFromEnv(deployer?: string): string[] {
+  const fromList = (process.env.TREASURY_GUARDIANS ?? "").split(",").map((a) => a.trim()).filter(Boolean);
+  if (fromList.length > 0) return resolveTreasuryGuardians({ founderAddress: fromList[0], treasuryGuardians: fromList });
+  const founder = process.env.FOUNDER_ADDRESS || deployer;
+  return founder ? resolveTreasuryGuardians({ founderAddress: founder }) : [];
 }
 
 /** SHI-246: configured guardians, defaulting to the founder; deduplicated, lower-cased for comparison only. */
@@ -808,10 +821,12 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
   // SHI-245: the treasury is a real Safe, created BEFORE anything that references `treasuryVault`.
   let treasurySafe: string | undefined;
   let safeInfra: SafeInfra | undefined;
+  let safeCodeHashes: { safeL2: string; safeProxyFactory: string; fallbackHandler: string } | undefined;
   if (!config.allowLegacyEoaTreasury) {
     const resolved = await resolveSafeInfra(config);
     const infra = resolved.infra;
     safeInfra = infra;
+    safeCodeHashes = resolved.codeHashes;
     ({ safe: treasurySafe } = await provisionTreasurySafe({
       signer,
       infra,
@@ -822,6 +837,17 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
       txOverrides,
     }));
     config = { ...config, treasuryVault: treasurySafe };
+    // An interrupted earlier run leaves a guard installed on this (deterministic) Safe that belongs to a stack that
+    // was never registered. A fresh stack cannot replace it without an announced admin op, so stop here, before
+    // deploying anything, with the recovery path spelled out.
+    const installedGuard = ethers.getAddress("0x" + (await ethers.provider.getStorage(treasurySafe, SAFE_GUARD_SLOT)).slice(-40));
+    if (installedGuard !== ethers.ZeroAddress) {
+      throw new Error(
+        `Treasury Safe ${treasurySafe} (community ${nextCommunityId}) already has guard ${installedGuard} installed by an interrupted earlier run. ` +
+          `Resume that run from its deployment record (deployments/*.json) instead of redeploying, or, if it is abandoned, ` +
+          `announce and execute setGuard/setModuleGuard on the Safe through that guard before retrying.`,
+      );
+    }
   }
 
   const membershipToken = await deploy<any>(
@@ -1064,6 +1090,8 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
           safeHandoffHelper,
           safeSingleton: safeInfra.safeL2,
           safeFallbackHandler: safeInfra.fallbackHandler,
+          safeProxyFactory: safeInfra.safeProxyFactory,
+          safeCodeHashes: safeCodeHashes!,
         }
       : {}),
     requestHub: await requestHub.getAddress(),
@@ -1555,6 +1583,25 @@ export async function verifyCommunityDeployment(
     const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
     if ((await adapter.guard()).toLowerCase() !== addresses.treasuryGuard.toLowerCase()) throw new Error("TreasuryAdapter guard is not set");
     const infra = expectedSafeInfra(addresses);
+    // S20: the Safe contracts must still carry the code recorded at deploy time (and the canonical one on known chains)
+    if (!addresses.safeCodeHashes || !addresses.safeProxyFactory) {
+      throw new Error("Deployment record misses the Safe code hashes / proxy factory");
+    }
+    await assertSafeInfraCodeHashes(
+      ethers.provider,
+      { safeL2: infra.singleton, safeProxyFactory: addresses.safeProxyFactory, fallbackHandler: infra.fallbackHandler },
+      addresses.safeCodeHashes,
+    );
+    try {
+      const canonical = loadSafeConstants(Number((await ethers.provider.getNetwork()).chainId)).codeHashes;
+      for (const k of ["safeL2", "safeProxyFactory", "fallbackHandler"] as const) {
+        if (canonical[k].toLowerCase() !== addresses.safeCodeHashes[k].toLowerCase()) {
+          throw new Error(`Recorded ${k} code hash differs from the canonical one`);
+        }
+      }
+    } catch (e) {
+      if (String(e).includes("differs from the canonical")) throw e; // chains without constants (local) skip this
+    }
     const safeRead = new ethers.Contract(
       addresses.treasurySafe,
       ["function getOwners() view returns (address[])", "function getThreshold() view returns (uint256)"],
@@ -1590,7 +1637,12 @@ export async function verifyCommunityDeployment(
 
   // SHI-246 S7: every expected guardian holds the role (AccessManager has no member enumeration, so "no extra
   // guardians" is checked by the indexed RoleGranted/RoleRevoked history in the Manager, not here).
-  for (const guardian of treasuryGuardians ?? []) {
+  const expectedGuardians =
+    treasuryGuardians ?? (addresses.treasuryGuard ? treasuryGuardiansFromEnv(deployerAddress) : []);
+  if (addresses.treasuryGuard && expectedGuardians.length === 0) {
+    throw new Error("VERIFY of a guarded treasury needs at least one expected guardian (TREASURY_GUARDIANS / FOUNDER_ADDRESS)");
+  }
+  for (const guardian of expectedGuardians) {
     const [isGuardian] = await accessManager.hasRole(Roles.TREASURY_GUARDIAN_ROLE, guardian);
     if (!isGuardian) throw new Error(`Treasury guardian ${guardian} is missing TREASURY_GUARDIAN_ROLE`);
   }

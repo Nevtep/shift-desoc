@@ -50,7 +50,6 @@ contract TreasuryGovernanceFlowTest is GuardBase {
         tl.grantRole(tl.PROPOSER_ROLE(), address(governor));
         tl.grantRole(tl.EXECUTOR_ROLE(), address(governor));
         tl.grantRole(tl.CANCELLER_ROLE(), address(governor));
-        tl.grantRole(tl.CANCELLER_ROLE(), canceller);
         manager.grantRole(manager.ADMIN_ROLE(), address(tl), 0);
 
         membership.mint(voter, 100 ether, "bootstrap");
@@ -148,19 +147,37 @@ contract TreasuryGovernanceFlowTest is GuardBase {
         assertEq(token.balanceOf(dest), 10 ether);
     }
 
-    function testTimelockCancelIsTheVeto() public {
+    /// @dev The real veto: only the Governor holds CANCELLER_ROLE (deployment grants nothing else), so the proposer
+    ///      cancels while the proposal is Pending and a queued operation cannot be cancelled by anyone else.
+    function testProposerCancelWhilePendingIsTheVeto() public {
         _allowViaGovernance();
         (address target,, bytes memory data) = adapter.buildSafeExecTx(address(token), 0, _transferData(dest, 10 ether));
         Call memory c = _call(target, data);
-        uint256 id = _propose(c, "pay 10 (to be vetoed)");
-        bytes32 opId = _opId(c);
-        vm.prank(canceller);
-        tl.cancel(opId);
+        c.descriptionHash = keccak256(bytes("pay 10 (to be vetoed)"));
+        vm.prank(voter);
+        uint256 id = governor.propose(c.targets, c.values, c.datas, "pay 10 (to be vetoed)");
+        assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Pending));
+        vm.prank(voter);
+        governor.cancel(c.targets, c.values, c.datas, c.descriptionHash);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Canceled));
+        vm.roll(governor.proposalDeadline(id) + 1);
         vm.warp(block.timestamp + MIN_DELAY);
         vm.expectPartialRevert(IGovernor.GovernorUnexpectedProposalState.selector);
         governor.execute(c.targets, c.values, c.datas, c.descriptionHash);
         assertEq(token.balanceOf(dest), 0);
+    }
+
+    function testQueuedOperationCannotBeCancelledByAnEoa() public {
+        _allowViaGovernance();
+        (address target,, bytes memory data) = adapter.buildSafeExecTx(address(token), 0, _transferData(dest, 10 ether));
+        Call memory c = _call(target, data);
+        _propose(c, "pay 10 (queued)");
+        bytes32 opId = _opId(c);
+        assertFalse(tl.hasRole(tl.CANCELLER_ROLE(), canceller));
+        vm.prank(canceller);
+        vm.expectPartialRevert(bytes4(keccak256("AccessControlUnauthorizedAccount(address,bytes32)")));
+        tl.cancel(opId);
+        assertTrue(tl.isOperationPending(opId));
     }
 
     function testAllowDestinationAndPayInOneProposal() public {

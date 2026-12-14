@@ -362,6 +362,8 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         _enter();
         _takeSnapshot();
         _mask = 0;
+        // a module that is not (or no longer) allow-listed can never spend, whatever the Safe still has enabled
+        if (!allowedModules[module]) revert ModuleNotAllowed(module);
         if (operation == SafeOperation.DelegateCall) revert DelegateCallForbidden();
         if (to == safe) revert SelfCallForbidden();
         _checkSpend(to, value, data, operation);
@@ -466,9 +468,11 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
             for (uint256 i; i < mods.length; ++i) {
                 if (!allowedModules[mods[i]]) revert InvariantViolated("MODULES");
             }
-            if (next == address(1) || next == address(0)) break;
+            if (next == address(1) || next == address(0)) return;
             cursor = next;
         }
+        // more modules than the scan can cover: fail closed instead of trusting the unscanned tail
+        revert InvariantViolated("MODULES_UNSCANNED");
     }
 
     /// @dev Spend path: native value never, not paused, static policy from the adapter (fail closed on revert),
