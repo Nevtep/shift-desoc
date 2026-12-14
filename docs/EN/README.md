@@ -55,12 +55,12 @@ The canonical product is the contract system itself. The web admin and indexer s
 #### Layer 4: Economic Engine (4 contracts)
 - [CommunityToken.md](./contracts/CommunityToken.md) — 1:1 USDC-backed community currency
 - [CohortRegistry.md](./contracts/CohortRegistry.md) — Investment cohort storage and tracking
-- [RevenueRouter.md](./contracts/RevenueRouter.md) — Automated revenue distribution waterfall
-- [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Treasury spending controls and guardrails
+- [RevenueRouter.md](./contracts/RevenueRouter.md) — Pull-based revenue waterfall (treasury, positions, cohorts)
+- [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Static spend policy and Safe-ready payload builder for the Safe treasury
 
 #### Layer 5: Community Modules (3 contracts)
-- [Marketplace.md](./contracts/Marketplace.md) — Decentralized service marketplace
-- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Commercial dispute resolution
+- [Marketplace.md](./contracts/Marketplace.md) — Community storefront (offers created by governance/admin, no sellers or fees)
+- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Refund policy and optional external ERC-792 arbitrator hook
 - [HousingManager.md](./contracts/HousingManager.md) — Co-housing coordination
 
 ### Guides
@@ -143,7 +143,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 - **Democratic verifier elections** ensure community accountability
 - **M-of-N verification** for work validation
 - **Appeal mechanisms** for disputed decisions
-- **TreasuryAdapter guardrails** (1 spend/week, 10% cap, stablecoin allowlist)
+- **Treasury Safe + TreasuryPolicyGuard** (allowed tokens, destinations and calls; optional spend limits, off by default; see [Safe-Treasury](./guides/Safe-Treasury.md))
 
 ## 📈 Testing & Coverage
 

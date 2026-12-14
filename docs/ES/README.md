@@ -53,12 +53,12 @@
 #### Capa 4: Motor Económico (4 contratos)
 - [CommunityToken.md](./contracts/CommunityToken.md) — Moneda comunitaria respaldada 1:1 con USDC
 - [CohortRegistry.md](./contracts/CohortRegistry.md) — Almacenamiento y seguimiento de cohortes de inversión
-- [RevenueRouter.md](./contracts/RevenueRouter.md) — Cascada de distribución de ingresos automatizada
-- [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Controles de gasto de tesorería
+- [RevenueRouter.md](./contracts/RevenueRouter.md) — Cascada de ingresos basada en reclamos (tesorería, posiciones, cohortes)
+- [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Política estática de gasto y constructor de payloads listos para Safe para la tesorería Safe
 
 #### Capa 5: Módulos Comunitarios (3 contratos)
-- [Marketplace.md](./contracts/Marketplace.md) — Mercado de servicios descentralizado
-- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Resolución de disputas comerciales
+- [Marketplace.md](./contracts/Marketplace.md) — Tienda de la comunidad (ofertas creadas por gobernanza o admin, sin vendedores ni comisiones)
+- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Política de reembolso y gancho opcional de árbitro externo ERC-792
 - [HousingManager.md](./contracts/HousingManager.md) — Coordinación de co-vivienda
 
 ### Guías
@@ -135,7 +135,7 @@
 - **Elecciones democráticas de verificadores** aseguran responsabilidad comunitaria
 - **Verificación M-de-N** para validación de trabajo
 - **Mecanismos de apelación** para decisiones disputadas
-- **Protecciones de TreasuryAdapter** (1 gasto/semana, límite 10%, lista de stablecoins)
+- **Safe de tesorería + TreasuryPolicyGuard** (tokens, destinos y llamadas permitidos; límites de gasto opcionales, desactivados por defecto; ver [Safe-Treasury](./guides/Safe-Treasury.md))
 
 ## 📈 Pruebas y Cobertura
 

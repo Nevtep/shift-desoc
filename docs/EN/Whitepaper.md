@@ -15,7 +15,7 @@ _Building the organizational tools that unlock human cooperation: Where communit
 **Core DeSoc Values:**
 
 - **Democratic Self-Organization**: Communities design their own rules and economic systems
-- **Contribution Recognition**: Valuable work creates lasting, portable reputation that can't be erased or falsified
+- **Contribution Recognition**: Valuable work creates lasting reputation that is publicly readable from any community that can't be erased or falsified
 - **Collaborative Abundance**: Resources and revenue flow to those creating value, enabling post-scarcity cooperation
 - **Transparent Governance**: All decisions made through open, auditable processes
 
@@ -28,7 +28,7 @@ _Building the organizational tools that unlock human cooperation: Where communit
 - **Permanent Records**: All decisions and contributions are permanently recorded
 - **No Central Authority**: No single company or person can shut down or censor the community
 - **Programmable Rules**: Community agreements automatically execute without human intervention
-- **Portable Identity**: Your reputation and achievements travel with you across communities
+- **Readable Identity**: Your credentials in one community are publicly readable from any other
 
 ---
 
@@ -66,11 +66,12 @@ The $2.8 billion governance technology market is experiencing explosive growth a
 > - **Engagements (verified commitments)**: Each work submission or certification is processed as an Engagement.
 > - **Three SBT Families (soulbound, non-transferable tokens)**:  
 >   - **Engagement SBT** (completed work, credentials, or past roles).  
->   - **Position SBT** (active roles with guaranteed revenue participation).  
->   - **Investment SBT** (capital participation issued by cohorts with target ROI).  
+>   - **Position SBT** (active roles that earn a share of the worker pool by points).  
+>   - **Investment SBT** (capital participation in a cohort; carries revenue weight, no votes; risk of total loss).  
 > - **Position SBT**: Active role; when closed, may issue a historical *Role Engagement SBT*.
-> - **Investment Cohorts (with immutable target ROI)**: Investor groups receiving distributions while cohort is active.
-> - **RevenueRouter (economic routing engine)**: Guarantees minimum treasury and positions first, then distributes remainder to cohorts; defines spillover if no active cohorts.
+> - **Investment Cohorts (with a recovery target, not a guaranteed return)**: Investor groups that receive a share of sales until their cohort reaches its recovery target.
+> - **RevenueRouter (economic routing engine)**: Pays the minimum treasury and positions shares first, then distributes the remainder to cohorts; spillover goes to positions, treasury or both. Workers and investors claim their share (pull-based).
+> - **Community storefront**: The Marketplace is the community's own storefront: offers are created by governance or the admin, paid in the community token (always backed 1:1 by USDC), and 100% of every sale goes to the RevenueRouter.
 > - **VPT (Verifier Power Token)**: Verification power assigned through elections; used to select M-of-N juries for Engagement verification.
 
 ## The Problem: Why Our Current Systems Hold Communities Back
@@ -155,7 +156,9 @@ _Our Innovation_: **Tamper-Proof Digital Credentials That Follow You Everywhere*
 2. **Peer Review**: System selects qualified community members to verify the work
 3. **Community Elections**: Verifiers are democratically elected by communities through transparent governance processes
 4. **Consensus Building**: Multiple verifiers must agree before work is approved
-5. **Reputation Updates**: Accurate verifiers gain reputation; inaccurate ones lose it
+5. **Accountability**: Jurors who voted against the final outcome are reported for governance review; governance can remove or ban verifiers (no staking)
+
+> **Planned (SHI-302):** a cumulative accuracy reputation per verifier. It does not exist on-chain today.
 
 **Value for Workers**: Your contributions are permanently recorded and recognized. Quality work builds lasting reputation that benefits you across communities.
 
@@ -191,17 +194,17 @@ _Our Solution_: **Governance-Controlled Revenue Distribution**
 
 **How it works**:
 
-- **Community Treasury**: All revenue flows into community-controlled wallet
-- **Democratic Allocation**: Community votes on how to split revenue between:
-  - **Contributors** (people who do the work)
-  - **Community Fund** (for shared infrastructure and growth)
-  - **Investors** (those who provide startup capital)
+- **Community Treasury**: The treasury is a Safe controlled by the community; every sale is routed to the RevenueRouter
+- **Democratic Allocation**: The community governs a revenue policy that sets the minimum share for:
+  - **Contributors** (people who hold positions, split by points)
+  - **Community Fund** (the treasury, for shared infrastructure and growth)
+  - **Investors** (cohorts that provided startup capital, paid up to their recovery target)
 - **Transparent Distribution**: All payments are publicly auditable on blockchain
-- **Performance-Based**: Distribution based on verified contributions, not politics
+- **Verified Contributions**: Positions are approved by designated approvers and work is verified by drawn juries, not by politics
 
 **Value for Contributors**: Get paid fairly for work that creates community value. Share in the upside when community succeeds.
 
-**Value for Investors**: Clear visibility into how capital generates returns through productive community activity.
+**Value for Investors**: Clear visibility into how sales are routed to cohorts. Investing carries total risk and no return is guaranteed.
 
 ### **Innovation Spotlight: Democratic Verifier Elections (VPT System)**
 
@@ -213,7 +216,7 @@ _Our Democratic Innovation_: **VerifierPowerToken1155 (VPT) - Community-Elected 
 
 1. **Election Creation**: Community governance creates verifier elections with specific parameters
    - Number of verifier seats available
-   - Term length (typically 3-6 months)
+   - An intended term length (informational today: it is recorded when the election is finalized, not enforced)
    - Candidate qualification requirements
 
 2. **Candidate Applications**: Community members apply to become verifiers by:
@@ -221,9 +224,9 @@ _Our Democratic Innovation_: **VerifierPowerToken1155 (VPT) - Community-Elected 
    - Demonstrating understanding of community values
    - Providing examples of their judgment and fairness
 
-3. **Democratic Voting**: All eligible community members vote for their preferred candidates
+3. **Democratic Voting**: Community members vote for their preferred candidates
    - Transparent election process
-   - No wealth requirements to vote
+   - Votes are weighted by each member's governance-token voting power at a snapshot (not one member one vote); governance tokens are minted for verified work and cannot be bought from the protocol, and a holdings cap limits any one holder
    - Results are publicly auditable
 
 4. **Verifier Service**: Elected verifiers receive VPT1155 tokens granting:
@@ -237,16 +240,18 @@ _Our Democratic Innovation_: **VerifierPowerToken1155 (VPT) - Community-Elected 
    - Fair treatment of all community members
 
 6. **Democratic Accountability**: Underperforming verifiers can be:
-   - Removed through community governance
-   - Replaced in regular re-elections
+   - Removed or banned through community governance
+   - Replaced when governance runs a new election or edits the roster
    - Held accountable through transparent reporting
+
+   > **Planned (SHI-306):** enforced terms and automatic re-election, so that a seat expires by itself.
 
 **Revolutionary Benefits:**
 
 **🗳️ True Democracy**: Merit and community trust matter more than wealth
 **🚫 No Financial Barriers**: Qualified people aren't excluded due to lack of crypto holdings
 **📊 Transparent Accountability**: All verifier decisions and performance are publicly trackable
-**🔄 Regular Renewal**: Term limits prevent entrenchment and ensure ongoing community alignment
+**🔄 Renewal**: Governance can refresh the roster through new elections at any time (enforced term limits are planned, SHI-306)
 **⚖️ Local Justice**: Communities choose verifiers who understand their values and context
 **🛡️ Fraud Prevention**: Multiple elected verifiers plus community oversight prevent manipulation
 
@@ -264,7 +269,7 @@ _Our Democratic Innovation_: **VerifierPowerToken1155 (VPT) - Community-Elected 
 
 - **Permanent Credential Building**: Every verified contribution becomes a Soulbound Token you own forever
 - **Fair Compensation**: Get paid for work that creates community value, not just platform engagement
-- **Portable Reputation**: Your track record travels with you across communities and job opportunities
+- **Readable Reputation**: Your track record is publicly verifiable from any community
 - **Skill Development**: Gain verifiable experience in governance, project management, and specialized skills
 
 **Example**: Sarah contributes to an open-source project, moderates community discussions, and helps onboard new members. She earns SBTs for "Code Reviewer," "Community Leader," and "Mentor" that she can showcase to future employers or communities.
@@ -278,7 +283,7 @@ _Our Democratic Innovation_: **VerifierPowerToken1155 (VPT) - Community-Elected 
 - **Evidence-Based Management**: See exactly who contributed what, verified by peer consensus
 - **Democratic but Efficient Governance**: Multi-choice voting that captures community will without endless debates
 - **Transparent Resource Allocation**: Community sees exactly how funds and resources are distributed
-- **Conflict Resolution**: Clear appeals process with potential **Kleros** partnership for decentralized dispute resolution and **Aragon Court** integration for high-stakes governance appeals
+- **Conflict Resolution**: Rejected work can be appealed to a fresh panel of verifiers; disputes about purchases follow the offer's refund policy, and a community can optionally plug in an external arbitrator (the hook follows the ERC-792 standard, no provider is built in)
 
 **Example**: David manages a creator collective. Instead of guessing who deserves project funding, he can see verified contribution histories and let the community vote on funding allocation with full transparency.
 
@@ -288,12 +293,12 @@ _Our Democratic Innovation_: **VerifierPowerToken1155 (VPT) - Community-Elected 
 
 **Shift DeSoc Solution**:
 
-- **Transparent ROI**: See exactly how your investment generates community value and economic returns
-- **Governance Participation**: Vote on how communities allocate resources and set strategic direction
-- **Risk Mitigation**: Milestone-based funding releases and peer verification of progress
-- **Portfolio Diversification**: Support multiple communities with different risk/return profiles
+- **Transparent Recovery Tracking**: See exactly how much of each cohort's recovery target has been reached from sales
+- **No Governance Purchase**: Investing earns a share of revenue, not votes; governance power comes from verified contribution
+- **Risk Mitigation**: Staged release of capital by milestones approved by the investors or a designated attestor, with refunds of unreleased capital if a milestone fails
+- **Plain Risk Statement**: Every cohort carries a terms hash the investor must accept; capital can be lost in full and cannot be withdrawn
 
-**Example**: Alex invests in a local food cooperative's expansion. She can see verified progress on new locations, vote on expansion priorities, and receive proportional returns from revenue growth.
+**Example**: Alex invests in a local food cooperative's expansion through a cohort. She accepts its stated terms and risk, can see verified milestone progress, and receives a proportional share of the cooperative's sales until her cohort reaches its recovery target. If sales fall short, she recovers less than she invested.
 
 ---
 
@@ -301,67 +306,71 @@ _Our Democratic Innovation_: **VerifierPowerToken1155 (VPT) - Community-Elected 
 
 ### **The Economic Philosophy: Eliminating Arbitrary Value Extraction**
 
-Traditional platforms and organizations use **fixed percentage splits** that forever favor capital over contribution: "Investors get 40%, workers get 40%, treasury keeps 20%." These arbitrary numbers create permanent rent-seeking that destroys community trust and limits prosperity.
+Traditional platforms and organizations use **fixed percentage splits** that forever favor capital over contribution: "Investors get 40%, workers get 40%, treasury keeps 20%." These arbitrary numbers, decided once by founders, create permanent rent-seeking that destroys community trust and limits prosperity.
 
-**Shift DeSoc eliminates arbitrary splits entirely** through **Dynamic Economic Democracy** where value distribution evolves mathematically based on:
+**Shift DeSoc replaces opaque splits with a transparent, on-chain revenue policy that the community governs**:
 
-- **Time-weighted risk resolution** (early risk deserves early returns)
-- **Performance-based merit** (actual contribution drives ongoing rewards)
-- **Community-governed parameters** (democratic control over economic rules)
+- **Minimum guarantees first**: each community sets a minimum share for its treasury and a minimum share for its workers (defaults: 25% each); everything else goes to the investor cohorts that still have a recovery target to reach
+- **Recovery targets, not perpetual claims**: an investor cohort receives a share of sales only until it reaches its stated recovery target, after which its share flows back to workers and the treasury
+- **Community-governed parameters**: the policy is a set of numbers in the community's ParamController, changed only through the community's authority (governance proposals in Governance-managed communities)
 
-**Core Principle**: _Economic power transitions naturally from capital providers to value creators as risk decreases and contribution compounds._
+**Core Principle**: _Revenue goes first to the people who do the work and to the community's own treasury; capital providers recover their contribution from future sales, and their claim ends when their cohort completes._
+
+> **Risk notice.** Investing in a community is risky and the capital can be lost in full. A recovery target is the level at which a cohort stops receiving revenue; it is not a promise of repayment, a yield, or a guaranteed return. If the community does not sell enough, investors recover less than they put in. Investors cannot withdraw their capital.
 
 ### **The Revolutionary Token Architecture: Merit-Driven Governance**
 
-Shift DeSoc solves a fundamental problem of decentralized organizations: **How do we prevent those with the most money from controlling the decisions of those who do the work?**
+Shift DeSoc addresses a fundamental problem of decentralized organizations: **How do we prevent those with the most money from controlling the decisions of those who do the work?**
 
-Our revolutionary solution: **Pure merit-based governance where voting power is EARNED, not bought** through two types of contribution credentials that automatically generate voting rights.
+Our approach: **governance tokens that the protocol never sells, minted for verified contribution, plus a holdings cap that stops any one holder from taking control**.
 
-#### **Layer 1: Pure Merit Governance (MembershipToken)**
+#### **Layer 1: Merit Governance (MembershipToken)**
 
-**What is it?** Voting power that is **NEVER bought or sold** - only earned through verified contribution or investment.
+**What is it?** Voting power that the protocol **mints for verified contribution**. There is no purchase function, no sale contract and no staking reward.
 
 **How it works:**
 
-- **NEVER purchased directly**: Cannot be bought with money
-- **NEVER redeemed for cash**: Pure governance utility, no economic value
-- **Automatically minted**: Generated when you earn SBT credentials
-- **Governance weight from Valuable Actions**: Amount determined by community-defined contribution values
-- **Merit-based distribution**: More valuable contributions = more voting power
+- **Not sold by the protocol**: nothing in the contracts lets anyone buy MembershipTokens with money
+- **Not redeemable for cash**: pure governance utility, no reserve behind it
+- **Minted when work is approved**: the Engagements contract mints the action's configured reward to the worker after the jury approves the engagement; founders receive their initial tokens once at community bootstrap
+- **Governance weight from Valuable Actions**: the amount is set by each community's Valuable Action definition
+- **Holdings cap**: no single holder may own more than 33% of the supply (default), enforced when tokens are minted or transferred to a holder, once at least 4 members hold tokens
+- **Quorum**: a proposal needs 51% of the supply to participate, and a majority of For over Against
 
 **Revolutionary Features:**
 
 - **Multi-choice voting** for nuanced decisions beyond binary yes/no
-- **Merit-weighted democracy** where influence reflects actual contribution value
-- **Anti-plutocracy by design** - money alone cannot buy governance control
-- **Cross-community portability** with your SBT credentials
+- **Merit-weighted democracy** where influence mainly reflects verified contribution
+- **Anti-plutocracy by design** - the protocol sells no governance power, and the holdings cap blocks accumulation of a controlling share
+- **Delegation stays free**: members may delegate their votes (revocably) to someone they trust; delegated power counts in full and the cap does not limit it
+- **Cross-community readability**: SBT credentials earned in one community are publicly readable from any other
 
 **Who gets voting power:**
 
-- **Workers** who complete verified contributions (via ValuableActionSBT)
-- **Investors** who provide capital funding (via InvestorSBT)
-- **Mixed contributors** who both work and invest earn voting power from both sources
-- **NO pure token buyers** - you must contribute value to participate in governance
+- **Founders** at community bootstrap
+- **Workers** who complete verified contributions (via approved Engagements)
+- **Jurors** who claim a verification credit for verifying engagements correctly, when the community designates a verification action
+- **Investors do not receive voting power from investing**: an Investment SBT carries revenue weight, not votes (see below)
 
-#### **Layer 2: Contribution Credentials (Dual-SBT System)**
+The token itself is a standard transferable ERC-20; the cap limits how much any single holder can accumulate, but the protocol cannot technically prevent transfers between members. Sybil resistance is only what the member-SBT gate provides.
 
-##### **ValuableActionSBT: Work-Based Governance Credentials**
+#### **Layer 2: Contribution Credentials (Soulbound Tokens)**
 
-**What is it?** Permanent digital certificates of verified contributions that **automatically generate voting power** and **cannot be bought, sold, or transferred**.
+##### **ValuableActionSBT: Work-Based Credentials**
+
+**What is it?** Permanent digital certificates of verified contributions that **cannot be bought, sold, or transferred**.
 
 **How it works:**
 
-- **Only earned through verified work**: Community members validate your contributions through M-of-N consensus
-- **Governance weight from Valuable Actions**: Each work type has community-defined governance value in the registry
-- **Automatically mints MembershipTokens**: Earning SBT immediately grants proportional voting power
-- **Personal and non-transferable**: Impossible to buy, sell, or give to someone else
-- **Cross-community reputation**: Your work credentials travel across the entire network
+- **Only earned through verified work**: a drawn panel of verifiers validates your contribution through M-of-N consensus
+- **Governance weight from Valuable Actions**: each work type defines in the registry how many MembershipTokens it mints
+- **Personal and non-transferable**: impossible to buy, sell, or give to someone else
+- **Readable across communities**: each community has its own SBT contract, publicly readable by anyone
 
 **Anti-Gaming Features:**
 
-- **Community verification required**: Founder-verified addresses can join and submit engagements
-- **Peer consensus validation**: Multiple community members must confirm work quality
-- **Cooldown periods**: Prevents rapid gaming through low-quality submissions
+- **Open submission, peer validation**: anyone can submit evidence to an active action, and multiple drawn verifiers must confirm quality; the member-SBT gate applies to proposing new Valuable Actions
+- **Cooldown periods**: after an approved engagement the worker waits the action's cooldown before submitting that action again, and a concurrent-engagement limit applies
 
 **Who earns ValuableActionSBTs:**
 
@@ -369,313 +378,234 @@ Our revolutionary solution: **Pure merit-based governance where voting power is 
 - Developers, designers, content creators, community managers
 - Anyone doing verified valuable work for community goals
 
-##### **Investment SBTs: Cohort-Based Investment Credentials (Subtype of ValuableActionSBT)**
+##### **Investment SBTs: Cohort-Based Investment Credentials**
 
-**What is it?** Investment actions are a specialized subtype of ValuableActionSBT that capture **capital contributions with cohort metadata** for governance participation and revenue sharing.
+**What is it?** An Investment SBT records a capital contribution to a specific cohort, with the amount as its `weight`. It governs the investor's share of the cohort's revenue recovery. It carries **no voting power and mints no governance tokens**.
 
 **How it works:**
 
-- **Purchased with real money**: Complete Investment ValuableActions by sending USDC to community treasury
-- **Cohort membership**: Each Investment SBT includes immutable cohort metadata (communityId, cohortId, amountInvested, termsHash)
-- **Automatically mints MembershipTokens**: Investment immediately grants proportional voting power based on community-defined governance weight
-- **Cohort-based revenue sharing**: Revenue distributed by cohort with guaranteed Target ROI and optional priority weights
-- **Performance-based completion**: Investment reaches Target ROI through community revenue generation, then cohort deactivates
+- **Direct entry**: the investor sends USDC through `InvestmentCohortManager.invest`; the USDC goes **straight to the community treasury (a Safe)** and the investor receives the SBT in the same transaction
+- **Accepted terms**: the investor must pass the cohort's `termsHash`, the hash of the plain-language terms and risk statement, so entering means accepting them
+- **Cohort recovery**: revenue is routed to the cohort until its recovery target is reached, then the cohort completes; if sales are insufficient the target is not reached
+- **No withdrawal**: the investor cannot withdraw invested capital; the only way back is the revenue waterfall
+- **Staged release for protection**: a cohort plan can hold the capital in escrow and release it to the treasury in tranches, each unlocked by a milestone approved by the investors, a designated attestor or both; unreleased capital can be refunded if a milestone fails or the deadline passes
 
 **Cohort Investment Features:**
 
-- **Immutable investment terms**: Each cohort has fixed Target ROI, priority weight, and termsHash captured at SBT mint
-- **Multiple cohorts per community**: Communities can create different investment cohorts with varying terms (Target ROI: 120%-200%+)
-- **Priority weighting system**: Optional priority weights enable faster ROI achievement for strategic investors
-- **Transparent cohort tracking**: All investment amounts, recovery progress, and cohort status publicly visible
-- **Community-controlled cohort creation**: New investment cohorts require governance approval with defined terms
+- **Fixed terms**: each cohort has a recovery target, a priority weight and a terms hash fixed at creation
+- **Multiple cohorts per community**: communities can create different cohorts with different terms
+- **Priority weighting**: an optional priority scheme weights cohorts by how much they still have to recover
+- **Transparent tracking**: all investment amounts, recovered amounts and cohort status are publicly visible
+- **Community-controlled creation**: new cohorts are created by the community's authority (a governance proposal in Governance-managed communities)
 
-**Investment Cohort Examples:**
+**Cohort examples (illustrative terms, not offers):**
 
-- **Seed Cohort (Target ROI: 150%, Priority Weight: 2)**: General community funding with accelerated returns for high startup risk
-- **Infrastructure Cohort (Target ROI: 120%, Priority Weight: 1)**: Land acquisition and facility development with stable returns
-- **Equipment Cohort (Target ROI: 130%, Priority Weight: 1)**: Specific equipment purchases with moderate returns and fast recovery
+- **Seed Cohort**: general community funding with a high priority weight because of startup risk
+- **Infrastructure Cohort**: land and facility development with a steadier weight
+- **Equipment Cohort**: a specific equipment purchase with a smaller target and faster completion
 
 **Who earns Investment SBTs:**
 
-- Capital providers joining specific investment cohorts with defined terms
-- Strategic investors participating in priority-weighted cohorts for faster ROI
-- Long-term community supporters investing in multiple cohorts across different projects
+- Capital providers joining specific cohorts with defined terms, who accept that they may lose their capital
+- Supporters investing in several cohorts across different projects
+
+> **Not covered:** "put money in for a while and get it back" lending is a different product and is outside the scope of Shift. Investor protection comes from staged release by milestones, not from guaranteed returns.
 
 #### **The Foundation: ValuableAction Registry (Community Value Definition Engine)**
 
-**What is it?** The democratic system where communities define **what work is valuable** and **what investment opportunities exist** through creating specific Valuable Actions ("Acciones Valorables") that contributors can complete.
+**What is it?** The system where communities define **what work is valuable** by creating specific Valuable Actions ("Acciones Valorables") that contributors can complete.
 
 **How it works:**
 
-- **Community-controlled value definition**: Democratic governance sets parameters for each type of contribution
-- **Governance proposals create Valuable Actions**: New contribution types are proposed through the governance system and require community approval
-- **Flexible contribution models**: Communities can define any type of work or investment that creates value
-- **Governance weight assignment**: Each Valuable Action specifies how much voting power (MembershipTokens) contributors receive
+- **Community-controlled value definition**: the community's authority sets the parameters for each type of contribution
+- **Members propose, authority activates**: a member holding the member SBT can propose a Valuable Action; it stays pending until governance (or the admin in Admin-managed mode) activates it
+- **Flexible contribution models**: communities can define any type of work that creates value
+- **Governance weight assignment**: each Valuable Action specifies how many MembershipTokens contributors receive
 
 **Valuable Action Examples:**
 
-**Work-Based Valuable Actions:**
+- **"Code Contribution"**: submit verified code, earn 100 MembershipTokens, requires 3-of-5 juror approval
+- **"Community Event Organization"**: organize a successful event, earn 200 MembershipTokens, requires community attendance verification
+- **"Content Creation"**: create approved educational content, earn 50 MembershipTokens, requires content quality review
 
-- **"Code Contribution"**: Submit verified code, earn 100 MembershipTokens, requires 3-of-5 developer validation
-- **"Community Event Organization"**: Organize successful event, earn 200 MembershipTokens, requires community attendance verification
-- **"Content Creation"**: Create approved educational content, earn 50 MembershipTokens, requires content quality review
+Investment is not a Valuable Action: investors enter through cohorts, described above.
 
-**Investment-Based Valuable Actions:**
-
-- **"Seed Investment - Series A"**: Invest $500,000 USDC in Seed Cohort (Target ROI: 150%, Priority Weight: 2), receive Investment SBT with high governance weight
-- **"Infrastructure Investment"**: Invest $2,000 USDC in Infrastructure Cohort (Target ROI: 120%), receive Investment SBT with moderate governance weight
-- **"Equipment Funding - Round 1"**: Invest specific amounts in Equipment Cohort (Target ROI: 130%), receive Investment SBT with proportional governance rights
-
-**Key Insight**: Governance power comes from MembershipTokens automatically minted when earning SBTs. A dedicated worker might complete 20 Valuable Actions per month, while a major investor completes 1 investment Valuable Action worth $500,000. **Each Valuable Action defines its own MembershipToken reward** - communities configure whether sustained worker contribution or major capital investment grants more governance power. The quantity of SBTs doesn't directly determine voting power; it's the MembershipTokens earned through the community-defined Valuable Actions that matter.
+**Key Insight**: Governance power comes from the MembershipTokens that approved engagements mint. **Each Valuable Action defines its own MembershipToken reward**, so a community decides how much governance power sustained contribution earns. The quantity of SBTs does not by itself determine voting power; the MembershipTokens minted by each action do, subject to the holdings cap.
 
 **Community Bootstrap Process:**
 
-1. **CommunityFactory Deployment**: Founders use CommunityFactory contract to deploy community-specific contracts and governance infrastructure
-2. **Initial MembershipToken Distribution**: Founders receive equal MembershipTokens based on initial agreements (e.g., 10 founders each get equal voting rights)
-3. **Initial Valuable Action Creation**: Founders collaboratively define the first set of work and investment Valuable Actions through governance votes
-4. **Parameter Configuration**: Community sets initial economic parameters (revenue splits, SBT weights, etc.) through founding governance votes
-5. **Ongoing Evolution**: All parameters can be adjusted over time through the complete governance pipeline: community requests → collaborative draft development → formal governance proposals → democratic voting
-6. **Public Launch**: Community governance opens new Valuable Actions to external contributors and investors
+1. **Layer factory deployment**: the deploy wizard (or scripts) provisions the treasury Safe and deploys the community's governance, verification, economic, commerce and coordination layers through factories
+2. **Initial MembershipToken distribution**: founders receive equal MembershipTokens in one batch mint, and are self-delegated on first receipt
+3. **Initial Valuable Action creation**: founders define the first Valuable Actions through governance votes (or through the admin in Admin-managed staging communities)
+4. **Parameter configuration**: the community sets its initial economic parameters (revenue policy, holdings cap, fees)
+5. **Ongoing evolution**: parameters change through the governance pipeline: community requests, collaborative drafts, formal proposals, voting and Timelock execution
+6. **Public launch**: the community opens offers on its storefront and cohorts to investors
 
-#### **Cohort-Based Revenue Distribution: Performance-Driven Returns**
+#### **Cohort-Based Revenue Distribution: Recovery Targets, Not Guaranteed Returns**
 
-**The Philosophy**: Investment cohorts guarantee Target ROI returns while ensuring sustainable worker compensation. **Cohort deactivation creates natural transition from investment returns to worker rewards.**
+**The Philosophy**: investment cohorts recover their contribution from sales while workers and the treasury are paid first. **Cohort completion creates a natural transition from investor recovery to worker rewards.**
 
 **How it works:**
 
-- **Guaranteed Target ROI**: Each cohort receives revenue share until reaching defined Target ROI (120%-200%+), then deactivates
-- **Priority weight system**: Optional priority weights enable strategic cohorts to reach Target ROI faster
-- **Spillover to workers**: Revenue allocated to inactive cohorts spills over to workers or treasury (community configurable)
-- **Governance power separate**: Voting power comes from MembershipTokens earned through Valuable Actions, independent of revenue distribution
-- **Community-controlled parameters**: All cohort terms, spillover targets, and revenue splits set through democratic governance
+- **Recovery target**: each cohort receives a share of sales until its recovered total reaches its target (a percentage of its invested capital, at least 100%), then it deactivates. If sales are insufficient the target is not reached and capital is lost
+- **Priority weight**: an optional scheme splits the investor pool among active cohorts in proportion to what each still has to recover, multiplied by its priority weight
+- **Spillover**: whatever the cohorts cannot absorb (no active cohort, or all at target) goes to workers, to the treasury, or is split, per the community's policy
+- **Governance power separate**: voting power comes from MembershipTokens minted by approved work, independent of revenue distribution
+- **Cohort tag**: an offer may give one cohort first claim on the investor pool for that offer's sales, e.g. the cohort that funded the project being sold
+- **Community-controlled parameters**: cohort terms and the revenue policy are set through the community's authority
 
-**Example Cohort Revenue Distribution:**
+**Example Cohort Revenue Distribution (illustrative):**
 
-**Active Cohorts Phase**: Multiple cohorts receiving revenue share based on unrecovered amounts and priority weights
+**Active Cohorts Phase**: multiple cohorts receive the investor pool in proportion to what they still have to recover
 
-- **Seed Cohort**: High unrecovered amount × Priority Weight 2 = largest revenue share until 150% ROI reached
-- **Infrastructure Cohort**: Medium unrecovered × Priority Weight 1 = steady revenue share until 120% ROI reached
-- **Equipment Cohort**: Low unrecovered × Priority Weight 1 = smaller share until 130% ROI reached
+- **Seed Cohort**: large unrecovered amount and high priority weight, so the largest share
+- **Infrastructure Cohort**: medium unrecovered amount, steadier share
+- **Equipment Cohort**: small unrecovered amount, small share, completes first
 
-**Cohort Completion Phase**: Cohorts reaching Target ROI deactivate, spillover increases worker/treasury shares
+**Cohort Completion Phase**: cohorts that reach their target deactivate and their share spills over
 
-- **Equipment Cohort Complete**: Revenue previously allocated to equipment investors now flows to workers
-- **Infrastructure Cohort Complete**: Additional spillover increases worker compensation
-- **Seed Cohort Complete**: All investor allocation now flows to workers/treasury per community configuration
+- **Equipment Cohort complete**: its revenue now flows to the other cohorts, and once none is active, per the spillover policy
+- **Seed Cohort complete**: all investor allocation now follows the spillover policy
 
-**Note**: Governance power (MembershipTokens) follows separate rules defined by each community's Valuable Actions - workers can earn equal or greater voting power through consistent contribution regardless of revenue splits.
+**Note**: governance power follows separate rules defined by each community's Valuable Actions. Workers can earn voting power through consistent contribution regardless of revenue splits.
 
 **Built-in Cooperation Incentives:**
 
-- **Revenue sharing protects both groups**: Workers and investors both benefit from community success
-- **Minimum/maximum governance caps**: Neither group can completely dominate decision-making
-- **Shared long-term interests**: Real ROI comes from creating sustainable post-money society together
+- **Minimum shares protect both groups**: the worker pool and the treasury are paid before investors, and investors are paid only up to their recovery target
+- **Holdings cap**: no single holder can accumulate a controlling share of governance tokens
+- **Shared long-term interests**: investors recover from sales the community generates, which also pay the workers
 
 #### **Flexible Community Models: Governance Technology for Any Organizational Structure**
 
-**Shift DeSoc is meta-governance technology** that enables communities to model any organizational structure through Valuable Actions and parameter configuration:
+**Shift DeSoc is meta-governance technology** that enables communities to model different organizational structures through Valuable Actions, positions, cohorts and parameter configuration:
 
 **Cooperative Founder Model:**
 
-- 10 founders each invest $50,000 USDC and receive equal MembershipTokens (equal voting rights)
-- Founders define "Construction Work" and "Management Work" Valuable Actions that grant CommunityTokens (salary)
-- Same people who invest also do the work, earning both governance power and worker compensation
+- Founders receive equal MembershipTokens at bootstrap (equal voting rights, within the holdings cap)
+- Founders define "Construction Work" and "Management Work" Valuable Actions that mint MembershipTokens, and positions that earn a share of revenue
+- The same people can also invest through a cohort; investing earns revenue recovery, not extra votes
 - Community uses funds collaboratively to buy land and build homes together
 
 **Traditional Investment Model:**
 
-- External investors fund startup through "Seed Investment" Valuable Actions granting MembershipTokens
-- Separate team does work through "Development Work" Valuable Actions granting CommunityTokens
-- Revenue splits configured to provide investor ROI while ensuring fair worker compensation
+- External investors fund a project through a cohort and accept its stated terms and risk
+- A separate team does the work through Valuable Actions and Positions
+- The revenue policy is configured to pay workers and the treasury first, with the rest recovering investor cohorts
 
 **Worker Cooperative Model:**
 
-- Community bootstrap with minimal capital through "Founder Setup" Valuable Actions
+- Community bootstrap with minimal capital
 - All MembershipTokens earned through work-based Valuable Actions (no investment governance power)
-- Workers use CommunityToken staking to gain additional governance weight if desired
-- Community operates as pure worker democracy with minimal external capital
+- Community operates as a pure worker democracy with minimal external capital
 
-**The Key**: Shift DeSoc provides the governance technology infrastructure. Each community decides how to model investment needs, work rewards, and governance distribution based on their specific vision and circumstances.
+**The Key**: Shift DeSoc provides the governance technology infrastructure. Each community decides how to model investment needs, work rewards, and governance distribution based on its own vision and circumstances.
 
-#### **Layer 3: Merit-Based Salary System (CommunityToken)**
+#### **Layer 3: Worker Pay: the Position Pool (RevenueRouter)**
 
-**What is it?** Revolutionary fair-pay system where **worker compensation is automatically calculated** based on **verified contributions** during each salary period.
+**What is it?** A pull-based worker pool inside the RevenueRouter. This replaces the earlier "salary vault" idea: there is no separate CommunityVault contract, no staking, and the community token is never minted as a salary.
 
-**How Fair Salaries Work:**
+**How Worker Pay Works:**
 
-**1. Democratic Salary Budgeting**
+**1. A Share of Every Sale**
 
-- **Governance sets salary budget**: Community votes on total worker compensation per period (weekly/monthly)
-- **Protected salary vault**: CommunityVault contract ensures worker pay is protected from other governance spending
-- **Investor-to-worker transition**: Early investors control salary budgets, gradually shifting to worker control over vesting period
+- **Governance sets the minimum**: the community's revenue policy reserves a minimum share of every sale for positions (default 25%)
+- **Points decide the split**: each active Position SBT carries points set by its position type; a position's share is its points over the total active points
+- **Separate from other spending**: worker entitlements accrue in the router's own index, apart from the treasury accrual; the treasury can only withdraw its own accrual, so treasury spending cannot reach worker or investor entitlements
 
-**2. Automatic Merit-Based Distribution**
+**2. Pull-Based Claims**
 
-- **SBT-weighted calculations**: Each worker's share = their SBT weight / total period SBT weight × salary budget
-- **Period-based fairness**: Only SBTs earned during current period count (prevents gaming from old work)
-- **Workload completion tracking**: Payment reflects actual work completed vs. total work needed
+- **Claim any time**: the owner of a Position SBT calls `claimPosition` whenever they want
+- **Only future revenue**: a position earns only from sales routed after it joined; when it closes, what it earned stays claimable
+- **Paid in the community token**: because every sale is paid in the community token, which is always backed 1:1 by USDC, workers can redeem what they claim 1:1 into USDC (a redemption fee set by the community goes to the treasury)
 
-**3. Flexible Collection & Redemption**
+**3. Positions are Assigned, not Auto-Minted**
 
-- **Periodic salary collection**: Workers collect earned CommunityTokens each salary period
-- **1:1 USDC redemption**: Burn CommunityTokens anytime for equivalent USDC from treasury
-- **Rollover protection**: Uncollected tokens carry forward to next period, preventing loss
+- **Open application**: members apply for a position type; an authorized approver approves or rejects applications
+- **Closing**: when the role ends the position is closed and, for a successful outcome, a ROLE SBT records the history
 
-**Real Example:**
-_Community allocates $6,000 monthly salary budget. Three workers earned SBTs: Alice (50 points), Bob (25 points), Carol (25 points). Distribution: Alice receives $3,000, Bob and Carol each receive $1,500._
-
-**Built-in Fairness Features:**
-
-- **Mid-period joining**: New workers earn proportional SBTs and fair payment for actual contribution time
-- **Fraud protection**: Revoked SBTs result in proportional salary clawback in next period
-- **Efficient periods**: If less work gets done, unearned salary stays in vault for future periods
-- **No arbitrary splits**: Payment directly reflects verified contribution value, not politics or seniority
+**Real Example (illustrative):**
+_A community sets 25% of sales for positions. Three workers hold positions with 50, 25 and 25 points. In a month with 1,000 units of sales reaching the router, 250 units accrue to the pool: Alice's position can claim 125, Bob's and Carol's 62.5 each (rounding applies)._
 
 **Economic Utility Features:**
 
-- **Stable value**: No price volatility like other cryptocurrencies
-- **Transparent treasury**: All community funds visible on blockchain
-- **Democratic spending control**: Only governance (MembershipToken holders) can authorize expenditures
-- **Revenue collection**: All community income flows through this system for transparent distribution
+- **Always backed**: the community token is 1:1 backed by USDC with a reserve invariant tested in the contracts
+- **Transparent treasury**: the treasury share accrues in the router, and the Safe holds the funds on-chain
+- **Democratic spending control**: the treasury is a Safe whose policy is enforced by an on-chain guard; in Governance-managed communities spending needs a governance proposal
+- **Single payment token**: the community token is the only payment token of the storefront
 
-#### **Layer 4: Fair Value Distribution (Dynamic Revenue Router)**
+> **Planned (SHI-279):** engagement-worker reputation (points that reflect the quality of one-shot work). It is independent of verifier reputation.
 
-**The Problem**: Traditional organizations use arbitrary fixed percentages like "40% investors, 40% workers, 20% operations" forever, which creates unfair extraction.
+#### **Layer 4: Fair Value Distribution (RevenueRouter)**
 
-**Our Solution**: **Dynamic distribution that evolves over time** based on actual contribution and community needs.
+**The Problem**: Traditional organizations use arbitrary fixed percentages like "40% investors, 40% workers, 20% operations" forever.
+
+**Our Solution**: a **deterministic waterfall with minimum guarantees**, governed by the community.
 
 **How Revenue Gets Split:**
 
-Community governance democratically allocates all income through transparent, automated distribution:
+Every storefront sale is routed 100% to the RevenueRouter (there are no outside sellers, no seller commission and no platform fee), and the router applies the community's policy:
 
-1. **Worker Salaries (via CommunityVault)**
-   - **Governance-approved budgets**: MembershipToken holders vote on salary allocations per period
-   - **Merit-based distribution**: CommunityTokens distributed proportional to SBT contributions each period
-   - **Protected from overspending**: Separate vault ensures worker compensation is guaranteed
-   - **Evolution over time**: Investor-controlled budgets early, worker-controlled after ROI achieved
+1. **Treasury minimum**: a minimum share (default 25%) accrues for the community treasury
+2. **Worker pool**: a minimum share (default 25%) accrues to active Position SBTs by points
+3. **Investor pool**: the remainder goes to the active cohorts, each capped at what it still has to recover
+4. **Spillover**: whatever the cohorts cannot absorb goes to positions, to the treasury, or is split, per the community's policy
 
-2. **Community Treasury Operations**
-   - **Democratic spending control**: All operational expenses approved through MembershipToken governance
-   - **Sustainability focus**: Reserves for future expenses, emergencies, and strategic investments
-   - **Transparent management**: All treasury decisions publicly recorded and auditable
-   - **Long-term planning**: Enables strategic resource allocation beyond immediate needs
+Nothing is pushed: workers claim with `claimPosition`, investors with `claimInvestment`, and the Safe pulls the treasury share with `withdrawTreasury`.
 
-3. **Investment Returns (via Revenue Router)**
-   - **Front-loaded ROI**: High early returns compensating investors for startup risk
-   - **Automatic distribution**: Mathematical formulas determine investor share based on time and performance
-   - **Decreasing over time**: Returns plateau and gradually decrease as community achieves sustainability
-   - **Performance-linked**: Better milestone achievement and community success = enhanced returns
+##### **Treasury Custody: the Safe**
 
-##### **Automated Sustainability Management**
+**The Problem**: communities need a place for their funds where spending is governed and guarded.
 
-**The Problem**: Communities often run out of money because they don't plan for sustainable operations.
+**Our Solution**: the community treasury is always a **Safe**. A `TreasuryAdapter` holds the community's static spend policy (allowed tokens, destinations and registered calls) and builds Safe-ready payloads, and a `TreasuryPolicyGuard` on the Safe enforces the policy on every transaction. In Governance-managed communities the community Timelock owns the Safe, so spending needs a governance proposal. Per-transaction and rolling-window spend limits are optional and off by default.
 
-**Our Solution**: **Smart treasury management** that automatically adjusts to keep the community financially healthy.
+- **Converting to real-world spending** (paying a supplier, a salary in local currency) happens outside the contracts: a proposal, the TreasuryAdapter payload, the Safe execution and a transfer of USDC to an off-ramp account chosen by the community. Custody, KYC and terms vary by provider and need legal review; Shift recommends no provider.
+- **Pause**: the fund-handling modules can be paused by the community's authority, and the treasury guard can be paused by a designated guardian.
 
-**How it works:**
+### **Economic Evolution: How the Balance Shifts as a Community Matures**
 
-- **Healthy reserves**: When the community has plenty of money saved, treasury gets minimal share
-- **Low reserves**: When reserves run low, treasury automatically gets a bigger share to rebuild sustainability
-- **Emergency mode**: If the community is at risk of running out of money, treasury gets maximum protection
-- **Community controlled**: All thresholds and responses are set by democratic governance, not imposed externally
+Shift does not impose a fixed schedule. There are no built-in time phases and no automatic governance transitions. What changes over time is the result of the mechanics above and of the community's own decisions:
 
-### **Economic Evolution: Balanced Transformation from Startup to Cooperative**
+#### **Early Phase: Capital and Setup**
 
-The beauty of our system is that it **balances governance and revenue progression** to align with community development stages, ensuring both capital providers and workers benefit fairly over time.
+**What is happening**: a new community with high uncertainty. Investor cohorts open, capital enters the treasury Safe, and the first positions and Valuable Actions are defined.
 
-#### **Two Different Progression Curves:**
+- **Governance**: founders hold the initial MembershipTokens, within the holdings cap
+- **Revenue**: with few or no sales, nothing flows; once sales start, the worker and treasury minimums are paid first and the rest recovers the open cohorts
+- **Investor protection**: staged release keeps part of the capital in escrow until milestones are approved
 
-**Governance Rights (Linear Progression)**:
+#### **Growth Phase: Work and Sales**
 
-- **Purpose**: Smooth transition ensuring neither investors nor workers can dominate
-- **Pattern**: Steady progression toward 50/50 balance over the vesting period
-- **Goal**: Cooperative decision-making where capital and labor work together
+**What is happening**: the community sells, workers earn positions and verified contributions, and cohorts recover part of their target.
 
-**Revenue Distribution (Front-Loaded Investor Returns)**:
+- **Governance**: MembershipTokens minted for approved work spread voting power among contributors
+- **Revenue**: the investor pool shrinks as cohorts approach their targets, and the spillover policy decides where the freed share goes
 
-- **Purpose**: High early returns compensate investors for startup risk, then stabilize
-- **Pattern**: High investor returns initially, then plateaus and gradually decreases
-- **Goal**: Attractive investor ROI early, sustainable worker income long-term
+#### **Mature Phase: Worker-Led Community**
 
-#### **Bootstrap Phase (Months 0-6): Capital Priority**
+**What is happening**: cohorts have completed or are close to completion and the investor pool is empty or small.
 
-**What's happening**: New community, high uncertainty, investors taking biggest risk
+- **Governance**: contributors hold most of the voting power if the community has chosen work-based Valuable Actions
+- **Revenue**: the worker pool and the treasury receive the revenue not needed by cohorts; the community can raise or lower the minimums by proposal
 
-**Governance Control**: Investors ~70%, Workers ~30%
+None of the stages is guaranteed: whether and how fast a community moves through them depends on its sales and its decisions.
 
-- **Salary budgets**: Investor-controlled, conservative allocations while proving viability
-- **Strategic decisions**: Capital providers guide resource deployment and business model
+### **What Drives Distribution Today**
 
-**Revenue Distribution**: Investors ~65%, Workers ~20%, Treasury ~15%
+Distribution follows simple, verifiable inputs rather than performance multipliers:
 
-- **High investor returns**: Front-loaded ROI compensating for startup risk
-- **Modest worker salaries**: Building skills and proving value while community establishes itself
+#### **Worker Factors**
 
-**Community Focus**: Capital deployment, team building, infrastructure setup, finding product-market fit
+1. **Position points**: the share of the worker pool is proportional to the points of the position
+2. **Approved work**: verified engagements mint MembershipTokens and WORK SBTs, which build reputation and voting power; they do not change the position share
 
-#### **Growth Phase (Months 6-24): Balanced Transition**
+> **Planned (SHI-279):** engagement-worker reputation. Bonus multipliers for output quality, consistency, collaboration or innovation are not implemented.
 
-**What's happening**: Community proving viability, workers demonstrating consistent value, risk decreasing
+#### **Investor Factors**
 
-**Governance Control**: Investors ~55%, Workers ~45%
+1. **Invested amount**: the investor's share of a cohort is its SBT weight over the cohort's invested total
+2. **Cohort priority**: the cohort's share of the investor pool depends on what it still has to recover and, optionally, its priority weight
 
-- **Salary budget decisions**: Shared control, worker input increases as they prove consistent contribution
-- **Operational decisions**: Collaborative governance with growing worker influence on day-to-day operations
-
-**Revenue Distribution**: Investors ~42%, Workers ~38%, Treasury ~20%
-
-- **Stabilizing investor returns**: Still significant but decreasing as startup risk is resolved
-- **Growing worker compensation**: Proven productivity enables increased salary allocations
-
-**Community Focus**: Revenue generation, community growth, process optimization, sustainable operations
-
-#### **Maturity Phase (Months 24+): Worker Cooperative**
-
-**What's happening**: Community self-sufficient, workers are primary value creators, balanced governance achieved
-
-**Governance Control**: Workers ~50%, Investors ~50%
-
-- **Worker-controlled salaries**: Dedicated workers now have equal say in compensation decisions
-- **Strategic partnership**: Investors maintain influence on long-term strategy while workers control operations
-
-**Revenue Distribution**: Workers ~65%, Investors ~20%, Treasury ~15%
-
-- **Primary value creators compensated**: Workers receive majority of ongoing revenue for sustained contributions
-- **Investor floor maintained**: Ongoing returns ensure long-term capital provider alignment
-
-**Community Focus**: Worker-owned operations, reinvestment in community growth, sustainable abundance model
-
-### **Performance-Based Rewards: Merit Drives Distribution**
-
-Beyond the basic time-evolution, the system rewards **actual performance** rather than just showing up.
-
-#### **Worker Performance Factors**
-
-**The Question**: Should workers who do excellent work get the same rewards as those who do mediocre work?
-
-**Our Answer**: No. Performance matters, and the system tracks multiple dimensions:
-
-1. **Output Quality**: What percentage of your work gets approved by peer reviewers? (70-95% is typical)
-2. **Consistency Score**: Do you contribute regularly or just sporadically?
-3. **Collaboration Rating**: How well do you work with others? Do teammates want to work with you again?
-4. **Innovation Bonus**: Do you help improve community processes and systems?
-
-**How it works**: High performers in these areas get bonus multipliers on their revenue share. The system prevents gaming by requiring strong performance across ALL dimensions, not just one.
-
-#### **Investor Performance Factors**
-
-**The Question**: Should investors who just provide money get the same returns as those who actively help the community succeed?
-
-**Our Answer**: No. Active, helpful investors deserve better returns.
-
-**What we measure:**
-
-1. **Milestone Achievement**: How well is the community meeting goals the investor committed to support?
-2. **Network Contribution**: Does the investor make valuable introductions and partnerships?
-3. **Capital Efficiency**: How much runway (months of operation) does each dollar of investment provide?
-4. **Governance Participation**: Does the investor vote and participate in community decisions?
-
-**How it works**: Investors who actively contribute to community success get bonus multipliers on their revenue share. Pure passive investors get baseline returns.
+Bonus multipliers for milestone achievement, network contribution or governance participation are not implemented.
 
 ### **Anti-Gaming Architecture: Keeping It Fair**
 
@@ -687,24 +617,24 @@ Beyond the basic time-evolution, the system rewards **actual performance** rathe
 
 **Our Safeguards**:
 
-- **15% max voting influence** per person (including delegated votes) - no single person can control decisions
-- **25% max work verification concentration** - prevents gaming the peer review system
-- **30% max investment per funding round** - prevents single-investor capture of communities
-- **Multi-identity detection** - sophisticated systems to identify fake accounts and coordinated manipulation
+- **33% holdings cap**: no single holder can own more than a third of the governance supply (default, per community), enforced when tokens are minted or transferred, once at least 4 members hold tokens. It limits holdings only: delegated votes are a legitimate, revocable choice and count in full
+- **51% participation quorum**: a proposal needs 51% of the supply to participate (For and Abstain count), and with the holdings cap a proposal cannot pass with a single voter unless members voluntarily delegate to that voter
+- **Governance tokens are minted, not sold**: the protocol offers no way to buy them
+- **Investment carries no votes**: investors recover revenue; they do not buy governance power
+
+**Limits**: passive overshoot from burns or supply growth is tolerated, the token remains transferable, and unlimited voluntary delegation can still concentrate votes.
 
 #### **Ensuring Authentic Participation (Sybil Resistance)**
 
 **The Problem**: People create fake accounts to multiply their influence or farm rewards unfairly.
 
-**Our Solutions**:
+**What exists today**:
 
-- **Democratic Verification**: VPT system requires community members to know and trust verifier candidates, making fake accounts ineffective
-- **Community Accountability**: Elected verifiers are accountable to real people who can identify suspicious behavior
-- **Cross-validation networks**: Multiple independent verification rounds catch coordinated gaming
-- **Time-based contribution requirements**: Consistent contribution over months/years required for significant influence
-- **Decentralized Identity Verification**: Partnership opportunities with **WorldID (Worldcoin)**, **BrightID**, and **Proof of Humanity** for authentic human verification without sacrificing privacy
-- **Portable Credentials**: **Ethereum Attestation Service (EAS)** and **Verifiable Credentials** enable verified identity across communities
-- **Privacy-Preserving Compliance**: **Fractal ID** and **Civic** provide compliant identity verification for large economic positions while maintaining user privacy
+- **Member-SBT gate**: proposing a Valuable Action requires holding the member credential; this is the only Sybil resistance enforced on-chain, and the protocol makes no stronger claim
+- **Drawn juries**: verifiers are elected by token-weighted vote and engagement panels are drawn from them, with the worker excluded from their own panel
+- **Appeals**: a rejected engagement can be appealed to a fresh panel that excludes the original jurors
+
+**Possible integrations (not built in)**: decentralized identity services such as **WorldID (Worldcoin)**, **BrightID** and **Proof of Humanity**, and attestation services such as **Ethereum Attestation Service (EAS)**, could be added by communities that want stronger proof of personhood. They are not part of the contracts today.
 
 #### **Preventing Economic Attacks**
 
@@ -712,66 +642,59 @@ Beyond the basic time-evolution, the system rewards **actual performance** rathe
 
 **Our Protections**:
 
-- **Democratic Oversight**: Community-elected verifiers are accountable to local members who can identify manipulation attempts
-- **Performance Transparency**: All verifier decisions are publicly auditable, making coordinated attacks visible
-- **Quality requirements**: Performance multipliers prevent pure quantity gaming - you need actual quality contributions
-- **Governance delays**: Important changes have waiting periods that prevent rapid manipulation
-- **Emergency controls**: Community can pause distributions if attacks are detected
-- **Term Limits**: Regular verifier re-elections prevent long-term capture or entrenchment
+- **Democratic oversight**: verifiers are elected by the community's token-weighted vote and can be removed or banned by governance
+- **Public votes**: every juror vote is recorded in an on-chain event
+- **Governance delays**: approved proposals wait for the Timelock delay before they execute
+- **Reserve invariant**: the community token is backed 1:1, so redemptions cannot exceed the reserve
+- **Pause switches**: every fund-handling module can be paused by the community's authority in an emergency, and the treasury guard has its own pause
+- **Treasury guard**: the Safe only executes transactions allowed by the community's static policy
+- **Verifier terms**: the intended term of an elected verifier is informational today; governance refreshes the roster by election or by editing it
 
-**Current Security Posture Enhancements (Staging Rollout)**:
+> **Planned (SHI-306):** enforced verifier terms and re-election (a seat that expires by itself).
 
-- **Treasury safety floor**: Emergency withdrawals preserve collateral obligations and cannot drain user liabilities.
-- **Non-trapping settlements**: Commerce settlement flows avoid escrow traps when unsupported routing tokens are encountered.
-- **Deterministic verification liveness**: Engagements include explicit terminal resolution paths for expiry/selection-failure scenarios.
-- **Governance-only privileged action changes**: Valuable-action mutation boundaries align to timelock/governance authority.
-- **Reentrancy + availability hardening**: Housing stake/unstake paths are guarded and reservation duration is bounded.
-- **Operational anomaly controls**: Backing-ratio and engagement-anomaly monitoring runbooks provide incident-response pathways.
+**Security posture (staging rollout)**:
+
+- **Non-trapping settlements**: an order always routes to the RevenueRouter, never to an individual payee
+- **Deterministic verification liveness**: engagements have explicit terminal resolution paths for expiry and selection-failure scenarios
+- **Governance-only privileged action changes**: Valuable Action changes follow the community's authority path
+- **Independent audit required before mainnet**: the Safe treasury components (TreasuryPolicyGuard, TreasuryAdapter, SafeHandoffHelper) need an independent audit before any mainnet deployment; the contracts run on Base Sepolia only
 
 ### **Complete Community Economic Sovereignty**
 
-**The Ultimate Principle**: Shift DeSoc is meta-governance technology. Each community controls its own economic rules through democratic governance—we provide the tools, communities decide how to use them.
+**The Ultimate Principle**: Shift DeSoc is meta-governance technology. Each community controls its own economic rules through the community's authority; we provide the tools, communities decide how to use them.
 
-**Key Insight**: This is not a one-size-fits-all system. Whether you're building a worker cooperative, a traditional startup with investors, or something entirely new, you use the same governance technology infrastructure but configure it to match your vision.
+**Key Insight**: This is not a one-size-fits-all system. Whether you're building a worker cooperative, a project with investors, or something entirely new, you use the same governance technology infrastructure but configure it to match your vision.
 
-**What Communities Can Adjust:**
+**What Communities Can Adjust (all stored in ParamController, changed by proposal in Governance-managed communities):**
 
-**Time Evolution Settings**:
+**Revenue Policy**:
 
-- **How fast investor influence decays** (1-36 month timeline)
-- **How quickly worker influence grows** (based on community needs)
-- **Total transformation timeframe** (24-60 months from startup to cooperative)
+- **Minimum treasury share and minimum worker-pool share** (together at most 100%)
+- **Spillover target**: positions, treasury or a split, and the split ratio
+- **Cohort limits**: the maximum number of active cohorts and the priority scheme
 
-**Performance Standards**:
+**Governance Safety**:
 
-- **Minimum performance for full rewards** (prevents free-riding)
-- **Expected milestone achievement rates** (holds everyone accountable)
+- **Holdings cap** (maximum share of the governance supply per holder) and the member count above which it applies
+- **Governor settings** (voting delay, voting period, threshold, quorum) through the Governor's own setters
 
-**Economic Boundaries** (prevents extreme scenarios):
+**Treasury and Token**:
 
-- **Minimum investor share** (5-25% to maintain alignment)
-- **Maximum worker share** (50-80% based on community type)
-- **Emergency treasury minimum** (10-30% for sustainability)
+- **Redemption fee** of the community token (capped at 10%)
+- **Allowed tokens, destinations and calls** of the treasury policy, and optional per-transaction or rolling-window spend limits
 
-**Sustainability Management**:
+**Verification**:
 
-- **Target reserve runway** (how many months of expenses to maintain)
-- **Emergency treasury boost** (maximum protection during financial crisis)
-
-**Security Parameters**:
-
-- **Per-person influence limits** (prevents concentration of power)
-- **Performance measurement periods** (how long to track contribution quality)
-- **Early exit penalties** (discourages short-term extraction)
+- **Per-action panel size, approvals needed, review window, cooldown and concurrent limit** in each Valuable Action
+- **Verifier election limits** (maximum seats and minimum windows)
 
 **Democratic Parameter Evolution**:
 
-- **Gradual adjustment**: Economic parameters can only change by small increments per governance cycle
-- **Community consensus**: Major changes require super-majority approval
-- **Transparent simulation**: All parameter changes are modeled and published before votes
-- **Safety mechanisms**: Community can revert to previous parameters if new ones don't work
+- **Same path for every change**: parameters change by the community's authority; there are no separate gradual-adjustment or supermajority classes today
+- **Transparent trail**: every change emits an on-chain event executed through the Timelock
 
 ---
+
 
 ## Market Opportunity: The Great Coordination Problem
 
@@ -920,10 +843,10 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 
 **Shift DeSoc Solution**:
 
-- **Milestone-Based Funding**: Release funds as project milestones are verified by community
-- **Transparent Treasury**: All fund flows visible and governed by community decisions
-- **Contributor Rewards**: Contributors receive both community tokens and SBT reputation
-- **Risk Management**: Community votes to pause or redirect funding if projects deviate from goals
+- **Milestone-Based Funding**: Capital committed to a staged plan is released in tranches as milestones are approved by the committed investors or a designated attestor; governance can enable refunds of unreleased capital if a milestone fails
+- **Transparent Treasury**: All fund flows visible and governed by community decisions (the treasury is a Safe)
+- **Contributor Rewards**: Contributors receive SBT reputation, governance tokens for verified work and a share of the worker pool through positions
+- **Risk Management**: Investing is risky; investors cannot withdraw, and capital is recovered only from future sales
 
 **Real Example**: Community crowdfunds permaculture food forest. Funds released as land is acquired (milestone 1), soil preparation completed (milestone 2), trees planted and verified (milestone 3).
 
@@ -946,10 +869,10 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 
 **Shift DeSoc Solution**:
 
-- **Verified Local Production**: Producers prove quality and sustainability through peer verification
-- **Community Currency Integration**: Local tokens enable trade without traditional monetary extraction
-- **Quality Reputation**: Producers build long-term reputation for excellence and reliability
-- **Circular Economy**: Waste from one community becomes resources for another
+- **Community Storefront**: The Marketplace is the community's own storefront. Offers are created by governance or the admin, there are no outside sellers and no commission, and every sale goes to the community's revenue waterfall
+- **Community Currency Integration**: The community token is the only payment token and is always backed 1:1 by USDC; outsiders can buy USDC-to-token and pay in one transaction
+- **Refund Policy and Optional Arbitration**: Each offer has a refund policy; a community can plug in an external arbitrator, otherwise the policy is the only remedy
+- **Quality Reputation**: Contributors build long-term reputation for excellence and reliability through verified work
 
 **Real Example**: Community network trades locally-grown food, artisan goods, and renewable energy. Quality verified by community peers, payments in local community tokens, reputation builds across network.
 
@@ -960,7 +883,7 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 **Shift DeSoc Solution**:
 
 - **Mobile Community Members**: Digital nomads contribute specialized skills across community networks
-- **Portable Reputation**: SBTs travel with individuals, enabling instant trust in new communities
+- **Readable Reputation**: SBTs earned in one community are publicly readable from any other, enabling trust in new communities (an aggregated cross-community profile view is planned, SHI-325)
 - **Seasonal Coordination**: Communities coordinate to share expertise during peak needs (harvest, construction, education)
 - **Knowledge Transfer**: Mobile experts teach local community members, building permanent capacity
 
@@ -972,12 +895,12 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 
 **Shift DeSoc Solution**:
 
-- **Community-Owned Housing**: Shared ownership models reduce individual housing burden
-- **Work-Integrated Living**: Housing costs offset by community contributions rather than external employment
-- **Property Tokenization**: Partnership opportunities with **RealT**, **Lofty AI**, and **RedSwan** enable fractional real estate ownership and liquid community property investments
-- **Decentralized Property Management**: **Propy** and **States Title** blockchain-based property records enable transparent ownership transfers and community land trusts
-- **Visitor Revenue**: Excess capacity rented to generate community income through platform
-- **Gradual Ownership**: Long-term contributors earn increasing ownership stakes in community assets through tokenized equity
+- **Community-Owned Housing**: Units are created by governance and owned by the community, so housing income flows to the community
+- **Work-Integrated Living**: Housing costs can be offset by community contributions rather than external employment
+- **Reserved Through the Marketplace**: Stays are booked through a housing offer and paid in community tokens; the guest can cancel before check-in under the community's refund policy
+- **Investing in a House**: Raising capital for a house goes through the same cohort flow as any project, with recovery from the community's revenue
+- **Visitor Revenue**: Excess capacity rented to generate community income through the storefront
+- **Possible future partnerships**: Property tokenization and title services could be explored, but fractional ownership or timeshare is not supported by the contracts today (each unit is a single token owned by the community)
 
 **Real Example**: Community purchases land collaboratively. Members live affordably while contributing skills. Excess capacity generates income. Long-term members build equity without traditional mortgages.
 
@@ -989,7 +912,7 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 
 - **Granular Skill Verification**: Specific capabilities verified through completed work, not theoretical credentials
 - **Community Compatibility**: Reputation includes collaboration quality, not just technical skills
-- **Cross-Community Portability**: Reputation travels across the entire community network
+- **Cross-Community Readability**: Credentials earned in one community are publicly verifiable from any other
 - **Continuous Learning**: Reputation grows through ongoing contributions, not one-time achievements
 
 **Real Example**: Permaculture designer builds reputation through successful projects across multiple communities. Reputation includes technical skills, teaching ability, and collaborative quality.
@@ -1193,13 +1116,12 @@ Shift DeSoc offers a valuable platform for strategic partnerships with leading d
 - **WorldID (Worldcoin)**: Partnership opportunity for privacy-preserving human verification, offering sybil attack protection without revealing personal information
 - **BrightID**: Integration potential for social graph-based identity verification, enabling trusted community onboarding
 - **Proof of Humanity**: Collaboration opportunity with decentralized human registry, providing anti-gaming protection for governance and verification
-- **Ethereum Attestation Service (EAS)**: Partnership for portable credential systems, enabling cross-community reputation transfer
+- **Ethereum Attestation Service (EAS)**: Possible integration for attestation-based credentials (not part of the contracts today)
 - **Fractal ID & Civic**: Integration opportunities for compliant KYC/AML solutions when communities choose regulatory compliance
 
 #### **Dispute Resolution & Legal Infrastructure Partners**
 
-- **Kleros**: Integration opportunity for decentralized arbitration in community disputes, work verification appeals, and governance conflicts
-- **Aragon Court**: Partnership potential for specialized governance dispute resolution in high-stakes community decisions
+- **External arbitration (optional)**: Commerce disputes can be routed to an external arbitrator through a hook that follows the ERC-792 standard. No provider is built in, integrated or recommended; communities choose their own, and any provider may change or disappear. Without an arbitrator, the offer's refund policy is the only remedy
 - **OpenLaw**: Collaboration opportunity for smart contract legal templates supporting community governance structures and asset management
 - **Chainlink Functions**: Integration potential for oracle services enabling real-world data verification in engagements and milestone tracking
 
@@ -1213,10 +1135,10 @@ Shift DeSoc offers a valuable platform for strategic partnerships with leading d
 
 #### **Financial Infrastructure & DeFi Partners**
 
-- **Aave**: Partnership opportunity for community treasury yield generation through decentralized lending protocols
-- **Compound**: Integration potential for automated treasury management, maximizing returns on idle community funds
+- **Aave**: Possible integration for treasury management through decentralized lending protocols (carries its own risks; no return is implied)
+- **Compound**: Integration potential for treasury management of idle community funds (carries its own risks; no return is implied)
 - **Uniswap**: Collaboration opportunity for decentralized exchange services, enabling cross-community token trading and liquidity provision
-- **Circle (USDC)**: Strategic partnership for stable treasury infrastructure, enabling CommunityToken 1:1 USDC backing for reliable worker salaries and transparent fund management
+- **Circle (USDC)**: The stablecoin that backs the community token 1:1, enabling transparent fund management and worker pay that can be redeemed into USDC
 - **Maker (DAI)**: Alternative partnership for stablecoin backing, serving communities that prefer decentralized collateral
 
 ### **Strategic Partnership Benefits**
@@ -1226,10 +1148,10 @@ Shift DeSoc offers a valuable platform for strategic partnerships with leading d
 **Shift DeSoc provides advanced governance infrastructure that partner protocols currently lack:**
 
 - **Multi-Choice Governance**: Beyond simple yes/no votes, enabling nuanced community decision-making that most protocols desperately need
-- **Merit-Based Voting**: SBT-weighted governance preventing plutocracy and rewarding actual contribution over capital accumulation
-- **Cross-Community Reputation**: Portable credentials creating network effects that individual protocols cannot achieve alone
-- **Dynamic Economic Models**: Mathematical revenue distribution eliminating arbitrary tokenomics that plague most DAOs
-- **Sybil-Resistant Verification**: M-of-N work verification system providing authentic community validation
+- **Merit-Minted Voting**: Governance tokens minted for verified work, with a holdings cap, reducing plutocracy and rewarding contribution over capital accumulation
+- **Cross-Community Reputation**: Credentials readable from any community, creating network effects that individual protocols cannot achieve alone
+- **Transparent Revenue Policy**: A deterministic on-chain waterfall with minimum guarantees, replacing opaque tokenomics
+- **Peer Verification**: M-of-N work verification by drawn juries providing community validation
 - **Community Coordination Infrastructure**: Discussion → drafts → governance pipeline that transforms how decentralized organizations operate
 
 #### **For Partner Protocols**
@@ -1259,13 +1181,13 @@ Shift DeSoc offers a valuable platform for strategic partnerships with leading d
 #### **Phase 1: Foundational Partnerships (Months 1-6)**
 
 - Explore WorldID/BrightID partnerships for enhanced sybil-resistant community onboarding
-- Develop Kleros partnership for optional dispute resolution and appeals processes
+- Evaluate optional external arbitration providers for commerce disputes (neutral, no provider chosen)
 - Establish Circle partnership for stable community token backing infrastructure
 
 #### **Phase 2: Service Expansion Partnerships (Months 6-12)**
 
 - Launch property tokenization partnerships offering communities land acquisition opportunities
-- Develop DeFi protocol partnerships providing communities treasury yield generation options
+- Evaluate DeFi protocol partnerships offering communities treasury management options
 - Create EAS partnership enabling cross-community reputation portability for member communities
 
 #### **Phase 3: Ecosystem Network Partnerships (Months 12+)**
@@ -1425,12 +1347,12 @@ _Full technical documentation available in [Architecture.md](./Architecture.md)_
 - **Comprehensive Testing**: 95%+ code coverage with unit and integration tests
 - **Professional Audits**: Planned security audits by leading blockchain security firms
 - **Gradual Deployment**: Testnet → Limited Mainnet → Full Launch progression
-- **Emergency Procedures**: Governance-controlled pause and upgrade mechanisms
+- **Emergency Procedures**: Every fund-handling module has a pause switch controlled by the community's authority, and the treasury guard has its own pause; upgrading a module means deploying a new one and repointing it in the community registry
 
 #### **Economic Security**
 
-- **Democratic Accountability**: Community-elected verifiers with term limits and performance monitoring
-- **Reputation Decay**: Poor performers naturally lose influence over time
+- **Democratic Accountability**: Community-elected verifiers whose votes are publicly recorded; governance can remove or ban them (enforced terms are planned, SHI-306)
+- **Reserve Backing**: The community token is always backed 1:1 by USDC
 - **Appeal Systems**: Multiple layers of recourse for disputed decisions
 - **Governance Oversight**: Community control over critical system parameters
 
