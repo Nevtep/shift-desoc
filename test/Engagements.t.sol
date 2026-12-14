@@ -171,6 +171,7 @@ contract EngagementsTest is Test {
         uint256 membershipRewardIssued
     );
     event AppealResolved(uint256 indexed appealId, Types.EngagementStatus status);
+    event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
 
     function setUp() public {
         // Deploy core VPT infrastructure
@@ -1103,6 +1104,28 @@ contract EngagementsTest is Test {
         (, , , Types.EngagementStatus appealStatus, , , , , , bool appealResolved) = engagements.getAppeal(appealId);
         assertEq(uint8(appealStatus), uint8(Types.EngagementStatus.Approved));
         assertTrue(appealResolved);
+    }
+
+    function testOverCapMembershipRewardIsSkippedAndEngagementStillResolves() public {
+        uint256 id = _rejectedEngagement();
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
+        // The cap applies from the first member; the sole holder would reach 100% > 33%.
+        vm.prank(governance);
+        paramController.setUint256(COMMUNITY_ID, keccak256("CAP_MIN_MEMBERS"), 1);
+        uint256 balBefore = membershipToken.balanceOf(worker1);
+
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, true);
+        vm.expectEmit(true, true, false, false);
+        emit MembershipRewardSkipped(id, worker1, 0);
+        vm.prank(panel[1]);
+        engagements.voteAppeal(appealId, true);
+
+        (, , , Types.EngagementStatus status, , , , , , bool resolved) = engagements.getEngagement(id);
+        assertEq(uint8(status), uint8(Types.EngagementStatus.Approved));
+        assertTrue(resolved);
+        assertEq(membershipToken.balanceOf(worker1), balBefore, "reward forgone");
+        assertGt(engagements.getParticipantCooldown(worker1, ACTION_TYPE_1), 0, "other effects still applied");
     }
 
     function testAppealLossIsFinalAndNoDoubleResolution() public {

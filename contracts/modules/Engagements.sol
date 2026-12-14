@@ -83,6 +83,9 @@ contract Engagements is AccessManaged {
     uint64 public constant BLOCKHASH_WINDOW = 256;
 
     /// @notice Events for engagement lifecycle
+    /// @notice The membership token reward could not be minted (holdings cap); the engagement still resolves
+    event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
+
     event EngagementSubmitted(uint256 indexed engagementId, uint256 indexed typeId, address indexed participant, string evidenceCID);
     event JurySeedCommitted(uint256 indexed engagementId, uint64 seedBlock);
     event JurorsAssigned(uint256 indexed engagementId, address[] jurors);
@@ -527,11 +530,14 @@ contract Engagements is AccessManaged {
                 _uint2str(engagementId)
             ));
             
-            MembershipTokenERC20Votes(membershipToken).mint(
-                engagement.participant, 
+            // The holdings cap can reject the mint; never brick resolution because of it (SHI-285 S15).
+            try MembershipTokenERC20Votes(membershipToken).mint(
+                engagement.participant,
                 valuableAction.membershipTokenReward,
                 reason
-            );
+            ) {} catch {
+                emit MembershipRewardSkipped(engagementId, engagement.participant, valuableAction.membershipTokenReward);
+            }
         }
         
         // Mint typed engagement SBT
