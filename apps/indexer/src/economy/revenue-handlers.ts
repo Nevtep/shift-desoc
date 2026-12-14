@@ -27,6 +27,8 @@ const record = async (context: any, event: any, kind: RevenueEventKind, extra?: 
 
 ponder.on("RevenueRouter:RevenueDistributed", ({ event, context }) => record(context, event, "distributed"));
 ponder.on("RevenueRouter:TreasuryAllocated", ({ event, context }) => record(context, event, "treasury"));
+// `withdrawTreasury` emits this instead of `TreasuryAllocated` (SHI-281 T4), so a pull never counts as revenue.
+ponder.on("RevenueRouter:TreasuryWithdrawn", ({ event, context }) => record(context, event, "withdrawn"));
 ponder.on("RevenueRouter:PositionsAllocated", ({ event, context }) =>
   record(context, event, "positions", BigInt(event.args.indexAfter))
 );
@@ -34,6 +36,28 @@ ponder.on("RevenueRouter:CohortsAllocated", ({ event, context }) => record(conte
 ponder.on("RevenueRouter:SpilloverAllocated", ({ event, context }) =>
   record(context, event, "spillover", BigInt(event.args.target))
 );
+
+// Tag-first routing (SHI-292): `amount` is what the tagged cohort received, `extra` the tag; the split lives in the
+// event row so the Manager can show "applied" vs "fell back to pro-rata".
+ponder.on("RevenueRouter:TaggedRevenueRouted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "RevenueRouter");
+  if (!resolved) return;
+  await context.db
+    .insert(revenueEvents)
+    .values({
+      id: `${event.transaction.hash}:${event.log.logIndex}`,
+      communityId: resolved.communityId,
+      kind: "tagged",
+      token: String(event.args.token).toLowerCase(),
+      amount: BigInt(event.args.toTagged),
+      extra: BigInt(event.args.cohortTag),
+      note: JSON.stringify({ toOthers: String(event.args.toOthers), applied: Boolean(event.args.applied) }),
+      txHash: String(event.transaction.hash),
+      blockNumber: BigInt(event.block.number),
+      at: toDate(BigInt(event.block.timestamp)),
+    })
+    .onConflictDoNothing();
+});
 
 ponder.on("RevenueRouter:TokenSupportUpdated", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "RevenueRouter");

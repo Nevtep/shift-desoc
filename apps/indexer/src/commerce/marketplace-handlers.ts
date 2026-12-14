@@ -4,7 +4,7 @@ import { ponder } from "@/generated";
 import { marketplaceOffers, marketplaceOrders } from "../../ponder.schema";
 import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-utils";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
-import { summarizeOrders, type OrderStatus } from "./marketplace";
+import { nextOrderStatusAfterDispute, summarizeOrders, type OrderStatus } from "./marketplace";
 
 const offerKey = (communityId: number, offerId: bigint) => `${communityId}:${offerId}`;
 const orderKey = (communityId: number, orderId: bigint) => `${communityId}:${orderId}`;
@@ -84,6 +84,46 @@ ponder.on("Marketplace:OrderDisputeOpened", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "Marketplace");
   if (!resolved) return;
   await setStatus(context, resolved.communityId, BigInt(event.args.orderId), { status: "disputed", disputeId: BigInt(event.args.disputeId) });
+});
+
+// Governance cancelled the dispute: the contract returns the order to FULFILLED with a fresh window (SHI-290).
+ponder.on("Marketplace:OrderDisputeCancelled", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Marketplace");
+  if (!resolved) return;
+  const id = orderKey(resolved.communityId, BigInt(event.args.orderId));
+  const row = await context.db.find(marketplaceOrders, { id });
+  if (!row) return;
+  const next = nextOrderStatusAfterDispute(row.status as OrderStatus, "cancelled");
+  if (next === row.status) return;
+  await setStatus(context, resolved.communityId, BigInt(event.args.orderId), {
+    status: next,
+    disputeId: null,
+    fulfilledAt: toDate(BigInt(event.block.timestamp)),
+  });
+});
+
+// The settle/refund/cancel event of the ruling is emitted before this one, so only the outcome is recorded.
+ponder.on("Marketplace:OrderDisputeResolved", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Marketplace");
+  if (!resolved) return;
+  await setStatus(context, resolved.communityId, BigInt(event.args.orderId), { disputeOutcome: Number(event.args.outcome) });
+});
+
+ponder.on("Marketplace:OrderBackingMinted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Marketplace");
+  if (!resolved) return;
+  await setStatus(context, resolved.communityId, BigInt(event.args.orderId), { backingAmount: BigInt(event.args.backingAmount) });
+});
+
+ponder.on("Marketplace:RefundPolicyUpdated", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Marketplace");
+  if (!resolved) return;
+  await context.db.update(marketplaceOffers, { id: offerKey(resolved.communityId, BigInt(event.args.offerId)) }).set({
+    refundBps: Number(event.args.refundBps),
+    feePayer: Number(event.args.feePayer),
+    buyerFeeShareBps: Number(event.args.buyerFeeShareBps),
+    updatedAt: toDate(BigInt(event.block.timestamp)),
+  });
 });
 
 ponder.on("Marketplace:OrderSettled", async ({ event, context }) => {

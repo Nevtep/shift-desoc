@@ -41,3 +41,13 @@ export function summarizeOrders(orders: OrderRow[]): OrderSummary {
   }
   return out;
 }
+
+/**
+ * Order status after a dispute event. The contract restores `fulfilled` when governance cancels a dispute
+ * (`OrderDisputeCancelled`); on a ruling the settle/refund/cancel event is emitted before `OrderDisputeResolved`,
+ * so a status that already left `disputed` is never overwritten.
+ */
+export function nextOrderStatusAfterDispute(current: OrderStatus, event: "cancelled" | "resolved"): OrderStatus {
+  if (current !== "disputed") return current;
+  return event === "cancelled" ? "fulfilled" : current;
+}

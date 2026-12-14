@@ -271,6 +271,8 @@ export const revenueEvents = schema.table("revenue_events", (t) => ({
   token: t.text().notNull(),
   amount: t.bigint().notNull(),
   extra: t.bigint(),
+  /** JSON detail for kinds that carry more than one amount (`tagged`: toOthers, applied). */
+  note: t.text(),
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
   at: t.timestamp({ withTimezone: true }).notNull(),
@@ -327,6 +329,10 @@ export const marketplaceOffers = schema.table("marketplace_offers", (t) => ({
   productId: t.bigint().notNull(),
   active: t.boolean().notNull(),
   basePrice: t.bigint(),
+  /** Refund policy (SHI-288): set by `RefundPolicyUpdated`; null until the seller sets one. */
+  refundBps: t.integer(),
+  feePayer: t.integer(),
+  buyerFeeShareBps: t.integer(),
   createdAtBlock: t.bigint().notNull(),
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
@@ -347,6 +353,10 @@ export const marketplaceOrders = schema.table("marketplace_orders", (t) => ({
   refundAmount: t.bigint(),
   /** Set when the order was cancelled: the part paid out to the seller. */
   sellerAmount: t.bigint(),
+  /** Mint+pay offers (SHI-291): the part of the payment that backed community tokens minted to the buyer. */
+  backingAmount: t.bigint(),
+  /** Last dispute outcome the order went through (0 none, 1 refund, 2 pay seller, 3 policy). */
+  disputeOutcome: t.integer(),
   createdAt: t.timestamp({ withTimezone: true }).notNull(),
   fulfilledAt: t.timestamp({ withTimezone: true }),
   settledAt: t.timestamp({ withTimezone: true }),
@@ -378,12 +388,34 @@ export const commerceDisputes = schema.table("commerce_disputes", (t) => ({
   amount: t.bigint().notNull(),
   status: t.text().notNull(),
   outcome: t.text().notNull(),
-  jurors: t.text(),
-  juryDeadline: t.bigint(),
-  refundVotes: t.integer().notNull(),
-  payoutVotes: t.integer().notNull(),
+  /** ERC-792 arbitrator and its own dispute id, set by `DisputeRequest` (SHI-295). Appeals live in the external court. */
+  arbitrator: t.text(),
+  arbitratorDisputeId: t.bigint(),
+  /** Last `Ruling`: 0 refused to rule (offer refund policy applies), 1 buyer refunded, 2 community settled. */
+  ruling: t.integer(),
+  templateId: t.bigint(),
   openedAt: t.timestamp({ withTimezone: true }).notNull(),
   resolvedAt: t.timestamp({ withTimezone: true }),
+}));
+
+/** Arbitrator dispute id -> commerce dispute, so `Ruling` can find its row without a scan. */
+export const disputeArbitrations = schema.table("dispute_arbitrations", (t) => ({
+  id: t.text().primaryKey(), // communityId:arbitratorDisputeId
+  communityId: t.integer().notNull(),
+  disputeId: t.bigint().notNull(),
+  arbitrator: t.text().notNull(),
+}));
+
+/** ERC-1497 evidence and meta-evidence, append-only. `disputeId` is null for meta-evidence (a template). */
+export const disputeEvidence = schema.table("dispute_evidence", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(), // evidence | meta_evidence
+  evidenceGroupId: t.bigint().notNull(),
+  party: t.text(),
+  uri: t.text().notNull(),
+  txHash: t.text().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
 export const jurorAssignments = schema.table("juror_assignments", (t) => ({
