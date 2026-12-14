@@ -6,6 +6,8 @@ import {StdInvariant} from "forge-std/StdInvariant.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {CommunityToken} from "contracts/tokens/CommunityToken.sol";
 import {Roles} from "contracts/libs/Roles.sol";
+import {Marketplace} from "contracts/modules/Marketplace.sol";
+import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
 import {MockUSDC6, MockParamController} from "test/CommunityToken.t.sol";
 
 contract CommunityTokenHandler is Test {
@@ -14,12 +16,17 @@ contract CommunityTokenHandler is Test {
     MockParamController public params;
     address[3] public actors = [address(0xA1), address(0xA2), address(0xA3)];
     address public minter;
+    Marketplace public marketplace;
+    uint256 public offerId;
+    uint256 public constant OFFER_PRICE = 10e6;
 
-    constructor(CommunityToken t, MockUSDC6 u, MockParamController p, address m) {
+    constructor(CommunityToken t, MockUSDC6 u, MockParamController p, address m, Marketplace mk, uint256 oid) {
         token = t;
         usdc = u;
         params = p;
         minter = m;
+        marketplace = mk;
+        offerId = oid;
     }
 
     function mint(uint256 actorSeed, uint256 amount) external {
@@ -51,6 +58,16 @@ contract CommunityTokenHandler is Test {
         token.redeem(amount);
     }
 
+    /// @dev SHI-291: the outsider mint+pay path must keep the reserve covered
+    function buyWithBacking(uint256 actorSeed) external {
+        address a = actors[actorSeed % 3];
+        usdc.mint(a, OFFER_PRICE);
+        vm.startPrank(a);
+        usdc.approve(address(marketplace), OFFER_PRICE);
+        marketplace.purchaseWithBacking(offerId, "", OFFER_PRICE);
+        vm.stopPrank();
+    }
+
     function donate(uint256 amount) external {
         amount = bound(amount, 1, 1_000_000e6);
         usdc.mint(address(token), amount);
@@ -67,7 +84,7 @@ contract CommunityTokenHandler is Test {
     }
 }
 
-contract CommunityTokenInvariantTest is StdInvariant, Test {
+contract CommunityTokenInvariantTest is StdInvariant, StorefrontFixture {
     CommunityToken token;
     MockUSDC6 usdc;
     CommunityTokenHandler handler;
@@ -90,7 +107,14 @@ contract CommunityTokenInvariantTest is StdInvariant, Test {
         am.setTargetFunctionRole(address(token), gov, am.ADMIN_ROLE());
         am.grantRole(Roles.COMMUNITY_TOKEN_MINTER_ROLE, minter, 0);
         vm.stopPrank();
-        handler = new CommunityTokenHandler(token, usdc, params, minter);
+        Marketplace market = new Marketplace(address(am), address(0), address(0), 1);
+        vm.startPrank(admin);
+        _wireRouter(am, market, address(token), 1);
+        market.setCommunityActive(true);
+        uint256 offerId =
+            market.createOffer(Marketplace.OfferKind.GENERIC, address(0), 0, 10e6, 0, address(0x0A0A), "ipfs://o");
+        vm.stopPrank();
+        handler = new CommunityTokenHandler(token, usdc, params, minter, market, offerId);
         targetContract(address(handler));
     }
 

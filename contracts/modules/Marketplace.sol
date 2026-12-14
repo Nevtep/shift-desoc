@@ -11,6 +11,12 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Errors} from "../libs/Errors.sol";
 
+/// @dev Minimal view of the community token used by `purchaseWithBacking` (public `mint`, no roles)
+interface ICommunityTokenBacking {
+    function USDC() external view returns (IERC20);
+    function mint(uint256 usdcAmount) external returns (uint256 tokensAmount);
+}
+
 /**
  * @title Marketplace
  * @notice Canonical commerce surface for community transactions
@@ -147,6 +153,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
 
     event RefundPolicyUpdated(uint256 indexed offerId, uint16 refundBps, FeePayer feePayer, uint16 buyerFeeShareBps);
 
+    event OrderBackingMinted(uint256 indexed orderId, address indexed buyer, uint256 backingAmount);
+
     event OrderDisputeCancelled(uint256 indexed orderId, uint256 indexed disputeId);
 
     event OrderDisputeResolved(
@@ -170,6 +178,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
     error OrderNotFound(uint256 orderId);
     error InvalidStatus(OrderStatus current, OrderStatus required);
     error RoutingUnavailable();
+    error PriceAboveMax(uint256 price, uint256 maxBackingAmount);
+    error MintShortfall(uint256 expected, uint256 minted);
     error NoRefundPolicy();
     error NoArbitrator();
     error FeeUnderpaid(uint256 required, uint256 sent);
@@ -311,21 +321,68 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged {
         returns (uint256 orderId)
     {
         Offer storage offer = offers[offerId];
-        if (!_communityActive) revert CommunityNotActive(communityId);
-        if (!offer.active) revert OfferNotActive(offerId);
-
-        address paymentToken = _communityToken;
-        if (paymentToken == address(0)) revert CommunityTokenNotSet();
-        // Fail closed: never create escrow that cannot be routed to the waterfall later
-        if (address(revenueRouter) == address(0) || !revenueRouter.supportedTokens(paymentToken)) {
-            revert RoutingUnavailable();
-        }
-
+        address paymentToken = _requirePurchasable(offer, offerId);
         uint256 finalPrice = _calculatePrice(offer, params);
 
         // Pull payment into escrow
         IERC20(paymentToken).safeTransferFrom(msg.sender, address(this), finalPrice);
 
+        orderId = _createOrder(offerId, offer, paymentToken, finalPrice, params);
+    }
+
+    /**
+     * @notice Mint community tokens from the backing asset and pay the offer in ONE call
+     * @dev The buyer approves the backing asset (e.g. USDC) to the Marketplace once. The Marketplace pulls the
+     *      exact price, mints community tokens 1:1 into its own escrow through the public `mint` (no minter
+     *      role needed) and creates the order. Refunds and dispute outcomes pay the buyer in community tokens.
+     * @param offerId The offer to purchase
+     * @param params Module-specific parameters (e.g. dates for HOUSING)
+     * @param maxBackingAmount Slippage guard: revert when the quoted price is higher
+     */
+    function purchaseWithBacking(uint256 offerId, bytes calldata params, uint256 maxBackingAmount)
+        external
+        nonReentrant
+        offerExists(offerId)
+        returns (uint256 orderId)
+    {
+        Offer storage offer = offers[offerId];
+        address paymentToken = _requirePurchasable(offer, offerId);
+        uint256 finalPrice = _calculatePrice(offer, params);
+        if (finalPrice > maxBackingAmount) revert PriceAboveMax(finalPrice, maxBackingAmount);
+
+        IERC20 backing = ICommunityTokenBacking(paymentToken).USDC();
+        backing.safeTransferFrom(msg.sender, address(this), finalPrice);
+        backing.forceApprove(paymentToken, finalPrice);
+        uint256 minted = ICommunityTokenBacking(paymentToken).mint(finalPrice);
+        backing.forceApprove(paymentToken, 0);
+        if (minted != finalPrice) revert MintShortfall(finalPrice, minted);
+
+        orderId = _createOrder(offerId, offer, paymentToken, finalPrice, params);
+
+        emit OrderBackingMinted(orderId, msg.sender, finalPrice);
+    }
+
+    /// @dev Shared purchase checks; returns the community token (the only payment token)
+    function _requirePurchasable(Offer storage offer, uint256 offerId) internal view returns (address paymentToken) {
+        if (!_communityActive) revert CommunityNotActive(communityId);
+        if (!offer.active) revert OfferNotActive(offerId);
+
+        paymentToken = _communityToken;
+        if (paymentToken == address(0)) revert CommunityTokenNotSet();
+        // Fail closed: never create escrow that cannot be routed to the waterfall later
+        if (address(revenueRouter) == address(0) || !revenueRouter.supportedTokens(paymentToken)) {
+            revert RoutingUnavailable();
+        }
+    }
+
+    /// @dev Shared order creation (module `consume` + order record); payment is already in escrow
+    function _createOrder(
+        uint256 offerId,
+        Offer storage offer,
+        address paymentToken,
+        uint256 finalPrice,
+        bytes calldata params
+    ) internal returns (uint256 orderId) {
         // For non-GENERIC offers, call ModuleProduct to create resource
         uint256 resourceId = 0;
         if (offer.kind != OfferKind.GENERIC && offer.productContract != address(0)) {
