@@ -6,7 +6,9 @@ import {Errors} from "../libs/Errors.sol";
 import {ISafe, SafeSlots} from "../interfaces/ISafe.sol";
 import {ISafeTransactionGuard, ISafeModuleGuard, ISafeERC165, SafeOperation} from "../interfaces/ISafeGuards.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IAccessManager} from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
 import {TreasuryAdapter} from "./TreasuryAdapter.sol";
+import {Roles} from "../libs/Roles.sol";
 
 interface IGuardParams {
     function getUint256(uint256 communityId, bytes32 key) external view returns (uint256);
@@ -32,6 +34,8 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     error Paused();
     error PolicyRejected(bytes32 reason);
     error PolicyUnavailable();
+    error NotPaused();
+    error RepauseCooldown(uint256 availableAt);
     error CapExceeded(address token, uint256 outflow, uint256 max);
     error WindowCapExceeded(address token, uint256 windowSpent, uint256 windowCap);
 
@@ -40,6 +44,8 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     //////////////////////////////////////////////////////////////*/
 
     event TimelockBound(uint256 indexed communityId, address indexed timelock);
+    event TreasuryPaused(uint256 indexed communityId, address indexed by, uint256 until);
+    event TreasuryUnpaused(uint256 indexed communityId, address indexed by);
     event SpendExecuted(
         uint256 indexed communityId, address indexed token, uint256 amount, uint256 windowSpent, uint256 windowCap
     );
@@ -53,6 +59,12 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     /// @notice Window cap as bps of the window-start balance; unset (0) = window limit OFF (D4)
     bytes32 public constant KEY_WINDOW_BPS = keccak256("TREASURY_WINDOW_BPS");
     uint256 public constant DEFAULT_WINDOW_SECONDS = 30 days;
+    /// @notice Pause length; unset = 7 days
+    bytes32 public constant KEY_PAUSE_SECONDS = keccak256("TREASURY_PAUSE_SECONDS");
+    /// @notice Guardian re-pause cooldown after a pause ended or was lifted; unset = 3 days
+    bytes32 public constant KEY_REPAUSE_COOLDOWN = keccak256("TREASURY_REPAUSE_COOLDOWN");
+    uint256 public constant DEFAULT_PAUSE_SECONDS = 7 days;
+    uint256 public constant DEFAULT_REPAUSE_COOLDOWN = 3 days;
 
     /// @notice Per-token absolute window cap key; value 0 = no absolute cap (window limit OFF unless bps > 0)
     function windowAbsKey(address token) public pure returns (bytes32) {
@@ -78,6 +90,8 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     address public timelock;
     /// @notice Outflows are blocked while `block.timestamp < pausedUntil`
     uint256 public pausedUntil;
+    /// @notice Earliest instant a TREASURY_GUARDIAN may pause again (ADMIN ignores it)
+    uint256 public repauseAvailableAt;
     /// @dev Shared by the transaction and module paths and both after-hooks
     bool internal _inFlight;
 
@@ -135,6 +149,26 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
         if (timelock != address(0)) revert TimelockAlreadyBound();
         timelock = _timelock;
         emit TimelockBound(communityId, _timelock);
+    }
+
+    /// @notice Freeze outflows. TREASURY_GUARDIAN: subject to the re-pause cooldown. ADMIN: any time.
+    function pause() external {
+        if (!_hasRole(0, msg.sender)) {
+            if (!_hasRole(Roles.TREASURY_GUARDIAN_ROLE, msg.sender)) revert Errors.NotAuthorized(msg.sender);
+            if (block.timestamp < repauseAvailableAt) revert RepauseCooldown(repauseAvailableAt);
+        }
+        uint256 until = block.timestamp + _paramOr(KEY_PAUSE_SECONDS, DEFAULT_PAUSE_SECONDS);
+        pausedUntil = until;
+        repauseAvailableAt = until + _paramOr(KEY_REPAUSE_COOLDOWN, DEFAULT_REPAUSE_COOLDOWN);
+        emit TreasuryPaused(communityId, msg.sender, until);
+    }
+
+    /// @notice Lift a pause early (ADMIN only; the guardian can never unpause)
+    function unpause() external restricted {
+        if (block.timestamp >= pausedUntil) revert NotPaused();
+        pausedUntil = block.timestamp;
+        repauseAvailableAt = block.timestamp + _paramOr(KEY_REPAUSE_COOLDOWN, DEFAULT_REPAUSE_COOLDOWN);
+        emit TreasuryUnpaused(communityId, msg.sender);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -329,6 +363,20 @@ contract TreasuryPolicyGuard is ISafeTransactionGuard, ISafeModuleGuard, AccessM
     function _windowSeconds() internal view returns (uint256 v) {
         v = _param(KEY_WINDOW_SECONDS);
         if (v == 0) v = DEFAULT_WINDOW_SECONDS;
+    }
+
+    function _hasRole(uint64 roleId, address account) internal view returns (bool) {
+        (bool member, uint32 delay) = IAccessManager(authority()).hasRole(roleId, account);
+        return member && delay == 0;
+    }
+
+    /// @dev Never reverts: pause timing must work even if the ParamController is unavailable
+    function _paramOr(bytes32 key, uint256 fallbackValue) internal view returns (uint256) {
+        try IGuardParams(paramController).getUint256(communityId, key) returns (uint256 v) {
+            return v == 0 ? fallbackValue : v;
+        } catch {
+            return fallbackValue;
+        }
     }
 
     function _param(bytes32 key) internal view returns (uint256) {
