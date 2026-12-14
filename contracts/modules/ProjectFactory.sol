@@ -39,7 +39,15 @@ contract ProjectFactory is AccessManaged {
     mapping(uint256 => string[]) private _links;
 
     event ProjectCreated(uint256 indexed id, address indexed creator, string cid, address token1155, uint256 communityId);
-    event ProjectDetailsSet(uint256 indexed id, uint256 cohortId, uint256 goal, string[] links);
+    event ProjectDetailsSet(
+        uint256 indexed id,
+        string cid,
+        address token1155,
+        uint256 cohortId,
+        uint256 goal,
+        string[] links,
+        ProjectStatus status
+    );
     event ProjectStatusChanged(uint256 indexed id, ProjectStatus oldStatus, ProjectStatus newStatus);
 
     constructor(address manager, uint256 _communityId) AccessManaged(manager) {
@@ -76,7 +84,7 @@ contract ProjectFactory is AccessManaged {
         _setLinks(id, links);
 
         emit ProjectCreated(id, msg.sender, cid, token1155, communityId);
-        emit ProjectDetailsSet(id, cohortId, goal, links);
+        emit ProjectDetailsSet(id, cid, token1155, cohortId, goal, links, initialStatus);
     }
 
     /// @notice Update a Draft or Active project.
@@ -100,7 +108,7 @@ contract ProjectFactory is AccessManaged {
         p.goal = goal;
         _setLinks(id, links);
 
-        emit ProjectDetailsSet(id, cohortId, goal, links);
+        emit ProjectDetailsSet(id, cid, token1155, cohortId, goal, links, p.status);
     }
 
     /// @notice Draft -> Active | Cancelled, Active -> Completed | Cancelled; Completed and Cancelled are terminal.

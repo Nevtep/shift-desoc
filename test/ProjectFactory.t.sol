@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
+import {Test, Vm} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {ProjectFactory} from "contracts/modules/ProjectFactory.sol";
@@ -17,7 +17,15 @@ contract ProjectFactoryTest is Test {
     address internal token1155 = address(0xBEEF);
 
     event ProjectCreated(uint256 indexed id, address indexed creator, string cid, address token1155, uint256 communityId);
-    event ProjectDetailsSet(uint256 indexed id, uint256 cohortId, uint256 goal, string[] links);
+    event ProjectDetailsSet(
+        uint256 indexed id,
+        string cid,
+        address token1155,
+        uint256 cohortId,
+        uint256 goal,
+        string[] links,
+        ProjectFactory.ProjectStatus status
+    );
     event ProjectStatusChanged(uint256 indexed id, ProjectFactory.ProjectStatus oldStatus, ProjectFactory.ProjectStatus newStatus);
 
     function setUp() public {
@@ -36,11 +44,30 @@ contract ProjectFactoryTest is Test {
         id = projectFactory.create("ipfs://project-1", token1155, 7, 5000e6, _links(2), s);
     }
 
+    function testDraftAndActiveCreationEmitDistinctDetails() public {
+        vm.recordLogs();
+        _create(ProjectFactory.ProjectStatus.Draft);
+        Vm.Log[] memory draftLogs = vm.getRecordedLogs();
+        vm.recordLogs();
+        _create(ProjectFactory.ProjectStatus.Active);
+        Vm.Log[] memory activeLogs = vm.getRecordedLogs();
+        bytes32 topic = ProjectDetailsSetTopic();
+        bytes memory draftData;
+        bytes memory activeData;
+        for (uint256 i; i < draftLogs.length; i++) if (draftLogs[i].topics[0] == topic) draftData = draftLogs[i].data;
+        for (uint256 i; i < activeLogs.length; i++) if (activeLogs[i].topics[0] == topic) activeData = activeLogs[i].data;
+        assertTrue(keccak256(draftData) != keccak256(activeData), "status is part of the details event");
+    }
+
+    function ProjectDetailsSetTopic() internal pure returns (bytes32) {
+        return keccak256("ProjectDetailsSet(uint256,string,address,uint256,uint256,string[],uint8)");
+    }
+
     function testAdminCreatesProjectWithExtendedFields() public {
         vm.expectEmit(true, true, false, true);
         emit ProjectCreated(1, admin, "ipfs://project-1", token1155, COMMUNITY_ID);
         vm.expectEmit(true, false, false, true);
-        emit ProjectDetailsSet(1, 7, 5000e6, _links(2));
+        emit ProjectDetailsSet(1, "ipfs://project-1", token1155, 7, 5000e6, _links(2), ProjectFactory.ProjectStatus.Active);
         uint256 id = _create(ProjectFactory.ProjectStatus.Active);
 
         (address storedCreator, string memory cid, address storedToken, bool active, uint256 storedCommunityId,,,) =
