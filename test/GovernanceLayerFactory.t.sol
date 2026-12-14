@@ -28,6 +28,7 @@ contract GovernanceLayerFactoryTest is Test {
             1,
             "Community",
             address(accessManager),
+            address(paramController),
             EXECUTION_DELAY,
             timelockAdmin,
             type(MembershipTokenERC20Votes).creationCode,
