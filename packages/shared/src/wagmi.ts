@@ -1,5 +1,5 @@
 import { http, createConfig } from "wagmi";
-import { baseSepolia } from "wagmi/chains";
+import { base, baseSepolia, mainnet, sepolia } from "wagmi/chains";
 import { injected } from "wagmi/connectors";
 import { walletConnect } from "wagmi/connectors";
 
@@ -9,7 +9,23 @@ import type { ShiftEnv } from "./env";
 
 export type CreateShiftConfigOptions = {
   env?: ShiftEnv;
+  /**
+   * Chain ids the wallet layer must support (the Manager passes its chain registry's enabled ids).
+   * Defaults to Base Sepolia only.
+   */
+  chainIds?: readonly number[];
 };
+
+const SUPPORTED_WAGMI_CHAINS = [baseSepolia, base, sepolia, mainnet] as const;
+
+function resolveChains(chainIds: readonly number[] | undefined) {
+  const ids = chainIds && chainIds.length > 0 ? chainIds : [baseSepolia.id];
+  return ids.map((id) => {
+    const chain = SUPPORTED_WAGMI_CHAINS.find((candidate) => candidate.id === id);
+    if (!chain) throw new Error(`Chain id ${id} is not supported by the wallet configuration.`);
+    return chain;
+  });
+}
 
 export type BaseSepoliaRpcInput = {
   env?: Pick<ShiftEnv, "RPC_BASE_SEPOLIA" | "NEXT_PUBLIC_RPC_BASE_SEPOLIA">;
@@ -29,7 +45,7 @@ export function resolveBaseSepoliaRpcUrl({ env, isBrowser, fallback }: BaseSepol
   return (isBrowser ? (client ?? server) : (server ?? client)) ?? fallback;
 }
 
-export function createShiftConfig({ env }: CreateShiftConfigOptions = {}): WagmiConfig {
+export function createShiftConfig({ env, chainIds }: CreateShiftConfigOptions = {}): WagmiConfig {
   const isBrowser = typeof window !== "undefined";
 
   const projectId =
@@ -38,8 +54,7 @@ export function createShiftConfig({ env }: CreateShiftConfigOptions = {}): Wagmi
     process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ??
     process.env.WALLETCONNECT_PROJECT_ID;
 
-  // Base Sepolia is the supported network for this build; add Base mainnet when deployments are ready.
-  const chains = [baseSepolia] as const;
+  const chains = resolveChains(chainIds);
 
   const transports = chains.reduce<Record<number, ReturnType<typeof http>>>(
     (map, chain) => {
@@ -52,6 +67,9 @@ export function createShiftConfig({ env }: CreateShiftConfigOptions = {}): Wagmi
           throw new Error("RPC URL missing for Base Sepolia chain");
         }
         map[chain.id] = http(url);
+      } else {
+        // Other chains use the chain's default public endpoint until dedicated RPC variables exist.
+        map[chain.id] = http(defaultRpc);
       }
       return map;
     },
@@ -79,7 +97,7 @@ export function createShiftConfig({ env }: CreateShiftConfigOptions = {}): Wagmi
   }
 
   return createConfig({
-    chains,
+    chains: chains as unknown as readonly [(typeof chains)[number], ...(typeof chains)[number][]],
     transports,
     connectors: connectors as unknown as typeof connectors,
     // Coalesce the many small contract reads a page issues (one per list row) into a single multicall eth_call.
