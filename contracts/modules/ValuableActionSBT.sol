@@ -42,7 +42,7 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
         bytes32 roleTypeId;
         uint256 cohortId;
         uint32 points;
-        uint32 weight;
+        uint128 weight;
         uint64 issuedAt;
         uint64 endedAt;
         uint64 expiry;
@@ -174,7 +174,7 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
     function mintInvestment(
         address to,
         uint256 cohortId,
-        uint32 weight,
+        uint128 weight,
         bytes calldata metadata
     ) external restricted returns (uint256 tokenId) {
         if (to == address(0)) revert Errors.ZeroAddress();

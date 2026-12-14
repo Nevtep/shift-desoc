@@ -20,7 +20,7 @@ contract InvestmentCohortManager is AccessManaged {
         uint256 indexed tokenId,
         uint256 indexed cohortId,
         uint256 communityId,
-        uint32 weight
+        uint128 weight
     );
 
     /*//////////////////////////////////////////////////////////////
@@ -75,7 +75,7 @@ contract InvestmentCohortManager is AccessManaged {
     function issueInvestment(
         address to,
         uint256 cohortId,
-        uint32 weight,
+        uint128 weight,
         bytes calldata metadata
     ) external restricted returns (uint256 tokenId) {
         CohortRegistry.Cohort memory cohort = cohortRegistry.getCohort(cohortId);

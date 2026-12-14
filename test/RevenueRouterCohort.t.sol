@@ -121,7 +121,7 @@ contract SBTMock is IValuableActionSBT {
     mapping(uint256 => address) private owners;
     uint256 public nextId = 1;
 
-    function mintInvestment(address to, uint256 communityId, uint256 cohortId, uint32 weight) external returns (uint256 tokenId) {
+    function mintInvestment(address to, uint256 communityId, uint256 cohortId, uint128 weight) external returns (uint256 tokenId) {
         tokenId = _mintInvestment(to, communityId, cohortId, weight);
     }
 
@@ -131,7 +131,7 @@ contract SBTMock is IValuableActionSBT {
     // Unused interface
     function mintEngagement(address, Types.EngagementSubtype, bytes32, bytes calldata) external pure returns (uint256) { revert("unused"); }
     function mintPosition(address, bytes32, uint32, bytes calldata) external pure returns (uint256) { revert("unused"); }
-    function mintInvestment(address to, uint256 cohortId, uint32 weight, bytes calldata) external returns (uint256 tokenId) {
+    function mintInvestment(address to, uint256 cohortId, uint128 weight, bytes calldata) external returns (uint256 tokenId) {
         uint256 localCommunityId = 1;
         tokenId = _mintInvestment(to, localCommunityId, cohortId, weight);
     }
@@ -140,11 +140,11 @@ contract SBTMock is IValuableActionSBT {
     function closePositionToken(uint256, uint8) external pure { revert("unused"); }
 
     // Legacy helper kept for local tests that still pass explicit communityId.
-    function mintInvestment(address to, uint256 communityId, uint256 cohortId, uint32 weight, bytes calldata) external returns (uint256 tokenId) {
+    function mintInvestment(address to, uint256 communityId, uint256 cohortId, uint128 weight, bytes calldata) external returns (uint256 tokenId) {
         tokenId = _mintInvestment(to, communityId, cohortId, weight);
     }
 
-    function _mintInvestment(address to, uint256 communityId, uint256 cohortId, uint32 weight) private returns (uint256 tokenId) {
+    function _mintInvestment(address to, uint256 communityId, uint256 cohortId, uint128 weight) private returns (uint256 tokenId) {
         tokenId = nextId++;
         owners[tokenId] = to;
         data[tokenId] = TokenData({
