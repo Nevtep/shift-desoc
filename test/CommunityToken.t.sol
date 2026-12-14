@@ -5,12 +5,25 @@ import "forge-std/Test.sol";
 import "contracts/tokens/CommunityToken.sol";
 import "contracts/modules/ParamController.sol";
 import "contracts/libs/Errors.sol";
+import {Roles} from "contracts/libs/Roles.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 
 contract MockUSDC is ERC20 {
     constructor() ERC20("Mock USDC", "USDC") {
         _mint(msg.sender, 1000000 * 10**18); // 1M USDC
+    }
+
+    function mint(address to, uint256 amount) external {
+        _mint(to, amount);
+    }
+}
+
+contract MockUSDC6 is ERC20 {
+    constructor() ERC20("Mock USDC6", "USDC6") {}
+
+    function decimals() public pure override returns (uint8) {
+        return 6;
     }
 
     function mint(address to, uint256 amount) external {
@@ -54,10 +67,6 @@ contract CommunityTokenTest is Test {
 
     event TokensMinted(address indexed to, uint256 usdcAmount, uint256 tokensAmount);
     event TokensRedeemed(address indexed from, uint256 tokensAmount, uint256 usdcAmount, uint256 fee);
-    event TreasuryDeposit(uint256 amount, address indexed depositor);
-    event TreasuryWithdrawal(uint256 amount, address indexed recipient, string reason);
-    event EmergencyWithdrawalRequested(uint256 indexed requestId, uint256 amount, address indexed requester);
-    event EmergencyWithdrawalExecuted(uint256 indexed requestId, uint256 amount, address indexed recipient);
     event RedemptionFeeUpdated(uint256 oldFee, uint256 newFee);
     event TreasuryUpdated(address oldTreasury, address newTreasury);
     event MaxSupplyUpdated(uint256 oldMax, uint256 newMax);
@@ -84,22 +93,19 @@ contract CommunityTokenTest is Test {
         minterSelectors[0] = communityToken.mintTo.selector;
         accessManager.setTargetFunctionRole(address(communityToken), minterSelectors, communityToken.MINTER_ROLE());
 
-        bytes4[] memory treasurySelectors = new bytes4[](2);
-        treasurySelectors[0] = communityToken.withdrawFromTreasury.selector;
-        treasurySelectors[1] = communityToken.setTreasury.selector;
-        accessManager.setTargetFunctionRole(address(communityToken), treasurySelectors, communityToken.TREASURY_ROLE());
+        bytes4[] memory treasurySelectors = new bytes4[](1);
+        treasurySelectors[0] = communityToken.setTreasury.selector;
+        accessManager.setTargetFunctionRole(address(communityToken), treasurySelectors, Roles.COMMUNITY_TOKEN_TREASURY_ROLE);
 
-        bytes4[] memory emergencySelectors = new bytes4[](4);
-        emergencySelectors[0] = communityToken.requestEmergencyWithdrawal.selector;
-        emergencySelectors[1] = communityToken.executeEmergencyWithdrawal.selector;
-        emergencySelectors[2] = communityToken.pause.selector;
-        emergencySelectors[3] = communityToken.unpause.selector;
-        accessManager.setTargetFunctionRole(address(communityToken), emergencySelectors, communityToken.EMERGENCY_ROLE());
+        bytes4[] memory emergencySelectors = new bytes4[](2);
+        emergencySelectors[0] = communityToken.pause.selector;
+        emergencySelectors[1] = communityToken.unpause.selector;
+        accessManager.setTargetFunctionRole(address(communityToken), emergencySelectors, Roles.COMMUNITY_TOKEN_EMERGENCY_ROLE);
 
         // Grant roles via AccessManager
         accessManager.grantRole(communityToken.MINTER_ROLE(), minter, 0);
-        accessManager.grantRole(communityToken.TREASURY_ROLE(), treasury, 0);
-        accessManager.grantRole(communityToken.EMERGENCY_ROLE(), emergencyRole, 0);
+        accessManager.grantRole(Roles.COMMUNITY_TOKEN_TREASURY_ROLE, treasury, 0);
+        accessManager.grantRole(Roles.COMMUNITY_TOKEN_EMERGENCY_ROLE, emergencyRole, 0);
         vm.stopPrank();
 
         // Give users USDC
@@ -124,50 +130,6 @@ contract CommunityTokenTest is Test {
         assertEq(communityToken.maxSupply(), MAX_SUPPLY);
     }
 
-    function testConstructorZeroAssetDeploysUnbackedToken() public {
-        CommunityToken t = _deployUnbacked();
-        assertEq(uint8(t.backingMode()), uint8(CommunityToken.BackingMode.Unbacked));
-        assertEq(uint8(communityToken.backingMode()), uint8(CommunityToken.BackingMode.SingleAsset));
-    }
-
-    function _deployUnbacked() internal returns (CommunityToken t) {
-        t = new CommunityToken(
-            address(0),
-            COMMUNITY_ID,
-            "Lumens",
-            "LUM",
-            treasury,
-            MAX_SUPPLY,
-            address(paramController),
-            address(accessManager)
-        );
-        bytes4[] memory sel = new bytes4[](1);
-        sel[0] = t.mintTo.selector;
-        uint64 role = t.MINTER_ROLE();
-        vm.prank(admin);
-        accessManager.setTargetFunctionRole(address(t), sel, role);
-    }
-
-    function testUnbackedMintToIssuesWithoutDeposit() public {
-        CommunityToken t = _deployUnbacked();
-        vm.prank(minter);
-        t.mintTo(user1, 1000e18);
-        assertEq(t.balanceOf(user1), 1000e18);
-        assertEq(t.getBackingRatio(), 0);
-        assertEq(t.getAvailableTreasuryBalance(), 0);
-    }
-
-    function testUnbackedCannotBeBoughtRedeemedOrFunded() public {
-        CommunityToken t = _deployUnbacked();
-        vm.startPrank(user1);
-        vm.expectRevert(CommunityToken.NotBacked.selector);
-        t.mint(1e18);
-        vm.expectRevert(CommunityToken.NotBacked.selector);
-        t.redeem(1e18);
-        vm.expectRevert(CommunityToken.NotBacked.selector);
-        t.depositToTreasury(1e18);
-        vm.stopPrank();
-    }
 
     function testBackedMintToRequiresDeposit() public {
         vm.prank(minter);
@@ -396,178 +358,6 @@ contract CommunityTokenTest is Test {
         communityToken.redeem(1000e18);
     }
 
-    function testEmergencyWithdrawalCannotDrainBackedSupply() public {
-        vm.startPrank(user1, user1);
-        usdc.approve(address(communityToken), 1000e18);
-        communityToken.mint(1000e18);
-        vm.stopPrank();
-
-        vm.startPrank(emergencyRole, emergencyRole);
-        communityToken.requestEmergencyWithdrawal(1);
-        vm.warp(block.timestamp + 7 days + 1);
-        vm.expectRevert(abi.encodeWithSelector(
-            CommunityToken.InsufficientTreasuryBalance.selector,
-            1000e18 + 1,
-            1000e18
-        ));
-        communityToken.executeEmergencyWithdrawal(0, emergencyRole);
-        vm.stopPrank();
-
-        vm.prank(user1);
-        uint256 usdcReceived = communityToken.redeem(1000e18);
-        assertEq(usdcReceived, 1000e18);
-    }
-
-    /* ======== TREASURY MANAGEMENT TESTS ======== */
-
-    function testDepositToTreasury() public {
-        uint256 depositAmount = 5000e18;
-        
-        vm.startPrank(user1, user1);
-        usdc.approve(address(communityToken), depositAmount);
-        
-        vm.expectEmit(true, true, true, true);
-        emit TreasuryDeposit(depositAmount, user1);
-        
-        communityToken.depositToTreasury(depositAmount);
-        vm.stopPrank();
-
-        assertEq(usdc.balanceOf(address(communityToken)), depositAmount);
-    }
-
-    function testWithdrawFromTreasury() public {
-        // First deposit to treasury and mint some tokens to establish reserves
-        uint256 treasuryDeposit = 5000e18;
-        uint256 mintAmount = 2000e18;
-        
-        // Deposit to treasury 
-        vm.startPrank(user1, user1);
-        usdc.approve(address(communityToken), treasuryDeposit);
-        communityToken.depositToTreasury(treasuryDeposit);
-        
-        // Mint tokens (creates 1:1 backing requirement)
-        usdc.approve(address(communityToken), mintAmount);
-        communityToken.mint(mintAmount);
-        vm.stopPrank();
-
-        // Withdraw from treasury (only excess above 1:1 backing)
-        uint256 withdrawAmount = 3000e18; // Should work since we have 7000 USDC but only need 2000 for backing
-        
-        vm.prank(treasury);
-        vm.expectEmit(true, true, true, true);
-        emit TreasuryWithdrawal(withdrawAmount, user2, "Community operations");
-        
-        communityToken.withdrawFromTreasury(user2, withdrawAmount, "Community operations");
-
-        assertEq(usdc.balanceOf(user2), INITIAL_USDC + withdrawAmount);
-    }
-
-    function testWithdrawFromTreasuryInsufficientReservesReverts() public {
-        // Mint tokens first
-        vm.startPrank(user1, user1);
-        usdc.approve(address(communityToken), 2000e18);
-        communityToken.mint(2000e18);
-        vm.stopPrank();
-
-        // Try to withdraw more than available (would break 1:1 backing)
-        vm.prank(treasury);
-        vm.expectRevert(abi.encodeWithSelector(
-            CommunityToken.InsufficientTreasuryBalance.selector,
-            2001e18, // required (2000 backing + 1 withdrawal)
-            2000e18  // available
-        ));
-        communityToken.withdrawFromTreasury(user2, 1e18, "Test");
-    }
-
-    function testWithdrawFromTreasuryOnlyTreasuryRole() public {
-        vm.prank(user1, user1);
-        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user1));
-        communityToken.withdrawFromTreasury(user2, 1000e18, "Test");
-    }
-
-    /* ======== EMERGENCY FUNCTIONS TESTS ======== */
-
-    function testRequestEmergencyWithdrawal() public {
-        uint256 withdrawAmount = 1000e18;
-        
-        vm.prank(emergencyRole);
-        vm.expectEmit(true, true, true, true);
-        emit EmergencyWithdrawalRequested(0, withdrawAmount, emergencyRole);
-        
-        communityToken.requestEmergencyWithdrawal(withdrawAmount);
-
-        (uint256 amount, uint256 requestTime, bool executed, address requestedBy) = 
-            communityToken.emergencyWithdrawals(0);
-        
-        assertEq(amount, withdrawAmount);
-        assertEq(requestTime, block.timestamp);
-        assertFalse(executed);
-        assertEq(requestedBy, emergencyRole);
-    }
-
-    function testRequestEmergencyWithdrawalOnlyEmergencyRole() public {
-        vm.prank(user1, user1);
-        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user1));
-        communityToken.requestEmergencyWithdrawal(1000e18);
-    }
-
-    function testExecuteEmergencyWithdrawal() public {
-        // First deposit USDC
-        vm.startPrank(user1, user1);
-        usdc.approve(address(communityToken), 2000e18);
-        communityToken.depositToTreasury(2000e18);
-        vm.stopPrank();
-
-        // Request emergency withdrawal
-        uint256 withdrawAmount = 1000e18;
-        vm.prank(emergencyRole, emergencyRole);
-        communityToken.requestEmergencyWithdrawal(withdrawAmount);
-
-        // Advance time past delay
-        vm.warp(block.timestamp + 7 days + 1);
-
-        // Execute withdrawal
-        vm.prank(emergencyRole, emergencyRole);
-        vm.expectEmit(true, true, true, true);
-        emit EmergencyWithdrawalExecuted(0, withdrawAmount, user3);
-        
-        communityToken.executeEmergencyWithdrawal(0, user3);
-
-        assertEq(usdc.balanceOf(user3), INITIAL_USDC + withdrawAmount);
-        
-        (,, bool executed,) = communityToken.emergencyWithdrawals(0);
-        assertTrue(executed);
-    }
-
-    function testExecuteEmergencyWithdrawalAllowsOnlySurplus() public {
-        vm.startPrank(user1, user1);
-        usdc.approve(address(communityToken), 1500e18);
-        communityToken.mint(1000e18);
-        communityToken.depositToTreasury(500e18);
-        vm.stopPrank();
-
-        vm.startPrank(emergencyRole, emergencyRole);
-        communityToken.requestEmergencyWithdrawal(500e18);
-        vm.warp(block.timestamp + 7 days + 1);
-        communityToken.executeEmergencyWithdrawal(0, emergencyRole);
-        vm.stopPrank();
-
-        assertEq(usdc.balanceOf(address(communityToken)), 1000e18);
-    }
-
-    function testExecuteEmergencyWithdrawalBeforeDelayReverts() public {
-        vm.prank(emergencyRole, emergencyRole);
-        communityToken.requestEmergencyWithdrawal(1000e18);
-
-        vm.prank(emergencyRole, emergencyRole);
-        vm.expectRevert(abi.encodeWithSelector(
-            CommunityToken.EmergencyWithdrawalNotReady.selector,
-            block.timestamp,
-            block.timestamp
-        ));
-        communityToken.executeEmergencyWithdrawal(0, user3);
-    }
-
     function testPauseAndUnpause() public {
         // Pause
         vm.startPrank(emergencyRole, emergencyRole);
@@ -704,8 +494,7 @@ contract CommunityTokenTest is Test {
 
         // Add extra reserves
         vm.startPrank(user1, user1);
-        usdc.approve(address(communityToken), 500e18);
-        communityToken.depositToTreasury(500e18);
+        usdc.transfer(address(communityToken), 500e18); // direct donation
         vm.stopPrank();
 
         assertEq(communityToken.getBackingRatio(), 15000); // 150%
@@ -724,44 +513,6 @@ contract CommunityTokenTest is Test {
         assertEq(netUsdc, 980e18); // 98%
     }
 
-    function testGetAvailableTreasuryBalance() public {
-        // Initially 0
-        assertEq(communityToken.getAvailableTreasuryBalance(), 0);
-
-        // Mint tokens (creates backing requirement)
-        vm.startPrank(user1, user1);
-        usdc.approve(address(communityToken), 1000e18);
-        communityToken.mint(1000e18);
-        vm.stopPrank();
-
-        // Still 0 (exactly backed)
-        assertEq(communityToken.getAvailableTreasuryBalance(), 0);
-
-        // Add extra reserves
-        vm.startPrank(user1, user1);
-        usdc.approve(address(communityToken), 500e18);
-        communityToken.depositToTreasury(500e18);
-        vm.stopPrank();
-
-        // Now has available balance
-        assertEq(communityToken.getAvailableTreasuryBalance(), 500e18);
-    }
-
-    function testIsEmergencyWithdrawalReady() public {
-        vm.prank(emergencyRole);
-        communityToken.requestEmergencyWithdrawal(1000e18);
-
-        (bool ready, uint256 timeRemaining) = communityToken.isEmergencyWithdrawalReady(0);
-        assertFalse(ready);
-        assertEq(timeRemaining, 7 days);
-
-        // Advance time
-        vm.warp(block.timestamp + 7 days + 1);
-        
-        (ready, timeRemaining) = communityToken.isEmergencyWithdrawalReady(0);
-        assertTrue(ready);
-        assertEq(timeRemaining, 0);
-    }
 
     /* ======== INTEGRATION TESTS ======== */
 
@@ -771,13 +522,6 @@ contract CommunityTokenTest is Test {
         vm.startPrank(user1, user1);
         usdc.approve(address(communityToken), mintAmount);
         communityToken.mint(mintAmount);
-        vm.stopPrank();
-
-        // 2. Community deposits extra treasury funds
-        uint256 treasuryAmount = 2000e18;
-        vm.startPrank(user2, user2);
-        usdc.approve(address(communityToken), treasuryAmount);
-        communityToken.depositToTreasury(treasuryAmount);
         vm.stopPrank();
 
         // 3. Set redemption fee via ParamController
@@ -791,11 +535,6 @@ contract CommunityTokenTest is Test {
         vm.prank(minter);
         communityToken.mintTo(user3, govMintAmount);
 
-        // 5. Treasury withdrawal for operations (conservative amount)
-        uint256 withdrawAmount = 1000e18; // Reduced to ensure sufficient reserves remain
-        vm.prank(treasury);
-        communityToken.withdrawFromTreasury(user2, withdrawAmount, "Community development");
-
         // 6. User redeems tokens with fee
         uint256 redeemAmount = 1500e18; // Reduced to match available backing
         vm.prank(user1);
@@ -804,7 +543,7 @@ contract CommunityTokenTest is Test {
         // Verify final state
         assertEq(communityToken.totalSupply(), mintAmount + govMintAmount - redeemAmount);
         assertTrue(communityToken.getBackingRatio() >= 9500); // Allow some variance due to fees
-        assertTrue(communityToken.getAvailableTreasuryBalance() >= 0);
+        assertGe(usdc.balanceOf(address(communityToken)), communityToken.totalSupply());
     }
 
     function testRoleBasedAccessControl() public {
@@ -815,11 +554,6 @@ contract CommunityTokenTest is Test {
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user1));
         communityToken.mintTo(user2, 1000e18);
 
-        // Only treasury can withdraw
-        vm.prank(user1, user1);
-        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user1));
-        communityToken.withdrawFromTreasury(user2, 100e18, "test");
-
         // Only emergency can pause
         vm.prank(user1, user1);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user1));
@@ -829,5 +563,132 @@ contract CommunityTokenTest is Test {
         vm.prank(user1, user1);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user1));
         communityToken.setMaxSupply(MAX_SUPPLY + 1);
+    }
+
+    /* ======== SHI-280: ALWAYS BACKED ======== */
+
+    function _deploy(address backing) internal returns (CommunityToken t) {
+        t = new CommunityToken(
+            backing, COMMUNITY_ID, "Lumens", "LUM", treasury, MAX_SUPPLY, address(paramController), address(accessManager)
+        );
+    }
+
+    function testConstructorZeroBackingAssetReverts() public {
+        vm.expectRevert(abi.encodeWithSelector(Errors.ZeroAddress.selector));
+        _deploy(address(0));
+    }
+
+    function testConstructorBackingWithoutDecimalsReverts() public {
+        vm.expectRevert();
+        _deploy(address(0xBEEF)); // EOA: decimals() cannot be read
+    }
+
+    function testDecimalsFollowBackingToken() public {
+        assertEq(communityToken.decimals(), 18);
+        MockUSDC6 usdc6 = new MockUSDC6();
+        CommunityToken t6 = _deploy(address(usdc6));
+        assertEq(t6.decimals(), 6);
+    }
+
+    function testSixDecimalsMintAndRedeemAreOneToOneRawUnits() public {
+        MockUSDC6 usdc6 = new MockUSDC6();
+        CommunityToken t6 = _deploy(address(usdc6));
+        usdc6.mint(user1, 100e6);
+        vm.startPrank(user1, user1);
+        usdc6.approve(address(t6), 10e6);
+        t6.mint(10e6);
+        assertEq(t6.balanceOf(user1), 10e6);
+        assertEq(usdc6.balanceOf(address(t6)), 10e6);
+        assertEq(t6.redeem(4e6), 4e6);
+        vm.stopPrank();
+        assertEq(t6.totalSupply(), 6e6);
+        assertEq(usdc6.balanceOf(address(t6)), 6e6);
+    }
+
+    function testTreasuryPotAndEmergencyApiIsGone() public {
+        string[9] memory sigs = [
+            "depositToTreasury(uint256)",
+            "withdrawFromTreasury(address,uint256,string)",
+            "requestEmergencyWithdrawal(uint256)",
+            "executeEmergencyWithdrawal(uint256,address)",
+            "getAvailableTreasuryBalance()",
+            "isEmergencyWithdrawalReady(uint256)",
+            "emergencyWithdrawalCount()",
+            "EMERGENCY_DELAY()",
+            "backingMode()"
+        ];
+        vm.startPrank(user1, user1);
+        usdc.approve(address(communityToken), type(uint256).max);
+        for (uint256 i = 0; i < sigs.length; i++) {
+            bytes memory data = bytes(sigs[i]);
+            bytes4 sel = bytes4(keccak256(data));
+            bytes memory callData = i == 1
+                ? abi.encodeWithSelector(sel, user1, uint256(1), "x")
+                : abi.encodeWithSelector(sel, uint256(1), user1);
+            (bool ok,) = address(communityToken).call(callData);
+            assertFalse(ok, sigs[i]);
+        }
+        vm.stopPrank();
+    }
+
+    function testRedeemPaysFeeToTreasuryAndBurnsGross() public {
+        paramController.setUint256(COMMUNITY_ID, paramController.FEE_ON_WITHDRAW(), 250);
+        vm.startPrank(user1, user1);
+        usdc.approve(address(communityToken), 1000e18);
+        communityToken.mint(1000e18);
+        uint256 treasuryBefore = usdc.balanceOf(treasury);
+        uint256 userBefore = usdc.balanceOf(user1);
+        communityToken.redeem(400e18);
+        vm.stopPrank();
+        uint256 fee = (400e18 * 250) / 10000;
+        assertEq(usdc.balanceOf(treasury), treasuryBefore + fee);
+        assertEq(usdc.balanceOf(user1), userBefore + 400e18 - fee);
+        assertEq(communityToken.totalSupply(), 600e18);
+        assertEq(usdc.balanceOf(address(communityToken)), 600e18);
+    }
+
+    function testSafeRedeemsItsCommunityTokensFeeIsNoOp() public {
+        paramController.setUint256(COMMUNITY_ID, paramController.FEE_ON_WITHDRAW(), 500);
+        // the Safe (treasury) holds community tokens received from the router
+        vm.startPrank(user1, user1);
+        usdc.approve(address(communityToken), 1000e18);
+        communityToken.mint(1000e18);
+        communityToken.transfer(treasury, 300e18);
+        vm.stopPrank();
+        uint256 before = usdc.balanceOf(treasury);
+        vm.prank(treasury);
+        communityToken.redeem(300e18);
+        assertEq(usdc.balanceOf(treasury), before + 300e18);
+        assertEq(communityToken.totalSupply(), 700e18);
+        assertEq(usdc.balanceOf(address(communityToken)), 700e18);
+    }
+
+    function testMintToWithoutApprovalReverts() public {
+        vm.prank(minter);
+        vm.expectRevert();
+        communityToken.mintTo(user1, 1e18);
+    }
+
+    function testMintToRaisesReserveAndSupplyEqually() public {
+        usdc.mint(minter, 50e18);
+        vm.startPrank(minter);
+        usdc.approve(address(communityToken), 50e18);
+        communityToken.mintTo(user1, 50e18);
+        vm.stopPrank();
+        assertEq(communityToken.totalSupply(), 50e18);
+        assertEq(usdc.balanceOf(address(communityToken)), 50e18);
+    }
+
+    function testFuzzReserveCoversSupply(uint96 mintAmt, uint96 redeemAmt, uint16 fee) public {
+        mintAmt = uint96(bound(mintAmt, 1, 5000e18));
+        redeemAmt = uint96(bound(redeemAmt, 1, mintAmt));
+        paramController.setUint256(COMMUNITY_ID, paramController.FEE_ON_WITHDRAW(), fee);
+        vm.startPrank(user1, user1);
+        usdc.approve(address(communityToken), mintAmt);
+        communityToken.mint(mintAmt);
+        assertGe(usdc.balanceOf(address(communityToken)), communityToken.totalSupply());
+        communityToken.redeem(redeemAmt);
+        vm.stopPrank();
+        assertGe(usdc.balanceOf(address(communityToken)), communityToken.totalSupply());
     }
 }
