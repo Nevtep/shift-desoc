@@ -1,7 +1,7 @@
 import { and, desc, eq } from "@ponder/core";
 import { ponder } from "@/generated";
 
-import { cohortInvestments, cohorts } from "../../ponder.schema";
+import { cohortInvestments, cohorts, investorEntries } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "./api-utils";
 import { buildCohortId, reduceCohort, type CohortEvent, type CohortState } from "./cohorts";
@@ -134,12 +134,43 @@ ponder.on("InvestmentCohortManager:InvestmentIssued", async ({ event, context })
       cohortId: Number(event.args.cohortId),
       tokenId,
       investor: String(event.args.investor).toLowerCase(),
-      weight: Number(event.args.weight),
+      weight: BigInt(event.args.weight),
       txHash: String(event.transaction.hash),
       blockNumber: BigInt(event.block.number),
       issuedAt: toDate(BigInt(event.block.timestamp)),
     })
     .onConflictDoNothing();
+});
+
+// Investor entry (SHI-289): the token already went to the treasury in the same transaction; the SBT issuance is
+// projected by InvestmentIssued above, this row is the payment side (who paid how much to which treasury).
+ponder.on("InvestmentCohortManager:InvestorEntered", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "InvestmentCohortManager");
+  if (!resolved) return;
+  await context.db
+    .insert(investorEntries)
+    .values({
+      id: `${event.transaction.hash}:${event.log.logIndex}`,
+      communityId: resolved.communityId,
+      cohortId: Number(event.args.cohortId),
+      investor: String(event.args.investor).toLowerCase(),
+      tokenId: String(event.args.tokenId),
+      treasury: String(event.args.treasury).toLowerCase(),
+      amount: BigInt(event.args.amount),
+      txHash: String(event.transaction.hash),
+      blockNumber: BigInt(event.block.number),
+      at: toDate(BigInt(event.block.timestamp)),
+    })
+    .onConflictDoNothing();
+});
+
+// A cohort created through the manager reports whether it starts active.
+ponder.on("InvestmentCohortManager:CohortCreated", async ({ event, context }) => {
+  await apply("InvestmentCohortManager", event, context, Number(event.args.cohortId), () => ({
+    kind: "activation",
+    active: Boolean(event.args.active),
+    ...meta(event),
+  }));
 });
 
 // --- API -------------------------------------------------------------------------
@@ -183,9 +214,9 @@ ponder.get("/communities/:communityId/cohorts/:cohortId", async (c) => {
     .from(cohortInvestments)
     .where(and(eq(cohortInvestments.communityId, communityId), eq(cohortInvestments.cohortId, cohortId)))
     .orderBy(desc(cohortInvestments.blockNumber));
-  const byInvestor = new Map<string, { investor: string; weight: number; tokens: number }>();
+  const byInvestor = new Map<string, { investor: string; weight: bigint; tokens: number }>();
   for (const inv of investments) {
-    const cur = byInvestor.get(inv.investor) ?? { investor: inv.investor, weight: 0, tokens: 0 };
+    const cur = byInvestor.get(inv.investor) ?? { investor: inv.investor, weight: 0n, tokens: 0 };
     cur.weight += inv.weight;
     cur.tokens += 1;
     byInvestor.set(inv.investor, cur);
@@ -213,6 +244,21 @@ ponder.get("/communities/:communityId/investments", async (c) => {
         : eq(cohortInvestments.communityId, communityId)
     )
     .orderBy(desc(cohortInvestments.blockNumber))
+    .limit(limit)
+    .offset(offset);
+  return c.json(serialize({ communityId, items: rows, nextOffset: offset + rows.length }));
+});
+
+ponder.get("/communities/:communityId/investor-entries", async (c) => {
+  const communityId = parseCommunityId(c.req.param("communityId"));
+  if (!communityId) return c.json({ error: "invalid community id" }, 400);
+  const investor = c.req.query("investor")?.toLowerCase();
+  const { limit, offset } = parsePage(c.req.query("limit"), c.req.query("offset"));
+  const rows = await c.db
+    .select()
+    .from(investorEntries)
+    .where(investor ? and(eq(investorEntries.communityId, communityId), eq(investorEntries.investor, investor)) : eq(investorEntries.communityId, communityId))
+    .orderBy(desc(investorEntries.blockNumber))
     .limit(limit)
     .offset(offset);
   return c.json(serialize({ communityId, items: rows, nextOffset: offset + rows.length }));

@@ -230,10 +230,69 @@ export const cohortInvestments = schema.table("cohort_investments", (t) => ({
   cohortId: t.integer().notNull(),
   tokenId: t.text().notNull(),
   investor: t.text().notNull(),
-  weight: t.integer().notNull(),
+  /** uint128 on-chain since SHI-289 (investment weight = amount); never a JS number. */
+  weight: t.bigint().notNull(),
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
   issuedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Direct investor entry (SHI-289): the capital went straight to the community treasury together with the SBT. */
+export const investorEntries = schema.table("investor_entries", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  cohortId: t.integer().notNull(),
+  investor: t.text().notNull(),
+  tokenId: t.text().notNull(),
+  treasury: t.text().notNull(),
+  amount: t.bigint().notNull(),
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Staged capital release plan (SHI-293); the escrow lives in InvestmentCohortManager until a tranche is released. */
+export const capitalPlans = schema.table("capital_plans", (t) => ({
+  id: t.text().primaryKey(), // communityId:planId
+  communityId: t.integer().notNull(),
+  planId: t.integer().notNull(),
+  termsHash: t.text().notNull(),
+  tranches: t.integer().notNull(),
+  cohortIds: t.text().notNull(), // JSON array
+  status: t.text().notNull(), // committing | active | refunding | completed
+  totalCommit: t.bigint().notNull(),
+  investors: t.integer().notNull(),
+  releasedTranches: t.integer().notNull(),
+  releasedTotal: t.bigint().notNull(),
+  treasury: t.text(),
+  createdAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const capitalCommitments = schema.table("capital_commitments", (t) => ({
+  id: t.text().primaryKey(), // communityId:planId:investor
+  communityId: t.integer().notNull(),
+  planId: t.integer().notNull(),
+  investor: t.text().notNull(),
+  committed: t.bigint().notNull(),
+  refunded: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+export const capitalMilestones = schema.table("capital_milestones", (t) => ({
+  id: t.text().primaryKey(), // communityId:planId:tranche
+  communityId: t.integer().notNull(),
+  planId: t.integer().notNull(),
+  tranche: t.integer().notNull(),
+  status: t.text().notNull(), // submitted | validated | failed | released
+  evidenceHash: t.text(),
+  windowEnd: t.bigint(),
+  votesFor: t.bigint().notNull(),
+  votesAgainst: t.bigint().notNull(),
+  attestedOk: t.integer().notNull(),
+  attestedRejected: t.integer().notNull(),
+  releasedTotal: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
 /** One row per CommunityToken event; a/b/c hold the numeric args in declaration order. */
