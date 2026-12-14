@@ -6,7 +6,7 @@ Objective: turn the 141 docs-vs-implementation findings into (a) a decision regi
 
 Method: every finding is a claim. Rows marked `rechecked 2026-12-14` were re-read in the code on `ia/develop` (static reading, nothing executed on-chain). ECO-04/05/06, N-02, N-05, N-08 and V03 are TEST-FIRST: a Foundry (or indexer) test decides whether they are bugs or proves the guarantee.
 
-Conventions: risk `H` = contracts, money or ABI (needs an independent verifier and its own commit), `M` = Manager/indexer behavior or contract logic with no money/ABI effect, `L` = docs/UI copy. Dispositions: FIX-CODE, FIX-DOC (doc wrong or stale), KEEP-AS-PLANNED (not built, fits the mission: the doc keeps the promise under a "Planned" label with the issue link), REMOVE-FROM-DOC (contradicts an owner decision or is superseded by a named component), DECIDE (consult owner, section 5), TEST-FIRST, DUPLICATE-OF-x, SUPERSEDED-BY-DECISION, OUT-OF-SCOPE. Column "S" = decision touched. Rows `N-*` are new defects or needs exposed by the decisions and the 2026-12-14 recheck, `F-*` are the ten Part 2 inconsistencies (Appendix F), `R-*` the eight runbook findings (Appendix G); they are not among the 141. G-31 is a "verified OK" record and is not a finding. Issue codes `I01..I35` are proposed (section 3).
+Conventions: risk `H` = contracts, money or ABI (needs an independent verifier and its own commit), `M` = Manager/indexer behavior or contract logic with no money/ABI effect, `L` = docs/UI copy. Dispositions: FIX-CODE, FIX-DOC (doc wrong or stale), KEEP-AS-PLANNED (not built, fits the mission: the doc keeps the promise under a "Planned" label with the issue link), REMOVE-FROM-DOC (contradicts an owner decision or is superseded by a named component), DECIDE (consult owner, section 5), TEST-FIRST, DUPLICATE-OF-x, SUPERSEDED-BY-DECISION, OUT-OF-SCOPE. Column "S" = decision touched. Rows `N-*` are new defects or needs exposed by the decisions and the 2026-12-14 recheck, `F-*` are the ten Part 2 inconsistencies (Appendix F), `R-*` the eight runbook findings (Appendix G); they are not among the 141. G-31 is a "verified OK" record and is not a finding. Issue codes `I01..I40` are proposed (section 3).
 
 ## 1. Decision register (owner, 2026-12-13 and 2026-12-14)
 
@@ -44,7 +44,7 @@ Review criterion (S0, owner 2026-12-14). Shift's mission: promote human developm
 | G-03 | Governance | ParamController propose/execute update flow documented, does not exist | FIX-DOC | - | I18 | L | Writes are timelock-gated once a timelock is registered; a second propose/execute layer would duplicate the timelock, so rewrite to the real path. | rechecked 2026-12-14 (ParamController.sol:168-214 writes are immediate) |
 | G-04 | Governance | No range validation on governance/eligibility params | FIX-DOC | S5 | I18 | L | Ranges exist for consumed params; unconsumed governance/eligibility params get hidden (D1), so validating them is wasted work. | rechecked 2026-12-14 (ParamController.sol:279-327); only for params that stay consumed after D1; Validate only params that stay consumed (inside I11) |
 | G-05 | Governance | `emergencyParameterReset` documented, absent | REMOVE-FROM-DOC | - | I18 | L | A reset role is a permanent god-admin; contradicts S5. | rechecked 2026-12-14 |
-| G-06 | Governance | "Advanced features" (transitions, templates) documented as present | KEEP-AS-PLANNED | - | I22 | L | Templates/transitions help communities copy working setups (mission fit), no decision conflict, not built: keep under a Planned label. | rechecked 2026-12-14; backlog, no feature issue yet |
+| G-06 | Governance | "Advanced features" (transitions, templates) documented as present | KEEP-AS-PLANNED | - | I38 | L | Templates/transitions help communities copy working setups (mission fit), no decision conflict, not built: keep under a Planned label. | rechecked 2026-12-14; backlog, no feature issue yet |
 | G-07 | Governance | ParamController structs/getters in doc differ from code | FIX-DOC | - | I18 | L | Doc structs/getters differ; the code is the truth. | not-rechecked |
 | G-08 | Governance | `minSeniority`/`minSBTs` eligibility never enforced by any module | FIX-CODE | S5 | I11 | H | Stored but enforced nowhere and conflicts with open submission; owner decided to remove the fields completely (C1), an ABI change in a shared contract. | rechecked 2026-12-14; same family as G-01; decided C1: remove completely (I11) |
 | G-09 | Governance | Doc revenue split (workers/treasury/investors) is not the implemented min-bps model | FIX-DOC | S1 | I19 | L | Doc split is not the implemented min-bps waterfall; doc stale. | not-rechecked |
@@ -56,7 +56,7 @@ Review criterion (S0, owner 2026-12-14). Shift's mission: promote human developm
 | G-15 | Governance | CommunityRegistry struct/economic model/defaults are legacy | FIX-DOC | - | I18 | L | Legacy struct/economic model in doc. | not-rechecked |
 | G-16 | Governance | Doc says global admin overrides; code accepts only community admins | FIX-DOC | S5 | I18 | L | Code accepts only community admins, consistent with S5 (no global override); doc wrong. | not-rechecked; consistent with S5 (no all-powerful admin) |
 | G-17 | Governance | Parent-cycle/module-code-existence checks documented, absent | FIX-DOC | - | I18 | L | Registry metadata only; extra validation not worth a redeploy; doc claims more than code. | rechecked 2026-12-14; registry metadata only, implementing is not worth a redeploy |
-| G-18 | Governance | Alliance benefits documented, alliances are metadata only | KEEP-AS-PLANNED | - | I22 | L | Alliances are stored as metadata only; federation benefits fit the mission but are unbuilt: label Planned. | rechecked 2026-12-14 |
+| G-18 | Governance | Alliance benefits documented, alliances are metadata only | KEEP-AS-PLANNED | - | I38 | L | Alliances are stored as metadata only; federation benefits fit the mission but are unbuilt: label Planned. | rechecked 2026-12-14 |
 | G-19 | Governance | Module key `verifierPowerToken1155` vs `verifierPowerToken` | FIX-DOC | - | I18 | L | Module key name differs; doc stale. | not-rechecked |
 | G-20 | Governance | BootstrapCoordinator doc lacks `bootstrapMembership`/`bootstrapInitialization` | FIX-DOC | - | I18 | L | Doc lacks two real functions. | not-rechecked |
 | G-21 | Governance | RequestHub rate limits global per user, comments skip the daily cap | FIX-DOC | - | I18 | L | Doc limits differ from code. | not-rechecked |
@@ -83,7 +83,7 @@ Review criterion (S0, owner 2026-12-14). Shift's mission: promote human developm
 | V07 | Engagements | "Individual votes not exposed" contradicted by code/whitepaper | FIX-DOC | - | I18 | L | Doc contradicts code/whitepaper. | not-rechecked |
 | V08 | Engagements | Appeal revocability check/scrutiny threshold documented, absent | FIX-DOC | - | I18 | L | Appeals exist for every rejection; the documented toggle is unneeded; doc wrong. | rechecked 2026-12-14 |
 | V09 | Engagements | Resubmit cooldown after rejection documented, absent | FIX-DOC | - | I18 | L | Cooldown applies after approval only; reword instead of deleting. | rechecked 2026-12-14 |
-| V10 | Verification | Verifier term lengths/limits/re-elections not enforced | KEEP-AS-PLANNED | - | I22 | L | Terms are informational today; enforced expiry/re-election fits the no-permanent-seat principle: Planned, plus reword the doc to say terms are informational. | rechecked 2026-12-14; owner example: reword + Planned |
+| V10 | Verification | Verifier term lengths/limits/re-elections not enforced | KEEP-AS-PLANNED | - | I36 | L | Terms are informational today; enforced expiry/re-election fits the no-permanent-seat principle: Planned, plus reword the doc to say terms are informational. | rechecked 2026-12-14; owner example: reword + Planned |
 | V11 | Verification | "All members vote, no wealth requirement" differs from election weights | FIX-DOC | - | I22 | L | Weight is token-weighted, not one member one vote; VerifierElection.md also stale on delegation. | rechecked 2026-12-14 |
 | V12 | Verification | Founder-verified join claim in whitepaper | FIX-DOC | - | I22 | L | Open submission is deliberate; founder gate does not exist. | rechecked 2026-12-14 |
 | V13 | Verification | VerifierManager doc: old function signatures | FIX-DOC | - | I18 | L | Old signatures in doc. | not-rechecked |
@@ -92,7 +92,7 @@ Review criterion (S0, owner 2026-12-14). Shift's mission: promote human developm
 | V16 | Verification | ValuableActionSBT doc describes a different contract | FIX-DOC | - | I18 | L | Doc describes a different contract. | not-rechecked |
 | V17 | Engagements | Engagements doc internals (performance tracking, cooldowns) stale | FIX-DOC | - | I18 | L | Internals stale. | not-rechecked |
 | V18 | Verification | ValuableAction struct fields `requiresGovernanceApproval`/`founderVerified` differ | FIX-DOC | - | I18 | L | Struct fields differ. | not-rechecked |
-| V19 | Verification | `activationDelay`/`deprecationWarning` fields not enforced | KEEP-AS-PLANNED | - | I22 | L | Fields are stored but unread; sensible governance guards: keep as reserved/Planned. | rechecked 2026-12-14 |
+| V19 | Verification | `activationDelay`/`deprecationWarning` fields not enforced | KEEP-AS-PLANNED | - | I36 | L | Fields are stored but unread; sensible governance guards: keep as reserved/Planned. | rechecked 2026-12-14 |
 | V20 | Engagements | Admin "update module addresses / emergency adjustments" not present | FIX-CODE | S5 | I25 | M | Engagements mints through the SBT and bypasses registry issuancePaused; fix with the pause work; doc also stale. | rechecked 2026-12-14; added code item |
 | V21 | Verification | IMPLEMENTATION_STATUS says appeal events never emitted; stale | FIX-DOC | - | I22 | L | Status doc stale (events are emitted). | not-rechecked |
 | V22 | Engagements | Flows diagram shows old submit/vote/mint calls | FIX-DOC | - | I18 | L | Diagram uses old calls. | not-rechecked |
@@ -113,7 +113,7 @@ Review criterion (S0, owner 2026-12-14). Shift's mission: promote human developm
 | CR-07 | Credentials | "Any community member can apply" not exactly the code gate | FIX-DOC | - | I18 | L | Gate differs from doc wording. | not-rechecked |
 | CR-08 | Credentials | Revoke marks application REVOKED, doc says permanent | FIX-DOC | - | I18 | L | Revoke marks REVOKED; doc says permanent. | not-rechecked |
 | CR-09 | Credentials | Flows sequence diagrams use old API | FIX-DOC | - | I18 | L | Diagrams use old API. | not-rechecked |
-| CR-10 | Credentials | Credential validity/expiry and position terms not implemented | KEEP-AS-PLANNED | - | I22 | L | Expiry/terms/slots are plausible credential features, absent, no conflict: Planned. | rechecked 2026-12-14 |
+| CR-10 | Credentials | Credential validity/expiry and position terms not implemented | KEEP-AS-PLANNED | - | I37 | L | Expiry/terms/slots are plausible credential features, absent, no conflict: Planned. | rechecked 2026-12-14 |
 | CR-11 | Credentials | "SBT/investment immediately grants voting power" | SUPERSEDED-BY-DECISION | S3 | I22 | L | Investment SBT mints no membership tokens by default (consult C5); the doc promise is replaced. | not-rechecked; investment SBT grants no membership/community tokens by default; only Engagements mints MembershipToken; CONSULT C5 |
 | CR-12 | Tokens | MembershipToken doc: AccessControl/MINTER_ROLE | FIX-DOC | - | I18 | L | AccessControl wording stale. | not-rechecked |
 | CR-13 | Tokens | Tiered `proposalThreshold` | DUPLICATE-OF-G-26 | - | I18 | L | Duplicate of G-26. | not-rechecked |
@@ -230,8 +230,8 @@ Review criterion (S0, owner 2026-12-14). Shift's mission: promote human developm
 | F-06 | Manager | Valuable-action create: `hasGovernancePath` hard-coded true | FIX-CODE | S5 | I15 | L | Same. | rechecked 2026-12-14 |
 | F-07 | Manager | Three divergent UI patterns for the same decision | FIX-CODE | S5 | I15 | M | One shared hook. | rechecked 2026-12-14; one shared `useWriteSurface` |
 | F-08 | Manager | Direct write without simulation in `ModuleCallForm` | FIX-CODE | S5 | I15 | M | Simulate before write. | rechecked 2026-12-14 |
-| F-09 | Manager | `delayed` grants treated as governance; no AccessManager schedule/execute flow | KEEP-AS-PLANNED | S5 | I15 | - | Delayed grants fit the staged lifecycle but nothing uses them yet; revisit if the wizard grants with delay. | rechecked 2026-12-14; no delayed grants are used; revisit if the wizard ever grants with delay; changed from OUT-OF-SCOPE |
-| F-10 | Manager | No UI to move Admin -> Governance after deploy | KEEP-AS-PLANNED | S5 | I15 | - | A 'move to governance' action is wanted (staged lifecycle); the script covers it today. | rechecked 2026-12-14; `scripts/hardhat/handoff-community-governance.ts` is the path today; changed from OUT-OF-SCOPE |
+| F-09 | Manager | `delayed` grants treated as governance; no AccessManager schedule/execute flow | KEEP-AS-PLANNED | S5 | I39 | - | Delayed grants fit the staged lifecycle but nothing uses them yet; revisit if the wizard grants with delay. | rechecked 2026-12-14; no delayed grants are used; revisit if the wizard ever grants with delay; changed from OUT-OF-SCOPE |
+| F-10 | Manager | No UI to move Admin -> Governance after deploy | KEEP-AS-PLANNED | S5 | I40 | - | A 'move to governance' action is wanted (staged lifecycle); the script covers it today. | rechecked 2026-12-14; `scripts/hardhat/handoff-community-governance.ts` is the path today; changed from OUT-OF-SCOPE |
 
 ### 2.8 Part 2: runbook-by-mode findings (Appendix G, R-01..R-08)
 
@@ -267,7 +267,7 @@ Rows marked `rechecked 2026-12-14` were re-read in code (`HEAD 7717651`, static 
 
 ## 3. Proposed Linear issues (not created)
 
-Common labels: every issue carries one type label (Feature/Improvement/Bug) and one readiness label. Anything changing Solidity also gets `domain:contracts` (skipped by the autonomous loop unless `SHIFT_ALLOW_CONTRACT_ISSUES=true`) and `workflow:needs-spec`. Milestone: lowest open phase, owner to confirm. Shift Manager covers Manager and indexer; docs-only issues go to Shift Protocol. "QA" is the Base Sepolia manual check after redeploy R1. 35 issues (I01..I24 as before, changed ones marked; I25..I35 new from the 2026-12-14 review).
+Common labels: every issue carries one type label (Feature/Improvement/Bug) and one readiness label. Anything changing Solidity also gets `domain:contracts` (skipped by the autonomous loop unless `SHIFT_ALLOW_CONTRACT_ISSUES=true`) and `workflow:needs-spec`. Milestone: lowest open phase, owner to confirm. Shift Manager covers Manager and indexer; docs-only issues go to Shift Protocol. "QA" is the Base Sepolia manual check after redeploy R1. 40 issues (I01..I24 as before, changed ones marked; I25..I35 new from the 2026-12-14 review; I36..I40 backlog from the 2026-12-14 review).
 
 **Protocol (Solidity)**
 
@@ -294,7 +294,7 @@ Common labels: every issue carries one type label (Feature/Improvement/Bug) and 
 - **I12 Draw the jury from the Manager + indexer-safe ids** (Bug, Shift Manager). Engagement jury only: "Draw jury" button after submit (keeper later), so the draw actually gets triggered, and the indexer stores 2^128-range ids safely (V03, test first; ship before any appeal draw). The commerce jury and its Manager buttons (disputes-panel.tsx) go away with I35; the Manager shows arbitrator status and evidence instead. Covers V01, V03. Risk: M. Deps: none for the indexer part.
 - **I13 Appeal panel UI and indexer** (Feature, Shift Manager). `selectAppealJurors`, `voteAppeal`, `resolveExpiredAppeal`; handlers for `AppealJurorsAssigned`/`AppealVoted`. Covers V02. Risk: M. Deps: I12.
 - **I14 Hide unconsumed verifier panel params** (Improvement, Shift Manager). Hide `VERIFIER_PANEL_SIZE/MIN` (panel size is per action). Verifier rewards/sanctions are NOT removed: they move to I27..I29. Covers V06. Risk: M.
-- **I15 One write-surface pattern for authority modes** (Improvement, Shift Manager). Shared `useWriteSurface`, fixes F-01..F-08, R-02, adds `communityToken`/`accessManager` to the allowlist; Planned: governance-handoff action and delayed grants (F-09, F-10). Risk: M. Deps: none.
+- **I15 One write-surface pattern for authority modes** (Improvement, Shift Manager). Shared `useWriteSurface`, fixes F-01..F-08, R-02, adds `communityToken`/`accessManager` to the allowlist. Risk: M. Deps: none.
 - **I16 Manager for the new commerce/token/investor model** (Feature, Shift Manager). Admin offers (direct or proposal), single-token checkout with mint+pay, investor deposit screen with plain risk wording, revenue/treasury integrity view. Covers ECO-21 (view). Risk: M. Deps: R1 ABIs.
 - **I17 Indexer fixes for commerce and economy** (Bug, Shift Manager). `OrderCancelled` handler, `ReservationRefunded` not overwriting `cancelled`, dispute states, jury events, revenue double-count (`withdrawTreasury` re-emits `TreasuryAllocated`), `TxBuilt` removal. Covers P-03, P-04, ECO-21 (bug), ECO-15 (indexer). Run `check:events`/`check:compat`. Risk: M. Deps: R1 ABIs.
 - **I27 Verifying engagements is a paid valuable action** (Feature; spec first). Governance defines "verify engagements" as a valuable action paying like any other work (position points / WORK), independent from SHI-279. Covers V04 (reward). Risk: M/H. Deps: none.
@@ -309,9 +309,17 @@ Common labels: every issue carries one type label (Feature/Improvement/Bug) and 
 - **I19 Docs EN: token, revenue, cohorts, treasury, investor risk wording** (Improvement). Reword "guaranteed Target ROI" to a recovery target, strip ROI-timing projections, rewrite CommunityVault -> RevenueRouter and TreasuryController -> Safe/TreasuryAdapter (S19). Risk: L. Deps: I01..I09.
 - **I20 Docs EN: marketplace, housing, disputes, projects** (Improvement). Includes removing the unimplemented `appealDispute`/`autoResolveExpiredDispute` snippets and re-wording the Kleros/Aragon text as non-committal until consult C2; check Marketplace.md:117-119,180 (seller tiers/reputation) against S1. Risk: L. Deps: I03, I04, I08. Disputes doc follows S12: no community jury and no appeal for commerce, optional arbitrator hook, refund policy as the default remedy.
 - **I21 Docs ES sync** (Improvement). Syncs I18..I20 to `docs/ES`. Risk: L.
-- **I22 Docs: Planned labels and removal of contradicted promises** (Improvement). Every KEEP-AS-PLANNED row gets an explicit "Planned" label with its issue link (or backlog marker); remove only the promises that contradict a decision (REMOVE-FROM-DOC rows); Whitepaper voting cap 33% (S11). Risk: L.
+- **I22 Docs: Planned labels and removal of contradicted promises** (Improvement). Every KEEP-AS-PLANNED row gets an explicit "Planned" label that links to its tracked issue, so nothing floats: V04 -> I27/I28/I29, N-11 -> I29, N-07 -> I31, M-01/M-03 -> I33, M-02 -> I30, V10/V19 -> I36, CR-10 -> I37, G-06/G-18 -> I38, F-09 -> I39, F-10 -> I40. Remove only the promises that contradict a decision (REMOVE-FROM-DOC rows); Whitepaper voting cap 33% (S11). Risk: L.
 - **I23 Off-ramp playbook and batching design note** (Feature). S6/S7, no provider, no code. Risk: L.
 - **I24 Wizard prerequisites and runbook update (run once)** (Improvement). R-04 warning, role 16 to the admin wallet (R-07), runbook per section 4.6, executed once after R1. Risk: M. Deps: everything else; automation is SHI-278.
+
+**Backlog (low priority; labels `workflow:backlog`, Improvement or Feature; not `needs-spec`; outside the batches and the autonomous pass; they exist so every Planned promise has a tracked issue)**
+
+- **I36 Verifier terms, re-election and activation guards** (Improvement, Shift Protocol; backlog). Enforce verifier term expiry/re-election and the `activationDelay`/`deprecationWarning` guards that are stored but unread today. Covers V10, V19.
+- **I37 Credential validity/expiry, position terms and slots** (Improvement, Shift Protocol; backlog). Covers CR-10.
+- **I38 Community templates, parameter transitions and alliance federation benefits** (Feature, Shift Protocol; backlog). Covers G-06, G-18.
+- **I39 AccessManager delayed grants: schedule/execute flow in the Manager** (Improvement, Shift Manager; backlog). Revisit if the wizard ever grants with a delay. Covers F-09.
+- **I40 "Move to governance" action in the Manager** (Improvement, Shift Manager; backlog). The staged handoff (Admin-managed -> Governance-managed) is only a script and the wizard plan today; I15 does not cover it. Covers F-10.
 
 ## 4. Execution plan
 
@@ -346,7 +354,7 @@ Common labels: every issue carries one type label (Feature/Improvement/Bug) and 
 | D1 Docs on frozen contracts | I19, I20 (I18, I22 already done), then I21 ES | I19/I20 parallel, I21 last | freeze gate | no | 11 | no |
 | **Runbook** | I24 manual run, once, on the final deploy | - | R1, M1, D1, Safe | contingency R2 | 2 | - |
 
-Total about 81 work units (contracts ~48, Manager/indexer ~21, docs ~12). Parallelism rule: two writers never touch the same files. C1 files (CommunityToken, Marketplace, CommerceDisputes), C2 (RevenueRouter, CohortRegistry, InvestmentCohortManager), C4 (CredentialManager, PositionManager, ParamController) and C7 (Governor, MembershipToken) are disjoint; C6 touches several modules and runs after C1..C3 settle.
+Backlog issues I36..I40 are outside the batches and the autonomous pass. Total about 81 work units (excluding the backlog) (contracts ~48, Manager/indexer ~21, docs ~12). Parallelism rule: two writers never touch the same files. C1 files (CommunityToken, Marketplace, CommerceDisputes), C2 (RevenueRouter, CohortRegistry, InvestmentCohortManager), C4 (CredentialManager, PositionManager, ParamController) and C7 (Governor, MembershipToken) are disjoint; C6 touches several modules and runs after C1..C3 settle.
 
 ### 4.3 Redeploy batches
 
