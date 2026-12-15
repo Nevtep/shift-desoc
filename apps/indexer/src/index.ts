@@ -2,6 +2,8 @@ import { and, count, desc, eq, graphql, max, or, sql } from "@ponder/core";
 import {
   engagements,
   engagementAppeals,
+  appealJurors,
+  verifierReputation,
   engagementSbts,
   valuableActions,
   verifiers,
@@ -30,6 +32,13 @@ import { projectTokenIssued } from "./engagements/sbt-projection";
 import { parsePersonFilters } from "./engagements/person-filter";
 import { correlateEngagementSbts } from "./engagements/sbt-correlation";
 import {
+  buildAppealResponse,
+  projectAppealJurors,
+  projectAppealPanelDrawn,
+  projectAppealVote,
+} from "./engagements/appeal-panel";
+import {
+  buildAppealProjectionId,
   projectAppealResolved,
   projectAppealSubmitted,
   projectEngagementResolved,
@@ -60,6 +69,14 @@ import {
   projectVerifiersBanned,
 } from "./verifiers/projection";
 import { buildRosterResponse } from "./verifiers/roster";
+import { decodeSelectionId } from "./verifiers/selection-id";
+import {
+  buildReputationId,
+  projectVerifierPanel,
+  recordAppealNoVotes,
+  scorePanel,
+  toReputation,
+} from "./verifiers/reputation";
 import { keccak256, toBytes, type Address } from "viem";
 import { ponder } from "@/generated";
 import { contractModuleKeyAllowlists } from "./discovery/module-key-allowlists";
@@ -68,6 +85,7 @@ import { normalizeModuleKey } from "./discovery/module-keys";
 import { resolveCommunityFromEmitter } from "./discovery/resolve-community-from-emitter";
 import { getEventMeta, resolveOrAlert } from "./discovery/resolve-or-alert";
 import {
+  deriveLegacyStatus,
   reduceValuableActionLifecycle,
   toValuableActionProjectionId,
   type ValuableActionProjectionState,
@@ -242,7 +260,7 @@ ponder.get("/proposals/:id", async (c) => {
     )
     .orderBy(desc(proposalVotes.castAt));
 
-  return c.json({ proposal: proposal[0], votes });
+  return c.json(serialize({ proposal: proposal[0], votes }));
 });
 
 ponder.get("/engagements", async (c) => {
@@ -296,7 +314,7 @@ ponder.get("/engagements", async (c) => {
     .limit(limit)
     .offset(offset);
 
-  return c.json({ items: rows, nextOffset: offset + rows.length });
+  return c.json(serialize({ items: rows, nextOffset: offset + rows.length }));
 });
 
 ponder.get("/engagements/:id", async (c) => {
@@ -342,7 +360,18 @@ ponder.get("/engagements/:id", async (c) => {
     );
   const sbts = correlateEngagementSbts(engagementRow, sbtCandidates);
 
-  return c.json({ engagement: engagement[0], jurors, appeals, sbts });
+  // Additive (SHI-309): the panel and votes of this engagement's appeal (the contract allows one appeal).
+  const appealPanelRows = await Promise.all(
+    appeals.map((appeal) =>
+      c.db
+        .select()
+        .from(appealJurors)
+        .where(and(eq(appealJurors.communityId, appeal.communityId), eq(appealJurors.appealId, appeal.appealId)))
+    )
+  );
+
+  // Block numbers and juror weights are bigint columns: plain c.json() cannot encode them.
+  return c.json(serialize({ engagement: engagement[0], jurors, appeals, sbts, appealJurors: appealPanelRows.flat() }));
 });
 
 ponder.get("/communities/:communityId/valuable-actions", async (c) => {
@@ -360,11 +389,11 @@ ponder.get("/communities/:communityId/valuable-actions", async (c) => {
     .limit(limit)
     .offset(offset);
 
-  return c.json({
+  return c.json(serialize({
     communityId,
     items: rows,
     nextOffset: offset + rows.length,
-  });
+  }));
 });
 
 ponder.get("/communities/:communityId/valuable-actions/:actionId", async (c) => {
@@ -378,7 +407,7 @@ ponder.get("/communities/:communityId/valuable-actions/:actionId", async (c) => 
   const rows = await c.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
   if (rows.length === 0) return c.json({ error: "not found" }, 404);
 
-  return c.json({ communityId, actionId, item: rows[0] });
+  return c.json(serialize({ communityId, actionId, item: rows[0] }));
 });
 
 ponder.get("/communities/:communityId/valuable-actions/readiness", async (c) => {
@@ -461,8 +490,13 @@ ponder.get("/communities/:communityId/verifiers", async (c) => {
   if (!Number.isFinite(communityId) || communityId <= 0) {
     return c.json({ error: "invalid community id" }, 400);
   }
-  const rows = await c.db.select().from(verifiers).where(eq(verifiers.communityId, communityId));
-  return c.json(buildRosterResponse(communityId, rows));
+  const [rows, reputationRows] = await Promise.all([
+    c.db.select().from(verifiers).where(eq(verifiers.communityId, communityId)),
+    c.db.select().from(verifierReputation).where(eq(verifierReputation.communityId, communityId)),
+  ]);
+  const byVerifier = new Map<string, typeof verifierReputation.$inferSelect>(reputationRows.map((r) => [r.verifier, r]));
+  const roster = buildRosterResponse(communityId, rows);
+  return c.json({ ...roster, items: roster.items.map((item) => ({ ...item, reputation: toReputation(byVerifier.get(item.verifier.toLowerCase())) })) });
 });
 
 ponder.get("/communities/:communityId/elections", async (c) => {
@@ -543,6 +577,26 @@ ponder.get("/communities/:communityId/engagements/:engagementId/jury", async (c)
   return c.json(serialize({ communityId, engagementId, selection: selection[0] ?? null, jurors }));
 });
 
+ponder.get("/communities/:communityId/appeals/:appealId", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  const appealId = Number(c.req.param("appealId"));
+  const isId = (id: number) => Number.isInteger(id) && id > 0 && id <= 2_147_483_647;
+  if (!isId(communityId) || !isId(appealId)) return c.json({ error: "invalid identifiers" }, 400);
+
+  const appealRows = await c.db
+    .select()
+    .from(engagementAppeals)
+    .where(eq(engagementAppeals.id, buildAppealProjectionId(communityId, appealId)))
+    .limit(1);
+  const appeal = appealRows[0];
+  if (!appeal) return c.json({ error: "not found" }, 404);
+  const jurors = await c.db
+    .select()
+    .from(appealJurors)
+    .where(and(eq(appealJurors.communityId, communityId), eq(appealJurors.appealId, appealId)));
+  return c.json(serialize(buildAppealResponse(appeal, jurors)));
+});
+
 ponder.get("/communities/:communityId/verifiers/:address", async (c) => {
   const communityId = Number(c.req.param("communityId"));
   const address = c.req.param("address").toLowerCase();
@@ -550,7 +604,7 @@ ponder.get("/communities/:communityId/verifiers/:address", async (c) => {
     return c.json({ error: "invalid identifiers" }, 400);
   }
 
-  const [rows, history] = await Promise.all([
+  const [rows, history, reputationRows] = await Promise.all([
     c.db.select().from(verifiers).where(eq(verifiers.id, `${communityId}:${address}`)).limit(1),
     c.db
       .select()
@@ -558,11 +612,24 @@ ponder.get("/communities/:communityId/verifiers/:address", async (c) => {
       .where(and(eq(verifierEvents.communityId, communityId), eq(verifierEvents.verifier, address)))
       .orderBy(desc(verifierEvents.blockNumber), desc(verifierEvents.logIndex))
       .limit(200),
+    c.db.select().from(verifierReputation).where(eq(verifierReputation.id, buildReputationId(communityId, address))).limit(1),
   ]);
   if (rows.length === 0 && history.length === 0) return c.json({ error: "not found" }, 404);
 
   const [item] = buildRosterResponse(communityId, rows).items;
-  return c.json({ communityId, verifier: address, item: item ?? null, history });
+  // History amounts and block numbers are bigint columns: plain c.json() cannot encode them.
+  return c.json(serialize({ communityId, verifier: address, item: item ?? null, history, reputation: toReputation(reputationRows[0]) }));
+});
+
+// A verifier's accuracy in every community (SHI-302 S7).
+ponder.get("/verifiers/:address/reputation", async (c) => {
+  const address = c.req.param("address").toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(address)) return c.json({ error: "invalid address" }, 400);
+  const rows = await c.db.select().from(verifierReputation).where(eq(verifierReputation.verifier, address));
+  const communities = [...rows]
+    .sort((a, b) => a.communityId - b.communityId)
+    .map((row) => ({ communityId: row.communityId, ...toReputation(row) }));
+  return c.json({ address, communities });
 });
 
 ponder.get("/communities/:communityId/valuable-actions/:actionId/authority", async (c) => {
@@ -659,7 +726,7 @@ const asValuableActionProjection = (current: any): ValuableActionProjectionState
     evidenceSpecCid: current.evidenceSpecCid,
     metadataSchemaId: current.metadataSchemaId,
     isActive: Boolean(current.isActive),
-    status: (current.status ?? (current.isActive ? "active" : "pending")) as ValuableActionProjectionState["status"],
+    status: (current.status ?? deriveLegacyStatus(current)) as ValuableActionProjectionState["status"],
     proposer: current.proposer ?? null,
     createdAtBlock: BigInt(current.createdAtBlock),
     updatedAtBlock: BigInt(current.updatedAtBlock),
@@ -1272,13 +1339,19 @@ ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "VerifierManager");
   if (!resolved) return;
 
-  const engagementId = Number(event.args.engagementId);
   const jurors = event.args.jurors as Address[];
   const powers = event.args.powers as bigint[];
-
-  await context.db
-    .update(engagements, { id: buildEngagementId(resolved.communityId, engagementId) })
-    .set({ communityId: resolved.communityId });
+  const selection = decodeSelectionId(BigInt(event.args.engagementId));
+  if (!selection) {
+    console.warn("[indexer][jurors] selection id out of range, skipped", { selectionId: String(event.args.engagementId) });
+    return;
+  }
+  // `Engagements.selectAppealJurors` draws under an offset id: it is not an engagement.
+  if (selection.kind === "appeal") {
+    await projectAppealJurors(context.db, { communityId: resolved.communityId, appealId: selection.appealId, jurors });
+    return;
+  }
+  const { engagementId } = selection;
 
   for (let i = 0; i < jurors.length; i += 1) {
     const juror = jurors[i]!;
@@ -1310,9 +1383,20 @@ ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
 ponder.on("VerifierManager:FraudReported", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "VerifierManager");
   if (!resolved) return;
+  // Incorrect votes on an appeal panel are reported under its selection id: file them under the appealed engagement.
+  const selection = decodeSelectionId(BigInt(event.args.engagementId));
+  let engagementId: number | null = selection?.kind === "engagement" ? selection.engagementId : null;
+  if (selection?.kind === "appeal") {
+    const appeal = await findRow(context.db, engagementAppeals, buildAppealProjectionId(resolved.communityId, selection.appealId));
+    engagementId = appeal?.engagementId ?? null;
+  }
+  if (engagementId === null) {
+    console.warn("[indexer][fraud] report for an unknown selection, skipped", { selectionId: String(event.args.engagementId) });
+    return;
+  }
   await projectFraudReport(context.db, {
     communityId: resolved.communityId,
-    engagementId: Number(event.args.engagementId),
+    engagementId,
     offenders: [...(event.args.offenders as readonly string[])],
     evidenceCid: String(event.args.evidenceCID),
     ...verifierMeta(event),
@@ -1464,6 +1548,7 @@ ponder.on("Engagements:JurorsAssigned", async ({ event, context }) => {
       })
       .onConflictDoNothing();
   }
+  await projectVerifierPanel(context.db, { communityId: resolved.communityId, kind: "engagement", subjectId: engagementId, jurors });
 });
 
 ponder.on("Engagements:JurorsNonParticipation", async ({ event, context }) => {
@@ -1506,6 +1591,14 @@ ponder.on("Engagements:EngagementResolved", async ({ event, context }) => {
     resolvedAt: toDate(event.block.timestamp),
     evidence: { eventName: "EngagementResolved", txHash: meta.txHash, blockNumber: meta.blockNumber },
   });
+  // A successful appeal re-emits this as Approved, which moves the first panel's matches (SHI-302).
+  await scorePanel(context.db, {
+    communityId: resolved.communityId,
+    kind: "engagement",
+    subjectId: Number(event.args.engagementId),
+    final: Number(event.args.status) === 2 ? "REJECTED" : "APPROVED",
+    at: toDate(event.block.timestamp),
+  });
 });
 
 ponder.on("Engagements:EngagementRevoked", async ({ event, context }) => {
@@ -1538,6 +1631,40 @@ ponder.on("Engagements:AppealSubmitted", async ({ event, context }) => {
   });
 });
 
+// Appeal panel and votes (SHI-309). The panel draw also arrives as VerifierManager:JurorsSelected under an offset id.
+ponder.on("Engagements:AppealJurorsAssigned", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Engagements");
+  if (!resolved) return;
+
+  await projectAppealPanelDrawn(context.db, {
+    communityId: resolved.communityId,
+    appealId: Number(event.args.appealId),
+    jurors: event.args.jurors as Address[],
+    drawnAt: toDate(event.block.timestamp),
+    txHash: getEventMeta(event).txHash,
+  });
+  await projectVerifierPanel(context.db, {
+    communityId: resolved.communityId,
+    kind: "appeal",
+    subjectId: Number(event.args.appealId),
+    jurors: event.args.jurors as Address[],
+  });
+});
+
+ponder.on("Engagements:AppealVoted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Engagements");
+  if (!resolved) return;
+
+  await projectAppealVote(context.db, {
+    communityId: resolved.communityId,
+    appealId: Number(event.args.appealId),
+    juror: String(event.args.juror),
+    approve: Boolean(event.args.approve),
+    votedAt: toDate(event.block.timestamp),
+    txHash: getEventMeta(event).txHash,
+  });
+});
+
 ponder.on("ValuableActionSBT:TokenIssued", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "ValuableActionSBT");
   if (!resolved) return;
@@ -1562,11 +1689,22 @@ ponder.on("Engagements:AppealResolved", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "Engagements");
   if (!resolved) return;
 
-  await projectAppealResolved(context.db, {
-    communityId: resolved.communityId,
-    appealId: Number(event.args.appealId),
-    statusIndex: Number(event.args.status),
-    resolvedAt: toDate(event.block.timestamp),
+  const appealId = Number(event.args.appealId);
+  const { communityId } = resolved;
+  const at = toDate(event.block.timestamp);
+  await projectAppealResolved(context.db, { communityId, appealId, statusIndex: Number(event.args.status), resolvedAt: at });
+
+  // `voteAppeal` reaching quorum emits AppealVoted in this same tx; without it the appeal expired.
+  const appeal = await findRow(context.db, engagementAppeals, buildAppealProjectionId(communityId, appealId));
+  if (appeal && appeal.lastVoteTxHash !== getEventMeta(event).txHash) {
+    await recordAppealNoVotes(context.db, { communityId, appealId, at });
+  }
+  await scorePanel(context.db, {
+    communityId,
+    kind: "appeal",
+    subjectId: appealId,
+    final: Number(event.args.status) === 1 ? "APPROVED" : "REJECTED",
+    at,
   });
 });
 

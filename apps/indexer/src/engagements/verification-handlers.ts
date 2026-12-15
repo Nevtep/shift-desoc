@@ -5,7 +5,7 @@ import { engagementVerificationEvents } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-utils";
 
-export type VerificationEventKind = "credit_claimed" | "action_set" | "finalized" | "fraud_outcome" | "reward_skipped";
+export type VerificationEventKind = "credit_claimed" | "action_set" | "finalized" | "fraud_outcome" | "reward_skipped" | "revocation_effects";
 
 type Parts = {
   engagementId?: bigint;
@@ -79,6 +79,17 @@ ponder.on("Engagements:MembershipRewardSkipped", ({ event, context }) =>
     engagementId: BigInt(event.args.engagementId),
     account: String(event.args.participant),
     amount: BigInt(event.args.amount),
+  })
+);
+
+// The exact SBT a revocation closes (SHI-325): several can be minted in one transaction, so the tx does not identify it.
+ponder.on("Engagements:EngagementRevocationEffects", ({ event, context }) =>
+  record(context, event, "revocation_effects", {
+    engagementId: BigInt(event.args.engagementId),
+    account: String(event.args.participant),
+    tokenId: BigInt(event.args.sbtTokenId),
+    amount: BigInt(event.args.membershipRewardIssued),
+    flag: Boolean(event.args.sbtClosed),
   })
 );
 

@@ -45,6 +45,14 @@ type Query {
   engagementss(where: engagementsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): engagementsPage!
   engagementAppeals(id: String!): engagementAppeals
   engagementAppealss(where: engagementAppealsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): engagementAppealsPage!
+  appealJurors(id: String!): appealJurors
+  appealJurorss(where: appealJurorsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): appealJurorsPage!
+  verifierPanels(id: String!): verifierPanels
+  verifierPanelss(where: verifierPanelsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): verifierPanelsPage!
+  verifierReputation(id: String!): verifierReputation
+  verifierReputations(where: verifierReputationFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): verifierReputationPage!
+  verifierReputationVotes(id: String!): verifierReputationVotes
+  verifierReputationVotess(where: verifierReputationVotesFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): verifierReputationVotesPage!
   engagementSbts(id: String!): engagementSbts
   engagementSbtss(where: engagementSbtsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): engagementSbtsPage!
   valuableActions(id: String!): valuableActions
@@ -1506,6 +1514,11 @@ type engagementAppeals {
   resolvedAt: String
   txHash: String!
   blockNumber: BigInt!
+  panelDrawnAt: String
+  panelTxHash: String
+  approvalsCount: Int!
+  rejectionsCount: Int!
+  lastVoteTxHash: String
 }
 
 type engagementAppealsPage {
@@ -1619,6 +1632,314 @@ input engagementAppealsFilter {
   blockNumber_lt: BigInt
   blockNumber_gte: BigInt
   blockNumber_lte: BigInt
+  panelDrawnAt: String
+  panelDrawnAt_not: String
+  panelDrawnAt_in: [String]
+  panelDrawnAt_not_in: [String]
+  panelDrawnAt_contains: String
+  panelDrawnAt_not_contains: String
+  panelDrawnAt_starts_with: String
+  panelDrawnAt_ends_with: String
+  panelDrawnAt_not_starts_with: String
+  panelDrawnAt_not_ends_with: String
+  panelTxHash: String
+  panelTxHash_not: String
+  panelTxHash_in: [String]
+  panelTxHash_not_in: [String]
+  panelTxHash_contains: String
+  panelTxHash_not_contains: String
+  panelTxHash_starts_with: String
+  panelTxHash_ends_with: String
+  panelTxHash_not_starts_with: String
+  panelTxHash_not_ends_with: String
+  approvalsCount: Int
+  approvalsCount_not: Int
+  approvalsCount_in: [Int]
+  approvalsCount_not_in: [Int]
+  approvalsCount_gt: Int
+  approvalsCount_lt: Int
+  approvalsCount_gte: Int
+  approvalsCount_lte: Int
+  rejectionsCount: Int
+  rejectionsCount_not: Int
+  rejectionsCount_in: [Int]
+  rejectionsCount_not_in: [Int]
+  rejectionsCount_gt: Int
+  rejectionsCount_lt: Int
+  rejectionsCount_gte: Int
+  rejectionsCount_lte: Int
+  lastVoteTxHash: String
+  lastVoteTxHash_not: String
+  lastVoteTxHash_in: [String]
+  lastVoteTxHash_not_in: [String]
+  lastVoteTxHash_contains: String
+  lastVoteTxHash_not_contains: String
+  lastVoteTxHash_starts_with: String
+  lastVoteTxHash_ends_with: String
+  lastVoteTxHash_not_starts_with: String
+  lastVoteTxHash_not_ends_with: String
+}
+
+type appealJurors {
+  id: String!
+  communityId: Int!
+  appealId: Int!
+  juror: String!
+  decision: String
+  decidedAt: String
+}
+
+type appealJurorsPage {
+  items: [appealJurors!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input appealJurorsFilter {
+  AND: [appealJurorsFilter]
+  OR: [appealJurorsFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  appealId: Int
+  appealId_not: Int
+  appealId_in: [Int]
+  appealId_not_in: [Int]
+  appealId_gt: Int
+  appealId_lt: Int
+  appealId_gte: Int
+  appealId_lte: Int
+  juror: String
+  juror_not: String
+  juror_in: [String]
+  juror_not_in: [String]
+  juror_contains: String
+  juror_not_contains: String
+  juror_starts_with: String
+  juror_ends_with: String
+  juror_not_starts_with: String
+  juror_not_ends_with: String
+  decision: String
+  decision_not: String
+  decision_in: [String]
+  decision_not_in: [String]
+  decision_contains: String
+  decision_not_contains: String
+  decision_starts_with: String
+  decision_ends_with: String
+  decision_not_starts_with: String
+  decision_not_ends_with: String
+  decidedAt: String
+  decidedAt_not: String
+  decidedAt_in: [String]
+  decidedAt_not_in: [String]
+  decidedAt_contains: String
+  decidedAt_not_contains: String
+  decidedAt_starts_with: String
+  decidedAt_ends_with: String
+  decidedAt_not_starts_with: String
+  decidedAt_not_ends_with: String
+}
+
+type verifierPanels {
+  id: String!
+  communityId: Int!
+  kind: String!
+  subjectId: Int!
+  jurors: JSON!
+}
+
+type verifierPanelsPage {
+  items: [verifierPanels!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input verifierPanelsFilter {
+  AND: [verifierPanelsFilter]
+  OR: [verifierPanelsFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  kind: String
+  kind_not: String
+  kind_in: [String]
+  kind_not_in: [String]
+  kind_contains: String
+  kind_not_contains: String
+  kind_starts_with: String
+  kind_ends_with: String
+  kind_not_starts_with: String
+  kind_not_ends_with: String
+  subjectId: Int
+  subjectId_not: Int
+  subjectId_in: [Int]
+  subjectId_not_in: [Int]
+  subjectId_gt: Int
+  subjectId_lt: Int
+  subjectId_gte: Int
+  subjectId_lte: Int
+}
+
+type verifierReputation {
+  id: String!
+  communityId: Int!
+  verifier: String!
+  votes: Int!
+  matches: Int!
+  missed: Int!
+  accuracyBps: Int
+  updatedAt: String!
+}
+
+type verifierReputationPage {
+  items: [verifierReputation!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input verifierReputationFilter {
+  AND: [verifierReputationFilter]
+  OR: [verifierReputationFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  verifier: String
+  verifier_not: String
+  verifier_in: [String]
+  verifier_not_in: [String]
+  verifier_contains: String
+  verifier_not_contains: String
+  verifier_starts_with: String
+  verifier_ends_with: String
+  verifier_not_starts_with: String
+  verifier_not_ends_with: String
+  votes: Int
+  votes_not: Int
+  votes_in: [Int]
+  votes_not_in: [Int]
+  votes_gt: Int
+  votes_lt: Int
+  votes_gte: Int
+  votes_lte: Int
+  matches: Int
+  matches_not: Int
+  matches_in: [Int]
+  matches_not_in: [Int]
+  matches_gt: Int
+  matches_lt: Int
+  matches_gte: Int
+  matches_lte: Int
+  missed: Int
+  missed_not: Int
+  missed_in: [Int]
+  missed_not_in: [Int]
+  missed_gt: Int
+  missed_lt: Int
+  missed_gte: Int
+  missed_lte: Int
+  accuracyBps: Int
+  accuracyBps_not: Int
+  accuracyBps_in: [Int]
+  accuracyBps_not_in: [Int]
+  accuracyBps_gt: Int
+  accuracyBps_lt: Int
+  accuracyBps_gte: Int
+  accuracyBps_lte: Int
+  updatedAt: String
+  updatedAt_not: String
+  updatedAt_in: [String]
+  updatedAt_not_in: [String]
+  updatedAt_contains: String
+  updatedAt_not_contains: String
+  updatedAt_starts_with: String
+  updatedAt_ends_with: String
+  updatedAt_not_starts_with: String
+  updatedAt_not_ends_with: String
+}
+
+type verifierReputationVotes {
+  id: String!
+  communityId: Int!
+  matched: Boolean
+}
+
+type verifierReputationVotesPage {
+  items: [verifierReputationVotes!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input verifierReputationVotesFilter {
+  AND: [verifierReputationVotesFilter]
+  OR: [verifierReputationVotesFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  matched: Boolean
+  matched_not: Boolean
+  matched_in: [Boolean]
+  matched_not_in: [Boolean]
 }
 
 type engagementSbts {
