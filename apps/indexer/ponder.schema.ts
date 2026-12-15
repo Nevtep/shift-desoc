@@ -190,6 +190,8 @@ export const engagementAppeals = schema.table("engagement_appeals", (t) => ({
   panelTxHash: t.text(),
   approvalsCount: t.integer().notNull(),
   rejectionsCount: t.integer().notNull(),
+  /** Tx of the last `AppealVoted`: a resolution in another tx is an expiry. */
+  lastVoteTxHash: t.text(),
 }));
 
 /** Appeal panel members and their votes (SHI-309); `appealId` is the small id, never the 2^128 selection id. */
@@ -200,6 +202,34 @@ export const appealJurors = schema.table("appeal_jurors", (t) => ({
   juror: t.text().notNull(),
   decision: t.text(), // null | APPROVE | REJECT | NO_VOTE
   decidedAt: t.timestamp({ withTimezone: true }),
+}));
+
+/** Who sits on each engagement or appeal panel (SHI-302): the scoring walks this list by primary key. */
+export const verifierPanels = schema.table("verifier_panels", (t) => ({
+  id: t.text().primaryKey(), // communityId:engagement|appeal:subjectId
+  communityId: t.integer().notNull(),
+  kind: t.text().notNull(),
+  subjectId: t.integer().notNull(),
+  jurors: t.jsonb().$type<string[]>().notNull(),
+}));
+
+/** Cumulative accuracy per (community, verifier); no decay. */
+export const verifierReputation = schema.table("verifier_reputation", (t) => ({
+  id: t.text().primaryKey(), // communityId:verifier
+  communityId: t.integer().notNull(),
+  verifier: t.text().notNull(),
+  votes: t.integer().notNull(),
+  matches: t.integer().notNull(),
+  missed: t.integer().notNull(),
+  accuracyBps: t.integer(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** What each juror was scored on each panel, so replays and flipped outcomes never count twice. */
+export const verifierReputationVotes = schema.table("verifier_reputation_votes", (t) => ({
+  id: t.text().primaryKey(), // communityId:engagement|appeal:subjectId:juror
+  communityId: t.integer().notNull(),
+  matched: t.boolean(), // null = missed
 }));
 
 export const engagementSbts = schema.table("engagement_sbts", (t) => ({
@@ -918,6 +948,9 @@ export const schemaTables = {
   engagements,
   engagementAppeals,
   appealJurors,
+  verifierPanels,
+  verifierReputation,
+  verifierReputationVotes,
   valuableActions,
   cohorts,
   cohortInvestments,

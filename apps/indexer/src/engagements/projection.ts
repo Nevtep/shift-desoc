@@ -134,6 +134,7 @@ export async function projectAppealSubmitted(db: Db, input: AppealSubmittedInput
       panelTxHash: null,
       approvalsCount: 0,
       rejectionsCount: 0,
+      lastVoteTxHash: null,
       ...fields,
     })
     .onConflictDoUpdate(fields);

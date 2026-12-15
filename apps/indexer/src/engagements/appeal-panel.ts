@@ -38,7 +38,7 @@ export async function projectAppealPanelDrawn(
 /** `AppealVoted`: a juror votes once, so a recorded decision is never counted or changed again. */
 export async function projectAppealVote(
   db: Db,
-  input: { communityId: number; appealId: number; juror: string; approve: boolean; votedAt: Date }
+  input: { communityId: number; appealId: number; juror: string; approve: boolean; votedAt: Date; txHash: string }
 ) {
   const jurorId = buildAppealJurorId(input.communityId, input.appealId, input.juror);
   if ((await findRow(db, appealJurors, jurorId))?.decision) return;
@@ -48,9 +48,10 @@ export async function projectAppealVote(
   const appealKey = buildAppealProjectionId(input.communityId, input.appealId);
   const appeal = await findRow(db, engagementAppeals, appealKey);
   if (!appeal) return;
-  await db.update(engagementAppeals, { id: appealKey }).set(
-    input.approve ? { approvalsCount: appeal.approvalsCount + 1 } : { rejectionsCount: appeal.rejectionsCount + 1 }
-  );
+  await db.update(engagementAppeals, { id: appealKey }).set({
+    lastVoteTxHash: input.txHash,
+    ...(input.approve ? { approvalsCount: appeal.approvalsCount + 1 } : { rejectionsCount: appeal.rejectionsCount + 1 }),
+  });
 }
 
 type AppealRow = typeof engagementAppeals.$inferSelect;

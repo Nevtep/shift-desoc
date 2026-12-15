@@ -81,7 +81,7 @@ describe("VerifierManager selections (SHI-299)", () => {
   it("files a fraud report on an appeal panel under the appealed engagement", async () => {
     await db.insert(engagementAppeals).values({
       id: "3:5", appealId: 5, communityId: 3, engagementId: 7, appellant: "0xabc", reason: "r", status: "REJECTED",
-      submittedAt: new Date(), txHash: "0x1", blockNumber: 1n, panelDrawnAt: null, panelTxHash: null, approvalsCount: 0, rejectionsCount: 0,
+      submittedAt: new Date(), txHash: "0x1", blockNumber: 1n, panelDrawnAt: null, panelTxHash: null, approvalsCount: 0, rejectionsCount: 0, lastVoteTxHash: null,
     });
 
     await reported(APPEAL_5);
