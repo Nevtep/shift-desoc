@@ -37,6 +37,7 @@ import {
   type SafeState,
 } from "./safe-treasury";
 import { groupPolicies, type PolicyRow } from "./treasury";
+import { resolveCommunityFromEmitter } from "../discovery/resolve-community-from-emitter";
 import { findRow } from "../store/find-row";
 import { resolveExpectedModule } from "./treasury-resolve";
 
@@ -287,6 +288,31 @@ ponder.on("CommunityToken:Transfer", async ({ event, context }) => {
       })
       .onConflictDoNothing();
   }
+});
+
+// Tokens outside the protocol (TREASURY_TRACKED_TOKENS). The log does not name a community, so it is the recipient that
+// decides: only a transfer into an address registered as some community's `treasuryVault` is booked.
+ponder.on("TrackedToken:Transfer", async ({ event, context }) => {
+  const amount = BigInt(event.args.value);
+  if (amount <= 0n) return;
+  const to = String(event.args.to).toLowerCase();
+  const from = String(event.args.from).toLowerCase();
+  if (to === from) return;
+  const community = await resolveCommunityFromEmitter({
+    db: context.db,
+    emitterAddress: to,
+    blockNumber: BigInt(event.block.number),
+    expectedModuleKeys: ["TREASURY_VAULT"],
+  });
+  if (!community || community.moduleKey !== "TREASURY_VAULT") return;
+  await recordTreasuryInflow(context, event, {
+    communityId: community.communityId,
+    kind: "token_transfer",
+    token: String(event.log.address),
+    amount,
+    from,
+    to,
+  });
 });
 
 // --- guard events ---------------------------------------------------------------------------------------------------

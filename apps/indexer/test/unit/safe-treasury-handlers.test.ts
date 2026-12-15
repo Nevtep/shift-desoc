@@ -114,6 +114,36 @@ describe("guard events", () => {
   });
 });
 
+describe("inflows from tokens outside the protocol (TREASURY_TRACKED_TOKENS)", () => {
+  const USDC = "0x05dc000000000000000000000000000000000010";
+
+  test("a tracked ERC-20 sent straight to the community Safe is an inflow of that community", async () => {
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 5_000_000n }, { emitter: USDC, logIndex: 4 }), context());
+    const rows = db.__rows(treasuryInflows);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ communityId: 1, kind: "token_transfer", token: USDC, amount: 5_000_000n, from: ALICE, to: SAFE, logIndex: 4 });
+  });
+
+  test("a transfer to any address that is not a community Safe is ignored", async () => {
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: ROUTER, value: 5n }, { emitter: USDC }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: "0x00000000000000000000000000000000000000bb", value: 5n }, { emitter: USDC }), context());
+    expect(db.__rows(treasuryInflows)).toHaveLength(0);
+  });
+
+  test("a transfer out of the Safe is not an inflow, and a zero amount is ignored", async () => {
+    await emit("TrackedToken:Transfer", fakeEvent({ from: SAFE, to: ALICE, value: 5n }, { emitter: USDC }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 0n }, { emitter: USDC }), context());
+    expect(db.__rows(treasuryInflows)).toHaveLength(0);
+  });
+
+  test("replaying the same log leaves one row", async () => {
+    const ev = () => fakeEvent({ from: ALICE, to: SAFE, value: 7n }, { emitter: USDC, logIndex: 2 });
+    await emit("TrackedToken:Transfer", ev(), context());
+    await emit("TrackedToken:Transfer", ev(), context());
+    expect(db.__rows(treasuryInflows)).toHaveLength(1);
+  });
+});
+
 describe("inflows", () => {
   test("a community-token transfer into the Safe is an inflow; one from another module's token is not", async () => {
     db.__seedWindow({ emitterAddress: OTHER_TOKEN, communityId: 1, moduleKey: "MEMBERSHIP_TOKEN" });
