@@ -186,7 +186,8 @@ export type HandoffRunnerDeps = {
   writeContractAsync: (request: never) => Promise<`0x${string}`>;
 };
 
-async function sendCall(
+/** Simulate, send the simulated request, wait for a successful receipt. Nothing is sent when the simulation reverts. */
+export async function sendSimulatedCall(
   call: { address: Address; abi: Abi; functionName: string; args: readonly unknown[] },
   deps: HandoffRunnerDeps,
 ): Promise<`0x${string}`> {
@@ -216,7 +217,7 @@ export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps)
   const hashes: `0x${string}`[] = [];
   if (step.kind === "call") {
     if (!step.call) throw new Error(`Step ${step.id} has no call`);
-    hashes.push(await sendCall(step.call, deps));
+    hashes.push(await sendSimulatedCall(step.call, deps));
     return hashes;
   }
   if (!step.safe) throw new Error("Safe handoff step is missing its addresses");
@@ -224,7 +225,7 @@ export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps)
     {
       publicClient: deps.publicClient,
       connected: deps.wallet,
-      write: async (action) => void hashes.push(await sendCall(action as never, deps)),
+      write: async (action) => void hashes.push(await sendSimulatedCall(action as never, deps)),
       deploy: async () => {
         throw new Error("The Safe handoff never deploys contracts");
       },

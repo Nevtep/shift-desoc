@@ -1,0 +1,85 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const A = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
+const ME = A(0xa1);
+const OTHER = A(0xb2);
+const AM = A(1);
+
+const h = vi.hoisted(() => ({ loadPendingOperations: vi.fn(), sendSimulatedCall: vi.fn() }));
+
+vi.mock("wagmi", () => ({
+  useChainId: () => 84532,
+  useAccount: () => ({ status: "connected", address: "0x00000000000000000000000000000000000000a1" }),
+  usePublicClient: () => ({ readContract: vi.fn() }),
+  useWriteContract: () => ({ writeContractAsync: vi.fn() }),
+}));
+vi.mock("../../../hooks/useCommunityModules", () => ({
+  useCommunityModules: () => ({ isLoading: false, modules: { accessManager: "0x0000000000000000000000000000000000000001" } }),
+}));
+vi.mock("../../../lib/access-delay/operations", async (orig) => ({ ...(await orig<object>()), loadPendingOperations: h.loadPendingOperations }));
+vi.mock("../../../lib/governance-handoff/chain", () => ({ sendSimulatedCall: h.sendSimulatedCall }));
+
+import { DelayedOperationsPanel } from "../../../components/access-delay/delayed-operations-panel";
+
+const nowSec = () => BigInt(Math.floor(Date.now() / 1000));
+const op = (caller: `0x${string}`, schedule: bigint, data = "0x01") => ({ operationId: `0xid${data}` as `0x${string}`, caller, target: A(9), data: data as `0x${string}`, schedule });
+
+describe("DelayedOperationsPanel", () => {
+  beforeEach(() => {
+    h.loadPendingOperations.mockReset();
+    h.sendSimulatedCall.mockReset();
+    h.sendSimulatedCall.mockResolvedValue("0xhash");
+  });
+
+  it("shows a waiting operation with its ETA and a disabled Execute", async () => {
+    h.loadPendingOperations.mockResolvedValue({ operations: [op(ME, nowSec() + 3600n)], truncated: false, expiration: 604_800n });
+    render(<DelayedOperationsPanel communityId={1} />);
+    const row = await screen.findByTestId("delayed-operation");
+    expect(row.getAttribute("data-status")).toBe("waiting");
+    expect(screen.getByRole("button", { name: /Ejecutar|Execute/ })).toBeDisabled();
+  });
+
+  it("enables Execute when the ETA passed and the wallet is the scheduler, and sends execute(target, data)", async () => {
+    h.loadPendingOperations.mockResolvedValue({ operations: [op(ME, nowSec() - 10n)], truncated: false, expiration: 604_800n });
+    render(<DelayedOperationsPanel communityId={1} />);
+    const button = await screen.findByRole("button", { name: /Ejecutar|Execute/ });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await waitFor(() => expect(h.sendSimulatedCall).toHaveBeenCalledTimes(1));
+    expect(h.sendSimulatedCall.mock.calls[0][0]).toMatchObject({ address: AM, functionName: "execute", args: [A(9), "0x01"] });
+  });
+
+  it("keeps Execute disabled for an operation scheduled by someone else", async () => {
+    h.loadPendingOperations.mockResolvedValue({ operations: [op(OTHER, nowSec() - 10n)], truncated: false, expiration: 604_800n });
+    render(<DelayedOperationsPanel communityId={1} />);
+    expect(await screen.findByRole("button", { name: /Ejecutar|Execute/ })).toBeDisabled();
+  });
+
+  it("keeps Execute disabled when expired and still offers Cancel(caller, target, data)", async () => {
+    h.loadPendingOperations.mockResolvedValue({ operations: [op(ME, nowSec() - 700_000n)], truncated: false, expiration: 604_800n });
+    render(<DelayedOperationsPanel communityId={1} />);
+    expect(await screen.findByRole("button", { name: /Ejecutar|Execute/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Cancelar|Cancel/ }));
+    await waitFor(() => expect(h.sendSimulatedCall).toHaveBeenCalled());
+    expect(h.sendSimulatedCall.mock.calls[0][0]).toMatchObject({ functionName: "cancel", args: [ME, A(9), "0x01"] });
+  });
+
+  it("schedules with when=0 (earliest) and refuses invalid input without sending", async () => {
+    h.loadPendingOperations.mockResolvedValue({ operations: [], truncated: false, expiration: 604_800n });
+    render(<DelayedOperationsPanel communityId={1} />);
+    await screen.findByText(/No hay operaciones pendientes|no pending operations/);
+    const submit = screen.getAllByRole("button", { name: /^Programar$|^Schedule$/ })[0];
+    expect(submit).toBeDisabled();
+    const [target, data] = screen.getAllByPlaceholderText("0x…");
+    fireEvent.change(target, { target: { value: "bad" } });
+    fireEvent.change(data, { target: { value: "0x12" } });
+    expect(screen.getByRole("alert").textContent).toMatch(/destino|target/i);
+    expect(submit).toBeDisabled();
+    fireEvent.change(target, { target: { value: A(9) } });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(h.sendSimulatedCall).toHaveBeenCalledTimes(1));
+    expect(h.sendSimulatedCall.mock.calls[0][0]).toMatchObject({ functionName: "schedule", args: [A(9), "0x12", 0] });
+  });
+});
