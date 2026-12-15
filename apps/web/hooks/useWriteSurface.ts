@@ -11,6 +11,8 @@ import { readTargetFunctionRole, type CanCallReader } from "../lib/admin/can-cal
 import { buildModuleCallProposalHref, persistModuleCallDraft, resolveFunctionSelector } from "../lib/admin/module-call";
 import {
   decideWriteSurface,
+  isUserRejection,
+  WriteRejectedError,
   writeFailureReason,
   type CanCallStatus,
   type RegistryTimelockGate,
@@ -202,13 +204,16 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
       const client = clientRef.current;
       if (!client || !target || !abi) throw new Error(t.moduleUnavailable);
       const request = { address: target as Address, abi, functionName, args };
+      let phase: WritePhase = "simulating";
       try {
         options.onPhase?.("simulating");
         const simulation = (await client.simulateContract({ ...request, account: account.address } as never)) as
           | { request?: unknown }
           | undefined;
+        phase = "awaiting_signature";
         options.onPhase?.("awaiting_signature");
         const txHash = (await writeContractAsync((simulation?.request ?? request) as never)) as `0x${string}`;
+        phase = "confirming";
         options.onPhase?.("confirming");
         const receipt =
           options.waitForReceipt === false || !client.waitForTransactionReceipt
@@ -218,6 +223,8 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
         if ((receipt as { status?: string } | undefined)?.status === "reverted") throw new Error(t.reverted);
         return { txHash, receipt };
       } catch (error) {
+        // Only the signing step can be declined by the user; that is not a failure.
+        if (phase === "awaiting_signature" && isUserRejection(error)) throw new WriteRejectedError(t.signatureRejected, { cause: error });
         throw new Error(writeFailureReason(error), { cause: error });
       }
     },

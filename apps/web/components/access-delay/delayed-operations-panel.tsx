@@ -9,6 +9,7 @@ import { classifyOperation, loadPendingOperations, lookupOperation, parseSchedul
 import { SHIFT_ACCESS_MANAGER_ABI } from "../../lib/deploy/compiled-abis";
 import { sendSimulatedCall } from "../../lib/governance-handoff/chain";
 import { getAccessDelayI18n } from "../../lib/i18n-access-delay";
+import { describeWriteFailure } from "../../lib/i18n-write-surface";
 import { shortAddress } from "../../lib/members/members";
 
 type Notice = { kind: "ok" | "error" | "info"; text: string };
@@ -102,7 +103,7 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
       setNotice({ kind: "ok", text: `${t.sent} ${hash}` });
       await reload();
     } catch (error) {
-      setNotice({ kind: "error", text: `${t.simulationFailed} ${error instanceof Error ? error.message : String(error)}` });
+      setNotice({ kind: "error", text: describeWriteFailure(error) });
     } finally {
       setBusy(false);
     }

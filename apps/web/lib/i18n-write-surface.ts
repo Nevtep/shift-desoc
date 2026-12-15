@@ -1,7 +1,7 @@
 import { getClientLocale, type AppLocale } from "./i18n";
 import { getRolesI18n } from "./i18n-roles";
 import { accessRoleLabelKey } from "./roles/roles";
-import type { WriteSurface, WriteSurfaceReason } from "./admin/write-surface";
+import { isUserRejection, type WriteSurface, type WriteSurfaceReason } from "./admin/write-surface";
 
 const writeSurface = {
   es: {
@@ -26,6 +26,7 @@ const writeSurface = {
     awaitingSignature: "Esperando tu firma…",
     confirming: "Esperando la confirmación de la red…",
     simulationFailed: "La simulación falló; no se envió nada:",
+    signatureRejected: "Rechazaste la firma en tu wallet; no se envió nada.",
   },
   en: {
     reasons: {
@@ -49,6 +50,7 @@ const writeSurface = {
     awaitingSignature: "Waiting for your signature…",
     confirming: "Waiting for network confirmation…",
     simulationFailed: "The simulation failed; nothing was sent:",
+    signatureRejected: "You rejected the signature in your wallet; nothing was sent.",
   },
 } as const;
 
@@ -78,4 +80,11 @@ export function describeWriteSurface(
   if (surface.kind === "direct") return writeSurface[locale].banner.direct;
   if (surface.kind === "proposal") return writeSurface[locale].banner.proposal;
   return describeWriteSurfaceReason(surface.reason, { roleId: surface.roleId, functionName: options.functionName, locale });
+}
+
+/** Text for a failed write: a rejected signature is neutral, anything else keeps the simulation-failed prefix. */
+export function describeWriteFailure(error: unknown, locale: AppLocale = getClientLocale()): string {
+  const t = writeSurface[locale];
+  if (isUserRejection(error)) return t.signatureRejected;
+  return `${t.simulationFailed} ${error instanceof Error ? error.message : String(error)}`;
 }

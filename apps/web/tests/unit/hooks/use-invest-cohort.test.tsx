@@ -32,7 +32,7 @@ const publicClient = { readContract, simulateContract: w.simulate, waitForTransa
 
 vi.mock("wagmi", () => ({
   useChainId: () => 84532,
-  useAccount: () => ({ address: ME, chainId: w.walletChainId }),
+  useAccount: () => ({ status: "connected", address: ME, chainId: w.walletChainId }),
   usePublicClient: () => publicClient,
   useWriteContract: () => ({ writeContractAsync: w.write }),
   useSwitchChain: () => ({ switchChainAsync: w.switchChain }),
@@ -74,6 +74,33 @@ describe("useInvestCohort", () => {
       await pending;
     });
     expect(result.current.status.kind).toBe("done");
+  });
+
+  it("reports awaiting_signature while the wallet prompt is open", async () => {
+    const signed = deferred<string>();
+    w.write.mockReturnValue(signed.promise);
+    const { result } = renderHook(() => useInvestCohort(1, 2));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.invest(5_000_000n);
+    });
+    await waitFor(() => expect(result.current.status.kind).toBe("awaiting_signature"));
+    await act(async () => {
+      signed.resolve("0xhash");
+      await pending;
+    });
+    expect(result.current.status.kind).toBe("done");
+  });
+
+  it("flags a rejected wallet signature so the UI does not call it a failure", async () => {
+    w.write.mockRejectedValue(Object.assign(new Error("x"), { name: "UserRejectedRequestError", shortMessage: "User rejected the request." }));
+    const { result } = renderHook(() => useInvestCohort(1, 2));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await act(async () => {
+      await result.current.invest(5_000_000n);
+    });
+    expect(result.current.status).toEqual({ kind: "error", rejected: true });
   });
 
   it("reports an error, not done, when the receipt reverted", async () => {

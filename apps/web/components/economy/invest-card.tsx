@@ -10,6 +10,7 @@ import { formatRecoveryTarget } from "../../lib/economy/cohorts";
 import { planInvest } from "../../lib/economy/investments";
 import { amountInputError, parseTokenAmount } from "../../lib/economy/token-member";
 import { getInvestI18n } from "../../lib/i18n-invest";
+import { getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
 
 /**
  * Investor deposit (SHI-319 S5): fixed plain-language risk statement, one USDC approval, one invest call.
@@ -17,6 +18,7 @@ import { getInvestI18n } from "../../lib/i18n-invest";
  */
 export function InvestCard({ communityId }: { communityId: number }) {
   const t = getInvestI18n();
+  const ws = getWriteSurfaceI18n();
   const uid = useId();
   const { address } = useAccount();
   const { cohorts } = useCohorts(communityId);
@@ -32,7 +34,7 @@ export function InvestCard({ communityId }: { communityId: number }) {
   const plan = planInvest({ amount, balance: c.balance, allowance: c.allowance, walletConnected: Boolean(address), paused: c.paused, cohort: c.cohort });
   const fmt = (v: bigint) => (decimals === null ? v.toString() : formatUnits(v, decimals));
   const reason = plan.blocked ? t.blocked[plan.blocked] : !acknowledged ? t.blocked.acknowledge : null;
-  const busy = c.status.kind === "approving" || c.status.kind === "simulating" || c.status.kind === "sending";
+  const busy = c.status.kind === "approving" || c.status.kind === "simulating" || c.status.kind === "awaiting_signature" || c.status.kind === "sending";
   const disabled = reason !== null || busy || amount === null;
 
   return (
@@ -100,7 +102,8 @@ export function InvestCard({ communityId }: { communityId: number }) {
       ) : null}
 
       {c.status.kind === "sending" || c.status.kind === "simulating" ? <p role="status">{t.submitted}</p> : null}
-      {c.status.kind === "error" ? <p role="alert">{t.failed}</p> : null}
+      {c.status.kind === "awaiting_signature" ? <p role="status">{ws.awaitingSignature}</p> : null}
+      {c.status.kind === "error" ? <p role="alert">{c.status.rejected ? t.rejected : t.failed}</p> : null}
       {c.status.kind === "done" ? (
         <p role="status">
           {t.confirmed}{" "}

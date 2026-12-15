@@ -7,7 +7,7 @@ import { useChainId, usePublicClient } from "wagmi";
 
 import type { ValuableActionDto } from "../../lib/graphql/queries";
 import { useValuableActionAuthorityMode } from "../../hooks/useValuableActionAuthorityMode";
-import { useWriteSurface } from "../../hooks/useWriteSurface";
+import { useWriteSurface, type WritePhase } from "../../hooks/useWriteSurface";
 import {
   useValuableActionAdminMutations,
   type ValuableActionMutationPayload,
@@ -29,7 +29,7 @@ import { ValuableActionForm, type ValuableActionFormValue } from "./valuable-act
 import { ValuableActionSubmitPreview } from "./valuable-action-submit-preview";
 import { describeProposeFailure } from "../../lib/valuable-actions/propose-failure";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
-import { describeWriteSurface } from "../../lib/i18n-write-surface";
+import { describeWriteSurface, getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
 
 function extractWriteFailureMessage(error: unknown): string {
   if (error instanceof Error && error.message) {
@@ -96,6 +96,10 @@ export function ValuableActionAdminPanel({
   const [activationErrorMessage, setActivationErrorMessage] = useState<string | null>(null);
   const [isTogglingActivation, setIsTogglingActivation] = useState(false);
   const [isWriting, setIsWriting] = useState(false);
+  const [writePhase, setWritePhase] = useState<WritePhase | null>(null);
+  const ws = getWriteSurfaceI18n();
+  const phaseText = { simulating: ws.simulating, awaiting_signature: ws.awaitingSignature, confirming: ws.confirming };
+  const phaseOptions = { onPhase: (phase: WritePhase) => setWritePhase(phase) };
   const mutations = useValuableActionAdminMutations();
   const isCreateFlow = !action;
 
@@ -161,7 +165,7 @@ export function ValuableActionAdminPanel({
       }
 
       setIsWriting(true);
-      const { receipt } = await createWriter.execute([result.contractPayload]);
+      const { receipt } = await createWriter.execute([result.contractPayload], phaseOptions);
 
       const decodedActionId = extractCreatedActionIdFromReceipt(receipt as Parameters<typeof extractCreatedActionIdFromReceipt>[0]);
       setCreatedActionId(decodedActionId);
@@ -170,6 +174,7 @@ export function ValuableActionAdminPanel({
       setErrorMessage(describeProposeFailure(error, t, extractWriteFailureMessage));
     } finally {
       setIsWriting(false);
+      setWritePhase(null);
     }
   }
 
@@ -198,7 +203,7 @@ export function ValuableActionAdminPanel({
 
       try {
         setIsWriting(true);
-        await editWriter.execute([BigInt(actionId), result.contractPayload]);
+        await editWriter.execute([BigInt(actionId), result.contractPayload], phaseOptions);
         setStatusMessage(t.updatedOnChain(actionId));
       } catch (writeError) {
         if (isAccessManagedUnauthorized(writeError)) {
@@ -210,6 +215,7 @@ export function ValuableActionAdminPanel({
         throw writeError;
       } finally {
         setIsWriting(false);
+        setWritePhase(null);
       }
     } catch (error) {
       setErrorMessage(extractWriteFailureMessage(error));
@@ -231,7 +237,7 @@ export function ValuableActionAdminPanel({
       }
 
       if (action?.isActive) {
-        await activationWriter.execute([BigInt(actionId)]);
+        await activationWriter.execute([BigInt(actionId)], phaseOptions);
         setActivationStatusMessage(t.deactivatedOnChain(actionId));
       } else {
         if (!publicClient) {
@@ -252,7 +258,7 @@ export function ValuableActionAdminPanel({
           return;
         }
 
-        await activationWriter.execute([BigInt(actionId), proposalRef]);
+        await activationWriter.execute([BigInt(actionId), proposalRef], phaseOptions);
         setActivationStatusMessage(t.activatedOnChain(actionId));
       }
     } catch (error) {
@@ -263,6 +269,7 @@ export function ValuableActionAdminPanel({
       }
     } finally {
       setIsTogglingActivation(false);
+      setWritePhase(null);
     }
   }
 
@@ -376,12 +383,12 @@ export function ValuableActionAdminPanel({
       />
 
       {isTogglingActivation ? (
-        <p className="text-xs text-muted-foreground">{t.submittingActivation}</p>
+        <p className="text-xs text-muted-foreground" role="status">{writePhase ? phaseText[writePhase] : t.submittingActivation}</p>
       ) : null}
       {activationStatusMessage ? <p className="text-xs text-emerald-600">{activationStatusMessage}</p> : null}
       {activationErrorMessage ? <p className="text-xs text-destructive">{activationErrorMessage}</p> : null}
       {isWriting ? (
-        <p className="text-xs text-muted-foreground">{t.submittingTx}</p>
+        <p className="text-xs text-muted-foreground" role="status">{writePhase ? phaseText[writePhase] : t.submittingTx}</p>
       ) : null}
     </section>
   );

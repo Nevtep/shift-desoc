@@ -4,12 +4,14 @@ import { formatUnits } from "viem";
 
 import { useCheckout } from "../../hooks/useCheckout";
 import { getCheckoutI18n } from "../../lib/i18n-commerce-checkout";
+import { getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
 
 type Props = { communityId: number; offerId: string; price: bigint; params?: `0x${string}` };
 
 /** One-transaction mint+pay purchase of an offer from a wallet that holds only USDC (SHI-291). */
 export function CheckoutButton({ communityId, offerId, price, params }: Props) {
   const t = getCheckoutI18n();
+  const ws = getWriteSurfaceI18n();
   const c = useCheckout({ communityId, offerId, price, params });
   const id = `checkout-${offerId}`;
 
@@ -31,7 +33,7 @@ export function CheckoutButton({ communityId, offerId, price, params }: Props) {
   const decimals = c.decimals;
   const fmt = (v: bigint) => (decimals === null ? v.toString() : formatUnits(v, decimals));
   const blocked = c.plan.blocked;
-  const busy = c.status.kind === "approving" || c.status.kind === "simulating" || c.status.kind === "sending";
+  const busy = c.status.kind === "approving" || c.status.kind === "simulating" || c.status.kind === "awaiting_signature" || c.status.kind === "sending";
   const approveFirst = c.plan.needsApproval && !c.batching;
   const label = approveFirst ? t.approve : c.plan.needsApproval && c.batching ? t.buyBatch : t.buy;
   const steps = c.plan.needsApproval ? (c.batching ? t.stepsBatch : t.stepsApprove) : t.stepsDirect;
@@ -59,6 +61,7 @@ export function CheckoutButton({ communityId, offerId, price, params }: Props) {
         </p>
       ) : null}
       {c.status.kind === "simulating" ? <p role="status">{t.simulating}</p> : null}
+      {c.status.kind === "awaiting_signature" ? <p role="status">{ws.awaitingSignature}</p> : null}
       {c.status.kind === "sending" ? <p role="status">{t.submitted}</p> : null}
       {c.status.kind === "done" ? <p role="status">{t.done}</p> : null}
       {c.status.kind === "error" ? <p role="alert">{t.errors[c.status.key]}</p> : null}

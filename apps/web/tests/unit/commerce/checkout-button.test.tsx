@@ -6,6 +6,7 @@ vi.mock("../../../hooks/useCheckout", () => ({ useCheckout: () => ({ ...ctl.valu
 
 import { CheckoutButton } from "../../../components/commerce/checkout-button";
 import { getCheckoutI18n } from "../../../lib/i18n-commerce-checkout";
+import { getWriteSurfaceI18n } from "../../../lib/i18n-write-surface";
 
 const t = getCheckoutI18n();
 const plan = (over: Record<string, unknown> = {}) => ({ needsApproval: true, mintedTokens: 5_000_000n, usdcToMove: 5_000_000n, blocked: null, ...over });
@@ -50,6 +51,13 @@ describe("CheckoutButton (S3)", () => {
     render(<CheckoutButton communityId={1} offerId="3" price={5_000_000n} />);
     expect(screen.getByRole("button", { name: t.approve })).toBeDisabled();
     expect(screen.getByText(t.blocked["insufficient-usdc"])).toBeInTheDocument();
+  });
+
+  it("says 'waiting for your signature' while the wallet prompt is open, and keeps the button disabled", () => {
+    ctl.value = { ...base, status: { kind: "awaiting_signature" } };
+    render(<CheckoutButton communityId={1} offerId="3" price={5_000_000n} />);
+    expect(screen.getByRole("status").textContent).toBe(getWriteSurfaceI18n().awaitingSignature);
+    expect(screen.getByRole("button", { name: t.approve })).toBeDisabled();
   });
 
   it("maps a failed simulation to a readable reason", () => {

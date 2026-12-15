@@ -51,6 +51,7 @@ vi.mock("../../../hooks/useCommunityModules", () => ({
 }));
 
 import { useWriteSurface } from "../../../hooks/useWriteSurface";
+import { isUserRejection, WriteRejectedError } from "../../../lib/admin/write-surface";
 
 const surfaceOf = (patch: Partial<Parameters<typeof useWriteSurface>[0]> = {}) =>
   renderHook(() => useWriteSurface({ communityId: 1, targetId: "communityToken", abi: ABI, functionName: "pause", ...patch }));
@@ -113,6 +114,26 @@ describe("useWriteSurface", () => {
     await waitFor(() => expect(result.current.surface.kind).toBe("direct"));
     await expect(result.current.execute([])).rejects.toThrow("Token is paused");
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("a rejected wallet signature is a WriteRejectedError, not a simulation failure", async () => {
+    net.walletCanCall = [true, 0];
+    simulate.mockResolvedValue({ request: { functionName: "pause" } });
+    write.mockRejectedValue(Object.assign(new Error("long viem text"), { name: "UserRejectedRequestError", shortMessage: "User rejected the request." }));
+    const { result } = surfaceOf();
+    await waitFor(() => expect(result.current.surface.kind).toBe("direct"));
+    const error = await result.current.execute([]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(WriteRejectedError);
+    expect(isUserRejection(error)).toBe(true);
+  });
+
+  it("a simulation failure that mentions rejection stays a plain failure (only the signing step can be rejected)", async () => {
+    net.walletCanCall = [true, 0];
+    simulate.mockRejectedValue(Object.assign(new Error("x"), { shortMessage: "User rejected the request." }));
+    const { result } = surfaceOf();
+    await waitFor(() => expect(result.current.surface.kind).toBe("direct"));
+    const error = await result.current.execute([]).catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(WriteRejectedError);
   });
 
   it("a delayed grant is disabled and execute refuses to send", async () => {

@@ -11,7 +11,7 @@ import { useWriteSurface } from "../../hooks/useWriteSurface";
 import { getTargetAbi } from "../../lib/actions/registry";
 import { buildModuleCallProposalHref } from "../../lib/admin/module-call";
 import { getRolesI18n } from "../../lib/i18n-roles";
-import { describeWriteSurface, getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
+import { describeWriteFailure, describeWriteSurface, getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
 import {
   ACCESS_ROLE_IDS,
   COMMUNITY_ROLE_HASHES,
@@ -103,7 +103,7 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
       setStatus({ kind: "ok", text: `${t.sent} ${txHash}` });
       onDone?.();
     } catch (error) {
-      setStatus({ kind: "error", text: `${t.simulationFailed} ${error instanceof Error ? error.message : String(error)}` });
+      setStatus({ kind: "error", text: describeWriteFailure(error) });
     } finally {
       setBusy(false);
     }

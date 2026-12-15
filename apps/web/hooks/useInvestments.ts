@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { erc20Abi, parseEventLogs, type Abi } from "viem";
-import { useAccount, useChainId, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useSwitchChain } from "wagmi";
 
 import cohortRegistryArtifact from "../abis/CohortRegistry.json" assert { type: "json" };
 import investmentCohortManagerArtifact from "../abis/InvestmentCohortManager.json" assert { type: "json" };
 import { useApiQuery } from "./useApiQuery";
 import { useCommunityModules } from "./useCommunityModules";
+import { useWriteSurface, type WritePhase } from "./useWriteSurface";
+import { isUserRejection } from "../lib/admin/write-surface";
 import { onchainDecimals } from "../lib/economy/community-token";
 import type { CohortOpenState, InvestmentDto } from "../lib/economy/investments";
 
@@ -24,7 +26,21 @@ export function useInvestments(communityId: number, investor?: string) {
 const ICM_ABI = investmentCohortManagerArtifact.abi as Abi;
 const REGISTRY_ABI = cohortRegistryArtifact.abi as Abi;
 
-export type InvestStatus = { kind: "idle" } | { kind: "approving" } | { kind: "simulating" } | { kind: "sending" } | { kind: "done" } | { kind: "error" };
+export type InvestStatus =
+  | { kind: "idle" }
+  | { kind: "approving" }
+  | { kind: "simulating" }
+  | { kind: "awaiting_signature" }
+  | { kind: "sending" }
+  | { kind: "done" }
+  /** `rejected`: the user declined the wallet signature (not a failure). */
+  | { kind: "error"; rejected?: boolean };
+
+const PHASE_STATUS: Record<WritePhase, InvestStatus> = {
+  simulating: { kind: "simulating" },
+  awaiting_signature: { kind: "awaiting_signature" },
+  confirming: { kind: "sending" },
+};
 
 type InvestReads = {
   decimals: number | null;
@@ -46,13 +62,15 @@ export function useInvestCohort(communityId: number, cohortId: number | null) {
   const { address, chainId: walletChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
   const client = usePublicClient();
-  const { writeContractAsync } = useWriteContract();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const icm = modules?.investmentCohortManager as `0x${string}` | undefined;
   const registry = modules?.cohortRegistry as `0x${string}` | undefined;
   const [reads, setReads] = useState<InvestReads | null>(null);
   const [readError, setReadError] = useState(false);
   const [status, setStatus] = useState<InvestStatus>({ kind: "idle" });
+  // Every direct write goes through the one write surface: simulate first, then the signature phase, then confirmation.
+  const investWriter = useWriteSurface({ communityId, target: icm, abi: ICM_ABI, functionName: "invest", unrestricted: true });
+  const approveWriter = useWriteSurface({ communityId, target: reads?.token, abi: erc20Abi as Abi, functionName: "approve", unrestricted: true });
   const [received, setReceived] = useState<bigint | null>(null);
   const [tick, setTick] = useState(0);
   // Synchronous guard against a double click sending two transactions before React re-renders.
@@ -123,18 +141,18 @@ export function useInvestCohort(communityId: number, cohortId: number | null) {
       setStatus({ kind: "approving" });
       try {
         await ensureChain();
-        const hash = await writeContractAsync({ address: reads.token, abi: erc20Abi, functionName: "approve", args: [icm, amount] });
-        const receipt = await client?.waitForTransactionReceipt({ hash });
-        if (receipt && receipt.status !== "success") throw new Error("Approval transaction reverted");
+        await approveWriter.execute([icm, amount], {
+          onPhase: (phase) => setStatus(phase === "confirming" ? { kind: "approving" } : PHASE_STATUS[phase]),
+        });
         setStatus({ kind: "idle" });
         setTick((n) => n + 1);
-      } catch {
-        setStatus({ kind: "error" });
+      } catch (error) {
+        setStatus(isUserRejection(error) ? { kind: "error", rejected: true } : { kind: "error" });
       } finally {
         inFlight.current = false;
       }
     },
-    [reads, icm, client, writeContractAsync, ensureChain]
+    [reads, icm, approveWriter.execute, ensureChain]
   );
 
   const invest = useCallback(
@@ -143,25 +161,23 @@ export function useInvestCohort(communityId: number, cohortId: number | null) {
       inFlight.current = true;
       try {
         await ensureChain();
-        setStatus({ kind: "simulating" });
-        const request = { address: icm, abi: ICM_ABI, functionName: "invest", args: [BigInt(cohortId), amount, reads.termsHash, "0x"] };
-        const simulation = (await client?.simulateContract({ ...request, account: address } as never)) as { request?: unknown } | undefined;
-        setStatus({ kind: "sending" });
-        const hash = await writeContractAsync((simulation?.request ?? request) as never);
-        const receipt = await client?.waitForTransactionReceipt({ hash });
+        const { receipt: mined } = await investWriter.execute([BigInt(cohortId), amount, reads.termsHash, "0x"], {
+          onPhase: (phase) => setStatus(PHASE_STATUS[phase]),
+        });
+        const receipt = mined as { status?: string; logs: Parameters<typeof parseEventLogs>[0]["logs"] } | undefined;
         if (receipt && receipt.status !== "success") throw new Error("Investment transaction reverted");
         const issued = receipt ? parseEventLogs({ abi: ICM_ABI, eventName: "InvestmentIssued", logs: receipt.logs }) : [];
         const weight = (issued[0] as { args?: { weight?: bigint } } | undefined)?.args?.weight;
         setReceived(weight ?? null);
         setStatus({ kind: "done" });
         setTick((n) => n + 1);
-      } catch {
-        setStatus({ kind: "error" });
+      } catch (error) {
+        setStatus(isUserRejection(error) ? { kind: "error", rejected: true } : { kind: "error" });
       } finally {
         inFlight.current = false;
       }
     },
-    [reads, icm, address, cohortId, client, writeContractAsync, ensureChain]
+    [reads, icm, address, cohortId, investWriter.execute, ensureChain]
   );
 
   return {
