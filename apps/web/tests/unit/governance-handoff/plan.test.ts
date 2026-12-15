@@ -1,0 +1,194 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  HANDOFF_CONFIRMATION_PHRASE,
+  buildHandoffSteps,
+  evaluatePreconditions,
+  getHandoffPhase,
+  isConfirmationValid,
+  type HandoffChainState,
+} from "../../../lib/governance-handoff/plan";
+
+const A = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
+const WALLET = A(0xa1);
+const ZERO = A(0);
+
+function state(overrides: Partial<HandoffChainState> = {}): HandoffChainState {
+  return {
+    communityId: 7,
+    wallet: WALLET,
+    addresses: {
+      accessManager: A(1),
+      membershipToken: A(2),
+      timelock: A(3),
+      governor: A(4),
+      communityRegistry: A(5),
+      credentialManager: A(6),
+    },
+    walletHasAdmin: true,
+    timelockHasAdmin: false,
+    walletHasMinterRole: false,
+    walletHasApproverRole: true,
+    totalSupply: 100n,
+    walletBalance: 100n,
+    walletDelegate: WALLET,
+    governorTimelockRoles: { proposer: true, executor: true, canceller: true },
+    walletTimelockAdmin: true,
+    memberCourse: { exists: true, verifierIsTimelock: false },
+    timelockIsRegistryAdmin: false,
+    wiringChecks: [],
+    ...overrides,
+  };
+}
+
+const ids = (steps: { id: string }[]) => steps.map((s) => s.id);
+
+describe("handoff phase", () => {
+  it("is admin_managed when the wallet holds ADMIN and the timelock does not", () => {
+    expect(getHandoffPhase(state())).toBe("admin_managed");
+  });
+  it("is governance_managed when only the timelock holds ADMIN", () => {
+    expect(getHandoffPhase(state({ walletHasAdmin: false, timelockHasAdmin: true }))).toBe("governance_managed");
+  });
+  it("is in_progress when both hold ADMIN (interrupted handoff)", () => {
+    expect(getHandoffPhase(state({ timelockHasAdmin: true }))).toBe("in_progress");
+  });
+  it("is unknown when nobody holds ADMIN", () => {
+    expect(getHandoffPhase(state({ walletHasAdmin: false }))).toBe("unknown");
+  });
+});
+
+describe("preconditions", () => {
+  it("passes with founder power, delegation and clean wiring", () => {
+    const result = evaluatePreconditions(state(), {});
+    expect(result.canStart).toBe(true);
+    expect(result.items.every((i) => i.status === "pass")).toBe(true);
+  });
+
+  it("refuses when totalSupply is 0 and no mint is requested", () => {
+    const result = evaluatePreconditions(state({ totalSupply: 0n, walletBalance: 0n, walletDelegate: ZERO }), {});
+    expect(result.canStart).toBe(false);
+    expect(result.items.find((i) => i.id === "founderPower")?.status).toBe("fail");
+  });
+
+  it("accepts a requested mint as a planned fix (and plans the self-delegation)", () => {
+    const s = state({ totalSupply: 0n, walletBalance: 0n, walletDelegate: ZERO });
+    const result = evaluatePreconditions(s, { mintAmount: 5n });
+    expect(result.canStart).toBe(true);
+    expect(result.items.find((i) => i.id === "founderPower")?.status).toBe("planned");
+    expect(result.items.find((i) => i.id === "founderDelegated")?.status).toBe("planned");
+  });
+
+  it("rejects a zero mint amount", () => {
+    const s = state({ totalSupply: 0n, walletBalance: 0n, walletDelegate: ZERO });
+    expect(evaluatePreconditions(s, { mintAmount: 0n }).canStart).toBe(false);
+  });
+
+  it("plans a self-delegation when the wallet holds undelegated tokens", () => {
+    const result = evaluatePreconditions(state({ walletDelegate: ZERO }), {});
+    expect(result.canStart).toBe(true);
+    expect(result.items.find((i) => i.id === "founderDelegated")?.status).toBe("planned");
+  });
+
+  it("refuses without a connected wallet or without ADMIN", () => {
+    expect(evaluatePreconditions(state({ wallet: undefined }), {}).canStart).toBe(false);
+    expect(evaluatePreconditions(state({ walletHasAdmin: false }), {}).canStart).toBe(false);
+  });
+
+  it("refuses when the community is already governance-managed", () => {
+    expect(evaluatePreconditions(state({ walletHasAdmin: false, timelockHasAdmin: true }), {}).canStart).toBe(false);
+  });
+
+  it("refuses on a failed wiring check and names it", () => {
+    const result = evaluatePreconditions(
+      state({ wiringChecks: [{ key: "ROLE_RR_DISTRIBUTOR", label: "x", passed: false, failureReason: "Marketplace missing REVENUE_ROUTER_DISTRIBUTOR_ROLE" }] }),
+      {},
+    );
+    expect(result.canStart).toBe(false);
+    const item = result.items.find((i) => i.id === "wiring:ROLE_RR_DISTRIBUTOR");
+    expect(item?.status).toBe("fail");
+    expect(item?.detail).toMatch(/REVENUE_ROUTER_DISTRIBUTOR_ROLE/);
+  });
+
+  it("skips admin-managed wiring checks mid-handoff (they cannot pass) but still needs ADMIN", () => {
+    const failing = [{ key: "AUTHORITY_TIMELOCK_ADMIN" as const, label: "x", passed: false, failureReason: "Timelock still holds" }];
+    const result = evaluatePreconditions(state({ timelockHasAdmin: true, wiringChecks: failing }), {});
+    expect(result.items.some((i) => i.id.startsWith("wiring:"))).toBe(false);
+    expect(result.canStart).toBe(true);
+  });
+});
+
+describe("handoff steps", () => {
+  it("builds the full ordered plan for a fresh community and never grants anything to the Governor on the AccessManager", () => {
+    const steps = buildHandoffSteps(
+      state({
+        governorTimelockRoles: { proposer: false, executor: false, canceller: false },
+        addresses: { ...state().addresses, treasurySafe: A(8), treasuryGuard: A(9), safeHandoffHelper: A(10) },
+        safeHandedOff: false,
+      }),
+      {},
+    );
+    expect(ids(steps)).toEqual([
+      "timelockGrantProposer",
+      "timelockGrantExecutor",
+      "timelockGrantCanceller",
+      "safeHandoff",
+      "courseVerifierToTimelock",
+      "registryAdminToTimelock",
+      "grantAdminToTimelock",
+      "revokeApproverRole",
+      "revokeWalletAdmin",
+      "renounceTimelockAdmin",
+    ]);
+    const adminGrant = steps.find((s) => s.id === "grantAdminToTimelock")!;
+    expect(adminGrant.call?.args).toEqual([0n, A(3), 0]);
+    expect(adminGrant.call?.address).toBe(A(1));
+    const revoke = steps.find((s) => s.id === "revokeWalletAdmin")!;
+    expect(revoke.call?.args).toEqual([0n, WALLET]);
+  });
+
+  it("skips every step the chain already shows as done (resume)", () => {
+    const steps = buildHandoffSteps(
+      state({
+        timelockHasAdmin: true,
+        timelockIsRegistryAdmin: true,
+        memberCourse: { exists: true, verifierIsTimelock: true },
+        walletHasApproverRole: false,
+        walletTimelockAdmin: false,
+      }),
+      {},
+    );
+    expect(ids(steps)).toEqual(["revokeWalletAdmin"]);
+  });
+
+  it("skips the course step when the course does not exist", () => {
+    const steps = buildHandoffSteps(state({ memberCourse: { exists: false, verifierIsTimelock: false } }), {});
+    expect(ids(steps)).not.toContain("courseVerifierToTimelock");
+  });
+
+  it("prepends grant minter, mint, revoke minter and delegate when minting", () => {
+    const s = state({ totalSupply: 0n, walletBalance: 0n, walletDelegate: ZERO });
+    const steps = buildHandoffSteps(s, { mintAmount: 5n });
+    expect(ids(steps).slice(0, 4)).toEqual(["grantMinterRole", "mintFounder", "revokeMinterRole", "delegateSelf"]);
+    expect(steps[1].call?.args).toEqual([WALLET, 5n, "Founder bootstrap"]);
+    expect(steps[3].call?.args).toEqual([WALLET]);
+  });
+
+  it("does not grant or revoke the minter role when the wallet already holds it", () => {
+    const s = state({ totalSupply: 0n, walletBalance: 0n, walletDelegate: ZERO, walletHasMinterRole: true });
+    expect(ids(buildHandoffSteps(s, { mintAmount: 5n })).slice(0, 2)).toEqual(["mintFounder", "delegateSelf"]);
+  });
+
+  it("returns no steps when the plan cannot start", () => {
+    expect(buildHandoffSteps(state({ totalSupply: 0n, walletBalance: 0n }), {})).toEqual([]);
+  });
+});
+
+describe("typed confirmation", () => {
+  it("requires the exact phrase", () => {
+    expect(isConfirmationValid(HANDOFF_CONFIRMATION_PHRASE)).toBe(true);
+    expect(isConfirmationValid(`  ${HANDOFF_CONFIRMATION_PHRASE} `)).toBe(true);
+    expect(isConfirmationValid("move to governance")).toBe(false);
+    expect(isConfirmationValid("")).toBe(false);
+  });
+});
