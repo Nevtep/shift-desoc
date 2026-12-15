@@ -11,12 +11,14 @@ Behaviour source of truth: `docs/EN` and the contracts. UI strings in EN and ES.
 - S6 "SHI-295: display dispute evidence in disputes-panel."
 
 ## Tasks
-- [ ] T1 (S1) inline
-- [ ] T2 (S2) inline
-- [ ] T3 (S3) inline
-- [ ] T4 (S4) inline
-- [ ] T5 (S5) inline
-- [ ] T6 (S6) inline
+- [x] T1 (S1) inline, `e3e54dc`
+- [x] T2 (S2) inline, `8f17d15`
+- [x] T3 (S3) inline, `950bfe5`
+- [x] T4 (S4) inline, `9e3f4f6`
+- [x] T5 (S5) inline, `1a02aa2`
+- [x] T6 (S6) inline, `969ba40`
 
 ## Log
 - L1 2026-12-14 Request: "Implement test-first, one work-unit commit per item" (items S1-S6 above); "Push and open a PR against ia/develop; do not merge."
+- L2 2026-12-14 Checks: `pnpm --filter @shift/web build` passed. `test:unit`: 1764 passed, 0 failed; 3 of the 7 tests in `components/engagements/engagement-lifecycle.test.tsx` never ran because its worker ran out of heap (alone too); no file changed on this branch is in that test's import graph. Not run on the base commit.
+- L3 2026-12-14 Left open: ProjectFactory is not a proposal-composer target (governance mode shows calldata; the allowlist is generated from `lib/deploy/access-matrix.json`, outside this scope); no `updateProject` form; `scripts/legacy/hardhat/create-community.ts` still passes `minSeniority`/`minSBTs` (outside this scope). Risk: none.
