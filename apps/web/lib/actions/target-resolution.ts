@@ -31,6 +31,7 @@ export type CommunityModuleAddressMap = {
   positionManager?: Address;
   credentialManager?: Address;
   communityToken?: Address;
+  projectFactory?: Address;
   accessManager?: Address;
   treasuryVault?: Address;
   treasuryPolicyGuard?: Address;
@@ -56,6 +57,7 @@ const MODULE_KEY_BY_TARGET: Partial<Record<AllowlistTargetId, keyof CommunityMod
   positionManager: "positionManager",
   credentialManager: "credentialManager",
   communityToken: "communityToken",
+  projectFactory: "projectFactory",
   accessManager: "accessManager",
   treasuryVault: "treasuryVault",
   treasuryPolicyGuard: "treasuryPolicyGuard"
