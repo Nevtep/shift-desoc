@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ readVerificationSnapshot: vi.fn(async () => ({})) }));
+const h = vi.hoisted(() => ({ readVerificationSnapshot: vi.fn(async (...args: unknown[]) => ({ probedDeployer: (args[4] as { deployer: string } | undefined)?.deployer })) }));
 vi.mock("../../../lib/deploy/onchain", () => ({ readVerificationSnapshot: h.readVerificationSnapshot }));
-vi.mock("../../../lib/deploy/verification", () => ({ evaluateVerificationSnapshot: () => [], allVerificationChecksPassed: () => true }));
+const CREATOR_ADDR = vi.hoisted(() => "0x00000000000000000000000000000000000000c7");
+vi.mock("../../../lib/deploy/verification", () => ({
+  evaluateVerificationSnapshot: (snap: { probedDeployer?: string }) =>
+    snap.probedDeployer === CREATOR_ADDR ? [{ key: "AUTHORITY_DEPLOYER_ADMIN", label: "Deployer ADMIN", passed: false, failureReason: "still holds ADMIN_ROLE" }] : [{ key: "AUTHORITY_DEPLOYER_ADMIN", label: "Deployer ADMIN", passed: true }],
+  allVerificationChecksPassed: (checks: { passed: boolean }[]) => checks.every((c) => c.passed),
+}));
 
-import { readHandoffState } from "../../../lib/governance-handoff/chain";
+import { readHandoffState, verifyGovernanceHandoff } from "../../../lib/governance-handoff/chain";
 
 const A = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
 const WALLET = A(0xa1);
@@ -35,7 +40,7 @@ function client(o: { guard?: () => unknown; helper?: () => unknown; owners?: `0x
     }),
   };
 }
-const ctx = { chainId: 84532, communityId: 7, wallet: WALLET, modules: modules as never, communityRegistry: A(5) };
+const ctx = { chainId: 84532, communityId: 7, wallet: WALLET, modules: modules as never, communityRegistry: A(5), formerAdmin: WALLET };
 
 describe("Safe discovery", () => {
   beforeEach(() => h.readVerificationSnapshot.mockClear());
@@ -86,5 +91,18 @@ describe("Safe discovery", () => {
   it("asks the shared reader to probe the minter role and the registry admin facts", async () => {
     await readHandoffState(client() as never, ctx);
     expect((h.readVerificationSnapshot.mock.calls[0] as unknown[])[4]).toMatchObject({ checkMinter: true, checkApprover: true });
+  });
+
+  it("final proof also probes the original creator and fails while the creator keeps authority", async () => {
+    const result = await verifyGovernanceHandoff(client() as never, { ...ctx, formerAdmin: CREATOR_ADDR as `0x${string}` });
+    expect(result.passed).toBe(false);
+    expect(result.failed[0].label).toMatch(/Former admin/);
+    const probed = h.readVerificationSnapshot.mock.calls.map((c) => (c[4] as { deployer: string }).deployer);
+    expect(probed).toEqual(expect.arrayContaining([WALLET, CREATOR_ADDR]));
+  });
+
+  it("final proof fails closed when the creator cannot be identified", async () => {
+    const result = await verifyGovernanceHandoff(client() as never, { ...ctx, formerAdmin: null });
+    expect(result.passed).toBe(false);
   });
 });

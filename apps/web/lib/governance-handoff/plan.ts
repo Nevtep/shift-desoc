@@ -62,6 +62,10 @@ export type HandoffChainState = {
   timelockAdminExecutionDelay: number;
   /** Safe owners are already exactly [timelock] with threshold 1. Undefined without a Safe. */
   safeHandedOff?: boolean;
+  /** The community creator (original staging admin) from the indexer; undefined when it could not be identified (fail closed). */
+  formerAdmin?: Address;
+  /** Authority the former admin still holds (getAccess since != 0 counts pending grants). Absent when it is the connected wallet. */
+  formerAdminAccess?: { admin: boolean; timelockAdmin: boolean; minter: boolean; approver: boolean };
   /** `evaluateVerificationSnapshot(snapshot, "admin_managed")`. */
   wiringChecks: VerificationCheckResult[];
 };
@@ -85,6 +89,8 @@ export type PreconditionId =
   | "walletIsAdmin"
   | "notAlreadyGoverned"
   | "cleanupOnly"
+  | "formerAdminResolved"
+  | "formerAdminClean"
   | "timelockAdminDelay"
   | "registryAdmins"
   | "founderPower"
@@ -116,16 +122,49 @@ export function isCleanupOnly(state: HandoffChainState): boolean {
   );
 }
 
+/** Authority of a former admin DIFFERENT from the connected wallet (the wallet's own is handled by its own steps). */
+function otherFormerAdmin(state: HandoffChainState) {
+  if (!state.formerAdmin || !state.wallet || sameAddress(state.formerAdmin, state.wallet)) return null;
+  return state.formerAdminAccess ?? null;
+}
+
+function formerAdminItems(state: HandoffChainState): Precondition[] {
+  const items: Precondition[] = [];
+  if (!state.formerAdmin) {
+    return [{ id: "formerAdminResolved", status: "fail", detail: "The community creator (former admin) could not be identified from the indexer, so its remaining authority cannot be ruled out" }];
+  }
+  items.push({ id: "formerAdminResolved", status: "pass" });
+  const access = otherFormerAdmin(state);
+  const holds = access && (access.admin || access.timelockAdmin || access.minter || access.approver);
+  if (!access || !holds) return [...items, { id: "formerAdminClean", status: "pass" }];
+  const accessRolesRemovable = !(access.admin || access.minter || access.approver) || state.walletHasAdmin;
+  const timelockRemovable = !access.timelockAdmin || state.walletTimelockAdmin;
+  return [
+    ...items,
+    accessRolesRemovable && timelockRemovable
+      ? { id: "formerAdminClean", status: "planned" }
+      : {
+          id: "formerAdminClean",
+          status: "fail",
+          detail: `The former admin ${state.formerAdmin} still holds authority that this wallet cannot remove: run the handoff from that account`,
+        },
+  ];
+}
+
 export function evaluatePreconditions(state: HandoffChainState, options: HandoffOptions): PreconditionResult {
   const phase = getHandoffPhase(state);
   if (isCleanupOnly(state)) {
-    return { items: [{ id: "walletConnected", status: "pass" }, { id: "cleanupOnly", status: "pass" }], canStart: true };
+    // The wallet's own leftovers can always be cleaned; the former admin's are reported (and fail the final proof).
+    const former = formerAdminItems(state);
+    return { items: [{ id: "walletConnected", status: "pass" }, { id: "cleanupOnly", status: "pass" }, ...former], canStart: true };
   }
   const items: Precondition[] = [
     { id: "walletConnected", status: state.wallet ? "pass" : "fail" },
     { id: "walletIsAdmin", status: state.walletHasAdmin ? "pass" : "fail" },
     { id: "notAlreadyGoverned", status: phase === "governance_managed" ? "fail" : "pass" },
   ];
+
+  items.push(...formerAdminItems(state));
 
   // The timelock's ADMIN must be effective immediately (execution delay 0), or revoking the wallet leaves nobody able to act.
   const delayed = state.timelockHasAdmin && state.timelockAdminExecutionDelay > 0;
@@ -191,6 +230,10 @@ export type HandoffStepId =
   | "revokeRegistryAdminWallet"
   | "grantAdminToTimelock"
   | "revokeApproverRole"
+  | "revokeFormerAdminRole"
+  | "revokeFormerMinterRole"
+  | "revokeFormerApproverRole"
+  | "revokeFormerTimelockAdmin"
   | "revokeWalletAdmin"
   | "renounceTimelockAdmin";
 
@@ -232,6 +275,9 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
         args: [role, a.governor],
       })),
     });
+  const former = otherFormerAdmin(state);
+  const revokeFormerTimelockAdmin = () =>
+    call("revokeFormerTimelockAdmin", { address: a.timelock, abi: SHIFT_TIMELOCK_ABI, functionName: "revokeRole", args: ["DEFAULT_ADMIN_ROLE", state.formerAdmin!] });
   const grantGovernorRoles = () => {
     const timelockRoles = [
       ["timelockGrantProposer", "PROPOSER_ROLE", state.governorTimelockRoles.proposer],
@@ -247,6 +293,7 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
     if (state.walletHasMinterRole) renounceMinter();
     if (state.walletTimelockAdmin) {
       grantGovernorRoles(); // the wallet still holds the timelock DEFAULT_ADMIN, which is what authorizes these grants
+      if (otherFormerAdmin(state)?.timelockAdmin) revokeFormerTimelockAdmin();
       renounceTimelockAdmin();
     }
     return steps;
@@ -293,6 +340,13 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
   if (state.walletHasApproverRole) {
     call("revokeApproverRole", { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "revokeRole", args: [accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE"), wallet] });
   }
+  // The creator (former admin) loses every grant while this wallet still holds the authority to remove it.
+  if (former && state.walletHasAdmin) {
+    const creator = state.formerAdmin!;
+    if (former.minter) call("revokeFormerMinterRole", { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "revokeRole", args: [minterRole, creator] });
+    if (former.approver) call("revokeFormerApproverRole", { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "revokeRole", args: [accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE"), creator] });
+    if (former.admin) call("revokeFormerAdminRole", { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "revokeRole", args: [ADMIN_ROLE_ID, creator] });
+  }
   if (state.walletHasAdmin) {
     call(
       "revokeWalletAdmin",
@@ -301,6 +355,7 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
     );
   }
   if (state.walletTimelockAdmin) {
+    if (former?.timelockAdmin) revokeFormerTimelockAdmin();
     renounceTimelockAdmin();
   }
   return steps;

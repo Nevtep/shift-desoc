@@ -39,6 +39,7 @@ function state(overrides: Partial<HandoffChainState> = {}): HandoffChainState {
     walletIsRegistryAdmin: true,
     registryAdminCount: 1n,
     timelockAdminExecutionDelay: 0,
+    formerAdmin: WALLET,
     wiringChecks: [],
     ...overrides,
   };
@@ -308,5 +309,58 @@ describe("timelock DEFAULT_ADMIN renounce readiness (Copilot 3)", () => {
   it("keeps the minter cleanup independent of the Governor roles", () => {
     const steps = buildHandoffSteps(govDone({ walletTimelockAdmin: false, walletHasMinterRole: true, governorTimelockRoles: { proposer: false, executor: false, canceller: false } }), {});
     expect(ids(steps)).toEqual(["revokeMinterRole"]);
+  });
+});
+
+describe("former admin (original creator) authority (Copilot final)", () => {
+  const CREATOR = A(0xc7);
+  const none = { admin: false, timelockAdmin: false, minter: false, approver: false };
+  const withCreator = (access: Partial<typeof none>, o: Partial<HandoffChainState> = {}) =>
+    state({ formerAdmin: CREATOR, formerAdminAccess: { ...none, ...access }, ...o });
+
+  it("fails closed when the former admin could not be identified", () => {
+    const r = evaluatePreconditions(state({ formerAdmin: undefined }), {});
+    expect(r.canStart).toBe(false);
+    expect(r.items.find((i) => i.id === "formerAdminResolved")?.status).toBe("fail");
+  });
+  it("needs nothing when the connected wallet is the creator", () => {
+    expect(evaluatePreconditions(state(), {}).canStart).toBe(true);
+  });
+  it("needs nothing when the creator holds no authority", () => {
+    const r = evaluatePreconditions(withCreator({}), {});
+    expect(r.canStart).toBe(true);
+    expect(r.items.find((i) => i.id === "formerAdminClean")?.status).toBe("pass");
+  });
+  it("plans the removal of every creator grant before the wallet gives up its own authority", () => {
+    const s = withCreator({ admin: true, timelockAdmin: true, minter: true, approver: true });
+    const r = evaluatePreconditions(s, {});
+    expect(r.canStart).toBe(true);
+    expect(r.items.find((i) => i.id === "formerAdminClean")?.status).toBe("planned");
+    const order = ids(buildHandoffSteps(s, {}));
+    const idx = (id: string) => order.indexOf(id);
+    for (const id of ["revokeFormerAdminRole", "revokeFormerMinterRole", "revokeFormerApproverRole"]) expect(idx(id)).toBeGreaterThan(-1);
+    expect(idx("revokeFormerAdminRole")).toBeLessThan(idx("revokeWalletAdmin"));
+    expect(idx("revokeFormerTimelockAdmin")).toBeGreaterThan(-1);
+    expect(idx("revokeFormerTimelockAdmin")).toBeLessThan(idx("renounceTimelockAdmin"));
+    const steps = buildHandoffSteps(s, {});
+    expect(steps.find((x) => x.id === "revokeFormerAdminRole")?.call?.args).toEqual([0n, CREATOR]);
+    expect(steps.find((x) => x.id === "revokeFormerMinterRole")?.call?.args).toEqual([11n, CREATOR]);
+    expect(steps.find((x) => x.id === "revokeFormerApproverRole")?.call?.args).toEqual([16n, CREATOR]);
+  });
+  it("blocks with a clear detail when the wallet cannot remove the creator's timelock admin", () => {
+    const r = evaluatePreconditions(withCreator({ timelockAdmin: true }, { walletTimelockAdmin: false }), {});
+    expect(r.canStart).toBe(false);
+    const item = r.items.find((i) => i.id === "formerAdminClean")!;
+    expect(item.status).toBe("fail");
+    expect(item.detail).toContain(CREATOR);
+  });
+  it("cleanup-only: removes the creator's timelock admin when possible, and reports (without blocking own cleanup) what only the creator can remove", () => {
+    const gov = (o: Partial<HandoffChainState>) =>
+      withCreator({ admin: true, timelockAdmin: true }, { walletHasAdmin: false, timelockHasAdmin: true, timelockIsRegistryAdmin: true, walletIsRegistryAdmin: false, memberCourse: { exists: true, verifierIsTimelock: true }, walletHasApproverRole: false, walletTimelockAdmin: true, ...o });
+    const s = gov({});
+    const r = evaluatePreconditions(s, {});
+    expect(r.canStart).toBe(true);
+    expect(r.items.find((i) => i.id === "formerAdminClean")?.status).toBe("fail");
+    expect(ids(buildHandoffSteps(s, {}))).toEqual(["revokeFormerTimelockAdmin", "renounceTimelockAdmin"]);
   });
 });

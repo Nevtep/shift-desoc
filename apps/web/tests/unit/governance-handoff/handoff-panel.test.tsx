@@ -26,6 +26,9 @@ vi.mock("../../../hooks/useCommunityModules", () => ({
   useCommunityModules: () => ({ isLoading: false, modules: { accessManager: A(1), membershipToken: A(2), timelock: A(3), governor: A(4) } }),
 }));
 vi.mock("../../../lib/governance-handoff/chain", () => h);
+vi.mock("../../../app/providers", () => ({ useOptionalApiBaseUrl: () => "http://indexer.test" }));
+const creator = vi.hoisted(() => ({ value: "0x00000000000000000000000000000000000000a1" as string | null }));
+vi.mock("../../../lib/community-overview/community-creator", () => ({ readCommunityCreator: async () => creator.value }));
 
 import { HandoffPanel } from "../../../components/governance-handoff/handoff-panel";
 
@@ -47,6 +50,7 @@ function chainState(overrides: Partial<HandoffChainState> = {}): HandoffChainSta
     walletIsRegistryAdmin: false,
     registryAdminCount: 1n,
     timelockAdminExecutionDelay: 0,
+    formerAdmin: WALLET,
     wiringChecks: [],
     ...overrides,
   };
@@ -61,6 +65,15 @@ describe("HandoffPanel", () => {
     h.runHandoffStep.mockReset();
     h.verifyGovernanceHandoff.mockReset();
     acct.address = "0x00000000000000000000000000000000000000a1";
+  });
+
+  it("passes the indexer-resolved creator to the chain reader as the former admin", async () => {
+    creator.value = "0x00000000000000000000000000000000000000c7";
+    h.readHandoffState.mockResolvedValue(chainState());
+    render(<HandoffPanel communityId={7} />);
+    await screen.findByTestId("handoff-phase");
+    expect(h.readHandoffState.mock.calls[0][1].formerAdmin).toBe("0x00000000000000000000000000000000000000c7");
+    creator.value = "0x00000000000000000000000000000000000000a1";
   });
 
   it("blocks the start after a read error, even with the typed phrase", async () => {

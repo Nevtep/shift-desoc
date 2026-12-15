@@ -191,6 +191,7 @@ describe("readHandoffState", () => {
       wallet: WALLET,
       modules: modules as never,
       communityRegistry: A(5),
+      formerAdmin: WALLET,
       readWiring,
     });
     expect(state.walletHasAdmin).toBe(true);
@@ -211,8 +212,24 @@ describe("readHandoffState", () => {
 
   it("treats a PENDING (delayed, not yet active) minter or approver grant as held, so it is removed", async () => {
     const client = fakeClient({ ...baseReads, [`getAccess:11,${WALLET}`]: [9_999_999_999n, 3600, 0, 0n], [`getAccess:16,${WALLET}`]: [9_999_999_999n, 0, 0, 0n] });
-    const state = await readHandoffState(client as never, { chainId: 84532, communityId: 7, wallet: WALLET, modules: modules as never, communityRegistry: A(5), readWiring: async () => [] });
+    const state = await readHandoffState(client as never, { chainId: 84532, communityId: 7, wallet: WALLET, modules: modules as never, communityRegistry: A(5), formerAdmin: WALLET, readWiring: async () => [] });
     expect(state.walletHasMinterRole).toBe(true);
     expect(state.walletHasApproverRole).toBe(true);
+  });
+
+  it("probes a distinct former admin with getAccess/hasRole and fails closed when it cannot be identified", async () => {
+    const CREATOR = A(0xc7);
+    const reads = {
+      ...baseReads,
+      [`getAccess:0,${CREATOR}`]: [5n, 0, 0, 0n],
+      [`getAccess:11,${CREATOR}`]: [9_999_999_999n, 3600, 0, 0n],
+      [`getAccess:16,${CREATOR}`]: [0n, 0, 0, 0n],
+      [`hasRole:0xadmin,${CREATOR}`]: true,
+    };
+    const state = await readHandoffState(fakeClient(reads) as never, { chainId: 84532, communityId: 7, wallet: WALLET, modules: modules as never, communityRegistry: A(5), formerAdmin: CREATOR, readWiring: async () => [] });
+    expect(state.formerAdmin).toBe(CREATOR);
+    expect(state.formerAdminAccess).toEqual({ admin: true, timelockAdmin: true, minter: true, approver: false });
+    const unresolved = await readHandoffState(fakeClient(baseReads) as never, { chainId: 84532, communityId: 7, wallet: WALLET, modules: modules as never, communityRegistry: A(5), formerAdmin: null, readWiring: async () => [] });
+    expect(unresolved.formerAdmin).toBeUndefined();
   });
 });

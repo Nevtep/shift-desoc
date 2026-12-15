@@ -36,6 +36,8 @@ export type HandoffReadContext = {
   communityId: number;
   wallet: Address;
   modules: CommunityModules;
+  /** The community creator (original staging admin) from the indexer; null when it could not be identified (fails closed). */
+  formerAdmin: Address | null;
   communityRegistry?: Address;
   /** Test seam: defaults to the shared on-chain snapshot reader + `evaluateVerificationSnapshot`. */
   readWiring?: WiringReader;
@@ -121,7 +123,35 @@ async function defaultReadWiring(
     { deployer: ctx.wallet, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true, checkApprover: true },
     { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
   );
-  return evaluateVerificationSnapshot(snapshot, mode);
+  const checks = evaluateVerificationSnapshot(snapshot, mode);
+  if (mode !== "governance_managed") return checks;
+
+  // Final proof also covers the ORIGINAL admin (creator), who may differ from the connected wallet: it must keep no authority.
+  if (!ctx.formerAdmin) {
+    return [
+      ...checks,
+      {
+        key: "AUTHORITY_DEPLOYER_ADMIN",
+        label: "Former admin could not be identified",
+        passed: false,
+        failureReason: "Former admin (community creator) could not be identified, so its remaining authority is unverified",
+      },
+    ];
+  }
+  if (lower(ctx.formerAdmin) === lower(ctx.wallet)) return checks;
+  const creatorSnapshot = await readVerificationSnapshot(
+    publicClient,
+    ctx.chainId,
+    ctx.communityId,
+    run,
+    { deployer: ctx.formerAdmin, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true, checkApprover: true },
+    { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
+  );
+  const FORMER_KEYS = new Set(["AUTHORITY_DEPLOYER_ADMIN", "AUTHORITY_DEPLOYER_MINTER", "AUTHORITY_DEPLOYER_APPROVER", "TIMELOCK_DEPLOYER_ADMIN"]);
+  const formerChecks = evaluateVerificationSnapshot(creatorSnapshot, mode)
+    .filter((c) => FORMER_KEYS.has(c.key))
+    .map((c) => ({ ...c, label: `Former admin ${ctx.formerAdmin}: ${c.label}`, ...(c.failureReason ? { failureReason: `Former admin ${ctx.formerAdmin}: ${c.failureReason}` } : {}) }));
+  return [...checks, ...formerChecks];
 }
 
 export async function readHandoffState(publicClient: PublicClient, ctx: HandoffReadContext): Promise<HandoffChainState> {
@@ -183,6 +213,22 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
     read<bigint>(addresses.communityRegistry, COMMUNITY_REGISTRY_ABI, "communityAdminCount", [BigInt(ctx.communityId)]).then(BigInt),
   ]);
 
+  // The original creator (former admin): every grant it keeps (pending included) is read; unreadable access fails the read.
+  let formerAdmin: Address | undefined;
+  let formerAdminAccess: HandoffChainState["formerAdminAccess"];
+  if (ctx.formerAdmin) {
+    formerAdmin = ctx.formerAdmin;
+    if (lower(formerAdmin) !== lower(ctx.wallet)) {
+      const [admin, minter, approver, timelockAdmin] = await Promise.all([
+        amGranted(ADMIN_ROLE_ID, formerAdmin),
+        amGranted(accessRoleId("MEMBERSHIP_TOKEN_MINTER_ROLE"), formerAdmin),
+        amGranted(accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE"), formerAdmin),
+        tlHas(adminRole, formerAdmin),
+      ]);
+      formerAdminAccess = { admin, minter, approver, timelockAdmin: Boolean(timelockAdmin) };
+    }
+  }
+
   let safeHandedOff: boolean | undefined;
   if (addresses.treasurySafe) {
     const owners = await read<readonly string[]>(addresses.treasurySafe, SAFE_ABI, "getOwners");
@@ -213,6 +259,8 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
     walletIsRegistryAdmin,
     registryAdminCount,
     timelockAdminExecutionDelay,
+    ...(formerAdmin ? { formerAdmin } : {}),
+    ...(formerAdminAccess ? { formerAdminAccess } : {}),
     ...(safeHandedOff === undefined ? {} : { safeHandedOff }),
     wiringChecks,
   };

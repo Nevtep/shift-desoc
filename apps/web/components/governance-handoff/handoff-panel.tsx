@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseUnits } from "viem";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
+import { useOptionalApiBaseUrl } from "../../app/providers";
+import { readCommunityCreator } from "../../lib/community-overview/community-creator";
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { readHandoffState, runHandoffStep, verifyGovernanceHandoff, type HandoffReadContext } from "../../lib/governance-handoff/chain";
 import {
@@ -41,6 +43,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
   const account = useAccount();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
+  const apiBaseUrl = useOptionalApiBaseUrl();
   const { modules, isLoading: modulesLoading } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
 
   // The snapshot is bound to the chain/community/wallet it was read for; anything else is discarded.
@@ -73,7 +76,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
   const modulesKey = modules ? Object.values(modules).join(",") : "";
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stableModules = useMemo(() => modules, [modulesKey]);
-  const readContext = useMemo<HandoffReadContext | null>(
+  const readContext = useMemo<Omit<HandoffReadContext, "formerAdmin"> | null>(
     () => (wallet && stableModules ? { chainId, communityId, wallet, modules: stableModules } : null),
     [wallet, stableModules, chainId, communityId],
   );
@@ -85,7 +88,9 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
     setLoading(true);
     setLoadError(null);
     try {
-      const fresh = await readHandoffState(publicClient as never, readContext);
+      // The original admin is the community creator (indexer projection); unknown stays unknown and fails closed downstream.
+      const formerAdmin = await readCommunityCreator(apiBaseUrl, communityId, chainId);
+      const fresh = await readHandoffState(publicClient as never, { ...readContext, formerAdmin });
       if (seq !== loadSeq.current || key !== keyRef.current) return null; // late response for a stale context
       setLoaded({ key, state: fresh });
       return fresh;
@@ -97,7 +102,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, [publicClient, readContext, contextKey]);
+  }, [publicClient, readContext, contextKey, apiBaseUrl, communityId, chainId]);
 
   // A new chain, community or wallet invalidates everything typed or queued for the previous one.
   useEffect(() => {
@@ -184,7 +189,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
     }
     setVerification({ kind: "pending" });
     try {
-      const result = await verifyGovernanceHandoff(publicClient as never, readContext);
+      const result = await verifyGovernanceHandoff(publicClient as never, { ...readContext, formerAdmin: fresh.formerAdmin ?? null });
       if (!isCurrent()) return;
       setVerification(
         result.passed
