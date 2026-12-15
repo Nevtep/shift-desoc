@@ -118,7 +118,7 @@ async function defaultReadWiring(
     ctx.chainId,
     ctx.communityId,
     run,
-    { deployer: ctx.wallet, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true },
+    { deployer: ctx.wallet, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true, checkApprover: true },
     { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
   );
   return evaluateVerificationSnapshot(snapshot, mode);
@@ -132,6 +132,12 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
   const amRole = (role: bigint, who: Address) =>
     read<readonly [boolean, number]>(accessManager, SHIFT_ACCESS_MANAGER_ABI, "hasRole", [role, who]);
   const amHas = async (role: bigint, who: Address) => Boolean((await amRole(role, who))[0]);
+  // hasRole excludes a grant whose delay has not elapsed; such a PENDING grant can still activate later, so any grant
+  // (scheduled or active: since != 0) must be removed. Unreadable access fails the read.
+  const amGranted = async (role: bigint, who: Address) => {
+    const access = await read<readonly [bigint | number, number, number, bigint | number]>(accessManager, SHIFT_ACCESS_MANAGER_ABI, "getAccess", [role, who]);
+    return BigInt(access[0]) !== 0n;
+  };
   const tlRole = (name: string) => read<`0x${string}`>(timelock, SHIFT_TIMELOCK_ABI, name);
   const tlHas = (role: `0x${string}`, who: Address) => read<boolean>(timelock, SHIFT_TIMELOCK_ABI, "hasRole", [role, who]);
 
@@ -143,8 +149,8 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
         timelockAdminExecutionDelay = Number(delay ?? 0);
         return Boolean(held);
       }),
-      amHas(accessRoleId("MEMBERSHIP_TOKEN_MINTER_ROLE"), ctx.wallet),
-      amHas(accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE"), ctx.wallet),
+      amGranted(accessRoleId("MEMBERSHIP_TOKEN_MINTER_ROLE"), ctx.wallet),
+      amGranted(accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE"), ctx.wallet),
       read<bigint>(membershipToken, MEMBERSHIP_TOKEN_ABI, "totalSupply"),
       read<bigint>(membershipToken, MEMBERSHIP_TOKEN_ABI, "balanceOf", [ctx.wallet]),
       read<Address>(membershipToken, MEMBERSHIP_TOKEN_ABI, "delegates", [ctx.wallet]),
@@ -259,6 +265,19 @@ export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps)
   const hashes: `0x${string}`[] = [];
   if (step.kind === "call") {
     if (!step.call) throw new Error(`Step ${step.id} has no call`);
+    for (const check of step.prechecks ?? []) {
+      const args = await Promise.all(
+        check.args.map((arg) =>
+          typeof arg === "string" && CONSTANT_GETTERS.has(arg)
+            ? deps.publicClient.readContract({ address: check.address, abi: check.abi, functionName: arg } as never)
+            : arg,
+        ),
+      );
+      const raw = await deps.publicClient.readContract({ address: check.address, abi: check.abi, functionName: check.functionName, args } as never);
+      if (!(Array.isArray(raw) ? Boolean(raw[0]) : Boolean(raw))) {
+        throw new Error(`Precheck failed before ${step.id}: the Governor does not hold the timelock ${String(check.args[0])} yet`);
+      }
+    }
     if (step.precheck) {
       const raw = await deps.publicClient.readContract({ address: step.precheck.address, abi: step.precheck.abi, functionName: step.precheck.functionName, args: step.precheck.args } as never);
       const held = Array.isArray(raw) ? Boolean(raw[0]) : Boolean(raw);

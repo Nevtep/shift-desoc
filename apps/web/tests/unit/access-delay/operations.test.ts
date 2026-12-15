@@ -145,6 +145,19 @@ describe("lookupOperation (manual lookup)", () => {
     const op = await lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n });
     expect(op?.operation).toMatchObject({ operationId: "0xid", schedule: eta });
   });
+  it("reads getSchedule directly first: a live operation is found even when its event is outside the window or logs fail", async () => {
+    const c = {
+      getBlockNumber: async () => 100n,
+      getLogs: async () => {
+        throw new Error("logs unavailable");
+      },
+      readContract: async ({ functionName }: { functionName: string }) =>
+        functionName === "hashOperation" ? "0xid" : functionName === "expiration" ? 604_800n : functionName === "getSchedule" ? 2_000_300n : 0n,
+    };
+    const found = await lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n });
+    expect(found?.operation).toMatchObject({ operationId: "0xid", schedule: 2_000_300n, caller: ME, target: A(9), data: "0x01" });
+    expect(classifyOperation({ schedule: found!.operation.schedule, now: 2_000_000n, expiration: found!.expiration, caller: ME, wallet: ME }).status).toBe("waiting");
+  });
   it("returns null when nothing is scheduled or it was executed", async () => {
     const c = {
       getBlockNumber: async () => 100n,

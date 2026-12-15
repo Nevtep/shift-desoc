@@ -173,6 +173,17 @@ export async function lookupOperation(
     functionName: "hashOperation",
     args: [input.caller, input.target, input.data],
   } as never)) as `0x${string}`;
+  // A live schedule needs no events: read it directly first (the scheduling event may be outside the bounded log window).
+  const live = BigInt(
+    (await publicClient.readContract({ address: input.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "getSchedule", args: [operationId] } as never)) as bigint | number,
+  );
+  if (live > 0n) {
+    const expiration = BigInt(
+      (await publicClient.readContract({ address: input.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "expiration" } as never)) as bigint | number,
+    );
+    return { operation: { operationId, caller: input.caller, target: input.target, data: input.data, schedule: live }, expiration, truncated: false };
+  }
+  // Zero: executed, canceled, never scheduled, or expired: only the events can tell (expired ones stay cancelable).
   const scan = await scanEvents(publicClient, { ...input, operationId });
   const { operations, expiration } = await reconcile(publicClient, input.accessManager, scan, nowOf(input));
   const operation = operations.find((o) => o.operationId.toLowerCase() === operationId.toLowerCase());

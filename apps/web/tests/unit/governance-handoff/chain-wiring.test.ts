@@ -24,6 +24,7 @@ function client(o: { guard?: () => unknown; helper?: () => unknown; owners?: `0x
         case "getOwners": if (o.ownersThrows) throw new Error("not a safe"); return o.owners ?? [WALLET];
         case "getThreshold": return 1n;
         case "hasRole": return [true, 0];
+        case "getAccess": return [0n, 0, 0, 0n];
         case "totalSupply": case "balanceOf": return 1n;
         case "delegates": return WALLET;
         case "getCourse": return { exists: false, verifier: A(0) };
@@ -84,6 +85,6 @@ describe("Safe discovery", () => {
 
   it("asks the shared reader to probe the minter role and the registry admin facts", async () => {
     await readHandoffState(client() as never, ctx);
-    expect((h.readVerificationSnapshot.mock.calls[0] as unknown[])[4]).toMatchObject({ checkMinter: true });
+    expect((h.readVerificationSnapshot.mock.calls[0] as unknown[])[4]).toMatchObject({ checkMinter: true, checkApprover: true });
   });
 });

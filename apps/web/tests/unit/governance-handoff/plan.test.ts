@@ -288,3 +288,25 @@ describe("timelock ADMIN execution delay (Copilot 4)", () => {
     expect(r.items.find((i) => i.id === "timelockAdminDelay")?.status).toBe("fail");
   });
 });
+
+describe("timelock DEFAULT_ADMIN renounce readiness (Copilot 3)", () => {
+  const govDone = (o: Partial<HandoffChainState> = {}) =>
+    state({ walletHasAdmin: false, timelockHasAdmin: true, timelockIsRegistryAdmin: true, walletIsRegistryAdmin: false, memberCourse: { exists: true, verifierIsTimelock: true }, walletHasApproverRole: false, walletTimelockAdmin: true, ...o });
+  const roles = ["PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE"];
+
+  it("cleanup-only: grants the missing Governor role first and gates the renounce on all three roles", () => {
+    const steps = buildHandoffSteps(govDone({ governorTimelockRoles: { proposer: false, executor: true, canceller: true } }), {});
+    expect(ids(steps)).toEqual(["timelockGrantProposer", "renounceTimelockAdmin"]);
+    const renounce = steps.find((x) => x.id === "renounceTimelockAdmin")!;
+    expect(renounce.prechecks?.map((c) => c.args[0])).toEqual(roles);
+    expect(renounce.prechecks?.every((c) => c.args[1] === A(4))).toBe(true);
+  });
+  it("the renounce always carries the Governor-role prechecks, also in the full plan", () => {
+    const renounce = buildHandoffSteps(state(), {}).find((x) => x.id === "renounceTimelockAdmin")!;
+    expect(renounce.prechecks).toHaveLength(3);
+  });
+  it("keeps the minter cleanup independent of the Governor roles", () => {
+    const steps = buildHandoffSteps(govDone({ walletTimelockAdmin: false, walletHasMinterRole: true, governorTimelockRoles: { proposer: false, executor: false, canceller: false } }), {});
+    expect(ids(steps)).toEqual(["revokeMinterRole"]);
+  });
+});

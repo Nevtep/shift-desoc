@@ -138,12 +138,32 @@ describe("revokeWalletAdmin precheck", () => {
   });
 });
 
+describe("renounce prechecks", () => {
+  const step: HandoffStep = {
+    id: "renounceTimelockAdmin",
+    kind: "call",
+    call: { address: TIMELOCK, abi: [], functionName: "renounceRole", args: ["DEFAULT_ADMIN_ROLE", WALLET] },
+    prechecks: [{ address: TIMELOCK, abi: [], functionName: "hasRole", args: ["PROPOSER_ROLE", A(4)] }],
+  };
+  it("resolves role names and refuses when the Governor lacks the role", async () => {
+    const client = fakeClient({ PROPOSER_ROLE: "0xprop", "hasRole:0xprop,0x0000000000000000000000000000000000000004": false });
+    await expect(runHandoffStep(step, { publicClient: client as never, wallet: WALLET, writeContractAsync: vi.fn() as never })).rejects.toThrow(/Governor|PROPOSER|precheck/i);
+    expect(client.simulateContract).not.toHaveBeenCalled();
+  });
+  it("sends once the Governor role is present", async () => {
+    const client = fakeClient({ PROPOSER_ROLE: "0xprop", DEFAULT_ADMIN_ROLE: "0xadmin", "hasRole:0xprop,0x0000000000000000000000000000000000000004": true });
+    const write = vi.fn(async () => "0xh" as `0x${string}`);
+    await runHandoffStep(step, { publicClient: client as never, wallet: WALLET, writeContractAsync: write as never });
+    expect(write).toHaveBeenCalled();
+  });
+});
+
 describe("readHandoffState", () => {
   const baseReads = {
     [`hasRole:0,${WALLET}`]: [true, 0],
     [`hasRole:0,${TIMELOCK}`]: [false, 0],
-    [`hasRole:11,${WALLET}`]: [false, 0],
-    [`hasRole:16,${WALLET}`]: [true, 0],
+    [`getAccess:11,${WALLET}`]: [0n, 0, 0, 0n],
+    [`getAccess:16,${WALLET}`]: [1n, 0, 0, 0n],
     totalSupply: 50n,
     balanceOf: 50n,
     delegates: ZERO,
@@ -187,5 +207,12 @@ describe("readHandoffState", () => {
     expect(state.timelockAdminExecutionDelay).toBe(0);
     expect(state.wiringChecks).toBe(checks);
     expect(readWiring).toHaveBeenCalledWith("admin_managed", expect.anything());
+  });
+
+  it("treats a PENDING (delayed, not yet active) minter or approver grant as held, so it is removed", async () => {
+    const client = fakeClient({ ...baseReads, [`getAccess:11,${WALLET}`]: [9_999_999_999n, 3600, 0, 0n], [`getAccess:16,${WALLET}`]: [9_999_999_999n, 0, 0, 0n] });
+    const state = await readHandoffState(client as never, { chainId: 84532, communityId: 7, wallet: WALLET, modules: modules as never, communityRegistry: A(5), readWiring: async () => [] });
+    expect(state.walletHasMinterRole).toBe(true);
+    expect(state.walletHasApproverRole).toBe(true);
   });
 });

@@ -203,6 +203,8 @@ export type HandoffStep = {
   call?: HandoffCall;
   /** A fresh read that must hold before the call is sent (never trust only an earlier receipt). */
   precheck?: HandoffCall;
+  /** Further fresh reads that must all be truthy before the call is sent (role names are resolved on the target). */
+  prechecks?: HandoffCall[];
   /** `safe` steps: the Safe, the pinned handoff helper and the timelock that becomes its only owner. */
   safe?: { safe: Address; helper: Address; timelock: Address };
 };
@@ -217,12 +219,36 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
   const minterRole = accessRoleId("MEMBERSHIP_TOKEN_MINTER_ROLE");
   const renounceMinter = () =>
     call("revokeMinterRole", { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "renounceRole", args: [minterRole, wallet] });
+  // The last repair authority is only given up once the Governor can propose, execute and cancel through the timelock.
   const renounceTimelockAdmin = () =>
-    call("renounceTimelockAdmin", { address: a.timelock, abi: SHIFT_TIMELOCK_ABI, functionName: "renounceRole", args: ["DEFAULT_ADMIN_ROLE", wallet] });
+    steps.push({
+      id: "renounceTimelockAdmin",
+      kind: "call",
+      call: { address: a.timelock, abi: SHIFT_TIMELOCK_ABI, functionName: "renounceRole", args: ["DEFAULT_ADMIN_ROLE", wallet] },
+      prechecks: (["PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE"] as const).map((role) => ({
+        address: a.timelock,
+        abi: SHIFT_TIMELOCK_ABI,
+        functionName: "hasRole",
+        args: [role, a.governor],
+      })),
+    });
+  const grantGovernorRoles = () => {
+    const timelockRoles = [
+      ["timelockGrantProposer", "PROPOSER_ROLE", state.governorTimelockRoles.proposer],
+      ["timelockGrantExecutor", "EXECUTOR_ROLE", state.governorTimelockRoles.executor],
+      ["timelockGrantCanceller", "CANCELLER_ROLE", state.governorTimelockRoles.canceller],
+    ] as const;
+    for (const [id, roleName, held] of timelockRoles) {
+      if (!held) call(id, { address: a.timelock, abi: SHIFT_TIMELOCK_ABI, functionName: "grantRole", args: [roleName, a.governor] });
+    }
+  };
 
   if (isCleanupOnly(state)) {
     if (state.walletHasMinterRole) renounceMinter();
-    if (state.walletTimelockAdmin) renounceTimelockAdmin();
+    if (state.walletTimelockAdmin) {
+      grantGovernorRoles(); // the wallet still holds the timelock DEFAULT_ADMIN, which is what authorizes these grants
+      renounceTimelockAdmin();
+    }
     return steps;
   }
 
@@ -243,17 +269,7 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
   }
 
   // The Governor (not an EOA) must be able to propose, execute and cancel through the timelock.
-  const timelockRoles = [
-    ["timelockGrantProposer", "PROPOSER_ROLE", state.governorTimelockRoles.proposer],
-    ["timelockGrantExecutor", "EXECUTOR_ROLE", state.governorTimelockRoles.executor],
-    ["timelockGrantCanceller", "CANCELLER_ROLE", state.governorTimelockRoles.canceller],
-  ] as const;
-  for (const [id, roleName, held] of timelockRoles) {
-    if (!held) {
-      // The role id is a constant read from the timelock at run time (see chain.ts); the runner resolves `roleName`.
-      call(id, { address: a.timelock, abi: SHIFT_TIMELOCK_ABI, functionName: "grantRole", args: [roleName, a.governor] });
-    }
-  }
+  grantGovernorRoles();
 
   if (a.treasurySafe && a.treasuryGuard && a.safeHandoffHelper && state.safeHandedOff === false) {
     steps.push({ id: "safeHandoff", kind: "safe", safe: { safe: a.treasurySafe, helper: a.safeHandoffHelper, timelock: a.timelock } });

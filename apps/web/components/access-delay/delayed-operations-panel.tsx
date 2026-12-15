@@ -32,6 +32,14 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
   const keyRef = useRef(contextKey);
   keyRef.current = contextKey;
   const loadSeq = useRef(0);
+  // Bumped on unmount and on any context change: a write whose simulation resolves later must not be submitted.
+  const generation = useRef(0);
+  useEffect(
+    () => () => {
+      generation.current += 1;
+    },
+    [],
+  );
   const [loaded, setLoaded] = useState<{ key: string; operations: PendingOperation[]; expiration: bigint; truncated: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<{ key: string; message: string } | null>(null);
@@ -69,6 +77,7 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
   }, [publicClient, accessManager, contextKey]);
 
   useEffect(() => {
+    generation.current += 1;
     setNotice(null);
     setLookupMessage(null);
     setLoaded(null);
@@ -82,12 +91,13 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
   async function send(functionName: string, args: readonly unknown[]) {
     if (!publicClient || !wallet || !accessManager) return;
     const key = contextKey;
+    const token = generation.current;
     setBusy(true);
     setNotice({ kind: "info", text: t.simulating });
     try {
       const hash = await sendSimulatedCall(
         { address: accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName, args },
-        { publicClient: publicClient as never, wallet, writeContractAsync: writeContractAsync as never, chainId, isCurrent: () => keyRef.current === key },
+        { publicClient: publicClient as never, wallet, writeContractAsync: writeContractAsync as never, chainId, isCurrent: () => generation.current === token && keyRef.current === key },
       );
       setNotice({ kind: "ok", text: `${t.sent} ${hash}` });
       await reload();

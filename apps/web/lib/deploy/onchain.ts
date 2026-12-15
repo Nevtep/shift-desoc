@@ -45,6 +45,8 @@ export type AuthorityProbeTargets = {
   bootstrapCoordinator?: `0x${string}`;
   /** Also read whether the deployer still holds MEMBERSHIP_TOKEN_MINTER_ROLE; a failed read propagates (never skipped). */
   checkMinter?: boolean;
+  /** Same for CREDENTIAL_MANAGER_APPROVER_ROLE (16). Both use getAccess: a pending (delayed) grant counts as held. */
+  checkApprover?: boolean;
   /** Community Governor: probed for the TimelockController PROPOSER/EXECUTOR/CANCELLER roles (SHI-179). */
   governor?: `0x${string}`;
 };
@@ -107,7 +109,12 @@ export async function readAuthorityAdminHolders(
     targets.bootstrapCoordinator ? hasAdmin(targets.bootstrapCoordinator) : Promise.resolve(undefined)
   ]);
   // Only when requested (the handoff screen): an unreadable minter role then fails the read instead of being skipped.
-  const deployerMinter = targets.checkMinter ? await hasRoleId(ROLES.MEMBERSHIP_TOKEN_MINTER_ROLE, targets.deployer) : undefined;
+  const hasAnyGrant = async (roleId: bigint, account: `0x${string}`): Promise<boolean> => {
+    const access = (await publicClient.readContract({ address: accessManager, abi: accessManagerAbi, functionName: "getAccess", args: [roleId, account] })) as readonly [bigint | number, ...unknown[]];
+    return BigInt(access[0]) !== 0n;
+  };
+  const deployerMinter = targets.checkMinter ? await hasAnyGrant(ROLES.MEMBERSHIP_TOKEN_MINTER_ROLE, targets.deployer) : undefined;
+  const deployerApprover = targets.checkApprover ? await hasAnyGrant(ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE, targets.deployer) : undefined;
   const timelockAdminDelayValue = timelock ? await timelockAdminDelay() : undefined;
   const timelockRoles = targets.governor
     ? await readTimelockRoleHolders(publicClient, targets.timelock, targets.governor, targets.deployer).catch(
@@ -119,6 +126,7 @@ export async function readAuthorityAdminHolders(
     timelock,
     ...(bootstrapCoordinator === undefined ? {} : { bootstrapCoordinator }),
     ...(deployerMinter === undefined ? {} : { deployerMinter }),
+    ...(deployerApprover === undefined ? {} : { deployerApprover }),
     ...(timelockAdminDelayValue ? { timelockAdminDelay: timelockAdminDelayValue } : {}),
     ...(timelockRoles ? { timelockRoles } : {})
   };

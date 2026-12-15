@@ -88,6 +88,17 @@ describe("DelayedOperationsPanel", () => {
     expect(screen.getByRole("button", { name: /Cancelar|Cancel/ })).toBeEnabled();
   });
 
+  it("invalidates the write check after the panel unmounts", async () => {
+    h.loadPendingOperations.mockResolvedValue({ operations: [op(ME, nowSec() - 10n)], truncated: false, expiration: 604_800n });
+    const { unmount } = render(<DelayedOperationsPanel communityId={1} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ejecutar|Execute/ }));
+    await waitFor(() => expect(h.sendSimulatedCall).toHaveBeenCalled());
+    const deps = h.sendSimulatedCall.mock.calls[0][1];
+    expect(deps.isCurrent()).toBe(true);
+    unmount();
+    expect(deps.isCurrent()).toBe(false);
+  });
+
   it("pins the starting chain and a live-context check on every write", async () => {
     h.loadPendingOperations.mockResolvedValue({ operations: [op(ME, nowSec() - 10n)], truncated: false, expiration: 604_800n });
     render(<DelayedOperationsPanel communityId={1} />);

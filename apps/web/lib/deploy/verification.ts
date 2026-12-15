@@ -42,6 +42,7 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   AUTHORITY_TIMELOCK_ADMIN: "Timelock ADMIN_ROLE",
   AUTHORITY_BOOTSTRAP_ADMIN: "Bootstrap coordinator ADMIN_ROLE",
   AUTHORITY_DEPLOYER_MINTER: "Deployer wallet does not hold MEMBERSHIP_TOKEN_MINTER_ROLE",
+  AUTHORITY_DEPLOYER_APPROVER: "Deployer wallet does not hold the credential approver role (16)",
   TIMELOCK_GOVERNOR_PROPOSER: "Governor holds Timelock PROPOSER_ROLE",
   TIMELOCK_GOVERNOR_EXECUTOR: "Governor holds Timelock EXECUTOR_ROLE",
   TIMELOCK_GOVERNOR_CANCELLER: "Governor holds Timelock CANCELLER_ROLE",
@@ -137,6 +138,17 @@ function evaluateAuthorityChecks(
           timelockRoleCheck("TIMELOCK_GOVERNOR_CANCELLER", authority?.timelockRoles?.governorCanceller, true),
           timelockRoleCheck("TIMELOCK_DEPLOYER_ADMIN", authority?.timelockRoles?.deployerTimelockAdmin, false),
           founderPowerCheck(snapshot.membershipTokenSupply),
+          ...(authority?.deployerApprover === undefined
+            ? []
+            : [
+                {
+                  key: "AUTHORITY_DEPLOYER_APPROVER" as const,
+                  label: CHECK_LABELS.AUTHORITY_DEPLOYER_APPROVER,
+                  polarity: "negative" as const,
+                  passed: !authority.deployerApprover,
+                  failureReason: authority.deployerApprover ? "Deployer wallet still holds (or has a pending grant of) the credential approver role (16)" : undefined
+                }
+              ]),
           // Only when the reader probed it: a lingering founder-mint role must not survive the handoff.
           ...(authority?.deployerMinter === undefined
             ? []
