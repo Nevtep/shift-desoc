@@ -29,6 +29,20 @@ describe("param groups", () => {
     ).toEqual([7n, 1000, 1500, 2, 4000]);
   });
 
+  it("does not offer the unconsumed verifier panel params but passes their current values through (SHI-300)", () => {
+    const ver = PARAM_GROUPS.find((g) => g.id === "verifier")!;
+    expect(ver.fields.map((f) => f.name)).toEqual(["maxPanelsPerEpoch", "useVPTWeighting", "maxWeightPerVerifier", "cooldownAfterFraud"]);
+    const values = mapGroupResult(ver, [3n, 2n, 5n, true, 100n, 600n]);
+    expect(values).toMatchObject({ verifierPanelSize: "3", verifierMin: "2", maxPanelsPerEpoch: "5", cooldownAfterFraud: "600" });
+    const args = buildSetterArgs(ver, 7, { maxPanelsPerEpoch: 6n, useVPTWeighting: false, maxWeightPerVerifier: 100n, cooldownAfterFraud: 600n }, values);
+    expect(args).toEqual([7n, 3n, 2n, 6n, false, 100n, 600n]);
+  });
+
+  it("refuses to build setter args when a preserved value is unknown", () => {
+    const ver = PARAM_GROUPS.find((g) => g.id === "verifier")!;
+    expect(() => buildSetterArgs(ver, 7, {}, {})).toThrow("verifierPanelSize");
+  });
+
   it("maps object-style results and booleans", () => {
     const ver = PARAM_GROUPS.find((g) => g.id === "verifier")!;
     const values = mapGroupResult(ver, [3n, 2n, 5n, true, 100n, 600n]);

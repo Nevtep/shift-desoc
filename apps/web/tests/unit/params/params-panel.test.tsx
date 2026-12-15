@@ -90,6 +90,13 @@ describe("ParamsPanel", () => {
     expect(screen.getAllByDisplayValue("1000").length).toBeGreaterThan(0);
   });
 
+  it("SHI-300: offers no field for the unconsumed verifier panel params", () => {
+    render(<ParamsPanel communityId={1} />);
+    const group = screen.getByTestId("param-group-verifier");
+    expect(group.textContent).not.toMatch(/Panel size|Tamaño del panel|Minimum approvals|Mínimo de aprobaciones/);
+    expect(group.querySelectorAll("input, select").length).toBe(4);
+  });
+
   it("F-05: shows direct edit when every group setter is directly callable", async () => {
     render(<ParamsPanel communityId={1} />);
     await waitFor(() => expect(banner().textContent).toMatch(/Edición directa permitida|Direct edit allowed/));

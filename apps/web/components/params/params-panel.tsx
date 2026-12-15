@@ -104,7 +104,7 @@ export function ParamsPanel({ communityId }: { communityId: number }) {
                     defaultValue: current[field.name],
                     help: `${t.current}: ${current[field.name]}`,
                   }))}
-                  buildArgs={(v) => buildSetterArgs(group, communityId, v)}
+                  buildArgs={(v) => buildSetterArgs(group, communityId, v, current)}
                   summary={() => `${t.summary}: ${groupLabel}`}
                   labels={{ ...labels, title: groupLabel }}
                 />

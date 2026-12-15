@@ -9,6 +9,8 @@ export type ParamGroup = {
   getter: string;
   setter: string;
   fields: ParamField[];
+  /** Positional setter arguments nothing consumes: never offered, the current on-chain value is passed back. */
+  preserved?: { name: string; index: number }[];
 };
 
 const f = (name: string, kind: FormFieldSpec["kind"], unit: ParamUnit): ParamField => ({ name, label: name, kind, unit });
@@ -36,9 +38,12 @@ export const PARAM_GROUPS: ParamGroup[] = [
     id: "verifier",
     getter: "getVerifierParams",
     setter: "setVerifierParams",
+    // SHI-300: panel size and minimum come from each ValuableAction; these two keys are never read.
+    preserved: [
+      { name: "verifierPanelSize", index: 0 },
+      { name: "verifierMin", index: 1 },
+    ],
     fields: [
-      f("verifierPanelSize", "uint", "count"),
-      f("verifierMin", "uint", "count"),
       f("maxPanelsPerEpoch", "uint", "count"),
       f("useVPTWeighting", "bool", "bool"),
       f("maxWeightPerVerifier", "uint", "count"),
@@ -47,17 +52,37 @@ export const PARAM_GROUPS: ParamGroup[] = [
   },
 ];
 
+/** Every name of the getter/setter tuple in ABI order (offered fields plus preserved ones). */
+function tupleNames(group: ParamGroup): string[] {
+  const names = group.fields.map((field) => field.name);
+  for (const { name, index } of group.preserved ?? []) names.splice(index, 0, name);
+  return names;
+}
+
 /** Maps a getter's return tuple (or named object) to display strings keyed by field name. */
 export function mapGroupResult(group: ParamGroup, raw: unknown): Record<string, string> {
   const out: Record<string, string> = {};
-  group.fields.forEach((field, index) => {
-    const value = Array.isArray(raw) ? raw[index] : (raw as Record<string, unknown> | null)?.[field.name];
-    out[field.name] = value === undefined || value === null ? "" : String(value);
+  tupleNames(group).forEach((name, index) => {
+    const value = Array.isArray(raw) ? raw[index] : (raw as Record<string, unknown> | null)?.[name];
+    out[name] = value === undefined || value === null ? "" : String(value);
   });
   return out;
 }
 
-/** Setter arguments in ABI order: communityId first, then each field from parsed form values. */
-export function buildSetterArgs(group: ParamGroup, communityId: number, values: Record<string, unknown>): unknown[] {
-  return [BigInt(communityId), ...group.fields.map((field) => values[field.name])];
+/** Setter arguments in ABI order: communityId first; preserved arguments come from the current on-chain values. */
+export function buildSetterArgs(
+  group: ParamGroup,
+  communityId: number,
+  values: Record<string, unknown>,
+  current: Record<string, string> = {}
+): unknown[] {
+  const preserved = new Set((group.preserved ?? []).map((p) => p.name));
+  return [
+    BigInt(communityId),
+    ...tupleNames(group).map((name) => {
+      if (!preserved.has(name)) return values[name];
+      if (!/^\d+$/.test(current[name] ?? "")) throw new Error(`Current value of ${name} is unknown`);
+      return BigInt(current[name]);
+    }),
+  ];
 }

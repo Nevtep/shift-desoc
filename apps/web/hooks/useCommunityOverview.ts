@@ -10,7 +10,7 @@ import { useCachedPublicClient } from "./useCachedPublicClient";
 import { useIndexerHealth } from "./useIndexerHealth";
 import { useCommunityName } from "./useCommunityName";
 import { canEditParameters } from "../lib/community-overview/authority";
-import { formatBps, formatIntegerThreshold, formatModuleAddress, formatSeconds } from "../lib/community-overview/formatters";
+import { formatBps, formatModuleAddress, formatSeconds } from "../lib/community-overview/formatters";
 import { OVERVIEW_PARAMETER_MAPPINGS } from "../lib/community-overview/parameter-mapping";
 import { buildOverviewRoutes } from "../lib/community-overview/routes";
 import type {
@@ -50,15 +50,9 @@ export type OverviewRevenuePolicy = {
   spilloverSplitBpsToTreasury: number;
 };
 
-export type OverviewVerifierParams = {
-  verifierPanelSize: bigint;
-  verifierMin: bigint;
-};
-
 export type OverviewRawParameters = {
   governance: OverviewGovernanceParams;
   revenue: OverviewRevenuePolicy;
-  verifier: OverviewVerifierParams;
 };
 
 const MODULE_DEFS: Array<{ key: keyof CommunityModules; label: string; moduleKey: string }> = [
@@ -164,9 +158,7 @@ export function buildParameterSummaryItems(raw: OverviewRawParameters | null): P
     "governance.executionDelay": toEntry(formatSeconds(raw?.governance.executionDelay)),
     "economics.revenueSplit.workersBps": toEntry(formatBps(workersBps)),
     "economics.revenueSplit.treasuryBps": toEntry(formatBps(treasuryBps)),
-    "economics.revenueSplit.investorsBps": toEntry(formatBps(investorsBps)),
-    "verifier.panelSize": toEntry(formatIntegerThreshold(raw?.verifier.verifierPanelSize)),
-    "verifier.minimumApprovals": toEntry(formatIntegerThreshold(raw?.verifier.verifierMin))
+    "economics.revenueSplit.investorsBps": toEntry(formatBps(investorsBps))
   };
 
   return OVERVIEW_PARAMETER_MAPPINGS.map((mapping) => {
@@ -283,7 +275,7 @@ export function useCommunityOverview(communityId: number) {
       setParamsLoading(true);
       setParamsError(false);
       try {
-        const [governance, revenue, verifier] = await Promise.all([
+        const [governance, revenue] = await Promise.all([
           publicClient.readContract<[bigint, bigint, bigint]>({
             address: modules.paramController,
             abi: paramControllerArtifact.abi as Abi,
@@ -294,12 +286,6 @@ export function useCommunityOverview(communityId: number) {
             address: modules.paramController,
             abi: paramControllerArtifact.abi as Abi,
             functionName: "getRevenuePolicy",
-            args: [BigInt(communityId)]
-          }),
-          publicClient.readContract<[bigint, bigint, bigint, boolean, bigint, bigint]>({
-            address: modules.paramController,
-            abi: paramControllerArtifact.abi as Abi,
-            functionName: "getVerifierParams",
             args: [BigInt(communityId)]
           })
         ]);
@@ -316,10 +302,6 @@ export function useCommunityOverview(communityId: number) {
             minPositionsBps: revenue[1],
             spilloverTarget: revenue[2],
             spilloverSplitBpsToTreasury: revenue[3]
-          },
-          verifier: {
-            verifierPanelSize: verifier[0],
-            verifierMin: verifier[1]
           }
         });
       } catch {
