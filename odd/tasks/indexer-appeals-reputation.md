@@ -14,12 +14,16 @@ Linear: SHI-299 (indexer part), SHI-309 (indexer part), SHI-302 (indexer part), 
 
 ## Tasks
 
-- T1 (S1, S6) inline.
-- T2 (S2) inline.
-- T3 (S3) inline.
-- T4 (S4) inline.
-- T5 (S5) inline.
+- T1 (S1, S6) inline. Done: 46b105f.
+- T2 (S2) inline. Done: fa7eba4.
+- T3 (S3) inline. Done: 298802e.
+- T4 (S4) inline. Done: d142ae7.
+- T5 (S5) inline. Done: e68f07c.
+- T6 (S6) inline. Done: cda0fa7 (bigint columns in route responses); schema.graphql regenerated in cc90460.
 
 ## Log
 
 - L1 (2026-12-14, delegated request): items S1-S6 as quoted above; one work-unit commit per item, PR against `ia/develop`, no merge.
+- L2 (2026-12-14): RED observed before each of T1-T6. Deviations: an appeal-kind `JurorsSelected` projects the appeal panel (the request asks for it; SHI-299 S5 said it records nothing); appeal fraud reports are filed under the appealed engagement; `reputationPoints` stays null until SHI-279.
+- L3 (2026-12-14): sweep found no other handler that halts on a real event (all inserts that can repeat have an on-conflict clause or a find guard).
+- L4 (2026-12-14): final checks: test:unit 162/162 (26 files), check:events passed for 27 contracts, test:integration 130/130, check:compat passed with placeholder registry env. `tsc --noEmit` keeps 2 errors that the base branch also has (ignoring the missing `@/generated` module noise). Not run: live reindex, independent verification, completeness audit. Risk: item 3 (indexer schema, event projection and API responses). Deploying requires a reindex.
