@@ -10,7 +10,7 @@ Contracts are the source of truth. The indexer (`apps/indexer`, Ponder over Post
 
 ## Reading from the indexer
 
-- **Base URL**: the indexer listens on port `42069` by default (see `apps/indexer/README.md`). The Manager takes its URL from its own environment configuration.
+- **Base URL**: the indexer listens on port `42069` by default (see `apps/indexer/README.md`). The Manager reads it from `GRAPHQL_URL` or `INDEXER_API_URL`.
 - **GraphQL**: `POST /graphql` (served by Ponder from `ponder.schema.ts`).
 - **Health**: `GET /api/health` returns `{ "ok": true }`; `GET /api/discovery/health` reports community discovery and unmapped-emitter telemetry.
 - **Serialization**: `uint256` and other bigint columns are returned as decimal strings.
@@ -45,7 +45,7 @@ Notes on specific responses:
 Example:
 
 ```typescript
-const base = process.env.SHIFT_INDEXER_URL ?? "http://localhost:42069";
+const base = process.env.INDEXER_API_URL ?? "http://localhost:42069";
 
 async function getCohorts(communityId: number) {
   const res = await fetch(`${base}/communities/${communityId}/cohorts?limit=50`);
@@ -71,7 +71,7 @@ Every call below goes through the community's own deployed instance. Resolve mod
 | `invest(cohortId, amount, acceptedTermsHash, metadata)` | any wallet | Investor entry. `acceptedTermsHash` must equal the cohort `termsHash`; it reverts for a cohort that belongs to a staged-release plan. Returns the INVESTMENT SBT `tokenId`. |
 | `setCohortActive(cohortId, active)` | restricted | Opens or closes a cohort. |
 | `createPlan(terms)`, `commit(planId, amount, acceptedTermsHash)`, `closeCommitments(planId)` | restricted / any wallet | Staged-release plans: capital is committed to escrow. |
-| `submitMilestone`, `voteMilestone`, `attest`, `finalizeMilestone`, `releaseTranche` | see the contract page | Milestone validation and tranche release to the treasury Safe. |
+| `submitMilestone` (restricted), `voteMilestone` (committed investors), `attest` (the plan attestor), `finalizeMilestone`, `releaseTranche` | mixed | Milestone validation and tranche release to the treasury Safe. |
 | `enableRefund(planId)`, `claimRefund(planId)` | restricted / investor | Refund of capital that was never released from escrow. |
 | `isCohortActive`, `getInvestmentWeight(cohortId, investor)`, `getInvestmentWeightByToken(tokenId)`, `getPlanTerms`, `getPlanInvestors`, `getMilestone`, `escrowBalanceOf` | view | State reads. |
 
@@ -88,7 +88,7 @@ Views: `getCohort`, `getActiveCohorts`, `getCohortInvestors`, `getInvestmentAmou
 | `routeRevenue(token, amount)` and `routeRevenue(token, amount, cohortTag)` | restricted | Routes a sale through the ParamController waterfall; `cohortTag` gives that cohort first claim on the investor-pool share (0 = all cohorts). The Marketplace is the normal caller. |
 | `claimPosition(tokenId, token, to)` | position owner | Pull claim for a worker position. |
 | `claimInvestment(tokenId, token, to)` | investment owner | Pull claim for an investor. |
-| `withdrawTreasury(token, amount, to)` | restricted | Moves the treasury accrual to the community Safe. |
+| `withdrawTreasury(token, amount, to)` | the community treasury (Safe) only | The treasury pulls its accrual; any other caller reverts `NotAuthorized`. |
 | `getClaimablePosition(tokenId, token)`, `getClaimableInvestment(tokenId, token)`, `treasuryAccrual(token)`, `activePositionPoints()` | view | State reads. |
 
 The router is **pull-based**: it accrues entitlements and each claimant pulls; nothing is pushed automatically. Events include `RevenueDistributed`, `TreasuryAllocated`, `PositionsAllocated`, `CohortsAllocated`, `TaggedRevenueRouted`, `SpilloverAllocated` and `TreasuryWithdrawn`. See [RevenueRouter](../contracts/RevenueRouter.md).
