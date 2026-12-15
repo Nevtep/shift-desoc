@@ -12,6 +12,7 @@ import { buildModuleCallProposalHref, persistModuleCallDraft, resolveFunctionSel
 import {
   decideWriteSurface,
   isUserRejection,
+  WriteFailedError,
   WriteRejectedError,
   writeFailureReason,
   type CanCallStatus,
@@ -225,7 +226,7 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
       } catch (error) {
         // Only the signing step can be declined by the user; that is not a failure.
         if (phase === "awaiting_signature" && isUserRejection(error)) throw new WriteRejectedError(t.signatureRejected, { cause: error });
-        throw new Error(writeFailureReason(error), { cause: error });
+        throw new WriteFailedError(writeFailureReason(error), { cause: error });
       }
     },
     [surface.kind, target, abi, functionName, account.address, writeContractAsync]

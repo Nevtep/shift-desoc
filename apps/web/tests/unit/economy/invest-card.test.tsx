@@ -90,6 +90,17 @@ describe("InvestCard (S5)", () => {
     expect(screen.getByRole("status").textContent).toBe(getWriteSurfaceI18n().awaitingSignature);
   });
 
+  it("shows the simulating text while simulating, and 'submitted' only once sent", () => {
+    hook.value = { ...base, status: { kind: "simulating" } };
+    const { unmount } = render(<InvestCard communityId={1} />);
+    expect(screen.getByRole("status").textContent).toBe(getWriteSurfaceI18n().simulating);
+    expect(screen.queryByText(t.submitted)).toBeNull();
+    unmount();
+    hook.value = { ...base, status: { kind: "sending" } };
+    render(<InvestCard communityId={1} />);
+    expect(screen.getByRole("status").textContent).toBe(t.submitted);
+  });
+
   it("shows a neutral 'rejected' message, not 'failed', when the user declined the signature", () => {
     hook.value = { ...base, status: { kind: "error", rejected: true } };
     render(<InvestCard communityId={1} />);

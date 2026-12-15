@@ -134,6 +134,8 @@ describe("useWriteSurface", () => {
     await waitFor(() => expect(result.current.surface.kind).toBe("direct"));
     const error = await result.current.execute([]).catch((e: unknown) => e);
     expect(error).not.toBeInstanceOf(WriteRejectedError);
+    // The phase survives classification: callers using isUserRejection on the thrown error must not see a rejection.
+    expect(isUserRejection(error)).toBe(false);
   });
 
   it("a delayed grant is disabled and execute refuses to send", async () => {

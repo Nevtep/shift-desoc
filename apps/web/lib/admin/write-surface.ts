@@ -96,6 +96,8 @@ export function writeFailureReason(error: unknown): string {
 export function isUserRejection(error: unknown, depth = 0): boolean {
   if (depth > 4 || error === null || typeof error !== "object") return false;
   const e = error as { name?: unknown; code?: unknown; shortMessage?: unknown; message?: unknown; cause?: unknown };
+  // `useWriteSurface.execute` already classified by phase: a WriteFailedError was raised outside the signing step.
+  if (e.name === "WriteFailedError") return false;
   if (e.name === "UserRejectedRequestError" || e.name === "WriteRejectedError" || e.code === 4001 || e.code === "ACTION_REJECTED") return true;
   const text = [e.shortMessage, e.message].filter((x): x is string => typeof x === "string").join(" ");
   if (/User rejected|User denied|rejected the request/i.test(text)) return true;
@@ -107,5 +109,13 @@ export class WriteRejectedError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
     this.name = "WriteRejectedError";
+  }
+}
+
+/** Thrown by `useWriteSurface.execute` for a failure outside the signing step (simulation or confirmation): never a rejection, whatever its text says. */
+export class WriteFailedError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "WriteFailedError";
   }
 }

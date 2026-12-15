@@ -104,7 +104,8 @@ export function InvestCard({ communityId }: { communityId: number }) {
         </>
       ) : null}
 
-      {c.status.kind === "sending" || c.status.kind === "simulating" ? <p role="status">{t.submitted}</p> : null}
+      {c.status.kind === "simulating" ? <p role="status">{ws.simulating}</p> : null}
+      {c.status.kind === "sending" ? <p role="status">{t.submitted}</p> : null}
       {c.status.kind === "awaiting_signature" ? <p role="status">{ws.awaitingSignature}</p> : null}
       {c.status.kind === "error" ? <p role="alert">{c.status.rejected ? t.rejected : t.failed}</p> : null}
       {c.status.kind === "done" ? (
