@@ -14,6 +14,7 @@ import { getDisputesI18n } from "../../lib/i18n-commerce-disputes";
 import { scheduleIndexerRefresh } from "../../lib/indexer-refresh";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
 import { DisputeEvidence } from "./dispute-evidence";
+import { Input } from "../ui/input";
 
 const ABI = disputesArtifact.abi as Abi;
 
@@ -94,7 +95,7 @@ export function DisputesPanel({ communityId }: { communityId: number }) {
             <DisputeEvidence communityId={communityId} disputeId={dsp.disputeId} />
             {canEvidence ? (
               <div className="space-y-1">
-                <input aria-label={t.evidenceURI} placeholder={t.evidenceURI} value={evidence[dsp.disputeId] ?? ""} onChange={(e) => setEvidence({ ...evidence, [dsp.disputeId]: e.target.value })} />
+                <Input aria-label={t.evidenceURI} placeholder={t.evidenceURI} value={evidence[dsp.disputeId] ?? ""} onChange={(e) => setEvidence({ ...evidence, [dsp.disputeId]: e.target.value })} />
                 <button type="button" onClick={() => submitEvidence(dsp.disputeId)}>
                   {t.submitEvidence}
                 </button>

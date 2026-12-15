@@ -34,6 +34,7 @@ import { useRouter } from "next/navigation";
 import { communityProposalsPath } from "../../lib/governance/community-scoped-routes";
 import { useToast } from "../ui/toaster";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
+import { Button } from "../ui/button";
 
 export type EngagementDetailProps = {
   engagementId: string;
@@ -341,13 +342,13 @@ function VerifyEngagementForm({
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={!isEligible || isPending}
-          className="btn-primary"
-        >
+        <Button
+ type="submit"
+ disabled={!isEligible || isPending}
+
+ >
           {isPending ? shared.submitting : t.submitVerification}
-        </button>
+        </Button>
         {!eligibility.ok && isEngagementVotable(engagementStatus) ? (
           <span role="status" className="text-xs text-destructive">
             {VOTE_BLOCK_MESSAGES[eligibility.reason]}

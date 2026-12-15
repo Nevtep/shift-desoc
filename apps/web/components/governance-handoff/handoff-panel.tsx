@@ -19,6 +19,7 @@ import {
   type HandoffStepId,
 } from "../../lib/governance-handoff/plan";
 import { getGovernanceHandoffI18n } from "../../lib/i18n-governance-handoff";
+import { Button } from "../ui/button";
 
 type StepStatus = "pending" | "running" | "done" | "failed";
 
@@ -302,9 +303,9 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
             {confirmation && !confirmed ? <p className="text-xs text-red-700">{t.confirmInvalid}</p> : null}
             {!preconditions?.canStart ? <p className="text-xs">{t.refused}</p> : null}
             <div className="flex gap-2">
-              <button type="button" className="btn-primary" disabled={!canStart} onClick={() => void start()}>
+              <Button type="button" disabled={!canStart} onClick={() => void start()}>
                 {running ? t.running : resumed ? t.resume : t.start}
-              </button>
+              </Button>
               <button type="button" className="btn-ghost" disabled={running || loading} onClick={() => void reload()}>
                 {t.reload}
               </button>

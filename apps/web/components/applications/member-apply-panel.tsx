@@ -5,6 +5,7 @@ import { useState } from "react";
 import { buildApplyCall, explainApplyRevert, myApplications, type ApplicationKind, type ApplicationRow, type ApplyCall } from "../../lib/applications/applications";
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getApplicationsI18n } from "../../lib/i18n-applications";
+import { Button } from "../ui/button";
 
 export type ApplyOption = { id: string; label: string; active: boolean };
 
@@ -57,7 +58,7 @@ export function MemberApplyPanel({ kind, options, applications, wallet, chainId,
         <label className="text-sm" htmlFor={`apply-evidence-${kind}`}>{t.evidence}</label>
         <input id={`apply-evidence-${kind}`} className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm" aria-invalid={feedback?.kind === "error" ? true : undefined} aria-describedby={feedback?.kind === "error" ? `apply-error-${kind}` : undefined} value={evidence} onChange={(e) => setEvidence(e.target.value)} />
       </div>
-      <button type="button" className="btn-primary" disabled={busy || !wallet || open.length === 0} onClick={() => void submit()}>{t.apply}</button>
+      <Button type="button" disabled={busy || !wallet || open.length === 0} onClick={() => void submit()}>{t.apply}</Button>
       {!wallet ? <p className="text-xs text-muted-foreground">{t.connect}</p> : null}
       {feedback?.kind === "sending" ? <p role="status" className="text-sm text-muted-foreground">{t.sending}</p> : null}
       {feedback?.kind === "error" ? <p id={`apply-error-${kind}`} role="alert" className="text-sm text-red-700">{feedback.message}</p> : null}

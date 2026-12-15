@@ -11,6 +11,9 @@ import { CLAIMABLE_FUNCTION, parseClaimKind } from "../../lib/economy/revenue";
 import { getEconomyI18n } from "../../lib/i18n-economy";
 import { getRevenueI18n } from "../../lib/i18n-economy-revenue";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
+import { Input } from "../ui/input";
+import { Select } from "../ui/select";
+import { Button } from "../ui/button";
 
 const ROUTER_ABI = revenueRouterArtifact.abi as Abi;
 
@@ -158,16 +161,16 @@ export function RevenuePanel({ communityId }: { communityId: number }) {
       <section className="card-tight space-y-2 text-sm" aria-label={t.revenue.claimTitle}>
         <h3 className="font-semibold">{t.revenue.claimTitle}</h3>
         <div className="grid gap-2 sm:grid-cols-3">
-          <select className="rounded-md border px-2 py-1" value={preview.kind} onChange={(e) => setPreview((p) => ({ ...p, kind: e.target.value }))}>
+          <Select className="rounded-md border px-2 py-1" value={preview.kind} onChange={(e) => setPreview((p) => ({ ...p, kind: e.target.value }))}>
             <option value="investment">{t.revenue.kindInvestment}</option>
             <option value="position">{t.revenue.kindPosition}</option>
-          </select>
-          <input className="rounded-md border px-2 py-1" placeholder={t.revenue.tokenId} value={preview.tokenId} onChange={(e) => setPreview((p) => ({ ...p, tokenId: e.target.value }))} />
-          <input className="rounded-md border px-2 py-1" placeholder={t.revenue.token} value={preview.token} onChange={(e) => setPreview((p) => ({ ...p, token: e.target.value }))} />
+          </Select>
+          <Input className="rounded-md border px-2 py-1" placeholder={t.revenue.tokenId} value={preview.tokenId} onChange={(e) => setPreview((p) => ({ ...p, tokenId: e.target.value }))} />
+          <Input className="rounded-md border px-2 py-1" placeholder={t.revenue.token} value={preview.token} onChange={(e) => setPreview((p) => ({ ...p, token: e.target.value }))} />
         </div>
-        <button className="btn-primary" type="button" onClick={() => void checkClaimable()} disabled={!modules?.revenueRouter}>
+        <Button type="button" onClick={() => void checkClaimable()} disabled={!modules?.revenueRouter}>
           {t.revenue.check}
-        </button>
+        </Button>
         {claimable !== null ? <p data-testid="claimable">{t.revenue.claimable}: {claimable}</p> : null}
       </section>
       <ModuleCallForm

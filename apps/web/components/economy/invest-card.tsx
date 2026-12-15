@@ -11,6 +11,9 @@ import { planInvest } from "../../lib/economy/investments";
 import { amountInputError, parseTokenAmount } from "../../lib/economy/token-member";
 import { getInvestI18n } from "../../lib/i18n-invest";
 import { getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Select } from "../ui/select";
 
 /**
  * Investor deposit (SHI-319 S5): fixed plain-language risk statement, one USDC approval, one invest call.
@@ -57,13 +60,13 @@ export function InvestCard({ communityId }: { communityId: number }) {
         <>
           <label className="block space-y-1">
             <span className="font-medium">{t.cohort}</span>
-            <select value={cohortId ?? ""} onChange={(e) => setPicked(Number(e.target.value))}>
+            <Select value={cohortId ?? ""} onChange={(e) => setPicked(Number(e.target.value))}>
               {cohorts.map((x) => (
                 <option key={x.cohortId} value={x.cohortId}>
                   #{x.cohortId} · {t.recoveryTarget}: {formatRecoveryTarget(x.targetRoiBps)}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           {selected ? (
             <p>
@@ -79,7 +82,7 @@ export function InvestCard({ communityId }: { communityId: number }) {
               </p>
               <label className="block space-y-1">
                 <span className="font-medium">{t.amount}</span>
-                <input value={amountInput} onChange={(e) => setAmountInput(e.target.value)} inputMode="decimal" aria-describedby={`${uid}-reason`} />
+                <Input value={amountInput} onChange={(e) => setAmountInput(e.target.value)} inputMode="decimal" aria-describedby={`${uid}-reason`} />
               </label>
               {decimals !== null && amountInputError(amountInput, decimals) === "decimals" ? <p role="alert">{t.tooManyDecimals(decimals)}</p> : null}
               {amount !== null ? (
@@ -92,9 +95,9 @@ export function InvestCard({ communityId }: { communityId: number }) {
                 <span>{t.acknowledge}</span>
               </label>
               <p>{plan.needsApproval ? t.stepsApprove : t.stepsDirect}</p>
-              <button type="button" disabled={disabled} aria-describedby={`${uid}-reason`} onClick={() => amount !== null && void (plan.needsApproval ? c.approve(amount) : c.invest(amount))}>
+              <Button disabled={disabled} aria-describedby={`${uid}-reason`} onClick={() => amount !== null && void (plan.needsApproval ? c.approve(amount) : c.invest(amount))}>
                 {plan.needsApproval ? t.approve : t.invest}
-              </button>
+              </Button>
               {reason ? <p id={`${uid}-reason`}>{reason}</p> : null}
             </>
           ) : null}

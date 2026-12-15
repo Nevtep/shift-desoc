@@ -17,6 +17,7 @@ import {
 } from "../../lib/graphql/queries";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 import { AppealPanel } from "./appeal-panel";
+import { Button } from "../ui/button";
 
 function TxLink({ txHash }: { txHash: string }) {
   const chainId = useChainId();
@@ -185,9 +186,9 @@ function AppealForm({ engagement }: { engagement: EngagementNode }) {
         />
       </label>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn-primary" disabled={!reason.trim() || isPending}>
+        <Button type="submit" disabled={!reason.trim() || isPending}>
           {isPending ? shared.submitting : t.submitAppeal}
-        </button>
+        </Button>
         {txHash ? (
           <span className="text-xs text-emerald-600">
             {t.appealSubmitted(txHash)}

@@ -12,6 +12,7 @@ import { useHousingData } from "../../hooks/useHousingData";
 import { cancelBlockReason, dateToUnix, encodeStayParams, refundPreview, reservationActions, stayQuote, validateStay, type ReservationDto, type UnitDto } from "../../lib/commerce/housing";
 import { getHousingI18n } from "../../lib/i18n-commerce-housing";
 import { CheckoutButton } from "./checkout-button";
+import { Input } from "../ui/input";
 
 const HOUSING_ABI = housingArtifact.abi as Abi;
 const MARKET_ABI = marketplaceArtifact.abi as Abi;
@@ -129,11 +130,11 @@ export function HousingPanel({ communityId }: { communityId: number }) {
                 <div className="space-y-1">
                   <label>
                     {t.checkIn}
-                    <input type="date" value={d.in} onChange={(e) => setDates({ ...dates, [u.unitId]: { ...d, in: e.target.value } })} />
+                    <Input type="date" value={d.in} onChange={(e) => setDates({ ...dates, [u.unitId]: { ...d, in: e.target.value } })} />
                   </label>
                   <label>
                     {t.checkOut}
-                    <input type="date" value={d.out} onChange={(e) => setDates({ ...dates, [u.unitId]: { ...d, out: e.target.value } })} />
+                    <Input type="date" value={d.out} onChange={(e) => setDates({ ...dates, [u.unitId]: { ...d, out: e.target.value } })} />
                   </label>
                   {error ? <p role="alert">{t.errors[error]}</p> : null}
                   {quote ? (

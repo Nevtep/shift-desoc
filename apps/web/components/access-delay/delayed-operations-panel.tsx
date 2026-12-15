@@ -11,6 +11,7 @@ import { sendSimulatedCall } from "../../lib/governance-handoff/chain";
 import { getAccessDelayI18n } from "../../lib/i18n-access-delay";
 import { describeWriteFailure } from "../../lib/i18n-write-surface";
 import { shortAddress } from "../../lib/members/members";
+import { Button } from "../ui/button";
 
 type Notice = { kind: "ok" | "error" | "info"; text: string };
 
@@ -182,15 +183,15 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
                       {info.secondsLeft !== undefined ? <span className="block text-xs">{t.waitingFor} {info.secondsLeft.toString()}</span> : null}
                     </td>
                     <td className="space-x-2">
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        disabled={!info.canExecute || busy || !verifiedContext}
-                        title={disabledReason}
-                        onClick={() => void send("execute", [op.target, op.data])}
-                      >
+                      <Button
+ type="button"
+
+ disabled={!info.canExecute || busy || !verifiedContext}
+ title={disabledReason}
+ onClick={() => void send("execute", [op.target, op.data])}
+ >
                         {t.execute}
-                      </button>
+                      </Button>
                       <button type="button" className="btn-ghost" disabled={busy || !verifiedContext} onClick={() => void send("cancel", [op.caller, op.target, op.data])}>
                         {t.cancel}
                       </button>
@@ -226,9 +227,9 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
           <input type="datetime-local" className="w-full rounded-md border px-2 py-1" value={form.when} onChange={(e) => setForm({ ...form, when: e.target.value })} />
         </label>
         {scheduleError ? <p role="alert" className="text-sm text-red-700">{scheduleError}</p> : null}
-        <button type="submit" className="btn-primary" disabled={!parsed.ok || busy}>
+        <Button type="submit" disabled={!parsed.ok || busy}>
           {t.schedule}
-        </button>
+        </Button>
       </form>
 
       <form className="card-tight space-y-3" aria-label={t.lookupTitle} onSubmit={(event) => void onLookup(event)}>

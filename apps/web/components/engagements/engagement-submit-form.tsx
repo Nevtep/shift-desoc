@@ -9,6 +9,8 @@ import { extractSubmittedEngagementId } from "../../lib/engagements/submit-recei
 import { EngagementSubmissionTracker } from "./engagement-submission-tracker";
 import { SubmitEligibilityNotice, useSubmitEligibility } from "./engagement-submit-eligibility";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
+import { Input } from "../ui/input";
+import { Button } from "../ui/button";
 
 type SubmitFormProps = {
   /** Overrides for the post-submit indexer polling (tests). */
@@ -154,7 +156,7 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-muted-foreground">{t.communityId}</span>
-          <input
+          <Input
             required
             value={communityId}
             onChange={(e) => setCommunityId(e.target.value)}
@@ -164,7 +166,7 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
         </label>
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-muted-foreground">{t.valuableActionId}</span>
-          <input
+          <Input
             required
             value={typeId}
             onChange={(e) => setTypeId(e.target.value)}
@@ -174,7 +176,7 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
         </label>
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-muted-foreground">{t.evidenceCids}</span>
-          <input
+          <Input
             value={evidenceLinks}
             onChange={(e) => setEvidenceLinks(e.target.value)}
             className="rounded border border-border bg-background px-3 py-2"
@@ -183,7 +185,7 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
         </label>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
           <span className="text-muted-foreground">{t.titleLabel}</span>
-          <input
+          <Input
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -204,13 +206,13 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={disabled}
-          className="btn-primary"
-        >
+        <Button
+ type="submit"
+ disabled={disabled}
+
+ >
           {isPending || isUploading ? shared.submitting : t.submitButton}
-        </button>
+        </Button>
         {!isConnected ? <span className="text-xs text-destructive">{t.connectToSubmit}</span> : null}
         <SubmitEligibilityNotice eligibility={eligibility} />
         {error ? <span className="text-xs text-destructive">{error.message ?? shared.transactionFailed}</span> : null}

@@ -46,6 +46,9 @@ import {
   listActionTargets,
   type ActionTargetId
 } from "../../lib/actions/registry";
+import { Input } from "../ui/input";
+import { Select } from "../ui/select";
+import { Button } from "../ui/button";
 
 export type PreparedAction = {
   targetId?: ActionTargetId;
@@ -356,7 +359,7 @@ export function DraftCreateForm({
                 {t.communityFixed(communityId)}
               </div>
             ) : (
-              <input
+              <Input
                 required
                 value={communityId}
                 onChange={(e) => setCommunityId(e.target.value)}
@@ -366,7 +369,7 @@ export function DraftCreateForm({
           </label>
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">{t.requestId}</span>
-            <input
+            <Input
               required
               value={requestId}
               onChange={(e) => setRequestId(e.target.value)}
@@ -375,7 +378,7 @@ export function DraftCreateForm({
           </label>
           <label className="flex flex-col gap-1 text-sm sm:col-span-2">
             <span className="text-muted-foreground">{t.existingCid}</span>
-            <input
+            <Input
               value={versionCid}
               onChange={(e) => setVersionCid(e.target.value)}
               className="rounded border border-border bg-background px-3 py-2"
@@ -412,13 +415,13 @@ export function DraftCreateForm({
         <ActionsTable actions={actions} onRemove={handleRemoveAction} onMove={handleMoveAction} />
 
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="submit"
-            disabled={disabled}
-            className="btn-primary"
-          >
+          <Button
+ type="submit"
+ disabled={disabled}
+
+ >
             {isPending || isUploading ? t.submitting : t.createDraft}
-          </button>
+          </Button>
           {!isConnected ? <span className="text-xs text-destructive">{t.connectToSubmit}</span> : null}
           {error ? <span className="text-xs text-destructive">{error.message ?? t.transactionFailed}</span> : null}
           {success ? <span className="text-xs text-emerald-600">{success}</span> : null}
@@ -514,7 +517,7 @@ export function GuidedActionBuilder({
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
           <span className="text-muted-foreground">{t.template}</span>
-          <select
+          <Select
             className="rounded border border-border bg-background px-3 py-2"
             value={form.templateId}
             onChange={(e) => handleTemplateChange(e.target.value)}
@@ -530,7 +533,7 @@ export function GuidedActionBuilder({
                 </option>
               );
             })}
-          </select>
+          </Select>
           {selectedTemplate ? <span className="text-xs text-muted-foreground">{selectedTemplate.description}</span> : null}
           {!availability.enabled && availability.disabledReason ? (
             <span className="text-xs text-amber-600">{availability.disabledReason}</span>
@@ -541,16 +544,16 @@ export function GuidedActionBuilder({
           <label key={field.key} className="flex flex-col gap-1 text-sm sm:col-span-2">
             <span className="text-muted-foreground">{field.label}</span>
             {field.type === "bool" ? (
-              <select
+              <Select
                 className="rounded border border-border bg-background px-3 py-2"
                 value={form.inputValues[field.key] ?? "false"}
                 onChange={(e) => updateInput(field.key, e.target.value)}
               >
                 <option value="true">true</option>
                 <option value="false">false</option>
-              </select>
+              </Select>
             ) : (
-              <input
+              <Input
                 className="rounded border border-border bg-background px-3 py-2"
                 value={form.inputValues[field.key] ?? ""}
                 onChange={(e) => updateInput(field.key, e.target.value)}
@@ -769,7 +772,7 @@ export function ExpertActionBuilder({
     return (
       <label key={path} className="flex flex-col gap-1 text-sm sm:col-span-2">
         <span className="text-muted-foreground">{label}</span>
-        <input
+        <Input
           className="rounded border border-border bg-background px-3 py-2"
           value={getParamValue(path)}
           onChange={(e) => handleParamChange(path, e.target.value)}
@@ -834,7 +837,7 @@ export function ExpertActionBuilder({
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-muted-foreground">{t.targetContract}</span>
-          <select
+          <Select
             className="rounded border border-border bg-background px-3 py-2"
             value={form.targetId ?? ""}
             onChange={(e) =>
@@ -859,7 +862,7 @@ export function ExpertActionBuilder({
                 </option>
               );
             })}
-          </select>
+          </Select>
           {targetDef?.description ? <span className="text-xs text-muted-foreground">{targetDef.description}</span> : null}
           {!targetState?.enabled && targetState?.disabledReason ? (
             <span className="text-xs text-amber-600">{targetState.disabledReason}</span>
@@ -868,7 +871,7 @@ export function ExpertActionBuilder({
 
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-muted-foreground">{t.actionSignature}</span>
-          <select
+          <Select
             className="rounded border border-border bg-background px-3 py-2"
             value={form.signature ?? ""}
             onChange={(e) => setForm((prev) => ({ ...prev, signature: e.target.value, paramValues: {}, tupleArrayCounts: {} }))}
@@ -882,7 +885,7 @@ export function ExpertActionBuilder({
                 {fn.signature}
               </option>
             ))}
-          </select>
+          </Select>
           {form.targetId ? (
             <span className="text-xs text-muted-foreground">
               {t.allowlistedFunctions(targetAvailability[form.targetId]?.allowlistedCount ?? 0)}
@@ -895,7 +898,7 @@ export function ExpertActionBuilder({
         {selectedFunction?.abiFragment.stateMutability === "payable" ? (
           <label className="flex flex-col gap-1 text-sm sm:col-span-2">
             <span className="text-muted-foreground">{t.valueWei}</span>
-            <input
+            <Input
               className="rounded border border-border bg-background px-3 py-2"
               value={form.value}
               onChange={(e) => setForm((prev) => ({ ...prev, value: e.target.value }))}

@@ -7,6 +7,7 @@ import { buildFraudCall, describeFraudCall, explainFraudRevert, type FraudCall, 
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getFraudI18n } from "../../lib/i18n-fraud";
 import { shortAddress } from "../../lib/verifiers/roster";
+import { Button } from "../ui/button";
 
 type DirectAuthorityStatus = "unknown" | "verified" | "delayed" | "unauthorized" | "unavailable";
 
@@ -109,9 +110,9 @@ export function EngagementJuryPanel({ engagementId, selection, jurors, reports, 
             <label className="text-sm" htmlFor="fraud-evidence">{t.evidenceLabel}</label>
             <input id="fraud-evidence" className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm" value={cid} onChange={(e) => setCid(e.target.value)} />
           </div>
-          <button type="button" className="btn-primary" disabled={busy || !can} onClick={() => void submit()}>
+          <Button type="button" disabled={busy || !can} onClick={() => void submit()}>
             {direct || !governance ? t.report : t.createProposal}
-          </button>
+          </Button>
           {blockedText ? <p className="text-xs text-muted-foreground">{blockedText}</p> : null}
         </div>
       ) : null}

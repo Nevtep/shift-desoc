@@ -5,6 +5,7 @@ import { CommentContent } from "./comment-content.component";
 import { buildCommentTree, commentTreeKey, formatDate } from "./helpers";
 import { RoleChip } from "./role-chip.component";
 import type { CommentView } from "./types";
+import { Button } from "../ui/button";
 
 export type RequestDetailCommentsProps = {
   comments: CommentView[];
@@ -152,13 +153,13 @@ export function RequestDetailComments({
           placeholder={t.commentPlaceholder}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="submit"
-            disabled={commentDisabled}
-            className="btn-primary"
-          >
+          <Button
+ type="submit"
+ disabled={commentDisabled}
+
+ >
             {isSubmitting ? t.posting : t.postComment}
-          </button>
+          </Button>
           {commentError ? <span className="text-xs text-destructive">{commentError}</span> : null}
           {commentDisabled && unsupportedNetworkMessage ? (
             <span className="text-xs text-destructive">{unsupportedNetworkMessage}</span>

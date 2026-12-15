@@ -10,6 +10,7 @@ import { useCommunityTokenOnchain, useTokenHolder } from "../../hooks/useCommuni
 import { previewRedemption } from "../../lib/economy/community-token";
 import { amountInputError, needsApproval, parseTokenAmount, previewMint, redeemBlockReason } from "../../lib/economy/token-member";
 import { getEconomyI18n } from "../../lib/i18n-economy";
+import { Input } from "../ui/input";
 
 const TOKEN_ABI = communityTokenArtifact.abi as Abi;
 
@@ -87,7 +88,7 @@ export function TokenMemberPanel({ communityId }: { communityId: number }) {
       {state.paused ? <p role="status">{t.reasons.paused}</p> : null}
       <div className="space-y-2">
         <h3 className="font-semibold">{t.mintTitle}</h3>
-        <input aria-label={t.amountLabel} value={mintInput} onChange={(e) => setMintInput(e.target.value)} inputMode="decimal" aria-describedby="mint-reason" />
+        <Input aria-label={t.amountLabel} value={mintInput} onChange={(e) => setMintInput(e.target.value)} inputMode="decimal" aria-describedby="mint-reason" />
         {mintInputError ? <p role="alert">{inputErrorText(mintInputError)}</p> : null}
         {mintPreview ? (
           <p>
@@ -107,7 +108,7 @@ export function TokenMemberPanel({ communityId }: { communityId: number }) {
       </div>
       <div className="space-y-2">
         <h3 className="font-semibold">{t.redeemTitle}</h3>
-        <input aria-label={t.amountLabel} value={redeemInput} onChange={(e) => setRedeemInput(e.target.value)} inputMode="decimal" aria-describedby="redeem-reason" />
+        <Input aria-label={t.amountLabel} value={redeemInput} onChange={(e) => setRedeemInput(e.target.value)} inputMode="decimal" aria-describedby="redeem-reason" />
         {redeemInputError ? <p role="alert">{inputErrorText(redeemInputError)}</p> : null}
         {redeemPreview ? (
           <p data-testid="redeem-preview">

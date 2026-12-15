@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getDraftsRequestsI18n } from "../../lib/i18n-drafts-requests";
 import { formatDate, statusBadge } from "./helpers";
 import type { RequestStatus } from "./types";
+import { Select } from "../ui/select";
 
 export type RequestDetailHeaderProps = {
   title: string;
@@ -127,7 +128,7 @@ export function RequestDetailHeader({
         {canModerate ? (
           <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span className="font-medium text-foreground">{t.moderation}</span>
-            <select
+            <Select
               value={statusDraft ?? statusOptions[0]?.key}
               onChange={(e) => onStatusDraftChange(e.target.value)}
               className="rounded border border-border bg-background px-2 py-1 text-xs"
@@ -138,7 +139,7 @@ export function RequestDetailHeader({
                   {option.label}
                 </option>
               ))}
-            </select>
+            </Select>
             <button
               type="button"
               onClick={() => void onStatusUpdate()}

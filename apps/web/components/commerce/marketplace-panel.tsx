@@ -13,6 +13,7 @@ import { useMarketplaceOffers, useMarketplaceOrders } from "../../hooks/useMarke
 import { describeOrderPayment, disputeDeadline, disputeFeeOwed, formatOfferPrice, orderActions, type OrderAction, type OrderDto } from "../../lib/commerce/marketplace";
 import { getMarketplaceI18n } from "../../lib/i18n-commerce-marketplace";
 import { CheckoutButton } from "./checkout-button";
+import { Input } from "../ui/input";
 
 const ABI = marketplaceArtifact.abi as Abi;
 
@@ -201,7 +202,7 @@ export function MarketplacePanel({ communityId }: { communityId: number }) {
                 </p>
               ) : null}
               {actions.includes("dispute") ? (
-                <input aria-label={t.evidenceURI} placeholder={t.evidenceURI} value={evidence[o.orderId] ?? ""} onChange={(e) => setEvidence({ ...evidence, [o.orderId]: e.target.value })} />
+                <Input aria-label={t.evidenceURI} placeholder={t.evidenceURI} value={evidence[o.orderId] ?? ""} onChange={(e) => setEvidence({ ...evidence, [o.orderId]: e.target.value })} />
               ) : null}
               {actions.map((a) => (
                 <button key={a} type="button" onClick={() => doAction(o, a)}>

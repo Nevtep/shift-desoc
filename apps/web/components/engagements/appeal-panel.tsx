@@ -21,6 +21,7 @@ import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 import { shortAddress } from "../../lib/verifiers/roster";
 import { normalizeEngagementStatus } from "../../lib/engagements/engagement-status";
+import { Button } from "../ui/button";
 
 type Props = {
   communityId: number;
@@ -171,14 +172,14 @@ export function AppealPanel({ communityId, appeal }: Props) {
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">{t.drawDescription}</p>
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={!isConnected || phase.readiness.state !== "ready" || busy !== null}
-              onClick={() => void run("draw", "selectAppealJurors", [BigInt(appeal.appealId)])}
-            >
+            <Button
+ type="button"
+
+ disabled={!isConnected || phase.readiness.state !== "ready" || busy !== null}
+ onClick={() => void run("draw", "selectAppealJurors", [BigInt(appeal.appealId)])}
+ >
               {busy === "draw" ? t.drawing : t.draw}
-            </button>
+            </Button>
             {!isConnected ? (
               <span role="status" className="text-xs text-muted-foreground">
                 {t.connectWallet}
@@ -239,14 +240,14 @@ export function AppealPanel({ communityId, appeal }: Props) {
             <div className="space-y-1">
               <p className="text-sm font-medium">{t.yourVote}</p>
               <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  className="btn-primary"
-                  disabled={busy !== null}
-                  onClick={() => void run("vote", "voteAppeal", [BigInt(appeal.appealId), true])}
-                >
+                <Button
+ type="button"
+
+ disabled={busy !== null}
+ onClick={() => void run("vote", "voteAppeal", [BigInt(appeal.appealId), true])}
+ >
                   {busy === "vote" ? t.voting : t.voteApprove}
-                </button>
+                </Button>
                 <button
                   type="button"
                   className="btn-ghost"
@@ -266,14 +267,14 @@ export function AppealPanel({ communityId, appeal }: Props) {
           <p className="text-xs text-muted-foreground">{t.deadlinePassed(chain.deadline.toLocaleString())}</p>
           <p className="text-xs text-muted-foreground">{t.resolveDescription}</p>
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={!isConnected || busy !== null}
-              onClick={() => void run("resolve", "resolveExpiredAppeal", [BigInt(appeal.appealId)])}
-            >
+            <Button
+ type="button"
+
+ disabled={!isConnected || busy !== null}
+ onClick={() => void run("resolve", "resolveExpiredAppeal", [BigInt(appeal.appealId)])}
+ >
               {busy === "resolve" ? t.resolving : t.resolve}
-            </button>
+            </Button>
             {!isConnected ? (
               <span role="status" className="text-xs text-muted-foreground">
                 {t.connectWallet}

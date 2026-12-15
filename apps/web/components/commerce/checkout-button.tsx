@@ -3,6 +3,7 @@
 import { formatUnits } from "viem";
 
 import { useCheckout } from "../../hooks/useCheckout";
+import { Button } from "../ui/button";
 import { getCheckoutI18n } from "../../lib/i18n-commerce-checkout";
 import { getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
 
@@ -52,9 +53,9 @@ export function CheckoutButton({ communityId, offerId, price, params }: Props) {
         </p>
       ) : null}
       <p>{steps}</p>
-      <button type="button" disabled={blocked !== null || busy} aria-describedby={blocked ? `${id}-reason` : undefined} onClick={() => void (approveFirst ? c.approve() : c.buy())}>
+      <Button disabled={blocked !== null || busy} aria-describedby={blocked ? `${id}-reason` : undefined} onClick={() => void (approveFirst ? c.approve() : c.buy())}>
         {label}
-      </button>
+      </Button>
       {blocked ? (
         <p id={`${id}-reason`} data-testid={`${id}-reason`}>
           {t.blocked[blocked]}
