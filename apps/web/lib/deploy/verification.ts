@@ -33,6 +33,10 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   ROLE_VA_SBT_MANAGER_REGISTRY: "ValuableActionRegistry has VALUABLE_ACTION_SBT_MANAGER_ROLE",
   MARKETPLACE_COMMUNITY_ACTIVE: "Marketplace community is active",
   REVENUE_ROUTER_TREASURY_SET: "RevenueRouter treasury is configured",
+  MARKETPLACE_COMMUNITY_TOKEN_SET: "Marketplace payment token is the community token",
+  REVENUE_ROUTER_COMMUNITY_TOKEN_SUPPORTED: "RevenueRouter accepts the community token (purchases can be routed)",
+  COMMERCE_DISPUTE_RECEIVER_SET: "CommerceDisputes receiver is the Marketplace",
+  COMMERCE_ARBITRATOR_SET: "CommerceDisputes arbitrator is the configured one",
   AUTHORITY_DEPLOYER_ADMIN: "Deployer wallet ADMIN_ROLE",
   AUTHORITY_TIMELOCK_ADMIN: "Timelock ADMIN_ROLE",
   AUTHORITY_BOOTSTRAP_ADMIN: "Bootstrap coordinator ADMIN_ROLE",
@@ -285,6 +289,20 @@ export function evaluateVerificationSnapshot(
         }
       ]
     : baseChecks;
+  const commerce = snapshot.commerce;
+  const commerceFacts = commerce
+    ? ([
+        ["MARKETPLACE_COMMUNITY_TOKEN_SET", commerce.communityTokenSet],
+        ["REVENUE_ROUTER_COMMUNITY_TOKEN_SUPPORTED", commerce.communityTokenRoutable],
+        ["COMMERCE_DISPUTE_RECEIVER_SET", commerce.disputeReceiverSet],
+        ["COMMERCE_ARBITRATOR_SET", commerce.arbitratorSet]
+      ] as const)
+    : [];
+  const commerceChecks: VerificationCheckResult[] = commerceFacts.flatMap(([key, passed]) =>
+    passed === undefined
+      ? []
+      : [{ key, label: CHECK_LABELS[key], passed, failureReason: passed ? undefined : `${CHECK_LABELS[key]}: not wired` }]
+  );
   const unreadable = new Set(snapshot.unreadable ?? []);
   const roleExtras: VerificationCheckResult[] =
     snapshot.roles.vaIssuerEngagements === undefined
@@ -407,7 +425,7 @@ export function evaluateVerificationSnapshot(
               failureReason: "The CommunityRegistry admin set could not be read, so the handoff is not verified"
             }
           ];
-  const all = [...checks, ...roleExtras, ...treasuryChecks, ...registryChecks];
+  const all = [...checks, ...commerceChecks, ...roleExtras, ...treasuryChecks, ...registryChecks];
   return authorityMode ? [...all, ...evaluateAuthorityChecks(snapshot, authorityMode)] : all;
 }
 

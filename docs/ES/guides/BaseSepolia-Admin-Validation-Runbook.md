@@ -68,6 +68,33 @@ Cableado del lado de los contratos que debe cumplirse después del redeploy (con
 5. Tesorería: el guard (`TreasuryPolicyGuard`) está instalado en el Safe, `TreasuryAdapter.guard()` está definido, el token de la comunidad y USDC son tokens permitidos, `CommunityToken.redeem` es una llamada registrada, y el Safe puede llamar a `RevenueRouter.withdrawTreasury`.
 6. El rol 16 (`CREDENTIAL_MANAGER_APPROVER_ROLE`) lo tiene la wallet A antes del paso 2.3.9 (ver 2.1.5b).
 
+### 0.2 Cablear una comunidad desplegada antes de este arreglo
+
+El wizard y los scripts ahora envían y verifican los puntos 1 y 2 de arriba. A una comunidad desplegada antes (por ejemplo la comunidad id 1 en Base Sepolia) le puede faltar el token de la comunidad en el RevenueRouter (toda compra revierte con `RoutingUnavailable`) y, si la desplegó el wizard, el receptor de disputas (finalizar y cancelar disputas revierte con `NoReceiver`). Primero leer, después enviar solo lo que falte.
+
+```bash
+RPC=$RPC_BASE_SEPOLIA
+REGISTRY=<communityRegistry de deployments/base_sepolia.json>
+cast call $REGISTRY "getCommunityModules(uint256)((address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address))" 1 --rpc-url $RPC
+# orden de la salida (desde 1): 1 AccessManager, 18 RevenueRouter, 21 CommunityToken, 23 CommerceDisputes, 24 Marketplace
+cast call $ROUTER "supportedTokens(address)(bool)" $TOKEN --rpc-url $RPC            # debe ser true
+cast call $DISPUTES "disputeReceiver()(address)" --rpc-url $RPC                      # debe ser el Marketplace
+cast call $MARKETPLACE "communityActive()(bool)" --rpc-url $RPC                      # debe ser true
+cast call $MARKETPLACE "communityTokens()(address)" --rpc-url $RPC                   # debe ser $TOKEN
+cast call $DISPUTES "arbitrator()(address)" --rpc-url $RPC                           # cero = sin árbitro (válido)
+```
+
+Comunidad administrada por admin: firmar con la wallet admin (`--account <nombre del keystore>`, `--ledger` o `--interactive`; nunca pongas una clave privada en la línea de comandos).
+
+| Falta | Pantalla del Manager | `cast` |
+|---|---|---|
+| Token de la comunidad no soportado | `/communities/1/economy/revenue`, formulario `setSupportedToken`: el token de la comunidad, `true` | `cast send $ROUTER "setSupportedToken(address,bool)" $TOKEN true --rpc-url $RPC --account <nombre>` |
+| Receptor de disputas | no hay | `cast send $DISPUTES "setDisputeReceiver(address)" $MARKETPLACE --rpc-url $RPC --account <nombre>` |
+| Marketplace inactivo o con otro token | `/communities/1/commerce/marketplace/admin`, `setCommunityActive` / `setCommunityToken` | `cast send $MARKETPLACE "setCommunityActive(bool)" true ...`, `cast send $MARKETPLACE "setCommunityToken(address)" $TOKEN ...` |
+| Árbitro (opcional, solo si tienes uno) | no hay | `cast send $DISPUTES "setArbitrator(address,bytes)" <árbitro> 0x --rpc-url $RPC --account <nombre>` |
+
+Comunidad gobernada: ninguna wallet puede enviar esto; pon las mismas llamadas (destinos y calldata con `cast calldata`) en una propuesta de gobernanza.
+
 ## 1. Chequeos por script (correr primero, todos deben pasar)
 
 ```bash
@@ -189,7 +216,7 @@ El Marketplace es el storefront propio de la comunidad: las ofertas las crea el 
 |---|---|---|---|
 | 2.5.1 | `/communities/[communityId]/commerce/marketplace/admin` | Configurar el marketplace (token, router, disputas); el admin crea una oferta (`createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)`; el `operator` solo cumple órdenes y nunca es beneficiario de pagos) y define la política de reembolso (`setRefundPolicy`: porcentaje de reembolso en bps, quién paga la tarifa de arbitraje) | la configuración coincide con la cadena; un `createOffer` de un no admin revierte. El formulario de ofertas del Manager es anterior al modelo storefront (todavía pide un vendedor y un token de pago): tratarlo como `[Planned (SHI-319)]` y usar `cast` para la política de reembolso |
 | 2.5.2 | `/communities/[communityId]/commerce/marketplace` | B compra con tokens de la comunidad: `purchase` (aprobar antes el token de la comunidad) o, de forma atómica desde USDC, `purchaseWithBacking(offerId, params, maxBackingAmount)` (aprobar USDC al Marketplace una vez; acuña tokens de la comunidad 1:1 hacia el escrow). D (el operador) llama `markOrderFulfilled`; pasada la ventana de disputa de 3 días, **cualquiera** llama `settleOrder` | `OrderCreated`, `OrderFulfilled`, `OrderSettled`; el monto completo se enruta por el RevenueRouter. `purchaseWithBacking` y la liquidación sin permisos son `[Planned (SHI-319)]` en el Manager: usar `cast`. Volver a verificar el invariante de reserva tras la compra |
-| 2.5.3 | detalle de oferta/orden | Segunda orden. Sin árbitro: B llama `claimPolicyRefund(orderId)` dentro de la ventana de disputa; la orden reembolsa `refundBps` del monto a B y enruta el resto. Con un árbitro de prueba conectado: la gobernanza o el admin llama `CommerceDisputes.setArbitrator(arbitrator, extraData)` (desplegar `test/mocks/MockArbitrator.sol` para staging; el wizard no despliega ni define uno, así que definirlo desde el wizard es `[Planned (SHI-327)]`), financia con `fundArbitration` si hace falta, B llama `openOrderDispute(orderId, evidenceURI)` con la tarifa según la política de la oferta, y luego el árbitro emite un fallo | El fallo 1 reembolsa al comprador en tokens de la comunidad, el fallo 2 paga a la comunidad (liquida por el router), cualquier otro fallo aplica la política de reembolso de la oferta. Se emiten `Dispute`, `DisputeRequest`, `Ruling` y `OrderDisputeResolved`. Sin árbitro, `openOrderDispute` revierte con `NoArbitrator`. La gobernanza solo puede `finalizeDispute` tras el timeout de arbitraje de 30 días. Ningún jurado de la comunidad juzga una disputa de comercio |
+| 2.5.3 | detalle de oferta/orden | Segunda orden. Sin árbitro: B llama `claimPolicyRefund(orderId)` dentro de la ventana de disputa; la orden reembolsa `refundBps` del monto a B y enruta el resto. Con un árbitro de prueba conectado: la gobernanza o el admin llama `CommerceDisputes.setArbitrator(arbitrator, extraData)` (desplegar `test/mocks/MockArbitrator.sol` para staging; el wizard nunca despliega uno: indica una dirección existente en el campo opcional "Árbitro de comercio" del paso de autoridad, o `COMMERCE_ARBITRATOR` para los scripts, y se configura en el despliegue), financia con `fundArbitration` si hace falta, B llama `openOrderDispute(orderId, evidenceURI)` con la tarifa según la política de la oferta, y luego el árbitro emite un fallo | El fallo 1 reembolsa al comprador en tokens de la comunidad, el fallo 2 paga a la comunidad (liquida por el router), cualquier otro fallo aplica la política de reembolso de la oferta. Se emiten `Dispute`, `DisputeRequest`, `Ruling` y `OrderDisputeResolved`. Sin árbitro, `openOrderDispute` revierte con `NoArbitrator`. La gobernanza solo puede `finalizeDispute` tras el timeout de arbitraje de 30 días. Ningún jurado de la comunidad juzga una disputa de comercio |
 | 2.5.4 | `/communities/[communityId]/commerce/housing/admin`, `/housing/reservations` | La gobernanza o el admin crea una unidad con `createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)` (dueña: la comunidad; los anfitriones no pueden crear unidades), luego una oferta HOUSING (`kind` HOUSING, `productContract` = HousingManager, `productId` = id de la unidad). B reserva por el Marketplace con params `abi.encode(checkInTime, checkOutTime)`; check-in y check-out; liquidar tras la ventana | `UnitCreated`, `OrderCreated`, `ReservationCreated`, `CheckedIn`, `CheckedOut`, liquidación por el router; se muestra la vista previa de la política de reembolso. Housing no mueve stablecoin directamente y no existe el stake en una unidad. Los formularios de housing del Manager todavía usan las llamadas previas al storefront: `[Planned (SHI-319)]` |
 | 2.5.5 | página de la reserva | El huésped cancela antes del check-in bajo la política de la unidad (`HousingManager.cancelReservation`) | `ReservationCancelled` y el reembolso en tokens de la comunidad. La cancelación on-chain es SHI-226; el botón de cancelar del Manager es `[Planned (SHI-296)]`: llamar al contrato directamente hasta que llegue |
 | 2.5.6 | `cast` o Manager | Pausar y reanudar un módulo que maneja fondos (Marketplace, CommerceDisputes, HousingManager, CommunityToken, RevenueRouter, InvestmentCohortManager, CohortRegistry o TreasuryAdapter) con `pause()` / `unpause()` desde el admin (una propuesta en modo gobernada) | Mientras está pausado, las compras, la liquidación, el mint y el rescate revierten; al reanudar se restablecen. El interruptor del contrato es SHI-284; el control de pausa del Manager es `[Planned (SHI-319)]`. El Safe de la tesorería se pausa por su guard, no por este interruptor ([Runbook de emergencia de tesorería](Treasury-Emergency-Runbook.md)) |
@@ -219,7 +246,8 @@ El Marketplace es el storefront propio de la comunidad: las ofertas las crea el 
 * Los puntos WORK no se muestran: `ValuableActionSBT.mintEngagement` acuña con cero puntos y el registro no tiene campo de puntos WORK (SHI-279).
 * El Manager todavía refleja en algunos puntos el modelo previo de comercio y token (formulario de ofertas con vendedor y token de pago, llamadas de stake de housing, sin `purchaseWithBacking`, sin `claimPolicyRefund`, sin pantallas de `invest` ni de planes): SHI-319. Correcciones del indexer para los eventos nuevos: SHI-320.
 * Todavía no hay superficie del Manager para: Draw jury (SHI-299), el panel de apelación (SHI-309), la pausa de módulos (SHI-319), el flujo de propuestas de gasto del Safe (SHI-248), el botón de cancelar de housing (SHI-296), el botón de traspaso admin → gobernanza (SHI-304), la vía de propuesta para escrituras de metadatos y parámetros (SHI-301).
-* El wizard no define un árbitro de comercio y no advierte sobre poder de voto cero en modo administrada por admin; el rol 16 no lo conserva la wallet admin (SHI-327).
+* No hay pantalla del Manager para `setDisputeReceiver` ni `setArbitrator` después del despliegue (usar `cast` o una propuesta).
+* El wizard no advierte sobre poder de voto cero en modo administrada por admin; el rol 16 no lo conserva la wallet admin (SHI-327).
 * La ejecución real en Base Sepolia de este runbook la corre un operador: necesita wallets de prueba fondeadas y gasta gas, por lo que no forma parte del CI.
 
 ## 6. Veredicto

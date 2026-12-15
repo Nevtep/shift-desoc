@@ -32,6 +32,16 @@ describe("Community deploy freeze wiring", function () {
     return { communityId, addresses, config, deployer: deployer.address };
   }
 
+  async function expectVerifyError(communityId: number, addresses: any, deployer: string, match: RegExp, arbitrator?: string) {
+    let error: unknown;
+    try {
+      await verifyCommunityDeployment(communityId, addresses, deployer, undefined, arbitrator);
+    } catch (e) {
+      error = e;
+    }
+    expect(String(error)).to.match(match);
+  }
+
   it("grants Engagements the registry issuer role (SHI-284: verified engagements mint through the registry)", async function () {
     const { communityId, addresses, config } = await deploy({ initialMembershipTokens: 0n });
     await wireCommunityRoles(communityId, addresses, config);
@@ -84,4 +94,39 @@ describe("Community deploy freeze wiring", function () {
     }
     expect(String(error)).to.match(/still a CommunityRegistry admin/);
   });
+
+  it("wires commerce (SHI-290/SHI-295): routable community token, Marketplace as dispute receiver, no jury, no arbitrator by default", async function () {
+    const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: 0n });
+    await wireCommunityRoles(communityId, addresses, config);
+    const router = await ethers.getContractAt("RevenueRouter", addresses.revenueRouter);
+    expect(await router.supportedTokens(addresses.communityToken)).to.equal(true);
+    const disputes = await ethers.getContractAt("CommerceDisputes", addresses.commerceDisputes);
+    expect(await disputes.disputeReceiver()).to.equal(addresses.marketplace);
+    expect(await disputes.arbitrator()).to.equal(ethers.ZeroAddress);
+    const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+    const [juryRole] = await accessManager.hasRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, addresses.commerceDisputes);
+    expect(juryRole).to.equal(false);
+    expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("admin-managed");
+
+    // VERIFY catches each gap
+    await (await router.setSupportedToken(addresses.communityToken, false)).wait();
+    await expectVerifyError(communityId, addresses, deployer, /RevenueRouter does not support the community token/);
+    await (await router.setSupportedToken(addresses.communityToken, true)).wait();
+    await (await disputes.setDisputeReceiver(ethers.ZeroAddress)).wait();
+    await expectVerifyError(communityId, addresses, deployer, /dispute receiver is not the Marketplace/);
+  });
+
+  it("sets the optional arbitrator only when one is configured", async function () {
+    const arbitrator = await deployStableToken((await ethers.getSigners())[0]); // any contract: the address is only stored
+    const { communityId, addresses, config, deployer } = await deploy({
+      initialMembershipTokens: 0n,
+      commerceArbitrator: arbitrator,
+    });
+    await wireCommunityRoles(communityId, addresses, config);
+    const disputes = await ethers.getContractAt("CommerceDisputes", addresses.commerceDisputes);
+    expect(await disputes.arbitrator()).to.equal(arbitrator);
+    await verifyCommunityDeployment(communityId, addresses, deployer, undefined, arbitrator);
+    await expectVerifyError(communityId, addresses, deployer, /arbitrator differs/, deployer);
+  });
+
 });

@@ -243,6 +243,9 @@ async function assertInvariants(
   check("HousingManager treasury == Safe", eq(await housing.communityTreasury(), a.treasurySafe!));
   const marketplace = await ethers.getContractAt("Marketplace", a.marketplace);
   check("Marketplace active for the community", (await marketplace.communityActive()) === true);
+  check("RevenueRouter supports the community token", (await router.supportedTokens(a.communityToken)) === true);
+  const disputes = await ethers.getContractAt("CommerceDisputes", a.commerceDisputes);
+  check("CommerceDisputes receiver == Marketplace", eq(await disputes.disputeReceiver(), a.marketplace));
   const guard = await ethers.getContractAt("TreasuryPolicyGuard", a.treasuryGuard!);
   check("guard bound to the Timelock", eq(await guard.timelock(), a.timelock));
 

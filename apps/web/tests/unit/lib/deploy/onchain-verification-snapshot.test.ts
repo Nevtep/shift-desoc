@@ -115,3 +115,40 @@ describe("readVerificationSnapshot registry module checks", () => {
   });
 });
 
+
+describe("readVerificationSnapshot commerce wiring", () => {
+  const TOKEN = addr(0x21);
+  const DISPUTES = addr(0x22);
+  const ARBITRATOR = addr(0x23);
+  const modules = { ...FULL_MODULES, communityToken: TOKEN, commerceDisputes: DISPUTES };
+
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const reader = (wired: boolean) => {
+    const base = client(modules);
+    const fallback = base.readContract.getMockImplementation()!;
+    base.readContract.mockImplementation(async (call: any) => {
+      if (call.functionName === "communityTokens") return wired ? TOKEN : ZERO;
+      if (call.functionName === "supportedTokens") return wired && call.args[0] === TOKEN;
+      if (call.functionName === "disputeReceiver") return wired ? modules.marketplace : ZERO;
+      if (call.functionName === "arbitrator") return wired ? ARBITRATOR : ZERO;
+      return fallback(call);
+    });
+    return base;
+  };
+
+  it.each([true, false])("reports the wiring read from chain (wired: %s)", async (wired) => {
+    const snapshot = await readVerificationSnapshot(reader(wired), 84532, 1, undefined, undefined, { arbitrator: ARBITRATOR });
+    expect(snapshot.commerce).toEqual({
+      communityTokenSet: wired,
+      communityTokenRoutable: wired,
+      disputeReceiverSet: wired,
+      arbitratorSet: wired
+    });
+  });
+});

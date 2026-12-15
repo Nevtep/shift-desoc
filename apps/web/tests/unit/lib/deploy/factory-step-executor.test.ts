@@ -309,8 +309,9 @@ describe("factory-step-executor strict staging guards", () => {
     const result = await executor("CONFIGURE_ACCESS_PERMISSIONS", makeSession(), makeContext());
 
     expect(result.communityId).toBe(1);
-    // bootstrapCommunity, access wiring, membership, extension module + the three policy-reader/treasury wiring writes
-    expect(result.txHashes?.length ?? 0).toBe(7);
+    // bootstrapCommunity, access wiring, membership, extension module, the three policy-reader/treasury wiring writes
+    // and the dispute receiver (this chain already reports the community token as routable)
+    expect(result.txHashes?.length ?? 0).toBe(8);
     expect(writeContractAsync).toHaveBeenCalled();
 
     const bootstrapCall = writeContractAsync.mock.calls.find(
@@ -854,6 +855,7 @@ describe("SHI-182: one registration path, community id only from this session's 
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
         if (functionName === "hasRole") return [true, 0];
+        if (functionName === "supportedTokens") return false; // fresh run: the community token is not routable yet
         return true;
       }),
       simulateContract: vi.fn(options.simulate ?? (async () => ({}))),
@@ -1193,5 +1195,68 @@ describe("SHI-170: a reverting gas estimate stops the step before signing", () =
 
     const call = writeContractAsync.mock.calls.find(([a]) => a?.functionName === "bootstrapCommunity")?.[0];
     expect(call.gas).toBe(16_777_216n);
+  });
+});
+
+describe("commerce wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-290/SHI-295)", () => {
+  const COORDINATOR = "0x2000000000000000000000000000000000000002";
+  const ROUTER = "0x1000000000000000000000000000000000000016";
+  const TOKEN = "0x1000000000000000000000000000000000000015";
+  const DISPUTES = "0x1000000000000000000000000000000000000031";
+  const MARKETPLACE = "0x1000000000000000000000000000000000000017";
+  const ARBITRATOR = "0x3000000000000000000000000000000000000009";
+  const ZERO = "0x0000000000000000000000000000000000000000";
+
+  async function configure(chain: { routable?: boolean; receiver?: string; arbitrator?: string }, arbitratorConfig?: string) {
+    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = COORDINATOR;
+    const publicClient = {
+      getTransactionCount: vi.fn().mockResolvedValue(1n),
+      getBytecode: vi.fn().mockResolvedValue("0x1234"),
+      readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+        if (functionName === "ADMIN_ROLE") return 0n;
+        if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
+        if (functionName === "hasRole") return [true, 0];
+        if (functionName === "supportedTokens") return Boolean(chain.routable);
+        if (functionName === "disputeReceiver") return chain.receiver ?? ZERO;
+        if (functionName === "arbitrator") return chain.arbitrator ?? ZERO;
+        return true;
+      }),
+      simulateContract: vi.fn().mockResolvedValue({}),
+      estimateContractGas: vi.fn().mockResolvedValue(21000n),
+      waitForTransactionReceipt: vi.fn().mockResolvedValue(registrationReceipt(1n))
+    } as any;
+    const writeContractAsync = vi.fn().mockResolvedValue(`0x${"a".repeat(64)}`);
+    const executor = createFactoryDeployStepExecutor({
+      publicClient,
+      writeContractAsync,
+      deployContractAsync: vi.fn(),
+      connectedAddress: "0xabc1230000000000000000000000000000000000"
+    });
+    const context = makeContext();
+    if (arbitratorConfig !== undefined) context.config.commerceArbitrator = arbitratorConfig;
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", makeSession(), context);
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+    return writeContractAsync.mock.calls
+      .map(([call]: any[]) => call)
+      .filter((call) => ["setSupportedToken", "setDisputeReceiver", "setArbitrator"].includes(call.functionName))
+      .map((call) => [call.address, call.functionName, ...call.args]);
+  }
+
+  it("makes the community token routable and wires the Marketplace as dispute receiver, with no arbitrator by default", async () => {
+    expect(await configure({})).toEqual([
+      [ROUTER, "setSupportedToken", TOKEN, true],
+      [DISPUTES, "setDisputeReceiver", MARKETPLACE]
+    ]);
+  });
+
+  it("sends nothing that the chain already shows", async () => {
+    expect(await configure({ routable: true, receiver: MARKETPLACE })).toEqual([]);
+  });
+
+  it("sets the arbitrator only when one was configured", async () => {
+    expect(await configure({ routable: true, receiver: MARKETPLACE }, ARBITRATOR)).toEqual([
+      [DISPUTES, "setArbitrator", ARBITRATOR, "0x"]
+    ]);
+    expect(await configure({ routable: true, receiver: MARKETPLACE, arbitrator: ARBITRATOR }, ARBITRATOR)).toEqual([]);
   });
 });

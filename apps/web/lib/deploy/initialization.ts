@@ -120,8 +120,10 @@ export function treasuryGuardianAddresses(config: Partial<CommunityDeploymentCon
 export function verificationExpectations(
   config: Partial<CommunityDeploymentConfig> | undefined,
   deployer: Address | undefined
-): { eoaTreasury: boolean; guardians?: Address[] } {
+): { eoaTreasury: boolean; guardians?: Address[]; arbitrator?: Address } {
+  const arbitrator = (config?.commerceArbitrator ?? "").trim();
   return {
+    ...(arbitrator ? { arbitrator: arbitrator as Address } : {}),
     eoaTreasury: Boolean(config?.allowEoaTreasury),
     guardians: deployer && config ? treasuryGuardianAddresses(config, deployer) : undefined
   };

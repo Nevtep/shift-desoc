@@ -92,7 +92,9 @@ describe("planned transactions for steps 3 and 4", () => {
       "CommunityRegistry.setExtensionModule",
       "CohortRegistry.setParamController",
       "HousingManager.setParamController",
-      "HousingManager.setCommunityTreasury"
+      "HousingManager.setCommunityTreasury",
+      "RevenueRouter.setSupportedToken",
+      "CommerceDisputes.setDisputeReceiver"
     ]);
   });
 
@@ -107,7 +109,9 @@ describe("planned transactions for steps 3 and 4", () => {
       "CommunityRegistry.setExtensionModule",
       "CohortRegistry.setParamController",
       "HousingManager.setParamController",
-      "HousingManager.setCommunityTreasury"
+      "HousingManager.setCommunityTreasury",
+      "RevenueRouter.setSupportedToken",
+      "CommerceDisputes.setDisputeReceiver"
     ]);
     expect(getPlannedTransactions("PROVISION_TREASURY_SAFE", undefined, { eoaTreasury: true })).toEqual([]);
     expect(getPlannedTransactions("PROVISION_TREASURY_SAFE").map((tx) => tx.functionName)).toEqual(["createProxyWithNonce"]);
@@ -125,7 +129,9 @@ describe("planned transactions for steps 3 and 4", () => {
       "setExtensionModule",
       "setParamController",
       "setParamController",
-      "setCommunityTreasury"
+      "setCommunityTreasury",
+      "setSupportedToken",
+      "setDisputeReceiver"
     ]);
   });
 

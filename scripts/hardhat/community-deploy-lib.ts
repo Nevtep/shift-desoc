@@ -82,6 +82,8 @@ export type CommunityDeployConfig = {
   treasuryVault: string;
   treasuryStableToken: string;
   supportedTokens: string[];
+  /** SHI-295: optional ERC-792 arbitrator for commerce disputes. Unset = none (only the offer refund policy applies). */
+  commerceArbitrator?: string;
   /**
    * SHI-246: accounts granted TREASURY_GUARDIAN_ROLE (may pause treasury outflows, nothing else).
    * `undefined` = default to the founder; an empty list is valid (no guardian).
@@ -1177,8 +1179,6 @@ export async function wireCommunityRoles(
   }
 
   await grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, addresses.engagements);
-  // SHI-51: CommerceDisputes draws its jury panels through VerifierManager.selectJurorsExcluding
-  if (addresses.commerceDisputes) await grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, addresses.commerceDisputes);
 
   await grantRole(VPT_ELECTION_POWER_ROLE, addresses.verifierElection);
 
@@ -1270,6 +1270,15 @@ export async function wireCommunityRoles(
   await (await commerceDisputes.setDisputeReceiver(addresses.marketplace, txOverrides)).wait();
   await (await marketplace.setCommunityActive(true, txOverrides)).wait();
   await (await marketplace.setCommunityToken(addresses.communityToken, txOverrides)).wait();
+  // Orders are paid in the community token: without this every purchase reverts `RoutingUnavailable`.
+  await (await revenueRouter.setSupportedToken(addresses.communityToken, true, txOverrides)).wait();
+  // SHI-295: the arbitrator is optional and no provider is assumed.
+  if (config.commerceArbitrator) {
+    if ((await ethers.provider.getCode(config.commerceArbitrator)) === "0x") {
+      throw new Error(`Commerce arbitrator ${config.commerceArbitrator} has no contract code`);
+    }
+    await (await commerceDisputes.setArbitrator(config.commerceArbitrator, "0x", txOverrides)).wait();
+  }
 
   // Founder power is minted BEFORE any handoff so governance never takes over a community with zero votes.
   if (config.initialMembershipTokens > 0n) {
@@ -1566,6 +1575,7 @@ export async function verifyCommunityDeployment(
   addresses: CommunityStackAddresses,
   deployerAddress?: string,
   treasuryGuardians?: string[],
+  commerceArbitrator: string | undefined = process.env.COMMERCE_ARBITRATOR || undefined,
 ): Promise<AuthorityMode> {
   assertStrictStagingMode(networkName());
   const accessManager = await ethers.getContractAt("AccessManager", addresses.accessManager);
@@ -1689,6 +1699,21 @@ export async function verifyCommunityDeployment(
 
   if ((await revenueRouter.communityTreasuries()).toLowerCase() === ethers.ZeroAddress) {
     throw new Error("RevenueRouter treasury is not set");
+  }
+
+  // Commerce wiring (SHI-290/SHI-295).
+  if ((await marketplace.communityTokens()).toLowerCase() !== addresses.communityToken.toLowerCase()) {
+    throw new Error("Marketplace payment token is not the community token");
+  }
+  if (!(await revenueRouter.supportedTokens(addresses.communityToken))) {
+    throw new Error("RevenueRouter does not support the community token (purchases would revert RoutingUnavailable)");
+  }
+  const commerceDisputes = await ethers.getContractAt("CommerceDisputes", addresses.commerceDisputes);
+  if ((await commerceDisputes.disputeReceiver()).toLowerCase() !== addresses.marketplace.toLowerCase()) {
+    throw new Error("CommerceDisputes dispute receiver is not the Marketplace");
+  }
+  if (commerceArbitrator && (await commerceDisputes.arbitrator()).toLowerCase() !== commerceArbitrator.toLowerCase()) {
+    throw new Error("CommerceDisputes arbitrator differs from COMMERCE_ARBITRATOR");
   }
 
   const deployer = deployerAddress ?? (await ethers.getSigners())[0].address;

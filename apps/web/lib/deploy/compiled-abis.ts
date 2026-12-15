@@ -1,6 +1,7 @@
 import type { Abi } from "viem";
 
 import bootstrapCoordinatorArtifact from "../../abis/BootstrapCoordinator.json" assert { type: "json" };
+import commerceDisputesArtifact from "../../abis/CommerceDisputes.json" assert { type: "json" };
 import cohortRegistryArtifact from "../../abis/CohortRegistry.json" assert { type: "json" };
 import communityRegistryArtifact from "../../abis/CommunityRegistry.json" assert { type: "json" };
 import housingManagerArtifact from "../../abis/HousingManager.json" assert { type: "json" };
@@ -33,6 +34,7 @@ export const TREASURY_POLICY_GUARD_ABI = treasuryPolicyGuardArtifact.abi as Abi;
 export const SAFE_HANDOFF_HELPER_ABI = safeHandoffHelperArtifact.abi as Abi;
 export const MARKETPLACE_ABI = marketplaceArtifact.abi as Abi;
 export const BOOTSTRAP_COORDINATOR_ABI = bootstrapCoordinatorArtifact.abi as Abi;
+export const COMMERCE_DISPUTES_ABI = commerceDisputesArtifact.abi as Abi;
 // Every AccessManaged module exposes `authority()`; ValuableActionRegistry is the one the wizard probes.
 export const ACCESS_MANAGED_AUTHORITY_ABI = valuableActionRegistryArtifact.abi as Abi;
 
@@ -53,4 +55,5 @@ export const COMPILED_ABIS = {
   MARKETPLACE_ABI,
   BOOTSTRAP_COORDINATOR_ABI,
   ACCESS_MANAGED_AUTHORITY_ABI,
+  COMMERCE_DISPUTES_ABI,
 } as const;

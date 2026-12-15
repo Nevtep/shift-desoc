@@ -44,6 +44,10 @@ export type VerificationCheckKey =
   | "ROLE_MEMBERSHIP_MINTER_ENGAGEMENTS"
   | "ROLE_VA_SBT_MANAGER_REGISTRY"
   | "MARKETPLACE_COMMUNITY_ACTIVE"
+  | "MARKETPLACE_COMMUNITY_TOKEN_SET"
+  | "REVENUE_ROUTER_COMMUNITY_TOKEN_SUPPORTED"
+  | "COMMERCE_DISPUTE_RECEIVER_SET"
+  | "COMMERCE_ARBITRATOR_SET"
   | "REVENUE_ROUTER_TREASURY_SET"
   | "AUTHORITY_DEPLOYER_ADMIN"
   | "AUTHORITY_TIMELOCK_ADMIN"
@@ -211,6 +215,14 @@ export type VerificationSnapshot = {
   };
   marketplaceActive: boolean;
   revenueTreasurySet: boolean;
+  /** Commerce wiring read from chain; a fact that cannot be read is `false` and fails its check. */
+  commerce?: {
+    communityTokenSet: boolean;
+    communityTokenRoutable: boolean;
+    disputeReceiverSet: boolean;
+    /** Only when the run configured an arbitrator (it is optional). */
+    arbitratorSet?: boolean;
+  };
   /** MembershipToken totalSupply when readable (SHI-231); governance-managed needs it above zero. */
   membershipTokenSupply?: bigint;
   /** SHI-236: `community-member` credential type defined, and the deployer holds the member SBT. Read with the authority probe. */

@@ -33,6 +33,7 @@ export function communityConfigFromEnv(base: CommunityDeployConfig, env: Env = p
     treasuryVault: env.TREASURY_VAULT || base.treasuryVault,
     treasuryStableToken: env.TREASURY_STABLE_TOKEN || base.treasuryStableToken,
     supportedTokens: supported.length ? supported : base.supportedTokens,
+    commerceArbitrator: env.COMMERCE_ARBITRATOR || base.commerceArbitrator,
     initialMembershipTokens: parseInitialMembershipTokens(env.INITIAL_MEMBERSHIP_TOKENS),
     handoffToGovernance: parseHandoffFlag(env.HANDOFF_TO_GOVERNANCE),
     vptMetadataURI: env.VPT_METADATA_URI || base.vptMetadataURI,
