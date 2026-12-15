@@ -38,7 +38,7 @@ All management functions are `restricted` by the community AccessManager, and th
 | `removeVerifier(address verifier, string reasonCID)` | Removes ONE verifier by burning their whole power; does not ban. Reverts if the address is not a verifier. Emits `VerifierRemoved`. |
 | `adjustVerifierPower(address verifier, uint256 newPower, string reasonCID)` | Mints or burns to reach `newPower` for one verifier (0 removes). Not allowed for banned addresses. Emits `VerifierPowerAdjusted`. |
 
-`reasonCID` is an IPFS pointer to the rationale and is stored as the last reason and in the token's events.
+`reasonCID` is an IPFS pointer to the rationale and is stored as the last reason (all roster functions except `adjustVerifierPower`) and in the token's events.
 
 ### Discipline (sanction without staking)
 

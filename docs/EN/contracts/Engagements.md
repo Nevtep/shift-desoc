@@ -238,9 +238,8 @@ There is no performance-update callback. Whether selection is weighted is decide
 
 ### ValuableActionRegistry Integration
 
-- Fetches verification parameters (panelSize, verifyWindow, cooldowns, maxConcurrent)
+- Fetches verification parameters (`panelSize`, `jurorsMin`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent`, `revocable`); `evidenceSpecCID` is not read on-chain
 - Validates action type is active and properly configured
-- Uses evidence specifications for validation
 - Retrieves reward parameters (`membershipTokenReward`; the `communityTokenReward` field is stored but not consumed here)
 - Issues Engagement SBTs via `issueVerifiedEngagement()` (the Engagements-only path)
 
@@ -262,7 +261,7 @@ There is no performance-update callback. Whether selection is weighted is decide
 ### Participant Incentives
 
 - **MembershipTokens**: governance weight from the action's `membershipTokenReward`
-- **Typed SBT**: soulbound record of the engagement (WORK, ROLE or CREDENTIAL kind per the action category)
+- **Typed SBT**: soulbound record of the engagement (`CREDENTIAL` kind for a CREDENTIAL-category action, `WORK` for every other category; Engagements never mints `ROLE` tokens)
 - **Cooldown Management**: balances quality vs. quantity per action type
 
 > **Planned ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** cumulative engagement-worker reputation (WORK points per community) is specified but not implemented. It is a separate system, independent of verifier incentives.
@@ -296,7 +295,7 @@ The Engagements contract represents the operational core of Shift DeSoc's one-sh
 - **Votes**: `voteAppeal(appealId, approve)` (assigned appeal jurors only, one vote each, `AppealVoted`). `jurorsMin` approvals resolve the appeal as `Approved`; `panel - jurorsMin + 1` rejections resolve it as `Rejected`. `resolveExpiredAppeal` closes an appeal past its deadline as `Rejected`.
 - **Outcome**: a win moves the engagement `Rejected -> Approved` with the same effects as a normal approval (membership reward, cooldown, typed SBT; shared `_applyApprovalEffects`), emits `EngagementResolved(Approved)` then `AppealResolved(appealId, Approved)`. A loss is final (`AppealResolved(.., Rejected)`). Double resolution reverts.
 - **Original jurors**: the incorrect-vote report is no longer made at first resolution. It happens in `finalizeVerification` once the outcome is final, so jurors who were right after an overturned verdict are never reported (see below).
-- **Wiring**: `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` must be granted to `VERIFIER_MANAGER_CALLER_ROLE` (done in `community-deploy-lib.ts`; the wizard's selector list needs it too).
+- **Wiring**: `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` must be granted to `VERIFIER_MANAGER_CALLER_ROLE`; it is listed in `apps/web/lib/deploy/access-matrix.json`, which the deploy scripts and the wizard consume.
 - **Read**: `getAppeal(appealId)`, `appealOf(engagementId)`.
 
 ## Verification timeout and non-participation (SHI-133)
@@ -318,7 +317,7 @@ The Engagements contract represents the operational core of Shift DeSoc's one-sh
 ## Verification credits and sanctions (SHI-297, SHI-298)
 
 - **`isFinal(engagementId)`**: true once the outcome cannot change: an approved engagement, or a rejected one whose appeal window passed without an appeal or whose appeal was resolved.
-- **`setVerificationAction(actionId)`** (`ADMIN`): governance designates one existing ValuableAction (active, WORK category) as the "verify engagements" action; `0` turns it off. Event `VerificationActionSet`.
+- **`setVerificationAction(actionId)`** (`ADMIN`): governance designates one existing ValuableAction (active and not a CREDENTIAL-category action, since the credit is a WORK SBT) as the "verify engagements" action; `0` turns it off. Event `VerificationActionSet`.
 - **`claimVerificationCredit(engagementId)`**: once the outcome is final, a juror (first panel or appeal panel) whose recorded vote matches the final outcome claims **exactly one** credit per engagement. The credit issues a WORK SBT (through `issueVerifiedEngagement`) and the action's `membershipTokenReward` (skipped with `MembershipRewardSkipped` if the holdings cap rejects the mint). Credits per juror per 30-day epoch are capped by the community parameter `MAX_PANELS_PER_EPOCH` (default 10 when unset). Event `VerificationCreditClaimed`. Credits are recognition: paying verifiers in money is done by governance giving them a POSITION through PositionManager, which the RevenueRouter already pays. The community token is never a reward.
 - **`finalizeVerification(engagementId)`** (permissionless, once the outcome is final): jurors whose vote differs from the final outcome are counted in `incorrectVoteCount` and reported to `VerifierManager.reportFraud` (event `FraudReportOutcome`). A rejection that no panel reached by quorum (deadline expiry) is not an offence and reports nobody. A failed report is stored and can be retried with `retryFraudReport(selectionId)`. The report is informational: **sanction without staking** is decided by governance, which can `removeVerifier` or `banVerifiers` in VerifierElection.
 - Verifier incentives and engagement-worker reputation (SHI-279, planned) are independent systems.

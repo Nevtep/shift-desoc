@@ -25,7 +25,7 @@ struct TokenData {
     uint64 endedAt;         // 0 while active; set on close/revocation
     uint64 expiry;          // reserved, always 0 today
     uint8 closeOutcome;     // positions/roles: 0 success, 1 neutral, 2 negative
-    address verifier;       // set only on ROLE tokens (the minting caller)
+    address verifier;       // set only on ROLE tokens minted from a closed position (the minting caller)
 }
 ```
 
@@ -46,7 +46,7 @@ function _update(address to, uint256 tokenId, address auth) internal override re
 
 ## ⚙️ Key Functions & Logic
 
-All state-changing functions are `restricted` through the community AccessManager. The role `VALUABLE_ACTION_SBT_MANAGER_ROLE` (see `apps/web/lib/deploy/access-matrix.json`) is granted to the issuing modules: ValuableActionRegistry for minting and position closing, and the modules that revoke (CredentialManager, Engagements) for `setEndedAt`.
+All state-changing functions are `restricted` through the community AccessManager. The role `VALUABLE_ACTION_SBT_MANAGER_ROLE` (see `apps/web/lib/deploy/access-matrix.json`) is granted to ValuableActionRegistry (minting and position closing), Engagements and CredentialManager (`setEndedAt` on revocation), PositionManager and InvestmentCohortManager.
 
 | Function | Purpose |
 |----------|---------|
@@ -70,7 +70,7 @@ Every mint emits `TokenIssued(tokenId, kind, communityId, subject)`. Zero addres
 ## 🔗 Integration Points
 
 - **ValuableActionRegistry**: sole issuer; see its doc for the issue functions.
-- **Engagements**: approved engagements and verification credits become WORK (or ROLE/CREDENTIAL per action category) tokens via the registry.
+- **Engagements**: approved engagements and verification credits become WORK tokens (CREDENTIAL for a CREDENTIAL-category action) via the registry.
 - **CredentialManager**: CREDENTIAL tokens; revocation calls `setEndedAt`.
 - **PositionManager**: POSITION tokens and the ROLE record on successful closure.
 - **RevenueRouter**: reads POSITION token points and the community of the token for revenue accounting.

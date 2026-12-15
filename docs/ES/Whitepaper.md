@@ -42,7 +42,7 @@ _Construyendo las herramientas organizacionales que liberan la cooperación huma
 - **Sistema de Reputación Basado en Mérito**: Tokens soulbound que recompensan la contribución por encima de la acumulación de capital
 - **Distribución Económica Dinámica**: Modelos matemáticos que alinean los incentivos de los participantes a lo largo del tiempo
 - **Infraestructura de Coordinación Comunitaria**: Pipeline de discusión → borradores colaborativos → ejecución de gobernanza
-- **Reputación Inter-Organizacional**: Credenciales portables que crean efectos de red entre ecosistemas asociados
+- **Reputación Inter-Organizacional**: Credenciales legibles desde cualquier comunidad, que crean efectos de red entre ecosistemas asociados
 
 ### **Segmentos de Mercado Objetivo:**
 
@@ -148,7 +148,7 @@ Una comunidad de co-vivienda necesita decidir cómo manejar las mascotas:
 
 _El Desafío_: Es imposible verificar quién realmente hizo el trabajo valioso, por lo que el reconocimiento y las recompensas se vuelven concursos de popularidad.
 
-_Nuestra Innovación_: **Credenciales Digitales a Prueba de Manipulación Que Te Acompañan a Todas Partes**
+_Nuestra Innovación_: **Credenciales Digitales a Prueba de Manipulación Legibles Desde Cualquier Comunidad**
 
 **Cómo funciona**:
 
@@ -173,7 +173,7 @@ _Nuestra Solución_: **Tokens Soulbound (SBTs): Credenciales Digitales Que No Se
 **¿Qué son los SBTs?** Piénsalos como certificados digitales permanentes:
 
 - **No se pueden transferir ni vender** (como un diploma universitario)
-- **Vinculados permanentemente a tu identidad** entre comunidades
+- **Vinculados permanentemente a tu wallet** y legibles desde cualquier comunidad
 - **Verificables por cualquiera** sin depender de una autoridad central
 - **Se acumulan con el tiempo** para construir un perfil de reputación integral
 
@@ -200,7 +200,7 @@ _Nuestra Solución_: **Distribución de Ingresos Controlada por la Gobernanza**
   - **Fondo Comunitario** (la tesorería, para infraestructura compartida y crecimiento)
   - **Inversores** (cohortes que aportaron el capital inicial, pagadas hasta su meta de recuperación)
 - **Distribución Transparente**: Todos los pagos son auditables públicamente en la blockchain
-- **Contribuciones Verificadas**: Las posiciones son aprobadas por aprobadores designados y el trabajo es verificado por jurados sorteados, no por la política
+- **Contribuciones Verificadas**: Las posiciones son aprobadas por la autoridad de la comunidad (la gobernanza, o el administrador en modo Admin-managed) y el trabajo es verificado por jurados sorteados, no por la política
 
 **Valor para los Contribuidores**: Recibe un pago justo por el trabajo que crea valor para la comunidad. Participa de los beneficios cuando la comunidad tiene éxito.
 
@@ -520,7 +520,7 @@ La inversión no es una Acción Valiosa: los inversores entran a través de coho
 
 **3. Las Posiciones se Asignan, no se Acuñan Automáticamente**
 
-- **Postulación abierta**: los miembros postulan a un tipo de posición; un aprobador autorizado aprueba o rechaza las postulaciones
+- **Postulación abierta**: los miembros postulan a un tipo de posición; la autoridad de la comunidad (la gobernanza, o el administrador en modo Admin-managed) aprueba o rechaza las postulaciones
 - **Cierre**: cuando el rol termina, la posición se cierra y, si el resultado es exitoso, un ROLE SBT registra el historial
 
 **Ejemplo Real (ilustrativo):**
@@ -727,7 +727,7 @@ _Valor de Shift DeSoc_:
 
 - Seguimiento transparente de las contribuciones de los miembros
 - Asignación democrática de recursos con trazabilidad de auditoría completa
-- Reputación portable para los miembros entre cooperativas
+- Reputación de los miembros legible entre cooperativas
 
 #### **3. Comunidades de Creadores y Fans**
 
@@ -780,7 +780,7 @@ La gobernanza blockchain existente se centra en decisiones financieras, no en la
 
 1. **Volante de Reputación**: Los contribuidores de alta calidad atraen mejores comunidades, que a su vez atraen más contribuidores de alta calidad
 2. **Efectos de Red de Datos**: Más comunidades usando la plataforma = mejores conocimientos de gobernanza y mejores prácticas para todos
-3. **Credenciales Portables**: Una vez que alguien construye su reputación SBT en Shift DeSoc, tiene incentivos para permanecer en el ecosistema
+3. **Credenciales Legibles**: Una vez que alguien construye su reputación SBT en Shift DeSoc, esta es legible públicamente desde cualquier comunidad, lo que le da un motivo para permanecer en el ecosistema
 4. **Inversión de la Comunidad**: Las comunidades que personalizan sus reglas de gobernanza y construyen historial on-chain tienen altos costos de cambio
 
 ## El Sueño: Construyendo Redes Comunitarias Basadas en Recursos
@@ -795,7 +795,7 @@ _"Estamos llamados a ser arquitectos del futuro, no sus víctimas."_ - R. Buckmi
 
 Imagina comunidades que no solo se coordinan mejor, sino que realmente satisfacen todas las necesidades fundamentales de sus miembros mediante la gestión colaborativa de recursos y una coordinación inteligente. Shift DeSoc proporciona la base para los **Nodos Comunitarios**: redes de comunidades interconectadas que demuestran cómo la tecnología puede permitir una abundancia posescasez mediante la cooperación en lugar de la competencia.
 
-**Esto no es utopía.** Es ingeniería aplicada a la coordinación humana. Cada herramienta de Shift DeSoc, desde la votación de opción múltiple hasta la compensación basada en el mérito y la reputación portable, está diseñada para resolver una falla de coordinación específica que mantiene a las comunidades atrapadas en una escasez artificial.
+**Esto no es utopía.** Es ingeniería aplicada a la coordinación humana. Cada herramienta de Shift DeSoc, desde la votación de opción múltiple hasta la compensación basada en el mérito y la reputación legible entre comunidades, está diseñada para resolver una falla de coordinación específica que mantiene a las comunidades atrapadas en una escasez artificial.
 
 ### La Visión del Proyecto Venus: De la Escasez a la Abundancia
 
@@ -1095,7 +1095,7 @@ La mayoría de los protocolos blockchain y las DAOs enfrentan los mismos desafí
 - **Sistemas de Verificación de Trabajo**: Verificación distribuida que demuestra que el trabajo realmente se completó, no solo que se declaró
 - **Gobernanza Basada en el Mérito**: Poder de voto basado en contribuciones verificadas, no solo en la tenencia de tokens
 - **Gestión de Tesorería**: Enrutamiento automatizado de ingresos basado en métricas de desempeño en lugar de decisiones arbitrarias de los fundadores
-- **Reputación Inter-DAO**: Los contribuidores construyen una reputación portable que crea efectos de red entre DAOs asociadas
+- **Reputación Inter-DAO**: Los contribuidores construyen una reputación legible desde cualquier comunidad, que crea efectos de red entre DAOs asociadas
 
 #### **Beneficios de Integración para Protocolos Aliados:**
 
@@ -1189,7 +1189,7 @@ Shift DeSoc ofrece una plataforma valiosa para alianzas estratégicas con servic
 
 - Lanzar alianzas de tokenización de propiedades que ofrezcan a las comunidades oportunidades de adquisición de tierras
 - Evaluar alianzas con protocolos DeFi que ofrezcan a las comunidades opciones de gestión de tesorería
-- Crear una alianza con EAS que permita la portabilidad de la reputación entre comunidades para las comunidades miembro
+- Planificado (no implementado, sin issue registrado): alianza con EAS que permita la portabilidad de la reputación entre comunidades para las comunidades miembro
 
 #### **Fase 3: Alianzas de Red del Ecosistema (Meses 12+)**
 
@@ -1324,7 +1324,7 @@ _Documentación técnica completa disponible en [Architecture.md](./Architecture
 
 - Despliegue en múltiples redes (Optimism, Arbitrum)
 - 500+ comunidades activas en múltiples verticales
-- Funciones avanzadas: portabilidad de reputación, gobernanza entre comunidades
+- Funciones avanzadas (planificadas, no implementadas, sin issue registrado): portabilidad de reputación, gobernanza entre comunidades
 - Monitoreo y optimización del rendimiento
 
 #### **Q3 2024: Expansión de Funciones**

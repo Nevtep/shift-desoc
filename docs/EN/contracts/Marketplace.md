@@ -85,7 +85,7 @@ For `HOUSING` offers the price comes from `HousingManager.quote` (unit price per
 ### Refund policy and cancellation
 
 - `claimPolicyRefund(orderId)`: the buyer, on a `FULFILLED` order inside the dispute window with no open dispute, takes the offer's policy remedy without a dispute. `amount * refundBps / 10000` returns to the buyer and the remainder is routed to the RevenueRouter. A full refund ends in `REFUNDED`, a partial one in `CANCELLED` (`OrderCancelled`). It reverts `NoRefundPolicy` when `refundBps` is 0.
-- `cancelFromProduct(resourceId, refundBps)`: only the offer's own product module (HousingManager on guest cancellation). Moves an `ESCROWED` order to `CANCELLED`, returns `refundBps` of the escrow to the buyer and routes the rest to the RevenueRouter; emits `OrderCancelled(orderId, refundAmount, retainedAmount, paymentToken)`. A generic order has no buyer-initiated cancel before fulfilment.
+- `cancelFromProduct(resourceId, refundBps)`: only the offer's own product module (HousingManager on guest cancellation). Moves an `ESCROWED` order to `CANCELLED`, returns `refundBps` of the escrow to the buyer and routes the rest to the RevenueRouter; emits `OrderCancelled(orderId, refundAmount, retainedAmount, paymentToken) (the fourth field is named `sellerAmount` in the ABI; it is the share routed to the RevenueRouter, not a payment to the operator)`. A generic order has no buyer-initiated cancel before fulfilment.
 
 ### Disputes
 

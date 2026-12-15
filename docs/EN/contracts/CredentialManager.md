@@ -118,7 +118,7 @@ The internal `_approve` follows checks-effects-interactions: status, `hasCredent
 
 **Purpose**: Reject a pending application. Sets status `REJECTED`, clears the pending pointer so the applicant can apply again, and emits `CredentialRejected(appId, courseId, applicant, reason)`.
 
-**Access**: Same rule as `approveApplication` (course verifier of that credential type, or approver role/admin).
+**Access**: The course verifier of that credential type, or a caller the AccessManager allows for this selector. By default only `ADMIN` is allowed: role 16 is not bound to `rejectApplication`.
 
 #### `withdrawApplication(uint256 appId)`
 
@@ -183,12 +183,15 @@ Scripts do it in `ensureCommunityMembers` (`scripts/hardhat/community-deploy-lib
 | `setCourseActive` | AccessManager `ADMIN` |
 | `setCourseVerifier` | AccessManager `ADMIN` |
 | `applyForCredential` | Any wallet |
-| `approveApplication` / `rejectApplication` | Course verifier of that credential type, or the approver role/`ADMIN` as fallback |
-| `grantCredential` | Course verifier of that credential type, or the approver role/`ADMIN` as fallback |
+| `approveApplication` | Course verifier of that credential type, or `CREDENTIAL_MANAGER_APPROVER_ROLE` (role id 16) / `ADMIN` as fallback |
+| `grantCredential` | Course verifier of that credential type, or role 16 / `ADMIN` as fallback |
+| `rejectApplication` | Course verifier of that credential type; the fallback is `ADMIN`, because the default wiring (`apps/web/lib/deploy/access-matrix.json`) binds role 16 only to `approveApplication` and `grantCredential` |
 | `withdrawApplication` | The applicant, while pending |
 | `revokeCredential` | AccessManager `ADMIN` (governance) |
 
 There is no moderator list and no `updateGovernance` in this contract; authority comes from the AccessManager.
+
+**Approver role 16.** `CREDENTIAL_MANAGER_APPROVER_ROLE` is AccessManager role id 16 (`contracts/libs/Roles.sol`). It is the general fallback approver for credentials and is not a sub-role of a course. In Admin-managed communities the deploy flow leaves it on the admin wallet; the handoff to governance revokes it. It never approves positions: `PositionManager.approveApplication` needs `ADMIN`.
 
 ### Duplicate Prevention
 

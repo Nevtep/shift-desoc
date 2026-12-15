@@ -118,7 +118,7 @@ El `_approve` interno sigue checks-effects-interactions: el estado, `hasCredenti
 
 **Propósito**: Rechazar una solicitud pendiente. Establece el estado `REJECTED`, limpia el puntero de pendiente para que el solicitante pueda volver a solicitar, y emite `CredentialRejected(appId, courseId, applicant, reason)`.
 
-**Acceso**: La misma regla que `approveApplication` (verificador del curso de ese tipo de credencial, o rol de aprobador/admin).
+**Acceso**: El verificador del curso de ese tipo de credencial, o un llamante que el AccessManager permita para este selector. Por defecto solo `ADMIN`: el rol 16 no está asignado a `rejectApplication`.
 
 #### `withdrawApplication(uint256 appId)`
 
@@ -183,12 +183,15 @@ Los scripts lo hacen en `ensureCommunityMembers` (`scripts/hardhat/community-dep
 | `setCourseActive` | AccessManager `ADMIN` |
 | `setCourseVerifier` | AccessManager `ADMIN` |
 | `applyForCredential` | Cualquier wallet |
-| `approveApplication` / `rejectApplication` | Verificador del curso de ese tipo de credencial, o el rol de aprobador/`ADMIN` como respaldo |
-| `grantCredential` | Verificador del curso de ese tipo de credencial, o el rol de aprobador/`ADMIN` como respaldo |
+| `approveApplication` | Verificador del curso de ese tipo de credencial, o `CREDENTIAL_MANAGER_APPROVER_ROLE` (rol 16) / `ADMIN` como respaldo |
+| `grantCredential` | Verificador del curso de ese tipo de credencial, o el rol 16 / `ADMIN` como respaldo |
+| `rejectApplication` | Verificador del curso de ese tipo de credencial; el respaldo es `ADMIN`, porque la configuración por defecto (`apps/web/lib/deploy/access-matrix.json`) asigna el rol 16 solo a `approveApplication` y `grantCredential` |
 | `withdrawApplication` | El solicitante, mientras esté pendiente |
 | `revokeCredential` | AccessManager `ADMIN` (gobernanza) |
 
 En este contrato no hay lista de moderadores ni `updateGovernance`; la autoridad proviene del AccessManager.
+
+**Rol de aprobador 16.** `CREDENTIAL_MANAGER_APPROVER_ROLE` es el rol 16 del AccessManager (`contracts/libs/Roles.sol`). Es el aprobador general de respaldo para credenciales y no es un subrol de un curso. En comunidades Admin-managed el flujo de despliegue lo deja en la wallet del admin; el traspaso a gobernanza lo revoca. Nunca aprueba posiciones: `PositionManager.approveApplication` requiere `ADMIN`.
 
 ### Prevención de duplicados
 

@@ -25,6 +25,8 @@ struct Draft {
     uint256 proposalId;           // Propuesta de gobernanza vinculada
     ReviewState reviews;          // Retroalimentación de la comunidad
     mapping(address => bool) isContributor;
+    ActionBundle[] options;        // borradores de opción múltiple: un paquete por opción
+    bytes32 optionsHash;           // compromiso con todas las opciones, 0 si es binario
 }
 
 // Almacenamiento: arreglo dinámico de borradores
@@ -72,13 +74,15 @@ function createDraft(
 
 - **Integración con la comunidad**: Usa el `communityId` inmutable fijado en el despliegue
 - **Vinculación de solicitud**: Conexión opcional con las discusiones de RequestHub
+- **Sin compuerta de membresía**: cualquier dirección puede crear un borrador; el control pasa al autor y a los contribuyentes
 - **Definición de acciones**: Especifica las acciones de gobernanza exactas a ejecutar
 - **Seguimiento de versiones**: Versionado inmutable del contenido en IPFS
 
 **Validación**:
 - Obtiene las direcciones de los módulos mediante `CommunityRegistry.getCommunityModules(communityId)`, y revierte si la comunidad configurada no existe o RequestHub no está definido.
 - Si `requestId > 0`, exige que RequestHub reconozca la solicitud (propagando `Request does not exist`).
-- Recalcula `actionsHash` para protegerse contra manipulaciones.
+- Si `requestId > 0`, la solicitud debe pertenecer a la misma comunidad (`Community mismatch` en caso contrario).
+- Rechaza longitudes distintas de `targets`/`values`/`calldatas` y recalcula `actionsHash` para protegerse contra manipulaciones. El paquete de acciones queda fijo en la creación; las versiones posteriores solo añaden CID de contenido.
 
 ### Funciones colaborativas
 
@@ -90,9 +94,9 @@ function snapshotVersion(uint256 draftId, string calldata newVersionCID) externa
 
 **Colaboración entre múltiples contribuyentes** que habilita:
 
-- **Gestión de permisos**: El autor y los contribuyentes pueden modificar los borradores
-- **Control de versiones**: Instantáneas inmutables con contenido en IPFS
-- **Edición colaborativa**: Varios miembros de la comunidad pueden contribuir
+- **Gestión de permisos**: El autor y los contribuyentes tienen los mismos derechos; los contribuyentes y las instantáneas solo pueden cambiar mientras el borrador está en `DRAFTING`
+- **Control de versiones**: Instantáneas de contenido IPFS que solo se agregan (`versionCIDs`); el paquete de acciones on-chain no cambia
+- **Edición colaborativa**: Se puede añadir a varios miembros de la comunidad como contribuyentes
 - **Seguimiento de cambios**: Pista de auditoría completa de las modificaciones
 
 ### Sistema de revisión y consenso
@@ -104,14 +108,18 @@ function submitReview(
     string calldata reasonCID // Retroalimentación detallada (IPFS)
 ) external
 
-function finalizeForProposal(uint256 draftId) external
+function retractReview(uint256 draftId) external        // el revisor retira una revisión activa
+
+function submitForReview(uint256 draftId) external      // autor o contribuyente: DRAFTING -> REVIEW
+function finalizeForProposal(uint256 draftId) external  // autor o contribuyente: REVIEW -> FINALIZED
 ```
 
 **Construcción de consenso comunitario** mediante:
 
 - **Tipos de revisión**: Apoyar, oponerse, neutral o solicitar cambios
 - **Sistema de retroalimentación**: Razonamiento detallado mediante contenido en IPFS
-- **Umbrales de consenso**: Requisitos de apoyo configurables (60% por defecto)
+- **Umbrales de consenso**: Requisitos de apoyo configurables (60% por defecto), calculados como `supportCount / totalReviews`, por lo que las revisiones de oposición, neutrales y de solicitud de cambios también cuentan en el denominador
+- **Una revisión por dirección**: una revisión retirada no puede reenviarse desde la misma dirección (`AlreadyReviewed`)
 - **Requisitos de tiempo**: Períodos mínimos de revisión (3 días por defecto)
 - **Compuertas de calidad**: Requisitos de cantidad mínima de revisiones (3 por defecto)
 
@@ -139,6 +147,8 @@ function createMultiChoiceDraft(
 - **Integración con Governor**: Envío directo a ShiftGovernor
 - **Seguimiento de propuestas**: Vinculación bidireccional con el sistema de gobernanza
 
+`escalateToProposal` puede llamarlo el autor o un contribuyente y requiere el estado `FINALIZED`. El proponente en el Governor es el propio contrato DraftsManager, que no tiene poder de voto, por lo que el escalamiento solo funciona mientras el umbral de propuesta del Governor sea 0 (el valor por defecto del despliegue).
+
 ## 🛡️ Características de seguridad
 
 ### Control de acceso
@@ -155,15 +165,14 @@ modifier onlyAuthorOrContributor(uint256 draftId) {
 
 **Permisos colaborativos**:
 
-- **Control del autor**: El creador original mantiene el control total
-- **Derechos de los contribuyentes**: Los contribuyentes añadidos pueden modificar y versionar
+- **Autor y contribuyentes**: ambos pueden añadir o quitar contribuyentes, crear instantáneas de versión, enviar a revisión, finalizar y escalar; solo el autor es fijo (no se puede quitar al autor)
 - **Restricciones de revisión**: Los contribuyentes no pueden revisar sus propios borradores
 - **Compuertas de estado**: Las operaciones están restringidas por la etapa actual del flujo de trabajo
 
 **Control de gobernanza por timelock**:
 
 - **Actualizaciones de resultado**: `updateProposalOutcome()` permite al autor, a los contribuyentes o al timelock de la comunidad obtenido de `CommunityRegistry`; revierte si el timelock no está definido o quien llama no está autorizado.
-- **Mutadores de administración**: `updateGovernor()` y `updateConfiguration()` son `restricted` mediante el AccessManager de la comunidad (solo gobernanza; no existe una dirección `timelock` a nivel de contrato).
+- **Mutadores de administración**: `updateGovernor()` y `updateConfiguration()` son `restricted` mediante el AccessManager de la comunidad (no existe una dirección `timelock` a nivel de contrato). El flujo de despliegue no asigna los selectores de DraftsManager a un rol dedicado (`unwired` en `access-matrix.json`), por lo que recurren al `ADMIN_ROLE` del AccessManager: el deployer durante el bootstrap administrado por admin y el timelock de la comunidad una vez que la gobernanza es la administradora.
 
 ### Validación de consenso
 
@@ -189,7 +198,7 @@ if (supportBps < supportThresholdBps) {
 
 ### Validación de entradas
 
-- **Contenido no vacío**: Se validan todos los CID de IPFS
+- **Contenido no vacío**: Se validan los CID de versión (el `reasonCID` de las revisiones no se valida)
 - **Verificaciones de dirección cero**: Previene direcciones de contribuyentes inválidas
 - **Transiciones de estado**: Hace cumplir una progresión válida del flujo de trabajo
 - **Límites de parámetros**: Umbrales de apoyo ≤ 100%
@@ -210,9 +219,9 @@ uint256 draftId = draftsManager.createDraft(
 **Flujo fluido de discusión → propuesta**:
 
 - **Vinculación de solicitud**: Conexión opcional con las discusiones de la comunidad
-- **Preservación del contexto**: Mantiene el historial de la discusión
-- **Integración con recompensas**: Puede implementar desarrollo impulsado por recompensas (bounties)
-- **Continuidad comunitaria**: El mismo contexto de comunidad a lo largo de todo el proceso
+- **Preservación del contexto**: Guarda solo el vínculo `requestId`; la discusión permanece en RequestHub
+- **Misma comunidad**: la solicitud debe pertenecer a la comunidad del borrador
+- **Sin acoplamiento con recompensas**: las recompensas viven en RequestHub y DraftsManager no las lee
 
 ### Integración con ShiftGovernor
 
@@ -230,16 +239,16 @@ if (multiChoice) {
 - **Seguimiento de propuestas**: Vinculación bidireccional de IDs
 - **Actualizaciones de resultado**: Seguimiento del estado de éxito/fracaso
 
-**Autorización del resultado**: Los resultados de las propuestas solo pueden ser actualizados por el autor del borrador, un contribuyente o el timelock de la comunidad, lo que asegura estados finales controlados por la gobernanza.
+**Autorización del resultado**: `updateProposalOutcome` (solo desde `ESCALATED`, con resultado `WON` o `LOST`) puede llamarlo el autor del borrador, un contribuyente o el timelock de la comunidad. El contrato no lee el estado de la propuesta en el Governor, por lo que el resultado registrado es un valor de registro manual, no un resultado verificado.
 
 ### Integración con CommunityRegistry
 
 **Contexto de la comunidad**:
 
-- **Cumplimiento de parámetros**: Sigue las reglas de gobernanza de la comunidad
-- **Herencia de permisos**: Usa el sistema de roles de la comunidad
-- **Vinculación de configuración**: Umbrales específicos de la comunidad
-- **Coordinación entre comunidades**: Admite flujos de alianzas
+- **Búsqueda de módulos**: resuelve RequestHub y el timelock de la comunidad mediante `getCommunityModules`
+- **Configuración**: `reviewPeriod`, `minReviewsForEscalation` y `supportThresholdBps` se almacenan en DraftsManager (no en ParamController) y se cambian mediante `updateConfiguration`, restringido por AccessManager
+- **Una comunidad por despliegue**: `communityId` es inmutable; no existe un flujo entre comunidades ni de alianzas
+
 **Validación**: La existencia de la comunidad y la configuración de RequestHub se hacen cumplir mediante `CommunityRegistry.getCommunityModules(communityId)`, y la vinculación opcional de la solicitud se valida mediante `RequestHub.getRequest`.
 
 ## 📊 Modelo económico
@@ -248,10 +257,9 @@ if (multiChoice) {
 
 El DraftsManager crea incentivos económicos para el **desarrollo de propuestas de calidad**:
 
-- **Reconocimiento de contribuyentes**: Atribución pública a todos los contribuyentes
-- **Construcción de reputación**: Los borradores de calidad mejoran la posición en la comunidad
-- **Seguimiento de resultados**: Las tasas de éxito son visibles para la mejora continua
-- **Recompensas de integración**: Puede vincularse a la concesión de puntos de WorkerSBT
+- **Reconocimiento de contribuyentes**: Atribución pública a todos los contribuyentes (listas de autor y contribuyentes, eventos indexados)
+- **Seguimiento de resultados**: Los estados `WON`/`LOST` se registran de forma manual (ver Integración con ShiftGovernor)
+- **Sin recompensas on-chain**: el contrato no paga ni emite nada; no hay integración de reputación ni de puntos
 
 ### Gestión de recursos
 
@@ -284,7 +292,7 @@ supportThresholdBps = 6000; // se requiere 60% de apoyo
 
 ```solidity
 // 1. La comunidad discute la necesidad en RequestHub
-uint256 requestId = requestHub.createRequest("Treasury Upgrade", cid, tags);
+uint256 requestId = requestHub.createRequest(communityId, "Treasury Upgrade", cid, tags);
 
 // 2. Un desarrollador crea el borrador de la propuesta
 uint256 draftId = draftsManager.createDraft(requestId, actions, "v1.0");
@@ -328,12 +336,12 @@ Nada de lo siguiente existe en el contrato, el indexador ni el Manager, y hoy ni
 
 ### Sistema de control de versiones
 
-**Versionado tipo Git** para propuestas:
+**Versionado lineal** para propuestas (sin ramas ni fusiones):
 
-- **Historial inmutable**: Todas las versiones se almacenan de forma permanente
+- **Historial inmutable**: Todos los CID de versión se almacenan de forma permanente y en orden
 - **Direccionamiento por contenido**: IPFS asegura la integridad del contenido
-- **Soporte de ramas**: Varios contribuyentes pueden trabajar simultáneamente
-- **Flujo de fusión**: El proceso de revisión actúa como compuerta de fusión
+- **Espacio compartido**: Varios contribuyentes agregan instantáneas al mismo historial
+- **Compuerta de revisión**: solo se revisa el borrador tal como está al iniciar la revisión; las instantáneas se bloquean tras `submitForReview`
 
 ### No implementado
 
@@ -366,7 +374,7 @@ function updateConfiguration(
 
 **Propiedades de seguridad**:
 
-- La gobernanza, a través del AccessManager, es la única autoridad para las mutaciones administrativas
+- El AccessManager es la única autoridad para las mutaciones administrativas (la gobernanza, una vez que el timelock tiene `ADMIN_ROLE`)
 - Emite eventos para la trazabilidad de los cambios de gobernanza/control
 - La validación de entradas previene estados de configuración inválidos
 

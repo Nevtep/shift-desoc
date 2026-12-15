@@ -86,7 +86,7 @@ Eventos: `UintParamSet`, `BoolParamSet`, `AddressArrayParamSet`, `FeeScheduled`,
 | `setHoldingCapParams(communityId, maxShareBps, minMembers)` | `getHoldingCapParams` | porcentaje entre 2500 y 4999 bps; `minMembers >= 1`; `minMembers * maxShareBps >= 10000` (se rechaza un tope que ninguna distribución de tenedores podría cumplir) |
 | `setRevenuePolicy(communityId, minTreasuryBps, minPositionsBps, spilloverTarget, spilloverSplitBpsToTreasury)` | `getRevenuePolicy` | `minTreasuryBps + minPositionsBps <= 10000`; `spilloverTarget` 0..2; bps de reparto <= 10000 cuando el destino es 2 |
 | `setCohortParams(communityId, maxActiveCohorts, priorityScheme)` | `getCohortParams` | máximo de cohortes > 0; esquema 0 o 1 |
-| `scheduleFeeChange(communityId, FeePeriod)` | `currentFeeBps(communityId)` | `start < end`; `bps <= 10000` |
+| `scheduleFeeChange(communityId, FeePeriod)` | `currentFeeBps(communityId)` | `start < end`; `bps <= 10000`; el calendario solo se almacena: ningún contrato lee `currentFeeBps` (las comisiones de retiro usan `FEE_ON_WITHDRAW`) |
 
 `setUint256` aplica los mismos límites del tope de tenencia a `MAX_VOTING_SHARE_BPS` y `CAP_MIN_MEMBERS` (el valor `0` restablece el valor por defecto de seguridad del token). Solo se validan en rango los parámetros que algún módulo consume realmente; las ventanas de gobernanza no.
 

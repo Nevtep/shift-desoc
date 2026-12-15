@@ -183,7 +183,7 @@ Un moderador es quien tiene `MODERATOR_ROLE` en la comunidad o un admin de esa c
 
 **Poderes de Moderación:**
 
-- `setRequestStatus(requestId, newStatus)` - Cambiar el estado de la solicitud (FROZEN para detener nuevos comentarios)
+- `setRequestStatus(requestId, newStatus)` - Cambiar el estado de la solicitud (FROZEN para detener nuevos comentarios). Se puede fijar cualquier estado desde cualquier otro; el contrato no impone el orden OPEN_DEBATE → FROZEN → ARCHIVED
 - `moderateComment(commentId, hide)` - Ocultar/mostrar comentarios individuales
 - `setApprovedWinner(requestId, winner)` - Preaprobar al destinatario de un engagement de una sola vez (no se puede borrar)
 - Las decisiones de moderación pueden revertirse por la gobernanza actuando mediante la configuración de admins y roles de la comunidad
@@ -218,7 +218,7 @@ Los límites son por usuario, no por comunidad: un RequestHub atiende a una sola
 
 ### Integración de Control de Acceso
 
-- **Validación de Comunidad:** Todas las operaciones validan la comunidad mediante `CommunityRegistry`
+- **Validación de Comunidad:** el primer `createRequest` comprueba que la comunidad exista en `CommunityRegistry` y vincula el hub a ella. No hay una compuerta de credencial de miembro ni de titular de tokens para publicar: cualquier dirección puede crear solicitudes y comentarios, limitada solo por los límites de frecuencia descritos abajo
 - **Moderación Basada en Roles:** Los roles de moderador y admin los define la gobernanza de la comunidad
 - **Privilegios del Creador**: Los autores de solicitudes tienen permisos especiales para vincular ValuableActions
 
@@ -324,7 +324,7 @@ function completeEngagement(uint256 requestId, bytes calldata metadata)
     external nonReentrant returns (uint256 engagementTokenId)
 ```
 
-`completeEngagement` es un único paso atómico: requiere una ValuableAction vinculada y un ganador aprobado, marca la solicitud como consumida, emite un engagement WORK mediante `ValuableActionRegistry.issueEngagement` y luego paga la recompensa con `transferFrom(treasuryVault, winner, amount)`. Por lo tanto, el Safe debe haber otorgado a RequestHub una asignación (allowance) ERC20 suficiente para el pago; de lo contrario toda la transacción revierte. Emite `BountyReady` y `OneShotEngagementCompleted`.
+`completeEngagement` es un único paso atómico: requiere una ValuableAction vinculada y un ganador aprobado, marca la solicitud como consumida, emite un engagement WORK mediante `ValuableActionRegistry.issueEngagement` y luego paga la recompensa con `transferFrom(treasuryVault, winner, amount)`. Por lo tanto, el Safe debe haber otorgado a RequestHub una asignación (allowance) ERC20 suficiente para el pago; de lo contrario toda la transacción revierte. Emite `OneShotEngagementCompleted`, y `BountyReady` solo cuando se definió un monto de recompensa.
 
 ### Sistema de Eventos para Integración Off-chain
 
