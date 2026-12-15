@@ -33,6 +33,7 @@ import {
   TOTAL_BPS
 } from "../../lib/governance/weighted-vote";
 import { getI18n } from "../../lib/i18n";
+import { QuorumRule } from "./quorum-rule";
 import { getChromeI18n } from "../../lib/i18n-chrome";
 
 export type ProposalDetailProps = {
@@ -185,6 +186,7 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
 
       <section className="space-y-3">
         <h2 className="text-xl font-semibold text-primary">{t.castVoteTitle}</h2>
+        <QuorumRule communityId={Number(proposal.communityId)} />
         <VoteForm
           onchainProposalId={onchainProposalId}
           communityId={Number(proposal.communityId)}
