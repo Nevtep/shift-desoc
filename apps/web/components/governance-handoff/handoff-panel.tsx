@@ -61,6 +61,14 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
   const keyRef = useRef(contextKey);
   keyRef.current = contextKey;
   const loadSeq = useRef(0);
+  // Identifies the run allowed to send: bumped on unmount and on any context change, checked before every submission.
+  const runToken = useRef(0);
+  useEffect(
+    () => () => {
+      runToken.current += 1;
+    },
+    [],
+  );
   // `modules` may be a fresh object on every render: key the context on its addresses so reads are not restarted needlessly.
   const modulesKey = modules ? Object.values(modules).join(",") : "";
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -93,6 +101,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
 
   // A new chain, community or wallet invalidates everything typed or queued for the previous one.
   useEffect(() => {
+    runToken.current += 1;
     setConfirmation("");
     setMintInput("");
     setQueue([]);
@@ -128,12 +137,14 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
   async function start() {
     if (!canStart || !publicClient || !wallet || !readContext) return;
     const startKey = contextKey;
+    const token = ++runToken.current;
+    const isCurrent = () => runToken.current === token && keyRef.current === startKey;
     setRunning(true);
     setRunError(null);
     setVerification(null);
     // The queue is built from a fresh read, never from what was on screen: a confirmed mint or a granted role is never replayed.
     const fresh = await reload();
-    if (!fresh || startKey !== keyRef.current) {
+    if (!fresh || !isCurrent()) {
       setRunning(false);
       return;
     }
@@ -152,14 +163,14 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
     setTxHashes([]);
     for (const step of steps) {
       // Every step is sent by the wallet and community that started the run: a switch aborts it.
-      if (keyRef.current !== startKey) {
-        setRunError(t.walletChanged);
+      if (!isCurrent()) {
+        setRunError(t.contextChanged);
         setRunning(false);
         return;
       }
       setStatuses((prev) => ({ ...prev, [step.id]: "running" }));
       try {
-        const hashes = await runHandoffStep(step, { publicClient: publicClient as never, wallet, writeContractAsync: writeContractAsync as never });
+        const hashes = await runHandoffStep(step, { publicClient: publicClient as never, wallet, writeContractAsync: writeContractAsync as never, chainId, isCurrent });
         setTxHashes((prev) => [...prev, ...hashes]);
         setStatuses((prev) => ({ ...prev, [step.id]: "done" }));
       } catch (error) {
@@ -174,7 +185,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
     setVerification({ kind: "pending" });
     try {
       const result = await verifyGovernanceHandoff(publicClient as never, readContext);
-      if (startKey !== keyRef.current) return;
+      if (!isCurrent()) return;
       setVerification(
         result.passed
           ? { kind: "ok" }

@@ -5,7 +5,7 @@ import { isAddress } from "viem";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import { useCommunityModules } from "../../hooks/useCommunityModules";
-import { classifyOperation, loadPendingOperations, parseScheduleInput, type PendingOperation } from "../../lib/access-delay/operations";
+import { classifyOperation, loadPendingOperations, lookupOperation, parseScheduleInput, type PendingOperation } from "../../lib/access-delay/operations";
 import { SHIFT_ACCESS_MANAGER_ABI } from "../../lib/deploy/compiled-abis";
 import { sendSimulatedCall } from "../../lib/governance-handoff/chain";
 import { getAccessDelayI18n } from "../../lib/i18n-access-delay";
@@ -81,12 +81,13 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
 
   async function send(functionName: string, args: readonly unknown[]) {
     if (!publicClient || !wallet || !accessManager) return;
+    const key = contextKey;
     setBusy(true);
     setNotice({ kind: "info", text: t.simulating });
     try {
       const hash = await sendSimulatedCall(
         { address: accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName, args },
-        { publicClient: publicClient as never, wallet, writeContractAsync: writeContractAsync as never },
+        { publicClient: publicClient as never, wallet, writeContractAsync: writeContractAsync as never, chainId, isCurrent: () => keyRef.current === key },
       );
       setNotice({ kind: "ok", text: `${t.sent} ${hash}` });
       await reload();
@@ -110,16 +111,13 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
     if (!publicClient || !accessManager) return;
     const key = contextKey;
     try {
-      const read = (functionName: string, args: readonly unknown[]) =>
-        publicClient.readContract({ address: accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName, args } as never);
-      const operationId = (await read("hashOperation", [caller, input.target, input.data])) as `0x${string}`;
-      const schedule = BigInt((await read("getSchedule", [operationId])) as bigint | number);
+      const found = await lookupOperation(publicClient as never, { accessManager, caller: caller as `0x${string}`, target: input.target, data: input.data });
       if (key !== keyRef.current) return; // the context changed while reading
-      if (schedule === 0n) return setLookupMessage(t.lookupNone);
-      const found: PendingOperation = { operationId, caller: caller as `0x${string}`, target: input.target, data: input.data, schedule };
+      if (!found) return setLookupMessage(t.lookupNone);
+      const { operation, expiration: foundExpiration } = found;
       setLoaded((prev) =>
-        prev && prev.key === key && !prev.operations.some((o) => o.operationId === operationId)
-          ? { ...prev, operations: [...prev.operations, found] }
+        prev && prev.key === key && !prev.operations.some((o) => o.operationId === operation.operationId)
+          ? { ...prev, expiration: prev.expiration || foundExpiration, operations: [...prev.operations, operation] }
           : prev,
       );
     } catch (error) {

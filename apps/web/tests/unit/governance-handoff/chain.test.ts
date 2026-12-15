@@ -89,6 +89,29 @@ describe("runHandoffStep", () => {
   });
 });
 
+describe("write pinning (Copilot 5, 1)", () => {
+  const callStep: HandoffStep = { id: "delegateSelf", kind: "call", call: { address: A(2), abi: [], functionName: "delegate", args: [WALLET] } };
+  it("pins the starting chainId on the write request", async () => {
+    const client = fakeClient({});
+    const write = vi.fn(async () => "0xh" as `0x${string}`);
+    await runHandoffStep(callStep, { publicClient: client as never, wallet: WALLET, writeContractAsync: write as never, chainId: 84532, isCurrent: () => true });
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({ chainId: 84532 }));
+  });
+  it("does not submit when the run context changed after the simulation", async () => {
+    const client = fakeClient({});
+    const write = vi.fn();
+    let current = true;
+    client.simulateContract.mockImplementationOnce(async (req: { functionName: string }) => {
+      current = false;
+      return { request: req };
+    });
+    await expect(
+      runHandoffStep(callStep, { publicClient: client as never, wallet: WALLET, writeContractAsync: write as never, chainId: 84532, isCurrent: () => current }),
+    ).rejects.toThrow(/context/i);
+    expect(write).not.toHaveBeenCalled();
+  });
+});
+
 describe("revokeWalletAdmin precheck", () => {
   const step: HandoffStep = {
     id: "revokeWalletAdmin",
@@ -100,6 +123,11 @@ describe("revokeWalletAdmin precheck", () => {
     const client = fakeClient({ hasRole: [false, 0] });
     const write = vi.fn();
     await expect(runHandoffStep(step, { publicClient: client as never, wallet: WALLET, writeContractAsync: write as never })).rejects.toThrow(/timelock/i);
+    expect(client.simulateContract).not.toHaveBeenCalled();
+  });
+  it("does not send when the timelock ADMIN grant has a non-zero execution delay", async () => {
+    const client = fakeClient({ hasRole: [true, 3600] });
+    await expect(runHandoffStep(step, { publicClient: client as never, wallet: WALLET, writeContractAsync: vi.fn() as never })).rejects.toThrow(/delay/i);
     expect(client.simulateContract).not.toHaveBeenCalled();
   });
   it("sends when the chain confirms the timelock holds ADMIN", async () => {
@@ -130,6 +158,7 @@ describe("readHandoffState", () => {
     MEMBER_COURSE: "0xcourse",
     getCourse: { exists: true, verifier: A(0xbb) },
     communityAdmins: false,
+    communityAdminCount: 1n,
   };
 
   it("reads authority, founder power, timelock roles, course and registry admin, and attaches the admin_managed wiring checks", async () => {
@@ -153,6 +182,9 @@ describe("readHandoffState", () => {
     expect(state.walletTimelockAdmin).toBe(true);
     expect(state.memberCourse).toEqual({ exists: true, verifierIsTimelock: false });
     expect(state.timelockIsRegistryAdmin).toBe(false);
+    expect(state.walletIsRegistryAdmin).toBe(false);
+    expect(state.registryAdminCount).toBe(1n);
+    expect(state.timelockAdminExecutionDelay).toBe(0);
     expect(state.wiringChecks).toBe(checks);
     expect(readWiring).toHaveBeenCalledWith("admin_managed", expect.anything());
   });

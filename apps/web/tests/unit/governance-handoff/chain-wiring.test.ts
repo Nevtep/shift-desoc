@@ -14,19 +14,21 @@ const GUARD = A(0x52);
 const HELPER = A(0x55);
 const modules = { accessManager: A(1), membershipToken: A(2), timelock: TIMELOCK, governor: A(4), credentialManager: A(6), treasuryAdapter: A(0x53), treasuryVault: SAFE };
 
-function client(o: { guard?: () => unknown; helper?: () => unknown; owners?: `0x${string}`[] } = {}) {
+function client(o: { guard?: () => unknown; helper?: () => unknown; owners?: `0x${string}`[]; vaultCode?: boolean; ownersThrows?: boolean } = {}) {
   return {
+    getBytecode: vi.fn(async () => (o.vaultCode === false ? undefined : "0x6080")),
     readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
       switch (functionName) {
         case "guard": return o.guard ? o.guard() : GUARD;
         case "handoffHelper": return o.helper ? o.helper() : HELPER;
-        case "getOwners": return o.owners ?? [WALLET];
+        case "getOwners": if (o.ownersThrows) throw new Error("not a safe"); return o.owners ?? [WALLET];
         case "getThreshold": return 1n;
         case "hasRole": return [true, 0];
         case "totalSupply": case "balanceOf": return 1n;
         case "delegates": return WALLET;
         case "getCourse": return { exists: false, verifier: A(0) };
         case "communityAdmins": return false;
+        case "communityAdminCount": return 1n;
         default: return "0xrole";
       }
     }),
@@ -59,5 +61,29 @@ describe("Safe discovery", () => {
     const state = await readHandoffState(client({ owners: [TIMELOCK] }) as never, ctx);
     expect(state.safeHandedOff).toBe(true);
     expect((h.readVerificationSnapshot.mock.calls[0] as unknown[])[5]).toMatchObject({ eoaTreasury: false, safeOwner: TIMELOCK });
+  });
+
+  it("blocks a Safe vault whose adapter guard is zero unless the timelock already owns it", async () => {
+    await expect(readHandoffState(client({ guard: () => A(0), owners: [WALLET] }) as never, ctx)).rejects.toThrow(/Safe/i);
+  });
+
+  it("accepts a zero-guard vault already owned exactly by the timelock", async () => {
+    const state = await readHandoffState(client({ guard: () => A(0), owners: [TIMELOCK] }) as never, ctx);
+    expect(state.addresses.treasurySafe).toBeUndefined();
+  });
+
+  it("treats a vault without code as an EOA treasury", async () => {
+    const state = await readHandoffState(client({ guard: () => A(0), vaultCode: false }) as never, ctx);
+    expect(state.addresses.treasurySafe).toBeUndefined();
+    expect((h.readVerificationSnapshot.mock.calls[0] as unknown[])[5]).toMatchObject({ eoaTreasury: true });
+  });
+
+  it("blocks a contract vault that cannot be read as a Safe (never assumed EOA)", async () => {
+    await expect(readHandoffState(client({ guard: () => A(0), ownersThrows: true }) as never, ctx)).rejects.toThrow(/vault|Safe/i);
+  });
+
+  it("asks the shared reader to probe the minter role and the registry admin facts", async () => {
+    await readHandoffState(client() as never, ctx);
+    expect((h.readVerificationSnapshot.mock.calls[0] as unknown[])[4]).toMatchObject({ checkMinter: true });
   });
 });

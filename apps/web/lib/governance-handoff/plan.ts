@@ -54,6 +54,12 @@ export type HandoffChainState = {
   walletTimelockAdmin: boolean;
   memberCourse?: { exists: boolean; verifierIsTimelock: boolean };
   timelockIsRegistryAdmin: boolean;
+  /** The wallet is a CommunityRegistry admin of this community. */
+  walletIsRegistryAdmin: boolean;
+  /** `communityAdminCount(communityId)`; undefined when it could not be read (blocks conservatively). */
+  registryAdminCount?: bigint;
+  /** Execution delay of the timelock's AccessManager ADMIN grant (must be 0: a delayed ADMIN cannot take over). */
+  timelockAdminExecutionDelay: number;
   /** Safe owners are already exactly [timelock] with threshold 1. Undefined without a Safe. */
   safeHandedOff?: boolean;
   /** `evaluateVerificationSnapshot(snapshot, "admin_managed")`. */
@@ -79,6 +85,8 @@ export type PreconditionId =
   | "walletIsAdmin"
   | "notAlreadyGoverned"
   | "cleanupOnly"
+  | "timelockAdminDelay"
+  | "registryAdmins"
   | "founderPower"
   | "founderDelegated"
   | `wiring:${string}`;
@@ -119,6 +127,34 @@ export function evaluatePreconditions(state: HandoffChainState, options: Handoff
     { id: "notAlreadyGoverned", status: phase === "governance_managed" ? "fail" : "pass" },
   ];
 
+  // The timelock's ADMIN must be effective immediately (execution delay 0), or revoking the wallet leaves nobody able to act.
+  const delayed = state.timelockHasAdmin && state.timelockAdminExecutionDelay > 0;
+  items.push({
+    id: "timelockAdminDelay",
+    status: delayed ? "fail" : "pass",
+    ...(delayed ? { detail: `The timelock ADMIN grant has an execution delay of ${state.timelockAdminExecutionDelay}s` } : {}),
+  });
+
+  // The registry admin set must end as exactly the timelock: the wallet is removed (transfer/revoke) and nobody else may be admin.
+  const adminCount = state.registryAdminCount;
+  if (adminCount === undefined) {
+    items.push({ id: "registryAdmins", status: "fail", detail: "The CommunityRegistry admin count could not be read" });
+  } else {
+    const others = adminCount - (state.walletIsRegistryAdmin ? 1n : 0n) - (state.timelockIsRegistryAdmin ? 1n : 0n);
+    const unreachable = !state.walletIsRegistryAdmin && !state.timelockIsRegistryAdmin;
+    items.push(
+      others > 0n || unreachable
+        ? {
+            id: "registryAdmins",
+            status: "fail",
+            detail: unreachable
+              ? "Neither your wallet nor the timelock is a CommunityRegistry admin"
+              : `${others} other CommunityRegistry admin(s) exist: the timelock would not be the sole admin`,
+          }
+        : { id: "registryAdmins", status: "pass" },
+    );
+  }
+
   // Founder voting power: the script refuses while MembershipToken totalSupply is 0.
   const minting = mintRequested(options);
   if (state.totalSupply > 0n) items.push({ id: "founderPower", status: "pass" });
@@ -152,6 +188,7 @@ export type HandoffStepId =
   | "safeHandoff"
   | "courseVerifierToTimelock"
   | "registryAdminToTimelock"
+  | "revokeRegistryAdminWallet"
   | "grantAdminToTimelock"
   | "revokeApproverRole"
   | "revokeWalletAdmin"
@@ -225,8 +262,13 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
   if (a.credentialManager && state.memberCourse?.exists && !state.memberCourse.verifierIsTimelock) {
     call("courseVerifierToTimelock", { address: a.credentialManager, abi: CREDENTIAL_MANAGER_ABI, functionName: "setCourseVerifier", args: ["MEMBER_COURSE", a.timelock] });
   }
-  if (!state.timelockIsRegistryAdmin) {
-    call("registryAdminToTimelock", { address: a.communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName: "transferCommunityAdmin", args: [BigInt(state.communityId), a.timelock] });
+  // transferCommunityAdmin reverts ("Already admin") when the timelock is admin already: then only the wallet is removed.
+  if (state.walletIsRegistryAdmin) {
+    if (state.timelockIsRegistryAdmin) {
+      call("revokeRegistryAdminWallet", { address: a.communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName: "revokeCommunityAdmin", args: [BigInt(state.communityId), wallet] });
+    } else {
+      call("registryAdminToTimelock", { address: a.communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName: "transferCommunityAdmin", args: [BigInt(state.communityId), a.timelock] });
+    }
   }
   if (!state.timelockHasAdmin) {
     // The timelock (never the Governor) is the effective caller on privileged targets in governance-managed mode.

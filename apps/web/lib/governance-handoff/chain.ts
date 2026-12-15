@@ -56,14 +56,33 @@ async function resolveAddresses(publicClient: PublicClient, ctx: HandoffReadCont
     communityRegistry: ctx.communityRegistry ?? getContractAddress("communityRegistry", ctx.chainId),
     ...(m.credentialManager ? { credentialManager: m.credentialManager } : {}),
   };
-  // Safe flow: the adapter points at the guard; the guard pins the audited handoff helper; the vault is the Safe.
-  // A discovery failure is propagated: an unreadable Safe must never be treated as an EOA treasury (the Safe would be skipped).
-  if (m.treasuryAdapter && m.treasuryVault && !isZero(m.treasuryVault)) {
-    const guard = (await publicClient.readContract({ address: m.treasuryAdapter, abi: TREASURY_ADAPTER_ABI, functionName: "guard" })) as Address;
+  // Treasury mode is established from the vault itself, never assumed. A discovery failure propagates: an unreadable Safe must
+  // never be treated as an EOA treasury (the Safe ownership transfer would be skipped).
+  const vault = m.treasuryVault;
+  if (vault && !isZero(vault)) {
+    const guard = m.treasuryAdapter
+      ? ((await publicClient.readContract({ address: m.treasuryAdapter, abi: TREASURY_ADAPTER_ABI, functionName: "guard" })) as Address)
+      : ZERO;
     if (guard && !isZero(guard)) {
       const helper = (await publicClient.readContract({ address: guard, abi: TREASURY_POLICY_GUARD_ABI, functionName: "handoffHelper" })) as Address;
       if (!helper || isZero(helper)) throw new Error("The treasury guard has no pinned SafeHandoffHelper: the Safe handoff cannot be planned");
-      return { ...addresses, treasurySafe: m.treasuryVault, treasuryGuard: guard, safeHandoffHelper: helper };
+      return { ...addresses, treasurySafe: vault, treasuryGuard: guard, safeHandoffHelper: helper };
+    }
+    // No guard recorded: the vault is an EOA only when it has no code. A contract vault must be a Safe owned exactly by the timelock.
+    const code = await publicClient.getBytecode({ address: vault });
+    if (code && code !== "0x") {
+      let owners: readonly string[];
+      let threshold: number;
+      try {
+        owners = (await publicClient.readContract({ address: vault, abi: SAFE_ABI, functionName: "getOwners" })) as readonly string[];
+        threshold = Number(await publicClient.readContract({ address: vault, abi: SAFE_ABI, functionName: "getThreshold" }));
+      } catch {
+        throw new Error("The treasury vault is a contract that could not be read as a Safe: refusing to treat it as an EOA treasury");
+      }
+      const timelockOwns = owners.length === 1 && lower(owners[0]) === lower(addresses.timelock) && threshold === 1;
+      if (!timelockOwns) {
+        throw new Error("The treasury vault is a Safe without a policy guard and it is not owned exactly by the timelock: the Safe handoff cannot be planned");
+      }
     }
   }
   return addresses;
@@ -99,7 +118,7 @@ async function defaultReadWiring(
     ctx.chainId,
     ctx.communityId,
     run,
-    { deployer: ctx.wallet, timelock: addresses.timelock, governor: addresses.governor },
+    { deployer: ctx.wallet, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true },
     { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
   );
   return evaluateVerificationSnapshot(snapshot, mode);
@@ -110,15 +129,20 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
   const { accessManager, membershipToken, timelock, governor } = addresses;
   const read = <T,>(address: Address, abi: Abi, functionName: string, args?: readonly unknown[]) =>
     publicClient.readContract({ address, abi, functionName, ...(args ? { args } : {}) } as never) as Promise<T>;
-  const amHas = async (role: bigint, who: Address) =>
-    Boolean((await read<readonly [boolean, number]>(accessManager, SHIFT_ACCESS_MANAGER_ABI, "hasRole", [role, who]))[0]);
+  const amRole = (role: bigint, who: Address) =>
+    read<readonly [boolean, number]>(accessManager, SHIFT_ACCESS_MANAGER_ABI, "hasRole", [role, who]);
+  const amHas = async (role: bigint, who: Address) => Boolean((await amRole(role, who))[0]);
   const tlRole = (name: string) => read<`0x${string}`>(timelock, SHIFT_TIMELOCK_ABI, name);
   const tlHas = (role: `0x${string}`, who: Address) => read<boolean>(timelock, SHIFT_TIMELOCK_ABI, "hasRole", [role, who]);
 
+  let timelockAdminExecutionDelay = 0;
   const [walletHasAdmin, timelockHasAdmin, walletHasMinterRole, walletHasApproverRole, totalSupply, walletBalance, walletDelegate] =
     await Promise.all([
       amHas(ADMIN_ROLE_ID, ctx.wallet),
-      amHas(ADMIN_ROLE_ID, timelock),
+      amRole(ADMIN_ROLE_ID, timelock).then(([held, delay]) => {
+        timelockAdminExecutionDelay = Number(delay ?? 0);
+        return Boolean(held);
+      }),
       amHas(accessRoleId("MEMBERSHIP_TOKEN_MINTER_ROLE"), ctx.wallet),
       amHas(accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE"), ctx.wallet),
       read<bigint>(membershipToken, MEMBERSHIP_TOKEN_ABI, "totalSupply"),
@@ -145,9 +169,13 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
     const info = await read<{ exists: boolean; verifier: Address }>(addresses.credentialManager, CREDENTIAL_MANAGER_ABI, "getCourse", [course]);
     memberCourse = { exists: Boolean(info.exists), verifierIsTimelock: lower(info.verifier) === lower(timelock) };
   }
-  const timelockIsRegistryAdmin = Boolean(
-    await read<boolean>(addresses.communityRegistry, COMMUNITY_REGISTRY_ABI, "communityAdmins", [BigInt(ctx.communityId), timelock]),
-  );
+  const registryAdmin = (who: Address) =>
+    read<boolean>(addresses.communityRegistry, COMMUNITY_REGISTRY_ABI, "communityAdmins", [BigInt(ctx.communityId), who]);
+  const [timelockIsRegistryAdmin, walletIsRegistryAdmin, registryAdminCount] = await Promise.all([
+    registryAdmin(timelock).then(Boolean),
+    registryAdmin(ctx.wallet).then(Boolean),
+    read<bigint>(addresses.communityRegistry, COMMUNITY_REGISTRY_ABI, "communityAdminCount", [BigInt(ctx.communityId)]).then(BigInt),
+  ]);
 
   let safeHandedOff: boolean | undefined;
   if (addresses.treasurySafe) {
@@ -176,6 +204,9 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
     walletTimelockAdmin,
     ...(memberCourse ? { memberCourse } : {}),
     timelockIsRegistryAdmin,
+    walletIsRegistryAdmin,
+    registryAdminCount,
+    timelockAdminExecutionDelay,
     ...(safeHandedOff === undefined ? {} : { safeHandedOff }),
     wiringChecks,
   };
@@ -185,6 +216,10 @@ export type HandoffRunnerDeps = {
   publicClient: PublicClient;
   wallet: Address;
   writeContractAsync: (request: never) => Promise<`0x${string}`>;
+  /** The chain the run started on: pinned on every write (the connector would otherwise use its current chain). */
+  chainId?: number;
+  /** False once the run context (wallet, chain, community, mounted panel) changed: checked right before every submission. */
+  isCurrent?: () => boolean;
 };
 
 /** Simulate, send the simulated request, wait for a successful receipt. Nothing is sent when the simulation reverts. */
@@ -199,6 +234,10 @@ export async function sendSimulatedCall(
         : arg,
     ),
   );
+  const assertCurrent = () => {
+    if (deps.isCurrent && !deps.isCurrent()) throw new Error("The run context changed (wallet, network, community or screen): nothing was sent");
+  };
+  assertCurrent();
   // Always simulate first: nothing is sent when the simulation reverts.
   const simulation = (await deps.publicClient.simulateContract({
     address: call.address,
@@ -207,7 +246,9 @@ export async function sendSimulatedCall(
     args,
     account: deps.wallet,
   } as never)) as { request?: unknown };
-  const hash = await deps.writeContractAsync((simulation.request ?? call) as never);
+  assertCurrent();
+  const request = { ...((simulation.request ?? call) as object), ...(deps.chainId === undefined ? {} : { chainId: deps.chainId }) };
+  const hash = await deps.writeContractAsync(request as never);
   const receipt = (await deps.publicClient.waitForTransactionReceipt({ hash })) as { status?: string };
   if (receipt.status !== "success") throw new Error(`Transaction ${hash} reverted: ${call.functionName}`);
   return hash;
@@ -221,7 +262,9 @@ export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps)
     if (step.precheck) {
       const raw = await deps.publicClient.readContract({ address: step.precheck.address, abi: step.precheck.abi, functionName: step.precheck.functionName, args: step.precheck.args } as never);
       const held = Array.isArray(raw) ? Boolean(raw[0]) : Boolean(raw);
+      const delay = Array.isArray(raw) ? Number(raw[1] ?? 0) : 0;
       if (!held) throw new Error(`Precheck failed before ${step.id}: the timelock does not hold ADMIN on-chain yet`);
+      if (delay !== 0) throw new Error(`Precheck failed before ${step.id}: the timelock ADMIN grant has an execution delay of ${delay}s`);
     }
     hashes.push(await sendSimulatedCall(step.call, deps));
     return hashes;

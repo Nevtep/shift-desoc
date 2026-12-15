@@ -92,6 +92,12 @@ function authorityCheck(
   };
 }
 
+/** A timelock ADMIN grant with an execution delay cannot take over authority: fail the check. */
+function delayedAdminCheck(check: VerificationCheckResult, delay: number | undefined): VerificationCheckResult {
+  if (!check.passed || !delay || delay <= 0) return check;
+  return { ...check, passed: false, failureReason: `Timelock ADMIN_ROLE has a non-zero execution delay (${delay}s)` };
+}
+
 /** SHI-231: a governance-managed community with no minted MembershipToken has nobody able to vote. */
 function founderPowerCheck(supply: bigint | undefined): VerificationCheckResult {
   const key = "FOUNDER_VOTING_POWER" as const;
@@ -118,7 +124,10 @@ function evaluateAuthorityChecks(
   const coordinator = authority ? (authority.bootstrapCoordinator ?? false) : undefined;
   return [
     authorityCheck("AUTHORITY_DEPLOYER_ADMIN", "Deployer", authority?.deployer, !governance),
-    authorityCheck("AUTHORITY_TIMELOCK_ADMIN", "Timelock", authority?.timelock, governance),
+    delayedAdminCheck(
+      authorityCheck("AUTHORITY_TIMELOCK_ADMIN", "Timelock", authority?.timelock, governance),
+      governance ? authority?.timelockAdminDelay : undefined
+    ),
     authorityCheck("AUTHORITY_BOOTSTRAP_ADMIN", "Bootstrap coordinator", coordinator, false),
     // Governance-managed only: the Governor must be able to queue/execute/cancel, and no EOA keeps timelock admin.
     ...(governance

@@ -36,6 +36,9 @@ function state(overrides: Partial<HandoffChainState> = {}): HandoffChainState {
     walletTimelockAdmin: true,
     memberCourse: { exists: true, verifierIsTimelock: false },
     timelockIsRegistryAdmin: false,
+    walletIsRegistryAdmin: true,
+    registryAdminCount: 1n,
+    timelockAdminExecutionDelay: 0,
     wiringChecks: [],
     ...overrides,
   };
@@ -169,6 +172,7 @@ describe("handoff steps", () => {
       state({
         timelockHasAdmin: true,
         timelockIsRegistryAdmin: true,
+        walletIsRegistryAdmin: false,
         memberCourse: { exists: true, verifierIsTimelock: true },
         walletHasApproverRole: false,
         walletTimelockAdmin: false,
@@ -244,5 +248,43 @@ describe("interrupted handoff cleanup (verifier blockers)", () => {
     const steps = buildHandoffSteps(state(), {});
     const revoke = steps.find((x) => x.id === "revokeWalletAdmin")!;
     expect(revoke.precheck).toMatchObject({ address: A(1), functionName: "hasRole", args: [0n, A(3)] });
+  });
+});
+
+describe("registry admin handoff (Copilot 6)", () => {
+  const stepIds = (s: HandoffChainState) => ids(buildHandoffSteps(s, {}));
+  it("transfers the registry admin when the wallet is admin and the timelock is not", () => {
+    const steps = buildHandoffSteps(state({ registryAdminCount: 1n }), {});
+    expect(steps.find((x) => x.id === "registryAdminToTimelock")?.call?.functionName).toBe("transferCommunityAdmin");
+  });
+  it("revokes the wallet admin when the timelock is already admin too (transfer would revert with Already admin)", () => {
+    const s = state({ timelockIsRegistryAdmin: true, walletIsRegistryAdmin: true, registryAdminCount: 2n });
+    const steps = buildHandoffSteps(s, {});
+    expect(ids(steps)).toContain("revokeRegistryAdminWallet");
+    expect(ids(steps)).not.toContain("registryAdminToTimelock");
+    expect(steps.find((x) => x.id === "revokeRegistryAdminWallet")?.call).toMatchObject({ functionName: "revokeCommunityAdmin", args: [7n, WALLET] });
+  });
+  it("needs no registry step when the timelock is already the sole admin", () => {
+    const s = state({ timelockIsRegistryAdmin: true, walletIsRegistryAdmin: false, registryAdminCount: 1n });
+    expect(stepIds(s)).not.toEqual(expect.arrayContaining(["registryAdminToTimelock"]));
+    expect(stepIds(s)).not.toContain("revokeRegistryAdminWallet");
+    expect(evaluatePreconditions(s, {}).canStart).toBe(true);
+  });
+  it("blocks when another account is also a registry admin (the timelock would not be the sole admin)", () => {
+    const r = evaluatePreconditions(state({ registryAdminCount: 2n }), {});
+    expect(r.canStart).toBe(false);
+    expect(r.items.find((i) => i.id === "registryAdmins")?.status).toBe("fail");
+  });
+  it("blocks when neither the wallet nor the timelock is a registry admin, or the count is unreadable", () => {
+    expect(evaluatePreconditions(state({ walletIsRegistryAdmin: false, timelockIsRegistryAdmin: false }), {}).canStart).toBe(false);
+    expect(evaluatePreconditions(state({ registryAdminCount: undefined }), {}).canStart).toBe(false);
+  });
+});
+
+describe("timelock ADMIN execution delay (Copilot 4)", () => {
+  it("blocks when the timelock holds ADMIN with a non-zero execution delay", () => {
+    const r = evaluatePreconditions(state({ timelockHasAdmin: true, timelockAdminExecutionDelay: 3600 }), {});
+    expect(r.canStart).toBe(false);
+    expect(r.items.find((i) => i.id === "timelockAdminDelay")?.status).toBe("fail");
   });
 });

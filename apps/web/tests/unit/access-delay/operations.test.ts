@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   classifyOperation,
   loadPendingOperations,
+  lookupOperation,
   parseScheduleInput,
   type PendingOperation,
 } from "../../../lib/access-delay/operations";
@@ -59,13 +60,17 @@ describe("loadPendingOperations", () => {
   const ev = (id: string, caller: `0x${string}`, target: `0x${string}`, data: `0x${string}`, schedule: bigint, nonce = 1) => ({
     args: { operationId: id, nonce, schedule, caller, target, data },
   });
+  const closed = (id: string, nonce = 1) => ({ args: { operationId: id, nonce } });
+  type Logs = { scheduled?: ReturnType<typeof ev>[]; executed?: ReturnType<typeof closed>[]; canceled?: ReturnType<typeof closed>[] };
 
-  function client(logs: ReturnType<typeof ev>[], live: Record<string, bigint>, opts: { failFrom?: bigint } = {}) {
+  function client(logs: Logs, live: Record<string, bigint>, opts: { failFrom?: bigint } = {}) {
     return {
       getBlockNumber: vi.fn(async () => 100_000n),
-      getLogs: vi.fn(async ({ fromBlock }: { fromBlock: bigint }) => {
+      getLogs: vi.fn(async ({ fromBlock, event }: { fromBlock: bigint; event: { name: string } }) => {
         if (opts.failFrom !== undefined && fromBlock < opts.failFrom) throw new Error("range too large");
-        return logs;
+        if (event.name === "OperationScheduled") return logs.scheduled ?? [];
+        if (event.name === "OperationExecuted") return logs.executed ?? [];
+        return logs.canceled ?? [];
       }),
       readContract: vi.fn(async ({ functionName, args }: { functionName: string; args: readonly unknown[] }) => {
         if (functionName === "hashOperation") return `0xid-${String(args[2])}`;
@@ -75,40 +80,78 @@ describe("loadPendingOperations", () => {
       }),
     };
   }
+  const NOW = 2_000_000n;
+  const load = (c: unknown, extra: object = {}) => loadPendingOperations(c as never, { accessManager: A(1), nowSeconds: NOW, ...extra });
 
-  it("lists only operations that are still scheduled on chain, with live ETA", async () => {
-    const c = client(
-      [ev("0xa", ME, A(9), "0x01", 500n), ev("0xb", ME, A(9), "0x02", 600n)],
-      { "0xid-0x01": 700n }, // 0x02 was executed or canceled: live schedule is 0
-    );
-    const result = await loadPendingOperations(c as never, { accessManager: A(1) });
+  it("lists only operations still scheduled on chain, with live ETA", async () => {
+    const c = client({ scheduled: [ev("0xa", ME, A(9), "0x01", 1_999_000n), ev("0xb", ME, A(9), "0x02", 1_999_500n)], executed: [closed("0xb")] }, { "0xid-0x01": 2_000_100n });
+    const result = await load(c);
     expect(result.operations.map((o: PendingOperation) => o.data)).toEqual(["0x01"]);
-    expect(result.operations[0]).toMatchObject({ caller: ME, target: A(9), schedule: 700n, operationId: "0xid-0x01" });
+    expect(result.operations[0]).toMatchObject({ caller: ME, target: A(9), schedule: 2_000_100n, operationId: "0xid-0x01" });
     expect(result.truncated).toBe(false);
   });
 
-  it("keeps one entry per operation id (a rescheduled operation shares its id)", async () => {
-    const c = client([ev("0xa", ME, A(9), "0x01", 500n, 1), ev("0xa", ME, A(9), "0x01", 800n, 2)], { "0xid-0x01": 800n });
-    const result = await loadPendingOperations(c as never, { accessManager: A(1) });
+  it("drops canceled and executed operations by event", async () => {
+    const c = client({ scheduled: [ev("0xa", ME, A(9), "0x01", 1_999_000n), ev("0xb", ME, A(9), "0x02", 1_999_000n)], canceled: [closed("0xa")], executed: [closed("0xb")] }, {});
+    expect((await load(c)).operations).toEqual([]);
+  });
+
+  it("keeps an expired but never executed/canceled operation (getSchedule reads 0) so it can be canceled", async () => {
+    const eta = NOW - 604_800n - 100n;
+    const c = client({ scheduled: [ev("0xa", ME, A(9), "0x01", eta)] }, {}); // live schedule 0: expired
+    const result = await load(c);
     expect(result.operations).toHaveLength(1);
+    expect(result.operations[0]).toMatchObject({ schedule: eta });
+    expect(classifyOperation({ schedule: result.operations[0].schedule, now: NOW, expiration: result.expiration, caller: ME, wallet: ME }).status).toBe("expired");
+  });
+
+  it("does not resurrect a stale nonce: a rescheduled operation uses its latest nonce and is closed by that nonce only", async () => {
+    const c = client({ scheduled: [ev("0xa", ME, A(9), "0x01", 1_000_000n, 1), ev("0xa", ME, A(9), "0x01", 1_999_800n, 2)], executed: [closed("0xa", 2)] }, {});
+    expect((await load(c)).operations).toEqual([]);
+  });
+
+  it("keeps one entry per operation id", async () => {
+    const c = client({ scheduled: [ev("0xa", ME, A(9), "0x01", 1_999_900n, 1), ev("0xa", ME, A(9), "0x01", 1_999_950n, 2)] }, { "0xid-0x01": 2_000_100n });
+    expect((await load(c)).operations).toHaveLength(1);
   });
 
   it("marks the result truncated when an older log chunk cannot be read, keeping what it got", async () => {
-    const c = client([ev("0xa", ME, A(9), "0x01", 500n)], { "0xid-0x01": 700n }, { failFrom: 50_000n });
-    const result = await loadPendingOperations(c as never, { accessManager: A(1), chunkSize: 10_000n, maxChunks: 10 });
+    const c = client({ scheduled: [ev("0xa", ME, A(9), "0x01", 1_999_900n)] }, { "0xid-0x01": 2_000_100n }, { failFrom: 50_000n });
+    const result = await load(c, { chunkSize: 10_000n, maxChunks: 10 });
     expect(result.truncated).toBe(true);
     expect(result.operations).toHaveLength(1);
   });
 
   it("is truncated when the window ends before block 0 (older operations may be hidden)", async () => {
-    const c = client([ev("0xa", ME, A(9), "0x01", 500n)], { "0xid-0x01": 700n });
-    const result = await loadPendingOperations(c as never, { accessManager: A(1), chunkSize: 10_000n, maxChunks: 5 });
-    expect(result.truncated).toBe(true);
+    const c = client({ scheduled: [ev("0xa", ME, A(9), "0x01", 1_999_900n)] }, { "0xid-0x01": 2_000_100n });
+    expect((await load(c, { chunkSize: 10_000n, maxChunks: 5 })).truncated).toBe(true);
   });
 
   it("is complete when it reaches the known earliest block (deployment block)", async () => {
-    const c = client([ev("0xa", ME, A(9), "0x01", 500n)], { "0xid-0x01": 700n });
-    const result = await loadPendingOperations(c as never, { accessManager: A(1), chunkSize: 10_000n, maxChunks: 5, earliestBlock: 60_000n });
-    expect(result.truncated).toBe(false);
+    const c = client({ scheduled: [ev("0xa", ME, A(9), "0x01", 1_999_900n)] }, { "0xid-0x01": 2_000_100n });
+    expect((await load(c, { chunkSize: 10_000n, maxChunks: 5, earliestBlock: 60_000n })).truncated).toBe(false);
+  });
+});
+
+describe("lookupOperation (manual lookup)", () => {
+  it("finds an expired, uncanceled operation by its events", async () => {
+    const eta = 2_000_000n - 604_800n - 5n;
+    const c = {
+      getBlockNumber: async () => 100n,
+      getLogs: async ({ event }: { event: { name: string } }) =>
+        event.name === "OperationScheduled" ? [{ args: { operationId: "0xid", nonce: 1, schedule: eta, caller: ME, target: A(9), data: "0x01" } }] : [],
+      readContract: async ({ functionName }: { functionName: string }) => (functionName === "hashOperation" ? "0xid" : functionName === "expiration" ? 604_800n : 0n),
+    };
+    const op = await lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n });
+    expect(op?.operation).toMatchObject({ operationId: "0xid", schedule: eta });
+  });
+  it("returns null when nothing is scheduled or it was executed", async () => {
+    const c = {
+      getBlockNumber: async () => 100n,
+      getLogs: async ({ event }: { event: { name: string } }) =>
+        event.name === "OperationScheduled" ? [{ args: { operationId: "0xid", nonce: 1, schedule: 5n, caller: ME, target: A(9), data: "0x01" } }] : event.name === "OperationExecuted" ? [{ args: { operationId: "0xid", nonce: 1 } }] : [],
+      readContract: async ({ functionName }: { functionName: string }) => (functionName === "hashOperation" ? "0xid" : functionName === "expiration" ? 604_800n : 0n),
+    };
+    expect(await lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n })).toBeNull();
   });
 });

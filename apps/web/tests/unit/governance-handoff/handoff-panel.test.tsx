@@ -44,6 +44,9 @@ function chainState(overrides: Partial<HandoffChainState> = {}): HandoffChainSta
     governorTimelockRoles: { proposer: true, executor: true, canceller: true },
     walletTimelockAdmin: false,
     timelockIsRegistryAdmin: true,
+    walletIsRegistryAdmin: false,
+    registryAdminCount: 1n,
+    timelockAdminExecutionDelay: 0,
     wiringChecks: [],
     ...overrides,
   };
@@ -99,6 +102,36 @@ describe("HandoffPanel", () => {
     await screen.findByText(/todas las verificaciones pasan|every check passes/);
     const ids = h.runHandoffStep.mock.calls.map(([x]) => x.id);
     expect(ids.filter((id) => id === "mintFounder")).toHaveLength(1);
+  });
+
+  it("stops sending when the panel unmounts mid-run (old run token invalidated)", async () => {
+    h.readHandoffState.mockResolvedValue(chainState());
+    let release!: () => void;
+    h.runHandoffStep.mockImplementation(() => new Promise<string[]>((resolve) => (release = () => resolve(["0xhash"]))));
+    const { unmount } = render(<HandoffPanel communityId={7} />);
+    await screen.findByTestId("handoff-phase");
+    typeConfirmation("MOVE TO GOVERNANCE");
+    fireEvent.click(startButton());
+    await waitFor(() => expect(h.runHandoffStep).toHaveBeenCalledTimes(1));
+    unmount();
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.runHandoffStep).toHaveBeenCalledTimes(1);
+    expect(h.verifyGovernanceHandoff).not.toHaveBeenCalled();
+  });
+
+  it("gives every write the starting chain and a live-run check", async () => {
+    h.readHandoffState.mockResolvedValue(chainState());
+    h.runHandoffStep.mockResolvedValue(["0xh"]);
+    h.verifyGovernanceHandoff.mockResolvedValue({ passed: true, failed: [] });
+    render(<HandoffPanel communityId={7} />);
+    await screen.findByTestId("handoff-phase");
+    typeConfirmation("MOVE TO GOVERNANCE");
+    fireEvent.click(startButton());
+    await waitFor(() => expect(h.runHandoffStep).toHaveBeenCalled());
+    const deps = h.runHandoffStep.mock.calls[0][1];
+    expect(deps.chainId).toBe(84532);
+    expect(deps.isCurrent()).toBe(true);
   });
 
   it("aborts the run when the connected wallet changes mid-run", async () => {

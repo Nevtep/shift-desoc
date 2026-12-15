@@ -182,6 +182,8 @@ export type AuthorityAdminHolders = {
   bootstrapCoordinator?: boolean;
   /** The deployer wallet still holds MEMBERSHIP_TOKEN_MINTER_ROLE (absent when not read). */
   deployerMinter?: boolean;
+  /** Execution delay (seconds) of the timelock's ADMIN grant; non-zero fails governance-managed verification. */
+  timelockAdminDelay?: number;
   /** TimelockController roles (SHI-179). Absent when they could not be read: governance-managed then fails closed. */
   timelockRoles?: TimelockRoleHolders;
 };

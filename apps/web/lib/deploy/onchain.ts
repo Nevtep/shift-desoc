@@ -43,6 +43,8 @@ export type AuthorityProbeTargets = {
   deployer: `0x${string}`;
   timelock: `0x${string}`;
   bootstrapCoordinator?: `0x${string}`;
+  /** Also read whether the deployer still holds MEMBERSHIP_TOKEN_MINTER_ROLE; a failed read propagates (never skipped). */
+  checkMinter?: boolean;
   /** Community Governor: probed for the TimelockController PROPOSER/EXECUTOR/CANCELLER roles (SHI-179). */
   governor?: `0x${string}`;
 };
@@ -95,13 +97,18 @@ export async function readAuthorityAdminHolders(
     return Array.isArray(raw) ? Boolean(raw[0]) : Boolean(raw);
   };
   const hasAdmin = (account: `0x${string}`) => hasRoleId(ADMIN_ROLE_ID, account);
+  const timelockAdminDelay = async (): Promise<number | undefined> => {
+    const raw = await publicClient.readContract({ address: accessManager, abi: accessManagerAbi, functionName: "hasRole", args: [ADMIN_ROLE_ID, targets.timelock] });
+    return Array.isArray(raw) ? Number(raw[1] ?? 0) : undefined;
+  };
   const [deployer, timelock, bootstrapCoordinator] = await Promise.all([
     hasAdmin(targets.deployer),
     hasAdmin(targets.timelock),
     targets.bootstrapCoordinator ? hasAdmin(targets.bootstrapCoordinator) : Promise.resolve(undefined)
   ]);
-  // Best effort: an unreadable minter role is simply not checked (the other authority checks still gate the result).
-  const deployerMinter = await hasRoleId(ROLES.MEMBERSHIP_TOKEN_MINTER_ROLE, targets.deployer).catch(() => undefined);
+  // Only when requested (the handoff screen): an unreadable minter role then fails the read instead of being skipped.
+  const deployerMinter = targets.checkMinter ? await hasRoleId(ROLES.MEMBERSHIP_TOKEN_MINTER_ROLE, targets.deployer) : undefined;
+  const timelockAdminDelayValue = timelock ? await timelockAdminDelay() : undefined;
   const timelockRoles = targets.governor
     ? await readTimelockRoleHolders(publicClient, targets.timelock, targets.governor, targets.deployer).catch(
         () => undefined
@@ -112,6 +119,7 @@ export async function readAuthorityAdminHolders(
     timelock,
     ...(bootstrapCoordinator === undefined ? {} : { bootstrapCoordinator }),
     ...(deployerMinter === undefined ? {} : { deployerMinter }),
+    ...(timelockAdminDelayValue ? { timelockAdminDelay: timelockAdminDelayValue } : {}),
     ...(timelockRoles ? { timelockRoles } : {})
   };
 }
