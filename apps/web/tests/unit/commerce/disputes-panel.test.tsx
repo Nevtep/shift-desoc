@@ -18,6 +18,7 @@ vi.mock("wagmi", () => ({
 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({ useCommunityModules: () => ({ modules: { commerceDisputes: "0x00000000000000000000000000000000000000d1" } }) }));
 vi.mock("../../../hooks/useCommerceDisputes", () => ({ useCommerceDisputes: () => ({ data: state.data, refetch: vi.fn() }) }));
+vi.mock("../../../components/commerce/dispute-evidence", () => ({ DisputeEvidence: ({ disputeId }: { disputeId: string }) => <div data-testid={`evidence-${disputeId}`} /> }));
 vi.mock("../../../components/admin/module-call-form", () => ({ ModuleCallForm: () => <div /> }));
 
 import { DisputesPanel } from "../../../components/commerce/disputes-panel";
@@ -54,6 +55,14 @@ describe("DisputesPanel (arbitrator flow, no jury)", () => {
     render(<DisputesPanel communityId={1} />);
     expect(screen.getByTestId("dispute-5")).toHaveTextContent(t.awaitingNote);
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([t.submitEvidence]);
+  });
+
+  it("shows the evidence of every dispute, including to non-parties and after resolution (SHI-295)", () => {
+    state.account.address = OTHER;
+    state.data = response([dispute({ status: "resolved" }), dispute({ id: "2", disputeId: "6" })]);
+    render(<DisputesPanel communityId={1} />);
+    expect(screen.getByTestId("evidence-5")).toBeTruthy();
+    expect(screen.getByTestId("evidence-6")).toBeTruthy();
   });
 
   it("hides the evidence form from non-parties and for resolved disputes", () => {

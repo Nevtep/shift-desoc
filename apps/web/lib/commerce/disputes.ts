@@ -35,3 +35,14 @@ export function canSubmitEvidence(input: { status: DisputeStatus; buyer: string;
   const me = input.account?.toLowerCase();
   return Boolean(me) && (me === input.buyer.toLowerCase() || me === input.seller.toLowerCase());
 }
+
+export type DisputeEvidenceDto = { id: string; party: string | null; uri: string; txHash: string; at: string };
+
+/** Link target of an evidence URI; null for anything that is not http(s) or ipfs. */
+export function evidenceHref(uri: string): string | null {
+  if (/^https?:\/\//i.test(uri)) return uri;
+  const ipfs = /^ipfs:\/\/(.+)$/i.exec(uri);
+  if (!ipfs) return null;
+  const gateway = (process.env.NEXT_PUBLIC_IPFS_GATEWAY ?? "https://gateway.pinata.cloud/ipfs").replace(/\/$/, "");
+  return `${gateway}/${ipfs[1]}`;
+}

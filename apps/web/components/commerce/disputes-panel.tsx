@@ -11,6 +11,7 @@ import { canSubmitEvidence } from "../../lib/commerce/disputes";
 import { getEconomyI18n } from "../../lib/i18n-economy";
 import { getDisputesI18n } from "../../lib/i18n-commerce-disputes";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
+import { DisputeEvidence } from "./dispute-evidence";
 
 const ABI = disputesArtifact.abi as Abi;
 
@@ -81,6 +82,7 @@ export function DisputesPanel({ communityId }: { communityId: number }) {
               #{dsp.disputeId} · {t.types[dsp.disputeType]} #{dsp.relatedId} · {t.status[dsp.status]} · {t.outcome[dsp.outcome]} · {dsp.amount}
             </p>
             {dsp.status === "awaiting_ruling" ? <p>{t.awaitingNote}</p> : null}
+            <DisputeEvidence communityId={communityId} disputeId={dsp.disputeId} />
             {canEvidence ? (
               <div className="space-y-1">
                 <input aria-label={t.evidenceURI} placeholder={t.evidenceURI} value={evidence[dsp.disputeId] ?? ""} onChange={(e) => setEvidence({ ...evidence, [dsp.disputeId]: e.target.value })} />
