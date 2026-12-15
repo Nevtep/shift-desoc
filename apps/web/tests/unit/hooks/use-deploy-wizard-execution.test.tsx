@@ -416,7 +416,8 @@ describe("useDeployWizard execution flow", () => {
             marketplaceActive: true,
             membershipTokenSupply: 10n ** 18n,
             revenueTreasurySet: true,
-            authority: { deployer: true, timelock: false, bootstrapCoordinator: false }
+            authority: { deployer: true, timelock: false, bootstrapCoordinator: false },
+      adminApprover: { held: true, accessManager: "0x1000000000000000000000000000000000000003", account: "0xabc1230000000000000000000000000000000000" }
           })
         }),
       { wrapper: TestWrapper }
