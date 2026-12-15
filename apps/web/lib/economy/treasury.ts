@@ -11,7 +11,8 @@ export type PolicyEntryDto = {
  * The page treats them as history/derived data: a missing field is `null` (unknown), never a fabricated zero or empty
  * list. Custody facts are read on chain (lib/treasury/custody.ts).
  */
-export type TreasuryBalance = { token: string; symbol: string | null; decimals: number | null; balance: bigint };
+/** Read on chain (lib/treasury/balances.ts); `balance` null means the read failed, never zero. */
+export type TreasuryBalance = { token: string; symbol: string | null; decimals: number | null; balance: bigint | null };
 /** Per-token window state as the indexer reports it (`limits.tokens[]`). */
 export type TreasuryWindowUsage = {
   token: string;
@@ -40,8 +41,6 @@ export type TreasurySummary = {
   pausedUntil: number | null;
   /** "off" = no spend limit configured anywhere; null = the indexer did not say. */
   limits: "off" | TreasuryWindowUsage[] | null;
-  /** The indexer does not serve balances: always null (unavailable), never a fabricated zero. */
-  balances: TreasuryBalance[] | null;
 };
 
 export const ACTIVITY_KINDS = ["inflow", "spend", "adminOp", "policy"] as const;
@@ -124,7 +123,6 @@ export function normalizeTreasurySummary(raw: unknown): TreasurySummary | null {
     paused: pause && typeof pause.paused === "boolean" ? pause.paused : null,
     pausedUntil: pausedUntil !== null && pausedUntil > 0n ? Number(pausedUntil) : null,
     limits: normalizeLimits(raw.limits),
-    balances: null,
   };
 }
 

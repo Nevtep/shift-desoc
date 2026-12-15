@@ -7,8 +7,10 @@ import { useChainId } from "wagmi";
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { useTreasury } from "../../hooks/useTreasury";
 import { useTreasuryActivity } from "../../hooks/useTreasuryActivity";
+import { useTreasuryBalances } from "../../hooks/useTreasuryBalances";
 import { useTreasuryCustody } from "../../hooks/useTreasuryCustody";
-import type { ActivityItem, TreasurySummary } from "../../lib/economy/treasury";
+import { useTreasuryPolicy } from "../../hooks/useTreasuryPolicy";
+import type { ActivityItem, TreasuryBalance, TreasurySummary } from "../../lib/economy/treasury";
 import type { AppLocale } from "../../lib/i18n";
 import { getClientLocale } from "../../lib/i18n";
 import { mergeActivityPages } from "../../lib/treasury/activity-pages";
@@ -24,36 +26,38 @@ export type TreasuryOverviewViewProps = {
   safe: string | null;
   communityToken: string | null;
   summary: Async<TreasurySummary>;
+  /** Read on chain, so they survive an indexer outage. */
+  balances: Async<TreasuryBalance[]>;
   custody: Async<CustodyFacts>;
   activity: { items: ActivityItem[] | null; loading: boolean; failed: boolean; onLoadMore: (() => void) | null };
 };
 
 /** Custody / Balances / Limits / Activity (SHI-247 S6). Pure: all data arrives through props. */
 export function TreasuryOverviewView(props: TreasuryOverviewViewProps) {
-  const { summary, custody, activity, now, locale } = props;
-  // Custody facts are read on chain; the indexer only fills in what the chain read cannot (history, balances).
+  const { summary, balances, custody, activity, now, locale } = props;
+  // Custody facts and balances are read on chain; the indexer only fills in what the chain read cannot (history).
   const paused = custody.data?.paused ?? summary.data?.paused ?? null;
   const pausedUntil = custody.data?.pausedUntil ?? summary.data?.pausedUntil ?? null;
   return (
     <div className="space-y-6">
       <CustodySection safe={props.safe} facts={custody.data} loading={custody.loading} failed={custody.failed} chainId={props.chainId} locale={locale} />
       <BalancesSection
-        balances={summary.data?.balances ?? null}
+        balances={balances.data}
         communityToken={props.communityToken}
-        loading={summary.loading}
-        unavailable={summary.failed || (!summary.loading && summary.data !== null && summary.data.balances === null)}
+        loading={balances.loading}
+        unavailable={balances.failed}
         locale={locale}
       />
       <LimitsSection
         limits={summary.data?.limits ?? null}
-        balances={summary.data?.balances ?? null}
+        balances={balances.data}
         paused={paused}
         pausedUntil={pausedUntil}
         now={now}
         unavailable={summary.failed}
         locale={locale}
       />
-      <ActivitySection items={activity.items} balances={summary.data?.balances ?? null} loading={activity.loading} unavailable={activity.failed} chainId={props.chainId} now={now} locale={locale} onLoadMore={activity.onLoadMore} />
+      <ActivitySection items={activity.items} balances={balances.data} loading={activity.loading} unavailable={activity.failed} chainId={props.chainId} now={now} locale={locale} onLoadMore={activity.onLoadMore} />
     </div>
   );
 }
@@ -83,6 +87,7 @@ export function TreasuryOverview({ communityId, locale }: { communityId: number;
   const safe = (isAddress(modules?.treasuryVault) ? modules?.treasuryVault : isAddress(summary.data?.safe) ? summary.data?.safe : undefined) as Address | undefined;
   const adapter = isAddress(modules?.treasuryAdapter) ? modules?.treasuryAdapter : undefined;
   const custody = useTreasuryCustody({ safe, adapter });
+  const policy = useTreasuryPolicy(communityId);
 
   useEffect(() => {
     setPages({});
@@ -94,6 +99,12 @@ export function TreasuryOverview({ communityId, locale }: { communityId: number;
   }, [activity.data, offset]);
   const items = useMemo(() => mergeActivityPages(pages), [pages]);
   const nextOffset = activity.data?.nextOffset ?? null;
+  const tokens = [
+    ...(policy.data?.token.map((entry) => entry.target) ?? []),
+    ...(summary.data && Array.isArray(summary.data.limits) ? summary.data.limits.map((entry) => entry.token) : []),
+    ...(items?.flatMap((item) => (item.token ? [item.token] : [])) ?? []),
+  ];
+  const balances = useTreasuryBalances({ safe, communityToken: modules?.communityToken, tokens });
 
   return (
     <TreasuryOverviewView
@@ -103,6 +114,7 @@ export function TreasuryOverview({ communityId, locale }: { communityId: number;
       safe={safe ?? null}
       communityToken={modules?.communityToken ?? null}
       summary={{ data: summary.data, loading: summary.isLoading, failed: summary.isError }}
+      balances={{ data: balances.data, loading: balances.isLoading, failed: balances.isError }}
       custody={{ data: custody.data, loading: custody.isLoading, failed: custody.isError }}
       activity={{
         items,

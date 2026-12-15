@@ -26,7 +26,6 @@ describe("normalizeTreasurySummary (real GET /communities/:id/treasury)", () => 
     });
     expect(s).toMatchObject({ safe: A, guard: B, moduleGuard: B, policyGuard: T, timelock: A, owners: [A, B], threshold: 2, guardInstalled: true, paused: false, limits: "off" });
     expect(s?.pausedUntil).toBeNull();
-    expect(s?.balances).toBeNull(); // the indexer does not serve balances: unavailable, never zero
   });
 
   it("safe null (no Safe registered) keeps custody facts unknown", () => {
@@ -41,7 +40,7 @@ describe("normalizeTreasurySummary (real GET /communities/:id/treasury)", () => 
 
   it("keeps missing facts null instead of fabricating zero or empty", () => {
     const s = normalizeTreasurySummary({ communityId: 4 });
-    expect(s).toMatchObject({ safe: null, owners: null, threshold: null, paused: null, pausedUntil: null, limits: null, balances: null });
+    expect(s).toMatchObject({ safe: null, owners: null, threshold: null, paused: null, pausedUntil: null, limits: null });
   });
 
   it("maps per-token window usage; null spent/cap stay null and windowActive is kept", () => {

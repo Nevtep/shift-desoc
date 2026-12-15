@@ -151,7 +151,7 @@ export function BalancesSection({
     <section className="card-tight space-y-2 text-sm" aria-labelledby="treasury-balances">
       <h2 id="treasury-balances" className="text-base font-semibold">{b.title}</h2>
       {loading ? <p>{t.loading}</p> : null}
-      {unavailable ? <p role="alert">{t.indexerUnavailable}</p> : null}
+      {unavailable ? <p role="alert">{b.readFailed}</p> : null}
       {!loading && !unavailable && balances && balances.length === 0 ? <p>{b.empty}</p> : null}
       {balances && balances.length > 0 ? (
         <table className="w-full text-left">
@@ -168,12 +168,13 @@ export function BalancesSection({
                   {row.symbol ?? shortAddress(row.token)}
                   {sameAddress(row.token, communityToken) ? ` (${b.communityToken})` : ""}
                 </td>
-                <td>{formatAmount(row.balance, row.decimals, null)}</td>
+                <td>{row.balance === null ? t.unknown : formatAmount(row.balance, row.decimals, null)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : null}
+      <p className="text-xs text-muted-foreground">{b.note}</p>
     </section>
   );
 }
