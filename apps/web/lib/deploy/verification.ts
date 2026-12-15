@@ -41,6 +41,9 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   AUTHORITY_DEPLOYER_ADMIN: "Deployer wallet ADMIN_ROLE",
   AUTHORITY_TIMELOCK_ADMIN: "Timelock ADMIN_ROLE",
   AUTHORITY_BOOTSTRAP_ADMIN: "Bootstrap coordinator ADMIN_ROLE",
+  AUTHORITY_DEPLOYER_MINTER: "Deployer wallet does not hold MEMBERSHIP_TOKEN_MINTER_ROLE",
+  ACCESS_SELECTOR_BINDINGS: "AccessManager selector bindings match the access matrix",
+  AUTHORITY_DEPLOYER_APPROVER: "Deployer wallet does not hold the credential approver role (16)",
   TIMELOCK_GOVERNOR_PROPOSER: "Governor holds Timelock PROPOSER_ROLE",
   TIMELOCK_GOVERNOR_EXECUTOR: "Governor holds Timelock EXECUTOR_ROLE",
   TIMELOCK_GOVERNOR_CANCELLER: "Governor holds Timelock CANCELLER_ROLE",
@@ -91,6 +94,18 @@ function authorityCheck(
   };
 }
 
+/** hasRole excludes a pending (delayed) grant, which can still activate later: any grant of the former admin fails. */
+function pendingAdminGrantCheck(check: VerificationCheckResult, hasGrant: boolean | undefined): VerificationCheckResult {
+  if (!check.passed || !hasGrant) return check;
+  return { ...check, passed: false, failureReason: "Deployer still has a pending ADMIN_ROLE grant that can activate later" };
+}
+
+/** A timelock ADMIN grant with an execution delay cannot take over authority: fail the check. */
+function delayedAdminCheck(check: VerificationCheckResult, delay: number | undefined): VerificationCheckResult {
+  if (!check.passed || !delay || delay <= 0) return check;
+  return { ...check, passed: false, failureReason: `Timelock ADMIN_ROLE has a non-zero execution delay (${delay}s)` };
+}
+
 /** SHI-231: a governance-managed community with no minted MembershipToken has nobody able to vote. */
 function founderPowerCheck(supply: bigint | undefined): VerificationCheckResult {
   const key = "FOUNDER_VOTING_POWER" as const;
@@ -116,8 +131,14 @@ function evaluateAuthorityChecks(
   // No coordinator configured means nothing to hold ADMIN: the negative check holds trivially.
   const coordinator = authority ? (authority.bootstrapCoordinator ?? false) : undefined;
   return [
-    authorityCheck("AUTHORITY_DEPLOYER_ADMIN", "Deployer", authority?.deployer, !governance),
-    authorityCheck("AUTHORITY_TIMELOCK_ADMIN", "Timelock", authority?.timelock, governance),
+    pendingAdminGrantCheck(
+      authorityCheck("AUTHORITY_DEPLOYER_ADMIN", "Deployer", authority?.deployer, !governance),
+      governance ? authority?.deployerAdminGrant : undefined
+    ),
+    delayedAdminCheck(
+      authorityCheck("AUTHORITY_TIMELOCK_ADMIN", "Timelock", authority?.timelock, governance),
+      governance ? authority?.timelockAdminDelay : undefined
+    ),
     authorityCheck("AUTHORITY_BOOTSTRAP_ADMIN", "Bootstrap coordinator", coordinator, false),
     // Governance-managed only: the Governor must be able to queue/execute/cancel, and no EOA keeps timelock admin.
     ...(governance
@@ -126,7 +147,30 @@ function evaluateAuthorityChecks(
           timelockRoleCheck("TIMELOCK_GOVERNOR_EXECUTOR", authority?.timelockRoles?.governorExecutor, true),
           timelockRoleCheck("TIMELOCK_GOVERNOR_CANCELLER", authority?.timelockRoles?.governorCanceller, true),
           timelockRoleCheck("TIMELOCK_DEPLOYER_ADMIN", authority?.timelockRoles?.deployerTimelockAdmin, false),
-          founderPowerCheck(snapshot.membershipTokenSupply)
+          founderPowerCheck(snapshot.membershipTokenSupply),
+          ...(authority?.deployerApprover === undefined
+            ? []
+            : [
+                {
+                  key: "AUTHORITY_DEPLOYER_APPROVER" as const,
+                  label: CHECK_LABELS.AUTHORITY_DEPLOYER_APPROVER,
+                  polarity: "negative" as const,
+                  passed: !authority.deployerApprover,
+                  failureReason: authority.deployerApprover ? "Deployer wallet still holds (or has a pending grant of) the credential approver role (16)" : undefined
+                }
+              ]),
+          // Only when the reader probed it: a lingering founder-mint role must not survive the handoff.
+          ...(authority?.deployerMinter === undefined
+            ? []
+            : [
+                {
+                  key: "AUTHORITY_DEPLOYER_MINTER" as const,
+                  label: CHECK_LABELS.AUTHORITY_DEPLOYER_MINTER,
+                  polarity: "negative" as const,
+                  passed: !authority.deployerMinter,
+                  failureReason: authority.deployerMinter ? "Deployer wallet still holds MEMBERSHIP_TOKEN_MINTER_ROLE" : undefined
+                }
+              ])
         ]
       : [])
   ];

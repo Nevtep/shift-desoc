@@ -65,6 +65,8 @@ describe("community navigation route guard", () => {
 const LINKED_FROM_PARENT: Record<string, string> = {
   "/communities/[communityId]": "community list (root of the scope)",
   "/communities/[communityId]/join": "community overview join call to action",
+  "/communities/[communityId]/governance/handoff": "roles page link (Move to governance)",
+  "/communities/[communityId]/governance/delayed-operations": "roles page link (Delayed operations)",
   "/communities/[communityId]/coordination/drafts/[draftId]": "drafts list rows",
   "/communities/[communityId]/coordination/drafts/new": "drafts list create button",
   "/communities/[communityId]/coordination/drafts/new/expert": "new draft wizard expert mode",

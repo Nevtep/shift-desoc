@@ -43,6 +43,12 @@ export type AuthorityProbeTargets = {
   deployer: `0x${string}`;
   timelock: `0x${string}`;
   bootstrapCoordinator?: `0x${string}`;
+  /** Also read whether the deployer still holds MEMBERSHIP_TOKEN_MINTER_ROLE; a failed read propagates (never skipped). */
+  checkMinter?: boolean;
+  /** Same for CREDENTIAL_MANAGER_APPROVER_ROLE (16). Both use getAccess: a pending (delayed) grant counts as held. */
+  checkApprover?: boolean;
+  /** Also read whether the deployer has any (pending included) ADMIN grant via getAccess; failures propagate. */
+  checkAdminGrant?: boolean;
   /** Community Governor: probed for the TimelockController PROPOSER/EXECUTOR/CANCELLER roles (SHI-179). */
   governor?: `0x${string}`;
 };
@@ -85,20 +91,34 @@ export async function readAuthorityAdminHolders(
   accessManager: `0x${string}`,
   targets: AuthorityProbeTargets
 ): Promise<AuthorityAdminHolders> {
-  const hasAdmin = async (account: `0x${string}`): Promise<boolean> => {
+  const hasRoleId = async (roleId: bigint, account: `0x${string}`): Promise<boolean> => {
     const raw = await publicClient.readContract({
       address: accessManager,
       abi: accessManagerAbi,
       functionName: "hasRole",
-      args: [ADMIN_ROLE_ID, account]
+      args: [roleId, account]
     });
     return Array.isArray(raw) ? Boolean(raw[0]) : Boolean(raw);
+  };
+  const hasAdmin = (account: `0x${string}`) => hasRoleId(ADMIN_ROLE_ID, account);
+  const timelockAdminDelay = async (): Promise<number | undefined> => {
+    const raw = await publicClient.readContract({ address: accessManager, abi: accessManagerAbi, functionName: "hasRole", args: [ADMIN_ROLE_ID, targets.timelock] });
+    return Array.isArray(raw) ? Number(raw[1] ?? 0) : undefined;
   };
   const [deployer, timelock, bootstrapCoordinator] = await Promise.all([
     hasAdmin(targets.deployer),
     hasAdmin(targets.timelock),
     targets.bootstrapCoordinator ? hasAdmin(targets.bootstrapCoordinator) : Promise.resolve(undefined)
   ]);
+  // Only when requested (the handoff screen): an unreadable minter role then fails the read instead of being skipped.
+  const hasAnyGrant = async (roleId: bigint, account: `0x${string}`): Promise<boolean> => {
+    const access = (await publicClient.readContract({ address: accessManager, abi: accessManagerAbi, functionName: "getAccess", args: [roleId, account] })) as readonly [bigint | number, ...unknown[]];
+    return BigInt(access[0]) !== 0n;
+  };
+  const deployerMinter = targets.checkMinter ? await hasAnyGrant(ROLES.MEMBERSHIP_TOKEN_MINTER_ROLE, targets.deployer) : undefined;
+  const deployerAdminGrant = targets.checkAdminGrant ? await hasAnyGrant(ADMIN_ROLE_ID, targets.deployer) : undefined;
+  const deployerApprover = targets.checkApprover ? await hasAnyGrant(ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE, targets.deployer) : undefined;
+  const timelockAdminDelayValue = timelock ? await timelockAdminDelay() : undefined;
   const timelockRoles = targets.governor
     ? await readTimelockRoleHolders(publicClient, targets.timelock, targets.governor, targets.deployer).catch(
         () => undefined
@@ -108,6 +128,10 @@ export async function readAuthorityAdminHolders(
     deployer,
     timelock,
     ...(bootstrapCoordinator === undefined ? {} : { bootstrapCoordinator }),
+    ...(deployerMinter === undefined ? {} : { deployerMinter }),
+    ...(deployerApprover === undefined ? {} : { deployerApprover }),
+    ...(deployerAdminGrant === undefined ? {} : { deployerAdminGrant }),
+    ...(timelockAdminDelayValue ? { timelockAdminDelay: timelockAdminDelayValue } : {}),
     ...(timelockRoles ? { timelockRoles } : {})
   };
 }
@@ -122,7 +146,7 @@ export async function readVerificationSnapshot(
    * What this run must prove. `eoaTreasury` is the explicit opt-out of the Safe flow; `guardians` are the accounts that
    * must hold TREASURY_GUARDIAN_ROLE (the wizard passes the ones it granted).
    */
-  expectations?: { eoaTreasury?: boolean; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}` }
+  expectations?: { eoaTreasury?: boolean; /** Mid-handoff: the Safe already belongs to this account (the timelock) while the wallet still holds ADMIN. */ safeOwner?: `0x${string}`; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}` }
 ): Promise<VerificationSnapshot> {
   const unreadable: NonNullable<VerificationSnapshot["unreadable"]> = [];
   const communityRegistry = getContractAddress("communityRegistry", chainId);
@@ -453,7 +477,7 @@ export async function readVerificationSnapshot(
       const constants = loadSafeConstants(chainId);
       await assertSafeConfig(publicClient, safeAddress, {
         singleton: constants.safeL2,
-        owners: [governanceHandedOff ? timelockAddress : (authorityProbe?.deployer as `0x${string}`)],
+        owners: [expectations?.safeOwner ?? (governanceHandedOff ? timelockAddress : (authorityProbe?.deployer as `0x${string}`))],
         threshold: 1,
         fallbackHandler: constants.fallbackHandler,
         guard: guardAddress,
