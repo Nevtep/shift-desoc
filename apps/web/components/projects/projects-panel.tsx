@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { Route } from "next";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { encodeFunctionData, formatUnits, zeroAddress, type Abi } from "viem";
 import { useChainId } from "wagmi";
@@ -13,6 +14,7 @@ import { useProjects } from "../../hooks/useProjects";
 import { useWriteSurface } from "../../hooks/useWriteSurface";
 import { getProjectsI18n } from "../../lib/i18n-projects";
 import { describeWriteSurfaceReason } from "../../lib/i18n-write-surface";
+import { scheduleIndexerRefresh } from "../../lib/indexer-refresh";
 import {
   buildCreateArgs,
   nextStatuses,
@@ -31,7 +33,8 @@ export function ProjectsPanel({ communityId }: { communityId: number }) {
   const chainId = useChainId();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const factory = modules?.projectFactory as `0x${string}` | undefined;
-  const { data, refetch } = useProjects(communityId);
+  const { data } = useProjects(communityId);
+  const queryClient = useQueryClient();
   const payment = usePaymentToken(modules?.communityToken);
   const statusWriter = useWriteSurface({ communityId, target: factory, accessManager: modules?.accessManager, abi: ABI, functionName: "setProjectStatus" });
   const [message, setMessage] = useState<string | null>(null);
@@ -50,6 +53,8 @@ export function ProjectsPanel({ communityId }: { communityId: number }) {
           : describeWriteSurfaceReason(surface.reason, { roleId: surface.roleId, functionName: "setProjectStatus" });
   const unit = payment.decimals === null ? t.baseUnits : (payment.symbol ?? "");
 
+  const refreshAfterConfirmation = () => scheduleIndexerRefresh(queryClient, [["projects", communityId]]);
+
   async function setStatus(project: ProjectDto, next: ProjectStatus) {
     const args = [BigInt(project.projectId), PROJECT_STATUSES.indexOf(next)] as const;
     setMessage(null);
@@ -62,7 +67,7 @@ export function ProjectsPanel({ communityId }: { communityId: number }) {
     try {
       await statusWriter.execute(args, { waitForReceipt: true });
       setMessage(t.submitted);
-      void refetch();
+      refreshAfterConfirmation();
     } catch (error) {
       setMessage(`${t.failed}: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -180,7 +185,8 @@ export function ProjectsPanel({ communityId }: { communityId: number }) {
           governanceLink: t.governanceLink,
           manualProposal: t.manualProposal,
         }}
-        onSuccess={() => void refetch()}
+        waitForReceipt
+        onSuccess={refreshAfterConfirmation}
       />
     </div>
   );

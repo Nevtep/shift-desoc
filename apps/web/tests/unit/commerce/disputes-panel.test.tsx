@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const BUYER = "0x00000000000000000000000000000000000000a1";
@@ -9,12 +9,17 @@ const state = vi.hoisted(() => ({
   account: { address: "0x00000000000000000000000000000000000000a1" as string | undefined },
   write: vi.fn().mockResolvedValue("0xhash"),
   data: null as unknown,
+  receipt: vi.fn(),
+  invalidate: vi.fn(),
 }));
+
+vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: state.invalidate }) }));
 
 vi.mock("wagmi", () => ({
   useChainId: () => 84532,
   useAccount: () => state.account,
   useWriteContract: () => ({ writeContractAsync: state.write }),
+  usePublicClient: () => ({ waitForTransactionReceipt: state.receipt }),
 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({ useCommunityModules: () => ({ modules: { commerceDisputes: "0x00000000000000000000000000000000000000d1" } }) }));
 vi.mock("../../../hooks/useCommerceDisputes", () => ({ useCommerceDisputes: () => ({ data: state.data, refetch: vi.fn() }) }));
@@ -29,8 +34,11 @@ const dispute = (over: Record<string, unknown>) => ({ id: "1", disputeId: "5", d
 const response = (disputes: unknown[]) => ({ communityId: 1, summary: { open: 1, resolved: 0, cancelled: 0, refunded: 0, paid: 0 }, disputes });
 
 beforeEach(() => {
-  state.write.mockClear();
+  state.write.mockReset().mockResolvedValue("0xhash");
   state.account.address = BUYER;
+  state.receipt.mockReset().mockResolvedValue({ status: "success" });
+  state.invalidate.mockReset();
+  vi.useRealTimers();
 });
 
 describe("DisputesPanel (arbitrator flow, no jury)", () => {
@@ -48,6 +56,33 @@ describe("DisputesPanel (arbitrator flow, no jury)", () => {
     fireEvent.click(screen.getByRole("button", { name: t.submitEvidence }));
     await waitFor(() => expect(state.write).toHaveBeenCalledTimes(1));
     expect(state.write.mock.calls[0][0]).toMatchObject({ functionName: "submitEvidence", args: [5n, "ipfs://proof"] });
+  });
+
+  const submit = () => {
+    state.data = response([dispute({})]);
+    render(<DisputesPanel communityId={1} />);
+    fireEvent.change(screen.getByLabelText(t.evidenceURI), { target: { value: "ipfs://proof" } });
+    fireEvent.click(screen.getByRole("button", { name: t.submitEvidence }));
+  };
+
+  it("refreshes the evidence list after the submission is confirmed, retrying for indexer lag", async () => {
+    vi.useFakeTimers();
+    submit();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.receipt).toHaveBeenCalledWith({ hash: "0xhash" });
+    await vi.advanceTimersByTimeAsync(600_000);
+    const keys = state.invalidate.mock.calls.map((c) => JSON.stringify(c[0].queryKey));
+    expect(keys.filter((k) => k === JSON.stringify(["dispute-evidence", 1, "5"]))).toHaveLength(4);
+    expect(keys.filter((k) => k === JSON.stringify(["commerce-disputes", 1]))).toHaveLength(4);
+  });
+
+  it("reports a reverted submission and refreshes nothing", async () => {
+    vi.useFakeTimers();
+    state.receipt.mockResolvedValue({ status: "reverted" });
+    submit();
+    await act(() => vi.advanceTimersByTimeAsync(600_000));
+    expect(screen.getByRole("status").textContent).toBe(t.failed);
+    expect(state.invalidate).not.toHaveBeenCalled();
   });
 
   it("shows awaiting_ruling read-only: a note, evidence for parties, nothing else", () => {

@@ -8,7 +8,10 @@ const state = vi.hoisted(() => ({
   surface: { kind: "direct" } as { kind: string; reason?: string },
   execute: vi.fn(),
   projects: [] as unknown[],
+  invalidate: vi.fn(),
 }));
+
+vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: state.invalidate }) }));
 
 vi.mock("wagmi", () => ({ useChainId: () => 84532 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({ useCommunityModules: () => ({ modules: { projectFactory: FACTORY } }) }));
@@ -31,6 +34,8 @@ beforeEach(() => {
   state.surface = { kind: "direct" };
   state.execute.mockReset().mockResolvedValue({ txHash: "0xhash" });
   state.projects = [project()];
+  state.invalidate.mockReset();
+  vi.useRealTimers();
 });
 
 describe("ProjectsPanel", () => {
@@ -50,6 +55,36 @@ describe("ProjectsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: t.create }));
     await waitFor(() => expect(state.execute).toHaveBeenCalledTimes(1));
     expect(state.execute.mock.calls[0][0]).toEqual(["ipfs://new", ZERO, 0n, 10_000_000n, [], 0]);
+  });
+
+  const refreshedKeys = () => state.invalidate.mock.calls.map((c) => c[0].queryKey);
+
+  it.each([
+    ["create", () => {
+      fireEvent.change(screen.getByLabelText(t.cid), { target: { value: "ipfs://new" } });
+      fireEvent.click(screen.getByRole("button", { name: t.create }));
+    }],
+    ["status change", () => fireEvent.click(screen.getByRole("button", { name: t.transitions.active }))],
+  ] as const)("revalidates the list with bounded retries after a confirmed %s", async (_name, act_) => {
+    vi.useFakeTimers();
+    render(<ProjectsPanel communityId={1} />);
+    act_();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.execute.mock.calls[0][1]).toEqual({ waitForReceipt: true });
+    expect(state.invalidate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(refreshedKeys()).toEqual([["projects", 1]]);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(refreshedKeys()).toEqual(Array(4).fill(["projects", 1]));
+  });
+
+  it("does not revalidate when the transaction fails", async () => {
+    vi.useFakeTimers();
+    state.execute.mockRejectedValue(new Error("reverted"));
+    render(<ProjectsPanel communityId={1} />);
+    fireEvent.click(screen.getByRole("button", { name: t.transitions.active }));
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(state.invalidate).not.toHaveBeenCalled();
   });
 
   it("offers only valid status transitions and sends setProjectStatus(id, status)", async () => {

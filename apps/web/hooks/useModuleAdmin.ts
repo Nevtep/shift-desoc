@@ -12,6 +12,7 @@ import { buildModuleCallProposalHref, persistModuleCallDraft, resolveFunctionSel
 import { decideWriteSurface, type WriteSurface } from "../lib/admin/write-surface";
 import type { ActionTargetId } from "../lib/actions/registry";
 import { getWriteSurfaceI18n } from "../lib/i18n-write-surface";
+import { scheduleIndexerRefresh } from "../lib/indexer-refresh";
 
 /** Which community module an admin screen drives, and how its queries refresh after a write. */
 export type ModuleAdminConfig<F extends string> = {
@@ -144,12 +145,7 @@ export function useModuleAdmin<F extends string>(communityId: number, config: Mo
       const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
       // A mined-but-reverted transaction resolves the wait: it is a failure, never "updated on-chain".
       if ((receipt as { status?: string } | undefined)?.status === "reverted") throw new Error(getWriteSurfaceI18n().reverted);
-      // The indexer lags the chain: refresh a few times instead of keeping shadow state.
-      for (const delay of [2_000, 6_000, 12_000, 24_000]) {
-        setTimeout(() => {
-          for (const key of config.invalidate) void queryClient.invalidateQueries({ queryKey: [key, communityId] });
-        }, delay);
-      }
+      scheduleIndexerRefresh(queryClient, config.invalidate.map((key) => [key, communityId]));
       return { txHash };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -185,11 +181,7 @@ export function useModuleExecutor<F extends string>(communityId: number, config:
       const txHash = await writeContractAsync(request);
       const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
       if ((receipt as { status?: string } | undefined)?.status === "reverted") throw new Error(getWriteSurfaceI18n().reverted);
-      for (const delay of [2_000, 6_000, 12_000, 24_000]) {
-        setTimeout(() => {
-          for (const key of config.invalidate) void queryClient.invalidateQueries({ queryKey: [key, communityId] });
-        }, delay);
-      }
+      scheduleIndexerRefresh(queryClient, config.invalidate.map((key) => [key, communityId]));
       return { txHash };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

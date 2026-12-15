@@ -45,6 +45,8 @@ type Props = {
   timelockGated?: boolean;
   labels: ModuleCallFormLabels;
   onSuccess?: (hash: string) => void;
+  /** Report success (and call `onSuccess`) only once the transaction is confirmed. */
+  waitForReceipt?: boolean;
 };
 
 /**
@@ -91,7 +93,7 @@ export function ModuleCallForm(props: Props) {
     if (surface.kind === "direct") {
       setBusy(true);
       try {
-        const { txHash } = await writer.execute(args, { waitForReceipt: false });
+        const { txHash } = await writer.execute(args, { waitForReceipt: props.waitForReceipt ?? false });
         setMessage({ kind: "ok", text: `${labels.success} ${txHash}` });
         props.onSuccess?.(String(txHash));
       } catch (error) {

@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Abi } from "viem";
-import { useAccount, useChainId, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import disputesArtifact from "../../abis/CommerceDisputes.json" assert { type: "json" };
 import { useCommerceDisputes } from "../../hooks/useCommerceDisputes";
@@ -10,6 +11,7 @@ import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { canSubmitEvidence } from "../../lib/commerce/disputes";
 import { getEconomyI18n } from "../../lib/i18n-economy";
 import { getDisputesI18n } from "../../lib/i18n-commerce-disputes";
+import { scheduleIndexerRefresh } from "../../lib/indexer-refresh";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
 import { DisputeEvidence } from "./dispute-evidence";
 
@@ -21,6 +23,8 @@ export function DisputesPanel({ communityId }: { communityId: number }) {
   const chainId = useChainId();
   const { address } = useAccount();
   const { writeContractAsync } = useWriteContract();
+  const publicClient = usePublicClient();
+  const queryClient = useQueryClient();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const target = modules?.commerceDisputes as `0x${string}` | undefined;
   const { data, refetch } = useCommerceDisputes(communityId);
@@ -60,7 +64,12 @@ export function DisputesPanel({ communityId }: { communityId: number }) {
   const common = { communityId, targetId: "commerceDisputes" as const, target, accessManager: modules?.accessManager, abi: ABI, onSuccess: () => void refetch() };
 
   const submitEvidence = (disputeId: string) =>
-    run(() => writeContractAsync({ address: target, abi: ABI, functionName: "submitEvidence", args: [BigInt(disputeId), evidence[disputeId] ?? ""] }));
+    run(async () => {
+      const hash = await writeContractAsync({ address: target, abi: ABI, functionName: "submitEvidence", args: [BigInt(disputeId), evidence[disputeId] ?? ""] });
+      const receipt = await publicClient?.waitForTransactionReceipt({ hash });
+      if (receipt?.status === "reverted") throw new Error("reverted");
+      scheduleIndexerRefresh(queryClient, [["dispute-evidence", communityId, disputeId], ["commerce-disputes", communityId]]);
+    });
 
   return (
     <div className="space-y-6" data-testid="commerce-disputes">
