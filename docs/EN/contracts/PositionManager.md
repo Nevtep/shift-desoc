@@ -250,7 +250,7 @@ After SUCCESS Closure:
 - `positionTypes[roleTypeId]` — Get position type configuration
 - `applications[appId]` — Get application details
 
-> **Planned (SHI-307):** position terms, slots and expiry are not implemented; a position stays active until governance closes it.
+> **Planned ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** position terms, slots and expiry are not implemented; a position stays active until governance closes it.
 
 ---
 

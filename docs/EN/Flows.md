@@ -122,7 +122,7 @@ In the web app Valuable Actions admin flow, maintainers no longer need to provid
 
 **The Verification Panel**: Submission does not draw the jury. It commits to a future block whose hash seeds the draw, so neither the worker nor the caller can steer the panel. Once that block has been mined, anyone can call `selectJurors(engagementId)`; the VerifierManager draws the panel from verifiers holding VerifierPowerTokens (VPT), weighted by their balance, and the worker can never sit on their own panel. Any wallet or script can send this call.
 
-> **Planned (SHI-299):** a "Draw jury" button in the Manager and a keeper. Until then no Manager screen triggers `selectJurors`, so a submitted engagement waits for someone to call it directly (an engagement whose window passes without a jury ends in `resolveExpired` as rejected).
+> **Draw jury:** the Manager engagement page shows a "Draw jury" button (hidden once jurors exist or the engagement is no longer pending) that calls `selectJurors` once the seed block has been mined. No automatic keeper exists: if nobody draws, the engagement waits and ends in `resolveExpired` as rejected when its window passes.
 
 **Review and Resolution**: Each assigned juror has a time window to cast one vote (`verify(engagementId, approve)`); every vote is recorded in an `EngagementVerified` event. The engagement resolves as soon as the approvals reach the action's M threshold (approved) or enough rejections make approval impossible (rejected). If the window expires without a result, anyone can call `resolveExpired` and the engagement is rejected, with the jurors who stayed silent recorded.
 
@@ -130,7 +130,7 @@ In the web app Valuable Actions admin flow, maintainers no longer need to provid
 
 **Verifier Accountability**: Verifier power comes from governance and elections, never from staking. Once an outcome is final (appeal window over or appeal resolved), anyone can call `finalizeVerification` to report jurors whose vote differed from the final outcome; the report is informational and governance decides any sanction (it can remove a verifier or ban them). A juror whose vote matches the final outcome can claim a verification credit (`claimVerificationCredit`): a WORK SBT plus the membership reward of the community's designated verification action. Credits are recognition; paying verifiers is done through a position.
 
-> **Planned (SHI-302):** a cumulative accuracy reputation per verifier (votes cast versus final outcome), shown in the Manager. It is independent of engagement-worker reputation (SHI-279). No verifier reputation score exists on-chain today.
+> **Verifier accuracy reputation:** the indexer computes a cumulative accuracy per verifier and community (votes cast, matches with the final outcome, missed votes), counting engagement and appeal panels, and the Manager shows it in the verifier roster. It is an off-chain read model, not an on-chain score, and it is independent of engagement-worker reputation ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279), still planned).
 
 ```mermaid
 sequenceDiagram
@@ -186,7 +186,7 @@ Verifiers are the quality gatekeepers of a community. Unlike systems where anyon
 
 **Ongoing Accountability**: Verifiers are called to serve on verification panels based on their VPT balance. The term length is informational today: it is emitted when the election is finalized, but nothing expires a seat automatically, so governance refreshes the roster by running a new election or by editing it (`addVerifier`, `removeVerifier`, `adjustVerifierPower`, `setVerifierSet`). If a verifier violates community standards, governance can remove them, or ban them (`banVerifiers`), which burns their power and blocks further assignment. There is no staking and no automatic slashing.
 
-> **Planned (SHI-306):** enforced verifier terms, re-election and activation guards (a seat that expires by itself).
+> **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** enforced verifier terms, re-election and activation guards (a seat that expires by itself).
 
 ```mermaid
 sequenceDiagram
@@ -238,7 +238,7 @@ The course verifier approves or rejects applications for its own course (`approv
 
 **Revocation**: Governance can revoke a credential (`revokeCredential`): the token stays soulbound but is closed (`endedAt` stamped) and the holder can apply again. This maintains the integrity of the credential system when fraud is discovered.
 
-> **Planned (SHI-307):** credential validity periods and expiry, position terms and slot limits. None of these exist on-chain today: a credential or a position stays valid until it is revoked or closed.
+> **Planned ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** credential validity periods and expiry, position terms and slot limits. None of these exist on-chain today: a credential or a position stays valid until it is revoked or closed.
 
 ```mermaid
 sequenceDiagram
@@ -409,7 +409,7 @@ For communities operating shared housing or co-living spaces, the HousingManager
 
 **Settlement and Disputes**: After the window, anyone can call `settleOrder` and the payment is routed to the RevenueRouter like any other sale. If something went wrong, the guest has the same remedies as any buyer: the offer's refund policy (`claimPolicyRefund`) and, if the community has plugged in an arbitrator, a dispute. HousingManager is not a dispute receiver; the Marketplace is.
 
-> **Planned:** fractional ownership or timeshare of units is not supported (`createUnit` mints exactly one unit token). Investing in a house goes through the same cohort flow as any project.
+> **Not supported:** fractional ownership or timeshare of units is not supported (`createUnit` mints exactly one unit token). Investing in a house goes through the same cohort flow as any project.
 
 ```mermaid
 sequenceDiagram
@@ -668,7 +668,7 @@ Before anyone can apply for a position like "Community Moderator" or "Technical 
 
 **Position Instances vs Types**: Creating a position type doesn't fill the role. A position instance is the POSITION token minted when an application is approved, and it is registered in the RevenueRouter at the same moment.
 
-> **Planned (SHI-307):** position terms and slot limits.
+> **Planned ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** position terms and slot limits.
 
 ```mermaid
 sequenceDiagram

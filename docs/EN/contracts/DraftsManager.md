@@ -316,13 +316,15 @@ draftsManager.updateProposalOutcome(draftId, DraftStatus.WON);
 - **Outcome Authorization** restricted to author/contributors or community timelock
 - **Admin Controls** restricted through the AccessManager, with `GovernorUpdated` and `ConfigurationUpdated` events
 
-### Pending / Future Enhancements 🔄
+### Not Implemented (ideas, no tracked issue)
 
-- **Analytics & Insights** for review quality and contributor impact
-- **Automation Hooks** (e.g., simulations, off-chain scoring) to assist finalization decisions
-- **Extended Integrations** with cross-community coordination workflows
+None of the following exists in the contract, the indexer or the Manager, and no Linear issue tracks it today. It is listed so nobody assumes it is available:
 
-## �🚀 Advanced Features
+- **Analytics and insights** for review quality and contributor impact
+- **Automation hooks** (simulations, off-chain scoring) to assist finalization decisions
+- **Cross-community coordination workflows**
+
+## 🚀 Advanced Features
 
 ### Version Control System
 
@@ -368,15 +370,9 @@ function updateConfiguration(
 - Emits events for traceability of governance/control changes
 - Input validation prevents invalid configuration states
 
-### Future Enhancements
+### Other Ideas (not implemented, no tracked issue)
 
-**Planned improvements**:
-
-- **AI-Assisted Drafting**: Content suggestions and optimization
-- **Automated Testing**: Proposal simulation before voting
-- **Cross-Chain Coordination**: Multi-network governance
-- **Reputation Integration**: Weighted reviews based on contribution history
-- **Economic Incentives**: Token rewards for quality contributions
+AI-assisted drafting, proposal simulation before voting, cross-chain governance coordination, review weighting by contribution history, and token rewards for quality contributions are not part of the current contract and are not tracked in Linear. Verifier and engagement-worker reputation are separate systems and do not feed DraftsManager reviews.
 
 ### Integration Workflows
 

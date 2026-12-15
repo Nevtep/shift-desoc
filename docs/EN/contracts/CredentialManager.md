@@ -149,7 +149,7 @@ The internal `_approve` follows checks-effects-interactions: status, `hasCredent
 6. Clear the holder's active credential for that type, so `isMember` becomes false when it is the member credential and the wallet can apply again
 7. Store revocation metadata and emit `CredentialRevoked`
 
-> **Planned (SHI-307):** credential validity windows/expiry and position terms or slots do not exist today. A credential stays active until governance revokes it.
+> **Planned ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** credential validity windows/expiry and position terms or slots do not exist today. A credential stays active until governance revokes it.
 
 ## 👥 Community Membership
 

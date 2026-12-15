@@ -113,7 +113,7 @@ Selection statistics (totals, unique verifiers selected, fraud report counts, pe
 
 Selection weighting is a governance choice: uniform selection avoids concentration, weighted selection reflects granted power. Neither pays anything. Verification credit and pay are separate (see Engagements: verification credits, and POSITION assignment through PositionManager).
 
-> **Planned (SHI-302):** cumulative verifier accuracy reputation against the final outcome, computed by the indexer.
+> **Verifier accuracy reputation:** computed by the indexer against the final outcome and shown in the Manager; it is not stored on-chain.
 
 ---
 

@@ -224,9 +224,9 @@ struct ValuableAction {
 
 **Stored but not enforced today.** These fields are validated or stored and emitted in events, but no contract reads them, so they have no on-chain effect: `communityTokenReward`, `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (only checked to be <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`, `activationDelay` and `deprecationWarning`. The community token is always backed 1:1 by a stablecoin, so it is never a reward minted from nothing.
 
-> **Planned (SHI-297, SHI-298, SHI-302):** verifying engagements as a paid valuable action, a verifier sanction without staking, and a cumulative verifier accuracy reputation. Today a wrong or minority vote only produces a `FraudReported` event that governance may act on by hand (for example `banVerifiers`).
+> **Verifier incentives (implemented):** governance can designate a "verify engagements" valuable action that jurors who matched the final outcome claim (`claimVerificationCredit`); sanction without staking is `removeVerifier` or `banVerifiers` by governance, and `finalizeVerification` reports jurors whose vote differed from the final outcome (informational, no automatic slash). Cumulative verifier accuracy is computed by the indexer and shown in the Manager.
 >
-> **Planned (SHI-306):** verifier terms, re-election and activation guards (the `activationDelay` and `deprecationWarning` fields belong to this work).
+> **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** verifier terms, re-election and activation guards (the `activationDelay` and `deprecationWarning` fields belong to this work).
 
 ### **Proposal and Activation**
 
@@ -425,7 +425,7 @@ graph TD
     Q -->|Yes| R[Reputation Enhancement]
     Q -->|No| S[Process Improvement]
 
-    R --> T[Planned - Cross-Community Profile View SHI-325]
+    R --> T[Cross-Community Profile View]
     S --> U[Parameter Adjustment]
     T --> V[End - Ecosystem Growth]
     U --> V
@@ -453,14 +453,14 @@ graph TD
 
 ### 4. Cross-Community Reputation Flow
 
-> **Planned (SHI-325):** a cross-community reputation profile view. On-chain SBTs and WORK tokens are already readable from any community, but there is no aggregated cross-community score, no reputation porting and no starting-reputation transfer in the contracts. The planned work is an aggregated profile view in the indexer and Manager, not a protocol change.
+> **Cross-community profile (implemented as a read model):** the indexer serves a wallet's reputation across communities (`GET /wallets/:address/reputation`, `GET /wallets/:address/sbts`) and the Manager shows it on the public profile page (`/profile/[address]`). On-chain SBTs and WORK tokens are readable from any community, but there is no on-chain aggregated score, no reputation porting and no starting-reputation transfer in the contracts.
 
 ```mermaid
 graph TD
     A[Worker builds history in Community A] --> B[ValuableActionSBT tokens are publicly readable on-chain]
     B --> C[Worker joins Community B]
     C --> D[Anyone can verify the history in Community A]
-    D --> E[Planned: aggregated profile view in the indexer and Manager]
+    D --> E[Aggregated profile view in the indexer and Manager]
 ```
 ### 3. Governance-Elected Verifier Lifecycle
 
@@ -609,7 +609,7 @@ error HoldingCapExceeded(address holder, uint256 balance, uint256 maxAllowed);
 
 ### **Cross-Community Reputation Architecture**
 
-> **Planned (SHI-325):** a cross-community reputation profile view. Each community deploys its own `ValuableActionSBT`, so tokens are readable from any community, but there is no on-chain network score, no `portReputationToNewCommunity` and no `CrossCommunityProfile` in the contracts. The planned feature is an aggregated read model in the indexer and Manager, not a protocol change.
+> **Cross-community profile (implemented as a read model):** each community deploys its own `ValuableActionSBT`, so tokens are readable from any community. The aggregated view is a read model in the indexer and Manager (`/wallets/:address/reputation`, `/profile/[address]`); there is no on-chain network score, no `portReputationToNewCommunity` and no `CrossCommunityProfile` in the contracts.
 
 ### Event-Driven Architecture
 
@@ -782,7 +782,7 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 
 ## 🔮 Future Architecture Evolution
 
-### Planned Enhancements
+### Possible Future Directions (concepts, not tracked)
 
 #### Cross-Chain Expansion
 
@@ -806,7 +806,7 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 
 > **Concept, not implemented.** What follows describes possible directions, not deployed contracts. No external integration (identity, arbitration, DeFi protocols, asset tokenization, bridges) is part of the current contracts, and no yield or return flow is implemented or guaranteed. The community token is reserve-only and always backed 1:1, so no yield-bearing treasury adapter exists in the protocol.
 
-- **Cross-community coordination**: see the multi-community architecture section above; each community keeps its own suite and shared views would be read-only (Planned, SHI-325).
+- **Cross-community coordination**: see the multi-community architecture section above; each community keeps its own suite and shared views would be read-only (implemented as the public profile view).
 - **Commerce dispute arbitration**: `CommerceDisputes` implements the ERC-792 (`IArbitrableV2`) interface with the ERC-1497 evidence hook. The community configures an external arbitrator address (`setArbitrator(address, extraData)`) in a provider-neutral way; there is no internal commerce jury. If the arbitrator does not rule within 30 days, governance can finalize the dispute. See [CommerceDisputes](./contracts/CommerceDisputes.md).
 - **Identity and Sybil resistance**: the current gate is the Community Member credential (`CredentialManager` and `MembershipInvites`). Any external proof of humanity would be a future integration.
 - **Treasury**: the treasury is a Safe; any interaction with external protocols requires a governance proposal and must satisfy the `TreasuryAdapter` / `TreasuryPolicyGuard` allowlists. See [Safe Treasury](./guides/Safe-Treasury.md).

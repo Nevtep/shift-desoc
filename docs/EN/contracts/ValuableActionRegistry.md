@@ -50,7 +50,7 @@ There are no `requiresGovernanceApproval` or `founderVerified` fields: every act
 
 **Which fields do something today.** Engagements reads `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent`, `revocable` and `category`. `communityTokenReward` (the community token is always 1:1 backed, so it cannot be a reward), `investorSBTReward`, `verifierRewardWeight` and `slashVerifierBps` are stored but not consumed: verifier credit comes from the "verify engagements" action (Engagements), and sanctions are governance decisions without staking.
 
-> **Planned (SHI-306):** `activationDelay` and `deprecationWarning` are stored but not enforced; governance guards on activation timing and auto-deprecation are not implemented.
+> **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** `activationDelay` and `deprecationWarning` are stored but not enforced; governance guards on activation timing and auto-deprecation are not implemented.
 
 ### Design Philosophy
 
@@ -182,7 +182,7 @@ Each approved engagement mints the action's `membershipTokenReward` (governance 
 
 `verifierRewardWeight` and `slashVerifierBps` are **not implemented behavior**. Verifier recognition is a governance-defined "verify engagements" ValuableAction claimed by jurors who matched the final outcome (see Engagements), and sanction without staking is removal or ban in VerifierElection.
 
-> **Planned (SHI-302):** cumulative verifier accuracy reputation computed by the indexer.
+> **Verifier accuracy reputation:** computed by the indexer and shown in the Manager; it is not stored on-chain.
 
 ## 🔄 Workflow Integration
 
