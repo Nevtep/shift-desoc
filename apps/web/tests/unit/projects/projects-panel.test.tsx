@@ -70,7 +70,7 @@ describe("ProjectsPanel", () => {
     render(<ProjectsPanel communityId={1} />);
     act_();
     await vi.advanceTimersByTimeAsync(0);
-    expect(state.execute.mock.calls[0][1]).toEqual({ waitForReceipt: true });
+    expect(state.execute.mock.calls[0][1]).toMatchObject({ waitForReceipt: true });
     expect(state.invalidate).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(2_000);
     expect(refreshedKeys()).toEqual([["projects", 1]]);
@@ -92,7 +92,7 @@ describe("ProjectsPanel", () => {
     const row = within(screen.getByTestId("project-1"));
     expect(row.getAllByRole("button").map((b) => b.textContent)).toEqual([t.transitions.active, t.transitions.cancelled]);
     fireEvent.click(row.getByRole("button", { name: t.transitions.active }));
-    await waitFor(() => expect(state.execute).toHaveBeenCalledWith([1n, 1], { waitForReceipt: true }));
+    await waitFor(() => expect(state.execute).toHaveBeenCalledWith([1n, 1], expect.objectContaining({ waitForReceipt: true })));
   });
 
   it("offers no action for a closed project", () => {

@@ -11,6 +11,6 @@ describe("global form control theme", () => {
   });
 
   it("gives every input, select and textarea the theme background and text color", () => {
-    expect(css).toMatch(/@layer base\s*{[^}]*input:not\([^)]*\)[^{]*select,\s*textarea\s*{\s*@apply bg-background text-foreground;/s);
+    expect(css).toMatch(/@layer base\s*{[^}]*input:not\([^)]*\)[^{]*select,\s*textarea,\s*option\s*{\s*@apply bg-background text-foreground;/s);
   });
 });

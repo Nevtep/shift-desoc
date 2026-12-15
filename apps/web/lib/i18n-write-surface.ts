@@ -23,6 +23,8 @@ const writeSurface = {
     reverted: "La transacción se minó pero revirtió en la cadena; no se aplicó ningún cambio.",
     notDirect: "Esta acción no se puede ejecutar directamente con esta wallet.",
     simulating: "Simulando…",
+    awaitingSignature: "Esperando tu firma…",
+    confirming: "Esperando la confirmación de la red…",
     simulationFailed: "La simulación falló; no se envió nada:",
   },
   en: {
@@ -44,6 +46,8 @@ const writeSurface = {
     reverted: "The transaction was mined but reverted on-chain; no change was applied.",
     notDirect: "This action cannot be executed directly with this wallet.",
     simulating: "Simulating…",
+    awaitingSignature: "Waiting for your signature…",
+    confirming: "Waiting for network confirmation…",
     simulationFailed: "The simulation failed; nothing was sent:",
   },
 } as const;

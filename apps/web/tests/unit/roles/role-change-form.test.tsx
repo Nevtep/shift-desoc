@@ -73,6 +73,23 @@ describe("RoleChangeForm", () => {
     expect(simulate.mock.calls[0][0]).not.toHaveProperty("gas");
   });
 
+  it("shows a distinct 'waiting for your signature' state while the wallet prompt is open, not 'Simulating'", async () => {
+    simulate.mockResolvedValue({ request: { functionName: "grantRole" } });
+    let sign: (hash: string) => void = () => {};
+    write.mockImplementation(() => new Promise<string>((resolve) => (sign = resolve)));
+    render(
+      <RoleChangeForm communityId={1} source="access" action="grant" accessManager={AM} context={{ adminHolders: [ME, OTHER], protectedAccounts: [] }} initial={{ roleKey: "16", account: OTHER }} />
+    );
+    const button = screen.getByRole("button", { name: /Otorgar|Grant/ });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    expect(screen.getByRole("status").textContent).toMatch(/Waiting for your signature|Esperando tu firma/);
+    expect(screen.queryByText(/Simulating|Simulando/)).toBeNull();
+    sign("0xhash");
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/Transaction sent|Transacción enviada/));
+  });
+
   it("shows the simulation revert reason and never writes", async () => {
     simulate.mockRejectedValue(Object.assign(new Error("long"), { shortMessage: "AccessManagerUnauthorizedAccount" }));
     render(

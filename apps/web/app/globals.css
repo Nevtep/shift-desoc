@@ -20,7 +20,8 @@ h1, h2, h3, h4, h5, h6 {
 @layer base {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
   select,
-  textarea {
+  textarea,
+  option {
     @apply bg-background text-foreground;
   }
 }

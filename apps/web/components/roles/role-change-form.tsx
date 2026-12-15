@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useId, useState } from "react";
 import { encodeFunctionData, type Abi } from "viem";
 
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Select } from "../ui/select";
 import { useWriteSurface } from "../../hooks/useWriteSurface";
 import { getTargetAbi } from "../../lib/actions/registry";
 import { buildModuleCallProposalHref } from "../../lib/admin/module-call";
@@ -95,7 +98,8 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
     setBusy(true);
     setStatus({ kind: "info", text: ws.simulating });
     try {
-      const { txHash } = await writer.execute(call.args);
+      const phaseText = { simulating: ws.simulating, awaiting_signature: ws.awaitingSignature, confirming: ws.confirming };
+      const { txHash } = await writer.execute(call.args, { onPhase: (phase) => setStatus({ kind: "info", text: phaseText[phase] }) });
       setStatus({ kind: "ok", text: `${t.sent} ${txHash}` });
       onDone?.();
     } catch (error) {
@@ -120,22 +124,22 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm">
           <span className="font-medium">{t.roleLabel}</span>
-          <select className="w-full rounded-md border px-2 py-1" value={roleKey} onChange={(e) => setRoleKey(e.target.value)}>
+          <Select value={roleKey} onChange={(e) => setRoleKey(e.target.value)}>
             {options.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="space-y-1 text-sm">
           <span className="font-medium">{t.accountLabel}</span>
-          <input className="w-full rounded-md border px-2 py-1 font-mono" value={holder} placeholder="0x…" aria-invalid={reason ? true : undefined} aria-describedby={reason ? reasonId : undefined} onChange={(e) => setHolder(e.target.value.trim())} />
+          <Input className="font-mono" value={holder} placeholder="0x…" aria-invalid={reason ? true : undefined} aria-describedby={reason ? reasonId : undefined} onChange={(e) => setHolder(e.target.value.trim())} />
         </label>
         {source === "access" && action === "grant" ? (
           <label className="space-y-1 text-sm">
             <span className="font-medium">{t.delayLabel}</span>
-            <input className="w-full rounded-md border px-2 py-1" value={delay} inputMode="numeric" onChange={(e) => setDelay(e.target.value)} />
+            <Input value={delay} inputMode="numeric" onChange={(e) => setDelay(e.target.value)} />
           </label>
         ) : null}
       </div>
@@ -149,9 +153,9 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
       <p id={surfaceId} className="text-xs text-muted-foreground" data-testid="role-write-surface">
         {describeWriteSurface(surface, { functionName })}
       </p>
-      <button type="submit" className="btn-primary" disabled={!assessment.ok || busy || surface.kind === "disabled"} aria-describedby={surfaceId}>
+      <Button type="submit" busy={busy} disabled={!assessment.ok || surface.kind === "disabled"} aria-describedby={surfaceId}>
         {action === "grant" ? t.grant : t.revoke}
-      </button>
+      </Button>
       {status ? <p role={status.kind === "error" ? "alert" : "status"} className={status.kind === "error" ? "text-sm text-red-700" : "text-sm"}>{status.text}</p> : null}
       {fallback ? (
         <div className="space-y-1 text-xs" data-testid="governance-fallback">
