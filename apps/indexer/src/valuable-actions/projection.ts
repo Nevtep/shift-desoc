@@ -65,6 +65,16 @@ export type ValuableActionLifecycleEvent =
       txHash: string;
     };
 
+/** Status of a row projected before `status` existed (SHI-238): an action that was ever activated is not pending. */
+export function deriveLegacyStatus(row: {
+  isActive?: boolean | null;
+  activatedAtBlock?: bigint | null;
+  deactivatedAtBlock?: bigint | null;
+}): ValuableActionStatus {
+  if (row.isActive) return "active";
+  return row.activatedAtBlock != null || row.deactivatedAtBlock != null ? "inactive" : "pending";
+}
+
 export function reduceValuableActionLifecycle(
   current: ValuableActionProjectionState | null,
   event: ValuableActionLifecycleEvent

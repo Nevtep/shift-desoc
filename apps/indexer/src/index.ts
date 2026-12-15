@@ -85,6 +85,7 @@ import { normalizeModuleKey } from "./discovery/module-keys";
 import { resolveCommunityFromEmitter } from "./discovery/resolve-community-from-emitter";
 import { getEventMeta, resolveOrAlert } from "./discovery/resolve-or-alert";
 import {
+  deriveLegacyStatus,
   reduceValuableActionLifecycle,
   toValuableActionProjectionId,
   type ValuableActionProjectionState,
@@ -725,7 +726,7 @@ const asValuableActionProjection = (current: any): ValuableActionProjectionState
     evidenceSpecCid: current.evidenceSpecCid,
     metadataSchemaId: current.metadataSchemaId,
     isActive: Boolean(current.isActive),
-    status: (current.status ?? (current.isActive ? "active" : "pending")) as ValuableActionProjectionState["status"],
+    status: (current.status ?? deriveLegacyStatus(current)) as ValuableActionProjectionState["status"],
     proposer: current.proposer ?? null,
     createdAtBlock: BigInt(current.createdAtBlock),
     updatedAtBlock: BigInt(current.updatedAtBlock),
