@@ -260,7 +260,7 @@ ponder.get("/proposals/:id", async (c) => {
     )
     .orderBy(desc(proposalVotes.castAt));
 
-  return c.json({ proposal: proposal[0], votes });
+  return c.json(serialize({ proposal: proposal[0], votes }));
 });
 
 ponder.get("/engagements", async (c) => {
@@ -314,7 +314,7 @@ ponder.get("/engagements", async (c) => {
     .limit(limit)
     .offset(offset);
 
-  return c.json({ items: rows, nextOffset: offset + rows.length });
+  return c.json(serialize({ items: rows, nextOffset: offset + rows.length }));
 });
 
 ponder.get("/engagements/:id", async (c) => {
@@ -389,11 +389,11 @@ ponder.get("/communities/:communityId/valuable-actions", async (c) => {
     .limit(limit)
     .offset(offset);
 
-  return c.json({
+  return c.json(serialize({
     communityId,
     items: rows,
     nextOffset: offset + rows.length,
-  });
+  }));
 });
 
 ponder.get("/communities/:communityId/valuable-actions/:actionId", async (c) => {
@@ -407,7 +407,7 @@ ponder.get("/communities/:communityId/valuable-actions/:actionId", async (c) => 
   const rows = await c.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
   if (rows.length === 0) return c.json({ error: "not found" }, 404);
 
-  return c.json({ communityId, actionId, item: rows[0] });
+  return c.json(serialize({ communityId, actionId, item: rows[0] }));
 });
 
 ponder.get("/communities/:communityId/valuable-actions/readiness", async (c) => {
@@ -494,7 +494,7 @@ ponder.get("/communities/:communityId/verifiers", async (c) => {
     c.db.select().from(verifiers).where(eq(verifiers.communityId, communityId)),
     c.db.select().from(verifierReputation).where(eq(verifierReputation.communityId, communityId)),
   ]);
-  const byVerifier = new Map(reputationRows.map((r) => [r.verifier, r]));
+  const byVerifier = new Map<string, typeof verifierReputation.$inferSelect>(reputationRows.map((r) => [r.verifier, r]));
   const roster = buildRosterResponse(communityId, rows);
   return c.json({ ...roster, items: roster.items.map((item) => ({ ...item, reputation: toReputation(byVerifier.get(item.verifier.toLowerCase())) })) });
 });

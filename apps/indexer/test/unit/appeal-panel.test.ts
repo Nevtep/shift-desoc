@@ -8,7 +8,7 @@ const APPEAL_PATH = "/communities/:communityId/appeals/:appealId";
 const [A, B, C] = [addr(0xa), addr(0xb), addr(0xc)];
 
 beforeAll(async () => {
-  await import("../../src/index");
+  await import("../../src/index.js");
 });
 
 const appealed = async () => {

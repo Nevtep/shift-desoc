@@ -12,7 +12,7 @@ const WALLET = "/verifiers/:address/reputation";
 const [A, B, C, D] = [addr(0xa), addr(0xb), addr(0xc), addr(0xd)];
 
 beforeAll(async () => {
-  await import("../../src/index");
+  await import("../../src/index.js");
 });
 
 const reputationOf = (db: any, verifier: string) => {

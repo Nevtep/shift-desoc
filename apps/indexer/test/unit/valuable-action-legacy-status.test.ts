@@ -8,7 +8,7 @@ import { emit } from "../support/ponder-stub";
 const EMITTER = "0x00000000000000000000000000000000000000aa";
 
 beforeAll(async () => {
-  await import("../../src/index");
+  await import("../../src/index.js");
 });
 
 /** A row projected before SHI-238 has no `status`; the next event must not invent the wrong one. */

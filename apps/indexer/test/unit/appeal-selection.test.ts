@@ -18,7 +18,7 @@ const APPEAL_5 = (1n << 128n) + 5n;
 const JUROR = "0x00000000000000000000000000000000000000B1";
 
 beforeAll(async () => {
-  await import("../../src/index");
+  await import("../../src/index.js");
 });
 
 describe("decodeSelectionId", () => {

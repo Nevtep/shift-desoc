@@ -16,7 +16,7 @@ const W = "0x00000000000000000000000000000000000000ab";
 const NO_COUNTS = { WORK: 0, CREDENTIAL: 0, POSITION: 0, ROLE: 0, INVESTMENT: 0 };
 
 beforeAll(async () => {
-  await import("../../src/profile/sbt-handlers");
+  await import("../../src/profile/sbt-handlers.js");
 });
 
 const at = (day: number) => new Date(Date.UTC(2026, 0, day));
