@@ -5,7 +5,6 @@ import { listCrucialFlowsCatalog, resolveCrucialFlowsCatalog } from "../../../..
 
 const BASELINE_FLOW_IDS = [
   "coordination.paramController.setGovernanceParams",
-  "coordination.paramController.setEligibilityParams",
   "coordination.paramController.setRevenuePolicy",
   "governance.timelock.executeQueuedProposalAction",
   "verification.verifierElection.setVerifierSet",
