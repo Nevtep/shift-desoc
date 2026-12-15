@@ -47,6 +47,8 @@ export type AuthorityProbeTargets = {
   checkMinter?: boolean;
   /** Same for CREDENTIAL_MANAGER_APPROVER_ROLE (16). Both use getAccess: a pending (delayed) grant counts as held. */
   checkApprover?: boolean;
+  /** Also read whether the deployer has any (pending included) ADMIN grant via getAccess; failures propagate. */
+  checkAdminGrant?: boolean;
   /** Community Governor: probed for the TimelockController PROPOSER/EXECUTOR/CANCELLER roles (SHI-179). */
   governor?: `0x${string}`;
 };
@@ -114,6 +116,7 @@ export async function readAuthorityAdminHolders(
     return BigInt(access[0]) !== 0n;
   };
   const deployerMinter = targets.checkMinter ? await hasAnyGrant(ROLES.MEMBERSHIP_TOKEN_MINTER_ROLE, targets.deployer) : undefined;
+  const deployerAdminGrant = targets.checkAdminGrant ? await hasAnyGrant(ADMIN_ROLE_ID, targets.deployer) : undefined;
   const deployerApprover = targets.checkApprover ? await hasAnyGrant(ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE, targets.deployer) : undefined;
   const timelockAdminDelayValue = timelock ? await timelockAdminDelay() : undefined;
   const timelockRoles = targets.governor
@@ -127,6 +130,7 @@ export async function readAuthorityAdminHolders(
     ...(bootstrapCoordinator === undefined ? {} : { bootstrapCoordinator }),
     ...(deployerMinter === undefined ? {} : { deployerMinter }),
     ...(deployerApprover === undefined ? {} : { deployerApprover }),
+    ...(deployerAdminGrant === undefined ? {} : { deployerAdminGrant }),
     ...(timelockAdminDelayValue ? { timelockAdminDelay: timelockAdminDelayValue } : {}),
     ...(timelockRoles ? { timelockRoles } : {})
   };

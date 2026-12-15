@@ -42,6 +42,7 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   AUTHORITY_TIMELOCK_ADMIN: "Timelock ADMIN_ROLE",
   AUTHORITY_BOOTSTRAP_ADMIN: "Bootstrap coordinator ADMIN_ROLE",
   AUTHORITY_DEPLOYER_MINTER: "Deployer wallet does not hold MEMBERSHIP_TOKEN_MINTER_ROLE",
+  ACCESS_SELECTOR_BINDINGS: "AccessManager selector bindings match the access matrix",
   AUTHORITY_DEPLOYER_APPROVER: "Deployer wallet does not hold the credential approver role (16)",
   TIMELOCK_GOVERNOR_PROPOSER: "Governor holds Timelock PROPOSER_ROLE",
   TIMELOCK_GOVERNOR_EXECUTOR: "Governor holds Timelock EXECUTOR_ROLE",
@@ -93,6 +94,12 @@ function authorityCheck(
   };
 }
 
+/** hasRole excludes a pending (delayed) grant, which can still activate later: any grant of the former admin fails. */
+function pendingAdminGrantCheck(check: VerificationCheckResult, hasGrant: boolean | undefined): VerificationCheckResult {
+  if (!check.passed || !hasGrant) return check;
+  return { ...check, passed: false, failureReason: "Deployer still has a pending ADMIN_ROLE grant that can activate later" };
+}
+
 /** A timelock ADMIN grant with an execution delay cannot take over authority: fail the check. */
 function delayedAdminCheck(check: VerificationCheckResult, delay: number | undefined): VerificationCheckResult {
   if (!check.passed || !delay || delay <= 0) return check;
@@ -124,7 +131,10 @@ function evaluateAuthorityChecks(
   // No coordinator configured means nothing to hold ADMIN: the negative check holds trivially.
   const coordinator = authority ? (authority.bootstrapCoordinator ?? false) : undefined;
   return [
-    authorityCheck("AUTHORITY_DEPLOYER_ADMIN", "Deployer", authority?.deployer, !governance),
+    pendingAdminGrantCheck(
+      authorityCheck("AUTHORITY_DEPLOYER_ADMIN", "Deployer", authority?.deployer, !governance),
+      governance ? authority?.deployerAdminGrant : undefined
+    ),
     delayedAdminCheck(
       authorityCheck("AUTHORITY_TIMELOCK_ADMIN", "Timelock", authority?.timelock, governance),
       governance ? authority?.timelockAdminDelay : undefined

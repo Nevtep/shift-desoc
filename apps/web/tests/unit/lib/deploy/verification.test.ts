@@ -160,6 +160,17 @@ describe("verification parity", () => {
       expect(run(undefined).some((c) => c.key === "AUTHORITY_DEPLOYER_APPROVER")).toBe(false);
     });
 
+    it("a pending (delayed, not yet active) deployer ADMIN grant fails governance_managed; absent probe is not checked", () => {
+      const run = (deployerAdminGrant?: boolean) =>
+        evaluateVerificationSnapshot(
+          { ...base, authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: governorReady, ...(deployerAdminGrant === undefined ? {} : { deployerAdminGrant }) } },
+          "governance_managed"
+        );
+      expect(run(true).find((c) => c.key === "AUTHORITY_DEPLOYER_ADMIN")?.passed).toBe(false);
+      expect(run(false).find((c) => c.key === "AUTHORITY_DEPLOYER_ADMIN")?.passed).toBe(true);
+      expect(run(undefined).find((c) => c.key === "AUTHORITY_DEPLOYER_ADMIN")?.passed).toBe(true);
+    });
+
     it("SHI-179: admin_managed does not require timelock roles", () => {
       const checks = evaluateVerificationSnapshot(
         { ...base, authority: { deployer: true, timelock: false, bootstrapCoordinator: false } },

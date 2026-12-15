@@ -17,6 +17,7 @@ import { completeTreasuryHandoff } from "../deploy/safe-treasury-steps";
 import type { AuthorityMode, DeploymentRunAddresses, VerificationCheckResult } from "../deploy/types";
 import { allVerificationChecksPassed, evaluateVerificationSnapshot } from "../deploy/verification";
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
+import { readSelectorBindingCheck } from "./bindings";
 import type { HandoffAddresses, HandoffChainState, HandoffStep } from "./plan";
 
 type Address = `0x${string}`;
@@ -120,10 +121,12 @@ async function defaultReadWiring(
     ctx.chainId,
     ctx.communityId,
     run,
-    { deployer: ctx.wallet, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true, checkApprover: true },
+    { deployer: ctx.wallet, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true, checkApprover: true, checkAdminGrant: true },
     { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
   );
-  const checks = evaluateVerificationSnapshot(snapshot, mode);
+  // Selector bindings (canonical access matrix) are validated before the wallet drops its authority and again in the final proof.
+  const bindings = await readSelectorBindingCheck(publicClient, m, { timelockMustHoldAdmin: mode === "governance_managed" });
+  const checks = [...evaluateVerificationSnapshot(snapshot, mode), bindings];
   if (mode !== "governance_managed") return checks;
 
   // Final proof also covers the ORIGINAL admin (creator), who may differ from the connected wallet: it must keep no authority.
@@ -144,7 +147,7 @@ async function defaultReadWiring(
     ctx.chainId,
     ctx.communityId,
     run,
-    { deployer: ctx.formerAdmin, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true, checkApprover: true },
+    { deployer: ctx.formerAdmin, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true, checkApprover: true, checkAdminGrant: true },
     { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
   );
   const FORMER_KEYS = new Set(["AUTHORITY_DEPLOYER_ADMIN", "AUTHORITY_DEPLOYER_MINTER", "AUTHORITY_DEPLOYER_APPROVER", "TIMELOCK_DEPLOYER_ADMIN"]);

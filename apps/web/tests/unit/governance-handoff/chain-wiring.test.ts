@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ readVerificationSnapshot: vi.fn(async (...args: unknown[]) => ({ probedDeployer: (args[4] as { deployer: string } | undefined)?.deployer })) }));
 vi.mock("../../../lib/deploy/onchain", () => ({ readVerificationSnapshot: h.readVerificationSnapshot }));
 const CREATOR_ADDR = vi.hoisted(() => "0x00000000000000000000000000000000000000c7");
+const b = vi.hoisted(() => ({ readSelectorBindingCheck: vi.fn(async () => ({ key: "ACCESS_SELECTOR_BINDINGS", label: "bindings", passed: true })) }));
+vi.mock("../../../lib/governance-handoff/bindings", () => ({ readSelectorBindingCheck: b.readSelectorBindingCheck }));
 vi.mock("../../../lib/deploy/verification", () => ({
   evaluateVerificationSnapshot: (snap: { probedDeployer?: string }) =>
     snap.probedDeployer === CREATOR_ADDR ? [{ key: "AUTHORITY_DEPLOYER_ADMIN", label: "Deployer ADMIN", passed: false, failureReason: "still holds ADMIN_ROLE" }] : [{ key: "AUTHORITY_DEPLOYER_ADMIN", label: "Deployer ADMIN", passed: true }],
@@ -43,7 +45,10 @@ function client(o: { guard?: () => unknown; helper?: () => unknown; owners?: `0x
 const ctx = { chainId: 84532, communityId: 7, wallet: WALLET, modules: modules as never, communityRegistry: A(5), formerAdmin: WALLET };
 
 describe("Safe discovery", () => {
-  beforeEach(() => h.readVerificationSnapshot.mockClear());
+  beforeEach(() => {
+    h.readVerificationSnapshot.mockClear();
+    b.readSelectorBindingCheck.mockClear();
+  });
 
   it("fails the read (never falls back to an EOA treasury) when the guard cannot be read", async () => {
     const c = client({ guard: () => { throw new Error("rpc down"); } });
@@ -104,5 +109,24 @@ describe("Safe discovery", () => {
   it("final proof fails closed when the creator cannot be identified", async () => {
     const result = await verifyGovernanceHandoff(client() as never, { ...ctx, formerAdmin: null });
     expect(result.passed).toBe(false);
+  });
+
+  it("preflight includes the selector-binding check and blocks on a mismatch", async () => {
+    b.readSelectorBindingCheck.mockResolvedValueOnce({ key: "ACCESS_SELECTOR_BINDINGS", label: "bindings", passed: false, failureReason: "TreasuryAdapter.setTokenAllowed bound to PUBLIC_ROLE" } as never);
+    const state = await readHandoffState(client() as never, ctx);
+    expect(state.wiringChecks.find((c) => c.key === ("ACCESS_SELECTOR_BINDINGS" as never))?.passed).toBe(false);
+    expect(b.readSelectorBindingCheck.mock.calls[0][2]).toEqual({ timelockMustHoldAdmin: false });
+  });
+
+  it("final proof enforces the bindings (with the timelock holding ADMIN) and fails when they are wrong", async () => {
+    b.readSelectorBindingCheck.mockResolvedValueOnce({ key: "ACCESS_SELECTOR_BINDINGS", label: "bindings", passed: false, failureReason: "bound to PUBLIC_ROLE" } as never);
+    const result = await verifyGovernanceHandoff(client() as never, ctx);
+    expect(result.passed).toBe(false);
+    expect(b.readSelectorBindingCheck.mock.calls[0][2]).toEqual({ timelockMustHoldAdmin: true });
+  });
+
+  it("probes pending ADMIN grants of the wallet and of the creator in the final proof", async () => {
+    await verifyGovernanceHandoff(client() as never, { ...ctx, formerAdmin: CREATOR_ADDR as `0x${string}` });
+    for (const call of h.readVerificationSnapshot.mock.calls) expect(call[4]).toMatchObject({ checkAdminGrant: true });
   });
 });
