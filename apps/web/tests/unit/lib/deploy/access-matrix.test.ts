@@ -114,6 +114,14 @@ describe("access matrix registry", () => {
     expect(missing).toEqual([]);
   });
 
+  it("every explicit unwired signature still exists on its contract", () => {
+    const stale = ACCESS_MATRIX.unwired
+      .filter((u) => u.signature !== "*")
+      .filter((u) => !signaturesOf(u.contract).has(u.signature))
+      .map((u) => `${u.contract}.${u.signature}`);
+    expect(stale).toEqual([]);
+  });
+
   it("unwired entries never overlap the wired matrix", () => {
     const wired = new Set(accessMatrixRows().map((r) => `${r.targetKey}|${r.signature}`));
     for (const u of ACCESS_MATRIX.unwired) expect(wired.has(`${u.target}|${u.signature}`)).toBe(false);

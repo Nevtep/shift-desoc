@@ -40,16 +40,6 @@ export function DeployConfigForm({ value, deployerAddress, validationErrors, onC
           />
         </label>
 
-        <label className="space-y-1 text-sm">
-          <span>{c.treasuryVault}</span>
-          <input
-            className="w-full rounded border border-border bg-background px-2 py-1.5 font-mono text-xs"
-            value={value.treasuryVault}
-            onChange={(event) => updateField(value, onChange, "treasuryVault", event.target.value)}
-            placeholder="0x..."
-          />
-        </label>
-
         <label className="space-y-1 text-sm sm:col-span-2">
           <span>{c.communityDescription}</span>
           <textarea

@@ -55,10 +55,10 @@ describe("Community deploy member SBT (SHI-236)", function () {
       expect(await cm.isMember(deployer)).to.equal(true);
       expect(await cm.isMember(founder)).to.equal(true);
 
-      // the approver role is borrowed, never left on the deployer
+      // SHI-327: the admin wallet keeps the approver role; a governance-managed deploy leaves it on no wallet
       const am = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
       const [stillApprover] = await am.hasRole(16n, deployer);
-      expect(stillApprover).to.equal(false);
+      expect(stillApprover).to.equal(label === "admin-managed");
 
       await verifyCommunityDeployment(communityId, addresses, deployer);
     });

@@ -33,6 +33,7 @@ export function communityConfigFromEnv(base: CommunityDeployConfig, env: Env = p
     treasuryVault: env.TREASURY_VAULT || base.treasuryVault,
     treasuryStableToken: env.TREASURY_STABLE_TOKEN || base.treasuryStableToken,
     supportedTokens: supported.length ? supported : base.supportedTokens,
+    commerceArbitrator: env.COMMERCE_ARBITRATOR || base.commerceArbitrator,
     initialMembershipTokens: parseInitialMembershipTokens(env.INITIAL_MEMBERSHIP_TOKENS),
     handoffToGovernance: parseHandoffFlag(env.HANDOFF_TO_GOVERNANCE),
     vptMetadataURI: env.VPT_METADATA_URI || base.vptMetadataURI,
@@ -50,5 +51,17 @@ export function communityConfigFromEnv(base: CommunityDeployConfig, env: Env = p
     minPositionsBps: Number(env.MIN_POSITIONS_BPS || base.minPositionsBps),
     spilloverTarget: Number(env.SPILLOVER_TARGET || base.spilloverTarget),
     spilloverSplitBpsTreasury: Number(env.SPILLOVER_SPLIT_BPS_TREASURY || base.spilloverSplitBpsTreasury),
+  };
+}
+
+/**
+ * Config of the local staged run: the same env mapping as the real scripts (VERIFY reads that env), plus the legacy
+ * EOA treasury (no canonical Safe on the Hardhat network) and a local stable token when none is given.
+ */
+export function stagedConfigFromEnv(base: CommunityDeployConfig, env: Env, localStableToken: string): CommunityDeployConfig {
+  return {
+    ...communityConfigFromEnv(base, env),
+    allowLegacyEoaTreasury: true,
+    treasuryStableToken: env.TREASURY_STABLE_TOKEN || localStableToken,
   };
 }

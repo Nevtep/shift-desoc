@@ -13,6 +13,8 @@ export type CommunityDeploymentConfig = {
   allowEoaTreasury?: boolean;
   treasuryStableToken: string;
   supportedTokensCsv: string;
+  /** Optional ERC-792 arbitrator for commerce disputes (SHI-295). Empty = none: only the offer refund policy applies. */
+  commerceArbitrator?: string;
   /** Post-deploy authority outcome. Empty until the admin chooses; required to start. */
   authorityMode: AuthorityMode | "";
   /** SHI-231: founder wallets (0x addresses) that receive `initialTokenAmount` governance tokens at bootstrap. */
@@ -51,6 +53,7 @@ export function createDefaultDeploymentConfig(connectedAddress?: `0x${string}`):
     allowEoaTreasury: false,
     treasuryStableToken: "",
     supportedTokensCsv: "",
+    commerceArbitrator: "",
     authorityMode: "",
     founderWalletsCsv: "",
     initialTokenAmount: "",
@@ -85,6 +88,18 @@ export function validateFounderSetup(config: CommunityDeploymentConfig): string[
   return errors;
 }
 
+/**
+ * SHI-327 (R-04): an Admin-managed deploy that mints no membership tokens. It is allowed, so this is a warning the
+ * admin acknowledges, not an error; Governance-managed already rejects it in `validateFounderSetup`.
+ */
+export function mintsNoVotingPower(config: CommunityDeploymentConfig): boolean {
+  return (
+    config.authorityMode === "admin_managed" &&
+    parseInitialTokenAmount(config.initialTokenAmount) === null &&
+    parseInitialMembers(config.initialMembersCsv).entries.length === 0
+  );
+}
+
 export function validateDeploymentConfig(config: CommunityDeploymentConfig): DeploymentConfigValidation {
   const errors: string[] = [];
 
@@ -117,6 +132,11 @@ export function validateDeploymentConfig(config: CommunityDeploymentConfig): Dep
     } else if (tokens.some((token) => !isAddress(token))) {
       errors.push("Supported tokens must be valid comma-separated 0x addresses.");
     }
+  }
+
+  const arbitrator = (config.commerceArbitrator ?? "").trim();
+  if (arbitrator && (!isAddress(arbitrator) || /^0x0{40}$/.test(arbitrator))) {
+    errors.push("Commerce arbitrator must be a valid 0x contract address, or left empty.");
   }
 
   errors.push(...validateFounderSetup(config));

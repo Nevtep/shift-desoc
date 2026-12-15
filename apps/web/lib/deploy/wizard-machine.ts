@@ -22,6 +22,10 @@ export type PlannedTransactionId =
   | "setCohortParamController"
   | "setHousingParamController"
   | "setHousingTreasury"
+  | "supportCommunityTokenRevenue"
+  | "setDisputeReceiver"
+  | "setArbitrator"
+  | "keepCredentialApprover"
   | "handoffTreasurySafe"
   | "transferRegistryAdmin"
   | "bootstrapAccessAndRuntime"
@@ -55,6 +59,10 @@ const PLAN_BIND_TIMELOCK: PlannedTransaction = { id: "bindGuardTimelock", contra
 const PLAN_COHORT_PARAMS: PlannedTransaction = { id: "setCohortParamController", contract: "CohortRegistry", functionName: "setParamController" };
 const PLAN_HOUSING_PARAMS: PlannedTransaction = { id: "setHousingParamController", contract: "HousingManager", functionName: "setParamController" };
 const PLAN_HOUSING_TREASURY: PlannedTransaction = { id: "setHousingTreasury", contract: "HousingManager", functionName: "setCommunityTreasury" };
+const PLAN_ROUTER_TOKEN: PlannedTransaction = { id: "supportCommunityTokenRevenue", contract: "RevenueRouter", functionName: "setSupportedToken" };
+const PLAN_DISPUTE_RECEIVER: PlannedTransaction = { id: "setDisputeReceiver", contract: "CommerceDisputes", functionName: "setDisputeReceiver" };
+const PLAN_ARBITRATOR: PlannedTransaction = { id: "setArbitrator", contract: "CommerceDisputes", functionName: "setArbitrator" };
+const PLAN_KEEP_APPROVER: PlannedTransaction = { id: "keepCredentialApprover", contract: "AccessManager", functionName: "grantRole" };
 const PLAN_HANDOFF_SAFE: PlannedTransaction = { id: "handoffTreasurySafe", contract: "Safe", functionName: "execTransaction" };
 const PLAN_TRANSFER_REGISTRY_ADMIN: PlannedTransaction = { id: "transferRegistryAdmin", contract: "CommunityRegistry", functionName: "transferCommunityAdmin" };
 const PLAN_BOOTSTRAP_ACCESS: PlannedTransaction = { id: "bootstrapAccessAndRuntime", contract: "BootstrapCoordinator", functionName: "bootstrapAccessAndRuntime" };
@@ -77,7 +85,7 @@ const PLAN_REVOKE_DEPLOYER: PlannedTransaction = { id: "revokeDeployerAdmin", co
 export function getPlannedTransactions(
   key: StepKey,
   authorityMode?: AuthorityMode | "",
-  options?: { initialization?: boolean; founderAdmissions?: number; eoaTreasury?: boolean }
+  options?: { initialization?: boolean; founderAdmissions?: number; eoaTreasury?: boolean; arbitrator?: boolean }
 ): PlannedTransaction[] {
   const safeFlow = !options?.eoaTreasury;
   if (key === "PROVISION_TREASURY_SAFE") return safeFlow ? [PLAN_CREATE_SAFE] : [];
@@ -98,12 +106,15 @@ export function getPlannedTransactions(
       // Freeze wiring: policy readers and the housing treasury, set while the deployer still holds ADMIN_ROLE.
       PLAN_COHORT_PARAMS,
       PLAN_HOUSING_PARAMS,
-      PLAN_HOUSING_TREASURY
+      PLAN_HOUSING_TREASURY,
+      PLAN_ROUTER_TOKEN,
+      PLAN_DISPUTE_RECEIVER,
+      ...(options?.arbitrator ? [PLAN_ARBITRATOR] : [])
     ];
   }
   if (key === "FINALIZE_AUTHORITY_MODE") {
     return authorityMode === "admin_managed"
-      ? [PLAN_REVOKE_COORDINATOR]
+      ? [PLAN_REVOKE_COORDINATOR, PLAN_KEEP_APPROVER]
       : [
           PLAN_TIMELOCK_PROPOSER,
           PLAN_TIMELOCK_EXECUTOR,
@@ -155,7 +166,7 @@ export const STEP_META: Record<StepKey, { name: string; purpose: string; expecte
 
 const ADMIN_MANAGED_FINALIZE_META = {
   name: "Keep Admin-Managed Authority",
-  purpose: "Keep the deployer as acting admin and revoke the deploy-time bootstrap coordinator.",
+  purpose: "Keep the deployer as acting admin and credential approver, and revoke the deploy-time bootstrap coordinator.",
   expectedTxCount: getPlannedTransactions("FINALIZE_AUTHORITY_MODE", "admin_managed").length
 };
 

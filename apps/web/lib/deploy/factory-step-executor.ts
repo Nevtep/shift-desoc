@@ -10,6 +10,7 @@ import {
   ACCESS_MANAGED_AUTHORITY_ABI,
   BOOTSTRAP_COORDINATOR_ABI,
   COHORT_REGISTRY_ABI,
+  COMMERCE_DISPUTES_ABI,
   HOUSING_MANAGER_ABI,
   SHIFT_TIMELOCK_ABI,
   COMMUNITY_REGISTRY_ABI,
@@ -141,6 +142,8 @@ const GAS_FALLBACK_BY_FUNCTION: Record<string, bigint> = {
   setDestinationAllowed: 250000n,
   setCommunityActive: 250000n,
   setCommunityToken: 250000n,
+  setDisputeReceiver: 250000n,
+  setArbitrator: 250000n,
   configureAccessManager: 800000n,
   bootstrapAccessAndRuntime: 1800000n,
   grantRole: 250000n,
@@ -2688,6 +2691,36 @@ async function executeConfigureAccessPermissions(
     await executeRestrictedWrite({ address: housingManager, abi: HOUSING_MANAGER_ABI, functionName: "setCommunityTreasury", args: [communityTreasury] });
   }
 
+  // Commerce wiring. The coordinator already activates the Marketplace and sets its token; what is left:
+  // orders are paid in the community token, so the router must accept it (purchases revert `RoutingUnavailable`
+  // otherwise), and dispute rulings/cancellations need the Marketplace as receiver (`NoReceiver` otherwise).
+  const orderToken = requireAddressArg(communityToken, "run.communityToken");
+  const router = requireAddressArg(revenueRouter, "run.revenueRouter");
+  const routable = await publicClient.readContract({
+    address: router,
+    abi: REVENUE_ROUTER_ABI,
+    functionName: "supportedTokens",
+    args: [orderToken]
+  });
+  if (!routable) {
+    await executeRestrictedWrite({ address: router, abi: REVENUE_ROUTER_ABI, functionName: "setSupportedToken", args: [orderToken, true] });
+  }
+  const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const receiver = await readAddress(commerceDisputes, COMMERCE_DISPUTES_ABI, "disputeReceiver");
+  if (!sameAddress(receiver, marketplace)) {
+    await executeRestrictedWrite({ address: commerceDisputes, abi: COMMERCE_DISPUTES_ABI, functionName: "setDisputeReceiver", args: [marketplace] });
+  }
+  // SHI-295: the arbitrator is optional and no provider is assumed; it is set only when the admin gave one.
+  const arbitrator = (context.config.commerceArbitrator ?? "").trim();
+  if (arbitrator && !sameAddress(await readAddress(commerceDisputes, COMMERCE_DISPUTES_ABI, "arbitrator"), arbitrator)) {
+    await executeRestrictedWrite({
+      address: commerceDisputes,
+      abi: COMMERCE_DISPUTES_ABI,
+      functionName: "setArbitrator",
+      args: [requireAddressArg(arbitrator, "commerce arbitrator"), "0x"]
+    });
+  }
+
   return { txHashes };
 }
 
@@ -2996,6 +3029,22 @@ async function executeAdminManagedFinalization(
     throw new Error("Admin-managed finalization failed: deployer wallet does not hold admin role.");
   }
 
+  // SHI-327 (R-07): the admin wallet approves credential applications itself while the community is Admin-managed.
+  const [isApprover] = (await publicClient.readContract({
+    address: accessManager,
+    abi: SHIFT_ACCESS_MANAGER_ABI,
+    functionName: "hasRole",
+    args: [ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE, deployer]
+  })) as readonly [boolean, number];
+  if (!isApprover) {
+    await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
+      address: accessManager,
+      abi: SHIFT_ACCESS_MANAGER_ABI,
+      functionName: "grantRole",
+      args: [ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE, deployer, 0]
+    }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+  }
+
   return { txHashes };
 }
 
@@ -3066,6 +3115,16 @@ async function executeFinalizeAuthorityMode(
     : executeGovernanceManagedFinalization(params, session, context);
 }
 
+/** Checked before anything is deployed: the arbitrator is fixed with the session, so a typo could never be resumed. */
+async function assertArbitratorIsContract(publicClient: PublicClient, context: DeployContext): Promise<void> {
+  const arbitrator = (context.config.commerceArbitrator ?? "").trim();
+  if (!arbitrator) return;
+  const code = await publicClient.getBytecode({ address: requireAddressArg(arbitrator, "commerce arbitrator") });
+  if (!code || code === "0x") {
+    throw new Error(`Commerce arbitrator ${arbitrator} has no contract code. Leave it empty or use a deployed arbitrator.`);
+  }
+}
+
 export function createFactoryDeployStepExecutor(params: {
   publicClient: PublicClient;
   writeContractAsync: WriteContractAsync;
@@ -3080,8 +3139,10 @@ export function createFactoryDeployStepExecutor(params: {
       case "VERIFY_DEPLOYMENT":
         return { txHashes: [] };
       case "PROVISION_TREASURY_SAFE":
+        await assertArbitratorIsContract(params.publicClient, context);
         return executeProvisionTreasurySafe(params, session, context);
       case "DEPLOY_STACK":
+        await assertArbitratorIsContract(params.publicClient, context);
         return executeDeployStackWithFactories(params, session, context);
       case "CONFIGURE_ACCESS_PERMISSIONS": {
         const wiringResult = await registerAndWireCommunity(params, session, context);

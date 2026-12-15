@@ -7,7 +7,7 @@ import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "js
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
-import { ACCESS_MANAGED_AUTHORITY_ABI, COMMUNITY_REGISTRY_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI } from "./compiled-abis";
+import { ACCESS_MANAGED_AUTHORITY_ABI, COMMERCE_DISPUTES_ABI, COMMUNITY_REGISTRY_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI } from "./compiled-abis";
 import communityTokenArtifact from "../../abis/CommunityToken.json" assert { type: "json" };
 import { assertSafeConfig, loadSafeConstants } from "./safe-treasury";
 import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
@@ -30,7 +30,8 @@ const ROLES = {
   COMMERCE_DISPUTES_CALLER_ROLE: 13n,
   HOUSING_MARKETPLACE_CALLER_ROLE: 14n,
   VERIFIER_MANAGER_CALLER_ROLE: 15n,
-  TREASURY_GUARDIAN_ROLE: 18n
+  TREASURY_GUARDIAN_ROLE: 18n,
+  CREDENTIAL_MANAGER_APPROVER_ROLE: 16n
 };
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -121,7 +122,7 @@ export async function readVerificationSnapshot(
    * What this run must prove. `eoaTreasury` is the explicit opt-out of the Safe flow; `guardians` are the accounts that
    * must hold TREASURY_GUARDIAN_ROLE (the wizard passes the ones it granted).
    */
-  expectations?: { eoaTreasury?: boolean; guardians?: readonly `0x${string}`[] }
+  expectations?: { eoaTreasury?: boolean; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}` }
 ): Promise<VerificationSnapshot> {
   const unreadable: NonNullable<VerificationSnapshot["unreadable"]> = [];
   const communityRegistry = getContractAddress("communityRegistry", chainId);
@@ -141,6 +142,8 @@ export async function readVerificationSnapshot(
     revenueRouter: `0x${string}`;
     marketplace: `0x${string}`;
     treasuryVault: `0x${string}`;
+    communityToken?: `0x${string}`;
+    commerceDisputes?: `0x${string}`;
   };
 
   // These modules have no run-scoped fallback: a zero entry means the registry wiring step never completed.
@@ -527,6 +530,51 @@ export async function readVerificationSnapshot(
     };
   }
 
+  // Commerce wiring: each fact is read on its own and fails closed.
+  const communityToken = modules.communityToken ?? deploymentAddresses?.communityToken;
+  const commerceDisputes = modules.commerceDisputes ?? deploymentAddresses?.commerceDisputes;
+  const holds = async (read: () => Promise<unknown>, expected: string | boolean | undefined): Promise<boolean> => {
+    try {
+      const value = await read();
+      return expected !== undefined && String(value).toLowerCase() === String(expected).toLowerCase();
+    } catch {
+      return false;
+    }
+  };
+  const disputesAt = (functionName: string) => () =>
+    publicClient.readContract({ address: commerceDisputes as `0x${string}`, abi: COMMERCE_DISPUTES_ABI, functionName });
+  const commerce: NonNullable<VerificationSnapshot["commerce"]> = {
+    communityTokenSet: await holds(
+      () => publicClient.readContract({ address: marketplace, abi: marketplaceAbi, functionName: "communityTokens" }),
+      communityToken
+    ),
+    communityTokenRoutable: await holds(
+      () =>
+        publicClient.readContract({ address: revenueRouter, abi: revenueRouterAbi, functionName: "supportedTokens", args: [communityToken] }),
+      true
+    ),
+    disputeReceiverSet: await holds(disputesAt("disputeReceiver"), marketplace),
+    ...(expectations?.arbitrator ? { arbitratorSet: await holds(disputesAt("arbitrator"), expectations.arbitrator) } : {})
+  };
+
+  // SHI-327: role 16 of the admin wallet (fails closed when unreadable).
+  let adminApprover: VerificationSnapshot["adminApprover"];
+  if (authorityProbe) {
+    let held = false;
+    try {
+      const raw = (await publicClient.readContract({
+        address: accessManager,
+        abi: accessManagerAbi,
+        functionName: "hasRole",
+        args: [ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE, authorityProbe.deployer]
+      })) as readonly [boolean, number];
+      held = raw[0] === true;
+    } catch {
+      held = false;
+    }
+    adminApprover = { held, accessManager, account: authorityProbe.deployer };
+  }
+
   // SHI-231: governance power must exist before the handoff; read it when the run-scoped token is known.
   let membershipTokenSupply: bigint | undefined;
   if (deploymentAddresses?.membershipToken) {
@@ -573,6 +621,8 @@ export async function readVerificationSnapshot(
       ...(vaIssuerEngagements === undefined ? {} : { vaIssuerEngagements })
     },
     marketplaceActive: communityActive,
+    commerce,
+    ...(adminApprover ? { adminApprover } : {}),
     revenueTreasurySet: treasury.toLowerCase() !== "0x0000000000000000000000000000000000000000"
   };
 }

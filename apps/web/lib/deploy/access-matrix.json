@@ -344,12 +344,6 @@
   ],
   "unwired": [
     {
-      "target": "commerceDisputes",
-      "contract": "CommerceDisputes",
-      "signature": "setJuryConfig(address,uint8,uint64)",
-      "reason": "Not wired by the deploy flow: falls back to the AccessManager default (ADMIN_ROLE). Wiring it is a policy decision."
-    },
-    {
       "target": "draftsManager",
       "contract": "DraftsManager",
       "signature": "*",

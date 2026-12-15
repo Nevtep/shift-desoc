@@ -22,7 +22,12 @@ const FRIENDLY_LABELS: Record<string, string> = {
   ROLE_MEMBERSHIP_MINTER_ENGAGEMENTS: "Rol minter de membresia en Engagements",
   ROLE_VA_SBT_MANAGER_REGISTRY: "Rol manager SBT en ValuableActionRegistry",
   MARKETPLACE_COMMUNITY_ACTIVE: "Marketplace activo",
-  REVENUE_ROUTER_TREASURY_SET: "Tesorería configurada"
+  REVENUE_ROUTER_TREASURY_SET: "Tesorería configurada",
+  MARKETPLACE_COMMUNITY_TOKEN_SET: "Token de pago del marketplace",
+  REVENUE_ROUTER_COMMUNITY_TOKEN_SUPPORTED: "Ingresos en el token de la comunidad",
+  COMMERCE_DISPUTE_RECEIVER_SET: "Disputas conectadas al marketplace",
+  COMMERCE_ARBITRATOR_SET: "Árbitro de comercio configurado",
+  ADMIN_APPROVER_ROLE: "Rol de aprobador en la wallet admin"
 };
 
 const VERIFY_CHECK_KEYS = [
@@ -42,7 +47,10 @@ const VERIFY_CHECK_KEYS = [
   "ROLE_MEMBERSHIP_MINTER_ENGAGEMENTS",
   "ROLE_VA_SBT_MANAGER_REGISTRY",
   "MARKETPLACE_COMMUNITY_ACTIVE",
-  "REVENUE_ROUTER_TREASURY_SET"
+  "REVENUE_ROUTER_TREASURY_SET",
+  "MARKETPLACE_COMMUNITY_TOKEN_SET",
+  "REVENUE_ROUTER_COMMUNITY_TOKEN_SUPPORTED",
+  "COMMERCE_DISPUTE_RECEIVER_SET"
 ] as const;
 
 type Props = {

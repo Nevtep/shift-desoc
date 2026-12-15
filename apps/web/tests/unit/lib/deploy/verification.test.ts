@@ -84,7 +84,8 @@ describe("verification parity", () => {
       },
       marketplaceActive: true,
       revenueTreasurySet: true,
-      membershipTokenSupply: 10n ** 18n
+      membershipTokenSupply: 10n ** 18n,
+      adminApprover: { held: true, accessManager: "0x1000000000000000000000000000000000000003", account: "0xabc1230000000000000000000000000000000000" }
     };
     const pick = (checks: ReturnType<typeof evaluateVerificationSnapshot>) =>
       Object.fromEntries(checks.filter((c) => c.key.startsWith("AUTHORITY_")).map((c) => [c.key, c]));
@@ -98,7 +99,7 @@ describe("verification parity", () => {
         { ...base, authority: { deployer: true, timelock: false, bootstrapCoordinator: false } },
         "admin_managed"
       );
-      expect(checks).toHaveLength(20);
+      expect(checks).toHaveLength(21);
       const a = pick(checks);
       expect(a.AUTHORITY_DEPLOYER_ADMIN).toMatchObject({ passed: true, polarity: "positive" });
       expect(a.AUTHORITY_TIMELOCK_ADMIN).toMatchObject({ passed: true, polarity: "negative" });
@@ -216,7 +217,7 @@ describe("verification parity", () => {
 
     it("fails closed when a mode is selected but ADMIN holders were not read", () => {
       const checks = evaluateVerificationSnapshot(base, "admin_managed");
-      expect(checks).toHaveLength(20);
+      expect(checks).toHaveLength(21);
       expect(Object.values(pick(checks)).every((c) => !c.passed)).toBe(true);
       expect(allVerificationChecksPassed(checks)).toBe(false);
     });
@@ -416,5 +417,77 @@ describe("verification of the freeze wiring (Safe treasury, registry admin, Enga
       });
       expect(find(checks, "TREASURY_GUARDIANS")).toMatchObject({ passed: false, failureReason: expect.stringContaining("No treasury guardian") });
     });
+  });
+});
+
+describe("commerce wiring checks", () => {
+  const snapshot = {
+    communityId: 1,
+    modules: { valuableActionRegistryMatches: true },
+    vptInitialized: true,
+    roles: {} as never,
+    marketplaceActive: true,
+    revenueTreasurySet: true
+  };
+  const keys = ["MARKETPLACE_COMMUNITY_TOKEN_SET", "REVENUE_ROUTER_COMMUNITY_TOKEN_SUPPORTED", "COMMERCE_DISPUTE_RECEIVER_SET"];
+  const commerceOf = (checks: ReturnType<typeof evaluateVerificationSnapshot>) =>
+    checks.filter((c) => [...keys, "COMMERCE_ARBITRATOR_SET"].includes(c.key));
+
+  it("fails each unwired fact with a reason", () => {
+    const checks = commerceOf(
+      evaluateVerificationSnapshot({
+        ...snapshot,
+        commerce: { communityTokenSet: false, communityTokenRoutable: false, disputeReceiverSet: false }
+      })
+    );
+    expect(checks.map((c) => c.key)).toEqual(keys);
+    expect(checks.every((c) => !c.passed && Boolean(c.failureReason))).toBe(true);
+  });
+
+  it("checks the arbitrator only when one was configured", () => {
+    const commerce = { communityTokenSet: true, communityTokenRoutable: true, disputeReceiverSet: true };
+    expect(commerceOf(evaluateVerificationSnapshot({ ...snapshot, commerce })).map((c) => c.key)).toEqual(keys);
+    expect(
+      commerceOf(evaluateVerificationSnapshot({ ...snapshot, commerce: { ...commerce, arbitratorSet: false } })).at(-1)
+    ).toMatchObject({ key: "COMMERCE_ARBITRATOR_SET", passed: false });
+  });
+});
+
+describe("admin-managed approver role check (SHI-327)", () => {
+  const snapshot = {
+    communityId: 1,
+    modules: { valuableActionRegistryMatches: true },
+    vptInitialized: true,
+    roles: {} as never,
+    marketplaceActive: true,
+    revenueTreasurySet: true,
+    adminApprover: {
+      held: false,
+      accessManager: "0x1000000000000000000000000000000000000003",
+      account: "0xabc1230000000000000000000000000000000000"
+    }
+  };
+  const approver = (mode: "admin_managed" | "governance_managed") =>
+    evaluateVerificationSnapshot(snapshot, mode).find((c) => c.key === "ADMIN_APPROVER_ROLE");
+
+  it("fails in admin-managed with the exact grantRole command", () => {
+    expect(approver("admin_managed")).toMatchObject({ passed: false });
+    expect(approver("admin_managed")?.failureReason).toContain(
+      `cast send ${snapshot.adminApprover.accessManager} "grantRole(uint64,address,uint32)" 16 ${snapshot.adminApprover.account} 0`
+    );
+  });
+
+  it("is not checked in governance-managed mode", () => {
+    expect(approver("governance_managed")).toBeUndefined();
+  });
+});
+
+describe("admin approver fact absent (SHI-327)", () => {
+  it("fails the required check instead of skipping it", () => {
+    const check = evaluateVerificationSnapshot(
+      { communityId: 1, modules: { valuableActionRegistryMatches: true }, vptInitialized: true, roles: {} as never, marketplaceActive: true, revenueTreasurySet: true },
+      "admin_managed"
+    ).find((c) => c.key === "ADMIN_APPROVER_ROLE");
+    expect(check).toMatchObject({ passed: false, failureReason: "Role 16 of the admin wallet was not read from the chain" });
   });
 });

@@ -32,7 +32,7 @@ describe("wizard-machine", () => {
     const admin = find(createInitialSteps("admin_managed"));
     expect(governance.expectedTxCount).toBe(9);
     expect(governance.name).toBe("Handoff Admin To Timelock");
-    expect(admin.expectedTxCount).toBe(1);
+    expect(admin.expectedTxCount).toBe(2);
     expect(admin.name).toBe("Keep Admin-Managed Authority");
     expect(find(createInitialSteps()).expectedTxCount).toBe(9);
   });
@@ -42,7 +42,7 @@ describe("wizard-machine", () => {
     steps = transitionStep(steps, "PRECHECKS", "succeeded");
     const next = applyAuthorityModeToSteps(steps, "admin_managed");
     expect(next.find((s) => s.key === "PRECHECKS")?.status).toBe("succeeded");
-    expect(next.find((s) => s.key === "FINALIZE_AUTHORITY_MODE")?.expectedTxCount).toBe(1);
+    expect(next.find((s) => s.key === "FINALIZE_AUTHORITY_MODE")?.expectedTxCount).toBe(2);
   });
 
   it("tracks tx confirmations per step", () => {
@@ -92,7 +92,9 @@ describe("planned transactions for steps 3 and 4", () => {
       "CommunityRegistry.setExtensionModule",
       "CohortRegistry.setParamController",
       "HousingManager.setParamController",
-      "HousingManager.setCommunityTreasury"
+      "HousingManager.setCommunityTreasury",
+      "RevenueRouter.setSupportedToken",
+      "CommerceDisputes.setDisputeReceiver"
     ]);
   });
 
@@ -107,7 +109,9 @@ describe("planned transactions for steps 3 and 4", () => {
       "CommunityRegistry.setExtensionModule",
       "CohortRegistry.setParamController",
       "HousingManager.setParamController",
-      "HousingManager.setCommunityTreasury"
+      "HousingManager.setCommunityTreasury",
+      "RevenueRouter.setSupportedToken",
+      "CommerceDisputes.setDisputeReceiver"
     ]);
     expect(getPlannedTransactions("PROVISION_TREASURY_SAFE", undefined, { eoaTreasury: true })).toEqual([]);
     expect(getPlannedTransactions("PROVISION_TREASURY_SAFE").map((tx) => tx.functionName)).toEqual(["createProxyWithNonce"]);
@@ -125,7 +129,9 @@ describe("planned transactions for steps 3 and 4", () => {
       "setExtensionModule",
       "setParamController",
       "setParamController",
-      "setCommunityTreasury"
+      "setCommunityTreasury",
+      "setSupportedToken",
+      "setDisputeReceiver"
     ]);
   });
 
@@ -143,8 +149,8 @@ describe("planned transactions for steps 3 and 4", () => {
     ]);
   });
 
-  it("lists only the coordinator revoke for admin-managed step 4", () => {
-    expect(sig("FINALIZE_AUTHORITY_MODE", "admin_managed")).toEqual(["AccessManager.revokeRole"]);
+  it("lists the coordinator revoke and the approver grant for admin-managed step 4", () => {
+    expect(sig("FINALIZE_AUTHORITY_MODE", "admin_managed")).toEqual(["AccessManager.revokeRole", "AccessManager.grantRole"]);
   });
 
   it("keeps expectedTxCount equal to the planned list length and never plans other steps", () => {
@@ -162,5 +168,16 @@ describe("planned transactions for steps 3 and 4", () => {
         }
       }
     }
+  });
+});
+
+describe("admin-managed finalization plan (SHI-327)", () => {
+  it("keeps the credential approver role on the admin wallet after revoking the coordinator", () => {
+    expect(
+      getPlannedTransactions("FINALIZE_AUTHORITY_MODE", "admin_managed").map((tx) => tx.functionName)
+    ).toEqual(["revokeRole", "grantRole"]);
+    expect(
+      getPlannedTransactions("FINALIZE_AUTHORITY_MODE", "governance_managed").map((tx) => tx.id)
+    ).not.toContain("keepCredentialApprover");
   });
 });

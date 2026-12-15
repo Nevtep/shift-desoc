@@ -99,6 +99,8 @@ export async function mockReadVerificationSnapshot(
     },
     marketplaceActive: true,
     revenueTreasurySet: true,
+    commerce: { communityTokenSet: true, communityTokenRoutable: true, disputeReceiverSet: true },
+    adminApprover: { held: true, accessManager: "0x0000000000000000000000000000000000000000", account: "0x0000000000000000000000000000000000000000" },
     membershipTokenSupply: 10n ** 18n
   };
 }

@@ -203,6 +203,8 @@ async function assertInvariants(
   check("Timelock holds AccessManager ADMIN", timelockAdmin === true);
   const [deployerGuardian] = await accessManager.hasRole(Roles.TREASURY_GUARDIAN_ROLE, deployer);
   check("deployer holds no TREASURY_GUARDIAN_ROLE", deployerGuardian === false);
+  const [deployerApprover] = await accessManager.hasRole(16n, deployer);
+  check("deployer holds no CREDENTIAL_MANAGER_APPROVER_ROLE", deployerApprover === false);
   for (const guardian of resolveTreasuryGuardians(config)) {
     const [held] = await accessManager.hasRole(Roles.TREASURY_GUARDIAN_ROLE, guardian);
     check(`guardian ${guardian} holds TREASURY_GUARDIAN_ROLE`, held === true);
@@ -243,6 +245,9 @@ async function assertInvariants(
   check("HousingManager treasury == Safe", eq(await housing.communityTreasury(), a.treasurySafe!));
   const marketplace = await ethers.getContractAt("Marketplace", a.marketplace);
   check("Marketplace active for the community", (await marketplace.communityActive()) === true);
+  check("RevenueRouter supports the community token", (await router.supportedTokens(a.communityToken)) === true);
+  const disputes = await ethers.getContractAt("CommerceDisputes", a.commerceDisputes);
+  check("CommerceDisputes receiver == Marketplace", eq(await disputes.disputeReceiver(), a.marketplace));
   const guard = await ethers.getContractAt("TreasuryPolicyGuard", a.treasuryGuard!);
   check("guard bound to the Timelock", eq(await guard.timelock(), a.timelock));
 

@@ -416,7 +416,8 @@ describe("useDeployWizard execution flow", () => {
             marketplaceActive: true,
             membershipTokenSupply: 10n ** 18n,
             revenueTreasurySet: true,
-            authority: { deployer: true, timelock: false, bootstrapCoordinator: false }
+            authority: { deployer: true, timelock: false, bootstrapCoordinator: false },
+      adminApprover: { held: true, accessManager: "0x1000000000000000000000000000000000000003", account: "0xabc1230000000000000000000000000000000000" }
           })
         }),
       { wrapper: TestWrapper }
@@ -438,7 +439,7 @@ describe("useDeployWizard execution flow", () => {
     });
 
     const finalize = seen.find((entry) => entry.step === "FINALIZE_AUTHORITY_MODE");
-    expect(finalize).toEqual({ step: "FINALIZE_AUTHORITY_MODE", mode: "admin_managed", expected: 1 });
+    expect(finalize).toEqual({ step: "FINALIZE_AUTHORITY_MODE", mode: "admin_managed", expected: 2 });
     expect(seen.map((e) => e.step)).not.toContain("DEPLOY_STACK");
     expect(result.current.session?.status).toBe("completed");
     expect(result.current.session?.deploymentConfig?.authorityMode).toBe("admin_managed");
