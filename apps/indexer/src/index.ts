@@ -2,6 +2,7 @@ import { and, count, desc, eq, graphql, max, or, sql } from "@ponder/core";
 import {
   engagements,
   engagementAppeals,
+  appealJurors,
   engagementSbts,
   valuableActions,
   verifiers,
@@ -29,7 +30,12 @@ import { projectCommunityRegistered } from "./communities/projection";
 import { projectTokenIssued } from "./engagements/sbt-projection";
 import { parsePersonFilters } from "./engagements/person-filter";
 import { correlateEngagementSbts } from "./engagements/sbt-correlation";
-import { projectAppealJurors } from "./engagements/appeal-panel";
+import {
+  buildAppealResponse,
+  projectAppealJurors,
+  projectAppealPanelDrawn,
+  projectAppealVote,
+} from "./engagements/appeal-panel";
 import {
   buildAppealProjectionId,
   projectAppealResolved,
@@ -345,7 +351,18 @@ ponder.get("/engagements/:id", async (c) => {
     );
   const sbts = correlateEngagementSbts(engagementRow, sbtCandidates);
 
-  return c.json({ engagement: engagement[0], jurors, appeals, sbts });
+  // Additive (SHI-309): the panel and votes of this engagement's appeal (the contract allows one appeal).
+  const appealPanelRows = await Promise.all(
+    appeals.map((appeal) =>
+      c.db
+        .select()
+        .from(appealJurors)
+        .where(and(eq(appealJurors.communityId, appeal.communityId), eq(appealJurors.appealId, appeal.appealId)))
+    )
+  );
+
+  // Block numbers and juror weights are bigint columns: plain c.json() cannot encode them.
+  return c.json(serialize({ engagement: engagement[0], jurors, appeals, sbts, appealJurors: appealPanelRows.flat() }));
 });
 
 ponder.get("/communities/:communityId/valuable-actions", async (c) => {
@@ -544,6 +561,26 @@ ponder.get("/communities/:communityId/engagements/:engagementId/jury", async (c)
       .orderBy(desc(jurorAssignments.weight)),
   ]);
   return c.json(serialize({ communityId, engagementId, selection: selection[0] ?? null, jurors }));
+});
+
+ponder.get("/communities/:communityId/appeals/:appealId", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  const appealId = Number(c.req.param("appealId"));
+  const isId = (id: number) => Number.isInteger(id) && id > 0 && id <= 2_147_483_647;
+  if (!isId(communityId) || !isId(appealId)) return c.json({ error: "invalid identifiers" }, 400);
+
+  const appealRows = await c.db
+    .select()
+    .from(engagementAppeals)
+    .where(eq(engagementAppeals.id, buildAppealProjectionId(communityId, appealId)))
+    .limit(1);
+  const appeal = appealRows[0];
+  if (!appeal) return c.json({ error: "not found" }, 404);
+  const jurors = await c.db
+    .select()
+    .from(appealJurors)
+    .where(and(eq(appealJurors.communityId, communityId), eq(appealJurors.appealId, appealId)));
+  return c.json(serialize(buildAppealResponse(appeal, jurors)));
 });
 
 ponder.get("/communities/:communityId/verifiers/:address", async (c) => {
@@ -1555,6 +1592,33 @@ ponder.on("Engagements:AppealSubmitted", async ({ event, context }) => {
     reason: event.args.reason,
     submittedAt: toDate(event.block.timestamp),
     evidence: { eventName: "AppealSubmitted", txHash: meta.txHash, blockNumber: meta.blockNumber },
+  });
+});
+
+// Appeal panel and votes (SHI-309). The panel draw also arrives as VerifierManager:JurorsSelected under an offset id.
+ponder.on("Engagements:AppealJurorsAssigned", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Engagements");
+  if (!resolved) return;
+
+  await projectAppealPanelDrawn(context.db, {
+    communityId: resolved.communityId,
+    appealId: Number(event.args.appealId),
+    jurors: event.args.jurors as Address[],
+    drawnAt: toDate(event.block.timestamp),
+    txHash: getEventMeta(event).txHash,
+  });
+});
+
+ponder.on("Engagements:AppealVoted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Engagements");
+  if (!resolved) return;
+
+  await projectAppealVote(context.db, {
+    communityId: resolved.communityId,
+    appealId: Number(event.args.appealId),
+    juror: String(event.args.juror),
+    approve: Boolean(event.args.approve),
+    votedAt: toDate(event.block.timestamp),
   });
 });
 
