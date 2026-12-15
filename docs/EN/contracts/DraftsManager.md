@@ -147,7 +147,7 @@ function createMultiChoiceDraft(
 - **Governor Integration**: Direct submission to ShiftGovernor
 - **Proposal Tracking**: Bidirectional linking with governance system
 
-`escalateToProposal` is callable by the author or a contributor and requires `FINALIZED`. The proposer on the Governor is the DraftsManager contract itself, which holds no voting power, so escalation only works while the Governor's proposal threshold is 0 (the deployment default).
+`escalateToProposal` is callable by the author or a contributor and requires `FINALIZED`. The proposer on the Governor is the DraftsManager contract itself, which holds no voting power, so with a proposal threshold above 0 escalation works only if the DraftsManager address has enough delegated voting power (`MembershipTokenERC20Votes` lets a holder delegate to any address). With the deployment default threshold of 0 no delegation is needed.
 
 ## 🛡️ Security Features
 

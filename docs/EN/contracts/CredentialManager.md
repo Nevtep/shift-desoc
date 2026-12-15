@@ -110,7 +110,7 @@ Emits `CredentialApplied(appId, applicant, courseId, communityId)`.
 
 **Returns**: `tokenId` - Minted SBT token ID
 
-**Access**: The course verifier of the application's own credential type, **or** a caller the AccessManager allows for this selector (`CREDENTIAL_MANAGER_APPROVER_ROLE`, or `ADMIN`) as fallback. A verifier of another credential type is not authorized. If the AccessManager target is closed (emergency closure) the course verifier is stopped too.
+**Access**: The course verifier of the application's own credential type, **or** a caller the AccessManager allows for this selector (`CREDENTIAL_MANAGER_APPROVER_ROLE`, role 16) as fallback. In the default wiring this selector is bound to role 16, so `ADMIN` alone is not enough: an admin must first obtain role 16. A verifier of another credential type is not authorized. If the AccessManager target is closed (emergency closure) the course verifier is stopped too.
 
 The internal `_approve` follows checks-effects-interactions: status, `hasCredential`, and the pending pointer are written before the call to `valuableActionRegistry.issueEngagement(...)`, so a contract verifier cannot re-enter into a second issuance. Position approval is separate and is not available to a course verifier (see PositionManager).
 
@@ -183,15 +183,15 @@ Scripts do it in `ensureCommunityMembers` (`scripts/hardhat/community-deploy-lib
 | `setCourseActive` | AccessManager `ADMIN` |
 | `setCourseVerifier` | AccessManager `ADMIN` |
 | `applyForCredential` | Any wallet |
-| `approveApplication` | Course verifier of that credential type, or `CREDENTIAL_MANAGER_APPROVER_ROLE` (role id 16) / `ADMIN` as fallback |
-| `grantCredential` | Course verifier of that credential type, or role 16 / `ADMIN` as fallback |
+| `approveApplication` | Course verifier of that credential type, or `CREDENTIAL_MANAGER_APPROVER_ROLE` (role id 16) as fallback; the selector is bound to role 16, so `ADMIN` alone does not pass |
+| `grantCredential` | Course verifier of that credential type, or role 16 as fallback; `ADMIN` alone does not pass |
 | `rejectApplication` | Course verifier of that credential type; the fallback is `ADMIN`, because the default wiring (`apps/web/lib/deploy/access-matrix.json`) binds role 16 only to `approveApplication` and `grantCredential` |
 | `withdrawApplication` | The applicant, while pending |
 | `revokeCredential` | AccessManager `ADMIN` (governance) |
 
 There is no moderator list and no `updateGovernance` in this contract; authority comes from the AccessManager.
 
-**Approver role 16.** `CREDENTIAL_MANAGER_APPROVER_ROLE` is AccessManager role id 16 (`contracts/libs/Roles.sol`). It is the general fallback approver for credentials and is not a sub-role of a course. In Admin-managed communities the deploy flow leaves it on the admin wallet; the handoff to governance revokes it. It never approves positions: `PositionManager.approveApplication` needs `ADMIN`.
+**Approver role 16.** `CREDENTIAL_MANAGER_APPROVER_ROLE` is AccessManager role id 16 (`contracts/libs/Roles.sol`). It is the general fallback approver for credentials and is not a sub-role of a course. In Admin-managed communities the deploy flow leaves it on the admin wallet; the handoff to governance revokes it. An admin who needs to approve or grant credentials must first hold role 16 (in Admin-managed communities the deploy flow already leaves it on the admin wallet). It never approves positions: `PositionManager.approveApplication` needs `ADMIN`.
 
 ### Duplicate Prevention
 

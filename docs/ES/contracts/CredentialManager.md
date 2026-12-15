@@ -110,7 +110,7 @@ Emite `CredentialApplied(appId, applicant, courseId, communityId)`.
 
 **Retorna**: `tokenId` - ID del token SBT acuñado
 
-**Acceso**: El verificador del curso del propio tipo de credencial de la solicitud, **o** un llamante que el AccessManager permita para este selector (`CREDENTIAL_MANAGER_APPROVER_ROLE`, o `ADMIN`) como respaldo. Un verificador de otro tipo de credencial no está autorizado. Si el objetivo del AccessManager está cerrado (cierre de emergencia), el verificador del curso también queda detenido.
+**Acceso**: El verificador del curso del propio tipo de credencial de la solicitud, **o** un llamante que el AccessManager permita para este selector (`CREDENTIAL_MANAGER_APPROVER_ROLE`, rol 16) como respaldo. En la configuración por defecto este selector está asignado al rol 16, por lo que `ADMIN` por sí solo no basta: un admin debe obtener antes el rol 16. Un verificador de otro tipo de credencial no está autorizado. Si el objetivo del AccessManager está cerrado (cierre de emergencia), el verificador del curso también queda detenido.
 
 El `_approve` interno sigue checks-effects-interactions: el estado, `hasCredential` y el puntero de pendiente se escriben antes de la llamada a `valuableActionRegistry.issueEngagement(...)`, de modo que un contrato verificador no puede reentrar para provocar una segunda emisión. La aprobación de posiciones es independiente y no está disponible para un verificador de curso (véase PositionManager).
 
@@ -183,15 +183,15 @@ Los scripts lo hacen en `ensureCommunityMembers` (`scripts/hardhat/community-dep
 | `setCourseActive` | AccessManager `ADMIN` |
 | `setCourseVerifier` | AccessManager `ADMIN` |
 | `applyForCredential` | Cualquier wallet |
-| `approveApplication` | Verificador del curso de ese tipo de credencial, o `CREDENTIAL_MANAGER_APPROVER_ROLE` (rol 16) / `ADMIN` como respaldo |
-| `grantCredential` | Verificador del curso de ese tipo de credencial, o el rol 16 / `ADMIN` como respaldo |
+| `approveApplication` | Verificador del curso de ese tipo de credencial, o `CREDENTIAL_MANAGER_APPROVER_ROLE` (rol 16) como respaldo; el selector está asignado al rol 16, por lo que `ADMIN` por sí solo no pasa |
+| `grantCredential` | Verificador del curso de ese tipo de credencial, o el rol 16 como respaldo; `ADMIN` por sí solo no pasa |
 | `rejectApplication` | Verificador del curso de ese tipo de credencial; el respaldo es `ADMIN`, porque la configuración por defecto (`apps/web/lib/deploy/access-matrix.json`) asigna el rol 16 solo a `approveApplication` y `grantCredential` |
 | `withdrawApplication` | El solicitante, mientras esté pendiente |
 | `revokeCredential` | AccessManager `ADMIN` (gobernanza) |
 
 En este contrato no hay lista de moderadores ni `updateGovernance`; la autoridad proviene del AccessManager.
 
-**Rol de aprobador 16.** `CREDENTIAL_MANAGER_APPROVER_ROLE` es el rol 16 del AccessManager (`contracts/libs/Roles.sol`). Es el aprobador general de respaldo para credenciales y no es un subrol de un curso. En comunidades Admin-managed el flujo de despliegue lo deja en la wallet del admin; el traspaso a gobernanza lo revoca. Nunca aprueba posiciones: `PositionManager.approveApplication` requiere `ADMIN`.
+**Rol de aprobador 16.** `CREDENTIAL_MANAGER_APPROVER_ROLE` es el rol 16 del AccessManager (`contracts/libs/Roles.sol`). Es el aprobador general de respaldo para credenciales y no es un subrol de un curso. En comunidades Admin-managed el flujo de despliegue lo deja en la wallet del admin; el traspaso a gobernanza lo revoca. Un admin que necesite aprobar u otorgar credenciales debe tener antes el rol 16 (en comunidades Admin-managed el flujo de despliegue ya lo deja en la wallet del admin). Nunca aprueba posiciones: `PositionManager.approveApplication` requiere `ADMIN`.
 
 ### Prevención de duplicados
 

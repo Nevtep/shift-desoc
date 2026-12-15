@@ -85,7 +85,7 @@ Para ofertas `HOUSING` el precio viene de `HousingManager.quote` (precio por noc
 ### Política de reembolso y cancelación
 
 - `claimPolicyRefund(orderId)`: el comprador, sobre una orden `FULFILLED` dentro de la ventana de disputa y sin disputa abierta, toma el remedio de la política de la oferta sin disputa. `amount * refundBps / 10000` vuelve al comprador y el resto se enruta al RevenueRouter. Un reembolso total termina en `REFUNDED`, uno parcial en `CANCELLED` (`OrderCancelled`). Revierte `NoRefundPolicy` cuando `refundBps` es 0.
-- `cancelFromProduct(resourceId, refundBps)`: solo el módulo de producto de la propia oferta (HousingManager al cancelar el huésped). Pasa una orden `ESCROWED` a `CANCELLED`, devuelve `refundBps` del escrow al comprador y enruta el resto al RevenueRouter; emite `OrderCancelled(orderId, refundAmount, retainedAmount, paymentToken) (el cuarto campo se llama `sellerAmount` en el ABI; es la parte enrutada al RevenueRouter, no un pago al operador)`. Una orden genérica no tiene cancelación iniciada por el comprador antes del cumplimiento.
+- `cancelFromProduct(resourceId, refundBps)`: solo el módulo de producto de la propia oferta (HousingManager al cancelar el huésped). Pasa una orden `ESCROWED` a `CANCELLED`, devuelve `refundBps` del escrow al comprador y enruta el resto al RevenueRouter; emite `OrderCancelled(orderId, refundAmount, sellerAmount, paymentToken)` (el tercer campo se llama `sellerAmount` en el ABI; es la parte enrutada al RevenueRouter, no un pago al operador)`. Una orden genérica no tiene cancelación iniciada por el comprador antes del cumplimiento.
 
 ### Disputas
 

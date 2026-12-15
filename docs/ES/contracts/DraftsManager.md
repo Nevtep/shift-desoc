@@ -147,7 +147,7 @@ function createMultiChoiceDraft(
 - **Integración con Governor**: Envío directo a ShiftGovernor
 - **Seguimiento de propuestas**: Vinculación bidireccional con el sistema de gobernanza
 
-`escalateToProposal` puede llamarlo el autor o un contribuyente y requiere el estado `FINALIZED`. El proponente en el Governor es el propio contrato DraftsManager, que no tiene poder de voto, por lo que el escalamiento solo funciona mientras el umbral de propuesta del Governor sea 0 (el valor por defecto del despliegue).
+`escalateToProposal` puede llamarlo el autor o un contribuyente y requiere el estado `FINALIZED`. El proponente en el Governor es el propio contrato DraftsManager, que no tiene poder de voto, por lo que, con un umbral de propuesta mayor que 0, el escalamiento solo funciona si la dirección del DraftsManager tiene suficiente poder de voto delegado (`MembershipTokenERC20Votes` permite delegar a cualquier dirección). Con el umbral por defecto del despliegue (0) no hace falta delegar.
 
 ## 🛡️ Características de seguridad
 
