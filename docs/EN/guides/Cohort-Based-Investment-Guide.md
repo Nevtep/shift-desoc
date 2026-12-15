@@ -50,7 +50,7 @@ A cohort can opt into a **staged-release plan** that protects investors without 
 
 - **Cohort parameters** on chain: `targetRoiBps`, `priorityWeight` (greater than 0), `termsHash`, `startAt`, `endAt`, `active`. The older `maxInvestors`, `minInvestment`, `maxTotalRaise` and `termsURI` fields do not exist for ordinary cohorts. Keep the terms document off-chain and anchor it with `termsHash`.
 
-> **Planned (SHI-289):** investor caps (maximum investors, minimum investment, maximum raise) for ordinary cohorts. Staged-release plans already enforce `maxInvestors`, `minCommit` and `maxTotalCommit`.
+> **Planned ([SHI-289](https://linear.app/phantom-cortex/issue/SHI-289)):** investor caps (maximum investors, minimum investment, maximum raise) for ordinary cohorts. Staged-release plans already enforce `maxInvestors`, `minCommit` and `maxTotalCommit`.
 
 - **Revenue policy** in ParamController: `minTreasuryBps + minPositionsBps` must not exceed 10000; spillover target 0 = positions, 1 = treasury, 2 = split.
 - **Pausing:** governance can pause the router, the cohort manager (including the escrow) and the registry independently. Claims, entries and releases stop while paused; funds do not move by themselves.

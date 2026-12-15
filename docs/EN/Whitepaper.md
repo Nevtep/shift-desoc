@@ -158,7 +158,7 @@ _Our Innovation_: **Tamper-Proof Digital Credentials That Follow You Everywhere*
 4. **Consensus Building**: Multiple verifiers must agree before work is approved
 5. **Accountability**: Jurors who voted against the final outcome are reported for governance review; governance can remove or ban verifiers (no staking)
 
-> **Planned (SHI-302):** a cumulative accuracy reputation per verifier. It does not exist on-chain today.
+> **Verifier accuracy reputation:** the indexer computes a cumulative accuracy per verifier (votes cast versus the final outcome) and the Manager shows it. It is an off-chain read model, not an on-chain score.
 
 **Value for Workers**: Your contributions are permanently recorded and recognized. Quality work builds lasting reputation that benefits you across communities.
 
@@ -244,7 +244,7 @@ _Our Democratic Innovation_: **VerifierPowerToken1155 (VPT) - Community-Elected 
    - Replaced when governance runs a new election or edits the roster
    - Held accountable through transparent reporting
 
-   > **Planned (SHI-306):** enforced terms and automatic re-election, so that a seat expires by itself.
+   > **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** enforced terms and automatic re-election, so that a seat expires by itself.
 
 **Revolutionary Benefits:**
 
@@ -533,7 +533,7 @@ _A community sets 25% of sales for positions. Three workers hold positions with 
 - **Democratic spending control**: the treasury is a Safe whose policy is enforced by an on-chain guard; in Governance-managed communities spending needs a governance proposal
 - **Single payment token**: the community token is the only payment token of the storefront
 
-> **Planned (SHI-279):** engagement-worker reputation (points that reflect the quality of one-shot work). It is independent of verifier reputation.
+> **Planned ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** engagement-worker reputation (points that reflect the quality of one-shot work). It is independent of verifier reputation.
 
 #### **Layer 4: Fair Value Distribution (RevenueRouter)**
 
@@ -598,7 +598,7 @@ Distribution follows simple, verifiable inputs rather than performance multiplie
 1. **Position points**: the share of the worker pool is proportional to the points of the position
 2. **Approved work**: verified engagements mint MembershipTokens and WORK SBTs, which build reputation and voting power; they do not change the position share
 
-> **Planned (SHI-279):** engagement-worker reputation. Bonus multipliers for output quality, consistency, collaboration or innovation are not implemented.
+> **Planned ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** engagement-worker reputation. Bonus multipliers for output quality, consistency, collaboration or innovation are not implemented.
 
 #### **Investor Factors**
 
@@ -650,7 +650,7 @@ Bonus multipliers for milestone achievement, network contribution or governance 
 - **Treasury guard**: the Safe only executes transactions allowed by the community's static policy
 - **Verifier terms**: the intended term of an elected verifier is informational today; governance refreshes the roster by election or by editing it
 
-> **Planned (SHI-306):** enforced verifier terms and re-election (a seat that expires by itself).
+> **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** enforced verifier terms and re-election (a seat that expires by itself).
 
 **Security posture (staging rollout)**:
 
@@ -883,7 +883,7 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 **Shift DeSoc Solution**:
 
 - **Mobile Community Members**: Digital nomads contribute specialized skills across community networks
-- **Readable Reputation**: SBTs earned in one community are publicly readable from any other, enabling trust in new communities (an aggregated cross-community profile view is planned, SHI-325)
+- **Readable Reputation**: SBTs earned in one community are publicly readable from any other, enabling trust in new communities (the Manager's public profile page shows a wallet's reputation across communities; it is an indexer read model, not an on-chain score)
 - **Seasonal Coordination**: Communities coordinate to share expertise during peak needs (harvest, construction, education)
 - **Knowledge Transfer**: Mobile experts teach local community members, building permanent capacity
 

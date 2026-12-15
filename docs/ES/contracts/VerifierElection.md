@@ -57,7 +57,7 @@ Las sanciones las decide la gobernanza con base en evidencia. `Engagements.final
 
 `termDuration` es **informativo**: se almacena y se emite (`ElectionFinalized` incluye `termEnd`), pero nada hace expirar el poder de un verificador al final del período, y no hay límites de mandato obligatorios ni reelecciones automáticas. Reemplazar o eliminar verificadores es una acción de gobernanza o una nueva elección.
 
-> **Planificado (SHI-306):** la expiración obligatoria del período de los verificadores y la reelección no están implementadas.
+> **Planificado ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** la expiración obligatoria del período de los verificadores y la reelección no están implementadas.
 
 Eventos: `ElectionCreated`, `CandidateApplied`, `ElectionVoteCast`, `ElectionFinalized`. Vistas: `getElection`, `getCandidates`, `tally`, `hasVoted`, `electionCount`. El constructor recibe `(manager, vpt, communityId, paramController, communityRegistry)`; el token de membresía se lee del registro.
 
@@ -90,9 +90,9 @@ El poder de verificador no es un activo económico: no puede comprarse, venderse
 - **Crédito y pago**: la gobernanza puede designar una ValuableAction como "verificar engagements" para que los jurados que coinciden con el resultado final reclamen un crédito de verificación; el pago en dinero a los verificadores se hace otorgándoles una POSITION en PositionManager (RevenueRouter paga las posiciones). El token de la comunidad nunca es una recompensa para verificadores.
 - **Sanción**: eliminar o bloquear, decidido por la gobernanza.
 
-> **Planificado (SHI-302):** reputación acumulada de precisión del verificador, calculada por el indexer y mostrada en el Manager. Es independiente de la reputación de los trabajadores de engagement (SHI-279, también planificada).
+> **Reputación de precisión del verificador:** la calcula el indexador y la muestra el roster del Manager. Es independiente de la reputación del trabajador de engagements ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279), aún planificada).
 
-> **Planificado (SHI-325):** una vista agregada de perfil entre comunidades en el Manager. Reputación "portable" significa que lo que una billetera obtuvo en una comunidad es públicamente legible y verificable desde cualquier otra (los tokens soulbound ya son legibles on-chain); no es un cambio de protocolo ni una puntuación compartida.
+> **Perfil entre comunidades:** el perfil público del Manager agrega lo que una wallet obtuvo en cada comunidad. Reputación "portable" significa que lo que una wallet obtuvo en una comunidad es público y verificable desde cualquier otra (los tokens soulbound se leen on-chain); no es un cambio de protocolo ni un puntaje compartido on-chain.
 
 ## 🎛️ Ejemplos de configuración
 

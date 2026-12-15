@@ -4,11 +4,14 @@ import Link from "next/link";
 import { useId, useState } from "react";
 import { encodeFunctionData, type Abi } from "viem";
 
-import { useWriteSurface } from "../../hooks/useWriteSurface";
+import { useWriteSurface, type WritePhase } from "../../hooks/useWriteSurface";
 import { buildModuleCallProposalHref, parseFormValues, type FormFieldSpec } from "../../lib/admin/module-call";
 import type { WriteSurface } from "../../lib/admin/write-surface";
-import { describeWriteSurfaceReason } from "../../lib/i18n-write-surface";
+import { describeWriteSurfaceReason, getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
 import type { ActionTargetId } from "../../lib/actions/registry";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Select } from "../ui/select";
 
 export type ModuleCallFormLabels = {
   title: string;
@@ -73,6 +76,8 @@ export function ModuleCallForm(props: Props) {
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [draftReady, setDraftReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<WritePhase | null>(null);
+  const ws = getWriteSurfaceI18n();
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -93,13 +98,17 @@ export function ModuleCallForm(props: Props) {
     if (surface.kind === "direct") {
       setBusy(true);
       try {
-        const { txHash } = await writer.execute(args, { waitForReceipt: props.waitForReceipt ?? false });
+        const { txHash } = await writer.execute(args, {
+          waitForReceipt: props.waitForReceipt ?? false,
+          onPhase: (next) => setPhase(next),
+        });
         setMessage({ kind: "ok", text: `${labels.success} ${txHash}` });
         props.onSuccess?.(String(txHash));
       } catch (error) {
         setMessage({ kind: "error", text: error instanceof Error ? error.message : String(error) });
       } finally {
         setBusy(false);
+        setPhase(null);
       }
       return;
     }
@@ -128,18 +137,16 @@ export function ModuleCallForm(props: Props) {
           <label key={field.name} className="space-y-1 text-sm">
             <span className="font-medium">{field.label}</span>
             {field.kind === "bool" ? (
-              <select
-                className="w-full rounded-md border px-2 py-1"
+              <Select
                 value={values[field.name]}
                 aria-describedby={field.help ? `${uid}-${field.name}-help` : undefined}
                 onChange={(e) => setValues((v) => ({ ...v, [field.name]: e.target.value }))}
               >
                 <option value="true">true</option>
                 <option value="false">false</option>
-              </select>
+              </Select>
             ) : (
-              <input
-                className="w-full rounded-md border px-2 py-1"
+              <Input
                 value={values[field.name]}
                 placeholder={field.placeholder}
                 aria-describedby={field.help ? `${uid}-${field.name}-help` : undefined}
@@ -151,15 +158,20 @@ export function ModuleCallForm(props: Props) {
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn-primary" disabled={surface.kind === "disabled" || busy} aria-describedby={`${uid}-authority`}>
+        <Button type="submit" busy={busy} disabled={surface.kind === "disabled"} aria-describedby={`${uid}-authority`}>
           {surface.kind === "proposal" ? labels.submitGovernance : labels.submitDirect}
-        </button>
+        </Button>
         {draftReady ? (
           <Link className="text-sm underline" href={buildModuleCallProposalHref(communityId)}>
             {labels.governanceLink}
           </Link>
         ) : null}
       </div>
+      {busy && phase ? (
+        <p role="status" className="text-sm">
+          {{ simulating: ws.simulating, awaiting_signature: ws.awaitingSignature, confirming: ws.confirming }[phase]}
+        </p>
+      ) : null}
       {message ? (
         <p role={message.kind === "ok" ? "status" : "alert"} className={message.kind === "ok" ? "text-sm text-green-700" : "text-sm text-red-700"}>
           {message.text}

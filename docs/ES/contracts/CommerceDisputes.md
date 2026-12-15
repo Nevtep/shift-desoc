@@ -103,9 +103,9 @@ Cada resolución deja la disputa en `RESOLVED`, emite `DisputeResolved` y llama 
 - **Roles**: el Marketplace tiene `COMMERCE_DISPUTES_CALLER_ROLE`; todas las demás funciones indicadas son ADMIN (ver [Matriz función-rol de acceso](../guides/Access-Role-Matrix.md)).
 - **Despliegue**: `scripts/hardhat/community-deploy-lib.ts` llama a `setDisputeReceiver(marketplace)`. Ninguna vía de despliegue fija un árbitro: la gobernanza elige uno con `setArbitrator`.
 
-> **Planificado (SHI-290):** el wizard de despliegue del Manager todavía no llama a `setDisputeReceiver`. Hasta que lo haga, hay que fijar el receptor a mano en una comunidad desplegada con el wizard; de lo contrario, resolver o finalizar una disputa revierte `NoReceiver`.
+> **Wizard de despliegue:** el wizard de despliegue del Manager llama a `setDisputeReceiver(marketplace)` cuando hace falta y a `setArbitrator` solo si el admin indica un árbitro; sin árbitro, la política de reembolso es el único remedio.
 
-> **Planificado (SHI-320):** el indexador aún proyecta los eventos de jurado eliminados y todavía no proyecta los eventos de arbitraje (`DisputeRequest`, `Ruling`, `Evidence`, `ArbitratorUpdated`).
+> **Indexador:** el indexador proyecta `DisputeOpened`, `DisputeRequest`, `Ruling`, `Evidence`, `MetaEvidence`, `DisputeResolved` y `DisputeCancelled`; los eventos de jurado eliminados no se proyectan. `ArbitratorUpdated` no se proyecta (el árbitro actual se lee on-chain).
 
 ## 🎛️ Ejemplo de Configuración
 

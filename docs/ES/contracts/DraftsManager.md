@@ -316,11 +316,13 @@ draftsManager.updateProposalOutcome(draftId, DraftStatus.WON);
 - **Autorización del resultado** restringida al autor/contribuyentes o al timelock de la comunidad
 - **Controles de administración** restringidos mediante el AccessManager, con eventos `GovernorUpdated` y `ConfigurationUpdated`
 
-### Pendiente / mejoras futuras 🔄
+### No implementado (ideas, sin issue de seguimiento)
 
-- **Analítica e información** sobre la calidad de las revisiones y el impacto de los contribuyentes
-- **Ganchos de automatización** (p. ej., simulaciones, puntuación off-chain) para asistir en las decisiones de finalización
-- **Integraciones ampliadas** con flujos de coordinación entre comunidades
+Nada de lo siguiente existe en el contrato, el indexador ni el Manager, y hoy ningún issue de Linear lo sigue. Se lista para que nadie asuma que está disponible:
+
+- **Analítica e indicadores** de calidad de revisión e impacto de los contribuidores
+- **Hooks de automatización** (simulaciones, puntaje off-chain) para apoyar decisiones de finalización
+- **Flujos de coordinación entre comunidades**
 
 ## 🚀 Características avanzadas
 
@@ -368,15 +370,9 @@ function updateConfiguration(
 - Emite eventos para la trazabilidad de los cambios de gobernanza/control
 - La validación de entradas previene estados de configuración inválidos
 
-### Mejoras futuras
+### Otras ideas (no implementadas, sin issue de seguimiento)
 
-**Mejoras planificadas**:
-
-- **Redacción asistida por IA**: Sugerencias de contenido y optimización
-- **Pruebas automatizadas**: Simulación de propuestas antes de la votación
-- **Coordinación entre cadenas**: Gobernanza en múltiples redes
-- **Integración de reputación**: Revisiones ponderadas según el historial de contribuciones
-- **Incentivos económicos**: Recompensas en tokens por contribuciones de calidad
+La redacción asistida por IA, la simulación de propuestas antes de votar, la coordinación de gobernanza entre redes, la ponderación de revisiones por historial de contribución y las recompensas en tokens por contribuciones de calidad no forman parte del contrato actual y no tienen seguimiento en Linear. La reputación de verificadores y de trabajadores de engagements son sistemas separados y no alimentan las revisiones de DraftsManager.
 
 ### Flujos de integración
 

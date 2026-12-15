@@ -35,3 +35,16 @@ describe("write surface reason text (S12)", () => {
     expect(describeWriteSurface({ kind: "proposal" }, { locale: "es" })).toBe(getWriteSurfaceI18n("es").banner.proposal);
   });
 });
+
+describe("write phase text (SHI-301)", () => {
+  it("has distinct EN and ES text for simulating, awaiting the signature and confirming", () => {
+    for (const locale of ["en", "es"] as const) {
+      const t = getWriteSurfaceI18n(locale);
+      const texts = [t.simulating, t.awaitingSignature, t.confirming];
+      expect(new Set(texts).size).toBe(3);
+      texts.forEach((text) => expect(text).not.toBe(""));
+    }
+    expect(getWriteSurfaceI18n("en").awaitingSignature).toBe("Waiting for your signature…");
+    expect(getWriteSurfaceI18n("es").awaitingSignature).toBe("Esperando tu firma…");
+  });
+});

@@ -226,9 +226,9 @@ struct ValuableAction {
 
 **Almacenados pero no aplicados hoy.** Estos campos se validan o se almacenan y se emiten en eventos, pero ningún contrato los lee, por lo que no tienen efecto on-chain: `communityTokenReward`, `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (solo se verifica que sea <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`, `activationDelay` y `deprecationWarning`. El token comunitario siempre está respaldado 1:1 por una stablecoin, por lo que nunca es una recompensa acuñada de la nada.
 
-> **Planificado (SHI-297, SHI-298, SHI-302):** verificar compromisos como acción valiosa remunerada, una sanción al verificador sin staking y una reputación acumulada de precisión del verificador. Hoy un voto equivocado o minoritario solo produce un evento `FraudReported` sobre el que la gobernanza puede actuar manualmente (por ejemplo `banVerifiers`).
+> **Incentivos de verificadores (implementados):** la gobernanza puede designar una acción valiosa "verificar engagements" que reclaman los jurados cuyo voto coincidió con el resultado final (`claimVerificationCredit`); la sanción sin staking es `removeVerifier` o `banVerifiers` por gobernanza, y `finalizeVerification` reporta a los jurados cuyo voto difirió del resultado final (informativo, sin slash automático). El indexador calcula la precisión acumulada del verificador y el Manager la muestra.
 >
-> **Planificado (SHI-306):** términos de verificadores, reelección y guardas de activación (los campos `activationDelay` y `deprecationWarning` pertenecen a este trabajo).
+> **Planificado ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** términos de verificadores, reelección y guardas de activación (los campos `activationDelay` y `deprecationWarning` pertenecen a este trabajo).
 
 ### **Propuesta y Activación**
 
@@ -427,7 +427,7 @@ graph TD
     Q -->|Yes| R[Reputation Enhancement]
     Q -->|No| S[Process Improvement]
 
-    R --> T[Planned - Cross-Community Profile View SHI-325]
+    R --> T[Cross-Community Profile View]
     S --> U[Parameter Adjustment]
     T --> V[End - Ecosystem Growth]
     U --> V
@@ -455,14 +455,14 @@ graph TD
 
 ### 4. Flujo de Reputación Entre Comunidades
 
-> **Planificado (SHI-325):** una vista de perfil de reputación entre comunidades. Los SBTs y tokens WORK on-chain ya son legibles desde cualquier comunidad, pero no existe un puntaje agregado entre comunidades, ni transferencia de reputación, ni traspaso de reputación inicial en los contratos. El trabajo planificado es una vista de perfil agregada en el indexador y el Manager, no un cambio de protocolo.
+> **Perfil entre comunidades (implementado como modelo de lectura):** el indexador sirve la reputación de una wallet entre comunidades (`GET /wallets/:address/reputation`, `GET /wallets/:address/sbts`) y el Manager la muestra en la página de perfil público (`/profile/[address]`). Los SBT y tokens WORK on-chain se leen desde cualquier comunidad, pero no hay puntaje agregado on-chain, ni portabilidad de reputación, ni transferencia de reputación inicial en los contratos.
 
 ```mermaid
 graph TD
     A[Worker builds history in Community A] --> B[ValuableActionSBT tokens are publicly readable on-chain]
     B --> C[Worker joins Community B]
     C --> D[Anyone can verify the history in Community A]
-    D --> E[Planned: aggregated profile view in the indexer and Manager]
+    D --> E[Aggregated profile view in the indexer and Manager]
 ```
 
 ### 5. Ciclo de Vida del Verificador Elegido por Gobernanza
@@ -548,7 +548,7 @@ mapping(uint256 => Cohort) cohorts;                                    // térmi
 mapping(uint256 => uint256) investmentByToken;                         // INVESTMENT tokenId => monto (peso de reclamo)
 ```
 
-La reputación entre comunidades no se almacena on-chain: cada comunidad mantiene su propio registro y tokens, y las vistas entre comunidades son una funcionalidad planificada del indexador y del Manager (SHI-325).
+La reputación entre comunidades no se almacena on-chain: cada comunidad mantiene su propio registro y tokens, y las vistas entre comunidades son un modelo de lectura del indexador y del Manager (la ruta de reputación por wallet y la página de perfil público).
 
 ## 🏗️ Arquitectura Económica Avanzada
 
@@ -612,7 +612,7 @@ error HoldingCapExceeded(address holder, uint256 balance, uint256 maxAllowed);
 
 ### **Arquitectura de Reputación Entre Comunidades**
 
-> **Planificado (SHI-325):** una vista de perfil de reputación entre comunidades. Cada comunidad despliega su propio `ValuableActionSBT`, por lo que los tokens son legibles desde cualquier comunidad, pero no existe un puntaje de red on-chain, ni `portReputationToNewCommunity`, ni `CrossCommunityProfile` en los contratos. La funcionalidad planificada es un modelo de lectura agregado en el indexador y el Manager, no un cambio de protocolo.
+> **Perfil entre comunidades (implementado como modelo de lectura):** cada comunidad despliega su propio `ValuableActionSBT`, por lo que los tokens se leen desde cualquier comunidad. La vista agregada es un modelo de lectura del indexador y del Manager (`/wallets/:address/reputation`, `/profile/[address]`); no hay puntaje de red on-chain, ni `portReputationToNewCommunity`, ni `CrossCommunityProfile` en los contratos.
 
 ### Arquitectura Dirigida por Eventos
 
@@ -784,7 +784,7 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 
 ## 🔮 Evolución Futura de Arquitectura
 
-### Mejoras Planificadas
+### Posibles Direcciones Futuras (conceptos, sin seguimiento)
 
 #### Expansión Cross-Chain
 
@@ -809,7 +809,7 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 
 > **Visión futura.** Lo que sigue describe direcciones posibles, no contratos desplegados. Ninguna integración externa (identidad, arbitraje, protocolos DeFi, tokenización de activos, puentes) forma parte de los contratos actuales, y ningún flujo de rendimiento o retorno está implementado ni garantizado.
 
-- **Coordinación entre comunidades**: ver la sección de arquitectura multi-comunidad más arriba; cada comunidad mantiene su propia suite, y las vistas compartidas serían de solo lectura (Planificado, SHI-325).
+- **Coordinación entre comunidades**: ver la sección de arquitectura multi-comunidad más arriba; cada comunidad mantiene su propia suite, y las vistas compartidas serían de solo lectura (implementado como la vista de perfil público).
 - **Arbitraje de disputas comerciales**: `CommerceDisputes` implementa la interfaz ERC-792 (`IArbitrableV2`) con el hook de evidencia ERC-1497. La comunidad configura la dirección de un árbitro externo (`setArbitrator(address, extraData)`) de forma neutral respecto del proveedor; no hay un jurado comercial interno. Si el árbitro no resuelve en 30 días, la gobernanza puede finalizar la disputa. Ver [CommerceDisputes](./contracts/CommerceDisputes.md).
 - **Identidad y resistencia Sybil**: la compuerta actual es la credencial de Miembro de la Comunidad (`CredentialManager` y `MembershipInvites`). Cualquier prueba de humanidad externa sería una integración futura.
 - **Tesorería**: la tesorería es un Safe; cualquier interacción con protocolos externos requiere una propuesta de gobernanza y debe cumplir las listas permitidas de `TreasuryAdapter` / `TreasuryPolicyGuard`. Ver [Safe Treasury](./guides/Safe-Treasury.md).
@@ -1001,7 +1001,7 @@ event EngagementVerified(uint256 indexed engagementId, address indexed verifier,
 
 **Entregables Técnicos (no construidos):**
 
-- 🆕 Vista de perfil de reputación entre comunidades en el indexador y el Manager (SHI-325)
+- ✅ Vista de perfil de reputación entre comunidades en el indexador y el Manager (modelo de lectura)
 - 🆕 Gobernanza de federación para decisiones multi-comunidad
 - 🆕 Marketplace inter-comunidad para intercambio de recursos
 - 🆕 Recompensas a verificadores, reputación de precisión y sanciones sin staking (SHI-297, SHI-302, SHI-298)
@@ -1045,7 +1045,7 @@ event EngagementVerified(uint256 indexed engagementId, address indexed verifier,
 ### **Coordinación Basada en Mérito**
 
 - **Arquitectura de tokens**: MembershipToken de un token un voto (elegibilidad y poder de gobernanza), ValuableActionSBTs tipados (mérito, roles, credenciales, posiciones, inversiones) y un CommunityToken de solo reserva
-- **La reputación entre comunidades** está planificada como una vista de perfil agregada (SHI-325); los SBTs ya son legibles desde cualquier comunidad
+- **La reputación entre comunidades** es una vista de perfil agregada (modelo de lectura del indexador más página del Manager); los SBTs ya son legibles desde cualquier comunidad
 - **Verificación** mediante elecciones democráticas y rendición de cuentas comunitaria
 - **Mecanismos anti-plutocracia**: un tope de tenencia sobre el token de gobernanza (33% por defecto)
 

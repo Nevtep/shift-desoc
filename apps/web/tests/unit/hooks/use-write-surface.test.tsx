@@ -89,6 +89,23 @@ describe("useWriteSurface", () => {
     expect(simulate.mock.invocationCallOrder[0]).toBeLessThan(write.mock.invocationCallOrder[0]);
   });
 
+  it("reports distinct phases: simulating, then awaiting the signature (before the wallet is asked), then confirming", async () => {
+    net.walletCanCall = [true, 0];
+    simulate.mockResolvedValue({ request: { functionName: "pause" } });
+    const phases: string[] = [];
+    write.mockImplementation(async () => {
+      phases.push("wallet-asked");
+      return "0xhash";
+    });
+    waitReceipt.mockResolvedValue({ status: "success" });
+    const { result } = surfaceOf();
+    await waitFor(() => expect(result.current.surface.kind).toBe("direct"));
+    await act(async () => {
+      await result.current.execute([], { onPhase: (phase) => phases.push(phase) });
+    });
+    expect(phases).toEqual(["simulating", "awaiting_signature", "wallet-asked", "confirming"]);
+  });
+
   it("surfaces the revert shortMessage and never writes when the simulation fails", async () => {
     net.walletCanCall = [true, 0];
     simulate.mockRejectedValue(Object.assign(new Error("long viem text"), { shortMessage: "Token is paused" }));

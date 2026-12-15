@@ -103,9 +103,9 @@ Each resolution sets the dispute `RESOLVED`, emits `DisputeResolved`, and calls 
 - **Roles**: the Marketplace holds `COMMERCE_DISPUTES_CALLER_ROLE`; every other function above is ADMIN (see [Access Role Matrix](../guides/Access-Role-Matrix.md)).
 - **Deploy**: `scripts/hardhat/community-deploy-lib.ts` calls `setDisputeReceiver(marketplace)`. No deploy path sets an arbitrator: governance chooses one with `setArbitrator`.
 
-> **Planned (SHI-290):** the Manager deploy wizard does not yet call `setDisputeReceiver`. Until it does, set the receiver by hand on a wizard-deployed community; otherwise resolving or finalizing a dispute reverts `NoReceiver`.
+> **Deploy wizard:** the Manager deploy wizard calls `setDisputeReceiver(marketplace)` when needed, and `setArbitrator` only when the admin provides an arbitrator; with no arbitrator the refund policy is the only remedy.
 
-> **Planned (SHI-320):** the indexer still projects the removed jury events and does not yet project the arbitration events (`DisputeRequest`, `Ruling`, `Evidence`, `ArbitratorUpdated`).
+> **Indexer:** the indexer projects `DisputeOpened`, `DisputeRequest`, `Ruling`, `Evidence`, `MetaEvidence`, `DisputeResolved` and `DisputeCancelled`; the removed jury events are not projected. `ArbitratorUpdated` is not projected (the current arbitrator is readable on chain).
 
 ## 🎛️ Configuration Example
 

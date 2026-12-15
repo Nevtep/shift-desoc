@@ -44,6 +44,9 @@ export type UseWriteSurfaceInput = {
   enabled?: boolean;
 };
 
+/** Where a direct write is: simulating, the wallet is asking for a signature, or the tx was sent and is being mined. */
+export type WritePhase = "simulating" | "awaiting_signature" | "confirming";
+
 export type WriteSurfaceExecution = { txHash: `0x${string}`; receipt?: unknown };
 
 /**
@@ -193,17 +196,20 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
   );
 
   const execute = useCallback(
-    async (args: readonly unknown[], options: { waitForReceipt?: boolean } = {}): Promise<WriteSurfaceExecution> => {
+    async (args: readonly unknown[], options: { waitForReceipt?: boolean; onPhase?: (phase: WritePhase) => void } = {}): Promise<WriteSurfaceExecution> => {
       const t = getWriteSurfaceI18n();
       if (surface.kind !== "direct") throw new Error(t.notDirect);
       const client = clientRef.current;
       if (!client || !target || !abi) throw new Error(t.moduleUnavailable);
       const request = { address: target as Address, abi, functionName, args };
       try {
+        options.onPhase?.("simulating");
         const simulation = (await client.simulateContract({ ...request, account: account.address } as never)) as
           | { request?: unknown }
           | undefined;
+        options.onPhase?.("awaiting_signature");
         const txHash = (await writeContractAsync((simulation?.request ?? request) as never)) as `0x${string}`;
+        options.onPhase?.("confirming");
         const receipt =
           options.waitForReceipt === false || !client.waitForTransactionReceipt
             ? undefined
