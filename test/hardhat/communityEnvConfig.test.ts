@@ -1,5 +1,5 @@
 import { expect } from "chai";
-import { communityConfigFromEnv } from "../../scripts/hardhat/env-config";
+import { communityConfigFromEnv, stagedConfigFromEnv } from "../../scripts/hardhat/env-config";
 import { defaultCommunityDeployConfig, resolveTreasuryGuardians, treasuryGuardiansFromEnv } from "../../scripts/hardhat/community-deploy-lib";
 
 const A = "0x1111111111111111111111111111111111111111";
@@ -49,5 +49,17 @@ describe("communityConfigFromEnv", () => {
     const unset = communityConfigFromEnv(base, {});
     expect(unset.initialMembershipTokens).to.equal(0n);
     expect(unset.votingPeriod).to.equal(base.votingPeriod);
+  });
+});
+
+describe("stagedConfigFromEnv (deploy-hardhat-staged)", () => {
+  const base = defaultCommunityDeployConfig(A);
+
+  it("wires everything VERIFY reads from the same env, the arbitrator included", () => {
+    const config = stagedConfigFromEnv(base, { COMMERCE_ARBITRATOR: B, TREASURY_GUARDIANS: C }, A);
+    expect(config.commerceArbitrator).to.equal(B);
+    expect(config.treasuryGuardians).to.deep.equal([C]);
+    expect(config.allowLegacyEoaTreasury).to.equal(true);
+    expect(config.treasuryStableToken).to.equal(A);
   });
 });
