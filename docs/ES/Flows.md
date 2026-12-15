@@ -409,7 +409,7 @@ Para las comunidades que operan viviendas compartidas o espacios de co-living, H
 
 **Liquidación y Disputas**: Pasada la ventana, cualquiera puede llamar a `settleOrder` y el pago se encamina al RevenueRouter como cualquier otra venta. Si algo salió mal, el huésped tiene los mismos remedios que cualquier comprador: la política de reembolso de la oferta (`claimPolicyRefund`) y, si la comunidad ha conectado un árbitro, una disputa. HousingManager no es receptor de disputas; el Marketplace sí.
 
-> **Planificado:** la propiedad fraccionada o el tiempo compartido de unidades no está soportado (`createUnit` acuña exactamente un token de unidad). Invertir en una casa pasa por el mismo flujo de cohortes que cualquier proyecto.
+> **No soportado:** la propiedad fraccionada o el tiempo compartido de unidades no está soportado (`createUnit` acuña exactamente un token de unidad). Invertir en una casa pasa por el mismo flujo de cohortes que cualquier proyecto.
 
 ```mermaid
 sequenceDiagram
