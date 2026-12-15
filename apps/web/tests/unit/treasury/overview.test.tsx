@@ -42,7 +42,6 @@ const summary = (over: Partial<TreasurySummary> = {}): TreasurySummary => ({
   paused: false,
   pausedUntil: null,
   limits: "off",
-  balances: [{ token: USDC, symbol: "USDC", decimals: 6, balance: 1_500_000n }],
   ...over,
 });
 
@@ -54,6 +53,7 @@ function view(over: Partial<TreasuryOverviewViewProps> = {}, locale: "en" | "es"
     safe: SAFE,
     communityToken: null,
     summary: { data: summary(), loading: false, failed: false },
+    balances: { data: [{ token: USDC, symbol: "USDC", decimals: 6, balance: 1_500_000n }], loading: false, failed: false },
     custody: { data: facts(), loading: false, failed: false },
     activity: { items: [], loading: false, failed: false, onLoadMore: null },
     ...over,
@@ -156,14 +156,24 @@ describe("TreasuryOverviewView", () => {
     expect(screen.getByTestId("custody-alerts").textContent).toMatch(/Treasury not yet governed/);
   });
 
-  it("indexer down: balances and activity say unavailable, custody still renders, no fabricated zero", () => {
+  it("indexer down: balances still come from the chain; only activity says unavailable", () => {
     view({
       summary: { data: null, loading: false, failed: true },
       activity: { items: null, loading: false, failed: true, onLoadMore: null },
     });
-    expect(screen.getAllByText(/indexer is not responding/).length).toBe(2);
-    expect(screen.queryByText("The Safe holds no allowed-token balances.")).toBeNull();
+    expect(screen.getByText("1.5")).toBeTruthy();
+    expect(screen.getAllByText(/indexer is not responding/).length).toBe(1);
     expect(screen.getByTestId("custody-threshold").textContent).toBe("1");
+  });
+
+  it("a failed balance read says so instead of showing zero", () => {
+    view({ balances: { data: [{ token: USDC, symbol: "USDC", decimals: 6, balance: null }], loading: false, failed: false } });
+    expect(screen.getByRole("row", { name: /USDC Unknown/ })).toBeTruthy();
+  });
+
+  it("the whole balance read failing is reported", () => {
+    view({ balances: { data: null, loading: false, failed: true } });
+    expect(screen.getByText(/Balances could not be read on chain/)).toBeTruthy();
   });
 
   it("custody read failure is reported instead of shown as healthy", () => {
@@ -178,7 +188,7 @@ describe("TreasuryOverviewView", () => {
   });
 
   it("loading states", () => {
-    view({ summary: { data: null, loading: true, failed: false }, activity: { items: null, loading: true, failed: false, onLoadMore: null }, custody: { data: null, loading: true, failed: false } });
+    view({ balances: { data: null, loading: true, failed: false }, summary: { data: null, loading: true, failed: false }, activity: { items: null, loading: true, failed: false, onLoadMore: null }, custody: { data: null, loading: true, failed: false } });
     expect(screen.getAllByText("Loading…").length).toBeGreaterThanOrEqual(3);
   });
 

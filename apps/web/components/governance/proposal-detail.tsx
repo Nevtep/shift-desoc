@@ -33,6 +33,7 @@ import {
   TOTAL_BPS
 } from "../../lib/governance/weighted-vote";
 import { getI18n } from "../../lib/i18n";
+import { QuorumRule } from "./quorum-rule";
 import { getChromeI18n } from "../../lib/i18n-chrome";
 
 export type ProposalDetailProps = {
@@ -662,6 +663,7 @@ function VoteForm({
 
   return (
     <form onSubmit={handleSubmit} className="card-tight border-primary/10">
+      <QuorumRule communityId={communityId} proposalId={onchainProposalId} multiChoice={isMultiChoiceEnabled} />
       <div className="space-y-1">
         <p className="text-sm text-muted-foreground">{t.castVoteHint}</p>
       </div>

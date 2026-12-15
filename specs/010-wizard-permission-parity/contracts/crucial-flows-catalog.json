@@ -12,15 +12,6 @@
     },
     {
       "layer": "coordination",
-      "flowId": "coordination.paramController.setEligibilityParams",
-      "targetKey": "paramController",
-      "signature": "setEligibilityParams(uint256,uint256,uint256)",
-      "templateId": "disabled.paramController.setEligibilityParams",
-      "enabled": false,
-      "disabledReason": "Not timelock-executable by current deploy wiring"
-    },
-    {
-      "layer": "coordination",
       "flowId": "coordination.paramController.setRevenuePolicy",
       "targetKey": "paramController",
       "signature": "setRevenuePolicy(uint256,uint256,uint256)",

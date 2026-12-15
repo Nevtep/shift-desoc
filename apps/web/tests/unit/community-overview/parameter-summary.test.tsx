@@ -15,10 +15,6 @@ describe("community overview parameter summary", () => {
         minPositionsBps: 3500,
         spilloverTarget: 2,
         spilloverSplitBpsToTreasury: 4000
-      },
-      verifier: {
-        verifierPanelSize: 5n,
-        verifierMin: 3n
       }
     });
 
@@ -28,15 +24,13 @@ describe("community overview parameter summary", () => {
       "governance.executionDelay",
       "economics.revenueSplit.workersBps",
       "economics.revenueSplit.treasuryBps",
-      "economics.revenueSplit.investorsBps",
-      "verifier.panelSize",
-      "verifier.minimumApprovals"
+      "economics.revenueSplit.investorsBps"
     ]);
   });
 
   it("marks unavailable values without hiding rows", () => {
     const rows = buildParameterSummaryItems(null);
-    expect(rows).toHaveLength(8);
+    expect(rows).toHaveLength(6);
     expect(rows.every((row) => row.value === "unavailable")).toBe(true);
   });
 });
