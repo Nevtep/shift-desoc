@@ -1291,6 +1291,8 @@ export async function wireCommunityRoles(
   if (authorityMode === "governance-managed") {
     await handoffCommunityToGovernance(addresses, communityId);
   } else {
+    // SHI-327 (R-07): the admin wallet approves credential applications itself while the community is Admin-managed.
+    await grantRole(accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE"), deployer);
     console.log(adminManagedHandoffInstructions(networkName()));
   }
 
@@ -1534,6 +1536,13 @@ export async function handoffCommunityToGovernance(addresses: CommunityStackAddr
     await (await accessManager.grantRole(adminRole, addresses.timelock, 0, txOverrides)).wait();
   }
 
+  // SHI-327: the credential approver role the admin wallet held while Admin-managed does not survive the handoff.
+  const approverRole = accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE");
+  const [deployerIsApprover] = await accessManager.hasRole(approverRole, deployer);
+  if (deployerIsApprover) {
+    await (await accessManager.revokeRole(approverRole, deployer, txOverrides)).wait();
+  }
+
   await (await accessManager.revokeRole(adminRole, deployer, txOverrides)).wait();
 
   let deployerHasAdminAfterRevoke = true;
@@ -1737,6 +1746,13 @@ export async function verifyCommunityDeployment(
     throw new Error("Ambiguous authority state: both deployer and timelock hold AccessManager ADMIN_ROLE");
   }
   if (deployerIsAdmin) {
+    const [isApprover] = await accessManager.hasRole(accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE"), deployer);
+    if (!isApprover) {
+      throw new Error(
+        "Admin wallet is missing CREDENTIAL_MANAGER_APPROVER_ROLE (16). From that wallet run: " +
+          `cast send ${addresses.accessManager} "grantRole(uint64,address,uint32)" 16 ${deployer} 0`,
+      );
+    }
     console.log("ℹ️  Authority mode: ADMIN-MANAGED (deployer holds ADMIN_ROLE; governance handoff pending)");
     return "admin-managed";
   }

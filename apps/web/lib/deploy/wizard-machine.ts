@@ -25,6 +25,7 @@ export type PlannedTransactionId =
   | "supportCommunityTokenRevenue"
   | "setDisputeReceiver"
   | "setArbitrator"
+  | "keepCredentialApprover"
   | "handoffTreasurySafe"
   | "transferRegistryAdmin"
   | "bootstrapAccessAndRuntime"
@@ -61,6 +62,7 @@ const PLAN_HOUSING_TREASURY: PlannedTransaction = { id: "setHousingTreasury", co
 const PLAN_ROUTER_TOKEN: PlannedTransaction = { id: "supportCommunityTokenRevenue", contract: "RevenueRouter", functionName: "setSupportedToken" };
 const PLAN_DISPUTE_RECEIVER: PlannedTransaction = { id: "setDisputeReceiver", contract: "CommerceDisputes", functionName: "setDisputeReceiver" };
 const PLAN_ARBITRATOR: PlannedTransaction = { id: "setArbitrator", contract: "CommerceDisputes", functionName: "setArbitrator" };
+const PLAN_KEEP_APPROVER: PlannedTransaction = { id: "keepCredentialApprover", contract: "AccessManager", functionName: "grantRole" };
 const PLAN_HANDOFF_SAFE: PlannedTransaction = { id: "handoffTreasurySafe", contract: "Safe", functionName: "execTransaction" };
 const PLAN_TRANSFER_REGISTRY_ADMIN: PlannedTransaction = { id: "transferRegistryAdmin", contract: "CommunityRegistry", functionName: "transferCommunityAdmin" };
 const PLAN_BOOTSTRAP_ACCESS: PlannedTransaction = { id: "bootstrapAccessAndRuntime", contract: "BootstrapCoordinator", functionName: "bootstrapAccessAndRuntime" };
@@ -112,7 +114,7 @@ export function getPlannedTransactions(
   }
   if (key === "FINALIZE_AUTHORITY_MODE") {
     return authorityMode === "admin_managed"
-      ? [PLAN_REVOKE_COORDINATOR]
+      ? [PLAN_REVOKE_COORDINATOR, PLAN_KEEP_APPROVER]
       : [
           PLAN_TIMELOCK_PROPOSER,
           PLAN_TIMELOCK_EXECUTOR,
@@ -164,7 +166,7 @@ export const STEP_META: Record<StepKey, { name: string; purpose: string; expecte
 
 const ADMIN_MANAGED_FINALIZE_META = {
   name: "Keep Admin-Managed Authority",
-  purpose: "Keep the deployer as acting admin and revoke the deploy-time bootstrap coordinator.",
+  purpose: "Keep the deployer as acting admin and credential approver, and revoke the deploy-time bootstrap coordinator.",
   expectedTxCount: getPlannedTransactions("FINALIZE_AUTHORITY_MODE", "admin_managed").length
 };
 

@@ -203,6 +203,8 @@ async function assertInvariants(
   check("Timelock holds AccessManager ADMIN", timelockAdmin === true);
   const [deployerGuardian] = await accessManager.hasRole(Roles.TREASURY_GUARDIAN_ROLE, deployer);
   check("deployer holds no TREASURY_GUARDIAN_ROLE", deployerGuardian === false);
+  const [deployerApprover] = await accessManager.hasRole(16n, deployer);
+  check("deployer holds no CREDENTIAL_MANAGER_APPROVER_ROLE", deployerApprover === false);
   for (const guardian of resolveTreasuryGuardians(config)) {
     const [held] = await accessManager.hasRole(Roles.TREASURY_GUARDIAN_ROLE, guardian);
     check(`guardian ${guardian} holds TREASURY_GUARDIAN_ROLE`, held === true);

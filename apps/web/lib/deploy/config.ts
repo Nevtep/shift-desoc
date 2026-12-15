@@ -88,6 +88,18 @@ export function validateFounderSetup(config: CommunityDeploymentConfig): string[
   return errors;
 }
 
+/**
+ * SHI-327 (R-04): an Admin-managed deploy that mints no membership tokens. It is allowed, so this is a warning the
+ * admin acknowledges, not an error; Governance-managed already rejects it in `validateFounderSetup`.
+ */
+export function mintsNoVotingPower(config: CommunityDeploymentConfig): boolean {
+  return (
+    config.authorityMode === "admin_managed" &&
+    parseInitialTokenAmount(config.initialTokenAmount) === null &&
+    parseInitialMembers(config.initialMembersCsv).entries.length === 0
+  );
+}
+
 export function validateDeploymentConfig(config: CommunityDeploymentConfig): DeploymentConfigValidation {
   const errors: string[] = [];
 

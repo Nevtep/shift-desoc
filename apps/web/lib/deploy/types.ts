@@ -48,6 +48,7 @@ export type VerificationCheckKey =
   | "REVENUE_ROUTER_COMMUNITY_TOKEN_SUPPORTED"
   | "COMMERCE_DISPUTE_RECEIVER_SET"
   | "COMMERCE_ARBITRATOR_SET"
+  | "ADMIN_APPROVER_ROLE"
   | "REVENUE_ROUTER_TREASURY_SET"
   | "AUTHORITY_DEPLOYER_ADMIN"
   | "AUTHORITY_TIMELOCK_ADMIN"
@@ -223,6 +224,8 @@ export type VerificationSnapshot = {
     /** Only when the run configured an arbitrator (it is optional). */
     arbitratorSet?: boolean;
   };
+  /** SHI-327 (R-07): does the admin wallet hold role 16? Checked in admin-managed mode only. */
+  adminApprover?: { held: boolean; accessManager: string; account: string };
   /** MembershipToken totalSupply when readable (SHI-231); governance-managed needs it above zero. */
   membershipTokenSupply?: bigint;
   /** SHI-236: `community-member` credential type defined, and the deployer holds the member SBT. Read with the authority probe. */

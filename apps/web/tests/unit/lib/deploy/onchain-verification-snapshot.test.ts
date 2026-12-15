@@ -152,3 +152,34 @@ describe("readVerificationSnapshot commerce wiring", () => {
     });
   });
 });
+
+describe("readVerificationSnapshot admin approver role (SHI-327)", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([true, false])("reports whether the deployer holds role 16 (held: %s)", async (held) => {
+    const DEPLOYER = addr(0x42);
+    const publicClient = client(FULL_MODULES);
+    const fallback = publicClient.readContract.getMockImplementation()!;
+    publicClient.readContract.mockImplementation(async (call: any) => {
+      if (call.functionName === "hasRole") return [call.args[0] === 16n ? held : true, 0];
+      if (call.functionName === "DEFAULT_ADMIN_ROLE") return `0x${"00".repeat(32)}`;
+      try {
+        return await fallback(call);
+      } catch {
+        return false;
+      }
+    });
+
+    const snapshot = await readVerificationSnapshot(publicClient, 84532, 1, undefined, {
+      deployer: DEPLOYER,
+      timelock: addr(0x43)
+    });
+
+    expect(snapshot.adminApprover).toEqual({ held, accessManager: ACCESS_MANAGER, account: DEPLOYER });
+  });
+});

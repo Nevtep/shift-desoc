@@ -5,6 +5,7 @@ import {
   CommunityDeployConfig,
   defaultCommunityDeployConfig,
   deployCommunityStack,
+  handoffCommunityToGovernance,
   verifyCommunityDeployment,
   wireCommunityRoles,
 } from "../../scripts/hardhat/community-deploy-lib";
@@ -127,6 +128,39 @@ describe("Community deploy freeze wiring", function () {
     expect(await disputes.arbitrator()).to.equal(arbitrator);
     await verifyCommunityDeployment(communityId, addresses, deployer, undefined, arbitrator);
     await expectVerifyError(communityId, addresses, deployer, /arbitrator differs/, deployer);
+  });
+
+
+  // SHI-327 R-07: the admin wallet keeps CREDENTIAL_MANAGER_APPROVER_ROLE while the community is Admin-managed.
+  const APPROVER_ROLE = 16n;
+
+  it("admin-managed keeps role 16 on the admin wallet with no delay; VERIFY names the grant when it is missing", async function () {
+    const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: 0n });
+    await wireCommunityRoles(communityId, addresses, config);
+    const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+    const [held, delay] = await accessManager.hasRole(APPROVER_ROLE, deployer);
+    expect([held, delay]).to.deep.equal([true, 0n]);
+
+    await (await accessManager.revokeRole(APPROVER_ROLE, deployer)).wait();
+    await expectVerifyError(
+      communityId,
+      addresses,
+      deployer,
+      new RegExp(`cast send ${addresses.accessManager} "grantRole\\(uint64,address,uint32\\)" 16 ${deployer} 0`),
+    );
+  });
+
+  it("the governance handoff takes role 16 away from the deployer", async function () {
+    const { communityId, addresses, config, deployer } = await deploy({
+      initialMembershipTokens: FOUNDER_TOKENS,
+      handoffToGovernance: false,
+    });
+    expect(await wireCommunityRoles(communityId, addresses, config)).to.equal("admin-managed");
+    await handoffCommunityToGovernance(addresses, communityId);
+    const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+    const [held] = await accessManager.hasRole(APPROVER_ROLE, deployer);
+    expect(held).to.equal(false);
+    expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("governance-managed");
   });
 
 });

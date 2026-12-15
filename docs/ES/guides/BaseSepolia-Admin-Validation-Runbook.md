@@ -82,6 +82,7 @@ cast call $DISPUTES "disputeReceiver()(address)" --rpc-url $RPC                 
 cast call $MARKETPLACE "communityActive()(bool)" --rpc-url $RPC                      # debe ser true
 cast call $MARKETPLACE "communityTokens()(address)" --rpc-url $RPC                   # debe ser $TOKEN
 cast call $DISPUTES "arbitrator()(address)" --rpc-url $RPC                           # cero = sin árbitro (válido)
+cast call $ACCESS_MANAGER "hasRole(uint64,address)(bool,uint32)" 16 <wallet admin> --rpc-url $RPC   # administrada por admin: true 0
 ```
 
 Comunidad administrada por admin: firmar con la wallet admin (`--account <nombre del keystore>`, `--ledger` o `--interactive`; nunca pongas una clave privada en la línea de comandos).
@@ -91,6 +92,7 @@ Comunidad administrada por admin: firmar con la wallet admin (`--account <nombre
 | Token de la comunidad no soportado | `/communities/1/economy/revenue`, formulario `setSupportedToken`: el token de la comunidad, `true` | `cast send $ROUTER "setSupportedToken(address,bool)" $TOKEN true --rpc-url $RPC --account <nombre>` |
 | Receptor de disputas | no hay | `cast send $DISPUTES "setDisputeReceiver(address)" $MARKETPLACE --rpc-url $RPC --account <nombre>` |
 | Marketplace inactivo o con otro token | `/communities/1/commerce/marketplace/admin`, `setCommunityActive` / `setCommunityToken` | `cast send $MARKETPLACE "setCommunityActive(bool)" true ...`, `cast send $MARKETPLACE "setCommunityToken(address)" $TOKEN ...` |
+| Falta el rol 16 en la wallet admin (solo administrada por admin) | no hay | `cast send $ACCESS_MANAGER "grantRole(uint64,address,uint32)" 16 <wallet admin> 0 --rpc-url $RPC --account <nombre>` |
 | Árbitro (opcional, solo si tienes uno) | no hay | `cast send $DISPUTES "setArbitrator(address,bytes)" <árbitro> 0x --rpc-url $RPC --account <nombre>` |
 
 Comunidad gobernada: ninguna wallet puede enviar esto; pon las mismas llamadas (destinos y calldata con `cast calldata`) en una propuesta de gobernanza.
@@ -148,7 +150,7 @@ INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat
 
 `verify-community-deployment.ts` acepta ambas fases y rechaza estados ambiguos (que el deployer y el timelock tengan admin a la vez o ninguno, o una comunidad gobernada con supply cero).
 
-Una comunidad administrada por admin sin tokens de membresía iniciales tiene **poder de voto cero** y nunca podrá pasar a gobernanza hasta que un fundador reciba tokens. La advertencia del wizard para ese caso es `[Planned (SHI-327)]`; hasta que llegue, el operador lo verifica a mano (2.2.2).
+Una comunidad administrada por admin sin tokens de membresía iniciales tiene **poder de voto cero** y nunca podrá pasar a gobernanza hasta que un fundador reciba tokens. El wizard advierte ese caso en los pasos de fundadores y de revisión, y mantiene "Crear comunidad" deshabilitado hasta que se reconoce la advertencia. Los scripts solo imprimen las instrucciones de traspaso, así que verificar a mano después de un despliegue por script (2.2.2).
 
 ### 2.1 Despliegue y traspaso (administrada por admin → gobernada)
 
@@ -169,7 +171,7 @@ Correr estos pasos después de 2.1.5 y antes de 2.1.6, con la comunidad todavía
 | Paso | Superficie | Acción | Evidencia | Aprobado |
 |---|---|---|---|---|
 | 2.1.5a | salida del script | Correr `verify-community-deployment.ts` | salida de consola | informa "admin-managed"; A tiene `ADMIN_ROLE`; A también tiene `DEFAULT_ADMIN_ROLE` del timelock |
-| 2.1.5b | `cast` (AccessManager) | A se otorga a sí misma el rol 16: `cast send <accessManager> "grantRole(uint64,address,uint32)" 16 <A> 0` | `RoleGranted` | `hasRole(16, A)` devuelve true. Hoy el wizard y el script no dejan el rol 16 en la wallet admin (el script lo otorga al firmante solo de forma temporal); conservarlo es `[Planned (SHI-327)]`. La aprobación de posiciones necesita `ADMIN`, no el rol 16 |
+| 2.1.5b | `cast` (AccessManager) | Verificar que A tiene el rol 16: `cast call <accessManager> "hasRole(uint64,address)(bool,uint32)" 16 <A>` | solo lectura | devuelve `true 0`. La finalización del wizard y los scripts dejan el rol 16 en la wallet admin en modo administrada por admin, y `verify-community-deployment` falla con el comando `grantRole` exacto si falta. El traspaso a gobernanza por script lo revoca. La aprobación de posiciones necesita `ADMIN`, no el rol 16 |
 | 2.1.5c | llamadas de módulo solo admin | Confirmar que las funciones invocables por admin funcionan directamente: por ejemplo `Marketplace.createOffer` (2.5.1) y `HousingManager.createUnit` (2.5.4) | hashes de tx | las llamadas tienen éxito desde A, que tiene `ADMIN` |
 
 ### 2.2 Membresía y gobernanza
@@ -177,7 +179,7 @@ Correr estos pasos después de 2.1.5 y antes de 2.1.6, con la comunidad todavía
 | Paso | Superficie | Acción | Aprobado |
 |---|---|---|---|
 | 2.2.1 | `/communities/[communityId]/members/invitations`, `/communities/[communityId]/join` | Invitar a la wallet B; B acepta | B figura como miembro, credencial de miembro de la comunidad vigente |
-| 2.2.2 | `/communities/[communityId]/governance/voting-power` | Confirmar que al fundador (A) se le acuñaron tokens de membresía iniciales y luego B se autodelega | el `totalSupply` del token de membresía es mayor que 0 y el poder de voto iguala el balance. Una comunidad desplegada administrada por admin sin fundadores ni monto falla aquí: la advertencia es `[Planned (SHI-327)]`, así que verificar a mano y redesplegar o acuñar a un fundador antes de seguir |
+| 2.2.2 | `/communities/[communityId]/governance/voting-power` | Confirmar que al fundador (A) se le acuñaron tokens de membresía iniciales y luego B se autodelega | el `totalSupply` del token de membresía es mayor que 0 y el poder de voto iguala el balance. Una comunidad desplegada administrada por admin sin fundadores ni monto falla aquí: (el wizard lo advirtió y el admin lo reconoció): redesplegar o acuñar a un fundador antes de seguir |
 | 2.2.3 | `/communities/[communityId]/governance/proposals/new` | Crear una propuesta de cambio de parámetro desde la superficie Parámetros | el calldata se decodifica en el detalle |
 | 2.2.4 `[Gov-only]` | detalle de la propuesta | Votar (A, B), encolar, ejecutar | la propuesta llega a Executed; el valor del parámetro cambió on-chain. El quórum es 51% del supply total de voto, contado por participación (A favor más Abstención), y A favor debe superar a En contra |
 | 2.2.5 `[Gov-only]` | proposals/new | Crear una propuesta de opción múltiple | sobre `proposeMultiChoice` guardado; votar con `castVoteMultiChoice` |
@@ -195,7 +197,7 @@ Correr estos pasos después de 2.1.5 y antes de 2.1.6, con la comunidad todavía
 | 2.3.6 | detalle del engagement | Dejar vencer una ventana con votos parciales | los que no votaron quedan registrados (`JurorsNonParticipation`) |
 | 2.3.7 | detalle del engagement | Revocar un engagement aprobado (directo, luego por propuesta en modo gobernada) | `EngagementRevoked` y efectos de la revocación |
 | 2.3.8 | `/communities/[communityId]/verification/elections` | Abrir una elección, dos candidatos se postulan, los miembros votan, finalizar | los ganadores pasan a ser el roster (ciclo SHI-225) |
-| 2.3.9 | `/communities/[communityId]/credentials`, `/communities/[communityId]/positions` | Credenciales: definir un curso cuyo verificador es la wallet E, B aplica, E aprueba su propio curso (`approveApplication`); una wallet que no es el verificador del curso ni tiene el rol 16 no puede aprobar; rechazar con un motivo y volver a aplicar. Posiciones: B aplica, A aprueba (requiere `ADMIN`, no el rol 16), cerrar la posición como SUCCESS | registros SBT de CREDENTIAL, POSITION y ROLE visibles. El aprobador general (rol 16, otorgado a A en 2.1.5b) es el respaldo para cualquier curso |
+| 2.3.9 | `/communities/[communityId]/credentials`, `/communities/[communityId]/positions` | Credenciales: definir un curso cuyo verificador es la wallet E, B aplica, E aprueba su propio curso (`approveApplication`); una wallet que no es el verificador del curso ni tiene el rol 16 no puede aprobar; rechazar con un motivo y volver a aplicar. Posiciones: B aplica, A aprueba (requiere `ADMIN`, no el rol 16), cerrar la posición como SUCCESS | registros SBT de CREDENTIAL, POSITION y ROLE visibles. El aprobador general (rol 16, que tiene A, ver 2.1.5b) es el respaldo para cualquier curso |
 
 ### 2.4 Economía
 
@@ -247,7 +249,6 @@ El Marketplace es el storefront propio de la comunidad: las ofertas las crea el 
 * El Manager todavía refleja en algunos puntos el modelo previo de comercio y token (formulario de ofertas con vendedor y token de pago, llamadas de stake de housing, sin `purchaseWithBacking`, sin `claimPolicyRefund`, sin pantallas de `invest` ni de planes): SHI-319. Correcciones del indexer para los eventos nuevos: SHI-320.
 * Todavía no hay superficie del Manager para: Draw jury (SHI-299), el panel de apelación (SHI-309), la pausa de módulos (SHI-319), el flujo de propuestas de gasto del Safe (SHI-248), el botón de cancelar de housing (SHI-296), el botón de traspaso admin → gobernanza (SHI-304), la vía de propuesta para escrituras de metadatos y parámetros (SHI-301).
 * No hay pantalla del Manager para `setDisputeReceiver` ni `setArbitrator` después del despliegue (usar `cast` o una propuesta).
-* El wizard no advierte sobre poder de voto cero en modo administrada por admin; el rol 16 no lo conserva la wallet admin (SHI-327).
 * La ejecución real en Base Sepolia de este runbook la corre un operador: necesita wallets de prueba fondeadas y gasta gas, por lo que no forma parte del CI.
 
 ## 6. Veredicto

@@ -30,7 +30,8 @@ const ROLES = {
   COMMERCE_DISPUTES_CALLER_ROLE: 13n,
   HOUSING_MARKETPLACE_CALLER_ROLE: 14n,
   VERIFIER_MANAGER_CALLER_ROLE: 15n,
-  TREASURY_GUARDIAN_ROLE: 18n
+  TREASURY_GUARDIAN_ROLE: 18n,
+  CREDENTIAL_MANAGER_APPROVER_ROLE: 16n
 };
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -556,6 +557,24 @@ export async function readVerificationSnapshot(
     ...(expectations?.arbitrator ? { arbitratorSet: await holds(disputesAt("arbitrator"), expectations.arbitrator) } : {})
   };
 
+  // SHI-327: role 16 of the admin wallet (fails closed when unreadable).
+  let adminApprover: VerificationSnapshot["adminApprover"];
+  if (authorityProbe) {
+    let held = false;
+    try {
+      const raw = (await publicClient.readContract({
+        address: accessManager,
+        abi: accessManagerAbi,
+        functionName: "hasRole",
+        args: [ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE, authorityProbe.deployer]
+      })) as readonly [boolean, number];
+      held = raw[0] === true;
+    } catch {
+      held = false;
+    }
+    adminApprover = { held, accessManager, account: authorityProbe.deployer };
+  }
+
   // SHI-231: governance power must exist before the handoff; read it when the run-scoped token is known.
   let membershipTokenSupply: bigint | undefined;
   if (deploymentAddresses?.membershipToken) {
@@ -603,6 +622,7 @@ export async function readVerificationSnapshot(
     },
     marketplaceActive: communityActive,
     commerce,
+    ...(adminApprover ? { adminApprover } : {}),
     revenueTreasurySet: treasury.toLowerCase() !== "0x0000000000000000000000000000000000000000"
   };
 }

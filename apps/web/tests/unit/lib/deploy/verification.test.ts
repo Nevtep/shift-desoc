@@ -451,3 +451,32 @@ describe("commerce wiring checks", () => {
     ).toMatchObject({ key: "COMMERCE_ARBITRATOR_SET", passed: false });
   });
 });
+
+describe("admin-managed approver role check (SHI-327)", () => {
+  const snapshot = {
+    communityId: 1,
+    modules: { valuableActionRegistryMatches: true },
+    vptInitialized: true,
+    roles: {} as never,
+    marketplaceActive: true,
+    revenueTreasurySet: true,
+    adminApprover: {
+      held: false,
+      accessManager: "0x1000000000000000000000000000000000000003",
+      account: "0xabc1230000000000000000000000000000000000"
+    }
+  };
+  const approver = (mode: "admin_managed" | "governance_managed") =>
+    evaluateVerificationSnapshot(snapshot, mode).find((c) => c.key === "ADMIN_APPROVER_ROLE");
+
+  it("fails in admin-managed with the exact grantRole command", () => {
+    expect(approver("admin_managed")).toMatchObject({ passed: false });
+    expect(approver("admin_managed")?.failureReason).toContain(
+      `cast send ${snapshot.adminApprover.accessManager} "grantRole(uint64,address,uint32)" 16 ${snapshot.adminApprover.account} 0`
+    );
+  });
+
+  it("is not checked in governance-managed mode", () => {
+    expect(approver("governance_managed")).toBeUndefined();
+  });
+});

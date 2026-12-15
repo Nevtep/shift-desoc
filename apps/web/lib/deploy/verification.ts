@@ -37,6 +37,7 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   REVENUE_ROUTER_COMMUNITY_TOKEN_SUPPORTED: "RevenueRouter accepts the community token (purchases can be routed)",
   COMMERCE_DISPUTE_RECEIVER_SET: "CommerceDisputes receiver is the Marketplace",
   COMMERCE_ARBITRATOR_SET: "CommerceDisputes arbitrator is the configured one",
+  ADMIN_APPROVER_ROLE: "Admin wallet holds the credential approver role (16)",
   AUTHORITY_DEPLOYER_ADMIN: "Deployer wallet ADMIN_ROLE",
   AUTHORITY_TIMELOCK_ADMIN: "Timelock ADMIN_ROLE",
   AUTHORITY_BOOTSTRAP_ADMIN: "Bootstrap coordinator ADMIN_ROLE",
@@ -425,7 +426,20 @@ export function evaluateVerificationSnapshot(
               failureReason: "The CommunityRegistry admin set could not be read, so the handoff is not verified"
             }
           ];
-  const all = [...checks, ...commerceChecks, ...roleExtras, ...treasuryChecks, ...registryChecks];
+  const approver = authorityMode === "admin_managed" ? snapshot.adminApprover : undefined;
+  const approverChecks: VerificationCheckResult[] = approver
+    ? [
+        {
+          key: "ADMIN_APPROVER_ROLE",
+          label: CHECK_LABELS.ADMIN_APPROVER_ROLE,
+          passed: approver.held,
+          failureReason: approver.held
+            ? undefined
+            : `The admin wallet is missing role 16. From that wallet run: cast send ${approver.accessManager} "grantRole(uint64,address,uint32)" 16 ${approver.account} 0`
+        }
+      ]
+    : [];
+  const all = [...checks, ...commerceChecks, ...approverChecks, ...roleExtras, ...treasuryChecks, ...registryChecks];
   return authorityMode ? [...all, ...evaluateAuthorityChecks(snapshot, authorityMode)] : all;
 }
 

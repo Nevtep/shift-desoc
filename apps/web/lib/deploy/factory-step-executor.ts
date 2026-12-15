@@ -3029,6 +3029,22 @@ async function executeAdminManagedFinalization(
     throw new Error("Admin-managed finalization failed: deployer wallet does not hold admin role.");
   }
 
+  // SHI-327 (R-07): the admin wallet approves credential applications itself while the community is Admin-managed.
+  const [isApprover] = (await publicClient.readContract({
+    address: accessManager,
+    abi: SHIFT_ACCESS_MANAGER_ABI,
+    functionName: "hasRole",
+    args: [ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE, deployer]
+  })) as readonly [boolean, number];
+  if (!isApprover) {
+    await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
+      address: accessManager,
+      abi: SHIFT_ACCESS_MANAGER_ABI,
+      functionName: "grantRole",
+      args: [ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE, deployer, 0]
+    }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+  }
+
   return { txHashes };
 }
 

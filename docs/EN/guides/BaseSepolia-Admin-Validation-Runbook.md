@@ -82,6 +82,7 @@ cast call $DISPUTES "disputeReceiver()(address)" --rpc-url $RPC                 
 cast call $MARKETPLACE "communityActive()(bool)" --rpc-url $RPC                      # must be true
 cast call $MARKETPLACE "communityTokens()(address)" --rpc-url $RPC                   # must be $TOKEN
 cast call $DISPUTES "arbitrator()(address)" --rpc-url $RPC                           # zero = no arbitrator (valid)
+cast call $ACCESS_MANAGER "hasRole(uint64,address)(bool,uint32)" 16 <admin wallet> --rpc-url $RPC   # Admin-managed: true 0
 ```
 
 Admin-managed community: sign with the admin wallet (`--account <keystore name>`, `--ledger` or `--interactive`; never put a private key on the command line).
@@ -91,6 +92,7 @@ Admin-managed community: sign with the admin wallet (`--account <keystore name>`
 | Community token not supported | `/communities/1/economy/revenue`, `setSupportedToken` form: the community token, `true` | `cast send $ROUTER "setSupportedToken(address,bool)" $TOKEN true --rpc-url $RPC --account <name>` |
 | Dispute receiver | none | `cast send $DISPUTES "setDisputeReceiver(address)" $MARKETPLACE --rpc-url $RPC --account <name>` |
 | Marketplace inactive or wrong token | `/communities/1/commerce/marketplace/admin`, `setCommunityActive` / `setCommunityToken` | `cast send $MARKETPLACE "setCommunityActive(bool)" true ...`, `cast send $MARKETPLACE "setCommunityToken(address)" $TOKEN ...` |
+| Role 16 missing on the admin wallet (Admin-managed only) | none | `cast send $ACCESS_MANAGER "grantRole(uint64,address,uint32)" 16 <admin wallet> 0 --rpc-url $RPC --account <name>` |
 | Arbitrator (optional, only if you have one) | none | `cast send $DISPUTES "setArbitrator(address,bytes)" <arbitrator> 0x --rpc-url $RPC --account <name>` |
 
 Governance-managed community: no wallet can send these; put the same calls (targets and calldata from `cast calldata`) in one governance proposal.
@@ -148,7 +150,7 @@ INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat
 
 `verify-community-deployment.ts` accepts both phases and rejects ambiguous states (both or neither of deployer and timelock hold admin, or a Governance-managed community with zero supply).
 
-An Admin-managed community with no initial membership tokens has **zero voting power** and can never be handed to governance until a founder receives tokens. The wizard warning for that case is `[Planned (SHI-327)]`; until it lands the operator checks it by hand (2.2.2).
+An Admin-managed community with no initial membership tokens has **zero voting power** and can never be handed to governance until a founder receives tokens. The wizard warns about that case on the founders and review steps and keeps "Create community" disabled until the warning is acknowledged. The scripts only print the Admin-managed handoff instructions, so check by hand after a script deploy (2.2.2).
 
 ### 2.1 Deploy and handoff (Admin-managed → Governance-managed)
 
@@ -169,7 +171,7 @@ Run these after 2.1.5 and before 2.1.6, with the community still Admin-managed. 
 | Step | Surface | Action | Evidence | Pass |
 |---|---|---|---|---|
 | 2.1.5a | script output | Run `verify-community-deployment.ts` | console output | reports "admin-managed"; A holds `ADMIN_ROLE`; A also holds the timelock `DEFAULT_ADMIN_ROLE` |
-| 2.1.5b | `cast` (AccessManager) | A grants itself role 16: `cast send <accessManager> "grantRole(uint64,address,uint32)" 16 <A> 0` | `RoleGranted` | `hasRole(16, A)` returns true. The wizard and script do not leave role 16 on the admin wallet today (the script grants it to the signer only temporarily); keeping it is `[Planned (SHI-327)]`. Position approval needs `ADMIN`, not role 16 |
+| 2.1.5b | `cast` (AccessManager) | Check that A holds role 16: `cast call <accessManager> "hasRole(uint64,address)(bool,uint32)" 16 <A>` | read only | returns `true 0`. The wizard finalization and the scripts leave role 16 on the admin wallet in Admin-managed mode, and `verify-community-deployment` fails with the exact `grantRole` command when it is missing. The script handoff to governance revokes it. Position approval needs `ADMIN`, not role 16 |
 | 2.1.5c | admin-only module calls | Confirm that admin-callable functions work directly: for example `Marketplace.createOffer` (2.5.1) and `HousingManager.createUnit` (2.5.4) | tx hashes | the calls succeed from A, which holds `ADMIN` |
 
 ### 2.2 Membership and governance
@@ -177,7 +179,7 @@ Run these after 2.1.5 and before 2.1.6, with the community still Admin-managed. 
 | Step | Surface | Action | Pass |
 |---|---|---|---|
 | 2.2.1 | `/communities/[communityId]/members/invitations`, `/communities/[communityId]/join` | Invite wallet B; B accepts | B listed as member, community-member credential held |
-| 2.2.2 | `/communities/[communityId]/governance/voting-power` | Confirm the founder (A) was minted initial membership tokens, then B self-delegates | `totalSupply` of the membership token is greater than 0 and voting power equals balance. A community deployed Admin-managed with no founders and no amount fails here: the warning is `[Planned (SHI-327)]`, so check by hand and redeploy or mint to a founder before continuing |
+| 2.2.2 | `/communities/[communityId]/governance/voting-power` | Confirm the founder (A) was minted initial membership tokens, then B self-delegates | `totalSupply` of the membership token is greater than 0 and voting power equals balance. A community deployed Admin-managed with no founders and no amount fails here (the wizard warned and the admin acknowledged it): redeploy or mint to a founder before continuing |
 | 2.2.3 | `/communities/[communityId]/governance/proposals/new` | Create a parameter-change proposal from the Parameters surface | calldata decodes in the detail view |
 | 2.2.4 `[Gov-only]` | proposal detail | Vote (A, B), queue, execute | proposal reaches Executed; parameter value changed on chain. Quorum is 51% of total voting supply, counted by participation (For plus Abstain), and For must beat Against |
 | 2.2.5 `[Gov-only]` | proposals/new | Create a multi-choice proposal | `proposeMultiChoice` envelope stored; vote with `castVoteMultiChoice` |
@@ -195,7 +197,7 @@ Run these after 2.1.5 and before 2.1.6, with the community still Admin-managed. 
 | 2.3.6 | engagement detail | Let a window expire with partial votes | non-voters recorded (`JurorsNonParticipation`) |
 | 2.3.7 | engagement detail | Revoke an approved engagement (direct, then via proposal in governance mode) | `EngagementRevoked` and revocation effects |
 | 2.3.8 | `/communities/[communityId]/verification/elections` | Open an election, two candidates apply, members vote, finalize | winners become the roster (SHI-225 lifecycle) |
-| 2.3.9 | `/communities/[communityId]/credentials`, `/communities/[communityId]/positions` | Credentials: define a course whose verifier is wallet E, B applies, E approves its own course (`approveApplication`); a wallet that is neither the course verifier nor a holder of role 16 cannot approve; reject with a reason and re-apply. Positions: B applies, A approves (requires `ADMIN`, not role 16), close the position as SUCCESS | CREDENTIAL, POSITION and ROLE SBT records visible. The general approver (role 16, granted to A in 2.1.5b) is the fallback for any course |
+| 2.3.9 | `/communities/[communityId]/credentials`, `/communities/[communityId]/positions` | Credentials: define a course whose verifier is wallet E, B applies, E approves its own course (`approveApplication`); a wallet that is neither the course verifier nor a holder of role 16 cannot approve; reject with a reason and re-apply. Positions: B applies, A approves (requires `ADMIN`, not role 16), close the position as SUCCESS | CREDENTIAL, POSITION and ROLE SBT records visible. The general approver (role 16, held by A, see 2.1.5b) is the fallback for any course |
 
 ### 2.4 Economy
 
@@ -247,7 +249,6 @@ The Marketplace is the community's own storefront: offers are created by the adm
 * The Manager still reflects the pre-storefront commerce and token model in places (offer form with seller and payment token, housing stake calls, no `purchaseWithBacking`, no `claimPolicyRefund`, no `invest` or plan screens): SHI-319. Indexer fixes for the new events: SHI-320.
 * No Manager surface yet for: Draw jury (SHI-299), the appeal panel (SHI-309), module pause (SHI-319), the Safe spend proposal flow (SHI-248), the housing cancel button (SHI-296), the Admin → Governance handoff button (SHI-304), the proposal path for metadata and parameter writes (SHI-301).
 * No Manager screen for `setDisputeReceiver` or `setArbitrator` after the deploy (use `cast` or a proposal).
-* The wizard does not warn about zero voting power in Admin-managed mode; role 16 is not kept by the admin wallet (SHI-327).
 * Live Base Sepolia execution of this runbook is operator-run: it needs funded test wallets and spends gas, so it is not part of CI.
 
 ## 6. Verdict

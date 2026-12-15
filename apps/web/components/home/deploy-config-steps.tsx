@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useChainId, useSwitchChain } from "wagmi";
-import { validateFounderSetup, type CommunityDeploymentConfig } from "../../lib/deploy/config";
+import { mintsNoVotingPower, validateFounderSetup, type CommunityDeploymentConfig } from "../../lib/deploy/config";
 import { parseFounderWallets } from "../../lib/deploy/initialization";
 import type { PreflightAssessment } from "../../lib/deploy/types";
 import { getChainName, getDefaultChainId } from "../../lib/chains/registry";
@@ -140,7 +140,19 @@ export function DeployConfigSteps({
   const preflightPassed = !preflight || preflight.blockingReasons.length === 0;
   const blockedByInsufficientFunds =
     preflight?.blockingReasons.some((r) => r.toLowerCase().includes("insufficient")) ?? false;
+  const zeroPower = mintsNoVotingPower(value);
+  const [zeroPowerAcknowledged, setZeroPowerAcknowledged] = useState(false);
+  const zeroPowerWarning = zeroPower ? (
+    <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+      <p>{prereqs.zeroPowerWarning}</p>
+      <label className="flex items-center gap-2 font-medium">
+        <input type="checkbox" checked={zeroPowerAcknowledged} onChange={(e) => setZeroPowerAcknowledged(e.target.checked)} />
+        <span>{prereqs.zeroPowerAck}</span>
+      </label>
+    </div>
+  ) : null;
   const canCreate =
+    (!zeroPower || zeroPowerAcknowledged) &&
     validationErrors.length === 0 &&
     value.treasuryStableToken.trim().length > 0 &&
     Boolean(value.authorityMode) &&
@@ -333,6 +345,7 @@ export function DeployConfigSteps({
                   : t.foundersInvalid}
               </p>
             ) : null}
+            {zeroPowerWarning}
           </div>
         )}
 
@@ -353,6 +366,7 @@ export function DeployConfigSteps({
                   .replace("{amount}", (value.initialTokenAmount ?? "").trim())}
               </p>
             ) : null}
+            {zeroPowerWarning}
             {!preflight && !isRefreshing ? (
               <p className="text-sm text-muted-foreground">{t.checking}</p>
             ) : (

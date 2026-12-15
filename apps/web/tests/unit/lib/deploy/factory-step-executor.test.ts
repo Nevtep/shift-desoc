@@ -661,7 +661,11 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
         if (functionName === "communityAdmins") return Boolean(timelockState.REGISTRY_ADMIN);
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "authority") return ACCESS_MANAGER;
-        if (functionName === "hasRole") return [Boolean(state[String(args?.[1]).toLowerCase()]), 0];
+        // Role 16 is tracked apart from ADMIN: `approver:<account>`.
+        if (functionName === "hasRole") {
+          const account = String(args?.[1]).toLowerCase();
+          return [Boolean(state[args?.[0] === 16n ? `approver:${account}` : account]), 0];
+        }
         return true;
       }),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),
@@ -702,14 +706,16 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
       [TIMELOCK]: false
     });
     const result = await executor("FINALIZE_AUTHORITY_MODE", sessionFor("admin_managed"), makeContext());
-    expect(result.txHashes ?? []).toHaveLength(1);
+    expect(result.txHashes ?? []).toHaveLength(2);
     const calls = writeContractAsync.mock.calls.map(([c]) => [c.functionName, String(c.args[1]).toLowerCase()]);
-    expect(calls).toEqual([["revokeRole", COORDINATOR]]);
+    // SHI-327: the admin wallet keeps the credential approver role (16) with no delay.
+    expect(calls).toEqual([["revokeRole", COORDINATOR], ["grantRole", DEPLOYER]]);
+    expect(writeContractAsync.mock.calls[1][0].args).toEqual([16n, DEPLOYER, 0]);
     delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
 
   it("admin_managed: sends no transactions when the coordinator no longer holds ADMIN", async () => {
-    const { executor, writeContractAsync } = setup({ [DEPLOYER]: true });
+    const { executor, writeContractAsync } = setup({ [DEPLOYER]: true, [`approver:${DEPLOYER}`]: true });
     const result = await executor("FINALIZE_AUTHORITY_MODE", sessionFor("admin_managed"), makeContext());
     expect(result.txHashes ?? []).toHaveLength(0);
     expect(writeContractAsync).not.toHaveBeenCalled();
@@ -746,7 +752,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
     session.bootstrapCoordinator = COORDINATOR;
     await executor("FINALIZE_AUTHORITY_MODE", session, makeContext());
     const calls = writeContractAsync.mock.calls.map(([c]) => [c.functionName, String(c.args[1]).toLowerCase()]);
-    expect(calls).toEqual([["revokeRole", COORDINATOR]]);
+    expect(calls).toEqual([["revokeRole", COORDINATOR], ["grantRole", DEPLOYER]]);
     delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
 

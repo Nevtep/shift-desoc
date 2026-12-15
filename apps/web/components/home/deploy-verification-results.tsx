@@ -26,7 +26,8 @@ const FRIENDLY_LABELS: Record<string, string> = {
   MARKETPLACE_COMMUNITY_TOKEN_SET: "Token de pago del marketplace",
   REVENUE_ROUTER_COMMUNITY_TOKEN_SUPPORTED: "Ingresos en el token de la comunidad",
   COMMERCE_DISPUTE_RECEIVER_SET: "Disputas conectadas al marketplace",
-  COMMERCE_ARBITRATOR_SET: "Árbitro de comercio configurado"
+  COMMERCE_ARBITRATOR_SET: "Árbitro de comercio configurado",
+  ADMIN_APPROVER_ROLE: "Rol de aprobador en la wallet admin"
 };
 
 const VERIFY_CHECK_KEYS = [
