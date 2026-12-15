@@ -77,6 +77,8 @@ RPC=$RPC_BASE_SEPOLIA
 REGISTRY=<communityRegistry de deployments/base_sepolia.json>
 cast call $REGISTRY "getCommunityModules(uint256)((address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address))" 1 --rpc-url $RPC
 # orden de la salida (desde 1): 1 AccessManager, 18 RevenueRouter, 21 CommunityToken, 23 CommerceDisputes, 24 Marketplace
+# completa con la salida de arriba
+ACCESS_MANAGER=<1> ROUTER=<18> TOKEN=<21> DISPUTES=<23> MARKETPLACE=<24>
 cast call $ROUTER "supportedTokens(address)(bool)" $TOKEN --rpc-url $RPC            # debe ser true
 cast call $DISPUTES "disputeReceiver()(address)" --rpc-url $RPC                      # debe ser el Marketplace
 cast call $MARKETPLACE "communityActive()(bool)" --rpc-url $RPC                      # debe ser true
@@ -92,10 +94,12 @@ Comunidad administrada por admin: firmar con la wallet admin (`--account <nombre
 | Token de la comunidad no soportado | `/communities/1/economy/revenue`, formulario `setSupportedToken`: el token de la comunidad, `true` | `cast send $ROUTER "setSupportedToken(address,bool)" $TOKEN true --rpc-url $RPC --account <nombre>` |
 | Receptor de disputas | no hay | `cast send $DISPUTES "setDisputeReceiver(address)" $MARKETPLACE --rpc-url $RPC --account <nombre>` |
 | Marketplace inactivo o con otro token | `/communities/1/commerce/marketplace/admin`, `setCommunityActive` / `setCommunityToken` | `cast send $MARKETPLACE "setCommunityActive(bool)" true ...`, `cast send $MARKETPLACE "setCommunityToken(address)" $TOKEN ...` |
-| Falta el rol 16 en la wallet admin (solo administrada por admin) | no hay | `cast send $ACCESS_MANAGER "grantRole(uint64,address,uint32)" 16 <wallet admin> 0 --rpc-url $RPC --account <nombre>` |
+| Falta el rol 16 en la wallet admin (solo administrada por admin) | `/communities/1/governance/roles` | `cast send $ACCESS_MANAGER "grantRole(uint64,address,uint32)" 16 <wallet admin> 0 --rpc-url $RPC --account <nombre>` |
 | Árbitro (opcional, solo si tienes uno) | no hay | `cast send $DISPUTES "setArbitrator(address,bytes)" <árbitro> 0x --rpc-url $RPC --account <nombre>` |
 
 Comunidad gobernada: ninguna wallet puede enviar esto; pon las mismas llamadas (destinos y calldata con `cast calldata`) en una propuesta de gobernanza.
+
+Corre esta sección antes de cualquier traspaso a gobernanza: `handoff-community-governance.ts` traspasa primero y verifica después, así que un faltante requeriría entonces una propuesta de gobernanza.
 
 ## 1. Chequeos por script (correr primero, todos deben pasar)
 
@@ -179,7 +183,7 @@ Correr estos pasos después de 2.1.5 y antes de 2.1.6, con la comunidad todavía
 | Paso | Superficie | Acción | Aprobado |
 |---|---|---|---|
 | 2.2.1 | `/communities/[communityId]/members/invitations`, `/communities/[communityId]/join` | Invitar a la wallet B; B acepta | B figura como miembro, credencial de miembro de la comunidad vigente |
-| 2.2.2 | `/communities/[communityId]/governance/voting-power` | Confirmar que al fundador (A) se le acuñaron tokens de membresía iniciales y luego B se autodelega | el `totalSupply` del token de membresía es mayor que 0 y el poder de voto iguala el balance. Una comunidad desplegada administrada por admin sin fundadores ni monto falla aquí: (el wizard lo advirtió y el admin lo reconoció): redesplegar o acuñar a un fundador antes de seguir |
+| 2.2.2 | `/communities/[communityId]/governance/voting-power` | Confirmar que al fundador (A) se le acuñaron tokens de membresía iniciales y luego B se autodelega | el `totalSupply` del token de membresía es mayor que 0 y el poder de voto iguala el balance. Una comunidad desplegada administrada por admin sin fundadores ni monto falla aquí (el wizard lo advirtió y el admin lo reconoció): redesplegar o acuñar a un fundador antes de seguir |
 | 2.2.3 | `/communities/[communityId]/governance/proposals/new` | Crear una propuesta de cambio de parámetro desde la superficie Parámetros | el calldata se decodifica en el detalle |
 | 2.2.4 `[Gov-only]` | detalle de la propuesta | Votar (A, B), encolar, ejecutar | la propuesta llega a Executed; el valor del parámetro cambió on-chain. El quórum es 51% del supply total de voto, contado por participación (A favor más Abstención), y A favor debe superar a En contra |
 | 2.2.5 `[Gov-only]` | proposals/new | Crear una propuesta de opción múltiple | sobre `proposeMultiChoice` guardado; votar con `castVoteMultiChoice` |

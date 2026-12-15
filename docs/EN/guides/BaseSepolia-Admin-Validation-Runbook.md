@@ -77,6 +77,8 @@ RPC=$RPC_BASE_SEPOLIA
 REGISTRY=<communityRegistry from deployments/base_sepolia.json>
 cast call $REGISTRY "getCommunityModules(uint256)((address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address))" 1 --rpc-url $RPC
 # output order (1-based): 1 AccessManager, 18 RevenueRouter, 21 CommunityToken, 23 CommerceDisputes, 24 Marketplace
+# set these from the output above
+ACCESS_MANAGER=<1> ROUTER=<18> TOKEN=<21> DISPUTES=<23> MARKETPLACE=<24>
 cast call $ROUTER "supportedTokens(address)(bool)" $TOKEN --rpc-url $RPC            # must be true
 cast call $DISPUTES "disputeReceiver()(address)" --rpc-url $RPC                      # must be the Marketplace
 cast call $MARKETPLACE "communityActive()(bool)" --rpc-url $RPC                      # must be true
@@ -92,10 +94,12 @@ Admin-managed community: sign with the admin wallet (`--account <keystore name>`
 | Community token not supported | `/communities/1/economy/revenue`, `setSupportedToken` form: the community token, `true` | `cast send $ROUTER "setSupportedToken(address,bool)" $TOKEN true --rpc-url $RPC --account <name>` |
 | Dispute receiver | none | `cast send $DISPUTES "setDisputeReceiver(address)" $MARKETPLACE --rpc-url $RPC --account <name>` |
 | Marketplace inactive or wrong token | `/communities/1/commerce/marketplace/admin`, `setCommunityActive` / `setCommunityToken` | `cast send $MARKETPLACE "setCommunityActive(bool)" true ...`, `cast send $MARKETPLACE "setCommunityToken(address)" $TOKEN ...` |
-| Role 16 missing on the admin wallet (Admin-managed only) | none | `cast send $ACCESS_MANAGER "grantRole(uint64,address,uint32)" 16 <admin wallet> 0 --rpc-url $RPC --account <name>` |
+| Role 16 missing on the admin wallet (Admin-managed only) | `/communities/1/governance/roles` | `cast send $ACCESS_MANAGER "grantRole(uint64,address,uint32)" 16 <admin wallet> 0 --rpc-url $RPC --account <name>` |
 | Arbitrator (optional, only if you have one) | none | `cast send $DISPUTES "setArbitrator(address,bytes)" <arbitrator> 0x --rpc-url $RPC --account <name>` |
 
 Governance-managed community: no wallet can send these; put the same calls (targets and calldata from `cast calldata`) in one governance proposal.
+
+Run this section before any handoff to governance: `handoff-community-governance.ts` hands off first and verifies afterwards, so a missing item then needs a governance proposal.
 
 ## 1. Scripted checks (run first, all must pass)
 
