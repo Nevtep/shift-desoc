@@ -130,6 +130,10 @@ export async function projectAppealSubmitted(db: Db, input: AppealSubmittedInput
       appealId: input.appealId,
       status: "PENDING",
       resolvedAt: null,
+      panelDrawnAt: null,
+      panelTxHash: null,
+      approvalsCount: 0,
+      rejectionsCount: 0,
       ...fields,
     })
     .onConflictDoUpdate(fields);

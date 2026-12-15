@@ -185,6 +185,21 @@ export const engagementAppeals = schema.table("engagement_appeals", (t) => ({
   resolvedAt: t.timestamp({ withTimezone: true }),
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
+  // Appeal panel (SHI-309). The voting deadline is not projected: the Manager reads it from the chain.
+  panelDrawnAt: t.timestamp({ withTimezone: true }),
+  panelTxHash: t.text(),
+  approvalsCount: t.integer().notNull(),
+  rejectionsCount: t.integer().notNull(),
+}));
+
+/** Appeal panel members and their votes (SHI-309); `appealId` is the small id, never the 2^128 selection id. */
+export const appealJurors = schema.table("appeal_jurors", (t) => ({
+  id: t.text().primaryKey(), // communityId:appealId:juror
+  communityId: t.integer().notNull(),
+  appealId: t.integer().notNull(),
+  juror: t.text().notNull(),
+  decision: t.text(), // null | APPROVE | REJECT | NO_VOTE
+  decidedAt: t.timestamp({ withTimezone: true }),
 }));
 
 export const engagementSbts = schema.table("engagement_sbts", (t) => ({
@@ -901,6 +916,8 @@ export const schemaTables = {
   proposals,
   proposalVotes,
   engagements,
+  engagementAppeals,
+  appealJurors,
   valuableActions,
   cohorts,
   cohortInvestments,

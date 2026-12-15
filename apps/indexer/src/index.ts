@@ -29,7 +29,9 @@ import { projectCommunityRegistered } from "./communities/projection";
 import { projectTokenIssued } from "./engagements/sbt-projection";
 import { parsePersonFilters } from "./engagements/person-filter";
 import { correlateEngagementSbts } from "./engagements/sbt-correlation";
+import { projectAppealJurors } from "./engagements/appeal-panel";
 import {
+  buildAppealProjectionId,
   projectAppealResolved,
   projectAppealSubmitted,
   projectEngagementResolved,
@@ -60,6 +62,7 @@ import {
   projectVerifiersBanned,
 } from "./verifiers/projection";
 import { buildRosterResponse } from "./verifiers/roster";
+import { decodeSelectionId } from "./verifiers/selection-id";
 import { keccak256, toBytes, type Address } from "viem";
 import { ponder } from "@/generated";
 import { contractModuleKeyAllowlists } from "./discovery/module-key-allowlists";
@@ -1272,13 +1275,19 @@ ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "VerifierManager");
   if (!resolved) return;
 
-  const engagementId = Number(event.args.engagementId);
   const jurors = event.args.jurors as Address[];
   const powers = event.args.powers as bigint[];
-
-  await context.db
-    .update(engagements, { id: buildEngagementId(resolved.communityId, engagementId) })
-    .set({ communityId: resolved.communityId });
+  const selection = decodeSelectionId(BigInt(event.args.engagementId));
+  if (!selection) {
+    console.warn("[indexer][jurors] selection id out of range, skipped", { selectionId: String(event.args.engagementId) });
+    return;
+  }
+  // `Engagements.selectAppealJurors` draws under an offset id: it is not an engagement.
+  if (selection.kind === "appeal") {
+    await projectAppealJurors(context.db, { communityId: resolved.communityId, appealId: selection.appealId, jurors });
+    return;
+  }
+  const { engagementId } = selection;
 
   for (let i = 0; i < jurors.length; i += 1) {
     const juror = jurors[i]!;
@@ -1310,9 +1319,20 @@ ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
 ponder.on("VerifierManager:FraudReported", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "VerifierManager");
   if (!resolved) return;
+  // Incorrect votes on an appeal panel are reported under its selection id: file them under the appealed engagement.
+  const selection = decodeSelectionId(BigInt(event.args.engagementId));
+  let engagementId: number | null = selection?.kind === "engagement" ? selection.engagementId : null;
+  if (selection?.kind === "appeal") {
+    const appeal = await findRow(context.db, engagementAppeals, buildAppealProjectionId(resolved.communityId, selection.appealId));
+    engagementId = appeal?.engagementId ?? null;
+  }
+  if (engagementId === null) {
+    console.warn("[indexer][fraud] report for an unknown selection, skipped", { selectionId: String(event.args.engagementId) });
+    return;
+  }
   await projectFraudReport(context.db, {
     communityId: resolved.communityId,
-    engagementId: Number(event.args.engagementId),
+    engagementId,
     offenders: [...(event.args.offenders as readonly string[])],
     evidenceCid: String(event.args.evidenceCID),
     ...verifierMeta(event),

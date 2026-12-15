@@ -14,6 +14,9 @@ export const ponder = {
   get(path: string, handler: Route) {
     registry.routes.set(path, handler);
   },
+  // index.ts also mounts GraphQL and one POST route; tests never call them.
+  use() {},
+  post() {},
 };
 
 export const emit = async (name: string, event: any, context: any) => {
