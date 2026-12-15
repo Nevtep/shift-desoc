@@ -144,6 +144,8 @@ export type HandoffStep = {
   /** `safe`: the Safe handoff is run through `completeTreasuryHandoff` (owner exec), not one plain call. */
   kind: "call" | "safe";
   call?: HandoffCall;
+  /** `safe` steps: the Safe, the pinned handoff helper and the timelock that becomes its only owner. */
+  safe?: { safe: Address; helper: Address; timelock: Address };
 };
 
 export function buildHandoffSteps(state: HandoffChainState, options: HandoffOptions): HandoffStep[] {
@@ -184,7 +186,7 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
   }
 
   if (a.treasurySafe && a.treasuryGuard && a.safeHandoffHelper && state.safeHandedOff === false) {
-    steps.push({ id: "safeHandoff", kind: "safe" });
+    steps.push({ id: "safeHandoff", kind: "safe", safe: { safe: a.treasurySafe, helper: a.safeHandoffHelper, timelock: a.timelock } });
   }
 
   if (a.credentialManager && state.memberCourse?.exists && !state.memberCourse.verifierIsTimelock) {

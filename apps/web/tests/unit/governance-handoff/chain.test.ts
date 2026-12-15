@@ -1,0 +1,138 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { readHandoffState, runHandoffStep } from "../../../lib/governance-handoff/chain";
+import type { HandoffStep } from "../../../lib/governance-handoff/plan";
+
+const A = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
+const WALLET = A(0xa1);
+const TIMELOCK = A(3);
+const ZERO = A(0);
+
+const modules = {
+  accessManager: A(1),
+  membershipToken: A(2),
+  timelock: TIMELOCK,
+  governor: A(4),
+  credentialManager: A(6),
+  treasuryVault: undefined,
+  treasuryAdapter: undefined,
+};
+
+function fakeClient(reads: Record<string, unknown>, receiptStatus: "success" | "reverted" = "success") {
+  const calls: string[] = [];
+  return {
+    calls,
+    readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: readonly unknown[] }) => {
+      const key = `${functionName}:${(args ?? []).map(String).join(",")}`;
+      if (key in reads) return reads[key];
+      if (functionName in reads) return reads[functionName];
+      throw new Error(`unexpected read ${key}`);
+    }),
+    simulateContract: vi.fn(async (req: { functionName: string }) => {
+      calls.push(`simulate:${req.functionName}`);
+      return { request: { ...req, simulated: true } };
+    }),
+    waitForTransactionReceipt: vi.fn(async () => {
+      calls.push("wait");
+      return { status: receiptStatus };
+    }),
+  };
+}
+
+describe("runHandoffStep", () => {
+  it("simulates, then writes the simulated request, then waits for a successful receipt", async () => {
+    const client = fakeClient({});
+    const write = vi.fn(async () => {
+      client.calls.push("write");
+      return "0xhash" as `0x${string}`;
+    });
+    const step: HandoffStep = {
+      id: "revokeWalletAdmin",
+      kind: "call",
+      call: { address: A(1), abi: [], functionName: "revokeRole", args: [0n, WALLET] },
+    };
+    const hashes = await runHandoffStep(step, { publicClient: client as never, wallet: WALLET, writeContractAsync: write as never });
+    expect(client.calls).toEqual(["simulate:revokeRole", "write", "wait"]);
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({ simulated: true }));
+    expect(hashes).toEqual(["0xhash"]);
+  });
+
+  it("fails and reports a reverted receipt", async () => {
+    const client = fakeClient({}, "reverted");
+    const write = vi.fn(async () => "0xhash" as `0x${string}`);
+    const step: HandoffStep = { id: "delegateSelf", kind: "call", call: { address: A(2), abi: [], functionName: "delegate", args: [WALLET] } };
+    await expect(runHandoffStep(step, { publicClient: client as never, wallet: WALLET, writeContractAsync: write as never })).rejects.toThrow(/reverted/i);
+  });
+
+  it("never writes when the simulation fails", async () => {
+    const client = fakeClient({});
+    client.simulateContract.mockRejectedValueOnce(new Error("AccessManagerUnauthorizedAccount"));
+    const write = vi.fn();
+    const step: HandoffStep = { id: "grantAdminToTimelock", kind: "call", call: { address: A(1), abi: [], functionName: "grantRole", args: [0n, TIMELOCK, 0] } };
+    await expect(runHandoffStep(step, { publicClient: client as never, wallet: WALLET, writeContractAsync: write as never })).rejects.toThrow(/Unauthorized/);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("resolves timelock role names and the member course id from the contract before sending", async () => {
+    const client = fakeClient({ PROPOSER_ROLE: "0xprop", MEMBER_COURSE: "0xcourse" });
+    const write = vi.fn(async () => "0xhash" as `0x${string}`);
+    await runHandoffStep(
+      { id: "timelockGrantProposer", kind: "call", call: { address: TIMELOCK, abi: [], functionName: "grantRole", args: ["PROPOSER_ROLE", A(4)] } },
+      { publicClient: client as never, wallet: WALLET, writeContractAsync: write as never },
+    );
+    expect(client.simulateContract).toHaveBeenCalledWith(expect.objectContaining({ args: ["0xprop", A(4)], account: WALLET }));
+    await runHandoffStep(
+      { id: "courseVerifierToTimelock", kind: "call", call: { address: A(6), abi: [], functionName: "setCourseVerifier", args: ["MEMBER_COURSE", TIMELOCK] } },
+      { publicClient: client as never, wallet: WALLET, writeContractAsync: write as never },
+    );
+    expect(client.simulateContract).toHaveBeenLastCalledWith(expect.objectContaining({ args: ["0xcourse", TIMELOCK] }));
+  });
+});
+
+describe("readHandoffState", () => {
+  const baseReads = {
+    [`hasRole:0,${WALLET}`]: [true, 0],
+    [`hasRole:0,${TIMELOCK}`]: [false, 0],
+    [`hasRole:11,${WALLET}`]: [false, 0],
+    [`hasRole:16,${WALLET}`]: [true, 0],
+    totalSupply: 50n,
+    balanceOf: 50n,
+    delegates: ZERO,
+    PROPOSER_ROLE: "0xprop",
+    EXECUTOR_ROLE: "0xexec",
+    CANCELLER_ROLE: "0xcanc",
+    DEFAULT_ADMIN_ROLE: "0xadmin",
+    [`hasRole:0xprop,${A(4)}`]: true,
+    [`hasRole:0xexec,${A(4)}`]: false,
+    [`hasRole:0xcanc,${A(4)}`]: true,
+    [`hasRole:0xadmin,${WALLET}`]: true,
+    MEMBER_COURSE: "0xcourse",
+    getCourse: { exists: true, verifier: A(0xbb) },
+    communityAdmins: false,
+  };
+
+  it("reads authority, founder power, timelock roles, course and registry admin, and attaches the admin_managed wiring checks", async () => {
+    const client = fakeClient(baseReads);
+    const checks = [{ key: "ROLE_RR_DISTRIBUTOR" as const, label: "x", passed: true }];
+    const readWiring = vi.fn(async () => checks);
+    const state = await readHandoffState(client as never, {
+      chainId: 84532,
+      communityId: 7,
+      wallet: WALLET,
+      modules: modules as never,
+      communityRegistry: A(5),
+      readWiring,
+    });
+    expect(state.walletHasAdmin).toBe(true);
+    expect(state.timelockHasAdmin).toBe(false);
+    expect(state.walletHasApproverRole).toBe(true);
+    expect(state.totalSupply).toBe(50n);
+    expect(state.walletDelegate).toBe(ZERO);
+    expect(state.governorTimelockRoles).toEqual({ proposer: true, executor: false, canceller: true });
+    expect(state.walletTimelockAdmin).toBe(true);
+    expect(state.memberCourse).toEqual({ exists: true, verifierIsTimelock: false });
+    expect(state.timelockIsRegistryAdmin).toBe(false);
+    expect(state.wiringChecks).toBe(checks);
+    expect(readWiring).toHaveBeenCalledWith("admin_managed", expect.anything());
+  });
+});

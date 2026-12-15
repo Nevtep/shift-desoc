@@ -1,0 +1,245 @@
+import type { Abi, PublicClient } from "viem";
+
+import type { CommunityModules } from "../../hooks/useCommunityModules";
+import { getContractAddress } from "../contracts";
+import {
+  COMMUNITY_REGISTRY_ABI,
+  MEMBERSHIP_TOKEN_ABI,
+  SHIFT_ACCESS_MANAGER_ABI,
+  SHIFT_TIMELOCK_ABI,
+  TREASURY_ADAPTER_ABI,
+  TREASURY_POLICY_GUARD_ABI,
+} from "../deploy/compiled-abis";
+import { accessRoleId } from "../deploy/access-matrix";
+import { readVerificationSnapshot } from "../deploy/onchain";
+import { SAFE_ABI } from "../deploy/safe-treasury";
+import { completeTreasuryHandoff } from "../deploy/safe-treasury-steps";
+import type { AuthorityMode, DeploymentRunAddresses, VerificationCheckResult } from "../deploy/types";
+import { allVerificationChecksPassed, evaluateVerificationSnapshot } from "../deploy/verification";
+import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
+import type { HandoffAddresses, HandoffChainState, HandoffStep } from "./plan";
+
+type Address = `0x${string}`;
+const ZERO: Address = "0x0000000000000000000000000000000000000000";
+const ADMIN_ROLE_ID = 0n;
+const CREDENTIAL_MANAGER_ABI = credentialManagerArtifact.abi as Abi;
+const lower = (v: string) => v.toLowerCase();
+const isZero = (v: string) => lower(v) === ZERO;
+
+/** Role ids that live on a contract as constant getters; the plan carries their name and the runner reads the value. */
+const CONSTANT_GETTERS = new Set(["PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE", "DEFAULT_ADMIN_ROLE", "MEMBER_COURSE"]);
+
+export type WiringReader = (mode: AuthorityMode, ctx: HandoffReadContext) => Promise<VerificationCheckResult[]>;
+
+export type HandoffReadContext = {
+  chainId: number;
+  communityId: number;
+  wallet: Address;
+  modules: CommunityModules;
+  communityRegistry?: Address;
+  /** Test seam: defaults to the shared on-chain snapshot reader + `evaluateVerificationSnapshot`. */
+  readWiring?: WiringReader;
+};
+
+function requireModule(value: Address | undefined, name: string): Address {
+  if (!value) throw new Error(`Community module ${name} is not resolved`);
+  return value;
+}
+
+async function resolveAddresses(publicClient: PublicClient, ctx: HandoffReadContext): Promise<HandoffAddresses> {
+  const m = ctx.modules;
+  const addresses: HandoffAddresses = {
+    accessManager: requireModule(m.accessManager, "accessManager"),
+    membershipToken: requireModule(m.membershipToken, "membershipToken"),
+    timelock: requireModule(m.timelock, "timelock"),
+    governor: requireModule(m.governor, "governor"),
+    communityRegistry: ctx.communityRegistry ?? getContractAddress("communityRegistry", ctx.chainId),
+    ...(m.credentialManager ? { credentialManager: m.credentialManager } : {}),
+  };
+  // Safe flow: the adapter points at the guard; the guard pins the audited handoff helper; the vault is the Safe.
+  if (m.treasuryAdapter && m.treasuryVault && !isZero(m.treasuryVault)) {
+    try {
+      const guard = (await publicClient.readContract({ address: m.treasuryAdapter, abi: TREASURY_ADAPTER_ABI, functionName: "guard" })) as Address;
+      if (guard && !isZero(guard)) {
+        const helper = (await publicClient.readContract({ address: guard, abi: TREASURY_POLICY_GUARD_ABI, functionName: "handoffHelper" })) as Address;
+        return { ...addresses, treasurySafe: m.treasuryVault, treasuryGuard: guard, ...(helper && !isZero(helper) ? { safeHandoffHelper: helper } : {}) };
+      }
+    } catch {
+      // unreadable guard: no Safe handoff step is planned, and the wiring checks fail on the missing Safe facts
+    }
+  }
+  return addresses;
+}
+
+async function defaultReadWiring(
+  publicClient: PublicClient,
+  mode: AuthorityMode,
+  ctx: HandoffReadContext,
+  addresses: HandoffAddresses,
+): Promise<VerificationCheckResult[]> {
+  const m = ctx.modules;
+  const run = {
+    accessManager: addresses.accessManager,
+    membershipToken: addresses.membershipToken,
+    timelock: addresses.timelock,
+    governor: addresses.governor,
+    ...(m.communityToken ? { communityToken: m.communityToken } : {}),
+    ...(m.treasuryAdapter ? { treasuryAdapter: m.treasuryAdapter } : {}),
+    ...(m.marketplace ? { marketplace: m.marketplace } : {}),
+    ...(m.positionManager ? { positionManager: m.positionManager } : {}),
+    ...(m.engagementsManager ? { engagements: m.engagementsManager } : {}),
+    ...(m.credentialManager ? { credentialManager: m.credentialManager } : {}),
+    ...(m.investmentCohortManager ? { investmentCohortManager: m.investmentCohortManager } : {}),
+    ...(m.commerceDisputes ? { commerceDisputes: m.commerceDisputes } : {}),
+    ...(addresses.treasurySafe
+      ? { treasurySafe: addresses.treasurySafe, treasuryGuard: addresses.treasuryGuard, safeHandoffHelper: addresses.safeHandoffHelper }
+      : {}),
+  } as unknown as DeploymentRunAddresses;
+  const snapshot = await readVerificationSnapshot(
+    publicClient,
+    ctx.chainId,
+    ctx.communityId,
+    run,
+    { deployer: ctx.wallet, timelock: addresses.timelock, governor: addresses.governor },
+    { eoaTreasury: !addresses.treasurySafe },
+  );
+  return evaluateVerificationSnapshot(snapshot, mode);
+}
+
+export async function readHandoffState(publicClient: PublicClient, ctx: HandoffReadContext): Promise<HandoffChainState> {
+  const addresses = await resolveAddresses(publicClient, ctx);
+  const { accessManager, membershipToken, timelock, governor } = addresses;
+  const read = <T,>(address: Address, abi: Abi, functionName: string, args?: readonly unknown[]) =>
+    publicClient.readContract({ address, abi, functionName, ...(args ? { args } : {}) } as never) as Promise<T>;
+  const amHas = async (role: bigint, who: Address) =>
+    Boolean((await read<readonly [boolean, number]>(accessManager, SHIFT_ACCESS_MANAGER_ABI, "hasRole", [role, who]))[0]);
+  const tlRole = (name: string) => read<`0x${string}`>(timelock, SHIFT_TIMELOCK_ABI, name);
+  const tlHas = (role: `0x${string}`, who: Address) => read<boolean>(timelock, SHIFT_TIMELOCK_ABI, "hasRole", [role, who]);
+
+  const [walletHasAdmin, timelockHasAdmin, walletHasMinterRole, walletHasApproverRole, totalSupply, walletBalance, walletDelegate] =
+    await Promise.all([
+      amHas(ADMIN_ROLE_ID, ctx.wallet),
+      amHas(ADMIN_ROLE_ID, timelock),
+      amHas(accessRoleId("MEMBERSHIP_TOKEN_MINTER_ROLE"), ctx.wallet),
+      amHas(accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE"), ctx.wallet),
+      read<bigint>(membershipToken, MEMBERSHIP_TOKEN_ABI, "totalSupply"),
+      read<bigint>(membershipToken, MEMBERSHIP_TOKEN_ABI, "balanceOf", [ctx.wallet]),
+      read<Address>(membershipToken, MEMBERSHIP_TOKEN_ABI, "delegates", [ctx.wallet]),
+    ]);
+
+  const [proposerRole, executorRole, cancellerRole, adminRole] = await Promise.all([
+    tlRole("PROPOSER_ROLE"),
+    tlRole("EXECUTOR_ROLE"),
+    tlRole("CANCELLER_ROLE"),
+    tlRole("DEFAULT_ADMIN_ROLE"),
+  ]);
+  const [proposer, executor, canceller, walletTimelockAdmin] = await Promise.all([
+    tlHas(proposerRole, governor),
+    tlHas(executorRole, governor),
+    tlHas(cancellerRole, governor),
+    tlHas(adminRole, ctx.wallet),
+  ]);
+
+  let memberCourse: HandoffChainState["memberCourse"];
+  if (addresses.credentialManager) {
+    const course = await read<`0x${string}`>(addresses.credentialManager, CREDENTIAL_MANAGER_ABI, "MEMBER_COURSE");
+    const info = await read<{ exists: boolean; verifier: Address }>(addresses.credentialManager, CREDENTIAL_MANAGER_ABI, "getCourse", [course]);
+    memberCourse = { exists: Boolean(info.exists), verifierIsTimelock: lower(info.verifier) === lower(timelock) };
+  }
+  const timelockIsRegistryAdmin = Boolean(
+    await read<boolean>(addresses.communityRegistry, COMMUNITY_REGISTRY_ABI, "communityAdmins", [BigInt(ctx.communityId), timelock]),
+  );
+
+  let safeHandedOff: boolean | undefined;
+  if (addresses.treasurySafe) {
+    const owners = await read<readonly string[]>(addresses.treasurySafe, SAFE_ABI, "getOwners");
+    const threshold = Number(await read<bigint>(addresses.treasurySafe, SAFE_ABI, "getThreshold"));
+    safeHandedOff = owners.length === 1 && lower(owners[0]) === lower(timelock) && threshold === 1;
+  }
+
+  const readWiring: WiringReader = ctx.readWiring ?? ((mode, c) => defaultReadWiring(publicClient, mode, c, addresses));
+  const wiringChecks = await readWiring("admin_managed", ctx);
+
+  return {
+    communityId: ctx.communityId,
+    wallet: ctx.wallet,
+    addresses,
+    walletHasAdmin,
+    timelockHasAdmin,
+    walletHasMinterRole,
+    walletHasApproverRole,
+    totalSupply,
+    walletBalance,
+    walletDelegate,
+    governorTimelockRoles: { proposer, executor, canceller },
+    walletTimelockAdmin,
+    ...(memberCourse ? { memberCourse } : {}),
+    timelockIsRegistryAdmin,
+    ...(safeHandedOff === undefined ? {} : { safeHandedOff }),
+    wiringChecks,
+  };
+}
+
+export type HandoffRunnerDeps = {
+  publicClient: PublicClient;
+  wallet: Address;
+  writeContractAsync: (request: never) => Promise<`0x${string}`>;
+};
+
+async function sendCall(
+  call: { address: Address; abi: Abi; functionName: string; args: readonly unknown[] },
+  deps: HandoffRunnerDeps,
+): Promise<`0x${string}`> {
+  const args = await Promise.all(
+    call.args.map(async (arg) =>
+      typeof arg === "string" && CONSTANT_GETTERS.has(arg)
+        ? deps.publicClient.readContract({ address: call.address, abi: call.abi, functionName: arg } as never)
+        : arg,
+    ),
+  );
+  // Always simulate first: nothing is sent when the simulation reverts.
+  const simulation = (await deps.publicClient.simulateContract({
+    address: call.address,
+    abi: call.abi,
+    functionName: call.functionName,
+    args,
+    account: deps.wallet,
+  } as never)) as { request?: unknown };
+  const hash = await deps.writeContractAsync((simulation.request ?? call) as never);
+  const receipt = (await deps.publicClient.waitForTransactionReceipt({ hash })) as { status?: string };
+  if (receipt.status !== "success") throw new Error(`Transaction ${hash} reverted: ${call.functionName}`);
+  return hash;
+}
+
+/** Runs one handoff step; returns the confirmed tx hashes. */
+export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps): Promise<`0x${string}`[]> {
+  const hashes: `0x${string}`[] = [];
+  if (step.kind === "call") {
+    if (!step.call) throw new Error(`Step ${step.id} has no call`);
+    hashes.push(await sendCall(step.call, deps));
+    return hashes;
+  }
+  if (!step.safe) throw new Error("Safe handoff step is missing its addresses");
+  await completeTreasuryHandoff(
+    {
+      publicClient: deps.publicClient,
+      connected: deps.wallet,
+      write: async (action) => void hashes.push(await sendCall(action as never, deps)),
+      deploy: async () => {
+        throw new Error("The Safe handoff never deploys contracts");
+      },
+    },
+    step.safe,
+  );
+  return hashes;
+}
+
+export type HandoffVerification = { passed: boolean; failed: VerificationCheckResult[] };
+
+/** Final proof: re-read the chain and evaluate the governance_managed checks (the same ones the wizard uses). */
+export async function verifyGovernanceHandoff(publicClient: PublicClient, ctx: HandoffReadContext): Promise<HandoffVerification> {
+  const addresses = await resolveAddresses(publicClient, ctx);
+  const reader: WiringReader = ctx.readWiring ?? ((mode, c) => defaultReadWiring(publicClient, mode, c, addresses));
+  const checks = await reader("governance_managed", ctx);
+  return { passed: allVerificationChecksPassed(checks), failed: checks.filter((c) => !c.passed) };
+}
