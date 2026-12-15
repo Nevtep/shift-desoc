@@ -18,10 +18,11 @@ Esta política aplica únicamente al entorno de staging (Base Sepolia). La polí
 En staging de Base Sepolia, el despliegue de una comunidad sigue una única máquina de estados compartida con un resultado de autoridad final específico de cada modo:
 
 1. `PRECHECKS`
-2. `DEPLOY_STACK`
-3. `CONFIGURE_ACCESS_PERMISSIONS`
-4. `FINALIZE_AUTHORITY_MODE`
-5. `VERIFY_DEPLOYMENT`
+2. `PROVISION_TREASURY_SAFE`
+3. `DEPLOY_STACK`
+4. `CONFIGURE_ACCESS_PERMISSIONS`
+5. `FINALIZE_AUTHORITY_MODE`
+6. `VERIFY_DEPLOYMENT`
 
 La finalización queda bloqueada a menos que se confirme el modo de autoridad seleccionado y las verificaciones pasen.
 
@@ -39,7 +40,8 @@ Titulares esperados de ADMIN_ROLE tras `FINALIZE_AUTHORITY_MODE` (verificados po
 
 La semántica de los pasos es estricta en staging:
 - `DEPLOY_STACK` despliega solo el bytecode por comunidad (gobernanza, verificación, economía, comercio, coordinación) mediante factories de capa compartidas.
-- `CONFIGURE_ACCESS_PERMISSIONS` ejecuta `registerCommunity`, las escrituras de política en ParamController, `setModuleAddresses` y la conexión de roles/permisos.
+- `PROVISION_TREASURY_SAFE` crea el Safe de tesorería de la comunidad antes de desplegar el stack (una tesorería EOA requiere la bandera explícita de tesorería EOA).
+- `CONFIGURE_ACCESS_PERMISSIONS` llama a `CommunityRegistry.bootstrapCommunity` (registra la comunidad, inicializa la política de ParamController y conecta las direcciones de módulos en una sola transacción) y luego a `BootstrapCoordinator.bootstrapAccessAndRuntime` (roles de acceso e inicialización de runtime en una transacción del coordinador).
 - `FINALIZE_AUTHORITY_MODE` realiza el traspaso al Timelock (`Governance-managed`) o deja al deployer como administrador activo (`Admin-managed`).
 
 ---

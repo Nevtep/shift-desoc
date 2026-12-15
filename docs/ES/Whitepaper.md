@@ -882,7 +882,7 @@ Inspirándonos en el Proyecto Venus de Jacque Fresco y en los movimientos cooper
 **Solución de Shift DeSoc**:
 
 - **Miembros Móviles de la Comunidad**: Los nómadas digitales aportan habilidades especializadas a través de las redes de comunidades
-- **Reputación Legible**: Los SBTs obtenidos en una comunidad son legibles públicamente desde cualquier otra, lo que permite generar confianza en nuevas comunidades (una vista agregada del perfil entre comunidades está planificada, SHI-325)
+- **Reputación Legible**: Los SBTs obtenidos en una comunidad son legibles públicamente desde cualquier otra, lo que permite generar confianza en nuevas comunidades (la página de perfil público del Manager muestra la reputación de una wallet entre comunidades; es un modelo de lectura del indexador, no un puntaje on-chain)
 - **Coordinación Estacional**: Las comunidades se coordinan para compartir experiencia durante los picos de necesidad (cosecha, construcción, educación)
 - **Transferencia de Conocimiento**: Los expertos móviles enseñan a los miembros de la comunidad local y construyen capacidad permanente
 

@@ -61,31 +61,31 @@ async function getCohorts(communityId: number) {
 
 ## Contracts
 
-Every call below goes through the community's own deployed instance. Resolve module addresses from `CommunityRegistry` (see [CommunityRegistry](../contracts/CommunityRegistry.md)); do not hardcode them. Functions marked `restricted` are gated by the community's AccessManager (see the [Access Role Matrix](Access-Role-Matrix.md)); in a Governance-managed community they run through a governance proposal.
+Every call below goes through the community's own deployed instance. Resolve module addresses from `CommunityRegistry` (see [CommunityRegistry](../contracts/CommunityRegistry.md)); do not hardcode them. Functions marked `ADMIN` are gated by the community's AccessManager `ADMIN_ROLE` (see the [Access Role Matrix](Access-Role-Matrix.md)); in a Governance-managed community they run through a governance proposal, and in an Admin-managed community the admin calls them directly. Functions marked with a dedicated role are module-to-module calls: that role is granted to a contract at deploy (for example `REVENUE_ROUTER_DISTRIBUTOR_ROLE` to the Marketplace), not to people, and they are not an integration or proposal surface.
 
 ### InvestmentCohortManager
 
 | Function | Access | Purpose |
 |---|---|---|
-| `createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)` | restricted | Creates a cohort with immutable terms; the terms document lives off-chain and is anchored by `termsHash`. |
+| `createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)` | ADMIN | Creates a cohort with immutable terms; the terms document lives off-chain and is anchored by `termsHash`. |
 | `invest(cohortId, amount, acceptedTermsHash, metadata)` | any wallet | Investor entry. `acceptedTermsHash` must equal the cohort `termsHash`; it reverts for a cohort that belongs to a staged-release plan. Returns the INVESTMENT SBT `tokenId`. |
-| `setCohortActive(cohortId, active)` | restricted | Opens or closes a cohort. |
-| `createPlan(terms)`, `commit(planId, amount, acceptedTermsHash)`, `closeCommitments(planId)` | restricted / any wallet | Staged-release plans: capital is committed to escrow. |
-| `submitMilestone` (restricted), `voteMilestone` (committed investors), `attest` (the plan attestor), `finalizeMilestone`, `releaseTranche` | mixed | Milestone validation and tranche release to the treasury Safe. |
-| `enableRefund(planId)`, `claimRefund(planId)` | restricted / investor | Refund of capital that was never released from escrow. |
+| `setCohortActive(cohortId, active)` | ADMIN | Opens or closes a cohort. |
+| `createPlan(terms)`, `commit(planId, amount, acceptedTermsHash)`, `closeCommitments(planId)` | `createPlan` and `closeCommitments` ADMIN; `commit` any wallet | Staged-release plans: capital is committed to escrow. |
+| `submitMilestone` (ADMIN), `voteMilestone` (committed investors), `attest` (the plan attestor), `finalizeMilestone`, `releaseTranche` | mixed | Milestone validation and tranche release to the treasury Safe. |
+| `enableRefund(planId)`, `claimRefund(planId)` | ADMIN / investor | Refund of capital that was never released from escrow. |
 | `isCohortActive`, `getInvestmentWeight(cohortId, investor)`, `getInvestmentWeightByToken(tokenId)`, `getPlanTerms`, `getPlanInvestors`, `getMilestone`, `escrowBalanceOf` | view | State reads. |
 
 Events: `CohortCreated`, `CohortActivationUpdated`, `InvestmentIssued`, `InvestorEntered`, `PlanCreated`, `Committed`, `CommitmentsClosed`, `MilestoneSubmitted`, `MilestoneVoted`, `MilestoneAttested`, `MilestoneValidated`, `MilestoneFailed`, `TrancheReleased`, `RefundEnabled`, `RefundClaimed`. See [InvestmentCohortManager](../contracts/InvestmentCohortManager.md).
 
 ### CohortRegistry
 
-Views: `getCohort`, `getActiveCohorts`, `getCohortInvestors`, `getInvestmentAmount(cohortId, investor)`, `getInvestmentAmountByToken`, `getUnrecoveredAmount`, `getCohortWeight`, `hasReachedTargetROI`, `getCohortROIProgress`. `markRecovered(cohortId, amount)` is restricted (called by the revenue path, not by integrators). See [CohortRegistry](../contracts/CohortRegistry.md).
+Views: `getCohort`, `getActiveCohorts`, `getCohortInvestors`, `getInvestmentAmount(cohortId, investor)`, `getInvestmentAmountByToken`, `getUnrecoveredAmount`, `getCohortWeight`, `hasReachedTargetROI`, `getCohortROIProgress`. `markRecovered(cohortId, amount)` needs `COHORT_REVENUE_ROUTER_ROLE`, which is granted to the RevenueRouter (a module-to-module call, not for integrators). See [CohortRegistry](../contracts/CohortRegistry.md).
 
 ### RevenueRouter
 
 | Function | Access | Purpose |
 |---|---|---|
-| `routeRevenue(token, amount)` and `routeRevenue(token, amount, cohortTag)` | restricted | Routes a sale through the ParamController waterfall; `cohortTag` gives that cohort first claim on the investor-pool share (0 = all cohorts). The Marketplace is the normal caller. |
+| `routeRevenue(token, amount)` and `routeRevenue(token, amount, cohortTag)` | `REVENUE_ROUTER_DISTRIBUTOR_ROLE` (held by the Marketplace) | Routes a sale through the ParamController waterfall; `cohortTag` gives that cohort first claim on the investor-pool share (0 = all cohorts). Integrators do not call it: the Marketplace is the caller. |
 | `claimPosition(tokenId, token, to)` | position owner | Pull claim for a worker position. |
 | `claimInvestment(tokenId, token, to)` | investment owner | Pull claim for an investor. |
 | `withdrawTreasury(token, amount, to)` | the community treasury (Safe) only | The treasury pulls its accrual; any other caller reverts `NotAuthorized`. |

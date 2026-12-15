@@ -883,7 +883,7 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 **Shift DeSoc Solution**:
 
 - **Mobile Community Members**: Digital nomads contribute specialized skills across community networks
-- **Readable Reputation**: SBTs earned in one community are publicly readable from any other, enabling trust in new communities (an aggregated cross-community profile view is planned, SHI-325)
+- **Readable Reputation**: SBTs earned in one community are publicly readable from any other, enabling trust in new communities (the Manager's public profile page shows a wallet's reputation across communities; it is an indexer read model, not an on-chain score)
 - **Seasonal Coordination**: Communities coordinate to share expertise during peak needs (harvest, construction, education)
 - **Knowledge Transfer**: Mobile experts teach local community members, building permanent capacity
 
