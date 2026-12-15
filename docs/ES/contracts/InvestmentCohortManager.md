@@ -76,7 +76,7 @@ Eventos: `PlanCreated`, `Committed`, `CommitmentsClosed`, `TrancheReleased`, `Mi
 
 Los términos se documentan fuera de la cadena y se condensan en `termsHash`: meta de recuperación, divulgación de riesgos, reglas de distribución, terminación anticipada. La declaración debe decir con claridad que no hay retorno garantizado y que el capital no puede retirarse. Las cohortes también exponen un calendario `startAt`/`endAt`; `endAt` se aplica al entrar.
 
-> **Planificado (SHI-289):** topes de inversores por cohorte (`maxInvestors`, inversión mínima, recaudación total) para cohortes ordinarias; los planes de liberación por etapas ya tienen `maxInvestors`, `minCommit` y `maxTotalCommit`.
+> **Planificado ([SHI-289](https://linear.app/phantom-cortex/issue/SHI-289)):** topes de inversores por cohorte (`maxInvestors`, inversión mínima, recaudación total) para cohortes ordinarias; los planes de liberación por etapas ya tienen `maxInvestors`, `minCommit` y `maxTotalCommit`.
 
 ## Flujo de inversión
 

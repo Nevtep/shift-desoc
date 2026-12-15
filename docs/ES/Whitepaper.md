@@ -2,7 +2,7 @@
 
 ## Whitepaper para Inversores, Fundadores de Comunidades y Organizaciones
 
-_Construyendo las herramientas organizacionales que liberan la cooperación humana: Donde las comunidades coordinan recursos abundantes, toman decisiones colectivas sabias y comparten el valor que crean juntas_
+_Construyendo las herramientas organizacionales que liberan la cooperación humana: donde las comunidades coordinan recursos abundantes, toman decisiones colectivas sabias y comparten el valor que crean juntas_
 
 ---
 
@@ -10,23 +10,23 @@ _Construyendo las herramientas organizacionales que liberan la cooperación huma
 
 **Imagina si las comunidades pudieran coordinarse tan eficazmente como las grandes corporaciones, pero manteniendo la democracia a escala humana y la propiedad compartida.** ¿Y si la tecnología permitiera la cooperación en lugar de la competencia, la abundancia en lugar de la escasez artificial, y el potencial humano en lugar de la extracción de ganancias?
 
-**La Sociedad Descentralizada (DeSoc)** es la transición desde organizaciones jerárquicas y extractivas hacia comunidades colaborativas y generativas donde las personas tienen voz real, sus contribuciones son reconocidas justamente, y el valor que crean juntas fluye de vuelta hacia ellas.
+**La Sociedad Descentralizada (DeSoc)** es la transición desde organizaciones jerárquicas y extractivas hacia comunidades colaborativas y generativas donde las personas tienen voz real, sus contribuciones son reconocidas justamente y el valor que crean juntas fluye de vuelta hacia ellas.
 
-**Valores Centrales de Shift DeSoc:**
+**Valores Centrales de DeSoc:**
 
 - **Auto-Organización Democrática**: Las comunidades diseñan sus propias reglas y sistemas económicos
-- **Reconocimiento de Contribuciones**: El trabajo valioso crea reputación duradera, legible públicamente desde cualquier comunidad, que no puede ser borrada o falsificada
-- **Abundancia Colaborativa**: Los recursos e ingresos fluyen hacia quienes crean valor, habilitando cooperación post-escasez
+- **Reconocimiento de Contribuciones**: El trabajo valioso crea una reputación duradera, legible públicamente desde cualquier comunidad, que no puede ser borrada ni falsificada
+- **Abundancia Colaborativa**: Los recursos e ingresos fluyen hacia quienes crean valor, habilitando una cooperación de post-escasez
 - **Gobernanza Transparente**: Todas las decisiones se toman a través de procesos abiertos y auditables
 
 ### ¿Por qué Tecnología Blockchain?
 
-**Blockchain** es un libro de contabilidad compartido e inmutable que múltiples computadoras mantienen juntas. Piénsalo como un cuaderno comunitario que todos pueden leer pero ninguna persona individual puede alterar o eliminar.
+**Blockchain** es un libro de contabilidad compartido e inalterable que múltiples computadoras mantienen en conjunto. Piénsalo como un cuaderno comunitario que todos pueden leer, pero que ninguna persona puede alterar ni borrar por sí sola.
 
 **Beneficios Clave para las Comunidades:**
 
-- **Registros Permanentes**: Todas las decisiones y contribuciones quedan registradas permanentemente
-- **Sin Autoridad Central**: Ninguna empresa o persona puede cerrar o censurar la comunidad
+- **Registros Permanentes**: Todas las decisiones y contribuciones quedan registradas de forma permanente
+- **Sin Autoridad Central**: Ninguna empresa ni persona puede cerrar o censurar a la comunidad
 - **Reglas Programables**: Los acuerdos comunitarios se ejecutan automáticamente sin intervención humana
 - **Identidad Legible**: Tus credenciales en una comunidad son legibles públicamente desde cualquier otra
 
@@ -34,431 +34,271 @@ _Construyendo las herramientas organizacionales que liberan la cooperación huma
 
 ## Resumen Ejecutivo
 
-**Shift DeSoc es infraestructura de tecnología de gobernanza** que permite a las organizaciones transicionar desde la gestión jerárquica tradicional hacia la coordinación democrática y transparente. Proporcionamos las herramientas organizacionales fundamentales que los protocolos blockchain, DAOs y comunidades necesitan para operar eficazmente a escala.
+**Shift DeSoc es infraestructura de tecnología de gobernanza** que permite a las organizaciones transitar desde la gestión jerárquica tradicional hacia una coordinación democrática y transparente. Proporcionamos las herramientas organizacionales faltantes que los protocolos blockchain, las DAOs y las comunidades necesitan para operar eficazmente a escala.
 
-### **Stack Tecnológico de Gobernanza Central:**
+### **Stack Tecnológico Central de Gobernanza:**
 
-- **Motor de Gobernanza Multi-Opción**: Más allá de la votación binaria para capturar preferencias organizacionales matizadas
-- **Sistema de Reputación Basado en Mérito**: Tokens soulbound que recompensan la contribución sobre la acumulación de capital
-- **Política de Ingresos Transparente**: Cascada determinista on-chain con mínimos garantizados, gobernada por la comunidad
+- **Motor de Gobernanza Multi-Opción**: Más allá de la votación binaria, para capturar preferencias organizacionales matizadas
+- **Sistema de Reputación Basado en Mérito**: Tokens soulbound que recompensan la contribución por encima de la acumulación de capital
+- **Distribución Económica Dinámica**: Modelos matemáticos que alinean los incentivos de los participantes a lo largo del tiempo
 - **Infraestructura de Coordinación Comunitaria**: Pipeline de discusión → borradores colaborativos → ejecución de gobernanza
-- **Reputación Inter-Organizacional**: Credenciales legibles desde cualquier comunidad que crean efectos de red entre ecosistemas asociados
+- **Reputación Inter-Organizacional**: Credenciales portables que crean efectos de red entre ecosistemas asociados
 
 ### **Segmentos de Mercado Objetivo:**
 
 - **Protocolos Blockchain**: DAOs que buscan tecnología de gobernanza más allá del simple voto por token
-- **Proyectos de Código Abierto**: Comunidades de contribuidores que necesitan coordinación transparente y reconocimiento de mérito
-- **Cooperativas Locales**: Comunidades de recursos compartidos que requieren infraestructura de toma de decisiones democráticas
+- **Proyectos de Código Abierto**: Comunidades de contribuidores que necesitan coordinación transparente y reconocimiento del mérito
+- **Cooperativas Locales**: Comunidades de recursos compartidos que requieren infraestructura de toma de decisiones democrática
 - **Organizaciones Empresariales**: Empresas en transición hacia sistemas de gestión más democráticos y transparentes
 
 ### **Ventajas Competitivas como Tecnología de Gobernanza:**
 
 - **Creación de Valor Organizacional**: Resolvemos problemas de coordinación que las herramientas existentes no pueden abordar
-- **Integración sin Dependencias**: Las organizaciones pueden adoptar componentes específicos sin migración completa del sistema
-- **Efectos de Red Comprobados**: Los miembros con alta reputación atraen mejores oportunidades y comunidades más fuertes
+- **Preparada para la Integración con Socios**: Construida para potenciar otras plataformas en lugar de competir con ellas
+- **Probada en el Mundo Real**: Tecnología de gobernanza validada mediante coordinación comunitaria real, no solo especulación con tokens
+- **Efectos de Red**: La reputación entre comunidades crea un valor que los protocolos individuales no pueden lograr por sí solos
 
 ### **Oportunidad de Mercado**:
 
-Las organizaciones globales necesitan urgentemente tecnología de gobernanza que combine eficiencia operacional con legitimidad democrática. Shift habilita esta transición proporcionando infraestructura comprobada que las organizaciones pueden implementar gradualmente.
+El mercado de tecnología de gobernanza, de USD 2.800 millones, está experimentando un crecimiento explosivo a medida que las organizaciones comprenden que las jerarquías de gestión tradicionales no pueden escalar en la era digital. **Shift DeSoc proporciona la infraestructura de coordinación democrática que requiere la economía descentralizada.**
 
----
+> **Guía Rápida de Conceptos Actualizados (Lectura Clave):**
+> - **Engagements (compromisos verificados)**: Cada entrega de trabajo o certificación se procesa como un Engagement.
+> - **Tres Familias de SBT (tokens soulbound, no transferibles)**:  
+>   - **Engagement SBT** (trabajo completado, credenciales o roles pasados).  
+>   - **Position SBT** (roles activos que obtienen una parte del fondo de trabajadores según puntos).  
+>   - **Investment SBT** (participación de capital en una cohorte; lleva peso de ingresos, sin votos; riesgo de pérdida total).  
+> - **Position SBT**: Rol activo; al cerrarse, puede emitir un *Role Engagement SBT* histórico.
+> - **Cohortes de Inversión (con una meta de recuperación, no un retorno garantizado)**: Grupos de inversores que reciben una parte de las ventas hasta que su cohorte alcanza su meta de recuperación.
+> - **RevenueRouter (motor de enrutamiento económico)**: Paga primero el mínimo de la tesorería y las partes de las posiciones, y luego distribuye el remanente a las cohortes; el excedente va a las posiciones, a la tesorería o a ambas. Los trabajadores e inversores reclaman su parte (basado en pull).
+> - **Tienda de la comunidad**: El Marketplace es la tienda propia de la comunidad: las ofertas las crea la gobernanza o el administrador, se pagan con el token de la comunidad (siempre respaldado 1:1 por USDC), y el 100% de cada venta va al RevenueRouter.
+> - **VPT (Verifier Power Token)**: Poder de verificación asignado mediante elecciones; se usa para seleccionar jurados M-de-N para la verificación de Engagements.
 
 ## El Problema: Por Qué Nuestros Sistemas Actuales Frenan a las Comunidades
 
-A medida que nuestra economía se vuelve más colaborativa e impulsada por el conocimiento, las herramientas organizacionales del siglo XX ya no funcionan. Las comunidades enfrentan barreras fundamentales que impiden su potencial:
+**Imagina un mundo donde el potencial humano se libera mediante la cooperación en lugar de verse limitado por la competencia.** Donde las comunidades controlan su propio destino, donde la contribución se recompensa justamente y donde la tecnología sirve al florecimiento humano en lugar de extraerle valor.
+
+Aún no estamos ahí. Los sistemas organizacionales de hoy, desde las corporaciones hasta las plataformas en línea, crean barreras para esta visión:
 
 ### **1. Tus Contribuciones Desaparecen en el Vacío**
 
-**El Problema**: En las plataformas tradicionales, años de trabajo duro pueden desaparecer cuando una empresa cambia de política, un algoritmo cambia, o simplemente decides moverte a otro lugar. Tu historial de contribuciones no es tuyo - es de la plataforma.
+Cuando ayudas a construir algo valioso, ya sea código, contenido o comunidad, tu trabajo se vuelve invisible:
 
-**Impacto Real**: Los creadores de contenido pierden millones de seguidores durante la noche. Los contribuidores de código abierto no pueden demostrar su trabajo a futuros empleadores. Los trabajadores independientes empiezan desde cero en cada nueva plataforma. **Tu reputación está atrapada en silos que no te pertenecen.**
+- **Sin registro permanente** - Tus contribuciones desaparecen cuando las plataformas cierran o cuando sigues tu camino
+- **Crédito fácilmente falsificable** - Cualquiera puede atribuirse el mérito de un trabajo que no hizo
+- **Popularidad por encima del mérito** - El reconocimiento depende más de las conexiones sociales que del valor realmente creado
+
+_Lo que necesitamos_: **Prueba permanente e infalsificable** del valor que has creado, que te acompañe a todas partes.
 
 ### **2. Las Decisiones Complejas Se Simplifican Excesivamente**
 
-**El Problema**: Las decisiones del mundo real rara vez son simples sí/no, pero las herramientas de votación existentes nos fuerzan a esta falsa dicotomía. Las preferencias matizadas se pierden, llevando a polarización y decisiones que no satisfacen las necesidades reales de nadie.
+Las comunidades reales enfrentan decisiones matizadas, pero la mayoría de los sistemas fuerzan decisiones artificiales de una cosa u otra:
 
-**Impacto Real**: Las comunidades se dividen sobre decisiones que podrían haberse resuelto con compromiso y preferencias graduales. Los proyectos fracasan porque las votaciones binarias no pueden capturar soluciones que serían ampliamente aceptables. **Las herramientas de toma de decisiones pobres crean conflictos innecesarios.**
+- **Falsas opciones binarias** - "¿Deberíamos hacer X?" (sí/no) en lugar de explorar múltiples enfoques creativos
+- **Resultados en los que el ganador se lleva todo** - Las buenas ideas de las voces minoritarias son ignoradas por completo
+- **Sin rendición de cuentas** - Quienes toman las decisiones no enfrentan consecuencias cuando las decisiones fracasan
+
+_Lo que necesitamos_: **Sistemas de gobernanza** que capturen todo el espectro de la sabiduría comunitaria y generen responsabilidad por los resultados.
 
 ### **3. El Valor Fluye Hacia el Capital, No Hacia los Creadores**
 
-**El Problema**: Los sistemas económicos actuales recompensan la propiedad del capital sobre la creación de valor. Las plataformas extraen 30-50% del valor creado por las comunidades, mientras que quienes realmente hacen el trabajo ven una fracción de lo que generan.
+Las personas y comunidades que crean valor rara vez lo controlan o se benefician de él:
 
-**Impacto Real**: Los contribuidores más talentosos se van porque no son recompensados justamente. Las comunidades no pueden reinvertir en su propio crecimiento. Los inversores obtienen retornos desproporcionados mientras que los trabajadores están luchando. **El talento y el esfuerzo son subrecompensados sistemáticamente.**
+- **Trabajo comunitario no remunerado** - Los voluntarios construyen plataformas mientras los propietarios capturan todas las ganancias
+- **Extracción de recursos** - Las comunidades generan datos y participación que otros monetizan
+- **Déficits democráticos** - Quienes hacen el trabajo no tienen voz sobre cómo se usan los recursos
 
----
+_Se necesita una Solución DeSoc_: **Economía de propiedad comunitaria** donde el valor fluya hacia quienes contribuyen, no solo hacia los accionistas de la plataforma.
+
+_Lo que necesitamos_: **Soberanía comunitaria** donde los grupos controlen su propia tecnología organizacional y ninguna autoridad externa pueda anular las decisiones democráticas.
 
 ## La Solución Shift DeSoc: Tecnología de Gobernanza para el Florecimiento Humano
 
-**Shift resuelve estos problemas fundamentales a través de tecnología de gobernanza que pone a las comunidades en control.** No construimos otra plataforma - construimos la infraestructura que permite a cualquier comunidad crear sus propios sistemas democráticos y económicos.
+**¿Y si las comunidades tuvieran la misma sofisticación organizacional que las corporaciones multinacionales?** ¿Y si los grupos pequeños pudieran coordinarse tan eficazmente como las grandes instituciones, pero manteniendo la democracia a escala humana y la propiedad compartida?
+
+Shift DeSoc proporciona la infraestructura de tecnología de gobernanza faltante que hace esto posible. **No estamos construyendo otra plataforma social: estamos construyendo las herramientas organizacionales que permiten a las comunidades construir lo que imaginen.**
 
 ### **Cuatro Pilares de Tecnología Comunitaria Democrática**
 
-En lugar de duplicar las estructuras extractivas existentes, Shift proporciona herramientas organizacionales completamente nuevas:
+Shift DeSoc implementa la infraestructura central necesaria para la Sociedad Descentralizada a través de cuatro sistemas interconectados:
 
 ### **Pilar 1: Toma de Decisiones Que Realmente Funciona**
 
-**El Poder de las Preferencias Múltiples sobre las Opciones Binarias**
+_El Desafío_: Las decisiones reales son complejas, pero la mayoría de los sistemas de votación te obligan a elegir una opción o ninguna.
 
-La mayoría de las herramientas de votación te fuerzan a elegir entre dos opciones, pero las decisiones reales de la comunidad son más complejas. Shift permite **votación de opción múltiple donde puedes expresar preferencias graduales** entre diferentes enfoques.
+_Nuestra Innovación_: **Gobernanza Multi-Opción Que Captura la Sabiduría de la Comunidad**
 
-**Cómo Funciona la Votación Multi-Opción**:
+**Cómo funciona**: En lugar de limitar a las comunidades a votos de "sí/no", las personas expresan sus preferencias entre múltiples soluciones creativas:
 
-- Distribuye tu poder de voto entre múltiples alternativas (40% Opción A, 35% Opción B, 25% Opción C)
-- Las decisiones finales reflejan las verdaderas preferencias comunitarias, no solo la opinión más ruidosa
-- Las minorías mantienen voz; las mayorías pueden encontrar compromiso
+- Apoya tu opción favorita con el 60% de tu voto y tu plan de respaldo con el 40%
+- Observa qué piensa toda la comunidad sobre los distintos enfoques
+- Encuentra soluciones que unan a las personas en lugar de dividirlas
 
-**Ejemplo de la Vida Real**: Tu comunidad necesita decidir prioridades de financiamiento:
+**Ejemplo Real**:
+Una comunidad de co-vivienda necesita decidir cómo manejar las mascotas:
 
-- **Votación Binaria Tradicional**: "¿Financiar Proyecto X?" (51% Sí, 49% No → Comunidad dividida)
-- **Votación Multi-Opción de Shift**: Distribuir $10,000 entre:
-  - Proyecto X: 35% ($3,500)
-  - Proyecto Y: 40% ($4,000)
-  - Fondo de Emergencia: 25% ($2,500)
-  - **Resultado**: Todos obtienen algo, nadie se queda completamente fuera
+- "No se permiten mascotas": 20% de apoyo
+- "Solo gatos en edificios designados": 35% de apoyo
+- "Todas las mascotas con aprobación de la comunidad": 45% de apoyo
+- **Resultado**: La comunidad elige el proceso de aprobación de mascotas, pero crea edificios amigables con los gatos para quienes lo prefieran
 
-**Por Qué Esto Importa**: Las decisiones que reflejan verdaderas preferencias comunitarias crean menos conflicto y mayor satisfacción a largo plazo.
+**El Resultado**: Decisiones con las que todos pueden convivir, menos conflicto y soluciones creativas que a nadie se le habían ocurrido inicialmente.
 
 ### **Pilar 2: Prueba Permanente de Tus Contribuciones**
 
-**El Problema con los Sistemas Actuales**: Tu trabajo desaparece cuando cambias de plataforma. No hay manera de demostrar tus contribuciones reales a nuevas comunidades o empleadores.
+_El Desafío_: Es imposible verificar quién realmente hizo el trabajo valioso, por lo que el reconocimiento y las recompensas se vuelven concursos de popularidad.
 
-**La Solución de Shift**: **Sistema de Verificación de Trabajo Descentralizado**
+_Nuestra Innovación_: **Credenciales Digitales a Prueba de Manipulación Que Te Acompañan a Todas Partes**
 
-**Cómo Funciona**:
+**Cómo funciona**:
 
-1. **Envía Evidencia**: Sube pruebas de tu trabajo (código, fotos, documentos, testimonios)
-2. **Verificación por Pares**: Otros miembros comunitarios califican y verifican tu trabajo
-3. **Consenso Distribuido**: Múltiples verificadores deben estar de acuerdo antes de la aprobación
-4. **Registro Permanente**: Una vez verificado, tu trabajo queda registrado permanentemente en blockchain
-5. **Reputación Legible**: Tus credenciales son legibles públicamente desde cualquier comunidad que use Shift
+1. **Entrega del Engagement**: Los contribuidores presentan evidencia del trabajo completado (fotos, código, documentación)
+2. **Revisión por Pares**: El sistema selecciona a miembros calificados de la comunidad para verificar el trabajo
+3. **Elecciones Comunitarias**: Los verificadores son elegidos democráticamente por las comunidades mediante procesos de gobernanza transparentes
+4. **Construcción de Consenso**: Múltiples verificadores deben estar de acuerdo antes de que el trabajo sea aprobado
+5. **Rendición de Cuentas**: Los jurados que votaron contra el resultado final son reportados para revisión de la gobernanza; la gobernanza puede remover o vetar verificadores (sin staking)
 
-**Ejemplo Real**:
+> **Reputación de precisión del verificador:** el indexador calcula una precisión acumulada por verificador (votos emitidos frente al resultado final) y el Manager la muestra. Es un modelo de lectura off-chain, no un puntaje on-chain.
 
-- **Desarrollador**: Contribuyes código a un proyecto → La comunidad verifica la calidad → Recibes credencial permanente de "Contribuidor de Código Senior"
-- **Diseñador**: Creas material gráfico → Los clientes verifican su satisfacción → Construyes reputación comprobable de diseño de calidad
-- **Organizador**: Coordinas un evento comunitario → Los participantes confirman el éxito → Ganas credencial de "Organizador de Eventos Efectivo"
+**Valor para los Trabajadores**: Tus contribuciones quedan registradas y reconocidas de forma permanente. El trabajo de calidad construye una reputación duradera que te beneficia en todas las comunidades.
 
-**Valor Transformador**: Por primera vez, tu reputación es tuya, no de una plataforma. Construyes un "currículum blockchain" que ninguna empresa puede borrar.
+**Valor para los Gestores**: Una forma confiable de verificar las contribuciones del equipo y asignar recursos según el mérito real en lugar de la política o la autopromoción.
 
 ### **Pilar 3: Sistema de Logros Soulbound**
 
-**Más Allá de los Tokens Especulativos: Credenciales Que Representan Quién Eres Realmente**
+_El Problema_: La reputación en línea es frágil, depende de la plataforma y se manipula fácilmente mediante cuentas falsas o influencia comprada.
 
-Los tokens tradicionales se pueden comprar y vender, creando economías especulativas que no reflejan contribución real. Los **Soulbound Tokens (SBTs)** son diferentes: están permanentemente vinculados a tu identidad y no pueden ser transferidos.
+_Nuestra Solución_: **Tokens Soulbound (SBTs): Credenciales Digitales Que No Se Pueden Falsificar**
 
-**¿Qué Son los SBTs?** Piénsalos como diplomas digitales permanentes:
+**¿Qué son los SBTs?** Piénsalos como certificados digitales permanentes:
 
-- **No se pueden vender**: Como un título universitario, representa tu logro personal
-- **No se pueden falsificar**: Verificados criptográficamente en blockchain
-- **Legibles entre comunidades**: Cada comunidad tiene su propio contrato SBT, públicamente legible por cualquiera
-- **Reflejan contribución real**: Cada SBT representa trabajo verificado que realmente hiciste
+- **No se pueden transferir ni vender** (como un diploma universitario)
+- **Vinculados permanentemente a tu identidad** entre comunidades
+- **Verificables por cualquiera** sin depender de una autoridad central
+- **Se acumulan con el tiempo** para construir un perfil de reputación integral
 
-**Dos Tipos de SBTs en Shift**:
+**Ejemplos de Logros SBT**:
 
-**ValuableActionSBTs**: Para contribuidores y trabajadores
+- "Verificó más de 50 revisiones de código con 95% de precisión"
+- "Lideró un proyecto comunitario que generó $10,000 en valor"
+- "Miembro activo de la comunidad por más de 2 años"
+- "Completó capacitación avanzada en seguridad de contratos inteligentes"
 
-- Se otorgan cuando un jurado sorteado aprueba tu trabajo verificado
-- Registran tu historial de contribuciones; el trabajo aprobado también acuña MembershipTokens según la definición de la Acción Valiosa
-- Funcionan como un "currículum blockchain" permanente, legible desde cualquier comunidad
+**Valor para las Comunidades**: Atraer contribuidores de mayor calidad que cuentan con trayectorias verificables. Generar confianza más rápido con los nuevos miembros.
 
-**Investment SBTs**: Para quienes aportan capital
+### **Pilar 4: Economía de Propiedad Comunitaria**
 
-- Se otorgan cuando inviertes en una cohorte de una comunidad
-- Registran tu aporte como peso de ingresos; no conllevan votos
-- Implican aceptar los términos y el aviso de riesgo de la cohorte: el capital puede perderse por completo y no puede retirarse
-- Evitan que el dinero compre democracia: la inversión da derecho a una parte de las ventas hasta la meta de recuperación de la cohorte, no a poder de gobernanza
+_El Problema_: Las empresas de plataformas extraen la mayor parte del valor creado por las comunidades, dejando a los contribuidores sin nada.
 
-### **Pilar 4: Economía Propiedad de la Comunidad**
+_Nuestra Solución_: **Distribución de Ingresos Controlada por la Gobernanza**
 
-**El Problema Fundamental**: En las plataformas tradicionales, el valor que crean las comunidades fluye hacia accionistas externos. Los trabajadores construyen valor, pero los propietarios del capital se quedan con las ganancias.
+**Cómo funciona**:
 
-**La Solución de Shift**: **Distribución Económica Democrática Basada en Contribución**
+- **Tesorería Comunitaria**: La tesorería es un Safe controlado por la comunidad; cada venta se enruta al RevenueRouter
+- **Asignación Democrática**: La comunidad gobierna una política de ingresos que fija la parte mínima para:
+  - **Contribuidores** (personas que ocupan posiciones, repartido por puntos)
+  - **Fondo Comunitario** (la tesorería, para infraestructura compartida y crecimiento)
+  - **Inversores** (cohortes que aportaron el capital inicial, pagadas hasta su meta de recuperación)
+- **Distribución Transparente**: Todos los pagos son auditables públicamente en la blockchain
+- **Contribuciones Verificadas**: Las posiciones son aprobadas por aprobadores designados y el trabajo es verificado por jurados sorteados, no por la política
 
-**Principios Centrales**:
+**Valor para los Contribuidores**: Recibe un pago justo por el trabajo que crea valor para la comunidad. Participa de los beneficios cuando la comunidad tiene éxito.
 
-1. **Las decisiones las toman quienes hacen el trabajo** - La gobernanza está basada en contribución verificada
-2. **Los beneficios fluyen hacia quienes crean valor** - Los ingresos se distribuyen basándose en contribución real
-3. **Los inversores recuperan su aporte sin comprar democracia** - El capital recupera su meta desde las ventas, pero no controla decisiones; no se garantiza ningún retorno
-4. **La comunidad posee su propio destino económico** - Ninguna entidad externa puede extraer valor arbitrariamente
-
-**Cómo Funciona en la Práctica**:
-
-**CommunityToken - La Moneda de la Comunidad**:
-
-- Cada comunidad tiene su propio token, siempre respaldado 1:1 por USDC (moneda estable)
-- Es el único token de pago de la tienda de la comunidad: cada venta se enruta al 100% al RevenueRouter
-- Quienes ocupan posiciones reclaman su parte del pool de trabajadores según sus puntos y pueden canjearla 1:1 a USDC (una comisión de canje fijada por la comunidad va a la tesorería)
-- El token no se acuña como salario: siempre existe respaldo en USDC
-
-**Ejemplo Ilustrativo de Distribución de Ingresos**:
-Una comunidad fija mínimos de 25% para su tesorería y 25% para sus trabajadores. De 10,000 unidades de ventas:
-
-- **25% a Trabajadores** (2,500): repartido entre las posiciones activas según sus puntos y reclamado por cada titular
-- **25% a Tesorería** (2,500): para gastos comunitarios y crecimiento, en el Safe de la comunidad
-- **50% a cohortes de inversión** (5,000): solo hasta que cada cohorte alcance su meta de recuperación; lo que las cohortes no absorben pasa a trabajadores o tesorería según la política de la comunidad
-
-**MembershipToken - Tu Poder de Gobernanza**:
-
-- Se acuña cuando un jurado aprueba tu trabajo verificado
-- Determina tu poder de voto en decisiones comunitarias
-- El protocolo no lo vende: ninguna función de los contratos permite comprarlo con dinero
-- Un límite de tenencia (por defecto 33% del suministro) impide que un solo titular tome el control
-- Representa tu participación democrática en la comunidad
+**Valor para los Inversores**: Visibilidad clara de cómo se enrutan las ventas hacia las cohortes. Invertir conlleva riesgo total y no se garantiza ningún retorno.
 
 ### **Innovación Destacada: Elecciones Democráticas de Verificadores (Sistema VPT)**
 
-_El Problema Tradicional_: La mayoría de los sistemas blockchain requieren que los verificadores pongan en juego fondos económicos ("bonos") para participar. Esto crea barreras financieras que excluyen a personas calificadas que no tienen criptomonedas extra para bloquear.
+_El Problema Tradicional_: La mayoría de los sistemas blockchain exigen que los verificadores pongan garantías económicas ("bonos") para participar. Esto crea barreras financieras que excluyen a personas calificadas que no tienen criptomonedas disponibles para bloquear.
 
-_Nuestra Innovación Democrática_: **VerifierPowerToken1155 (VPT) - Verificación Elegida por la Comunidad**
+_Nuestra Innovación Democrática_: **VerifierPowerToken1155 (VPT): Verificación Elegida por la Comunidad**
 
-**Cómo Funciona la Verificación Democrática:**
+**Cómo funciona la Verificación Democrática:**
 
-1. **Creación de Elecciones**: La gobernanza comunitaria crea elecciones de verificadores con parámetros específicos
+1. **Creación de la Elección**: La gobernanza de la comunidad crea elecciones de verificadores con parámetros específicos
    - Número de puestos de verificador disponibles
-   - Duración prevista del mandato (informativa hoy: se registra al finalizar la elección, no se aplica)
-   - Requisitos de calificación de candidatos
+   - Una duración de mandato prevista (hoy es informativa: se registra cuando se finaliza la elección, pero no se aplica)
+   - Requisitos de calificación de los candidatos
 
-2. **Aplicaciones de Candidatos**: Los miembros de la comunidad aplican para convertirse en verificadores mediante:
-   - Presentar su plataforma y calificaciones
-   - Demostrar comprensión de los valores comunitarios
-   - Proporcionar ejemplos de su juicio y equidad
+2. **Postulación de Candidatos**: Los miembros de la comunidad se postulan para ser verificadores mediante:
+   - La presentación de su plataforma y calificaciones
+   - La demostración de que comprenden los valores de la comunidad
+   - La aportación de ejemplos de su criterio y equidad
 
 3. **Votación Democrática**: Los miembros de la comunidad votan por sus candidatos preferidos
    - Proceso electoral transparente
-   - Los votos se ponderan por el poder de voto de gobernanza de cada miembro en un snapshot (no es un miembro un voto); los tokens de gobernanza se acuñan por trabajo verificado y no pueden comprarse al protocolo, y un límite de tenencia restringe a cualquier titular
-   - Los resultados son públicamente auditables
+   - Los votos se ponderan según el poder de voto en tokens de gobernanza de cada miembro en un snapshot (no es un miembro, un voto); los tokens de gobernanza se acuñan por trabajo verificado y no pueden comprarse al protocolo, y un tope de tenencias limita a cualquier titular
+   - Los resultados son auditables públicamente
 
-4. **Servicio de Verificadores**: Los verificadores elegidos reciben tokens VPT1155 que otorgan:
-   - Autoridad para verificar compromisos de trabajo comunitario
+4. **Servicio del Verificador**: Los verificadores elegidos reciben tokens VPT1155 que otorgan:
+   - Autoridad para verificar las entregas de trabajo de la comunidad
    - Responsabilidad de mantener altos estándares de precisión
-   - Rendición de cuentas a la comunidad que los eligió
+   - Rendición de cuentas ante la comunidad que los eligió
 
-5. **Rendición de Cuentas**: Los jurados que votaron contra el resultado final son reportados para revisión de la gobernanza; la gobernanza puede remover o vetar verificadores (sin staking)
+5. **Monitoreo del Desempeño**: La comunidad da seguimiento al desempeño de los verificadores:
+   - Tasas de precisión en las decisiones de verificación
+   - Capacidad de respuesta a las necesidades de la comunidad
+   - Trato justo a todos los miembros de la comunidad
 
-> **Planificado (SHI-302):** una reputación acumulada de precisión por verificador. Hoy no existe on-chain.
+6. **Rendición de Cuentas Democrática**: Los verificadores con bajo desempeño pueden ser:
+   - Removidos o vetados mediante la gobernanza de la comunidad
+   - Reemplazados cuando la gobernanza realiza una nueva elección o edita el roster
+   - Responsabilizados mediante reportes transparentes
 
-6. **Rendición de Cuentas Democrática**: Los verificadores pueden ser:
-   - Removidos o vetados a través de la gobernanza comunitaria
-   - Reemplazados cuando la gobernanza ejecuta una nueva elección o edita el roster
-   - Responsabilizados mediante votos públicos registrados en eventos on-chain
-
-   > **Planificado (SHI-306):** mandatos aplicados y reelección automática, de modo que un puesto expire por sí mismo.
+   > **Planificado ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** mandatos aplicados y reelección automática, de modo que un puesto expire por sí mismo.
 
 **Beneficios Revolucionarios:**
 
-**🗳️ Verdadera Democracia**: El mérito y la confianza comunitaria importan más que la riqueza
-**🚫 Sin Barreras Financieras**: Personas calificadas no son excluidas por falta de tenencias cripto
-**📊 Rendición de Cuentas Transparente**: Todas las decisiones y rendimiento de verificadores son públicamente rastreables
+**🗳️ Democracia Real**: El mérito y la confianza de la comunidad importan más que la riqueza
+**🚫 Sin Barreras Financieras**: Las personas calificadas no quedan excluidas por no tener criptoactivos
+**📊 Rendición de Cuentas Transparente**: Todas las decisiones y el desempeño de los verificadores son rastreables públicamente
 **🔄 Renovación**: La gobernanza puede renovar el roster mediante nuevas elecciones en cualquier momento (los límites de mandato aplicados están planificados, SHI-306)
-**⚖️ Justicia Local**: Las comunidades eligen verificadores que entienden sus valores y contexto
-**🛡️ Prevención de Fraude**: Múltiples verificadores elegidos más supervisión comunitaria previenen manipulación
+**⚖️ Justicia Local**: Las comunidades eligen verificadores que comprenden sus valores y su contexto
+**🛡️ Prevención del Fraude**: Múltiples verificadores elegidos más la supervisión de la comunidad previenen la manipulación
 
-**Innovación Técnica**: El sistema VPT usa tokens ERC-1155, lo que significa que cada comunidad puede tener su propio tipo de token de verificador mientras comparte la misma infraestructura de contratos inteligentes. Esto permite tanto soberanía comunitaria como eficiencia técnica.
+**Innovación Técnica**: El sistema VPT usa tokens ERC-1155, lo que significa que cada comunidad puede tener su propio tipo de token de verificador mientras comparte la misma infraestructura de contratos inteligentes. Esto habilita tanto la soberanía comunitaria como la eficiencia técnica.
 
-**Por Qué Esto Importa**: Al eliminar las barreras económicas y reemplazarlas con rendición de cuentas democrática, habilitamos verdadera auto-gobernanza comunitaria. Los mejores verificadores son aquellos en quienes confían sus pares, no aquellos con más criptomonedas para apostar.
+**Por Qué Esto Importa**: Al eliminar las barreras económicas y reemplazarlas con rendición de cuentas democrática, habilitamos una auténtica autogobernanza comunitaria. Los mejores verificadores son aquellos en quienes confían sus pares, no quienes tienen más criptomonedas para aportar como garantía.
 
----
+## Quién Se Beneficia y Cómo: Creación de Valor en el Mundo Real
 
-## El Sueño: Construyendo Redes Comunitarias Basadas en Recursos
+### **Para Trabajadores y Contribuidores de la Comunidad**
 
-> _"Sé el cambio que quieres ver en el mundo."_ — Mahatma Gandhi
+**Problema**: "Hago un buen trabajo, pero no puedo demostrarlo a futuros empleadores o colaboradores. Mis contribuciones desaparecen cuando dejo una plataforma."
 
-> _"Otro mundo no solo es posible, está en camino. En un día tranquilo, puedo escuchar su respiración."_ — Arundhati Roy
+**Solución de Shift DeSoc**:
 
-> _"Unidos en la diversidad, construimos el futuro que merecemos."_ — Movimiento de Economía Solidaria Latinoamericana
+- **Construcción de Credenciales Permanentes**: Cada contribución verificada se convierte en un Soulbound Token que posees para siempre
+- **Compensación Justa**: Recibe pago por el trabajo que crea valor para la comunidad, no solo por la participación en la plataforma
+- **Reputación Legible**: Tu trayectoria es verificable públicamente desde cualquier comunidad
+- **Desarrollo de Habilidades**: Obtén experiencia verificable en gobernanza, gestión de proyectos y habilidades especializadas
 
-### Un Nuevo Modelo para la Organización Humana
+**Ejemplo**: Sarah contribuye a un proyecto de código abierto, modera discusiones de la comunidad y ayuda a incorporar nuevos miembros. Obtiene SBTs de "Revisora de Código", "Líder Comunitaria" y "Mentora" que puede mostrar a futuros empleadores o comunidades.
 
-**¿Qué pasaría si las comunidades pudieran coordinarse con la eficiencia de las corporaciones multinacionales, pero manteniendo los valores de las cooperativas agrícolas, las asambleas barriales, y las redes de trueque que han sostenido a nuestros pueblos durante generaciones?**
+### **Para Gestores y Líderes de la Comunidad**
 
-Shift DeSoc no es solo una plataforma tecnológica - es infraestructura para una transición civilizacional desde **sociedades basadas en escasez artificial** hacia **abundancia colaborativa**.
+**Problema**: "No puedo verificar de forma confiable las contribuciones del equipo ni asignar los recursos con justicia. La toma de decisiones es o autocrática o caótica."
 
-**Esto no es utopía — es ingeniería social.** Desde las cooperativas de Mondragón en España hasta las economías solidarias de Argentina, Brasil y México, sabemos que las comunidades organizadas democráticamente pueden prosperar. Lo que faltaba era la tecnología para coordinar a escala sin perder la confianza y la transparencia. Blockchain nos da esas herramientas.
+**Solución de Shift DeSoc**:
 
-**Principios Fundamentales:**
-- **Propiedad Democrática**: Quienes trabajan deciden, no quienes solo invierten
-- **Transparencia Total**: Cada decisión, cada peso, cada contribución es verificable
-- **Solidaridad como Sistema**: La tecnología refuerza los lazos comunitarios en lugar de atomizarnos
-- **Abundancia Compartida**: Los recursos fluyen hacia donde se necesitan, no hacia donde se acumulan
+- **Gestión Basada en Evidencia**: Ve exactamente quién contribuyó con qué, verificado por consenso entre pares
+- **Gobernanza Democrática pero Eficiente**: Votación multi-opción que captura la voluntad de la comunidad sin debates interminables
+- **Asignación Transparente de Recursos**: La comunidad ve exactamente cómo se distribuyen los fondos y los recursos
+- **Resolución de Conflictos**: El trabajo rechazado puede apelarse ante un nuevo panel de verificadores; las disputas sobre compras siguen la política de reembolso de la oferta, y una comunidad puede conectar opcionalmente a un árbitro externo (el hook sigue el estándar ERC-792, sin ningún proveedor integrado)
 
-### De la Escasez a la Abundancia
+**Ejemplo**: David gestiona un colectivo de creadores. En lugar de adivinar quién merece financiamiento para un proyecto, puede ver los historiales de contribuciones verificadas y dejar que la comunidad vote la asignación de fondos con total transparencia.
 
-**El Problema Fundamental**: Los sistemas económicos actuales crean escasez artificial para mantener control. Las comunidades compiten por recursos que podrían ser abundantes si se coordinaran efectivamente.
+### **Para Inversores y Patrocinadores de la Comunidad**
 
-**La Solución Tecnológica**: Cuando las comunidades pueden coordinar recursos, trabajo y conocimiento transparentemente, descubren que pueden crear abundancia para todos sus miembros.
+**Problema**: "Quiero apoyar a las comunidades en las que creo, pero no tengo visibilidad de cómo se usan los recursos ni de si veré algún retorno."
 
-**Casos de Uso del Mundo Real**:
-
-- **Comunidades de Co-Housing**: Coordinan recursos compartidos (cocinas, herramientas, transporte) reduciendo costos individuales 60-80%
-- **Comunidades de Vecinos**: Gestión transparente de gastos comunes, mantenimiento y proyectos colectivos, facilitando la toma de decisiones y el ahorro.
-- **Plataformas de eLearning**: Creación y certificación colaborativa de cursos, tutores comunitarios y reconocimiento de aprendizajes verificados.
-- **Cooperativas de Alimentos**: Compras colectivas y producción local reduciendo costos de alimentación 40-50%
-- **Redes de Cuidado Mutuo**: Intercambio de servicios (cuidado infantil, cuidado de ancianos, educación) reduciendo dependencia de servicios comerciales
-- **Cooperativas Tecnológicas**: Desarrollo colaborativo de herramientas que benefician a toda la red, no solo a propietarios de capital
-- **Economías Solidarias**: Redes de intercambio justo que priorizan el bienestar comunitario sobre la maximización de ganancias, conectando productores locales directamente con consumidores
-
-### El Ecosistema Comunitario Completo
-
-**Nivel 1: Coordinación Básica (0-100 miembros)**
-
-- Toma de decisiones transparente sobre recursos compartidos
-- Verificación de contribuciones de trabajo y tiempo
-- Distribución económica basada en participación real
-
-**Nivel 2: Autosuficiencia Económica (100-1,000 miembros)**
-
-- Marketplace interno para intercambio de servicios
-- Sistema de moneda comunitaria para reducir dependencia de dinero externo
-- Producción cooperativa de necesidades básicas (alimento, vivienda, tecnología)
-
-**Nivel 3: Red Inter-Comunitaria (1,000+ miembros)**
-
-- Intercambio de recursos y conocimiento entre comunidades
-- Credenciales legibles desde cualquier comunidad que habilitan colaboración a gran escala
-- Economía post-capitalista basada en contribución verificada en lugar de propiedad de capital
-
-**Nivel 4: Infraestructura Civilizacional**
-
-- Coordinación de recursos a escala regional/global
-- Planificación democrática de producción basada en necesidades reales
-- Eliminación de trabajo innecesario y enfoque en creatividad humana y bienestar
-
-**Ejemplo Concreto: Hub Comunitario de 500 Personas**
-
-**Recursos Físicos Compartidos**:
-
-- Cocina comunitaria industrial → Ahorro 70% en costos de alimentación
-- Taller de fabricación con herramientas profesionales → Acceso a $50,000 en equipamiento por $100/mes
-- Flota de vehículos compartidos → Transporte por fracción del costo de ownership individual
-- Jardines comunitarios → Producción local de 40% de necesidades de alimentos
-
-**Servicios Colaborativos**:
-
-- Red de cuidado infantil cooperativo → Padres ahorran $1,000+/mes en cuidado
-- Centro de salud y bienestar comunitario → Atención preventiva y holística
-- Sistema educativo cooperativo → Educación personalizada y basada en proyecto real
-- Centro de arte y creación → Acceso a estudios profesionales y mentorship
-
-**Economía Interna**:
-
-- 60% de necesidades satisfechas internamente a través de cooperación
-- CommunityToken para intercambios internos → Reducción 40% en dependencia de dinero externo
-- Exportación de bienes/servicios de alta calidad → Ingresos externos para comunidad
-- Reinversión de excedentes en mejora de infraestructura y bienestar comunitario
-
-**Coordinación Democrática**:
-
-- Decisiones de inversión basadas en votación multi-opción de miembros
-- Asignación de trabajo basada en intereses, habilidades y necesidades comunitarias
-- Resolución transparente de conflictos a través de mediación y governance on-chain
-- Planificación a largo plazo basada en ciencia y necesidades humanas reales
-
-### Estudio de Caso: Cómo un Nodo Comunitario Logra Autosuficiencia
-
-**Año 1 - Coordinación Básica**:
-
-- 50 personas coordinan recursos compartidos básicos
-- Ahorro promedio de $500/mes por persona en costos de vida
-- Establecimiento de governanza transparente y verificación de trabajo
-
-**Año 2-3 - Desarrollo de Capacidades**:
-
-- Inversión colectiva en infraestructura productiva (talleres, jardines, cocinas)
-- Desarrollo de habilidades especializadas a través de educación cooperativa
-- Creación de productos/servicios para mercado externo
-
-**Año 4-5 - Autosuficiencia**:
-
-- 70% de necesidades básicas satisfechas internamente
-- Excedente económico reinvertido en bienestar y creatividad
-- Replicación del modelo en otras comunidades
-
-**Año 6+ - Red Regional**:
-
-- Intercambio de recursos especializados entre múltiples nodos comunitarios
-- Coordinación de infraestructura a mayor escala (energía, transporte, comunicaciones)
-- Demostración de viabilidad de sociedad post-capitalista
-
-### Más Allá del Empleo: La Sociedad Post-Salario
-
-**El Fin del Trabajo Alienado**: Cuando las necesidades básicas están garantizadas a través de cooperación, las personas pueden enfocarse en trabajo creativo y significativo en lugar de trabajos de supervivencia.
-
-**Contribución Basada en Pasión**: Los sistemas de verificación de trabajo permiten que las personas contribuyan según sus intereses y habilidades naturales, no según lo que paga mejor en el mercado laboral.
-
-**Tiempo para Desarrollo Humano**: Con eficiencia cooperativa, las comunidades pueden satisfacer necesidades materiales con menos horas de trabajo, liberando tiempo para arte, ciencia, relaciones y crecimiento personal.
-
-### La Fundación Tecnológica para la Libertad
-
-**Infraestructura Descentralizada**: Blockchain asegura que ninguna autoridad central pueda controlar o censurar las comunidades.
-
-**Coordinación Escalable**: Los sistemas de Shift permiten coordinación democrática eficiente desde grupos pequeños hasta redes globales.
-
-**Verificación de Valor**: Los SBTs crean reputación basada en contribución real, no en riqueza heredada o conexiones.
-
-**Abundancia Demostrable**: Las comunidades usando Shift pueden mostrar empíricamente que la cooperación crea más valor que la competencia.
-
----
-
-## Quién Se Beneficia y Cómo: Creación de Valor del Mundo Real
-
-### **Para Trabajadores y Contribuidores Comunitarios**
-
-**Tu Trabajo Finalmente Vale lo Que Produce**
-
-**Beneficios Inmediatos**:
-
-- **Reputación Legible**: Construye un historial verificable que cualquier comunidad puede consultar públicamente
-- **Compensación Justa**: Recibe una porción de los ingresos que tu trabajo ayuda a generar
-- **Poder de Decisión Real**: Tu voto en decisiones comunitarias se basa en tu contribución, no en tu riqueza
-- **Crecimiento Profesional**: Las comunidades pueden ver objetivamente la calidad de tu trabajo
-
-**Casos de Uso del Mundo Real**:
-
-- **Desarrollador Freelance**: Construyes reputación verificable en múltiples proyectos → Accedes a oportunidades mejor pagadas
-- **Creador de Contenido**: Tu audiencia y métricas son tuyas, no de la plataforma → Mantienes valor cuando cambias de lugar
-- **Trabajador Remoto**: Demuestras productividad real → Negocias mejores condiciones basándose en resultados comprobados
-
-**Transformación a Largo Plazo**: Transicionas de ser un "empleado" a ser un "copropietario" en las comunidades donde contribuyes. Tu trabajo construye patrimonio, no solo un salario.
-
-### **Para Gestores y Líderes Comunitarios**
-
-**Construye Organizaciones Que Realmente Funcionan**
-
-**Beneficios de Gestión**:
-
-- **Toma de Decisiones Basada en Datos**: Ve objetivamente quién está contribuyendo y cómo
-- **Resolución de Conflictos Mejorada**: Las decisiones multi-opción reducen polarización
-- **Retención de Talento**: Los buenos contribuidores se quedan porque son recompensados justamente
-- **Transparencia Operacional**: Todas las decisiones y asignaciones de recursos son auditables
-
-**Casos de Uso Organizacionales**:
-
-- **Líder de Proyecto de Código Abierto**: Identifica y recompensa automáticamente a los mejores contribuidores
-- **Fundador de Startup**: Distribuye equidad basándose en contribución real, no solo en tiempo de llegada
-- **Coordinador de ONG**: Demuestra transparencia a donantes y asigna recursos basándose en impacto comprobado
-
-**Revolución de Liderazgo**: Pasas de "gestionar personas" a "coordinar contribuciones". El liderazgo se basa en facilitar valor, no en controlar personas.
-
-### **Para Inversores y Partidarios Comunitarios**
-
-**Apoya Proyectos Que Amas, con Reglas Claras y Riesgo Declarado**
-
-**Propuesta de Valor para Inversores**:
+**Solución de Shift DeSoc**:
 
 - **Seguimiento Transparente de la Recuperación**: Ve exactamente cuánto de la meta de recuperación de cada cohorte se ha alcanzado con las ventas
-- **Sin Compra de Gobernanza**: Invertir da una parte de los ingresos, no votos; el poder de gobernanza proviene de la contribución verificada
-- **Reducción de Riesgo**: Liberación del capital por etapas según hitos aprobados por los inversores o por un atestiguador designado, con reembolso del capital no liberado si un hito falla
-- **Declaración de Riesgo Clara**: Cada cohorte tiene un hash de términos que el inversor debe aceptar; el capital puede perderse por completo y no puede retirarse
+- **Sin Compra de Gobernanza**: Invertir otorga una parte de los ingresos, no votos; el poder de gobernanza proviene de la contribución verificada
+- **Mitigación de Riesgos**: Liberación escalonada del capital por hitos aprobados por los inversores o por un attestor designado, con reembolso del capital no liberado si un hito fracasa
+- **Declaración de Riesgo en Lenguaje Claro**: Cada cohorte lleva un hash de términos que el inversor debe aceptar; el capital puede perderse por completo y no puede retirarse
 
-**Modelo de Inversión**:
-
-- **Meta de Recuperación, No Reclamo Perpetuo**: Tu cohorte recibe una parte de las ventas solo hasta alcanzar su meta; después su parte vuelve a trabajadores y tesorería
-- **Sin Control Comprado**: Tu inversión no te da control sobre decisiones de gobernanza ni operacionales
-- **Alineación a Largo Plazo**: Recuperas con las ventas que genera la comunidad, las mismas que pagan a los trabajadores
-
-**Ejemplo**: Alex invierte en la expansión de una cooperativa de alimentos local mediante una cohorte. Acepta sus términos y riesgos declarados, puede ver el avance verificado de los hitos y recibe una parte proporcional de las ventas de la cooperativa hasta que su cohorte alcanza su meta de recuperación. Si las ventas son insuficientes, recupera menos de lo que invirtió.
-
-**Para Inversores de Impacto**: Una manera de apoyar el desarrollo comunitario con reglas transparentes. No se promete ningún retorno financiero y el capital puede perderse.
+**Ejemplo**: Alex invierte en la expansión de una cooperativa alimentaria local a través de una cohorte. Acepta sus términos y riesgos declarados, puede ver el avance verificado de los hitos y recibe una parte proporcional de las ventas de la cooperativa hasta que su cohorte alcanza su meta de recuperación. Si las ventas se quedan cortas, recupera menos de lo que invirtió.
 
 ---
 
@@ -662,496 +502,196 @@ La inversión no es una Acción Valiosa: los inversores entran a través de coho
 
 #### **Capa 3: Pago de Trabajadores: el Pool de Posiciones (RevenueRouter)**
 
-**¿Qué es?** Un pool de trabajadores basado en reclamos dentro del RevenueRouter. Reemplaza la idea anterior de una "bóveda de salarios": no existe un contrato CommunityVault separado, no hay staking, y el token de la comunidad nunca se acuña como salario.
+**¿Qué es?** Un pool de trabajadores basado en reclamos (pull) dentro del RevenueRouter. Reemplaza la antigua idea de "bóveda de salarios": no existe un contrato CommunityVault separado, ni staking, y el token de la comunidad nunca se acuña como salario.
 
-**Cómo Funciona el Pago de Trabajadores:**
+**Cómo funciona el Pago de Trabajadores:**
 
 **1. Una Parte de Cada Venta**
 
 - **La gobernanza fija el mínimo**: la política de ingresos de la comunidad reserva una participación mínima de cada venta para las posiciones (por defecto 25%)
 - **Los puntos deciden el reparto**: cada Position SBT activo lleva puntos fijados por su tipo de posición; la parte de una posición es sus puntos sobre el total de puntos activos
-- **Separado de otros gastos**: los derechos de los trabajadores se acumulan en el índice propio del router, aparte de la acumulación de la tesorería; la tesorería solo puede retirar su propia acumulación, de modo que el gasto de tesorería no puede alcanzar los derechos de trabajadores ni inversores
+- **Separado de otros gastos**: los derechos de los trabajadores se acumulan en el índice propio del router, aparte de la acumulación de la tesorería; la tesorería solo puede retirar su propia acumulación, de modo que el gasto de la tesorería no puede alcanzar los derechos de trabajadores ni de inversores
 
-**2. Reclamos por Pull**
+**2. Reclamos por Extracción (Pull)**
 
 - **Reclama cuando quieras**: el titular de un Position SBT llama a `claimPosition` cuando lo desee
-- **Solo ingresos futuros**: una posición gana solo de las ventas enrutadas después de su incorporación; cuando se cierra, lo que ganó sigue siendo reclamable
-- **Se paga en el token de la comunidad**: como cada venta se paga en el token de la comunidad, que está siempre respaldado 1:1 por USDC, los trabajadores pueden canjear lo que reclaman 1:1 a USDC (una comisión de canje fijada por la comunidad va a la tesorería)
+- **Solo ingresos futuros**: una posición gana únicamente de las ventas enrutadas después de que se unió; cuando se cierra, lo que ganó sigue siendo reclamable
+- **Pagado en el token de la comunidad**: como cada venta se paga en el token de la comunidad, que siempre está respaldado 1:1 por USDC, los trabajadores pueden canjear lo que reclaman 1:1 por USDC (una comisión de canje fijada por la comunidad va a la tesorería)
 
 **3. Las Posiciones se Asignan, no se Acuñan Automáticamente**
 
-- **Postulación abierta**: los miembros se postulan a un tipo de posición; un aprobador autorizado aprueba o rechaza las postulaciones
+- **Postulación abierta**: los miembros postulan a un tipo de posición; un aprobador autorizado aprueba o rechaza las postulaciones
 - **Cierre**: cuando el rol termina, la posición se cierra y, si el resultado es exitoso, un ROLE SBT registra el historial
 
 **Ejemplo Real (ilustrativo):**
-_Una comunidad fija el 25% de las ventas para posiciones. Tres trabajadores tienen posiciones con 50, 25 y 25 puntos. En un mes con 1,000 unidades de ventas que llegan al router, 250 unidades se acumulan en el pool: la posición de Alice puede reclamar 125, las de Bob y Carol 62.5 cada una (aplica redondeo)._
+_Una comunidad fija el 25% de las ventas para las posiciones. Tres trabajadores tienen posiciones con 50, 25 y 25 puntos. En un mes con 1.000 unidades de ventas que llegan al router, 250 unidades se acumulan en el pool: la posición de Alice puede reclamar 125, las de Bob y Carol 62,5 cada una (se aplica redondeo)._
 
 **Características de Utilidad Económica:**
 
-- **Siempre respaldado**: el token de la comunidad está respaldado 1:1 por USDC con una invariante de reserva probada en los contratos
-- **Tesorería transparente**: la participación de la tesorería se acumula en el router y el Safe mantiene los fondos on-chain
-- **Control democrático del gasto**: la tesorería es un Safe cuya política hace cumplir una guardia on-chain; en comunidades de gestión por gobernanza, gastar requiere una propuesta de gobernanza
+- **Siempre respaldado**: el token de la comunidad está respaldado 1:1 por USDC con un invariante de reserva probado en los contratos
+- **Tesorería transparente**: la parte de la tesorería se acumula en el router y el Safe mantiene los fondos on-chain
+- **Control democrático del gasto**: la tesorería es un Safe cuya política hace cumplir un guard on-chain; en comunidades de gestión por gobernanza, el gasto requiere una propuesta de gobernanza
 - **Un único token de pago**: el token de la comunidad es el único token de pago de la tienda
 
-> **Planificado (SHI-279):** reputación de trabajadores por compromisos (puntos que reflejen la calidad del trabajo puntual). Es independiente de la reputación de verificadores.
+> **Planificado ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** reputación del trabajador por compromisos (puntos que reflejen la calidad del trabajo puntual). Es independiente de la reputación de los verificadores.
 
-#### **Capa 4: Distribución Justa de Valor (RevenueRouter)**
+#### **Capa 4: Distribución Justa del Valor (RevenueRouter)**
 
 **El Problema**: Las organizaciones tradicionales usan porcentajes fijos arbitrarios como "40% inversores, 40% trabajadores, 20% operaciones" para siempre.
 
-**Nuestra Solución**: una **cascada determinista con mínimos garantizados**, gobernada por la comunidad.
+**Nuestra Solución**: una **cascada determinista con garantías mínimas**, gobernada por la comunidad.
 
 **Cómo se Reparten los Ingresos:**
 
 Cada venta de la tienda se enruta al 100% al RevenueRouter (no hay vendedores externos, ni comisión de vendedor, ni comisión de plataforma), y el router aplica la política de la comunidad:
 
-1. **Mínimo de tesorería**: una participación mínima (por defecto 25%) se acumula para la tesorería de la comunidad
-2. **Pool de trabajadores**: una participación mínima (por defecto 25%) se acumula para los Position SBT activos según sus puntos
+1. **Mínimo de la tesorería**: una participación mínima (por defecto 25%) se acumula para la tesorería de la comunidad
+2. **Pool de trabajadores**: una participación mínima (por defecto 25%) se acumula para los Position SBTs activos según sus puntos
 3. **Pool de inversores**: el resto va a las cohortes activas, cada una limitada a lo que todavía le falta por recuperar
 4. **Excedente (spillover)**: lo que las cohortes no pueden absorber va a las posiciones, a la tesorería o se divide, según la política de la comunidad
 
-No se empuja nada: los trabajadores reclaman con `claimPosition`, los inversores con `claimInvestment`, y el Safe retira la participación de la tesorería con `withdrawTreasury`.
+Nada se empuja (push): los trabajadores reclaman con `claimPosition`, los inversores con `claimInvestment`, y el Safe retira la parte de la tesorería con `withdrawTreasury`.
 
 ##### **Custodia de la Tesorería: el Safe**
 
 **El Problema**: las comunidades necesitan un lugar para sus fondos donde el gasto esté gobernado y protegido.
 
-**Nuestra Solución**: la tesorería de la comunidad es siempre un **Safe**. Un `TreasuryAdapter` guarda la política estática de gasto de la comunidad (tokens, destinos y llamadas registradas permitidos) y construye payloads listos para Safe, y un `TreasuryPolicyGuard` en el Safe hace cumplir la política en cada transacción. En comunidades de gestión por gobernanza, el Timelock de la comunidad es el dueño del Safe, por lo que gastar requiere una propuesta de gobernanza. Los límites de gasto por transacción y por ventana móvil son opcionales y están desactivados por defecto.
+**Nuestra Solución**: la tesorería de la comunidad es siempre un **Safe**. Un `TreasuryAdapter` mantiene la política de gasto estática de la comunidad (tokens, destinos y llamadas registradas permitidos) y construye payloads listos para el Safe, y un `TreasuryPolicyGuard` en el Safe hace cumplir la política en cada transacción. En comunidades de gestión por gobernanza, el Timelock de la comunidad es dueño del Safe, por lo que el gasto requiere una propuesta de gobernanza. Los límites de gasto por transacción y por ventana móvil son opcionales y están desactivados por defecto.
 
-- **Convertir a gasto del mundo real** (pagar a un proveedor, un salario en moneda local) ocurre fuera de los contratos: una propuesta, el payload del TreasuryAdapter, la ejecución del Safe y una transferencia de USDC a una cuenta de salida (off-ramp) elegida por la comunidad. La custodia, el KYC y los términos varían según el proveedor y requieren revisión legal; Shift no recomienda ningún proveedor.
-- **Pausa**: los módulos que manejan fondos pueden ser pausados por la autoridad de la comunidad, y la guardia de la tesorería puede ser pausada por un guardián designado.
+- **La conversión a gasto del mundo real** (pagar a un proveedor, un salario en moneda local) ocurre fuera de los contratos: una propuesta, el payload del TreasuryAdapter, la ejecución del Safe y una transferencia de USDC a una cuenta de salida (off-ramp) elegida por la comunidad. La custodia, el KYC y los términos varían según el proveedor y requieren revisión legal; Shift no recomienda ningún proveedor.
+- **Pausa**: los módulos que manejan fondos pueden ser pausados por la autoridad de la comunidad, y el guard de la tesorería puede ser pausado por un guardián designado.
 
-### **Evolución Económica: Cómo Cambia el Equilibrio a Medida que una Comunidad Madura**
+### **Evolución Económica: Cómo Cambia el Equilibrio a Medida que Madura una Comunidad**
 
-Shift no impone un calendario fijo. No hay fases de tiempo incorporadas ni transiciones de gobernanza automáticas. Lo que cambia con el tiempo es el resultado de los mecanismos descritos y de las propias decisiones de la comunidad:
+Shift no impone un calendario fijo. No hay fases temporales incorporadas ni transiciones de gobernanza automáticas. Lo que cambia con el tiempo es el resultado de las mecánicas descritas y de las propias decisiones de la comunidad:
 
-#### **Fase Temprana: Capital y Configuración**
+#### **Fase Temprana: Capital y Puesta en Marcha**
 
-**Qué ocurre**: una comunidad nueva con alta incertidumbre. Se abren cohortes de inversión, el capital entra al Safe de tesorería y se definen las primeras posiciones y Acciones Valiosas.
+**Qué está ocurriendo**: una comunidad nueva con alta incertidumbre. Se abren las cohortes de inversión, el capital entra al Safe de tesorería y se definen las primeras posiciones y Acciones Valiosas.
 
 - **Gobernanza**: los fundadores poseen los MembershipTokens iniciales, dentro del límite de tenencia
-- **Ingresos**: con pocas o ninguna venta, nada fluye; cuando comienzan las ventas, se pagan primero los mínimos de trabajadores y tesorería y el resto recupera las cohortes abiertas
-- **Protección del inversor**: la liberación por etapas mantiene parte del capital en custodia hasta que se aprueben los hitos
+- **Ingresos**: con pocas ventas o ninguna, nada fluye; cuando comienzan las ventas, primero se pagan los mínimos de trabajadores y tesorería y el resto recupera las cohortes abiertas
+- **Protección del inversor**: la liberación por etapas mantiene parte del capital en custodia hasta que se aprueban los hitos
 
 #### **Fase de Crecimiento: Trabajo y Ventas**
 
-**Qué ocurre**: la comunidad vende, los trabajadores obtienen posiciones y contribuciones verificadas, y las cohortes recuperan parte de su meta.
+**Qué está ocurriendo**: la comunidad vende, los trabajadores obtienen posiciones y contribuciones verificadas, y las cohortes recuperan parte de su meta.
 
-- **Gobernanza**: los MembershipTokens acuñados por trabajo aprobado reparten el poder de voto entre los contribuidores
+- **Gobernanza**: los MembershipTokens acuñados por trabajo aprobado distribuyen el poder de voto entre los contribuidores
 - **Ingresos**: el pool de inversores se reduce a medida que las cohortes se acercan a sus metas, y la política de excedente decide adónde va la parte liberada
 
 #### **Fase Madura: Comunidad Liderada por Trabajadores**
 
-**Qué ocurre**: las cohortes se han completado o están cerca de completarse y el pool de inversores está vacío o es pequeño.
+**Qué está ocurriendo**: las cohortes se han completado o están cerca de completarse y el pool de inversores está vacío o es pequeño.
 
 - **Gobernanza**: los contribuidores poseen la mayor parte del poder de voto si la comunidad ha elegido Acciones Valiosas basadas en trabajo
 - **Ingresos**: el pool de trabajadores y la tesorería reciben los ingresos que las cohortes no necesitan; la comunidad puede subir o bajar los mínimos mediante una propuesta
 
-Ninguna de las etapas está garantizada: que una comunidad avance por ellas, y a qué velocidad, depende de sus ventas y de sus decisiones.
+Ninguna de las etapas está garantizada: que una comunidad las atraviese, y con qué rapidez, depende de sus ventas y de sus decisiones.
 
 ### **Qué Determina la Distribución Hoy**
 
-La distribución sigue entradas simples y verificables, no multiplicadores de desempeño:
+La distribución sigue entradas simples y verificables en lugar de multiplicadores de desempeño:
 
-#### **Factores de los Trabajadores**
+#### **Factores del Trabajador**
 
 1. **Puntos de la posición**: la parte del pool de trabajadores es proporcional a los puntos de la posición
 2. **Trabajo aprobado**: los compromisos verificados acuñan MembershipTokens y WORK SBTs, que construyen reputación y poder de voto; no cambian la parte de la posición
 
-> **Planificado (SHI-279):** reputación de trabajadores por compromisos. Los multiplicadores de bonificación por calidad de resultados, constancia, colaboración o innovación no están implementados.
+> **Planificado ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** reputación del trabajador por compromisos. Los multiplicadores de bonificación por calidad de producción, constancia, colaboración o innovación no están implementados.
 
-#### **Factores de los Inversores**
+#### **Factores del Inversor**
 
 1. **Monto invertido**: la parte del inversor en una cohorte es el peso de su SBT sobre el total invertido de la cohorte
 2. **Prioridad de la cohorte**: la parte de la cohorte en el pool de inversores depende de lo que todavía le falta por recuperar y, opcionalmente, de su peso de prioridad
 
-Los multiplicadores de bonificación por logro de hitos, contribución a la red o participación en gobernanza no están implementados.
+Los multiplicadores de bonificación por logro de hitos, contribución a la red o participación en la gobernanza no están implementados.
 
 ### **Arquitectura Anti-Manipulación: Mantenerlo Justo**
 
-**El Desafío**: Todo sistema económico atrae a quienes intentan manipularlo para obtener ventajas injustas. ¿Cómo prevenimos el fraude manteniendo el sistema abierto y accesible?
+**El Desafío**: Cualquier sistema económico atrae a personas que intentan manipularlo para obtener una ventaja injusta. ¿Cómo prevenimos el engaño manteniendo el sistema abierto y accesible?
 
-#### **Evitar el Control por Riqueza (Anti-Plutocracia)**
+#### **Prevenir el Control por Riqueza (Anti-Plutocracia)**
 
 **El Problema**: En muchos sistemas, quien tiene más dinero controla todas las decisiones, aunque no entienda el trabajo diario.
 
 **Nuestras Salvaguardas**:
 
-- **Límite de tenencia del 33%**: ningún titular puede poseer más de un tercio del suministro de gobernanza (por defecto, por comunidad), aplicado al acuñar o transferir tokens, una vez que al menos 4 miembros poseen tokens. Limita solo las tenencias: los votos delegados son una decisión legítima y revocable, y cuentan por completo
-- **Quórum de participación del 51%**: una propuesta necesita la participación del 51% del suministro (cuentan A Favor y Abstención) y, con el límite de tenencia, una propuesta no puede aprobarse con un único votante a menos que los miembros deleguen voluntariamente en ese votante
+- **Límite de tenencia del 33%**: ningún titular puede poseer más de un tercio del suministro de gobernanza (por defecto, por comunidad), aplicado al acuñar o transferir tokens, una vez que al menos 4 miembros poseen tokens. Limita solo las tenencias: los votos delegados son una elección legítima y revocable, y cuentan por completo
+- **Quórum de participación del 51%**: una propuesta necesita la participación del 51% del suministro (cuentan A Favor y Abstención), y con el límite de tenencia una propuesta no puede aprobarse con un único votante, salvo que los miembros deleguen voluntariamente en ese votante
 - **Los tokens de gobernanza se acuñan, no se venden**: el protocolo no ofrece ninguna forma de comprarlos
-- **Invertir no conlleva votos**: los inversores recuperan ingresos; no compran poder de gobernanza
+- **La inversión no conlleva votos**: los inversores recuperan ingresos; no compran poder de gobernanza
 
 **Límites**: se tolera el exceso pasivo por quemas o crecimiento del suministro, el token sigue siendo transferible, y la delegación voluntaria ilimitada aún puede concentrar votos.
 
-#### **Garantizar Participación Auténtica (Resistencia a Sybil)**
+#### **Garantizar la Participación Auténtica (Resistencia a Sybil)**
 
 **El Problema**: Las personas crean cuentas falsas para multiplicar su influencia o cosechar recompensas de forma injusta.
 
 **Lo que existe hoy**:
 
-- **Compuerta del SBT de miembro**: proponer una Acción Valiosa requiere poseer la credencial de miembro; es la única resistencia a Sybil aplicada on-chain, y el protocolo no hace una afirmación más fuerte
-- **Jurados sorteados**: los verificadores se eligen por voto ponderado por tokens y los paneles de compromisos se sortean entre ellos, con el trabajador excluido de su propio panel
+- **Compuerta del SBT de miembro**: proponer una Acción Valiosa requiere poseer la credencial de miembro; esta es la única resistencia a Sybil aplicada on-chain, y el protocolo no hace una afirmación más fuerte
+- **Jurados sorteados**: los verificadores son elegidos por voto ponderado por tokens y los paneles de compromisos se sortean entre ellos, con el trabajador excluido de su propio panel
 - **Apelaciones**: un compromiso rechazado puede apelarse ante un panel nuevo que excluye a los jurados originales
 
-**Posibles integraciones (no incorporadas)**: servicios de identidad descentralizada como **WorldID (Worldcoin)**, **BrightID** y **Proof of Humanity**, y servicios de atestación como **Ethereum Attestation Service (EAS)**, podrían ser añadidos por comunidades que quieran una prueba de personalidad más fuerte. Hoy no forman parte de los contratos.
+**Integraciones posibles (no incorporadas)**: servicios de identidad descentralizada como **WorldID (Worldcoin)**, **BrightID** y **Proof of Humanity**, y servicios de atestación como **Ethereum Attestation Service (EAS)**, podrían ser agregados por las comunidades que quieran una prueba de personalidad más sólida. Hoy no forman parte de los contratos.
 
 #### **Prevenir Ataques Económicos**
 
-**El Problema**: Actores malintencionados podrían intentar extraer valor rápidamente y marcharse, o manipular el sistema para obtener ganancias a corto plazo.
+**El Problema**: Los actores malintencionados podrían intentar extraer valor rápidamente y marcharse, o manipular el sistema para obtener ganancias a corto plazo.
 
 **Nuestras Protecciones**:
 
 - **Supervisión democrática**: los verificadores son elegidos por el voto ponderado por tokens de la comunidad y la gobernanza puede removerlos o vetarlos
-- **Votos públicos**: cada voto de jurado queda registrado en un evento on-chain
-- **Retrasos de gobernanza**: las propuestas aprobadas esperan el retraso del Timelock antes de ejecutarse
+- **Votos públicos**: cada voto de un jurado queda registrado en un evento on-chain
+- **Demoras de gobernanza**: las propuestas aprobadas esperan la demora del Timelock antes de ejecutarse
 - **Invariante de reserva**: el token de la comunidad está respaldado 1:1, por lo que los canjes no pueden superar la reserva
-- **Interruptores de pausa**: cualquier módulo que maneje fondos puede ser pausado por la autoridad de la comunidad en una emergencia, y la guardia de la tesorería tiene su propia pausa
-- **Guardia de tesorería**: el Safe solo ejecuta transacciones permitidas por la política estática de la comunidad
-- **Mandatos de verificadores**: el mandato previsto de un verificador elegido es hoy informativo; la gobernanza renueva el roster mediante elecciones o editándolo
+- **Interruptores de pausa**: cada módulo que maneja fondos puede ser pausado por la autoridad de la comunidad en una emergencia, y el guard de la tesorería tiene su propia pausa
+- **Guard de la tesorería**: el Safe solo ejecuta transacciones permitidas por la política estática de la comunidad
+- **Mandatos de los verificadores**: el mandato previsto de un verificador elegido es hoy meramente informativo; la gobernanza renueva la lista mediante elección o edición
 
-> **Planificado (SHI-306):** mandatos de verificadores aplicados y reelección (un puesto que expira por sí mismo).
+> **Planificado ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** mandatos de verificador aplicados y reelección (un puesto que vence por sí solo).
 
 **Postura de seguridad (despliegue en staging)**:
 
-- **Liquidaciones sin bloqueo**: una orden siempre se enruta al RevenueRouter, nunca a un beneficiario individual
-- **Vitalidad determinista de la verificación**: los compromisos tienen vías de resolución terminal explícitas para escenarios de expiración y fallo de selección
-- **Cambios privilegiados de acciones solo por gobernanza**: los cambios de Acciones Valiosas siguen la vía de autoridad de la comunidad
-- **Auditoría independiente requerida antes de mainnet**: los componentes de la tesorería Safe (TreasuryPolicyGuard, TreasuryAdapter, SafeHandoffHelper) necesitan una auditoría independiente antes de cualquier despliegue en mainnet; los contratos funcionan solo en Base Sepolia
+- **Liquidaciones sin trampas**: una orden siempre se enruta al RevenueRouter, nunca a un beneficiario individual
+- **Vitalidad determinista de la verificación**: los compromisos tienen vías de resolución terminal explícitas para escenarios de vencimiento y de falla de selección
+- **Cambios de acciones privilegiadas solo por gobernanza**: los cambios en las Acciones Valiosas siguen la vía de autoridad de la comunidad
+- **Auditoría independiente requerida antes de mainnet**: los componentes de tesorería Safe (TreasuryPolicyGuard, TreasuryAdapter, SafeHandoffHelper) necesitan una auditoría independiente antes de cualquier despliegue en mainnet; los contratos funcionan solo en Base Sepolia
 
-### **Soberanía Económica Comunitaria Completa**
+### **Soberanía Económica Completa de la Comunidad**
 
-**El Principio Final**: Shift DeSoc es tecnología de meta-gobernanza. Cada comunidad controla sus propias reglas económicas a través de la autoridad de la comunidad; nosotros proporcionamos las herramientas, las comunidades deciden cómo usarlas.
+**El Principio Fundamental**: Shift DeSoc es tecnología de meta-gobernanza. Cada comunidad controla sus propias reglas económicas a través de la autoridad de la comunidad; nosotros proporcionamos las herramientas y las comunidades deciden cómo usarlas.
 
-**Idea Clave**: No es un sistema de talla única. Ya sea que construyas una cooperativa de trabajadores, un proyecto con inversores o algo completamente nuevo, usas la misma infraestructura de tecnología de gobernanza pero la configuras según tu visión.
+**Idea Clave**: Este no es un sistema de talla única. Ya sea que estés construyendo una cooperativa de trabajadores, un proyecto con inversores o algo completamente nuevo, usas la misma infraestructura de tecnología de gobernanza pero la configuras para que coincida con tu visión.
 
-**Lo que las Comunidades Pueden Ajustar (todo almacenado en ParamController, modificado por propuesta en comunidades de gestión por gobernanza):**
+**Qué Pueden Ajustar las Comunidades (todo se almacena en el ParamController y cambia por propuesta en comunidades de gestión por gobernanza):**
 
 **Política de Ingresos**:
 
-- **Participación mínima de tesorería y participación mínima del pool de trabajadores** (juntas, como máximo 100%)
+- **Participación mínima de la tesorería y participación mínima del pool de trabajadores** (juntas, como máximo 100%)
 - **Destino del excedente**: posiciones, tesorería o un reparto, y la proporción del reparto
 - **Límites de cohortes**: el número máximo de cohortes activas y el esquema de prioridad
 
-**Seguridad de Gobernanza**:
+**Seguridad de la Gobernanza**:
 
-- **Límite de tenencia** (participación máxima del suministro de gobernanza por titular) y el número de miembros a partir del cual aplica
-- **Ajustes del Governor** (retraso de votación, período de votación, umbral, quórum) mediante los setters propios del Governor
+- **Límite de tenencia** (participación máxima del suministro de gobernanza por titular) y el número de miembros a partir del cual se aplica
+- **Configuración del Governor** (demora de votación, período de votación, umbral, quórum) mediante los setters propios del Governor
 
 **Tesorería y Token**:
 
-- **Comisión de canje** del token de la comunidad (con tope del 10%)
-- **Tokens, destinos y llamadas permitidos** de la política de tesorería, y límites de gasto opcionales por transacción o por ventana móvil
+- **Comisión de canje** del token de la comunidad (limitada al 10%)
+- **Tokens, destinos y llamadas permitidos** de la política de la tesorería, y límites de gasto opcionales por transacción o por ventana móvil
 
 **Verificación**:
 
 - **Tamaño del panel, aprobaciones necesarias, ventana de revisión, enfriamiento y límite concurrente por acción** en cada Acción Valiosa
-- **Límites de elección de verificadores** (puestos máximos y ventanas mínimas)
+- **Límites de la elección de verificadores** (puestos máximos y ventanas mínimas)
 
-**Evolución Democrática de Parámetros**:
+**Evolución Democrática de los Parámetros**:
 
 - **La misma vía para todo cambio**: los parámetros cambian por la autoridad de la comunidad; hoy no existen clases separadas de ajuste gradual ni de supermayoría
 - **Rastro transparente**: cada cambio emite un evento on-chain ejecutado a través del Timelock
-
----
-
-## Arquitectura Técnica: Construyendo Democracia a Escala
-
-### **Visión General del Sistema: De la Coordinación Comunitaria a la Ejecución**
-
-Shift implementa un pipeline completo: **Coordinación Comunitaria → Verificación de Trabajo → Ejecución de Gobernanza** con completa transparencia on-chain y alineación de incentivos económicos.
-
-### **Capa 1: Infraestructura de Coordinación Comunitaria (CRÍTICA - Base de Toda Actividad)**
-
-**El Problema**: Las comunidades necesitan espacios para discutir ideas, desarrollar propuestas colaborativamente, y escalar discusiones hacia decisiones de gobernanza formal.
-
-**Los Componentes de Shift**:
-
-**CommunityRegistry**: Fuente única de verdad para metadatos comunitarios, parámetros, direcciones de módulos y relaciones inter-comunitarias
-
-**RequestHub**: Foro de discusión descentralizado donde los miembros publican necesidades/ideas comunitarias y colaboran en soluciones que se escalan a propuestas accionables
-
-**DraftsManager**: Desarrollo colaborativo de propuestas con versionado, ciclos de revisión y flujos de trabajo de escalación
-
-**ParamController**: Gestión de parámetros para tiempos de gobernanza, reglas de elegibilidad y la política de ingresos, compartida entre comunidades y con clave en `communityId`
-
-**Flujo Central**: `Necesidad Comunitaria → Discusión → Borrador Colaborativo → Propuesta Formal → Voto de Gobernanza → Ejecución`
-
-### **Capa 2: Motor de Gobernanza Democrática**
-
-**ShiftGovernor**: Governor de OpenZeppelin + extensión de votación multi-opción para toma de decisiones matizada
-
-**Multi-opción nativa**: ShiftGovernor cuenta votos ponderados de múltiples opciones en propuestas complejas, con un bundle por opción y ejecución solo del ganador
-
-**TimelockController**: Retrasos de ejecución para decisiones de gobernanza con capacidades de anulación de emergencia
-
-**MembershipTokenERC20Votes**: Token de gobernanza acuñado desde la aprobación de compromisos de AcciónValiosa, con delegación de votos, límite de tenencia (33% por defecto) y quórum del 51%
-
-### **Capa 3: Sistema de Verificación de Trabajo**
-
-**ValuableActionRegistry**: Sistema de definición de valor configurado por la comunidad donde las comunidades definen qué trabajo es valioso y cómo se traduce en poder de gobernanza, recompensas económicas y reputación
-
-**Sistema de Poder de Verificador (VPS)**: Gestión democrática de verificadores con VerifierElection (gobernanza timelock), VerifierPowerToken1155 (tokens de poder no transferibles) y VerifierManager (selección M-de-N)
-
-**Engagements (Compromisos Verificados)**: Flujo de trabajo de envío y verificación con validación de evidencia por jurados sorteados y apelaciones ante un panel nuevo.
-
-**ValuableActionSBT**: Tokens soulbound acuñados en compromisos aprobados, con revocación por gobernanza y lectura pública desde cualquier comunidad
-
-### **Capa 4: Economía de Tokens y Distribución de Ingresos**
-
-**CommunityToken**: Moneda estable respaldada 1:1 por USDC para pagos comunitarios transparentes y gestión de tesorería
-
-**RevenueRouter**: Cascada de ingresos basada en reclamos (pull): paga primero los mínimos de tesorería y posiciones, luego distribuye el resto a las cohortes de inversión hasta su meta de recuperación (sin retorno garantizado) y define el excedente
-
-**Marketplace**: La tienda de la comunidad: las ofertas las crean la gobernanza o el admin, se pagan con el token de la comunidad (siempre respaldado 1:1 por USDC) y el 100% de cada venta va al RevenueRouter; no hay vendedores externos ni comisión
-
-**ProjectFactory**: Crowdfunding ERC-1155 con validación de hitos; la inversión en cohortes usa liberación por etapas y reembolso del capital no liberado si un hito falla
-
-### **Capa 5: Módulos de Infraestructura Comunitaria**
-
-**HousingManager**: Co-vivienda: las unidades las crea la gobernanza y pertenecen a la comunidad; las estadías se reservan mediante una oferta del Marketplace y se pagan con el token de la comunidad
-
-**TreasuryAdapter**: Política estática de gasto (tokens, destinos y llamadas permitidos) y constructor de payloads listos para Safe; un TreasuryPolicyGuard en el Safe de tesorería hace cumplir la política (los límites de gasto son opcionales y están desactivados por defecto)
-
-### **Sistema de Arranque Comunitario**
-
-**Fábricas de capas**: El asistente de despliegue (o los scripts) aprovisiona el Safe de tesorería y despliega mediante fábricas las capas de gobernanza, verificación, economía, comercio y coordinación de cada comunidad
-
-**Acciones Valiosas Iniciales**: Los fundadores definen las primeras AccionesValiosas mediante votos de gobernanza (o mediante el admin en comunidades de staging gestionadas por admin)
-
-**Distribución Inicial de MembershipToken**: Los fundadores reciben MembershipTokens iguales en una acuñación por lotes durante el arranque y quedan autodelegados al recibirlos, dentro del límite de tenencia
-
----
-
-## Para Inversores: Una Nueva Clase de Oportunidad de Inversión
-
-### **Invirtiendo en el Futuro del Trabajo y la Organización**
-
-**Shift DeSoc no es solo otra criptomoneda o plataforma tecnológica. Es infraestructura para una transformación económica fundamental** - la transición desde organizaciones jerárquicas extractivas hacia comunidades democráticas generativas.
-
-### **Propuesta de Valor de Inversión: Por Qué Shift Representa Valor Único**
-
-#### **1. Resolviendo un Problema de Mercado Masivo ($2.8 Billones)**
-
-**El Mercado**: Las organizaciones globalmente están enfrentando una crisis de legitimidad. Los trabajadores del conocimiento demandan más autonomía, transparencia y propiedad sobre su trabajo. Los consumidores favorecen cada vez más empresas con valores alineados. Los inversores buscan retornos que generen impacto social positivo.
-
-**La Oportunidad**: Shift proporciona la infraestructura que permite esta transición organizacional. No estamos compitiendo con plataformas existentes - estamos habilitando su evolución hacia modelos más democráticos y sostenibles.
-
-#### **2. Efectos de Red Defendibles**
-
-**Valor de los Datos de Reputación**: A medida que más comunidades usan Shift, se vuelve más valioso para los trabajadores tener credenciales legibles públicamente desde cualquier comunidad en nuestro sistema. Esto crea efectos de red que se fortalecen con cada nueva adopción.
-
-**Ecosistema Inter-Comunitario**: Las comunidades en Shift pueden reconocer y construir sobre la reputación de otras comunidades, creando un ecosistema donde el valor total es mayor que la suma de las partes.
-
-#### **3. Múltiples Flujos de Ingresos Escalables**
-
-**Tarifas de Transacción**: Pequeño porcentaje en verificaciones de trabajo y distribuciones de tokens
-**Servicios Premium**: Herramientas avanzadas de análisis y gestión para comunidades grandes
-**Servicios de Consultoría**: Ayudando a organizaciones tradicionales a hacer la transición a modelos más democráticos
-**Efectos de Red**: A medida que el ecosistema crece, cada nueva comunidad añade valor a todas las comunidades existentes
-
-### **Modelo de Inversión: Cohortes con Metas de Recuperación, No Retornos Garantizados**
-
-> **Aviso de riesgo.** Invertir en una comunidad es riesgoso y el capital puede perderse por completo. Una meta de recuperación es el nivel en el que una cohorte deja de recibir ingresos; no es una promesa de reembolso, un rendimiento ni un retorno garantizado. Si la comunidad no vende lo suficiente, los inversores recuperan menos de lo que aportaron. Los inversores no pueden retirar su capital.
-
-**El Sistema de Cohortes de Inversión**:
-
-Shift DeSoc organiza a los inversores en **cohortes**: grupos con términos compartidos (meta de recuperación, peso de prioridad y hash de términos fijados en la creación). Los ingresos se reparten con una cascada determinista y transparente en la que los trabajadores y la tesorería cobran primero.
-
-**Cómo Funciona el Sistema de Cohortes**:
-
-1. **Entras a una cohorte de inversión** - envías USDC mediante `InvestmentCohortManager.invest`; el USDC va directamente a la tesorería de la comunidad (un Safe) o, si el plan de la cohorte lo prevé, a una custodia con liberación por etapas
-2. **Aceptas los términos** - debes pasar el hash de los términos y la declaración de riesgos de la cohorte, de modo que entrar implica aceptarlos
-3. **Recibes un Investment SBT** que registra tu cohorte y tu aporte como peso; no conlleva poder de voto
-4. **Cascada de ingresos** - cada venta se enruta al RevenueRouter: mínimo de tesorería, mínimo del pool de trabajadores y el resto al pool de inversores
-5. **Reparto entre cohortes** - el pool de inversores se reparte entre las cohortes activas en proporción a lo que a cada una le falta por recuperar, multiplicado opcionalmente por su peso de prioridad
-6. **Finalización** - cuando una cohorte alcanza su meta de recuperación se desactiva y su parte pasa a la política de excedente; si las ventas son insuficientes, la meta no se alcanza y el capital se pierde
-7. **Reclamo por pull** - los inversores reclaman su parte con `claimInvestment`; nada se empuja automáticamente
-
-**Ejemplo ilustrativo (no una oferta)**: una comunidad fija un mínimo de 25% para la tesorería y 25% para los trabajadores; el 50% restante de cada venta va al pool de inversores. Con dos cohortes activas, la que todavía tiene más por recuperar (y mayor peso de prioridad) recibe la mayor parte. Cuando una alcanza su meta, la otra recibe el pool completo; cuando todas la alcanzan, el pool pasa a trabajadores y tesorería según la política de la comunidad.
-
-**Salvaguardas del Sistema de Cohortes**:
-
-- **Términos fijados en la creación**: la meta de recuperación, el peso de prioridad y el hash de términos no cambian después de crear la cohorte
-- **Seguimiento transparente**: los montos invertidos, los montos recuperados y el estado de cada cohorte son públicamente visibles
-- **Prioridad de los trabajadores**: los mínimos de trabajadores y tesorería se pagan antes que a los inversores
-- **Liberación por etapas**: un plan de cohorte puede mantener el capital en custodia y liberarlo a la tesorería en tramos, cada uno desbloqueado por un hito aprobado por los inversores, por un atestiguador designado o por ambos; el capital no liberado puede reembolsarse si un hito falla o vence el plazo
-- **Sin retiro**: el capital invertido no se puede retirar; la única vía de regreso es la cascada de ingresos
-
-> **No cubierto:** el préstamo de "pongo dinero por un tiempo y me lo devuelven" es un producto distinto y queda fuera del alcance de Shift. La protección del inversor proviene de la liberación por etapas según hitos, no de retornos garantizados.
-
-### **Cohortes de Inversión: Ejemplos de Estructuras**
-
-Las siguientes descripciones son ilustrativas: cada comunidad define los términos de sus propias cohortes, y ninguna es una oferta ni una promesa de resultado.
-
-- **Cohorte Semilla**: financiamiento general de la comunidad, con un peso de prioridad alto por el riesgo de arranque
-- **Cohorte de Infraestructura**: desarrollo de terrenos e instalaciones, con un peso más estable
-- **Cohorte de Equipamiento**: compra de un equipo específico, con una meta menor y finalización más rápida
-
-Una oferta de la tienda puede dar a una cohorte el primer reclamo sobre el pool de inversores por las ventas de esa oferta, por ejemplo la cohorte que financió el proyecto que se vende.
-
-### **Métricas de Inversión y KPIs**
-
-**Métricas de Tracción**:
-
-- Número de comunidades activas usando Shift
-- Total de ValuableActionSBTs emitidos (indicador de actividad de trabajo verificado)
-- Volumen de MembershipTokens acuñados (indicador de participación en gobernanza)
-- Valor total de CommunityTokens en circulación (indicador de actividad económica)
-
-**Métricas de Ingresos**:
-
-- Tarifas de transacción mensuales
-- Suscripciones de servicios premium
-- Ingresos de consultoría
-- Participación en ingresos de comunidades
-
-**Métricas de Impacto Social**:
-
-- Trabajadores que han construido reputación legible entre comunidades
-- Decisiones tomadas a través de votación multi-opción
-- Valor distribuido directamente a contribuidores vs. extraído por plataformas
-
----
-
-## Evaluación de Riesgos y Mitigación
-
-### **Riesgos Tecnológicos**
-
-**Riesgo de Seguridad de Smart Contracts**
-
-- **Mitigación**: Auditorías múltiples por firmas de seguridad reconocidas, desarrollo gradual con pruebas extensivas
-- **Plan de Contingencia**: Cada módulo que maneja fondos tiene un interruptor de pausa controlado por la autoridad de la comunidad, y la guardia de la tesorería tiene su propia pausa; actualizar un módulo implica desplegar uno nuevo y repuntarlo en el registro de la comunidad. Los componentes de la tesorería Safe requieren una auditoría independiente antes de mainnet
-
-**Riesgo de Escalabilidad Blockchain**
-
-- **Mitigación**: Arquitectura Layer 2 en Base (Ethereum L2 de bajo costo)
-- **Plan de Contingencia**: Diseño multi-cadena que puede migrar a blockchains más escalables
-
-### **Riesgos de Mercado**
-
-**Adopción Lenta por Parte de Comunidades**
-
-- **Mitigación**: Enfoque en casos de uso de alto valor (proyectos de código abierto, DAOs existentes)
-- **Plan de Contingencia**: Servicios de consultoría para acelerar adopción, incentivos económicos para adopción temprana
-
-**Competencia de Plataformas Grandes**
-
-- **Mitigación**: Enfoque en interoperabilidad - funcionar con plataformas existentes, no reemplazarlas
-- **Plan de Contingencia**: Efectos de red defensibles a través de datos de reputación legibles entre comunidades
-
-### **Riesgos Regulatorios**
-
-**Clasificación de Tokens como Valores**
-
-- **Mitigación**: MembershipTokens son utilitarios (poder de voto), CommunityTokens están respaldados por USDC
-- **Plan de Contingencia**: Estructura legal para cumplir con regulaciones de valores si es necesario
-
-**Regulaciones de Anti-Lavado de Dinero (AML)**
-
-- **Mitigación**: Integración con proveedores de cumplimiento KYC/AML estándar
-- **Plan de Contingencia**: Herramientas de cumplimiento opcionales para comunidades que las necesiten
-
-### **Riesgos Organizacionales**
-
-**Dependencia de Equipo Clave**
-
-- **Mitigación**: Documentación exhaustiva, múltiples desarrolladores por componente crítico
-- **Plan de Contingencia**: Gobernanza comunitaria puede continuar desarrollo independientemente del equipo fundador
-
-**Problemas de Gobernanza Comunitaria**
-
-- **Mitigación**: Mecanismos anti-plutocráticos incorporados, resolución de disputas on-chain
-- **Plan de Contingencia**: Procedimientos de emergencia para problemas de gobernanza críticos
-
----
-
-## Roadmap de Implementación: Del MVP a la Adopción Masiva
-
-### **Fase 1: Infraestructura Central (Meses 1-6)**
-
-**Objetivo**: Lanzar MVP funcional con componentes centrales
-
-**Entregables**:
-
-- Smart contracts centrales desplegados en Base Sepolia (testnet)
-- Sistema básico de Engagements (compromisos verificados) + ValuableActionRegistry + Sistema VPS (VerifierElection + VerifierPowerToken1155 + VerifierManager)
-- Interfaz web para gestión comunitaria y verificación de trabajo
-- Documentación técnica completa
-
-**Métricas de Éxito**:
-
-- 3-5 comunidades piloto activas
-- 100+ ValuableActionSBTs emitidos
-- 1,000+ transacciones de verificación exitosas
-
-### **Fase 2: Herramientas de Gobernanza (Meses 4-9)**
-
-**Objetivo**: Sistema completo de gobernanza multi-opción
-
-**Entregables**:
-
-- ShiftGovernor (multi-opción nativa) completamente funcional
-- Integración RequestHub → DraftsManager → Gobernanza
-- MembershipToken con delegación de votos
-- TimelockController con controles de emergencia
-
-**Métricas de Éxito**:
-
-- 50+ propuestas de gobernanza procesadas
-- 20+ comunidades usando votación multi-opción
-- 10,000+ MembershipTokens distribuidos
-
-### **Fase 3: Economía Comunitaria (Meses 7-12)**
-
-**Objetivo**: Sistema económico completo con distribución de ingresos
-
-**Entregables**:
-
-- CommunityToken con respaldo USDC 1:1
-- RevenueRouter con cascada basada en reclamos (mínimos de tesorería y posiciones, cohortes de inversión hasta su meta de recuperación, sin retorno garantizado)
-- Pool de trabajadores por puntos de posición, con canje 1:1 a USDC
-- Tienda de la comunidad (Marketplace) con ofertas creadas por gobernanza o admin
-
-**Métricas de Éxito**:
-
-- $100,000+ en CommunityTokens en circulación
-- 1,000+ trabajadores reclamando su parte del pool de posiciones
-- Ventas de las tiendas comunitarias enrutadas a través de RevenueRouter
-
-### **Fase 4: Ecosistema y Escalabilidad (Meses 10-18)**
-
-**Objetivo**: Efectos de red y adopción masiva
-
-**Entregables**:
-
-- Fábricas de capas y asistente de despliegue para creación fácil de nuevas comunidades
-- Lectura de credenciales entre múltiples comunidades (una vista de perfil agregada entre comunidades está planificada, SHI-325)
-- Herramientas de análisis y métricas para gestores comunitarios
-- Integraciones con plataformas existentes (Discord, GitHub, etc.)
-
-**Métricas de Éxito**:
-
-- 500+ comunidades activas
-- 50,000+ usuarios con ValuableActionSBTs
-- $1M+ en valor económico procesado mensualmente
-
-### **Fase 5: Adopción Mainstream (Meses 15-24)**
-
-**Objetivo**: Infraestructura estándar para organizaciones democráticas
-
-**Entregables**:
-
-- Herramientas empresariales para organizaciones tradicionales
-- Servicios de consultoría para transición organizacional
-- Integraciones con sistemas de RRHH y contabilidad
-- Red de comunidades interoperables
-
-**Métricas de Éxito**:
-
-- 10,000+ organizaciones usando componentes de Shift
-- $10M+ en valor económico procesado mensualmente
-- Reconocimiento como estándar de la industria para gobernanza democrática
 
 ---
 
@@ -1159,523 +699,944 @@ Una oferta de la tienda puede dar a una cohorte el primer reclamo sobre el pool 
 
 ### La Escala de la Oportunidad
 
-**El Mercado Global de Coordinación**: $2.8 billones anuales se pierden globalmente debido a mala coordinación organizacional - decisiones lentas, contribuidores desmotivados, extracción de valor por intermediarios y falta de transparencia en la asignación de recursos.
+**Las Comunidades de Todo el Mundo Necesitan Mejor Coordinación**:
+Desde asociaciones vecinales hasta proyectos de código abierto globales, todas las comunidades enfrentan los mismos desafíos: ¿Cómo tomamos decisiones juntos? ¿Cómo compensamos de forma justa a quienes contribuyen? ¿Cómo construimos confianza a escala?
 
-**Segmentos Específicos del Mercado**:
+**Tamaño del Mercado**:
 
-- **Industria de Software de Gestión**: $180 mil millones anuales, creciendo 11% anualmente
-- **Mercado de DAOs y Web3**: $40 mil millones en activos bajo gestión, necesitando herramientas de gobernanza mejores
-- **Sector Cooperativo Global**: $3 billones en facturación anual, requiriendo modernización tecnológica
-- **Economía Freelance**: $400 mil millones anuales, necesitando verificación de reputación y coordinación
+- **Más de 50 millones de creadores** en la economía de creadores necesitan una mejor coordinación con sus fans y comunidades
+- **Más de 4,800 comunidades blockchain (DAOs)** que gestionan $8 mil millones en activos
+- **Mercado de tecnología de gobernanza de $2.8 mil millones** para organizaciones tradicionales
+- **Millones de cooperativas, asociaciones y organizaciones comunitarias** en todo el mundo
 
-### Tipos de Comunidades Objetivo
+### Tipos de Comunidad Objetivo
 
-**Comunidades de Desarrollo de Software (Mercado Inmediato)**:
+#### **1. Proyectos de Software de Código Abierto**
 
-- 50+ millones de desarrolladores globalmente
-- Proyectos de código abierto necesitando coordinación de contribuidores
-- Startups tech requiriendo distribución equitativa de equity
-- Empresas de software buscando gestión democrática de equipos
+_Problema Actual_: Agotamiento de los mantenedores, crédito poco claro por las contribuciones, gobernanza informal que no escala
+_Valor de Shift DeSoc_:
 
-**Cooperativas y Organizaciones Comunitarias**:
+- Seguimiento verificable de contribuciones para fines laborales y de financiamiento
+- Compensación justa para mantenedores y contribuidores
+- Gobernanza democrática para las decisiones sobre la dirección del proyecto
 
-- 3+ millones de cooperativas globalmente sirviendo a 1+ mil millones de miembros
-- Organizaciones de recursos compartidos (co-housing, co-working, agriculture cooperatives)
-- ONGs necesitando transparencia en distribución de recursos y toma de decisiones
+#### **2. Cooperativas Locales y Organizaciones Comunitarias**
 
-**Organizaciones Descentralizadas (DAOs)**:
+_Problema Actual_: Toma de decisiones opaca, dificultad para rastrear las contribuciones de los miembros, asignación injusta de recursos
+_Valor de Shift DeSoc_:
 
-- 4,000+ DAOs activas gestionando $10+ mil millones en activos
-- Protocolos DeFi necesitando gobernanza más sofisticada que simple voto por token
-- Comunidades de creadores y NFT requiriendo verificación de contribución
+- Seguimiento transparente de las contribuciones de los miembros
+- Asignación democrática de recursos con trazabilidad de auditoría completa
+- Reputación portable para los miembros entre cooperativas
 
-**Organizaciones Empresariales Progresistas**:
+#### **3. Comunidades de Creadores y Fans**
 
-- Empresas B-Corp y certificadas de beneficio buscando gestión más democrática
-- Startups implementando estructuras de ownership más equitativas
-- Empresas tradicionales explorando modelos de "futuro del trabajo"
+_Problema Actual_: Los creadores extraen todo el valor, los fans no tienen voz, no hay forma de verificar las contribuciones de los fans
+_Valor de Shift DeSoc_:
 
-### Por Qué las Soluciones Existentes Fallan
+- Gobernanza de los fans sobre la dirección de la comunidad
+- Contribuciones verificadas de moderación y construcción de comunidad
+- Reparto de ingresos con los miembros activos de la comunidad
 
-**Herramientas de Gobernanza Tradicionales**:
+#### **4. DAOs Profesionales y Basadas en Habilidades**
 
-- **Limitación**: Solo votación binaria sí/no
-- **Resultado**: Decisiones que no capturan preferencias comunitarias reales
-- **Nuestro Enfoque**: Votación multi-opción con distribución de preferencias
+_Problema Actual_: Dificultad para verificar habilidades, propiedad poco clara de los proyectos, una gobernanza basada en tokens que favorece al capital sobre la contribución
+_Valor de Shift DeSoc_:
 
-**Plataformas de Reputación Actuales**:
+- Credenciales profesionales verificables mediante la verificación del trabajo
+- Gobernanza basada en el mérito, ponderada por el historial real de contribuciones
+- Distribución justa de los ingresos de los proyectos según el trabajo verificado
 
-- **Limitación**: Sistemas centralizados específicos de cada plataforma
-- **Resultado**: Reputación no legible fuera de la plataforma, fácil de manipular
-- **Nuestro Enfoque**: SBTs legibles públicamente desde cualquier comunidad con verificación descentralizada
+### Por Qué las Soluciones Existentes Se Quedan Cortas
 
-**Sistemas de Compensación Existentes**:
+#### **Limitaciones de las Plataformas Tradicionales**
 
-- **Limitación**: Salarios por tiempo o equity basado en tiempo de llegada
-- **Resultado**: Desalineación entre contribución real y recompensas
-- **Nuestro Enfoque**: Compensación directamente vinculada a valor verificado creado
+Las plataformas comunitarias actuales tratan la gobernanza como una ocurrencia tardía:
 
-**DAOs Actuales**:
+- **Discord/Slack**: Excelentes para la comunicación, terribles para la toma de decisiones. Sin sistemas de votación, sin seguimiento de contribuciones, sin alineación económica.
+- **Herramientas de Encuestas**: Sondeos aislados sin conexión con la vida continua de la comunidad ni con las contribuciones de los miembros.
+- **Software Corporativo**: Construido para organizaciones jerárquicas, no para comunidades democráticas.
 
-- **Limitación**: Governance tokens comprables = plutocracia accidental
-- **Resultado**: Los inversores controlan decisiones operacionales sin experiencia relevante
-- **Nuestro Enfoque**: Separación completa entre capital y control democrático
+#### **Limitaciones de la Gobernanza Blockchain**
+
+La gobernanza blockchain existente se centra en decisiones financieras, no en la coordinación comunitaria:
+
+- **Snapshot/Aragon**: Limitados a votos de sí/no, sin verificación de trabajo, complejos para usuarios no técnicos
+- **Votación Basada en Tokens**: Plutocracia donde la riqueza equivale a voz, no la contribución real a la comunidad
+- **Sin Integración con el Mundo Real**: Excelentes para protocolos DeFi, inútiles para comunidades que realizan trabajo real
+
+#### **La Diferencia de Shift DeSoc**
+
+**Resolvemos el problema completo**, no solo piezas:
+
+- ✅ Gobernanza de opción múltiple para decisiones complejas
+- ✅ Sistema de verificación de trabajo para una compensación justa
+- ✅ Reputación soulbound que recompensa la contribución a largo plazo
+- ✅ Interfaz amigable para comunidades no técnicas
+- ✅ Modelo económico que beneficia a quienes contribuyen, no solo a los inversores
+- ✅ Soberanía comunitaria mediante infraestructura blockchain
 
 ### Por Qué Ganamos: Efectos de Red y Costos de Cambio
 
-**Efectos de Red de Reputación**: Cada nuevo usuario con ValuableActionSBTs hace más valiosa la plataforma para todos los usuarios existentes. Las credenciales legibles entre comunidades crean "network lock-in" positivo.
+1. **Volante de Reputación**: Los contribuidores de alta calidad atraen mejores comunidades, que a su vez atraen más contribuidores de alta calidad
+2. **Efectos de Red de Datos**: Más comunidades usando la plataforma = mejores conocimientos de gobernanza y mejores prácticas para todos
+3. **Credenciales Portables**: Una vez que alguien construye su reputación SBT en Shift DeSoc, tiene incentivos para permanecer en el ecosistema
+4. **Inversión de la Comunidad**: Las comunidades que personalizan sus reglas de gobernanza y construyen historial on-chain tienen altos costos de cambio
 
-**Costos de Cambio para Trabajadores**: Una vez que construyes reputación verificada en Shift, cambiar a un competidor significa empezar desde cero con tu historial de contribuciones.
+## El Sueño: Construyendo Redes Comunitarias Basadas en Recursos
 
-**Integración Profunda**: Las comunidades que adoptan nuestro sistema completo (discusión → propuestas → votación → verificación → distribución económica) desarrollan workflows que serían costosos de recrear en otras plataformas.
+_"La Tierra tiene suficientes recursos para las necesidades de todos, pero no para la codicia de todos."_ - Mahatma Gandhi
 
-### **Implementación Práctica del Sistema VPT**
+_"Estamos llamados a ser arquitectos del futuro, no sus víctimas."_ - R. Buckminster Fuller
 
-#### **Flujo de Trabajo para Comunidades: Cómo Elegir Verificadores**
+### Un Nuevo Modelo para la Organización Humana
 
-**Paso 1: Configuración de Elecciones**
+**¿Y si la tecnología pudiera por fin cumplir su promesa de abundancia para todos?**
 
-```bash
-# Crear elección de verificadores para comunidad
-pnpm vpt:manage create-election \
-  --community-id 1 \
-  --seats 5 \
-  --term-length 180 \
-  --network base_sepolia
-```
+Imagina comunidades que no solo se coordinan mejor, sino que realmente satisfacen todas las necesidades fundamentales de sus miembros mediante la gestión colaborativa de recursos y una coordinación inteligente. Shift DeSoc proporciona la base para los **Nodos Comunitarios**: redes de comunidades interconectadas que demuestran cómo la tecnología puede permitir una abundancia posescasez mediante la cooperación en lugar de la competencia.
 
-**Paso 2: Período de Candidaturas (1 semana típicamente)**
-Los miembros de la comunidad pueden aplicar proporcionando:
+**Esto no es utopía.** Es ingeniería aplicada a la coordinación humana. Cada herramienta de Shift DeSoc, desde la votación de opción múltiple hasta la compensación basada en el mérito y la reputación portable, está diseñada para resolver una falla de coordinación específica que mantiene a las comunidades atrapadas en una escasez artificial.
 
-- Su plataforma de verificación: "Verificaré compromisos de manera justa y transparente"
-- Calificaciones relevantes: Experiencia técnica, comprensión de valores comunitarios
-- Compromiso de tiempo: Disponibilidad para revisar compromisos oportunamente
+### La Visión del Proyecto Venus: De la Escasez a la Abundancia
 
-**Paso 3: Votación Comunitaria**
+Inspirándonos en el Proyecto Venus de Jacque Fresco y en los movimientos cooperativos que han funcionado con éxito durante más de 150 años, imaginamos comunidades que usan Shift DeSoc para transitar desde un pensamiento de escasez basado en el dinero hacia una **Economía Basada en Recursos** donde:
 
-```bash
-# Los miembros votan por sus candidatos preferidos
-pnpm vpt:manage vote \
-  --election-id 1 \
-  --candidates "0x123...abc,0x456...def" \
-  --network base_sepolia
-```
+- **Gestión Inteligente de Recursos**: Las comunidades se coordinan para eliminar el desperdicio y maximizar la abundancia compartida
+- **Producción Colaborativa**: Las redes entre pares reemplazan las estructuras de empleo jerárquicas
+- **Educación Mediante la Aplicación**: El aprendizaje ocurre a través de proyectos reales que benefician a todos
+- **Tecnología como Liberación**: La automatización y las herramientas de coordinación liberan a las personas del trabajo monótono
+- **Propiedad Democrática**: Quienes crean valor son dueños de lo que crean, en conjunto
 
-**Paso 4: Servicio de Verificadores Elegidos**
-Los ganadores reciben tokens VPT1155 y pueden:
+**Principio Clave**: Cuando las comunidades pueden coordinar recursos y verificar contribuciones de forma eficiente, el empleo tradicional se vuelve obsoleto. Las personas contribuyen según su pasión y su capacidad, no por necesidad de supervivencia.
 
-- Participar en paneles de verificación M-de-N
-- Revisar evidencia de trabajo y emitir votos
-- Emitir votos públicos registrados on-chain (una reputación acumulada de precisión está planificada, SHI-302)
-- Servir durante el término previsto, que hoy es informativo; la gobernanza renueva el roster mediante elecciones o editándolo (mandatos aplicados planificados, SHI-306)
+### El Ecosistema Comunitario Completo
 
-**Paso 5: Rendición de Cuentas Continua** (reportar a un verificador lo envía a revisión de la gobernanza, que puede removerlo o vetarlo)
+#### **1. Relevar las Necesidades de la Comunidad → Definición Democrática de Prioridades**
 
-```bash
-# Reportar verificadores problemáticos
-pnpm vpt:manage report-fraud \
-  --verifier 0x123...abc \
-  --engagement-id 42 \
-  --evidence "ipfs://Qm..." \
-  --network base_sepolia
+**El Problema**: Las comunidades desperdician recursos en proyectos de bajo impacto mientras las necesidades críticas quedan sin atender.
 
-# Listar verificadores
-pnpm vpt:manage list-verifiers \
-  --community-id 1 \
-  --network base_sepolia
-```
+**Solución de Shift DeSoc**:
 
-#### **Beneficios para Diferentes Tipos de Comunidades**
+- **Votación de Evaluación de Necesidades**: Los miembros de la comunidad proponen y clasifican necesidades reales (vivienda, educación, salud, sostenibilidad)
+- **Medición del Impacto**: Seguimiento de cómo atender cada necesidad beneficia a toda la comunidad
+- **Priorización Dinámica**: Ajuste del enfoque según las circunstancias cambiantes y la disponibilidad de recursos
 
-**Comunidades Técnicas (DAOs de Desarrollo)**:
+**Ejemplo Real**: Un nodo comunitario identifica la vivienda asequible como su máxima prioridad. Los miembros votan los enfoques, reúnen recursos mediante crowdfunding y siguen el avance de la implementación de forma transparente.
 
-- Eligen verificadores con experiencia en código y arquitectura
-- Verificación especializada de contribuciones técnicas complejas
-- Prevención de vulnerabilidades de seguridad a través de revisión experta
+#### **2. Discutir y Proponer Acciones/Proyectos → Diseño Colaborativo**
 
-**Comunidades Creativas (Artistas, Escritores)**:
+**El Problema**: Las buenas ideas mueren en los foros de discusión sin caminos claros hacia su implementación.
 
-- Verificadores que entienden calidad estética y valor artístico
-- Evaluación justa de contribuciones creativas subjetivas
-- Construcción de reputación legible entre comunidades para creativos
+**Solución de Shift DeSoc**:
 
-**Cooperativas Locales (Recursos Compartidos)**:
+- **Desarrollo Estructurado de Propuestas**: Las ideas evolucionan mediante edición colaborativa con control de versiones
+- **Integración de Experiencia**: Los miembros de la comunidad con habilidades relevantes contribuyen al refinamiento de las propuestas
+- **Análisis de Factibilidad**: Los requisitos económicos y de recursos se calculan antes de las decisiones de implementación
+- **Implementación de Opción Múltiple**: Se vota entre múltiples enfoques en lugar de un simple sí/no
 
-- Verificadores conocidos localmente que entienden contexto comunitario
-- Verificación de contribuciones físicas y servicios locales
-- Construcción de confianza a través de relaciones cara a cara
+**Ejemplo Real**: La comunidad discute un proyecto de energía renovable. Ingenieros, economistas y expertos ambientales colaboran en la propuesta. La comunidad vota entre solar, eólica o un enfoque híbrido con base en un análisis detallado.
 
-**Organizaciones Empresariales (Transición Democrática)**:
+#### **3. Financiar Proyectos Mediante Crowdfunding → Inversión Comunitaria**
 
-- Verificadores elegidos por empleados, no designados por gerencia
-- Verificación transparente de contribuciones y rendimiento
-- Transición gradual hacia estructuras más democráticas
+**El Problema**: Excelentes proyectos comunitarios fracasan por falta de coordinación del financiamiento y de rendición de cuentas.
 
-#### **Casos de Uso Avanzados**
+**Solución de Shift DeSoc**:
 
-**Verificación Inter-Comunitaria**:
-Comunidades pueden formar alianzas donde verificadores de una comunidad ayudan a verificar trabajo en comunidades asociadas, creando efectos de red de confianza.
+- **Financiamiento por Hitos**: El capital comprometido con un plan por etapas se libera en tramos a medida que los inversores comprometidos o un attestor designado aprueban los hitos; la gobernanza puede habilitar reembolsos del capital no liberado si un hito fracasa
+- **Tesorería Transparente**: Todos los flujos de fondos son visibles y se rigen por las decisiones de la comunidad (la tesorería es un Safe)
+- **Recompensas para Contribuidores**: Quienes contribuyen reciben reputación SBT, tokens de gobernanza por el trabajo verificado y una parte del pool de trabajadores mediante posiciones
+- **Gestión de Riesgos**: Invertir es riesgoso; los inversores no pueden retirarse y el capital se recupera únicamente a partir de ventas futuras
 
-**Verificación Especializada**:
-Comunidades pueden crear tipos especiales de verificadores para diferentes tipos de trabajo:
+**Ejemplo Real**: La comunidad financia mediante crowdfunding un bosque comestible de permacultura. Los fondos se liberan a medida que se adquiere el terreno (hito 1), se completa la preparación del suelo (hito 2) y se plantan y verifican los árboles (hito 3).
 
-- Verificadores técnicos para código y arquitectura
-- Verificadores creativos para arte y contenido
-- Verificadores de impacto para trabajo social y ambiental
+#### **4. Construir Comunidades → Crecimiento de la Red**
 
-**Escalamiento Democrático**:
-Comunidades grandes pueden implementar sistemas de verificadores anidados:
+**El Problema**: Las comunidades aisladas tienen dificultades mientras que las comunidades en red prosperan.
 
-- Verificadores locales para trabajo día a día
-- Verificadores regionales para disputas y casos complejos
-- Verificadores de red para coordinación inter-comunitaria
+**Solución de Shift DeSoc**:
 
----
+- **Incubación de Comunidades**: Las comunidades existentes ayudan a lanzar nuevas con plantillas y mentoría
+- **Redes de Intercambio de Recursos**: Las comunidades se especializan e intercambian experiencia, bienes y servicios
+- **Herencia de Gobernanza**: Las nuevas comunidades heredan estructuras de gobernanza probadas con personalización local
+- **Polinización Cruzada**: Los miembros contribuyen en múltiples comunidades y difunden las mejores prácticas
 
-## Modelo de Negocio Sostenible: Alineando el Éxito de la Plataforma con el Éxito Comunitario
+**Ejemplo Real**: Una exitosa comunidad urbana de permacultura ayuda a lanzar una comunidad hermana rural. Comparte plantillas de gobernanza, coordina el intercambio de experiencia y facilita el intercambio de recursos.
 
-### Ingresos que Crecen con la Creación de Valor Comunitario
+#### **5. Mercado de Bienes Comunitarios → Soberanía Económica Local**
 
-**Filosofía Central**: Shift solo prospera cuando las comunidades prosperan. Nuestros ingresos están estructurados para crecer con el valor real que las comunidades crean, no con la extracción de valor.
+**El Problema**: Las comunidades dependen de cadenas de suministro globales extractivas en lugar de construir resiliencia local.
 
-**Fuentes de Ingresos Alineadas**:
+**Solución de Shift DeSoc**:
 
-> **Modelo de ingresos de la empresa: planificado, fuera del protocolo.** El protocolo no cobra comisión de plataforma: cada venta de la tienda se enruta al 100% al RevenueRouter de la comunidad. Las cifras de esta sección son supuestos de planificación de negocio de la empresa que construye las herramientas, no comportamiento on-chain ni un compromiso.
+- **Tienda Comunitaria**: El Marketplace es la tienda propia de la comunidad. Las ofertas las crea la gobernanza o el admin, no hay vendedores externos ni comisión, y cada venta va a la cascada de ingresos de la comunidad
+- **Integración de Moneda Comunitaria**: El token de la comunidad es el único token de pago y siempre está respaldado 1:1 por USDC; personas externas pueden comprar USDC-a-token y pagar en una sola transacción
+- **Política de Reembolso y Arbitraje Opcional**: Cada oferta tiene una política de reembolso; una comunidad puede conectar un árbitro externo y, de lo contrario, la política es el único recurso
+- **Reputación de Calidad**: Quienes contribuyen construyen una reputación duradera de excelencia y confiabilidad mediante el trabajo verificado
 
-**1. Tarifa de servicio sobre la creación de valor (1-2%, planificada, fuera del protocolo)**
+**Ejemplo Real**: Una red de comunidades intercambia alimentos de cultivo local, bienes artesanales y energía renovable. La calidad es verificada por pares de la comunidad, los pagos se hacen en tokens comunitarios locales y la reputación se construye en toda la red.
 
-- Solo cobramos cuando el trabajo se verifica exitosamente
-- Las comunidades más activas y productivas generan más ingresos para Shift
-- Incentivos alineados: queremos que las comunidades sean exitosas y activas
+#### **6. Distribución por Comunidades Nómadas → Redes de Trabajo Flexibles**
 
-**2. Servicios Premium para Comunidades Grandes (SaaS escalonado)**
+**El Problema**: Las restricciones geográficas limitan la disponibilidad de habilidades y el crecimiento de las comunidades.
 
-- Herramientas analíticas avanzadas para comunidades de 1,000+ miembros
-- Integraciones personalizadas con sistemas empresariales existentes
-- Servicios de consultoría para transición organizacional
+**Solución de Shift DeSoc**:
 
-**3. Participación en Ecosistema (Revenue Sharing)**
+- **Miembros Móviles de la Comunidad**: Los nómadas digitales aportan habilidades especializadas a través de las redes de comunidades
+- **Reputación Legible**: Los SBTs obtenidos en una comunidad son legibles públicamente desde cualquier otra, lo que permite generar confianza en nuevas comunidades (una vista agregada del perfil entre comunidades está planificada, SHI-325)
+- **Coordinación Estacional**: Las comunidades se coordinan para compartir experiencia durante los picos de necesidad (cosecha, construcción, educación)
+- **Transferencia de Conocimiento**: Los expertos móviles enseñan a los miembros de la comunidad local y construyen capacidad permanente
 
-- Cuando las comunidades generan ingresos externos usando nuestra infraestructura
-- Participación pequeña (1-2%) que crece solo con el éxito comunitario
-- Reinversión en desarrollo de herramientas que benefician a todo el ecosistema
+**Ejemplo Real**: Un experto en instalación de energía renovable viaja entre comunidades, instalando sistemas y capacitando a los equipos locales. Obtiene SBTs y tokens comunitarios, y construye reputación en toda la red.
 
-**4. Servicios de Red (Network Effects)**
+#### **7. Co-Housing para Ingresos Comunitarios y Vivienda para Trabajadores → Abundancia Compartida**
 
-- Facilitación de intercambios entre comunidades
-- Servicios de matching para trabajadores y oportunidades inter-comunitarias
-- Infraestructura para reputación y credenciales legibles entre comunidades
+**El Problema**: Los costos de vivienda obligan a los miembros de la comunidad a un trabajo asalariado que impide su participación comunitaria.
+
+**Solución de Shift DeSoc**:
+
+- **Vivienda de Propiedad Comunitaria**: Las unidades son creadas por la gobernanza y pertenecen a la comunidad, por lo que los ingresos de la vivienda fluyen hacia la comunidad
+- **Vida Integrada con el Trabajo**: Los costos de vivienda pueden compensarse con contribuciones a la comunidad en lugar de empleo externo
+- **Reserva a Través del Marketplace**: Las estadías se reservan mediante una oferta de vivienda y se pagan en tokens de la comunidad; el huésped puede cancelar antes del check-in conforme a la política de reembolso de la comunidad
+- **Invertir en una Casa**: Reunir capital para una casa sigue el mismo flujo de cohortes que cualquier proyecto, con recuperación a partir de los ingresos de la comunidad
+- **Ingresos por Visitantes**: La capacidad excedente se alquila para generar ingresos para la comunidad a través de la tienda
+- **Posibles alianzas futuras**: Podrían explorarse la tokenización de propiedades y los servicios de títulos, pero los contratos hoy no admiten la propiedad fraccionada ni el tiempo compartido (cada unidad es un único token propiedad de la comunidad)
+
+**Ejemplo Real**: La comunidad compra tierras de forma colaborativa. Los miembros viven de manera asequible mientras aportan sus habilidades. La capacidad excedente genera ingresos. Los miembros de largo plazo construyen patrimonio sin hipotecas tradicionales.
+
+#### **8. Reputación de los Trabajadores → Coordinación Basada en el Mérito**
+
+**El Problema**: Las credenciales tradicionales y las referencias laborales no reflejan la calidad real de la contribución ni la compatibilidad con la comunidad.
+
+**Solución de Shift DeSoc**:
+
+- **Verificación Granular de Habilidades**: Capacidades específicas verificadas mediante trabajo completado, no credenciales teóricas
+- **Compatibilidad con la Comunidad**: La reputación incluye la calidad de la colaboración, no solo las habilidades técnicas
+- **Legibilidad entre Comunidades**: Las credenciales obtenidas en una comunidad son verificables públicamente desde cualquier otra
+- **Aprendizaje Continuo**: La reputación crece mediante contribuciones continuas, no logros puntuales
+
+**Ejemplo Real**: Un diseñador de permacultura construye reputación mediante proyectos exitosos en múltiples comunidades. La reputación incluye habilidades técnicas, capacidad de enseñanza y calidad colaborativa.
+
+#### **9. Acciones Valiosas → Contribución Orientada al Impacto**
+
+**El Problema**: Los sistemas económicos actuales recompensan la extracción y la explotación en lugar de la contribución regenerativa.
+
+**Solución de Shift DeSoc**:
+
+- **Medición del Impacto**: Las acciones se valoran según el beneficio para la comunidad, no según el lucro monetario
+- **Recompensas Regenerativas**: Las contribuciones que mejoran la salud de la comunidad a largo plazo reciben mayor reconocimiento
+- **Valor Holístico**: El trabajo de cuidados, la educación y la custodia ambiental se valoran por igual que la producción
+- **Definición Comunitaria**: Cada comunidad define qué acciones crean valor en su contexto
+
+**Ejemplo Real**: El cuidado de adultos mayores, la educación infantil, la restauración de hábitats y la producción de alimentos se valoran según el impacto en la comunidad. Quienes contribuyen son recompensados con tokens y reputación, independientemente del "valor de mercado" tradicional.
+
+#### **10. Educación Mediante Proyectos/Acciones → Aprender Haciendo**
+
+**El Problema**: La educación tradicional desconecta el aprendizaje de la aplicación en el mundo real y del beneficio comunitario.
+
+**Solución de Shift DeSoc**:
+
+- **Aprendizaje Basado en Proyectos**: La educación ocurre al contribuir a proyectos comunitarios reales
+- **Redes de Enseñanza entre Pares**: Los miembros de la comunidad se enseñan unos a otros y construyen capacidad mutua
+- **Verificación de Habilidades**: El aprendizaje se demuestra mediante la finalización exitosa de proyectos, no mediante exámenes
+- **Desarrollo Continuo**: Las necesidades de la comunidad impulsan las prioridades de aprendizaje y aseguran un desarrollo de habilidades relevante
+
+**Ejemplo Real**: Los jóvenes de la comunidad aprenden construcción al edificar la infraestructura comunitaria, permacultura al desarrollar sistemas alimentarios y gobernanza al participar en procesos de toma de decisiones.
+
+### Caso de Estudio: Cómo un Nodo Comunitario Logra la Autosuficiencia
+
+#### **El Escenario**: Red Comunitaria Regional (Población: 2,000 habitantes en 5 comunidades)
+
+**Año 1: Fundación**
+
+- **Evaluación de Necesidades**: Las comunidades identifican prioridades compartidas: vivienda asequible, alimentos locales, energía renovable, educación
+- **Mapeo de Recursos**: Inventario de las habilidades, tierras y recursos financieros existentes en toda la red
+- **Configuración de la Gobernanza**: Despliegue de la plataforma Shift DeSoc con gobernanza personalizada para la coordinación regional
+- **Proyectos Iniciales**: Lanzamiento de producción piloto de alimentos con permacultura e instalaciones compartidas de talleres
+
+**Año 2: Producción**
+
+- **Soberanía Alimentaria**: Lograr un 70% de producción local de alimentos mediante proyectos coordinados de permacultura
+- **Independencia Energética**: Instalar energía solar comunitaria con almacenamiento en baterías, alcanzando un 80% de energía renovable
+- **Desarrollo de Habilidades**: Los miembros de la comunidad aprenden construcción, energía renovable y producción de alimentos mediante proyectos prácticos
+- **Base Económica**: Reducir en un 40% la dependencia económica externa mediante la producción y el intercambio locales
+
+**Año 3: Abundancia**
+
+- **Seguridad de Vivienda**: Completar un fideicomiso de tierras comunitario que provea vivienda asequible a todos los miembros
+- **Excelencia Educativa**: Los niños aprenden mediante proyectos comunitarios y alcanzan resultados superiores en comparación con la escolarización tradicional
+- **Excedente Económico**: Las comunidades generan valor excedente mediante la eficiencia y la cooperación, y comienzan a expandirse
+- **Influencia Regional**: Las comunidades vecinas piden ayuda para replicar el modelo
+
+**Resultado**: Los miembros de la comunidad trabajan en promedio 20 horas por semana en proyectos significativos, y disfrutan de una mayor calidad de vida, relaciones más sólidas, sostenibilidad ambiental y seguridad económica que las comunidades tradicionales de trabajo asalariado.
+
+### Más Allá del Empleo: La Sociedad Posasalarial
+
+El empleo tradicional obliga a las personas a una escasez artificial: competir por empleos limitados para costear necesidades básicas artificialmente caras. Las redes comunitarias que usan Shift DeSoc demuestran que **la abundancia es posible mediante la cooperación**:
+
+**En lugar de competir por empleos**, las personas contribuyen según su pasión y las necesidades de la comunidad
+**En lugar de pagar alquiler a propietarios**, las personas contribuyen a la propiedad comunitaria compartida
+**En lugar de comprar a corporaciones**, las personas producen y comparten dentro de las redes comunitarias
+**En lugar de la lucha individual**, las personas se benefician de la inteligencia y los recursos colectivos
+
+Esto no es pensamiento utópico: es ingeniería práctica aplicada a la coordinación humana. Cuando las comunidades pueden verificar contribuciones, coordinar recursos y tomar decisiones colectivas de forma eficiente, las restricciones artificiales del sistema salarial se vuelven obsoletas.
+
+### La Base Tecnológica para la Libertad
+
+Shift DeSoc proporciona la **infraestructura de coordinación** que hace posible esta transformación:
+
+- **Tecnología de Gobernanza**: Las comunidades toman decisiones complejas de forma democrática y eficiente
+- **Sistemas de Verificación**: Las contribuciones son verificadas por pares, no por gerentes corporativos
+- **Herramientas Económicas**: El valor fluye hacia quienes contribuyen, no hacia intermediarios extractivos
+- **Redes de Reputación**: La calidad y la confiabilidad se miden por el impacto en la comunidad
+- **Coordinación de Recursos**: El intercambio inteligente evita el desperdicio y maximiza la abundancia
+
+**La Visión**: Redes de comunidades que satisfacen todas las necesidades humanas mediante la cooperación, la creatividad y la coordinación inteligente, demostrando que un mundo mejor no solo es posible, sino inevitable una vez que tengamos las herramientas para construirlo.
+
+_Esto no es solo una plataforma de negocios: es infraestructura para la liberación humana mediante la abundancia colaborativa._
+
+## Modelo de Negocio Sostenible: Alineando el Éxito de la Plataforma con el Éxito de la Comunidad
+
+### Ingresos que Crecen con la Creación de Valor de la Comunidad
+
+A diferencia de las plataformas tradicionales que extraen valor de las comunidades, los ingresos de Shift DeSoc crecen **solo cuando las comunidades crean valor real**. Tomamos un pequeño porcentaje de la actividad económica que nuestra plataforma hace posible, no del trabajo comunitario no remunerado.
+
+> **Modelo de ingresos de la empresa: planificado, fuera del protocolo.** El protocolo en sí no cobra ninguna comisión de plataforma: cada venta de la tienda se enruta al 100% al RevenueRouter de la comunidad. Las cifras de esta sección son supuestos de planificación de negocio para la empresa que construye las herramientas, no comportamiento on-chain ni un compromiso.
+
+#### **Cómo Ganamos Dinero**
+
+**1. Comisión de servicio sobre la creación de valor (1-2%, planificado, fuera del protocolo)**
+
+- Pequeña comisión sobre los pagos de trabajo verificado y el financiamiento de proyectos
+- Solo se cobra cuando las comunidades realmente pagan por trabajo valioso
+- Sin comisión por la participación comunitaria gratuita ni por la gobernanza
+
+_Ejemplo_: Si una comunidad paga $1,000 por trabajo de programación verificado, nos quedamos con $10-20. Si los miembros solo votan o discuten gratis, no ganamos nada.
+
+**2. Funciones Premium para Comunidades Avanzadas**
+
+- Herramientas mejoradas de analítica y reportes
+- Marca personalizada y opciones de marca blanca
+- Funciones de seguridad avanzadas e integraciones
+- Precios: $50-500/mes según el tamaño de la comunidad y las funciones
+
+**3. Servicios Empresariales e Institucionales**
+
+- Consultoría para grandes organizaciones que adoptan los principios de DeSoc
+- Implementaciones de gobernanza personalizadas para corporaciones/gobiernos
+- Servicios de capacitación y soporte
 
 ### Por Qué Este Modelo Funciona para Todos
 
 **Para las Comunidades**:
 
-- Costos bajos cuando estás empezando
-- Costos que escalan solo con el éxito y valor creado
-- Herramientas que mejoran constantemente porque nuestro éxito depende de su éxito
-- Ningún lock-in o dependencia que permita extracción futura de valor
-
-**Para Shift**:
-
-- Ingresos crecientes y predecibles vinculados a valor real creado
-- Incentivos para construir herramientas que realmente funcionen para las comunidades
-- Modelo defendible basado en efectos de red y switching costs
-- Alineación a largo plazo con la visión de sociedades más democráticas
-
-**Para Inversores**:
-
-- Modelo de negocio escalable con márgenes que mejoran con el tiempo
-- Ingresos diversificados no dependientes de publicidad o extracción de datos
-- Crecimiento orgánico impulsado por valor real, no por marketing
-- Participación en la transformación hacia economías más justas
-
-### Proyecciones de Crecimiento
-
-**Año 1-2: Adopción Temprana**
-
-- 100-500 comunidades activas
-- $50,000-200,000 en ingresos anuales
-- Enfoque en desarrollo de producto y casos de uso comprobados
-
-**Año 3-4: Crecimiento Acelerado**
-
-- 2,000-10,000 comunidades activas
-- $1M-5M en ingresos anuales
-- Efectos de red comenzando a generar adopción orgánica
-
-**Año 5-7: Madurez del Mercado**
-
-- 25,000-100,000 comunidades activas
-- $10M-50M en ingresos anuales
-- Infraestructura estándar para organizaciones democráticas
-
-**Año 8+: Saturación y Expansión**
-
-- Millones de organizaciones usando componentes de Shift
-- $100M+ en ingresos anuales
-- Expansión a servicios de infraestructura civilizacional
-
----
-
-## Tecnología de Gobernanza para Protocolos Blockchain y DAOs
-
-### **La Brecha Crítica en Organizaciones Descentralizadas**
-
-**El Problema**: La mayoría de DAOs y protocolos blockchain sufren de "gobernanza de governance token" - donde tener más tokens significa más poder de decisión, recreando plutocracias accidentalmente.
-
-**Síntomas Comunes**:
-
-- Votaciones con participación <5% porque los holders no entienden temas técnicos
-- Decisiones dominadas por ballenas que pueden comprar influencia
-- Contribuidores reales (desarrolladores, community managers) no tienen voz proporcional a su trabajo
-- Gobernanza se convierte en teatro político en lugar de coordinación efectiva
-
-### **Shift DeSoc como Infraestructura Organizacional**
-
-**Para Protocolos Blockchain Existentes**:
-
-- **Integración Modular**: Adopta solo los componentes que necesitas sin migración completa
-- **Verificación de Contribución**: Los desarrolladores y contribuidores ganan poder de voto basándose en trabajo real
-- **Votación Multi-Opción**: Decisiones técnicas complejas se pueden resolver con opciones matizadas
-- **Separación Capital/Control**: Los inversores recuperan su aporte desde las ventas sin controlar decisiones operacionales
-
-**Casos de Uso Específicos**:
-
-**1. Protocolos DeFi**:
-
-- Los desarrolladores del protocolo ganan MembershipTokens por contribuciones técnicas verificadas
-- Quienes aportan capital entran mediante cohortes con Investment SBTs: recuperan desde las ventas hasta su meta (sin retorno garantizado) y sin control operacional automático
-- Las decisiones sobre actualizaciones del protocolo se toman por quienes entienden la tecnología
-
-**2. DAOs de Inversión**:
-
-- Los gestores de fondos ganan poder de voto por performance de inversión verificada
-- Los contribuyentes de investigación ganan influencia por análisis de calidad demostrada
-- Las decisiones de inversión usan votación multi-opción para portafolios balanceados
-
-**3. Protocolos de Infraestructura**:
-
-- Los operadores de nodos ganan representación por uptime y performance verificados
-- Los desarrolladores de herramientas obtienen poder de voto por adopción y utilidad de sus contribuciones
-- Las decisiones de roadmap reflejan input de quienes realmente construyen y mantienen la infraestructura
-
-**Beneficios para Protocolos Existentes**:
-
-- **Mayor Participación**: La gente vota cuando su expertise es relevante y reconocida
-- **Mejor Calidad de Decisiones**: Las votaciones las hacen quienes entienden los temas
-- **Reducción de Drama Político**: Las decisiones se basan en mérito demostrado, no en riqueza
-- **Atracción de Talento**: Los mejores contribuidores se sienten valorados y empoderados
-
----
-
-## Alianzas Estratégicas e Integración Tecnológica
-
-### **Potenciales Socios de Infraestructura Descentralizada**
-
-**Protocolos de Identidad**:
-
-- **ENS (Ethereum Name Service)**: Posible integración para identidades legibles
-- **Worldcoin**: Posible integración de verificación de humanidad (no forma parte de los contratos hoy)
-- **Gitcoin Passport**: Posible integración de agregación de credenciales para una verificación de identidad más robusta (no forma parte de los contratos hoy)
-
-**Infraestructura de Almacenamiento**:
-
-- **IPFS**: Almacenamiento descentralizado para evidencia de trabajo y metadatos comunitarios
-- **Arweave**: Archivo permanente para registros de gobernanza y decisiones históricas
-- **Ceramic**: Flujos de datos composables para reputación inter-plataforma (posible integración)
-
-**Redes Layer 2 y Blockchain**:
-
-- **Base**: Despliegue principal en L2 de Coinbase para costos bajos y adopción mainstream
-- **Polygon**: Expansión a ecosistema con gran adopción DeFi y NFT
-- **Arbitrum**: Compatibilidad con herramientas Ethereum existentes
-
-**Herramientas de Comunicación y Colaboración**:
-
-- **Discord**: Bots para integración entre discusión off-chain y governance on-chain
-- **Telegram**: Notificaciones y coordinación para comunidades globales
-- **GitHub**: Verificación automática de contribuciones de código y issues
-
-**Servicios de Infraestructura Web3**:
-
-- **The Graph**: Indexación de datos on-chain para consultas eficientes de reputación
-- **Chainlink**: Oracles para verificación de trabajo que requiere datos externos
-- **Push Protocol**: Notificaciones descentralizadas para updates de gobernanza
-
-### **Beneficios de Alianzas Estratégicas**
-
-**Para Shift**:
-
-- Adopción acelerada a través de ecosistemas establecidos
-- Integración con herramientas que las comunidades ya usan
-- Acceso a expertise técnico especializado y recursos de desarrollo
-
-**Para Socios**:
-
-- Diferenciación a través de capacidades de gobernanza únicas
-- Acceso a datos de reputación y coordinación comunitaria
-- Participación en el crecimiento del ecosistema de organizaciones democráticas
-
-**Para el Ecosistema**:
-
-- Estándares interoperables para reputación y gobernanza
-- Reducción de fragmentación en herramientas organizacionales
-- Efectos de red que benefician a todas las comunidades participantes
-
----
-
-## Análisis de Competencia y Posicionamiento de Mercado
-
-### **Diferenciación Clave: Por Qué Shift Es Único**
-
-**Vs. Plataformas de Gobernanza Tradicionales (Snapshot, Aragon)**:
-
-- **Ellas**: Votación básica sí/no para holders de tokens existentes
-- **Nosotros**: Votación multi-opción + tokens ganados por trabajo, no comprados
-
-**Vs. Plataformas de Reputación (Gitcoin, SourceCred)**:
-
-- **Ellas**: Sistemas de puntuación centralizados específicos de plataforma
-- **Nosotros**: SBTs legibles entre comunidades + verificación por jurados sorteados, sin staking
-
-**Vs. Plataformas de Trabajo Colaborativo (Discord, Slack)**:
-
-- **Ellas**: Herramientas de comunicación sin verificación de contribución o distribución económica
-- **Nosotros**: Coordinación + verificación + distribución económica en un sistema integrado
-
-**Vs. DAOs Existentes**:
-
-- **Ellas**: Governance tokens comprables que crean plutocracias accidentales
-- **Nosotros**: Separación completa entre capital y control democrático
-
-### **Ventaja Competitiva Sostenible**
-
-**Efectos de Red de Reputación**: Una vez que los trabajadores construyen reputación en Shift, tienen incentivos para continuar en el ecosistema. Esto hace que sea difícil para competidores atraer usuarios establecidos.
-
-**Integración Vertical**: Somos la única plataforma que integra discusión → propuestas → votación → verificación de trabajo → distribución económica en un solo sistema cohesivo.
-
-**Enfoque en Interoperabilidad**: En lugar de crear otro silo, hacemos que las plataformas existentes sean más democráticas y transparentes.
-
----
-
-## El Futuro Que Estamos Construyendo
-
-### **Una Visión de Abundancia Colaborativa**
-
-Imagina un mundo donde:
-
-**Para los Trabajadores**:
-
-- Tu reputación profesional es verificable públicamente desde cualquier comunidad
-- Eres compensado justamente por el valor que creas
-- Tienes voz real en las decisiones que te afectan
-- Construyes patrimonio, no solo ingresos
-
-**Para las Comunidades**:
-
-- Las decisiones reflejan verdaderas preferencias colectivas
-- Los recursos se asignan transparente y democráticamente
-- Los mejores contribuidores son automáticamente reconocidos y recompensados
-- La cooperación genera más valor que la competencia
+- Gratis para comenzar y experimentar con la gobernanza
+- Se paga solo cuando se genera suficiente valor para poder costearlo
+- Los incentivos de la plataforma se alinean con tu éxito, no con tus datos
+
+**Para los Contribuidores**:
+
+- Las comisiones de la plataforma provienen de los presupuestos de compensación, no de tus ganancias
+- Mejores herramientas y servicios a medida que crece la plataforma
+- La sostenibilidad de la plataforma a largo plazo protege tu inversión en reputación
 
 **Para los Inversores**:
 
-- Invierten con reglas claras, sin comprar control democrático y con el riesgo declarado
-- Sus inversiones apoyan organizaciones genuinamente productivas y sostenibles
-- Recuperan su aporte desde las ventas de comunidades que prosperan; si no hay ventas suficientes, pueden perder su capital
-- Su capital habilita oportunidades, no extrae valor
+- Ingresos vinculados a actividad económica real, no a tokens especulativos
+- Múltiples fuentes de ingresos reducen el riesgo del negocio
+- Camino claro hacia la rentabilidad a medida que las comunidades escalan
 
-### **Los Principios Transformadores**
+### Proyecciones de Crecimiento
 
-**La Democracia Real Es Posible**: Cuando tienes las herramientas correctas, las comunidades pueden tomar decisiones complejas juntas de manera efectiva
+**Año 1 (2024)**: Construcción de la Base
 
-**El Mérito Puede Ser Verificado**: La reputación basada en contribuciones reales reemplaza la política y el favoritismo
+- 50 comunidades piloto probando la plataforma
+- $500K en ingresos por funciones premium de los primeros adoptantes
+- Enfoque: Ajuste producto-mercado y estabilidad de la plataforma
 
-**La Abundancia Viene de la Cooperación**: Las comunidades que coordinan recursos efectivamente crean más valor para todos
+**Año 3 (2026)**: Expansión del Mercado
 
-**La Tecnología Puede Servir a las Personas**: Blockchain como herramienta de liberación, no especulación
+- 1,000 comunidades activas en múltiples verticales
+- $15M en ingresos por comisiones de servicio y servicios empresariales (supuesto de planificación, fuera del protocolo)
+- Enfoque: Penetración de mercado y desarrollo de funciones
 
-### **El Futuro Que Construimos Juntos**
+**Año 5 (2028)**: Liderazgo de Mercado
 
-La transición hacia la Sociedad Descentralizada no es solo sobre mejor tecnología - es sobre demostrar que los humanos pueden organizarse basándose en cooperación, creatividad y abundancia en lugar de competencia, explotación y escasez artificial.
+- Más de 5,000 comunidades que gestionan más de $1B en actividad económica
+- $75M en ingresos con márgenes sólidos y efectos de red
+- Enfoque: Expansión global e infraestructura DeSoc avanzada
 
-Shift DeSoc proporciona las herramientas de coordinación que hacen esta transición práctica y escalable. A medida que las comunidades demuestren resultados superiores a través de gestión colaborativa de recursos, los viejos sistemas de extracción y explotación se vuelven obviamente obsoletos.
+_Proyecciones basadas en plataformas comparables como Discord, Slack y herramientas Web3 emergentes_
 
-**Esto es infraestructura para la revolución** - no derrocamiento violento, sino la demostración irresistible de que mejores formas de vivir no solo son posibles, sino inevitables una vez que tenemos las herramientas para coordinarnos efectivamente.
+## Tecnología de Gobernanza para Protocolos Blockchain y DAOs
 
-El futuro pertenece a las comunidades que pueden organizarse democráticamente, verificar contribuciones transparentemente y distribuir abundancia justamente. Shift DeSoc es como construimos ese futuro, juntos.
+### **La Brecha Crítica en las Organizaciones Descentralizadas**
 
-### **Tu Rol en Esta Transformación**
+La mayoría de los protocolos blockchain y las DAOs enfrentan los mismos desafíos organizacionales:
 
-**Para Trabajadores**: Construye reputación verificable real. Sé compensado justamente. Ten voz en comunidades que valoren tu contribución.
+- **La Votación con Tokens No Escala**: La votación simple de sí/no sobre propuestas complejas conduce a malas decisiones y baja participación
+- **Problemas de Plutocracia**: La gobernanza la controlan los mayores tenedores de tokens, no los contribuidores más valiosos
+- **Sin Coordinación Real**: Las comunidades existen en Discord/Telegram sin conexión con la gobernanza on-chain
+- **Tokenomics Arbitraria**: Los repartos de ingresos los deciden los fundadores en lugar de modelos matemáticos basados en la contribución
+- **Reputación Aislada**: Los contribuidores no pueden trasladar su reputación entre protocolos
 
-**Para Gestores**: Lidera con transparencia. Toma mejores decisiones basadas en evidencia real. Construye comunidades que realmente prosperan.
+### **Shift DeSoc como Infraestructura Organizacional**
 
-**Para Inversores**: Apoya el futuro que quieres ver con reglas transparentes y sabiendo que el capital puede perderse. Sé parte de algo más grande que ganancias financieras.
+**Proporcionamos el stack tecnológico de gobernanza que los protocolos necesitan:**
 
-**Para Comunidades**: Toma control de tu destino. Construye sistemas económicos que funcionen para ti. Demuestra que un mundo mejor es posible.
+#### **Para Protocolos Blockchain que Buscan Mejor Gobernanza:**
+
+- **Mecanismos de Votación Avanzados**: Gobernanza de opción múltiple que permite decisiones comunitarias matizadas sobre actualizaciones del protocolo y cambios de parámetros
+- **Reconocimiento de Contribuidores**: Sistema SBT que identifica y recompensa a los contribuidores reales del protocolo por encima de los tenedores pasivos de tokens
+- **Coordinación Comunitaria**: Flujo discusión → borrador → gobernanza que conecta la coordinación social con la ejecución on-chain
+- **Tokenomics Matemática**: Modelos dinámicos de distribución de ingresos que alinean la sostenibilidad del protocolo a largo plazo con los incentivos de los contribuidores
+
+#### **Para DAOs que Buscan Excelencia Operativa:**
+
+- **Sistemas de Verificación de Trabajo**: Verificación distribuida que demuestra que el trabajo realmente se completó, no solo que se declaró
+- **Gobernanza Basada en el Mérito**: Poder de voto basado en contribuciones verificadas, no solo en la tenencia de tokens
+- **Gestión de Tesorería**: Enrutamiento automatizado de ingresos basado en métricas de desempeño en lugar de decisiones arbitrarias de los fundadores
+- **Reputación Inter-DAO**: Los contribuidores construyen una reputación portable que crea efectos de red entre DAOs asociadas
+
+#### **Beneficios de Integración para Protocolos Aliados:**
+
+- **Mayor Utilidad del Token**: Los tokens aliados ganan utilidad de gobernanza a través de la infraestructura de coordinación de Shift
+- **Desarrollo Comunitario**: Sistemas probados de incorporación y gestión de comunidades
+- **Efectos de Red**: La reputación entre protocolos crea capacidades de coordinación en todo el ecosistema
+- **Tecnología Organizacional**: Transforma las comunidades de tenedores de tokens en organizaciones coordinadas y productivas
+
+**Resultado**: Los protocolos aliados obtienen acceso a tecnología organizacional que convierte las comunidades de tokens en organizaciones eficaces y coordinadas, capaces de construir valor real en conjunto.
+
+## Alianzas Estratégicas e Integración Tecnológica
+
+### **Posibles Aliados de Infraestructura Descentralizada**
+
+Shift DeSoc ofrece una plataforma valiosa para alianzas estratégicas con servicios descentralizados líderes, creando oportunidades de beneficio mutuo y manteniendo la soberanía de la comunidad:
+
+#### **Aliados de Verificación de Identidad y Reputación**
+
+- **WorldID (Worldcoin)**: Oportunidad de alianza para la verificación humana que preserva la privacidad, ofreciendo protección contra ataques sybil sin revelar información personal
+- **BrightID**: Potencial de integración para la verificación de identidad basada en grafos sociales, que permite una incorporación confiable a la comunidad
+- **Proof of Humanity**: Oportunidad de colaboración con un registro humano descentralizado, que ofrece protección contra manipulaciones en la gobernanza y la verificación
+- **Ethereum Attestation Service (EAS)**: Posible integración para credenciales basadas en attestations (hoy no forma parte de los contratos)
+- **Fractal ID y Civic**: Oportunidades de integración para soluciones KYC/AML conformes cuando las comunidades elijan el cumplimiento regulatorio
+
+#### **Aliados de Resolución de Disputas e Infraestructura Legal**
+
+- **Arbitraje externo (opcional)**: Las disputas comerciales pueden enrutarse a un árbitro externo mediante un hook que sigue el estándar ERC-792. No se integra, incorpora ni recomienda ningún proveedor; las comunidades eligen el suyo, y cualquier proveedor puede cambiar o desaparecer. Sin un árbitro, la política de reembolso de la oferta es el único recurso
+- **OpenLaw**: Oportunidad de colaboración para plantillas legales de contratos inteligentes que respalden las estructuras de gobernanza y la gestión de activos de las comunidades
+- **Chainlink Functions**: Potencial de integración de servicios de oráculo que permitan la verificación de datos del mundo real en engagements y en el seguimiento de hitos
+
+#### **Aliados de Tokenización de Propiedades y Activos**
+
+- **RealT**: Oportunidad de alianza para la inversión inmobiliaria fraccionada, que permita a las comunidades poseer propiedades de forma colectiva
+- **Lofty AI**: Potencial de integración para la gestión automatizada de propiedades y la distribución de ingresos por alquileres en proyectos de vivienda comunitaria
+- **RedSwan**: Oportunidad de colaboración para la tokenización de bienes raíces comerciales que respalde inversiones de infraestructura comunitaria de mayor escala
+- **Propy**: Potencial de alianza para transferencias de propiedad basadas en blockchain y registros transparentes de titularidad en fideicomisos de tierras comunitarios
+- **States Title**: Oportunidad de integración para la gestión descentralizada de títulos de propiedad, que reduzca los costos legales de la adquisición de activos comunitarios
+
+#### **Aliados de Infraestructura Financiera y DeFi**
+
+- **Aave**: Posible integración para la gestión de tesorería mediante protocolos de préstamo descentralizados (conlleva sus propios riesgos; no se implica ningún rendimiento)
+- **Compound**: Potencial de integración para la gestión de tesorería de los fondos comunitarios inactivos (conlleva sus propios riesgos; no se implica ningún rendimiento)
+- **Uniswap**: Oportunidad de colaboración para servicios de intercambio descentralizado, que permitan el comercio de tokens entre comunidades y la provisión de liquidez
+- **Circle (USDC)**: La moneda estable que respalda 1:1 el token de la comunidad, lo que permite una gestión transparente de fondos y pagos a trabajadores que pueden canjearse por USDC
+- **Maker (DAI)**: Alianza alternativa para el respaldo con moneda estable, al servicio de comunidades que prefieren colateral descentralizado
+
+### **Beneficios de las Alianzas Estratégicas**
+
+#### **Propuesta de Valor de la Tecnología de Gobernanza de Shift DeSoc**
+
+**Shift DeSoc proporciona infraestructura de gobernanza avanzada de la que hoy carecen los protocolos aliados:**
+
+- **Gobernanza de Opción Múltiple**: Más allá de los simples votos de sí/no, permite una toma de decisiones comunitaria matizada que la mayoría de los protocolos necesita con urgencia
+- **Votación con Acuñación por Mérito**: Tokens de gobernanza acuñados por trabajo verificado, con un tope de tenencia, que reducen la plutocracia y premian la contribución por encima de la acumulación de capital
+- **Reputación entre Comunidades**: Credenciales legibles desde cualquier comunidad, que crean efectos de red que los protocolos individuales no pueden lograr por sí solos
+- **Política de Ingresos Transparente**: Una cascada determinista on-chain con mínimos garantizados, que reemplaza la tokenomics opaca
+- **Verificación entre Pares**: Verificación de trabajo M-de-N por jurados sorteados que aporta validación comunitaria
+- **Infraestructura de Coordinación Comunitaria**: Flujo discusión → borradores → gobernanza que transforma la manera en que operan las organizaciones descentralizadas
+
+#### **Para los Protocolos Aliados**
+
+- **Tecnología Organizacional**: Acceso a infraestructura de gobernanza que transforma la tenencia de tokens en coordinación comunitaria real
+- **Adopción en el Mundo Real**: Miles de comunidades que usan herramientas de gobernanza para trabajo real, no solo para especulación
+- **Mayor Utilidad del Token**: Los tokens aliados ganan utilidad de gobernanza mediante la integración con la infraestructura de coordinación de Shift
+- **Desarrollo Comunitario**: La experiencia de Shift en incorporación y gestión de comunidades ayuda a los protocolos a construir bases de usuarios comprometidas
+- **Efectos de Red**: La integración de gobernanza entre protocolos crea capacidades de coordinación en todo el ecosistema
+
+#### **Para las Comunidades que Usan Shift**
+
+- **Infraestructura de Primer Nivel**: Acceso a servicios descentralizados probados mediante las integraciones de alianzas de Shift
+- **Seguridad Empresarial**: Beneficio de protocolos probados en batalla con sólidos antecedentes de seguridad
+- **Experiencia Fluida**: Interfaz de gobernanza unificada que accede a diversos servicios descentralizados
+- **Flexibilidad Regulatoria**: Herramientas de cumplimiento opcionales cuando las comunidades elijan vías reguladas
+
+#### **Para el Ecosistema**
+
+- **Aceleración de la Descentralización**: Más comunidades que adoptan alternativas descentralizadas a las plataformas tradicionales
+- **Catalizador de Innovación**: Las necesidades reales de las comunidades impulsan el desarrollo de mejores herramientas descentralizadas
+- **Soberanía Económica**: Menor dependencia de sistemas financieros y legales tradicionales extractivos
+- **Coordinación Global**: Protocolos interoperables que permiten la colaboración comunitaria transfronteriza
+
+### **Hoja de Ruta de Desarrollo de Alianzas**
+
+#### **Fase 1: Alianzas Fundacionales (Meses 1-6)**
+
+- Explorar alianzas con WorldID/BrightID para una incorporación comunitaria más resistente a ataques sybil
+- Evaluar proveedores opcionales de arbitraje externo para disputas comerciales (neutral, sin proveedor elegido)
+- Establecer una alianza con Circle para la infraestructura de respaldo estable del token comunitario
+
+#### **Fase 2: Alianzas de Expansión de Servicios (Meses 6-12)**
+
+- Lanzar alianzas de tokenización de propiedades que ofrezcan a las comunidades oportunidades de adquisición de tierras
+- Evaluar alianzas con protocolos DeFi que ofrezcan a las comunidades opciones de gestión de tesorería
+- Crear una alianza con EAS que permita la portabilidad de la reputación entre comunidades para las comunidades miembro
+
+#### **Fase 3: Alianzas de Red del Ecosistema (Meses 12+)**
+
+- Ampliar las alianzas de infraestructura legal que respalden a las comunidades que requieren cumplimiento regulatorio
+- Desarrollar alianzas de servicios empresariales para el despliegue comunitario a gran escala
+- Lanzar alianzas globales de tokenización de activos que permitan la expansión de la red de comunidades
+
+## Cómo Comenzar: De la Idea a un Nodo Comunitario Próspero
+
+### **Para Comunidades Listas para Liberarse del Sistema Salarial**
+
+#### **Fase 1: Fundamentos y Visión (Mes 1-2)**
+
+1. **Evaluación de las Necesidades de la Comunidad**: ¿Qué necesitan los miembros para reducir su dependencia del empleo externo? (Vivienda, alimentación, energía, salud, educación)
+2. **Inventario de Recursos**: ¿Qué habilidades, tierra, capital y herramientas aportan los miembros fundadores?
+3. **Configuración de la Gobernanza**: Desplegar Shift DeSoc con parámetros adecuados para la gestión colaborativa de recursos
+4. **Compromisos Iniciales**: 10-20 miembros se comprometen a reducir su dependencia económica externa en un 50% en 2 años
+
+**Hito Clave**: Carta comunitaria que define la transición de la dependencia salarial a la abundancia colaborativa
+
+#### **Fase 2: Producción Local e Intercambio (Mes 2-6)**
+
+1. **Proyectos de Soberanía Alimentaria**: Lanzar permacultura, huertos comunitarios o sistemas de intercambio de alimentos
+2. **Infraestructura Compartida**: Establecer talleres comunitarios, espacios de fabricación (maker spaces) o instalaciones compartidas
+3. **Redes de Desarrollo de Habilidades**: Los miembros se enseñan capacidades prácticas entre sí a través de proyectos reales
+4. **Seguimiento Económico**: Medir la reducción del gasto externo mediante el aumento de la producción comunitaria
+
+**Hito Clave**: Reducción del 30% en la dependencia económica externa mediante producción local e intercambio
+
+#### **Fase 3: Independencia en Vivienda y Energía (Mes 6-18)**
+
+1. **Fideicomiso Comunitario de Tierras**: Establecer la propiedad colectiva de la tierra y de la infraestructura de vivienda
+2. **Energía Renovable**: Instalar sistemas comunitarios de energía solar, eólica u otras energías renovables
+3. **Proyectos de Construcción**: Construir vivienda asequible mediante trabajo comunitario e intercambio de habilidades
+4. **Generación de Ingresos**: Alquilar la capacidad excedente a visitantes y vender la producción excedente a otras comunidades
+
+**Hito Clave**: 70% de las necesidades básicas (vivienda, alimentación, energía) cubiertas mediante sistemas comunitarios
+
+#### **Fase 4: Red Regional y Abundancia (Mes 18+)**
+
+1. **Incubación de Comunidades Hermanas**: Ayudar a lanzar comunidades aliadas usando plantillas de gobernanza probadas
+2. **Comercio entre Comunidades**: Establecer redes de intercambio de recursos y de experiencia
+3. **Integración de Nómadas**: Dar la bienvenida a miembros móviles de la comunidad que aportan habilidades especializadas
+4. **Excelencia Educativa**: Desarrollar un aprendizaje basado en proyectos que produzca resultados superiores a la escolarización tradicional
+
+**Hito Clave**: Nodo comunitario que alcanza la abundancia post-escasez mientras ayuda a otros a replicar el modelo
+
+### **Para Constructores de Comunidad Individuales**
+
+#### **Empieza Donde Estás: Pasos de Transición Personal**
+
+**Mes 1-3: Construyendo los Cimientos**
+
+- **Desarrollo de Habilidades**: Aprende capacidades prácticas valoradas por las comunidades (permacultura, construcción, energía renovable, gobernanza)
+- **Construcción de Red**: Conecta con personas afines en tu zona interesadas en la vida colaborativa
+- **Preparación de Recursos**: Reduce el consumo personal y ahorra para inversiones en tierra e infraestructura
+- **Participación en la Plataforma**: Únete a comunidades existentes de Shift DeSoc para comprender la gobernanza y la verificación de contribuciones
+
+**Mes 3-12: Desarrollo de la Comunidad Local**
+
+- **Formación del Grupo Central**: Reúne a 5-10 personas comprometidas dispuestas a experimentar con el intercambio colaborativo de recursos
+- **Proyectos Piloto**: Lanza iniciativas a pequeña escala de producción de alimentos, intercambio de herramientas o intercambio de habilidades
+- **Acceso a la Tierra**: Asegura el acceso a tierra mediante compra, arrendamiento o alianza con propietarios existentes
+- **Práctica de Gobernanza**: Usa Shift DeSoc para coordinar proyectos y verificar contribuciones
+
+**Año 2+: Expansión de la Comunidad**
+
+- **Lanzamiento Completo de la Comunidad**: Establece una comunidad permanente con vivienda compartida e instalaciones de producción
+- **Redes Regionales**: Conecta con otras comunidades para compartir recursos y experiencia
+- **Rol de Mentoría**: Ayuda a otras personas y grupos a iniciar su propia transición comunitaria
+
+### **Para Comunidades Existentes: Mejora Tu Coordinación**
+
+#### **DAOs y Comunidades en Línea**
+
+- **Mejora de la Gobernanza**: Reemplaza la votación simple por tokens con una toma de decisiones de opción múltiple más matizada
+- **Verificación de Contribuciones**: Deja de recompensar la especulación y empieza a verificar la creación real de valor
+- **Capítulos Locales**: Conecta la coordinación en línea con el intercambio de recursos y la producción presenciales
+
+#### **Comunidades Intencionales y Ecoaldeas**
+
+- **Coordinación Económica**: Avanza más allá del intercambio informal hacia una coordinación y verificación transparentes de los recursos
+- **Construcción de Red**: Conecta con otras comunidades para el intercambio de experiencia y el apoyo mutuo
+- **Generación de Ingresos**: Monetiza el conocimiento y la producción excedente de tu comunidad
+
+#### **Cooperativas y Organizaciones Locales**
+
+- **Mejoras Democráticas**: Fortalece la gobernanza de los miembros con mejores herramientas de votación y de desarrollo de propuestas
+- **Sistemas de Transparencia**: Genera confianza entre los miembros mediante un seguimiento verificable de las contribuciones y una economía transparente
+- **Estrategias de Crecimiento**: Usa sistemas de reputación para atraer miembros y alianzas de mayor calidad
+
+### **Para Inversores: Lista de Verificación de Debida Diligencia**
+
+#### **Validación de la Tecnología**
+
+- ✅ **86%+ de cobertura de pruebas** en los contratos inteligentes principales
+- ✅ **Auditorías de seguridad** planificadas antes del lanzamiento en mainnet
+- ✅ **Despliegue en Layer 2** para operaciones rentables
+- ✅ **Arquitectura modular** para futuras actualizaciones y personalización
+
+_Documentación técnica completa disponible en [Architecture.md](./Architecture.md)_
+
+#### **Validación del Mercado**
+
+- **Comunidades Piloto**: 50+ comunidades listas para lanzarse en la plataforma
+- **Ajuste Problema-Solución**: Puntos de dolor claros en las plataformas de gobernanza existentes
+- **Modelo Económico**: Ingresos ligados a la creación real de valor, no a la especulación
+- **Experiencia del Equipo**: Experiencia en desarrollo blockchain y en gobernanza comunitaria
+
+#### **Seguridad de la Inversión**
+
+- **Auditorías de Contratos Inteligentes**: Revisión de seguridad profesional antes de mainnet
+- **Despliegue Gradual**: Testnet → Lanzamiento Limitado → Despliegue a Escala Completa
+- **Propiedad Comunitaria**: La gobernanza de la plataforma eventualmente pasa al control de la comunidad
+- **Múltiples Fuentes de Ingresos**: Un modelo de negocio diversificado reduce el riesgo de un único punto de falla
+
+### **Cronograma de Llegada al Mercado**
+
+#### **Q4 2024: Lanzamiento Beta**
+
+- Plataforma principal en vivo en la testnet de Base
+- 10-20 comunidades piloto probando los sistemas de gobernanza y verificación
+- Interfaz de usuario optimizada para usuarios no técnicos
+
+#### **Q1 2025: Lanzamiento en Mainnet**
+
+- Despliegue en producción en la blockchain Base L2
+- 50+ comunidades gestionando actividad económica real
+- Funciones premium y programas piloto empresariales
+
+#### **Q2-Q4 2025: Escalar y Expandir**
+
+- Despliegue en múltiples redes (Optimism, Arbitrum)
+- 500+ comunidades activas en múltiples verticales
+- Funciones avanzadas: portabilidad de reputación, gobernanza entre comunidades
+- Monitoreo y optimización del rendimiento
+
+#### **Q3 2024: Expansión de Funciones**
+
+- Herramientas avanzadas de analítica y reportes
+- Interfaz adaptable a dispositivos móviles
+- Desarrollo de API para integraciones de terceros
+- Lanzamiento del programa piloto empresarial
+
+#### **Q4 2024: Expansión del Mercado**
+
+- Despliegue en la mainnet de Ethereum
+- Ampliación del equipo de ventas empresariales
+- Desarrollo de alianzas estratégicas
+- Entrada a mercados internacionales
+
+### Seguridad y Gestión de Riesgos
+
+#### **Seguridad de los Contratos Inteligentes**
+
+- **Pruebas Exhaustivas**: 95%+ de cobertura de código con pruebas unitarias y de integración
+- **Auditorías Profesionales**: Auditorías de seguridad planificadas con las principales firmas de seguridad blockchain
+- **Despliegue Gradual**: Progresión Testnet → Mainnet Limitada → Lanzamiento Completo
+- **Procedimientos de Emergencia**: Cada módulo que maneja fondos tiene un interruptor de pausa controlado por la autoridad de la comunidad, y la protección de la tesorería tiene su propia pausa; actualizar un módulo significa desplegar uno nuevo y reapuntarlo en el registro de la comunidad
+
+#### **Seguridad Económica**
+
+- **Rendición de Cuentas Democrática**: Verificadores elegidos por la comunidad cuyos votos se registran públicamente; la gobernanza puede removerlos o vetarlos (los términos obligatorios están planificados, SHI-306)
+- **Respaldo de Reservas**: El token de la comunidad siempre está respaldado 1:1 por USDC
+- **Sistemas de Apelación**: Múltiples capas de recurso para decisiones disputadas
+- **Supervisión de la Gobernanza**: Control comunitario sobre los parámetros críticos del sistema
+
+#### **Seguridad Operativa**
+
+- **Infraestructura Descentralizada**: Sin puntos únicos de falla
+- **Código Abierto**: Contratos inteligentes auditables por la comunidad
+- **Operaciones Transparentes**: Todas las acciones de gobernanza son verificables públicamente
+- **Cumplimiento Regulatorio**: Diseñado para cumplir con las regulaciones Web3 emergentes
+
+## Propuesta de Inversión
+
+### Por Qué Invertir en Shift DeSoc
+
+#### **1. Ventaja del Primero en Llegar en Gobernanza de Opción Múltiple**
+
+El espacio de gobernanza blockchain está dominado por sistemas de votación binarios. La innovación de opción múltiple de Shift DeSoc aborda una limitación fundamental que se vuelve más evidente a medida que las comunidades maduran y enfrentan decisiones complejas.
+
+#### **2. Modelo Económico Sostenible**
+
+A diferencia de muchos proyectos Web3 que dependen de la apreciación del token, Shift DeSoc genera ingresos a partir de la creación real de valor económico mediante una mejor gobernanza y verificación del trabajo.
+
+#### **3. Equipo y Tecnología Probados**
+
+- Construido sobre los frameworks de contratos inteligentes de OpenZeppelin, probados en batalla
+- Pruebas exhaustivas y prácticas de seguridad desde el primer día
+- Equipo de desarrollo con experiencia en blockchain y gobernanza
+
+#### **4. Camino Claro hacia la Rentabilidad**
+
+- El modelo de ingresos escala con el uso sin costos adicionales de infraestructura
+- Múltiples fuentes de ingresos reducen la dependencia de una sola fuente
+- El mercado empresarial ofrece oportunidades de expansión de alto valor
+
+#### **5. Efectos de Red y Defensibilidad**
+
+- Los sistemas de reputación generan dependencia del usuario y costos de cambio
+- Los verificadores de alta calidad atraen mejores comunidades, creando círculos virtuosos
+- Los datos de gobernanza acumulados se vuelven cada vez más valiosos con el tiempo
+
+### Riesgos de la Inversión y Mitigación
+
+#### **Riesgos Tecnológicos**
+
+- **Errores en los Contratos Inteligentes**: Mitigados mediante pruebas exhaustivas, auditorías y despliegue gradual
+- **Escalabilidad de la Blockchain**: Abordada mediante la estrategia de despliegue en Layer 2 y la arquitectura modular
+- **Adopción por los Usuarios**: Reducida mediante un excelente diseño de UX y un enfoque centrado primero en la comunidad
+
+#### **Riesgos de Mercado**
+
+- **Competencia**: La ventaja del primero en llegar y la complejidad técnica crean barreras de entrada
+- **Cambios Regulatorios**: Diseñado para cumplir con las regulaciones existentes y previstas
+- **Recesiones Económicas**: Modelo de negocio basado en la utilidad y no en la especulación
+
+#### **Riesgos de Ejecución**
+
+- **Escalamiento del Equipo**: Abordado mediante una contratación cuidadosa y el desarrollo de un consejo asesor
+- **Evolución de la Tecnología**: La arquitectura modular permite adaptarse a nuevos desarrollos
+- **Desarrollo de Alianzas**: Múltiples estrategias de salida al mercado reducen la dependencia de un solo canal
+
+## Casos de Uso y Primeros Adoptantes
+
+### Segmentos Objetivo de Comunidades
+
+#### **1. Organizaciones Autónomas Descentralizadas (DAOs)**
+
+_Puntos de Dolor Actuales_:
+
+- Limitadas a votación binaria en temas complejos
+- Dificultad para verificar la calidad del trabajo de los contribuidores
+- Sin sistema de reputación para quienes toman decisiones
+
+_Solución de Shift DeSoc_:
+
+- Votación de opción múltiple para decisiones matizadas en la DAO
+- Reputación verificada de los contribuidores mediante SBTs
+- Incentivos económicos para una participación de calidad en la gobernanza
+
+_Ejemplo_: Una DAO de un protocolo DeFi que elige entre múltiples rutas de actualización técnica puede usar votación ponderada para encontrar la opción con el apoyo más amplio de la comunidad en lugar de forzar una elección binaria.
+
+#### **2. Comunidades de Software de Código Abierto**
+
+_Puntos de Dolor Actuales_:
+
+- Dificultad para verificar la calidad del código y las contribuciones
+- Sin incentivos económicos para la revisión de código
+- Procesos de gobernanza informales que no escalan
+
+_Solución de Shift DeSoc_:
+
+- Revisión de código verificada con incentivos económicos
+- Selección de mantenedores basada en reputación
+- Gobernanza democrática para las decisiones sobre la dirección del proyecto
+
+_Ejemplo_: Un proyecto importante de código abierto puede usar la plataforma para verificar contribuciones de código, recompensar a los revisores de calidad y tomar decisiones de gobernanza sobre las prioridades de funcionalidades.
+
+#### **3. Comunidades de la Economía de Creadores**
+
+_Puntos de Dolor Actuales_:
+
+- Los fans no tienen voz en las decisiones de los creadores
+- No hay forma de verificar las contribuciones de la comunidad
+- Falta de alineación económica entre creadores y comunidades
+
+_Solución de Shift DeSoc_:
+
+- Gobernanza de los fans sobre las decisiones de la comunidad
+- Moderación y contribución de contenido verificadas
+- Recompensas económicas por construir comunidad
+
+_Ejemplo_: Un creador de contenido popular puede dejar que su comunidad vote sobre las direcciones del contenido, verificar las contribuciones de los moderadores de la comunidad y recompensar a quienes construyen activamente la comunidad.
+
+### Estrategia de Adopción Temprana
+
+#### **Fase 1: Comunidades Nativas Cripto (Meses 1-6)**
+
+- Dirigirse a DAOs existentes frustradas con las herramientas de gobernanza actuales
+- Enfocarse en comunidades que ya conocen la tecnología blockchain
+- Aprovechar las relaciones existentes en el espacio Web3
+
+#### **Fase 2: Proyectos de Código Abierto (Meses 6-12)**
+
+- Asociarse con las principales fundaciones de código abierto
+- Demostrar valor mediante procesos mejorados de revisión de código
+- Construir reputación entre las comunidades de desarrolladores
+
+#### **Fase 3: Economía de Creadores (Meses 12-18)**
+
+- Trabajar con creadores progresistas que desean un compromiso más profundo con sus fans
+- Desarrollar funciones e interfaces específicas para creadores
+- Construir casos de estudio para una adopción más amplia entre creadores
+
+#### **Fase 4: Expansión Empresarial (Meses 18-24)**
+
+- Lanzar funciones empresariales para organizaciones tradicionales
+- Desarrollar alianzas con consultoras de gobernanza
+- Dirigirse a empresas progresistas que buscan una mejor participación de sus partes interesadas
+
+## Proyecciones Financieras y Requisitos de Inversión
+
+### Requisitos de Financiamiento
+
+#### **Serie A: $2M (Ronda Actual)**
+
+**Uso de los Fondos**:
+
+- Desarrollo de Producto (40%): Completar el sistema SBT, optimización de UI/UX
+- Seguridad y Auditorías (20%): Auditorías de seguridad profesionales, programas de recompensas por errores (bug bounty)
+- Expansión del Equipo (25%): Ingenieros senior, gerentes de producto, gestores de comunidad
+- Marketing y Comunidad (15%): Construcción de comunidad, presencia en conferencias, creación de contenido
+
+#### **Serie B: $8M (Proyectada a 18 meses)**
+
+**Uso de los Fondos**:
+
+- Expansión de Mercado (35%): Equipo de ventas, desarrollo empresarial
+- Mejora del Producto (30%): Analítica avanzada, aplicaciones móviles, integraciones
+- Crecimiento Internacional (20%): Expansión global, localización
+- Alianzas Estratégicas (15%): Alianzas de integración, desarrollo del ecosistema
+
+### Proyecciones de Ingresos y Crecimiento
+
+#### **Escenario Conservador (Caso Base)**
+
+- **Año 1**: 50 comunidades, $500K de ingresos
+- **Año 2**: 200 comunidades, $2.5M de ingresos
+- **Año 3**: 500 comunidades, $8M de ingresos
+- **Año 4**: 1,000 comunidades, $20M de ingresos
+- **Año 5**: 2,000 comunidades, $45M de ingresos
+
+#### **Escenario Optimista (Caso Alcista)**
+
+- **Año 1**: 100 comunidades, $1M de ingresos
+- **Año 2**: 500 comunidades, $6M de ingresos
+- **Año 3**: 1,500 comunidades, $25M de ingresos
+- **Año 4**: 3,000 comunidades, $60M de ingresos
+- **Año 5**: 5,000 comunidades, $120M de ingresos
+
+_Proyecciones basadas en plataformas SaaS comparables y tendencias de adopción de Web3_
+
+### Estrategia de Salida y Retornos
+
+#### **Oportunidades de Adquisición Estratégica**
+
+- **Empresas de Software Empresarial**: Microsoft, Salesforce en busca de capacidades de gobernanza Web3
+- **Infraestructura Blockchain**: Coinbase, ConsenSys ampliando sus ofertas de plataforma
+- **Gobernanza Tradicional**: Boardvantage, Diligent modernizándose con tecnología blockchain
+
+#### **Potencial de IPO**
+
+- Objetivo: $100M+ de ingresos anuales para ser considerada por los mercados públicos
+- Cronograma: 5-7 años según la trayectoria de crecimiento actual
+- Empresas públicas comparables: Palantir (analítica de datos), HashiCorp (herramientas para desarrolladores)
+
+#### **Potencial de Lanzamiento de Token**
+
+- Token de gobernanza comunitaria para las decisiones de la plataforma
+- Potencial de apreciación del token ligado al crecimiento de la plataforma
+- Opción adicional de liquidez para los primeros inversores
+
+## Conclusión: La Infraestructura para la Liberación Humana
+
+Shift DeSoc representa mucho más que una plataforma de gobernanza: es la infraestructura de coordinación que hace posible la abundancia comunitaria post-escasez. Al habilitar la toma de decisiones transparente, las contribuciones verificables y la distribución económica justa, estamos construyendo la base para comunidades que satisfacen todas las necesidades humanas mediante la cooperación en lugar de la competencia.
+
+### **La Transformación que Estamos Construyendo**
+
+**De la Lucha Individual a la Abundancia Colectiva**: Las comunidades que usan Shift DeSoc demuestran que, cuando las personas pueden coordinarse eficazmente, la escasez artificial se vuelve obsoleta. Los miembros trabajan menos y disfrutan de una vivienda, alimentación, educación y relaciones de mayor calidad que las que ofrece el trabajo asalariado tradicional.
+
+**De la Extracción Corporativa a la Propiedad Comunitaria**: En lugar de enriquecer a accionistas distantes, la actividad económica de la comunidad beneficia a las personas que realmente crean valor. La producción local, el intercambio de recursos y la propiedad colaborativa reemplazan las relaciones laborales de explotación.
+
+**De los Déficits Democráticos a la Participación Genuina**: La gobernanza comunitaria real significa que cada miembro tiene voz en las decisiones que lo afectan. La votación de opción múltiple y las contribuciones verificables garantizan que las decisiones reflejen la sabiduría real de la comunidad, no solo las voces más fuertes.
+
+**De la Competencia Artificial a la Cooperación Natural**: Cuando las comunidades pueden verificar las contribuciones y coordinar los recursos de manera inteligente, el pensamiento de suma cero que impulsa la explotación se vuelve claramente innecesario. La abundancia mediante la cooperación se convierte en el estado natural.
+
+### **Aspectos Destacados de la Inversión: Construyendo el Futuro**
+
+**Base Tecnológica**:
+
+- **Arquitectura Probada en Batalla**: 95%+ de cobertura de pruebas, construida sobre estándares blockchain probados
+- **Infraestructura Escalable**: Despliegue en Layer 2 que permite costos de transacción <$0.01
+- **Diseño Modular**: Adaptable a diversas necesidades comunitarias y estructuras de gobernanza
+- **Seguridad Primero**: Las auditorías profesionales y el despliegue gradual minimizan los riesgos de la plataforma
+
+**Oportunidad de Mercado**:
+
+- **Mercado de $2.8B+**: La demanda de tecnología de gobernanza crece más de 25% anual
+- **Comunidades Desatendidas**: Las plataformas existentes no atienden las necesidades de gestión colaborativa de recursos
+- **Efectos de Red**: Cada éxito comunitario hace que la plataforma sea más valiosa para los demás
+- **Economía Post-Salarial**: Ventaja del primero en llegar en herramientas de coordinación para la abundancia colaborativa
+
+**Alineación del Modelo de Negocio**:
+
+- **Ingresos Centrados Primero en la Comunidad**: La plataforma solo obtiene ganancias cuando las comunidades crean valor real
+- **Múltiples Fuentes de Ingresos**: Las comisiones por transacción, las funciones premium y los servicios de consultoría diversifican el riesgo
+- **Crecimiento Sostenible**: Los ingresos escalan con el éxito real de las comunidades, no con la especulación
+- **Camino hacia la Propiedad Comunitaria**: La gobernanza de la plataforma eventualmente pasa al control de la comunidad
+
+**Experiencia del Equipo**:
+
+- **Desarrollo Blockchain**: Amplia experiencia en seguridad de contratos inteligentes y optimización de Layer 2
+- **Gobernanza Comunitaria**: Comprensión tanto de la implementación técnica como de las dinámicas sociales
+- **Diseño Económico**: Experiencia en economía de tokens y diseño de mecanismos de incentivos
+- **Alineación de Visión**: Equipo comprometido con la tecnología como liberación y no solo como lucro
+
+### **Oportunidades Inmediatas para las Partes Interesadas**
+
+**Para Inversores**:
+
+- Financiamiento Serie A para completar el desarrollo de la plataforma y lanzar redes de comunidades piloto
+- Posiciones de asesoría con comunidades que construyen modelos económicos de próxima generación
+- Acceso anticipado a tokens de gobernanza con potencial de apreciación ligado al crecimiento de la red
+- Alianzas estratégicas con organizaciones que buscan herramientas de coordinación democrática
+
+**Para Comunidades**:
+
+- Acceso a la plataforma beta para comunidades pioneras listas para demostrar la abundancia colaborativa
+- Soporte técnico para la configuración de la gobernanza comunitaria y la coordinación económica
+- Conexiones de red con otras comunidades para el intercambio de recursos y conocimiento
+- Documentación y capacitación para una transición exitosa de la dependencia salarial a la cooperación comunitaria
+
+**Para Contribuidores Individuales**:
+
+- Oportunidades para construir reputación y experiencia en la coordinación comunitaria post-salarial
+- Acceso a comunidades que ofrecen alternativas a las relaciones de empleo tradicionales
+- Roles técnicos construyendo la infraestructura que habilita la soberanía económica comunitaria
+- Recursos educativos para desarrollar capacidades valoradas por las comunidades colaborativas
+
+### **El Futuro que Construimos Juntos**
+
+La transición hacia la Sociedad Descentralizada no se trata solo de mejor tecnología: se trata de demostrar que los seres humanos pueden organizarse sobre la base de la cooperación, la creatividad y la abundancia, en lugar de la competencia, la explotación y la escasez artificial.
+
+Shift DeSoc proporciona las herramientas de coordinación que hacen esta transición práctica y escalable. A medida que las comunidades demuestran resultados superiores mediante la gestión colaborativa de recursos, los viejos sistemas de extracción y explotación se vuelven claramente obsoletos.
+
+**Esto es infraestructura para la revolución**: no un derrocamiento violento, sino la demostración irresistible de que mejores formas de vivir no solo son posibles, sino inevitables una vez que tenemos las herramientas para coordinarnos eficazmente.
+
+El futuro pertenece a las comunidades que pueden organizarse democráticamente, verificar las contribuciones de forma transparente y distribuir la abundancia de manera justa. Shift DeSoc es cómo construimos ese futuro, juntos.
 
 ---
 
-## Comenzando: De la Visión a la Realidad
-
-### **Pasos Inmediatos**
-
-**1. Únete a la Comunidad**: Las primeras comunidades piloto están siendo seleccionadas ahora
-
-- Aplica para ser una comunidad de prueba temprana
-- Contribuye al desarrollo del protocolo
-- Ayuda a dar forma a los estándares de la industria
-
-**2. Construye Tu Reputación**: Comienza a verificar trabajo y construir credenciales SBT
-
-- Empieza con proyectos de código abierto que ya están integrando Shift
-- Documenta tu trabajo usando nuestros estándares de evidencia
-- Construye un "currículum blockchain" que te acompañe a cualquier lugar
-
-**3. Invierte en el Futuro**: Apoya el desarrollo de infraestructura democrática
-
-- Investment SBTs mediante cohortes de inversión, con metas de recuperación (no retornos garantizados) y riesgo de pérdida total
-- Los términos de cada cohorte se aceptan al entrar
-- Participación directa en el crecimiento del ecosistema
-
-### **Recursos y Enlaces**
-
-- **Sitio Web**: [shiftdesoc.io](https://landing.shiftdesoc.io)
-- **Documentación Técnica**: [docs.shiftdesoc.org](https://docs.shiftdesoc.io)
-- **Código Fuente**: [github.com/shift-org/shift-desoc](https://github.com/shift-org/shift-desoc) (Licencia MIT)
-- **Demo en Vivo**: [demo.shiftdesoc.org](https://demo.shiftdesoc.io) (Red de prueba)
-
-### **Comunidad y Comunicación**
-
-- **Discord**: [shift-desoc](https://discord.gg/shift-desoc)
-- **Telegram**: [@ShiftDeSoc](https://t.me/ShiftDeSoc)
-- **Twitter**: [@ShiftDeSoc](https://twitter.com/ShiftDeSoc)
-- **LinkedIn**: [Shift DeSoc](https://linkedin.com/company/shift-desoc)
-
-### **Contáctanos**
-
-**Para Comunidades Interesadas**: hello@shiftdesoc.io
-**Para Inversores**: investors@shiftdesoc.io  
-**Para Desarrolladores**: developers@shiftdesoc.io
-**Para Partnerships**: partnerships@shiftdesoc.io
-**Para Medios**: press@shiftdesoc.io
-
----
-
-_El futuro de la organización humana no está predeterminado. Tenemos la opción de construir sistemas que sirvan a las personas, no al capital. Las herramientas para la democracia real, la cooperación abundante y la distribución justa ya existen. Solo necesitamos la voluntad colectiva de implementarlas._
-
-_Shift DeSoc proporciona la infraestructura. Tú proporcionas la visión. Juntos, construimos el mundo que queremos ver._
-
-_La revolución no será televisada - será verificada, votada y distribuida democráticamente._
-
----
-
-_Para detalles técnicos de implementación, consulta nuestra [Documentación Técnica](./Architecture.md). Para oportunidades de alianzas o discusiones de inversión, contacta al equipo._
+_Para detalles técnicos de implementación, consulta nuestra [Documentación Técnica](./Architecture.md). Para oportunidades de alianzas o conversaciones de inversión, contacta al equipo._
 
 **Información de Contacto:**
 
-- Documentación Técnica: [Repositorio GitHub](https://github.com/Nevtep/shift-desoc)
-- Deck de Inversión: [Disponible bajo solicitud]
-
-_La revolución no será televisada - será verificada, votada y distribuida democráticamente._
+- Documentación Técnica: [Repositorio de GitHub](https://github.com/Nevtep/shift-desoc)
+- Presentación para Inversores: [Disponible bajo solicitud]
+- Plataforma de Demostración: [Próximamente Q1 2024]

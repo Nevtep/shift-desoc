@@ -31,7 +31,7 @@ struct TokenData {
 
 `getTokenData(tokenId)` devuelve el struct; los bytes de metadatos sin procesar pasados al acuñar se almacenan por separado, y `tokenURI` puede actualizarse con `updateTokenURI`.
 
-> **Planificado (SHI-307):** `expiry` es un campo reservado que siempre vale 0. Las ventanas de validez y el vencimiento de credenciales no están implementados.
+> **Planificado ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** `expiry` es un campo reservado que siempre vale 0. Las ventanas de validez y el vencimiento de credenciales no están implementados.
 
 ### Cumplimiento del carácter soulbound
 
@@ -80,9 +80,9 @@ Cada acuñación emite `TokenIssued(tokenId, kind, communityId, subject)`. Los d
 
 La reputación entre comunidades es legible hoy porque el SBT de cada comunidad es público en la cadena: los tokens de una wallet en cada comunidad pueden leerse a partir de los eventos y `getTokenData`.
 
-> **Planificado (SHI-325):** una vista de perfil agregado entre comunidades en el indexer/Manager (reputación de SBT/WORK/verificador). Es un modelo de lectura, no un cambio de protocolo.
+> **Perfil entre comunidades:** el indexador y el Manager agregan la reputación de SBT, WORK y verificador de una wallet entre comunidades (`GET /wallets/:address/reputation`, `/profile/[address]`). Es un modelo de lectura, no un cambio de protocolo.
 
-> **Planificado (SHI-279):** la reputación acumulada del trabajador de engagements por comunidad (puntos WORK) está especificada pero no implementada; hoy los tokens WORK llevan `points = 0`.
+> **Planificado ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** la reputación acumulada del trabajador de engagements por comunidad (puntos WORK) está especificada pero no implementada; hoy los tokens WORK llevan `points = 0`.
 
 ---
 

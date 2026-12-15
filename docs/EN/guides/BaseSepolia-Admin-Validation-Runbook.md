@@ -250,8 +250,8 @@ The Marketplace is the community's own storefront: offers are created by the adm
 ## 5. Known gaps (tracked)
 
 * WORK points are not shown: `ValuableActionSBT.mintEngagement` mints with zero points and the registry has no WORK points field (SHI-279).
-* The Manager still reflects the pre-storefront commerce and token model in places (offer form with seller and payment token, housing stake calls, no `purchaseWithBacking`, no `claimPolicyRefund`, no `invest` or plan screens): SHI-319. Indexer fixes for the new events: SHI-320.
-* No Manager surface yet for: Draw jury (SHI-299), the appeal panel (SHI-309), module pause (SHI-319), the Safe spend proposal flow (SHI-248), the housing cancel button (SHI-296), the Admin → Governance handoff button (SHI-304), the proposal path for metadata and parameter writes (SHI-301).
+* The Manager commerce and investor screens follow the storefront model; there are still no Manager screens for staged capital plans or milestones (use `cast`).
+* No Manager surface yet for: pause on every fund-handling module, staged capital plans and milestones, the Admin → Governance handoff button ([SHI-304](https://linear.app/phantom-cortex/issue/SHI-304)), the proposal path for metadata and parameter writes ([SHI-301](https://linear.app/phantom-cortex/issue/SHI-301)).
 * No Manager screen for `setDisputeReceiver` or `setArbitrator` after the deploy (use `cast` or a proposal).
 * Live Base Sepolia execution of this runbook is operator-run: it needs funded test wallets and spends gas, so it is not part of CI.
 

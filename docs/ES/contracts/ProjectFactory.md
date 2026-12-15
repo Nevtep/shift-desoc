@@ -55,9 +55,9 @@ ProjectFactory no forma parte del interruptor de pausa (SHI-284): no maneja fond
 - **Acciones valiosas / colecciones**: `token1155` vincula una colección opcional del proyecto.
 - **Indexador y Manager**: el indexador proyecta `ProjectCreated`; los eventos adicionales todavía no se proyectan, y el panel de proyectos del Manager aún llama al `create` de dos argumentos eliminado.
 
-> **Planificado (SHI-287):** seguimientos de proyecto que no están construidos: proyectos que generen automáticamente ofertas del marketplace, unidades de housing o cohortes, y una superficie de escritura del Manager para crear, actualizar y cambiar estado (el lado del contrato está hecho; el del Manager no).
+> **No construido:** los proyectos no generan automáticamente ofertas del marketplace, unidades de housing ni cohortes; `cohortId` es solo un vínculo. Hoy ningún issue lo sigue.
 
-> **Planificado (SHI-293):** la liberación de capital invertido por hitos, validada por inversionistas o verificadores, está especificada para las cohortes, no para este registro. Nada en ProjectFactory retiene ni libera fondos.
+> **Fondos:** la liberación de capital por hitos existe para los planes escalonados de cohortes en [InvestmentCohortManager](InvestmentCohortManager.md), no en este registro. Nada en ProjectFactory retiene ni libera fondos.
 
 ## 🎛️ Ejemplo de Configuración
 

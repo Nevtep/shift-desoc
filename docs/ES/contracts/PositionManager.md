@@ -250,7 +250,7 @@ Tras el cierre SUCCESS:
 - `positionTypes[roleTypeId]` — Obtener la configuración del tipo de posición
 - `applications[appId]` — Obtener los detalles de la solicitud
 
-> **Planificado (SHI-307):** los plazos, cupos y vencimiento de posiciones no están implementados; una posición permanece activa hasta que la gobernanza la cierre.
+> **Planificado ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** los plazos, cupos y vencimiento de posiciones no están implementados; una posición permanece activa hasta que la gobernanza la cierre.
 
 ---
 

@@ -148,7 +148,7 @@ Estas llamadas las ejecuta el timelock de la comunidad tras una propuesta de gob
 
 ## 🚀 Planificado
 
-> **Planificado (SHI-308):** las plantillas y transiciones de parámetros (por ejemplo preajustes con nombre que una comunidad puede copiar, o cambios graduales programados de un parámetro en el tiempo) y la comparación de parámetros entre comunidades no están implementadas. Hoy solo el calendario de comisiones (`scheduleFeeChange`) depende del tiempo.
+> **Planificado ([SHI-308](https://linear.app/phantom-cortex/issue/SHI-308)):** las plantillas y transiciones de parámetros (por ejemplo preajustes con nombre que una comunidad puede copiar, o cambios graduales programados de un parámetro en el tiempo) y la comparación de parámetros entre comunidades no están implementadas. Hoy solo el calendario de comisiones (`scheduleFeeChange`) depende del tiempo.
 
 ---
 

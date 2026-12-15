@@ -65,7 +65,7 @@ El poder de verificador **no es un activo económico**. Poseerlo no paga nada po
 - **Recompensa**: la gobernanza puede designar una ValuableAction como "verificar engagements"; los jurados que coincidieron con el resultado final reclaman un crédito de verificación (véase Engagements). El pago en dinero a los verificadores se hace mediante una POSITION en PositionManager. El token de la comunidad nunca es una recompensa.
 - **Sanción sin staking**: la gobernanza retira el poder (`removeVerifier`) o bloquea la dirección (`banVerifiers`) en VerifierElection.
 
-> **Planificado (SHI-302):** reputación acumulada de precisión del verificador, calculada por el indexer a partir de los votos frente a los resultados finales.
+> **Reputación de precisión del verificador:** la calcula el indexador y la muestra el Manager; no se almacena on-chain.
 
 ## 🎛️ Ejemplos de configuración
 

@@ -149,7 +149,7 @@ El `_approve` interno sigue checks-effects-interactions: el estado, `hasCredenti
 6. Limpiar la credencial activa del titular para ese tipo, de modo que `isMember` pasa a ser falso cuando es la credencial de miembro y la wallet puede volver a solicitar
 7. Almacenar los metadatos de revocación y emitir `CredentialRevoked`
 
-> **Planificado (SHI-307):** las ventanas de validez/vencimiento de credenciales y los plazos o cupos de posiciones no existen hoy. Una credencial permanece activa hasta que la gobernanza la revoque.
+> **Planificado ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** las ventanas de validez/vencimiento de credenciales y los plazos o cupos de posiciones no existen hoy. Una credencial permanece activa hasta que la gobernanza la revoque.
 
 ## 👥 Membresía de la comunidad
 

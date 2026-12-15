@@ -545,7 +545,7 @@ mapping(uint256 => Cohort) cohorts;                                    // terms,
 mapping(uint256 => uint256) investmentByToken;                         // INVESTMENT tokenId => amount (claim weight)
 ```
 
-Cross-community reputation is not stored on-chain: each community keeps its own registry and tokens, and cross-community views are a planned indexer and Manager feature (SHI-325).
+Cross-community reputation is not stored on-chain: each community keeps its own registry and tokens, and cross-community views are an indexer and Manager read model (the wallet reputation route and the public profile page).
 
 ## 🏗️ Advanced Economic Architecture
 
@@ -935,10 +935,10 @@ Governance timing, revenue policy and eligibility settings live in ParamControll
 
 **Technical Deliverables (not built):**
 
-- 🆕 Cross-community reputation profile view in the indexer and Manager (SHI-325)
+- ✅ Cross-community reputation profile view in the indexer and Manager (read model)
 - 🆕 Federation governance for multi-community decisions
 - 🆕 Inter-community marketplace for resource trading
-- 🆕 Verifier rewards, accuracy reputation and sanctions without staking (SHI-297, SHI-302, SHI-298)
+- ✅ Verifier rewards, accuracy reputation and sanctions without staking
 
 **Architecture Focus:**
 
@@ -979,7 +979,7 @@ Governance timing, revenue policy and eligibility settings live in ParamControll
 ### **Merit-Based Coordination**
 
 - **Token architecture**: one-token-one-vote MembershipToken (eligibility and governance power), typed ValuableActionSBTs (merit, roles, credentials, positions, investments) and a reserve-only CommunityToken
-- **Cross-community reputation** is planned as an aggregated profile view (SHI-325); SBTs are already readable from any community
+- **Cross-community reputation** is an aggregated profile view (indexer read model plus Manager page); SBTs are already readable from any community
 - **Verification** through democratic elections and community accountability
 - **Anti-plutocracy mechanisms**: a holdings cap on the governance token (33% by default)
 
