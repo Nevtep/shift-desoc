@@ -152,6 +152,8 @@ Traspasar más tarde una comunidad administrada por admin (acuña primero el pod
 INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/handoff-community-governance.ts --network base_sepolia
 ```
 
+El Manager tiene la misma transición en `/communities/<id>/governance/handoff` ("Mover a gobernanza": precondiciones, confirmación escrita `MOVE TO GOVERNANCE`, una transacción de wallet por paso y verificación final en modo gobernada). Las operaciones demoradas del AccessManager (programar, ejecutar, cancelar) están en `/communities/<id>/governance/delayed-operations`.
+
 `verify-community-deployment.ts` acepta ambas fases y rechaza estados ambiguos (que el deployer y el timelock tengan admin a la vez o ninguno, o una comunidad gobernada con supply cero).
 
 Una comunidad administrada por admin sin tokens de membresía iniciales tiene **poder de voto cero** y nunca podrá pasar a gobernanza hasta que un fundador reciba tokens. El wizard advierte ese caso en los pasos de fundadores y de revisión, y mantiene "Crear comunidad" deshabilitado hasta que se reconoce la advertencia. Los scripts solo imprimen las instrucciones de traspaso, así que verificar a mano después de un despliegue por script (2.2.2).

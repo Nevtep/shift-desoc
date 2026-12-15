@@ -146,7 +146,7 @@ INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat
 npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_sepolia   # reports "governance-managed"
 ```
 
-Hand off an Admin-managed community later (mints founder power first; refuses while `totalSupply` is 0). This script is the Admin → Governance transition; a Manager button for it is `[Planned (SHI-304)]`:
+Hand off an Admin-managed community later (mints founder power first; refuses while `totalSupply` is 0). This script is the Admin → Governance transition; the Manager has the same transition at `/communities/<id>/governance/handoff` ("Move to governance": preconditions, typed confirmation `MOVE TO GOVERNANCE`, one wallet transaction per step, final governance-managed verification). Delayed AccessManager operations (schedule, execute, cancel) live at `/communities/<id>/governance/delayed-operations`:
 
 ```bash
 INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/handoff-community-governance.ts --network base_sepolia
