@@ -53,11 +53,11 @@ ProjectFactory is not part of the pause switch (SHI-284): it handles no funds.
 
 - **Cohorts**: `cohortId` links the project to the investment cohort that funds it. Funding, recovery and release rules live in the cohort contracts.
 - **Valuable actions / collections**: `token1155` links an optional collection of the project.
-- **Indexer and Manager**: the indexer projects `ProjectCreated`; the additional events are not projected yet, and the Manager projects panel still calls the removed two-argument `create`.
+- **Indexer and Manager**: the indexer projects `ProjectCreated`, `ProjectDetailsSet` and `ProjectStatusChanged`; the Manager projects panel creates projects with the six-argument `create` and changes status with `setProjectStatus`. The Manager has no form for `updateProject`.
 
-> **Planned (SHI-287):** project follow-ups that are not built: projects that automatically spawn marketplace offers, housing units or cohorts, and a Manager write surface for create, update and status changes (the contract side is done; the Manager side is not).
+> **Not built:** projects do not automatically spawn marketplace offers, housing units or cohorts; `cohortId` is only a link. No issue tracks this today.
 
-> **Planned (SHI-293):** milestone-based release of invested capital, validated by investors or verifiers, is specified for cohorts, not for this registry. Nothing in ProjectFactory holds or releases funds.
+> **Funds:** milestone-based release of invested capital exists for staged cohort plans in [InvestmentCohortManager](InvestmentCohortManager.md), not in this registry. Nothing in ProjectFactory holds or releases funds.
 
 ## 🎛️ Configuration Example
 
