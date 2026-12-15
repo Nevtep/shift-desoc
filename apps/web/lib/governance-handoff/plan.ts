@@ -69,6 +69,9 @@ export function getHandoffPhase(state: Pick<HandoffChainState, "walletHasAdmin" 
   return "unknown";
 }
 
+/** admin_managed checks the handoff steps flip on purpose (timelock gets ADMIN, wallet's approver role is revoked). */
+const TRANSITIONAL_CHECKS: ReadonlySet<string> = new Set(["AUTHORITY_TIMELOCK_ADMIN", "ADMIN_APPROVER_ROLE"]);
+
 export type HandoffOptions = { mintAmount?: bigint };
 
 export type PreconditionId =
@@ -127,11 +130,12 @@ export function evaluatePreconditions(state: HandoffChainState, options: Handoff
   if (holdsAfter > 0n && undelegated) items.push({ id: "founderDelegated", status: "planned" });
   else items.push({ id: "founderDelegated", status: "pass" });
 
-  // Mid-handoff the admin_managed wiring checks cannot pass (the authority already moved): skip them, the steps are idempotent.
-  if (phase !== "in_progress") {
-    for (const check of state.wiringChecks) {
-      if (!check.passed) items.push({ id: `wiring:${check.key}`, status: "fail", detail: check.failureReason ?? check.label });
-    }
+  // Mid-handoff only the checks that the handoff itself flips can no longer pass; every other invariant is still enforced
+  // before any further irreversible step (the Safe ownership is validated by the reader against the timelock owner).
+  for (const check of state.wiringChecks) {
+    if (check.passed) continue;
+    if (phase === "in_progress" && TRANSITIONAL_CHECKS.has(check.key)) continue;
+    items.push({ id: `wiring:${check.key}`, status: "fail", detail: check.failureReason ?? check.label });
   }
 
   return { items, canStart: items.every((item) => item.status !== "fail") };

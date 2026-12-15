@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isAddress } from "viem";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
@@ -27,32 +27,53 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
   const accessManager = modules?.accessManager;
   const wallet = account.address as `0x${string}` | undefined;
 
-  const [operations, setOperations] = useState<PendingOperation[]>([]);
-  const [expiration, setExpiration] = useState(0n);
-  const [truncated, setTruncated] = useState(false);
+  // Results are keyed by chain, AccessManager and wallet: anything read for another context is never shown or acted on.
+  const contextKey = `${chainId}:${accessManager ?? ""}:${wallet?.toLowerCase() ?? ""}`;
+  const keyRef = useRef(contextKey);
+  keyRef.current = contextKey;
+  const loadSeq = useRef(0);
+  const [loaded, setLoaded] = useState<{ key: string; operations: PendingOperation[]; expiration: bigint; truncated: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<{ key: string; message: string } | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ target: "", data: "", when: "" });
   const [lookup, setLookup] = useState({ caller: "", target: "", data: "" });
   const [lookupMessage, setLookupMessage] = useState<string | null>(null);
 
+  const current = loaded && loaded.key === contextKey ? loaded : null;
+  const readFailed = loadError && loadError.key === contextKey ? loadError.message : null;
+  const operations = current?.operations ?? [];
+  const expiration = current?.expiration ?? 0n;
+  const truncated = current?.truncated ?? false;
+  // Execute and Cancel only act on a successfully loaded context that matches the wallet and AccessManager on screen.
+  const verifiedContext = Boolean(current) && !readFailed && !loading;
+
   const reload = useCallback(async () => {
     if (!publicClient || !accessManager) return;
+    const key = contextKey;
+    const seq = ++loadSeq.current;
     setLoading(true);
     setLoadError(null);
     try {
       const result = await loadPendingOperations(publicClient as never, { accessManager });
-      setOperations(result.operations);
-      setExpiration(result.expiration);
-      setTruncated(result.truncated);
+      if (seq !== loadSeq.current || key !== keyRef.current) return;
+      setLoaded({ key, operations: result.operations, expiration: result.expiration, truncated: result.truncated });
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : String(error));
+      if (seq === loadSeq.current && key === keyRef.current) {
+        setLoadError({ key, message: error instanceof Error ? error.message : String(error) });
+      }
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
-  }, [publicClient, accessManager]);
+  }, [publicClient, accessManager, contextKey]);
+
+  useEffect(() => {
+    setNotice(null);
+    setLookupMessage(null);
+    setLoaded(null);
+    setLoadError(null);
+  }, [contextKey]);
 
   useEffect(() => {
     void reload();
@@ -87,16 +108,22 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
     if (!isAddress(caller, { strict: false })) return setLookupMessage(t.errInvalidCaller);
     if (!input.ok) return setLookupMessage({ invalidTarget: t.errInvalidTarget, invalidData: t.errInvalidData, invalidWhen: t.errInvalidWhen }[input.reason]);
     if (!publicClient || !accessManager) return;
+    const key = contextKey;
     try {
       const read = (functionName: string, args: readonly unknown[]) =>
         publicClient.readContract({ address: accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName, args } as never);
       const operationId = (await read("hashOperation", [caller, input.target, input.data])) as `0x${string}`;
       const schedule = BigInt((await read("getSchedule", [operationId])) as bigint | number);
+      if (key !== keyRef.current) return; // the context changed while reading
       if (schedule === 0n) return setLookupMessage(t.lookupNone);
       const found: PendingOperation = { operationId, caller: caller as `0x${string}`, target: input.target, data: input.data, schedule };
-      setOperations((prev) => (prev.some((o) => o.operationId === operationId) ? prev : [...prev, found]));
+      setLoaded((prev) =>
+        prev && prev.key === key && !prev.operations.some((o) => o.operationId === operationId)
+          ? { ...prev, operations: [...prev.operations, found] }
+          : prev,
+      );
     } catch (error) {
-      setLookupMessage(error instanceof Error ? error.message : String(error));
+      if (key === keyRef.current) setLookupMessage(error instanceof Error ? error.message : String(error));
     }
   }
 
@@ -117,7 +144,7 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
           </button>
         </div>
         {loading ? <p>{t.loading}</p> : null}
-        {loadError ? <p role="alert">{t.loadFailed} {loadError}</p> : null}
+        {readFailed ? <p role="alert">{t.loadFailed} {readFailed}</p> : null}
         {truncated ? <p className="text-xs">{t.truncated}</p> : null}
         {!loading && operations.length === 0 ? <p>{t.empty}</p> : null}
         {operations.length > 0 ? (
@@ -149,13 +176,13 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
                       <button
                         type="button"
                         className="btn-primary"
-                        disabled={!info.canExecute || busy}
+                        disabled={!info.canExecute || busy || !verifiedContext}
                         title={disabledReason}
                         onClick={() => void send("execute", [op.target, op.data])}
                       >
                         {t.execute}
                       </button>
-                      <button type="button" className="btn-ghost" disabled={busy} onClick={() => void send("cancel", [op.caller, op.target, op.data])}>
+                      <button type="button" className="btn-ghost" disabled={busy || !verifiedContext} onClick={() => void send("cancel", [op.caller, op.target, op.data])}>
                         {t.cancel}
                       </button>
                       {disabledReason ? <span className="block text-xs">{disabledReason}</span> : null}

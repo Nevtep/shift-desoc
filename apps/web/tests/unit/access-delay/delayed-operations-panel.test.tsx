@@ -7,15 +7,16 @@ const OTHER = A(0xb2);
 const AM = A(1);
 
 const h = vi.hoisted(() => ({ loadPendingOperations: vi.fn(), sendSimulatedCall: vi.fn() }));
+const dctx = vi.hoisted(() => ({ am: "0x0000000000000000000000000000000000000001", client: { readContract: vi.fn() } }));
 
 vi.mock("wagmi", () => ({
   useChainId: () => 84532,
   useAccount: () => ({ status: "connected", address: "0x00000000000000000000000000000000000000a1" }),
-  usePublicClient: () => ({ readContract: vi.fn() }),
+  usePublicClient: () => dctx.client,
   useWriteContract: () => ({ writeContractAsync: vi.fn() }),
 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({
-  useCommunityModules: () => ({ isLoading: false, modules: { accessManager: "0x0000000000000000000000000000000000000001" } }),
+  useCommunityModules: () => ({ isLoading: false, modules: { accessManager: dctx.am } }),
 }));
 vi.mock("../../../lib/access-delay/operations", async (orig) => ({ ...(await orig<object>()), loadPendingOperations: h.loadPendingOperations }));
 vi.mock("../../../lib/governance-handoff/chain", () => ({ sendSimulatedCall: h.sendSimulatedCall }));
@@ -30,6 +31,48 @@ describe("DelayedOperationsPanel", () => {
     h.loadPendingOperations.mockReset();
     h.sendSimulatedCall.mockReset();
     h.sendSimulatedCall.mockResolvedValue("0xhash");
+    dctx.am = "0x0000000000000000000000000000000000000001";
+    dctx.client.readContract.mockReset();
+  });
+
+  it("disables Execute and Cancel after a failed load (no verified context)", async () => {
+    h.loadPendingOperations.mockRejectedValue(new Error("logs unavailable"));
+    render(<DelayedOperationsPanel communityId={1} />);
+    await screen.findByText(/logs unavailable/);
+    expect(screen.queryByRole("button", { name: /Ejecutar|Execute/ })).toBeNull();
+  });
+
+  it("discards a late load from the previous AccessManager", async () => {
+    let resolveOld!: (v: unknown) => void;
+    h.loadPendingOperations.mockImplementationOnce(() => new Promise((r) => (resolveOld = r)));
+    h.loadPendingOperations.mockResolvedValue({ operations: [], truncated: false, expiration: 604_800n });
+    const { rerender } = render(<DelayedOperationsPanel communityId={1} />);
+    dctx.am = "0x0000000000000000000000000000000000000002";
+    rerender(<DelayedOperationsPanel communityId={2} />);
+    await screen.findByText(/No hay operaciones pendientes|no pending operations/);
+    resolveOld({ operations: [op(ME, nowSec() - 10n)], truncated: false, expiration: 604_800n });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByTestId("delayed-operation")).toBeNull();
+  });
+
+  it("discards a manual lookup that resolves after the context changed", async () => {
+    h.loadPendingOperations.mockResolvedValue({ operations: [], truncated: false, expiration: 604_800n });
+    let release!: (v: bigint) => void;
+    dctx.client.readContract.mockImplementation(async ({ functionName }: { functionName: string }) =>
+      functionName === "hashOperation" ? "0xid" : new Promise<bigint>((r) => (release = r)),
+    );
+    const { rerender } = render(<DelayedOperationsPanel communityId={1} />);
+    await screen.findByText(/No hay operaciones pendientes|no pending operations/);
+    const inputs = screen.getAllByPlaceholderText("0x…");
+    fireEvent.change(inputs[inputs.length - 2], { target: { value: A(9) } });
+    fireEvent.change(inputs[inputs.length - 1], { target: { value: "0x01" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Buscar$|^Look up$/ }));
+    await waitFor(() => expect(release).toBeTypeOf("function"));
+    dctx.am = "0x0000000000000000000000000000000000000002";
+    rerender(<DelayedOperationsPanel communityId={2} />);
+    release(nowSec() - 10n);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByTestId("delayed-operation")).toBeNull();
   });
 
   it("shows a waiting operation with its ETA and a disabled Execute", async () => {

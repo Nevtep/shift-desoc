@@ -118,6 +118,23 @@ describe("preconditions", () => {
   });
 });
 
+describe("mid-handoff wiring (Copilot 3)", () => {
+  const failed = (key: string) => ({ key: key as never, label: key, passed: false, failureReason: `${key} failed` });
+  it("still enforces unrelated wiring failures when both accounts hold ADMIN", () => {
+    const r = evaluatePreconditions(state({ timelockHasAdmin: true, wiringChecks: [failed("ROLE_RR_DISTRIBUTOR"), failed("AUTHORITY_TIMELOCK_ADMIN")] }), {});
+    expect(r.canStart).toBe(false);
+    expect(r.items.map((i) => i.id)).toEqual(expect.arrayContaining(["wiring:ROLE_RR_DISTRIBUTOR"]));
+    expect(r.items.map((i) => i.id)).not.toContain("wiring:AUTHORITY_TIMELOCK_ADMIN");
+  });
+  it("exempts only the transitional authority checks", () => {
+    const r = evaluatePreconditions(state({ timelockHasAdmin: true, wiringChecks: [failed("AUTHORITY_TIMELOCK_ADMIN"), failed("ADMIN_APPROVER_ROLE")] }), {});
+    expect(r.canStart).toBe(true);
+  });
+  it("keeps an invalid treasury guard blocking mid-handoff", () => {
+    expect(evaluatePreconditions(state({ timelockHasAdmin: true, wiringChecks: [failed("TREASURY_GUARD_INSTALLED")] }), {}).canStart).toBe(false);
+  });
+});
+
 describe("handoff steps", () => {
   it("builds the full ordered plan for a fresh community and never grants anything to the Governor on the AccessManager", () => {
     const steps = buildHandoffSteps(

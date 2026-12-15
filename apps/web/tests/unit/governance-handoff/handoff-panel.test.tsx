@@ -13,13 +13,15 @@ const h = vi.hoisted(() => ({
   verifyGovernanceHandoff: vi.fn(),
 }));
 
+const pc = vi.hoisted(() => ({}));
 const acct = vi.hoisted(() => ({ address: "0x00000000000000000000000000000000000000a1" }));
 vi.mock("wagmi", () => ({
   useChainId: () => 84532,
   useAccount: () => ({ status: "connected", address: acct.address }),
-  usePublicClient: () => ({}),
+  usePublicClient: () => pc,
   useWriteContract: () => ({ writeContractAsync: vi.fn() }),
 }));
+const ctx = vi.hoisted(() => ({ communityId: 7 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({
   useCommunityModules: () => ({ isLoading: false, modules: { accessManager: A(1), membershipToken: A(2), timelock: A(3), governor: A(4) } }),
 }));
@@ -58,18 +60,59 @@ describe("HandoffPanel", () => {
     acct.address = "0x00000000000000000000000000000000000000a1";
   });
 
+  it("blocks the start after a read error, even with the typed phrase", async () => {
+    h.readHandoffState.mockRejectedValue(new Error("rpc down"));
+    render(<HandoffPanel communityId={7} />);
+    await screen.findByText(/rpc down/);
+    expect(screen.queryByTestId("handoff-phase")).toBeNull();
+    expect(h.runHandoffStep).not.toHaveBeenCalled();
+  });
+
+  it("discards a late read for a previous community and clears the typed confirmation", async () => {
+    let resolveOld!: (s: HandoffChainState) => void;
+    h.readHandoffState.mockImplementationOnce(() => new Promise((r) => (resolveOld = r)));
+    h.readHandoffState.mockResolvedValue(chainState({ totalSupply: 0n, walletBalance: 0n, walletDelegate: ZERO }));
+    const { rerender } = render(<HandoffPanel communityId={7} />);
+    rerender(<HandoffPanel communityId={8} />);
+    await screen.findByTestId("handoff-phase");
+    resolveOld(chainState()); // supply 10: would make the new community look ready
+    await Promise.resolve();
+    await waitFor(() => expect(screen.getAllByTestId("precondition").some((el) => el.getAttribute("data-status") === "fail")).toBe(true));
+  });
+
+  it("rebuilds the queue from a fresh read: a retry after a rejected minter cleanup never replays the confirmed mint", async () => {
+    const minting = chainState({ totalSupply: 0n, walletBalance: 0n, walletDelegate: ZERO });
+    const afterMint = chainState({ totalSupply: 5n * 10n ** 18n, walletBalance: 5n * 10n ** 18n, walletHasMinterRole: true });
+    h.readHandoffState.mockResolvedValueOnce(minting).mockResolvedValueOnce(minting).mockResolvedValue(afterMint);
+    h.runHandoffStep.mockImplementation(async (step: { id: string }) => {
+      if (step.id === "revokeMinterRole" && h.runHandoffStep.mock.calls.filter(([x]) => x.id === "revokeMinterRole").length === 1) throw new Error("user rejected");
+      return ["0xh"];
+    });
+    h.verifyGovernanceHandoff.mockResolvedValue({ passed: true, failed: [] });
+    render(<HandoffPanel communityId={7} />);
+    await screen.findByTestId("handoff-phase");
+    fireEvent.change(screen.getByRole("textbox", { name: /Cantidad|Amount/ }), { target: { value: "5" } });
+    typeConfirmation("MOVE TO GOVERNANCE");
+    fireEvent.click(startButton());
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/user rejected/));
+    fireEvent.click(await screen.findByRole("button", { name: /Retomar|Resume/ }));
+    await screen.findByText(/todas las verificaciones pasan|every check passes/);
+    const ids = h.runHandoffStep.mock.calls.map(([x]) => x.id);
+    expect(ids.filter((id) => id === "mintFounder")).toHaveLength(1);
+  });
+
   it("aborts the run when the connected wallet changes mid-run", async () => {
     h.readHandoffState.mockResolvedValue(chainState());
-    h.runHandoffStep.mockImplementation(async () => {
-      acct.address = "0x00000000000000000000000000000000000000c3";
-      return ["0xhash"];
-    });
+    let release!: () => void;
+    h.runHandoffStep.mockImplementation(() => new Promise<string[]>((resolve) => (release = () => resolve(["0xhash"]))));
     const { rerender } = render(<HandoffPanel communityId={7} />);
     await screen.findByTestId("handoff-phase");
     typeConfirmation("MOVE TO GOVERNANCE");
     fireEvent.click(startButton());
     await waitFor(() => expect(h.runHandoffStep).toHaveBeenCalledTimes(1));
+    acct.address = "0x00000000000000000000000000000000000000c3";
     rerender(<HandoffPanel communityId={7} />);
+    release();
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/cambió|changed/));
     expect(h.runHandoffStep).toHaveBeenCalledTimes(1);
     expect(h.verifyGovernanceHandoff).not.toHaveBeenCalled();

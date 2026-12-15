@@ -126,7 +126,7 @@ export async function readVerificationSnapshot(
    * What this run must prove. `eoaTreasury` is the explicit opt-out of the Safe flow; `guardians` are the accounts that
    * must hold TREASURY_GUARDIAN_ROLE (the wizard passes the ones it granted).
    */
-  expectations?: { eoaTreasury?: boolean; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}` }
+  expectations?: { eoaTreasury?: boolean; /** Mid-handoff: the Safe already belongs to this account (the timelock) while the wallet still holds ADMIN. */ safeOwner?: `0x${string}`; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}` }
 ): Promise<VerificationSnapshot> {
   const unreadable: NonNullable<VerificationSnapshot["unreadable"]> = [];
   const communityRegistry = getContractAddress("communityRegistry", chainId);
@@ -457,7 +457,7 @@ export async function readVerificationSnapshot(
       const constants = loadSafeConstants(chainId);
       await assertSafeConfig(publicClient, safeAddress, {
         singleton: constants.safeL2,
-        owners: [governanceHandedOff ? timelockAddress : (authorityProbe?.deployer as `0x${string}`)],
+        owners: [expectations?.safeOwner ?? (governanceHandedOff ? timelockAddress : (authorityProbe?.deployer as `0x${string}`))],
         threshold: 1,
         fallbackHandler: constants.fallbackHandler,
         guard: guardAddress,

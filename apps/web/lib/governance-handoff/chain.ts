@@ -57,15 +57,13 @@ async function resolveAddresses(publicClient: PublicClient, ctx: HandoffReadCont
     ...(m.credentialManager ? { credentialManager: m.credentialManager } : {}),
   };
   // Safe flow: the adapter points at the guard; the guard pins the audited handoff helper; the vault is the Safe.
+  // A discovery failure is propagated: an unreadable Safe must never be treated as an EOA treasury (the Safe would be skipped).
   if (m.treasuryAdapter && m.treasuryVault && !isZero(m.treasuryVault)) {
-    try {
-      const guard = (await publicClient.readContract({ address: m.treasuryAdapter, abi: TREASURY_ADAPTER_ABI, functionName: "guard" })) as Address;
-      if (guard && !isZero(guard)) {
-        const helper = (await publicClient.readContract({ address: guard, abi: TREASURY_POLICY_GUARD_ABI, functionName: "handoffHelper" })) as Address;
-        return { ...addresses, treasurySafe: m.treasuryVault, treasuryGuard: guard, ...(helper && !isZero(helper) ? { safeHandoffHelper: helper } : {}) };
-      }
-    } catch {
-      // unreadable guard: no Safe handoff step is planned, and the wiring checks fail on the missing Safe facts
+    const guard = (await publicClient.readContract({ address: m.treasuryAdapter, abi: TREASURY_ADAPTER_ABI, functionName: "guard" })) as Address;
+    if (guard && !isZero(guard)) {
+      const helper = (await publicClient.readContract({ address: guard, abi: TREASURY_POLICY_GUARD_ABI, functionName: "handoffHelper" })) as Address;
+      if (!helper || isZero(helper)) throw new Error("The treasury guard has no pinned SafeHandoffHelper: the Safe handoff cannot be planned");
+      return { ...addresses, treasurySafe: m.treasuryVault, treasuryGuard: guard, safeHandoffHelper: helper };
     }
   }
   return addresses;
@@ -76,6 +74,7 @@ async function defaultReadWiring(
   mode: AuthorityMode,
   ctx: HandoffReadContext,
   addresses: HandoffAddresses,
+  safeOwner?: Address,
 ): Promise<VerificationCheckResult[]> {
   const m = ctx.modules;
   const run = {
@@ -101,7 +100,7 @@ async function defaultReadWiring(
     ctx.communityId,
     run,
     { deployer: ctx.wallet, timelock: addresses.timelock, governor: addresses.governor },
-    { eoaTreasury: !addresses.treasurySafe },
+    { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
   );
   return evaluateVerificationSnapshot(snapshot, mode);
 }
@@ -157,7 +156,9 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
     safeHandedOff = owners.length === 1 && lower(owners[0]) === lower(timelock) && threshold === 1;
   }
 
-  const readWiring: WiringReader = ctx.readWiring ?? ((mode, c) => defaultReadWiring(publicClient, mode, c, addresses));
+  // The Safe already belongs to the timelock (interrupted run): verify its full config against that owner, not the wallet.
+  const safeOwner = safeHandedOff ? timelock : undefined;
+  const readWiring: WiringReader = ctx.readWiring ?? ((mode, c) => defaultReadWiring(publicClient, mode, c, addresses, safeOwner));
   const wiringChecks = await readWiring("admin_managed", ctx);
 
   return {
