@@ -186,7 +186,6 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
 
       <section className="space-y-3">
         <h2 className="text-xl font-semibold text-primary">{t.castVoteTitle}</h2>
-        <QuorumRule communityId={Number(proposal.communityId)} />
         <VoteForm
           onchainProposalId={onchainProposalId}
           communityId={Number(proposal.communityId)}
@@ -664,6 +663,7 @@ function VoteForm({
 
   return (
     <form onSubmit={handleSubmit} className="card-tight border-primary/10">
+      <QuorumRule communityId={communityId} proposalId={onchainProposalId} multiChoice={isMultiChoiceEnabled} />
       <div className="space-y-1">
         <p className="text-sm text-muted-foreground">{t.castVoteHint}</p>
       </div>

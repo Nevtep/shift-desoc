@@ -4,14 +4,25 @@ import { useGovernorQuorum } from "../../hooks/useGovernorQuorum";
 import type { AppLocale } from "../../lib/i18n";
 import { getQuorumI18n } from "../../lib/i18n-quorum";
 
-/** SHI-285: the participation quorum the community's Governor enforces. */
-export function QuorumRule({ communityId, locale }: { communityId: number; locale?: AppLocale }) {
+type Props = {
+  communityId: number;
+  locale?: AppLocale;
+  /** Given in a proposal view: the quorum at that proposal's snapshot (null = id unknown). */
+  proposalId?: bigint | null;
+  /** Voting mode of the proposal; omitted or null describes both. */
+  multiChoice?: boolean | null;
+};
+
+/** SHI-285: the participation quorum the community's Governor enforces (`ShiftGovernor._quorumReached`). */
+export function QuorumRule({ communityId, locale, proposalId, multiChoice }: Props) {
   const t = getQuorumI18n(locale);
-  const { percent, isError } = useGovernorQuorum(communityId);
+  const { percent, isError } = useGovernorQuorum(communityId, proposalId);
+  const forProposal = proposalId !== undefined;
+  const counting = multiChoice === true ? t.multiChoice : multiChoice === false ? t.binary : t.both;
   return (
     <p className="text-sm text-muted-foreground" data-testid="quorum-rule">
-      {percent !== null ? t.rule(String(percent)) : isError ? t.unavailable : t.loading}
-      {percent !== null && percent !== 51 ? ` ${t.differs}` : null}
+      {percent !== null ? `${t.rule(String(percent))} ${counting}` : isError ? (forProposal ? t.proposalUnavailable : t.unavailable) : t.loading}
+      {!forProposal && percent !== null && percent !== 51 ? ` ${t.differs}` : null}
     </p>
   );
 }

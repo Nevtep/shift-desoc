@@ -9,22 +9,45 @@ import { useCommunityModules } from "./useCommunityModules";
 
 const ABI = governorArtifact.abi as Abi;
 
-/** The community Governor's quorum percentage, read on chain (`quorumNumerator` / `quorumDenominator`). */
-export function useGovernorQuorum(communityId: number) {
+/**
+ * The community Governor's quorum percentage, read on chain. Without `proposalId` it is the current value; with
+ * one it is the value at that proposal's snapshot (what the Governor enforces for it), never the current one.
+ */
+export function useGovernorQuorum(communityId: number, proposalId?: bigint | null) {
   const chainId = useChainId();
   const publicClient = usePublicClient();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const governor = modules?.governor as Address | undefined;
-  const query = useQuery({
-    queryKey: ["governor-quorum", chainId, governor ?? null],
-    enabled: Boolean(governor && publicClient),
+  const forProposal = proposalId !== undefined;
+  const read = (functionName: string, args: readonly unknown[] = []) =>
+    publicClient!.readContract({ address: governor!, abi: ABI, functionName, args }) as Promise<bigint>;
+
+  const snapshot = useQuery({
+    queryKey: ["governor-snapshot", chainId, governor ?? null, proposalId?.toString() ?? null],
+    enabled: Boolean(governor && publicClient && proposalId != null),
     staleTime: 30_000,
     retry: false,
     queryFn: async () => {
-      const read = (functionName: string) => publicClient!.readContract({ address: governor!, abi: ABI, functionName }) as Promise<bigint>;
-      const [numerator, denominator] = await Promise.all([read("quorumNumerator"), read("quorumDenominator")]);
+      const block = await read("proposalSnapshot", [proposalId]);
+      if (block === 0n) throw new Error("unknown proposal");
+      return block.toString();
+    },
+  });
+  const at = forProposal ? (snapshot.data ?? null) : null;
+
+  const quorum = useQuery({
+    queryKey: ["governor-quorum", chainId, governor ?? null, forProposal ? at : "latest"],
+    enabled: Boolean(governor && publicClient && (!forProposal || at !== null)),
+    staleTime: 30_000,
+    retry: false,
+    queryFn: async () => {
+      const [numerator, denominator] = await Promise.all([
+        read("quorumNumerator", at === null ? [] : [BigInt(at)]),
+        read("quorumDenominator"),
+      ]);
       return Number((numerator * 10_000n) / denominator) / 100;
     },
   });
-  return { percent: query.data ?? null, isError: query.isError };
+
+  return { percent: quorum.data ?? null, isError: quorum.isError || snapshot.isError || proposalId === null };
 }
