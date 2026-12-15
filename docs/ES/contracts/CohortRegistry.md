@@ -73,4 +73,4 @@ Eventos: `CohortCreated`, `InvestmentAdded`, `CohortPaid`, `CohortCompleted`, `P
 
 Implementado: creación de cohortes con términos económicos inmutables, registro de inversiones, seguimiento de recuperación, autocompletado, pesos, límite de cohortes activas, pausa.
 
-> **Planificado (SHI-289, topes diferidos):** los topes de inversores on-chain para cohortes ordinarias (no por etapas) y un campo `termsURI` no están implementados; el hash de términos es la única referencia on-chain.
+> **Planificado ([SHI-289](https://linear.app/phantom-cortex/issue/SHI-289)):** los topes de inversores on-chain para cohortes ordinarias (no por etapas) y un campo `termsURI` no están implementados; el hash de términos es la única referencia on-chain.

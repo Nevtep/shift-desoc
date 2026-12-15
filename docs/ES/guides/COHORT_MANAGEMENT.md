@@ -52,7 +52,7 @@ Una cohorte puede optar por un **plan de liberación por etapas** que protege a 
 
 - **Parámetros de cohorte** on-chain: `targetRoiBps`, `priorityWeight` (mayor que 0), `termsHash`, `startAt`, `endAt`, `active`. Los campos antiguos `maxInvestors`, `minInvestment`, `maxTotalRaise` y `termsURI` no existen para cohortes ordinarias. Mantén el documento de términos fuera de la cadena y ancla su hash en `termsHash`.
 
-> **Planificado (SHI-289):** topes de inversores (máximo de inversores, inversión mínima, recaudación máxima) para cohortes ordinarias. Los planes de liberación por etapas ya aplican `maxInvestors`, `minCommit` y `maxTotalCommit`.
+> **Planificado ([SHI-289](https://linear.app/phantom-cortex/issue/SHI-289)):** topes de inversores (máximo de inversores, inversión mínima, recaudación máxima) para cohortes ordinarias. Los planes de liberación por etapas ya aplican `maxInvestors`, `minCommit` y `maxTotalCommit`.
 
 - **Política de ingresos** en ParamController: `minTreasuryBps + minPositionsBps` no puede superar 10000; destino del spillover 0 = posiciones, 1 = tesorería, 2 = dividido.
 - **Pausa:** la gobernanza puede pausar por separado el router, el cohort manager (incluido el escrow) y el registro. Mientras están pausados se detienen reclamos, entradas y liberaciones; los fondos no se mueven solos.

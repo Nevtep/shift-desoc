@@ -148,7 +148,7 @@ These calls are executed by the community timelock after a governance proposal (
 
 ## 🚀 Planned
 
-> **Planned (SHI-308):** parameter templates and transitions (for example named presets a community can copy, or gradual scheduled changes of a parameter over time) and cross-community parameter comparison are not implemented. Only the fee schedule (`scheduleFeeChange`) is time-based today.
+> **Planned ([SHI-308](https://linear.app/phantom-cortex/issue/SHI-308)):** parameter templates and transitions (for example named presets a community can copy, or gradual scheduled changes of a parameter over time) and cross-community parameter comparison are not implemented. Only the fee schedule (`scheduleFeeChange`) is time-based today.
 
 ---
 

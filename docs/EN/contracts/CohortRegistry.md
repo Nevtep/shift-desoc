@@ -73,4 +73,4 @@ Events: `CohortCreated`, `InvestmentAdded`, `CohortPaid`, `CohortCompleted`, `Pa
 
 Implemented: cohort creation with immutable economic terms, investment recording, recovery tracking, auto-completion, weights, active-cohort limit, pause.
 
-> **Planned (SHI-289, caps deferred):** on-chain investor caps for ordinary (non-staged) cohorts and a `termsURI` field are not implemented; the terms hash is the only on-chain reference.
+> **Planned ([SHI-289](https://linear.app/phantom-cortex/issue/SHI-289)):** on-chain investor caps for ordinary (non-staged) cohorts and a `termsURI` field are not implemented; the terms hash is the only on-chain reference.

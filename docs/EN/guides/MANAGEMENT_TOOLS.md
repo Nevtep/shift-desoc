@@ -50,11 +50,11 @@ The Manager has **no global mode switch for writes**. Each write surface asks th
 
 Known gaps in the current Manager (the contracts are not affected):
 
-> **Planned (SHI-301):** one shared write-surface pattern for every Manager write. Today, in an Admin-managed community, a wallet without the role can still be offered "create proposal" that no timelock can execute; the role-change form does not check `canCall` and has no draft for AccessManager; community-token admin has raw calldata only (no governance path); the generic module form writes without simulating first; the Params banner reads a single setter; and valuable-action create assumes a governance path exists.
+> **Planned ([SHI-301](https://linear.app/phantom-cortex/issue/SHI-301)):** one shared write-surface pattern for every Manager write. Today, in an Admin-managed community, a wallet without the role can still be offered "create proposal" that no timelock can execute; the role-change form does not check `canCall` and has no draft for AccessManager; community-token admin has raw calldata only (no governance path); the generic module form writes without simulating first; the Params banner reads a single setter; and valuable-action create assumes a governance path exists.
 
-> **Planned (SHI-305):** AccessManager delayed grants. A grant with a delay is treated as "not allowed to call now"; there is no schedule/execute flow in the Manager.
+> **Planned ([SHI-305](https://linear.app/phantom-cortex/issue/SHI-305)):** AccessManager delayed grants. A grant with a delay is treated as "not allowed to call now"; there is no schedule/execute flow in the Manager.
 
-> **Planned (SHI-304):** a "Move to governance" action. Today the Admin-managed to Governance-managed handoff is done with the `scripts/hardhat/handoff-community-governance.ts` script (it refuses to run while the MembershipToken total supply is 0).
+> **Planned ([SHI-304](https://linear.app/phantom-cortex/issue/SHI-304)):** a "Move to governance" action. Today the Admin-managed to Governance-managed handoff is done with the `scripts/hardhat/handoff-community-governance.ts` script (it refuses to run while the MembershipToken total supply is 0).
 
 #### Verify Access Wiring (No Deployments JSON Dependency)
 

@@ -90,9 +90,7 @@ Pasada la hora de check-in el reembolso es 0. Las vías de despliegue (script de
 - **ParamController**: claves de la política de cancelación.
 - **Roles**: `HOUSING_MARKETPLACE_CALLER_ROLE` para `consume`/`onOrderSettled`; ADMIN para el resto (ver [Matriz función-rol de acceso](../guides/Access-Role-Matrix.md)).
 
-> **Planificado (SHI-296):** la pantalla de housing del Manager muestra la vista previa del reembolso pero todavía no tiene un botón "Cancelar reserva", y su formulario de administración de unidades aún apunta al ABI anterior.
-
-> **Planificado (SHI-320):** el indexador todavía tiene handlers para los eventos eliminados `UnitStaked`/`UnitUnstaked`.
+> **Manager:** la pantalla de housing muestra la vista previa del reembolso y una acción "Cancelar reserva" que llama a `cancelReservation` (`apps/web/components/commerce/housing-panel.tsx`).
 
 ## 📡 Eventos
 

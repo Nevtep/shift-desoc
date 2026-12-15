@@ -214,7 +214,7 @@ registry.transferCommunityAdmin(communityId, timelock);
 
 ## 🚀 Planificado
 
-> **Planificado (SHI-308):** los beneficios de federación y alianza (políticas heredadas, restricciones vinculantes del padre, comisiones reducidas entre aliados, pools de verificación o tesorerías compartidos) no están implementados. Hoy el vínculo con el padre y la lista de aliados son solo metadatos. Las plantillas y transiciones de comunidad están planificadas bajo el mismo issue.
+> **Planificado ([SHI-308](https://linear.app/phantom-cortex/issue/SHI-308)):** los beneficios de federación y alianza (políticas heredadas, restricciones vinculantes del padre, comisiones reducidas entre aliados, pools de verificación o tesorerías compartidos) no están implementados. Hoy el vínculo con el padre y la lista de aliados son solo metadatos. Las plantillas y transiciones de comunidad están planificadas bajo el mismo issue.
 
 ---
 

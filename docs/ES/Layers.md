@@ -2,6 +2,48 @@
 
 Este documento proporciona una referencia completa de las cinco capas arquitectónicas del protocolo Shift DeSoc. Cada capa se construye sobre la anterior, creando un sistema completo para gobernanza comunitaria, verificación de trabajo y coordinación económica.
 
+## Política de Staging (Base Sepolia)
+
+Shift se opera actualmente en modo staging-first en Base Sepolia.
+
+- No se requiere soporte heredado en Base Sepolia.
+- No se requieren rutas de migración incremental en Base Sepolia.
+- Cuando cambia la arquitectura central o el comportamiento de los contratos, el proceso esperado es un redespliegue completo del stack y el descarte de los despliegues de staging anteriores.
+- Las nuevas implementaciones deben priorizar un diseño limpio y seguro del estado objetivo por encima de la compatibilidad hacia atrás con despliegues de staging previos.
+
+Esta política aplica únicamente al entorno de staging (Base Sepolia). La política de despliegue en producción puede diferir y debe definirse por separado.
+
+### Secuencia de Despliegue en Staging (Wizard del Manager)
+
+En staging de Base Sepolia, el despliegue de una comunidad sigue una única máquina de estados compartida con un resultado de autoridad final específico de cada modo:
+
+1. `PRECHECKS`
+2. `PROVISION_TREASURY_SAFE`
+3. `DEPLOY_STACK`
+4. `CONFIGURE_ACCESS_PERMISSIONS`
+5. `FINALIZE_AUTHORITY_MODE`
+6. `VERIFY_DEPLOYMENT`
+
+La finalización queda bloqueada a menos que se confirme el modo de autoridad seleccionado y las verificaciones pasen.
+
+Modos de autoridad:
+- `Admin-managed`: el deployer conserva la superficie de administración tras el despliegue para que la validación y el QA en staging sean prácticos sin enrutar repetidamente las operaciones privilegiadas por Governor -> Timelock.
+- `Governance-managed`: el deployer entrega el control de administración al Timelock, preservando la ruta de ejecución canónica Governor -> Timelock.
+
+Titulares esperados de ADMIN_ROLE tras `FINALIZE_AUTHORITY_MODE` (verificados por `VERIFY_DEPLOYMENT` con comprobaciones positivas y negativas explícitas):
+
+| Titular | `Admin-managed` | `Governance-managed` |
+| --- | --- | --- |
+| Deployer (admin de staging) | tiene ADMIN (positivo) | NO tiene ADMIN (negativo) |
+| Timelock | NO tiene ADMIN (negativo) | tiene ADMIN (positivo) |
+| Coordinador de bootstrap | NO tiene ADMIN (negativo; ayudante de tiempo de despliegue, revocado en ambos modos) | NO tiene ADMIN (negativo) |
+
+La semántica de los pasos es estricta en staging:
+- `DEPLOY_STACK` despliega solo el bytecode por comunidad (gobernanza, verificación, economía, comercio, coordinación) mediante factories de capa compartidas.
+- `PROVISION_TREASURY_SAFE` crea el Safe de tesorería de la comunidad antes de desplegar el stack (una tesorería EOA requiere la bandera explícita de tesorería EOA).
+- `CONFIGURE_ACCESS_PERMISSIONS` llama a `CommunityRegistry.bootstrapCommunity` (registra la comunidad, inicializa la política de ParamController y conecta las direcciones de módulos en una sola transacción) y luego a `BootstrapCoordinator.bootstrapAccessAndRuntime` (roles de acceso e inicialización de runtime en una transacción del coordinador).
+- `FINALIZE_AUTHORITY_MODE` realiza el traspaso al Timelock (`Governance-managed`) o deja al deployer como administrador activo (`Admin-managed`).
+
 ---
 
 ## Capa 1: Coordinación Comunitaria
@@ -130,7 +172,7 @@ function execute(targets, values, calldatas, descriptionHash)
 
 ### Votación multi-opción (dentro de ShiftGovernor)
 
-Distribución de preferencias ponderada a través de múltiples opciones de propuesta.
+Distribución de preferencias ponderada a través de múltiples opciones de propuesta, un bundle de acciones por opción; solo se ejecuta el bundle ganador.
 
 **Distribución de Votos**:
 - Los votantes distribuyen peso entre opciones (debe sumar exactamente 100%)
@@ -443,7 +485,7 @@ function enableRefund(planId) / claimRefund(planId)
 
 | Contrato | Rol |
 |----------|-----|
-| **Marketplace** | Tienda comunitaria con custodia; las ofertas las crea la gobernanza o el administrador en modo Admin-managed |
+| **Marketplace** | Tienda comunitaria con custodia; las ofertas las crea la gobernanza o el administrador en modo `Admin-managed` |
 | **CommerceDisputes** | Hook opcional de árbitro externo para disputas de compradores (compatible con ERC-792 / `IArbitrableV2`) |
 | **HousingManager** | Unidades de vivienda de propiedad comunitaria y reservas, pagadas a través del Marketplace |
 | **ProjectFactory** | Registro de proyectos comunitarios, vinculados a una cohorte, una meta y enlaces |

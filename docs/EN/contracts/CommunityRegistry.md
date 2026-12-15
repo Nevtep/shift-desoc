@@ -214,7 +214,7 @@ registry.transferCommunityAdmin(communityId, timelock);
 
 ## 🚀 Planned
 
-> **Planned (SHI-308):** federation and alliance benefits (inherited policies, binding parent constraints, reduced fees between allies, shared verification pools or treasuries) are not implemented. Today the parent link and the ally list are metadata only. Community templates and transitions are planned under the same issue.
+> **Planned ([SHI-308](https://linear.app/phantom-cortex/issue/SHI-308)):** federation and alliance benefits (inherited policies, binding parent constraints, reduced fees between allies, shared verification pools or treasuries) are not implemented. Today the parent link and the ally list are metadata only. Community templates and transitions are planned under the same issue.
 
 ---
 

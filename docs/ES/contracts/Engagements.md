@@ -265,13 +265,13 @@ No existe un callback de actualización de desempeño. Que la selección sea pon
 - **SBT tipado**: registro soulbound del compromiso (tipo WORK, ROLE o CREDENTIAL según la categoría de la acción)
 - **Gestión del enfriamiento**: equilibra calidad frente a cantidad por tipo de acción
 
-> **Planificado (SHI-279):** la reputación acumulada del trabajador de compromisos (puntos WORK por comunidad) está especificada pero no implementada. Es un sistema independiente de los incentivos de los verificadores.
+> **Planificado ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** la reputación acumulada del trabajador de compromisos (puntos WORK por comunidad) está especificada pero no implementada. Es un sistema independiente de los incentivos de los verificadores.
 
 ### Incentivos para verificadores
 
 Ver "Créditos de verificación y sanciones": un jurado cuyo voto coincide con el resultado final puede reclamar un crédito de verificación, y los jurados que votaron contra el resultado final se reportan a la gobernanza sin ningún recorte automático.
 
-> **Planificado (SHI-302):** la reputación acumulada de precisión del verificador (votos emitidos frente a coincidencias con el resultado final) no está implementada on-chain; será calculada por el indexador y mostrada en el Manager. Es independiente de la reputación del trabajador de compromisos (SHI-279).
+> **Reputación de precisión del verificador:** la precisión acumulada (votos emitidos frente a coincidencias con el resultado final) no se almacena on-chain; el indexador la calcula y el Manager la muestra. Es independiente de la reputación del trabajador de engagements ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)).
 
 ## 🎛️ Configuración y gobernanza
 

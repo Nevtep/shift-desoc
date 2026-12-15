@@ -122,7 +122,7 @@ En el flujo de administración de Valuable Actions de la aplicación web, los ma
 
 **El Panel de Verificación**: El envío no sortea el jurado. Se compromete con un bloque futuro cuyo hash siembra el sorteo, de modo que ni el trabajador ni quien llama puedan dirigir el panel. Una vez minado ese bloque, cualquiera puede llamar a `selectJurors(engagementId)`; VerifierManager sortea el panel entre los verificadores que poseen VerifierPowerTokens (VPT), ponderado por su saldo, y el trabajador nunca puede integrar su propio panel. Cualquier wallet o script puede enviar esta llamada.
 
-> **Planificado (SHI-299):** un botón "Sortear jurado" en el Manager y un keeper. Hasta entonces ninguna pantalla del Manager dispara `selectJurors`, por lo que un engagement enviado espera a que alguien llame directamente a la función (un engagement cuya ventana vence sin jurado termina en `resolveExpired` como rechazado).
+> **Sortear jurado:** la página del engagement en el Manager muestra un botón "Sortear jurado" (oculto cuando ya hay jurados o el engagement dejó de estar pendiente) que llama a `selectJurors` una vez minado el bloque semilla. No existe un keeper automático: si nadie sortea, el engagement espera y termina en `resolveExpired` como rechazado cuando vence su ventana.
 
 **Revisión y Resolución**: Cada jurado asignado tiene una ventana de tiempo para emitir un voto (`verify(engagementId, approve)`); cada voto queda registrado en un evento `EngagementVerified`. El engagement se resuelve apenas las aprobaciones alcanzan el umbral M de la acción (aprobado) o suficientes rechazos hacen imposible la aprobación (rechazado). Si la ventana vence sin resultado, cualquiera puede llamar a `resolveExpired` y el engagement se rechaza, registrando a los jurados que permanecieron en silencio.
 
@@ -130,7 +130,7 @@ En el flujo de administración de Valuable Actions de la aplicación web, los ma
 
 **Responsabilidad de los Verificadores**: El poder de verificador proviene de la gobernanza y las elecciones, nunca del staking. Una vez que un resultado es final (terminó la ventana de apelación o se resolvió la apelación), cualquiera puede llamar a `finalizeVerification` para reportar a los jurados cuyo voto difirió del resultado final; el reporte es informativo y la gobernanza decide cualquier sanción (puede remover a un verificador o vetarlo). Un jurado cuyo voto coincide con el resultado final puede reclamar un crédito de verificación (`claimVerificationCredit`): un SBT WORK más la recompensa de membresía de la acción de verificación designada de la comunidad. Los créditos son reconocimiento; pagar a los verificadores se hace mediante una posición.
 
-> **Planificado (SHI-302):** una reputación acumulada de precisión por verificador (votos emitidos frente al resultado final), visible en el Manager. Es independiente de la reputación de trabajadores de engagements (SHI-279). Hoy no existe on-chain ningún puntaje de reputación de verificadores.
+> **Reputación de precisión del verificador:** el indexador calcula una precisión acumulada por verificador y comunidad (votos emitidos, coincidencias con el resultado final, votos omitidos), contando paneles de engagement y de apelación, y el Manager la muestra en el roster de verificadores. Es un modelo de lectura off-chain, no un puntaje on-chain, y es independiente de la reputación del trabajador de engagements ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279), aún planificada).
 
 ```mermaid
 sequenceDiagram
@@ -186,7 +186,7 @@ Los verificadores son los guardianes de calidad de una comunidad. A diferencia d
 
 **Responsabilidad Continua**: Los verificadores son llamados a servir en paneles de verificación según su saldo de VPT. La duración del término es hoy informativa: se emite cuando la elección se finaliza, pero nada vence un puesto automáticamente, por lo que la gobernanza renueva el roster ejecutando una nueva elección o editándolo (`addVerifier`, `removeVerifier`, `adjustVerifierPower`, `setVerifierSet`). Si un verificador viola los estándares de la comunidad, la gobernanza puede removerlo o vetarlo (`banVerifiers`), lo que quema su poder y bloquea nuevas asignaciones. No hay staking ni slashing automático.
 
-> **Planificado (SHI-306):** términos de verificador aplicados, reelección y guardas de activación (un puesto que expira por sí solo).
+> **Planificado ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** términos de verificador aplicados, reelección y guardas de activación (un puesto que expira por sí solo).
 
 ```mermaid
 sequenceDiagram
@@ -238,7 +238,7 @@ El verificador del curso aprueba o rechaza las postulaciones de su propio curso 
 
 **Revocación**: La gobernanza puede revocar una credencial (`revokeCredential`): el token sigue siendo soulbound pero queda cerrado (`endedAt` marcado) y el titular puede volver a postular. Esto mantiene la integridad del sistema de credenciales cuando se descubre un fraude.
 
-> **Planificado (SHI-307):** períodos de validez y expiración de credenciales, términos de posiciones y límites de cupos. Nada de esto existe hoy on-chain: una credencial o una posición sigue vigente hasta que se revoca o se cierra.
+> **Planificado ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** períodos de validez y expiración de credenciales, términos de posiciones y límites de cupos. Nada de esto existe hoy on-chain: una credencial o una posición sigue vigente hasta que se revoca o se cierra.
 
 ```mermaid
 sequenceDiagram
@@ -409,7 +409,7 @@ Para las comunidades que operan viviendas compartidas o espacios de co-living, H
 
 **Liquidación y Disputas**: Pasada la ventana, cualquiera puede llamar a `settleOrder` y el pago se encamina al RevenueRouter como cualquier otra venta. Si algo salió mal, el huésped tiene los mismos remedios que cualquier comprador: la política de reembolso de la oferta (`claimPolicyRefund`) y, si la comunidad ha conectado un árbitro, una disputa. HousingManager no es receptor de disputas; el Marketplace sí.
 
-> **Planificado:** la propiedad fraccionada o el tiempo compartido de unidades no está soportado (`createUnit` acuña exactamente un token de unidad). Invertir en una casa pasa por el mismo flujo de cohortes que cualquier proyecto.
+> **No soportado:** la propiedad fraccionada o el tiempo compartido de unidades no está soportado (`createUnit` acuña exactamente un token de unidad). Invertir en una casa pasa por el mismo flujo de cohortes que cualquier proyecto.
 
 ```mermaid
 sequenceDiagram
@@ -668,7 +668,7 @@ Antes de que alguien pueda postular a una posición como "Moderador de la Comuni
 
 **Instancias de Posición vs Tipos**: Crear un tipo de posición no llena el rol. Una instancia de posición es el token POSITION acuñado cuando se aprueba una postulación, y se registra en el RevenueRouter en el mismo momento.
 
-> **Planificado (SHI-307):** términos de posición y límites de cupos.
+> **Planificado ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** términos de posición y límites de cupos.
 
 ```mermaid
 sequenceDiagram

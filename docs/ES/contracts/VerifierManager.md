@@ -113,7 +113,7 @@ Las estadísticas de selección (totales, verificadores únicos seleccionados, c
 
 La ponderación de la selección es una decisión de gobernanza: la selección uniforme evita la concentración, la ponderada refleja el poder otorgado. Ninguna paga nada. El crédito y el pago por verificar son independientes (véase Engagements: créditos de verificación, y la asignación de POSITION mediante PositionManager).
 
-> **Planificado (SHI-302):** reputación acumulada de precisión del verificador frente al resultado final, calculada por el indexer.
+> **Reputación de precisión del verificador:** la calcula el indexador y la muestra el Manager; no se almacena on-chain.
 
 ---
 

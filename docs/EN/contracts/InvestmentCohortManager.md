@@ -76,7 +76,7 @@ Events: `PlanCreated`, `Committed`, `CommitmentsClosed`, `TrancheReleased`, `Mil
 
 Terms are documented off-chain and hashed into `termsHash`: recovery target, risk disclosures, distribution rules, early termination. The statement must say plainly that there is no guaranteed return and that capital cannot be withdrawn. Cohorts also expose a `startAt`/`endAt` schedule; `endAt` is enforced on entry.
 
-> **Planned (SHI-289):** per-cohort investor caps (`maxInvestors`, minimum investment, total raise) for ordinary cohorts; staged-release plans already have `maxInvestors`, `minCommit` and `maxTotalCommit`.
+> **Planned ([SHI-289](https://linear.app/phantom-cortex/issue/SHI-289)):** per-cohort investor caps (`maxInvestors`, minimum investment, total raise) for ordinary cohorts; staged-release plans already have `maxInvestors`, `minCommit` and `maxTotalCommit`.
 
 ## Investment Flow
 

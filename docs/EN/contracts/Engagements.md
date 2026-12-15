@@ -265,13 +265,13 @@ There is no performance-update callback. Whether selection is weighted is decide
 - **Typed SBT**: soulbound record of the engagement (WORK, ROLE or CREDENTIAL kind per the action category)
 - **Cooldown Management**: balances quality vs. quantity per action type
 
-> **Planned (SHI-279):** cumulative engagement-worker reputation (WORK points per community) is specified but not implemented. It is a separate system, independent of verifier incentives.
+> **Planned ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** cumulative engagement-worker reputation (WORK points per community) is specified but not implemented. It is a separate system, independent of verifier incentives.
 
 ### Verifier Incentives
 
 See "Verification credits and sanctions": a juror whose vote matches the final outcome can claim one verification credit, and jurors who voted against the final outcome are reported to governance without any automatic slash.
 
-> **Planned (SHI-302):** cumulative verifier accuracy reputation (votes cast vs. matches with the final outcome) is not implemented on-chain; it will be computed by the indexer and shown in the Manager. It is independent of engagement-worker reputation (SHI-279).
+> **Verifier accuracy reputation:** cumulative accuracy (votes cast versus matches with the final outcome) is not stored on-chain; the indexer computes it and the Manager shows it. It is independent of engagement-worker reputation ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)).
 
 ## 🎛️ Configuration & Governance
 

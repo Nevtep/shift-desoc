@@ -57,7 +57,7 @@ Sanctions are decided by governance on evidence. `Engagements.finalizeVerificati
 
 `termDuration` is **informational**: it is stored and emitted (`ElectionFinalized` carries `termEnd`) but nothing expires a verifier's power at term end, and there are no enforced term limits or automatic re-elections. Replacing or removing verifiers is a governance action or a new election.
 
-> **Planned (SHI-306):** enforced verifier term expiry and re-election are not implemented.
+> **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** enforced verifier term expiry and re-election are not implemented.
 
 Events: `ElectionCreated`, `CandidateApplied`, `ElectionVoteCast`, `ElectionFinalized`. Views: `getElection`, `getCandidates`, `tally`, `hasVoted`, `electionCount`. The constructor takes `(manager, vpt, communityId, paramController, communityRegistry)`; the membership token is read from the registry.
 
@@ -90,9 +90,9 @@ Verifier power is not an economic asset: it cannot be bought, sold or staked, an
 - **Credit and pay**: governance can designate a ValuableAction as "verify engagements" so jurors who match the final outcome claim a verification credit; paying verifiers money is done by giving them a POSITION in PositionManager (RevenueRouter pays positions). The community token is never a verifier reward.
 - **Sanction**: remove or ban, decided by governance.
 
-> **Planned (SHI-302):** cumulative verifier accuracy reputation computed by the indexer and shown in the Manager. It is independent of engagement-worker reputation (SHI-279, also planned).
+> **Verifier accuracy reputation:** computed by the indexer and shown in the Manager roster. It is independent of engagement-worker reputation ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279), still planned).
 
-> **Planned (SHI-325):** an aggregated cross-community profile view in the Manager. "Portable" reputation means that what a wallet earned in one community is publicly readable and verifiable from any other (soulbound tokens are already readable on-chain); it is not a protocol change and not a shared score.
+> **Cross-community profile:** the Manager public profile aggregates what a wallet earned in each community. "Portable" reputation means that what a wallet earned in one community is publicly readable and verifiable from any other (soulbound tokens are readable on-chain); it is not a protocol change and not a shared on-chain score.
 
 ## 🎛️ Configuration Examples
 

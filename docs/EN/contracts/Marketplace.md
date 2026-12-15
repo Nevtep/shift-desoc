@@ -124,9 +124,9 @@ Without an arbitrator the refund policy is the only remedy.
 - **AccessManager roles**: the Marketplace holds `COMMERCE_DISPUTES_CALLER_ROLE` (to open disputes) and `HOUSING_MARKETPLACE_CALLER_ROLE` (to call the housing callbacks). The restricted setters and the offer functions are ADMIN (see [Access Role Matrix](../guides/Access-Role-Matrix.md)).
 - **Deploy**: `BootstrapCoordinator` activates the Marketplace and sets the community token. `scripts/hardhat/community-deploy-lib.ts` also wires `CommerceDisputes.setDisputeReceiver(marketplace)`.
 
-> **Planned (SHI-290):** the Manager deploy wizard does not yet call `setDisputeReceiver`; until it does, a wizard-deployed community must have it set by governance (or the admin) before any dispute can be finalized.
+> **Deploy wizard:** the Manager deploy wizard calls `setDisputeReceiver(marketplace)` on `CommerceDisputes` when the receiver is not already the Marketplace, and sets an arbitrator only when the admin supplies one (`apps/web/lib/deploy/factory-step-executor.ts`).
 
-> **Planned (SHI-319):** the Manager commerce panels still target the earlier marketplace ABI and have not been migrated to the storefront model (operator field, community token only, refund policy, mint-and-pay).
+> **Manager:** the commerce panels use the storefront model: operator field, community-token payment, refund policy and one-transaction mint-and-pay checkout (`purchaseWithBacking`, one USDC approval when short).
 
 ## 📡 Events
 

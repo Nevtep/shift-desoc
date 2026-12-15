@@ -90,9 +90,7 @@ After check-in time the refund is 0. The deploy flows (hardhat script and Manage
 - **ParamController**: cancellation policy keys.
 - **Roles**: `HOUSING_MARKETPLACE_CALLER_ROLE` for `consume`/`onOrderSettled`; ADMIN for the rest (see [Access Role Matrix](../guides/Access-Role-Matrix.md)).
 
-> **Planned (SHI-296):** the Manager housing screen shows the refund preview but has no "Cancel reservation" button yet, and its unit admin form still targets the previous ABI.
-
-> **Planned (SHI-320):** the indexer still has handlers for the removed `UnitStaked`/`UnitUnstaked` events.
+> **Manager:** the housing screen shows the refund preview and a "Cancel reservation" action that calls `cancelReservation` (`apps/web/components/commerce/housing-panel.tsx`).
 
 ## 📡 Events
 

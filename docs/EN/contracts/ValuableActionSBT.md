@@ -31,7 +31,7 @@ struct TokenData {
 
 `getTokenData(tokenId)` returns the struct; the raw metadata bytes passed at mint time are stored separately, and `tokenURI` can be updated with `updateTokenURI`.
 
-> **Planned (SHI-307):** `expiry` is a reserved field that is always 0. Credential validity windows and expiry are not implemented.
+> **Planned ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** `expiry` is a reserved field that is always 0. Credential validity windows and expiry are not implemented.
 
 ### Soulbound Enforcement
 
@@ -80,9 +80,9 @@ Every mint emits `TokenIssued(tokenId, kind, communityId, subject)`. Zero addres
 
 Cross-community reputation is readable today because every community's SBT is public on-chain: a wallet's tokens in each community can be read from the events and `getTokenData`.
 
-> **Planned (SHI-325):** an aggregated cross-community profile view in the indexer/Manager (SBT/WORK/verifier reputation). It is a read model, not a protocol change.
+> **Cross-community profile:** the indexer and the Manager aggregate a wallet's SBT, WORK and verifier reputation across communities (`GET /wallets/:address/reputation`, `/profile/[address]`). It is a read model, not a protocol change.
 
-> **Planned (SHI-279):** cumulative engagement-worker reputation per community (WORK points) is specified but not implemented; today WORK tokens carry `points = 0`.
+> **Planned ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** cumulative engagement-worker reputation per community (WORK points) is specified but not implemented; today WORK tokens carry `points = 0`.
 
 ---
 

@@ -50,7 +50,7 @@ No existen los campos `requiresGovernanceApproval` ni `founderVerified`: toda ac
 
 **Qué campos hacen algo hoy.** Engagements lee `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent`, `revocable` y `category`. `communityTokenReward` (el token de comunidad siempre está respaldado 1:1, por lo que no puede ser una recompensa), `investorSBTReward`, `verifierRewardWeight` y `slashVerifierBps` se almacenan pero no se consumen: el crédito del verificador proviene de la acción "verificar compromisos" (Engagements), y las sanciones son decisiones de gobernanza sin staking.
 
-> **Planificado (SHI-306):** `activationDelay` y `deprecationWarning` se almacenan pero no se aplican; las salvaguardas de gobernanza sobre el momento de activación y la desactivación automática no están implementadas.
+> **Planificado ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** `activationDelay` y `deprecationWarning` se almacenan pero no se aplican; las salvaguardas de gobernanza sobre el momento de activación y la desactivación automática no están implementadas.
 
 ### Filosofía de diseño
 
@@ -182,7 +182,7 @@ Cada compromiso aprobado acuña el `membershipTokenReward` de la acción (peso d
 
 `verifierRewardWeight` y `slashVerifierBps` **no son comportamiento implementado**. El reconocimiento de verificadores es una ValuableAction "verificar compromisos" definida por la gobernanza que reclaman los jurados que coincidieron con el resultado final (ver Engagements), y la sanción sin staking es la remoción o el veto en VerifierElection.
 
-> **Planificado (SHI-302):** reputación acumulada de precisión del verificador calculada por el indexador.
+> **Reputación de precisión del verificador:** la calcula el indexador y la muestra el Manager; no se almacena on-chain.
 
 ## 🔄 Integración del flujo de trabajo
 

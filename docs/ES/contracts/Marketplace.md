@@ -124,9 +124,9 @@ Sin árbitro, la política de reembolso es el único remedio.
 - **Roles de AccessManager**: el Marketplace tiene `COMMERCE_DISPUTES_CALLER_ROLE` (para abrir disputas) y `HOUSING_MARKETPLACE_CALLER_ROLE` (para llamar los callbacks de housing). Los setters restringidos y las funciones de ofertas son ADMIN (ver [Matriz función-rol de acceso](../guides/Access-Role-Matrix.md)).
 - **Despliegue**: `BootstrapCoordinator` activa el Marketplace y fija el token comunitario. `scripts/hardhat/community-deploy-lib.ts` además cablea `CommerceDisputes.setDisputeReceiver(marketplace)`.
 
-> **Planificado (SHI-290):** el wizard de despliegue del Manager todavía no llama a `setDisputeReceiver`; hasta que lo haga, en una comunidad desplegada con el wizard la gobernanza (o el admin) debe fijarlo antes de poder finalizar cualquier disputa.
+> **Wizard de despliegue:** el wizard de despliegue del Manager llama a `setDisputeReceiver(marketplace)` en `CommerceDisputes` cuando el receptor aún no es el Marketplace, y fija un árbitro solo si el admin lo indica (`apps/web/lib/deploy/factory-step-executor.ts`).
 
-> **Planificado (SHI-319):** los paneles de comercio del Manager aún apuntan al ABI anterior del marketplace y no se han migrado al modelo de tienda (campo operador, solo token comunitario, política de reembolso, acuñar y pagar).
+> **Manager:** los paneles de comercio usan el modelo de storefront: campo operador, pago en token de la comunidad, política de reembolso y checkout de acuñar y pagar en una sola transacción (`purchaseWithBacking`, una aprobación de USDC si hace falta).
 
 ## 📡 Eventos
 
