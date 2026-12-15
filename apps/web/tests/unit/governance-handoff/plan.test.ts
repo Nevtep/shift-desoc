@@ -96,7 +96,7 @@ describe("preconditions", () => {
   });
 
   it("refuses when the community is already governance-managed", () => {
-    expect(evaluatePreconditions(state({ walletHasAdmin: false, timelockHasAdmin: true }), {}).canStart).toBe(false);
+    expect(evaluatePreconditions(state({ walletHasAdmin: false, timelockHasAdmin: true, walletTimelockAdmin: false }), {}).canStart).toBe(false);
   });
 
   it("refuses on a failed wiring check and names it", () => {
@@ -174,10 +174,6 @@ describe("handoff steps", () => {
     expect(steps[3].call?.args).toEqual([WALLET]);
   });
 
-  it("does not grant or revoke the minter role when the wallet already holds it", () => {
-    const s = state({ totalSupply: 0n, walletBalance: 0n, walletDelegate: ZERO, walletHasMinterRole: true });
-    expect(ids(buildHandoffSteps(s, { mintAmount: 5n })).slice(0, 2)).toEqual(["mintFounder", "delegateSelf"]);
-  });
 
   it("returns no steps when the plan cannot start", () => {
     expect(buildHandoffSteps(state({ totalSupply: 0n, walletBalance: 0n }), {})).toEqual([]);
@@ -190,5 +186,46 @@ describe("typed confirmation", () => {
     expect(isConfirmationValid(`  ${HANDOFF_CONFIRMATION_PHRASE} `)).toBe(true);
     expect(isConfirmationValid("move to governance")).toBe(false);
     expect(isConfirmationValid("")).toBe(false);
+  });
+});
+
+describe("interrupted handoff cleanup (verifier blockers)", () => {
+  const govDone = (o: Partial<HandoffChainState> = {}) =>
+    state({ walletHasAdmin: false, timelockHasAdmin: true, timelockIsRegistryAdmin: true, memberCourse: { exists: true, verifierIsTimelock: true }, walletHasApproverRole: false, ...o });
+
+  it("offers a renounce-only plan after the wallet already lost ADMIN but still holds the timelock DEFAULT_ADMIN", () => {
+    const s = govDone({ walletTimelockAdmin: true });
+    expect(evaluatePreconditions(s, {}).canStart).toBe(true);
+    expect(ids(buildHandoffSteps(s, {}))).toEqual(["renounceTimelockAdmin"]);
+  });
+
+  it("cleans up a lingering minter role without ADMIN by renouncing it (renounceRole), not revoking", () => {
+    const s = govDone({ walletTimelockAdmin: false, walletHasMinterRole: true });
+    const steps = buildHandoffSteps(s, {});
+    expect(ids(steps)).toEqual(["revokeMinterRole"]);
+    expect(steps[0].call?.functionName).toBe("renounceRole");
+    expect(steps[0].call?.args).toEqual([11n, WALLET]);
+  });
+
+  it("stays refused when governance-managed and nothing is left to clean", () => {
+    const s = govDone({ walletTimelockAdmin: false });
+    expect(evaluatePreconditions(s, {}).canStart).toBe(false);
+    expect(buildHandoffSteps(s, {})).toEqual([]);
+  });
+
+  it("revokes a minter role the wallet already holds (resume after grant confirmed, mint failed)", () => {
+    const s = state({ totalSupply: 0n, walletBalance: 0n, walletDelegate: ZERO, walletHasMinterRole: true });
+    expect(ids(buildHandoffSteps(s, { mintAmount: 5n })).slice(0, 3)).toEqual(["mintFounder", "revokeMinterRole", "delegateSelf"]);
+  });
+
+  it("revokes a held minter role when the mint already happened (stop after mint before revoke)", () => {
+    const s = state({ walletHasMinterRole: true });
+    expect(ids(buildHandoffSteps(s, {}))[0]).toBe("revokeMinterRole");
+  });
+
+  it("guards revokeWalletAdmin with a fresh read that the timelock holds ADMIN", () => {
+    const steps = buildHandoffSteps(state(), {});
+    const revoke = steps.find((x) => x.id === "revokeWalletAdmin")!;
+    expect(revoke.precheck).toMatchObject({ address: A(1), functionName: "hasRole", args: [0n, A(3)] });
   });
 });

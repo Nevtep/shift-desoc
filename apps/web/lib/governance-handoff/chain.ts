@@ -217,6 +217,11 @@ export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps)
   const hashes: `0x${string}`[] = [];
   if (step.kind === "call") {
     if (!step.call) throw new Error(`Step ${step.id} has no call`);
+    if (step.precheck) {
+      const raw = await deps.publicClient.readContract({ address: step.precheck.address, abi: step.precheck.abi, functionName: step.precheck.functionName, args: step.precheck.args } as never);
+      const held = Array.isArray(raw) ? Boolean(raw[0]) : Boolean(raw);
+      if (!held) throw new Error(`Precheck failed before ${step.id}: the timelock does not hold ADMIN on-chain yet`);
+    }
     hashes.push(await sendSimulatedCall(step.call, deps));
     return hashes;
   }

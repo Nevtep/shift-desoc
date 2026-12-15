@@ -80,17 +80,22 @@ export type PendingOperationsResult = {
  */
 export async function loadPendingOperations(
   publicClient: PublicClient,
-  input: { accessManager: Address; chunkSize?: bigint; maxChunks?: number },
+  input: { accessManager: Address; chunkSize?: bigint; maxChunks?: number; /** Known AccessManager deployment block: reaching it means the scan is complete. */ earliestBlock?: bigint },
 ): Promise<PendingOperationsResult> {
   const chunkSize = input.chunkSize ?? 10_000n;
   const maxChunks = input.maxChunks ?? 20;
   const latest = await publicClient.getBlockNumber();
   const seen = new Map<string, { caller: Address; target: Address; data: `0x${string}` }>();
   let truncated = false;
+  let reachedStart = false;
   for (let i = 0; i < maxChunks; i++) {
     const toBlock = latest - BigInt(i) * chunkSize;
-    if (toBlock < 0n) break;
-    const fromBlock = toBlock - chunkSize + 1n > 0n ? toBlock - chunkSize + 1n : 0n;
+    if (toBlock < 0n) {
+      reachedStart = true;
+      break;
+    }
+    const floor = input.earliestBlock ?? 0n;
+    const fromBlock = toBlock - chunkSize + 1n > floor ? toBlock - chunkSize + 1n : floor;
     try {
       const logs = await publicClient.getLogs({ address: input.accessManager, event: OPERATION_SCHEDULED, fromBlock, toBlock });
       for (const log of logs) {
@@ -101,8 +106,13 @@ export async function loadPendingOperations(
       truncated = true;
       break;
     }
-    if (fromBlock === 0n) break;
+    if (fromBlock <= (input.earliestBlock ?? 0n)) {
+      reachedStart = true;
+      break;
+    }
   }
+  // The window ended before the beginning of history: older scheduled operations may be hidden.
+  if (!reachedStart) truncated = true;
 
   const read = <T,>(functionName: string, args?: readonly unknown[]) =>
     publicClient.readContract({ address: input.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName, ...(args ? { args } : {}) } as never) as Promise<T>;

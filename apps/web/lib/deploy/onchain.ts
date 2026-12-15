@@ -85,20 +85,23 @@ export async function readAuthorityAdminHolders(
   accessManager: `0x${string}`,
   targets: AuthorityProbeTargets
 ): Promise<AuthorityAdminHolders> {
-  const hasAdmin = async (account: `0x${string}`): Promise<boolean> => {
+  const hasRoleId = async (roleId: bigint, account: `0x${string}`): Promise<boolean> => {
     const raw = await publicClient.readContract({
       address: accessManager,
       abi: accessManagerAbi,
       functionName: "hasRole",
-      args: [ADMIN_ROLE_ID, account]
+      args: [roleId, account]
     });
     return Array.isArray(raw) ? Boolean(raw[0]) : Boolean(raw);
   };
+  const hasAdmin = (account: `0x${string}`) => hasRoleId(ADMIN_ROLE_ID, account);
   const [deployer, timelock, bootstrapCoordinator] = await Promise.all([
     hasAdmin(targets.deployer),
     hasAdmin(targets.timelock),
     targets.bootstrapCoordinator ? hasAdmin(targets.bootstrapCoordinator) : Promise.resolve(undefined)
   ]);
+  // Best effort: an unreadable minter role is simply not checked (the other authority checks still gate the result).
+  const deployerMinter = await hasRoleId(ROLES.MEMBERSHIP_TOKEN_MINTER_ROLE, targets.deployer).catch(() => undefined);
   const timelockRoles = targets.governor
     ? await readTimelockRoleHolders(publicClient, targets.timelock, targets.governor, targets.deployer).catch(
         () => undefined
@@ -108,6 +111,7 @@ export async function readAuthorityAdminHolders(
     deployer,
     timelock,
     ...(bootstrapCoordinator === undefined ? {} : { bootstrapCoordinator }),
+    ...(deployerMinter === undefined ? {} : { deployerMinter }),
     ...(timelockRoles ? { timelockRoles } : {})
   };
 }

@@ -53,6 +53,7 @@ export type VerificationCheckKey =
   | "AUTHORITY_DEPLOYER_ADMIN"
   | "AUTHORITY_TIMELOCK_ADMIN"
   | "AUTHORITY_BOOTSTRAP_ADMIN"
+  | "AUTHORITY_DEPLOYER_MINTER"
   | "TIMELOCK_GOVERNOR_PROPOSER"
   | "TIMELOCK_GOVERNOR_EXECUTOR"
   | "TIMELOCK_GOVERNOR_CANCELLER"
@@ -179,6 +180,8 @@ export type AuthorityAdminHolders = {
   timelock: boolean;
   /** Absent when no bootstrap coordinator is configured. */
   bootstrapCoordinator?: boolean;
+  /** The deployer wallet still holds MEMBERSHIP_TOKEN_MINTER_ROLE (absent when not read). */
+  deployerMinter?: boolean;
   /** TimelockController roles (SHI-179). Absent when they could not be read: governance-managed then fails closed. */
   timelockRoles?: TimelockRoleHolders;
 };

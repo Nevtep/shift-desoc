@@ -13,9 +13,10 @@ const h = vi.hoisted(() => ({
   verifyGovernanceHandoff: vi.fn(),
 }));
 
+const acct = vi.hoisted(() => ({ address: "0x00000000000000000000000000000000000000a1" }));
 vi.mock("wagmi", () => ({
   useChainId: () => 84532,
-  useAccount: () => ({ status: "connected", address: A(0xa1) }),
+  useAccount: () => ({ status: "connected", address: acct.address }),
   usePublicClient: () => ({}),
   useWriteContract: () => ({ writeContractAsync: vi.fn() }),
 }));
@@ -54,6 +55,24 @@ describe("HandoffPanel", () => {
     h.readHandoffState.mockReset();
     h.runHandoffStep.mockReset();
     h.verifyGovernanceHandoff.mockReset();
+    acct.address = "0x00000000000000000000000000000000000000a1";
+  });
+
+  it("aborts the run when the connected wallet changes mid-run", async () => {
+    h.readHandoffState.mockResolvedValue(chainState());
+    h.runHandoffStep.mockImplementation(async () => {
+      acct.address = "0x00000000000000000000000000000000000000c3";
+      return ["0xhash"];
+    });
+    const { rerender } = render(<HandoffPanel communityId={7} />);
+    await screen.findByTestId("handoff-phase");
+    typeConfirmation("MOVE TO GOVERNANCE");
+    fireEvent.click(startButton());
+    await waitFor(() => expect(h.runHandoffStep).toHaveBeenCalledTimes(1));
+    rerender(<HandoffPanel communityId={7} />);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/cambió|changed/));
+    expect(h.runHandoffStep).toHaveBeenCalledTimes(1);
+    expect(h.verifyGovernanceHandoff).not.toHaveBeenCalled();
   });
 
   it("refuses (disabled, nothing sent) when totalSupply is 0 and no mint amount is given, even with the typed phrase", async () => {

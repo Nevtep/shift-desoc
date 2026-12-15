@@ -75,6 +75,7 @@ export type PreconditionId =
   | "walletConnected"
   | "walletIsAdmin"
   | "notAlreadyGoverned"
+  | "cleanupOnly"
   | "founderPower"
   | "founderDelegated"
   | `wiring:${string}`;
@@ -92,8 +93,23 @@ export function isConfirmationValid(input: string): boolean {
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const mintRequested = (options: HandoffOptions) => options.mintAmount !== undefined && options.mintAmount > 0n;
 
+/**
+ * The authority already moved (the wallet lost ADMIN) but leftovers remain: the timelock DEFAULT_ADMIN role or the minter role.
+ * Only the wallet's own cleanup is offered; nothing needs ADMIN (a role is renounced, not revoked).
+ */
+export function isCleanupOnly(state: HandoffChainState): boolean {
+  return (
+    Boolean(state.wallet) &&
+    getHandoffPhase(state) === "governance_managed" &&
+    (state.walletTimelockAdmin || state.walletHasMinterRole)
+  );
+}
+
 export function evaluatePreconditions(state: HandoffChainState, options: HandoffOptions): PreconditionResult {
   const phase = getHandoffPhase(state);
+  if (isCleanupOnly(state)) {
+    return { items: [{ id: "walletConnected", status: "pass" }, { id: "cleanupOnly", status: "pass" }], canStart: true };
+  }
   const items: Precondition[] = [
     { id: "walletConnected", status: state.wallet ? "pass" : "fail" },
     { id: "walletIsAdmin", status: state.walletHasAdmin ? "pass" : "fail" },
@@ -144,6 +160,8 @@ export type HandoffStep = {
   /** `safe`: the Safe handoff is run through `completeTreasuryHandoff` (owner exec), not one plain call. */
   kind: "call" | "safe";
   call?: HandoffCall;
+  /** A fresh read that must hold before the call is sent (never trust only an earlier receipt). */
+  precheck?: HandoffCall;
   /** `safe` steps: the Safe, the pinned handoff helper and the timelock that becomes its only owner. */
   safe?: { safe: Address; helper: Address; timelock: Address };
 };
@@ -153,19 +171,30 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
   const wallet = state.wallet;
   const a = state.addresses;
   const steps: HandoffStep[] = [];
-  const call = (id: HandoffStepId, c: HandoffCall): void => void steps.push({ id, kind: "call", call: c });
+  const call = (id: HandoffStepId, c: HandoffCall, precheck?: HandoffCall): void =>
+    void steps.push({ id, kind: "call", call: c, ...(precheck ? { precheck } : {}) });
+  const minterRole = accessRoleId("MEMBERSHIP_TOKEN_MINTER_ROLE");
+  const renounceMinter = () =>
+    call("revokeMinterRole", { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "renounceRole", args: [minterRole, wallet] });
+  const renounceTimelockAdmin = () =>
+    call("renounceTimelockAdmin", { address: a.timelock, abi: SHIFT_TIMELOCK_ABI, functionName: "renounceRole", args: ["DEFAULT_ADMIN_ROLE", wallet] });
+
+  if (isCleanupOnly(state)) {
+    if (state.walletHasMinterRole) renounceMinter();
+    if (state.walletTimelockAdmin) renounceTimelockAdmin();
+    return steps;
+  }
 
   const minting = state.totalSupply === 0n && mintRequested(options);
   if (minting) {
-    const minterRole = accessRoleId("MEMBERSHIP_TOKEN_MINTER_ROLE");
-    const grantedHere = !state.walletHasMinterRole;
-    if (grantedHere) {
+    if (!state.walletHasMinterRole) {
       call("grantMinterRole", { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "grantRole", args: [minterRole, wallet, 0] });
     }
     call("mintFounder", { address: a.membershipToken, abi: MEMBERSHIP_TOKEN_ABI, functionName: "mint", args: [wallet, options.mintAmount!, "Founder bootstrap"] });
-    if (grantedHere) {
-      call("revokeMinterRole", { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "revokeRole", args: [minterRole, wallet] });
-    }
+  }
+  // The minter role never survives the handoff: revoked whenever the wallet holds it (granted now or in an earlier, interrupted run).
+  if (minting || state.walletHasMinterRole) {
+    call("revokeMinterRole", { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "revokeRole", args: [minterRole, wallet] });
   }
   const holdsAfter = state.walletBalance + (minting ? options.mintAmount! : 0n);
   if (holdsAfter > 0n && sameAddress(state.walletDelegate, ZERO)) {
@@ -203,10 +232,14 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
     call("revokeApproverRole", { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "revokeRole", args: [accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE"), wallet] });
   }
   if (state.walletHasAdmin) {
-    call("revokeWalletAdmin", { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "revokeRole", args: [ADMIN_ROLE_ID, wallet] });
+    call(
+      "revokeWalletAdmin",
+      { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "revokeRole", args: [ADMIN_ROLE_ID, wallet] },
+      { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "hasRole", args: [ADMIN_ROLE_ID, a.timelock] },
+    );
   }
   if (state.walletTimelockAdmin) {
-    call("renounceTimelockAdmin", { address: a.timelock, abi: SHIFT_TIMELOCK_ABI, functionName: "renounceRole", args: ["DEFAULT_ADMIN_ROLE", wallet] });
+    renounceTimelockAdmin();
   }
   return steps;
 }

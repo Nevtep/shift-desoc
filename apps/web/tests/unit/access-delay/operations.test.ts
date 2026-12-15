@@ -99,4 +99,16 @@ describe("loadPendingOperations", () => {
     expect(result.truncated).toBe(true);
     expect(result.operations).toHaveLength(1);
   });
+
+  it("is truncated when the window ends before block 0 (older operations may be hidden)", async () => {
+    const c = client([ev("0xa", ME, A(9), "0x01", 500n)], { "0xid-0x01": 700n });
+    const result = await loadPendingOperations(c as never, { accessManager: A(1), chunkSize: 10_000n, maxChunks: 5 });
+    expect(result.truncated).toBe(true);
+  });
+
+  it("is complete when it reaches the known earliest block (deployment block)", async () => {
+    const c = client([ev("0xa", ME, A(9), "0x01", 500n)], { "0xid-0x01": 700n });
+    const result = await loadPendingOperations(c as never, { accessManager: A(1), chunkSize: 10_000n, maxChunks: 5, earliestBlock: 60_000n });
+    expect(result.truncated).toBe(false);
+  });
 });

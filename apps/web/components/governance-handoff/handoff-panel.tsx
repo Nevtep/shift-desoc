@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseUnits } from "viem";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
@@ -56,6 +56,8 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
   const [verification, setVerification] = useState<{ kind: "ok" | "failed" | "error" | "pending"; detail?: string[] } | null>(null);
 
   const wallet = account.address as `0x${string}` | undefined;
+  const walletRef = useRef(wallet);
+  walletRef.current = wallet;
   const readContext = useMemo<HandoffReadContext | null>(
     () => (wallet && modules ? { chainId, communityId, wallet, modules } : null),
     [wallet, modules, chainId, communityId],
@@ -101,7 +103,15 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
     setRunError(null);
     setVerification(null);
     setRunning(true);
+    const startedWith = wallet.toLowerCase();
     for (const step of steps) {
+      // Every step is sent by the wallet that started the run: a switched account aborts it.
+      if (walletRef.current?.toLowerCase() !== startedWith) {
+        setRunError(t.walletChanged);
+        setRunning(false);
+        void reload();
+        return;
+      }
       setStatuses((prev) => ({ ...prev, [step.id]: "running" }));
       try {
         const hashes = await runHandoffStep(step, { publicClient: publicClient as never, wallet, writeContractAsync: writeContractAsync as never });

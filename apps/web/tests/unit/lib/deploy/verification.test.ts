@@ -138,6 +138,17 @@ describe("verification parity", () => {
       }
     });
 
+    it("a lingering deployer MEMBERSHIP_TOKEN_MINTER_ROLE fails governance_managed; unread or absent is not checked", () => {
+      const run = (deployerMinter?: boolean) =>
+        evaluateVerificationSnapshot(
+          { ...base, authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: governorReady, ...(deployerMinter === undefined ? {} : { deployerMinter }) } },
+          "governance_managed"
+        );
+      expect(run(true).find((c) => c.key === "AUTHORITY_DEPLOYER_MINTER")?.passed).toBe(false);
+      expect(run(false).find((c) => c.key === "AUTHORITY_DEPLOYER_MINTER")?.passed).toBe(true);
+      expect(run(undefined).some((c) => c.key === "AUTHORITY_DEPLOYER_MINTER")).toBe(false);
+    });
+
     it("SHI-179: admin_managed does not require timelock roles", () => {
       const checks = evaluateVerificationSnapshot(
         { ...base, authority: { deployer: true, timelock: false, bootstrapCoordinator: false } },

@@ -89,6 +89,27 @@ describe("runHandoffStep", () => {
   });
 });
 
+describe("revokeWalletAdmin precheck", () => {
+  const step: HandoffStep = {
+    id: "revokeWalletAdmin",
+    kind: "call",
+    call: { address: A(1), abi: [], functionName: "revokeRole", args: [0n, WALLET] },
+    precheck: { address: A(1), abi: [], functionName: "hasRole", args: [0n, TIMELOCK] },
+  };
+  it("does not send when the chain says the timelock lacks ADMIN", async () => {
+    const client = fakeClient({ hasRole: [false, 0] });
+    const write = vi.fn();
+    await expect(runHandoffStep(step, { publicClient: client as never, wallet: WALLET, writeContractAsync: write as never })).rejects.toThrow(/timelock/i);
+    expect(client.simulateContract).not.toHaveBeenCalled();
+  });
+  it("sends when the chain confirms the timelock holds ADMIN", async () => {
+    const client = fakeClient({ hasRole: [true, 0] });
+    const write = vi.fn(async () => "0xh" as `0x${string}`);
+    await runHandoffStep(step, { publicClient: client as never, wallet: WALLET, writeContractAsync: write as never });
+    expect(write).toHaveBeenCalled();
+  });
+});
+
 describe("readHandoffState", () => {
   const baseReads = {
     [`hasRole:0,${WALLET}`]: [true, 0],
