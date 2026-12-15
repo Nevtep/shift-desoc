@@ -426,19 +426,23 @@ export function evaluateVerificationSnapshot(
               failureReason: "The CommunityRegistry admin set could not be read, so the handoff is not verified"
             }
           ];
-  const approver = authorityMode === "admin_managed" ? snapshot.adminApprover : undefined;
-  const approverChecks: VerificationCheckResult[] = approver
-    ? [
-        {
-          key: "ADMIN_APPROVER_ROLE",
-          label: CHECK_LABELS.ADMIN_APPROVER_ROLE,
-          passed: approver.held,
-          failureReason: approver.held
-            ? undefined
-            : `The admin wallet is missing role 16. From that wallet run: cast send ${approver.accessManager} "grantRole(uint64,address,uint32)" 16 ${approver.account} 0`
-        }
-      ]
-    : [];
+  // Required in admin-managed: a snapshot without the fact fails, it never skips the check.
+  const approver = snapshot.adminApprover;
+  const approverChecks: VerificationCheckResult[] =
+    authorityMode !== "admin_managed"
+      ? []
+      : [
+          {
+            key: "ADMIN_APPROVER_ROLE",
+            label: CHECK_LABELS.ADMIN_APPROVER_ROLE,
+            passed: approver?.held === true,
+            failureReason: approver?.held
+              ? undefined
+              : approver
+                ? `The admin wallet is missing role 16. From that wallet run: cast send ${approver.accessManager} "grantRole(uint64,address,uint32)" 16 ${approver.account} 0`
+                : "Role 16 of the admin wallet was not read from the chain"
+          }
+        ];
   const all = [...checks, ...commerceChecks, ...approverChecks, ...roleExtras, ...treasuryChecks, ...registryChecks];
   return authorityMode ? [...all, ...evaluateAuthorityChecks(snapshot, authorityMode)] : all;
 }

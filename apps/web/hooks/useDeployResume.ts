@@ -348,7 +348,10 @@ export function useDeployResume(
 
       if (session.communityId && readOnchainSnapshot && !hasPendingFinalization(session)) {
         const snapshot = await readOnchainSnapshot(session.communityId, chainId);
-        const checks = evaluateVerificationSnapshot(snapshot);
+        const checks = evaluateVerificationSnapshot(
+          snapshot,
+          (deploymentConfig ?? session.deploymentConfig)?.authorityMode || undefined
+        );
         const allPassed = checks.every((check) => check.passed);
 
         const updated: DeploymentWizardSession = {
@@ -369,17 +372,26 @@ export function useDeployResume(
 
       if (session.communityId && !readOnchainSnapshot && !hasPendingFinalization(session)) {
         if (publicClient.raw) {
+          const authorityMode = (deploymentConfig ?? session.deploymentConfig)?.authorityMode || undefined;
+          // Same probe as the wizard's VERIFY. It needs the run's timelock; without it the authority checks fail closed.
+          const authorityProbe =
+            authorityMode && session.deploymentAddresses?.timelock
+              ? {
+                  deployer: session.deployerAddress,
+                  bootstrapCoordinator: (session.bootstrapCoordinator ||
+                    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR ||
+                    undefined) as `0x${string}` | undefined
+                }
+              : undefined;
           const snapshot = await readVerificationSnapshotFromChain(
             publicClient.raw,
             chainId,
             session.communityId,
             session.deploymentAddresses,
-            undefined,
+            authorityProbe,
             verificationExpectations(deploymentConfig ?? session.deploymentConfig, address)
           );
-          const checks = evaluateVerificationSnapshot({
-            ...snapshot
-          });
+          const checks = evaluateVerificationSnapshot(snapshot, authorityMode);
           const allPassed = checks.every((check) => check.passed);
           const updated: DeploymentWizardSession = {
             ...session,
