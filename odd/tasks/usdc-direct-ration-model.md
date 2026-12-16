@@ -131,3 +131,14 @@ Every contract task is high-risk (money paths, authority): independent verifier 
 - L24 (2026-12-16, owner): templates live in the wizard ("Sí, en el wizard").
 - L25 (2026-12-16, owner): alliances make no sense, parentCommunityId already groups communities.
 - L26 (2026-12-16, owner): add parent approval, keep it simple. All definitions closed.
+- L27 (2026-12-16, implementation, ration core T1, T2, ration side of T3, T6 as superseded by S36, T13 holder cap). Branch `feat/redeploy-ration-core`. Derived design decisions:
+  - Hooks live in `ValuableActionSBT` (every issue/close path goes through it, Engagements revocation included), not in PositionManager/CredentialManager. `setRationWeights` works once and only before the first mint. While wired, POSITION and CREDENTIAL tokens end once, with `endedAt == now`. Unwired SBTs behave as before. CredentialManager needed no change (`revokeCredential` already stamps `endedAt`).
+  - `RationWeights` keeps one O(1) checkpointed total plus an active count per course; re-pricing a course adjusts the total by `count x delta`, so no bounded modifier list is needed (supersedes the "max 16 listed courses" idea). Modifier points live here, not in ParamController (S29/S32 wording).
+  - Boundaries: a token counts for a period when `issuedAt <= start` and (`endedAt == 0` or `endedAt > start`); claim and pool lock require `now > start`, so numerator and denominator read the same final state.
+  - Claims are for the current period only; a period nobody claims is lost, whatever the carryover.
+  - Ratio and carryover are locked with the pool on first touch of the period, so a later parameter change never revives or removes issued credits.
+  - The on/off switch lives in `RationCredit` (`activate`, `setEnabled`), not in ParamController. Disabled ration still accepts refunds. Cap factor 0 = no cap.
+  - `spend` records a receipt per period stamp and `refund(receiptId, amount)` can never return more than was spent; partial refunds return the newest stamps first.
+  - Holder cap: `PositionManager.setPositionTypeCap`; counts positions approved and closed through the manager.
+- L28 (2026-12-16, evidence). `forge test`: base 67964e38 1116 passed, 0 failed, 1 skipped; this branch 1166 passed, 0 failed, 1 skipped. Runtime sizes: RationCredit 10264 B, RationWeights 4299 B, ValuableActionSBT 9691 B, PositionManager 6738 B, ParamController 15154 B. Copilot review not requested (owner: quota). Independent verifier pending.
+- L29 (2026-12-16, pending for later waves): role wiring for the new selectors; `setRationWeights` in bootstrap before the first mint; Marketplace implements `IRationPoolSource` and enforces per-offer cap, per-wallet cap and reservation.
