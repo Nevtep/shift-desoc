@@ -364,9 +364,7 @@ contract EngagementsTest is Test {
             proposer: governance,
             evidenceSpecCID: "QmCodeReviewSpec",
             titleTemplate: "Code Review #{engagementId}",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            automationRules: new bytes32[](0)
         });
 
         uint256 actionId1 = actionRegistry.proposeValuableActionByAuthority(action1, PROPOSAL_REF_1);
@@ -394,9 +392,7 @@ contract EngagementsTest is Test {
             proposer: governance,
             evidenceSpecCID: "QmDocumentationSpec",
             titleTemplate: "Documentation #{engagementId}",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 604800
+            automationRules: new bytes32[](0)
         });
         actionRegistry.proposeValuableActionByAuthority(action2, PROPOSAL_REF_2);
         vm.stopPrank();
@@ -611,9 +607,7 @@ contract EngagementsTest is Test {
             proposer: governance,
             evidenceSpecCID: "QmSpec",
             titleTemplate: "Title",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            automationRules: new bytes32[](0)
         });
 
         vm.startPrank(governance);
@@ -667,9 +661,7 @@ contract EngagementsTest is Test {
             proposer: governance,
             evidenceSpecCID: "QmSpec",
             titleTemplate: "Title",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            automationRules: new bytes32[](0)
         });
 
         vm.startPrank(governance);
@@ -796,9 +788,7 @@ contract EngagementsTest is Test {
             proposer: governance,
             evidenceSpecCID: "QmSpec",
             titleTemplate: "Title",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            automationRules: new bytes32[](0)
         });
 
         vm.startPrank(governance);
@@ -956,9 +946,7 @@ contract EngagementsTest is Test {
             proposer: governance,
             evidenceSpecCID: "QmSpec",
             titleTemplate: "Title",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            automationRules: new bytes32[](0)
         });
 
         vm.startPrank(governance);

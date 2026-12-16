@@ -86,8 +86,6 @@ async function main() {
             evidenceSpecCID: "QmTestEvidenceSpec123...", // Evidence spec CID
             titleTemplate: "Complete Development Task", // Title template
             automationRules: [], // No automation rules
-            activationDelay: 0, // No delay
-            deprecationWarning: 2592000, // 30 days warning
           },
           governanceProposalId,
         ],

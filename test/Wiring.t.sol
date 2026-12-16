@@ -291,9 +291,7 @@ contract WiringTest is Test {
             proposer: governance,
             evidenceSpecCID: "cid",
             titleTemplate: "title",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            automationRules: new bytes32[](0)
         });
 
         vm.startPrank(governance, governance);

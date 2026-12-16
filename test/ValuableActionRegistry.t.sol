@@ -212,9 +212,7 @@ contract ValuableActionRegistryTest is Test {
             proposer: user,
             evidenceSpecCID: "QmTestEvidenceSpec",
             titleTemplate: "Test Action: {{description}}",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 30 days
+            automationRules: new bytes32[](0)
         });
         
         // Setup moderators and founders
