@@ -36,6 +36,9 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
     mapping(uint256 => bool) public positionRegistered; // tokenId => registered
     mapping(uint256 => uint32) public positionPoints; // tokenId => points
     uint256 internal _activePositionPoints;
+    /// @notice Sanctioned positions keep their points (peers gain nothing) but their share is the treasury's
+    mapping(uint256 => bool) public positionSuspended;
+    uint256 internal _suspendedPoints;
     mapping(address => uint256) internal _positionsIndex;
     mapping(uint256 => mapping(address => uint256)) public positionIndexPaid; // tokenId => token => index snapshot
     mapping(uint256 => mapping(address => uint256)) public positionOwed; // tokenId => token => settled, unclaimed amount
@@ -70,6 +73,9 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
     event CohortRegistryUpdated(address oldRegistry, address newRegistry);
     event PositionRegistered(uint256 indexed tokenId, uint256 indexed communityId, uint32 points);
     event PositionUnregistered(uint256 indexed tokenId, uint256 indexed communityId, uint32 points);
+    event PositionSuspensionSet(uint256 indexed tokenId, bool suspended);
+    /// @dev The part of a TreasuryAllocated amount that suspended positions did not receive
+    event SuspendedShareToTreasury(uint256 indexed communityId, address indexed token, uint256 amount);
 
     constructor(address manager, address _paramController, address _cohortRegistry, address _sbt, uint256 _communityId)
         AccessManaged(manager)
@@ -131,11 +137,7 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
         if (data.communityId != communityId) revert Errors.InvalidInput("Community mismatch");
 
         // A position earns only revenue routed after it joined: snapshot every token index.
-        uint256 n = _tokenList.length;
-        for (uint256 i = 0; i < n; i++) {
-            address t = _tokenList[i];
-            positionIndexPaid[tokenId][t] = _positionsIndex[t];
-        }
+        _snapshotPosition(tokenId);
 
         positionRegistered[tokenId] = true;
         positionPoints[tokenId] = data.points;
@@ -144,17 +146,37 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
         emit PositionRegistered(tokenId, communityId, data.points);
     }
 
+    /// @notice Settle what the position earned; its share of later revenue goes to the treasury
+    function suspendPosition(uint256 tokenId) external restricted {
+        if (!positionRegistered[tokenId]) revert Errors.InvalidInput("Not registered");
+        if (positionSuspended[tokenId]) revert Errors.InvalidInput("Already suspended");
+        uint32 points = positionPoints[tokenId];
+        _settlePosition(tokenId, points);
+        positionSuspended[tokenId] = true;
+        _suspendedPoints += points;
+        emit PositionSuspensionSet(tokenId, true);
+    }
+
+    /// @notice The position earns again from now on: nothing routed during the suspension is recovered
+    function resumePosition(uint256 tokenId) external restricted {
+        if (!positionSuspended[tokenId]) revert Errors.InvalidInput("Not suspended");
+        _snapshotPosition(tokenId);
+        positionSuspended[tokenId] = false;
+        _suspendedPoints -= positionPoints[tokenId];
+        emit PositionSuspensionSet(tokenId, false);
+    }
+
     function unregisterPosition(uint256 tokenId) external restricted {
         if (!positionRegistered[tokenId]) revert Errors.InvalidInput("Not registered");
         uint32 points = positionPoints[tokenId];
 
-        // Settle what was earned while registered; nothing accrues afterwards.
-        uint256 n = _tokenList.length;
-        for (uint256 i = 0; i < n; i++) {
-            address t = _tokenList[i];
-            uint256 index = _positionsIndex[t];
-            positionOwed[tokenId][t] += (uint256(points) * (index - positionIndexPaid[tokenId][t])) / INDEX_SCALE;
-            positionIndexPaid[tokenId][t] = index;
+        // Settle what was earned while registered; nothing accrues afterwards. A suspended position was settled
+        // when suspended: what was routed since is the treasury's.
+        if (positionSuspended[tokenId]) {
+            positionSuspended[tokenId] = false;
+            _suspendedPoints -= points;
+        } else {
+            _settlePosition(tokenId, points);
         }
 
         positionRegistered[tokenId] = false;
@@ -164,6 +186,24 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
         }
 
         emit PositionUnregistered(tokenId, communityId, points);
+    }
+
+    function _settlePosition(uint256 tokenId, uint32 points) internal {
+        uint256 n = _tokenList.length;
+        for (uint256 i = 0; i < n; i++) {
+            address t = _tokenList[i];
+            uint256 index = _positionsIndex[t];
+            positionOwed[tokenId][t] += (uint256(points) * (index - positionIndexPaid[tokenId][t])) / INDEX_SCALE;
+            positionIndexPaid[tokenId][t] = index;
+        }
+    }
+
+    function _snapshotPosition(uint256 tokenId) internal {
+        uint256 n = _tokenList.length;
+        for (uint256 i = 0; i < n; i++) {
+            address t = _tokenList[i];
+            positionIndexPaid[tokenId][t] = _positionsIndex[t];
+        }
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -196,6 +236,7 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
         uint256 positionsPool = (amount * minPositionsBps) / MAX_BPS;
         uint256 remaining = amount - treasuryShare - positionsPool;
 
+        uint256 indexBefore = _positionsIndex[token];
         (uint256 positionsUsed, uint256 positionsUnallocated) = _accruePositions(token, positionsPool);
 
         uint256 cohortDistributed = _distributeToCohorts(token, remaining, cohortTag);
@@ -210,6 +251,15 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
         if (spillPositionsUnallocated > 0) {
             treasuryAllocated += spillPositionsUnallocated;
             emit SpilloverAllocated(communityId, token, spillPositionsUnallocated, 1);
+        }
+
+        // Suspended positions stay in the points total, so peers gain nothing: what they would have accrued
+        // moves from the positions allocation to the treasury
+        uint256 suspendedShare = (_suspendedPoints * (_positionsIndex[token] - indexBefore)) / INDEX_SCALE;
+        if (suspendedShare > 0) {
+            treasuryAllocated += suspendedShare;
+            positionsAllocated -= suspendedShare;
+            emit SuspendedShareToTreasury(communityId, token, suspendedShare);
         }
 
         uint256 sumAllocated = treasuryAllocated + positionsAllocated + cohortDistributed;
@@ -427,10 +477,10 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
     /*//////////////////////////////////////////////////////////////
                                  INTERNALS
     //////////////////////////////////////////////////////////////*/
-    /// @dev Settled amount plus, only while registered, the live accrual at the registered points.
+    /// @dev Settled amount plus, only while registered and not suspended, the live accrual at the registered points.
     function _positionClaimable(uint256 tokenId, address token) internal view returns (uint256 claimable) {
         claimable = positionOwed[tokenId][token];
-        if (positionRegistered[tokenId]) {
+        if (positionRegistered[tokenId] && !positionSuspended[tokenId]) {
             uint256 deltaIndex = _positionsIndex[token] - positionIndexPaid[tokenId][token];
             claimable += (uint256(positionPoints[tokenId]) * deltaIndex) / INDEX_SCALE;
         }
