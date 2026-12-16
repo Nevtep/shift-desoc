@@ -30,6 +30,9 @@ library Roles {
     /// @dev Delivers dispute outcomes (Marketplace.onDisputeResolved / onDisputeCancelled): CommerceDisputes
     uint64 public constant COMMERCE_DISPUTES_RESOLVER_ROLE = 20;
 
+    /// @dev Suspends and resumes a position's revenue (RevenueRouter.suspendPosition / resumePosition): PositionSanctions
+    uint64 public constant REVENUE_ROUTER_SANCTIONS_ROLE = 21;
+
     // CommunityRegistry roles (bytes32) kept here for single-source-of-truth
     bytes32 public constant COMMUNITY_GOVERNANCE_ROLE = keccak256("GOVERNANCE_ROLE");
     bytes32 public constant COMMUNITY_MODERATOR_ROLE = keccak256("MODERATOR_ROLE");

@@ -29,6 +29,7 @@ interface ICommunityRegistry {
         address marketplace;
         address storeCatalog;
         address sbtPermissions;
+        address positionSanctions;
         address housingManager;
         address projectFactory;
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {PositionSanctions} from "contracts/modules/PositionSanctions.sol";
 import {SBTPermissions} from "contracts/modules/SBTPermissions.sol";
 import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {Test} from "forge-std/Test.sol";
@@ -31,8 +32,16 @@ contract CommerceLayerFactoryTest is Test {
             type(HousingManager).creationCode,
             type(ProjectFactory).creationCode,
             type(StoreCatalog).creationCode,
-            type(SBTPermissions).creationCode
+            type(SBTPermissions).creationCode,
+            type(PositionSanctions).creationCode
         );
+
+        PositionSanctions sanctions = PositionSanctions(d.positionSanctions);
+        assertEq(sanctions.communityId(), communityId);
+        assertEq(sanctions.authority(), address(am));
+        assertEq(address(sanctions.permissions()), d.sbtPermissions);
+        assertEq(address(sanctions.revenueRouter()), router);
+        assertEq(address(sanctions.paramController()), address(0xBA7));
 
         assertEq(CommerceDisputes(payable(d.commerceDisputes)).communityId(), communityId);
         assertEq(Marketplace(d.marketplace).communityId(), communityId);
