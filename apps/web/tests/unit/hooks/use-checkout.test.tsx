@@ -131,6 +131,16 @@ describe("useCheckout", () => {
     expect(result.current.status).toEqual({ kind: "error", key: "rejected" });
   });
 
+  it("does not report a failed simulation that mentions rejection as a rejected signature", async () => {
+    w.simulate.mockRejectedValue(Object.assign(new Error("x"), { shortMessage: "User rejected the request." }));
+    const { result } = await ready();
+    await act(async () => {
+      await result.current.buy();
+    });
+    expect(result.current.status).toEqual({ kind: "error", key: "unknown" });
+    expect(w.write).not.toHaveBeenCalled();
+  });
+
   it("reports awaiting_signature while the approval is being signed", async () => {
     w.allowance = 0n;
     const signed = deferred<string>();

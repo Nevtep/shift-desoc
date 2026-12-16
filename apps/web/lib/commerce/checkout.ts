@@ -143,7 +143,6 @@ function collect(error: unknown, depth = 0): string {
 export function mapCheckoutError(error: unknown): CheckoutErrorKey {
   const text = collect(error);
   if (isUserRejection(error)) return "rejected";
-  if (/UserRejected|User rejected|User denied|rejected the request/i.test(text)) return "rejected";
   if (/OfferNotActive/i.test(text)) return "offer-inactive";
   if (/CommunityNotActive/i.test(text)) return "community-inactive";
   if (/EnforcedPause|Pausable|paused/i.test(text)) return "paused";
