@@ -43,10 +43,11 @@ contract CommunityRegistry {
         address revenueRouter;        // RevenueRouter contract
         address treasuryVault;        // Community treasury Safe (for manual custody)
         address treasuryAdapter;      // TreasuryAdapter contract
-        address communityToken;       // CommunityToken contract
         address paramController;      // ParamController contract
         address commerceDisputes;     // CommerceDisputes contract
         address marketplace;          // Marketplace contract
+        address storeCatalog;       // StoreCatalog contract
+        address sbtPermissions;     // SBTPermissions contract
         address housingManager;       // HousingManager contract
         address projectFactory;       // ProjectFactory contract
         
@@ -76,10 +77,11 @@ contract CommunityRegistry {
         address revenueRouter;
         address treasuryVault;
         address treasuryAdapter;
-        address communityToken;
         address paramController;
         address commerceDisputes;
         address marketplace;
+        address storeCatalog;
+        address sbtPermissions;
         address housingManager;
         address projectFactory;
     }
@@ -226,18 +228,19 @@ contract CommunityRegistry {
     constructor(address _paramController) {
         if (_paramController == address(0)) revert Errors.ZeroAddress();
         paramController = ParamController(_paramController);
-        bytes32[26] memory keys = [
+        bytes32[27] memory keys = [
             keccak256("accessManager"), keccak256("membershipToken"), keccak256("governor"), keccak256("timelock"),
             keccak256("countingMultiChoice"), keccak256("requestHub"), keccak256("draftsManager"),
             keccak256("engagementsManager"), keccak256("valuableActionRegistry"), keccak256("verifierPowerToken"),
             keccak256("verifierElection"), keccak256("verifierManager"), keccak256("valuableActionSBT"),
             keccak256("positionManager"), keccak256("credentialManager"), keccak256("cohortRegistry"),
             keccak256("investmentCohortManager"), keccak256("revenueRouter"), keccak256("treasuryVault"),
-            keccak256("treasuryAdapter"), keccak256("communityToken"), keccak256("paramController"),
-            keccak256("commerceDisputes"), keccak256("marketplace"), keccak256("housingManager"),
+            keccak256("treasuryAdapter"), keccak256("paramController"),
+            keccak256("commerceDisputes"), keccak256("marketplace"), keccak256("storeCatalog"),
+            keccak256("housingManager"), keccak256("sbtPermissions"),
             keccak256("projectFactory")
         ];
-        for (uint256 i; i < 26; ++i) _fixedModuleKey[keys[i]] = true;
+        for (uint256 i; i < 27; ++i) _fixedModuleKey[keys[i]] = true;
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -458,9 +461,6 @@ contract CommunityRegistry {
         } else if (moduleKey == keccak256("treasuryAdapter")) {
             oldAddress = community.treasuryAdapter;
             community.treasuryAdapter = moduleAddress;
-        } else if (moduleKey == keccak256("communityToken")) {
-            oldAddress = community.communityToken;
-            community.communityToken = moduleAddress;
         } else if (moduleKey == keccak256("paramController")) {
             oldAddress = community.paramController;
             community.paramController = moduleAddress;
@@ -470,6 +470,12 @@ contract CommunityRegistry {
         } else if (moduleKey == keccak256("marketplace")) {
             oldAddress = community.marketplace;
             community.marketplace = moduleAddress;
+        } else if (moduleKey == keccak256("storeCatalog")) {
+            oldAddress = community.storeCatalog;
+            community.storeCatalog = moduleAddress;
+        } else if (moduleKey == keccak256("sbtPermissions")) {
+            oldAddress = community.sbtPermissions;
+            community.sbtPermissions = moduleAddress;
         } else if (moduleKey == keccak256("housingManager")) {
             oldAddress = community.housingManager;
             community.housingManager = moduleAddress;
@@ -600,10 +606,6 @@ contract CommunityRegistry {
             emit ModuleAddressUpdated(communityId, keccak256("treasuryAdapter"), community.treasuryAdapter, modules.treasuryAdapter);
             community.treasuryAdapter = modules.treasuryAdapter;
         }
-        if (modules.communityToken != address(0)) {
-            emit ModuleAddressUpdated(communityId, keccak256("communityToken"), community.communityToken, modules.communityToken);
-            community.communityToken = modules.communityToken;
-        }
         if (modules.paramController != address(0)) {
             emit ModuleAddressUpdated(communityId, keccak256("paramController"), community.paramController, modules.paramController);
             community.paramController = modules.paramController;
@@ -615,6 +617,14 @@ contract CommunityRegistry {
         if (modules.marketplace != address(0)) {
             emit ModuleAddressUpdated(communityId, keccak256("marketplace"), community.marketplace, modules.marketplace);
             community.marketplace = modules.marketplace;
+        }
+        if (modules.storeCatalog != address(0)) {
+            emit ModuleAddressUpdated(communityId, keccak256("storeCatalog"), community.storeCatalog, modules.storeCatalog);
+            community.storeCatalog = modules.storeCatalog;
+        }
+        if (modules.sbtPermissions != address(0)) {
+            emit ModuleAddressUpdated(communityId, keccak256("sbtPermissions"), community.sbtPermissions, modules.sbtPermissions);
+            community.sbtPermissions = modules.sbtPermissions;
         }
         if (modules.housingManager != address(0)) {
             emit ModuleAddressUpdated(communityId, keccak256("housingManager"), community.housingManager, modules.housingManager);
@@ -853,10 +863,11 @@ contract CommunityRegistry {
             revenueRouter: community.revenueRouter,
             treasuryVault: community.treasuryVault,
             treasuryAdapter: community.treasuryAdapter,
-            communityToken: community.communityToken,
             paramController: community.paramController,
             commerceDisputes: community.commerceDisputes,
             marketplace: community.marketplace,
+            storeCatalog: community.storeCatalog,
+            sbtPermissions: community.sbtPermissions,
             housingManager: community.housingManager,
             projectFactory: community.projectFactory
         });
@@ -917,9 +928,9 @@ contract CommunityRegistry {
     }
 
     /// @dev Batch variant: every non-zero entry of the struct must be a deployed module (zero means "unchanged").
-    ///      The struct is 26 consecutive address words; index 18 is `treasuryVault` (code-exempt, may be a Safe).
+    ///      The struct is 27 consecutive address words; index 18 is `treasuryVault` (code-exempt, may be a Safe).
     function _requireBatchModules(ModuleAddresses calldata modules) internal view {
-        for (uint256 i; i < 26; ++i) {
+        for (uint256 i; i < 27; ++i) {
             address a;
             assembly {
                 a := calldataload(add(modules, mul(i, 32)))

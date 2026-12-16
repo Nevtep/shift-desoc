@@ -39,10 +39,11 @@ contract CommunityRegistryMock {
         address revenueRouter;
         address treasuryVault;
         address treasuryAdapter;
-        address communityToken;
         address paramController;
         address commerceDisputes;
         address marketplace;
+        address storeCatalog;
+        address sbtPermissions;
         address housingManager;
         address projectFactory;
     }
@@ -73,10 +74,11 @@ contract CommunityRegistryMock {
             revenueRouter: address(0),
             treasuryVault: treasuryVault,
             treasuryAdapter: address(0),
-            communityToken: address(0),
             paramController: address(0),
             commerceDisputes: address(0),
             marketplace: address(0),
+            storeCatalog: address(0),
+            sbtPermissions: address(0),
             housingManager: address(0),
             projectFactory: address(0)
         });

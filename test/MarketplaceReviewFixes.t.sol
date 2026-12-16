@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {ERC20Mock} from "@openzeppelin/contracts/mocks/token/ERC20Mock.sol";
@@ -24,15 +26,15 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     address payable buyer = payable(address(0xB0B));
     uint256 constant PRICE = 1000e18;
 
-    event OrderRefunded(uint256 indexed orderId, uint256 amount, address paymentToken);
+    event OrderRefunded(uint256 indexed orderId, uint256 amount);
 
     function setUp() public {
         token = new ERC20Mock();
         am = new AccessManager(address(this));
         disputes = new CommerceDisputes(address(am), 1);
-        marketplace = new Marketplace(address(am), address(disputes), address(0), 1);
+        marketplace = _newStore(address(am), address(disputes), 1, address(token));
         router = _wireRouter(am, marketplace, address(token), 1);
-        marketplace.setCommunityActive(true);
+        catalog.setCommunityActive(true);
 
         bytes4[] memory sel = new bytes4[](1);
         sel[0] = disputes.openDispute.selector;
@@ -48,14 +50,14 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     }
 
     function _offer(uint256 price) internal returns (uint256) {
-        return marketplace.createOffer(Marketplace.OfferKind.GENERIC, address(0), 0, price, 0, operator, "ipfs://o");
+        return _list(price, 0);
     }
 
     function _fulfilled(uint256 offerId) internal returns (uint256 orderId) {
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, "");
+        orderId = marketplace.purchase(offerId, "", type(uint256).max);
         vm.prank(operator);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(operator));
     }
 
     // Review item 2: a zero-price order could never settle (router rejects zero), so it is refused up front
@@ -63,13 +65,13 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
         uint256 id = _offer(0);
         vm.prank(buyer);
         vm.expectRevert(abi.encodeWithSignature("InvalidInput(string)", "Zero price"));
-        marketplace.purchase(id, "");
+        marketplace.purchase(id, "", type(uint256).max);
     }
 
     // Review item 3: at exactly fulfilledAt + 3 days only the buyer remedies are open, never settlement
     function testWindowsAreDisjointAtTheBoundary() public {
         uint256 id = _offer(PRICE);
-        marketplace.setRefundPolicy(id, 5000, Marketplace.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 5000, IStoreCatalog.FeePayer.BUYER, 0);
         uint256 orderId = _fulfilled(id);
         vm.warp(block.timestamp + 3 days);
 
@@ -85,12 +87,12 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     // Review item 6: a 100% policy refund is a REFUNDED order with OrderRefunded, like a dispute refund
     function testFullPolicyRefundIsMarkedRefunded() public {
         uint256 id = _offer(PRICE);
-        marketplace.setRefundPolicy(id, 10_000, Marketplace.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 10_000, IStoreCatalog.FeePayer.BUYER, 0);
         uint256 orderId = _fulfilled(id);
         uint256 before = token.balanceOf(buyer);
 
         vm.expectEmit(true, false, false, true);
-        emit OrderRefunded(orderId, PRICE, address(token));
+        emit OrderRefunded(orderId, PRICE);
         vm.prank(buyer);
         marketplace.claimPolicyRefund(orderId);
 
@@ -101,7 +103,7 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     // Partial policy refund keeps its CANCELLED status
     function testPartialPolicyRefundStaysCancelled() public {
         uint256 id = _offer(PRICE);
-        marketplace.setRefundPolicy(id, 2500, Marketplace.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 2500, IStoreCatalog.FeePayer.BUYER, 0);
         uint256 orderId = _fulfilled(id);
         vm.prank(buyer);
         marketplace.claimPolicyRefund(orderId);
@@ -111,10 +113,10 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     // Copilot item 2: the policy is snapshotted per order at creation
     function testPolicyChangeDoesNotAffectExistingOrders() public {
         uint256 id = _offer(PRICE);
-        marketplace.setRefundPolicy(id, 5000, Marketplace.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 5000, IStoreCatalog.FeePayer.BUYER, 0);
         uint256 orderId = _fulfilled(id);
 
-        marketplace.setRefundPolicy(id, 0, Marketplace.FeePayer.COMMUNITY, 0); // governance tightens later
+        catalog.setRefundPolicy(id, 0, IStoreCatalog.FeePayer.COMMUNITY, 0); // governance tightens later
 
         uint256 before = token.balanceOf(buyer);
         vm.prank(buyer);
@@ -125,7 +127,7 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     function testPolicyAddedLaterDoesNotApplyToOldOrders() public {
         uint256 id = _offer(PRICE);
         uint256 orderId = _fulfilled(id); // no policy at purchase time
-        marketplace.setRefundPolicy(id, 10_000, Marketplace.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 10_000, IStoreCatalog.FeePayer.BUYER, 0);
 
         vm.prank(buyer);
         vm.expectRevert(Marketplace.NoRefundPolicy.selector);
@@ -136,7 +138,7 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
         arb.setCost(0.1 ether);
         uint256 id = _offer(PRICE);
         uint256 orderId = _fulfilled(id); // BUYER pays at purchase time
-        marketplace.setRefundPolicy(id, 0, Marketplace.FeePayer.COMMUNITY, 0);
+        catalog.setRefundPolicy(id, 0, IStoreCatalog.FeePayer.COMMUNITY, 0);
 
         vm.prank(buyer);
         vm.expectRevert(); // FeeUnderpaid: the buyer still owes the fee for this order

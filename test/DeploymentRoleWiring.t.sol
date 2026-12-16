@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
+import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {ParamController} from "contracts/modules/ParamController.sol";
 import {CommunityRegistry} from "contracts/modules/CommunityRegistry.sol";
@@ -48,7 +49,7 @@ contract ERC20MockRole {
     }
 }
 
-contract DeploymentRoleWiringTest is Test {
+contract DeploymentRoleWiringTest is StorefrontFixture {
     AccessManager accessManager;
     ParamController paramController;
     CommunityRegistry communityRegistry;
@@ -94,7 +95,7 @@ contract DeploymentRoleWiringTest is Test {
         positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
         credentialManager = new CredentialManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
         commerceDisputes = new CommerceDisputes(address(accessManager), communityId);
-        marketplace = new Marketplace(address(accessManager), address(commerceDisputes), address(revenueRouter), communityId);
+        marketplace = _newStore(address(accessManager), address(commerceDisputes), address(revenueRouter), communityId, address(stable));
         housingManager = new HousingManager(address(accessManager), communityId);
         housingManager.setCommunityTreasury(address(0x7EA5));
 
@@ -144,7 +145,7 @@ contract DeploymentRoleWiringTest is Test {
         accessManager.setTargetFunctionRole(address(credentialManager), courseApprover, Roles.CREDENTIAL_MANAGER_APPROVER_ROLE);
 
         bytes4[] memory marketAdmin = new bytes4[](1);
-        marketAdmin[0] = marketplace.setCommunityActive.selector;
+        marketAdmin[0] = marketplace.setRevenueRouter.selector;
         accessManager.setTargetFunctionRole(address(marketplace), marketAdmin, accessManager.ADMIN_ROLE());
 
         bytes4[] memory housingAdmin = new bytes4[](1);
@@ -160,8 +161,7 @@ contract DeploymentRoleWiringTest is Test {
 
         revenueRouter.setCommunityTreasury(treasury);
         revenueRouter.setSupportedToken(address(stable), true);
-        marketplace.setCommunityActive(true);
-        marketplace.setCommunityToken(address(stable));
+        catalog.setCommunityActive(true);
         commerceDisputes.setDisputeReceiver(address(marketplace));
 
         valuableActionRegistry.setValuableActionSBT(address(sbt));
@@ -215,16 +215,16 @@ contract DeploymentRoleWiringTest is Test {
     }
 
     function testMarketplaceDisputeOpenRequiresCallerRole() public {
-        uint256 offerId = marketplace.createOffer(Marketplace.OfferKind.GENERIC, address(0), 0, 10e18, 0, seller, "");
+        uint256 offerId = _list(10e18, 0);
 
         vm.prank(buyer);
         stable.approve(address(marketplace), type(uint256).max);
 
         vm.prank(buyer);
-        uint256 orderId = marketplace.purchase(offerId, bytes(""));
+        uint256 orderId = marketplace.purchase(offerId, bytes(""), type(uint256).max);
 
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
 
         vm.prank(buyer);
         vm.expectRevert();
@@ -269,7 +269,7 @@ contract DeploymentRoleWiringTest is Test {
 
         uint256 unitId = housingManager.createUnit("", 5e18, 2, 0);
 
-        uint256 offerId = marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housingManager), unitId, 0, 0, seller, "");
+        uint256 offerId = _listProvider(address(housingManager), unitId, 0);
 
         vm.prank(buyer);
         stable.approve(address(marketplace), type(uint256).max);
@@ -278,7 +278,7 @@ contract DeploymentRoleWiringTest is Test {
 
         vm.prank(buyer);
         vm.expectRevert();
-        marketplace.purchase(offerId, stay);
+        marketplace.purchase(offerId, stay, type(uint256).max);
 
         bytes4[] memory housingSel = new bytes4[](2);
         housingSel[0] = housingManager.consume.selector;
@@ -287,7 +287,7 @@ contract DeploymentRoleWiringTest is Test {
         accessManager.grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, address(marketplace), 0);
 
         vm.prank(buyer);
-        marketplace.purchase(offerId, stay);
+        marketplace.purchase(offerId, stay, type(uint256).max);
     }
 
     function testParamControllerTimelockWiringIsEnforced() public {
@@ -329,8 +329,8 @@ contract DeploymentRoleWiringTest is Test {
         revenueRouter.setSupportedToken(address(stable), false);
         assertFalse(revenueRouter.supportedTokens(address(stable)));
 
-        marketplace.setCommunityActive(false);
-        assertFalse(marketplace.communityActive());
+        catalog.setCommunityActive(false);
+        assertFalse(catalog.communityActive());
     }
 
     function testPostHandoffManagerRestrictedWritesFail() public {

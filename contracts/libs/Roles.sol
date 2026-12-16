@@ -13,9 +13,7 @@ library Roles {
     uint64 public constant VALUABLE_ACTION_SBT_GOVERNANCE_ROLE = 5;
     uint64 public constant REVENUE_ROUTER_DISTRIBUTOR_ROLE = 6;
     uint64 public constant REVENUE_ROUTER_POSITION_MANAGER_ROLE = 7;
-    uint64 public constant COMMUNITY_TOKEN_MINTER_ROLE = 8;
-    uint64 public constant COMMUNITY_TOKEN_TREASURY_ROLE = 9;
-    uint64 public constant COMMUNITY_TOKEN_EMERGENCY_ROLE = 10;
+    // 8, 9 and 10 belonged to the removed CommunityToken: retired, do not reuse
     uint64 public constant MEMBERSHIP_TOKEN_MINTER_ROLE = 11;
     uint64 public constant MEMBERSHIP_TOKEN_GOVERNANCE_ROLE = 12;
     uint64 public constant COMMERCE_DISPUTES_CALLER_ROLE = 13;
@@ -25,6 +23,12 @@ library Roles {
     uint64 public constant VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE = 17;
     /// @dev Pauses community treasury outflows only (TreasuryPolicyGuard.pause); never unpauses or moves funds
     uint64 public constant TREASURY_GUARDIAN_ROLE = 18;
+
+    /// @dev Takes and restores store units (StoreCatalog.takeUnit / restoreUnit): the community Marketplace
+    uint64 public constant STORE_CHECKOUT_CALLER_ROLE = 19;
+
+    /// @dev Delivers dispute outcomes (Marketplace.onDisputeResolved / onDisputeCancelled): CommerceDisputes
+    uint64 public constant COMMERCE_DISPUTES_RESOLVER_ROLE = 20;
 
     // CommunityRegistry roles (bytes32) kept here for single-source-of-truth
     bytes32 public constant COMMUNITY_GOVERNANCE_ROLE = keccak256("GOVERNANCE_ROLE");

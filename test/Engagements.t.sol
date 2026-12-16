@@ -37,10 +37,11 @@ contract CommunityRegistryMock {
         address revenueRouter;
         address treasuryVault;
         address treasuryAdapter;
-        address communityToken;
         address paramController;
         address commerceDisputes;
         address marketplace;
+        address storeCatalog;
+        address sbtPermissions;
         address housingManager;
         address projectFactory;
     }
@@ -302,10 +303,11 @@ contract EngagementsTest is Test {
                 revenueRouter: address(0),
                 treasuryVault: address(0),
                 treasuryAdapter: address(0),
-                communityToken: address(0),
                 paramController: address(paramController),
                 commerceDisputes: address(0),
                 marketplace: address(0),
+                storeCatalog: address(0),
+                sbtPermissions: address(0),
                 housingManager: address(0),
                 projectFactory: address(0)
             })
@@ -344,7 +346,6 @@ contract EngagementsTest is Test {
         // Create test ValuableActions
         Types.ValuableAction memory action1 = Types.ValuableAction({
             membershipTokenReward: 100,
-            communityTokenReward: 50,
             investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
@@ -372,7 +373,6 @@ contract EngagementsTest is Test {
 
         Types.ValuableAction memory action2 = Types.ValuableAction({
             membershipTokenReward: 200,
-            communityTokenReward: 100,
             investorSBTReward: 10,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
@@ -587,7 +587,6 @@ contract EngagementsTest is Test {
         // Selection is deferred: submit succeeds, selectJurors reverts while the pool is too small
         Types.ValuableAction memory action = Types.ValuableAction({
             membershipTokenReward: 50,
-            communityTokenReward: 0,
             investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
@@ -641,7 +640,6 @@ contract EngagementsTest is Test {
     function testMaxConcurrentReleasedAfterResolution() public {
         Types.ValuableAction memory action = Types.ValuableAction({
             membershipTokenReward: 50,
-            communityTokenReward: 0,
             investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
@@ -815,7 +813,6 @@ contract EngagementsTest is Test {
     function testVerifyUsesConfiguredJurorsMin() public {
         Types.ValuableAction memory action = Types.ValuableAction({
             membershipTokenReward: 50,
-            communityTokenReward: 0,
             investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
@@ -973,7 +970,6 @@ contract EngagementsTest is Test {
     function testSubmitGasTrendBoundedWithGrowingHistory() public {
         Types.ValuableAction memory action = Types.ValuableAction({
             membershipTokenReward: 50,
-            communityTokenReward: 0,
             investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),

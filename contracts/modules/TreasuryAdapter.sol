@@ -128,10 +128,8 @@ contract TreasuryAdapter is AccessManaged, Pausable {
                 selector == IERC20.transfer.selector || selector == IERC20.transferFrom.selector
                     || selector == IERC20.approve.selector || selector == INCREASE_ALLOWANCE
             ) revert Errors.InvalidInput("selector has a dedicated shape");
-            // an allowed token may only be called through its explicit redeem path (no mint/burn/permit/hooks)
-            if (_tokenAllowed[target] && selector != IRedeemLike.redeem.selector) {
-                revert Errors.InvalidInput("token call must be redeem");
-            }
+            // an allowed token is only moved through the dedicated shapes (no mint/burn/permit/hooks)
+            if (_tokenAllowed[target]) revert Errors.InvalidInput("token calls not allowed");
         }
         if (_callAllowed[target][selector] != allowed) {
             _callAllowed[target][selector] = allowed;
@@ -225,22 +223,6 @@ contract TreasuryAdapter is AccessManaged, Pausable {
         target = token;
         value = 0;
         data = abi.encodeCall(IERC20.transfer, (to, amount));
-    }
-
-    /// @notice Calldata for `CommunityToken.redeem(tokenAmount)` to be executed by the Safe (reserve-only token).
-    function buildCommunityTokenRedeemTx(uint256 tokenAmount)
-        external
-        view
-        returns (address target, uint256 value, bytes memory data)
-    {
-        CommunityRegistry.ModuleAddresses memory m = communityRegistry.getCommunityModules(communityId);
-        if (m.treasuryVault == address(0)) revert TxValidationFailed(REASON_TREASURY_NOT_SET);
-        if (m.communityToken == address(0) || !_tokenAllowed[m.communityToken]) {
-            revert TxValidationFailed(REASON_TOKEN_NOT_ALLOWED);
-        }
-        target = m.communityToken;
-        value = 0;
-        data = abi.encodeCall(IRedeemLike.redeem, (tokenAmount));
     }
 
     /// @notice Calldata for `RevenueRouter.withdrawTreasury(token, amount, vault)`; `to` is fixed to the Safe.
@@ -441,10 +423,6 @@ contract TreasuryAdapter is AccessManaged, Pausable {
 
 interface TreasuryPolicyGuardLike {
     function handoffHelper() external view returns (address);
-}
-
-interface IRedeemLike {
-    function redeem(uint256 tokenAmount) external returns (uint256);
 }
 
 interface IRouterWithdrawLike {

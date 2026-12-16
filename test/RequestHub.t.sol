@@ -146,7 +146,6 @@ contract RequestHubTest is Test {
         // Configure a default valuable action for completion tests
         Types.ValuableAction memory action = Types.ValuableAction({
             membershipTokenReward: 1,
-            communityTokenReward: 0,
             investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),

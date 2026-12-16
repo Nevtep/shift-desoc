@@ -55,6 +55,8 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
     //////////////////////////////////////////////////////////////*/
     uint256 public nextTokenId = 1;
     uint256 public immutable communityId;
+    /// @notice Position tokens not yet ended per position type, whatever path issued or ended them
+    mapping(bytes32 => uint32) public activePositions;
     mapping(uint256 => TokenData) private _tokenData;
     mapping(uint256 => bytes) private _tokenRawMetadata;
 
@@ -203,7 +205,12 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
     /// @notice Update the endedAt timestamp for a token (e.g., closing a position)
     function setEndedAt(uint256 tokenId, uint64 endedAt) external restricted {
         if (_ownerOf(tokenId) == address(0)) revert TokenNotExists(tokenId);
-        _tokenData[tokenId].endedAt = endedAt;
+        TokenData storage data = _tokenData[tokenId];
+        if (data.kind == TokenKind.POSITION && (data.endedAt == 0) != (endedAt == 0)) {
+            if (endedAt == 0) activePositions[data.roleTypeId]++;
+            else activePositions[data.roleTypeId]--;
+        }
+        data.endedAt = endedAt;
     }
 
     /// @notice Close a position token by stamping end time and outcome
@@ -215,6 +222,7 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
 
         data.endedAt = uint64(block.timestamp);
         data.closeOutcome = outcome;
+        activePositions[data.roleTypeId]--;
     }
 
     /// @notice Update metadata URI (optional)
@@ -228,6 +236,7 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
     //////////////////////////////////////////////////////////////*/
     function _mintTypedToken(address to, TokenData memory data, bytes calldata metadata) internal returns (uint256 tokenId) {
         tokenId = nextTokenId++;
+        if (data.kind == TokenKind.POSITION) activePositions[data.roleTypeId]++;
         // Investment SBTs use _mint: a contract investor whose onERC721Received reverts must not be
         // able to block a staged-release tranche for every other investor (SHI-293 review).
         if (data.kind == TokenKind.INVESTMENT) _mint(to, tokenId);

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+
 import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
 import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
 import {Test, console2} from "forge-std/Test.sol";
@@ -66,13 +68,13 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         // Deploy system contracts
         accessManager = new AccessManager(owner);
         disputes = new CommerceDisputes(address(accessManager), COMMUNITY_ID);
-        marketplace = new Marketplace(address(accessManager), address(disputes), address(0), COMMUNITY_ID); // No RevenueRouter for now
+        marketplace = _newStore(address(accessManager), address(disputes), COMMUNITY_ID, address(usdc)); // No RevenueRouter for now
         housing = new HousingManager(address(accessManager), COMMUNITY_ID);
         housing.setCommunityTreasury(address(0x7EA5));
 
         bytes4[] memory marketplaceAdmin = new bytes4[](4);
-        marketplaceAdmin[0] = marketplace.setCommunityActive.selector;
-        marketplaceAdmin[1] = marketplace.setCommunityToken.selector;
+        marketplaceAdmin[0] = marketplace.setCommerceDisputes.selector;
+        marketplaceAdmin[1] = marketplace.setRevenueRouter.selector;
         marketplaceAdmin[2] = marketplace.setCommerceDisputes.selector;
         marketplaceAdmin[3] = marketplace.setRevenueRouter.selector;
         accessManager.setTargetFunctionRole(address(marketplace), marketplaceAdmin, accessManager.ADMIN_ROLE());
@@ -102,7 +104,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         accessManager.setTargetFunctionRole(address(disputes), disputeCaller, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
 
         // Configure marketplace
-        marketplace.setCommunityActive(true);
+        catalog.setCommunityActive(true);
         router = _wireRouter(accessManager, marketplace, address(usdc), COMMUNITY_ID);
 
         // Authorize marketplace as dispute caller via AccessManager
@@ -114,7 +116,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         unitId = housing.createUnit("ipfs://unit1", UNIT_PRICE, 4, 0);
 
         // Seller creates marketplace offer
-        offerId = marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housing), unitId, UNIT_PRICE, 0, seller, "ipfs://offer1");
+        offerId = _listProvider(address(housing), unitId, UNIT_PRICE);
 
         // Mint tokens to buyer
         usdc.mint(buyer, 1000e6);
@@ -130,7 +132,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         Marketplace.Order memory order = marketplace.getOrder(orderId);
         assertEq(order.buyer, buyer);
@@ -145,10 +147,10 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
 
         Marketplace.Order memory order = marketplace.getOrder(orderId);
         assertEq(uint8(order.status), uint8(Marketplace.OrderStatus.FULFILLED));
@@ -161,11 +163,11 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.prank(buyer); // Buyer tries to mark fulfilled
-        vm.expectRevert();
-        marketplace.markOrderFulfilled(orderId);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, buyer));
+        marketplace.markOrderDelivered(orderId, _courier(seller));
     }
 
     // ============ Dispute Opening Tests ============
@@ -177,10 +179,10 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
 
         // Open dispute
         vm.prank(buyer);
@@ -199,10 +201,10 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
 
         // Fast forward past dispute window
         vm.warp(block.timestamp + DISPUTE_WINDOW + 1 seconds);
@@ -218,10 +220,10 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
 
         vm.startPrank(buyer);
         marketplace.openOrderDispute(orderId, "ipfs://evidence1");
@@ -236,10 +238,10 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
 
         vm.prank(seller); // Seller tries to open dispute
         vm.expectRevert();
@@ -255,10 +257,10 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
 
         vm.prank(buyer);
         marketplace.openOrderDispute(orderId, "ipfs://evidence1");
@@ -294,10 +296,10 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
 
         vm.prank(buyer);
         marketplace.openOrderDispute(orderId, "ipfs://evidence1");
@@ -328,7 +330,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(uint64(block.timestamp + 1 days), uint64(block.timestamp + 3 days));
         vm.prank(buyer);
         vm.expectRevert(Marketplace.RoutingUnavailable.selector);
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
     }
 
     function test_RefundFreesHousingDates() public {
@@ -338,13 +340,13 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         // Verify dates initially occupied
         assertFalse(housing.isAvailable(unitId, checkIn, checkOut));
 
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
 
         vm.prank(buyer);
         marketplace.openOrderDispute(orderId, "ipfs://evidence1");
@@ -368,10 +370,10 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
 
         // Fast forward past dispute window
         vm.warp(block.timestamp + DISPUTE_WINDOW + 1 seconds);
@@ -394,10 +396,10 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
 
         // Try to settle immediately (should fail)
         vm.prank(seller);
@@ -413,13 +415,13 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         // Initially cannot open dispute (not fulfilled)
         assertFalse(marketplace.canOpenDispute(orderId));
 
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
 
         // Now can open dispute
         assertTrue(marketplace.canOpenDispute(orderId));
@@ -435,10 +437,10 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params);
+        orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
 
         // Initially cannot settle (within dispute window)
         assertFalse(marketplace.canSettle(orderId));
@@ -455,13 +457,13 @@ contract MarketplaceDisputesTest is StorefrontFixture {
     function _book() internal returns (uint256 oid) {
         bytes memory params = abi.encode(uint64(block.timestamp + 1 days), uint64(block.timestamp + 3 days));
         vm.prank(buyer);
-        oid = marketplace.purchase(offerId, params);
+        oid = marketplace.purchase(offerId, params, type(uint256).max);
     }
 
     function test_AnyWalletSettlesAfterWindow() public {
         uint256 oid = _book();
         vm.prank(seller);
-        marketplace.markOrderFulfilled(oid);
+        marketplace.markOrderDelivered(oid, _courier(seller));
 
         vm.prank(stranger);
         vm.expectRevert(Marketplace.DisputeWindowActive.selector);
@@ -530,7 +532,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         uint256 oid = _book();
         uint256 rid = marketplace.getOrder(oid).resourceId;
         vm.prank(seller);
-        marketplace.markOrderFulfilled(oid);
+        marketplace.markOrderDelivered(oid, _courier(seller));
         uint64 checkIn = uint64(block.timestamp + 1 days);
         vm.warp(checkIn);
         vm.prank(buyer);
@@ -542,7 +544,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
     function test_CancelDisputeRestoresSettleableOrder() public {
         uint256 oid = _book();
         vm.prank(seller);
-        marketplace.markOrderFulfilled(oid);
+        marketplace.markOrderDelivered(oid, _courier(seller));
         vm.prank(buyer);
         marketplace.openOrderDispute(oid, "ipfs://e");
         uint256 disputeId = marketplace.getOrder(oid).disputeId;
@@ -554,7 +556,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         assertEq(uint8(o.status), uint8(Marketplace.OrderStatus.FULFILLED));
         assertEq(o.disputeId, 0);
         assertEq(o.fulfilledAt, uint64(block.timestamp)); // fresh window
-        assertEq(marketplace.disputeToOrder(disputeId), 0);
+        assertEq(marketplace.disputeToOrder(address(disputes), disputeId), 0);
         assertTrue(marketplace.canOpenDispute(oid));
 
         vm.warp(block.timestamp + DISPUTE_WINDOW + 1);
@@ -566,7 +568,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
     function test_RevertWhen_CancellingDisputeTwice() public {
         uint256 oid = _book();
         vm.prank(seller);
-        marketplace.markOrderFulfilled(oid);
+        marketplace.markOrderDelivered(oid, _courier(seller));
         vm.prank(buyer);
         marketplace.openOrderDispute(oid, "ipfs://e");
         uint256 disputeId = marketplace.getOrder(oid).disputeId;
@@ -577,7 +579,31 @@ contract MarketplaceDisputesTest is StorefrontFixture {
 
     function test_RevertWhen_NonDisputesContractCancelsDispute() public {
         vm.prank(stranger);
-        vm.expectRevert(abi.encodeWithSelector(Errors.UnauthorizedCaller.selector, stranger));
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
         marketplace.onDisputeCancelled(1);
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
+        marketplace.onDisputeResolved(1, 1);
+    }
+
+    function test_ReplacedDisputesModuleStillClosesItsOpenDisputesAndCannotCollide() public {
+        uint256 oid = _book();
+        vm.prank(seller);
+        marketplace.markOrderDelivered(oid, _courier(seller));
+        vm.prank(buyer);
+        marketplace.openOrderDispute(oid, "ipfs://e");
+        uint256 disputeId = marketplace.getOrder(oid).disputeId;
+
+        CommerceDisputes next = new CommerceDisputes(address(accessManager), COMMUNITY_ID);
+        _grantDisputeCallbacks(accessManager, marketplace, address(next));
+        marketplace.setCommerceDisputes(address(next));
+
+        // the same dispute id from the new module names no order
+        vm.prank(address(next));
+        vm.expectRevert(abi.encodeWithSelector(Marketplace.OrderNotFound.selector, 0));
+        marketplace.onDisputeResolved(disputeId, 1);
+
+        disputes.cancelDispute(disputeId);
+        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.FULFILLED));
     }
 }

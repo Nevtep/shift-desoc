@@ -32,10 +32,11 @@ contract CommunityRegistryMock {
         address revenueRouter;
         address treasuryVault;
         address treasuryAdapter;
-        address communityToken;
         address paramController;
         address commerceDisputes;
         address marketplace;
+        address storeCatalog;
+        address sbtPermissions;
         address housingManager;
         address projectFactory;
     }
@@ -141,10 +142,11 @@ contract ValuableActionRegistryTest is Test {
                 revenueRouter: address(0),
                 treasuryVault: address(0),
                 treasuryAdapter: address(0),
-                communityToken: address(0),
                 paramController: address(params),
                 commerceDisputes: address(0),
                 marketplace: address(0),
+                storeCatalog: address(0),
+                sbtPermissions: address(0),
                 housingManager: address(0),
                 projectFactory: address(0)
             })
@@ -192,7 +194,6 @@ contract ValuableActionRegistryTest is Test {
         // Setup sample valuable action
         sampleAction = Types.ValuableAction({
             membershipTokenReward: 100,
-            communityTokenReward: 50,
             investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),

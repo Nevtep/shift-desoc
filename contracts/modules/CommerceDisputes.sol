@@ -51,7 +51,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
         DisputeType disputeType;
         uint256 relatedId; // orderId for MARKETPLACE_ORDER, reservationId for HOUSING
         address buyer;
-        address seller; // offer operator
+        address seller; // whoever marked the order delivered (the community treasury if the provider did)
         uint256 amount; // Escrowed amount in dispute
         string evidenceURI; // IPFS or similar reference
         DisputeOutcome outcome;
@@ -203,7 +203,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
      * @param disputeType Type of dispute (order, reservation, etc)
      * @param relatedId ID of the disputed resource (orderId, reservationId)
      * @param buyer Buyer/guest address (receives refunds of excess fee)
-     * @param seller Seller/operator address
+     * @param seller Community-side respondent
      * @param amount Escrowed amount in dispute
      * @param evidenceURI IPFS or other reference to dispute evidence
      * @return disputeId The created dispute ID
@@ -327,7 +327,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
 
     // ============ Evidence (ERC-1497) ============
 
-    /// @notice Buyer or operator submits evidence while the dispute is open
+    /// @notice Buyer or community respondent submits evidence while the dispute is open
     function submitEvidence(uint256 disputeId, string calldata evidenceURI) external nonReentrant {
         DisputeRecord storage dispute = disputes[disputeId];
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);

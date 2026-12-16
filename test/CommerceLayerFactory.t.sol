@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {SBTPermissions} from "contracts/modules/SBTPermissions.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {Test} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {CommerceLayerFactory} from "contracts/modules/factories/CommerceLayerFactory.sol";
@@ -20,16 +22,30 @@ contract CommerceLayerFactoryTest is Test {
         CommerceLayerFactory.Deployment memory d = factory.deployLayer(
             communityId,
             address(am),
-            address(0xCAFE), // legacy stablecoin argument, no longer used by any module
+            address(0xCAFE), // USDC
             router,
+            address(0x5B7), // position SBT
+            address(0xBA7), // ParamController
             type(CommerceDisputes).creationCode,
             type(Marketplace).creationCode,
             type(HousingManager).creationCode,
-            type(ProjectFactory).creationCode
+            type(ProjectFactory).creationCode,
+            type(StoreCatalog).creationCode,
+            type(SBTPermissions).creationCode
         );
 
         assertEq(CommerceDisputes(payable(d.commerceDisputes)).communityId(), communityId);
         assertEq(Marketplace(d.marketplace).communityId(), communityId);
+        assertEq(Marketplace(d.marketplace).usdc(), address(0xCAFE));
+        assertEq(address(Marketplace(d.marketplace).permissions()), d.sbtPermissions);
+        assertEq(address(StoreCatalog(d.storeCatalog).permissions()), d.sbtPermissions);
+        assertEq(SBTPermissions(d.sbtPermissions).sbt(), address(0x5B7));
+        assertEq(SBTPermissions(d.sbtPermissions).communityId(), communityId);
+        assertEq(SBTPermissions(d.sbtPermissions).authority(), address(am));
+        assertEq(address(Marketplace(d.marketplace).catalog()), d.storeCatalog);
+        assertEq(StoreCatalog(d.storeCatalog).communityId(), communityId);
+        assertEq(StoreCatalog(d.storeCatalog).authority(), address(am));
+        assertEq(address(Marketplace(d.marketplace).paramController()), address(0xBA7));
         assertEq(HousingManager(d.housingManager).communityId(), communityId);
         assertEq(HousingManager(d.housingManager).authority(), address(am));
         assertEq(ProjectFactory(d.projectFactory).communityId(), communityId);

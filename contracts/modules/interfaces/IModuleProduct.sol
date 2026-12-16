@@ -3,8 +3,9 @@ pragma solidity ^0.8.24;
 
 /**
  * @title IModuleProduct
- * @notice Generic interface for product modules that integrate with Marketplace
- * @dev Modules like HousingManager implement this to provide:
+ * @notice Stock provider of a Marketplace offer: availability lives in the module instead of a unit counter
+ * @dev Governance allows each provider (`Marketplace.setStockProvider`). Modules like HousingManager implement it to
+ *      provide:
  *      - Dynamic pricing via quote()
  *      - Resource creation via consume()
  *      - Post-settlement hooks via onOrderSettled()
@@ -30,7 +31,7 @@ interface IModuleProduct {
      * @param productId Module-specific product identifier
      * @param buyer Address of the buyer
      * @param params ABI-encoded module-specific parameters
-     * @param amountPaid Amount that was paid and escrowed
+     * @param amountPaid Amount that was paid and escrowed (0 for add-on orders)
      * @param orderId Marketplace order id the resource belongs to (assigned before this call)
      * @return resourceId Module-specific resource identifier (e.g. reservationId)
      */

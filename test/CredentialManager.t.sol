@@ -32,10 +32,11 @@ contract CommunityRegistryMock {
         address revenueRouter;
         address treasuryVault;
         address treasuryAdapter;
-        address communityToken;
         address paramController;
         address commerceDisputes;
         address marketplace;
+        address storeCatalog;
+        address sbtPermissions;
         address housingManager;
         address projectFactory;
     }
@@ -134,10 +135,11 @@ contract CredentialManagerTest is Test {
                 revenueRouter: address(0),
                 treasuryVault: address(0),
                 treasuryAdapter: address(0),
-                communityToken: address(0),
                 paramController: address(0),
                 commerceDisputes: address(0),
                 marketplace: address(0),
+                storeCatalog: address(0),
+                sbtPermissions: address(0),
                 housingManager: address(0),
                 projectFactory: address(0)
             })
@@ -561,6 +563,25 @@ contract CredentialManagerTest is Test {
         manager.rejectApplication(appId, "");
 
         vm.prank(verifier); // approver role fallback
+        manager.rejectApplication(appId, "no");
+        assertEq(manager.getApplication(appId).status, 4);
+    }
+
+    /// @dev S24: whoever may approve may reject, with no extra selector wiring for reject
+    function testApproverRoleRejectsWithoutItsOwnSelectorWiring() public {
+        bytes4[] memory sel = new bytes4[](1);
+        sel[0] = manager.rejectApplication.selector;
+        uint64 adminRole = accessManager.ADMIN_ROLE();
+        vm.prank(governance);
+        accessManager.setTargetFunctionRole(address(manager), sel, adminRole);
+
+        vm.prank(user);
+        uint256 appId = manager.applyForCredential(COURSE_B, "");
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
+        vm.prank(user);
+        manager.rejectApplication(appId, "");
+
+        vm.prank(verifier); // holds role 16 only
         manager.rejectApplication(appId, "no");
         assertEq(manager.getApplication(appId).status, 4);
     }

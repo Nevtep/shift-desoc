@@ -230,9 +230,10 @@ contract TreasuryGuardLimitsTest is GuardBase {
         ct = new MockCommunityToken(IERC20(address(usdc)), safe);
         usdc.mint(address(ct), 10_000 ether);
         ct.mint(safe, 1_000 ether);
+        // calls cannot be registered on an allowed token, so the burning call is registered first
+        adapter.setCallAllowed(address(ct), MockCommunityToken.redeem.selector, true);
         adapter.setTokenAllowed(address(ct), true);
         adapter.setTokenAllowed(address(usdc), true);
-        adapter.setCallAllowed(address(ct), MockCommunityToken.redeem.selector, true);
     }
 
     function testRedeemWorksWithLimitsOffAndTakesNoSnapshot() public {
