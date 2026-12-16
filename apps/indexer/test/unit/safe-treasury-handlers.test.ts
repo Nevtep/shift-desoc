@@ -6,6 +6,7 @@ import {
   treasuryInflows,
   treasuryPauses,
   treasurySafe,
+  treasurySafeAddresses,
   treasurySpends,
   treasuryPolicyEvents,
   unmappedEmitterAlerts,
@@ -36,6 +37,7 @@ let db: any;
 let client: any;
 const context = () => ({ db, network: { chainId: 84532 }, client });
 
+const seedSafeAddress = () => db.insert(treasurySafeAddresses).values({ safe: SAFE, communityId: 1 });
 const seedSafe = (over: Record<string, unknown> = {}) =>
   db.insert(treasurySafe).values({
     communityId: 1,
@@ -62,6 +64,7 @@ beforeEach(async () => {
   db.__seedWindow({ emitterAddress: MANAGER, communityId: 1, moduleKey: "INVESTMENT_COHORT_MANAGER" });
   db.__seedWindow({ emitterAddress: ROUTER, communityId: 1, moduleKey: "REVENUE_ROUTER" });
   await seedSafe();
+  await seedSafeAddress();
 });
 
 describe("guard events", () => {
@@ -134,6 +137,42 @@ describe("inflows from tokens outside the protocol (TREASURY_TRACKED_TOKENS)", (
     await emit("TrackedToken:Transfer", fakeEvent({ from: SAFE, to: ALICE, value: 5n }, { emitter: USDC }), context());
     await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 0n }, { emitter: USDC }), context());
     expect(db.__rows(treasuryInflows)).toHaveLength(0);
+  });
+
+  test("two equal transfers in one transaction are two rows (batched payout)", async () => {
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 7n }, { emitter: USDC, logIndex: 2 }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 7n }, { emitter: USDC, logIndex: 3 }), context());
+    expect(db.__rows(treasuryInflows).map((r: any) => r.logIndex)).toEqual([2, 3]);
+  });
+
+  test("two equal movements explained by two protocol events are two relabelled rows, also after replay", async () => {
+    const events = [
+      ["CommunityToken:Transfer", fakeEvent({ from: ROUTER, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 1 })],
+      ["RevenueRouter:TreasuryWithdrawn", fakeEvent({ communityId: 1n, token: TOKEN, amount: 40n, to: SAFE }, { emitter: ROUTER, logIndex: 2 })],
+      ["CommunityToken:Transfer", fakeEvent({ from: ROUTER, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 3 })],
+      ["RevenueRouter:TreasuryWithdrawn", fakeEvent({ communityId: 1n, token: TOKEN, amount: 40n, to: SAFE }, { emitter: ROUTER, logIndex: 4 })],
+    ] as const;
+    for (const [name, event] of events) await emit(name, event, context());
+    const rows = () => db.__rows(treasuryInflows).map((r: any) => [r.kind, r.logIndex]);
+    expect(rows()).toEqual([["revenue_share", 1], ["revenue_share", 3]]);
+    for (const [name, event] of events) await emit(name, event, context());
+    expect(rows()).toEqual([["revenue_share", 1], ["revenue_share", 3]]);
+  });
+
+  test("an unrelated recipient costs no mapping-window scan", async () => {
+    const scan = vi.spyOn(db, "__getEmitterWindows");
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: ROUTER, value: 5n }, { emitter: USDC }), context());
+    expect(scan).not.toHaveBeenCalled();
+  });
+
+  test("registering the Safe records its address so tracked transfers find the community", async () => {
+    db = createFakeDb();
+    client.readContract.mockImplementation(async ({ functionName }: any) =>
+      functionName === "getOwners" ? [ALICE] : functionName === "getThreshold" ? 1n : [[], "0x0000000000000000000000000000000000000001"],
+    );
+    await projectTreasurySafeRegistered(context(), fakeEvent({}), { communityId: 1, safe: SAFE });
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 9n }, { emitter: USDC, logIndex: 1 }), context());
+    expect(db.__rows(treasuryInflows)).toMatchObject([{ communityId: 1, amount: 9n }]);
   });
 
   test("replaying the same log leaves one row", async () => {

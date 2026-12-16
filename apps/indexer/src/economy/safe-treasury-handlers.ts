@@ -10,6 +10,7 @@ import {
   treasuryPolicies,
   treasuryPolicyEvents,
   treasurySafe,
+  treasurySafeAddresses,
   treasurySpends,
 } from "../../ponder.schema";
 import { writeUnmappedEmitterTelemetry } from "../discovery/unmapped-emitter-telemetry";
@@ -37,7 +38,6 @@ import {
   type SafeState,
 } from "./safe-treasury";
 import { groupPolicies, type PolicyRow } from "./treasury";
-import { resolveCommunityFromEmitter } from "../discovery/resolve-community-from-emitter";
 import { findRow } from "../store/find-row";
 import { resolveExpectedModule } from "./treasury-resolve";
 
@@ -106,6 +106,12 @@ const saveSafe = async (context: any, state: SafeState, event: any) => {
     updatedAt: toDate(BigInt(event.block.timestamp)),
   };
   await context.db.insert(treasurySafe).values({ communityId: state.communityId, ...values }).onConflictDoUpdate(values);
+  if (state.safe) {
+    await context.db
+      .insert(treasurySafeAddresses)
+      .values({ safe: state.safe.toLowerCase(), communityId: state.communityId })
+      .onConflictDoUpdate({ communityId: state.communityId });
+  }
 };
 
 const policyEvent = async (
@@ -291,20 +297,17 @@ ponder.on("CommunityToken:Transfer", async ({ event, context }) => {
 });
 
 // Tokens outside the protocol (TREASURY_TRACKED_TOKENS). The log does not name a community, so it is the recipient that
-// decides: only a transfer into an address registered as some community's `treasuryVault` is booked.
+// decides: only a transfer into an address registered as some community's treasury Safe is booked.
 ponder.on("TrackedToken:Transfer", async ({ event, context }) => {
   const amount = BigInt(event.args.value);
   if (amount <= 0n) return;
   const to = String(event.args.to).toLowerCase();
   const from = String(event.args.from).toLowerCase();
   if (to === from) return;
-  const community = await resolveCommunityFromEmitter({
-    db: context.db,
-    emitterAddress: to,
-    blockNumber: BigInt(event.block.number),
-    expectedModuleKeys: ["TREASURY_VAULT"],
-  });
-  if (!community || community.moduleKey !== "TREASURY_VAULT") return;
+  // Primary-key lookup (cached by Ponder), not a mapping-window scan: most recipients have nothing to do with Shift.
+  // `recordTreasuryInflow` still requires `to` to be the community's CURRENT Safe.
+  const community = await context.db.find(treasurySafeAddresses, { safe: to });
+  if (!community) return;
   await recordTreasuryInflow(context, event, {
     communityId: community.communityId,
     kind: "token_transfer",

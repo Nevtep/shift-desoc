@@ -1,6 +1,6 @@
-import { treasuryPauses, treasurySafe } from "../../ponder.schema";
+import { treasuryPauses, treasurySafe, treasurySafeAddresses } from "../../ponder.schema";
 
-const pkOf = (table: unknown) => (table === treasurySafe || table === treasuryPauses ? "communityId" : "id");
+const pkOf = (table: unknown) => (table === treasurySafeAddresses ? "safe" : table === treasurySafe || table === treasuryPauses ? "communityId" : "id");
 
 /** Postgres rejects an insert that omits a NOT NULL column without a default; so does the fake. */
 const assertNotNull = (table: any, row: Record<string, unknown>) => {

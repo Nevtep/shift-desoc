@@ -77,9 +77,9 @@ describe("minimal Safe v1.5.0 ABI (SHI-247 S1)", () => {
 });
 
 describe("ABI copy keeps the hand-maintained Safe ABI", () => {
-  it("copy-ponder-abis.js does not delete Safe.json", () => {
+  it("copy-ponder-abis.js does not delete Safe.json or TrackedToken.json", () => {
     const script = fs.readFileSync(path.join(process.cwd(), "..", "..", "scripts", "copy-ponder-abis.js"), "utf8");
-    expect(script).toContain('HAND_MAINTAINED_ABIS = new Set(["Safe.json"])');
+    expect(script).toContain('HAND_MAINTAINED_ABIS = new Set(["Safe.json", "TrackedToken.json"])');
   });
 });
 
