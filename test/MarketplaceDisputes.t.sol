@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+
 import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
 import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
 import {Test, console2} from "forge-std/Test.sol";
@@ -554,7 +556,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         assertEq(uint8(o.status), uint8(Marketplace.OrderStatus.FULFILLED));
         assertEq(o.disputeId, 0);
         assertEq(o.fulfilledAt, uint64(block.timestamp)); // fresh window
-        assertEq(marketplace.disputeToOrder(disputeId), 0);
+        assertEq(marketplace.disputeToOrder(address(disputes), disputeId), 0);
         assertTrue(marketplace.canOpenDispute(oid));
 
         vm.warp(block.timestamp + DISPUTE_WINDOW + 1);
@@ -577,7 +579,31 @@ contract MarketplaceDisputesTest is StorefrontFixture {
 
     function test_RevertWhen_NonDisputesContractCancelsDispute() public {
         vm.prank(stranger);
-        vm.expectRevert(abi.encodeWithSelector(Errors.UnauthorizedCaller.selector, stranger));
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
         marketplace.onDisputeCancelled(1);
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
+        marketplace.onDisputeResolved(1, 1);
+    }
+
+    function test_ReplacedDisputesModuleStillClosesItsOpenDisputesAndCannotCollide() public {
+        uint256 oid = _book();
+        vm.prank(seller);
+        marketplace.markOrderDelivered(oid, _courier(seller));
+        vm.prank(buyer);
+        marketplace.openOrderDispute(oid, "ipfs://e");
+        uint256 disputeId = marketplace.getOrder(oid).disputeId;
+
+        CommerceDisputes next = new CommerceDisputes(address(accessManager), COMMUNITY_ID);
+        _grantDisputeCallbacks(accessManager, marketplace, address(next));
+        marketplace.setCommerceDisputes(address(next));
+
+        // the same dispute id from the new module names no order
+        vm.prank(address(next));
+        vm.expectRevert(abi.encodeWithSelector(Marketplace.OrderNotFound.selector, 0));
+        marketplace.onDisputeResolved(disputeId, 1);
+
+        disputes.cancelDispute(disputeId);
+        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.FULFILLED));
     }
 }

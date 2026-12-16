@@ -48,6 +48,7 @@ abstract contract StoreFixture is StorefrontFixture {
             address(am), address(disputes), address(0), COMMUNITY_ID, address(usdc), address(params), address(catalog)
         );
         _grantCheckout(am, catalog, address(store));
+        _grantDisputeCallbacks(am, store, address(disputes));
         router = _wireRouter(am, store, address(usdc), COMMUNITY_ID);
 
         bytes4[] memory caller = new bytes4[](1);

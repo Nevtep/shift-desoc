@@ -94,8 +94,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     /// @dev Policy captured when the order is created; later offer policy changes never alter paid orders
     mapping(uint256 => IStoreCatalog.RefundPolicy) public orderPolicies;
 
-    // Dispute tracking
-    mapping(uint256 => uint256) public disputeToOrder; // disputeId => orderId
+    /// @dev Keyed by disputes module: a replacement module numbering its disputes from 1 cannot reach older ones
+    mapping(address => mapping(uint256 => uint256)) public disputeToOrder; // module => disputeId => orderId
 
     // Provider resource lookup: provider => resourceId => orderId (used by provider-initiated calls)
     mapping(address => mapping(uint256 => uint256)) public productResourceOrder;
@@ -496,10 +496,9 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
         if (order.disputeId != 0) revert Errors.InvalidInput("Dispute already exists");
     }
 
-    /// @dev Order under an open dispute, reachable only by CommerceDisputes
+    /// @dev Order under an open dispute of the calling disputes module
     function _disputedOrder(uint256 disputeId) internal view returns (uint256 orderId, Order storage order) {
-        if (msg.sender != address(commerceDisputes)) revert Errors.UnauthorizedCaller(msg.sender);
-        orderId = disputeToOrder[disputeId];
+        orderId = disputeToOrder[msg.sender][disputeId];
         if (orderId == 0) revert OrderNotFound(orderId);
         order = _orders[orderId];
         _requireStatus(order, OrderStatus.DISPUTED);
@@ -563,7 +562,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
 
         order.status = OrderStatus.DISPUTED;
         order.disputeId = disputeId;
-        disputeToOrder[disputeId] = orderId;
+        disputeToOrder[address(commerceDisputes)][disputeId] = orderId;
 
         emit OrderDisputeOpened(orderId, disputeId);
 
@@ -575,10 +574,10 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     }
 
     /**
-     * @notice IDisputeReceiver callback from CommerceDisputes
+     * @notice IDisputeReceiver callback from CommerceDisputes (restricted to the disputes module)
      * @dev Executes economic outcome (refund or settlement)
      */
-    function onDisputeResolved(uint256 disputeId, uint8 outcomeValue) external override nonReentrant whenNotPaused {
+    function onDisputeResolved(uint256 disputeId, uint8 outcomeValue) external override restricted nonReentrant whenNotPaused {
         (uint256 orderId, Order storage order) = _disputedOrder(disputeId);
 
         if (outcomeValue == 1) {
@@ -601,13 +600,13 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
      * @notice IDisputeReceiver callback when governance cancels a dispute
      * @dev Order returns to FULFILLED with a fresh dispute window so it can be settled (or disputed once more)
      */
-    function onDisputeCancelled(uint256 disputeId) external override nonReentrant {
+    function onDisputeCancelled(uint256 disputeId) external override restricted nonReentrant {
         (uint256 orderId, Order storage order) = _disputedOrder(disputeId);
 
         order.status = OrderStatus.FULFILLED;
         order.fulfilledAt = uint64(block.timestamp);
         order.disputeId = 0;
-        delete disputeToOrder[disputeId];
+        delete disputeToOrder[msg.sender][disputeId];
 
         emit OrderDisputeCancelled(orderId, disputeId);
     }

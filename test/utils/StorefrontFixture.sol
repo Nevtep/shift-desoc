@@ -71,6 +71,16 @@ abstract contract StorefrontFixture is Test {
             am, disputes_, router_, communityId_, token, address(new StoreParamsMock()), address(catalog)
         );
         _grantCheckout(AccessManager(am), catalog, address(m));
+        if (disputes_ != address(0)) _grantDisputeCallbacks(AccessManager(am), m, disputes_);
+    }
+
+    /// @dev Grants `disputes_` the role that delivers dispute outcomes. The test contract is the AccessManager admin
+    function _grantDisputeCallbacks(AccessManager am, Marketplace m, address disputes_) internal {
+        bytes4[] memory callbacks = new bytes4[](2);
+        callbacks[0] = m.onDisputeResolved.selector;
+        callbacks[1] = m.onDisputeCancelled.selector;
+        am.setTargetFunctionRole(address(m), callbacks, Roles.COMMERCE_DISPUTES_RESOLVER_ROLE);
+        am.grantRole(Roles.COMMERCE_DISPUTES_RESOLVER_ROLE, disputes_, 0);
     }
 
     /// @dev The delivery position token of `who` in a store built by `_newStore`
