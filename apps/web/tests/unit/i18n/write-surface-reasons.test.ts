@@ -48,3 +48,12 @@ describe("write phase text (SHI-301)", () => {
     expect(getWriteSurfaceI18n("es").awaitingSignature).toBe("Esperando tu firma…");
   });
 });
+
+describe("signature rejected text", () => {
+  it("exists in EN and ES and is neutral (no 'simulation')", () => {
+    const en = getWriteSurfaceI18n("en").signatureRejected;
+    const es = getWriteSurfaceI18n("es").signatureRejected;
+    expect(en).toBe("You rejected the signature in your wallet; nothing was sent.");
+    expect(es).toBe("Rechazaste la firma en tu wallet; no se envió nada.");
+  });
+});

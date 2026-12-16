@@ -35,6 +35,7 @@ import {
 import { getI18n } from "../../lib/i18n";
 import { QuorumRule } from "./quorum-rule";
 import { getChromeI18n } from "../../lib/i18n-chrome";
+import { Button } from "../ui/button";
 
 export type ProposalDetailProps = {
   proposalId: string;
@@ -715,9 +716,9 @@ function VoteForm({
       </label>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button type="submit" disabled={!isConnected || isPending || !exactTotal || !canVoteNow} className="btn-primary">
+        <Button type="submit" disabled={!isConnected || isPending || !exactTotal || !canVoteNow} >
           {isPending ? t.submitting : t.submitVote}
-        </button>
+        </Button>
         {!isConnected ? <span className="text-xs text-destructive">{t.connectWallet}</span> : null}
         {!exactTotal ? (
           <span className="text-xs text-destructive">

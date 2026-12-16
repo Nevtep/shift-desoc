@@ -16,6 +16,7 @@ import { normalizeEngagementStatus } from "../../lib/engagements/engagement-stat
 import { EngagementQuery, type EngagementQueryResult } from "../../lib/graphql/queries";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 import { communityVerifiersPath } from "../../lib/verifiers/roster";
+import { Button } from "../ui/button";
 
 type Props = {
   communityId: number;
@@ -165,9 +166,9 @@ export function EngagementDrawJury({
     <div className="card space-y-2" aria-label="draw-jury">
       <p className="text-sm text-muted-foreground">{t.description}</p>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn-primary" disabled={!canPress} onClick={() => void handleDraw()}>
+        <Button type="button" disabled={!canPress} onClick={() => void handleDraw()}>
           {isSending ? t.drawing : t.draw}
-        </button>
+        </Button>
         {disabledReason ? (
           <span role="status" className="text-xs text-muted-foreground">
             {disabledReason}

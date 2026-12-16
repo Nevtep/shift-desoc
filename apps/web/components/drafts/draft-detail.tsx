@@ -17,6 +17,8 @@ import { computeActionsHash } from "../../lib/actions/bundle-hash";
 import { getDraftsRequestsI18n } from "../../lib/i18n-drafts-requests";
 import { DraftsQuery, type DraftsQueryResult } from "../../lib/graphql/queries";
 import type { DraftNode } from "./draft-list";
+import { Input } from "../ui/input";
+import { Button } from "../ui/button";
 
 type DraftVersionNode = {
   id: string;
@@ -496,7 +498,7 @@ function DraftEscalateForm({
         </div>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
           <span className="text-muted-foreground">{t.descriptionCid}</span>
-          <input
+          <Input
             value={descriptionCid}
             onChange={(e) => setDescriptionCid(e.target.value)}
             className="rounded border border-border bg-background px-3 py-2"
@@ -522,7 +524,7 @@ function DraftEscalateForm({
         </label>
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-muted-foreground">{t.numberOfOptions}</span>
-          <input
+          <Input
             type="number"
             min={2}
             value={numOptions}
@@ -534,13 +536,13 @@ function DraftEscalateForm({
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={disabled || !hasActionBundle}
-          className="btn-primary"
-        >
+        <Button
+ type="submit"
+ disabled={disabled || !hasActionBundle}
+
+ >
           {isPending || isUploading ? t.submitting : t.escalate}
-        </button>
+        </Button>
         {!isConnected ? <span className="text-xs text-destructive">{t.connectToEscalate}</span> : null}
         {!isFinalized ? <span className="text-xs text-muted-foreground">{t.mustBeFinalized}</span> : null}
         {hasProposal ? <span className="text-xs text-muted-foreground">{t.alreadyEscalated}</span> : null}
@@ -788,7 +790,7 @@ function DraftRevisionComposer({
             <div className="grid gap-2 sm:grid-cols-3">
               <label className="flex flex-col gap-1 text-sm">
                 <span className="text-muted-foreground">{t.target}</span>
-                <input
+                <Input
                   value={row.target}
                   onChange={(e) => updateRow(index, { target: e.target.value })}
                   className="rounded border border-border bg-background px-2 py-1"
@@ -797,7 +799,7 @@ function DraftRevisionComposer({
               </label>
               <label className="flex flex-col gap-1 text-sm">
                 <span className="text-muted-foreground">{t.value}</span>
-                <input
+                <Input
                   value={row.value}
                   onChange={(e) => updateRow(index, { value: e.target.value })}
                   className="rounded border border-border bg-background px-2 py-1"
@@ -806,7 +808,7 @@ function DraftRevisionComposer({
               </label>
               <label className="flex flex-col gap-1 text-sm">
                 <span className="text-muted-foreground">{t.calldata}</span>
-                <input
+                <Input
                   value={row.calldata}
                   onChange={(e) => updateRow(index, { calldata: e.target.value })}
                   className="rounded border border-border bg-background px-2 py-1"
@@ -834,7 +836,7 @@ function DraftRevisionComposer({
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-muted-foreground">{t.revisionCid}</span>
-          <input
+          <Input
             value={versionCid}
             onChange={(e) => setVersionCid(e.target.value)}
             className="rounded border border-border bg-background px-3 py-2"

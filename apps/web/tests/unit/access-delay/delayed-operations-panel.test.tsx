@@ -88,6 +88,16 @@ describe("DelayedOperationsPanel", () => {
     expect(screen.getByRole("button", { name: /Cancelar|Cancel/ })).toBeEnabled();
   });
 
+  it("a rejected signature shows a neutral message, not 'simulation failed'", async () => {
+    h.loadPendingOperations.mockResolvedValue({ operations: [op(ME, nowSec() - 10n)], truncated: false, expiration: 604_800n });
+    h.sendSimulatedCall.mockRejectedValue(Object.assign(new Error("x"), { name: "UserRejectedRequestError", shortMessage: "User rejected the request." }));
+    render(<DelayedOperationsPanel communityId={1} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ejecutar|Execute/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Rechazaste la firma|You rejected the signature/);
+    expect(alert.textContent).not.toMatch(/simulación|simulation/i);
+  });
+
   it("invalidates the write check after the panel unmounts", async () => {
     h.loadPendingOperations.mockResolvedValue({ operations: [op(ME, nowSec() - 10n)], truncated: false, expiration: 604_800n });
     const { unmount } = render(<DelayedOperationsPanel communityId={1} />);

@@ -3,6 +3,9 @@
 import { useMemo, useState } from "react";
 
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
+import { Input } from "../ui/input";
+import { Select } from "../ui/select";
+import { Button } from "../ui/button";
 
 export type ValuableActionFormValue = {
   title: string;
@@ -186,7 +189,7 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
     >
       <label className="block text-sm">
         <span className="mb-1 block">{t.titleLabel}</span>
-        <input aria-label={t.titleAria} className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <Input aria-label={t.titleAria} className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
         <span className="mt-1 block text-xs text-muted-foreground">{t.titleHint}</span>
       </label>
       <label className="block text-sm">
@@ -244,50 +247,50 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
       <div className="grid gap-3 md:grid-cols-2">
         <label className="block text-sm">
           <span className="mb-1 block">{t.category}</span>
-          <select className="input" value={category} onChange={(e) => setCategory(e.target.value as ValuableActionFormValue["category"])}>
+          <Select className="input" value={category} onChange={(e) => setCategory(e.target.value as ValuableActionFormValue["category"])}>
             <option value="ENGAGEMENT_ONE_SHOT">{t.categoryOneShot}</option>
             <option value="POSITION_ASSIGNMENT">{t.categoryPosition}</option>
             <option value="INVESTMENT">{t.categoryInvestment}</option>
             <option value="CREDENTIAL">{t.categoryCredential}</option>
-          </select>
+          </Select>
         </label>
         <label className="block text-sm">
           <span className="mb-1 block">{t.verifierPolicy}</span>
-          <select className="input" value={verifierPolicy} onChange={(e) => setVerifierPolicy(e.target.value as ValuableActionFormValue["verifierPolicy"])}>
+          <Select className="input" value={verifierPolicy} onChange={(e) => setVerifierPolicy(e.target.value as ValuableActionFormValue["verifierPolicy"])}>
             <option value="JURY">{t.policyJury}</option>
             <option value="FIXED">{t.policyFixed}</option>
             <option value="ROLE_BASED">{t.policyRoleBased}</option>
             <option value="MULTISIG">{t.policyMultisig}</option>
             <option value="NONE">{t.policyNone}</option>
-          </select>
+          </Select>
         </label>
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">
         <label className="block text-sm">
           <span className="mb-1 block">{t.membershipReward}</span>
-          <input type="number" min={0} className="input" value={membershipTokenReward} onChange={(e) => setMembershipTokenReward(Number(e.target.value || 0))} />
+          <Input type="number" min={0} className="input" value={membershipTokenReward} onChange={(e) => setMembershipTokenReward(Number(e.target.value || 0))} />
         </label>
         <label className="block text-sm">
           <span className="mb-1 block">{t.communityReward}</span>
-          <input type="number" min={0} className="input" value={communityTokenReward} onChange={(e) => setCommunityTokenReward(Number(e.target.value || 0))} />
+          <Input type="number" min={0} className="input" value={communityTokenReward} onChange={(e) => setCommunityTokenReward(Number(e.target.value || 0))} />
         </label>
       </div>
 
       <div className="grid gap-3 md:grid-cols-3">
         <label className="block text-sm">
           <span className="mb-1 block">{t.panelSize}</span>
-          <input type="number" min={1} className="input" value={panelSize} onChange={(e) => setPanelSize(Number(e.target.value || 0))} />
+          <Input type="number" min={1} className="input" value={panelSize} onChange={(e) => setPanelSize(Number(e.target.value || 0))} />
           <span className="mt-1 block text-xs text-muted-foreground">{t.panelSizeHint}</span>
         </label>
         <label className="block text-sm">
           <span className="mb-1 block">{t.minApprovals}</span>
-          <input type="number" min={1} className="input" value={jurorsMin} onChange={(e) => setJurorsMin(Number(e.target.value || 0))} />
+          <Input type="number" min={1} className="input" value={jurorsMin} onChange={(e) => setJurorsMin(Number(e.target.value || 0))} />
           <span className="mt-1 block text-xs text-muted-foreground">{t.minApprovalsHint}</span>
         </label>
         <label className="block text-sm">
           <span className="mb-1 block">{t.verifyWindow}</span>
-          <input type="number" min={1} className="input" value={verifyWindow} onChange={(e) => setVerifyWindow(Number(e.target.value || 0))} />
+          <Input type="number" min={1} className="input" value={verifyWindow} onChange={(e) => setVerifyWindow(Number(e.target.value || 0))} />
           <span className="mt-1 block text-xs text-muted-foreground">{t.verifyWindowHint}</span>
         </label>
       </div>
@@ -300,11 +303,11 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
         <div className="space-y-3 rounded-xl border border-border p-3">
           <label className="block text-sm">
             <span className="mb-1 block">{t.cooldown}</span>
-            <input type="number" min={1} className="input" value={cooldownPeriod} onChange={(e) => setCooldownPeriod(Number(e.target.value || 0))} />
+            <Input type="number" min={1} className="input" value={cooldownPeriod} onChange={(e) => setCooldownPeriod(Number(e.target.value || 0))} />
           </label>
           <label className="block text-sm">
             <span className="mb-1 block">{t.proposalThreshold}</span>
-            <input className="input" value={proposalThreshold} onChange={(e) => setProposalThreshold(e.target.value)} />
+            <Input className="input" value={proposalThreshold} onChange={(e) => setProposalThreshold(e.target.value)} />
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={revocable} onChange={(e) => setRevocable(e.target.checked)} />
@@ -316,9 +319,9 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
       {uploadedCid ? <p className="text-xs text-muted-foreground">{t.evidenceSpecCid}: {uploadedCid}</p> : null}
       {errors.length > 0 ? <p className="text-sm text-red-600">{errors[0]}</p> : null}
       {submitError ? <p className="text-sm text-red-600">{submitError}</p> : null}
-      <button type="submit" className="btn-primary" disabled={isUploading}>
+      <Button type="submit" disabled={isUploading}>
         {isUploading ? t.uploading : t.submit}
-      </button>
+      </Button>
     </form>
   );
 }

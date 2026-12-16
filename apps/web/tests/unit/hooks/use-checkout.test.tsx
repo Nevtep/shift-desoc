@@ -42,7 +42,7 @@ const walletClient = { request: w.request };
 
 vi.mock("wagmi", () => ({
   useChainId: () => w.chainId,
-  useAccount: () => ({ address: ME, chainId: w.walletChainId }),
+  useAccount: () => ({ status: "connected", address: ME, chainId: w.walletChainId }),
   usePublicClient: () => publicClient,
   useWalletClient: () => ({ data: walletClient }),
   useWriteContract: () => ({ writeContractAsync: w.write }),
@@ -104,6 +104,57 @@ describe("useCheckout", () => {
       await pending;
     });
     expect(result.current.status.kind).toBe("done");
+  });
+
+  it("reports awaiting_signature while the wallet prompt is open, then sending once it is signed", async () => {
+    const signed = deferred<string>();
+    w.write.mockReturnValue(signed.promise);
+    const { result } = await ready();
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.buy();
+    });
+    await waitFor(() => expect(result.current.status.kind).toBe("awaiting_signature"));
+    await act(async () => {
+      signed.resolve("0xhash");
+      await pending;
+    });
+    expect(result.current.status.kind).toBe("done");
+  });
+
+  it("reports a rejected wallet signature as the rejected error, not a failure", async () => {
+    w.write.mockRejectedValue(Object.assign(new Error("x"), { name: "UserRejectedRequestError", shortMessage: "User rejected the request." }));
+    const { result } = await ready();
+    await act(async () => {
+      await result.current.buy();
+    });
+    expect(result.current.status).toEqual({ kind: "error", key: "rejected" });
+  });
+
+  it("does not report a failed simulation that mentions rejection as a rejected signature", async () => {
+    w.simulate.mockRejectedValue(Object.assign(new Error("x"), { shortMessage: "User rejected the request." }));
+    const { result } = await ready();
+    await act(async () => {
+      await result.current.buy();
+    });
+    expect(result.current.status).toEqual({ kind: "error", key: "unknown" });
+    expect(w.write).not.toHaveBeenCalled();
+  });
+
+  it("reports awaiting_signature while the approval is being signed", async () => {
+    w.allowance = 0n;
+    const signed = deferred<string>();
+    w.write.mockReturnValue(signed.promise);
+    const { result } = await ready();
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.approve();
+    });
+    await waitFor(() => expect(result.current.status.kind).toBe("awaiting_signature"));
+    await act(async () => {
+      signed.resolve("0xhash");
+      await pending;
+    });
   });
 
   it("does not report done when the receipt shows a revert", async () => {

@@ -12,6 +12,7 @@ import { normalizeEngagementStatus } from "../../lib/engagements/engagement-stat
 import { formatResolveExpiredError, isResolvableExpired } from "../../lib/engagements/resolve-expired";
 import { EngagementQuery, type EngagementQueryResult } from "../../lib/graphql/queries";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
+import { Button } from "../ui/button";
 
 type Props = {
   communityId: number;
@@ -131,14 +132,14 @@ export function EngagementResolveExpired({
         {t.description}
       </p>
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={!isConnected || isSending}
-          onClick={() => void handleResolve()}
-        >
+        <Button
+ type="button"
+
+ disabled={!isConnected || isSending}
+ onClick={() => void handleResolve()}
+ >
           {isSending ? t.resolving : t.resolve}
-        </button>
+        </Button>
         {!isConnected ? <span className="text-xs text-destructive">{t.connectWallet}</span> : null}
         {error ? (
           <span role="alert" className="text-xs text-destructive">

@@ -102,6 +102,19 @@ describe("RoleChangeForm", () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it("a rejected signature shows a neutral message, not 'simulation failed'", async () => {
+    simulate.mockResolvedValue({ request: { functionName: "grantRole" } });
+    write.mockRejectedValue(Object.assign(new Error("x"), { name: "UserRejectedRequestError", shortMessage: "User rejected the request." }));
+    render(
+      <RoleChangeForm communityId={1} source="access" action="grant" accessManager={AM} context={{ adminHolders: [ME, OTHER], protectedAccounts: [] }} initial={{ roleKey: "16", account: OTHER }} />
+    );
+    const button = screen.getByRole("button", { name: /Otorgar|Grant/ });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Rechazaste la firma|You rejected the signature/));
+    expect(screen.getByRole("alert").textContent).not.toMatch(/simulación|simulation/i);
+  });
+
   it("F-02: Governance-managed stores an accessManager proposal draft instead of sending", async () => {
     net.wallet = [false, 0];
     net.timelock = [true, 0];

@@ -21,6 +21,8 @@ import {
 import { TreasuryFormError, formErrorText, type TreasuryFormField } from "../../lib/treasury/errors";
 import { formatTimestamp } from "../../lib/treasury/format";
 import { PauseRevertedError } from "../../lib/treasury/pause-flow";
+import { Input } from "../ui/input";
+import { Button } from "../ui/button";
 
 export type EmergencyPanelProps = {
   communityId: number;
@@ -141,9 +143,9 @@ export function EmergencyPanel(props: EmergencyPanelProps) {
           ) : null}
         </p>
         {view.cooldownRemaining > 0 ? <p>{fillTemplate(t.cooldown, { time: formatCountdown(view.cooldownRemaining) })}</p> : null}
-        <button type="button" className="btn-primary" disabled={!view.pause.available || busy} aria-describedby={pauseReason ? `${uid}-pause-reason` : undefined} onClick={() => void doPause()}>
+        <Button type="button" disabled={!view.pause.available || busy} aria-describedby={pauseReason ? `${uid}-pause-reason` : undefined} onClick={() => void doPause()}>
           {t.pause}
-        </button>
+        </Button>
         {pauseReason ? <p id={`${uid}-pause-reason`}>{pauseReason}</p> : null}
       </div>
 
@@ -247,12 +249,12 @@ function LimitRow(props: {
       {props.token ? (
         <label className="space-y-1">
           <span>{props.tokenLabel}</span>
-          <input className="rounded-md border px-2 py-1 font-mono text-xs" list={props.token.listId} value={props.token.value} onChange={(e) => props.token?.onChange(e.target.value)} placeholder="0x…" />
+          <Input className="rounded-md border px-2 py-1 font-mono text-xs" list={props.token.listId} value={props.token.value} onChange={(e) => props.token?.onChange(e.target.value)} placeholder="0x…" />
         </label>
       ) : null}
       <label className="space-y-1" htmlFor={`${id}-v`}>
         <span>{props.label}</span>
-        <input id={`${id}-v`} className="rounded-md border px-2 py-1" inputMode="numeric" value={props.value} onChange={(e) => props.onChange(e.target.value)} />
+        <Input id={`${id}-v`} className="rounded-md border px-2 py-1" inputMode="numeric" value={props.value} onChange={(e) => props.onChange(e.target.value)} />
       </label>
       <button type="button" className="btn-secondary" aria-label={`${props.action}: ${props.label}`} onClick={props.onSubmit}>
         {props.action}

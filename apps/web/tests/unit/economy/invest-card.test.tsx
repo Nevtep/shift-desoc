@@ -13,6 +13,7 @@ vi.mock("wagmi", () => ({ useAccount: () => ({ address: "0x000000000000000000000
 
 import { InvestCard } from "../../../components/economy/invest-card";
 import { getInvestI18n } from "../../../lib/i18n-invest";
+import { getWriteSurfaceI18n } from "../../../lib/i18n-write-surface";
 
 const t = getInvestI18n();
 const base = { ready: true, readError: false, decimals: 6, balance: 9_000_000n, allowance: 0n, cohort: { active: true, expired: false, staged: false }, paused: false, moduleReady: true, status: { kind: "idle" }, received: null };
@@ -81,6 +82,30 @@ describe("InvestCard (S5)", () => {
     hook.value = { ...base, status: { kind: "done" }, received: 5_000_000n };
     render(<InvestCard communityId={1} />);
     expect(screen.getByTestId("weight-received").textContent).toContain("5");
+  });
+
+  it("says 'waiting for your signature' while the wallet prompt is open", () => {
+    hook.value = { ...base, status: { kind: "awaiting_signature" } };
+    render(<InvestCard communityId={1} />);
+    expect(screen.getByRole("status").textContent).toBe(getWriteSurfaceI18n().awaitingSignature);
+  });
+
+  it("shows the simulating text while simulating, and 'submitted' only once sent", () => {
+    hook.value = { ...base, status: { kind: "simulating" } };
+    const { unmount } = render(<InvestCard communityId={1} />);
+    expect(screen.getByRole("status").textContent).toBe(getWriteSurfaceI18n().simulating);
+    expect(screen.queryByText(t.submitted)).toBeNull();
+    unmount();
+    hook.value = { ...base, status: { kind: "sending" } };
+    render(<InvestCard communityId={1} />);
+    expect(screen.getByRole("status").textContent).toBe(t.submitted);
+  });
+
+  it("shows a neutral 'rejected' message, not 'failed', when the user declined the signature", () => {
+    hook.value = { ...base, status: { kind: "error", rejected: true } };
+    render(<InvestCard communityId={1} />);
+    expect(screen.getByRole("alert").textContent).toBe(t.rejected);
+    expect(screen.queryByText(t.failed)).toBeNull();
   });
 
   it("shows an alert when the on-chain reads failed", () => {

@@ -16,6 +16,8 @@ import {
   type ElectionDto
 } from "../../lib/verifiers/election-actions";
 import { getElectionActionsI18n } from "../../lib/i18n-election-actions";
+import { Input } from "../ui/input";
+import { Button } from "../ui/button";
 
 type DirectAuthorityStatus = "unknown" | "verified" | "delayed" | "unauthorized" | "unavailable";
 
@@ -93,14 +95,14 @@ export function ElectionActionsPanel({ elections, wallet, authority, chainId, ex
           {field("termDays", t.termDays)}
           {field("metadataCid", t.rulesCid, "text")}
         </div>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={busy || !canCreate}
-          onClick={() => void send(createAction(), !direct && governance)}
-        >
+        <Button
+ type="button"
+
+ disabled={busy || !canCreate}
+ onClick={() => void send(createAction(), !direct && governance)}
+ >
           {direct || !governance ? t.openElection : t.createProposal}
-        </button>
+        </Button>
         {blockedText ? <p className="text-xs text-muted-foreground">{blockedText}</p> : null}
       </section>
 
@@ -136,20 +138,20 @@ export function ElectionActionsPanel({ elections, wallet, authority, chainId, ex
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="text-sm">
                     {t.platformCid}
-                    <input
+                    <Input
                       className="input mt-1 block"
                       value={platformCids[e.electionId] ?? ""}
                       onChange={(ev) => setPlatformCids({ ...platformCids, [e.electionId]: ev.target.value })}
                     />
                   </label>
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    disabled={busy || !wallet}
-                    onClick={() => void send({ kind: "apply", electionId: e.electionId, platformCid: platformCids[e.electionId] ?? "" })}
-                  >
+                  <Button
+ type="button"
+
+ disabled={busy || !wallet}
+ onClick={() => void send({ kind: "apply", electionId: e.electionId, platformCid: platformCids[e.electionId] ?? "" })}
+ >
                     {t.apply}
-                  </button>
+                  </Button>
                 </div>
               ) : null}
 
@@ -181,9 +183,9 @@ export function ElectionActionsPanel({ elections, wallet, authority, chainId, ex
               {e.phase === "awaiting_finalize" ? (
                 <div className="space-y-1">
                   <p className="text-xs text-muted-foreground">{t.finalizeNote}</p>
-                  <button type="button" className="btn-primary" disabled={busy || !wallet} onClick={() => void send({ kind: "finalize", electionId: e.electionId })}>
+                  <Button type="button" disabled={busy || !wallet} onClick={() => void send({ kind: "finalize", electionId: e.electionId })}>
                     {t.finalize}
-                  </button>
+                  </Button>
                 </div>
               ) : null}
             </li>

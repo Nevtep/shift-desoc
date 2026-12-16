@@ -18,6 +18,9 @@ import {
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getPositionsI18n } from "../../lib/i18n-positions";
 import { shortAddress } from "../../lib/verifiers/roster";
+import { Input } from "../ui/input";
+import { Select } from "../ui/select";
+import { Button } from "../ui/button";
 
 export type DirectAuthorityStatus = "unknown" | "verified" | "delayed" | "unauthorized" | "unavailable";
 
@@ -126,26 +129,26 @@ export function PositionsAdminPanel({ types, applications, positions, authority,
         <div className="grid gap-2 md:grid-cols-3">
           <div>
             <label className="text-sm" htmlFor="position-name">{t.nameLabel}</label>
-            <input id="position-name" className={input} value={name} onChange={(e) => setName(e.target.value)} />
+            <Input id="position-name" className={input} value={name} onChange={(e) => setName(e.target.value)} />
             <p className="text-xs text-muted-foreground">{t.nameHint}</p>
           </div>
           <div>
             <label className="text-sm" htmlFor="position-points">{t.pointsLabel}</label>
-            <input id="position-points" className={input} value={points} onChange={(e) => setPoints(e.target.value)} inputMode="numeric" />
+            <Input id="position-points" className={input} value={points} onChange={(e) => setPoints(e.target.value)} inputMode="numeric" />
           </div>
           <label className="flex items-end gap-2 pb-2 text-sm">
             <input type="checkbox" checked={activeOnCreate} onChange={(e) => setActiveOnCreate(e.target.checked)} />
             {t.activeLabel}
           </label>
         </div>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={busy || !can("definePositionType")}
-          onClick={() => void run({ kind: "define", label: name, points: Number(points), active: activeOnCreate })}
-        >
+        <Button
+ type="button"
+
+ disabled={busy || !can("definePositionType")}
+ onClick={() => void run({ kind: "define", label: name, points: Number(points), active: activeOnCreate })}
+ >
           {t.define}
-        </button>
+        </Button>
         {hint("definePositionType")}
       </div>
 
@@ -154,7 +157,7 @@ export function PositionsAdminPanel({ types, applications, positions, authority,
         {applications.length === 0 ? <p className="text-sm text-muted-foreground">{t.applicationsEmpty}</p> : null}
         <div>
           <label className="text-sm" htmlFor="assign-metadata">{t.metadataLabel}</label>
-          <input id="assign-metadata" className={input} value={metadata} onChange={(e) => setMetadata(e.target.value)} />
+          <Input id="assign-metadata" className={input} value={metadata} onChange={(e) => setMetadata(e.target.value)} />
         </div>
         <ul className="divide-y divide-border">
           {applications.map((app) => (
@@ -182,15 +185,15 @@ export function PositionsAdminPanel({ types, applications, positions, authority,
         <div className="grid gap-2 md:grid-cols-2">
           <div>
             <label className="text-sm" htmlFor="close-outcome">{t.outcomeLabel}</label>
-            <select id="close-outcome" className={input} value={outcome} onChange={(e) => setOutcome(e.target.value as CloseOutcome)}>
+            <Select id="close-outcome" className={input} value={outcome} onChange={(e) => setOutcome(e.target.value as CloseOutcome)}>
               {CLOSE_OUTCOMES.map((o) => (
                 <option key={o} value={o}>{t.outcome[o]}</option>
               ))}
-            </select>
+            </Select>
           </div>
           <div>
             <label className="text-sm" htmlFor="close-evidence">{t.evidenceLabel}</label>
-            <input id="close-evidence" className={input} value={evidence} onChange={(e) => setEvidence(e.target.value)} />
+            <Input id="close-evidence" className={input} value={evidence} onChange={(e) => setEvidence(e.target.value)} />
           </div>
         </div>
         <ul className="divide-y divide-border">

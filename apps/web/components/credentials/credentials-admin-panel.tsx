@@ -15,6 +15,7 @@ import {
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getCredentialsI18n } from "../../lib/i18n-credentials";
 import { shortAddress } from "../../lib/verifiers/roster";
+import { Button } from "../ui/button";
 
 export type DirectAuthorityStatus = "unknown" | "verified" | "delayed" | "unauthorized" | "unavailable";
 
@@ -158,14 +159,14 @@ export function CredentialsAdminPanel({ courses, credentials, authority, chainId
             {t.courseActiveLabel}
           </label>
         </div>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={busy || !can("defineCourse")}
-          onClick={() => void run({ kind: "defineCourse", label: courseName, verifier: courseVerifier, active: courseActive })}
-        >
+        <Button
+ type="button"
+
+ disabled={busy || !can("defineCourse")}
+ onClick={() => void run({ kind: "defineCourse", label: courseName, verifier: courseVerifier, active: courseActive })}
+ >
           {t.defineCourse}
-        </button>
+        </Button>
         {hint("defineCourse")}
       </div>
 
@@ -188,14 +189,14 @@ export function CredentialsAdminPanel({ courses, credentials, authority, chainId
             <input id="issue-applicant" className="h-10 w-full rounded-xl border border-border bg-background px-3 font-mono text-sm" value={applicant} onChange={(e) => setApplicant(e.target.value)} placeholder="0x…" />
           </div>
         </div>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={busy || !can("grantCredential") || !courseId}
-          onClick={() => void run({ kind: "grant", courseId, applicant: applicant.trim() })}
-        >
+        <Button
+ type="button"
+
+ disabled={busy || !can("grantCredential") || !courseId}
+ onClick={() => void run({ kind: "grant", courseId, applicant: applicant.trim() })}
+ >
           {t.issue}
-        </button>
+        </Button>
         {hint("grantCredential")}
       </div>
 

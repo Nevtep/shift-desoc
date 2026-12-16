@@ -11,6 +11,8 @@ import { formErrorText } from "../../lib/treasury/errors";
 import { preflightRows, type PreflightChain, type PreflightResult } from "../../lib/treasury/preflight";
 import { MAX_PAY_ROWS, type SafeWrapReader, type TreasuryAction } from "../../lib/treasury/spend-builder";
 import { assembleSpend, emptySpendForm, type SpendContext, type SpendForm, type SpendTemplate } from "../../lib/treasury/spend-form";
+import { Select } from "../ui/select";
+import { Button } from "../ui/button";
 
 export type SpendBuilderProps = {
   communityId: number;
@@ -139,10 +141,10 @@ export function SpendBuilder(props: SpendBuilderProps) {
           </label>
           <label className="block space-y-1">
             <span>{t.vaultMode}</span>
-            <select className="rounded-md border px-2 py-1" disabled={busy} value={form.vaultMode} onChange={(e) => update({ ...form, vaultMode: e.target.value as "deposit" | "withdraw" })}>
+            <Select className="rounded-md border px-2 py-1" disabled={busy} value={form.vaultMode} onChange={(e) => update({ ...form, vaultMode: e.target.value as "deposit" | "withdraw" })}>
               <option value="deposit">{t.deposit}</option>
               <option value="withdraw">{t.withdraw}</option>
-            </select>
+            </Select>
           </label>
         </>
       ) : null}
@@ -224,9 +226,9 @@ export function SpendBuilder(props: SpendBuilderProps) {
       ) : null}
 
       <div className="space-y-1">
-        <button type="button" className="btn-primary" disabled={createState.disabled || busy} aria-describedby={createState.reason ? `${uid}-why` : undefined} onClick={create}>
+        <Button type="button" disabled={createState.disabled || busy} aria-describedby={createState.reason ? `${uid}-why` : undefined} onClick={create}>
           {t.create}
-        </button>
+        </Button>
         {createState.reason ? <p id={`${uid}-why`}>{createState.reason}</p> : null}
         {saved === "ok" ? (
           <p role="status">

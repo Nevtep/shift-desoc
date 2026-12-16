@@ -17,6 +17,7 @@ import {
   type VerifierElectionCall
 } from "../../lib/verifiers/admin";
 import { shortAddress, type VerifierRosterItem } from "../../lib/verifiers/roster";
+import { Button } from "../ui/button";
 
 export type DirectAuthorityStatus = "unknown" | "verified" | "delayed" | "unauthorized" | "unavailable";
 
@@ -313,14 +314,14 @@ export function VerifierAdminPanel({ roster, requiredVerifiers, authority, chain
         ) : null}
 
         {!diff.hasChanges ? <p className="text-xs text-muted-foreground">{t.noChanges}</p> : null}
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={applyDisabled}
-          onClick={() => void send({ kind: "setSet", set: desired, reason })}
-        >
+        <Button
+ type="button"
+
+ disabled={applyDisabled}
+ onClick={() => void send({ kind: "setSet", set: desired, reason })}
+ >
           {direct("setVerifierSet") || !governance ? t.apply : t.createProposal}
-        </button>
+        </Button>
       </div>
 
       {feedback?.kind === "sending" ? <p className="text-sm text-muted-foreground">{t.sending}</p> : null}

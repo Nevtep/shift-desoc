@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRequestCreate } from "../../hooks/useRequestCreate";
 import { getI18n } from "../../lib/i18n";
 import { useToast } from "../ui/toaster";
+import { Input } from "../ui/input";
+import { Select } from "../ui/select";
 
 const TOTAL_STEPS = 3;
 
@@ -236,7 +238,7 @@ export function RequestCreateWizard(props: WizardInnerProps) {
                   #{communityId}
                 </div>
               ) : (
-                <input
+                <Input
                   value={communityId}
                   onChange={(e) => setCommunityId(e.target.value)}
                   className="rounded-xl border border-border bg-background px-3 py-2.5"
@@ -251,7 +253,7 @@ export function RequestCreateWizard(props: WizardInnerProps) {
               <label className="flex flex-col gap-2 text-sm sm:col-span-2">
                 <span className="text-muted-foreground">{tw.valuableAction}</span>
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-                  <select
+                  <Select
                     value={selectedValuableActionId}
                     onChange={(e) => setSelectedValuableActionId(e.target.value)}
                     className="grow rounded-xl border border-border bg-background px-3 py-2.5"
@@ -263,8 +265,8 @@ export function RequestCreateWizard(props: WizardInnerProps) {
                         {tw.reviewExecution} {id}
                       </option>
                     ))}
-                  </select>
-                  <input
+                  </Select>
+                  <Input
                     value={selectedValuableActionId}
                     onChange={(e) => setSelectedValuableActionId(e.target.value)}
                     className="grow rounded-xl border border-border bg-background px-3 py-2.5 font-mono text-sm"
@@ -282,7 +284,7 @@ export function RequestCreateWizard(props: WizardInnerProps) {
           <div className="grid gap-4">
             <label className="flex flex-col gap-1 text-sm">
               <span className="text-muted-foreground">{tw.title}</span>
-              <input
+              <Input
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
@@ -293,7 +295,7 @@ export function RequestCreateWizard(props: WizardInnerProps) {
             </label>
             <label className="flex flex-col gap-1 text-sm">
               <span className="text-muted-foreground">{tw.tags}</span>
-              <input
+              <Input
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
                 className="rounded-xl border border-border bg-background px-3 py-2.5"

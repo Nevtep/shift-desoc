@@ -10,6 +10,10 @@ import { formatRecoveryTarget } from "../../lib/economy/cohorts";
 import { planInvest } from "../../lib/economy/investments";
 import { amountInputError, parseTokenAmount } from "../../lib/economy/token-member";
 import { getInvestI18n } from "../../lib/i18n-invest";
+import { getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Select } from "../ui/select";
 
 /**
  * Investor deposit (SHI-319 S5): fixed plain-language risk statement, one USDC approval, one invest call.
@@ -17,6 +21,7 @@ import { getInvestI18n } from "../../lib/i18n-invest";
  */
 export function InvestCard({ communityId }: { communityId: number }) {
   const t = getInvestI18n();
+  const ws = getWriteSurfaceI18n();
   const uid = useId();
   const { address } = useAccount();
   const { cohorts } = useCohorts(communityId);
@@ -32,7 +37,7 @@ export function InvestCard({ communityId }: { communityId: number }) {
   const plan = planInvest({ amount, balance: c.balance, allowance: c.allowance, walletConnected: Boolean(address), paused: c.paused, cohort: c.cohort });
   const fmt = (v: bigint) => (decimals === null ? v.toString() : formatUnits(v, decimals));
   const reason = plan.blocked ? t.blocked[plan.blocked] : !acknowledged ? t.blocked.acknowledge : null;
-  const busy = c.status.kind === "approving" || c.status.kind === "simulating" || c.status.kind === "sending";
+  const busy = c.status.kind === "approving" || c.status.kind === "simulating" || c.status.kind === "awaiting_signature" || c.status.kind === "sending";
   const disabled = reason !== null || busy || amount === null;
 
   return (
@@ -55,13 +60,13 @@ export function InvestCard({ communityId }: { communityId: number }) {
         <>
           <label className="block space-y-1">
             <span className="font-medium">{t.cohort}</span>
-            <select value={cohortId ?? ""} onChange={(e) => setPicked(Number(e.target.value))}>
+            <Select value={cohortId ?? ""} onChange={(e) => setPicked(Number(e.target.value))}>
               {cohorts.map((x) => (
                 <option key={x.cohortId} value={x.cohortId}>
                   #{x.cohortId} · {t.recoveryTarget}: {formatRecoveryTarget(x.targetRoiBps)}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           {selected ? (
             <p>
@@ -77,7 +82,7 @@ export function InvestCard({ communityId }: { communityId: number }) {
               </p>
               <label className="block space-y-1">
                 <span className="font-medium">{t.amount}</span>
-                <input value={amountInput} onChange={(e) => setAmountInput(e.target.value)} inputMode="decimal" aria-describedby={`${uid}-reason`} />
+                <Input value={amountInput} onChange={(e) => setAmountInput(e.target.value)} inputMode="decimal" aria-describedby={`${uid}-reason`} />
               </label>
               {decimals !== null && amountInputError(amountInput, decimals) === "decimals" ? <p role="alert">{t.tooManyDecimals(decimals)}</p> : null}
               {amount !== null ? (
@@ -90,17 +95,19 @@ export function InvestCard({ communityId }: { communityId: number }) {
                 <span>{t.acknowledge}</span>
               </label>
               <p>{plan.needsApproval ? t.stepsApprove : t.stepsDirect}</p>
-              <button type="button" disabled={disabled} aria-describedby={`${uid}-reason`} onClick={() => amount !== null && void (plan.needsApproval ? c.approve(amount) : c.invest(amount))}>
+              <Button disabled={disabled} aria-describedby={`${uid}-reason`} onClick={() => amount !== null && void (plan.needsApproval ? c.approve(amount) : c.invest(amount))}>
                 {plan.needsApproval ? t.approve : t.invest}
-              </button>
+              </Button>
               {reason ? <p id={`${uid}-reason`}>{reason}</p> : null}
             </>
           ) : null}
         </>
       ) : null}
 
-      {c.status.kind === "sending" || c.status.kind === "simulating" ? <p role="status">{t.submitted}</p> : null}
-      {c.status.kind === "error" ? <p role="alert">{t.failed}</p> : null}
+      {c.status.kind === "simulating" ? <p role="status">{ws.simulating}</p> : null}
+      {c.status.kind === "sending" ? <p role="status">{t.submitted}</p> : null}
+      {c.status.kind === "awaiting_signature" ? <p role="status">{ws.awaitingSignature}</p> : null}
+      {c.status.kind === "error" ? <p role="alert">{c.status.rejected ? t.rejected : t.failed}</p> : null}
       {c.status.kind === "done" ? (
         <p role="status">
           {t.confirmed}{" "}

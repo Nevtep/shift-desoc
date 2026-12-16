@@ -1,5 +1,6 @@
 import { encodeFunctionData, erc20Abi, toHex, type Abi } from "viem";
 
+import { isUserRejection } from "../admin/write-surface";
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
 
 const MARKETPLACE_ABI = marketplaceArtifact.abi as Abi;
@@ -141,7 +142,7 @@ function collect(error: unknown, depth = 0): string {
 /** Maps a simulation/wallet failure to a stable key; the UI renders the localized text. */
 export function mapCheckoutError(error: unknown): CheckoutErrorKey {
   const text = collect(error);
-  if (/UserRejected|User rejected|User denied|rejected the request/i.test(text)) return "rejected";
+  if (isUserRejection(error)) return "rejected";
   if (/OfferNotActive/i.test(text)) return "offer-inactive";
   if (/CommunityNotActive/i.test(text)) return "community-inactive";
   if (/EnforcedPause|Pausable|paused/i.test(text)) return "paused";

@@ -2,6 +2,7 @@ import { decodeFunctionData, erc20Abi } from "viem";
 import { describe, expect, it, vi } from "vitest";
 
 import marketplace from "../../../abis/Marketplace.json" assert { type: "json" };
+import { WriteFailedError } from "../../../lib/admin/write-surface";
 import { buildCheckoutCalls, mapCheckoutError, planCheckout, sendBatchedCalls, supportsBatching, waitForCallsStatus } from "../../../lib/commerce/checkout";
 
 const ready = { price: 5_000_000n, usdcBalance: 9_000_000n, allowance: 0n, offerActive: true, communityActive: true, tokenPaused: false, marketplacePaused: false, supplyRoom: 100_000_000n, walletConnected: true };
@@ -82,6 +83,11 @@ describe("sendBatchedCalls", () => {
 });
 
 describe("mapCheckoutError", () => {
+  it("keeps the failure phase: a non-signing failure whose text says 'User rejected' is not 'rejected'", () => {
+    const cause = Object.assign(new Error("x"), { shortMessage: "User rejected the request." });
+    expect(mapCheckoutError(new WriteFailedError("User rejected the request.", { cause }))).toBe("unknown");
+  });
+
   const err = (over: Record<string, unknown>) => Object.assign(new Error(String(over.message ?? "x")), over);
   it("maps contract reverts and wallet outcomes to reasons", () => {
     expect(mapCheckoutError(err({ message: 'reverted with custom error OfferNotActive(3)' }))).toBe("offer-inactive");

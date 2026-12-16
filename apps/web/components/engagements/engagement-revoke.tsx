@@ -6,6 +6,7 @@ import { useModuleAdmin } from "../../hooks/useModuleAdmin";
 import { buildRevokeCall, canOfferRevoke, describeRevokeCall, explainRevokeRevert, REVOKE_ADMIN_CONFIG, type RevokeCall } from "../../lib/engagements/revoke";
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getRevokeI18n } from "../../lib/i18n-revoke";
+import { Button } from "../ui/button";
 
 type DirectAuthorityStatus = "unknown" | "verified" | "delayed" | "unauthorized" | "unavailable";
 
@@ -66,13 +67,13 @@ export function EngagementRevokePanel({ engagementId, status, authority, chainId
       <p className="text-xs text-muted-foreground">{t.hint}</p>
       {confirming ? (
         <div className="flex gap-2">
-          <button type="button" className="btn-primary" disabled={busy} onClick={() => void run()}>{t.confirm}</button>
+          <Button type="button" disabled={busy} onClick={() => void run()}>{t.confirm}</Button>
           <button type="button" className="btn-secondary" onClick={() => setConfirming(false)}>{t.cancel}</button>
         </div>
       ) : (
-        <button type="button" className="btn-primary" disabled={busy || !can} onClick={onPrimary}>
+        <Button type="button" disabled={busy || !can} onClick={onPrimary}>
           {direct || !governance ? t.revoke : t.createProposal}
-        </button>
+        </Button>
       )}
       {blockedText ? <p className="text-xs text-muted-foreground">{blockedText}</p> : null}
       {feedback?.kind === "sending" ? <p className="text-sm text-muted-foreground">{t.sending}</p> : null}
