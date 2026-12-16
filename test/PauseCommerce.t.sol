@@ -105,7 +105,7 @@ contract PauseCommerceTest is StorefrontFixture {
 
     function testMarketplacePausedBlocksFundEntryPointsAndKeepsDisputeOpening() public {
         uint256 orderId = _fulfilledOrder();
-        catalog.setRefundPolicy(genericOffer, 5000, IStoreCatalog.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(genericOffer, 5000);
         uint256 policyOrder = _fulfilledOrder(); // snapshot has 50%
 
         marketplace.pause();
@@ -123,10 +123,9 @@ contract PauseCommerceTest is StorefrontFixture {
         vm.expectRevert(Pausable.EnforcedPause.selector);
         marketplace.settleOrder(orderId);
 
-        // the buyer's right to dispute stays open (the window is not extended by the pause)
+        // the buyer's right to claim stays open (the window is not extended by the pause)
         vm.warp(block.timestamp - 3 days);
-        vm.prank(buyer);
-        marketplace.openOrderDispute(orderId, "ipfs://e");
+        _toJury(marketplace, buyer, orderId);
 
         marketplace.unpause();
         vm.prank(buyer);
@@ -135,8 +134,7 @@ contract PauseCommerceTest is StorefrontFixture {
 
     function testPausedMarketplaceBlocksRulingCallbackAtomically() public {
         uint256 orderId = _fulfilledOrder();
-        vm.prank(buyer);
-        marketplace.openOrderDispute(orderId, "ipfs://e");
+        _toJury(marketplace, buyer, orderId);
         marketplace.pause();
 
         vm.expectRevert(Pausable.EnforcedPause.selector);
@@ -154,8 +152,7 @@ contract PauseCommerceTest is StorefrontFixture {
         uint256 orderId = _fulfilledOrder();
         disputes.pause();
 
-        vm.prank(buyer);
-        marketplace.openOrderDispute(orderId, "ipfs://e"); // exempt: protects the buyer's window
+        _toJury(marketplace, buyer, orderId); // exempt: protects the buyer's window
         uint256 disputeId = marketplace.getOrder(orderId).disputeId;
         vm.prank(buyer);
         disputes.submitEvidence(disputeId, "ipfs://more");

@@ -18,20 +18,6 @@ interface IStoreCatalog is ISBTPermissioned {
         REVOKED
     }
 
-    /// @notice Who funds the native arbitration fee for disputes on an offer
-    enum FeePayer {
-        BUYER,
-        COMMUNITY,
-        SPLIT
-    }
-
-    /// @notice Per-offer remedy: share of the order refunded to the buyer; the rest goes to the RevenueRouter
-    struct RefundPolicy {
-        uint16 refundBps; // 0 = no policy remedy
-        FeePayer feePayer;
-        uint16 buyerFeeShareBps; // buyer share of the arbitration fee when feePayer == SPLIT
-    }
-
     struct OfferParams {
         StockType stockType;
         address provider; // Stock provider, only for PROVIDER offers
@@ -74,7 +60,7 @@ interface IStoreCatalog is ISBTPermissioned {
     /// @notice Sell one unit (restricted to the checkout). `addon` 0 = paid in USDC, else from that add-on's set-aside
     function takeUnit(uint256 offerId, address addon)
         external
-        returns (OfferTerms memory terms, RefundPolicy memory policy);
+        returns (OfferTerms memory terms, uint16 refundBps);
 
     /// @notice Return the unit of a closed order (restricted to the checkout)
     function restoreUnit(uint256 offerId, address addon) external;

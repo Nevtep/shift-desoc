@@ -16,10 +16,10 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
  * @dev Commerce disputes are NOT judged by community jurors: the community is the seller (judge and party).
  *      Instead an optional external arbitrator (ERC-792 / ERC-1497, `IArbitrableV2` shape) is plugged in by
  *      governance with `setArbitrator`; no provider is hardcoded. Without an arbitrator no dispute can be
- *      opened and the per-offer refund policy of the Marketplace is the only remedy.
+ *      opened, no order can be claimed and the per-offer refund policy of the Marketplace is the only remedy.
  *
- * Rulings (S5): 1 = buyer, 2 = community, 0 or anything else = refused -> the offer refund policy applies.
- * Receiver outcomes: 1 = REFUND_BUYER, 2 = PAY_SELLER (community), 3 = POLICY.
+ * Rulings: 1 = buyer (the claimed amount), 2 = community (its offer, 0 without one), 0 or anything else = refused.
+ * Receiver outcomes: 1 = REFUND_BUYER, 2 = PAY_SELLER (community), 3 = REFUSED.
  *
  * Governance escape hatch: `finalizeDispute` only after `ARBITRATION_TIMEOUT`; `cancelDispute` restores a
  * settleable state through `IDisputeReceiver.onDisputeCancelled`.
@@ -35,9 +35,9 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
 
     enum DisputeOutcome {
         NONE, // Not yet decided
-        REFUND_BUYER, // Full refund to buyer
-        PAY_SELLER, // Full payment to the community via RevenueRouter
-        POLICY // Arbitrator refused: apply the offer refund policy
+        REFUND_BUYER, // The buyer's claim wins
+        PAY_SELLER, // The community's amount wins
+        REFUSED // Arbitrator refused to rule
     }
 
     enum DisputeStatus {
@@ -52,7 +52,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
         uint256 relatedId; // orderId for MARKETPLACE_ORDER, reservationId for HOUSING
         address buyer;
         address seller; // whoever marked the order delivered (the community treasury if the provider did)
-        uint256 amount; // Escrowed amount in dispute
+        uint256 amount; // Claimed amount in dispute
         string evidenceURI; // IPFS or similar reference
         DisputeOutcome outcome;
         DisputeStatus status;
@@ -168,7 +168,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
         emit MetaEvidence(templateId, templateUri);
     }
 
-    /// @notice Top up the native balance that funds COMMUNITY / SPLIT arbitration fees
+    /// @notice Top up the native balance that pays when the community sends a claim to the jury
     function fundArbitration() external payable {
         emit ArbitrationFunded(msg.sender, msg.value);
     }
@@ -204,8 +204,10 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
      * @param relatedId ID of the disputed resource (orderId, reservationId)
      * @param buyer Buyer/guest address (receives refunds of excess fee)
      * @param seller Community-side respondent
-     * @param amount Escrowed amount in dispute
-     * @param evidenceURI IPFS or other reference to dispute evidence
+     * @param amount Claimed amount in dispute
+     * @param evidenceURI Buyer's evidence
+     * @param responder Who sends the claim to the arbitrator
+     * @param responseURI The responder's evidence (empty = none)
      * @return disputeId The created dispute ID
      */
     function openDispute(
@@ -214,7 +216,9 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
         address buyer,
         address seller,
         uint256 amount,
-        string calldata evidenceURI
+        string calldata evidenceURI,
+        address responder,
+        string calldata responseURI
     ) external payable restricted nonReentrant returns (uint256 disputeId) {
         address arb = arbitrator;
         if (arb == address(0)) revert NoArbitrator();
@@ -257,7 +261,8 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
 
         emit DisputeRequest(IArbitratorV2(arb), arbitratorDisputeId, disputeId, disputeTemplateId, disputeTemplateUri);
         emit Dispute(IArbitratorV2(arb), arbitratorDisputeId, disputeTemplateId, disputeId);
-        emit Evidence(IArbitratorV2(arb), disputeId, msg.sender, evidenceURI);
+        emit Evidence(IArbitratorV2(arb), disputeId, buyer, evidenceURI);
+        if (bytes(responseURI).length != 0) emit Evidence(IArbitratorV2(arb), disputeId, responder, responseURI);
 
         // Refund any fee the caller sent above the cost
         if (msg.value > cost) {
@@ -283,7 +288,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
 
         DisputeOutcome outcome = ruling == 1
             ? DisputeOutcome.REFUND_BUYER
-            : ruling == 2 ? DisputeOutcome.PAY_SELLER : DisputeOutcome.POLICY;
+            : ruling == 2 ? DisputeOutcome.PAY_SELLER : DisputeOutcome.REFUSED;
         _finalize(disputeId, outcome);
     }
 
@@ -319,7 +324,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
         // Callback to receiver (Marketplace) to execute economic outcome
         if (disputeReceiver == address(0)) revert NoReceiver();
 
-        // 1 = REFUND_BUYER, 2 = PAY_SELLER (community), 3 = POLICY
+        // 1 = REFUND_BUYER, 2 = PAY_SELLER (community), 3 = REFUSED
         uint8 outcomeValue = outcome == DisputeOutcome.REFUND_BUYER ? 1 : outcome == DisputeOutcome.PAY_SELLER ? 2 : 3;
 
         IDisputeReceiver(disputeReceiver).onDisputeResolved(disputeId, outcomeValue);

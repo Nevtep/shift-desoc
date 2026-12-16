@@ -71,13 +71,13 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     // Review item 3: at exactly fulfilledAt + 3 days only the buyer remedies are open, never settlement
     function testWindowsAreDisjointAtTheBoundary() public {
         uint256 id = _offer(PRICE);
-        catalog.setRefundPolicy(id, 5000, IStoreCatalog.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 5000);
         uint256 orderId = _fulfilled(id);
         vm.warp(block.timestamp + 3 days);
 
-        assertTrue(marketplace.canOpenDispute(orderId));
+        assertTrue(marketplace.canClaim(orderId));
         assertFalse(marketplace.canSettle(orderId));
-        vm.expectRevert(Marketplace.DisputeWindowActive.selector);
+        vm.expectRevert(Marketplace.ClaimWindowActive.selector);
         marketplace.settleOrder(orderId);
 
         vm.prank(buyer);
@@ -87,7 +87,7 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     // Review item 6: a 100% policy refund is a REFUNDED order with OrderRefunded, like a dispute refund
     function testFullPolicyRefundIsMarkedRefunded() public {
         uint256 id = _offer(PRICE);
-        catalog.setRefundPolicy(id, 10_000, IStoreCatalog.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 10_000);
         uint256 orderId = _fulfilled(id);
         uint256 before = token.balanceOf(buyer);
 
@@ -103,7 +103,7 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     // Partial policy refund keeps its CANCELLED status
     function testPartialPolicyRefundStaysCancelled() public {
         uint256 id = _offer(PRICE);
-        catalog.setRefundPolicy(id, 2500, IStoreCatalog.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 2500);
         uint256 orderId = _fulfilled(id);
         vm.prank(buyer);
         marketplace.claimPolicyRefund(orderId);
@@ -113,10 +113,10 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     // Copilot item 2: the policy is snapshotted per order at creation
     function testPolicyChangeDoesNotAffectExistingOrders() public {
         uint256 id = _offer(PRICE);
-        catalog.setRefundPolicy(id, 5000, IStoreCatalog.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 5000);
         uint256 orderId = _fulfilled(id);
 
-        catalog.setRefundPolicy(id, 0, IStoreCatalog.FeePayer.COMMUNITY, 0); // governance tightens later
+        catalog.setRefundPolicy(id, 0); // governance tightens later
 
         uint256 before = token.balanceOf(buyer);
         vm.prank(buyer);
@@ -127,31 +127,21 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     function testPolicyAddedLaterDoesNotApplyToOldOrders() public {
         uint256 id = _offer(PRICE);
         uint256 orderId = _fulfilled(id); // no policy at purchase time
-        catalog.setRefundPolicy(id, 10_000, IStoreCatalog.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 10_000);
 
         vm.prank(buyer);
         vm.expectRevert(Marketplace.NoRefundPolicy.selector);
         marketplace.claimPolicyRefund(orderId);
     }
 
-    function testFeePayerIsSnapshottedForDisputes() public {
-        arb.setCost(0.1 ether);
-        uint256 id = _offer(PRICE);
-        uint256 orderId = _fulfilled(id); // BUYER pays at purchase time
-        catalog.setRefundPolicy(id, 0, IStoreCatalog.FeePayer.COMMUNITY, 0);
-
-        vm.prank(buyer);
-        vm.expectRevert(); // FeeUnderpaid: the buyer still owes the fee for this order
-        marketplace.openOrderDispute(orderId, "ipfs://e");
-    }
-
     // Copilot item 4: ERC-1497 `Dispute` event links arbitrator dispute id, template and evidence group
     function testOpenDisputeEmitsErc1497DisputeEvent() public {
         uint256 id = _offer(PRICE);
         uint256 orderId = _fulfilled(id);
-        vm.recordLogs();
         vm.prank(buyer);
-        marketplace.openOrderDispute(orderId, "ipfs://e");
+        vm.recordLogs();
+        marketplace.claimOrder(orderId, PRICE, "ipfs://e");
+        marketplace.sendClaimToJury(orderId, "ipfs://c", 0);
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
         bytes32 sig = keccak256("Dispute(address,uint256,uint256,uint256)");

@@ -52,8 +52,7 @@ contract StoreTest is StoreFixture {
         uint256 balance = usdc.balanceOf(buyer);
         uint256 orderId = _buy(id);
         _deliver(orderId);
-        vm.prank(buyer);
-        store.openOrderDispute(orderId, "ipfs://e");
+        _toJury(store, buyer, orderId);
         _rule(disputes, arbitrator, store.getOrder(orderId).disputeId, 1);
 
         assertEq(_stock(id), 1);
@@ -63,7 +62,7 @@ contract StoreTest is StoreFixture {
 
     function testPartialPolicyRefundRestoresStock() public {
         uint256 id = _counted(1);
-        catalog.setRefundPolicy(id, 4000, IStoreCatalog.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 4000);
         uint256 orderId = _buy(id);
         _deliver(orderId);
         vm.prank(buyer);
@@ -163,7 +162,7 @@ contract StoreTest is StoreFixture {
         uint256 id = _counted(1);
         vm.prank(storeKeeper);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, storeKeeper));
-        catalog.setRefundPolicy(id, 1, IStoreCatalog.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 1);
     }
 
     function testOnlyAuthorityDesignatesRolesAndProviders() public {
@@ -188,8 +187,7 @@ contract StoreTest is StoreFixture {
         store.markOrderDelivered(orderId, secondToken);
         assertEq(store.getOrder(orderId).deliveredBy, second);
 
-        vm.prank(buyer);
-        store.openOrderDispute(orderId, "ipfs://e");
+        _toJury(store, buyer, orderId);
         uint256 disputeId = store.getOrder(orderId).disputeId;
         (,,,, address respondent,,,,,,,,) = disputes.disputes(disputeId);
         assertEq(respondent, second);
@@ -331,8 +329,8 @@ contract StoreTest is StoreFixture {
         vm.startPrank(buyer);
         housing.checkIn(1);
         housing.checkOut(1);
-        store.openOrderDispute(orderId, "ipfs://e");
         vm.stopPrank();
+        _toJury(store, buyer, orderId);
 
         (,,,, address respondent,,,,,,,,) = disputes.disputes(store.getOrder(orderId).disputeId);
         assertEq(respondent, router.communityTreasuries());

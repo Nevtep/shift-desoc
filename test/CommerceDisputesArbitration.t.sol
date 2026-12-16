@@ -82,7 +82,7 @@ contract CommerceDisputesArbitrationTest is Test {
     function _open(uint256 relatedId, uint256 value) internal returns (uint256 id) {
         vm.prank(caller);
         id = disputes.openDispute{value: value}(
-            CommerceDisputes.DisputeType.MARKETPLACE_ORDER, relatedId, buyer, seller, 100e18, "ipfs://initial"
+            CommerceDisputes.DisputeType.MARKETPLACE_ORDER, relatedId, buyer, seller, 100e18, "ipfs://initial", address(0), ""
         );
     }
 
@@ -98,7 +98,7 @@ contract CommerceDisputesArbitrationTest is Test {
         disputes.setArbitrator(address(0), "");
         vm.prank(caller);
         vm.expectRevert(CommerceDisputes.NoArbitrator.selector);
-        disputes.openDispute(CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x");
+        disputes.openDispute(CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x", address(0), "");
     }
 
     function testOpenDisputeCreatesArbitratorDisputeAndEmitsStandardEvents() public {
@@ -106,7 +106,7 @@ contract CommerceDisputesArbitrationTest is Test {
         vm.expectEmit(true, true, false, true, address(disputes));
         emit DisputeRequest(IArbitratorV2(address(arb)), 1, 1, 7, "ipfs://template");
         vm.expectEmit(true, true, true, true, address(disputes));
-        emit Evidence(IArbitratorV2(address(arb)), 1, caller, "ipfs://initial");
+        emit Evidence(IArbitratorV2(address(arb)), 1, buyer, "ipfs://initial");
         uint256 id = _open(10, 0);
 
         assertEq(id, 1);
@@ -121,7 +121,7 @@ contract CommerceDisputesArbitrationTest is Test {
     function testOpenDisputeIsRestrictedToCallerRole() public {
         vm.prank(random);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, random));
-        disputes.openDispute(CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x");
+        disputes.openDispute(CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x", address(0), "");
     }
 
     // ---- S5/S6: rulings
@@ -209,7 +209,7 @@ contract CommerceDisputesArbitrationTest is Test {
         arb.setCost(1 ether);
         vm.prank(caller);
         vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.InsufficientArbitrationFunds.selector, 1 ether, 0.5 ether));
-        disputes.openDispute{value: 0.5 ether}(CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x");
+        disputes.openDispute{value: 0.5 ether}(CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x", address(0), "");
     }
 
     function testWithdrawNativeIsRestricted() public {
@@ -229,10 +229,19 @@ contract CommerceDisputesArbitrationTest is Test {
         vm.prank(caller);
         vm.expectRevert(); // refund call fails (re-entry blocked) -> whole open reverts
         disputes.openDispute{value: 2 ether}(
-            CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, payable(address(evil)), seller, 1, "x"
+            CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, payable(address(evil)), seller, 1, "x", address(0), ""
         );
         assertEq(disputes.nextDisputeId(), 1);
         assertEq(address(disputes).balance, 2 ether);
+    }
+
+    function testRespondersEvidenceIsPublishedUnderTheirAddress() public {
+        vm.expectEmit(true, true, true, true, address(disputes));
+        emit Evidence(IArbitratorV2(address(arb)), 1, seller, "ipfs://response");
+        vm.prank(caller);
+        disputes.openDispute(
+            CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x", seller, "ipfs://response"
+        );
     }
 
     // ---- S8: evidence

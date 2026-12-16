@@ -149,6 +149,14 @@ abstract contract StorefrontFixture is Test {
         d.setArbitrator(address(a), "");
     }
 
+    /// @dev The buyer claims the whole order and the caller, as AccessManager authority, sends it to the jury
+    function _toJury(Marketplace m, address buyer_, uint256 orderId) internal {
+        uint256 amount = m.getOrder(orderId).amount;
+        vm.prank(buyer_);
+        m.claimOrder(orderId, amount, "ipfs://e");
+        m.sendClaimToJury(orderId, "ipfs://c", 0);
+    }
+
     /// @dev Arbitrator gives `ruling` on a local dispute
     function _rule(CommerceDisputes d, MockArbitrator a, uint256 disputeId, uint256 ruling) internal {
         a.giveRuling(d.getDispute(disputeId).arbitratorDisputeId, ruling);

@@ -11,7 +11,7 @@ interface IDisputeReceiver {
      * @notice Called by CommerceDisputes when a dispute is resolved
      * @dev Receiver should execute economic consequences (refund or settlement)
      * @param disputeId The dispute identifier from CommerceDisputes
-     * @param outcome The dispute outcome (1 = REFUND_BUYER, 2 = PAY_SELLER)
+     * @param outcome The dispute outcome (1 = REFUND_BUYER, 2 = PAY_SELLER, 3 = REFUSED)
      */
     function onDisputeResolved(uint256 disputeId, uint8 outcome) external;
 

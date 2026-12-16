@@ -318,10 +318,10 @@ Composer authority surface update (2026-04): manager draft action availability i
 | **Multi-Type Offers** | GENERIC (simple services/products) and HOUSING (via HousingManager adapter). Extensible for future types. |
 | **Dual Payment** | Offers can accept community tokens, stablecoins, or both. |
 | **Community Token Discounts** | Configurable BPS discount when paying with community token (incentivizes local economy). |
-| **Escrow-Based Fulfillment** | Purchase → funds escrowed → seller marks fulfilled → 3-day dispute window → settlement. |
+| **Escrow-Based Fulfillment** | Purchase → funds escrowed → delivery → claim window (3 days by default) → settlement. |
 | **ModuleProduct Integration** | HOUSING and future offer types delegate pricing (`quote()`), resource creation (`consume()`), and settlement callbacks (`onOrderSettled()`) to adapter contracts. |
 | **Revenue Routing** | Settled orders route funds through RevenueRouter for cohort/position/treasury distribution. |
-| **Dispute Integration** | Buyers can open disputes within the 3-day window; disputes are handled by CommerceDisputes. |
+| **Order Claim** | The buyer claims an amount with evidence. The community accepts, offers less or sends it to the external jury; a silent side loses. The jury picks the claim or the offer, and whoever rejects the agreement pays it. |
 | **Per-Community Activation** | Communities must be explicitly activated on the marketplace. |
 | **Cohort Tagging** | Offers can be tagged to route revenue to a specific cohort. |
 
@@ -330,7 +330,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 1. **Service marketplace**: A community member offers tutoring services for 50 USDC; buyer purchases, seller marks fulfilled, and after 3 days the revenue is distributed.
 2. **Cooperative store**: Members list handmade goods with 10% discount for community token payment.
 3. **Housing reservations**: Sellers list housing units via HousingManager adapter; buyers book stays through the marketplace.
-4. **Dispute protection**: Buyer receives defective goods, opens a dispute within 3 days, and CommerceDisputes routes the refund.
+4. **Claim protection**: Buyer receives defective goods and claims within the window; the community answers or an external jury decides through CommerceDisputes.
 
 ---
 
@@ -343,17 +343,17 @@ Composer authority surface update (2026-04): manager draft action availability i
 | Feature | Description |
 |---|---|
 | **Dispute Types** | MARKETPLACE_ORDER and HOUSING_RESERVATION (extensible). |
-| **Outcomes** | REFUND_BUYER or PAY_SELLER (future: SPLIT, CUSTOM for partial outcomes). |
+| **Outcomes** | REFUND_BUYER (the claim), PAY_SELLER (the community offer) or REFUSED (the side that went to the jury does not prevail). |
 | **Lifecycle** | OPEN → RESOLVED / CANCELLED. |
 | **Duplicate Prevention** | Only one active dispute per (type, relatedId) pair. |
 | **Evidence URI** | IPFS or similar reference attached to each dispute. |
 | **Callback System** | On resolution, calls `IDisputeReceiver.onDisputeResolved()` on the Marketplace to execute economic outcomes. |
-| **Admin Finalization** | MVP: admin-only dispute resolution (planned: verifier/juror integration). |
+| **Governance Finalization** | Only after the arbitrator had 30 days to rule. |
 
 #### Use Cases
 
-1. **Defective product refund**: Buyer opens dispute → admin reviews evidence → resolves as REFUND_BUYER → Marketplace automatically refunds the buyer.
-2. **Host-guest conflict**: Housing reservation dispute → admin decides PAY_SELLER → Marketplace routes funds to seller via RevenueRouter.
+1. **Defective product refund**: Buyer claims → the community sends it to the jury → REFUND_BUYER → Marketplace pays the claimed amount.
+2. **Host-guest conflict**: Guest claims on a stay → community offers part → guest refuses → the jury picks one of the two amounts.
 3. **Cancelled dispute**: Parties reach agreement off-chain → governance cancels the dispute.
 
 ---
@@ -379,7 +379,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 1. **Community housing cooperative**: Members list available rooms; guests book via Marketplace; investors stake USDC to back quality.
 2. **Short-term rentals**: Owner lists a unit at $80/night with custom 50% cancellation refund; guest books 5 nights, checks in, checks out.
-3. **Dispute-triggered refund**: Guest's reservation is refunded via dispute — dates are automatically freed for re-booking.
+3. **Claim refund**: A fully refunded reservation frees its dates for re-booking.
 
 ---
 

@@ -226,20 +226,20 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         vm.prank(seller);
         marketplace.markOrderDelivered(orderId, _courier(seller));
 
+        commerceDisputes.setArbitrator(address(new MockArbitrator()), "");
         vm.prank(buyer);
+        marketplace.claimOrder(orderId, 10e18, "evidence");
         vm.expectRevert();
-        marketplace.openOrderDispute(orderId, "evidence");
+        marketplace.sendClaimToJury(orderId, "answer", 0);
 
         bytes4[] memory openSel = new bytes4[](1);
         openSel[0] = bytes4(
-            keccak256("openDispute(uint8,uint256,address,address,uint256,string)")
+            keccak256("openDispute(uint8,uint256,address,address,uint256,string,address,string)")
         );
         accessManager.setTargetFunctionRole(address(commerceDisputes), openSel, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
         accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
-        commerceDisputes.setArbitrator(address(new MockArbitrator()), "");
 
-        vm.prank(buyer);
-        marketplace.openOrderDispute(orderId, "evidence-2");
+        marketplace.sendClaimToJury(orderId, "answer", 0);
     }
 
     function testCredentialIssuanceRequiresIssuerRole() public {

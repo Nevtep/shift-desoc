@@ -101,7 +101,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
 
         bytes4[] memory disputeCaller = new bytes4[](1);
         disputeCaller[0] = bytes4(
-            keccak256("openDispute(uint8,uint256,address,address,uint256,string)")
+            keccak256("openDispute(uint8,uint256,address,address,uint256,string,address,string)")
         );
         accessManager.setTargetFunctionRole(address(disputes), disputeCaller, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
 
@@ -381,7 +381,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         // Check-out fulfilled the order (SHI-290): no operator action needed
         assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.FULFILLED));
 
-        // Wait for dispute window
+        // Wait for the claim window after the reservation ends
         vm.warp(block.timestamp + 3 days + 1 seconds);
 
         // Anyone settles
@@ -452,13 +452,12 @@ contract MarketplaceHousingTest is StorefrontFixture {
         // Verify dates occupied
         assertFalse(housing.isAvailable(unitId, checkIn, checkOut));
 
-        // Complete stay and open dispute
+        // Complete stay and claim
         vm.warp(checkOut);
         vm.prank(unitOwner);
         marketplace.markOrderDelivered(orderId, _courier(unitOwner));
 
-        vm.prank(guest1);
-        marketplace.openOrderDispute(orderId, "ipfs://complaint");
+        _toJury(marketplace, guest1, orderId);
 
         Marketplace.Order memory order = marketplace.getOrder(orderId);
 

@@ -44,7 +44,8 @@ contract MarketplaceDisputesTest is StorefrontFixture {
 
     uint256 public constant COMMUNITY_ID = 1;
     uint256 public constant UNIT_PRICE = 100e6; // 100 USDC per night
-    uint256 public constant DISPUTE_WINDOW = 3 days;
+    /// @dev From a booking made now (check-in in 1 day, 2 nights): past this the claim window is closed
+    uint256 public constant AFTER_STAY = 6 days;
 
     uint256 public unitId;
     uint256 public offerId;
@@ -99,7 +100,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
 
         bytes4[] memory disputeCaller = new bytes4[](1);
         disputeCaller[0] = bytes4(
-            keccak256("openDispute(uint8,uint256,address,address,uint256,string)")
+            keccak256("openDispute(uint8,uint256,address,address,uint256,string,address,string)")
         );
         accessManager.setTargetFunctionRole(address(disputes), disputeCaller, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
 
@@ -170,84 +171,6 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         marketplace.markOrderDelivered(orderId, _courier(seller));
     }
 
-    // ============ Dispute Opening Tests ============
-
-    function test_BuyerOpensDisputeWithinWindow() public {
-        // Setup: purchase and fulfill
-        uint64 checkIn = uint64(block.timestamp + 1 days);
-        uint64 checkOut = checkIn + 2 days;
-        bytes memory params = abi.encode(checkIn, checkOut);
-
-        vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params, type(uint256).max);
-
-        vm.prank(seller);
-        marketplace.markOrderDelivered(orderId, _courier(seller));
-
-        // Open dispute
-        vm.prank(buyer);
-        vm.expectEmit(true, true, false, false);
-        emit OrderDisputeOpened(orderId, 1); // disputeId should be 1
-        marketplace.openOrderDispute(orderId, "ipfs://evidence1");
-
-        Marketplace.Order memory order = marketplace.getOrder(orderId);
-        assertEq(uint8(order.status), uint8(Marketplace.OrderStatus.DISPUTED));
-        assertEq(order.disputeId, 1);
-    }
-
-    function test_RevertWhen_BuyerTriesToDisputeAfterWindow() public {
-        uint64 checkIn = uint64(block.timestamp + 1 days);
-        uint64 checkOut = checkIn + 2 days;
-        bytes memory params = abi.encode(checkIn, checkOut);
-
-        vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params, type(uint256).max);
-
-        vm.prank(seller);
-        marketplace.markOrderDelivered(orderId, _courier(seller));
-
-        // Fast forward past dispute window
-        vm.warp(block.timestamp + DISPUTE_WINDOW + 1 seconds);
-
-        vm.prank(buyer);
-        vm.expectRevert();
-        marketplace.openOrderDispute(orderId, "ipfs://evidence1");
-    }
-
-    function test_RevertWhen_OpeningDuplicateDispute() public {
-        uint64 checkIn = uint64(block.timestamp + 1 days);
-        uint64 checkOut = checkIn + 2 days;
-        bytes memory params = abi.encode(checkIn, checkOut);
-
-        vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params, type(uint256).max);
-
-        vm.prank(seller);
-        marketplace.markOrderDelivered(orderId, _courier(seller));
-
-        vm.startPrank(buyer);
-        marketplace.openOrderDispute(orderId, "ipfs://evidence1");
-        vm.expectRevert();
-        marketplace.openOrderDispute(orderId, "ipfs://evidence2"); // Should fail
-        vm.stopPrank();
-    }
-
-    function test_RevertWhen_NonBuyerTriesToOpenDispute() public {
-        uint64 checkIn = uint64(block.timestamp + 1 days);
-        uint64 checkOut = checkIn + 2 days;
-        bytes memory params = abi.encode(checkIn, checkOut);
-
-        vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params, type(uint256).max);
-
-        vm.prank(seller);
-        marketplace.markOrderDelivered(orderId, _courier(seller));
-
-        vm.prank(seller); // Seller tries to open dispute
-        vm.expectRevert();
-        marketplace.openOrderDispute(orderId, "ipfs://evidence1");
-    }
-
     // ============ Dispute Resolution Tests ============
 
     function test_RefundBuyerOutcome() public {
@@ -262,8 +185,8 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         vm.prank(seller);
         marketplace.markOrderDelivered(orderId, _courier(seller));
 
-        vm.prank(buyer);
-        marketplace.openOrderDispute(orderId, "ipfs://evidence1");
+        vm.warp(checkIn);
+        _toJury(marketplace, buyer, orderId);
 
         Marketplace.Order memory order = marketplace.getOrder(orderId);
         uint256 disputeId = order.disputeId;
@@ -301,8 +224,8 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         vm.prank(seller);
         marketplace.markOrderDelivered(orderId, _courier(seller));
 
-        vm.prank(buyer);
-        marketplace.openOrderDispute(orderId, "ipfs://evidence1");
+        vm.warp(checkIn);
+        _toJury(marketplace, buyer, orderId);
 
         Marketplace.Order memory order = marketplace.getOrder(orderId);
         uint256 disputeId = order.disputeId;
@@ -348,8 +271,8 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         vm.prank(seller);
         marketplace.markOrderDelivered(orderId, _courier(seller));
 
-        vm.prank(buyer);
-        marketplace.openOrderDispute(orderId, "ipfs://evidence1");
+        vm.warp(checkIn);
+        _toJury(marketplace, buyer, orderId);
 
         Marketplace.Order memory order = marketplace.getOrder(orderId);
         uint256 disputeId = order.disputeId;
@@ -376,7 +299,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         marketplace.markOrderDelivered(orderId, _courier(seller));
 
         // Fast forward past dispute window
-        vm.warp(block.timestamp + DISPUTE_WINDOW + 1 seconds);
+        vm.warp(block.timestamp + AFTER_STAY + 1 seconds);
 
         // Seller settles order
         uint256 sellerBalanceBefore = usdc.balanceOf(seller);
@@ -409,28 +332,6 @@ contract MarketplaceDisputesTest is StorefrontFixture {
 
     // ============ View Function Tests ============
 
-    function test_CanOpenDisputeView() public {
-        uint64 checkIn = uint64(block.timestamp + 1 days);
-        uint64 checkOut = checkIn + 2 days;
-        bytes memory params = abi.encode(checkIn, checkOut);
-
-        vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, params, type(uint256).max);
-
-        // Initially cannot open dispute (not fulfilled)
-        assertFalse(marketplace.canOpenDispute(orderId));
-
-        vm.prank(seller);
-        marketplace.markOrderDelivered(orderId, _courier(seller));
-
-        // Now can open dispute
-        assertTrue(marketplace.canOpenDispute(orderId));
-
-        // After window expires
-        vm.warp(block.timestamp + DISPUTE_WINDOW + 1 seconds);
-        assertFalse(marketplace.canOpenDispute(orderId));
-    }
-
     function test_CanSettleView() public {
         uint64 checkIn = uint64(block.timestamp + 1 days);
         uint64 checkOut = checkIn + 2 days;
@@ -446,7 +347,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         assertFalse(marketplace.canSettle(orderId));
 
         // After window expires
-        vm.warp(block.timestamp + DISPUTE_WINDOW + 1 seconds);
+        vm.warp(block.timestamp + AFTER_STAY + 1 seconds);
         assertTrue(marketplace.canSettle(orderId));
     }
 
@@ -466,10 +367,10 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         marketplace.markOrderDelivered(oid, _courier(seller));
 
         vm.prank(stranger);
-        vm.expectRevert(Marketplace.DisputeWindowActive.selector);
+        vm.expectRevert(Marketplace.ClaimWindowActive.selector);
         marketplace.settleOrder(oid);
 
-        vm.warp(block.timestamp + DISPUTE_WINDOW + 1);
+        vm.warp(block.timestamp + AFTER_STAY + 1);
         vm.prank(stranger);
         marketplace.settleOrder(oid);
         assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.SETTLED));
@@ -481,7 +382,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         uint256 oid = _book();
         vm.prank(stranger);
         vm.expectRevert(
-            abi.encodeWithSelector(Marketplace.InvalidStatus.selector, Marketplace.OrderStatus.ESCROWED, Marketplace.OrderStatus.FULFILLED)
+            abi.encodeWithSelector(Marketplace.ClaimWindowActive.selector)
         );
         marketplace.settleOrder(oid);
     }
@@ -502,7 +403,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         assertEq(uint8(o.status), uint8(Marketplace.OrderStatus.FULFILLED));
         assertEq(o.fulfilledAt, uint64(block.timestamp));
 
-        vm.warp(block.timestamp + DISPUTE_WINDOW + 1);
+        vm.warp(block.timestamp + AFTER_STAY + 1);
         vm.prank(stranger);
         marketplace.settleOrder(oid);
         assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.SETTLED));
@@ -541,36 +442,27 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         housing.checkOut(rid); // must not revert although the order is already FULFILLED
     }
 
-    function test_CancelDisputeRestoresSettleableOrder() public {
+    function test_CancelDisputeReopensTheClaim() public {
         uint256 oid = _book();
         vm.prank(seller);
         marketplace.markOrderDelivered(oid, _courier(seller));
-        vm.prank(buyer);
-        marketplace.openOrderDispute(oid, "ipfs://e");
+        vm.warp(block.timestamp + 1 days);
+        _toJury(marketplace, buyer, oid);
         uint256 disputeId = marketplace.getOrder(oid).disputeId;
 
-        vm.warp(block.timestamp + 2 days);
         disputes.cancelDispute(disputeId);
 
-        Marketplace.Order memory o = marketplace.getOrder(oid);
-        assertEq(uint8(o.status), uint8(Marketplace.OrderStatus.FULFILLED));
-        assertEq(o.disputeId, 0);
-        assertEq(o.fulfilledAt, uint64(block.timestamp)); // fresh window
+        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.CLAIMED));
+        assertEq(marketplace.getOrder(oid).disputeId, 0);
         assertEq(marketplace.disputeToOrder(address(disputes), disputeId), 0);
-        assertTrue(marketplace.canOpenDispute(oid));
-
-        vm.warp(block.timestamp + DISPUTE_WINDOW + 1);
-        vm.prank(stranger);
-        marketplace.settleOrder(oid);
-        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.SETTLED));
     }
 
     function test_RevertWhen_CancellingDisputeTwice() public {
         uint256 oid = _book();
         vm.prank(seller);
         marketplace.markOrderDelivered(oid, _courier(seller));
-        vm.prank(buyer);
-        marketplace.openOrderDispute(oid, "ipfs://e");
+        vm.warp(block.timestamp + 1 days);
+        _toJury(marketplace, buyer, oid);
         uint256 disputeId = marketplace.getOrder(oid).disputeId;
         disputes.cancelDispute(disputeId);
         vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotOpen.selector, disputeId));
@@ -590,8 +482,8 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         uint256 oid = _book();
         vm.prank(seller);
         marketplace.markOrderDelivered(oid, _courier(seller));
-        vm.prank(buyer);
-        marketplace.openOrderDispute(oid, "ipfs://e");
+        vm.warp(block.timestamp + 1 days);
+        _toJury(marketplace, buyer, oid);
         uint256 disputeId = marketplace.getOrder(oid).disputeId;
 
         CommerceDisputes next = new CommerceDisputes(address(accessManager), COMMUNITY_ID);
@@ -604,6 +496,6 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         marketplace.onDisputeResolved(disputeId, 1);
 
         disputes.cancelDispute(disputeId);
-        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.FULFILLED));
+        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.CLAIMED));
     }
 }
