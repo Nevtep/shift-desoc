@@ -8,6 +8,7 @@ import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManage
 import {Errors} from "../libs/Errors.sol";
 import {Types} from "../libs/Types.sol";
 import {Roles} from "../libs/Roles.sol";
+import {IRationWeights} from "./interfaces/IRationWeights.sol";
 
 /// @title ValuableActionSBT
 /// @notice Single typed soulbound SBT for work, role, credential, position, and investment records
@@ -22,7 +23,7 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
                                  EVENTS
     //////////////////////////////////////////////////////////////*/
     event TokenIssued(uint256 indexed tokenId, TokenKind kind, uint256 indexed communityId, address indexed subject);
-
+    event RationWeightsSet(address indexed rationWeights);
 
     /*//////////////////////////////////////////////////////////////
                                  TYPES
@@ -55,6 +56,8 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
     //////////////////////////////////////////////////////////////*/
     uint256 public nextTokenId = 1;
     uint256 public immutable communityId;
+    /// @notice Ration-weight bookkeeping notified of position and credential changes (0 = none)
+    IRationWeights public rationWeights;
     mapping(uint256 => TokenData) private _tokenData;
     mapping(uint256 => bytes) private _tokenRawMetadata;
 
@@ -68,6 +71,19 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
         if (accessManager == address(0)) revert Errors.ZeroAddress();
         if (_communityId == 0) revert Errors.InvalidInput("Invalid communityId");
         communityId = _communityId;
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                                WIRING
+    //////////////////////////////////////////////////////////////*/
+    /// @notice Wire the ration weights once, before any token exists, so its total never misses one
+    function setRationWeights(address weights) external restricted {
+        if (weights == address(0)) revert Errors.ZeroAddress();
+        if (address(rationWeights) != address(0)) revert Errors.InvalidInput("Ration weights already set");
+        if (nextTokenId != 1) revert Errors.InvalidInput("Tokens already minted");
+        if (IRationWeights(weights).sbt() != address(this)) revert Errors.InvalidInput("SBT mismatch");
+        rationWeights = IRationWeights(weights);
+        emit RationWeightsSet(weights);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -203,7 +219,16 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
     /// @notice Update the endedAt timestamp for a token (e.g., closing a position)
     function setEndedAt(uint256 tokenId, uint64 endedAt) external restricted {
         if (_ownerOf(tokenId) == address(0)) revert TokenNotExists(tokenId);
-        _tokenData[tokenId].endedAt = endedAt;
+        TokenData storage data = _tokenData[tokenId];
+        if (address(rationWeights) != address(0) && _isWeighted(data.kind)) {
+            // A weighted token ends once and now: the checkpointed total is written at this timestamp
+            if (data.endedAt != 0) revert Errors.InvalidInput("Token already ended");
+            if (endedAt != block.timestamp) revert Errors.InvalidInput("endedAt must be now");
+            data.endedAt = endedAt;
+            _notifyRation(data, false);
+        } else {
+            data.endedAt = endedAt;
+        }
     }
 
     /// @notice Close a position token by stamping end time and outcome
@@ -215,6 +240,7 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
 
         data.endedAt = uint64(block.timestamp);
         data.closeOutcome = outcome;
+        _notifyRation(data, false);
     }
 
     /// @notice Update metadata URI (optional)
@@ -235,6 +261,19 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
         _tokenData[tokenId] = data;
         _tokenRawMetadata[tokenId] = metadata;
         emit TokenIssued(tokenId, data.kind, data.communityId, to);
+        if (_isWeighted(data.kind)) _notifyRation(_tokenData[tokenId], true);
+    }
+
+    function _isWeighted(TokenKind kind) private pure returns (bool) {
+        return kind == TokenKind.POSITION || kind == TokenKind.CREDENTIAL;
+    }
+
+    /// @dev Only for POSITION and CREDENTIAL tokens; a no-op while no ration weights are wired
+    function _notifyRation(TokenData storage data, bool added) private {
+        IRationWeights weights = rationWeights;
+        if (address(weights) == address(0)) return;
+        if (data.kind == TokenKind.POSITION) weights.onPositionWeight(data.points, added);
+        else weights.onCredentialWeight(data.actionTypeId, added);
     }
 
     function _mapSubtypeToKind(Types.EngagementSubtype subtype) internal pure returns (TokenKind) {

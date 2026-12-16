@@ -83,6 +83,16 @@ contract ParamController {
     bytes32 public constant VALUABLE_ACTION_PENDING_CAP = keccak256("VALUABLE_ACTION_PENDING_CAP");
     bytes32 public constant VALUABLE_ACTION_PENDING_EXPIRY = keccak256("VALUABLE_ACTION_PENDING_EXPIRY");
     
+    /// @notice Ration credit keys (the on/off switch lives in RationCredit, modifier points in RationWeights)
+    /// @dev Share of the eligible stock offered for ration per period, in bps (0 = no credits)
+    bytes32 public constant RATION_RATIO_BPS = keccak256("RATION_RATIO_BPS");
+    /// @dev Periods unused credits survive (0 = use it or lose it)
+    bytes32 public constant RATION_CARRYOVER_PERIODS = keccak256("RATION_CARRYOVER_PERIODS");
+    /// @dev Per-wallet cap factor over the weight share, in bps (10000 = strictly proportional, 0 = no cap)
+    bytes32 public constant RATION_CAP_FACTOR_BPS = keccak256("RATION_CAP_FACTOR_BPS");
+    /// @dev Bool: reserve the unspent ration stock against cash buyers
+    bytes32 public constant RATION_RESERVE_STOCK = keccak256("RATION_RESERVE_STOCK");
+
     /// @notice Events
     event FeeScheduled(uint256 indexed communityId, FeePeriod p);
     event UintParamSet(uint256 indexed communityId, bytes32 indexed key, uint256 value);
@@ -174,6 +184,12 @@ contract ParamController {
                 if (value > type(uint32).max) revert Errors.InvalidInput("Cap min members out of range");
                 _requireCapSatisfiable(_effectiveShareBps(communityId), value);
             }
+        } else if (key == RATION_RATIO_BPS) {
+            if (value > 10_000) revert Errors.InvalidInput("Ration ratio too high");
+        } else if (key == RATION_CARRYOVER_PERIODS) {
+            if (value > 12) revert Errors.InvalidInput("Ration carryover too high");
+        } else if (key == RATION_CAP_FACTOR_BPS) {
+            if (value > 1_000_000) revert Errors.InvalidInput("Ration cap factor too high");
         }
         uintParams[communityId][key] = value;
         emit UintParamSet(communityId, key, value);
