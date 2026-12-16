@@ -52,7 +52,6 @@ contract CommunityRegistry {
         
         // Cross-Community Links
         uint256 parentCommunityId;   // Parent community (0 if root)
-        uint256[] allyCommunityIds;  // Allied communities
     }
     
     /// @notice Module addresses structure for easy return
@@ -209,10 +208,14 @@ contract CommunityRegistry {
     
     mapping(bytes32 => bool) private _fixedModuleKey;
 
-    /// @notice Emitted when communities form an alliance
-    event CommunityAllianceFormed(
-        uint256 indexed communityId1,
-        uint256 indexed communityId2
+    /// @notice Whether the community's current parent approves it as a child
+    mapping(uint256 => bool) public parentApproved;
+
+    /// @notice Emitted when a parent approves or revokes a child, and when a parent change clears an approval
+    event CommunityParentApprovalSet(
+        uint256 indexed parentCommunityId,
+        uint256 indexed communityId,
+        bool approved
     );
     
     /*//////////////////////////////////////////////////////////////
@@ -364,6 +367,11 @@ contract CommunityRegistry {
         Community storage community = communities[communityId];
         uint256 oldParentCommunityId = community.parentCommunityId;
         community.parentCommunityId = newParentCommunityId;
+
+        if (oldParentCommunityId != newParentCommunityId && parentApproved[communityId]) {
+            parentApproved[communityId] = false;
+            emit CommunityParentApprovalSet(oldParentCommunityId, communityId, false);
+        }
 
         emit CommunityParentUpdated(communityId, oldParentCommunityId, newParentCommunityId);
     }
@@ -707,26 +715,17 @@ contract CommunityRegistry {
                       COMMUNITY RELATIONSHIPS
     //////////////////////////////////////////////////////////////*/
     
-    /// @notice Form an alliance between two communities
-    /// @param communityId1 First community ID
-    /// @param communityId2 Second community ID
-    function formAlliance(
-        uint256 communityId1,
-        uint256 communityId2
-    ) external {
-        _requireValidCommunity(communityId1);
-        _requireValidCommunity(communityId2);
-        _requireCommunityAdmin(communityId1);
-        
-        if (communityId1 == communityId2) {
-            revert Errors.InvalidInput("Cannot ally with self");
-        }
-        
-        // Add each community to the other's ally list
-        communities[communityId1].allyCommunityIds.push(communityId2);
-        communities[communityId2].allyCommunityIds.push(communityId1);
-        
-        emit CommunityAllianceFormed(communityId1, communityId2);
+    /// @notice Approve a child community, or revoke that approval
+    /// @dev Caller must be an admin of the child's current parent: the admin wallet while admin-managed,
+    ///      the timelock after the governance handoff. Registration does not depend on approval.
+    function setParentApproval(uint256 communityId, bool approved) external {
+        _requireValidCommunity(communityId);
+        uint256 parentCommunityId = communities[communityId].parentCommunityId;
+        if (parentCommunityId == 0) revert Errors.InvalidInput("Community has no parent");
+        _requireCommunityAdmin(parentCommunityId);
+
+        parentApproved[communityId] = approved;
+        emit CommunityParentApprovalSet(parentCommunityId, communityId, approved);
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -821,14 +820,9 @@ contract CommunityRegistry {
     /// @notice Get community relationships
     /// @param communityId Community ID
     /// @return parentCommunityId Parent community ID
-    /// @return allyCommunityIds Array of allied community IDs
-    function getCommunityRelationships(uint256 communityId) external view returns (
-        uint256 parentCommunityId,
-        uint256[] memory allyCommunityIds
-    ) {
+    function getCommunityRelationships(uint256 communityId) external view returns (uint256 parentCommunityId) {
         _requireValidCommunity(communityId);
-        Community storage community = communities[communityId];
-        return (community.parentCommunityId, community.allyCommunityIds);
+        return communities[communityId].parentCommunityId;
     }
 
     /// @notice Get all module addresses for a community
