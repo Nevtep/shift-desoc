@@ -27,6 +27,8 @@ contract CommerceLayerFactory {
         address accessManager,
         address stablecoin,
         address revenueRouter,
+        address valuableActionSBT,
+        address paramController,
         bytes calldata commerceDisputesCreationCode,
         bytes calldata marketplaceCreationCode,
         bytes calldata housingManagerCreationCode,
@@ -34,15 +36,21 @@ contract CommerceLayerFactory {
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (accessManager == address(0)) revert Errors.ZeroAddress();
-        // `stablecoin` is kept only so the factory ABI does not change; no commerce module takes it any more
-        stablecoin;
         if (revenueRouter == address(0)) revert Errors.ZeroAddress();
 
         deployment.commerceDisputes = _deployWithArgs(commerceDisputesCreationCode, abi.encode(accessManager, communityId));
 
         deployment.marketplace = _deployWithArgs(
             marketplaceCreationCode,
-            abi.encode(accessManager, deployment.commerceDisputes, revenueRouter, communityId)
+            abi.encode(
+                accessManager,
+                deployment.commerceDisputes,
+                revenueRouter,
+                communityId,
+                stablecoin, // the only payment token; the Marketplace rejects a zero address
+                valuableActionSBT,
+                paramController
+            )
         );
 
         deployment.housingManager = _deployWithArgs(

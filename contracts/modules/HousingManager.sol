@@ -57,7 +57,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         uint256 communityId;
         address owner; // Owner of UnitToken (ERC1155)
         string metadataURI;
-        uint256 basePrice; // Price per night in community tokens
+        uint256 basePrice; // Price per night in USDC
         uint256 capacity; // Max guests
         bool active; // Whether unit can be reserved
         uint256 cancellationPolicyBps; // Custom refund % if set (0 = use default tiers)

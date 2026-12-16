@@ -108,11 +108,7 @@ interface ITreasuryAdapterBootstrap {
 interface IMarketplaceBootstrap {
     function communityActive() external view returns (bool);
 
-    function communityTokens() external view returns (address);
-
     function setCommunityActive(bool active) external;
-
-    function setCommunityToken(address token) external;
 }
 
 /// @title BootstrapCoordinator
@@ -142,7 +138,6 @@ contract BootstrapCoordinator {
         address revenueRouter;
         address treasuryAdapter;
         address marketplace;
-        address communityToken;
         address treasuryVault;
         address[] supportedTokens;
         uint16 tokenCapBps;
@@ -424,7 +419,6 @@ contract BootstrapCoordinator {
         if (cfg.revenueRouter == address(0)) revert Errors.ZeroAddress();
         if (cfg.treasuryAdapter == address(0)) revert Errors.ZeroAddress();
         if (cfg.marketplace == address(0)) revert Errors.ZeroAddress();
-        if (cfg.communityToken == address(0)) revert Errors.ZeroAddress();
         if (cfg.treasuryVault == address(0)) revert Errors.ZeroAddress();
         if (cfg.tokenCapBps > 10_000) revert Errors.InvalidInput("Invalid token cap bps");
 
@@ -476,10 +470,6 @@ contract BootstrapCoordinator {
         IMarketplaceBootstrap marketplace = IMarketplaceBootstrap(cfg.marketplace);
         if (!marketplace.communityActive()) {
             marketplace.setCommunityActive(true);
-        }
-
-        if (marketplace.communityTokens() != cfg.communityToken) {
-            marketplace.setCommunityToken(cfg.communityToken);
         }
     }
 }

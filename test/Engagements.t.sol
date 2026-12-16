@@ -37,7 +37,6 @@ contract CommunityRegistryMock {
         address revenueRouter;
         address treasuryVault;
         address treasuryAdapter;
-        address communityToken;
         address paramController;
         address commerceDisputes;
         address marketplace;
@@ -302,7 +301,6 @@ contract EngagementsTest is Test {
                 revenueRouter: address(0),
                 treasuryVault: address(0),
                 treasuryAdapter: address(0),
-                communityToken: address(0),
                 paramController: address(paramController),
                 commerceDisputes: address(0),
                 marketplace: address(0),

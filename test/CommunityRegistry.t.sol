@@ -165,7 +165,6 @@ contract CommunityRegistryTest is Test {
             revenueRouter: address(0x1017),
             treasuryVault: address(0x1010),
             treasuryAdapter: address(0x1011),
-            communityToken: address(0x1012),
             paramController: address(paramController),
             commerceDisputes: address(0x1018),
             marketplace: address(0x1019),
@@ -492,12 +491,12 @@ contract CommunityRegistryTest is Test {
         vm.prank(user1);
         uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
         
-        address[] memory addresses = new address[](26);
-        for (uint256 i = 0; i < 26; i++) {
+        address[] memory addresses = new address[](25);
+        for (uint256 i = 0; i < 25; i++) {
             addresses[i] = address(uint160(0x1000 + i));
         }
         
-        bytes32[] memory moduleKeys = new bytes32[](26);
+        bytes32[] memory moduleKeys = new bytes32[](25);
         moduleKeys[0] = keccak256("accessManager");
         moduleKeys[1] = keccak256("membershipToken");
         moduleKeys[2] = keccak256("governor");
@@ -518,15 +517,14 @@ contract CommunityRegistryTest is Test {
         moduleKeys[17] = keccak256("revenueRouter");
         moduleKeys[18] = keccak256("treasuryVault");
         moduleKeys[19] = keccak256("treasuryAdapter");
-        moduleKeys[20] = keccak256("communityToken");
-        moduleKeys[21] = keccak256("paramController");
-        moduleKeys[22] = keccak256("commerceDisputes");
-        moduleKeys[23] = keccak256("marketplace");
-        moduleKeys[24] = keccak256("housingManager");
-        moduleKeys[25] = keccak256("projectFactory");
+        moduleKeys[20] = keccak256("paramController");
+        moduleKeys[21] = keccak256("commerceDisputes");
+        moduleKeys[22] = keccak256("marketplace");
+        moduleKeys[23] = keccak256("housingManager");
+        moduleKeys[24] = keccak256("projectFactory");
         
         vm.startPrank(user1, user1);
-        for (uint256 i = 0; i < 26; i++) {
+        for (uint256 i = 0; i < 25; i++) {
             registry.setModuleAddress(communityId, moduleKeys[i], addresses[i]);
         }
         vm.stopPrank();
@@ -553,12 +551,11 @@ contract CommunityRegistryTest is Test {
         assertEq(modules.revenueRouter, addresses[17]);
         assertEq(modules.treasuryVault, addresses[18]);
         assertEq(modules.treasuryAdapter, addresses[19]);
-        assertEq(modules.communityToken, addresses[20]);
-        assertEq(modules.paramController, addresses[21]);
-        assertEq(modules.commerceDisputes, addresses[22]);
-        assertEq(modules.marketplace, addresses[23]);
-        assertEq(modules.housingManager, addresses[24]);
-        assertEq(modules.projectFactory, addresses[25]);
+        assertEq(modules.paramController, addresses[20]);
+        assertEq(modules.commerceDisputes, addresses[21]);
+        assertEq(modules.marketplace, addresses[22]);
+        assertEq(modules.housingManager, addresses[23]);
+        assertEq(modules.projectFactory, addresses[24]);
     }
     
     /*//////////////////////////////////////////////////////////////

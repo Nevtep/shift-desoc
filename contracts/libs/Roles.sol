@@ -13,9 +13,7 @@ library Roles {
     uint64 public constant VALUABLE_ACTION_SBT_GOVERNANCE_ROLE = 5;
     uint64 public constant REVENUE_ROUTER_DISTRIBUTOR_ROLE = 6;
     uint64 public constant REVENUE_ROUTER_POSITION_MANAGER_ROLE = 7;
-    uint64 public constant COMMUNITY_TOKEN_MINTER_ROLE = 8;
-    uint64 public constant COMMUNITY_TOKEN_TREASURY_ROLE = 9;
-    uint64 public constant COMMUNITY_TOKEN_EMERGENCY_ROLE = 10;
+    // 8, 9 and 10 belonged to the removed CommunityToken: retired, do not reuse
     uint64 public constant MEMBERSHIP_TOKEN_MINTER_ROLE = 11;
     uint64 public constant MEMBERSHIP_TOKEN_GOVERNANCE_ROLE = 12;
     uint64 public constant COMMERCE_DISPUTES_CALLER_ROLE = 13;

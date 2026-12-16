@@ -22,7 +22,7 @@ contract ReentrantMarketBuyer {
 
     function buy(ERC20Mock token, uint256 offerId) external returns (uint256) {
         token.approve(address(market), type(uint256).max);
-        orderId = market.purchase(offerId, "");
+        orderId = market.purchase(offerId, "", type(uint256).max);
         return orderId;
     }
 
@@ -53,7 +53,7 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
         token = new ERC20Mock();
         am = new AccessManager(address(this));
         disputes = new CommerceDisputes(address(am), 1);
-        marketplace = new Marketplace(address(am), address(disputes), address(0), 1);
+        marketplace = _newStore(address(am), address(disputes), 1, address(token));
         router = _wireRouter(am, marketplace, address(token), 1);
         marketplace.setCommunityActive(true);
 
@@ -71,7 +71,7 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
     }
 
     function _offer(uint16 refundBps, Marketplace.FeePayer payer, uint16 share) internal returns (uint256 id) {
-        id = marketplace.createOffer(Marketplace.OfferKind.GENERIC, address(0), 0, PRICE, 0, operator, "ipfs://o");
+        id = _list(marketplace, PRICE, 0);
         if (refundBps != 0 || payer != Marketplace.FeePayer.BUYER || share != 0) {
             marketplace.setRefundPolicy(id, refundBps, payer, share);
         }
@@ -79,9 +79,9 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
 
     function _fulfilled(uint256 offerId) internal returns (uint256 orderId) {
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, "");
+        orderId = marketplace.purchase(offerId, "", type(uint256).max);
         vm.prank(operator);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(operator));
     }
 
     // ---- S2: policy storage and remedy
@@ -139,7 +139,7 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
 
         // not fulfilled yet
         vm.prank(buyer);
-        uint256 escrowed = marketplace.purchase(id, "");
+        uint256 escrowed = marketplace.purchase(id, "", type(uint256).max);
         vm.prank(buyer);
         vm.expectRevert(
             abi.encodeWithSelector(Marketplace.InvalidStatus.selector, Marketplace.OrderStatus.ESCROWED, Marketplace.OrderStatus.FULFILLED)
@@ -269,7 +269,7 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
         token.mint(address(evil), PRICE);
         uint256 orderId = evil.buy(token, id);
         vm.prank(operator);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(operator));
         vm.deal(address(this), 5 ether);
         vm.expectRevert(); // excess fee refund re-enters -> RefundFailed -> everything reverts
         evil.dispute{value: 2 ether}(orderId);

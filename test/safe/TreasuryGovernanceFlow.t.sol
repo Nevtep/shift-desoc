@@ -15,7 +15,6 @@ import {ISafe} from "contracts/interfaces/ISafe.sol";
 import {SafeOperation} from "contracts/interfaces/ISafeGuards.sol";
 import {ParamController} from "contracts/modules/ParamController.sol";
 import {GuardBase, GToken} from "./GuardBase.sol";
-import {MockCommunityToken} from "./TreasuryGuardLimits.t.sol";
 
 /// @notice SHI-244 T7: the real Safe v1.5.0 owned by the real community Timelock, driven by the real Governor.
 ///         Provisioning follows SHI-245: admin owner installs the guard, then the helper hands the Safe to the Timelock.
@@ -219,29 +218,6 @@ contract TreasuryGovernanceFlowTest is GuardBase {
         _propose(ok, "spend within the window cap");
         _execute(ok);
         assertEq(token.balanceOf(dest), 460 ether);
-    }
-
-    function testRedeemCommunityTokensThroughGovernance() public {
-        _allowViaGovernance();
-        GToken usdc = new GToken();
-        MockCommunityToken ct = new MockCommunityToken(IERC20(address(usdc)), safe);
-        usdc.mint(address(ct), 10_000 ether);
-        ct.mint(safe, 500 ether); // the RevenueRouter treasury share arrives as community tokens
-
-        Call memory reg = _two(
-            address(adapter), abi.encodeCall(TreasuryAdapter.setTokenAllowed, (address(ct), true)),
-            address(adapter), abi.encodeCall(TreasuryAdapter.setCallAllowed, (address(ct), MockCommunityToken.redeem.selector, true))
-        );
-        _propose(reg, "register community token and redeem");
-        _execute(reg);
-
-        (address target,, bytes memory data) =
-            adapter.buildSafeExecTx(address(ct), 0, abi.encodeCall(MockCommunityToken.redeem, (200 ether)));
-        Call memory c = _call(target, data);
-        _propose(c, "redeem community tokens for USDC");
-        _execute(c);
-        assertEq(ct.balanceOf(safe), 300 ether);
-        assertEq(usdc.balanceOf(safe), 200 ether); // amount - fee + fee (fee returns to treasury == Safe)
     }
 
     function testAdminOpsFromGovernanceAreAnnounceThenExecute() public {

@@ -39,7 +39,6 @@ contract CommunityRegistryMock {
         address revenueRouter;
         address treasuryVault;
         address treasuryAdapter;
-        address communityToken;
         address paramController;
         address commerceDisputes;
         address marketplace;
@@ -73,7 +72,6 @@ contract CommunityRegistryMock {
             revenueRouter: address(0),
             treasuryVault: treasuryVault,
             treasuryAdapter: address(0),
-            communityToken: address(0),
             paramController: address(0),
             commerceDisputes: address(0),
             marketplace: address(0),

@@ -20,8 +20,10 @@ contract CommerceLayerFactoryTest is Test {
         CommerceLayerFactory.Deployment memory d = factory.deployLayer(
             communityId,
             address(am),
-            address(0xCAFE), // legacy stablecoin argument, no longer used by any module
+            address(0xCAFE), // USDC
             router,
+            address(0x5B7), // position SBT
+            address(0xBA7), // ParamController
             type(CommerceDisputes).creationCode,
             type(Marketplace).creationCode,
             type(HousingManager).creationCode,
@@ -30,6 +32,9 @@ contract CommerceLayerFactoryTest is Test {
 
         assertEq(CommerceDisputes(payable(d.commerceDisputes)).communityId(), communityId);
         assertEq(Marketplace(d.marketplace).communityId(), communityId);
+        assertEq(Marketplace(d.marketplace).usdc(), address(0xCAFE));
+        assertEq(Marketplace(d.marketplace).positionSBT(), address(0x5B7));
+        assertEq(address(Marketplace(d.marketplace).paramController()), address(0xBA7));
         assertEq(HousingManager(d.housingManager).communityId(), communityId);
         assertEq(HousingManager(d.housingManager).authority(), address(am));
         assertEq(ProjectFactory(d.projectFactory).communityId(), communityId);

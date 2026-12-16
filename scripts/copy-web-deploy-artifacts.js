@@ -30,7 +30,6 @@ const SOURCES = [
   "contracts/modules/CohortRegistry.sol",
   "contracts/modules/InvestmentCohortManager.sol",
   "contracts/modules/RevenueRouter.sol",
-  "contracts/tokens/CommunityToken.sol",
   "contracts/modules/TreasuryAdapter.sol",
   "contracts/modules/TreasuryPolicyGuard.sol",
   "contracts/modules/SafeHandoffHelper.sol",

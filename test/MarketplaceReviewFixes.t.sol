@@ -24,13 +24,13 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     address payable buyer = payable(address(0xB0B));
     uint256 constant PRICE = 1000e18;
 
-    event OrderRefunded(uint256 indexed orderId, uint256 amount, address paymentToken);
+    event OrderRefunded(uint256 indexed orderId, uint256 amount);
 
     function setUp() public {
         token = new ERC20Mock();
         am = new AccessManager(address(this));
         disputes = new CommerceDisputes(address(am), 1);
-        marketplace = new Marketplace(address(am), address(disputes), address(0), 1);
+        marketplace = _newStore(address(am), address(disputes), 1, address(token));
         router = _wireRouter(am, marketplace, address(token), 1);
         marketplace.setCommunityActive(true);
 
@@ -48,14 +48,14 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     }
 
     function _offer(uint256 price) internal returns (uint256) {
-        return marketplace.createOffer(Marketplace.OfferKind.GENERIC, address(0), 0, price, 0, operator, "ipfs://o");
+        return _list(marketplace, price, 0);
     }
 
     function _fulfilled(uint256 offerId) internal returns (uint256 orderId) {
         vm.prank(buyer);
-        orderId = marketplace.purchase(offerId, "");
+        orderId = marketplace.purchase(offerId, "", type(uint256).max);
         vm.prank(operator);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(operator));
     }
 
     // Review item 2: a zero-price order could never settle (router rejects zero), so it is refused up front
@@ -63,7 +63,7 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
         uint256 id = _offer(0);
         vm.prank(buyer);
         vm.expectRevert(abi.encodeWithSignature("InvalidInput(string)", "Zero price"));
-        marketplace.purchase(id, "");
+        marketplace.purchase(id, "", type(uint256).max);
     }
 
     // Review item 3: at exactly fulfilledAt + 3 days only the buyer remedies are open, never settlement
@@ -90,7 +90,7 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
         uint256 before = token.balanceOf(buyer);
 
         vm.expectEmit(true, false, false, true);
-        emit OrderRefunded(orderId, PRICE, address(token));
+        emit OrderRefunded(orderId, PRICE);
         vm.prank(buyer);
         marketplace.claimPolicyRefund(orderId);
 

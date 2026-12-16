@@ -163,7 +163,10 @@ contract CredentialManager is AccessManaged {
     /// @notice Reject a pending application (course verifier or approver role); the applicant may re-apply.
     function rejectApplication(uint256 appId, bytes calldata reason) external {
         CredentialApplication storage application = applications[appId];
-        _checkVerifierOrApprover(application.courseId);
+        // Whoever may approve may reject: the approver role needs no separate wiring for this function
+        (bool mayApprove,) =
+            IAccessManager(authority()).canCall(msg.sender, address(this), this.approveApplication.selector);
+        if (!mayApprove) _checkVerifierOrApprover(application.courseId);
         if (application.status != STATUS_PENDING) revert Errors.InvalidInput("Application not pending");
 
         application.status = STATUS_REJECTED;
