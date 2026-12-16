@@ -173,8 +173,7 @@ export function DraftCreateForm({
 
   const projectFactory = useProjectFactoryAuthority({
     factory: moduleAddressMap.projectFactory,
-    timelock: timelockAddress ?? undefined,
-    accessManager: (moduleAddresses as any)?.accessManager ?? (moduleAddresses as any)?.[0]
+    draftsManager: moduleAddressMap.draftsManager
   });
 
   const targetAvailability = useMemo(() => {
@@ -237,15 +236,17 @@ export function DraftCreateForm({
       return;
     }
 
-    if (!(await projectFactory.recheck(actions))) {
-      alert(projectFactory.unavailableMessage);
-      return;
-    }
-
     let cidToUse = versionCid;
     try {
+      // Busy before awaiting, so the button cannot start a second submission meanwhile.
+      setIsUploading(true);
+      const refused = await projectFactory.recheck(actions);
+      if (refused) {
+        alert(refused);
+        return;
+      }
+
       if (!versionCid) {
-        setIsUploading(true);
         const uploadRes = await fetch("/api/ipfs/upload", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

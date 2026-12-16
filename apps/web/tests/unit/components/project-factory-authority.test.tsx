@@ -11,10 +11,26 @@ import { mockWagmiHooks, renderWithProviders } from "../utils";
 const ACCESS = "0x00000000000000000000000000000000000000ac";
 const TIMELOCK = "0x000000000000000000000000000000000000007e";
 const FACTORY = "0x00000000000000000000000000000000000000f1";
-const MODULES = { accessManager: ACCESS, timelock: TIMELOCK, projectFactory: FACTORY, governor: "0x0000000000000000000000000000000000000060", draftsManager: "0x0000000000000000000000000000000000000200" };
+const GOVERNOR = "0x0000000000000000000000000000000000000060";
+const DRAFTS = "0x0000000000000000000000000000000000000200";
+// The registry's access manager and timelock entries are stale on purpose: only the factory and the Governor are trusted.
+const MODULES = {
+  accessManager: "0x00000000000000000000000000000000000000de",
+  timelock: "0x00000000000000000000000000000000000000ad",
+  projectFactory: FACTORY,
+  governor: GOVERNOR,
+  draftsManager: DRAFTS,
+};
+const OTHER_FACTORY = "0x00000000000000000000000000000000000000f2";
 const STATUS_SELECTOR = toFunctionSelector("setProjectStatus(uint256,uint8)");
 
-const state = vi.hoisted(() => ({ allowed: false, calls: [] as unknown[][] }));
+const state = vi.hoisted(() => ({
+  allowed: false,
+  calls: [] as { address: string; args: unknown[] }[],
+  factory: "",
+  unreadable: "",
+  hang: false,
+}));
 
 vi.mock("../../../lib/contracts", async () => {
   const actual = await vi.importActual<typeof import("../../../lib/contracts")>("../../../lib/contracts");
@@ -26,17 +42,32 @@ vi.mock("../../../hooks/useCommunityModules", async () => {
 });
 vi.mock("../../../hooks/useTreasuryCustody", () => ({ useTreasuryCustody: () => ({ data: null }) }));
 
-const readContract = vi.fn(async ({ args }: { args: unknown[] }) => {
-  state.calls.push(args);
+const readContract = vi.fn(async ({ address, functionName, args }: { address: string; functionName: string; args?: unknown[] }) => {
+  if (functionName === state.unreadable) throw new Error("unreadable");
+  if (functionName === "authority") return ACCESS;
+  if (functionName === "governor") return GOVERNOR;
+  if (functionName === "timelock") return TIMELOCK;
+  if (state.hang) return new Promise(() => undefined);
+  state.calls.push({ address, args: args ?? [] });
   return [state.allowed, 0];
 });
 
 beforeEach(() => {
   state.allowed = false;
   state.calls = [];
+  state.factory = FACTORY;
+  state.unreadable = "";
+  state.hang = false;
   vi.spyOn(wagmi, "usePublicClient").mockReturnValue({ readContract } as never);
   vi.spyOn(wagmi, "useReadContract").mockImplementation((config: any) =>
-    ({ data: config?.functionName === "getCommunityModules" ? MODULES : undefined, isLoading: false, isError: false }) as never,
+    ({
+      data:
+        config?.functionName === "getCommunityModules"
+          ? { ...MODULES, projectFactory: String(config.args?.[0]) === "2" ? OTHER_FACTORY : state.factory }
+          : undefined,
+      isLoading: false,
+      isError: false,
+    }) as never,
   );
   mockWagmiHooks({ connected: true });
 });
@@ -65,7 +96,15 @@ describe.each([
     await open();
     await waitFor(() => expect(factoryOption().textContent).toMatch(/timelock/i));
     expect(factoryOption().disabled).toBe(true);
-    expect(state.calls).toContainEqual([TIMELOCK, FACTORY, STATUS_SELECTOR]);
+    expect(state.calls).toContainEqual({ address: ACCESS, args: [TIMELOCK, FACTORY, STATUS_SELECTOR] });
+  });
+
+  it.each(["authority", "timelock"])("stays disabled when %s() cannot be read", async (fn) => {
+    state.allowed = true;
+    state.unreadable = fn;
+    await open();
+    await waitFor(() => expect(factoryOption().textContent).toMatch(/timelock/i));
+    expect(factoryOption().disabled).toBe(true);
   });
 
   it("is selectable once the timelock can call it", async () => {
@@ -105,5 +144,51 @@ describe("ProjectFactory authority is re-checked on submission", () => {
     await userEvent.click(screen.getByRole("button", { name: /create proposal|submit/i }));
     await waitFor(() => expect(screen.getByText(/timelock/i, { selector: "p, div, span" })).toBeInTheDocument());
     expect(upload).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProjectFactory submission guards", () => {
+  const openDraft = async () => {
+    state.allowed = true;
+    renderWithProviders(<DraftCreateForm mode="expert" />);
+    await waitFor(() => expect(factoryOption().disabled).toBe(false));
+    await addStatusAction();
+    await userEvent.type(screen.getByLabelText(/Draft content/i), "body");
+  };
+
+  it("refuses a queued action that targets another community's factory", async () => {
+    const alert = vi.spyOn(window, "alert").mockImplementation(() => undefined);
+    const upload = vi.spyOn(global, "fetch");
+    await openDraft();
+    const community = screen.getByLabelText(/Community ID/i);
+    await userEvent.clear(community);
+    await userEvent.type(community, "2");
+    await userEvent.click(screen.getByRole("button", { name: /Create draft/i }));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringMatching(/another community/i)));
+    expect(upload).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  it("disables the draft submit button while the authority check is in flight", async () => {
+    await openDraft();
+    state.hang = true;
+    const button = screen.getByRole("button", { name: /Create draft/i }) as HTMLButtonElement;
+    await userEvent.click(button);
+    expect(button.disabled).toBe(true);
+  });
+
+  it("disables the proposal submit button while the authority check is in flight", async () => {
+    state.allowed = true;
+    renderWithProviders(<DirectProposalCreateContainer communityId={1} />);
+    await userEvent.selectOptions(screen.getByRole("option", { name: /^Expert/ }).closest("select")!, "expert");
+    await waitFor(() => expect(factoryOption().disabled).toBe(false));
+    await addStatusAction();
+    await userEvent.type(screen.getByLabelText(/title/i), "t");
+    await userEvent.type(screen.getByLabelText(/summary/i), "s");
+    await userEvent.type(screen.getByLabelText(/details|description/i), "d");
+    state.hang = true;
+    const button = screen.getByRole("button", { name: /create proposal|submit/i }) as HTMLButtonElement;
+    await userEvent.click(button);
+    await waitFor(() => expect(button.disabled).toBe(true));
   });
 });

@@ -5,7 +5,7 @@ import { usePublicClient } from "wagmi";
 
 import { getAllowlistedSignatureSet } from "../lib/actions/allowlist";
 import {
-  canExecuteQueuedProjectActions,
+  checkQueuedProjectActions,
   gateProjectFactoryTarget,
   readExecutableProjectFactorySignatures,
 } from "../lib/actions/project-factory-authority";
@@ -14,22 +14,22 @@ import type { CanCallReader } from "../lib/admin/can-call";
 import { getProjectsI18n } from "../lib/i18n-projects";
 
 /** Both composers' view of whether the community timelock can execute ProjectFactory calls. */
-export function useProjectFactoryAuthority(input: { factory?: string | null; timelock?: string; accessManager?: string }) {
-  const { factory, timelock, accessManager } = input;
+export function useProjectFactoryAuthority(input: { factory?: string | null; governor?: string; draftsManager?: string }) {
+  const { factory, governor, draftsManager } = input;
   const client = usePublicClient() as unknown as CanCallReader | undefined;
-  const key = `${accessManager}:${timelock}:${factory}`;
+  const key = `${governor}:${draftsManager}:${factory}`;
   // Kept with the inputs it was read for, so a community switch never shows the previous community's answer.
   const [read, setRead] = useState<{ key: string; signatures: string[] } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    void readExecutableProjectFactorySignatures({ client, accessManager, timelock, factory }).then((signatures) => {
+    void readExecutableProjectFactorySignatures({ client, governor, draftsManager }, factory).then((signatures) => {
       if (!cancelled) setRead({ key, signatures });
     });
     return () => {
       cancelled = true;
     };
-  }, [client, accessManager, timelock, factory, key]);
+  }, [client, governor, draftsManager, factory, key]);
 
   const executable = read?.key === key ? read.signatures : null;
   const signatures = useMemo(
@@ -42,11 +42,14 @@ export function useProjectFactoryAuthority(input: { factory?: string | null; tim
     [executable]
   );
 
+  /** Null when every queued ProjectFactory action may be submitted, else the reason to show. */
   const recheck = useCallback(
-    (actions: ReadonlyArray<{ targetId?: string; calldata: string }>) =>
-      canExecuteQueuedProjectActions({ client, accessManager, timelock, factory }, actions),
-    [client, accessManager, timelock, factory]
+    async (actions: ReadonlyArray<{ targetId?: string; target: string; calldata: string }>) => {
+      const result = await checkQueuedProjectActions({ client, governor, draftsManager }, factory, actions);
+      return result === "ok" ? null : getProjectsI18n().composer[result];
+    },
+    [client, governor, draftsManager, factory]
   );
 
-  return { gate, recheck, signatures, unavailableMessage: getProjectsI18n().composer.unavailable };
+  return { gate, recheck, signatures };
 }

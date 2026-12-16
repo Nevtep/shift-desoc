@@ -36,6 +36,7 @@ const p = {
     manualProposal: "Cargá esta llamada como acción de ProjectFactory en el compositor de propuestas. Datos:",
     composer: {
       checking: "Verificando la autoridad del timelock…",
+      otherFactory: "Hay una acción en cola para el ProjectFactory de otra comunidad. Quitala y volvé a agregarla.",
       unavailable: "El timelock de gobernanza todavía no tiene el rol para ejecutar esta función de ProjectFactory (se asigna con el traspaso a gobernanza).",
     },
     draftSaved: "Borrador de propuesta guardado.",
@@ -81,6 +82,7 @@ const p = {
     manualProposal: "Add this call as a ProjectFactory action in the proposal composer. Data:",
     composer: {
       checking: "Checking the timelock authority…",
+      otherFactory: "A queued action targets the ProjectFactory of another community. Remove it and add it again.",
       unavailable: "The governance timelock does not hold the role to execute this ProjectFactory function yet (granted at governance handoff).",
     },
     draftSaved: "Proposal draft saved.",

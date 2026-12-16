@@ -86,8 +86,7 @@ export function DirectProposalCreateContainer({
 
   const projectFactory = useProjectFactoryAuthority({
     factory: moduleAddressMap.projectFactory,
-    timelock: modules?.timelock,
-    accessManager: modules?.accessManager,
+    governor: modules?.governor,
   });
 
   const targetAvailability = useMemo(() => {
@@ -485,11 +484,6 @@ export function DirectProposalCreateContainer({
       actions
     } as const;
 
-    if (!(await projectFactory.recheck(actions))) {
-      setErrorMessage(projectFactory.unavailableMessage);
-      return;
-    }
-
     const allowlistGuard = validateComposerAllowlist({
       intent: rawIntent,
       chainId,
@@ -509,6 +503,12 @@ export function DirectProposalCreateContainer({
 
     try {
       setIsSubmitting(true);
+      // Busy before awaiting, so the button cannot start a second submission meanwhile.
+      const refused = await projectFactory.recheck(actions);
+      if (refused) {
+        setErrorMessage(refused);
+        return;
+      }
       setIsUploadingMetadata(true);
       setStatusMessage("Uploading proposal metadata to IPFS...");
 
