@@ -47,6 +47,7 @@ Decided later the same day (owner, L4):
   - Period anchor: `rationStart` = activation time; period index = floor((now - anchor) / length). A length change takes effect at the next period boundary by recording a new (anchor, length) entry; past periods keep the length they had.
   - Expiry: a credit stamped with period p is spendable through period p + carryover; spending uses the oldest credits first; expired credits are ignored by balance views and burned lazily when touched (no iteration over holders).
   - Protocol hard maximum for carryover: 12 periods.
+- S33 (DECIDED by owner). `Engagements` exposes read-only getters for a juror's vote in both instances (engagement and appeal): whether they voted and what they voted. Votes are already public through `EngagementVerified` and `AppealVoted`; no storage or rule changes. Purpose: app contracts (for example a LogOS coordinator paying its own reward token) can verify reviewers on-chain.
 - S14. Dependents: workers with people in their care can receive extra ration. Shift only has to support the relation in its data model (for example one SBT per dependent). How it counts is each community's rule (a dependent SBT adds weight, or a community just gives a higher-valued position SBT). Configurable and defined per community.
 
 Not applicable: migration of existing communities or funds. No community with funds exists; the next deploy is fresh.
@@ -90,6 +91,7 @@ Not applicable: migration of existing communities or funds. No community with fu
 - T8: Indexer projections and events (ration claims, ration orders, stock, period pool); remove community_token_events and OrderBackingMinted flow.
 - T9: Manager: ration claim and spend UI, stock and ration settings, cap warning (S26), new checkout; remove token panels.
 - T10: Docs EN/ES (Tokenomics, CommunityToken -> RationCredit, Marketplace, Housing, Flows, Layers, guides) and the new runbook for the finished product.
+- T12 (S33): `Engagements` juror-vote getters for engagement and appeal, with tests.
 - T11: Owner test findings (to be appended) and optional SHI-306/308 if the owner includes them.
 
 Every contract task is high-risk (money paths, authority): independent verifier per task, Copilot review, then the separate completeness audit.
@@ -115,3 +117,4 @@ Every contract task is high-risk (money paths, authority): independent verifier 
 - L17 (2026-12-15, owner): total always maintained, ration activated later by switch (S28 confirmed).
 - L18 (2026-12-15, owner): ration price always equals USDC price ("siempre igual, simplifica").
 - L19 (2026-12-15, owner): defaults S32 approved. Spec closed.
+- L20 (2026-12-15, owner): add the juror vote getters to the redeploy ("Sí, sumala").
