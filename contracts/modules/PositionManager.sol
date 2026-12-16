@@ -18,6 +18,7 @@ contract PositionManager is AccessManaged {
                                     EVENTS
     //////////////////////////////////////////////////////////////*/
     event PositionTypeDefined(bytes32 indexed roleTypeId, uint256 indexed communityId, uint32 points, bool active);
+    event PositionTypeCapSet(bytes32 indexed roleTypeId, uint32 maxHolders);
     event PositionApplied(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId, uint256 communityId);
     event PositionAssigned(uint256 indexed appId, address indexed applicant, uint256 indexed positionTokenId);
     event PositionClosed(
@@ -71,6 +72,11 @@ contract PositionManager is AccessManaged {
     mapping(uint256 => PositionApplication) public applications;
     uint256 public nextAppId = 1;
 
+    /// @notice Optional holder cap per position type (0 = no limit)
+    mapping(bytes32 => uint32) public maxHolders;
+    /// @notice Open positions per type approved through this manager
+    mapping(bytes32 => uint32) public activeHolders;
+
     /*//////////////////////////////////////////////////////////////
                                  CONSTRUCTOR
     //////////////////////////////////////////////////////////////*/
@@ -115,6 +121,13 @@ contract PositionManager is AccessManaged {
         emit PositionTypeDefined(roleTypeId, communityId, points, active);
     }
 
+    /// @notice Limit how many open positions a type may have; lowering it closes nothing
+    function setPositionTypeCap(bytes32 roleTypeId, uint32 cap) external restricted {
+        if (positionTypes[roleTypeId].roleTypeId == bytes32(0)) revert Errors.InvalidInput("Unknown roleTypeId");
+        maxHolders[roleTypeId] = cap;
+        emit PositionTypeCapSet(roleTypeId, cap);
+    }
+
     /*//////////////////////////////////////////////////////////////
                               APPLICATION FLOW
     //////////////////////////////////////////////////////////////*/
@@ -147,6 +160,11 @@ contract PositionManager is AccessManaged {
         PositionType memory positionType = positionTypes[application.roleTypeId];
         if (positionType.roleTypeId == bytes32(0)) revert Errors.InvalidInput("Unknown roleTypeId");
         if (!positionType.active) revert Errors.InvalidInput("Position type inactive");
+
+        uint32 cap = maxHolders[application.roleTypeId];
+        uint32 holders = activeHolders[application.roleTypeId];
+        if (cap != 0 && holders >= cap) revert Errors.InvalidInput("Position type full");
+        activeHolders[application.roleTypeId] = holders + 1;
 
         positionTokenId = valuableActionRegistry.issuePosition(
             application.applicant,
@@ -198,6 +216,7 @@ contract PositionManager is AccessManaged {
         address holder = IERC721(address(valuableActionSBT)).ownerOf(positionTokenId);
         uint64 endedAt = uint64(block.timestamp);
 
+        if (activeHolders[data.roleTypeId] != 0) activeHolders[data.roleTypeId]--;
         valuableActionRegistry.closePositionToken(positionTokenId, uint8(outcome));
 
         if (address(revenueRouter) == address(0)) revert Errors.InvalidInput("RevenueRouter not set");

@@ -152,7 +152,8 @@ contract PositionManagerTest is Test {
         vm.startPrank(governance, governance);
         accessManager.grantRole(MOD_ROLE, moderator, 0);
         accessManager.grantRole(MOD_ROLE, governance, 0);
-        bytes4[] memory selectors = new bytes4[](4);
+        bytes4[] memory selectors = new bytes4[](5);
+        selectors[4] = manager.setPositionTypeCap.selector;
         selectors[0] = manager.definePositionType.selector;
         selectors[1] = manager.approveApplication.selector;
         selectors[2] = manager.closePosition.selector;
@@ -325,5 +326,53 @@ contract PositionManagerTest is Test {
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Application not pending"));
         vm.prank(user);
         manager.withdrawApplication(appId);
+    }
+
+    /*------------------------------ holder cap ------------------------------*/
+
+    function _apply(address who) internal returns (uint256) {
+        vm.prank(who);
+        return manager.applyForPosition(ROLE_TYPE, "");
+    }
+
+    function testApprovalFailsWhenThePositionTypeIsFull() public {
+        vm.prank(moderator);
+        manager.setPositionTypeCap(ROLE_TYPE, 1);
+        uint256 first = _apply(user);
+        uint256 second = _apply(makeAddr("second"));
+        vm.prank(governance);
+        uint256 tokenId = manager.approveApplication(first, "");
+        assertEq(manager.activeHolders(ROLE_TYPE), 1);
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Position type full"));
+        vm.prank(governance);
+        manager.approveApplication(second, "");
+
+        vm.prank(governance);
+        manager.closePosition(tokenId, PositionManager.CloseOutcome.NEUTRAL, "");
+        assertEq(manager.activeHolders(ROLE_TYPE), 0);
+        vm.prank(governance);
+        manager.approveApplication(second, "");
+    }
+
+    function testZeroCapMeansNoLimitAndHoldersAreStillCounted() public {
+        uint256 first = _apply(user);
+        uint256 second = _apply(makeAddr("second"));
+        vm.startPrank(governance);
+        manager.approveApplication(first, "");
+        manager.approveApplication(second, "");
+        vm.stopPrank();
+        assertEq(manager.maxHolders(ROLE_TYPE), 0);
+        assertEq(manager.activeHolders(ROLE_TYPE), 2);
+    }
+
+    function testHolderCapNeedsADefinedTypeAndTheRole() public {
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Unknown roleTypeId"));
+        vm.prank(moderator);
+        manager.setPositionTypeCap(bytes32("nope"), 1);
+
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
+        vm.prank(user);
+        manager.setPositionTypeCap(ROLE_TYPE, 1);
     }
 }
