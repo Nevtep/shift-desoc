@@ -131,3 +131,8 @@ Every contract task is high-risk (money paths, authority): independent verifier 
 - L24 (2026-12-16, owner): templates live in the wizard ("Sí, en el wizard").
 - L25 (2026-12-16, owner): alliances make no sense, parentCommunityId already groups communities.
 - L26 (2026-12-16, owner): add parent approval, keep it simple. All definitions closed.
+- 2026-12-16 (T12 + T13 partial, branch feat/redeploy-cleanups). Covered S33, S35, S38, S39. Not covered here: the holder cap per position type (S36, part of T13; PositionManager is out of this unit).
+  - S33: `Engagements.getJurorVote` and `getAppealJurorVote` return `(voted, approve)`. S35: `activationDelay`, `deprecationWarning` and `ElectionFinalized.termEnd` removed. S38: `formAlliance`, `allyCommunityIds`, `CommunityAllianceFormed` removed; `getCommunityRelationships` now returns only the parent id. S39: `setParentApproval`, `parentApproved`, `CommunityParentApprovalSet`, cleared on parent change; authorization is the parent's `_requireCommunityAdmin` (admin wallet, then the timelock after handoff).
+  - Evidence: RED = new tests fail to compile against the previous contracts (`parentApproved` not found). Removal of struct fields has no behavioral RED. GREEN = `forge build --sizes` ok; `forge test` 1121 passed, 1 failed, 1 skipped, the failure being a missing local npm package (`safe-deployments`); rerun of that test with the package present passed.
+  - Sizes (bytes): Engagements 23473 -> 23852 (EIP-170 margin 724), CommunityRegistry 23257 -> 23191.
+  - Pending for later waves: apps/indexer, apps/web, docs EN/ES and `contracts/FEATURES.md` (alliances) still describe the old ABI. Independent verifier and completeness audit pending.
