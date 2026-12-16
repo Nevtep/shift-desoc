@@ -50,6 +50,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     bytes32 internal constant STORE_CLAIM_WINDOW = keccak256("STORE_CLAIM_WINDOW");
     bytes32 internal constant STORE_CLAIM_ANSWER_PERIOD = keccak256("STORE_CLAIM_ANSWER_PERIOD");
     uint256 internal constant DEFAULT_CLAIM_PERIOD = 3 days;
+    /// @dev The self-service refund policy has its own window from delivery, whatever the claim window is
+    uint256 internal constant POLICY_REFUND_WINDOW = 3 days;
 
     /// @dev Gas forwarded to an add-on callback
     uint256 internal constant ADDON_CALLBACK_GAS = 200_000;
@@ -94,6 +96,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         uint256 offer; // Community counteroffer (0 = none)
         uint64 deadline; // For whoever has to answer: the community, or the buyer once there is an offer
         string evidenceURI;
+        address representative; // Who answered for the community with an offer or by going to the jury
     }
 
     /// @notice How a claim was closed
@@ -400,27 +403,27 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     }
 
     /**
-     * @notice Settle an order nobody claimed once its claim window has passed
+     * @notice Settle an order nobody claimed once its claim window, and any policy refund window, have passed
      * @dev Permissionless; funds go only through the RevenueRouter. Provider orders settle even if never delivered
      */
     function settleOrder(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
         Order storage order = _orders[orderId];
         if (!_isClaimableStatus(order)) revert InvalidStatus(order.status, OrderStatus.FULFILLED);
-        if (block.timestamp <= _claimEnd(order)) revert ClaimWindowActive();
+        if (!_windowsClosed(orderId, order)) revert ClaimWindowActive();
 
         _close(orderId, order, OrderStatus.SETTLED, 0, 0, true);
     }
 
     /**
      * @notice Buyer takes the offer's refund policy remedy without any claim
-     * @dev Buyer only, FULFILLED order inside the claim window. Refunds
+     * @dev Buyer only, FULFILLED order within 3 days of delivery. Refunds
      *      `amount * refundBps / 10000` and routes the remainder 100% to the RevenueRouter.
      */
     function claimPolicyRefund(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
         Order storage order = _orders[orderId];
         _requireBuyer(order);
         _requireStatus(order, OrderStatus.FULFILLED);
-        if (block.timestamp > _claimEnd(order)) revert ClaimWindowClosed();
+        if (block.timestamp > order.fulfilledAt + POLICY_REFUND_WINDOW) revert ClaimWindowClosed();
 
         uint16 refundBps = orderPolicies[orderId];
         if (refundBps == 0) revert NoRefundPolicy();
@@ -578,7 +581,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
 
         uint64 answerBy = _answerBy(order);
         order.status = OrderStatus.CLAIMED;
-        _claims[orderId] = Claim(amount, 0, answerBy, evidenceURI);
+        _claims[orderId] = Claim(amount, 0, answerBy, evidenceURI, address(0));
         emit OrderClaimed(orderId, order.buyer, amount, evidenceURI, answerBy);
     }
 
@@ -606,6 +609,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
 
         uint64 answerBy = _answerBy(order);
         claim.offer = offer;
+        claim.representative = msg.sender;
         claim.deadline = answerBy;
         emit OrderClaimOffered(orderId, msg.sender, offer, answerBy);
     }
@@ -622,6 +626,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         sbtPermitted(positionTokenId)
     {
         (Order storage order, Claim storage claim) = _awaitingCommunity(orderId);
+        claim.representative = msg.sender;
         uint256 cost = commerceDisputes.arbitrationCost();
         _sendToJury(orderId, order, claim, evidenceURI, msg.value < cost ? msg.value : cost);
     }
@@ -680,7 +685,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
             claim.amount,
             claim.evidenceURI,
             msg.sender,
-            evidenceURI
+            evidenceURI,
+            claim.representative
         );
         order.disputeId = disputeId;
         disputeToOrder[address(commerceDisputes)][disputeId] = orderId;
@@ -735,6 +741,13 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     function _claimEnd(Order storage order) internal view returns (uint256) {
         uint256 from = order.deliverBy == 0 ? order.endsAt : order.fulfilledAt;
         return from + order.claimWindow;
+    }
+
+    /// @dev Nothing is left for the buyer to do. Only meaningful for a claimable status
+    function _windowsClosed(uint256 orderId, Order storage order) internal view returns (bool) {
+        if (block.timestamp <= _claimEnd(order)) return false;
+        return order.status != OrderStatus.FULFILLED || orderPolicies[orderId] == 0
+            || block.timestamp > order.fulfilledAt + POLICY_REFUND_WINDOW;
     }
 
     function _inClaimWindow(Order storage order) internal view returns (bool) {
@@ -800,7 +813,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
 
     function canSettle(uint256 orderId) external view returns (bool) {
         Order storage order = _orders[orderId];
-        return _isClaimableStatus(order) && block.timestamp > _claimEnd(order);
+        return _isClaimableStatus(order) && _windowsClosed(orderId, order);
     }
 
     // ============ Circuit breaker (SHI-284) ============

@@ -234,7 +234,7 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
 
         bytes4[] memory openSel = new bytes4[](1);
         openSel[0] = bytes4(
-            keccak256("openDispute(uint8,uint256,address,address,uint256,string,address,string)")
+            keccak256("openDispute(uint8,uint256,address,address,uint256,string,address,string,address)")
         );
         accessManager.setTargetFunctionRole(address(commerceDisputes), openSel, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
         accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);

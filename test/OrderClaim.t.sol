@@ -103,7 +103,7 @@ contract OrderClaimTest is StoreFixture {
         vm.expectRevert(abi.encodeWithSelector(Marketplace.InvalidStatus.selector, current, required));
     }
 
-    function _housingOrder(uint64 checkIn) internal returns (HousingManager housing, uint256 orderId) {
+    function _housingOffer() internal returns (HousingManager housing, uint256 id) {
         housing = new HousingManager(address(am), COMMUNITY_ID);
         housing.setCommunityTreasury(SAFE_TREASURY);
         bytes4[] memory sel = new bytes4[](2);
@@ -113,9 +113,18 @@ contract OrderClaimTest is StoreFixture {
         am.grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, address(store), 0);
         uint256 unitId = housing.createUnit("ipfs://unit", PRICE, 2, 0);
         catalog.setStockProvider(address(housing), true);
-        uint256 id = catalog.createOffer(_params(IStoreCatalog.StockType.PROVIDER, address(housing), unitId, 0), 0);
+        id = catalog.createOffer(_params(IStoreCatalog.StockType.PROVIDER, address(housing), unitId, 0), 0);
+    }
+
+    function _book(uint256 id, uint64 checkIn, uint64 nights) internal returns (uint256 orderId) {
         vm.prank(buyer);
-        orderId = store.purchase(id, abi.encode(checkIn, checkIn + 1 days), PRICE);
+        orderId = store.purchase(id, abi.encode(checkIn, checkIn + nights * 1 days), PRICE * nights);
+    }
+
+    function _housingOrder(uint64 checkIn) internal returns (HousingManager housing, uint256 orderId) {
+        uint256 id;
+        (housing, id) = _housingOffer();
+        orderId = _book(id, checkIn, 1);
     }
 
     // ============ S31: every order can be claimed within its window ============
@@ -210,6 +219,65 @@ contract OrderClaimTest is StoreFixture {
         _later(3 days);
         assertTrue(store.canClaim(orderId));
         assertFalse(store.canSettle(orderId));
+    }
+
+    function testProviderPolicyRefundStaysWithinThreeDaysOfDelivery() public {
+        (, uint256 id) = _housingOffer();
+        catalog.setRefundPolicy(id, 10_000);
+        uint64 checkIn = uint64(block.timestamp + 30 days);
+        uint256 orderId = _book(id, checkIn, 2);
+        _deliver(orderId);
+
+        vm.warp(checkIn + 3 days);
+        vm.prank(buyer);
+        vm.expectRevert(Marketplace.ClaimWindowClosed.selector);
+        store.claimPolicyRefund(orderId);
+    }
+
+    function testPolicyRefundKeepsItsThreeDaysUnderAShorterClaimWindow() public {
+        params.setUint256(COMMUNITY_ID, CLAIM_WINDOW, 1 days);
+        catalog.setRefundPolicy(offerId, 4000);
+        uint256 orderId = _delivered();
+        _later(3 days);
+        assertFalse(store.canClaim(orderId));
+        assertFalse(store.canSettle(orderId));
+        vm.expectRevert(Marketplace.ClaimWindowActive.selector);
+        store.settleOrder(orderId);
+
+        vm.prank(buyer);
+        store.claimPolicyRefund(orderId);
+        _assertPaid(orderId, (PRICE * 4000) / 10_000, Marketplace.OrderStatus.CANCELLED);
+    }
+
+    function testPolicyRefundDoesNotFollowALongerClaimWindow() public {
+        params.setUint256(COMMUNITY_ID, CLAIM_WINDOW, 5 days);
+        catalog.setRefundPolicy(offerId, 4000);
+        uint256 orderId = _delivered();
+        _later(3 days + 1);
+        vm.prank(buyer);
+        vm.expectRevert(Marketplace.ClaimWindowClosed.selector);
+        store.claimPolicyRefund(orderId);
+        assertTrue(store.canClaim(orderId));
+    }
+
+    function testProviderClaimWindowToTheSecond() public {
+        uint64 checkIn = uint64(block.timestamp + 10 days);
+        (, uint256 id) = _housingOffer();
+        uint256 first = _book(id, checkIn, 2);
+        vm.warp(checkIn - 1);
+        assertFalse(store.canClaim(first));
+        vm.warp(checkIn);
+        assertTrue(store.canClaim(first));
+
+        vm.warp(checkIn + 2 days + 3 days);
+        assertTrue(store.canClaim(first));
+        vm.expectRevert(Marketplace.ClaimWindowActive.selector);
+        store.settleOrder(first);
+
+        _later(1);
+        assertFalse(store.canClaim(first));
+        store.settleOrder(first);
+        assertEq(usdc.balanceOf(address(store)), 0);
     }
 
     // ============ S32: the community answers ============
@@ -379,6 +447,24 @@ contract OrderClaimTest is StoreFixture {
         store.rejectClaimOffer{value: FEE}(orderId, "ipfs://rebuttal");
     }
 
+    function testTheOfferingHolderCanAddEvidenceWhenTheBuyerRefuses() public {
+        uint256 orderId = _buyerToJury();
+        uint256 disputeId = store.getOrder(orderId).disputeId;
+        vm.expectEmit(true, true, true, true, address(disputes));
+        emit Evidence(IArbitratorV2(address(arbitrator)), disputeId, support, "ipfs://more");
+        vm.prank(support);
+        disputes.submitEvidence(disputeId, "ipfs://more");
+    }
+
+    function testTheSendingHolderCanAddEvidence() public {
+        uint256 orderId = _communityToJury();
+        uint256 disputeId = store.getOrder(orderId).disputeId;
+        vm.expectEmit(true, true, true, true, address(disputes));
+        emit Evidence(IArbitratorV2(address(arbitrator)), disputeId, support, "ipfs://more");
+        vm.prank(support);
+        disputes.submitEvidence(disputeId, "ipfs://more");
+    }
+
     function testJuryForTheBuyerPaysTheClaim() public {
         uint256 orderId = _buyerToJury();
         _giveRuling(orderId, 1);
@@ -516,6 +602,17 @@ contract OrderClaimTest is StoreFixture {
         vm.prank(buyer);
         vm.expectRevert(abi.encodeWithSelector(Marketplace.InvalidAmount.selector, 1, 0));
         store.claimOrder(orderId, 1, "ipfs://x");
+    }
+
+    function testOneUnitClaimClosesCleanly() public {
+        uint256 orderId = _delivered();
+        _claim(orderId, 1);
+        vm.prank(support);
+        vm.expectRevert(abi.encodeWithSelector(Marketplace.InvalidAmount.selector, 1, 1));
+        store.offerClaim(orderId, 1, supportToken);
+        _later(3 days + 1);
+        store.closeExpiredClaim(orderId);
+        _assertPaid(orderId, 1, Marketplace.OrderStatus.CANCELLED);
     }
 
     function testClaimNeedsAnArbitrator() public {

@@ -72,6 +72,9 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
     mapping(uint256 => DisputeRecord) public disputes;
     uint256 public nextDisputeId = 1;
 
+    /// @notice Who answered for the community and may add evidence besides the parties (0 = nobody)
+    mapping(uint256 => address) public communityRepresentative;
+
     // Access control
     address public disputeReceiver; // Marketplace or other receiver
 
@@ -208,6 +211,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
      * @param evidenceURI Buyer's evidence
      * @param responder Who sends the claim to the arbitrator
      * @param responseURI The responder's evidence (empty = none)
+     * @param representative Community answerer who may submit more evidence
      * @return disputeId The created dispute ID
      */
     function openDispute(
@@ -218,7 +222,8 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
         uint256 amount,
         string calldata evidenceURI,
         address responder,
-        string calldata responseURI
+        string calldata responseURI,
+        address representative
     ) external payable restricted nonReentrant returns (uint256 disputeId) {
         address arb = arbitrator;
         if (arb == address(0)) revert NoArbitrator();
@@ -251,6 +256,7 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
         });
 
         activeDisputeFor[disputeType][relatedId] = disputeId;
+        communityRepresentative[disputeId] = representative;
 
         emit DisputeOpened(disputeId, disputeType, relatedId, communityId, buyer, seller, amount);
 
@@ -332,12 +338,15 @@ contract CommerceDisputes is AccessManaged, ReentrancyGuard, IArbitrableV2, IEvi
 
     // ============ Evidence (ERC-1497) ============
 
-    /// @notice Buyer or community respondent submits evidence while the dispute is open
+    /// @notice Buyer, community respondent or community representative submits evidence while the dispute is open
     function submitEvidence(uint256 disputeId, string calldata evidenceURI) external nonReentrant {
         DisputeRecord storage dispute = disputes[disputeId];
         if (dispute.disputeId == 0) revert DisputeNotFound(disputeId);
         if (dispute.status != DisputeStatus.OPEN) revert DisputeNotOpen(disputeId);
-        if (msg.sender != dispute.buyer && msg.sender != dispute.seller) revert NotParty(msg.sender);
+        if (msg.sender != dispute.buyer && msg.sender != dispute.seller && msg.sender != communityRepresentative[disputeId])
+        {
+            revert NotParty(msg.sender);
+        }
         emit Evidence(IArbitratorV2(dispute.arbitrator), disputeId, msg.sender, evidenceURI);
     }
 

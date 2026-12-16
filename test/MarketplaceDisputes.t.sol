@@ -100,7 +100,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
 
         bytes4[] memory disputeCaller = new bytes4[](1);
         disputeCaller[0] = bytes4(
-            keccak256("openDispute(uint8,uint256,address,address,uint256,string,address,string)")
+            keccak256("openDispute(uint8,uint256,address,address,uint256,string,address,string,address)")
         );
         accessManager.setTargetFunctionRole(address(disputes), disputeCaller, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
 
