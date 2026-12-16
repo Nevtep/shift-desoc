@@ -192,7 +192,6 @@ contract ValuableActionRegistryTest is Test {
         // Setup sample valuable action
         sampleAction = Types.ValuableAction({
             membershipTokenReward: 100,
-            communityTokenReward: 50,
             investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),

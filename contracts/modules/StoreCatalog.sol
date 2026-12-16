@@ -16,6 +16,8 @@ import {Errors} from "../libs/Errors.sol";
  */
 contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
     uint256 private constant BPS_DENOMINATOR = 10_000;
+    /// @dev Keeps restoring a unit from ever overflowing, so no offer edit can block a refund
+    uint256 private constant MAX_STOCK = type(uint128).max;
 
     uint256 public immutable communityId;
     /// @notice Community SBT that records positions
@@ -125,6 +127,8 @@ contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
             revert Errors.InvalidInput("Unlimited offers carry no stock");
         }
 
+        if (p.stock > MAX_STOCK) revert Errors.InvalidInput("Stock too large");
+
         offerId = nextOfferId++;
 
         _offers[offerId] = Offer({
@@ -165,6 +169,7 @@ contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
     function addStock(uint256 offerId, uint256 units, uint256 positionTokenId) external offerExists(offerId) {
         _checkStoreManager(positionTokenId);
         Offer storage offer = _countedOffer(offerId);
+        if (units > MAX_STOCK || offer.stock + units > MAX_STOCK) revert Errors.InvalidInput("Stock too large");
         offer.stock += units;
         _emitStock(offerId);
     }
@@ -210,6 +215,7 @@ contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
     /// @notice An active add-on reserves units of a counted offer for itself
     function setAsideStock(uint256 offerId, uint256 units) external offerExists(offerId) whenNotPaused {
         _requireActiveAddon();
+        if (units == 0) revert Errors.InvalidInput("Zero units");
         Offer storage offer = _countedOffer(offerId);
         uint256 reserved = totalSetAside[offerId] + units;
         if (reserved > offer.stock) revert OutOfStock(offerId);
@@ -224,6 +230,7 @@ contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
 
     /// @notice An add-on returns units it holds to general stock
     function releaseStock(uint256 offerId, uint256 units) external offerExists(offerId) {
+        if (units == 0) revert Errors.InvalidInput("Zero units");
         _release(offerId, msg.sender, units);
     }
 
