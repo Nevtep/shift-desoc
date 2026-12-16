@@ -28,7 +28,7 @@ describe("ProjectFactory as a proposal-composer target (SHI-287)", () => {
     const abi = projectFactoryArtifact.abi as Abi;
     for (const sig of getAllowlistedSignatures("projectFactory")) {
       const name = sig.slice(0, sig.indexOf("("));
-      const item = getAbiItem({ abi, name } as never) as { inputs: { type: string }[] };
+      const item = getAbiItem({ abi, name } as never) as unknown as { inputs: { type: string }[] };
       expect(`${name}(${item.inputs.map((i) => i.type).join(",")})`).toBe(sig);
       expect(toFunctionSelector(sig)).toMatch(/^0x[0-9a-f]{8}$/);
     }
@@ -38,5 +38,8 @@ describe("ProjectFactory as a proposal-composer target (SHI-287)", () => {
     const map = buildModuleAddressMap({ projectFactory: FACTORY });
     expect(resolveTargetAddress("projectFactory", 84532, map)).toBe(FACTORY);
     expect(resolveTargetAddress("projectFactory", 84532, buildModuleAddressMap({}))).toBeNull();
+    // The registry reports an unset module as the zero address: it is absent, not a target.
+    const unset = buildModuleAddressMap({ projectFactory: "0x0000000000000000000000000000000000000000" });
+    expect(resolveTargetAddress("projectFactory", 84532, unset)).toBeNull();
   });
 });

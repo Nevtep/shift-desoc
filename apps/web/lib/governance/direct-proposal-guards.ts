@@ -1,6 +1,6 @@
 import type { Address } from "viem";
 
-import { resolveTargetAddress, type CommunityModuleAddressMap } from "../actions/target-resolution";
+import { nonZeroAddress, resolveTargetAddress, type CommunityModuleAddressMap } from "../actions/target-resolution";
 
 import type {
   DirectProposalGuardResult,
@@ -143,7 +143,7 @@ export function buildModuleAddressMap(modules: ModuleLike, extras: { treasuryPol
     marketplace: m.marketplace,
     housingManager: m.housingManager,
     communityToken: m.communityToken,
-    projectFactory: m.projectFactory,
+    projectFactory: nonZeroAddress(m.projectFactory),
     accessManager: m.accessManager,
     treasuryVault: m.treasuryVault,
     treasuryPolicyGuard: extras.treasuryPolicyGuard ?? undefined,
