@@ -880,6 +880,18 @@ contract Engagements is AccessManaged {
         return engagements[engagementId].hasVoted[juror];
     }
 
+    /// @notice A juror's first-instance vote (both false when they have not voted)
+    function getJurorVote(uint256 engagementId, address juror) external view returns (bool voted, bool approve) {
+        Engagement storage engagement = engagements[engagementId];
+        return (engagement.hasVoted[juror], engagement.votes[juror]);
+    }
+
+    /// @notice A juror's appeal vote (both false when they have not voted)
+    function getAppealJurorVote(uint256 appealId, address juror) external view returns (bool voted, bool approve) {
+        Appeal storage appeal = appeals[appealId];
+        return (appeal.hasVoted[juror], appeal.votes[juror]);
+    }
+
     /// @notice Get participant cooldown info
     /// @param participant Participant address
     /// @param typeId Action type ID
