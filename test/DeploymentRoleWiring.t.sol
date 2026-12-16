@@ -145,7 +145,7 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         accessManager.setTargetFunctionRole(address(credentialManager), courseApprover, Roles.CREDENTIAL_MANAGER_APPROVER_ROLE);
 
         bytes4[] memory marketAdmin = new bytes4[](1);
-        marketAdmin[0] = marketplace.setCommunityActive.selector;
+        marketAdmin[0] = marketplace.setRevenueRouter.selector;
         accessManager.setTargetFunctionRole(address(marketplace), marketAdmin, accessManager.ADMIN_ROLE());
 
         bytes4[] memory housingAdmin = new bytes4[](1);
@@ -161,7 +161,7 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
 
         revenueRouter.setCommunityTreasury(treasury);
         revenueRouter.setSupportedToken(address(stable), true);
-        marketplace.setCommunityActive(true);
+        catalog.setCommunityActive(true);
         commerceDisputes.setDisputeReceiver(address(marketplace));
 
         valuableActionRegistry.setValuableActionSBT(address(sbt));
@@ -215,7 +215,7 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
     }
 
     function testMarketplaceDisputeOpenRequiresCallerRole() public {
-        uint256 offerId = _list(marketplace, 10e18, 0);
+        uint256 offerId = _list(10e18, 0);
 
         vm.prank(buyer);
         stable.approve(address(marketplace), type(uint256).max);
@@ -269,7 +269,7 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
 
         uint256 unitId = housingManager.createUnit("", 5e18, 2, 0);
 
-        uint256 offerId = _listProvider(marketplace, address(housingManager), unitId, 0);
+        uint256 offerId = _listProvider(address(housingManager), unitId, 0);
 
         vm.prank(buyer);
         stable.approve(address(marketplace), type(uint256).max);
@@ -329,8 +329,8 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         revenueRouter.setSupportedToken(address(stable), false);
         assertFalse(revenueRouter.supportedTokens(address(stable)));
 
-        marketplace.setCommunityActive(false);
-        assertFalse(marketplace.communityActive());
+        catalog.setCommunityActive(false);
+        assertFalse(catalog.communityActive());
     }
 
     function testPostHandoffManagerRestrictedWritesFail() public {

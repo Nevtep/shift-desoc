@@ -59,7 +59,7 @@ contract HousingCancellationTest is StorefrontFixture {
         params = new MockCancelParams();
 
         bytes4[] memory mAdmin = new bytes4[](1);
-        mAdmin[0] = marketplace.setCommunityActive.selector;
+        mAdmin[0] = marketplace.setRevenueRouter.selector;
         am.setTargetFunctionRole(address(marketplace), mAdmin, am.ADMIN_ROLE());
 
         bytes4[] memory hAdmin = new bytes4[](2);
@@ -73,12 +73,12 @@ contract HousingCancellationTest is StorefrontFixture {
         am.setTargetFunctionRole(address(housing), hMarket, Roles.HOUSING_MARKETPLACE_CALLER_ROLE);
         am.grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, address(marketplace), 0);
 
-        marketplace.setCommunityActive(true);
+        catalog.setCommunityActive(true);
         router = _wireRouter(am, marketplace, address(usdc), COMMUNITY_ID);
         housing.setParamController(address(params));
 
         uint256 unitId = housing.createUnit("ipfs://u", PRICE, 2, 0);
-        offerId = _listProvider(marketplace, address(housing), unitId, PRICE);
+        offerId = _listProvider(address(housing), unitId, PRICE);
 
         usdc.mint(guest, 10000e6);
         vm.prank(guest);

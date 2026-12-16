@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {Test} from "forge-std/Test.sol";
 import {StorePositionsMock, StoreParamsMock} from "test/utils/StorefrontFixture.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
@@ -378,6 +380,7 @@ contract MarketplaceRevenueRouterTest is Test {
 
 contract MarketplaceSettlementRegressionTest is Test {
     AccessManager public accessManager;
+    StoreCatalog internal catalog;
     Marketplace public marketplace;
     RevenueRouter public router;
     ParamControllerMock public paramController;
@@ -400,14 +403,17 @@ contract MarketplaceSettlementRegressionTest is Test {
 
         accessManager = new AccessManager(admin);
         router = new RevenueRouter(address(accessManager), address(paramController), address(cohortRegistry), address(sbt), COMMUNITY_ID);
+        catalog = new StoreCatalog(
+            address(accessManager), COMMUNITY_ID, address(new StorePositionsMock(COMMUNITY_ID, "role:courier"))
+        );
         marketplace = new Marketplace(
             address(accessManager),
             address(0),
             address(router),
             COMMUNITY_ID,
             address(token),
-            address(new StorePositionsMock(COMMUNITY_ID, "role:courier")),
-            address(new StoreParamsMock())
+            address(new StoreParamsMock()),
+            address(catalog)
         );
 
         vm.startPrank(admin, admin);
@@ -425,14 +431,19 @@ contract MarketplaceSettlementRegressionTest is Test {
         );
 
         bytes4[] memory marketplaceAdminSelectors = new bytes4[](2);
-        marketplaceAdminSelectors[0] = marketplace.setCommunityActive.selector;
-        marketplaceAdminSelectors[1] = marketplace.setCommunityActive.selector;
+        marketplaceAdminSelectors[0] = marketplace.setCommerceDisputes.selector;
+        marketplaceAdminSelectors[1] = marketplace.setRevenueRouter.selector;
         accessManager.setTargetFunctionRole(address(marketplace), marketplaceAdminSelectors, accessManager.ADMIN_ROLE());
 
         accessManager.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, address(marketplace), 0);
         vm.stopPrank();
 
-        marketplace.setCommunityActive(true);
+        bytes4[] memory units = new bytes4[](2);
+        units[0] = catalog.takeUnit.selector;
+        units[1] = catalog.restoreUnit.selector;
+        accessManager.setTargetFunctionRole(address(catalog), units, Roles.STORE_CHECKOUT_CALLER_ROLE);
+        accessManager.grantRole(Roles.STORE_CHECKOUT_CALLER_ROLE, address(marketplace), 0);
+        catalog.setCommunityActive(true);
         router.setCommunityTreasury(treasury);
 
         token.mint(buyer, 1_000e18);
@@ -443,9 +454,9 @@ contract MarketplaceSettlementRegressionTest is Test {
     }
 
     function _createGenericOffer() internal returns (uint256 offerId) {
-        offerId = marketplace.createOffer(
-            Marketplace.OfferParams(
-                Marketplace.StockType.UNLIMITED, address(0), 0, 100e18, 0, 0, "role:courier", "ipfs://offer"
+        offerId = catalog.createOffer(
+            IStoreCatalog.OfferParams(
+                IStoreCatalog.StockType.UNLIMITED, address(0), 0, 100e18, 0, 0, "role:courier", "ipfs://offer"
             ),
             0
         );

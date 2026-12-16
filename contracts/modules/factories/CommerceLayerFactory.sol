@@ -9,6 +9,7 @@ contract CommerceLayerFactory {
         address marketplace;
         address housingManager;
         address projectFactory;
+        address storeCatalog;
     }
 
     mapping(address => Deployment) public lastDeploymentByCaller;
@@ -19,7 +20,8 @@ contract CommerceLayerFactory {
         address commerceDisputes,
         address marketplace,
         address housingManager,
-        address projectFactory
+        address projectFactory,
+        address storeCatalog
     );
 
     function deployLayer(
@@ -32,13 +34,19 @@ contract CommerceLayerFactory {
         bytes calldata commerceDisputesCreationCode,
         bytes calldata marketplaceCreationCode,
         bytes calldata housingManagerCreationCode,
-        bytes calldata projectFactoryCreationCode
+        bytes calldata projectFactoryCreationCode,
+        bytes calldata storeCatalogCreationCode
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (accessManager == address(0)) revert Errors.ZeroAddress();
         if (revenueRouter == address(0)) revert Errors.ZeroAddress();
 
         deployment.commerceDisputes = _deployWithArgs(commerceDisputesCreationCode, abi.encode(accessManager, communityId));
+
+        // the deploy grants the Marketplace the catalog's checkout role (`Roles.STORE_CHECKOUT_CALLER_ROLE`)
+        deployment.storeCatalog = _deployWithArgs(
+            storeCatalogCreationCode, abi.encode(accessManager, communityId, valuableActionSBT)
+        );
 
         deployment.marketplace = _deployWithArgs(
             marketplaceCreationCode,
@@ -48,8 +56,8 @@ contract CommerceLayerFactory {
                 revenueRouter,
                 communityId,
                 stablecoin, // the only payment token; the Marketplace rejects a zero address
-                valuableActionSBT,
-                paramController
+                paramController,
+                deployment.storeCatalog
             )
         );
 
@@ -68,7 +76,8 @@ contract CommerceLayerFactory {
             deployment.commerceDisputes,
             deployment.marketplace,
             deployment.housingManager,
-            deployment.projectFactory
+            deployment.projectFactory,
+            deployment.storeCatalog
         );
     }
 

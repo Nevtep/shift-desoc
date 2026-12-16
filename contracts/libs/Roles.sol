@@ -24,6 +24,9 @@ library Roles {
     /// @dev Pauses community treasury outflows only (TreasuryPolicyGuard.pause); never unpauses or moves funds
     uint64 public constant TREASURY_GUARDIAN_ROLE = 18;
 
+    /// @dev Takes and restores store units (StoreCatalog.takeUnit / restoreUnit): the community Marketplace
+    uint64 public constant STORE_CHECKOUT_CALLER_ROLE = 19;
+
     // CommunityRegistry roles (bytes32) kept here for single-source-of-truth
     bytes32 public constant COMMUNITY_GOVERNANCE_ROLE = keccak256("GOVERNANCE_ROLE");
     bytes32 public constant COMMUNITY_MODERATOR_ROLE = keccak256("MODERATOR_ROLE");

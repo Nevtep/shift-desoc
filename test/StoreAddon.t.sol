@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
@@ -20,8 +22,8 @@ contract StoreAddonTest is StoreFixture {
         am.grantRole(am.ADMIN_ROLE(), timelock, 0);
         addon = new MockStoreAddon(store);
         other = new MockStoreAddon(store);
-        store.approveAddon(address(addon));
-        store.approveAddon(address(other));
+        catalog.approveAddon(address(addon));
+        catalog.approveAddon(address(other));
         offerId = _counted(5);
     }
 
@@ -36,26 +38,26 @@ contract StoreAddonTest is StoreFixture {
         MockStoreAddon fresh = new MockStoreAddon(store);
         vm.startPrank(storeKeeper);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, storeKeeper));
-        store.approveAddon(address(fresh));
+        catalog.approveAddon(address(fresh));
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, storeKeeper));
-        store.revokeAddon(address(addon));
+        catalog.revokeAddon(address(addon));
         vm.stopPrank();
 
         vm.prank(timelock);
-        store.approveAddon(address(fresh));
-        assertEq(uint8(store.addonStatus(address(fresh))), uint8(Marketplace.AddonStatus.ACTIVE));
+        catalog.approveAddon(address(fresh));
+        assertEq(uint8(catalog.addonStatus(address(fresh))), uint8(IStoreCatalog.AddonStatus.ACTIVE));
     }
 
     function testAWalletCannotBeAnAddon() public {
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Add-on must be a contract"));
-        store.approveAddon(random);
+        catalog.approveAddon(random);
     }
 
     function testUnapprovedCallerCannotUseThePlug() public {
         MockStoreAddon fresh = new MockStoreAddon(store);
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.AddonNotActive.selector, address(fresh)));
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.AddonNotActive.selector, address(fresh)));
         fresh.setAsideStock(offerId, 1);
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.AddonNotActive.selector, address(fresh)));
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.AddonNotActive.selector, address(fresh)));
         fresh.order(offerId, buyer, "");
     }
 
@@ -64,28 +66,28 @@ contract StoreAddonTest is StoreFixture {
     function testSetAsideNeverExceedsStockAndCashTakesOnlyTheRest() public {
         addon.setAsideStock(offerId, 3);
         other.setAsideStock(offerId, 1);
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.OutOfStock.selector, offerId));
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.OutOfStock.selector, offerId));
         other.setAsideStock(offerId, 2);
 
         assertEq(_available(offerId), 1);
         _buy(offerId);
         vm.prank(buyer);
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.OutOfStock.selector, offerId));
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.OutOfStock.selector, offerId));
         store.purchase(offerId, "", PRICE);
 
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.OutOfStock.selector, offerId));
-        store.removeStock(offerId, 1, 0);
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.OutOfStock.selector, offerId));
+        catalog.removeStock(offerId, 1, 0);
     }
 
     function testAnAddonOnlySellsAndReleasesItsOwn() public {
         addon.setAsideStock(offerId, 2);
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.OutOfStock.selector, offerId));
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.OutOfStock.selector, offerId));
         other.order(offerId, buyer, "");
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.InsufficientSetAside.selector, 0, 1));
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.InsufficientSetAside.selector, 0, 1));
         other.releaseStock(offerId, 1);
 
         addon.releaseStock(offerId, 2);
-        assertEq(store.totalSetAside(offerId), 0);
+        assertEq(catalog.totalSetAside(offerId), 0);
     }
 
     function testAddonOrderTakesNoUsdcAndSettlesWithoutRouting() public {
@@ -99,7 +101,7 @@ contract StoreAddonTest is StoreFixture {
         assertEq(o.addon, address(addon));
         assertEq(o.buyer, buyer);
         assertEq(_stock(offerId), 4);
-        assertEq(store.setAside(offerId, address(addon)), 0);
+        assertEq(catalog.setAside(offerId, address(addon)), 0);
         assertEq(usdc.balanceOf(buyer), balance);
 
         _deliver(orderId);
@@ -113,9 +115,9 @@ contract StoreAddonTest is StoreFixture {
 
     function testAddonOrderIsRefusedOnUnlimitedOffers() public {
         uint256 service = _service();
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.NotCountedOffer.selector, service));
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.NotCountedOffer.selector, service));
         addon.order(service, buyer, "");
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.NotCountedOffer.selector, service));
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.NotCountedOffer.selector, service));
         addon.setAsideStock(service, 1);
     }
 
@@ -128,8 +130,8 @@ contract StoreAddonTest is StoreFixture {
 
         assertEq(addon.lastStatus(), uint8(Marketplace.OrderStatus.REFUNDED));
         assertEq(addon.lastRefundBps(), 10_000);
-        assertEq(store.setAside(offerId, address(addon)), 1);
-        assertEq(store.totalSetAside(offerId), 1);
+        assertEq(catalog.setAside(offerId, address(addon)), 1);
+        assertEq(catalog.totalSetAside(offerId), 1);
         assertEq(_stock(offerId), 5);
     }
 
@@ -156,16 +158,16 @@ contract StoreAddonTest is StoreFixture {
         uint256 orderId = _order();
         addon.setAsideStock(offerId, 1);
         vm.prank(storeKeeper);
-        store.pauseAddon(address(addon), keeperToken);
+        catalog.pauseAddon(address(addon), keeperToken);
 
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.AddonNotActive.selector, address(addon)));
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.AddonNotActive.selector, address(addon)));
         addon.setAsideStock(offerId, 1);
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.AddonNotActive.selector, address(addon)));
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.AddonNotActive.selector, address(addon)));
         addon.order(offerId, buyer, "");
 
         vm.prank(storeKeeper);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, storeKeeper));
-        store.approveAddon(address(addon));
+        catalog.approveAddon(address(addon));
 
         // existing orders continue and are still notified
         _deliver(orderId);
@@ -177,9 +179,9 @@ contract StoreAddonTest is StoreFixture {
     function testRandomWalletCannotPauseOrRelease() public {
         vm.startPrank(random);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, random));
-        store.pauseAddon(address(addon), 0);
+        catalog.pauseAddon(address(addon), 0);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, random));
-        store.releaseAddonStock(offerId, address(addon), 0);
+        catalog.releaseAddonStock(offerId, address(addon), 0);
         vm.stopPrank();
     }
 
@@ -187,22 +189,22 @@ contract StoreAddonTest is StoreFixture {
         addon.setAsideStock(offerId, 2);
         vm.startPrank(storeKeeper);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Pause or revoke first"));
-        store.releaseAddonStock(offerId, address(addon), keeperToken);
-        store.pauseAddon(address(addon), keeperToken);
-        store.releaseAddonStock(offerId, address(addon), keeperToken);
+        catalog.releaseAddonStock(offerId, address(addon), keeperToken);
+        catalog.pauseAddon(address(addon), keeperToken);
+        catalog.releaseAddonStock(offerId, address(addon), keeperToken);
         vm.stopPrank();
-        assertEq(store.totalSetAside(offerId), 0);
+        assertEq(catalog.totalSetAside(offerId), 0);
         assertEq(_available(offerId), 5);
     }
 
     function testRefundAfterRevocationReturnsTheUnitToGeneralStock() public {
         uint256 orderId = _order();
-        store.revokeAddon(address(addon));
+        catalog.revokeAddon(address(addon));
         vm.warp(vm.getBlockTimestamp() + 14 days + 1);
         vm.prank(buyer);
         store.cancelUndeliveredOrder(orderId);
         assertEq(_stock(offerId), 5);
-        assertEq(store.totalSetAside(offerId), 0);
+        assertEq(catalog.totalSetAside(offerId), 0);
         assertEq(addon.calls(), 1);
     }
 
@@ -211,6 +213,7 @@ contract StoreAddonTest is StoreFixture {
         store.pause();
         vm.expectRevert(Pausable.EnforcedPause.selector);
         addon.order(offerId, buyer, "");
+        catalog.pause();
         vm.expectRevert(Pausable.EnforcedPause.selector);
         addon.setAsideStock(offerId, 1);
     }
@@ -265,7 +268,7 @@ contract StoreAddonTest is StoreFixture {
 
     function testCallbackMayReleaseTheReturnedUnit() public {
         _cancelWith(MockStoreAddon.Mode.RELEASE);
-        assertEq(store.totalSetAside(offerId), 0);
+        assertEq(catalog.totalSetAside(offerId), 0);
         assertEq(_available(offerId), 5);
     }
 }

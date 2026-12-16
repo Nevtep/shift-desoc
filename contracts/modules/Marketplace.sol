@@ -2,16 +2,15 @@
 pragma solidity ^0.8.24;
 
 import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManaged.sol";
-import {IAccessManager} from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
 import {IModuleProduct} from "./interfaces/IModuleProduct.sol";
 import {IDisputeReceiver} from "./interfaces/IDisputeReceiver.sol";
 import {IStoreAddon} from "./interfaces/IStoreAddon.sol";
 import {IParamController} from "./interfaces/IParamController.sol";
+import {IStoreCatalog} from "./interfaces/IStoreCatalog.sol";
+import {Positions} from "../libs/Positions.sol";
 import {CommerceDisputes} from "./CommerceDisputes.sol";
 import {RevenueRouter} from "./RevenueRouter.sol";
-import {IValuableActionSBT} from "../core/interfaces/IValuableActionSBT.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Errors} from "../libs/Errors.sol";
@@ -19,15 +18,14 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /**
  * @title Marketplace
- * @notice The community store: every offer belongs to the community and is paid in USDC
- * @dev Handles offers, stock, orders, escrow and settlement
+ * @notice Checkout of the community store: every offer belongs to the community and is paid in USDC
+ * @dev Handles orders, escrow, delivery, settlement and disputes. Offers and stock live in StoreCatalog.
  *
  * Key Features:
- * - On-chain stock: a unit counter, unlimited (services) or a stock provider (IModuleProduct, e.g. housing)
- * - Offers are managed by holders of the store manager position type (AccessManager authority as fallback)
+ * - Units are taken from and returned to the catalog; money is held only here
  * - Orders are delivered by any holder of the offer's delivery position type
  * - Escrow with a 3-day dispute window; the buyer cancels if delivery does not happen in the community period
- * - Add-ons approved by governance set aside stock and create orders without USDC
+ * - Add-ons approved in the catalog create orders without USDC from what they set aside
  * - Revenue routing through the cohort system via RevenueRouter
  */
 contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausable {
@@ -42,22 +40,16 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     uint8 public constant OUTCOME_PAID = 1;
     uint8 public constant OUTCOME_REFUNDED = 2;
 
-    /// @notice ParamController key: seconds the community has to mark an order delivered (0 = default)
+    /// @dev ParamController key: seconds the community has to mark an order delivered (0 = default)
     bytes32 internal constant STORE_DELIVERY_PERIOD = keccak256("STORE_DELIVERY_PERIOD");
     uint256 internal constant DEFAULT_DELIVERY_PERIOD = 14 days;
 
-    /// @notice Gas forwarded to an add-on callback
+    /// @dev Gas forwarded to an add-on callback
     uint256 internal constant ADDON_CALLBACK_GAS = 200_000;
     /// @dev Gas that must remain besides the callback allowance so the closing transaction can always finish
     uint256 private constant CALLBACK_RESERVE_GAS = 50_000;
 
     // ============ Types ============
-
-    enum StockType {
-        COUNTED, // Unit counter
-        UNLIMITED, // Services
-        PROVIDER // Availability lives in a stock provider (IModuleProduct)
-    }
 
     enum OrderStatus {
         NONE,
@@ -67,52 +59,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
         SETTLED, // Funds released to the community via RevenueRouter
         REFUNDED, // Funds returned to buyer
         CANCELLED // Cancelled, or partially refunded
-    }
-
-    enum AddonStatus {
-        NONE,
-        ACTIVE,
-        PAUSED,
-        REVOKED
-    }
-
-    /// @notice Who funds the native arbitration fee for disputes on an offer
-    enum FeePayer {
-        BUYER,
-        COMMUNITY,
-        SPLIT
-    }
-
-    /// @notice Per-offer remedy: share of the order refunded to the buyer; the rest goes to the RevenueRouter
-    struct RefundPolicy {
-        uint16 refundBps; // 0 = no policy remedy
-        FeePayer feePayer;
-        uint16 buyerFeeShareBps; // buyer share of the arbitration fee when feePayer == SPLIT
-    }
-
-    struct OfferParams {
-        StockType stockType;
-        address provider; // Stock provider, only for PROVIDER offers
-        uint256 productId; // Provider-specific id (e.g. unitId for housing)
-        uint256 basePrice; // Price in USDC units
-        uint256 stock; // Initial units, only for COUNTED offers
-        uint256 cohortTag; // 0 = distribute to all cohorts, else specific cohortId
-        bytes32 deliveryRole; // Position type whose holders mark orders delivered
-        string metadataURI; // Off-chain description, terms, etc.
-    }
-
-    struct Offer {
-        uint256 offerId;
-        uint256 communityId;
-        StockType stockType;
-        bool active;
-        address provider;
-        uint256 productId;
-        uint256 basePrice;
-        uint256 stock; // Units left (COUNTED), including the ones set aside
-        uint256 cohortTag;
-        bytes32 deliveryRole;
-        string metadataURI;
     }
 
     struct Order {
@@ -136,21 +82,17 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     uint256 public immutable communityId;
     /// @notice The only payment token of the store
     address public immutable usdc;
-    /// @notice Community SBT that records positions
+    /// @notice Community SBT that records positions (the catalog's)
     address public immutable positionSBT;
+    /// @notice Offers and stock of this store
+    IStoreCatalog public immutable catalog;
     IParamController public immutable paramController;
-
-    mapping(uint256 => Offer) internal _offers;
-    uint256 public nextOfferId = 1;
 
     mapping(uint256 => Order) internal _orders;
     uint256 public nextOrderId = 1;
 
-    // Per-offer refund policy (default: refundBps 0, feePayer BUYER)
-    mapping(uint256 => RefundPolicy) public refundPolicies;
-
     /// @dev Policy captured when the order is created; later offer policy changes never alter paid orders
-    mapping(uint256 => RefundPolicy) public orderPolicies;
+    mapping(uint256 => IStoreCatalog.RefundPolicy) public orderPolicies;
 
     // Dispute tracking
     mapping(uint256 => uint256) public disputeToOrder; // disputeId => orderId
@@ -158,38 +100,11 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     // Provider resource lookup: provider => resourceId => orderId (used by provider-initiated calls)
     mapping(address => mapping(uint256 => uint256)) public productResourceOrder;
 
-    /// @notice Position type whose holders manage the store (0 = only the AccessManager authority)
-    bytes32 public storeManagerRole;
-    /// @notice Stock providers offers may declare
-    mapping(address => bool) public stockProviders;
-
-    mapping(address => AddonStatus) public addonStatus;
-    /// @notice Units of an offer reserved for one add-on
-    mapping(uint256 => mapping(address => uint256)) public setAside;
-    /// @notice Units of an offer reserved for all add-ons; never exceeds its stock
-    mapping(uint256 => uint256) public totalSetAside;
-
     // Module references
     CommerceDisputes public commerceDisputes;
     RevenueRouter public revenueRouter;
-    bool internal _communityActive;
 
     // ============ Events ============
-
-    event OfferCreated(
-        uint256 indexed offerId,
-        uint256 indexed communityId,
-        bytes32 indexed deliveryRole,
-        StockType stockType,
-        address provider,
-        uint256 productId
-    );
-
-    event OfferUpdated(uint256 indexed offerId, bool active, uint256 basePrice);
-
-    event StockUpdated(uint256 indexed offerId, uint256 stock, uint256 totalSetAside);
-
-    event SetAsideUpdated(uint256 indexed offerId, address indexed addon, uint256 units);
 
     event OrderCreated(
         uint256 indexed orderId,
@@ -206,8 +121,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
 
     event OrderDisputeOpened(uint256 indexed orderId, uint256 indexed disputeId);
 
-    event RefundPolicyUpdated(uint256 indexed offerId, uint16 refundBps, FeePayer feePayer, uint16 buyerFeeShareBps);
-
     event OrderDisputeCancelled(uint256 indexed orderId, uint256 indexed disputeId);
 
     event OrderDisputeResolved(
@@ -223,15 +136,10 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     event OrderRefunded(uint256 indexed orderId, uint256 amount);
     event OrderCancelled(uint256 indexed orderId, uint256 refundAmount, uint256 routedAmount);
 
-    event StoreManagerRoleSet(bytes32 indexed roleTypeId);
-    event StockProviderSet(address indexed provider, bool allowed);
-    event AddonStatusChanged(address indexed addon, AddonStatus status);
     event AddonNotificationFailed(uint256 indexed orderId, address indexed addon);
 
     // ============ Errors ============
 
-    error OfferNotFound(uint256 offerId);
-    error OfferNotActive(uint256 offerId);
     error OrderNotFound(uint256 orderId);
     error InvalidStatus(OrderStatus current, OrderStatus required);
     error RoutingUnavailable();
@@ -243,24 +151,13 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     error DisputeWindowClosed();
     error DisputeWindowActive();
     error OnlyBuyer();
-    error CommunityNotActive(uint256 communityId);
-    error OutOfStock(uint256 offerId);
-    error NotCountedOffer(uint256 offerId);
-    error ProviderNotApproved(address provider);
     error NotPositionHolder();
     error DeliveryPeriodActive();
     error DeliveryPeriodExpired();
     error NotCancellable();
-    error AddonNotActive(address addon);
-    error InsufficientSetAside(uint256 available, uint256 requested);
     error InsufficientCallbackGas();
 
     // ============ Modifiers ============
-
-    modifier offerExists(uint256 offerId) {
-        _requireOffer(offerId);
-        _;
-    }
 
     modifier orderExists(uint256 orderId) {
         _requireOrder(orderId);
@@ -275,26 +172,26 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
         address _revenueRouter,
         uint256 _communityId,
         address _usdc,
-        address _positionSBT,
-        address _paramController
+        address _paramController,
+        address _catalog
     ) AccessManaged(manager) {
         if (_communityId == 0) revert Errors.InvalidInput("Community ID cannot be zero");
-        if (_usdc == address(0) || _positionSBT == address(0) || _paramController == address(0)) {
+        if (_usdc == address(0) || _paramController == address(0) || _catalog == address(0)) {
             revert Errors.ZeroAddress();
+        }
+        if (IStoreCatalog(_catalog).communityId() != _communityId) {
+            revert Errors.InvalidInput("Catalog of another community");
         }
         commerceDisputes = CommerceDisputes(payable(_commerceDisputes));
         revenueRouter = RevenueRouter(_revenueRouter);
         communityId = _communityId;
         usdc = _usdc;
-        positionSBT = _positionSBT;
+        catalog = IStoreCatalog(_catalog);
+        positionSBT = IStoreCatalog(_catalog).positionSBT();
         paramController = IParamController(_paramController);
     }
 
     // ============ Admin Functions ============
-
-    function setCommunityActive(bool active) external restricted {
-        _communityActive = active;
-    }
 
     function setCommerceDisputes(address _commerceDisputes) external restricted {
         commerceDisputes = CommerceDisputes(payable(_commerceDisputes));
@@ -304,144 +201,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
         revenueRouter = RevenueRouter(_revenueRouter);
     }
 
-    /// @notice Designate the position type that manages the store (governance/admin)
-    function setStoreManagerRole(bytes32 roleTypeId) external restricted {
-        storeManagerRole = roleTypeId;
-        emit StoreManagerRoleSet(roleTypeId);
-    }
-
-    /// @notice Allow or forbid a stock provider (governance/admin). Forbidding stops new orders, not open ones
-    function setStockProvider(address provider, bool allowed) external restricted {
-        if (provider == address(0)) revert Errors.ZeroAddress();
-        stockProviders[provider] = allowed;
-        emit StockProviderSet(provider, allowed);
-    }
-
-    // ============ Offer Management ============
-
-    /**
-     * @notice Create a store offer
-     * @param p Offer definition
-     * @param positionTokenId The caller's store manager position token (0 = act as the AccessManager authority)
-     */
-    function createOffer(OfferParams calldata p, uint256 positionTokenId)
-        external
-        whenNotPaused
-        returns (uint256 offerId)
-    {
-        _checkStoreManager(positionTokenId);
-        if (!_communityActive) revert CommunityNotActive(communityId);
-        if (p.deliveryRole == bytes32(0)) revert Errors.InvalidInput("Delivery role required");
-        if (p.stockType == StockType.PROVIDER) {
-            if (!stockProviders[p.provider]) revert ProviderNotApproved(p.provider);
-        } else if (p.provider != address(0)) {
-            revert Errors.InvalidInput("Provider only for provider offers");
-        }
-        if (p.stockType != StockType.COUNTED && p.stock != 0) {
-            revert Errors.InvalidInput("Unlimited offers carry no stock");
-        }
-
-        offerId = nextOfferId++;
-
-        _offers[offerId] = Offer({
-            offerId: offerId,
-            communityId: communityId,
-            stockType: p.stockType,
-            active: true,
-            provider: p.provider,
-            productId: p.productId,
-            basePrice: p.basePrice,
-            stock: p.stock,
-            cohortTag: p.cohortTag,
-            deliveryRole: p.deliveryRole,
-            metadataURI: p.metadataURI
-        });
-
-        emit OfferCreated(offerId, communityId, p.deliveryRole, p.stockType, p.provider, p.productId);
-        if (p.stockType == StockType.COUNTED) _emitStock(offerId);
-    }
-
-    /// @notice Update offer status and price (0 keeps the price). Store manager or authority
-    function updateOffer(uint256 offerId, bool active, uint256 basePrice, uint256 positionTokenId)
-        external
-        offerExists(offerId)
-    {
-        _checkStoreManager(positionTokenId);
-        Offer storage offer = _offers[offerId];
-
-        offer.active = active;
-        if (basePrice > 0) {
-            offer.basePrice = basePrice;
-        }
-
-        emit OfferUpdated(offerId, active, basePrice);
-    }
-
-    /// @notice Add units to a counted offer. Store manager or authority
-    function addStock(uint256 offerId, uint256 units, uint256 positionTokenId) external offerExists(offerId) {
-        _checkStoreManager(positionTokenId);
-        Offer storage offer = _countedOffer(offerId);
-        offer.stock += units;
-        _emitStock(offerId);
-    }
-
-    /// @notice Remove units that are not set aside. Store manager or authority
-    function removeStock(uint256 offerId, uint256 units, uint256 positionTokenId) external offerExists(offerId) {
-        _checkStoreManager(positionTokenId);
-        Offer storage offer = _countedOffer(offerId);
-        uint256 reserved = totalSetAside[offerId];
-        if (units > offer.stock - reserved) revert OutOfStock(offerId);
-        offer.stock -= units;
-        _emitStock(offerId);
-    }
-
-    // ============ Add-on plug ============
-
-    /// @notice Approve or re-enable an add-on (governance, or the admin in Admin-managed mode)
-    function approveAddon(address addon) external restricted {
-        if (addon.code.length == 0) revert Errors.InvalidInput("Add-on must be a contract");
-        _setAddonStatus(addon, AddonStatus.ACTIVE);
-    }
-
-    /// @notice Revoke an add-on (governance, or the admin in Admin-managed mode)
-    function revokeAddon(address addon) external restricted {
-        if (addonStatus[addon] == AddonStatus.NONE) revert AddonNotActive(addon);
-        _setAddonStatus(addon, AddonStatus.REVOKED);
-    }
-
-    /// @notice Immediately stop an add-on's new set-asides and orders. Store manager or authority
-    function pauseAddon(address addon, uint256 positionTokenId) external {
-        _checkStoreManager(positionTokenId);
-        if (addonStatus[addon] != AddonStatus.ACTIVE) revert AddonNotActive(addon);
-        _setAddonStatus(addon, AddonStatus.PAUSED);
-    }
-
-    /// @notice Return to general stock what a paused or revoked add-on holds on one offer. Store manager or authority
-    function releaseAddonStock(uint256 offerId, address addon, uint256 positionTokenId) external offerExists(offerId) {
-        _checkStoreManager(positionTokenId);
-        if (addonStatus[addon] == AddonStatus.ACTIVE) revert Errors.InvalidInput("Pause or revoke first");
-        _release(offerId, addon, setAside[offerId][addon]);
-    }
-
-    /// @notice An active add-on reserves units of a counted offer for itself
-    function setAsideStock(uint256 offerId, uint256 units) external offerExists(offerId) whenNotPaused {
-        _requireActiveAddon();
-        Offer storage offer = _countedOffer(offerId);
-        uint256 reserved = totalSetAside[offerId] + units;
-        if (reserved > offer.stock) revert OutOfStock(offerId);
-
-        totalSetAside[offerId] = reserved;
-        uint256 own = setAside[offerId][msg.sender] + units;
-        setAside[offerId][msg.sender] = own;
-
-        emit SetAsideUpdated(offerId, msg.sender, own);
-        _emitStock(offerId);
-    }
-
-    /// @notice An add-on returns units it holds to general stock
-    function releaseStock(uint256 offerId, uint256 units) external offerExists(offerId) {
-        _release(offerId, msg.sender, units);
-    }
+    // ============ Add-on orders ============
 
     /**
      * @notice An active add-on creates an order without USDC, from its set-aside units or through the offer's provider
@@ -451,46 +211,17 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     function createAddonOrder(uint256 offerId, address buyer, bytes calldata params)
         external
         nonReentrant
-        offerExists(offerId)
         whenNotPaused
         returns (uint256 orderId, uint256 listPrice)
     {
-        _requireActiveAddon();
         if (buyer == address(0)) revert Errors.ZeroAddress();
-        Offer storage offer = _offers[offerId];
-        _requireOnSale(offer, offerId);
-        if (offer.stockType == StockType.UNLIMITED) revert NotCountedOffer(offerId);
+        // the catalog only takes from the caller's own set-aside, and only if it is an active add-on
+        (IStoreCatalog.OfferTerms memory terms, IStoreCatalog.RefundPolicy memory policy) =
+            catalog.takeUnit(offerId, msg.sender);
+        listPrice = _calculatePrice(terms, params);
 
-        listPrice = _calculatePrice(offer, params);
-
-        if (offer.stockType == StockType.COUNTED) {
-            uint256 own = setAside[offerId][msg.sender];
-            if (own == 0) revert OutOfStock(offerId);
-            setAside[offerId][msg.sender] = own - 1;
-            --totalSetAside[offerId];
-            --offer.stock;
-            emit SetAsideUpdated(offerId, msg.sender, own - 1);
-            _emitStock(offerId);
-        }
-
-        orderId = _createOrder(offerId, offer, buyer, msg.sender, 0, listPrice, params);
-    }
-
-    /**
-     * @notice Set the refund policy of an offer (governance/admin)
-     * @param refundBps Share of the order refunded to the buyer as policy remedy (0 = none)
-     * @param feePayer Who funds the native arbitration fee for disputes on this offer
-     * @param buyerFeeShareBps Buyer share of the fee when `feePayer == SPLIT`
-     */
-    function setRefundPolicy(uint256 offerId, uint16 refundBps, FeePayer feePayer, uint16 buyerFeeShareBps)
-        external
-        restricted
-        offerExists(offerId)
-    {
-        if (refundBps > BPS_DENOMINATOR) revert Errors.InvalidInput("refundBps above 100%");
-        if (buyerFeeShareBps > BPS_DENOMINATOR) revert Errors.InvalidInput("buyerFeeShareBps above 100%");
-        refundPolicies[offerId] = RefundPolicy(refundBps, feePayer, buyerFeeShareBps);
-        emit RefundPolicyUpdated(offerId, refundBps, feePayer, buyerFeeShareBps);
+        orderId = _createOrder(offerId, terms, buyer, msg.sender, 0, listPrice, params);
+        orderPolicies[orderId] = policy;
     }
 
     // ============ Purchase & Escrow ============
@@ -505,36 +236,29 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     function purchase(uint256 offerId, bytes calldata params, uint256 maxPrice)
         external
         nonReentrant
-        offerExists(offerId)
         whenNotPaused
         returns (uint256 orderId)
     {
-        Offer storage offer = _offers[offerId];
-        _requireOnSale(offer, offerId);
+        (IStoreCatalog.OfferTerms memory terms, IStoreCatalog.RefundPolicy memory policy) =
+            catalog.takeUnit(offerId, address(0));
         // Fail closed: never create escrow that cannot be routed to the waterfall later
         if (address(revenueRouter) == address(0) || !revenueRouter.supportedTokens(usdc)) {
             revert RoutingUnavailable();
         }
-        uint256 price = _calculatePrice(offer, params);
+        uint256 price = _calculatePrice(terms, params);
         if (price > maxPrice) revert PriceAboveMax(price, maxPrice);
-
-        if (offer.stockType == StockType.COUNTED) {
-            uint256 reserved = totalSetAside[offerId];
-            if (offer.stock <= reserved) revert OutOfStock(offerId);
-            --offer.stock;
-            _emitStock(offerId);
-        }
 
         // Pull payment into escrow
         IERC20(usdc).safeTransferFrom(msg.sender, address(this), price);
 
-        orderId = _createOrder(offerId, offer, msg.sender, address(0), price, price, params);
+        orderId = _createOrder(offerId, terms, msg.sender, address(0), price, price, params);
+        orderPolicies[orderId] = policy;
     }
 
     /// @dev Provider `consume` (if any) and order record; payment and stock are already taken
     function _createOrder(
         uint256 offerId,
-        Offer storage offer,
+        IStoreCatalog.OfferTerms memory offer,
         address buyer,
         address addon,
         uint256 amount,
@@ -544,7 +268,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
         orderId = nextOrderId++;
         uint256 resourceId = 0;
         uint64 deliverBy = 0;
-        if (offer.stockType == StockType.PROVIDER) {
+        if (offer.stockType == IStoreCatalog.StockType.PROVIDER) {
             address provider = offer.provider;
             resourceId = IModuleProduct(provider).consume(offer.productId, buyer, params, amount, orderId);
             if (resourceId != 0) productResourceOrder[provider][resourceId] = orderId;
@@ -569,18 +293,19 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
             disputeId: 0
         });
 
-        orderPolicies[orderId] = refundPolicies[offerId];
-
         emit OrderCreated(orderId, offerId, buyer, amount, addon, listPrice, deliverBy);
     }
 
     /**
      * @notice Final price: provider quote for provider offers, else the offer base price
      */
-    function _calculatePrice(Offer storage offer, bytes calldata params) internal view returns (uint256 finalPrice) {
+    function _calculatePrice(IStoreCatalog.OfferTerms memory offer, bytes calldata params)
+        internal
+        view
+        returns (uint256 finalPrice)
+    {
         finalPrice = offer.basePrice;
-        if (offer.stockType == StockType.PROVIDER) {
-            if (!stockProviders[offer.provider]) revert ProviderNotApproved(offer.provider);
+        if (offer.stockType == IStoreCatalog.StockType.PROVIDER) {
             finalPrice = IModuleProduct(offer.provider).quote(offer.productId, params, finalPrice);
         }
         // A zero-amount order could never settle (the router rejects zero), so it is refused up front
@@ -595,7 +320,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
      */
     function markOrderDelivered(uint256 orderId, uint256 positionTokenId) external orderExists(orderId) {
         Order storage order = _orders[orderId];
-        if (!_holdsPosition(positionTokenId, _offers[order.offerId].deliveryRole)) revert NotPositionHolder();
+        bytes32 role = catalog.offerTerms(order.offerId).deliveryRole;
+        if (!Positions.holds(positionSBT, positionTokenId, msg.sender, role, communityId)) revert NotPositionHolder();
         _requireStatus(order, OrderStatus.ESCROWED);
         if (order.deliverBy != 0 && block.timestamp > order.deliverBy) revert DeliveryPeriodExpired();
 
@@ -707,7 +433,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
         internal
         returns (uint256 refundAmount)
     {
-        Offer storage offer = _offers[order.offerId];
+        IStoreCatalog.OfferTerms memory offer = catalog.offerTerms(order.offerId);
         uint256 amount = order.amount;
         refundAmount = (amount * refundBps) / BPS_DENOMINATOR;
         uint256 routedAmount = amount - refundAmount;
@@ -715,9 +441,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
 
         order.status = status;
         order.refundedBps = refundBps;
-        if (status != OrderStatus.SETTLED && offer.stockType == StockType.COUNTED) {
-            _restoreUnit(order.offerId, offer, addon);
-        }
+        if (status != OrderStatus.SETTLED) catalog.restoreUnit(order.offerId, addon);
 
         if (refundAmount > 0) {
             IERC20(usdc).safeTransfer(order.buyer, refundAmount);
@@ -727,7 +451,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
             // The offer's cohortTag gives that cohort first claim on the investor pool (0 = all cohorts)
             revenueRouter.routeRevenue(usdc, routedAmount, offer.cohortTag);
         }
-        if (tellProvider && offer.stockType == StockType.PROVIDER) {
+        if (tellProvider && offer.stockType == IStoreCatalog.StockType.PROVIDER) {
             IModuleProduct(offer.provider).onOrderSettled(
                 offer.productId,
                 order.resourceId,
@@ -746,17 +470,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
         if (addon != address(0)) _notifyAddon(orderId, addon, status, refundBps);
     }
 
-    /// @dev The unit goes back where it came from; a paused or revoked add-on does not get it back
-    function _restoreUnit(uint256 offerId, Offer storage offer, address addon) internal {
-        ++offer.stock;
-        if (addon != address(0) && addonStatus[addon] == AddonStatus.ACTIVE) {
-            ++totalSetAside[offerId];
-            uint256 own = ++setAside[offerId][addon];
-            emit SetAsideUpdated(offerId, addon, own);
-        }
-        _emitStock(offerId);
-    }
-
     /// @dev A reverting or gas-hungry add-on never blocks a closing order. The gas floor stops a caller from
     ///      skipping the notification of a healthy add-on by starving it.
     function _notifyAddon(uint256 orderId, address addon, OrderStatus status, uint16 refundBps) internal {
@@ -770,10 +483,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     }
 
     // ============ Internal checks ============
-
-    function _requireOffer(uint256 offerId) internal view {
-        if (_offers[offerId].offerId == 0) revert OfferNotFound(offerId);
-    }
 
     function _requireOrder(uint256 orderId) internal view {
         if (_orders[orderId].orderId == 0) revert OrderNotFound(orderId);
@@ -796,60 +505,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
         _requireStatus(order, OrderStatus.DISPUTED);
     }
 
-    function _emitStock(uint256 offerId) internal {
-        emit StockUpdated(offerId, _offers[offerId].stock, totalSetAside[offerId]);
-    }
-
     function _requireStatus(Order storage order, OrderStatus required) internal view {
         if (order.status != required) revert InvalidStatus(order.status, required);
-    }
-
-    function _requireOnSale(Offer storage offer, uint256 offerId) internal view {
-        if (!_communityActive) revert CommunityNotActive(communityId);
-        if (!offer.active) revert OfferNotActive(offerId);
-    }
-
-    function _countedOffer(uint256 offerId) internal view returns (Offer storage offer) {
-        offer = _offers[offerId];
-        if (offer.stockType != StockType.COUNTED) revert NotCountedOffer(offerId);
-    }
-
-    function _requireActiveAddon() internal view {
-        if (addonStatus[msg.sender] != AddonStatus.ACTIVE) revert AddonNotActive(msg.sender);
-    }
-
-    function _setAddonStatus(address addon, AddonStatus status) internal {
-        addonStatus[addon] = status;
-        emit AddonStatusChanged(addon, status);
-    }
-
-    function _release(uint256 offerId, address addon, uint256 units) internal {
-        uint256 own = setAside[offerId][addon];
-        if (units > own) revert InsufficientSetAside(own, units);
-        setAside[offerId][addon] = own - units;
-        uint256 reserved = totalSetAside[offerId] - units;
-        totalSetAside[offerId] = reserved;
-        emit SetAsideUpdated(offerId, addon, own - units);
-        _emitStock(offerId);
-    }
-
-    /// @dev Open POSITION token of `roleTypeId` in this community, owned by the caller
-    function _holdsPosition(uint256 tokenId, bytes32 roleTypeId) internal view returns (bool) {
-        if (IERC721(positionSBT).ownerOf(tokenId) != msg.sender) return false;
-        IValuableActionSBT.TokenData memory data = IValuableActionSBT(positionSBT).getTokenData(tokenId);
-        return data.kind == IValuableActionSBT.TokenKind.POSITION && data.roleTypeId == roleTypeId
-            && data.communityId == communityId && data.endedAt == 0;
-    }
-
-    /// @dev Store manager position holders, else whoever the AccessManager allows for this function (the admin in
-    ///      Admin-managed mode, the timelock in Governance-managed mode). Closing the target stops both.
-    function _checkStoreManager(uint256 positionTokenId) internal {
-        bytes32 role = storeManagerRole;
-        if (
-            positionTokenId != 0 && role != bytes32(0) && _holdsPosition(positionTokenId, role)
-                && !IAccessManager(authority()).isTargetClosed(address(this))
-        ) return;
-        _checkCanCall(msg.sender, msg.data);
     }
 
     // ============ Dispute Handling ============
@@ -881,13 +538,13 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
         if (commerceDisputes.arbitrator() == address(0)) revert NoArbitrator();
 
         // Fee funding per offer policy: forward only what the buyer owes, the rest is returned below
-        RefundPolicy memory policy = orderPolicies[orderId];
+        IStoreCatalog.RefundPolicy memory policy = orderPolicies[orderId];
         uint256 forwardValue = 0;
-        if (policy.feePayer == FeePayer.BUYER) {
+        if (policy.feePayer == IStoreCatalog.FeePayer.BUYER) {
             uint256 cost = commerceDisputes.arbitrationCost();
             if (msg.value < cost) revert FeeUnderpaid(cost, msg.value);
             forwardValue = msg.value; // CommerceDisputes refunds the excess to the buyer
-        } else if (policy.feePayer == FeePayer.SPLIT) {
+        } else if (policy.feePayer == IStoreCatalog.FeePayer.SPLIT) {
             uint256 buyerShare = (commerceDisputes.arbitrationCost() * policy.buyerFeeShareBps) / BPS_DENOMINATOR;
             if (msg.value < buyerShare) revert FeeUnderpaid(buyerShare, msg.value);
             forwardValue = buyerShare;
@@ -911,7 +568,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
         emit OrderDisputeOpened(orderId, disputeId);
 
         // Return whatever the buyer sent above their share
-        if (msg.value > forwardValue && policy.feePayer != FeePayer.BUYER) {
+        if (msg.value > forwardValue && policy.feePayer != IStoreCatalog.FeePayer.BUYER) {
             (bool ok,) = payable(order.buyer).call{value: msg.value - forwardValue}("");
             if (!ok) revert RefundFailed();
         }
@@ -957,10 +614,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
 
     // ============ View Functions ============
 
-    function getOffer(uint256 offerId) external view returns (Offer memory) {
-        return _offers[offerId];
-    }
-
     function getOrder(uint256 orderId) external view returns (Order memory) {
         return _orders[orderId];
     }
@@ -974,10 +627,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     function canSettle(uint256 orderId) external view returns (bool) {
         Order storage order = _orders[orderId];
         return order.status == OrderStatus.FULFILLED && block.timestamp > order.fulfilledAt + DISPUTE_WINDOW;
-    }
-
-    function communityActive() external view returns (bool) {
-        return _communityActive;
     }
 
     // ============ Circuit breaker (SHI-284) ============

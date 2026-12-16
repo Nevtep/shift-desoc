@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {CommonBase} from "forge-std/Base.sol";
 import {StdCheats} from "forge-std/StdCheats.sol";
 import {StdUtils} from "forge-std/StdUtils.sol";
@@ -12,6 +14,7 @@ import {MockStoreAddon} from "test/mocks/MockStoreAddon.sol";
 /// @dev Random walk over one counted offer: cash and add-on orders, every closing path, stock edits
 contract StoreHandler is CommonBase, StdCheats, StdUtils {
     Marketplace internal immutable store;
+    StoreCatalog internal immutable catalog;
     MockStoreAddon internal immutable addon;
     uint256 internal immutable offerId;
     address internal immutable buyer;
@@ -32,6 +35,7 @@ contract StoreHandler is CommonBase, StdCheats, StdUtils {
         uint256 initialStock
     ) {
         store = _store;
+        catalog = StoreCatalog(address(_store.catalog()));
         addon = _addon;
         offerId = _offerId;
         buyer = _buyer;
@@ -72,21 +76,21 @@ contract StoreHandler is CommonBase, StdCheats, StdUtils {
     function toggleAddon(bool active) external {
         vm.prank(store.authority());
         if (active) {
-            try store.approveAddon(address(addon)) {} catch {}
+            try catalog.approveAddon(address(addon)) {} catch {}
         } else {
-            try store.revokeAddon(address(addon)) {} catch {}
+            try catalog.revokeAddon(address(addon)) {} catch {}
         }
     }
 
     function addStock(uint256 units) external {
         units = bound(units, 1, 5);
-        store.addStock(offerId, units, 0);
+        catalog.addStock(offerId, units, 0);
         supplied += units;
     }
 
     function removeStock(uint256 units) external {
         units = bound(units, 1, 5);
-        try store.removeStock(offerId, units, 0) {
+        try catalog.removeStock(offerId, units, 0) {
             supplied -= units;
         } catch {}
     }
@@ -114,6 +118,15 @@ contract StoreHandler is CommonBase, StdCheats, StdUtils {
         try store.cancelUndeliveredOrder(orderIds[i % orderIds.length]) {} catch {}
     }
 
+    /// @dev Outsiders try to move units behind the Marketplace's back; success would break the accounting
+    function intrude(uint256 seed) external {
+        address who = seed % 2 == 0 ? address(addon) : courier;
+        vm.prank(who);
+        try catalog.takeUnit(offerId, seed % 4 < 2 ? address(0) : address(addon)) {} catch {}
+        vm.prank(who);
+        try catalog.restoreUnit(offerId, address(addon)) {} catch {}
+    }
+
     function wait_(uint256 secondsForward) external {
         skip(bound(secondsForward, 1 hours, 5 days));
     }
@@ -128,9 +141,9 @@ contract StoreInvariantsTest is StoreFixture {
     function setUp() public override {
         super.setUp();
         addon = new MockStoreAddon(store);
-        store.approveAddon(address(addon));
+        catalog.approveAddon(address(addon));
         offerId = _counted(INITIAL);
-        store.setRefundPolicy(offerId, 4000, Marketplace.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(offerId, 4000, IStoreCatalog.FeePayer.BUYER, 0);
         handler = new StoreHandler(store, addon, offerId, buyer, courier, courierToken, INITIAL);
         // the handler edits stock and toggles the add-on as the authority
         am.grantRole(am.ADMIN_ROLE(), address(handler), 0);
@@ -140,8 +153,8 @@ contract StoreInvariantsTest is StoreFixture {
     /// @dev set aside <= stock, and stock + units held by open or sold orders == units supplied
     function invariant_stockAccounting() public view {
         uint256 stock = _stock(offerId);
-        assertLe(store.totalSetAside(offerId), stock);
-        assertEq(store.setAside(offerId, address(addon)), store.totalSetAside(offerId));
+        assertLe(catalog.totalSetAside(offerId), stock);
+        assertEq(catalog.setAside(offerId, address(addon)), catalog.totalSetAside(offerId));
 
         uint256 taken;
         for (uint256 i = 0; i < handler.orderCount(); i++) {
@@ -162,5 +175,6 @@ contract StoreInvariantsTest is StoreFixture {
             ) escrowed += o.amount;
         }
         assertEq(usdc.balanceOf(address(store)), escrowed);
+        assertEq(usdc.balanceOf(address(catalog)), 0);
     }
 }

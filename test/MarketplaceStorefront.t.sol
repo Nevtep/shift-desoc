@@ -1,25 +1,27 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
 import {StoreFixture} from "test/utils/StoreFixture.sol";
 
 /// @notice The community store: one payment token, fail-closed routing, 100% of sales through the RevenueRouter
 contract MarketplaceStorefrontTest is StoreFixture {
     function testOfferStoresCohortTag() public {
-        Marketplace.OfferParams memory p = _params(Marketplace.StockType.UNLIMITED, address(0), 0, 0);
+        IStoreCatalog.OfferParams memory p = _params(IStoreCatalog.StockType.UNLIMITED, address(0), 0, 0);
         p.cohortTag = 7;
-        uint256 id = store.createOffer(p, 0);
-        Marketplace.Offer memory o = store.getOffer(id);
+        uint256 id = catalog.createOffer(p, 0);
+        IStoreCatalog.Offer memory o = catalog.getOffer(id);
         assertEq(o.cohortTag, 7);
         assertEq(o.basePrice, PRICE);
     }
 
     function testPurchaseRequiresActiveCommunity() public {
         uint256 id = _service();
-        store.setCommunityActive(false);
+        catalog.setCommunityActive(false);
         vm.prank(buyer);
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.CommunityNotActive.selector, COMMUNITY_ID));
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.CommunityNotActive.selector, COMMUNITY_ID));
         store.purchase(id, "", PRICE);
     }
 

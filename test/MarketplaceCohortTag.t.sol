@@ -19,7 +19,7 @@ contract MarketplaceCohortTagTest is CohortStack, StorefrontFixture {
         _deployStack();
         disputes = new CommerceDisputes(address(am), COMMUNITY_ID);
         market = _newStore(address(am), address(disputes), address(router), COMMUNITY_ID, address(usdc));
-        market.setCommunityActive(true);
+        catalog.setCommunityActive(true);
         am.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, address(market), 0);
 
         am.grantRole(Roles.COHORT_INVESTMENT_RECORDER_ROLE, address(this), 0);
@@ -34,7 +34,7 @@ contract MarketplaceCohortTagTest is CohortStack, StorefrontFixture {
 
     function _sell(uint256 tag) internal {
         uint256 offerId =
-            _list(market, 100e6, tag);
+            _list(100e6, tag);
         vm.prank(buyer);
         uint256 orderId = market.purchase(offerId, "", type(uint256).max);
         vm.prank(operator);

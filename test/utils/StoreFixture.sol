@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {ERC20Mock} from "@openzeppelin/contracts/mocks/token/ERC20Mock.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
@@ -41,9 +43,11 @@ abstract contract StoreFixture is StorefrontFixture {
         sbt = new ValuableActionSBT(address(am), COMMUNITY_ID);
         params = new StoreParamsMock();
         disputes = new CommerceDisputes(address(am), COMMUNITY_ID);
+        catalog = new StoreCatalog(address(am), COMMUNITY_ID, address(sbt));
         store = new Marketplace(
-            address(am), address(disputes), address(0), COMMUNITY_ID, address(usdc), address(sbt), address(params)
+            address(am), address(disputes), address(0), COMMUNITY_ID, address(usdc), address(params), address(catalog)
         );
+        _grantCheckout(am, catalog, address(store));
         router = _wireRouter(am, store, address(usdc), COMMUNITY_ID);
 
         bytes4[] memory caller = new bytes4[](1);
@@ -53,8 +57,8 @@ abstract contract StoreFixture is StorefrontFixture {
         disputes.setDisputeReceiver(address(store));
         arbitrator = _wireArbitrator(disputes);
 
-        store.setCommunityActive(true);
-        store.setStoreManagerRole(MANAGER_ROLE);
+        catalog.setCommunityActive(true);
+        catalog.setStoreManagerRole(MANAGER_ROLE);
 
         keeperToken = sbt.mintPosition(storeKeeper, MANAGER_ROLE, 1, "");
         courierToken = sbt.mintPosition(courier, DELIVERY_ROLE, 1, "");
@@ -64,12 +68,12 @@ abstract contract StoreFixture is StorefrontFixture {
         usdc.approve(address(store), type(uint256).max);
     }
 
-    function _params(Marketplace.StockType stockType, address provider, uint256 productId, uint256 stock)
+    function _params(IStoreCatalog.StockType stockType, address provider, uint256 productId, uint256 stock)
         internal
         pure
-        returns (Marketplace.OfferParams memory)
+        returns (IStoreCatalog.OfferParams memory)
     {
-        return Marketplace.OfferParams({
+        return IStoreCatalog.OfferParams({
             stockType: stockType,
             provider: provider,
             productId: productId,
@@ -82,11 +86,11 @@ abstract contract StoreFixture is StorefrontFixture {
     }
 
     function _counted(uint256 stock) internal returns (uint256) {
-        return store.createOffer(_params(Marketplace.StockType.COUNTED, address(0), 0, stock), 0);
+        return catalog.createOffer(_params(IStoreCatalog.StockType.COUNTED, address(0), 0, stock), 0);
     }
 
     function _service() internal returns (uint256) {
-        return store.createOffer(_params(Marketplace.StockType.UNLIMITED, address(0), 0, 0), 0);
+        return catalog.createOffer(_params(IStoreCatalog.StockType.UNLIMITED, address(0), 0, 0), 0);
     }
 
     function _buy(uint256 offerId) internal returns (uint256 orderId) {
@@ -100,12 +104,12 @@ abstract contract StoreFixture is StorefrontFixture {
     }
 
     function _stock(uint256 offerId) internal view returns (uint256) {
-        return store.getOffer(offerId).stock;
+        return catalog.getOffer(offerId).stock;
     }
 
     /// @dev Units a USDC buyer can take from a counted offer
     function _available(uint256 offerId) internal view returns (uint256) {
-        return _stock(offerId) - store.totalSetAside(offerId);
+        return _stock(offerId) - catalog.totalSetAside(offerId);
     }
 
     function _status(uint256 orderId) internal view returns (Marketplace.OrderStatus) {

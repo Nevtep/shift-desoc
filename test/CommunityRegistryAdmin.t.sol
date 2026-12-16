@@ -40,7 +40,7 @@ contract CommunityRegistryAdminTest is Test {
         vm.etch(module, hex"00");
     }
 
-    function _keys() internal pure returns (bytes32[25] memory k) {
+    function _keys() internal pure returns (bytes32[26] memory k) {
         k = [
             keccak256("accessManager"), keccak256("membershipToken"), keccak256("governor"), keccak256("timelock"),
             keccak256("countingMultiChoice"), keccak256("requestHub"), keccak256("draftsManager"),
@@ -50,7 +50,7 @@ contract CommunityRegistryAdminTest is Test {
             keccak256("investmentCohortManager"), keccak256("revenueRouter"), keccak256("treasuryVault"),
             keccak256("treasuryAdapter"), keccak256("paramController"),
             keccak256("commerceDisputes"), keccak256("marketplace"), keccak256("housingManager"),
-            keccak256("projectFactory")
+            keccak256("projectFactory"), keccak256("storeCatalog")
         ];
     }
 
@@ -277,7 +277,7 @@ contract CommunityRegistryAdminTest is Test {
     }
 
     function testExtensionModuleRejectsZeroNoCodeAndEveryFixedKey() public {
-        bytes32[25] memory keys = _keys();
+        bytes32[26] memory keys = _keys();
         vm.startPrank(creatorA);
         for (uint256 i; i < keys.length; i++) {
             // accepted by setModuleAddress (treasuryVault is code-exempt, all fit with code)

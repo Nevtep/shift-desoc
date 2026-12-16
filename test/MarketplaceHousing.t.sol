@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
 import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
 import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
@@ -73,8 +75,8 @@ contract MarketplaceHousingTest is StorefrontFixture {
         housing.setCommunityTreasury(address(0x7EA5));
 
         bytes4[] memory marketplaceAdmin = new bytes4[](4);
-        marketplaceAdmin[0] = marketplace.setCommunityActive.selector;
-        marketplaceAdmin[1] = marketplace.setCommunityActive.selector;
+        marketplaceAdmin[0] = marketplace.setCommerceDisputes.selector;
+        marketplaceAdmin[1] = marketplace.setRevenueRouter.selector;
         marketplaceAdmin[2] = marketplace.setCommerceDisputes.selector;
         marketplaceAdmin[3] = marketplace.setRevenueRouter.selector;
         accessManager.setTargetFunctionRole(address(marketplace), marketplaceAdmin, accessManager.ADMIN_ROLE());
@@ -109,7 +111,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         arbitrator = _wireArbitrator(disputes);
 
         // Configure marketplace
-        marketplace.setCommunityActive(true);
+        catalog.setCommunityActive(true);
         router = _wireRouter(accessManager, marketplace, address(usdc), COMMUNITY_ID);
 
         // Create housing unit
@@ -121,7 +123,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         );
 
         // Unit owner creates marketplace offer
-        offerId = _listProvider(marketplace, address(housing), unitId, PRICE_PER_NIGHT);
+        offerId = _listProvider(address(housing), unitId, PRICE_PER_NIGHT);
 
         // Mint tokens to guests
         usdc.mint(guest1, 10000e6);
@@ -150,8 +152,8 @@ contract MarketplaceHousingTest is StorefrontFixture {
     }
 
     function test_OfferLinksToUnit() public {
-        Marketplace.Offer memory offer = marketplace.getOffer(offerId);
-        assertEq(uint8(offer.stockType), uint8(Marketplace.StockType.PROVIDER));
+        IStoreCatalog.Offer memory offer = catalog.getOffer(offerId);
+        assertEq(uint8(offer.stockType), uint8(IStoreCatalog.StockType.PROVIDER));
         assertEq(offer.provider, address(housing));
         assertEq(offer.productId, unitId);
         assertEq(offer.basePrice, PRICE_PER_NIGHT);
@@ -479,7 +481,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
             0
         );
 
-        uint256 offerId2 = _listProvider(marketplace, address(housing), unitId2, PRICE_PER_NIGHT * 2);
+        uint256 offerId2 = _listProvider(address(housing), unitId2, PRICE_PER_NIGHT * 2);
 
         // Book unit 1
         uint64 checkIn = uint64(block.timestamp + 1 days);

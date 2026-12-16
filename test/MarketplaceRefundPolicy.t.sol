@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {ERC20Mock} from "@openzeppelin/contracts/mocks/token/ERC20Mock.sol";
@@ -55,7 +57,7 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
         disputes = new CommerceDisputes(address(am), 1);
         marketplace = _newStore(address(am), address(disputes), 1, address(token));
         router = _wireRouter(am, marketplace, address(token), 1);
-        marketplace.setCommunityActive(true);
+        catalog.setCommunityActive(true);
 
         bytes4[] memory sel = new bytes4[](1);
         sel[0] = disputes.openDispute.selector;
@@ -70,10 +72,10 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
         vm.deal(buyer, 10 ether);
     }
 
-    function _offer(uint16 refundBps, Marketplace.FeePayer payer, uint16 share) internal returns (uint256 id) {
-        id = _list(marketplace, PRICE, 0);
-        if (refundBps != 0 || payer != Marketplace.FeePayer.BUYER || share != 0) {
-            marketplace.setRefundPolicy(id, refundBps, payer, share);
+    function _offer(uint16 refundBps, IStoreCatalog.FeePayer payer, uint16 share) internal returns (uint256 id) {
+        id = _list(PRICE, 0);
+        if (refundBps != 0 || payer != IStoreCatalog.FeePayer.BUYER || share != 0) {
+            catalog.setRefundPolicy(id, refundBps, payer, share);
         }
     }
 
@@ -87,28 +89,28 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
     // ---- S2: policy storage and remedy
 
     function testDefaultPolicyIsZeroAndBuyerPays() public {
-        uint256 id = _offer(0, Marketplace.FeePayer.BUYER, 0);
-        (uint16 bps, Marketplace.FeePayer payer, uint16 share) = marketplace.refundPolicies(id);
+        uint256 id = _offer(0, IStoreCatalog.FeePayer.BUYER, 0);
+        (uint16 bps, IStoreCatalog.FeePayer payer, uint16 share) = catalog.refundPolicies(id);
         assertEq(bps, 0);
-        assertEq(uint8(payer), uint8(Marketplace.FeePayer.BUYER));
+        assertEq(uint8(payer), uint8(IStoreCatalog.FeePayer.BUYER));
         assertEq(share, 0);
     }
 
     function testSetRefundPolicyIsRestrictedAndBounded() public {
-        uint256 id = _offer(0, Marketplace.FeePayer.BUYER, 0);
+        uint256 id = _offer(0, IStoreCatalog.FeePayer.BUYER, 0);
         vm.prank(random);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, random));
-        marketplace.setRefundPolicy(id, 100, Marketplace.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 100, IStoreCatalog.FeePayer.BUYER, 0);
         vm.expectRevert(abi.encodeWithSignature("InvalidInput(string)", "refundBps above 100%"));
-        marketplace.setRefundPolicy(id, 10_001, Marketplace.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 10_001, IStoreCatalog.FeePayer.BUYER, 0);
         vm.expectRevert(abi.encodeWithSignature("InvalidInput(string)", "buyerFeeShareBps above 100%"));
-        marketplace.setRefundPolicy(id, 100, Marketplace.FeePayer.SPLIT, 10_001);
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.OfferNotFound.selector, 99));
-        marketplace.setRefundPolicy(99, 100, Marketplace.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 100, IStoreCatalog.FeePayer.SPLIT, 10_001);
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.OfferNotFound.selector, 99));
+        catalog.setRefundPolicy(99, 100, IStoreCatalog.FeePayer.BUYER, 0);
     }
 
     function testClaimPolicyRefundSplitsRefundAndRoutedRemainder() public {
-        uint256 id = _offer(2500, Marketplace.FeePayer.BUYER, 0);
+        uint256 id = _offer(2500, IStoreCatalog.FeePayer.BUYER, 0);
         uint256 orderId = _fulfilled(id);
         uint256 before = token.balanceOf(buyer);
         vm.prank(buyer);
@@ -120,13 +122,13 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
     }
 
     function testClaimPolicyRefundGuards() public {
-        uint256 zero = _offer(0, Marketplace.FeePayer.BUYER, 0);
+        uint256 zero = _offer(0, IStoreCatalog.FeePayer.BUYER, 0);
         uint256 o0 = _fulfilled(zero);
         vm.prank(buyer);
         vm.expectRevert(Marketplace.NoRefundPolicy.selector);
         marketplace.claimPolicyRefund(o0);
 
-        uint256 id = _offer(5000, Marketplace.FeePayer.BUYER, 0);
+        uint256 id = _offer(5000, IStoreCatalog.FeePayer.BUYER, 0);
         uint256 orderId = _fulfilled(id);
         vm.prank(random);
         vm.expectRevert(Marketplace.OnlyBuyer.selector);
@@ -148,7 +150,7 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
     }
 
     function testClaimPolicyRefundBlockedWhileDisputed() public {
-        uint256 id = _offer(5000, Marketplace.FeePayer.BUYER, 0);
+        uint256 id = _offer(5000, IStoreCatalog.FeePayer.BUYER, 0);
         uint256 orderId = _fulfilled(id);
         vm.prank(buyer);
         marketplace.openOrderDispute(orderId, "ipfs://e");
@@ -162,7 +164,7 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
     // ---- S4: payable dispute requires an arbitrator and the buyer fee
 
     function testOpenDisputeWithoutArbitratorReverts() public {
-        uint256 id = _offer(0, Marketplace.FeePayer.BUYER, 0);
+        uint256 id = _offer(0, IStoreCatalog.FeePayer.BUYER, 0);
         uint256 orderId = _fulfilled(id);
         disputes.setArbitrator(address(0), "");
         vm.prank(buyer);
@@ -172,7 +174,7 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
 
     function testBuyerPaysFeeAndExcessIsRefunded() public {
         arb.setCost(1 ether);
-        uint256 id = _offer(0, Marketplace.FeePayer.BUYER, 0);
+        uint256 id = _offer(0, IStoreCatalog.FeePayer.BUYER, 0);
         uint256 orderId = _fulfilled(id);
 
         vm.prank(buyer);
@@ -191,7 +193,7 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
     function testCommunityPaysFeeFromDisputesBalance() public {
         arb.setCost(1 ether);
         disputes.fundArbitration{value: 2 ether}();
-        uint256 id = _offer(0, Marketplace.FeePayer.COMMUNITY, 0);
+        uint256 id = _offer(0, IStoreCatalog.FeePayer.COMMUNITY, 0);
         uint256 orderId = _fulfilled(id);
         uint256 before = buyer.balance;
         vm.prank(buyer);
@@ -204,7 +206,7 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
     function testSplitFeeBuyerShare() public {
         arb.setCost(1 ether);
         disputes.fundArbitration{value: 2 ether}();
-        uint256 id = _offer(0, Marketplace.FeePayer.SPLIT, 4000); // buyer 40%
+        uint256 id = _offer(0, IStoreCatalog.FeePayer.SPLIT, 4000); // buyer 40%
         uint256 orderId = _fulfilled(id);
 
         vm.prank(buyer);
@@ -221,7 +223,7 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
     // ---- S5: rulings, POLICY outcome
 
     function _disputeAndRule(uint16 bps, uint256 ruling) internal returns (uint256 orderId) {
-        uint256 id = _offer(bps, Marketplace.FeePayer.BUYER, 0);
+        uint256 id = _offer(bps, IStoreCatalog.FeePayer.BUYER, 0);
         orderId = _fulfilled(id);
         vm.prank(buyer);
         marketplace.openOrderDispute(orderId, "ipfs://e");
@@ -264,7 +266,7 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
 
     function testReentrantBuyerCannotBreakDisputeOpening() public {
         arb.setCost(1 ether);
-        uint256 id = _offer(5000, Marketplace.FeePayer.BUYER, 0);
+        uint256 id = _offer(5000, IStoreCatalog.FeePayer.BUYER, 0);
         ReentrantMarketBuyer evil = new ReentrantMarketBuyer(marketplace);
         token.mint(address(evil), PRICE);
         uint256 orderId = evil.buy(token, id);

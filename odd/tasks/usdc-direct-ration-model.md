@@ -45,6 +45,7 @@ This file holds only current decisions. Earlier designs live in git history and 
 - S23. Optional holder cap per position type (0 = no limit), accurate however the position ends.
 - S24. Role 16 can reject credential applications; ProjectFactory restricted functions are wired to a role.
 - S25. Community templates are wizard presets only; no new contracts.
+- S26. The store is two contracts. `StoreCatalog` holds offers, prices, refund policies, stock, set-aside, add-on approval, stock providers and the store manager role. `Marketplace` holds the money and the orders (purchase, escrow, delivery, settlement, refunds, disputes, provider and add-on callbacks). Taking and restoring units is `restricted`: an AccessManager role granted to the community's Marketplace; an add-on order consumes only that add-on's set-aside. No behaviour changes beyond the split.
 
 ## Tasks
 
@@ -103,3 +104,5 @@ Contract tasks are high-risk: independent verifier each, at most one Copilot rev
   - Evidence: S24 behavior test observed failing on the base (`AccessManagedUnauthorized`); new API tests cannot compile against the base. `forge test` 1107 passed, 0 failed, 1 skipped (base: 1122 passed, 0 failed, 1 skipped; the difference is removed CommunityToken suites net of new ones). `forge build --sizes` ok; Marketplace 15094 -> 23908 bytes (EIP-170 margin 668), Engagements 23657 (margin 919).
   - Choices to confirm: a partial policy refund restores the unit; delivery cannot be marked after the deadline; non-delivery cancellation does not apply to provider offers; stock providers need a governance allowlist; `purchase` takes `maxPrice`; add-on orders are refused on unlimited offers and are not capped on provider offers; the dispute respondent of provider-fulfilled orders is the community treasury; a position reopened with `setEndedAt(0)` can exceed its cap (the count stays accurate).
   - Pending: T3 (deploy scripts, access matrix, `setStockProvider`, `setStoreManagerRole`), T4, T5, independent verifier and completeness audit.
+- 2026-12-16 (owner, split): "Si marketplace creció tanto yo analizaria, quizá el stock tiene que ser un contrato a parte." and, after the proposed split, "Sí, separalo". Added S26.
+- 2026-12-16 (owner): contract-to-contract calls go through AccessManager like the rest of the product; replaces a one-time `setMarketplace` binding. `StoreCatalog.takeUnit` and `restoreUnit` are wired to `Roles.STORE_CHECKOUT_CALLER_ROLE` (19). Replacing the checkout: grant the new Marketplace the role; the old one needs it until its open orders are closed, or their refunds revert. To stop the old one selling while it still restocks, governance can move `takeUnit` to a new role or deactivate its offers.

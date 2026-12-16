@@ -71,8 +71,8 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         housing.setCommunityTreasury(address(0x7EA5));
 
         bytes4[] memory marketplaceAdmin = new bytes4[](4);
-        marketplaceAdmin[0] = marketplace.setCommunityActive.selector;
-        marketplaceAdmin[1] = marketplace.setCommunityActive.selector;
+        marketplaceAdmin[0] = marketplace.setCommerceDisputes.selector;
+        marketplaceAdmin[1] = marketplace.setRevenueRouter.selector;
         marketplaceAdmin[2] = marketplace.setCommerceDisputes.selector;
         marketplaceAdmin[3] = marketplace.setRevenueRouter.selector;
         accessManager.setTargetFunctionRole(address(marketplace), marketplaceAdmin, accessManager.ADMIN_ROLE());
@@ -102,7 +102,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         accessManager.setTargetFunctionRole(address(disputes), disputeCaller, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
 
         // Configure marketplace
-        marketplace.setCommunityActive(true);
+        catalog.setCommunityActive(true);
         router = _wireRouter(accessManager, marketplace, address(usdc), COMMUNITY_ID);
 
         // Authorize marketplace as dispute caller via AccessManager
@@ -114,7 +114,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         unitId = housing.createUnit("ipfs://unit1", UNIT_PRICE, 4, 0);
 
         // Seller creates marketplace offer
-        offerId = _listProvider(marketplace, address(housing), unitId, UNIT_PRICE);
+        offerId = _listProvider(address(housing), unitId, UNIT_PRICE);
 
         // Mint tokens to buyer
         usdc.mint(buyer, 1000e6);

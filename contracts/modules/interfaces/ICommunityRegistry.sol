@@ -27,6 +27,7 @@ interface ICommunityRegistry {
         address paramController;
         address commerceDisputes;
         address marketplace;
+        address storeCatalog;
         address housingManager;
         address projectFactory;
     }

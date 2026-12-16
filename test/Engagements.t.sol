@@ -40,6 +40,7 @@ contract CommunityRegistryMock {
         address paramController;
         address commerceDisputes;
         address marketplace;
+        address storeCatalog;
         address housingManager;
         address projectFactory;
     }
@@ -304,6 +305,7 @@ contract EngagementsTest is Test {
                 paramController: address(paramController),
                 commerceDisputes: address(0),
                 marketplace: address(0),
+                storeCatalog: address(0),
                 housingManager: address(0),
                 projectFactory: address(0)
             })

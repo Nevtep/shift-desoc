@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
 import {HousingManager} from "contracts/modules/HousingManager.sol";
@@ -20,7 +22,7 @@ contract StoreTest is StoreFixture {
         assertEq(_available(id), 0);
 
         vm.prank(buyer);
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.OutOfStock.selector, id));
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.OutOfStock.selector, id));
         store.purchase(id, "", PRICE);
     }
 
@@ -59,7 +61,7 @@ contract StoreTest is StoreFixture {
 
     function testPartialPolicyRefundRestoresStock() public {
         uint256 id = _counted(1);
-        store.setRefundPolicy(id, 4000, Marketplace.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 4000, IStoreCatalog.FeePayer.BUYER, 0);
         uint256 orderId = _buy(id);
         _deliver(orderId);
         vm.prank(buyer);
@@ -73,37 +75,37 @@ contract StoreTest is StoreFixture {
 
     function testStockIsAdjustedByDeltaAndOnlyOnCountedOffers() public {
         uint256 id = _counted(1);
-        store.addStock(id, 4, 0);
-        store.removeStock(id, 2, 0);
+        catalog.addStock(id, 4, 0);
+        catalog.removeStock(id, 2, 0);
         assertEq(_stock(id), 3);
 
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.OutOfStock.selector, id));
-        store.removeStock(id, 4, 0);
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.OutOfStock.selector, id));
+        catalog.removeStock(id, 4, 0);
 
         uint256 service = _service();
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.NotCountedOffer.selector, service));
-        store.addStock(service, 1, 0);
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.NotCountedOffer.selector, service));
+        catalog.addStock(service, 1, 0);
     }
 
     function testCreateOfferValidatesStockShapeAndDeliveryRole() public {
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Unlimited offers carry no stock"));
-        store.createOffer(_params(Marketplace.StockType.UNLIMITED, address(0), 0, 1), 0);
+        catalog.createOffer(_params(IStoreCatalog.StockType.UNLIMITED, address(0), 0, 1), 0);
 
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Provider only for provider offers"));
-        store.createOffer(_params(Marketplace.StockType.COUNTED, address(0xCAFE), 0, 1), 0);
+        catalog.createOffer(_params(IStoreCatalog.StockType.COUNTED, address(0xCAFE), 0, 1), 0);
 
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.ProviderNotApproved.selector, address(0xCAFE)));
-        store.createOffer(_params(Marketplace.StockType.PROVIDER, address(0xCAFE), 0, 0), 0);
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.ProviderNotApproved.selector, address(0xCAFE)));
+        catalog.createOffer(_params(IStoreCatalog.StockType.PROVIDER, address(0xCAFE), 0, 0), 0);
 
-        Marketplace.OfferParams memory p = _params(Marketplace.StockType.COUNTED, address(0), 0, 1);
+        IStoreCatalog.OfferParams memory p = _params(IStoreCatalog.StockType.COUNTED, address(0), 0, 1);
         p.deliveryRole = bytes32(0);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Delivery role required"));
-        store.createOffer(p, 0);
+        catalog.createOffer(p, 0);
     }
 
     function testPurchaseRefusesAPriceAboveTheBuyerLimit() public {
         uint256 id = _counted(1);
-        store.updateOffer(id, true, PRICE + 1, 0);
+        catalog.updateOffer(id, true, PRICE + 1, 0);
         vm.prank(buyer);
         vm.expectRevert(abi.encodeWithSelector(Marketplace.PriceAboveMax.selector, PRICE + 1, PRICE));
         store.purchase(id, "", PRICE);
@@ -114,13 +116,13 @@ contract StoreTest is StoreFixture {
     function testPositionHolderManagesOffers() public {
         vm.startPrank(storeKeeper);
         uint256 id =
-            store.createOffer(_params(Marketplace.StockType.COUNTED, address(0), 0, 1), keeperToken);
-        store.updateOffer(id, true, 2 * PRICE, keeperToken);
-        store.addStock(id, 2, keeperToken);
-        store.removeStock(id, 1, keeperToken);
+            catalog.createOffer(_params(IStoreCatalog.StockType.COUNTED, address(0), 0, 1), keeperToken);
+        catalog.updateOffer(id, true, 2 * PRICE, keeperToken);
+        catalog.addStock(id, 2, keeperToken);
+        catalog.removeStock(id, 1, keeperToken);
         vm.stopPrank();
 
-        assertEq(store.getOffer(id).basePrice, 2 * PRICE);
+        assertEq(catalog.getOffer(id).basePrice, 2 * PRICE);
         assertEq(_stock(id), 2);
     }
 
@@ -141,12 +143,12 @@ contract StoreTest is StoreFixture {
     function _expectUnauthorized(address who, uint256 token, uint256 offerId) internal {
         vm.prank(who);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, who));
-        store.addStock(offerId, 1, token);
+        catalog.addStock(offerId, 1, token);
     }
 
     function testEmergencyClosureStopsPositionHoldersToo() public {
         uint256 id = _counted(1);
-        am.setTargetClosed(address(store), true);
+        am.setTargetClosed(address(catalog), true);
         _expectUnauthorized(storeKeeper, keeperToken, id);
     }
 
@@ -154,15 +156,15 @@ contract StoreTest is StoreFixture {
         uint256 id = _counted(1);
         vm.prank(storeKeeper);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, storeKeeper));
-        store.setRefundPolicy(id, 1, Marketplace.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(id, 1, IStoreCatalog.FeePayer.BUYER, 0);
     }
 
     function testOnlyAuthorityDesignatesRolesAndProviders() public {
         vm.startPrank(storeKeeper);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, storeKeeper));
-        store.setStoreManagerRole(DELIVERY_ROLE);
+        catalog.setStoreManagerRole(DELIVERY_ROLE);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, storeKeeper));
-        store.setStockProvider(address(this), true);
+        catalog.setStockProvider(address(this), true);
         vm.stopPrank();
     }
 
@@ -279,8 +281,8 @@ contract StoreTest is StoreFixture {
         am.setTargetFunctionRole(address(housing), sel, Roles.HOUSING_MARKETPLACE_CALLER_ROLE);
         am.grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, address(store), 0);
         uint256 unitId = housing.createUnit("ipfs://unit", PRICE, 2, 0);
-        store.setStockProvider(address(housing), true);
-        offerId = store.createOffer(_params(Marketplace.StockType.PROVIDER, address(housing), unitId, 0), 0);
+        catalog.setStockProvider(address(housing), true);
+        offerId = catalog.createOffer(_params(IStoreCatalog.StockType.PROVIDER, address(housing), unitId, 0), 0);
     }
 
     function testProviderOffersKeepTheirOwnCancellation() public {
@@ -315,10 +317,10 @@ contract StoreTest is StoreFixture {
 
     function testRevokedProviderStopsNewOrders() public {
         (HousingManager housing, uint256 offerId) = _housingOffer();
-        store.setStockProvider(address(housing), false);
+        catalog.setStockProvider(address(housing), false);
         uint64 checkIn = uint64(block.timestamp + 1 days);
         vm.prank(buyer);
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.ProviderNotApproved.selector, address(housing)));
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.ProviderNotApproved.selector, address(housing)));
         store.purchase(offerId, abi.encode(checkIn, checkIn + 1 days), PRICE);
     }
 }

@@ -46,6 +46,7 @@ contract CommunityRegistry {
         address paramController;      // ParamController contract
         address commerceDisputes;     // CommerceDisputes contract
         address marketplace;          // Marketplace contract
+        address storeCatalog;       // StoreCatalog contract
         address housingManager;       // HousingManager contract
         address projectFactory;       // ProjectFactory contract
         
@@ -78,6 +79,7 @@ contract CommunityRegistry {
         address paramController;
         address commerceDisputes;
         address marketplace;
+        address storeCatalog;
         address housingManager;
         address projectFactory;
     }
@@ -224,7 +226,7 @@ contract CommunityRegistry {
     constructor(address _paramController) {
         if (_paramController == address(0)) revert Errors.ZeroAddress();
         paramController = ParamController(_paramController);
-        bytes32[25] memory keys = [
+        bytes32[26] memory keys = [
             keccak256("accessManager"), keccak256("membershipToken"), keccak256("governor"), keccak256("timelock"),
             keccak256("countingMultiChoice"), keccak256("requestHub"), keccak256("draftsManager"),
             keccak256("engagementsManager"), keccak256("valuableActionRegistry"), keccak256("verifierPowerToken"),
@@ -232,10 +234,11 @@ contract CommunityRegistry {
             keccak256("positionManager"), keccak256("credentialManager"), keccak256("cohortRegistry"),
             keccak256("investmentCohortManager"), keccak256("revenueRouter"), keccak256("treasuryVault"),
             keccak256("treasuryAdapter"), keccak256("paramController"),
-            keccak256("commerceDisputes"), keccak256("marketplace"), keccak256("housingManager"),
+            keccak256("commerceDisputes"), keccak256("marketplace"), keccak256("storeCatalog"),
+            keccak256("housingManager"),
             keccak256("projectFactory")
         ];
-        for (uint256 i; i < 25; ++i) _fixedModuleKey[keys[i]] = true;
+        for (uint256 i; i < 26; ++i) _fixedModuleKey[keys[i]] = true;
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -465,6 +468,9 @@ contract CommunityRegistry {
         } else if (moduleKey == keccak256("marketplace")) {
             oldAddress = community.marketplace;
             community.marketplace = moduleAddress;
+        } else if (moduleKey == keccak256("storeCatalog")) {
+            oldAddress = community.storeCatalog;
+            community.storeCatalog = moduleAddress;
         } else if (moduleKey == keccak256("housingManager")) {
             oldAddress = community.housingManager;
             community.housingManager = moduleAddress;
@@ -606,6 +612,10 @@ contract CommunityRegistry {
         if (modules.marketplace != address(0)) {
             emit ModuleAddressUpdated(communityId, keccak256("marketplace"), community.marketplace, modules.marketplace);
             community.marketplace = modules.marketplace;
+        }
+        if (modules.storeCatalog != address(0)) {
+            emit ModuleAddressUpdated(communityId, keccak256("storeCatalog"), community.storeCatalog, modules.storeCatalog);
+            community.storeCatalog = modules.storeCatalog;
         }
         if (modules.housingManager != address(0)) {
             emit ModuleAddressUpdated(communityId, keccak256("housingManager"), community.housingManager, modules.housingManager);
@@ -847,6 +857,7 @@ contract CommunityRegistry {
             paramController: community.paramController,
             commerceDisputes: community.commerceDisputes,
             marketplace: community.marketplace,
+            storeCatalog: community.storeCatalog,
             housingManager: community.housingManager,
             projectFactory: community.projectFactory
         });
@@ -907,9 +918,9 @@ contract CommunityRegistry {
     }
 
     /// @dev Batch variant: every non-zero entry of the struct must be a deployed module (zero means "unchanged").
-    ///      The struct is 25 consecutive address words; index 18 is `treasuryVault` (code-exempt, may be a Safe).
+    ///      The struct is 26 consecutive address words; index 18 is `treasuryVault` (code-exempt, may be a Safe).
     function _requireBatchModules(ModuleAddresses calldata modules) internal view {
-        for (uint256 i; i < 25; ++i) {
+        for (uint256 i; i < 26; ++i) {
             address a;
             assembly {
                 a := calldataload(add(modules, mul(i, 32)))

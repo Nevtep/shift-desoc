@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {Test} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
@@ -50,6 +52,7 @@ contract StorePositionsMock {
 abstract contract StorefrontFixture is Test {
     address internal constant SAFE_TREASURY = address(0x5AFE5AFE);
     bytes32 internal constant FIXTURE_DELIVERY_ROLE = bytes32("role:fixture-delivery");
+    StoreCatalog internal catalog;
 
     function _newStore(address am, address disputes_, uint256 communityId_, address token)
         internal
@@ -58,19 +61,16 @@ abstract contract StorefrontFixture is Test {
         return _newStore(am, disputes_, address(0), communityId_, token);
     }
 
+    /// @dev The test contract must be the AccessManager admin: it binds the new Marketplace to its catalog
     function _newStore(address am, address disputes_, address router_, uint256 communityId_, address token)
         internal
-        returns (Marketplace)
+        returns (Marketplace m)
     {
-        return new Marketplace(
-            am,
-            disputes_,
-            router_,
-            communityId_,
-            token,
-            address(new StorePositionsMock(communityId_, FIXTURE_DELIVERY_ROLE)),
-            address(new StoreParamsMock())
+        catalog = new StoreCatalog(am, communityId_, address(new StorePositionsMock(communityId_, FIXTURE_DELIVERY_ROLE)));
+        m = new Marketplace(
+            am, disputes_, router_, communityId_, token, address(new StoreParamsMock()), address(catalog)
         );
+        _grantCheckout(AccessManager(am), catalog, address(m));
     }
 
     /// @dev The delivery position token of `who` in a store built by `_newStore`
@@ -78,25 +78,34 @@ abstract contract StorefrontFixture is Test {
         return uint160(who);
     }
 
-    function _offerParams(Marketplace.StockType stockType, address provider, uint256 productId, uint256 price, uint256 tag)
+    function _offerParams(IStoreCatalog.StockType stockType, address provider, uint256 productId, uint256 price, uint256 tag)
         internal
         pure
-        returns (Marketplace.OfferParams memory)
+        returns (IStoreCatalog.OfferParams memory)
     {
-        return Marketplace.OfferParams(stockType, provider, productId, price, 0, tag, FIXTURE_DELIVERY_ROLE, "ipfs://o");
+        return IStoreCatalog.OfferParams(stockType, provider, productId, price, 0, tag, FIXTURE_DELIVERY_ROLE, "ipfs://o");
     }
 
     /// @dev Unlimited (service) offer, created by the caller as AccessManager authority
-    function _list(Marketplace m, uint256 price, uint256 tag) internal returns (uint256) {
-        return m.createOffer(_offerParams(Marketplace.StockType.UNLIMITED, address(0), 0, price, tag), 0);
+    function _list(uint256 price, uint256 tag) internal returns (uint256) {
+        return catalog.createOffer(_offerParams(IStoreCatalog.StockType.UNLIMITED, address(0), 0, price, tag), 0);
     }
 
-    function _listProvider(Marketplace m, address provider, uint256 productId, uint256 price)
+    function _listProvider(address provider, uint256 productId, uint256 price)
         internal
         returns (uint256)
     {
-        m.setStockProvider(provider, true);
-        return m.createOffer(_offerParams(Marketplace.StockType.PROVIDER, provider, productId, price, 0), 0);
+        catalog.setStockProvider(provider, true);
+        return catalog.createOffer(_offerParams(IStoreCatalog.StockType.PROVIDER, provider, productId, price, 0), 0);
+    }
+
+    /// @dev Grants `checkout` the role that takes and restores units. The test contract is the AccessManager admin
+    function _grantCheckout(AccessManager am, StoreCatalog store_, address checkout) internal {
+        bytes4[] memory units = new bytes4[](2);
+        units[0] = store_.takeUnit.selector;
+        units[1] = store_.restoreUnit.selector;
+        am.setTargetFunctionRole(address(store_), units, Roles.STORE_CHECKOUT_CALLER_ROLE);
+        am.grantRole(Roles.STORE_CHECKOUT_CALLER_ROLE, checkout, 0);
     }
 
     function _wireRouter(AccessManager am, Marketplace m, address token, uint256 communityId)

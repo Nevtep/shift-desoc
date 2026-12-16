@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
 import {IStoreAddon} from "contracts/modules/interfaces/IStoreAddon.sol";
 
@@ -15,6 +16,7 @@ contract MockStoreAddon is IStoreAddon {
     }
 
     Marketplace public immutable store;
+    StoreCatalog public immutable catalog;
     Mode public mode;
     bytes public reentryCall;
     bool public reentrySucceeded;
@@ -26,6 +28,7 @@ contract MockStoreAddon is IStoreAddon {
 
     constructor(Marketplace _store) {
         store = _store;
+        catalog = StoreCatalog(address(_store.catalog()));
     }
 
     function setMode(Mode _mode) external {
@@ -38,11 +41,11 @@ contract MockStoreAddon is IStoreAddon {
     }
 
     function setAsideStock(uint256 offerId, uint256 units) external {
-        store.setAsideStock(offerId, units);
+        catalog.setAsideStock(offerId, units);
     }
 
     function releaseStock(uint256 offerId, uint256 units) external {
-        store.releaseStock(offerId, units);
+        catalog.releaseStock(offerId, units);
     }
 
     function order(uint256 offerId, address buyer, bytes calldata params)
@@ -61,7 +64,7 @@ contract MockStoreAddon is IStoreAddon {
         if (mode == Mode.REENTER) (reentrySucceeded,) = address(store).call(reentryCall);
         if (mode == Mode.RELEASE) {
             uint256 offerId = store.getOrder(orderId).offerId;
-            store.releaseStock(offerId, store.setAside(offerId, address(this)));
+            catalog.releaseStock(offerId, catalog.setAside(offerId, address(this)));
         }
         calls++;
         lastOrderId = orderId;
