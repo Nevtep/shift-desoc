@@ -321,7 +321,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 | **Escrow-Based Fulfillment** | Purchase → funds escrowed → delivery → claim window (3 days by default) → settlement. |
 | **ModuleProduct Integration** | HOUSING and future offer types delegate pricing (`quote()`), resource creation (`consume()`), and settlement callbacks (`onOrderSettled()`) to adapter contracts. |
 | **Revenue Routing** | Settled orders route funds through RevenueRouter for cohort/position/treasury distribution. |
-| **Order Claim** | The buyer claims an amount with evidence. The community accepts, offers less or sends it to the external jury; a silent side loses. The jury picks the claim or the offer, and whoever rejects the agreement pays it. |
+| **Order Claim Window** | The Marketplace says until when a paid order can be claimed and keeps its escrow while CommerceDisputes holds it. |
 | **Per-Community Activation** | Communities must be explicitly activated on the marketplace. |
 | **Cohort Tagging** | Offers can be tagged to route revenue to a specific cohort. |
 
@@ -342,12 +342,14 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 | Feature | Description |
 |---|---|
-| **Dispute Types** | MARKETPLACE_ORDER and HOUSING_RESERVATION (extensible). |
+| **Order Claim** | The buyer claims an amount with evidence. The community accepts, offers less or sends it to the external jury; a silent side loses. The jury picks the claim or the offer, and whoever rejects the agreement pays it. |
+| **Community Answerer** | A holder of the position governance chose in `SBTPermissions`, or the AccessManager authority. |
+| **Dispute Types** | MARKETPLACE_ORDER (HOUSING_RESERVATION reserved; stays are claimed as store orders). |
 | **Outcomes** | REFUND_BUYER (the claim), PAY_SELLER (the community offer) or REFUSED (the side that went to the jury does not prevail). |
 | **Lifecycle** | OPEN → RESOLVED / CANCELLED. |
-| **Duplicate Prevention** | Only one active dispute per (type, relatedId) pair. |
+| **Duplicate Prevention** | One claim per order, so one dispute at a time. |
 | **Evidence URI** | IPFS or similar reference attached to each dispute. |
-| **Callback System** | On resolution, calls `IDisputeReceiver.onDisputeResolved()` on the Marketplace to execute economic outcomes. |
+| **Store Calls** | `IDisputeReceiver.holdOrder()` freezes a claimed order and `onDisputeResolved(orderId, refundAmount)` closes it, both `restricted`. |
 | **Governance Finalization** | Only after the arbitrator had 30 days to rule. |
 
 #### Use Cases

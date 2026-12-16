@@ -51,15 +51,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
     uint256 public offerId;
     uint256 public orderId;
 
-    event OrderDisputeOpened(uint256 indexed orderId, uint256 indexed disputeId);
-    event OrderDisputeResolved(
-        uint256 indexed orderId,
-        uint256 indexed disputeId,
-        uint8 outcome,
-        address seller,
-        address buyer,
-        uint256 communityId
-    );
+    event OrderClaimClosed(uint256 indexed orderId, CommerceDisputes.ClaimEnd how, uint256 refundAmount, address by);
 
     function setUp() public {
         // Deploy tokens
@@ -68,7 +60,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
 
         // Deploy system contracts
         accessManager = new AccessManager(owner);
-        disputes = new CommerceDisputes(address(accessManager), COMMUNITY_ID);
+        disputes = _newDisputes(address(accessManager), COMMUNITY_ID);
         marketplace = _newStore(address(accessManager), address(disputes), COMMUNITY_ID, address(usdc)); // No RevenueRouter for now
         housing = new HousingManager(address(accessManager), COMMUNITY_ID);
         housing.setCommunityTreasury(address(0x7EA5));
@@ -98,18 +90,11 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         disputesAdmin[0] = disputes.setDisputeReceiver.selector;
         accessManager.setTargetFunctionRole(address(disputes), disputesAdmin, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory disputeCaller = new bytes4[](1);
-        disputeCaller[0] = bytes4(
-            keccak256("openDispute(uint8,uint256,address,address,uint256,string,address,string,address)")
-        );
-        accessManager.setTargetFunctionRole(address(disputes), disputeCaller, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
 
         // Configure marketplace
         catalog.setCommunityActive(true);
         router = _wireRouter(accessManager, marketplace, address(usdc), COMMUNITY_ID);
 
-        // Authorize marketplace as dispute caller via AccessManager
-        accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
         disputes.setDisputeReceiver(address(marketplace));
         arbitrator = _wireArbitrator(disputes);
 
@@ -189,14 +174,14 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         _toJury(marketplace, buyer, orderId);
 
         Marketplace.Order memory order = marketplace.getOrder(orderId);
-        uint256 disputeId = order.disputeId;
+        uint256 disputeId = disputes.getClaim(orderId).disputeId;
         uint256 escrowAmount = order.amount;
 
         // Admin finalizes dispute with REFUND_BUYER outcome
         uint256 buyerBalanceBefore = usdc.balanceOf(buyer);
         vm.prank(owner);
         vm.expectEmit(true, true, false, true);
-        emit OrderDisputeResolved(orderId, disputeId, 1, seller, buyer, COMMUNITY_ID);
+        emit OrderClaimClosed(orderId, CommerceDisputes.ClaimEnd.JURY, escrowAmount, address(disputes));
         _rule(disputes, arbitrator, disputeId, 1);
 
         // Verify buyer received refund
@@ -228,7 +213,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         _toJury(marketplace, buyer, orderId);
 
         Marketplace.Order memory order = marketplace.getOrder(orderId);
-        uint256 disputeId = order.disputeId;
+        uint256 disputeId = disputes.getClaim(orderId).disputeId;
         uint256 escrowAmount = order.amount;
 
         // Admin finalizes dispute with PAY_SELLER outcome
@@ -275,7 +260,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         _toJury(marketplace, buyer, orderId);
 
         Marketplace.Order memory order = marketplace.getOrder(orderId);
-        uint256 disputeId = order.disputeId;
+        uint256 disputeId = disputes.getClaim(orderId).disputeId;
 
         // Finalize with REFUND_BUYER
         vm.prank(owner);
@@ -448,13 +433,13 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         marketplace.markOrderDelivered(oid, _courier(seller));
         vm.warp(block.timestamp + 1 days);
         _toJury(marketplace, buyer, oid);
-        uint256 disputeId = marketplace.getOrder(oid).disputeId;
+        uint256 disputeId = disputes.getClaim(oid).disputeId;
 
         disputes.cancelDispute(disputeId);
 
-        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.CLAIMED));
-        assertEq(marketplace.getOrder(oid).disputeId, 0);
-        assertEq(marketplace.disputeToOrder(address(disputes), disputeId), 0);
+        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.DISPUTED));
+        assertEq(uint8(disputes.getClaim(oid).status), uint8(CommerceDisputes.ClaimStatus.OPEN));
+        assertEq(disputes.getClaim(oid).disputeId, 0);
     }
 
     function test_RevertWhen_CancellingDisputeTwice() public {
@@ -463,16 +448,16 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         marketplace.markOrderDelivered(oid, _courier(seller));
         vm.warp(block.timestamp + 1 days);
         _toJury(marketplace, buyer, oid);
-        uint256 disputeId = marketplace.getOrder(oid).disputeId;
+        uint256 disputeId = disputes.getClaim(oid).disputeId;
         disputes.cancelDispute(disputeId);
         vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotOpen.selector, disputeId));
         disputes.cancelDispute(disputeId);
     }
 
-    function test_RevertWhen_NonDisputesContractCancelsDispute() public {
+    function test_RevertWhen_NonDisputesContractMovesAHeldOrder() public {
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
-        marketplace.onDisputeCancelled(1);
+        marketplace.holdOrder(1);
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
         marketplace.onDisputeResolved(1, 1);
@@ -484,18 +469,18 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         marketplace.markOrderDelivered(oid, _courier(seller));
         vm.warp(block.timestamp + 1 days);
         _toJury(marketplace, buyer, oid);
-        uint256 disputeId = marketplace.getOrder(oid).disputeId;
+        uint256 disputeId = disputes.getClaim(oid).disputeId;
 
-        CommerceDisputes next = new CommerceDisputes(address(accessManager), COMMUNITY_ID);
+        CommerceDisputes next = _newDisputes(address(accessManager), COMMUNITY_ID);
         _grantDisputeCallbacks(accessManager, marketplace, address(next));
         marketplace.setCommerceDisputes(address(next));
 
-        // the same dispute id from the new module names no order
+        // the new module does not hold this order
         vm.prank(address(next));
-        vm.expectRevert(abi.encodeWithSelector(Marketplace.OrderNotFound.selector, 0));
-        marketplace.onDisputeResolved(disputeId, 1);
+        vm.expectRevert(Marketplace.NotOrderHolder.selector);
+        marketplace.onDisputeResolved(oid, 1);
 
-        disputes.cancelDispute(disputeId);
-        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.CLAIMED));
+        _rule(disputes, arbitrator, disputeId, 1);
+        assertEq(uint8(marketplace.getOrder(oid).status), uint8(Marketplace.OrderStatus.REFUNDED));
     }
 }

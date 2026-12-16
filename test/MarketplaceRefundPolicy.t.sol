@@ -29,11 +29,11 @@ contract ReentrantMarketBuyer {
     }
 
     function claim(uint256 amount) external {
-        market.claimOrder(orderId, amount, "ipfs://e");
+        market.commerceDisputes().claimOrder(orderId, amount, "ipfs://e");
     }
 
     function reject() external payable {
-        market.rejectClaimOffer{value: msg.value}(orderId, "ipfs://r");
+        market.commerceDisputes().rejectClaimOffer{value: msg.value}(orderId, "ipfs://r");
     }
 
     receive() external payable {
@@ -58,15 +58,11 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
     function setUp() public {
         token = new ERC20Mock();
         am = new AccessManager(address(this));
-        disputes = new CommerceDisputes(address(am), 1);
+        disputes = _newDisputes(address(am), 1);
         marketplace = _newStore(address(am), address(disputes), 1, address(token));
         router = _wireRouter(am, marketplace, address(token), 1);
         catalog.setCommunityActive(true);
 
-        bytes4[] memory sel = new bytes4[](1);
-        sel[0] = disputes.openDispute.selector;
-        am.setTargetFunctionRole(address(disputes), sel, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
-        am.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
         disputes.setDisputeReceiver(address(marketplace));
         arb = _wireArbitrator(disputes);
 
@@ -178,11 +174,11 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
         vm.prank(operator);
         marketplace.markOrderDelivered(orderId, _courier(operator));
         evil.claim(PRICE);
-        marketplace.offerClaim(orderId, 1, 0);
+        disputes.offerClaim(orderId, 1, 0);
         vm.deal(address(this), 5 ether);
-        vm.expectRevert(Marketplace.RefundFailed.selector); // excess fee refund re-enters -> everything reverts
+        vm.expectRevert(CommerceDisputes.RefundFailed.selector); // excess fee refund re-enters -> everything reverts
         evil.reject{value: 2 ether}();
-        assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.CLAIMED));
+        assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.DISPUTED));
         assertEq(address(arb).balance, 0);
     }
 }

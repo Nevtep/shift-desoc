@@ -20,14 +20,15 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 /**
  * @title Marketplace
  * @notice Checkout of the community store: every offer belongs to the community and is paid in USDC
- * @dev Handles orders, escrow, delivery, settlement, claims and disputes. Offers and stock live in StoreCatalog.
+ * @dev Handles orders, escrow, delivery and settlement. Offers and stock live in StoreCatalog, claims and disputes
+ *      in CommerceDisputes.
  *
  * Key Features:
  * - Units are taken from and returned to the catalog; money is held only here
  * - Orders are delivered by holders of the offer's delivery position type, or whoever the AccessManager allows
  * - The buyer cancels if delivery does not happen in the community period
- * - Every paid order can be claimed: 3 days from delivery by default, or from the start of a provider resource until
- *   that long after its end. The community answers, the external jury decides what is not agreed, silence loses
+ * - Says until when a paid order can be claimed: 3 days from delivery by default, or from the start of a provider
+ *   resource until that long after its end. The disputes module holds a claimed order and says what to refund
  * - Add-ons approved in the catalog create orders without USDC from what they set aside
  * - Revenue routing through the cohort system via RevenueRouter
  */
@@ -46,9 +47,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     bytes32 internal constant STORE_DELIVERY_PERIOD = keccak256("STORE_DELIVERY_PERIOD");
     uint256 internal constant DEFAULT_DELIVERY_PERIOD = 14 days;
 
-    /// @dev ParamController keys: seconds to claim an order, and to answer a claim or an offer (0 = default)
+    /// @dev ParamController key: seconds to claim an order (0 = default)
     bytes32 internal constant STORE_CLAIM_WINDOW = keccak256("STORE_CLAIM_WINDOW");
-    bytes32 internal constant STORE_CLAIM_ANSWER_PERIOD = keccak256("STORE_CLAIM_ANSWER_PERIOD");
     uint256 internal constant DEFAULT_CLAIM_PERIOD = 3 days;
     /// @dev The self-service refund policy has its own window from delivery, whatever the claim window is
     uint256 internal constant POLICY_REFUND_WINDOW = 3 days;
@@ -64,11 +64,10 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         NONE,
         ESCROWED, // Payment held, awaiting delivery
         FULFILLED, // Delivered, claim window active
-        DISPUTED, // Claim at the external jury
+        DISPUTED, // Claimed: held until the disputes module resolves it
         SETTLED, // Funds released to the community via RevenueRouter
         REFUNDED, // Funds returned to buyer
-        CANCELLED, // Cancelled, or partially refunded
-        CLAIMED // Claimed by the buyer, awaiting an answer
+        CANCELLED // Cancelled, or partially refunded
     }
 
     struct Order {
@@ -84,28 +83,10 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         uint64 deliverBy; // Buyer may cancel after this (0 = the stock provider owns cancellation)
         uint256 amount; // USDC in escrow (0 for add-on orders)
         uint256 resourceId; // Provider resource (e.g. reservationId for housing)
-        uint256 disputeId; // CommerceDisputes ID (0 if none)
-        uint32 claimWindow; // Deadlines captured when the order is created
-        uint32 answerPeriod;
+        address heldBy; // Disputes module that held the order (0 = never claimed)
+        uint32 claimWindow; // Captured when the order is created
         uint64 startsAt; // Provider resource dates (0 for other offers)
         uint64 endsAt;
-    }
-
-    struct Claim {
-        uint256 amount; // USDC the buyer asks back (0 = never claimed)
-        uint256 offer; // Community counteroffer (0 = none)
-        uint64 deadline; // For whoever has to answer: the community, or the buyer once there is an offer
-        string evidenceURI;
-        address representative; // Who answered for the community with an offer or by going to the jury
-    }
-
-    /// @notice How a claim was closed
-    enum ClaimEnd {
-        ACCEPTED, // by the community
-        OFFER_ACCEPTED, // by the buyer
-        COMMUNITY_SILENT,
-        BUYER_SILENT,
-        JURY
     }
 
     // ============ State ============
@@ -118,14 +99,10 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     IParamController public immutable paramController;
 
     mapping(uint256 => Order) internal _orders;
-    mapping(uint256 => Claim) internal _claims;
     uint256 public nextOrderId = 1;
 
     /// @dev Policy captured when the order is created; later offer policy changes never alter paid orders
     mapping(uint256 => uint16) public orderPolicies;
-
-    /// @dev Keyed by disputes module: a replacement module numbering its disputes from 1 cannot reach older ones
-    mapping(address => mapping(uint256 => uint256)) public disputeToOrder; // module => disputeId => orderId
 
     // Provider resource lookup: provider => resourceId => orderId (used by provider-initiated calls)
     mapping(address => mapping(uint256 => uint256)) public productResourceOrder;
@@ -149,27 +126,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     /// @notice `deliveredBy` is 0 when the stock provider fulfilled the order
     event OrderFulfilled(uint256 indexed orderId, address indexed deliveredBy, uint64 fulfilledAt);
 
-    event OrderClaimed(
-        uint256 indexed orderId, address indexed buyer, uint256 amount, string evidenceURI, uint64 answerBy
-    );
-
-    event OrderClaimOffered(uint256 indexed orderId, address indexed responder, uint256 offer, uint64 answerBy);
-
-    /// @notice `by` is who sent the closing transaction
-    event OrderClaimClosed(uint256 indexed orderId, ClaimEnd how, uint256 refundAmount, address by);
-
-    event OrderDisputeOpened(uint256 indexed orderId, uint256 indexed disputeId);
-
-    event OrderDisputeCancelled(uint256 indexed orderId, uint256 indexed disputeId, uint64 answerBy);
-
-    event OrderDisputeResolved(
-        uint256 indexed orderId,
-        uint256 indexed disputeId,
-        uint8 outcome,
-        address deliveredBy,
-        address buyer,
-        uint256 communityId
-    );
+    /// @notice The order was claimed: `holder` keeps it until it resolves it
+    event OrderHeld(uint256 indexed orderId, address indexed holder);
 
     event OrderSettled(uint256 indexed orderId, uint256 amount);
     event OrderRefunded(uint256 indexed orderId, uint256 amount);
@@ -184,9 +142,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     error RoutingUnavailable();
     error PriceAboveMax(uint256 price, uint256 maxPrice);
     error NoRefundPolicy();
-    error NoArbitrator();
-    error FeeUnderpaid(uint256 required, uint256 sent);
-    error RefundFailed();
     error OnlyBuyer();
     error DeliveryPeriodActive();
     error DeliveryPeriodExpired();
@@ -194,10 +149,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     error InsufficientCallbackGas();
     error ClaimWindowClosed();
     error ClaimWindowActive();
-    error ClaimDeadlinePassed();
-    error ClaimAlreadyAnswered();
-    error NoClaimOffer();
-    error OwnClaim();
+    error NotDisputesModule();
+    error NotOrderHolder();
     error InvalidAmount(uint256 amount, uint256 limit);
 
     // ============ Modifiers ============
@@ -341,19 +294,20 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
             deliverBy: deliverBy,
             amount: amount,
             resourceId: resourceId,
-            disputeId: 0,
-            claimWindow: _claimPeriod(STORE_CLAIM_WINDOW),
-            answerPeriod: _claimPeriod(STORE_CLAIM_ANSWER_PERIOD),
+            heldBy: address(0),
+            claimWindow: _claimWindow(),
             startsAt: startsAt,
             endsAt: endsAt
         });
 
         emit OrderCreated(orderId, offerId, buyer, amount, addon, listPrice, deliverBy);
+        // Only paid orders can be claimed; the disputes module captures the terms of a claim at this moment
+        if (amount != 0 && address(commerceDisputes) != address(0)) commerceDisputes.registerOrder(orderId);
     }
 
-    /// @dev ParamController bounds these to 30 days
-    function _claimPeriod(bytes32 key) internal view returns (uint32) {
-        uint256 period = paramController.getUint256(communityId, key);
+    /// @dev ParamController bounds it to 30 days
+    function _claimWindow() internal view returns (uint32) {
+        uint256 period = paramController.getUint256(communityId, STORE_CLAIM_WINDOW);
         return uint32(period == 0 ? DEFAULT_CLAIM_PERIOD : period);
     }
 
@@ -478,7 +432,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     /**
      * @dev The only way an order reaches a final state. Conservation: refund + routed == amount. 100% of what the
      *      buyer does not get back goes to the RevenueRouter waterfall. Every status but SETTLED restores the unit,
-     *      except a partly refunded claim.
+     *      except a partly refunded held order.
      *      The add-on is notified last, after all state and transfers.
      */
     function _close(
@@ -496,7 +450,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
 
         order.status = status;
         order.refundedBps = refundBps;
-        if (status == OrderStatus.REFUNDED || (status == OrderStatus.CANCELLED && _claims[orderId].amount == 0)) {
+        if (status == OrderStatus.REFUNDED || (status == OrderStatus.CANCELLED && order.heldBy == address(0))) {
             catalog.restoreUnit(order.offerId, addon);
         }
 
@@ -549,186 +503,62 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         if (msg.sender != order.buyer) revert OnlyBuyer();
     }
 
-    /// @dev Order under an open dispute of the calling disputes module
-    function _disputedOrder(uint256 disputeId) internal view returns (uint256 orderId, Order storage order) {
-        orderId = disputeToOrder[msg.sender][disputeId];
-        if (orderId == 0) revert OrderNotFound(orderId);
-        order = _orders[orderId];
-        _requireStatus(order, OrderStatus.DISPUTED);
-    }
-
     function _requireStatus(Order storage order, OrderStatus required) internal view {
         if (order.status != required) revert InvalidStatus(order.status, required);
     }
 
-    // ============ Dispute Handling ============
+    // ============ Held orders ============
 
     /**
-     * @notice The buyer claims part or all of what the order paid, with evidence
-     * @dev One claim per order. Not paused: it moves no funds and the window keeps running. Needs a jury to appeal to
+     * @notice The disputes module freezes a claimable order within its claim window (restricted)
+     * @dev Not paused: it moves no funds and the window keeps running
+     * @inheritdoc IDisputeReceiver
      */
-    function claimOrder(uint256 orderId, uint256 amount, string calldata evidenceURI)
+    function holdOrder(uint256 orderId)
         external
+        override
+        restricted
         nonReentrant
         orderExists(orderId)
+        returns (address buyer, address seller, uint256 amount)
     {
+        // a replaced module keeps its role to resolve what it holds, but takes no new orders
+        if (msg.sender != address(commerceDisputes)) revert NotDisputesModule();
         Order storage order = _orders[orderId];
-        _requireBuyer(order);
         if (!_isClaimableStatus(order)) revert InvalidStatus(order.status, OrderStatus.FULFILLED);
         if (!_inClaimWindow(order)) revert ClaimWindowClosed();
-        if (amount == 0 || amount > order.amount) revert InvalidAmount(amount, order.amount);
-        if (commerceDisputes.arbitrator() == address(0)) revert NoArbitrator();
 
-        uint64 answerBy = _answerBy(order);
-        order.status = OrderStatus.CLAIMED;
-        _claims[orderId] = Claim(amount, 0, answerBy, evidenceURI, address(0));
-        emit OrderClaimed(orderId, order.buyer, amount, evidenceURI, answerBy);
-    }
-
-    /// @notice The community pays the claim. `positionTokenId` as in the other answers: 0 to act as authority
-    function acceptClaim(uint256 orderId, uint256 positionTokenId)
-        external
-        nonReentrant
-        orderExists(orderId)
-        whenNotPaused
-        sbtPermitted(positionTokenId)
-    {
-        (Order storage order, Claim storage claim) = _awaitingCommunity(orderId);
-        _closeClaim(orderId, order, claim.amount, ClaimEnd.ACCEPTED);
-    }
-
-    /// @notice The community offers less than claimed. A refusal without an offer goes to the jury instead
-    function offerClaim(uint256 orderId, uint256 offer, uint256 positionTokenId)
-        external
-        nonReentrant
-        orderExists(orderId)
-        sbtPermitted(positionTokenId)
-    {
-        (Order storage order, Claim storage claim) = _awaitingCommunity(orderId);
-        if (offer == 0 || offer >= claim.amount) revert InvalidAmount(offer, claim.amount);
-
-        uint64 answerBy = _answerBy(order);
-        claim.offer = offer;
-        claim.representative = msg.sender;
-        claim.deadline = answerBy;
-        emit OrderClaimOffered(orderId, msg.sender, offer, answerBy);
-    }
-
-    /**
-     * @notice The community sends the claim to the jury with evidence, and pays the arbitration
-     * @dev `msg.value` pays first; CommerceDisputes' community balance covers the rest
-     */
-    function sendClaimToJury(uint256 orderId, string calldata evidenceURI, uint256 positionTokenId)
-        external
-        payable
-        nonReentrant
-        orderExists(orderId)
-        sbtPermitted(positionTokenId)
-    {
-        (Order storage order, Claim storage claim) = _awaitingCommunity(orderId);
-        claim.representative = msg.sender;
-        uint256 cost = commerceDisputes.arbitrationCost();
-        _sendToJury(orderId, order, claim, evidenceURI, msg.value < cost ? msg.value : cost);
-    }
-
-    /// @notice The buyer takes the community's offer
-    function acceptClaimOffer(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
-        (Order storage order, Claim storage claim) = _offeredToBuyer(orderId);
-        _closeClaim(orderId, order, claim.offer, ClaimEnd.OFFER_ACCEPTED);
-    }
-
-    /// @notice The buyer refuses the offer: the jury decides and the buyer pays the whole arbitration
-    function rejectClaimOffer(uint256 orderId, string calldata evidenceURI)
-        external
-        payable
-        nonReentrant
-        orderExists(orderId)
-    {
-        (Order storage order, Claim storage claim) = _offeredToBuyer(orderId);
-        if (block.timestamp > claim.deadline) revert ClaimDeadlinePassed();
-        uint256 cost = commerceDisputes.arbitrationCost();
-        if (msg.value < cost) revert FeeUnderpaid(cost, msg.value);
-        _sendToJury(orderId, order, claim, evidenceURI, cost);
-    }
-
-    /**
-     * @notice Close a claim whose answer deadline passed: a silent community pays the claim, a silent buyer takes
-     *         the offer. Permissionless
-     */
-    function closeExpiredClaim(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
-        Order storage order = _orders[orderId];
-        _requireStatus(order, OrderStatus.CLAIMED);
-        Claim storage claim = _claims[orderId];
-        if (block.timestamp <= claim.deadline) revert ClaimWindowActive();
-
-        if (claim.offer == 0) {
-            _closeClaim(orderId, order, claim.amount, ClaimEnd.COMMUNITY_SILENT);
-        } else {
-            _closeClaim(orderId, order, claim.offer, ClaimEnd.BUYER_SILENT);
-        }
-    }
-
-    function _sendToJury(
-        uint256 orderId,
-        Order storage order,
-        Claim storage claim,
-        string calldata evidenceURI,
-        uint256 forwardValue
-    ) internal {
         order.status = OrderStatus.DISPUTED;
-        uint256 disputeId = commerceDisputes.openDispute{value: forwardValue}(
-            CommerceDisputes.DisputeType.MARKETPLACE_ORDER,
-            orderId,
-            order.buyer,
-            // The community answers for orders nobody marked delivered
-            order.deliveredBy == address(0) ? revenueRouter.communityTreasuries() : order.deliveredBy,
-            claim.amount,
-            claim.evidenceURI,
-            msg.sender,
-            evidenceURI,
-            claim.representative
-        );
-        order.disputeId = disputeId;
-        disputeToOrder[address(commerceDisputes)][disputeId] = orderId;
+        order.heldBy = msg.sender;
+        emit OrderHeld(orderId, msg.sender);
 
-        emit OrderDisputeOpened(orderId, disputeId);
-
-        if (msg.value > forwardValue) {
-            (bool ok,) = payable(msg.sender).call{value: msg.value - forwardValue}("");
-            if (!ok) revert RefundFailed();
-        }
+        // The community answers for orders nobody marked delivered
+        seller = order.deliveredBy == address(0) ? revenueRouter.communityTreasuries() : order.deliveredBy;
+        return (order.buyer, seller, order.amount);
     }
 
-    /// @dev Pays `refund` to the buyer and the rest to the community. Only a full refund returns the unit
-    function _closeClaim(uint256 orderId, Order storage order, uint256 refund, ClaimEnd how) internal {
+    /**
+     * @notice The disputes module closes an order it holds: `refundAmount` to the buyer, the rest to the community
+     * @dev Restricted. Only a full refund returns the unit
+     * @inheritdoc IDisputeReceiver
+     */
+    function onDisputeResolved(uint256 orderId, uint256 refundAmount)
+        external
+        override
+        restricted
+        nonReentrant
+        whenNotPaused
+    {
+        Order storage order = _orders[orderId];
+        _requireStatus(order, OrderStatus.DISPUTED);
+        if (order.heldBy != msg.sender) revert NotOrderHolder();
         uint256 amount = order.amount;
-        OrderStatus status = refund == 0
+        if (refundAmount > amount) revert InvalidAmount(refundAmount, amount);
+
+        OrderStatus status = refundAmount == 0
             ? OrderStatus.SETTLED
-            : (refund == amount ? OrderStatus.REFUNDED : OrderStatus.CANCELLED);
-        emit OrderClaimClosed(orderId, how, refund, msg.sender);
-        _close(orderId, order, status, uint16((refund * BPS_DENOMINATOR) / amount), refund, true);
-    }
-
-    /// @dev A claim the community has not answered yet. Nobody answers their own claim
-    function _awaitingCommunity(uint256 orderId) internal view returns (Order storage order, Claim storage claim) {
-        order = _orders[orderId];
-        _requireStatus(order, OrderStatus.CLAIMED);
-        claim = _claims[orderId];
-        if (claim.offer != 0) revert ClaimAlreadyAnswered();
-        if (block.timestamp > claim.deadline) revert ClaimDeadlinePassed();
-        if (msg.sender == order.buyer) revert OwnClaim();
-    }
-
-    function _offeredToBuyer(uint256 orderId) internal view returns (Order storage order, Claim storage claim) {
-        order = _orders[orderId];
-        _requireBuyer(order);
-        _requireStatus(order, OrderStatus.CLAIMED);
-        claim = _claims[orderId];
-        if (claim.offer == 0) revert NoClaimOffer();
-    }
-
-    function _answerBy(Order storage order) internal view returns (uint64) {
-        return uint64(block.timestamp) + order.answerPeriod;
+            : (refundAmount == amount ? OrderStatus.REFUNDED : OrderStatus.CANCELLED);
+        _close(orderId, order, status, uint16((refundAmount * BPS_DENOMINATOR) / amount), refundAmount, true);
     }
 
     /// @dev Provider orders (no delivery deadline) are claimed by their dates, delivered or not
@@ -754,55 +584,10 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         return block.timestamp >= order.startsAt && block.timestamp <= _claimEnd(order);
     }
 
-    /**
-     * @notice IDisputeReceiver callback from CommerceDisputes (restricted to the disputes module)
-     * @dev The jury picks one of two amounts: the claim, or the offer (0 without one). A refusal to rule leaves
-     *      what silence would have: the side that went to the jury did not get its way
-     */
-    function onDisputeResolved(uint256 disputeId, uint8 outcomeValue) external override restricted nonReentrant whenNotPaused {
-        (uint256 orderId, Order storage order) = _disputedOrder(disputeId);
-        Claim storage claim = _claims[orderId];
-
-        uint256 refund;
-        if (outcomeValue == 1) {
-            refund = claim.amount;
-        } else if (outcomeValue == 2) {
-            refund = claim.offer;
-        } else if (outcomeValue == 3) {
-            // Without an offer the community sent it; with one, the buyer did
-            refund = claim.offer == 0 ? claim.amount : claim.offer;
-        } else {
-            revert Errors.InvalidInput("Unknown dispute outcome");
-        }
-        _closeClaim(orderId, order, refund, ClaimEnd.JURY);
-
-        emit OrderDisputeResolved(orderId, disputeId, outcomeValue, order.deliveredBy, order.buyer, communityId);
-    }
-
-    /**
-     * @notice IDisputeReceiver callback when governance cancels a dispute
-     * @dev The claim reopens where it was, with a fresh deadline for whoever had to answer
-     */
-    function onDisputeCancelled(uint256 disputeId) external override restricted nonReentrant {
-        (uint256 orderId, Order storage order) = _disputedOrder(disputeId);
-
-        uint64 answerBy = _answerBy(order);
-        order.status = OrderStatus.CLAIMED;
-        order.disputeId = 0;
-        _claims[orderId].deadline = answerBy;
-        delete disputeToOrder[msg.sender][disputeId];
-
-        emit OrderDisputeCancelled(orderId, disputeId, answerBy);
-    }
-
     // ============ View Functions ============
 
     function getOrder(uint256 orderId) external view returns (Order memory) {
         return _orders[orderId];
-    }
-
-    function getClaim(uint256 orderId) external view returns (Claim memory) {
-        return _claims[orderId];
     }
 
     /// @notice Whether the buyer can open a claim now (a jury must also be configured)

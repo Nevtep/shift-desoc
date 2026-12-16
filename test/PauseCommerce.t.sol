@@ -37,7 +37,7 @@ contract PauseCommerceTest is StorefrontFixture {
     function setUp() public {
         token = new ERC20Mock();
         am = new AccessManager(address(this));
-        disputes = new CommerceDisputes(address(am), 1);
+        disputes = _newDisputes(address(am), 1);
         marketplace = _newStore(address(am), address(disputes), 1, address(token));
         housing = new HousingManager(address(am), 1);
         housing.setCommunityTreasury(address(0x7EA5));
@@ -50,10 +50,6 @@ contract PauseCommerceTest is StorefrontFixture {
         am.setTargetFunctionRole(address(housing), hMarket, Roles.HOUSING_MARKETPLACE_CALLER_ROLE);
         am.grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, address(marketplace), 0);
 
-        bytes4[] memory sel = new bytes4[](1);
-        sel[0] = disputes.openDispute.selector;
-        am.setTargetFunctionRole(address(disputes), sel, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
-        am.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
         disputes.setDisputeReceiver(address(marketplace));
         arb = _wireArbitrator(disputes);
 
@@ -140,7 +136,7 @@ contract PauseCommerceTest is StorefrontFixture {
         vm.expectRevert(Pausable.EnforcedPause.selector);
         arb.giveRuling(1, 1); // arbitrator ruling reaches the paused Marketplace
         vm.warp(block.timestamp + 31 days);
-        uint256 disputeId = marketplace.getOrder(orderId).disputeId;
+        uint256 disputeId = disputes.getClaim(orderId).disputeId;
         vm.expectRevert(Pausable.EnforcedPause.selector);
         disputes.finalizeDispute(disputeId, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
         assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.DISPUTED));
@@ -153,7 +149,7 @@ contract PauseCommerceTest is StorefrontFixture {
         disputes.pause();
 
         _toJury(marketplace, buyer, orderId); // exempt: protects the buyer's window
-        uint256 disputeId = marketplace.getOrder(orderId).disputeId;
+        uint256 disputeId = disputes.getClaim(orderId).disputeId;
         vm.prank(buyer);
         disputes.submitEvidence(disputeId, "ipfs://more");
 

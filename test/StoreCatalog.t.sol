@@ -99,6 +99,12 @@ contract StoreCatalogTest is StoreFixture {
         vm.stopPrank();
 
         am.grantRole(Roles.STORE_CHECKOUT_CALLER_ROLE, address(next), 0);
+        // it also registers its orders with the disputes module
+        vm.prank(buyer);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, address(next)));
+        next.purchase(offerId, "", PRICE);
+        am.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(next), 0);
+
         vm.prank(buyer);
         next.purchase(offerId, "", PRICE);
         assertEq(_stock(offerId), 1);

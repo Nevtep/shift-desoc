@@ -69,7 +69,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
 
         // Deploy system contracts
         accessManager = new AccessManager(owner);
-        disputes = new CommerceDisputes(address(accessManager), COMMUNITY_ID);
+        disputes = _newDisputes(address(accessManager), COMMUNITY_ID);
         marketplace = _newStore(address(accessManager), address(disputes), COMMUNITY_ID, address(usdc));
         housing = new HousingManager(address(accessManager), COMMUNITY_ID);
         housing.setCommunityTreasury(address(0x7EA5));
@@ -99,14 +99,8 @@ contract MarketplaceHousingTest is StorefrontFixture {
         disputesAdmin[0] = disputes.setDisputeReceiver.selector;
         accessManager.setTargetFunctionRole(address(disputes), disputesAdmin, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory disputeCaller = new bytes4[](1);
-        disputeCaller[0] = bytes4(
-            keccak256("openDispute(uint8,uint256,address,address,uint256,string,address,string,address)")
-        );
-        accessManager.setTargetFunctionRole(address(disputes), disputeCaller, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
 
         // Configure disputes system
-        accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
         disputes.setDisputeReceiver(address(marketplace));
         arbitrator = _wireArbitrator(disputes);
 
@@ -463,7 +457,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
 
         // Resolve dispute with refund
         vm.prank(owner);
-        _rule(disputes, arbitrator, order.disputeId, 1);
+        _rule(disputes, arbitrator, disputes.getClaim(orderId).disputeId, 1);
 
         // Dates should be freed
         assertTrue(housing.isAvailable(unitId, checkIn, checkOut));

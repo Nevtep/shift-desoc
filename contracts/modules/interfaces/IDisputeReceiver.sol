@@ -1,24 +1,22 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/**
- * @title IDisputeReceiver
- * @notice Interface for contracts that handle dispute resolution callbacks
- * @dev Implemented by Marketplace to handle economic outcomes of disputes
- */
+/// @title IDisputeReceiver
+/// @notice The store side of an order claim: it holds the escrow while the claim is open and pays what it is told
+/// @dev Both calls are restricted to the disputes module
 interface IDisputeReceiver {
     /**
-     * @notice Called by CommerceDisputes when a dispute is resolved
-     * @dev Receiver should execute economic consequences (refund or settlement)
-     * @param disputeId The dispute identifier from CommerceDisputes
-     * @param outcome The dispute outcome (1 = REFUND_BUYER, 2 = PAY_SELLER, 3 = REFUSED)
+     * @notice Freeze an order that can still be claimed
+     * @return buyer Who paid the order
+     * @return seller Who answers for it: whoever marked it delivered, or the community treasury
+     * @return amount What the order paid
      */
-    function onDisputeResolved(uint256 disputeId, uint8 outcome) external;
+    function holdOrder(uint256 orderId) external returns (address buyer, address seller, uint256 amount);
 
     /**
-     * @notice Called by CommerceDisputes when governance cancels an open dispute
-     * @dev Receiver must restore a settleable state for the disputed subject
-     * @param disputeId The dispute identifier from CommerceDisputes
+     * @notice Close a held order
+     * @param orderId The held order
+     * @param refundAmount What goes back to the buyer; the rest goes to the community
      */
-    function onDisputeCancelled(uint256 disputeId) external;
+    function onDisputeResolved(uint256 orderId, uint256 refundAmount) external;
 }

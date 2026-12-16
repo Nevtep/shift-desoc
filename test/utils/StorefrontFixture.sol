@@ -76,13 +76,19 @@ abstract contract StorefrontFixture is Test {
         if (disputes_ != address(0)) _grantDisputeCallbacks(AccessManager(am), m, disputes_);
     }
 
-    /// @dev Grants `disputes_` the role that delivers dispute outcomes. The test contract is the AccessManager admin
+    /// @dev The two sides of the claim wiring: `disputes_` holds and resolves orders, the store registers them.
+    ///      The test contract is the AccessManager admin
     function _grantDisputeCallbacks(AccessManager am, Marketplace m, address disputes_) internal {
         bytes4[] memory callbacks = new bytes4[](2);
-        callbacks[0] = m.onDisputeResolved.selector;
-        callbacks[1] = m.onDisputeCancelled.selector;
+        callbacks[0] = m.holdOrder.selector;
+        callbacks[1] = m.onDisputeResolved.selector;
         am.setTargetFunctionRole(address(m), callbacks, Roles.COMMERCE_DISPUTES_RESOLVER_ROLE);
         am.grantRole(Roles.COMMERCE_DISPUTES_RESOLVER_ROLE, disputes_, 0);
+
+        bytes4[] memory register = new bytes4[](1);
+        register[0] = CommerceDisputes.registerOrder.selector;
+        am.setTargetFunctionRole(disputes_, register, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
+        am.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(m), 0);
     }
 
     /// @dev The delivery position token of `who` in a store built by `_newStore`
@@ -151,10 +157,24 @@ abstract contract StorefrontFixture is Test {
 
     /// @dev The buyer claims the whole order and the caller, as AccessManager authority, sends it to the jury
     function _toJury(Marketplace m, address buyer_, uint256 orderId) internal {
+        CommerceDisputes d = m.commerceDisputes();
         uint256 amount = m.getOrder(orderId).amount;
         vm.prank(buyer_);
-        m.claimOrder(orderId, amount, "ipfs://e");
-        m.sendClaimToJury(orderId, "ipfs://c", 0);
+        d.claimOrder(orderId, amount, "ipfs://e");
+        d.sendClaimToJury(orderId, "ipfs://c", 0);
+    }
+
+    /// @dev Local id of the dispute of a claimed order
+    function _disputeOf(Marketplace m, uint256 orderId) internal view returns (uint256) {
+        return m.commerceDisputes().getClaim(orderId).disputeId;
+    }
+
+    /// @dev A CommerceDisputes wired to `am`; its own permissions, no SBT answers its claims
+    function _newDisputes(address am, uint256 communityId_) internal returns (CommerceDisputes) {
+        address positions = address(new StorePositionsMock(communityId_, FIXTURE_DELIVERY_ROLE));
+        return new CommerceDisputes(
+            am, communityId_, address(new SBTPermissions(am, communityId_, positions)), address(new StoreParamsMock())
+        );
     }
 
     /// @dev Arbitrator gives `ruling` on a local dispute

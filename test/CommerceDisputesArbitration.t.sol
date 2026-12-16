@@ -9,38 +9,47 @@ import {IDisputeReceiver} from "contracts/modules/interfaces/IDisputeReceiver.so
 import {IArbitratorV2} from "contracts/modules/interfaces/IArbitratorV2.sol";
 import {Roles} from "contracts/libs/Roles.sol";
 import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
+import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
 
 contract RecordingReceiver is IDisputeReceiver {
-    mapping(uint256 => uint8) public outcomeOf;
+    address public immutable buyer;
+    address public immutable seller;
+    mapping(uint256 => uint256) public refundOf;
     mapping(uint256 => uint256) public resolvedCount;
-    mapping(uint256 => bool) public cancelled;
 
-    function onDisputeResolved(uint256 disputeId, uint8 outcome) external {
-        outcomeOf[disputeId] = outcome;
-        resolvedCount[disputeId]++;
+    constructor(address _buyer, address _seller) {
+        buyer = _buyer;
+        seller = _seller;
     }
 
-    function onDisputeCancelled(uint256 disputeId) external {
-        cancelled[disputeId] = true;
+    function holdOrder(uint256) external view returns (address, address, uint256) {
+        return (buyer, seller, 100e18);
+    }
+
+    function onDisputeResolved(uint256 orderId, uint256 refundAmount) external {
+        refundOf[orderId] = refundAmount;
+        resolvedCount[orderId]++;
     }
 }
 
-/// @dev Buyer that tries to re-enter the dispute contract when it receives the fee refund
-contract ReentrantBuyer {
+/// @dev Responder that tries to re-enter the dispute contract when it receives the fee refund
+contract ReentrantResponder {
     CommerceDisputes public target;
-    bool public reentered;
 
     function set(CommerceDisputes t) external {
         target = t;
     }
 
+    function send(uint256 orderId) external payable {
+        target.sendClaimToJury{value: msg.value}(orderId, "", 0);
+    }
+
     receive() external payable {
-        reentered = true;
         target.withdrawNative(address(this), 1);
     }
 }
 
-contract CommerceDisputesArbitrationTest is Test {
+contract CommerceDisputesArbitrationTest is StorefrontFixture {
     AccessManager am;
     CommerceDisputes disputes;
     RecordingReceiver receiver;
@@ -50,6 +59,7 @@ contract CommerceDisputesArbitrationTest is Test {
     address random = address(0xBAD);
     address payable buyer = payable(address(0xB0B));
     address seller = address(0x5E11);
+    uint64 constant COMMUNITY_ANSWERER = 99;
 
     event DisputeRequest(
         IArbitratorV2 indexed _arbitrator,
@@ -65,25 +75,34 @@ contract CommerceDisputesArbitrationTest is Test {
 
     function setUp() public {
         am = new AccessManager(address(this));
-        disputes = new CommerceDisputes(address(am), 1);
-        receiver = new RecordingReceiver();
+        disputes = _newDisputes(address(am), 1);
+        receiver = new RecordingReceiver(buyer, seller);
         arb = new MockArbitrator();
 
         bytes4[] memory sel = new bytes4[](1);
-        sel[0] = disputes.openDispute.selector;
-        am.setTargetFunctionRole(address(disputes), sel, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
-        am.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, caller, 0);
+        sel[0] = disputes.sendClaimToJury.selector;
+        am.setTargetFunctionRole(address(disputes), sel, COMMUNITY_ANSWERER);
+        am.grantRole(COMMUNITY_ANSWERER, caller, 0);
 
         disputes.setDisputeReceiver(address(receiver));
         disputes.setArbitrator(address(arb), EXTRA);
         vm.deal(caller, 100 ether);
     }
 
-    function _open(uint256 relatedId, uint256 value) internal returns (uint256 id) {
+    function _claim(uint256 orderId) internal {
+        vm.prank(buyer);
+        disputes.claimOrder(orderId, 100e18, "ipfs://initial");
+    }
+
+    function _send(uint256 orderId, uint256 value, string memory response) internal returns (uint256) {
         vm.prank(caller);
-        id = disputes.openDispute{value: value}(
-            CommerceDisputes.DisputeType.MARKETPLACE_ORDER, relatedId, buyer, seller, 100e18, "ipfs://initial", address(0), "", address(0)
-        );
+        disputes.sendClaimToJury{value: value}(orderId, response, 0);
+        return disputes.getClaim(orderId).disputeId;
+    }
+
+    function _open(uint256 orderId, uint256 value) internal returns (uint256) {
+        _claim(orderId);
+        return _send(orderId, value, "");
     }
 
     // ---- S3: governance-set hook, standard interfaces
@@ -96,18 +115,19 @@ contract CommerceDisputesArbitrationTest is Test {
 
     function testZeroArbitratorDisablesHook() public {
         disputes.setArbitrator(address(0), "");
-        vm.prank(caller);
+        vm.prank(buyer);
         vm.expectRevert(CommerceDisputes.NoArbitrator.selector);
-        disputes.openDispute(CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x", address(0), "", address(0));
+        disputes.claimOrder(1, 100e18, "x");
     }
 
     function testOpenDisputeCreatesArbitratorDisputeAndEmitsStandardEvents() public {
         disputes.setDisputeTemplate(7, "ipfs://template");
+        _claim(10);
         vm.expectEmit(true, true, false, true, address(disputes));
         emit DisputeRequest(IArbitratorV2(address(arb)), 1, 1, 7, "ipfs://template");
         vm.expectEmit(true, true, true, true, address(disputes));
         emit Evidence(IArbitratorV2(address(arb)), 1, buyer, "ipfs://initial");
-        uint256 id = _open(10, 0);
+        uint256 id = _send(10, 0, "");
 
         assertEq(id, 1);
         CommerceDisputes.DisputeRecord memory d = disputes.getDispute(id);
@@ -118,10 +138,11 @@ contract CommerceDisputesArbitrationTest is Test {
         assertEq(arb.arbitrableOf(1), address(disputes));
     }
 
-    function testOpenDisputeIsRestrictedToCallerRole() public {
+    function testOnlyTheCommunityAnswererOpensADispute() public {
+        _claim(1);
         vm.prank(random);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, random));
-        disputes.openDispute(CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x", address(0), "", address(0));
+        disputes.sendClaimToJury(1, "x", 0);
     }
 
     // ---- S5/S6: rulings
@@ -129,7 +150,7 @@ contract CommerceDisputesArbitrationTest is Test {
     function _ruleAndRead(uint256 relatedId, uint256 ruling) internal returns (uint8) {
         uint256 id = _open(relatedId, 0);
         arb.giveRuling(arb.nextId() - 1, ruling);
-        return receiver.outcomeOf(id);
+        return uint8(disputes.getDispute(id).outcome);
     }
 
     function testRulingMapping() public {
@@ -159,7 +180,7 @@ contract CommerceDisputesArbitrationTest is Test {
         vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotFound.selector, 1));
         disputes.rule(1, 1);
         arb.giveRuling(1, 1);
-        assertEq(receiver.outcomeOf(1), 1);
+        assertEq(receiver.refundOf(1), 100e18);
     }
 
     function testRuleOfUnknownIdRevertsDisputeNotFound() public {
@@ -174,17 +195,17 @@ contract CommerceDisputesArbitrationTest is Test {
         arb.giveRuling(1, 1);
         vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotOpen.selector, id));
         arb.giveRuling(1, 2);
-        assertEq(receiver.resolvedCount(id), 1);
+        assertEq(receiver.resolvedCount(1), 1);
     }
 
     // ---- S7: native fees
 
-    function testBuyerPaysAndExcessIsRefunded() public {
+    function testSenderPaysAndExcessIsRefunded() public {
         arb.setCost(1 ether);
-        uint256 before = buyer.balance;
+        uint256 before = caller.balance;
         _open(1, 3 ether);
         assertEq(address(arb).balance, 1 ether);
-        assertEq(buyer.balance, before + 2 ether);
+        assertEq(caller.balance, before - 1 ether);
         assertEq(address(disputes).balance, 0);
     }
 
@@ -207,9 +228,10 @@ contract CommerceDisputesArbitrationTest is Test {
 
     function testInsufficientFundsReverts() public {
         arb.setCost(1 ether);
+        _claim(1);
         vm.prank(caller);
         vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.InsufficientArbitrationFunds.selector, 1 ether, 0.5 ether));
-        disputes.openDispute{value: 0.5 ether}(CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x", address(0), "", address(0));
+        disputes.sendClaimToJury{value: 0.5 ether}(1, "", 0);
     }
 
     function testWithdrawNativeIsRestricted() public {
@@ -222,26 +244,23 @@ contract CommerceDisputesArbitrationTest is Test {
     }
 
     function testReentrantRefundRecipientCannotDrainOrBreakState() public {
-        ReentrantBuyer evil = new ReentrantBuyer();
+        ReentrantResponder evil = new ReentrantResponder();
         evil.set(disputes);
+        am.grantRole(COMMUNITY_ANSWERER, address(evil), 0);
         arb.setCost(1 ether);
         disputes.fundArbitration{value: 2 ether}();
-        vm.prank(caller);
-        vm.expectRevert(); // refund call fails (re-entry blocked) -> whole open reverts
-        disputes.openDispute{value: 2 ether}(
-            CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, payable(address(evil)), seller, 1, "x", address(0), "", address(0)
-        );
+        _claim(1);
+        vm.expectRevert(CommerceDisputes.RefundFailed.selector); // re-entry blocked -> whole send reverts
+        evil.send{value: 2 ether}(1);
         assertEq(disputes.nextDisputeId(), 1);
         assertEq(address(disputes).balance, 2 ether);
     }
 
     function testRespondersEvidenceIsPublishedUnderTheirAddress() public {
+        _claim(1);
         vm.expectEmit(true, true, true, true, address(disputes));
-        emit Evidence(IArbitratorV2(address(arb)), 1, seller, "ipfs://response");
-        vm.prank(caller);
-        disputes.openDispute(
-            CommerceDisputes.DisputeType.MARKETPLACE_ORDER, 1, buyer, seller, 1, "x", seller, "ipfs://response", address(0)
-        );
+        emit Evidence(IArbitratorV2(address(arb)), 1, caller, "ipfs://response");
+        _send(1, 0, "ipfs://response");
     }
 
     // ---- S8: evidence
@@ -285,15 +304,16 @@ contract CommerceDisputesArbitrationTest is Test {
 
         vm.warp(block.timestamp + disputes.ARBITRATION_TIMEOUT());
         disputes.finalizeDispute(id, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
-        assertEq(receiver.outcomeOf(id), 1);
+        assertEq(receiver.refundOf(1), 100e18);
         vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotOpen.selector, id));
         disputes.finalizeDispute(id, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
     }
 
-    function testCancelCallsReceiverAndLocksLateRuling() public {
+    function testCancelReopensTheClaimAndLocksLateRuling() public {
         uint256 id = _open(1, 0);
         disputes.cancelDispute(id);
-        assertTrue(receiver.cancelled(id));
+        assertEq(uint8(disputes.getClaim(1).status), uint8(CommerceDisputes.ClaimStatus.OPEN));
+        assertEq(receiver.resolvedCount(1), 0);
         vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotOpen.selector, id));
         arb.giveRuling(1, 1);
     }

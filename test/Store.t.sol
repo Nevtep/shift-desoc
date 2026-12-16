@@ -53,7 +53,7 @@ contract StoreTest is StoreFixture {
         uint256 orderId = _buy(id);
         _deliver(orderId);
         _toJury(store, buyer, orderId);
-        _rule(disputes, arbitrator, store.getOrder(orderId).disputeId, 1);
+        _rule(disputes, arbitrator, disputes.getClaim(orderId).disputeId, 1);
 
         assertEq(_stock(id), 1);
         assertEq(usdc.balanceOf(buyer), balance);
@@ -188,7 +188,7 @@ contract StoreTest is StoreFixture {
         assertEq(store.getOrder(orderId).deliveredBy, second);
 
         _toJury(store, buyer, orderId);
-        uint256 disputeId = store.getOrder(orderId).disputeId;
+        uint256 disputeId = disputes.getClaim(orderId).disputeId;
         (,,,, address respondent,,,,,,,,) = disputes.disputes(disputeId);
         assertEq(respondent, second);
     }
@@ -332,7 +332,7 @@ contract StoreTest is StoreFixture {
         vm.stopPrank();
         _toJury(store, buyer, orderId);
 
-        (,,,, address respondent,,,,,,,,) = disputes.disputes(store.getOrder(orderId).disputeId);
+        (,,,, address respondent,,,,,,,,) = disputes.disputes(disputes.getClaim(orderId).disputeId);
         assertEq(respondent, router.communityTreasuries());
     }
 

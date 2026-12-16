@@ -17,7 +17,7 @@ contract MarketplaceCohortTagTest is CohortStack, StorefrontFixture {
 
     function setUp() public {
         _deployStack();
-        disputes = new CommerceDisputes(address(am), COMMUNITY_ID);
+        disputes = _newDisputes(address(am), COMMUNITY_ID);
         market = _newStore(address(am), address(disputes), address(router), COMMUNITY_ID, address(usdc));
         catalog.setCommunityActive(true);
         am.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, address(market), 0);

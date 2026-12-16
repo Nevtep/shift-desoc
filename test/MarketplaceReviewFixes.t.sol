@@ -31,15 +31,11 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     function setUp() public {
         token = new ERC20Mock();
         am = new AccessManager(address(this));
-        disputes = new CommerceDisputes(address(am), 1);
+        disputes = _newDisputes(address(am), 1);
         marketplace = _newStore(address(am), address(disputes), 1, address(token));
         router = _wireRouter(am, marketplace, address(token), 1);
         catalog.setCommunityActive(true);
 
-        bytes4[] memory sel = new bytes4[](1);
-        sel[0] = disputes.openDispute.selector;
-        am.setTargetFunctionRole(address(disputes), sel, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
-        am.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
         disputes.setDisputeReceiver(address(marketplace));
         arb = _wireArbitrator(disputes);
 
@@ -140,8 +136,8 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
         uint256 orderId = _fulfilled(id);
         vm.prank(buyer);
         vm.recordLogs();
-        marketplace.claimOrder(orderId, PRICE, "ipfs://e");
-        marketplace.sendClaimToJury(orderId, "ipfs://c", 0);
+        disputes.claimOrder(orderId, PRICE, "ipfs://e");
+        disputes.sendClaimToJury(orderId, "ipfs://c", 0);
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
         bytes32 sig = keccak256("Dispute(address,uint256,uint256,uint256)");
@@ -152,7 +148,7 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
                 assertEq(address(uint160(uint256(logs[i].topics[1]))), address(arb));
                 (uint256 metaEvidenceId, uint256 evidenceGroupId) = abi.decode(logs[i].data, (uint256, uint256));
                 assertEq(metaEvidenceId, disputes.disputeTemplateId());
-                assertEq(evidenceGroupId, marketplace.getOrder(orderId).disputeId);
+                assertEq(evidenceGroupId, disputes.getClaim(orderId).disputeId);
             }
         }
         assertTrue(found);
