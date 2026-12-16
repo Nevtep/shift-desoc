@@ -64,6 +64,9 @@ contract PositionSanctions is IPositionSanctions, SBTPermissioned {
         external
         sbtPermitted(tokenId)
     {
+        // Relayed by `AccessManager.execute` the sender is the manager, which would hide an owner from the check below.
+        // No path needs it: the timelock calls directly, and so does a delayed role holder after `schedule`
+        if (msg.sender == authority()) revert Errors.NotAuthorized(msg.sender);
         if (!revenueRouter.positionRegistered(positionTokenId)) revert Errors.InvalidInput("Not an earning position");
         if (IERC721(address(revenueRouter.valuableActionSBT())).ownerOf(positionTokenId) == msg.sender) {
             revert Errors.InvalidInput("Own position");

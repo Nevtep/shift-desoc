@@ -144,6 +144,17 @@ contract PositionSanctionsTest is Test {
         sanctions.giveNotice(adminToken, 1 days, "", 0);
     }
 
+    function testRelayingThroughTheAccessManagerCannotHideTheCaller() public {
+        address admin = address(0xAD);
+        am.grantRole(am.ADMIN_ROLE(), admin, 0);
+        uint256 adminToken = _position(admin, WORKER);
+        bytes memory notice = abi.encodeCall(sanctions.giveNotice, (adminToken, 1 days, "", 0));
+
+        vm.prank(admin);
+        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, address(am)));
+        am.execute(address(sanctions), notice);
+    }
+
     function testOnlyEarningPositionsCanBeSanctioned() public {
         uint256 investment = sbt.mintInvestment(alice, 1, 100, "");
         _expectNotEarning(investment); // investors are never touched
@@ -296,6 +307,52 @@ contract PositionSanctionsTest is Test {
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, coordinator));
         router.resumePosition(aliceToken);
         vm.stopPrank();
+    }
+
+    function testFuzzSuspendResumeNeverOverdrawsTheRouter(uint256 seed) public {
+        am.grantRole(Roles.REVENUE_ROUTER_SANCTIONS_ROLE, address(this), 0);
+        uint256[3] memory ids = [coordinatorToken, aliceToken, bobToken];
+        for (uint256 step; step < 40; ++step) {
+            seed = uint256(keccak256(abi.encode(seed, step)));
+            uint256 id = ids[(seed >> 8) % 3];
+            if (seed % 3 == 0) {
+                router.routeRevenue(address(usdc), 1 + ((seed >> 16) % SALE));
+            } else if (router.positionSuspended(id)) {
+                router.resumePosition(id);
+            } else {
+                router.suspendPosition(id);
+            }
+            assertGe(
+                usdc.balanceOf(address(router)),
+                router.treasuryAccrual(address(usdc)) + _claimable(ids[0]) + _claimable(ids[1]) + _claimable(ids[2])
+            );
+        }
+    }
+
+    function testAllPositionsSuspendedSendEverythingToTheTreasury() public {
+        am.grantRole(Roles.REVENUE_ROUTER_SANCTIONS_ROLE, address(this), 0);
+        router.suspendPosition(coordinatorToken);
+        router.suspendPosition(aliceToken);
+        router.suspendPosition(bobToken);
+        router.routeRevenue(address(usdc), 999e6);
+
+        assertEq(router.treasuryAccrual(address(usdc)), 999e6);
+        assertEq(_claimable(coordinatorToken) + _claimable(aliceToken) + _claimable(bobToken), 0);
+    }
+
+    function testATokenListedDuringASuspensionIsNotRecoveredOnReactivation() public {
+        _suspend(10 days);
+        MockERC20Dec other = new MockERC20Dec(18);
+        router.setSupportedToken(address(other), true);
+        other.mint(address(this), 999e18);
+        other.approve(address(router), type(uint256).max);
+        router.routeRevenue(address(other), 999e18);
+
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        sanctions.reactivate(aliceToken);
+
+        assertEq(router.getClaimablePosition(aliceToken, address(other)), 0);
+        assertEq(router.treasuryAccrual(address(other)), 333e18);
     }
 
     /*//////////////////////////////////////////////////////////////
