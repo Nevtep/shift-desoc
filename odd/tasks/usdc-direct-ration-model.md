@@ -48,6 +48,7 @@ Decided later the same day (owner, L4):
   - Expiry: a credit stamped with period p is spendable through period p + carryover; spending uses the oldest credits first; expired credits are ignored by balance views and burned lazily when touched (no iteration over holders).
   - Protocol hard maximum for carryover: 12 periods.
 - S33 (DECIDED by owner). `Engagements` exposes read-only getters for a juror's vote in both instances (engagement and appeal): whether they voted and what they voted. Votes are already public through `EngagementVerified` and `AppealVoted`; no storage or rule changes. Purpose: app contracts (for example a LogOS coordinator paying its own reward token) can verify reviewers on-chain.
+- S34 (DECIDED by owner). The final redeploy includes everything in the Shift Manager and Shift Protocol projects, including SHI-306, SHI-307 and SHI-308. Their definitions are open (Q16 verifier terms and activation guards, Q17 position terms and slots, credential validity, Q18 templates and parameter transitions, Q19 alliance benefits).
 - S14. Dependents: workers with people in their care can receive extra ration. Shift only has to support the relation in its data model (for example one SBT per dependent). How it counts is each community's rule (a dependent SBT adds weight, or a community just gives a higher-valued position SBT). Configurable and defined per community.
 
 Not applicable: migration of existing communities or funds. No community with funds exists; the next deploy is fresh.
@@ -118,3 +119,4 @@ Every contract task is high-risk (money paths, authority): independent verifier 
 - L18 (2026-12-15, owner): ration price always equals USDC price ("siempre igual, simplifica").
 - L19 (2026-12-15, owner): defaults S32 approved. Spec closed.
 - L20 (2026-12-15, owner): add the juror vote getters to the redeploy ("Sí, sumala").
+- L21 (2026-12-16, owner): "si entra todo Shift Manager y shift protocol". Q16-Q19 opened.
