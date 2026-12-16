@@ -60,6 +60,11 @@ Decided later the same day (owner, L4):
 - S43. No cash-buyer reservation switch and no per-wallet computation in the Marketplace: set-aside units replace reservation. The add-on sets aside units from the ratio automatically; its eligibility list (offers, housing units) and caps live in the add-on.
 - S44. Members enroll their tokens once in the add-on; they count from the next period. The add-on keeps its own checkpointed total. Position tokens use their own points; credential points (dependents) are an add-on table. Anyone can remove an ended token. No change to the SBT and no separate weights contract.
 - S45. A past period can be claimed while its credits would still be alive (period + carryover >= current period, max 12). Claims per period never exceed the pool.
+- S46 (DECIDED by owner). All offers belong to the community; there are no third-party sellers. No per-seller add-on authorization (supersedes that part of S41): governance approval is enough. The ration set-aside limit is the ratio governance configures inside the add-on.
+- S47. Governance designates the position type that manages the store. Its holders can create and edit offers (price, stock), release set-aside stock and pause an add-on immediately. Only governance approves, re-enables or revokes add-ons and designates the manager position. ADMIN keeps all of it as a fallback.
+- S48. Each offer declares the position type that delivers it. Any current holder can mark an order delivered (replaces the single `operator` wallet). Whoever marked it is recorded and is the counterparty in a dispute.
+- S49. If an order is not marked delivered within a community-configured period, the buyer can cancel and recover the full payment (ration orders: credits and stock). Does not apply to housing, which keeps its own cancellation.
+- S50. Housing is core.
 - S14. Dependents: workers with people in their care can receive extra ration. Shift only has to support the relation in its data model (for example one SBT per dependent). How it counts is each community's rule (a dependent SBT adds weight, or a community just gives a higher-valued position SBT). Configurable and defined per community.
 
 Not applicable: migration of existing communities or funds. No community with funds exists; the next deploy is fresh.
@@ -143,3 +148,4 @@ Every contract task is high-risk (money paths, authority): independent verifier 
   - Sizes (bytes): Engagements 23473 -> 23852 (EIP-170 margin 724), CommunityRegistry 23257 -> 23191.
   - Pending for later waves: apps/indexer, apps/web, docs EN/ES and `contracts/FEATURES.md` (alliances) still describe the old ABI. Independent verifier and completeness audit pending.
 - L30 (2026-12-16, owner): design closed ("Cerralo y arrancá"): add-on architecture, enrollment in the module, no SBT counters.
+- L31 (2026-12-16, owner): store manager by position, delivery by position, release and pause immediate, buyer cancel on non-delivery, housing is core.
