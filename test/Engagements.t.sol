@@ -42,6 +42,7 @@ contract CommunityRegistryMock {
         address marketplace;
         address storeCatalog;
         address sbtPermissions;
+        address positionSanctions;
         address housingManager;
         address projectFactory;
     }
@@ -308,6 +309,7 @@ contract EngagementsTest is Test {
                 marketplace: address(0),
                 storeCatalog: address(0),
                 sbtPermissions: address(0),
+                positionSanctions: address(0),
                 housingManager: address(0),
                 projectFactory: address(0)
             })

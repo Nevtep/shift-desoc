@@ -68,7 +68,7 @@ contract CommunityRegistryTest is Test {
     function setUp() public {
         // SHI-286: module addresses must be contracts; give the placeholders code
         vm.etch(admin, hex"00");
-        for (uint160 a = 0x1000; a <= 0x1023; a++) vm.etch(address(a), hex"00");
+        for (uint160 a = 0x1000; a <= 0x1024; a++) vm.etch(address(a), hex"00");
         vm.etch(address(0xBEEF), hex"00");
         vm.etch(address(0x1234), hex"00");
         vm.etch(address(0x5678), hex"00");
@@ -170,6 +170,7 @@ contract CommunityRegistryTest is Test {
             marketplace: address(0x1019),
             storeCatalog: address(0x1022),
             sbtPermissions: address(0x1023),
+            positionSanctions: address(0x1024),
             housingManager: address(0x1020),
             projectFactory: address(0x1021)
         });
@@ -493,12 +494,12 @@ contract CommunityRegistryTest is Test {
         vm.prank(user1);
         uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
         
-        address[] memory addresses = new address[](27);
-        for (uint256 i = 0; i < 27; i++) {
+        address[] memory addresses = new address[](28);
+        for (uint256 i = 0; i < 28; i++) {
             addresses[i] = address(uint160(0x1000 + i));
         }
         
-        bytes32[] memory moduleKeys = new bytes32[](27);
+        bytes32[] memory moduleKeys = new bytes32[](28);
         moduleKeys[0] = keccak256("accessManager");
         moduleKeys[1] = keccak256("membershipToken");
         moduleKeys[2] = keccak256("governor");
@@ -526,9 +527,10 @@ contract CommunityRegistryTest is Test {
         moduleKeys[24] = keccak256("projectFactory");
         moduleKeys[25] = keccak256("storeCatalog");
         moduleKeys[26] = keccak256("sbtPermissions");
+        moduleKeys[27] = keccak256("positionSanctions");
         
         vm.startPrank(user1, user1);
-        for (uint256 i = 0; i < 27; i++) {
+        for (uint256 i = 0; i < 28; i++) {
             registry.setModuleAddress(communityId, moduleKeys[i], addresses[i]);
         }
         vm.stopPrank();
@@ -562,6 +564,7 @@ contract CommunityRegistryTest is Test {
         assertEq(modules.projectFactory, addresses[24]);
         assertEq(modules.storeCatalog, addresses[25]);
         assertEq(modules.sbtPermissions, addresses[26]);
+        assertEq(modules.positionSanctions, addresses[27]);
     }
     
     /*//////////////////////////////////////////////////////////////

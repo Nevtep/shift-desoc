@@ -48,6 +48,7 @@ contract CommunityRegistry {
         address marketplace;          // Marketplace contract
         address storeCatalog;       // StoreCatalog contract
         address sbtPermissions;     // SBTPermissions contract
+        address positionSanctions; // PositionSanctions contract
         address housingManager;       // HousingManager contract
         address projectFactory;       // ProjectFactory contract
         
@@ -82,6 +83,7 @@ contract CommunityRegistry {
         address marketplace;
         address storeCatalog;
         address sbtPermissions;
+        address positionSanctions;
         address housingManager;
         address projectFactory;
     }
@@ -228,7 +230,7 @@ contract CommunityRegistry {
     constructor(address _paramController) {
         if (_paramController == address(0)) revert Errors.ZeroAddress();
         paramController = ParamController(_paramController);
-        bytes32[27] memory keys = [
+        bytes32[28] memory keys = [
             keccak256("accessManager"), keccak256("membershipToken"), keccak256("governor"), keccak256("timelock"),
             keccak256("countingMultiChoice"), keccak256("requestHub"), keccak256("draftsManager"),
             keccak256("engagementsManager"), keccak256("valuableActionRegistry"), keccak256("verifierPowerToken"),
@@ -238,9 +240,9 @@ contract CommunityRegistry {
             keccak256("treasuryAdapter"), keccak256("paramController"),
             keccak256("commerceDisputes"), keccak256("marketplace"), keccak256("storeCatalog"),
             keccak256("housingManager"), keccak256("sbtPermissions"),
-            keccak256("projectFactory")
+            keccak256("projectFactory"), keccak256("positionSanctions")
         ];
-        for (uint256 i; i < 27; ++i) _fixedModuleKey[keys[i]] = true;
+        for (uint256 i; i < 28; ++i) _fixedModuleKey[keys[i]] = true;
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -476,6 +478,9 @@ contract CommunityRegistry {
         } else if (moduleKey == keccak256("sbtPermissions")) {
             oldAddress = community.sbtPermissions;
             community.sbtPermissions = moduleAddress;
+        } else if (moduleKey == keccak256("positionSanctions")) {
+            oldAddress = community.positionSanctions;
+            community.positionSanctions = moduleAddress;
         } else if (moduleKey == keccak256("housingManager")) {
             oldAddress = community.housingManager;
             community.housingManager = moduleAddress;
@@ -625,6 +630,10 @@ contract CommunityRegistry {
         if (modules.sbtPermissions != address(0)) {
             emit ModuleAddressUpdated(communityId, keccak256("sbtPermissions"), community.sbtPermissions, modules.sbtPermissions);
             community.sbtPermissions = modules.sbtPermissions;
+        }
+        if (modules.positionSanctions != address(0)) {
+            emit ModuleAddressUpdated(communityId, keccak256("positionSanctions"), community.positionSanctions, modules.positionSanctions);
+            community.positionSanctions = modules.positionSanctions;
         }
         if (modules.housingManager != address(0)) {
             emit ModuleAddressUpdated(communityId, keccak256("housingManager"), community.housingManager, modules.housingManager);
@@ -868,6 +877,7 @@ contract CommunityRegistry {
             marketplace: community.marketplace,
             storeCatalog: community.storeCatalog,
             sbtPermissions: community.sbtPermissions,
+            positionSanctions: community.positionSanctions,
             housingManager: community.housingManager,
             projectFactory: community.projectFactory
         });
@@ -928,9 +938,9 @@ contract CommunityRegistry {
     }
 
     /// @dev Batch variant: every non-zero entry of the struct must be a deployed module (zero means "unchanged").
-    ///      The struct is 27 consecutive address words; index 18 is `treasuryVault` (code-exempt, may be a Safe).
+    ///      The struct is 28 consecutive address words; index 18 is `treasuryVault` (code-exempt, may be a Safe).
     function _requireBatchModules(ModuleAddresses calldata modules) internal view {
-        for (uint256 i; i < 27; ++i) {
+        for (uint256 i; i < 28; ++i) {
             address a;
             assembly {
                 a := calldataload(add(modules, mul(i, 32)))

@@ -11,6 +11,7 @@ contract CommerceLayerFactory {
         address projectFactory;
         address storeCatalog;
         address sbtPermissions;
+        address positionSanctions;
     }
 
     mapping(address => Deployment) public lastDeploymentByCaller;
@@ -23,7 +24,8 @@ contract CommerceLayerFactory {
         address housingManager,
         address projectFactory,
         address storeCatalog,
-        address sbtPermissions
+        address sbtPermissions,
+        address positionSanctions
     );
 
     function deployLayer(
@@ -38,7 +40,8 @@ contract CommerceLayerFactory {
         bytes calldata housingManagerCreationCode,
         bytes calldata projectFactoryCreationCode,
         bytes calldata storeCatalogCreationCode,
-        bytes calldata sbtPermissionsCreationCode
+        bytes calldata sbtPermissionsCreationCode,
+        bytes calldata positionSanctionsCreationCode
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (accessManager == address(0)) revert Errors.ZeroAddress();
@@ -49,6 +52,11 @@ contract CommerceLayerFactory {
         // the deploy grants the Marketplace the catalog's checkout role (`Roles.STORE_CHECKOUT_CALLER_ROLE`)
         deployment.sbtPermissions = _deployWithArgs(
             sbtPermissionsCreationCode, abi.encode(accessManager, communityId, valuableActionSBT)
+        );
+        // the deploy grants it the RevenueRouter's suspend role (`Roles.REVENUE_ROUTER_SANCTIONS_ROLE`)
+        deployment.positionSanctions = _deployWithArgs(
+            positionSanctionsCreationCode,
+            abi.encode(accessManager, communityId, deployment.sbtPermissions, revenueRouter, paramController)
         );
         deployment.storeCatalog = _deployWithArgs(
             storeCatalogCreationCode, abi.encode(accessManager, communityId, deployment.sbtPermissions)
@@ -84,7 +92,8 @@ contract CommerceLayerFactory {
             deployment.housingManager,
             deployment.projectFactory,
             deployment.storeCatalog,
-            deployment.sbtPermissions
+            deployment.sbtPermissions,
+            deployment.positionSanctions
         );
     }
 
