@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
+  emitterMappingActive,
   revenueEvents,
   treasuryAdminOps,
   treasuryInflows,
@@ -37,7 +38,10 @@ let db: any;
 let client: any;
 const context = () => ({ db, network: { chainId: 84532 }, client });
 
-const seedSafeAddress = () => db.insert(treasurySafeAddresses).values({ safe: SAFE, communityId: 1 });
+const seedSafeAddress = async () => {
+  await db.insert(treasurySafeAddresses).values({ safe: SAFE, communityId: 1 });
+  await db.insert(emitterMappingActive).values({ emitterAddress: SAFE, chainId: 84532, communityId: 1, moduleKey: "TREASURY_VAULT", activeFromBlock: 0n, activeFromLogIndex: 0, updatedAt: new Date(0) });
+};
 const seedSafe = (over: Record<string, unknown> = {}) =>
   db.insert(treasurySafe).values({
     communityId: 1,
@@ -171,8 +175,33 @@ describe("inflows from tokens outside the protocol (TREASURY_TRACKED_TOKENS)", (
       functionName === "getOwners" ? [ALICE] : functionName === "getThreshold" ? 1n : [[], "0x0000000000000000000000000000000000000001"],
     );
     await projectTreasurySafeRegistered(context(), fakeEvent({}), { communityId: 1, safe: SAFE });
+    // The same ModuleAddressUpdated handler then opens the active mapping.
+    await db.insert(emitterMappingActive).values({ emitterAddress: SAFE, chainId: 84532, communityId: 1, moduleKey: "TREASURY_VAULT", activeFromBlock: 0n, activeFromLogIndex: 0, updatedAt: new Date(0) });
     await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 9n }, { emitter: USDC, logIndex: 1 }), context());
     expect(db.__rows(treasuryInflows)).toMatchObject([{ communityId: 1, amount: 9n }]);
+  });
+
+  test("a deposit into a retired Safe (treasuryVault replaced) is ignored", async () => {
+    // What `applyModuleAddressUpdate` does to the old address; the custody row keeps it when the new vault is no Safe.
+    await db.delete(emitterMappingActive, { emitterAddress: SAFE });
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 5n }, { emitter: USDC }), context());
+    await emit("CommunityToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 5n }, { emitter: TOKEN }), context());
+    expect(db.__rows(treasuryInflows)).toHaveLength(0);
+  });
+
+  test("an equal donation in the same transaction is not labelled as the revenue share", async () => {
+    await emit("CommunityToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 1 }), context());
+    await emit("CommunityToken:Transfer", fakeEvent({ from: ROUTER, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 2 }), context());
+    await emit("RevenueRouter:TreasuryWithdrawn", fakeEvent({ communityId: 1n, token: TOKEN, amount: 40n, to: SAFE }, { emitter: ROUTER, logIndex: 3 }), context());
+    expect(db.__rows(treasuryInflows).map((r: any) => [r.from, r.kind])).toEqual([[ALICE, "token_transfer"], [ROUTER, "revenue_share"]]);
+  });
+
+  test("a cause takes the nearest preceding transfer of the same sender", async () => {
+    client.readContract.mockResolvedValue(TOKEN);
+    await emit("CommunityToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 1 }), context());
+    await emit("CommunityToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 2 }), context());
+    await emit("InvestmentCohortManager:InvestorEntered", fakeEvent({ investor: ALICE, cohortId: 1n, tokenId: 1n, treasury: SAFE, amount: 40n }, { emitter: MANAGER, logIndex: 3 }), context());
+    expect(db.__rows(treasuryInflows).map((r: any) => [r.logIndex, r.kind])).toEqual([[1, "token_transfer"], [2, "investor_entry"]]);
   });
 
   test("replaying the same log leaves one row", async () => {
