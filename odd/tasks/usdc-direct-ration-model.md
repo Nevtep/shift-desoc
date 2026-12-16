@@ -53,6 +53,7 @@ Decided later the same day (owner, L4):
 - S36 (DECIDED by owner, closes Q17 / SHI-307). Positions and credentials never expire and have no term: they last until the community closes (`closePosition`) or revokes (`revokeCredential`) them. New: an optional holder cap per position type (0 = no limit; approval fails when full). Revoking a ration-weight credential removes its points. Supersedes the credential validity/expiry wording in S25 and T6.
 - S37 (DECIDED by owner, closes Q18). Community templates are wizard presets only; no new contracts. `applyParameterTemplate` and `scheduleParameterTransition` are dropped from the docs; later parameter changes go through governance proposals.
 - S38 (DECIDED by owner, closes Q19). Remove alliances from `CommunityRegistry` (`formAlliance`, `allyCommunityIds`, `CommunityAllianceFormed`) with indexer, Manager and docs. Grouping uses `parentCommunityId`. No federation benefits.
+- S39 (DECIDED by owner). Parent approval, kept simple: the parent community can approve or withdraw approval of a child (one flag). Registering with a parent works as today and nothing is blocked while unapproved; only approved children are shown and treated as part of the node (Manager, apps). Changing the parent clears the approval.
 - S14. Dependents: workers with people in their care can receive extra ration. Shift only has to support the relation in its data model (for example one SBT per dependent). How it counts is each community's rule (a dependent SBT adds weight, or a community just gives a higher-valued position SBT). Configurable and defined per community.
 
 Not applicable: migration of existing communities or funds. No community with funds exists; the next deploy is fresh.
@@ -97,6 +98,7 @@ Not applicable: migration of existing communities or funds. No community with fu
 - T9: Manager: ration claim and spend UI, stock and ration settings, cap warning (S26), new checkout; remove token panels.
 - T10: Docs EN/ES (Tokenomics, CommunityToken -> RationCredit, Marketplace, Housing, Flows, Layers, guides) and the new runbook for the finished product.
 - T12 (S33): `Engagements` juror-vote getters for engagement and appeal, with tests.
+- T13 (S35-S39): remove `activationDelay`, `deprecationWarning`, event-only `termEnd` and alliances; optional holder cap per position type; parent approval of child communities.
 - T11: Owner test findings (to be appended) and optional SHI-306/308 if the owner includes them.
 
 Every contract task is high-risk (money paths, authority): independent verifier per task, Copilot review, then the separate completeness audit.
@@ -128,3 +130,4 @@ Every contract task is high-risk (money paths, authority): independent verifier 
 - L23 (2026-12-16, owner): agrees with the SHI-307 recommendation (no expiry, optional position cap).
 - L24 (2026-12-16, owner): templates live in the wizard ("Sí, en el wizard").
 - L25 (2026-12-16, owner): alliances make no sense, parentCommunityId already groups communities.
+- L26 (2026-12-16, owner): add parent approval, keep it simple. All definitions closed.
