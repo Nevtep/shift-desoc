@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {SBTPermissions} from "contracts/modules/SBTPermissions.sol";
 import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
 import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {Test} from "forge-std/Test.sol";
@@ -404,7 +405,13 @@ contract MarketplaceSettlementRegressionTest is Test {
         accessManager = new AccessManager(admin);
         router = new RevenueRouter(address(accessManager), address(paramController), address(cohortRegistry), address(sbt), COMMUNITY_ID);
         catalog = new StoreCatalog(
-            address(accessManager), COMMUNITY_ID, address(new StorePositionsMock(COMMUNITY_ID, "role:courier"))
+            address(accessManager),
+            COMMUNITY_ID,
+            address(
+                new SBTPermissions(
+                    address(accessManager), COMMUNITY_ID, address(new StorePositionsMock(COMMUNITY_ID, "role:courier"))
+                )
+            )
         );
         marketplace = new Marketplace(
             address(accessManager),

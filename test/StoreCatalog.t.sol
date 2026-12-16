@@ -38,7 +38,7 @@ contract StoreCatalogTest is StoreFixture {
     function testRuntimeBootstrapActivatesTheStore() public {
         BootstrapCoordinator coordinator = new BootstrapCoordinator();
         am.grantRole(am.ADMIN_ROLE(), address(coordinator), 0);
-        StoreCatalog fresh = new StoreCatalog(address(am), COMMUNITY_ID, address(sbt));
+        StoreCatalog fresh = new StoreCatalog(address(am), COMMUNITY_ID, address(permissions));
         address stub = address(new RuntimeStub());
 
         BootstrapCoordinator.RuntimeBootstrapConfig memory cfg;

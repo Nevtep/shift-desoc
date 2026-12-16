@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {SBTPermissions} from "contracts/modules/SBTPermissions.sol";
 import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {Test} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
@@ -66,7 +67,8 @@ abstract contract StorefrontFixture is Test {
         internal
         returns (Marketplace m)
     {
-        catalog = new StoreCatalog(am, communityId_, address(new StorePositionsMock(communityId_, FIXTURE_DELIVERY_ROLE)));
+        address positions = address(new StorePositionsMock(communityId_, FIXTURE_DELIVERY_ROLE));
+        catalog = new StoreCatalog(am, communityId_, address(new SBTPermissions(am, communityId_, positions)));
         m = new Marketplace(
             am, disputes_, router_, communityId_, token, address(new StoreParamsMock()), address(catalog)
         );

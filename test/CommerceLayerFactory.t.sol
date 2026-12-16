@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {SBTPermissions} from "contracts/modules/SBTPermissions.sol";
 import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {Test} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
@@ -29,13 +30,18 @@ contract CommerceLayerFactoryTest is Test {
             type(Marketplace).creationCode,
             type(HousingManager).creationCode,
             type(ProjectFactory).creationCode,
-            type(StoreCatalog).creationCode
+            type(StoreCatalog).creationCode,
+            type(SBTPermissions).creationCode
         );
 
         assertEq(CommerceDisputes(payable(d.commerceDisputes)).communityId(), communityId);
         assertEq(Marketplace(d.marketplace).communityId(), communityId);
         assertEq(Marketplace(d.marketplace).usdc(), address(0xCAFE));
-        assertEq(Marketplace(d.marketplace).positionSBT(), address(0x5B7));
+        assertEq(address(Marketplace(d.marketplace).permissions()), d.sbtPermissions);
+        assertEq(address(StoreCatalog(d.storeCatalog).permissions()), d.sbtPermissions);
+        assertEq(SBTPermissions(d.sbtPermissions).sbt(), address(0x5B7));
+        assertEq(SBTPermissions(d.sbtPermissions).communityId(), communityId);
+        assertEq(SBTPermissions(d.sbtPermissions).authority(), address(am));
         assertEq(address(Marketplace(d.marketplace).catalog()), d.storeCatalog);
         assertEq(StoreCatalog(d.storeCatalog).communityId(), communityId);
         assertEq(StoreCatalog(d.storeCatalog).authority(), address(am));

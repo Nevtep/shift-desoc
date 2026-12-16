@@ -2,6 +2,8 @@
 pragma solidity ^0.8.24;
 
 import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {SBTPermissions} from "contracts/modules/SBTPermissions.sol";
+import {ISBTPermissions} from "contracts/modules/interfaces/ISBTPermissions.sol";
 import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {ERC20Mock} from "@openzeppelin/contracts/mocks/token/ERC20Mock.sol";
@@ -27,6 +29,7 @@ abstract contract StoreFixture is StorefrontFixture {
     CommerceDisputes internal disputes;
     MockArbitrator internal arbitrator;
     Marketplace internal store;
+    SBTPermissions internal permissions;
     RevenueRouter internal router;
 
     address internal storeKeeper = address(0x5709E);
@@ -43,7 +46,8 @@ abstract contract StoreFixture is StorefrontFixture {
         sbt = new ValuableActionSBT(address(am), COMMUNITY_ID);
         params = new StoreParamsMock();
         disputes = new CommerceDisputes(address(am), COMMUNITY_ID);
-        catalog = new StoreCatalog(address(am), COMMUNITY_ID, address(sbt));
+        permissions = new SBTPermissions(address(am), COMMUNITY_ID, address(sbt));
+        catalog = new StoreCatalog(address(am), COMMUNITY_ID, address(permissions));
         store = new Marketplace(
             address(am), address(disputes), address(0), COMMUNITY_ID, address(usdc), address(params), address(catalog)
         );
@@ -59,7 +63,7 @@ abstract contract StoreFixture is StorefrontFixture {
         arbitrator = _wireArbitrator(disputes);
 
         catalog.setCommunityActive(true);
-        catalog.setStoreManagerRole(MANAGER_ROLE);
+        _setStoreManagerRole(MANAGER_ROLE);
 
         keeperToken = sbt.mintPosition(storeKeeper, MANAGER_ROLE, 1, "");
         courierToken = sbt.mintPosition(courier, DELIVERY_ROLE, 1, "");
@@ -67,6 +71,23 @@ abstract contract StoreFixture is StorefrontFixture {
         usdc.mint(buyer, 1_000_000e6);
         vm.prank(buyer);
         usdc.approve(address(store), type(uint256).max);
+    }
+
+    function _storeManagerSelectors() internal view returns (bytes4[] memory s) {
+        s = new bytes4[](6);
+        s[0] = catalog.createOffer.selector;
+        s[1] = catalog.updateOffer.selector;
+        s[2] = catalog.addStock.selector;
+        s[3] = catalog.removeStock.selector;
+        s[4] = catalog.pauseAddon.selector;
+        s[5] = catalog.releaseAddonStock.selector;
+    }
+
+    /// @dev Positions of this type manage the store
+    function _setStoreManagerRole(bytes32 roleTypeId) internal {
+        permissions.setRequirements(
+            address(catalog), _storeManagerSelectors(), ISBTPermissions.RequirementKind.POSITION, roleTypeId
+        );
     }
 
     function _params(IStoreCatalog.StockType stockType, address provider, uint256 productId, uint256 stock)

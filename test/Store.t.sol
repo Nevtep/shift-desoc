@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {ISBTPermissions} from "contracts/modules/interfaces/ISBTPermissions.sol";
+
 import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
 import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
@@ -161,8 +163,9 @@ contract StoreTest is StoreFixture {
 
     function testOnlyAuthorityDesignatesRolesAndProviders() public {
         vm.startPrank(storeKeeper);
+        bytes4[] memory selectors = _storeManagerSelectors();
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, storeKeeper));
-        catalog.setStoreManagerRole(DELIVERY_ROLE);
+        permissions.setRequirements(address(catalog), selectors, ISBTPermissions.RequirementKind.POSITION, DELIVERY_ROLE);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, storeKeeper));
         catalog.setStockProvider(address(this), true);
         vm.stopPrank();

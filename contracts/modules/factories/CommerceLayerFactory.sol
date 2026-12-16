@@ -10,6 +10,7 @@ contract CommerceLayerFactory {
         address housingManager;
         address projectFactory;
         address storeCatalog;
+        address sbtPermissions;
     }
 
     mapping(address => Deployment) public lastDeploymentByCaller;
@@ -21,7 +22,8 @@ contract CommerceLayerFactory {
         address marketplace,
         address housingManager,
         address projectFactory,
-        address storeCatalog
+        address storeCatalog,
+        address sbtPermissions
     );
 
     function deployLayer(
@@ -35,7 +37,8 @@ contract CommerceLayerFactory {
         bytes calldata marketplaceCreationCode,
         bytes calldata housingManagerCreationCode,
         bytes calldata projectFactoryCreationCode,
-        bytes calldata storeCatalogCreationCode
+        bytes calldata storeCatalogCreationCode,
+        bytes calldata sbtPermissionsCreationCode
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (accessManager == address(0)) revert Errors.ZeroAddress();
@@ -44,8 +47,11 @@ contract CommerceLayerFactory {
         deployment.commerceDisputes = _deployWithArgs(commerceDisputesCreationCode, abi.encode(accessManager, communityId));
 
         // the deploy grants the Marketplace the catalog's checkout role (`Roles.STORE_CHECKOUT_CALLER_ROLE`)
+        deployment.sbtPermissions = _deployWithArgs(
+            sbtPermissionsCreationCode, abi.encode(accessManager, communityId, valuableActionSBT)
+        );
         deployment.storeCatalog = _deployWithArgs(
-            storeCatalogCreationCode, abi.encode(accessManager, communityId, valuableActionSBT)
+            storeCatalogCreationCode, abi.encode(accessManager, communityId, deployment.sbtPermissions)
         );
 
         deployment.marketplace = _deployWithArgs(
@@ -77,7 +83,8 @@ contract CommerceLayerFactory {
             deployment.marketplace,
             deployment.housingManager,
             deployment.projectFactory,
-            deployment.storeCatalog
+            deployment.storeCatalog,
+            deployment.sbtPermissions
         );
     }
 

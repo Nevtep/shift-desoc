@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {ISBTPermissioned} from "./ISBTPermissions.sol";
+
 /// @notice Types of the store catalog and the surface the Marketplace checkout uses
-interface IStoreCatalog {
+interface IStoreCatalog is ISBTPermissioned {
     enum StockType {
         COUNTED, // Unit counter
         UNLIMITED, // Services
@@ -66,8 +68,6 @@ interface IStoreCatalog {
     }
 
     function communityId() external view returns (uint256);
-
-    function positionSBT() external view returns (address);
 
     function offerTerms(uint256 offerId) external view returns (OfferTerms memory);
 

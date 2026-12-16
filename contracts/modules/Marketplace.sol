@@ -7,7 +7,7 @@ import {IDisputeReceiver} from "./interfaces/IDisputeReceiver.sol";
 import {IStoreAddon} from "./interfaces/IStoreAddon.sol";
 import {IParamController} from "./interfaces/IParamController.sol";
 import {IStoreCatalog} from "./interfaces/IStoreCatalog.sol";
-import {Positions} from "../libs/Positions.sol";
+import {ISBTPermissions} from "./interfaces/ISBTPermissions.sol";
 import {CommerceDisputes} from "./CommerceDisputes.sol";
 import {RevenueRouter} from "./RevenueRouter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -83,7 +83,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     /// @notice The only payment token of the store
     address public immutable usdc;
     /// @notice Community SBT that records positions (the catalog's)
-    address public immutable positionSBT;
+    ISBTPermissions public immutable permissions;
     /// @notice Offers and stock of this store
     IStoreCatalog public immutable catalog;
     IParamController public immutable paramController;
@@ -187,7 +187,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
         communityId = _communityId;
         usdc = _usdc;
         catalog = IStoreCatalog(_catalog);
-        positionSBT = IStoreCatalog(_catalog).positionSBT();
+        permissions = IStoreCatalog(_catalog).permissions();
         paramController = IParamController(_paramController);
     }
 
@@ -321,7 +321,9 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     function markOrderDelivered(uint256 orderId, uint256 positionTokenId) external orderExists(orderId) {
         Order storage order = _orders[orderId];
         bytes32 role = catalog.offerTerms(order.offerId).deliveryRole;
-        if (!Positions.holds(positionSBT, positionTokenId, msg.sender, role, communityId)) revert NotPositionHolder();
+        if (!permissions.holds(msg.sender, positionTokenId, ISBTPermissions.RequirementKind.POSITION, role)) {
+            revert NotPositionHolder();
+        }
         _requireStatus(order, OrderStatus.ESCROWED);
         if (order.deliverBy != 0 && block.timestamp > order.deliverBy) revert DeliveryPeriodExpired();
 

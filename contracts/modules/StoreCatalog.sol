@@ -2,10 +2,9 @@
 pragma solidity ^0.8.24;
 
 import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManaged.sol";
-import {IAccessManager} from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {IStoreCatalog} from "./interfaces/IStoreCatalog.sol";
-import {Positions} from "../libs/Positions.sol";
+import {SBTPermissioned} from "./SBTPermissioned.sol";
 import {Errors} from "../libs/Errors.sol";
 
 /**
@@ -14,14 +13,12 @@ import {Errors} from "../libs/Errors.sol";
  * @dev Holds no money. Offers are managed by holders of the store manager position type (AccessManager authority
  *      as fallback). Taking and restoring units is `restricted`: the AccessManager grants it to the checkout.
  */
-contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
+contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
     uint256 private constant BPS_DENOMINATOR = 10_000;
     /// @dev Keeps restoring a unit from ever overflowing, so no offer edit can block a refund
     uint256 private constant MAX_STOCK = type(uint128).max;
 
     uint256 public immutable communityId;
-    /// @notice Community SBT that records positions
-    address public immutable positionSBT;
 
     mapping(uint256 => Offer) internal _offers;
     uint256 public nextOfferId = 1;
@@ -29,8 +26,6 @@ contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
     // Per-offer refund policy (default: refundBps 0, feePayer BUYER)
     mapping(uint256 => RefundPolicy) public refundPolicies;
 
-    /// @notice Position type whose holders manage the store (0 = only the AccessManager authority)
-    bytes32 public storeManagerRole;
     /// @notice Stock providers offers may declare
     mapping(address => bool) public stockProviders;
 
@@ -59,7 +54,6 @@ contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
 
     event RefundPolicyUpdated(uint256 indexed offerId, uint16 refundBps, FeePayer feePayer, uint16 buyerFeeShareBps);
 
-    event StoreManagerRoleSet(bytes32 indexed roleTypeId);
     event StockProviderSet(address indexed provider, bool allowed);
     event AddonStatusChanged(address indexed addon, AddonStatus status);
 
@@ -77,23 +71,18 @@ contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
         _;
     }
 
-    constructor(address manager, uint256 _communityId, address _positionSBT) AccessManaged(manager) {
+    constructor(address manager, uint256 _communityId, address _permissions)
+        AccessManaged(manager)
+        SBTPermissioned(_permissions)
+    {
         if (_communityId == 0) revert Errors.InvalidInput("Community ID cannot be zero");
-        if (_positionSBT == address(0)) revert Errors.ZeroAddress();
         communityId = _communityId;
-        positionSBT = _positionSBT;
     }
 
     // ============ Admin Functions ============
 
     function setCommunityActive(bool active) external restricted {
         _communityActive = active;
-    }
-
-    /// @notice Designate the position type that manages the store (governance/admin)
-    function setStoreManagerRole(bytes32 roleTypeId) external restricted {
-        storeManagerRole = roleTypeId;
-        emit StoreManagerRoleSet(roleTypeId);
     }
 
     /// @notice Allow or forbid a stock provider (governance/admin). Forbidding stops new orders, not open ones
@@ -113,9 +102,9 @@ contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
     function createOffer(OfferParams calldata p, uint256 positionTokenId)
         external
         whenNotPaused
+        sbtPermitted(positionTokenId)
         returns (uint256 offerId)
     {
-        _checkStoreManager(positionTokenId);
         if (!_communityActive) revert CommunityNotActive(communityId);
         if (p.deliveryRole == bytes32(0)) revert Errors.InvalidInput("Delivery role required");
         if (p.stockType == StockType.PROVIDER) {
@@ -153,8 +142,8 @@ contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
     function updateOffer(uint256 offerId, bool active, uint256 basePrice, uint256 positionTokenId)
         external
         offerExists(offerId)
+        sbtPermitted(positionTokenId)
     {
-        _checkStoreManager(positionTokenId);
         Offer storage offer = _offers[offerId];
 
         offer.active = active;
@@ -166,8 +155,11 @@ contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
     }
 
     /// @notice Add units to a counted offer. Store manager or authority
-    function addStock(uint256 offerId, uint256 units, uint256 positionTokenId) external offerExists(offerId) {
-        _checkStoreManager(positionTokenId);
+    function addStock(uint256 offerId, uint256 units, uint256 positionTokenId)
+        external
+        offerExists(offerId)
+        sbtPermitted(positionTokenId)
+    {
         Offer storage offer = _countedOffer(offerId);
         if (units > MAX_STOCK || offer.stock + units > MAX_STOCK) revert Errors.InvalidInput("Stock too large");
         offer.stock += units;
@@ -175,8 +167,11 @@ contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
     }
 
     /// @notice Remove units that are not set aside. Store manager or authority
-    function removeStock(uint256 offerId, uint256 units, uint256 positionTokenId) external offerExists(offerId) {
-        _checkStoreManager(positionTokenId);
+    function removeStock(uint256 offerId, uint256 units, uint256 positionTokenId)
+        external
+        offerExists(offerId)
+        sbtPermitted(positionTokenId)
+    {
         Offer storage offer = _countedOffer(offerId);
         uint256 reserved = totalSetAside[offerId];
         if (units > offer.stock - reserved) revert OutOfStock(offerId);
@@ -199,15 +194,17 @@ contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
     }
 
     /// @notice Immediately stop an add-on's new set-asides and orders. Store manager or authority
-    function pauseAddon(address addon, uint256 positionTokenId) external {
-        _checkStoreManager(positionTokenId);
+    function pauseAddon(address addon, uint256 positionTokenId) external sbtPermitted(positionTokenId) {
         if (addonStatus[addon] != AddonStatus.ACTIVE) revert AddonNotActive(addon);
         _setAddonStatus(addon, AddonStatus.PAUSED);
     }
 
     /// @notice Return to general stock what a paused or revoked add-on holds on one offer. Store manager or authority
-    function releaseAddonStock(uint256 offerId, address addon, uint256 positionTokenId) external offerExists(offerId) {
-        _checkStoreManager(positionTokenId);
+    function releaseAddonStock(uint256 offerId, address addon, uint256 positionTokenId)
+        external
+        offerExists(offerId)
+        sbtPermitted(positionTokenId)
+    {
         if (addonStatus[addon] == AddonStatus.ACTIVE) revert Errors.InvalidInput("Pause or revoke first");
         _release(offerId, addon, setAside[offerId][addon]);
     }
@@ -355,18 +352,6 @@ contract StoreCatalog is IStoreCatalog, AccessManaged, Pausable {
         totalSetAside[offerId] = reserved;
         emit SetAsideUpdated(offerId, addon, own - units);
         _emitStock(offerId);
-    }
-
-    /// @dev Store manager position holders, else whoever the AccessManager allows for this function (the admin in
-    ///      Admin-managed mode, the timelock in Governance-managed mode). Closing the target stops both.
-    function _checkStoreManager(uint256 positionTokenId) internal {
-        bytes32 role = storeManagerRole;
-        if (
-            positionTokenId != 0 && role != bytes32(0)
-                && Positions.holds(positionSBT, positionTokenId, msg.sender, role, communityId)
-                && !IAccessManager(authority()).isTargetClosed(address(this))
-        ) return;
-        _checkCanCall(msg.sender, msg.data);
     }
 
     function _requireOffer(uint256 offerId) internal view {

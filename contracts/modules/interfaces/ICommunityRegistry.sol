@@ -28,6 +28,7 @@ interface ICommunityRegistry {
         address commerceDisputes;
         address marketplace;
         address storeCatalog;
+        address sbtPermissions;
         address housingManager;
         address projectFactory;
     }
