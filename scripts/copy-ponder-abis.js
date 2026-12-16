@@ -38,8 +38,8 @@ function collectProtocolContractNames() {
   return names.sort();
 }
 
-// ABIs of contracts this repo does not compile (the Safe is a canonical external contract): kept across copies.
-const HAND_MAINTAINED_ABIS = new Set(["Safe.json"]);
+// ABIs of contracts this repo does not compile (the Safe is a canonical external contract, TrackedToken is a Transfer-only ERC-20 ABI): kept across copies.
+const HAND_MAINTAINED_ABIS = new Set(["Safe.json", "TrackedToken.json"]);
 
 function clearJsonFiles(dir) {
   if (!fs.existsSync(dir)) return;

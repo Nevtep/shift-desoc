@@ -1,4 +1,4 @@
-import { treasuryInflows, treasurySafe } from "../../ponder.schema";
+import { emitterMappingActive, treasuryInflows, treasurySafe } from "../../ponder.schema";
 import { toDate } from "./api-utils";
 
 export type InflowInput = {
@@ -13,16 +13,21 @@ export type InflowInput = {
 
 /**
  * Money that reached the community Safe. Called from the handler of whichever event explains the inflow (Ponder allows
- * one handler per event, so each cause's own handler fans out here). The row id is the movement (tx, token, recipient,
- * amount): the plain token transfer and the protocol event that explains it are the same money, so the specific kind
- * replaces the generic one and nothing is counted twice, while two different amounts in one transaction stay two rows.
+ * one handler per event, so each cause's own handler fans out here). One row per movement: a protocol event relabels the
+ * plain transfer it explains (matched on tx, token, recipient and amount), so nothing is counted twice, while equal
+ * movements in one transaction take numbered rows. Each log is recognised on replay.
  */
 export const recordTreasuryInflow = async (context: any, event: any, input: InflowInput) => {
   if (input.amount <= 0n) return;
   const safe = await context.db.find(treasurySafe, { communityId: input.communityId });
   const to = input.to.toLowerCase();
   if (!safe?.safe || safe.safe !== to) return;
+  // The custody row keeps a retired Safe when the new treasuryVault is not a Safe: only the active mapping counts.
+  const active = await context.db.find(emitterMappingActive, { emitterAddress: to });
+  if (active?.moduleKey !== "TREASURY_VAULT" || active.communityId !== input.communityId) return;
   const token = input.token ? input.token.toLowerCase() : null;
+  const logIndex = Number(event.log.logIndex);
+  const isTransfer = input.kind === "token_transfer";
   const values = {
     communityId: input.communityId,
     kind: input.kind,
@@ -32,12 +37,36 @@ export const recordTreasuryInflow = async (context: any, event: any, input: Infl
     to,
     txHash: String(event.transaction.hash),
     blockNumber: BigInt(event.block.number),
-    logIndex: Number(event.log.logIndex),
+    logIndex,
+    causeLogIndex: isTransfer ? null : logIndex,
     at: toDate(BigInt(event.block.timestamp)),
   };
-  const id = `${values.txHash.toLowerCase()}:${token ?? "native"}:${to}:${input.amount}`;
-  const row = context.db.insert(treasuryInflows).values({ id, ...values });
-  // A generic token transfer is the weakest label: a specific cause logged for the same movement replaces it.
-  if (input.kind === "token_transfer") await row.onConflictDoNothing();
-  else await row.onConflictDoUpdate({ kind: input.kind });
+  const baseId = `${values.txHash.toLowerCase()}:${token ?? "native"}:${to}:${input.amount}`;
+  // The nearest preceding unexplained transfer from the same sender: the one a cause log explains.
+  let unexplained: { id: string; logIndex: number } | null = null;
+  for (let n = 0; ; n += 1) {
+    const id = n === 0 ? baseId : `${baseId}:${n}`;
+    const row = await context.db.find(treasuryInflows, { id });
+    if (!row) {
+      if (unexplained) {
+        await context.db.update(treasuryInflows, { id: unexplained.id }).set({ kind: input.kind, causeLogIndex: logIndex });
+      } else {
+        await context.db.insert(treasuryInflows).values({ id, ...values });
+      }
+      return;
+    }
+    const sameSender = row.from === values.from;
+    if (isTransfer) {
+      if (row.logIndex === logIndex) return;
+      // A cause recorded first (its own log is all the row has) takes this transfer.
+      if (sameSender && row.causeLogIndex === row.logIndex && row.token !== null) {
+        await context.db.update(treasuryInflows, { id }).set({ logIndex });
+        return;
+      }
+    } else {
+      if (row.causeLogIndex === logIndex) return;
+      const precedes = sameSender && row.causeLogIndex == null && row.logIndex < logIndex;
+      if (precedes && (!unexplained || row.logIndex > unexplained.logIndex)) unexplained = { id, logIndex: row.logIndex };
+    }
+  }
 };

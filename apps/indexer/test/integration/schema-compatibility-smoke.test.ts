@@ -33,6 +33,7 @@ test("schema-compatibility-smoke: exposes the tables of the merged contract area
     "engagementVerificationEvents",
     // Safe treasury (SHI-247 S3)
     "treasurySafe",
+    "treasurySafeAddresses",
     "treasuryPolicyEvents",
     "treasurySpends",
     "treasuryInflows",

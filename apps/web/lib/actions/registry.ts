@@ -3,6 +3,7 @@ import type { Abi } from "viem";
 import communityRegistryArtifact from "../../abis/CommunityRegistry.json" assert { type: "json" };
 import treasuryPolicyGuardArtifact from "../../abis/TreasuryPolicyGuard.json" assert { type: "json" };
 import iSafeArtifact from "../../abis/ISafe.json" assert { type: "json" };
+import projectFactoryArtifact from "../../abis/ProjectFactory.json" assert { type: "json" };
 import communityTokenArtifact from "../../abis/CommunityToken.json" assert { type: "json" };
 import shiftAccessManagerArtifact from "../../abis/ShiftAccessManager.json" assert { type: "json" };
 import cohortRegistryArtifact from "../../abis/CohortRegistry.json" assert { type: "json" };
@@ -47,6 +48,12 @@ const TARGET_DEFINITIONS: Record<ActionTargetId, ActionTargetDefinition> = {
     label: "CommunityToken",
     description: "Community token pause, mint, treasury, and supply controls",
     abi: communityTokenArtifact.abi as Abi
+  },
+  projectFactory: {
+    id: "projectFactory",
+    label: "ProjectFactory",
+    description: "Create projects, update their cohort, goal and links, and move their status",
+    abi: projectFactoryArtifact.abi as Abi
   },
   treasuryVault: {
     id: "treasuryVault",

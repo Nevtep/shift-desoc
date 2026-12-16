@@ -464,7 +464,7 @@ export const treasurySpends = schema.table("treasury_spend", (t) => ({
 
 /** Money that reached the Safe: investor capital, cohort escrow tranches, revenue share and plain token transfers. */
 export const treasuryInflows = schema.table("treasury_inflow", (t) => ({
-  id: t.text().primaryKey(), // txHash:token:to:amount (the same money seen by two handlers is one row)
+  id: t.text().primaryKey(), // txHash:token:to:amount[:n], one row per movement (n counts equal movements in one tx)
   communityId: t.integer().notNull(),
   kind: t.text().notNull(), // investor_entry | tranche_release | revenue_share | token_transfer | native
   token: t.text(),
@@ -473,8 +473,16 @@ export const treasuryInflows = schema.table("treasury_inflow", (t) => ({
   to: t.text().notNull(),
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
-  logIndex: t.integer().notNull(),
+  logIndex: t.integer().notNull(), // the transfer's log when there is one, else the cause's
+  /** Log of the protocol event that explains the movement; null while it is only a plain transfer. */
+  causeLogIndex: t.integer(),
   at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Which community a Safe address belongs to: a primary-key lookup for transfers of tokens that name no community. */
+export const treasurySafeAddresses = schema.table("treasury_safe_address", (t) => ({
+  safe: t.text().primaryKey(), // lowercase
+  communityId: t.integer().notNull(),
 }));
 
 /** Guard admin operations (announce, then execute after the delay or cancel). */

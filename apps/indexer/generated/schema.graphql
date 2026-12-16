@@ -85,6 +85,8 @@ type Query {
   treasurySpendss(where: treasurySpendsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): treasurySpendsPage!
   treasuryInflows(id: String!): treasuryInflows
   treasuryInflowss(where: treasuryInflowsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): treasuryInflowsPage!
+  treasurySafeAddresses(safe: String!): treasurySafeAddresses
+  treasurySafeAddressess(where: treasurySafeAddressesFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): treasurySafeAddressesPage!
   treasuryAdminOps(id: String!): treasuryAdminOps
   treasuryAdminOpss(where: treasuryAdminOpsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): treasuryAdminOpsPage!
   treasuryPauses(communityId: Int!): treasuryPauses
@@ -3869,6 +3871,7 @@ type treasuryInflows {
   txHash: String!
   blockNumber: BigInt!
   logIndex: Int!
+  causeLogIndex: Int
   at: String!
 }
 
@@ -3973,6 +3976,14 @@ input treasuryInflowsFilter {
   logIndex_lt: Int
   logIndex_gte: Int
   logIndex_lte: Int
+  causeLogIndex: Int
+  causeLogIndex_not: Int
+  causeLogIndex_in: [Int]
+  causeLogIndex_not_in: [Int]
+  causeLogIndex_gt: Int
+  causeLogIndex_lt: Int
+  causeLogIndex_gte: Int
+  causeLogIndex_lte: Int
   at: String
   at_not: String
   at_in: [String]
@@ -3983,6 +3994,40 @@ input treasuryInflowsFilter {
   at_ends_with: String
   at_not_starts_with: String
   at_not_ends_with: String
+}
+
+type treasurySafeAddresses {
+  safe: String!
+  communityId: Int!
+}
+
+type treasurySafeAddressesPage {
+  items: [treasurySafeAddresses!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input treasurySafeAddressesFilter {
+  AND: [treasurySafeAddressesFilter]
+  OR: [treasurySafeAddressesFilter]
+  safe: String
+  safe_not: String
+  safe_in: [String]
+  safe_not_in: [String]
+  safe_contains: String
+  safe_not_contains: String
+  safe_starts_with: String
+  safe_ends_with: String
+  safe_not_starts_with: String
+  safe_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
 }
 
 type treasuryAdminOps {

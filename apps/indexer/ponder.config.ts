@@ -7,6 +7,7 @@ dotenv.config({ path: path.join(__dirname, "../../.env") });
 import { createConfig } from "@ponder/core";
 import { http, type Abi, type AbiEvent } from "viem";
 import { validateStartupEnv } from "./src/discovery/startup-env";
+import { parseTrackedTokens } from "./src/economy/tracked-tokens";
 import { parseRpcTuning, withGetLogsRangeLimit } from "./src/rpc/get-logs-range-limit";
 
 const network = (process.env.PONDER_NETWORK ?? "base_sepolia") as "base" | "base_sepolia";
@@ -114,6 +115,14 @@ export default createConfig({
     TreasuryPolicyGuard: {
       network,
       abi: loadAbi("TreasuryPolicyGuard.json").filter((item: any) => !(item?.type === "event" && item?.name === "AuthorityUpdated")),
+      startBlock,
+    },
+    // ERC-20s listed in TREASURY_TRACKED_TOKENS (comma separated). Their transfers into a community Safe are inflows that no
+    // protocol event explains; the handler drops every transfer whose recipient is not a registered Safe.
+    TrackedToken: {
+      network,
+      abi: loadAbi("TrackedToken.json"),
+      address: parseTrackedTokens(process.env.TREASURY_TRACKED_TOKENS) as `0x${string}`[],
       startBlock,
     },
     CohortRegistry: makeFactoryContract("CohortRegistry.json"),

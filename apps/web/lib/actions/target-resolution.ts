@@ -31,6 +31,7 @@ export type CommunityModuleAddressMap = {
   positionManager?: Address;
   credentialManager?: Address;
   communityToken?: Address;
+  projectFactory?: Address;
   accessManager?: Address;
   treasuryVault?: Address;
   treasuryPolicyGuard?: Address;
@@ -56,10 +57,15 @@ const MODULE_KEY_BY_TARGET: Partial<Record<AllowlistTargetId, keyof CommunityMod
   positionManager: "positionManager",
   credentialManager: "credentialManager",
   communityToken: "communityToken",
+  projectFactory: "projectFactory",
   accessManager: "accessManager",
   treasuryVault: "treasuryVault",
   treasuryPolicyGuard: "treasuryPolicyGuard"
 };
+
+/** The registry reports an unset module as the zero address: treat it as absent. */
+export const nonZeroAddress = (address: Address | null | undefined): Address | undefined =>
+  address && !/^0x0{40}$/i.test(address) ? address : undefined;
 
 export function resolveTargetAddress(
   targetId: AllowlistTargetId,
