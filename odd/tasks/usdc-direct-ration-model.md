@@ -51,6 +51,7 @@ Decided later the same day (owner, L4):
 - S34 (DECIDED by owner). The final redeploy includes everything in the Shift Manager and Shift Protocol projects, including SHI-306, SHI-307 and SHI-308. Their definitions are open (Q16 verifier terms and activation guards, Q17 position terms and slots, credential validity, Q18 templates and parameter transitions, Q19 alliance benefits).
 - S35 (DECIDED by owner, closes Q16 / SHI-306). No verifier terms and no re-election: a verifier keeps verifying until the community removes them (`removeVerifier`) or bans them. Remove the unused `activationDelay` and `deprecationWarning` fields of valuable actions and the event-only `termEnd`. Fresh deploy, no migration.
 - S36 (DECIDED by owner, closes Q17 / SHI-307). Positions and credentials never expire and have no term: they last until the community closes (`closePosition`) or revokes (`revokeCredential`) them. New: an optional holder cap per position type (0 = no limit; approval fails when full). Revoking a ration-weight credential removes its points. Supersedes the credential validity/expiry wording in S25 and T6.
+- S37 (DECIDED by owner, closes Q18). Community templates are wizard presets only; no new contracts. `applyParameterTemplate` and `scheduleParameterTransition` are dropped from the docs; later parameter changes go through governance proposals.
 - S14. Dependents: workers with people in their care can receive extra ration. Shift only has to support the relation in its data model (for example one SBT per dependent). How it counts is each community's rule (a dependent SBT adds weight, or a community just gives a higher-valued position SBT). Configurable and defined per community.
 
 Not applicable: migration of existing communities or funds. No community with funds exists; the next deploy is fresh.
@@ -124,3 +125,4 @@ Every contract task is high-risk (money paths, authority): independent verifier 
 - L21 (2026-12-16, owner): "si entra todo Shift Manager y shift protocol". Q16-Q19 opened.
 - L22 (2026-12-16, owner): "Sí, cerralo así" (SHI-306: no terms, delete unused fields).
 - L23 (2026-12-16, owner): agrees with the SHI-307 recommendation (no expiry, optional position cap).
+- L24 (2026-12-16, owner): templates live in the wizard ("Sí, en el wizard").
