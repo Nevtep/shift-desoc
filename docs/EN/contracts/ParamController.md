@@ -86,7 +86,7 @@ Events: `UintParamSet`, `BoolParamSet`, `AddressArrayParamSet`, `FeeScheduled`, 
 | `setHoldingCapParams(communityId, maxShareBps, minMembers)` | `getHoldingCapParams` | share in 2500..4999 bps; `minMembers >= 1`; `minMembers * maxShareBps >= 10000` (a cap that no holder distribution could satisfy is rejected) |
 | `setRevenuePolicy(communityId, minTreasuryBps, minPositionsBps, spilloverTarget, spilloverSplitBpsToTreasury)` | `getRevenuePolicy` | `minTreasuryBps + minPositionsBps <= 10000`; `spilloverTarget` 0..2; split bps <= 10000 when target is 2 |
 | `setCohortParams(communityId, maxActiveCohorts, priorityScheme)` | `getCohortParams` | max cohorts > 0; scheme 0 or 1 |
-| `scheduleFeeChange(communityId, FeePeriod)` | `currentFeeBps(communityId)` | `start < end`; `bps <= 10000` |
+| `scheduleFeeChange(communityId, FeePeriod)` | `currentFeeBps(communityId)` | `start < end`; `bps <= 10000`; the schedule is stored only: no contract reads `currentFeeBps` (withdraw fees use `FEE_ON_WITHDRAW`) |
 
 `setUint256` applies the same holdings-cap bounds to `MAX_VOTING_SHARE_BPS` and `CAP_MIN_MEMBERS` (value `0` resets to the token's fail-safe default). Only parameters that a module actually consumes are range-validated; the governance windows are not.
 

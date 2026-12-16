@@ -25,6 +25,8 @@ struct Draft {
     uint256 proposalId;           // Linked governance proposal
     ReviewState reviews;          // Community feedback
     mapping(address => bool) isContributor;
+    ActionBundle[] options;        // multi-choice drafts: one bundle per option
+    bytes32 optionsHash;           // commitment to all options, 0 if binary
 }
 
 // Storage: Dynamic array of drafts
@@ -72,13 +74,15 @@ function createDraft(
 
 - **Community Integration**: Uses immutable `communityId` set at deployment
 - **Request Linking**: Optional connection to RequestHub discussions
+- **No membership gate**: any address can create a draft; control passes to the author and contributors
 - **Action Definition**: Specifies exact governance actions to execute
 - **Version Tracking**: Immutable IPFS content versioning
 
 **Validation**:
 - Fetches module addresses via `CommunityRegistry.getCommunityModules(communityId)`, reverting if the configured community does not exist or RequestHub is unset.
 - If `requestId > 0`, requires the RequestHub to recognize the request (bubbling `Request does not exist`).
-- Recomputes `actionsHash` to guard against tampering.
+- If `requestId > 0`, the request must belong to the same community (`Community mismatch` otherwise).
+- Rejects mismatched `targets`/`values`/`calldatas` lengths and recomputes `actionsHash` to guard against tampering. The action bundle is fixed at creation; later versions only add content CIDs.
 
 ### Collaborative Features
 
@@ -90,9 +94,9 @@ function snapshotVersion(uint256 draftId, string calldata newVersionCID) externa
 
 **Multi-contributor collaboration** enabling:
 
-- **Permission Management**: Author and contributors can modify drafts
-- **Version Control**: Immutable snapshots with IPFS content
-- **Collaborative Editing**: Multiple community members can contribute
+- **Permission Management**: The author and contributors have the same rights; contributors and snapshots can only change while the draft is in `DRAFTING`
+- **Version Control**: Append-only snapshots of IPFS content (`versionCIDs`); the on-chain action bundle does not change
+- **Collaborative Editing**: Multiple community members can be added as contributors
 - **Change Tracking**: Complete audit trail of modifications
 
 ### Review & Consensus System
@@ -104,14 +108,18 @@ function submitReview(
     string calldata reasonCID // Detailed feedback (IPFS)
 ) external
 
-function finalizeForProposal(uint256 draftId) external
+function retractReview(uint256 draftId) external        // reviewer withdraws an active review
+
+function submitForReview(uint256 draftId) external      // author or contributor: DRAFTING -> REVIEW
+function finalizeForProposal(uint256 draftId) external  // author or contributor: REVIEW -> FINALIZED
 ```
 
 **Community consensus building** through:
 
 - **Review Types**: Support, oppose, neutral, or request changes
 - **Feedback System**: Detailed reasoning via IPFS content
-- **Consensus Thresholds**: Configurable support requirements (default 60%)
+- **Consensus Thresholds**: Configurable support requirements (default 60%), computed as `supportCount / totalReviews`, so oppose, neutral and change-request reviews all count in the denominator
+- **One review per address**: a retracted review cannot be resubmitted by the same address (`AlreadyReviewed`)
 - **Time Requirements**: Minimum review periods (default 3 days)
 - **Quality Gates**: Minimum review count requirements (default 3)
 
@@ -139,6 +147,8 @@ function createMultiChoiceDraft(
 - **Governor Integration**: Direct submission to ShiftGovernor
 - **Proposal Tracking**: Bidirectional linking with governance system
 
+`escalateToProposal` is callable by the author or a contributor and requires `FINALIZED`. The proposer on the Governor is the DraftsManager contract itself, which holds no voting power, so with a proposal threshold above 0 escalation works only if the DraftsManager address has enough delegated voting power (`MembershipTokenERC20Votes` lets a holder delegate to any address). With the deployment default threshold of 0 no delegation is needed.
+
 ## 🛡️ Security Features
 
 ### Access Control
@@ -155,15 +165,14 @@ modifier onlyAuthorOrContributor(uint256 draftId) {
 
 **Collaborative permissions**:
 
-- **Author Control**: Original creator maintains full control
-- **Contributor Rights**: Added contributors can modify and version
+- **Author and contributors**: both can add or remove contributors, snapshot versions, submit for review, finalize and escalate; only the author is fixed (the author cannot be removed)
 - **Review Restrictions**: Contributors cannot review their own drafts
 - **Status Gates**: Operations restricted by current workflow stage
 
 **Timelock governance control**:
 
 - **Outcome updates**: `updateProposalOutcome()` allows the author, contributors, or the community timelock fetched from `CommunityRegistry`; reverts if the timelock is unset or caller is unauthorized.
-- **Admin mutators**: `updateGovernor()` and `updateConfiguration()` are `restricted` through the community AccessManager (governance-only; there is no contract-level `timelock` address).
+- **Admin mutators**: `updateGovernor()` and `updateConfiguration()` are `restricted` through the community AccessManager (there is no contract-level `timelock` address). The deploy flow does not wire DraftsManager selectors to a dedicated role (`unwired` in `access-matrix.json`), so they fall back to the AccessManager `ADMIN_ROLE`: the deployer during Admin-managed bootstrap, the community timelock once governance-managed.
 
 ### Consensus Validation
 
@@ -189,7 +198,7 @@ if (supportBps < supportThresholdBps) {
 
 ### Input Validation
 
-- **Non-empty Content**: All IPFS CIDs validated
+- **Non-empty Content**: Version CIDs are validated (the review `reasonCID` is not)
 - **Zero Address Checks**: Prevents invalid contributor addresses
 - **Status Transitions**: Enforces valid workflow progression
 - **Parameter Bounds**: Support thresholds ≤ 100%
@@ -210,9 +219,9 @@ uint256 draftId = draftsManager.createDraft(
 **Seamless discussion → proposal workflow**:
 
 - **Request Linking**: Optional connection to community discussions
-- **Context Preservation**: Maintains discussion history
-- **Bounty Integration**: Can implement bounty-driven development
-- **Community Continuity**: Same community context throughout
+- **Context Preservation**: Stores only the `requestId` link; the discussion itself stays in RequestHub
+- **Same community**: the request must belong to the draft's community
+- **No bounty coupling**: bounties live in RequestHub and are not read by DraftsManager
 
 ### ShiftGovernor Integration
 
@@ -230,16 +239,16 @@ if (multiChoice) {
 - **Proposal Tracking**: Bidirectional ID linking
 - **Outcome Updates**: Success/failure status tracking
 
-**Outcome authorization**: Proposal outcomes can only be updated by the draft author, a contributor, or the community timelock, ensuring governance-controlled final states.
+**Outcome authorization**: `updateProposalOutcome` (only from `ESCALATED`, outcome `WON` or `LOST`) can be called by the draft author, a contributor, or the community timelock. The contract does not read the Governor's proposal state, so the recorded outcome is a manual bookkeeping value, not a verified result.
 
 ### CommunityRegistry Integration
 
 **Community context**:
 
-- **Parameter Compliance**: Follows community governance rules
-- **Permission Inheritance**: Uses community role system
-- **Configuration Binding**: Community-specific thresholds
-- **Cross-Community Coordination**: Supports alliance workflows
+- **Module lookup**: resolves RequestHub and the community timelock through `getCommunityModules`
+- **Configuration**: `reviewPeriod`, `minReviewsForEscalation` and `supportThresholdBps` are stored in DraftsManager (not in ParamController) and changed through AccessManager-restricted `updateConfiguration`
+- **One community per deployment**: `communityId` is immutable; there is no cross-community or alliance workflow
+
 **Validation**: Community existence and RequestHub configuration are enforced via `CommunityRegistry.getCommunityModules(communityId)`, and optional request linkage is validated via `RequestHub.getRequest`.
 
 ## 📊 Economic Model
@@ -248,10 +257,9 @@ if (multiChoice) {
 
 The DraftsManager creates economic incentives for **quality proposal development**:
 
-- **Contributor Recognition**: Public attribution for all contributors
-- **Reputation Building**: Quality drafts enhance community standing
-- **Outcome Tracking**: Success rates visible for continuous improvement
-- **Integration Rewards**: Can link to WorkerSBT point awards
+- **Contributor Recognition**: Public attribution for all contributors (author and contributor lists, indexed events)
+- **Outcome Tracking**: `WON`/`LOST` statuses are recorded manually (see Governor Integration)
+- **No on-chain rewards**: the contract pays and mints nothing; there is no reputation or points integration
 
 ### Resource Management
 
@@ -284,7 +292,7 @@ supportThresholdBps = 6000; // 60% support required
 
 ```solidity
 // 1. Community discusses need in RequestHub
-uint256 requestId = requestHub.createRequest("Treasury Upgrade", cid, tags);
+uint256 requestId = requestHub.createRequest(communityId, "Treasury Upgrade", cid, tags);
 
 // 2. Developer creates draft proposal
 uint256 draftId = draftsManager.createDraft(requestId, actions, "v1.0");
@@ -328,12 +336,12 @@ None of the following exists in the contract, the indexer or the Manager, and no
 
 ### Version Control System
 
-**Git-like versioning** for proposals:
+**Linear versioning** for proposals (no branches or merges):
 
-- **Immutable History**: All versions permanently stored
+- **Immutable History**: All version CIDs are permanently stored in order
 - **Content Addressing**: IPFS ensures content integrity
-- **Branching Support**: Multiple contributors can work simultaneously
-- **Merge Workflow**: Review process acts as merge gate
+- **Shared workspace**: Multiple contributors append snapshots to the same history
+- **Review gate**: only the draft as it stands when review starts is reviewed; snapshots are blocked after `submitForReview`
 
 ### Not implemented
 
@@ -366,7 +374,7 @@ function updateConfiguration(
 
 **Security Properties**:
 
-- Governance, through the AccessManager, is the sole authority for admin mutations
+- The AccessManager is the sole authority for admin mutations (governance once the timelock holds `ADMIN_ROLE`)
 - Emits events for traceability of governance/control changes
 - Input validation prevents invalid configuration states
 

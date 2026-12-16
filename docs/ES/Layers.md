@@ -301,7 +301,7 @@ Gestiona roles continuos con SBTs de Posición y participación en ingresos.
 ```solidity
 function definePositionType(bytes32 roleTypeId, uint32 points, bool active)   // restringida
 function applyForPosition(bytes32 roleTypeId, bytes evidence) → appId
-function approveApplication(uint256 appId, bytes metadata) → positionTokenId  // restringida; registra con RevenueRouter
+function approveApplication(uint256 appId, bytes metadata) → positionTokenId  // restringida (ADMIN); registra con RevenueRouter
 function closePosition(uint256 positionTokenId, CloseOutcome outcome, bytes evidenceOrMetadata) → roleTokenId  // restringida; SUCCESS acuña SBT ROLE
 ```
 

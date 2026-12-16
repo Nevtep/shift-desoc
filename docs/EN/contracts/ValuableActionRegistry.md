@@ -290,6 +290,7 @@ function getCommunityFounders() external view returns (address[] memory)
 ```solidity
 event ValuableActionCreated(uint256 indexed id, Types.ValuableAction valuableAction, address indexed creator);
 event ValuableActionActivated(uint256 indexed id, uint256 indexed proposalId);
+event ValuableActionUpdated(uint256 indexed id, Types.ValuableAction valuableAction, address indexed updater);
 event ValuableActionDeactivated(uint256 indexed id, address indexed deactivator);
 event ValuableActionPendingCancelled(uint256 indexed id, address indexed caller);
 event ValuableActionPendingRejected(uint256 indexed id, address indexed caller);

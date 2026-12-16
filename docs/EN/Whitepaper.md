@@ -42,7 +42,7 @@ _Building the organizational tools that unlock human cooperation: Where communit
 - **Merit-Based Reputation System**: Soulbound tokens that reward contribution over capital accumulation
 - **Dynamic Economic Distribution**: Mathematical models that align stakeholder incentives over time
 - **Community Coordination Infrastructure**: Discussion → collaborative drafts → governance execution pipeline
-- **Cross-Organization Reputation**: Portable credentials that create network effects across partner ecosystems
+- **Cross-Organization Reputation**: Credentials readable from any community, creating network effects across partner ecosystems
 
 ### **Target Market Segments:**
 
@@ -148,7 +148,7 @@ A co-housing community needs to decide how to handle pets:
 
 _The Challenge_: It's impossible to verify who actually did valuable work, so recognition and rewards become popularity contests.
 
-_Our Innovation_: **Tamper-Proof Digital Credentials That Follow You Everywhere**
+_Our Innovation_: **Tamper-Proof Digital Credentials Readable From Any Community**
 
 **How it works**:
 
@@ -173,7 +173,7 @@ _Our Solution_: **Soulbound Tokens (SBTs) - Digital Credentials You Can't Fake**
 **What are SBTs?** Think of them like permanent digital certificates:
 
 - **Cannot be transferred or sold** (like a university diploma)
-- **Permanently linked to your identity** across communities
+- **Permanently linked to your wallet** and readable from any community
 - **Verifiable by anyone** without relying on a central authority
 - **Accumulate over time** to build comprehensive reputation profile
 
@@ -200,7 +200,7 @@ _Our Solution_: **Governance-Controlled Revenue Distribution**
   - **Community Fund** (the treasury, for shared infrastructure and growth)
   - **Investors** (cohorts that provided startup capital, paid up to their recovery target)
 - **Transparent Distribution**: All payments are publicly auditable on blockchain
-- **Verified Contributions**: Positions are approved by designated approvers and work is verified by drawn juries, not by politics
+- **Verified Contributions**: Positions are approved by the community's authority (governance, or the admin in Admin-managed mode) and work is verified by drawn juries, not by politics
 
 **Value for Contributors**: Get paid fairly for work that creates community value. Share in the upside when community succeeds.
 
@@ -520,7 +520,7 @@ Investment is not a Valuable Action: investors enter through cohorts, described 
 
 **3. Positions are Assigned, not Auto-Minted**
 
-- **Open application**: members apply for a position type; an authorized approver approves or rejects applications
+- **Open application**: members apply for a position type; the community's authority (governance, or the admin in Admin-managed mode) approves or rejects applications
 - **Closing**: when the role ends the position is closed and, for a successful outcome, a ROLE SBT records the history
 
 **Real Example (illustrative):**
@@ -728,7 +728,7 @@ _Shift DeSoc Value_:
 
 - Transparent member contribution tracking
 - Democratic resource allocation with full audit trails
-- Portable reputation for members across cooperatives
+- Member reputation readable across cooperatives
 
 #### **3. Creator & Fan Communities**
 
@@ -781,7 +781,7 @@ Existing blockchain governance focuses on financial decisions, not community coo
 
 1. **Reputation Flywheel**: High-quality contributors attract better communities, which attract more high-quality contributors
 2. **Data Network Effects**: More communities using the platform = better governance insights and best practices for everyone
-3. **Portable Credentials**: Once someone builds SBT reputation on Shift DeSoc, they're incentivized to stay in the ecosystem
+3. **Readable Credentials**: Once someone builds SBT reputation on Shift DeSoc, it is publicly readable from any community, which gives them a reason to stay in the ecosystem
 4. **Community Investment**: Communities that customize governance rules and build on-chain history have high switching costs
 
 ## The Dream: Building Resource-Based Community Networks
@@ -796,7 +796,7 @@ _"We are called to be architects of the future, not its victims."_ - R. Buckmins
 
 Imagine communities that don't just coordinate better, but actually meet all their members' fundamental needs through collaborative resource management and intelligent coordination. Shift DeSoc provides the foundation for **Community Nodes** - networks of interconnected communities that demonstrate how technology can enable post-scarcity abundance through cooperation rather than competition.
 
-**This is not utopia.** This is engineering applied to human coordination. Every tool in Shift DeSoc—from multi-choice voting to merit-based compensation to portable reputation—is designed to solve a specific coordination failure that keeps communities trapped in artificial scarcity.
+**This is not utopia.** This is engineering applied to human coordination. Every tool in Shift DeSoc—from multi-choice voting to merit-based compensation to cross-community readable reputation—is designed to solve a specific coordination failure that keeps communities trapped in artificial scarcity.
 
 ### The Venus Project Vision: From Scarcity to Abundance
 
@@ -1096,7 +1096,7 @@ Most blockchain protocols and DAOs face the same organizational challenges:
 - **Work Verification Systems**: Distributed verification that proves work was actually completed, not just stated
 - **Merit-Based Governance**: Voting power based on verified contributions, not just token holdings
 - **Treasury Management**: Automated revenue routing based on performance metrics rather than arbitrary founder decisions
-- **Cross-DAO Reputation**: Contributors build portable reputation that creates network effects across partnered DAOs
+- **Cross-DAO Reputation**: Contributors build reputation readable from any community, creating network effects across partnered DAOs
 
 #### **Integration Benefits for Partner Protocols:**
 
@@ -1190,7 +1190,7 @@ Shift DeSoc offers a valuable platform for strategic partnerships with leading d
 
 - Launch property tokenization partnerships offering communities land acquisition opportunities
 - Evaluate DeFi protocol partnerships offering communities treasury management options
-- Create EAS partnership enabling cross-community reputation portability for member communities
+- Planned (not implemented, no tracked issue): EAS partnership enabling cross-community reputation portability for member communities
 
 #### **Phase 3: Ecosystem Network Partnerships (Months 12+)**
 
@@ -1325,7 +1325,7 @@ _Full technical documentation available in [Architecture.md](./Architecture.md)_
 
 - Multi-network deployment (Optimism, Arbitrum)
 - 500+ active communities across multiple verticals
-- Advanced features: reputation portability, cross-community governance
+- Advanced features (planned, not implemented, no tracked issue): reputation portability, cross-community governance
 - Performance monitoring and optimization
 
 #### **Q3 2024: Feature Expansion**

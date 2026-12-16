@@ -230,7 +230,7 @@ Más allá de verificar contribuciones de trabajo individuales, las comunidades 
 
 **Posiciones: Asignando Roles Comunitarios**: La autoridad de la comunidad (gobernanza, o el admin en modo Admin-managed) define un tipo de posición con `definePositionType(roleTypeId, points, active)`. Los `points` son la participación de la posición en el pool de trabajadores del RevenueRouter. Los miembros postulan con `applyForPosition(roleTypeId, evidence)` y pueden retirar su propia postulación pendiente.
 
-La aprobación está restringida al rol aprobador de posiciones (un verificador de curso no tiene poder aquí). `approveApplication` acuña un token soulbound POSITION que lleva los puntos y lo registra en el RevenueRouter en la misma transacción, de modo que el titular empieza a ganar desde la siguiente venta y reclama con `claimPosition`. `rejectApplication` cierra una postulación con una razón. Cuando el rol termina, `closePosition(tokenId, outcome, evidence)` cierra el token, lo desregistra (lo ganado sigue siendo reclamable) y, para un resultado SUCCESS, emite un token ROLE como historial certificado.
+La aprobación y el rechazo están restringidos al rol `ADMIN` del AccessManager, es decir, la autoridad de la comunidad (un verificador de curso no tiene poder aquí). `approveApplication` acuña un token soulbound POSITION que lleva los puntos y lo registra en el RevenueRouter en la misma transacción, de modo que el titular empieza a ganar desde la siguiente venta y reclama con `claimPosition`. `rejectApplication` cierra una postulación con una razón. Cuando el rol termina, `closePosition(tokenId, outcome, evidence)` cierra el token, lo desregistra (lo ganado sigue siendo reclamable) y, para un resultado SUCCESS, emite un token ROLE como historial certificado.
 
 **Credenciales: Certificando Habilidades y Logros**: Para habilidades o certificaciones que no representan roles continuos, el sistema de Credenciales proporciona un camino desde el aprendizaje hasta el reconocimiento. Una comunidad define un curso (`defineCourse(courseId, verifier, active)`) cuyo `verifier` se almacena por curso: un profesor, o un contrato inteligente que califica automáticamente un examen. Los postulantes llaman a `applyForCredential(courseId, evidence)`.
 
@@ -246,7 +246,6 @@ sequenceDiagram
     participant PM as PositionManager
     participant CM as CredentialManager
     participant A as Postulante
-    participant R as Aprobador
     participant CV as Verificador del curso
     participant RR as RevenueRouter
     participant SBT as ValuableActionSBT
@@ -255,7 +254,7 @@ sequenceDiagram
         Note over G,SBT: Flujo de Posiciones
         G->>PM: definePositionType(roleTypeId, points, active)
         A->>PM: applyForPosition(roleTypeId, evidence)
-        R->>PM: approveApplication(appId, metadata)
+        G->>PM: approveApplication(appId, metadata)
         PM->>SBT: mint POSITION token (points)
         PM->>RR: registerPosition(tokenId)
         G->>PM: closePosition(tokenId, outcome, evidence)

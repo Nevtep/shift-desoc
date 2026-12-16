@@ -183,7 +183,7 @@ A moderator is a holder of `MODERATOR_ROLE` for the community or an admin of tha
 
 **Moderation Powers:**
 
-- `setRequestStatus(requestId, newStatus)` - Change request status (FROZEN to stop new comments)
+- `setRequestStatus(requestId, newStatus)` - Change request status (FROZEN to stop new comments). Any status can be set from any other; the contract does not enforce the OPEN_DEBATE → FROZEN → ARCHIVED order
 - `moderateComment(commentId, hide)` - Hide/unhide individual comments
 - `setApprovedWinner(requestId, winner)` - Pre-approve the recipient of a one-shot engagement (non-clearable)
 - Moderation decisions can be reversed by governance acting through the community admin/role setup
@@ -218,7 +218,7 @@ The limits are per user, not per community: a RequestHub serves a single communi
 
 ### Access Control Integration
 
-- **Community Validation:** All operations validate community membership via `CommunityRegistry`
+- **Community Validation:** the first `createRequest` checks that the community exists in `CommunityRegistry` and binds the hub to it. There is no member-credential or token-holder gate on posting: any address can create requests and comments, limited only by the rate limits below
 - **Role-Based Moderation:** Moderator and admin roles defined by community governance
 - **Creator Privileges**: Request authors have special permissions for ValuableAction linking
 
@@ -324,7 +324,7 @@ function completeEngagement(uint256 requestId, bytes calldata metadata)
     external nonReentrant returns (uint256 engagementTokenId)
 ```
 
-`completeEngagement` is one atomic step: it requires a linked ValuableAction and an approved winner, marks the request consumed, issues a WORK engagement through `ValuableActionRegistry.issueEngagement`, and then pays the bounty with `transferFrom(treasuryVault, winner, amount)`. The Safe must therefore have granted RequestHub an ERC20 allowance large enough for the payout; otherwise the whole transaction reverts. It emits `BountyReady` and `OneShotEngagementCompleted`.
+`completeEngagement` is one atomic step: it requires a linked ValuableAction and an approved winner, marks the request consumed, issues a WORK engagement through `ValuableActionRegistry.issueEngagement`, and then pays the bounty with `transferFrom(treasuryVault, winner, amount)`. The Safe must therefore have granted RequestHub an ERC20 allowance large enough for the payout; otherwise the whole transaction reverts. It emits `OneShotEngagementCompleted`, and `BountyReady` only when a bounty amount was set.
 
 ### Event System for Off-chain Integration
 

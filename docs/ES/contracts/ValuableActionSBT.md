@@ -25,7 +25,7 @@ struct TokenData {
     uint64 endedAt;         // 0 mientras está activo; se fija al cerrar/revocar
     uint64 expiry;          // reservado, siempre 0 hoy
     uint8 closeOutcome;     // posiciones/roles: 0 success, 1 neutral, 2 negative
-    address verifier;       // se fija solo en tokens ROLE (el llamante que acuña)
+    address verifier;       // se fija solo en tokens ROLE acuñados desde una posición cerrada (el llamante que acuña)
 }
 ```
 
@@ -46,7 +46,7 @@ function _update(address to, uint256 tokenId, address auth) internal override re
 
 ## ⚙️ Funciones y lógica clave
 
-Todas las funciones que cambian el estado son `restricted` a través del AccessManager de la comunidad. El rol `VALUABLE_ACTION_SBT_MANAGER_ROLE` (véase `apps/web/lib/deploy/access-matrix.json`) se otorga a los módulos emisores: ValuableActionRegistry para la acuñación y el cierre de posiciones, y los módulos que revocan (CredentialManager, Engagements) para `setEndedAt`.
+Todas las funciones que cambian el estado son `restricted` a través del AccessManager de la comunidad. El rol `VALUABLE_ACTION_SBT_MANAGER_ROLE` (véase `apps/web/lib/deploy/access-matrix.json`) se otorga a ValuableActionRegistry (acuñación y cierre de posiciones), Engagements y CredentialManager (`setEndedAt` al revocar), PositionManager e InvestmentCohortManager.
 
 | Función | Propósito |
 |----------|---------|
@@ -70,7 +70,7 @@ Cada acuñación emite `TokenIssued(tokenId, kind, communityId, subject)`. Los d
 ## 🔗 Puntos de integración
 
 - **ValuableActionRegistry**: único emisor; véase su documento para las funciones de emisión.
-- **Engagements**: los engagements aprobados y los créditos de verificación se convierten en tokens WORK (o ROLE/CREDENTIAL según la categoría de la acción) a través del registro.
+- **Engagements**: los engagements aprobados y los créditos de verificación se convierten en tokens WORK (CREDENTIAL para una acción de categoría CREDENTIAL) a través del registro.
 - **CredentialManager**: tokens CREDENTIAL; la revocación llama a `setEndedAt`.
 - **PositionManager**: tokens POSITION y el registro ROLE al cerrar con éxito.
 - **RevenueRouter**: lee los puntos del token POSITION y la comunidad del token para la contabilidad de ingresos.

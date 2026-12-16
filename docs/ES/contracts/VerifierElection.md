@@ -38,7 +38,7 @@ Todas las funciones de gestión están `restricted` por el AccessManager de la c
 | `removeVerifier(address verifier, string reasonCID)` | Elimina UN verificador quemando todo su poder; no lo bloquea. Revierte si la dirección no es un verificador. Emite `VerifierRemoved`. |
 | `adjustVerifierPower(address verifier, uint256 newPower, string reasonCID)` | Acuña o quema para alcanzar `newPower` para un verificador (0 lo elimina). No se permite para direcciones bloqueadas. Emite `VerifierPowerAdjusted`. |
 
-`reasonCID` es un puntero IPFS a la justificación y se almacena como el último motivo y en los eventos del token.
+`reasonCID` es un puntero IPFS a la justificación y se almacena como el último motivo (en todas las funciones del roster salvo `adjustVerifierPower`) y en los eventos del token.
 
 ### Disciplina (sanción sin staking)
 

@@ -84,6 +84,8 @@ Flow:
 5. Applies all selector mappings via `setTargetFunctionRole`.
 6. Applies grants only when `hasRole` returns false.
 
+Rejects zero targets, zero grant accounts and empty selector lists. Emits `AccessManagerBootstrapped(accessManager, operator, selectorConfigCount, roleGrantCount)`.
+
 ### `bootstrapAccessAndRuntime(address accessManager, TargetRoleConfig[] selectorConfigs, RoleGrant[] roleGrants, RuntimeBootstrapConfig runtimeConfig)`
 
 Performs a full bootstrap in one coordinator call:
@@ -95,7 +97,7 @@ Performs a full bootstrap in one coordinator call:
 5. Sets TreasuryAdapter token allowlist, cap bps, and requestHub destination. The `treasuryVault` is the community treasury Safe address.
 6. Activates marketplace community and links community token.
 
-All runtime writes are idempotent: existing correct state is preserved without duplicate writes.
+All runtime writes are idempotent: existing correct state is preserved without duplicate writes. Requires `communityId != 0`, every address in the config non-zero and `tokenCapBps <= 10000`. Emits `RuntimeBootstrapped(operator, communityId, supportedTokenCount)` in addition to `AccessManagerBootstrapped`.
 
 ### `bootstrapMembership(address accessManager, MembershipBootstrapConfig cfg)`
 
@@ -110,7 +112,7 @@ Idempotent: an existing course, grant or credential is left as is. Emits `Member
 
 ### `bootstrapInitialization(address accessManager, InitializationConfig cfg)`
 
-Applies the initial community state in one transaction, before the coordinator's `ADMIN_ROLE` is revoked (SHI-203). Every section is optional (an empty array skips it) and idempotent:
+Applies the initial community state in one transaction, before the coordinator's `ADMIN_ROLE` is revoked (SHI-203). Requires `communityId != 0`. Every section is optional (an empty array skips it) and idempotent:
 
 1. **Members**: mints initial membership tokens with one `batchMint` to members that hold no tokens yet (members that already hold tokens are skipped). Mints go through the membership token, so the holdings cap and the first-receipt self-delegation apply.
 2. **Verifiers**: sets the initial verifier roster through `VerifierElection.setVerifierSet`, only if the roster is currently empty.

@@ -84,6 +84,8 @@ Flujo:
 5. Aplica todas las asignaciones de selectores con `setTargetFunctionRole`.
 6. Aplica las concesiones solo cuando `hasRole` devuelve false.
 
+Rechaza destinos cero, cuentas de concesión cero y listas de selectores vacías. Emite `AccessManagerBootstrapped(accessManager, operator, selectorConfigCount, roleGrantCount)`.
+
 ### `bootstrapAccessAndRuntime(address accessManager, TargetRoleConfig[] selectorConfigs, RoleGrant[] roleGrants, RuntimeBootstrapConfig runtimeConfig)`
 
 Realiza un bootstrap completo en una sola llamada al coordinador:
@@ -95,7 +97,7 @@ Realiza un bootstrap completo en una sola llamada al coordinador:
 5. Define la lista de tokens permitidos de TreasuryAdapter, los bps de tope y el destino requestHub. El `treasuryVault` es la dirección del Safe de tesorería de la comunidad.
 6. Activa la comunidad en el marketplace y vincula el token de la comunidad.
 
-Todas las escrituras de runtime son idempotentes: el estado correcto existente se conserva sin escrituras duplicadas.
+Todas las escrituras de runtime son idempotentes: el estado correcto existente se conserva sin escrituras duplicadas. Requiere `communityId != 0`, todas las direcciones de la configuración distintas de cero y `tokenCapBps <= 10000`. Emite `RuntimeBootstrapped(operator, communityId, supportedTokenCount)` además de `AccessManagerBootstrapped`.
 
 ### `bootstrapMembership(address accessManager, MembershipBootstrapConfig cfg)`
 
@@ -110,7 +112,7 @@ Idempotente: un curso, una concesión o una credencial existentes se dejan como 
 
 ### `bootstrapInitialization(address accessManager, InitializationConfig cfg)`
 
-Aplica el estado inicial de la comunidad en una sola transacción, antes de que se revoque el `ADMIN_ROLE` del coordinador (SHI-203). Cada sección es opcional (un arreglo vacío la omite) e idempotente:
+Aplica el estado inicial de la comunidad en una sola transacción, antes de que se revoque el `ADMIN_ROLE` del coordinador (SHI-203). Requiere `communityId != 0`. Cada sección es opcional (un arreglo vacío la omite) e idempotente:
 
 1. **Miembros**: acuña tokens de membresía iniciales con un solo `batchMint` a los miembros que aún no tienen tokens (los que ya tienen tokens se omiten). Las emisiones pasan por el token de membresía, por lo que se aplican el tope de tenencia y la auto-delegación en la primera recepción.
 2. **Verificadores**: define el roster inicial de verificadores con `VerifierElection.setVerifierSet`, solo si el roster está vacío.

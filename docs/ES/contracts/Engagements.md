@@ -238,9 +238,8 @@ No existe un callback de actualización de desempeño. Que la selección sea pon
 
 ### Integración con ValuableActionRegistry
 
-- Obtiene los parámetros de verificación (panelSize, verifyWindow, cooldowns, maxConcurrent)
+- Obtiene los parámetros de verificación (`panelSize`, `jurorsMin`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent`, `revocable`); `evidenceSpecCID` no se lee on-chain
 - Valida que el tipo de acción esté activo y correctamente configurado
-- Usa las especificaciones de evidencia para la validación
 - Recupera los parámetros de recompensa (`membershipTokenReward`; el campo `communityTokenReward` se almacena pero no se consume aquí)
 - Emite SBT de Engagement mediante `issueVerifiedEngagement()` (la ruta exclusiva de Engagements)
 
@@ -262,7 +261,7 @@ No existe un callback de actualización de desempeño. Que la selección sea pon
 ### Incentivos para participantes
 
 - **MembershipTokens**: peso de gobernanza proveniente del `membershipTokenReward` de la acción
-- **SBT tipado**: registro soulbound del compromiso (tipo WORK, ROLE o CREDENTIAL según la categoría de la acción)
+- **SBT tipado**: registro soulbound del compromiso (tipo `CREDENTIAL` para una acción de categoría CREDENTIAL y `WORK` para cualquier otra categoría; Engagements nunca acuña tokens `ROLE`)
 - **Gestión del enfriamiento**: equilibra calidad frente a cantidad por tipo de acción
 
 > **Planificado ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** la reputación acumulada del trabajador de compromisos (puntos WORK por comunidad) está especificada pero no implementada. Es un sistema independiente de los incentivos de los verificadores.
@@ -296,7 +295,7 @@ El contrato Engagements representa el núcleo operativo del sistema de verificac
 - **Votos**: `voteAppeal(appealId, approve)` (solo jurados asignados a la apelación, un voto cada uno, `AppealVoted`). `jurorsMin` aprobaciones resuelven la apelación como `Approved`; `panel - jurorsMin + 1` rechazos la resuelven como `Rejected`. `resolveExpiredAppeal` cierra como `Rejected` una apelación que superó su plazo.
 - **Resultado**: una victoria mueve el compromiso de `Rejected -> Approved` con los mismos efectos que una aprobación normal (recompensa de membresía, enfriamiento, SBT tipado; `_applyApprovalEffects` compartido), emite `EngagementResolved(Approved)` y luego `AppealResolved(appealId, Approved)`. Una derrota es definitiva (`AppealResolved(.., Rejected)`). La doble resolución revierte.
 - **Jurados originales**: el reporte de voto incorrecto ya no se hace en la primera resolución. Ocurre en `finalizeVerification` una vez que el resultado es definitivo, de modo que los jurados que tenían razón tras un veredicto revertido nunca son reportados (ver más abajo).
-- **Cableado**: `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` debe concederse a `VERIFIER_MANAGER_CALLER_ROLE` (hecho en `community-deploy-lib.ts`; la lista de selectores del asistente también lo necesita).
+- **Cableado**: `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` debe concederse a `VERIFIER_MANAGER_CALLER_ROLE`; figura en `apps/web/lib/deploy/access-matrix.json`, que consumen los scripts de despliegue y el asistente.
 - **Lectura**: `getAppeal(appealId)`, `appealOf(engagementId)`.
 
 ## Tiempo de verificación y no participación (SHI-133)
@@ -318,7 +317,7 @@ El contrato Engagements representa el núcleo operativo del sistema de verificac
 ## Créditos de verificación y sanciones (SHI-297, SHI-298)
 
 - **`isFinal(engagementId)`**: true una vez que el resultado ya no puede cambiar: un compromiso aprobado, o uno rechazado cuya ventana de apelación pasó sin apelación o cuya apelación fue resuelta.
-- **`setVerificationAction(actionId)`** (`ADMIN`): la gobernanza designa una ValuableAction existente (activa, categoría WORK) como la acción "verificar compromisos"; `0` la desactiva. Evento `VerificationActionSet`.
+- **`setVerificationAction(actionId)`** (`ADMIN`): la gobernanza designa una ValuableAction existente (activa y que no sea de categoría CREDENTIAL, ya que el crédito es un SBT WORK) como la acción "verificar compromisos"; `0` la desactiva. Evento `VerificationActionSet`.
 - **`claimVerificationCredit(engagementId)`**: una vez que el resultado es definitivo, un jurado (del primer panel o del panel de apelación) cuyo voto registrado coincide con el resultado final reclama **exactamente un** crédito por compromiso. El crédito emite un SBT WORK (a través de `issueVerifiedEngagement`) y el `membershipTokenReward` de la acción (omitido con `MembershipRewardSkipped` si el tope de tenencia rechaza la acuñación). Los créditos por jurado por época de 30 días están limitados por el parámetro de comunidad `MAX_PANELS_PER_EPOCH` (10 por defecto si no está definido). Evento `VerificationCreditClaimed`. Los créditos son un reconocimiento: pagar dinero a los verificadores lo hace la gobernanza otorgándoles una POSITION mediante PositionManager, que el RevenueRouter ya paga. El token de comunidad nunca es una recompensa.
 - **`finalizeVerification(engagementId)`** (sin permisos, una vez que el resultado es definitivo): los jurados cuyo voto difiere del resultado final se cuentan en `incorrectVoteCount` y se reportan a `VerifierManager.reportFraud` (evento `FraudReportOutcome`). Un rechazo al que ningún panel llegó por quórum (vencimiento del plazo) no es una infracción y no reporta a nadie. Un reporte fallido se almacena y puede reintentarse con `retryFraudReport(selectionId)`. El reporte es informativo: la **sanción sin staking** la decide la gobernanza, que puede usar `removeVerifier` o `banVerifiers` en VerifierElection.
 - Los incentivos de los verificadores y la reputación del trabajador de compromisos (SHI-279, planificado) son sistemas independientes.

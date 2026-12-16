@@ -230,7 +230,7 @@ Beyond verifying individual work contributions, communities need ways to recogni
 
 **Positions: Assigning Community Roles**: The community's authority (governance, or the admin in Admin-managed mode) defines a position type with `definePositionType(roleTypeId, points, active)`. The `points` are the position's share of the worker pool in the RevenueRouter. Members apply with `applyForPosition(roleTypeId, evidence)` and can withdraw their own pending application.
 
-Approval is restricted to the position approver role (a course verifier has no power here). `approveApplication` mints a POSITION soulbound token carrying the points and registers it in the RevenueRouter in the same transaction, so the holder starts earning from the next sale and claims with `claimPosition`. `rejectApplication` closes an application with a reason. When the role ends, `closePosition(tokenId, outcome, evidence)` closes the token, unregisters it (what was earned stays claimable) and, for a SUCCESS outcome, issues a ROLE token as certified history.
+Approval and rejection are restricted to the AccessManager `ADMIN` role, i.e. the community's authority (a course verifier has no power here). `approveApplication` mints a POSITION soulbound token carrying the points and registers it in the RevenueRouter in the same transaction, so the holder starts earning from the next sale and claims with `claimPosition`. `rejectApplication` closes an application with a reason. When the role ends, `closePosition(tokenId, outcome, evidence)` closes the token, unregisters it (what was earned stays claimable) and, for a SUCCESS outcome, issues a ROLE token as certified history.
 
 **Credentials: Certifying Skills and Achievements**: For skills or certifications that don't represent ongoing roles, the Credentials system provides a path from learning to recognition. A community defines a course (`defineCourse(courseId, verifier, active)`) whose `verifier` is stored per course: a teacher, or a smart contract that auto-grades a test. Applicants call `applyForCredential(courseId, evidence)`.
 
@@ -246,7 +246,6 @@ sequenceDiagram
     participant PM as PositionManager
     participant CM as CredentialManager
     participant A as Applicant
-    participant R as Approver
     participant CV as Course verifier
     participant RR as RevenueRouter
     participant SBT as ValuableActionSBT
@@ -255,7 +254,7 @@ sequenceDiagram
         Note over G,SBT: Position Flow
         G->>PM: definePositionType(roleTypeId, points, active)
         A->>PM: applyForPosition(roleTypeId, evidence)
-        R->>PM: approveApplication(appId, metadata)
+        G->>PM: approveApplication(appId, metadata)
         PM->>SBT: mint POSITION token (points)
         PM->>RR: registerPosition(tokenId)
         G->>PM: closePosition(tokenId, outcome, evidence)

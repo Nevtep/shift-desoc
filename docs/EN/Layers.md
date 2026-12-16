@@ -301,7 +301,7 @@ Manages ongoing roles with Position SBTs and revenue participation.
 ```solidity
 function definePositionType(bytes32 roleTypeId, uint32 points, bool active)   // restricted
 function applyForPosition(bytes32 roleTypeId, bytes evidence) → appId
-function approveApplication(uint256 appId, bytes metadata) → positionTokenId  // restricted; registers with RevenueRouter
+function approveApplication(uint256 appId, bytes metadata) → positionTokenId  // restricted (ADMIN); registers with RevenueRouter
 function closePosition(uint256 positionTokenId, CloseOutcome outcome, bytes evidenceOrMetadata) → roleTokenId  // restricted; SUCCESS mints ROLE SBT
 ```
 
