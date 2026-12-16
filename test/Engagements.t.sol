@@ -364,9 +364,7 @@ contract EngagementsTest is Test {
             proposer: governance,
             evidenceSpecCID: "QmCodeReviewSpec",
             titleTemplate: "Code Review #{engagementId}",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            automationRules: new bytes32[](0)
         });
 
         uint256 actionId1 = actionRegistry.proposeValuableActionByAuthority(action1, PROPOSAL_REF_1);
@@ -394,9 +392,7 @@ contract EngagementsTest is Test {
             proposer: governance,
             evidenceSpecCID: "QmDocumentationSpec",
             titleTemplate: "Documentation #{engagementId}",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 604800
+            automationRules: new bytes32[](0)
         });
         actionRegistry.proposeValuableActionByAuthority(action2, PROPOSAL_REF_2);
         vm.stopPrank();
@@ -611,9 +607,7 @@ contract EngagementsTest is Test {
             proposer: governance,
             evidenceSpecCID: "QmSpec",
             titleTemplate: "Title",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            automationRules: new bytes32[](0)
         });
 
         vm.startPrank(governance);
@@ -667,9 +661,7 @@ contract EngagementsTest is Test {
             proposer: governance,
             evidenceSpecCID: "QmSpec",
             titleTemplate: "Title",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            automationRules: new bytes32[](0)
         });
 
         vm.startPrank(governance);
@@ -751,6 +743,53 @@ contract EngagementsTest is Test {
         assertFalse(engagements.hasJurorVoted(engagementId, jurors[2]));
     }
 
+    function _assertJurorVote(uint256 id, address juror, bool voted, bool approve) internal view {
+        (bool v, bool a) = engagements.getJurorVote(id, juror);
+        assertEq(v, voted, "voted");
+        assertEq(a, approve, "approve");
+    }
+
+    function _assertAppealVote(uint256 id, address juror, bool voted, bool approve) internal view {
+        (bool v, bool a) = engagements.getAppealJurorVote(id, juror);
+        assertEq(v, voted, "voted");
+        assertEq(a, approve, "approve");
+    }
+
+    function testGetJurorVoteReportsApproveRejectAndNoVote() public {
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        address[] memory jurors = engagements.getEngagementJurors(id);
+        _assertJurorVote(id, jurors[0], false, false);
+
+        vm.prank(jurors[0]);
+        engagements.verify(id, true);
+        vm.prank(jurors[1]);
+        engagements.verify(id, false);
+
+        _assertJurorVote(id, jurors[0], true, true);
+        _assertJurorVote(id, jurors[1], true, false);
+        _assertJurorVote(id, jurors[2], false, false);
+        _assertJurorVote(id + 1, jurors[0], false, false);
+    }
+
+    function testGetAppealJurorVoteReportsApproveRejectAndNoVote() public {
+        uint256 id = _rejectedEngagement();
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
+        _assertAppealVote(appealId, panel[0], false, false);
+
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, true);
+        vm.prank(panel[1]);
+        engagements.voteAppeal(appealId, false);
+
+        _assertAppealVote(appealId, panel[0], true, true);
+        _assertAppealVote(appealId, panel[1], true, false);
+        _assertAppealVote(appealId, panel[2], false, false);
+        // appeal votes are not visible as first-instance votes
+        _assertJurorVote(id, panel[0], false, false);
+    }
+
     function testVerifyEngagementRejectsWithMajority() public {
         vm.prank(worker1);
         uint256 engagementId = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
@@ -796,9 +835,7 @@ contract EngagementsTest is Test {
             proposer: governance,
             evidenceSpecCID: "QmSpec",
             titleTemplate: "Title",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            automationRules: new bytes32[](0)
         });
 
         vm.startPrank(governance);
@@ -956,9 +993,7 @@ contract EngagementsTest is Test {
             proposer: governance,
             evidenceSpecCID: "QmSpec",
             titleTemplate: "Title",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            automationRules: new bytes32[](0)
         });
 
         vm.startPrank(governance);

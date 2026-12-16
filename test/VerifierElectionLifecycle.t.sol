@@ -55,6 +55,8 @@ contract MockElectionParams {
 }
 
 contract VerifierElectionLifecycleTest is Test {
+    event ElectionFinalized(uint256 indexed communityId, uint256 indexed electionId, address[] winners);
+
     VerifierElection election;
     VerifierPowerToken1155 vpt;
     AccessManager am;
@@ -283,6 +285,19 @@ contract VerifierElectionLifecycleTest is Test {
         assertEq(winners[1], alice);
 
         vm.expectRevert();
+        election.finalize(id);
+    }
+
+    function testFinalizeEmitsWinnersWithoutTermEnd() public {
+        uint256 id = _open(2);
+        _applyAll(id);
+        _voteAndClose(id);
+        address[] memory winners = new address[](2);
+        winners[0] = bob;
+        winners[1] = alice;
+
+        vm.expectEmit(true, true, false, true, address(election));
+        emit ElectionFinalized(election.communityId(), id, winners);
         election.finalize(id);
     }
 

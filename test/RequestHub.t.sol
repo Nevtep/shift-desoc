@@ -166,9 +166,7 @@ contract RequestHubTest is Test {
             proposer: admin,
             evidenceSpecCID: "",
             titleTemplate: "",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            automationRules: new bytes32[](0)
         });
         valuableActionRegistry.setAction(ACTION_ID, action, true);
         
