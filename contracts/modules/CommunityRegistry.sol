@@ -928,9 +928,9 @@ contract CommunityRegistry {
     }
 
     /// @dev Batch variant: every non-zero entry of the struct must be a deployed module (zero means "unchanged").
-    ///      The struct is 26 consecutive address words; index 18 is `treasuryVault` (code-exempt, may be a Safe).
+    ///      The struct is 27 consecutive address words; index 18 is `treasuryVault` (code-exempt, may be a Safe).
     function _requireBatchModules(ModuleAddresses calldata modules) internal view {
-        for (uint256 i; i < 26; ++i) {
+        for (uint256 i; i < 27; ++i) {
             address a;
             assembly {
                 a := calldataload(add(modules, mul(i, 32)))

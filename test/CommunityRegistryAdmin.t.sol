@@ -270,6 +270,12 @@ contract CommunityRegistryAdminTest is Test {
         registry.setModuleAddresses(idA, m);
         assertEq(registry.getCommunityModules(idA).marketplace, module);
 
+        CommunityRegistry.ModuleAddresses memory last;
+        last.projectFactory = address(0xBEEF);
+        vm.prank(creatorA);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Module has no code"));
+        registry.setModuleAddresses(idA, last);
+
         CommunityRegistry.ModuleAddresses memory empty;
         vm.prank(creatorA);
         registry.setModuleAddresses(idA, empty);

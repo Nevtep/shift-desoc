@@ -2,6 +2,8 @@
 pragma solidity ^0.8.24;
 
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {ValuableActionSBT} from "contracts/modules/ValuableActionSBT.sol";
 import {ISBTPermissions} from "contracts/modules/interfaces/ISBTPermissions.sol";
 import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
@@ -80,5 +82,23 @@ contract SBTPermissionsTest is StoreFixture {
         permissions.setRequirements(address(catalog), selectors, ISBTPermissions.RequirementKind.POSITION, bytes32(0));
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Requirement id"));
         permissions.setRequirements(address(catalog), selectors, ISBTPermissions.RequirementKind.NONE, COURSE);
+    }
+
+    function testClosingTheTargetInItsCurrentAuthorityStopsHolders() public {
+        AccessManager next = new AccessManager(address(this));
+        am.updateAuthority(address(catalog), address(next));
+        next.setTargetClosed(address(catalog), true);
+        _expectDenied(storeKeeper, keeperToken);
+    }
+
+    function testUnknownTokenFailsTheCheckAndLeavesTheAccessManager() public {
+        assertFalse(permissions.holds(storeKeeper, 999, ISBTPermissions.RequirementKind.POSITION, MANAGER_ROLE));
+        _expectDenied(storeKeeper, 999);
+        _create(address(this), 999);
+    }
+
+    function testCatalogRejectsPermissionsOfAnotherCommunity() public {
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Permissions community"));
+        new StoreCatalog(address(am), COMMUNITY_ID + 1, address(permissions));
     }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManaged.sol";
 import {IAccessManager} from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
@@ -15,7 +16,7 @@ import {Errors} from "../libs/Errors.sol";
  *      so the AccessManager admin is never locked out
  */
 contract SBTPermissions is ISBTPermissions, AccessManaged {
-    uint256 public immutable communityId;
+    uint256 public immutable override communityId;
     address public immutable sbt;
 
     mapping(address => mapping(bytes4 => Requirement)) private _requirements;
@@ -49,7 +50,11 @@ contract SBTPermissions is ISBTPermissions, AccessManaged {
     /// @inheritdoc ISBTPermissions
     function holds(address account, uint256 tokenId, RequirementKind kind, bytes32 id) public view returns (bool) {
         if (tokenId == 0 || id == bytes32(0) || kind == RequirementKind.NONE) return false;
-        if (IERC721(sbt).ownerOf(tokenId) != account) return false;
+        try IERC721(sbt).ownerOf(tokenId) returns (address owner) {
+            if (owner != account) return false;
+        } catch {
+            return false; // no such token
+        }
         IValuableActionSBT.TokenData memory data = IValuableActionSBT(sbt).getTokenData(tokenId);
         if (data.communityId != communityId || data.endedAt != 0) return false;
         if (kind == RequirementKind.POSITION) {
@@ -59,13 +64,14 @@ contract SBTPermissions is ISBTPermissions, AccessManaged {
     }
 
     /// @inheritdoc ISBTPermissions
-    /// @dev A target closed in the AccessManager (emergency) is closed to SBT holders too
+    /// @dev A target closed in its current AccessManager (emergency) is closed to SBT holders too
     function permits(address account, address target, uint256 tokenId, RequirementKind kind, bytes32 id)
         public
         view
         returns (bool)
     {
-        return holds(account, tokenId, kind, id) && !IAccessManager(authority()).isTargetClosed(target);
+        return holds(account, tokenId, kind, id)
+            && !IAccessManager(IAccessManaged(target).authority()).isTargetClosed(target);
     }
 
     /// @inheritdoc ISBTPermissions

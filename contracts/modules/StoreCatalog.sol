@@ -5,6 +5,7 @@ import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManage
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {IStoreCatalog} from "./interfaces/IStoreCatalog.sol";
 import {SBTPermissioned} from "./SBTPermissioned.sol";
+import {ISBTPermissions} from "./interfaces/ISBTPermissions.sol";
 import {Errors} from "../libs/Errors.sol";
 
 /**
@@ -76,6 +77,9 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
         SBTPermissioned(_permissions)
     {
         if (_communityId == 0) revert Errors.InvalidInput("Community ID cannot be zero");
+        if (ISBTPermissions(_permissions).communityId() != _communityId) {
+            revert Errors.InvalidInput("Permissions community");
+        }
         communityId = _communityId;
     }
 
