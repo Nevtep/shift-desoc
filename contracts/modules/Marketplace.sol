@@ -8,6 +8,7 @@ import {IStoreAddon} from "./interfaces/IStoreAddon.sol";
 import {IParamController} from "./interfaces/IParamController.sol";
 import {IStoreCatalog} from "./interfaces/IStoreCatalog.sol";
 import {ISBTPermissions} from "./interfaces/ISBTPermissions.sol";
+import {SBTPermissioned} from "./SBTPermissioned.sol";
 import {CommerceDisputes} from "./CommerceDisputes.sol";
 import {RevenueRouter} from "./RevenueRouter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -23,12 +24,12 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
  *
  * Key Features:
  * - Units are taken from and returned to the catalog; money is held only here
- * - Orders are delivered by any holder of the offer's delivery position type
+ * - Orders are delivered by holders of the offer's delivery position type, or whoever the AccessManager allows
  * - Escrow with a 3-day dispute window; the buyer cancels if delivery does not happen in the community period
  * - Add-ons approved in the catalog create orders without USDC from what they set aside
  * - Revenue routing through the cohort system via RevenueRouter
  */
-contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausable {
+contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Pausable {
     using SafeERC20 for IERC20;
 
     // ============ Constants ============
@@ -82,8 +83,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     uint256 public immutable communityId;
     /// @notice The only payment token of the store
     address public immutable usdc;
-    /// @notice Community SBT that records positions (the catalog's)
-    ISBTPermissions public immutable permissions;
     /// @notice Offers and stock of this store
     IStoreCatalog public immutable catalog;
     IParamController public immutable paramController;
@@ -151,7 +150,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     error DisputeWindowClosed();
     error DisputeWindowActive();
     error OnlyBuyer();
-    error NotPositionHolder();
     error DeliveryPeriodActive();
     error DeliveryPeriodExpired();
     error NotCancellable();
@@ -174,7 +172,11 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
         address _usdc,
         address _paramController,
         address _catalog
-    ) AccessManaged(manager) {
+    )
+        AccessManaged(manager)
+        // a zero catalog is reported as ZeroAddress by the base
+        SBTPermissioned(_catalog == address(0) ? address(0) : address(IStoreCatalog(_catalog).permissions()))
+    {
         if (_communityId == 0) revert Errors.InvalidInput("Community ID cannot be zero");
         if (_usdc == address(0) || _paramController == address(0) || _catalog == address(0)) {
             revert Errors.ZeroAddress();
@@ -187,7 +189,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
         communityId = _communityId;
         usdc = _usdc;
         catalog = IStoreCatalog(_catalog);
-        permissions = IStoreCatalog(_catalog).permissions();
         paramController = IParamController(_paramController);
     }
 
@@ -321,9 +322,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     function markOrderDelivered(uint256 orderId, uint256 positionTokenId) external orderExists(orderId) {
         Order storage order = _orders[orderId];
         bytes32 role = catalog.offerTerms(order.offerId).deliveryRole;
-        if (!permissions.holds(msg.sender, positionTokenId, ISBTPermissions.RequirementKind.POSITION, role)) {
-            revert NotPositionHolder();
-        }
+        _checkPermittedBy(positionTokenId, ISBTPermissions.RequirementKind.POSITION, role);
         _requireStatus(order, OrderStatus.ESCROWED);
         if (order.deliverBy != 0 && block.timestamp > order.deliverBy) revert DeliveryPeriodExpired();
 

@@ -24,4 +24,9 @@ abstract contract SBTPermissioned is AccessManaged, ISBTPermissioned {
     function _checkPermitted(uint256 tokenId) internal {
         if (!permissions.passes(msg.sender, address(this), msg.sig, tokenId)) _checkCanCall(msg.sender, msg.data);
     }
+
+    /// @dev Same rule for a requirement the data names (e.g. an offer's delivery position type)
+    function _checkPermittedBy(uint256 tokenId, ISBTPermissions.RequirementKind kind, bytes32 id) internal {
+        if (!permissions.permits(msg.sender, address(this), tokenId, kind, id)) _checkCanCall(msg.sender, msg.data);
+    }
 }

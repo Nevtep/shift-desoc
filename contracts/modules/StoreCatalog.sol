@@ -106,7 +106,6 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
         returns (uint256 offerId)
     {
         if (!_communityActive) revert CommunityNotActive(communityId);
-        if (p.deliveryRole == bytes32(0)) revert Errors.InvalidInput("Delivery role required");
         if (p.stockType == StockType.PROVIDER) {
             if (!stockProviders[p.provider]) revert ProviderNotApproved(p.provider);
         } else if (p.provider != address(0)) {

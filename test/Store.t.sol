@@ -101,8 +101,13 @@ contract StoreTest is StoreFixture {
 
         IStoreCatalog.OfferParams memory p = _params(IStoreCatalog.StockType.COUNTED, address(0), 0, 1);
         p.deliveryRole = bytes32(0);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Delivery role required"));
-        catalog.createOffer(p, 0);
+        uint256 orderId = _buy(catalog.createOffer(p, 0));
+        // no delivery position: no position token delivers it, the AccessManager fallback does
+        vm.prank(courier);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, courier));
+        store.markOrderDelivered(orderId, courierToken);
+        store.markOrderDelivered(orderId, 0);
+        assertEq(store.getOrder(orderId).deliveredBy, address(this));
     }
 
     function testPurchaseRefusesAPriceAboveTheBuyerLimit() public {
@@ -192,14 +197,29 @@ contract StoreTest is StoreFixture {
 
     function testDeliveryNeedsThePositionOfTheOffer() public {
         uint256 orderId = _buy(_service());
-        vm.prank(storeKeeper);
-        vm.expectRevert(Marketplace.NotPositionHolder.selector);
-        store.markOrderDelivered(orderId, keeperToken);
+        _expectCannotDeliver(storeKeeper, keeperToken, orderId);
+        _expectCannotDeliver(random, 0, orderId);
 
         sbt.closePositionToken(courierToken, 1);
-        vm.prank(courier);
-        vm.expectRevert(Marketplace.NotPositionHolder.selector);
-        store.markOrderDelivered(orderId, courierToken);
+        _expectCannotDeliver(courier, courierToken, orderId);
+    }
+
+    function testAuthorityAlwaysDeliversEvenWithPositionsConfigured() public {
+        uint256 orderId = _buy(_service());
+        store.markOrderDelivered(orderId, 0);
+        assertEq(store.getOrder(orderId).deliveredBy, address(this));
+    }
+
+    function testEmergencyClosureStopsDeliveryByPosition() public {
+        uint256 orderId = _buy(_service());
+        am.setTargetClosed(address(store), true);
+        _expectCannotDeliver(courier, courierToken, orderId);
+    }
+
+    function _expectCannotDeliver(address who, uint256 token, uint256 orderId) internal {
+        vm.prank(who);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, who));
+        store.markOrderDelivered(orderId, token);
     }
 
     // ============ S7: non-delivery cancellation ============

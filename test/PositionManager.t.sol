@@ -173,6 +173,47 @@ contract PositionManagerTest is Test {
         assertTrue(active);
     }
 
+    function testAppointMintsAndRegistersLikeAnApproval() public {
+        vm.prank(governance);
+        uint256 tokenId = manager.appoint(user, ROLE_TYPE, bytes("metadata"));
+
+        assertEq(sbt.ownerOf(tokenId), user);
+        assertEq(router.lastRegistered(), tokenId);
+        ValuableActionSBT.TokenData memory data = sbt.getTokenData(tokenId);
+        assertEq(uint256(data.kind), uint256(ValuableActionSBT.TokenKind.POSITION));
+        assertEq(data.roleTypeId, ROLE_TYPE);
+        assertEq(data.points, 10);
+    }
+
+    function testAppointRespectsAuthorityCapAndActiveType() public {
+        vm.prank(user);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
+        manager.appoint(user, ROLE_TYPE, "");
+
+        vm.startPrank(governance);
+        vm.expectRevert(abi.encodeWithSelector(Errors.ZeroAddress.selector));
+        manager.appoint(address(0), ROLE_TYPE, "");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Unknown roleTypeId"));
+        manager.appoint(user, bytes32("role:none"), "");
+        accessManager.setTargetFunctionRole(address(manager), _capSelector(), accessManager.ADMIN_ROLE());
+        manager.setPositionTypeCap(ROLE_TYPE, 1);
+        manager.appoint(user, ROLE_TYPE, "");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Position type full"));
+        manager.appoint(address(0x2222), ROLE_TYPE, "");
+        vm.stopPrank();
+
+        vm.prank(governance);
+        manager.definePositionType(ROLE_TYPE, 10, false);
+        vm.prank(governance);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Position type inactive"));
+        manager.appoint(user, ROLE_TYPE, "");
+    }
+
+    function _capSelector() internal view returns (bytes4[] memory s) {
+        s = new bytes4[](1);
+        s[0] = manager.setPositionTypeCap.selector;
+    }
+
     function testApplyAndApproveFlow() public {
         vm.prank(user);
         uint256 appId = manager.applyForPosition(ROLE_TYPE, bytes("evidence"));

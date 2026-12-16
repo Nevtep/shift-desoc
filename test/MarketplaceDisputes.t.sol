@@ -166,7 +166,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.prank(buyer); // Buyer tries to mark fulfilled
-        vm.expectRevert(Marketplace.NotPositionHolder.selector);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, buyer));
         marketplace.markOrderDelivered(orderId, _courier(seller));
     }
 

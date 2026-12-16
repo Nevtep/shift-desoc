@@ -60,8 +60,17 @@ contract SBTPermissions is ISBTPermissions, AccessManaged {
 
     /// @inheritdoc ISBTPermissions
     /// @dev A target closed in the AccessManager (emergency) is closed to SBT holders too
+    function permits(address account, address target, uint256 tokenId, RequirementKind kind, bytes32 id)
+        public
+        view
+        returns (bool)
+    {
+        return holds(account, tokenId, kind, id) && !IAccessManager(authority()).isTargetClosed(target);
+    }
+
+    /// @inheritdoc ISBTPermissions
     function passes(address account, address target, bytes4 selector, uint256 tokenId) external view returns (bool) {
         Requirement memory r = _requirements[target][selector];
-        return holds(account, tokenId, r.kind, r.id) && !IAccessManager(authority()).isTargetClosed(target);
+        return permits(account, target, tokenId, r.kind, r.id);
     }
 }

@@ -39,7 +39,7 @@ interface IStoreCatalog is ISBTPermissioned {
         uint256 basePrice; // Price in USDC units
         uint256 stock; // Initial units, only for COUNTED offers
         uint256 cohortTag; // 0 = distribute to all cohorts, else specific cohortId
-        bytes32 deliveryRole; // Position type whose holders mark orders delivered
+        bytes32 deliveryRole; // Position type whose holders mark orders delivered (0 = only whom the AccessManager allows)
         string metadataURI; // Off-chain description, terms, etc.
     }
 

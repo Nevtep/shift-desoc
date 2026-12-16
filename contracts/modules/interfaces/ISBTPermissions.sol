@@ -20,6 +20,12 @@ interface ISBTPermissions {
     /// @notice True if `account` owns `tokenId` and it is a live SBT of this community matching the requirement
     function holds(address account, uint256 tokenId, RequirementKind kind, bytes32 id) external view returns (bool);
 
+    /// @notice `holds`, unless `target` is closed in the AccessManager. False leaves the call to AccessManager
+    function permits(address account, address target, uint256 tokenId, RequirementKind kind, bytes32 id)
+        external
+        view
+        returns (bool);
+
     /// @notice True if `tokenId` lets `account` call `selector` on `target`. False leaves the call to AccessManager
     function passes(address account, address target, bytes4 selector, uint256 tokenId) external view returns (bool);
 }
