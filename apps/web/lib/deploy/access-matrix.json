@@ -163,13 +163,12 @@
       "role": "ADMIN",
       "signatures": [
         "setRevenueRouter(address)",
-        "definePositionType(bytes32,uint32,bool)",
+        "definePositionType(bytes32,uint32,bool,uint256)",
         "approveApplication(uint256,bytes)",
         "closePosition(uint256,uint8,bytes)",
         "rejectApplication(uint256,bytes)",
         "appoint(address,bytes32,bytes)",
-        "setPositionTypeCap(bytes32,uint32)",
-        "setPositionTypeMembershipGrant(bytes32,uint256)"
+        "setPositionTypeCap(bytes32,uint32)"
       ]
     },
     {

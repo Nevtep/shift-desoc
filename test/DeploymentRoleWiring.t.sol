@@ -196,7 +196,7 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(positionManager), 0);
 
         positionManager.setRevenueRouter(address(revenueRouter));
-        positionManager.definePositionType(ROLE_TYPE, 10, true);
+        positionManager.definePositionType(ROLE_TYPE, 10, true, 0);
 
         vm.prank(applicant);
         uint256 appId = positionManager.applyForPosition(ROLE_TYPE, bytes("evidence"));

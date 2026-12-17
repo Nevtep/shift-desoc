@@ -25,7 +25,13 @@ contract PositionManager is AccessManaged {
     /*//////////////////////////////////////////////////////////////
                                     EVENTS
     //////////////////////////////////////////////////////////////*/
-    event PositionTypeDefined(bytes32 indexed roleTypeId, uint256 indexed communityId, uint32 points, bool active);
+    event PositionTypeDefined(
+        bytes32 indexed roleTypeId,
+        uint256 indexed communityId,
+        uint32 points,
+        bool active,
+        uint256 membershipGrant
+    );
     event PositionApplied(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId, uint256 communityId);
     event PositionAssigned(uint256 indexed appId, address indexed applicant, uint256 indexed positionTokenId);
     event PositionClosed(
@@ -36,8 +42,6 @@ contract PositionManager is AccessManaged {
         uint256 roleTokenId
     );
     event PositionTypeCapSet(bytes32 indexed roleTypeId, uint32 cap);
-    /// @notice The MembershipToken amount a holder receives when a position of this type is assigned
-    event PositionTypeMembershipGrantSet(bytes32 indexed roleTypeId, uint256 amount);
     event PositionMembershipGranted(address indexed holder, bytes32 indexed roleTypeId, uint256 amount);
     /// @notice The grant could not be minted (holdings cap, supply cap); the position was still assigned
     event PositionMembershipSkipped(address indexed holder, bytes32 indexed roleTypeId, uint256 amount);
@@ -127,7 +131,9 @@ contract PositionManager is AccessManaged {
     /*//////////////////////////////////////////////////////////////
                             POSITION TYPE MGMT
     //////////////////////////////////////////////////////////////*/
-    function definePositionType(bytes32 roleTypeId, uint32 points, bool active)
+    /// @param grant MembershipToken the holder receives on assignment (0 = none). Redefining a type replaces it;
+    ///        positions already assigned keep what they received and closing one takes nothing back.
+    function definePositionType(bytes32 roleTypeId, uint32 points, bool active, uint256 grant)
         external
         restricted
     {
@@ -140,15 +146,9 @@ contract PositionManager is AccessManaged {
             active: active
         });
 
-        emit PositionTypeDefined(roleTypeId, communityId, points, active);
-    }
+        membershipGrant[roleTypeId] = grant;
 
-    /// @notice Set the MembershipToken a holder receives when a position of this type is assigned (0 = none).
-    ///         Already assigned positions keep what they received; closing a position takes nothing back.
-    function setPositionTypeMembershipGrant(bytes32 roleTypeId, uint256 amount) external restricted {
-        if (positionTypes[roleTypeId].roleTypeId == bytes32(0)) revert Errors.InvalidInput("Unknown roleTypeId");
-        membershipGrant[roleTypeId] = amount;
-        emit PositionTypeMembershipGrantSet(roleTypeId, amount);
+        emit PositionTypeDefined(roleTypeId, communityId, points, active, grant);
     }
 
     /// @notice Limit how many open positions of a type may exist (0 = no limit). Lowering it closes none

@@ -168,7 +168,7 @@ contract PositionManagerTest is Test {
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(manager), 0);
         registry.setIssuanceModule(address(manager), true);
         manager.setRevenueRouter(address(router));
-        manager.definePositionType(ROLE_TYPE, 10, true);
+        manager.definePositionType(ROLE_TYPE, 10, true, 0);
         vm.stopPrank();
 
         vm.startPrank(governance, governance);
@@ -186,7 +186,7 @@ contract PositionManagerTest is Test {
     function testDefinePositionTypeByModerator() public {
         bytes32 newRole = bytes32("role:new");
         vm.prank(moderator);
-        manager.definePositionType(newRole, 5, true);
+        manager.definePositionType(newRole, 5, true, 0);
 
         (, uint32 points, bool active) = manager.positionTypes(newRole);
         assertEq(points, 5);
@@ -195,18 +195,18 @@ contract PositionManagerTest is Test {
 
     // ---- Membership grant per position type (positions carry governance weight) ----
 
-    function testNoGrantByDefaultMintsNothing() public {
+    function testNoGrantMintsNothing() public {
         assertEq(manager.membershipGrant(ROLE_TYPE), 0);
         vm.prank(governance);
         manager.appoint(user, ROLE_TYPE, "");
         assertEq(token.balanceOf(user), 0);
     }
 
-    function testAppointMintsTheConfiguredGrant() public {
+    function testDefiningATypeSetsItsGrantInTheSameCall() public {
         vm.startPrank(governance);
-        vm.expectEmit(true, false, false, true, address(manager));
-        emit PositionManager.PositionTypeMembershipGrantSet(ROLE_TYPE, 7 ether);
-        manager.setPositionTypeMembershipGrant(ROLE_TYPE, 7 ether);
+        vm.expectEmit(true, true, false, true, address(manager));
+        emit PositionManager.PositionTypeDefined(ROLE_TYPE, COMMUNITY_ID, 10, true, 7 ether);
+        manager.definePositionType(ROLE_TYPE, 10, true, 7 ether);
         uint256 tokenId = manager.appoint(user, ROLE_TYPE, "");
         vm.stopPrank();
 
@@ -215,9 +215,19 @@ contract PositionManagerTest is Test {
         assertEq(sbt.ownerOf(tokenId), user);
     }
 
+    function testRedefiningATypeReplacesItsGrant() public {
+        vm.startPrank(governance);
+        manager.definePositionType(ROLE_TYPE, 10, true, 7 ether);
+        manager.definePositionType(ROLE_TYPE, 10, true, 0);
+        manager.appoint(user, ROLE_TYPE, "");
+        vm.stopPrank();
+
+        assertEq(token.balanceOf(user), 0);
+    }
+
     function testApprovedApplicationMintsTheGrant() public {
         vm.prank(governance);
-        manager.setPositionTypeMembershipGrant(ROLE_TYPE, 3 ether);
+        manager.definePositionType(ROLE_TYPE, 10, true, 3 ether);
 
         vm.prank(user);
         uint256 appId = manager.applyForPosition(ROLE_TYPE, bytes("evidence"));
@@ -230,7 +240,7 @@ contract PositionManagerTest is Test {
 
     function testARefusedMintNeverBlocksTheAssignment() public {
         vm.startPrank(governance);
-        manager.setPositionTypeMembershipGrant(ROLE_TYPE, 5 ether);
+        manager.definePositionType(ROLE_TYPE, 10, true, 5 ether);
         token.setFailing(true);
         vm.expectEmit(true, true, false, true, address(manager));
         emit PositionManager.PositionMembershipSkipped(user, ROLE_TYPE, 5 ether);
@@ -240,16 +250,6 @@ contract PositionManagerTest is Test {
         assertEq(sbt.ownerOf(tokenId), user, "the position is still issued");
         assertEq(router.lastRegistered(), tokenId, "and still shares revenue");
         assertEq(token.balanceOf(user), 0);
-    }
-
-    function testGrantSetterIsRestrictedAndNeedsAKnownType() public {
-        vm.prank(user);
-        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
-        manager.setPositionTypeMembershipGrant(ROLE_TYPE, 1 ether);
-
-        vm.prank(governance);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Unknown roleTypeId"));
-        manager.setPositionTypeMembershipGrant(bytes32("role:none"), 1 ether);
     }
 
     function testConstructorRejectsAZeroMembershipToken() public {
@@ -287,7 +287,7 @@ contract PositionManagerTest is Test {
         vm.stopPrank();
 
         vm.prank(governance);
-        manager.definePositionType(ROLE_TYPE, 10, false);
+        manager.definePositionType(ROLE_TYPE, 10, false, 0);
         vm.prank(governance);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Position type inactive"));
         manager.appoint(user, ROLE_TYPE, "");
@@ -381,7 +381,7 @@ contract PositionManagerTest is Test {
     function testUnauthorizedActionsRevert() public {
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
         vm.prank(user);
-        manager.definePositionType(bytes32("x"), 1, true);
+        manager.definePositionType(bytes32("x"), 1, true, 0);
 
         vm.prank(user);
         uint256 appId = manager.applyForPosition(ROLE_TYPE, bytes("evidence"));

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { formatUnits } from "viem";
 
 import {
   CLOSE_OUTCOMES,
@@ -20,13 +21,12 @@ import { getPositionsI18n } from "../../lib/i18n-positions";
 import { shortAddress } from "../../lib/verifiers/roster";
 import { Input } from "../ui/input";
 import { Select } from "../ui/select";
-import { PositionGrantEditor } from "./position-grant-editor";
 import { Button } from "../ui/button";
 
 export type DirectAuthorityStatus = "unknown" | "verified" | "delayed" | "unauthorized" | "unavailable";
 
 export type PositionsAuthority = Record<
-  "definePositionType" | "setPositionTypeMembershipGrant" | "approveApplication" | "closePosition",
+  "definePositionType" | "approveApplication" | "closePosition",
   DirectAuthorityStatus
 >;
 
@@ -59,6 +59,7 @@ export function PositionsAdminPanel({ types, applications, positions, authority,
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [name, setName] = useState("");
   const [points, setPoints] = useState("10");
+  const [grant, setGrant] = useState("0");
   const [activeOnCreate, setActiveOnCreate] = useState(true);
   const [metadata, setMetadata] = useState("");
   const [outcome, setOutcome] = useState<CloseOutcome>("SUCCESS");
@@ -113,14 +114,7 @@ export function PositionsAdminPanel({ types, applications, positions, authority,
                   <td>{roleTypeLabel(type.roleTypeId)}</td>
                   <td>{type.points}</td>
                   <td>
-                    <PositionGrantEditor
-                      roleTypeId={type.roleTypeId}
-                      current={type.membershipGrant}
-                      disabled={busy || !can("setPositionTypeMembershipGrant")}
-                      saveLabel={t.grantSave}
-                      hint={t.grantHint}
-                      onSave={(roleTypeId, tokens) => void run({ kind: "grant", roleTypeId, tokens })}
-                    />
+                    {formatUnits(BigInt(type.membershipGrant ?? "0"), 18)}
                   </td>
                   <td>{type.active ? t.active : t.inactive}</td>
                   <td>
@@ -128,7 +122,7 @@ export function PositionsAdminPanel({ types, applications, positions, authority,
                       type="button"
                       className="btn-outline text-xs"
                       disabled={busy || !can("definePositionType")}
-                      onClick={() => void run({ kind: "define", label: roleTypeLabel(type.roleTypeId), points: type.points, active: !type.active })}
+                      onClick={() => void run({ kind: "define", label: roleTypeLabel(type.roleTypeId), points: type.points, active: !type.active, grant: formatUnits(BigInt(type.membershipGrant ?? "0"), 18) })}
                     >
                       {type.active ? t.deactivate : t.activate}
                     </button>
@@ -140,7 +134,7 @@ export function PositionsAdminPanel({ types, applications, positions, authority,
         ) : null}
 
         <h3 className="pt-2 text-sm font-semibold">{t.defineTitle}</h3>
-        <div className="grid gap-2 md:grid-cols-3">
+        <div className="grid gap-2 md:grid-cols-4">
           <div>
             <label className="text-sm" htmlFor="position-name">{t.nameLabel}</label>
             <Input id="position-name" className={input} value={name} onChange={(e) => setName(e.target.value)} />
@@ -149,6 +143,11 @@ export function PositionsAdminPanel({ types, applications, positions, authority,
           <div>
             <label className="text-sm" htmlFor="position-points">{t.pointsLabel}</label>
             <Input id="position-points" className={input} value={points} onChange={(e) => setPoints(e.target.value)} inputMode="numeric" />
+          </div>
+          <div>
+            <label className="text-sm" htmlFor="position-grant">{t.colGrant}</label>
+            <Input id="position-grant" className={input} value={grant} onChange={(e) => setGrant(e.target.value)} inputMode="decimal" />
+            <p className="text-xs text-muted-foreground">{t.grantHint}</p>
           </div>
           <label className="flex items-end gap-2 pb-2 text-sm">
             <input type="checkbox" checked={activeOnCreate} onChange={(e) => setActiveOnCreate(e.target.checked)} />
@@ -159,7 +158,7 @@ export function PositionsAdminPanel({ types, applications, positions, authority,
  type="button"
 
  disabled={busy || !can("definePositionType")}
- onClick={() => void run({ kind: "define", label: name, points: Number(points), active: activeOnCreate })}
+ onClick={() => void run({ kind: "define", label: name, points: Number(points), active: activeOnCreate, grant })}
  >
           {t.define}
         </Button>

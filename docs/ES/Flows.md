@@ -228,7 +228,7 @@ sequenceDiagram
 
 Más allá de verificar contribuciones de trabajo individuales, las comunidades necesitan formas de reconocer roles continuos (como "Moderador de la Comunidad" o "Líder Técnico") y habilidades certificadas (como "Capacitación de Seguridad Completada" o "Instructor Certificado"). Los sistemas de Posiciones y Credenciales atienden estas necesidades.
 
-**Posiciones: Asignando Roles Comunitarios**: La autoridad de la comunidad (gobernanza, o el admin en modo Admin-managed) define un tipo de posición con `definePositionType(roleTypeId, points, active)`. Los `points` son la participación de la posición en el pool de trabajadores del RevenueRouter. Aparte, `setPositionTypeMembershipGrant(roleTypeId, amount)` fija los MembershipTokens que recibe quien ocupa la posición al asignarla, de modo que quienes ocupan una posición pueden gobernar sin tener que hacer engagements antes; por defecto es ninguno. Los miembros postulan con `applyForPosition(roleTypeId, evidence)` y pueden retirar su propia postulación pendiente.
+**Posiciones: Asignando Roles Comunitarios**: La autoridad de la comunidad (gobernanza, o el admin en modo Admin-managed) define un tipo de posición con `definePositionType(roleTypeId, points, active, membershipGrant)`. Los `points` son la participación de la posición en el pool de trabajadores del RevenueRouter. `membershipGrant` son los MembershipTokens que recibe quien ocupa la posición al asignarla, de modo que quienes ocupan una posición pueden gobernar sin tener que hacer engagements antes; por defecto es ninguno. Los miembros postulan con `applyForPosition(roleTypeId, evidence)` y pueden retirar su propia postulación pendiente.
 
 La aprobación y el rechazo están restringidos al rol `ADMIN` del AccessManager, es decir, la autoridad de la comunidad (un verificador de curso no tiene poder aquí). `approveApplication` acuña un token soulbound POSITION que lleva los puntos y lo registra en el RevenueRouter en la misma transacción, de modo que el titular empieza a ganar desde la siguiente venta y reclama con `claimPosition`. `rejectApplication` cierra una postulación con una razón. Cuando el rol termina, `closePosition(tokenId, outcome, evidence)` cierra el token, lo desregistra (lo ganado sigue siendo reclamable) y, para un resultado SUCCESS, emite un token ROLE como historial certificado.
 
@@ -252,7 +252,7 @@ sequenceDiagram
 
     rect rgb(230, 245, 255)
         Note over G,SBT: Flujo de Posiciones
-        G->>PM: definePositionType(roleTypeId, points, active)
+        G->>PM: definePositionType(roleTypeId, points, active, membershipGrant)
         A->>PM: applyForPosition(roleTypeId, evidence)
         G->>PM: approveApplication(appId, metadata)
         PM->>SBT: mint POSITION token (points)
@@ -701,7 +701,7 @@ sequenceDiagram
 
     M->>SG: queue(...) luego execute(...)
     SG->>TL: execute
-    TL->>PM: definePositionType(roleTypeId, points, active)
+    TL->>PM: definePositionType(roleTypeId, points, active, membershipGrant)
 
     Note over PM: Tipo de posición ahora definido
 

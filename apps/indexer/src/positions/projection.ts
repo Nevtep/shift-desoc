@@ -15,10 +15,11 @@ const OUTCOMES = ["SUCCESS", "NEUTRAL", "NEGATIVE"] as const;
 
 export async function projectPositionTypeDefined(
   db: Db,
-  input: { communityId: number; roleTypeId: string; points: number; active: boolean } & PositionMeta
+  input: { communityId: number; roleTypeId: string; points: number; membershipGrant: bigint; active: boolean } & PositionMeta
 ) {
   const values = {
     points: input.points,
+    membershipGrant: input.membershipGrant,
     active: input.active,
     updatedAtBlock: input.blockNumber,
     lastEventTxHash: input.txHash,
@@ -26,21 +27,8 @@ export async function projectPositionTypeDefined(
   };
   await db
     .insert(positionTypes)
-    .values({ id: buildPositionTypeKey(input.communityId, input.roleTypeId), communityId: input.communityId, roleTypeId: input.roleTypeId.toLowerCase(), membershipGrant: 0n, ...values })
+    .values({ id: buildPositionTypeKey(input.communityId, input.roleTypeId), communityId: input.communityId, roleTypeId: input.roleTypeId.toLowerCase(), ...values })
     .onConflictDoUpdate(values);
-}
-
-/** The grant is set after the type exists; a redefinition of the type keeps it. */
-export async function projectPositionTypeMembershipGrantSet(
-  db: Db,
-  input: { communityId: number; roleTypeId: string; amount: bigint } & PositionMeta
-) {
-  await db.update(positionTypes, { id: buildPositionTypeKey(input.communityId, input.roleTypeId) }).set({
-    membershipGrant: input.amount,
-    updatedAtBlock: input.blockNumber,
-    lastEventTxHash: input.txHash,
-    updatedAt: input.occurredAt,
-  });
 }
 
 export async function projectPositionApplied(

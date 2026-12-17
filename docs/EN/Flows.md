@@ -228,7 +228,7 @@ sequenceDiagram
 
 Beyond verifying individual work contributions, communities need ways to recognize ongoing roles (like "Community Moderator" or "Technical Lead") and certified skills (like "Completed Safety Training" or "Certified Instructor"). The Positions and Credentials systems address these needs.
 
-**Positions: Assigning Community Roles**: The community's authority (governance, or the admin in Admin-managed mode) defines a position type with `definePositionType(roleTypeId, points, active)`. The `points` are the position's share of the worker pool in the RevenueRouter. Separately, `setPositionTypeMembershipGrant(roleTypeId, amount)` sets the MembershipTokens the holder receives when the position is assigned, so the people who hold a position can govern without first doing engagements; the default is none. Members apply with `applyForPosition(roleTypeId, evidence)` and can withdraw their own pending application.
+**Positions: Assigning Community Roles**: The community's authority (governance, or the admin in Admin-managed mode) defines a position type with `definePositionType(roleTypeId, points, active, membershipGrant)`. The `points` are the position's share of the worker pool in the RevenueRouter. `membershipGrant` is the MembershipTokens the holder receives when the position is assigned, so the people who hold a position can govern without first doing engagements; the default is none. Members apply with `applyForPosition(roleTypeId, evidence)` and can withdraw their own pending application.
 
 Approval and rejection are restricted to the AccessManager `ADMIN` role, i.e. the community's authority (a course verifier has no power here). `approveApplication` mints a POSITION soulbound token carrying the points and registers it in the RevenueRouter in the same transaction, so the holder starts earning from the next sale and claims with `claimPosition`. `rejectApplication` closes an application with a reason. When the role ends, `closePosition(tokenId, outcome, evidence)` closes the token, unregisters it (what was earned stays claimable) and, for a SUCCESS outcome, issues a ROLE token as certified history.
 
@@ -252,7 +252,7 @@ sequenceDiagram
 
     rect rgb(230, 245, 255)
         Note over G,SBT: Position Flow
-        G->>PM: definePositionType(roleTypeId, points, active)
+        G->>PM: definePositionType(roleTypeId, points, active, membershipGrant)
         A->>PM: applyForPosition(roleTypeId, evidence)
         G->>PM: approveApplication(appId, metadata)
         PM->>SBT: mint POSITION token (points)
@@ -701,7 +701,7 @@ sequenceDiagram
 
     M->>SG: queue(...) then execute(...)
     SG->>TL: execute
-    TL->>PM: definePositionType(roleTypeId, points, active)
+    TL->>PM: definePositionType(roleTypeId, points, active, membershipGrant)
 
     Note over PM: Position type now defined
 

@@ -54,8 +54,8 @@ contract StoreProposalTest is StoreFixture {
     }
 
     function testOneProposalDefinesAppointsConfiguresAndLists() public {
-        _call(address(positions), abi.encodeCall(positions.definePositionType, (KEEPER_TYPE, 10, true)));
-        _call(address(positions), abi.encodeCall(positions.definePositionType, (RUNNER_TYPE, 5, true)));
+        _call(address(positions), abi.encodeCall(positions.definePositionType, (KEEPER_TYPE, 10, true, 0)));
+        _call(address(positions), abi.encodeCall(positions.definePositionType, (RUNNER_TYPE, 5, true, 0)));
         _call(address(positions), abi.encodeCall(positions.appoint, (keeper, KEEPER_TYPE, "")));
         _call(address(positions), abi.encodeCall(positions.appoint, (runner, RUNNER_TYPE, "")));
         _call(

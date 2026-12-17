@@ -10,7 +10,9 @@ const A = "0x" + "a".repeat(40);
 const B = "0x" + "b".repeat(40);
 const ROLE = roleTypeIdFromLabel("moderator");
 
-const type = (active = true): PositionTypeDto => ({ id: `1:${ROLE}`, communityId: 1, roleTypeId: ROLE, points: 25, active });
+const type = (active = true): PositionTypeDto => ({
+  id: `1:${ROLE}`, communityId: 1, roleTypeId: ROLE, points: 25, membershipGrant: "3000000000000000000", active
+});
 const application = (appId: string, applicant: string): PositionApplicationDto => ({
   id: `1:${appId}`, communityId: 1, appId, applicant, roleTypeId: ROLE, status: "pending", positionTokenId: null, appliedAt: "2026-01-02T00:00:00.000Z"
 });
@@ -19,8 +21,8 @@ const position = (tokenId: string, holder: string, status: "assigned" | "closed"
   outcome: status === "closed" ? "SUCCESS" : null, roleTokenId, assignedAt: "2026-01-02T00:00:00.000Z", closedAt: status === "closed" ? "2026-01-05T00:00:00.000Z" : null
 });
 
-const allowed: PositionsAuthority = { definePositionType: "verified", setPositionTypeMembershipGrant: "verified", approveApplication: "verified", closePosition: "verified" };
-const denied: PositionsAuthority = { definePositionType: "unauthorized", setPositionTypeMembershipGrant: "unauthorized", approveApplication: "unauthorized", closePosition: "unauthorized" };
+const allowed: PositionsAuthority = { definePositionType: "verified", approveApplication: "verified", closePosition: "verified" };
+const denied: PositionsAuthority = { definePositionType: "unauthorized", approveApplication: "unauthorized", closePosition: "unauthorized" };
 
 function setup(overrides: Partial<React.ComponentProps<typeof PositionsAdminPanel>> = {}) {
   const execute = vi.fn().mockResolvedValue({ txHash: "0xabc" });
@@ -43,9 +45,10 @@ describe("PositionsAdminPanel", () => {
     const { execute } = setup();
     fireEvent.change(screen.getByLabelText("Position name"), { target: { value: "curator" } });
     fireEvent.change(screen.getByLabelText("Points"), { target: { value: "40" } });
+    fireEvent.change(screen.getByLabelText("Membership token on assignment"), { target: { value: "2.5" } });
     fireEvent.click(screen.getByRole("button", { name: "Define position type" }));
     await waitFor(() =>
-      expect(execute).toHaveBeenCalledWith({ functionName: "definePositionType", args: [roleTypeIdFromLabel("curator"), 40, true] })
+      expect(execute).toHaveBeenCalledWith({ functionName: "definePositionType", args: [roleTypeIdFromLabel("curator"), 40, true, 2_500_000_000_000_000_000n] })
     );
     expect(await screen.findByText(/Transaction confirmed/)).toBeInTheDocument();
   });
@@ -53,16 +56,7 @@ describe("PositionsAdminPanel", () => {
   it("toggles activation by re-defining with the same points", async () => {
     const { execute } = setup();
     fireEvent.click(within(screen.getByTestId(`type-${ROLE}`)).getByRole("button", { name: "Deactivate" }));
-    await waitFor(() => expect(execute).toHaveBeenCalledWith({ functionName: "definePositionType", args: [ROLE, 25, false] }));
-  });
-
-  it("sets the membership grant of a position type in whole tokens", async () => {
-    const { execute } = setup();
-    fireEvent.change(screen.getByLabelText(`membership-grant-${ROLE}`), { target: { value: "2.5" } });
-    fireEvent.click(within(screen.getByTestId(`type-${ROLE}`)).getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(execute).toHaveBeenCalledWith({ functionName: "setPositionTypeMembershipGrant", args: [ROLE, 2_500_000_000_000_000_000n] })
-    );
+    await waitFor(() => expect(execute).toHaveBeenCalledWith({ functionName: "definePositionType", args: [ROLE, 25, false, 3_000_000_000_000_000_000n] }));
   });
 
   it("assigns by approving a pending application", async () => {
