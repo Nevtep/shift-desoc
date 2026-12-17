@@ -549,7 +549,7 @@ export const storeOffers = schema.table("store_offers", (t) => ({
   offerId: t.bigint().notNull(),
   /** Position role (bytes32) that delivers the offer; "0x00..00" when delivery needs no role. */
   deliveryRole: t.text().notNull(),
-  /** 0 = counted units held by the catalog, 1 = stock owned by an external provider (e.g. housing). */
+  /** 0 = counted units, 1 = unlimited (services), 2 = availability lives in a stock provider (e.g. housing). */
   stockType: t.integer().notNull(),
   provider: t.text().notNull(),
   productId: t.bigint().notNull(),

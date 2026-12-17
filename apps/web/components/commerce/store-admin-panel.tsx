@@ -1,0 +1,146 @@
+"use client";
+
+import type { Abi } from "viem";
+import { useChainId } from "wagmi";
+
+import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
+import storeCatalogArtifact from "../../abis/StoreCatalog.json" assert { type: "json" };
+import { useCommunityModules } from "../../hooks/useCommunityModules";
+import { useStoreOffers, useStoreOrders } from "../../hooks/useStore";
+import { formatPrice, stockTypeName, ZERO_ROLE } from "../../lib/commerce/store";
+import { getStoreI18n } from "../../lib/i18n-commerce-store";
+import { ModuleCallForm } from "../admin/module-call-form";
+import { ClaimsPanel } from "./claims-panel";
+import { storeFormLabels } from "./store-form-labels";
+
+const CATALOG_ABI = storeCatalogArtifact.abi as Abi;
+const MARKET_ABI = marketplaceArtifact.abi as Abi;
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+/** Store manager: the catalog (offers, stock, refund policy, open/close), deliveries and the community side of claims. */
+export function StoreAdminPanel({ communityId }: { communityId: number }) {
+  const t = getStoreI18n();
+  const chainId = useChainId();
+  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const offers = useStoreOffers(communityId);
+  const orders = useStoreOrders(communityId);
+  const catalog = modules?.storeCatalog as string | undefined;
+  const market = modules?.marketplace as string | undefined;
+  const accessManager = modules?.accessManager as string | undefined;
+
+  if (modules && !catalog) return <p>{t.notDeployed}</p>;
+
+  const position = { name: "positionTokenId", label: t.positionTokenId, kind: "uint" as const };
+  const catalogForm = { communityId, targetId: "storeCatalog" as const, target: catalog, accessManager, abi: CATALOG_ABI, onSuccess: () => void offers.refetch() };
+
+  return (
+    <div className="space-y-8" data-testid="store-admin">
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">{t.catalog}</h2>
+        <p className="text-sm">{t.housingOffer}</p>
+        <ModuleCallForm
+          {...catalogForm}
+          functionName="createOffer"
+          labels={storeFormLabels(t.createOffer)}
+          fields={[
+            { name: "stockType", label: t.stockType, kind: "number", defaultValue: "0" },
+            { name: "provider", label: t.providerAddress, kind: "address", defaultValue: ZERO_ADDRESS },
+            { name: "productId", label: t.productId, kind: "uint", defaultValue: "0" },
+            { name: "basePrice", label: t.basePrice, kind: "uint" },
+            { name: "stock", label: t.initialStock, kind: "uint", defaultValue: "0" },
+            { name: "cohortTag", label: t.cohortTag, kind: "uint", defaultValue: "0" },
+            { name: "deliveryRole", label: t.deliveryRole, kind: "bytes32", defaultValue: ZERO_ROLE },
+            { name: "metadataURI", label: t.metadataURI, kind: "text" },
+            position,
+          ]}
+          buildArgs={(v) => [
+            { stockType: v.stockType, provider: v.provider, productId: v.productId, basePrice: v.basePrice, stock: v.stock, cohortTag: v.cohortTag, deliveryRole: v.deliveryRole, metadataURI: String(v.metadataURI ?? "") },
+            v.positionTokenId,
+          ]}
+          summary={(v) => `${t.createOffer}: ${stockTypeName(Number(v.stockType))}`}
+        />
+        <ModuleCallForm
+          {...catalogForm}
+          functionName="updateOffer"
+          labels={storeFormLabels(t.updateOffer)}
+          fields={[
+            { name: "offerId", label: t.offerId, kind: "uint" },
+            { name: "active", label: t.offerActive, kind: "bool", defaultValue: "true" },
+            { name: "basePrice", label: t.newPrice, kind: "uint" },
+            position,
+          ]}
+          buildArgs={(v) => [v.offerId, v.active, v.basePrice, v.positionTokenId]}
+          summary={(v) => `${t.updateOffer}: #${String(v.offerId)}`}
+        />
+        <ModuleCallForm
+          {...catalogForm}
+          functionName="addStock"
+          labels={storeFormLabels(t.addStock)}
+          fields={[{ name: "offerId", label: t.offerId, kind: "uint" }, { name: "units", label: t.stockUnits, kind: "uint" }, position]}
+          buildArgs={(v) => [v.offerId, v.units, v.positionTokenId]}
+          summary={(v) => `${t.addStock}: #${String(v.offerId)} +${String(v.units)}`}
+        />
+        <ModuleCallForm
+          {...catalogForm}
+          functionName="removeStock"
+          labels={storeFormLabels(t.removeStock)}
+          fields={[{ name: "offerId", label: t.offerId, kind: "uint" }, { name: "units", label: t.stockUnits, kind: "uint" }, position]}
+          buildArgs={(v) => [v.offerId, v.units, v.positionTokenId]}
+          summary={(v) => `${t.removeStock}: #${String(v.offerId)} -${String(v.units)}`}
+        />
+        <ModuleCallForm
+          {...catalogForm}
+          functionName="setRefundPolicy"
+          labels={storeFormLabels(t.setRefundPolicy)}
+          fields={[{ name: "offerId", label: t.offerId, kind: "uint" }, { name: "refundBps", label: t.refundBps, kind: "number", defaultValue: "0" }]}
+          buildArgs={(v) => [v.offerId, v.refundBps]}
+          summary={(v) => `${t.setRefundPolicy}: #${String(v.offerId)}`}
+        />
+        <ModuleCallForm
+          {...catalogForm}
+          functionName="setCommunityActive"
+          labels={storeFormLabels(t.storeOpen)}
+          fields={[{ name: "active", label: t.storeActive, kind: "bool", defaultValue: "true" }]}
+          buildArgs={(v) => [v.active]}
+          summary={(v) => `${t.storeOpen}: ${String(v.active)}`}
+        />
+        <ModuleCallForm {...catalogForm} functionName="pause" labels={storeFormLabels(t.pauseStore)} fields={[]} buildArgs={() => []} summary={() => t.pauseStore} />
+        <ModuleCallForm {...catalogForm} functionName="unpause" labels={storeFormLabels(t.unpauseStore)} fields={[]} buildArgs={() => []} summary={() => t.unpauseStore} />
+        <ul className="space-y-1 text-sm">
+          {offers.data?.offers.map((o) => (
+            <li key={o.id}>
+              #{o.offerId} · {stockTypeName(o.stockType)} · {formatPrice(o.basePrice, null)} · {o.stock ?? "—"} · {o.active ? "active" : t.inactive}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">{t.fulfillment}</h2>
+        {market ? (
+          <ModuleCallForm
+            communityId={communityId}
+            targetId="marketplace"
+            target={market}
+            accessManager={accessManager}
+            abi={MARKET_ABI}
+            functionName="markOrderDelivered"
+            labels={storeFormLabels(t.markDelivered)}
+            fields={[{ name: "orderId", label: t.orderId, kind: "uint" }, position]}
+            buildArgs={(v) => [v.orderId, v.positionTokenId]}
+            summary={(v) => `${t.markDelivered}: #${String(v.orderId)}`}
+            onSuccess={() => void orders.refetch()}
+          />
+        ) : null}
+        <ul className="space-y-1 text-sm">
+          {orders.data?.orders.map((o) => (
+            <li key={o.id}>
+              {t.order} #{o.orderId} · offer #{o.offerId} · {o.amount} · {t.orderStatus[o.status]}
+            </li>
+          ))}
+        </ul>
+        <ClaimsPanel communityId={communityId} role="community" />
+      </section>
+    </div>
+  );
+}

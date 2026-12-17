@@ -77,6 +77,7 @@ const LINKED_FROM_PARENT: Record<string, string> = {
   "/communities/[communityId]/members/[address]": "members list rows",
   "/communities/[communityId]/verifiers/[address]": "verifiers list rows",
   "/communities/[communityId]/commerce/marketplace/admin": "marketplace page admin link",
+  "/communities/[communityId]/commerce/sanctions": "commerce hub link",
   "/communities/[communityId]/commerce/housing/admin": "housing page admin link"
 };
 
