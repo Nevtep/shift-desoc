@@ -10,7 +10,7 @@ import { useApiQuery } from "./useApiQuery";
 import { useCommunityModules } from "./useCommunityModules";
 import { useWriteSurface, type WritePhase } from "./useWriteSurface";
 import { isUserRejection } from "../lib/admin/write-surface";
-import { onchainDecimals } from "../lib/economy/community-token";
+import { onchainDecimals } from "../lib/economy/amounts";
 import type { CohortOpenState, InvestmentDto } from "../lib/economy/investments";
 
 export function useInvestments(communityId: number, investor?: string) {

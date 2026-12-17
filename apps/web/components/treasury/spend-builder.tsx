@@ -29,7 +29,7 @@ export type SpendBuilderProps = {
   composerHref: string;
 };
 
-const TEMPLATES: SpendTemplate[] = ["pay", "payNew", "offramp", "redeem", "router", "vault"];
+const TEMPLATES: SpendTemplate[] = ["pay", "payNew", "offramp", "router", "vault"];
 
 type Checked = { actions: TreasuryAction[]; result: PreflightResult; pending: string[] };
 
@@ -122,16 +122,13 @@ export function SpendBuilder(props: SpendBuilderProps) {
       </label>
 
       {form.template === "offramp" ? <p>{t.offrampHelp}</p> : null}
-      {form.template === "redeem" ? <p>{t.redeemHelp}</p> : null}
       {form.template === "router" ? <p>{t.routerHelp}</p> : null}
       {form.template === "payNew" ? <p>{t.newDestinationNote}</p> : null}
 
-      {form.template !== "redeem" ? (
-        <label className="block space-y-1">
-          <span>{t.token}</span>
-          <input className="w-full rounded-md border px-2 py-1 font-mono text-xs" disabled={busy} value={form.token} onChange={(e) => update({ ...form, token: e.target.value })} />
-        </label>
-      ) : null}
+      <label className="block space-y-1">
+        <span>{t.token}</span>
+        <input className="w-full rounded-md border px-2 py-1 font-mono text-xs" disabled={busy} value={form.token} onChange={(e) => update({ ...form, token: e.target.value })} />
+      </label>
 
       {form.template === "vault" ? (
         <>

@@ -62,11 +62,11 @@ The Manager route `/communities/[communityId]` is the canonical community-scoped
     - **Q4 2026**: Integrate first early adopters and expand app workstreams guided by the Shift community.
 
 **Contract suite (libraries/interfaces excluded):**
-- **Core Infrastructure**: CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager
+- **Core Infrastructure**: CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager, SBTPermissions
 - **Governance**: ShiftGovernor (native multi-choice counting), TimelockController, MembershipTokenERC20Votes
 - **Verification & Reputation**: VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager
-- **Economic Layer**: CommunityToken (reserve-only, always 1:1 backed), CohortRegistry, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper, InvestmentCohortManager
-- **Commerce & Coordination Modules**: RequestHub, DraftsManager, CommerceDisputes, Marketplace, HousingManager, ProjectFactory
+- **Economic Layer**: PositionSanctions, CohortRegistry, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper, InvestmentCohortManager
+- **Commerce & Coordination Modules**: RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory
 
 For step-by-step lifecycle walkthroughs, see [Flows](./Flows.md).
 
@@ -198,7 +198,7 @@ function issueInvestment(address to, uint256 cohortId, uint128 weight, bytes cal
 The INVESTMENT token is one of the five typed tokens of `ValuableActionSBT` (WORK, ROLE, CREDENTIAL, POSITION, INVESTMENT). See [Layers](./Layers.md#layer-4-economic-engine) for the full economic layer.
 ## **ValuableAction Registry: Community Value Definition Engine**
 
-The ValuableAction Registry is the democratic system where communities define **what work is valuable** by creating specific Valuable Actions ("Acciones Valorables") that contributors can complete. Valuable Actions are **community-configured instruments** that define how verified contributions translate into governance power (MembershipTokens) and reputation (SBTs). Worker pay is not minted per action: it comes from POSITION points claimed through the RevenueRouter (see [CommunityToken and Worker Pay](#communitytoken-and-worker-pay)).
+The ValuableAction Registry is the democratic system where communities define **what work is valuable** by creating specific Valuable Actions ("Acciones Valorables") that contributors can complete. Valuable Actions are **community-configured instruments** that define how verified contributions translate into governance power (MembershipTokens) and reputation (SBTs). Worker pay is not minted per action: it comes from POSITION points claimed through the RevenueRouter (see [The Store, Payments and Worker Pay](#the-store-payments-and-worker-pay)).
 
 ### **Core ValuableAction Structure**
 
@@ -222,7 +222,7 @@ struct ValuableAction {
 }
 ```
 
-**Stored but not enforced today.** These fields are validated or stored and emitted in events, but no contract reads them, so they have no on-chain effect: `communityTokenReward`, `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (only checked to be <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`, `activationDelay` and `deprecationWarning`. The community token is always backed 1:1 by a stablecoin, so it is never a reward minted from nothing.
+**Stored but not enforced today.** These fields are validated or stored and emitted in events, but no contract reads them, so they have no on-chain effect: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (only checked to be <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`, `activationDelay` and `deprecationWarning`.
 
 > **Verifier incentives (implemented):** governance can designate a "verify engagements" valuable action that jurors who matched the final outcome claim (`claimVerificationCredit`); sanction without staking is `removeVerifier` or `banVerifiers` by governance, and `finalizeVerification` reports jurors whose vote differed from the final outcome (informational, no automatic slash). Cumulative verifier accuracy is computed by the indexer and shown in the Manager.
 >
@@ -309,30 +309,59 @@ Founders are added by the authority holder during bootstrap (the BootstrapCoordi
                 └─────────────────┘     └──────────────────┘     └─────────────────┘
 ```
 
-## **CommunityToken and Worker Pay**
+## **Access Pattern: AccessManager and the SBT Permission Module**
 
-Shift has no salary-period contract and no `CommunityVault`. The community currency (`CommunityToken`) is a reserve-only stablecoin wrapper, and worker pay is a pull-based pool inside the `RevenueRouter`. This replaces the earlier idea of periodic salary budgets with rollover, clawback and emergency freeze.
+Every Shift module that changes state on behalf of a community follows one pattern: the function is `restricted`, and who may call it is decided by the community's **AccessManager**, never by an address stored in the module. There are no owners and no per-module admin wallets.
 
-### **CommunityToken: Always Backed 1:1**
+- **One AccessManager per community.** Each function is bound to a role and each role is granted to accounts or to other modules. The map from restricted function to role lives in one file, the [Access Role Matrix](./guides/Access-Role-Matrix.md), which the deploy scripts, the Manager and the tests all read.
+- **Module-to-module calls use roles too.** When one module calls another (the Marketplace taking a unit from the StoreCatalog, CommerceDisputes holding an order in the Marketplace, PositionSanctions suspending a position in the RevenueRouter), the caller module is granted the role of that function. "Only this contract may call it" means a restricted function plus a role granted to that contract, so governance can see and change it.
+- **The authority.** In Governance-managed communities the Timelock holds the AccessManager admin role and every privileged call is a governance proposal; in Admin-managed staging communities the deployer acts as admin. The AccessManager admin is never locked out of any function.
+
+### SBTPermissions: Who May Act Day to Day
+
+Some actions are daily work, not governance: managing the catalog, delivering an order, answering a claim, sanctioning a position. Sending each of them through a proposal would make the community unable to run. **SBTPermissions** (one per community, next to its AccessManager) lets governance say that the holders of a position type, or of a credential, may call a function.
 
 ```solidity
-// contracts/tokens/CommunityToken.sol (abridged)
-contract CommunityToken is ERC20, AccessManaged, Pausable, ReentrancyGuard {
-    IERC20 public immutable USDC;        // the backing stablecoin (USDC on Base)
-    address public treasury;             // community Safe: receives the redemption fee
-
-    function decimals() public view override returns (uint8);                  // equals the backing token's decimals
-    function mint(uint256 usdcAmount) external returns (uint256 tokensAmount);  // deposit USDC, receive tokens 1:1
-    function redeem(uint256 tokenAmount) external returns (uint256 usdcAmount); // burn, receive USDC minus the fee
-    function mintTo(address to, uint256 amount) external restricted;            // the caller funds a 1:1 deposit
-    function getBackingRatio() external view returns (uint256 ratio);          // bps, 10000 = 100%
-}
+// contracts/modules/SBTPermissions.sol (abridged)
+function setRequirements(address target, bytes4[] selectors, RequirementKind kind, bytes32 id) external restricted;
+function passes(address caller, address target, bytes4 selector, uint256 tokenId) external view returns (bool);
+function permits(address caller, address target, uint256 tokenId, RequirementKind kind, bytes32 id) external view returns (bool);
 ```
 
-- **Reserve-only.** The token holds only the reserve, so `USDC.balanceOf(token) >= totalSupply()`. There is no surplus pot, no salary budget and no staking. Every mint, including the restricted `mintTo`, is paid by a 1:1 deposit; the token can never be minted from nothing, for example as a reward.
-- **Redemption.** `redeem` pays 1:1 minus the redemption fee (`FEE_ON_WITHDRAW` in ParamController, capped at 10%). The fee goes to `treasury`, which must be the community Safe.
-- **Pause.** `pause()` stops `mint`, `redeem` and `mintTo`. It does not freeze transfers, so router payouts and Marketplace payments keep working.
-- **Entry for outsiders.** A buyer can mint and pay an offer in one transaction with `Marketplace.purchaseWithBacking`.
+- **Configured by governance.** `setRequirements` is itself restricted: for each (target module, function selector) governance sets one requirement, a position type (`POSITION`) or a credential (`CREDENTIAL`, a course). `NONE` clears it.
+- **The caller proves it.** The caller passes the id of their own SBT (`positionTokenId`). The check passes when the SBT belongs to the caller, to the same community, and is not ended or revoked. If the module is closed in its AccessManager (an emergency), SBT holders are closed out too.
+- **AccessManager is the fallback.** A module built on `SBTPermissioned` first asks `passes`; when it fails, the module asks its AccessManager as for any restricted function. With no requirement set, only the AccessManager applies. The two systems never conflict: SBTPermissions can only add callers, never remove the authority.
+- **Data-driven requirements.** Some requirements come from the data and not from the function: each offer in the StoreCatalog names the position type that delivers it, and the Marketplace checks that position through `permits` when someone calls `markOrderDelivered`.
+
+Where it applies today: StoreCatalog (`createOffer`, `updateOffer`, `addStock`, `removeStock`), Marketplace (`markOrderDelivered`), CommerceDisputes (`acceptClaim`, `offerClaim`, `sendClaimToJury`) and PositionSanctions (`sanction`). The functions that move policy (refund policies, stock providers, opening and closing the store, `lift`) stay with the AccessManager authority.
+
+## **The Store, Payments and Worker Pay**
+
+Shift has no salary-period contract, no `CommunityVault` and no community currency. The community store sells in **USDC** (`Marketplace.usdc()`) and worker pay is a pull-based pool inside the `RevenueRouter`.
+
+### **Store Modules: One Responsibility Each**
+
+| Module | Responsibility | Holds money |
+|---|---|---|
+| StoreCatalog | Offers, prices, refund policies, stock and the allowed stock providers. `takeUnit` and `restoreUnit` are restricted to the Marketplace. | No |
+| Marketplace | Checkout: purchase, escrow, delivery, cancellation, settlement and the claim window. Routes settled money to the RevenueRouter. | Escrow only |
+| CommerceDisputes | Claims and disputes of orders. Holds a claimed order in the Marketplace (`holdOrder`) and tells it what to refund (`onDisputeResolved`). | No |
+| HousingManager | A stock provider: units, availability and housing prices behind the same checkout. | No |
+| PositionSanctions | Suspends a position's revenue share until governance lifts the sanction. | No |
+
+```solidity
+// contracts/modules/Marketplace.sol (abridged)
+function purchase(uint256 offerId, bytes calldata params, uint256 maxPrice) external returns (uint256 orderId);
+function markOrderDelivered(uint256 orderId, uint256 positionTokenId) external;      // delivery position (SBTPermissions) or authority
+function cancelUndeliveredOrder(uint256 orderId) external;                           // buyer, after the delivery period
+function claimPolicyRefund(uint256 orderId) external;                                // buyer, refund policy
+function settleOrder(uint256 orderId) external;                                      // anyone, after the windows
+```
+
+- **Everything belongs to the community.** Every offer is the community's; there are no third-party sellers, no seller payouts and no platform fee. The Marketplace never pays a person: refunds go to the buyer and everything else is routed to the RevenueRouter.
+- **Money lives in one place.** The catalog holds no money and CommerceDisputes holds none either; the Marketplace holds escrow, and an order leaves it only by refund to the buyer or routing to the RevenueRouter.
+- **Stock providers.** An offer can declare a stock provider (`IModuleProduct`) instead of a counter. The catalog only accepts providers the authority has allowed (`setStockProvider`), and a provider's `consume` runs inside `purchase`.
+- **Windows come from ParamController.** The delivery period (14 days by default), the claim window and the claim answer period (3 days by default, at least 1 day) are community parameters, not constants of the offer.
 
 ### **Worker Pay: Position Points in the RevenueRouter**
 
@@ -349,7 +378,7 @@ Treasury money and worker money are accounted separately. `withdrawTreasury` is 
 
 ### **Treasury: Safe and TreasuryAdapter**
 
-The community treasury is a Safe, not a Shift contract (the replacement for the earlier `TreasuryController` idea). The Safe obtains USDC by redeeming the community tokens it receives from the router, and spends it through governance proposals executed by the Timelock. `TreasuryAdapter` holds the policy (token, destination and call allow-lists, optional per-transaction caps) and builds Safe-ready payloads; `TreasuryPolicyGuard` enforces the policy on the Safe at execution time. There is no on-chain runway, burn-rate or dynamic treasury share: the treasury share is the static `minTreasuryBps` policy value read by the router. See [Safe Treasury](./guides/Safe-Treasury.md) and [TreasuryAdapter](./contracts/TreasuryAdapter.md).
+The community treasury is a Safe, not a Shift contract (the replacement for the earlier `TreasuryController` idea). The Safe receives USDC from the router's treasury share (`withdrawTreasury`), and spends it through governance proposals executed by the Timelock. `TreasuryAdapter` holds the policy (token, destination and call allow-lists, optional per-transaction caps) and builds Safe-ready payloads; `TreasuryPolicyGuard` enforces the policy on the Safe at execution time. There is no on-chain runway, burn-rate or dynamic treasury share: the treasury share is the static `minTreasuryBps` policy value read by the router. See [Safe Treasury](./guides/Safe-Treasury.md) and [TreasuryAdapter](./contracts/TreasuryAdapter.md).
 
 > **Off-ramp.** Turning treasury USDC into real-world spending (proposal, adapter validation, Safe execution, transfer to an operator's off-ramp account) happens outside the contracts. Custody, KYC and terms vary by provider and need legal review; no provider is built in or recommended.
 
@@ -435,7 +464,7 @@ graph TD
 
 ```mermaid
 graph TD
-    A[Buyer pays an offer in community tokens] --> B[Marketplace escrow and 3-day dispute window]
+    A[Buyer pays an offer in USDC] --> B[Marketplace escrow, delivery and claim window]
     B --> C[settleOrder after the window]
     C --> D[RevenueRouter.routeRevenue]
 
@@ -527,7 +556,7 @@ mapping(uint256 => JurorSelection) selections;  // Panel assignments
 
 ```solidity
 // Tokens
-//   CommunityToken: ERC20, always backed 1:1 by the stablecoin reserve it holds
+//   USDC: the one payment token of the store, held in the Marketplace escrow until settlement
 //   MembershipTokenERC20Votes: ERC20Votes governance power (holdings cap from ParamController)
 //   ValuableActionSBT: typed soulbound tokens (WORK, ROLE, CREDENTIAL, POSITION, INVESTMENT)
 
@@ -694,38 +723,21 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 - **Recovery Procedures**: Defined processes for handling various failure scenarios
 - **Bug Bounty Programs**: Community-driven security testing and improvement
 
-##### D-1 Control: Backing-Ratio Integrity Monitoring
+##### D-1 Control: Escrow Integrity Monitoring
 
-- **Objective**: Detect any reserve shortfall. `mintTo` now requires a 1:1 deposit, so the ratio should never fall below 1.00 except through an external failure of the backing token; this control confirms that.
-- **Signal**: `USDC reserves in CommunityToken / CommunityToken totalSupply`.
+- **Objective**: Detect any shortfall between the USDC the Marketplace holds and the orders it owes. Every open order (escrowed, delivered or claimed) must be covered by the escrow; settled and refunded orders have left it.
+- **Signal**: `USDC.balanceOf(Marketplace)` against the sum of the amounts of open orders.
 - **Thresholds**:
-    - Healthy: `>= 1.00`
-    - Warning: `< 1.00`
-    - Critical: `< 0.995` or warning persisting beyond 15 minutes
-- **Owner**: Protocol Operations (primary), Security Lead (escalation)
-- **Runbook**: `docs/EN/guides/security-runbook-d1.md`
-- **Helper**: `scripts/check-balance.ts`
-
-##### D-2 Control: Engagement/Claim Anomaly Monitoring
-
-- **Objective**: Detect liveness drift, verifier-process failures, or manipulation indicators in engagement outcomes.
-- **Signals**:
-    - stale pending engagements (`pending > verifyWindow + grace`)
-    - outcome distribution anomalies (approval/rejection skew)
-    - latency spikes vs trailing baseline
-- **Thresholds**:
-    - Immediate alert on stale pending engagements
-    - warning when decided-outcome skew exits expected operational band
-- **Owner**: Verification Operations (primary), Security Lead (escalation)
+    - Healthy: balance `>=` open orders
+    - Critical: balance `<` open orders
 - **Runbook**: `docs/EN/guides/security-runbook-d2.md`
-- **Helper**: `scripts/check-claim-status.ts`
 
 ##### Security Hardening Deltas (Security Fixes)
 
 - Housing reservation paths enforce explicit reentrancy protection and bounded reservation windows (the earlier stake/unstake flows no longer exist).
 - Engagement lifecycle paths include deterministic terminal resolution under expiration and selection failures.
 - Verifier selection uses stronger entropy derivation to reduce timing-based manipulation opportunities.
-- Marketplace settlement paths preserve non-trapping behavior when routing token support is unavailable.
+- Marketplace settlement paths preserve non-trapping behavior when routing token support is unavailable: a purchase is refused when the router cannot route USDC, so no escrow is created that cannot be paid out later.
 
 ### Attack Vector Analysis & Mitigation
 
@@ -804,10 +816,10 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 
 ## 🔗 Integration Patterns & Ecosystem Architecture
 
-> **Concept, not implemented.** What follows describes possible directions, not deployed contracts. No external integration (identity, arbitration, DeFi protocols, asset tokenization, bridges) is part of the current contracts, and no yield or return flow is implemented or guaranteed. The community token is reserve-only and always backed 1:1, so no yield-bearing treasury adapter exists in the protocol.
+> **Concept, not implemented.** What follows describes possible directions, not deployed contracts. No external integration (identity, arbitration, DeFi protocols, asset tokenization, bridges) is part of the current contracts, and no yield or return flow is implemented or guaranteed. The store is paid in plain USDC and the treasury is a Safe, so no yield-bearing treasury adapter exists in the protocol.
 
 - **Cross-community coordination**: see the multi-community architecture section above; each community keeps its own suite and shared views would be read-only (implemented as the public profile view).
-- **Commerce dispute arbitration**: `CommerceDisputes` implements the ERC-792 (`IArbitrableV2`) interface with the ERC-1497 evidence hook. The community configures an external arbitrator address (`setArbitrator(address, extraData)`) in a provider-neutral way; there is no internal commerce jury. If the arbitrator does not rule within 30 days, governance can finalize the dispute. See [CommerceDisputes](./contracts/CommerceDisputes.md).
+- **Commerce dispute arbitration**: `CommerceDisputes` implements the ERC-792 (`IArbitrableV2`) interface with the ERC-1497 evidence hook. The community configures an external arbitrator address (`setArbitrator(address, extraData)`) in a provider-neutral way; there is no internal commerce jury. Without an arbitrator no order can be claimed and the offer's refund policy is the only remedy. If the arbitrator does not rule within 30 days, governance can finalize the dispute. See [CommerceDisputes](./contracts/CommerceDisputes.md).
 - **Identity and Sybil resistance**: the current gate is the Community Member credential (`CredentialManager` and `MembershipInvites`). Any external proof of humanity would be a future integration.
 - **Treasury**: the treasury is a Safe; any interaction with external protocols requires a governance proposal and must satisfy the `TreasuryAdapter` / `TreasuryPolicyGuard` allowlists. See [Safe Treasury](./guides/Safe-Treasury.md).
 - **Roadmap items**: multi-network deployment, federated governance and AI-assisted features are directions, not commitments, and carry no dates here.
@@ -833,16 +845,16 @@ struct Community {
     bool active;
     uint256 createdAt;
 
-    // Module addresses: accessManager, membershipToken, governor, timelock, requestHub,
-    // draftsManager, engagementsManager, valuableActionRegistry, verifierPowerToken,
-    // verifierElection, verifierManager, valuableActionSBT, positionManager,
-    // credentialManager, cohortRegistry, investmentCohortManager, revenueRouter,
-    // treasuryVault (Safe), treasuryAdapter, communityToken, paramController,
-    // commerceDisputes, marketplace, housingManager, projectFactory
+    // Module addresses: accessManager, membershipToken, governor, timelock,
+    // countingMultiChoice, requestHub, draftsManager, engagementsManager,
+    // valuableActionRegistry, verifierPowerToken, verifierElection, verifierManager,
+    // valuableActionSBT, positionManager, credentialManager, cohortRegistry,
+    // investmentCohortManager, revenueRouter, treasuryVault (Safe), treasuryAdapter,
+    // paramController, commerceDisputes, marketplace, storeCatalog, sbtPermissions,
+    // positionSanctions, housingManager, projectFactory
 
-    // Cross-community links
+    // Parent link (0 for a root community)
     uint256 parentCommunityId;
-    uint256[] allyCommunityIds;
 }
 
 function registerCommunity(...) external returns (uint256 communityId);
@@ -885,7 +897,7 @@ Governance timing, revenue policy and eligibility settings live in ParamControll
 - ✅ ShiftGovernor with multi-choice voting (completed)
 - ✅ Engagements + ValuableActionRegistry + VPS System (completed)
 - ✅ ValuableActionSBT with WorkerPoints EMA tracking (completed)
-- ✅ CommunityToken 1:1 USDC backing (completed)
+- ✅ USDC store with on-chain stock, delivery positions and order claims (completed)
 - ✅ API-based deployment system with JSON address management (completed)
 - ✅ Complete contract suite deployed to Base Sepolia (completed)
 - ✅ RevenueRouter with cohort-based distribution (completed)
@@ -920,7 +932,7 @@ Governance timing, revenue policy and eligibility settings live in ParamControll
 - ✅ RevenueRouter pull-based waterfall (treasury base, worker positions, investor cohorts, spillover)
 - ✅ CohortRegistry and InvestmentCohortManager (direct entry and staged-release plans)
 - ✅ Safe treasury path: TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper
-- ✅ Community storefront: Marketplace, CommerceDisputes (refund policy plus optional arbitrator hook), HousingManager, ProjectFactory registry
+- ✅ Community store: StoreCatalog, Marketplace, CommerceDisputes (claims, refund policy, optional arbitrator), HousingManager, SBTPermissions, PositionSanctions, ProjectFactory registry
 - ✅ MembershipToken holdings cap (33% by default) and a 51% quorum
 
 **Architecture Focus:**
@@ -978,7 +990,7 @@ Governance timing, revenue policy and eligibility settings live in ParamControll
 
 ### **Merit-Based Coordination**
 
-- **Token architecture**: one-token-one-vote MembershipToken (eligibility and governance power), typed ValuableActionSBTs (merit, roles, credentials, positions, investments) and a reserve-only CommunityToken
+- **Token architecture**: one-token-one-vote MembershipToken (eligibility and governance power), typed ValuableActionSBTs (merit, roles, credentials, positions, investments) and USDC as the one payment token of the store
 - **Cross-community reputation** is an aggregated profile view (indexer read model plus Manager page); SBTs are already readable from any community
 - **Verification** through democratic elections and community accountability
 - **Anti-plutocracy mechanisms**: a holdings cap on the governance token (33% by default)

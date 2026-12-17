@@ -18,7 +18,7 @@ vi.mock("../../../hooks/useCommunityModules", () => ({
   useCommunityModules: () => ({ isLoading: false, modules: {} }),
 }));
 
-import tokenArtifact from "../../../abis/CommunityToken.json" assert { type: "json" };
+import tokenArtifact from "../../../abis/StoreCatalog.json" assert { type: "json" };
 import { ModuleCallForm, type ModuleCallFormLabels } from "../../../components/admin/module-call-form";
 import { RoleChangeForm } from "../../../components/roles/role-change-form";
 import { TxButton } from "../../../components/members/tx-button";

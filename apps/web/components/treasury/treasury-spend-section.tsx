@@ -38,9 +38,9 @@ export function TreasurySpendSection({ communityId, locale }: { communityId: num
   const reader = useMemo(() => (safe && timelock ? createSafeWrapReader({ safe, timelock }) : null), [safe, timelock]);
   const chain = useMemo(() => (client && adapter && guard ? createPreflightChain(client, adapter, guard) : null), [client, adapter, guard]);
 
-  const communityToken = isAddress(modules?.communityToken) ? modules?.communityToken : undefined;
+  const marketplace = isAddress(modules?.marketplace) ? modules?.marketplace : undefined;
   const tokenMeta = useMemo(() => (client ? createTokenMetaReader(client) : undefined), [client]);
-  const usdc = useTreasuryBackingToken(communityToken);
+  const usdc = useTreasuryBackingToken(marketplace);
   const pauseTreasury = useTreasuryPause(guard);
 
   const [windowSeconds, setWindowSeconds] = useState<number | null>(null);
@@ -85,7 +85,6 @@ export function TreasurySpendSection({ communityId, locale }: { communityId: num
           context={{
             safe,
             adapter,
-            communityToken: communityToken ?? null,
             router: isAddress(modules?.revenueRouter) ? modules?.revenueRouter : null,
             usdc,
             tokenMeta,

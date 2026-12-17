@@ -25,7 +25,7 @@ const reader: SafeWrapReader = {
     return { target: SAFE, value: 0n, data: out };
   },
 };
-const ctx: SpendContext = { safe: SAFE, adapter: ADAPTER, communityToken: CTOKEN, router: ROUTER, usdc: USDC };
+const ctx: SpendContext = { safe: SAFE, adapter: ADAPTER, router: ROUTER, usdc: USDC };
 
 describe("assembleSpend", () => {
   it("pay: one spend action and one pre-flight row carrying token, amount and recipient", async () => {
@@ -51,12 +51,6 @@ describe("assembleSpend", () => {
     expect(out.rows[0].spend).toMatchObject({ token: USDC, amount: 9n });
   });
 
-  it("redeem: the burned community tokens are the outflow", async () => {
-    const form = { ...emptySpendForm("redeem", ctx), amount: "7" };
-    const out = await assembleSpend(reader, form, ctx);
-    expect(out.rows[0].spend).toEqual({ token: CTOKEN, amount: 7n });
-  });
-
   it("router: the Safe is the receiver and nothing counts as outflow", async () => {
     const form = { ...emptySpendForm("router", ctx), token: CTOKEN, amount: "3" };
     const out = await assembleSpend(reader, form, ctx);
@@ -76,11 +70,9 @@ describe("assembleSpend", () => {
   it("rejects invalid addresses and amounts with a readable message", async () => {
     await expect(assembleSpend(reader, { ...emptySpendForm("pay", ctx), token: "nope", rows: [{ to: ALICE, amount: "1" }] }, ctx)).rejects.toThrow(/address/i);
     await expect(assembleSpend(reader, { ...emptySpendForm("pay", ctx), token: USDC, rows: [{ to: ALICE, amount: "-1" }] }, ctx)).rejects.toThrow(/amount/i);
-    await expect(assembleSpend(reader, { ...emptySpendForm("redeem", ctx), amount: "" }, ctx)).rejects.toThrow(/amount/i);
   });
 
-  it("redeem and router need their module addresses", async () => {
-    await expect(assembleSpend(reader, { ...emptySpendForm("redeem", { ...ctx, communityToken: null }), amount: "1" }, { ...ctx, communityToken: null })).rejects.toThrow(/community token/i);
+  it("router needs its module address", async () => {
     await expect(assembleSpend(reader, { ...emptySpendForm("router", { ...ctx, router: null }), token: CTOKEN, amount: "1" }, { ...ctx, router: null })).rejects.toThrow(/router/i);
   });
 });

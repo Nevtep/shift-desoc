@@ -8,7 +8,7 @@ import { useCohorts } from "../../hooks/useCohorts";
 import { useInvestCohort } from "../../hooks/useInvestments";
 import { formatRecoveryTarget } from "../../lib/economy/cohorts";
 import { planInvest } from "../../lib/economy/investments";
-import { amountInputError, parseTokenAmount } from "../../lib/economy/token-member";
+import { amountInputError, parseTokenAmount } from "../../lib/economy/amounts";
 import { getInvestI18n } from "../../lib/i18n-invest";
 import { getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
 import { Button } from "../ui/button";

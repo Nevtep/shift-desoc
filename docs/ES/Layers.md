@@ -58,6 +58,7 @@ La semántica de los pasos es estricta en staging:
 | **RequestHub** | Foro de discusión on-chain para necesidades e ideas de la comunidad |
 | **DraftsManager** | Desarrollo colaborativo de propuestas con versionado y revisión |
 | **ParamController** | Gestión dinámica de parámetros con control de gobernanza |
+| **SBTPermissions** | Qué posición o credencial permite a un miembro llamar a una función, junto al AccessManager de la comunidad |
 
 ### CommunityRegistry
 
@@ -78,14 +79,14 @@ struct Community {
     string metadataURI;
     bool active;
     uint256 createdAt;
-    // direcciones de módulos: accessManager, membershipToken, governor, timelock, requestHub,
-    // draftsManager, engagementsManager, valuableActionRegistry, módulos de verificadores,
-    // valuableActionSBT, positionManager, credentialManager, cohortRegistry,
-    // investmentCohortManager, revenueRouter, treasuryVault (Safe), treasuryAdapter,
-    // communityToken, paramController, commerceDisputes, marketplace, housingManager,
+    // direcciones de módulos: accessManager, membershipToken, governor, timelock,
+    // countingMultiChoice, requestHub, draftsManager, engagementsManager,
+    // valuableActionRegistry, módulos de verificadores, valuableActionSBT, positionManager,
+    // credentialManager, cohortRegistry, investmentCohortManager, revenueRouter,
+    // treasuryVault (Safe), treasuryAdapter, paramController, commerceDisputes,
+    // marketplace, storeCatalog, sbtPermissions, positionSanctions, housingManager,
     // projectFactory
     uint256 parentCommunityId;
-    uint256[] allyCommunityIds;
 }
 ```
 
@@ -120,10 +121,26 @@ Oráculo de parámetros controlado por gobernanza para toda la configuración de
 - Tiempos de gobernanza (ventana de debate, ventana de votación, retraso de ejecución)
 - Configuración de verificación (tamaño del panel, aprobaciones mínimas)
 - Política de ingresos (`minTreasuryBps`, `minPositionsBps`, destino y reparto del excedente); el pool de inversores es lo que queda después de esos dos
-- Configuración de tarifas y límites (por ejemplo, la comisión de redención del token comunitario)
+- Plazos de la tienda: plazo de entrega, ventana de reclamo y plazo de respuesta a un reclamo
 - Política del tope de tenencia del token de membresía
 
 **Acceso**: Todas las mutaciones requieren ejecución via timelock.
+
+### SBTPermissions
+
+Uno por comunidad, junto a su AccessManager. La gobernanza decide qué tipo de posición o credencial permite a un miembro llamar a una función, de modo que el trabajo diario (llevar el catálogo, entregar un pedido, responder un reclamo, sancionar una posición) no necesite una propuesta cada vez, mientras la política privilegiada queda con el AccessManager.
+
+**Funciones Clave**:
+```solidity
+function setRequirements(address target, bytes4[] selectors, RequirementKind kind, bytes32 id)   // restringida: kind POSITION (tipo de posición) o CREDENTIAL (curso)
+function passes(address caller, address target, bytes4 selector, uint256 tokenId) → bool         // el SBT propio de quien llama cumple el requisito de la función
+function permits(address caller, address target, uint256 tokenId, RequirementKind kind, bytes32 id) → bool
+```
+
+**Propiedades**:
+- Quien llama pasa el id de su propio SBT; debe pertenecerle, ser de esta comunidad y no estar terminado ni revocado.
+- Un módulo que lo usa consulta primero a SBTPermissions y recurre a su AccessManager como respaldo, por lo que el admin del AccessManager nunca queda afuera. Sin requisito, solo aplica el AccessManager.
+- Un módulo cerrado en su AccessManager (una emergencia) también queda cerrado para los titulares de SBT.
 
 **Flujo de Trabajo**: `Necesidad Comunitaria → Discusión → Borrador Colaborativo → Revisión → Escalación a Gobernanza`
 
@@ -257,7 +274,7 @@ struct ValuableAction {
 }
 ```
 
-Varios campos se almacenan y se emiten pero ningún contrato los lee: `communityTokenReward`, `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (solo se valida que sea <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`, `activationDelay`, `deprecationWarning`. Hoy no tienen efecto on-chain. El token comunitario siempre está respaldado 1:1, por lo que nunca puede ser una recompensa acuñada de la nada; el pago a los trabajadores proviene de los puntos de posición en el RevenueRouter. Ver [ValuableActionRegistry](./contracts/ValuableActionRegistry.md).
+Varios campos se almacenan y se emiten pero ningún contrato los lee: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (solo se valida que sea <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`, `activationDelay`, `deprecationWarning`. Hoy no tienen efecto on-chain. El pago a los trabajadores proviene de los puntos de posición en el RevenueRouter. Ver [ValuableActionRegistry](./contracts/ValuableActionRegistry.md).
 
 Un miembro propone una acción con `proposeValuableAction` (pendiente, con tope por proponente y vencimiento); la gobernanza la activa con `activateFromGovernance`. No existe una vía por acción de "sin votación".
 
@@ -363,30 +380,28 @@ enum TokenKind {
 
 | Contrato | Rol |
 |----------|-----|
-| **CommunityToken** | Moneda comunitaria, siempre respaldada 1:1 por una stablecoin (USDC en Base); solo reserva |
 | **CohortRegistry** | Contabilidad de cohortes de inversión con una meta de recuperación |
 | **RevenueRouter** | Cascada basada en pull: tesorería, posiciones de trabajadores, cohortes de inversores |
 | **TreasuryAdapter** | Política de tesorería y constructores de payloads para el Safe (no custodia fondos) |
 | **TreasuryPolicyGuard** | Guard de transacciones y de módulos del Safe que aplica la política del adapter en el momento de la ejecución |
 | **InvestmentCohortManager** | Entrada de inversores (`invest`) y planes de liberación por etapas con custodia y hitos |
+| **PositionSanctions** | Suspende la parte de ingresos de una posición hasta que la gobernanza levante la sanción |
 
-### CommunityToken
+### PositionSanctions
 
-Moneda comunitaria SIEMPRE respaldada 1:1 por una stablecoin. `decimals()` es igual a los decimales del token de respaldo. El token mantiene solo la reserva: `USDC.balanceOf(token) >= totalSupply()`.
+Uno por comunidad. Cuando un titular actúa contra la comunidad, el titular de la posición de coordinación (según lo configurado en SBTPermissions) o la autoridad del AccessManager sanciona el token de la posición y queda suspendida de inmediato: sin aviso, período de gracia ni duración. Nadie sanciona su propia posición.
 
 **Funciones Clave**:
 ```solidity
-function mint(uint256 usdcAmount) → tokensAmount        // depositar USDC, obtener tokens 1:1
-function redeem(uint256 tokenAmount) → usdcAmount       // quemar tokens, obtener USDC menos la comisión de redención
-function mintTo(address to, uint256 amount)             // restringida; quien llama financia un depósito 1:1 en USDC
-function getBackingRatio() → ratio                      // puntos base, 10000 = 100%
+function sanction(uint256 positionTokenId, bytes reason, uint256 tokenId)   // posición de coordinación (SBTPermissions) o autoridad
+function lift(uint256 positionTokenId)                                      // solo autoridad: la apelación es una propuesta de gobernanza
+function isSuspended(uint256 positionTokenId) → bool
 ```
 
 **Propiedades**:
-- La comisión de redención (`FEE_ON_WITHDRAW` en ParamController, con tope de 10%) se paga a `treasury`, que debe ser el Safe de la comunidad.
-- Toda acuñación, incluida la restringida `mintTo`, se paga con un depósito 1:1, por lo que el token nunca puede acuñarse de la nada (por ejemplo, como recompensa).
-- `pause()` detiene `mint`, `redeem` y `mintTo`. No congela las transferencias: los pagos y las compras en el Marketplace siguen funcionando.
-- No hay un fondo de tesorería dentro del token. El Safe obtiene USDC redimiendo los tokens comunitarios que recibe del RevenueRouter.
+- Solo se detiene la parte de ingresos de la posición. Mientras está suspendida, va a la tesorería de la comunidad, nunca a otras posiciones.
+- Los inversores, las inversiones y lo ya ganado no se tocan: el RevenueRouter lo mantiene reclamable.
+- La sanción termina cuando la gobernanza la levanta o la posición se revoca. La compensación, si la hay, es una propuesta ordinaria de gasto de tesorería.
 
 ### CohortRegistry
 
@@ -479,69 +494,87 @@ function enableRefund(planId) / claimRefund(planId)
 
 ## Capa 5: Comercio y Vivienda
 
-**Propósito**: La tienda propia de la comunidad y las reservas de vivienda. No hay vendedores externos ni comisión de vendedor: toda venta se paga con el token comunitario y se enruta íntegramente por la cascada del RevenueRouter.
+**Propósito**: La tienda propia de la comunidad y las reservas de vivienda. No hay vendedores externos ni comisión de vendedor: toda venta se paga en USDC y se enruta íntegramente por la cascada del RevenueRouter.
 
 ### Componentes
 
 | Contrato | Rol |
 |----------|-----|
-| **Marketplace** | Tienda comunitaria con custodia; las ofertas las crea la gobernanza o el administrador en modo `Admin-managed` |
-| **CommerceDisputes** | Hook opcional de árbitro externo para disputas de compradores (compatible con ERC-792 / `IArbitrableV2`) |
-| **HousingManager** | Unidades de vivienda de propiedad comunitaria y reservas, pagadas a través del Marketplace |
+| **StoreCatalog** | Lo que vende la comunidad: ofertas, precios, políticas de reembolso, stock y proveedores de stock permitidos (no guarda dinero) |
+| **Marketplace** | Checkout con custodia: compra, entrega, cancelación, liquidación y la ventana de reclamo |
+| **CommerceDisputes** | Reclamos y disputas de pedidos, con un árbitro externo opcional (compatible con ERC-792 / `IArbitrableV2`) |
+| **HousingManager** | Unidades de vivienda de propiedad comunitaria y reservas, un proveedor de stock detrás del mismo checkout |
 | **ProjectFactory** | Registro de proyectos comunitarios, vinculados a una cohorte, una meta y enlaces |
+
+Cada módulo tiene una sola responsabilidad: el catálogo no guarda dinero, CommerceDisputes tampoco, y el Marketplace guarda la custodia y nada más. Las llamadas entre módulos (`takeUnit`, `restoreUnit`, `holdOrder`, `onDisputeResolved`) son funciones `restricted` cuyo rol se otorga en el AccessManager al módulo que llama.
+
+### StoreCatalog
+
+Guarda las ofertas de una comunidad. La gestión diaria les corresponde a los titulares de la posición de gestor de la tienda (SBTPermissions); la autoridad del AccessManager siempre puede hacer lo mismo, y es la única que fija la política.
+
+**Campos de la oferta**: tipo de stock (`COUNTED`, `UNLIMITED` o `PROVIDER`), proveedor e id de producto (ofertas de proveedor), precio base (siempre mayor que cero), stock, `cohortTag` opcional, el tipo de posición que entrega la oferta y una URI de metadatos.
+
+**Funciones Clave**:
+```solidity
+function createOffer(OfferParams p, uint256 positionTokenId) → offerId          // posición de gestor de la tienda o autoridad
+function updateOffer(offerId, active, basePrice, positionTokenId)               // posición de gestor de la tienda o autoridad
+function addStock(offerId, units, positionTokenId) / removeStock(...)           // posición de gestor de la tienda o autoridad, ofertas contadas
+function setRefundPolicy(offerId, refundBps)                                    // restringida
+function setStockProvider(provider, allowed)                                    // restringida
+function setCommunityActive(bool) / pause() / unpause()                         // restringida
+function takeUnit(offerId) / restoreUnit(offerId)                               // restringida: otorgada al Marketplace
+```
 
 ### Marketplace
 
-Superficie de comercio canónica que soporta bienes, servicios y productos impulsados por módulos. Un token de pago por marketplace: el token comunitario.
+Checkout de todas las ofertas de la tienda. Un solo token de pago: USDC (`usdc()`).
 
-**Tipos de Oferta**: `GENERIC`, `HOUSING`
-
-**Creación de ofertas**: `createOffer` es `restricted`: una propuesta de gobernanza, o el administrador en modo `Admin-managed`. El `operator` de una oferta solo cumple y liquida órdenes; nunca es beneficiario del pago.
-
-**Ciclo de Vida de la Orden**:
-1. El comprador compra (`purchase`, o `purchaseWithBacking`, que acuña tokens comunitarios desde USDC y paga en una sola llamada)
-2. El Marketplace mantiene el pago en custodia
-3. Para HOUSING: el módulo de producto de la oferta (`HousingManager.consume`) crea la reserva
-4. El operador marca la orden como cumplida (`markOrderFulfilled`), lo que inicia la ventana de disputa de 3 días
-5. Durante la ventana el comprador puede tomar la política de reembolso de la oferta (`claimPolicyRefund`) o abrir una disputa (`openOrderDispute`)
-6. Pasada la ventana cualquiera puede liquidar (`settleOrder`); el monto se enruta por el RevenueRouter
+**Ciclo de Vida del Pedido**:
+1. El comprador compra con `purchase(offerId, params, maxPrice)`; el Marketplace toma una unidad del catálogo y retiene el USDC en custodia. Una compra se rechaza si el RevenueRouter no puede enrutar USDC.
+2. En las ofertas de proveedor (alojamiento), el `consume` del proveedor crea la reserva.
+3. Un titular de la posición de entrega de la oferta marca el pedido como entregado (`markOrderDelivered`), lo que registra quién entregó e inicia la ventana de reclamo (3 días por defecto).
+4. Si nadie entrega dentro del plazo de entrega (14 días por defecto), el comprador cancela y recupera todo (`cancelUndeliveredOrder`).
+5. Durante la ventana el comprador puede tomar la política de reembolso de la oferta (`claimPolicyRefund`) o reclamar ante el jurado (CommerceDisputes).
+6. Pasadas las ventanas cualquiera puede liquidar (`settleOrder`); el monto se enruta por el RevenueRouter.
 
 **Funciones Clave**:
 ```solidity
-function createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI) → offerId  // restringida
-function setRefundPolicy(offerId, refundBps, feePayer, buyerFeeShareBps)       // restringida
-function purchase(offerId, params) → orderId
-function purchaseWithBacking(offerId, params, maxBackingAmount) → orderId
-function markOrderFulfilled(orderId)                                           // operador de la oferta
-function settleOrder(orderId)                                                  // sin permisos tras la ventana de disputa
-function claimPolicyRefund(orderId)                                            // comprador
-function openOrderDispute(orderId, evidenceURI) payable                        // comprador; requiere un árbitro
+function purchase(offerId, params, maxPrice) → orderId
+function markOrderDelivered(orderId, positionTokenId)       // posición de entrega (SBTPermissions) o autoridad
+function cancelUndeliveredOrder(orderId)                    // comprador, tras el plazo de entrega
+function settleOrder(orderId)                               // sin permisos, tras las ventanas
+function claimPolicyRefund(orderId)                         // comprador
+function holdOrder(orderId) / onDisputeResolved(orderId, refundAmount)   // restringidas: otorgadas a CommerceDisputes
 ```
 
-**Política de reembolso**: cada oferta tiene una política de reembolso (`refundBps`, quién paga la tarifa de arbitraje). Sin un árbitro configurado, la política de reembolso es el único remedio.
+**Stock**: un reembolso total o una cancelación antes de la entrega devuelve la unidad al stock; un reembolso parcial la deja vendida.
 
 ### CommerceDisputes
 
-Hook de disputas para el comercio, separado de la verificación de trabajo. Las disputas comerciales no las juzgan jurados comunitarios (conflicto de interés). La gobernanza puede conectar un árbitro externo que implemente la interfaz estilo ERC-792 (`IArbitratorV2`/`IArbitrableV2`, con evidencia ERC-1497); no se integra ni se recomienda ningún proveedor, y en Base se necesita un gateway o proxy que implemente la interfaz.
+Reclamos y disputas de pedidos, separados de la verificación de trabajo. Las disputas comerciales no las juzgan jurados de la comunidad (la comunidad es la vendedora). La gobernanza puede conectar un árbitro externo que implemente la interfaz estilo ERC-792 (`IArbitratorV2`/`IArbitrableV2`, con evidencia ERC-1497); no se incluye ni se recomienda ningún proveedor, y en Base hace falta un gateway o proxy que implemente la interfaz. Sin árbitro no se puede reclamar ningún pedido y la política de reembolso es el único remedio.
 
-**Resultados**:
-- `REFUND_BUYER`: se devuelve la custodia completa al comprador
-- `PAY_SELLER`: el monto completo se enruta por el RevenueRouter (el beneficiario es la comunidad, no el operador)
-- `POLICY`: el árbitro se negó a fallar; se aplica la política de reembolso de la oferta
+**Flujo del reclamo**: el comprador reclama un monto con evidencia. La comunidad, a través de un titular de la posición que la gobernanza eligió en SBTPermissions (o la autoridad), acepta, ofrece un monto menor o manda el reclamo al jurado. El comprador acepta la oferta o la manda al jurado. Una comunidad que calla paga el reclamo y un comprador que calla acepta la oferta. Quien rechaza el acuerdo paga el arbitraje: el comprador que rechaza una oferta, la comunidad que manda el reclamo. Los plazos de respuesta son de 3 días por defecto y son ajustes de gobernanza (entre 1 y 30 días).
+
+**Fallos**: el jurado elige uno de los dos montos: `1` el reclamo del comprador, `2` la oferta de la comunidad (cero si no hubo). Si se niega a fallar, queda lo que habría dado el silencio.
 
 **Funciones Clave**:
 ```solidity
-function setDisputeReceiver(address receiver) / setArbitrator(address arbitrator, bytes extraData)   // restringidas
-function openDispute(disputeType, relatedId, buyer, seller, amount, evidenceURI) payable             // restringida (Marketplace); crea la disputa en el árbitro
-function rule(arbitratorDisputeId, ruling)                                                           // la llama el árbitro
-function finalizeDispute(disputeId, outcome)                                                         // respaldo de gobernanza, solo tras el timeout de arbitraje de 30 días
+function claimOrder(orderId, amount, evidenceURI)                                 // comprador; requiere un árbitro
+function acceptClaim(orderId, positionTokenId)                                    // comunidad: posición (SBTPermissions) o autoridad
+function offerClaim(orderId, offer, positionTokenId)                              // comunidad
+function sendClaimToJury(orderId, evidenceURI, positionTokenId) payable           // la comunidad paga el arbitraje
+function acceptClaimOffer(orderId) / rejectClaimOffer(orderId, evidenceURI) payable   // comprador
+function closeExpiredClaim(orderId)                                               // cualquiera, tras el plazo
+function setArbitrator(address arbitrator, bytes extraData)                       // restringida
+function rule(arbitratorDisputeId, ruling)                                        // llamada por el árbitro
+function finalizeDispute(disputeId, outcome) / cancelDispute(disputeId)           // respaldo de gobernanza, tras el timeout de arbitraje de 30 días
 ```
 
-**Integración**: la resolución llama a `IDisputeReceiver.onDisputeResolved()` en el Marketplace, que ejecuta el reembolso o la liquidación.
+**Integración**: un reclamo retiene el pedido en el Marketplace (`holdOrder`); la resolución llama a `onDisputeResolved` sobre él, que ejecuta el reembolso y enruta el resto.
 
 ### HousingManager
 
-Inventario de vivienda de propiedad comunitaria y reservas que implementa la interfaz ModuleProduct. Las unidades las crea la gobernanza o el administrador y pertenecen a la comunidad (el único token de unidad se acuña al Safe de tesorería comunitaria). Las reservas se pagan con tokens comunitarios a través del Marketplace, por lo que HousingManager no mueve stablecoins directamente.
+Inventario de vivienda de propiedad comunitaria y reservas que implementa la interfaz ModuleProduct. Las unidades las crea la gobernanza o el administrador y pertenecen a la comunidad (el único token de unidad se acuña al Safe de tesorería comunitaria). Las reservas se pagan en USDC a través del Marketplace, por lo que HousingManager no mueve stablecoins directamente. Es un proveedor de stock: la autoridad lo permite en el catálogo (`setStockProvider`) y cada oferta de alojamiento apunta a una unidad.
 
 **Gestión de Unidades**:
 ```solidity
@@ -555,6 +588,8 @@ function quote(productId, params, basePrice) → finalPrice
 function consume(productId, buyer, params, amountPaid, orderId) → reservationId
 function onOrderSettled(productId, resourceId, outcome)
 ```
+
+**Ventana de reclamo**: en los pedidos de alojamiento la ventana corre desde la fecha de inicio de la reserva hasta 3 días después de su fin, se haya marcado o no el check-in o el check-out; una estancia que nadie marcó cuenta como realizada en la fecha reservada.
 
 **Ciclo de Vida de la Reserva**: `PENDING → CHECKED_IN → CHECKED_OUT`, o `PENDING → CANCELLED` (cancelación del huésped antes del check-in) y `REFUNDED`.
 
@@ -581,9 +616,9 @@ Un proyecto almacena un CID de metadatos, una colección ERC-1155 opcional, un `
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│  Capa 5: Comercio         │ Marketplace, HousingManager, Disputes  │
+│  Capa 5: Comercio         │ Tienda, Marketplace, Housing, Disputes │
 ├───────────────────────────┼─────────────────────────────────────────┤
-│  Capa 4: Económica        │ CommunityToken, RevenueRouter, Cohortes│
+│  Capa 4: Económica        │ RevenueRouter, Cohortes, Sanciones     │
 ├───────────────────────────┼─────────────────────────────────────────┤
 │  Capa 3: Verificación     │ Engagements, VPS, SBTs, Gestores       │
 ├───────────────────────────┼─────────────────────────────────────────┤

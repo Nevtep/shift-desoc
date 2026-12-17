@@ -264,40 +264,8 @@ ponder.on("Safe:SafeReceived", async ({ event, context }) => {
   });
 });
 
-// Community-token transfers into and out of the Safe. The token is the one ERC-20 whose address is a protocol module.
-ponder.on("CommunityToken:Transfer", async ({ event, context }) => {
-  const resolved = await resolveExpectedModule(context, event, "CommunityToken");
-  if (!resolved) return;
-  const row = await loadSafeRow(context.db, resolved.communityId);
-  const safe = row?.safe as string | null | undefined;
-  if (!safe) return;
-  const from = String(event.args.from).toLowerCase();
-  const to = String(event.args.to).toLowerCase();
-  const token = String(event.log.address).toLowerCase();
-  const amount = BigInt(event.args.value);
-  if (to === safe && from !== safe) {
-    await recordTreasuryInflow(context, event, { communityId: resolved.communityId, kind: "token_transfer", token, amount, from, to });
-  } else if (from === safe && to !== safe) {
-    // Limits are off by default, so no SpendExecuted: record the outflow without a window. The guard's row, when it
-    // exists for the same movement, replaces this one.
-    await context.db
-      .insert(treasurySpends)
-      .values({
-        id: buildSpendId(String(event.transaction.hash), token, amount),
-        communityId: resolved.communityId,
-        kind: "token_transfer",
-        token,
-        amount,
-        windowSpent: null,
-        windowCap: null,
-        ...where(event),
-      })
-      .onConflictDoNothing();
-  }
-});
-
-// Tokens outside the protocol (TREASURY_TRACKED_TOKENS). The log does not name a community, so it is the recipient that
-// decides: only a transfer into an address registered as some community's treasury Safe is booked.
+// Tracked tokens (TREASURY_TRACKED_TOKENS, e.g. the store's USDC). The log does not name a community, so the Safe decides:
+// only a transfer into or out of an address registered as some community's treasury Safe is booked.
 ponder.on("TrackedToken:Transfer", async ({ event, context }) => {
   const amount = BigInt(event.args.value);
   if (amount <= 0n) return;
@@ -307,15 +275,36 @@ ponder.on("TrackedToken:Transfer", async ({ event, context }) => {
   // Primary-key lookup (cached by Ponder), not a mapping-window scan: most recipients have nothing to do with Shift.
   // `recordTreasuryInflow` still requires `to` to be the community's CURRENT Safe.
   const community = await context.db.find(treasurySafeAddresses, { safe: to });
-  if (!community) return;
-  await recordTreasuryInflow(context, event, {
-    communityId: community.communityId,
-    kind: "token_transfer",
-    token: String(event.log.address),
-    amount,
-    from,
-    to,
-  });
+  if (community) {
+    await recordTreasuryInflow(context, event, {
+      communityId: community.communityId,
+      kind: "token_transfer",
+      token: String(event.log.address),
+      amount,
+      from,
+      to,
+    });
+    return;
+  }
+  // A transfer out of a community Safe (the store's USDC is tracked like any other token). Limits are off by default,
+  // so no SpendExecuted: record the outflow without a window. The guard's row, when it exists for the same movement,
+  // replaces this one.
+  const source = await context.db.find(treasurySafeAddresses, { safe: from });
+  if (!source) return;
+  const token = String(event.log.address).toLowerCase();
+  await context.db
+    .insert(treasurySpends)
+    .values({
+      id: buildSpendId(String(event.transaction.hash), token, amount),
+      communityId: source.communityId,
+      kind: "token_transfer",
+      token,
+      amount,
+      windowSpent: null,
+      windowCap: null,
+      ...where(event),
+    })
+    .onConflictDoNothing();
 });
 
 // --- guard events ---------------------------------------------------------------------------------------------------

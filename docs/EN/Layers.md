@@ -58,6 +58,7 @@ Step semantics are strict in staging:
 | **RequestHub** | On-chain discussion forum for community needs and ideas |
 | **DraftsManager** | Collaborative proposal development with versioning and review |
 | **ParamController** | Dynamic parameter management with governance control |
+| **SBTPermissions** | Which position or credential lets a member call a function, next to the community's AccessManager |
 
 ### CommunityRegistry
 
@@ -78,14 +79,14 @@ struct Community {
     string metadataURI;
     bool active;
     uint256 createdAt;
-    // module addresses: accessManager, membershipToken, governor, timelock, requestHub,
-    // draftsManager, engagementsManager, valuableActionRegistry, verifier* modules,
-    // valuableActionSBT, positionManager, credentialManager, cohortRegistry,
-    // investmentCohortManager, revenueRouter, treasuryVault (Safe), treasuryAdapter,
-    // communityToken, paramController, commerceDisputes, marketplace, housingManager,
+    // module addresses: accessManager, membershipToken, governor, timelock,
+    // countingMultiChoice, requestHub, draftsManager, engagementsManager,
+    // valuableActionRegistry, verifier* modules, valuableActionSBT, positionManager,
+    // credentialManager, cohortRegistry, investmentCohortManager, revenueRouter,
+    // treasuryVault (Safe), treasuryAdapter, paramController, commerceDisputes,
+    // marketplace, storeCatalog, sbtPermissions, positionSanctions, housingManager,
     // projectFactory
     uint256 parentCommunityId;
-    uint256[] allyCommunityIds;
 }
 ```
 
@@ -120,10 +121,26 @@ Governance-controlled parameter oracle for all system configuration.
 - Governance timing (debate window, vote window, execution delay)
 - Verification settings (panel size, minimum approvals)
 - Revenue policy (`minTreasuryBps`, `minPositionsBps`, spillover target and split); the investor pool is whatever remains after those two
-- Fee configurations and limits (for example the community token redemption fee)
+- Store windows: delivery period, claim window and claim answer period
 - Holdings cap policy for the membership token
 
 **Access**: All mutations require timelock execution.
+
+### SBTPermissions
+
+One per community, next to its AccessManager. Governance decides which position type or credential lets a member call a function, so daily work (running the catalog, delivering an order, answering a claim, sanctioning a position) does not need a proposal each time, while privileged policy stays with the AccessManager.
+
+**Key Functions**:
+```solidity
+function setRequirements(address target, bytes4[] selectors, RequirementKind kind, bytes32 id)   // restricted: kind POSITION (position type) or CREDENTIAL (course)
+function passes(address caller, address target, bytes4 selector, uint256 tokenId) → bool         // the caller's own SBT satisfies the function's requirement
+function permits(address caller, address target, uint256 tokenId, RequirementKind kind, bytes32 id) → bool
+```
+
+**Properties**:
+- The caller passes the id of their own SBT; it must belong to the caller, to this community, and not be ended or revoked.
+- A module that uses it asks SBTPermissions first and falls back to its AccessManager, so the AccessManager admin is never locked out. With no requirement set, only the AccessManager applies.
+- A module closed in its AccessManager (an emergency) is closed to SBT holders as well.
 
 **Workflow**: `Community Need → Discussion → Collaborative Draft → Review → Escalation to Governance`
 
@@ -257,7 +274,7 @@ struct ValuableAction {
 }
 ```
 
-Several fields are stored and emitted but no contract reads them: `communityTokenReward`, `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (validated only as <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`, `activationDelay`, `deprecationWarning`. They have no on-chain effect today. The community token is always backed 1:1, so it can never be a reward minted from nothing; worker pay comes from position points in the RevenueRouter. See [ValuableActionRegistry](./contracts/ValuableActionRegistry.md).
+Several fields are stored and emitted but no contract reads them: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (validated only as <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`, `activationDelay`, `deprecationWarning`. They have no on-chain effect today.
 
 A member proposes an action with `proposeValuableAction` (pending, capped per proposer, with expiry); governance activates it with `activateFromGovernance`. There is no per-action "no vote needed" path.
 
@@ -363,30 +380,28 @@ enum TokenKind {
 
 | Contract | Role |
 |----------|------|
-| **CommunityToken** | Community currency, always backed 1:1 by a stablecoin (USDC on Base); reserve-only |
 | **CohortRegistry** | Investment cohort accounting with a recovery target |
 | **RevenueRouter** | Pull-based waterfall: treasury, worker positions, investor cohorts |
 | **TreasuryAdapter** | Treasury policy and Safe-ready payload builders (holds no funds) |
 | **TreasuryPolicyGuard** | Safe transaction and module guard that enforces the adapter policy at execution time |
 | **InvestmentCohortManager** | Investor entry (`invest`), and staged-release plans with escrow and milestones |
+| **PositionSanctions** | Suspends a position's revenue share until governance lifts the sanction |
 
-### CommunityToken
+### PositionSanctions
 
-Community currency ALWAYS backed 1:1 by a stablecoin. `decimals()` equals the backing token's decimals. The token holds only the reserve: `USDC.balanceOf(token) >= totalSupply()`.
+One per community. When a holder acts against the community, the holder of the coordination position (as configured in SBTPermissions) or the AccessManager authority sanctions the position token and it is suspended at once: no notice, grace period or duration. Nobody sanctions their own position.
 
 **Key Functions**:
 ```solidity
-function mint(uint256 usdcAmount) → tokensAmount        // deposit USDC, get tokens 1:1
-function redeem(uint256 tokenAmount) → usdcAmount       // burn tokens, get USDC minus the redemption fee
-function mintTo(address to, uint256 amount)             // restricted; the caller funds a 1:1 USDC deposit
-function getBackingRatio() → ratio                      // basis points, 10000 = 100%
+function sanction(uint256 positionTokenId, bytes reason, uint256 tokenId)   // coordination position (SBTPermissions) or authority
+function lift(uint256 positionTokenId)                                      // authority only: the appeal is a governance proposal
+function isSuspended(uint256 positionTokenId) → bool
 ```
 
 **Properties**:
-- The redemption fee (`FEE_ON_WITHDRAW` in ParamController, capped at 10%) is paid to `treasury`, which must be the community Safe.
-- Every mint, including the restricted `mintTo`, is paid by a 1:1 deposit, so the token can never be minted from nothing (for example as a reward).
-- `pause()` stops `mint`, `redeem` and `mintTo`. It does not freeze transfers: payouts and Marketplace payments keep working.
-- There is no treasury pot inside the token. The Safe obtains USDC by redeeming the community tokens it receives from the RevenueRouter.
+- Only the position's share of revenue stops. While suspended it goes to the community treasury, never to other positions.
+- Investors, investments and amounts already earned are untouched: the RevenueRouter keeps those claimable.
+- The sanction ends when governance lifts it or the position is revoked. Compensation, if any, is an ordinary treasury spend proposal.
 
 ### CohortRegistry
 
@@ -479,69 +494,87 @@ function enableRefund(planId) / claimRefund(planId)
 
 ## Layer 5: Commerce & Housing
 
-**Purpose**: The community's own storefront and housing reservations. There are no third-party sellers and no seller commission: every sale is paid in the community token and routed entirely through the RevenueRouter waterfall.
+**Purpose**: The community's own store and housing reservations. There are no third-party sellers and no seller commission: every sale is paid in USDC and routed entirely through the RevenueRouter waterfall.
 
 ### Components
 
 | Contract | Role |
 |----------|------|
-| **Marketplace** | Community storefront with escrow; offers are created by governance or by the admin in Admin-managed mode |
-| **CommerceDisputes** | Optional external-arbitrator hook for buyer disputes (ERC-792 / `IArbitrableV2` compatible) |
-| **HousingManager** | Community-owned housing units and reservations, paid through the Marketplace |
+| **StoreCatalog** | What the community sells: offers, prices, refund policies, stock and allowed stock providers (holds no money) |
+| **Marketplace** | Checkout with escrow: purchase, delivery, cancellation, settlement and the claim window |
+| **CommerceDisputes** | Claims and disputes of orders, with an optional external arbitrator (ERC-792 / `IArbitrableV2` compatible) |
+| **HousingManager** | Community-owned housing units and reservations, a stock provider behind the same checkout |
 | **ProjectFactory** | Registry of community projects, linked to a cohort, a goal and links |
+
+Each module has one responsibility: the catalog holds no money, CommerceDisputes holds no money, and the Marketplace holds the escrow and nothing else. Module-to-module calls (`takeUnit`, `restoreUnit`, `holdOrder`, `onDisputeResolved`) are `restricted` functions whose role is granted to the calling module in the AccessManager.
+
+### StoreCatalog
+
+Holds the offers of one community. Day-to-day management belongs to the holders of the store manager position (SBTPermissions); the AccessManager authority can always do the same, and alone sets policy.
+
+**Offer fields**: stock type (`COUNTED`, `UNLIMITED` or `PROVIDER`), provider and product id (provider offers), base price (always above zero), stock, optional `cohortTag`, the position type that delivers the offer and a metadata URI.
+
+**Key Functions**:
+```solidity
+function createOffer(OfferParams p, uint256 positionTokenId) → offerId          // store manager position or authority
+function updateOffer(offerId, active, basePrice, positionTokenId)               // store manager position or authority
+function addStock(offerId, units, positionTokenId) / removeStock(...)           // store manager position or authority, counted offers
+function setRefundPolicy(offerId, refundBps)                                    // restricted
+function setStockProvider(provider, allowed)                                    // restricted
+function setCommunityActive(bool) / pause() / unpause()                         // restricted
+function takeUnit(offerId) / restoreUnit(offerId)                               // restricted: granted to the Marketplace
+```
 
 ### Marketplace
 
-Canonical commerce surface supporting goods, services, and module-driven products. One payment token per marketplace: the community token.
-
-**Offer Kinds**: `GENERIC`, `HOUSING`
-
-**Offer creation**: `createOffer` is `restricted`: a governance proposal, or the admin in `Admin-managed` mode. The `operator` of an offer only fulfils and settles orders; it is never a payee.
+Checkout for every offer of the store. One payment token: USDC (`usdc()`).
 
 **Order Lifecycle**:
-1. Buyer purchases (`purchase`, or `purchaseWithBacking`, which mints community tokens from USDC and pays in one call)
-2. Marketplace escrows the payment
-3. For HOUSING: the offer's product module (`HousingManager.consume`) creates the reservation
-4. The operator marks the order fulfilled (`markOrderFulfilled`), which starts the 3-day dispute window
-5. During the window the buyer may take the offer's refund policy (`claimPolicyRefund`) or open a dispute (`openOrderDispute`)
-6. After the window anyone can settle (`settleOrder`); the amount is routed through the RevenueRouter
+1. Buyer purchases with `purchase(offerId, params, maxPrice)`; the Marketplace takes a unit from the catalog and escrows the USDC. A purchase is refused if the RevenueRouter cannot route USDC.
+2. For provider offers (housing), the provider's `consume` creates the reservation.
+3. A holder of the offer's delivery position marks the order delivered (`markOrderDelivered`), which records who delivered and starts the claim window (3 days by default).
+4. If nobody delivers within the delivery period (14 days by default) the buyer cancels and recovers everything (`cancelUndeliveredOrder`).
+5. During the window the buyer may take the offer's refund policy (`claimPolicyRefund`) or claim before the jury (CommerceDisputes).
+6. After the windows anyone can settle (`settleOrder`); the amount is routed through the RevenueRouter.
 
 **Key Functions**:
 ```solidity
-function createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI) → offerId  // restricted
-function setRefundPolicy(offerId, refundBps, feePayer, buyerFeeShareBps)       // restricted
-function purchase(offerId, params) → orderId
-function purchaseWithBacking(offerId, params, maxBackingAmount) → orderId
-function markOrderFulfilled(orderId)                                           // offer operator
-function settleOrder(orderId)                                                  // permissionless after the dispute window
-function claimPolicyRefund(orderId)                                            // buyer
-function openOrderDispute(orderId, evidenceURI) payable                        // buyer; needs an arbitrator
+function purchase(offerId, params, maxPrice) → orderId
+function markOrderDelivered(orderId, positionTokenId)       // delivery position (SBTPermissions) or authority
+function cancelUndeliveredOrder(orderId)                    // buyer, after the delivery period
+function settleOrder(orderId)                               // permissionless after the windows
+function claimPolicyRefund(orderId)                         // buyer
+function holdOrder(orderId) / onDisputeResolved(orderId, refundAmount)   // restricted: granted to CommerceDisputes
 ```
 
-**Refund policy**: each offer has a refund policy (`refundBps`, who pays the arbitration fee). With no arbitrator set, the refund policy is the only remedy.
+**Stock**: a full refund or a cancellation before delivery returns the unit to stock; a partial refund leaves it sold.
 
 ### CommerceDisputes
 
-Dispute hook for commerce, separate from work verification. Commerce disputes are not judged by community jurors (conflict of interest). Governance may plug in an external arbitrator that implements the ERC-792 style interface (`IArbitratorV2`/`IArbitrableV2`, with ERC-1497 evidence); no provider is built in or recommended, and on Base a gateway or proxy that implements the interface is needed.
+Claims and disputes of orders, separate from work verification. Commerce disputes are not judged by community jurors (the community is the seller). Governance may plug in an external arbitrator that implements the ERC-792 style interface (`IArbitratorV2`/`IArbitrableV2`, with ERC-1497 evidence); no provider is built in or recommended, and on Base a gateway or proxy that implements the interface is needed. Without an arbitrator no order can be claimed and the refund policy is the only remedy.
 
-**Outcomes**:
-- `REFUND_BUYER`: full escrow returned to the buyer
-- `PAY_SELLER`: full amount routed through the RevenueRouter (the payee is the community, not the operator)
-- `POLICY`: the arbitrator refused to rule; the offer refund policy applies
+**Claim flow**: the buyer claims an amount with evidence. The community, through a holder of the position governance chose in SBTPermissions (or the authority), accepts, offers a smaller amount or sends the claim to the jury. The buyer accepts the offer or sends it to the jury. A silent community pays the claim and a silent buyer takes the offer. Whoever rejects the agreement pays the arbitration: the buyer who refuses an offer, the community that sends the claim. Answer deadlines are 3 days by default and are governance settings (between 1 and 30 days).
+
+**Rulings**: the jury picks one of the two amounts: `1` the buyer's claim, `2` the community's offer (zero without one). A refusal to rule leaves what silence would have.
 
 **Key Functions**:
 ```solidity
-function setDisputeReceiver(address receiver) / setArbitrator(address arbitrator, bytes extraData)   // restricted
-function openDispute(disputeType, relatedId, buyer, seller, amount, evidenceURI) payable             // restricted (Marketplace); creates the dispute at the arbitrator
-function rule(arbitratorDisputeId, ruling)                                                           // called by the arbitrator
-function finalizeDispute(disputeId, outcome)                                                         // governance fallback, only after the 30-day arbitration timeout
+function claimOrder(orderId, amount, evidenceURI)                                 // buyer; needs an arbitrator
+function acceptClaim(orderId, positionTokenId)                                    // community: position (SBTPermissions) or authority
+function offerClaim(orderId, offer, positionTokenId)                              // community
+function sendClaimToJury(orderId, evidenceURI, positionTokenId) payable           // community pays the arbitration
+function acceptClaimOffer(orderId) / rejectClaimOffer(orderId, evidenceURI) payable   // buyer
+function closeExpiredClaim(orderId)                                               // anyone, after the deadline
+function setArbitrator(address arbitrator, bytes extraData)                       // restricted
+function rule(arbitratorDisputeId, ruling)                                        // called by the arbitrator
+function finalizeDispute(disputeId, outcome) / cancelDispute(disputeId)           // governance fallback, after the 30-day arbitration timeout
 ```
 
-**Integration**: resolution calls `IDisputeReceiver.onDisputeResolved()` on the Marketplace, which executes the refund or settlement.
+**Integration**: a claim holds the order in the Marketplace (`holdOrder`); the resolution calls `onDisputeResolved` on it, which executes the refund and routes the rest.
 
 ### HousingManager
 
-Community-owned housing inventory and reservations implementing the ModuleProduct interface. Units are created by governance or the admin and are owned by the community (the single unit token is minted to the community treasury Safe). Reservations are paid in community tokens through the Marketplace, so HousingManager moves no stablecoin directly.
+Community-owned housing inventory and reservations implementing the ModuleProduct interface. Units are created by governance or the admin and are owned by the community (the single unit token is minted to the community treasury Safe). Reservations are paid in USDC through the Marketplace, so HousingManager moves no stablecoin directly. It is a stock provider: the authority allows it in the catalog (`setStockProvider`) and each housing offer points at a unit.
 
 **Unit Management**:
 ```solidity
@@ -555,6 +588,8 @@ function quote(productId, params, basePrice) → finalPrice
 function consume(productId, buyer, params, amountPaid, orderId) → reservationId
 function onOrderSettled(productId, resourceId, outcome)
 ```
+
+**Claim window**: for housing orders the window runs from the start date of the reservation until 3 days after its end, whether or not check-in or check-out were marked; a stay nobody marked counts as done on the reserved date.
 
 **Reservation Lifecycle**: `PENDING → CHECKED_IN → CHECKED_OUT`, or `PENDING → CANCELLED` (guest cancellation before check-in) and `REFUNDED`.
 
@@ -581,9 +616,9 @@ A project stores a metadata CID, an optional ERC-1155 collection, an optional li
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│  Layer 5: Commerce        │ Marketplace, HousingManager, Disputes  │
+│  Layer 5: Commerce        │ Store, Marketplace, Housing, Disputes  │
 ├───────────────────────────┼─────────────────────────────────────────┤
-│  Layer 4: Economic        │ CommunityToken, RevenueRouter, Cohorts │
+│  Layer 4: Economic        │ RevenueRouter, Cohorts, Sanctions      │
 ├───────────────────────────┼─────────────────────────────────────────┤
 │  Layer 3: Verification    │ Engagements, VPS, SBTs, Managers       │
 ├───────────────────────────┼─────────────────────────────────────────┤

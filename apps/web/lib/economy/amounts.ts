@@ -31,19 +31,13 @@ export function amountInputError(input: string, decimals: number): "invalid" | "
   return parseTokenAmount(trimmed, decimals) === null ? "invalid" : null;
 }
 
-/** CommunityToken.mint is 1:1 with the backing asset; flags amounts that would exceed maxSupply. */
-export function previewMint(amount: bigint, totalSupply: bigint, maxSupply: bigint) {
-  return { tokens: amount, exceedsMaxSupply: totalSupply + amount > maxSupply };
-}
-
 export function needsApproval(allowance: bigint, amount: bigint): boolean {
   return allowance < amount;
 }
 
-export type RedeemBlockReason = "paused" | "insufficient-balance" | null;
-
-export function redeemBlockReason(input: { amount: bigint; balance: bigint; paused: boolean }): RedeemBlockReason {
-  if (input.paused) return "paused";
-  if (input.amount > input.balance) return "insufficient-balance";
-  return null;
+/** The token's `decimals()`; there is no safe default, so an unreadable value is null. */
+export function onchainDecimals(raw: unknown): number | null {
+  if (typeof raw !== "number" && typeof raw !== "bigint") return null;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n <= 77 ? n : null;
 }

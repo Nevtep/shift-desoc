@@ -51,7 +51,6 @@ function view(over: Partial<TreasuryOverviewViewProps> = {}, locale: "en" | "es"
     chainId: 84532,
     now: NOW,
     safe: SAFE,
-    communityToken: null,
     summary: { data: summary(), loading: false, failed: false },
     balances: { data: [{ token: USDC, symbol: "USDC", decimals: 6, balance: 1_500_000n }], loading: false, failed: false },
     custody: { data: facts(), loading: false, failed: false },

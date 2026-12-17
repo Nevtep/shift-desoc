@@ -35,7 +35,7 @@ export function ProjectsPanel({ communityId }: { communityId: number }) {
   const factory = modules?.projectFactory as `0x${string}` | undefined;
   const { data } = useProjects(communityId);
   const queryClient = useQueryClient();
-  const payment = usePaymentToken(modules?.communityToken);
+  const payment = usePaymentToken(modules?.marketplace);
   const statusWriter = useWriteSurface({ communityId, target: factory, accessManager: modules?.accessManager, abi: ABI, functionName: "setProjectStatus" });
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

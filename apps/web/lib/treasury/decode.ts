@@ -1,6 +1,5 @@
-import { decodeFunctionData, type Address, type Hex } from "viem";
+import { decodeFunctionData, erc20Abi, type Address, type Hex } from "viem";
 
-import communityTokenArtifact from "../../abis/CommunityToken.json" assert { type: "json" };
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import adapterArtifact from "../../abis/TreasuryAdapter.json" assert { type: "json" };
 import guardArtifact from "../../abis/TreasuryPolicyGuard.json" assert { type: "json" };
@@ -10,7 +9,6 @@ import { VAULT_ADAPTER_ABI } from "./spend-builder";
 
 export type DecodedTreasuryAction =
   | { kind: "pay"; token: Address; to: Address; amount: bigint }
-  | { kind: "redeem"; communityToken: Address; amount: bigint }
   | { kind: "routerWithdraw"; router: Address; token: Address; amount: bigint; to: Address }
   | { kind: "vaultDeposit"; adapter: Address; token: Address; amount: bigint }
   | { kind: "vaultWithdraw"; adapter: Address; token: Address; amount: bigint; to: Address }
@@ -21,12 +19,12 @@ export type DecodedTreasuryAction =
   | { kind: "safeCall"; to: Address; selector: Hex }
   | { kind: "unknown"; target: Address; selector: Hex | null };
 
-export type DecodeContext = { safe: Address; adapter: Address; guard?: Address | null; communityToken?: Address | null };
+export type DecodeContext = { safe: Address; adapter: Address; guard?: Address | null };
 
 const SAFE_ABI = safeArtifact.abi as never;
 const ADAPTER_ABI = adapterArtifact.abi as never;
 const GUARD_ABI = guardArtifact.abi as never;
-const TOKEN_ABI = communityTokenArtifact.abi as never;
+const TOKEN_ABI = erc20Abi as never;
 const ROUTER_ABI = revenueRouterArtifact.abi as never;
 
 const eq = (a?: string | null, b?: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
@@ -46,9 +44,6 @@ function decodeInner(to: Address, data: Hex, ctx: DecodeContext): DecodedTreasur
   const selector = data.length >= 10 ? (data.slice(0, 10) as Hex) : null;
   const token = tryDecode<Decoded>(TOKEN_ABI, data);
   if (token?.functionName === "transfer") return { kind: "pay", token: to, to: token.args[0] as Address, amount: token.args[1] as bigint };
-  if (token?.functionName === "redeem" && (!ctx.communityToken || eq(ctx.communityToken, to))) {
-    return { kind: "redeem", communityToken: to, amount: token.args[0] as bigint };
-  }
   const router = tryDecode<Decoded>(ROUTER_ABI, data);
   if (router?.functionName === "withdrawTreasury") {
     return { kind: "routerWithdraw", router: to, token: router.args[0] as Address, amount: router.args[1] as bigint, to: router.args[2] as Address };

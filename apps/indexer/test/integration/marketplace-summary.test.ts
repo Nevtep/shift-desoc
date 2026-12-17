@@ -16,13 +16,13 @@ describe("marketplace projection helpers", () => {
   it("keeps cancelled housing orders out of open escrow and accounts the refund and seller parts separately", () => {
     const s = summarizeOrders([
       order("escrowed", 10n),
-      { status: "cancelled", amount: 100n, refundAmount: 60n, sellerAmount: 40n },
-      { status: "cancelled", amount: 50n, refundAmount: 0n, sellerAmount: 50n },
+      { status: "cancelled", amount: 100n, refundAmount: 60n, routedAmount: 40n },
+      { status: "cancelled", amount: 50n, refundAmount: 0n, routedAmount: 50n },
     ]);
     expect(s.counts.cancelled).toBe(2);
     expect(s.openEscrow).toBe(10n);
     expect(s.cancelledRefundVolume).toBe(60n);
-    expect(s.cancelledSellerVolume).toBe(90n);
+    expect(s.cancelledRoutedVolume).toBe(90n);
     expect(s.refundedVolume).toBe(0n);
     expect(s.settledVolume).toBe(0n);
   });

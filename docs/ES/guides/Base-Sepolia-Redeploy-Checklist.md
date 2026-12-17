@@ -1,15 +1,15 @@
 # Lista de verificación del redespliegue en Base Sepolia
 
-Guía para copiar y pegar del redespliegue completo en Base Sepolia desde `ia/develop` ya integrada (contratos A1-A3, tesorería Safe, cableado del freeze gate). Enumera los comandos reales en orden, los **nombres** de las variables de entorno que lee cada paso (nunca valores), qué escribe cada script, cómo verificar el resultado y qué hacer si un paso falla.
+Guía para copiar y pegar del redespliegue completo en Base Sepolia desde `ia/develop` ya integrada (contratos A1-A3, tesorería Safe, cableado del freeze gate, la tienda en USDC con reclamos, permisos SBT y sanciones de posición). Enumera los comandos reales en orden, los **nombres** de las variables de entorno que lee cada paso (nunca valores), qué escribe cada script, cómo verificar el resultado y qué hacer si un paso falla.
 
-Todas las cifras salen de un ensayo local con las mismas funciones de la librería, en el mismo orden, sobre la red Hardhat en proceso (`pnpm deploy:rehearse`, 2026-12-14): pasaron las 31 comprobaciones de invariantes. Esta lista **no** se ha ejecutado todavía en Base Sepolia; la primera ejecución es la prueba, y cualquier diferencia con los resultados esperados es un hallazgo que hay que registrar.
+Todas las cifras salen de un ensayo local con las mismas funciones de la librería, en el mismo orden, sobre la red Hardhat en proceso (`pnpm deploy:rehearse`, 2026-12-17): pasaron todas las comprobaciones de invariantes. Esta lista **no** se ha ejecutado todavía en Base Sepolia; la primera ejecución es la prueba, y cualquier diferencia con los resultados esperados es un hallazgo que hay que registrar.
 
 ## 0. Qué reemplaza el redespliegue
 
 | Capa | Antes | Después |
 | --- | --- | --- |
 | Infra compartida (ParamController, CommunityRegistry, BootstrapCoordinator, cinco fábricas de capas) | Despliegue anterior en `deployments/base_sepolia.json` | Direcciones nuevas; las viejas se abandonan, no se actualizan |
-| Stack de la comunidad (25 contratos) | Comunidad anterior | Comunidad nueva; el `communityId` sale del registro nuevo |
+| Stack de la comunidad (26 contratos más el helper de traspaso del Safe: el catálogo de la tienda, los permisos SBT y las sanciones de posición forman parte) | Comunidad anterior | Comunidad nueva; el `communityId` sale del registro nuevo |
 | Tesorería | EOA del deployer o un Safe anterior | Safe v1.5.0 (SafeL2) aprovisionado por el script, protegido por `TreasuryPolicyGuard` y con el Timelock de la comunidad como dueño tras el traspaso |
 | Indexador | Indexa el registro viejo | Debe apuntar al nuevo `CommunityRegistry` y reprocesar desde el nuevo bloque inicial |
 | Manager | Lee las direcciones compartidas viejas | Debe configurarse con las direcciones compartidas nuevas |
@@ -90,7 +90,7 @@ rm deployments/base_sepolia.json deployments/latest.json
 
 (Alternativa: conserva los archivos y exporta `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` para el paso 3.1. Entonces `startBlock` conserva el valor viejo, más bajo, y el indexador reprocesa más bloques de los necesarios.)
 
-**3.1 Infra compartida** (9 transacciones, unos 13,5 M de gas)
+**3.1 Infra compartida** (9 transacciones, unos 13,7 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-shared-infra.ts --network base_sepolia
@@ -101,7 +101,7 @@ Escribe `deployments/base_sepolia.json` y `deployments/latest.json` (`addresses`
 
 Anota ahora el valor de `START_BLOCK`. El paso 3.2 sobrescribe `startBlock` en el registro con el bloque del **final** del despliegue de la comunidad, que es posterior a los eventos del registro que el indexador debe ver.
 
-**3.2 Stack de la comunidad con Safe, guard y helper** (58 transacciones, unos 67,6 M de gas)
+**3.2 Stack de la comunidad con Safe, guard y helper** (62 transacciones, unos 69,5 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
@@ -111,13 +111,13 @@ En orden: `AccessManager`, el Safe (`SafeProxyFactory.createProxyWithNonce`, det
 
 Escribe el registro completo (`communityId`, todas las direcciones de módulos, más `treasurySafe`, `treasuryGuard`, `safeHandoffHelper`, `safeSingleton`, `safeFallbackHandler`, `safeProxyFactory`, `safeCodeHashes`, `configuration`).
 
-**3.3 Cableado de roles y traspaso a gobernanza** (89 transacciones, unos 7,1 M de gas)
+**3.3 Cableado de roles y traspaso a gobernanza** (96 transacciones, unos 7,3 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
 ```
 
-Aplica cada fila de la matriz de acceso (`apps/web/lib/deploy/access-matrix.json`, 125 filas de selectores), otorga el rol de guardián, acuña los tokens del fundador, vincula el guard al Timelock y, en modo gobernanza, traspasa el Safe al Timelock (`SafeHandoffHelper.completeHandoff`), transfiere el admin del registro, rota el verificador del curso de miembro de la comunidad y revoca el ADMIN del deployer. Imprime `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
+Aplica cada fila de la matriz de acceso (`apps/web/lib/deploy/access-matrix.json`, 133 filas de selectores), otorga el rol de guardián, acuña los tokens del fundador, vincula el guard al Timelock y, en modo gobernanza, traspasa el Safe al Timelock (`SafeHandoffHelper.completeHandoff`), transfiere el admin del registro, rota el verificador del curso de miembro de la comunidad y revoca el ADMIN del deployer. Imprime `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
 
 **3.4 VERIFY** (solo lectura)
 
@@ -175,12 +175,27 @@ DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=${FOUNDER_ADDRESS:-$DEPLOYER
 | Guardianes otorgados | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $GUARDIAN --rpc-url $RPC`, una vez por cada dirección de `TREASURY_GUARDIANS` (sin definir: `$GUARDIAN` como está arriba) | `true, 0` |
 | Rol de guardián del deployer | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $DEPLOYER --rpc-url $RPC` | `true, 0` si el deployer es uno de esos guardianes (el caso por defecto cuando el fundador es el deployer); si no, `false, 0` |
 | Admin del registro = solo el Timelock | `cast call $REG "communityAdmins(uint256,address)(bool)" $CID $DEPLOYER --rpc-url $RPC` (y con `$TL`); `communityAdminCount(uint256)(uint256)` | `false`; `true`; `1` |
-| Consumidores de la tesorería | `CommunityToken.treasury()`, `RevenueRouter.communityTreasuries()`, `HousingManager.communityTreasury()`, `getCommunityModules(cid).treasuryVault` | todos `<Safe>` |
-| Interruptores de pausa | `paused()(bool)` en cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, revenueRouter, treasuryAdapter, communityToken; `pausedUntil()(uint256)` en el guard | `false`; `0` |
+| Consumidores de la tesorería | `RevenueRouter.communityTreasuries()`, `HousingManager.communityTreasury()`, `getCommunityModules(cid).treasuryVault` | todos `<Safe>` |
+| Interruptores de pausa | `paused()(bool)` en cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, storeCatalog, revenueRouter, treasuryAdapter; `pausedUntil()(uint256)` en el guard | `false`; `0` |
 
 `verify-community-deployment.ts` exige la mayoría de estos puntos, además de las filas de la matriz de acceso, los code hashes del guard y del helper y la rotación del verificador del curso de miembro. No comprueba los interruptores de pausa, la tesorería de `HousingManager` ni que ninguna dirección fuera de los guardianes esperados tenga el rol (es decir, tampoco la fila del deployer cuando espera `false`), así que ejecuta tú esos comandos `cast`. El resto son una lectura independiente de la cadena para el registro de la ejecución.
 
 Después ejecuta la validación de administración en Base Sepolia de [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md).
+
+## 6b. Prueba de humo de la tienda (después de VERIFY)
+
+El paso de cableado abre la tienda (`StoreCatalog.setCommunityActive(true)`). Esta prueba recorre de punta a punta la compra, la entrega y los reclamos con una oferta de prueba chica. Se hace desde el Manager; cada escritura se simula primero y avisa si tu wallet puede hacerla directamente o necesita una propuesta.
+
+1. **Oferta.** Abrí `/communities/<id>/commerce/marketplace/admin` como admin y creá una oferta: tipo de stock `0` (contado), precio base `1000000` (1 USDC, 6 decimales), stock `3`, rol cero como rol de entrega y id de token de posición `0` (actuando como autoridad). La oferta aparece en `/communities/<id>/commerce/marketplace` cuando el indexer se pone al día.
+2. **Compra.** Desde una segunda wallet con USDC de Base Sepolia, presioná Aprobar USDC y luego Comprar. El pedido queda En custodia y el stock de la oferta baja a `2`.
+3. **Entrega.** En la página de administración, marcá el pedido como entregado (id de token de posición `0`). El pedido pasa a Entregado y empieza la ventana de reclamo (3 días por defecto).
+4. **Política de reembolso.** Como autoridad, fijá una política de reembolso del 50% en la oferta (`setRefundPolicy`, `5000` bps); el comprador la toma con Cobrar reembolso de la política en un pedido nuevo. Un reembolso parcial deja la unidad vendida; una cancelación antes de la entrega la devuelve al stock.
+5. **Cancelar sin entrega.** Comprá una vez más y no entregues; pasado el plazo de entrega (14 días por defecto, `STORE_DELIVERY_PERIOD` en ParamController) aparece el botón Cancelar del comprador y devuelve el pago completo.
+6. **Liquidación.** Cuando termina la ventana de reclamo, liquidá el pedido desde cualquier wallet; el USDC llega al RevenueRouter. Para probar más rápido, la gobernanza puede fijar `STORE_CLAIM_WINDOW` en hasta 1 día.
+7. **Reclamos (solo con árbitro).** Sin `CommerceDisputes.setArbitrator` el comprador no puede reclamar y la política de reembolso es el único remedio. Si hay un árbitro configurado, reclamá desde la wallet compradora, respondé desde la del admin (aceptar, contraoferta o mandar al jurado) y revisá el estado final del pedido.
+8. **Sanciones.** En `/communities/<id>/commerce/sanctions`, sancioná un token de posición de prueba y levantá la sanción. Mientras está suspendida, su parte de ingresos va a la tesorería.
+
+Esperado: cada paso muestra su estado en la lista de transacciones y ninguno toca fondos que no sean los del pedido de prueba.
 
 ## 7. Gas y costo esperados
 
@@ -188,17 +203,17 @@ Unidades de gas del ensayo local (gas de ejecución; los contratos de Safe son c
 
 | Fase | Script | Transacciones | Gas |
 | --- | --- | ---: | ---: |
-| Infra compartida | `deploy-shared-infra.ts` | 9 | 13.467.798 |
-| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 58 | 67.600.285 |
-| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 89 | 7.100.158 |
+| Infra compartida | `deploy-shared-infra.ts` | 9 | 13.674.418 |
+| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69.516.324 |
+| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 96 | 7.311.702 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **156** | **88.168.241** |
+| **Total** | | **167** | **90.502.444** |
 
-Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 74,7 M de gas (unos 74,3 M si se reutiliza el helper).
+Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 76,8 M de gas (unos 76,4 M si se reutiliza el helper).
 
-Despliegues más grandes: CommunityRegistry 5,57 M, Engagements 4,98 M, ShiftGovernor 4,82 M, InvestmentCohortManager 4,13 M, ValuableActionRegistry 4,11 M, DraftsManager 3,55 M, VerifierElection 3,48 M, TreasuryPolicyGuard 3,30 M, HousingManager 3,18 M, Marketplace 3,17 M. El aprovisionamiento del Safe es barato: creación del proxy 0,25 M, instalación del guard 0,18 M, traspaso 0,27 M.
+Despliegues más grandes: CommunityRegistry 5,82 M, Engagements 5,10 M, ShiftGovernor 4,82 M, InvestmentCohortManager 4,14 M, ValuableActionRegistry 3,97 M, DraftsManager 3,56 M, VerifierElection 3,46 M, TreasuryPolicyGuard 3,31 M, HousingManager 3,20 M, RevenueRouter 3,03 M. El aprovisionamiento del Safe es barato: creación del proxy 0,25 M, instalación del guard 0,18 M, traspaso 0,27 M.
 
-El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 88,2 M de gas son unos 0,0088 ETH; a 0,01 gwei, unos 0,0009 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
+El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 90,5 M de gas son unos 0,0091 ETH; a 0,01 gwei, unos 0,0009 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
 
 ## 8. Si un paso falla
 

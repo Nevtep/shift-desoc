@@ -58,7 +58,6 @@ export const COMMUNITY_NAV_ITEMS: NavItemDefinition[] = [
   { key: "investments", section: "economy", requires: ["investmentCohortManager"], path: scoped("/economy/investments") },
   { key: "revenue", section: "economy", requires: ["revenueRouter"], path: scoped("/economy/revenue") },
   { key: "treasury", section: "economy", requires: ["treasuryAdapter"], path: scoped("/economy/treasury") },
-  { key: "token", section: "economy", requires: ["communityToken"], path: scoped("/economy/token") },
 
   { key: "marketplace", section: "commerce", requires: ["marketplace"], path: scoped("/commerce/marketplace") },
   { key: "housing", section: "commerce", requires: ["housingManager"], path: scoped("/commerce/housing") },

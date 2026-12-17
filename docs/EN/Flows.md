@@ -126,7 +126,7 @@ In the web app Valuable Actions admin flow, maintainers no longer need to provid
 
 **Review and Resolution**: Each assigned juror has a time window to cast one vote (`verify(engagementId, approve)`); every vote is recorded in an `EngagementVerified` event. The engagement resolves as soon as the approvals reach the action's M threshold (approved) or enough rejections make approval impossible (rejected). If the window expires without a result, anyone can call `resolveExpired` and the engagement is rejected, with the jurors who stayed silent recorded.
 
-**Outcomes**: If approved, the worker receives the action's rewards automatically: a WORK ValuableActionSBT documenting the contribution and the configured MembershipTokens that increase their voting power (subject to the holdings cap; a skipped mint emits `MembershipRewardSkipped`), and the action's cooldown starts. The `communityTokenReward` field of an action is stored but not consumed: the community token is always backed 1:1 and is never minted as a reward, and worker pay comes from Position SBTs through the RevenueRouter. If rejected, the outcome is recorded and no cooldown is set, so the worker may resubmit (limited by the concurrent-engagement cap). Any rejected engagement can be appealed once within 7 days (`submitAppeal`); an appeal panel that excludes the worker and the original jurors is drawn with `selectAppealJurors` and decides with `voteAppeal`, or `resolveExpiredAppeal` closes it after its deadline. Governance can revoke an approved engagement of a revocable action type (`revoke`); the SBT is closed, but MembershipTokens already minted are not clawed back automatically.
+**Outcomes**: If approved, the worker receives the action's rewards automatically: a WORK ValuableActionSBT documenting the contribution and the configured MembershipTokens that increase their voting power (subject to the holdings cap; a skipped mint emits `MembershipRewardSkipped`), and the action's cooldown starts. Worker pay comes from Position SBTs through the RevenueRouter. If rejected, the outcome is recorded and no cooldown is set, so the worker may resubmit (limited by the concurrent-engagement cap). Any rejected engagement can be appealed once within 7 days (`submitAppeal`); an appeal panel that excludes the worker and the original jurors is drawn with `selectAppealJurors` and decides with `voteAppeal`, or `resolveExpiredAppeal` closes it after its deadline. Governance can revoke an approved engagement of a revocable action type (`revoke`); the SBT is closed, but MembershipTokens already minted are not clawed back automatically.
 
 **Verifier Accountability**: Verifier power comes from governance and elections, never from staking. Once an outcome is final (appeal window over or appeal resolved), anyone can call `finalizeVerification` to report jurors whose vote differed from the final outcome; the report is informational and governance decides any sanction (it can remove a verifier or ban them). A juror whose vote matches the final outcome can claim a verification credit (`claimVerificationCredit`): a WORK SBT plus the membership reward of the community's designated verification action. Credits are recognition; paying verifiers is done through a position.
 
@@ -331,96 +331,106 @@ sequenceDiagram
     end
 ```
 
-- References: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [RevenueRouter](./contracts/RevenueRouter.md), [CommunityToken](./contracts/CommunityToken.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md), [Safe Treasury guide](./guides/Safe-Treasury.md), [ParamController](./contracts/ParamController.md), [Tokenomics](./Tokenomics.md).
+- References: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [RevenueRouter](./contracts/RevenueRouter.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md), [Safe Treasury guide](./guides/Safe-Treasury.md), [ParamController](./contracts/ParamController.md), [Tokenomics](./Tokenomics.md).
 
 ---
 
-## Marketplace: The Community Storefront
+## The Community Store: Buying, Delivery and Claims
 
-The Marketplace is the community's own storefront, not a third-party marketplace. The community, through governance (or the admin in Admin-managed mode), creates the offers; there are no outside sellers, no seller commission and no platform fee. Every offer is paid in the one payment token of the community, the community token, which is always backed 1:1 by USDC. Rules are on-chain and enforced automatically.
+The store is the community's own: the community decides what it offers, there are no outside sellers, no seller commission and no platform fee. Every offer is paid in USDC and every payment is held in escrow by the Marketplace until the order is delivered and its claim window has passed. The StoreCatalog holds what is sold (offers, prices, refund policies, stock); the Marketplace holds the money and the orders; CommerceDisputes holds claims. Rules are on-chain and enforced automatically.
 
-**Creating Offers**: `createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)` is restricted to the community's authority. An offer is either GENERIC (a good or service priced at `basePrice`) or HOUSING (a unit of the HousingManager, priced by the module). The `operator` is the address that fulfils orders of the offer; it is never a payee. The optional `cohortTag` gives one investment cohort first claim on the investor-pool share of that offer's sales. The authority can also change or take down an offer (`updateOffer`) and set the offer's refund policy (`setRefundPolicy`).
+**Buying**: The buyer approves USDC for the Marketplace and calls `purchase(offerId, params, maxPrice)`. The Marketplace takes one unit from the catalog, pulls the price into escrow and creates the order; `maxPrice` protects the buyer from a price change between reading and sending. Offers with counted stock sell out; services have unlimited stock; offers backed by a stock provider (housing) ask the provider for availability and price.
 
-**Purchasing**: A buyer holding community tokens calls `purchase(offerId, params)`. A buyer who only holds USDC calls `purchaseWithBacking(offerId, params, maxBackingAmount)`: the Marketplace pulls the USDC, mints community tokens 1:1 into its own escrow and creates the order in one transaction. In both cases the payment is held in escrow by the Marketplace contract, not by an operator or a third party.
+**Delivery by the shopkeeper**: Each offer names the position type that delivers it. Any current holder of that position (the shopkeeper) calls `markOrderDelivered(orderId, positionTokenId)`; there is no per-offer operator wallet. The Marketplace records who delivered, which starts the claim window (3 days by default). The AccessManager authority can always deliver as a fallback.
 
-**Fulfillment**: The offer's operator marks the order as fulfilled (`markOrderFulfilled`), which starts a 3-day dispute window. Housing orders are fulfilled by the guest's check-out (or by the operator).
+**If nobody delivers**: The community has a delivery period (14 days by default, configurable in ParamController). When it ends with the order still undelivered, the buyer calls `cancelUndeliveredOrder` and recovers the full payment, and the unit returns to stock. Housing keeps its own cancellation rules.
 
-**Settlement**: When the window passes with no dispute, anyone can call `settleOrder`; there is no keeper, so someone has to send the call. Settlement routes 100% of the order to the RevenueRouter: workers (by position points), treasury, and investors (by cohort). No one is paid directly.
+**Settlement**: When the claim window passes with no claim, anyone can call `settleOrder`; there is no keeper, so someone has to send the call. Settlement routes 100% of the order to the RevenueRouter: workers (by position points), treasury and investors (by cohort). No one is paid directly.
 
-**Refund policy**: Each offer has a refund policy set by the authority: `refundBps` is the share of the order the buyer may take back (`claimPolicyRefund`) inside the dispute window, with the remainder routed to the RevenueRouter, plus who funds an arbitration fee (buyer, community or split). This works with no arbitrator.
+**Refund policy**: Each offer has a refund policy set by the authority: `refundBps` is the share of the order the buyer may take back with `claimPolicyRefund` within 3 days of delivery, without any claim; the remainder is routed to the RevenueRouter. A full refund returns the unit to stock; a partial refund leaves it sold.
 
-**Disputes**: A buyer can open a dispute inside the window only if the community has plugged in an external arbitrator. CommerceDisputes is a hook for an ERC-792-style arbitrator that the community's authority sets (`setArbitrator`); no provider is built in or recommended, and no community juror judges a commerce dispute, because the community is the seller. The arbitrator rules for the buyer (refund in full), for the community (the order settles and is routed), or refuses to rule, in which case the offer's refund policy applies. Fees are paid in the native token. **If no arbitrator is set, no dispute can be opened and the refund policy is the only remedy.** A governance escape hatch can finalize or cancel a stuck dispute.
+**Claims**: If the policy is not enough, the buyer claims an amount with evidence (`claimOrder(orderId, amount, evidenceURI)`) inside the claim window. This needs an external arbitrator plugged in by governance (`setArbitrator`); without one no order can be claimed and the refund policy is the only remedy. While claimed, the Marketplace holds the order and pays what CommerceDisputes decides. The community answers through a holder of the position governance chose in SBTPermissions (or the authority): it accepts the claim (`acceptClaim`), offers a smaller amount (`offerClaim`) or sends the claim to the jury with evidence (`sendClaimToJury`, and the community pays the arbitration). The buyer then accepts the offer (`acceptClaimOffer`) or sends it to the jury (`rejectClaimOffer`, and the buyer pays the arbitration). A community that stays silent past its deadline pays the claim; a buyer that stays silent takes the offer; anyone closes the expired claim with `closeExpiredClaim`. The deadlines are 3 days by default and are governance settings in ParamController. The jury only picks one of the two amounts (the claim, or the community's offer, zero without one) and never another; if it refuses to rule, the outcome is what silence would have been. Community jurors never judge a commerce claim, because the community is the seller. A governance escape hatch can finalize a dispute after the arbitrator had 30 days to rule, or cancel it and reopen the claim.
 
 ```mermaid
 sequenceDiagram
-    participant G as Authority (governance/admin)
-    participant OP as Operator
     participant B as Buyer
     participant M as Marketplace
-    participant CT as CommunityToken
+    participant SC as StoreCatalog
+    participant S as Shopkeeper (position holder)
     participant CD as CommerceDisputes
-    participant ARB as External arbitrator (optional)
+    participant ARB as External arbitrator
     participant RR as RevenueRouter
 
-    G->>M: createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)
-    G->>M: setRefundPolicy(offerId, refundBps, feePayer, buyerFeeShareBps)
-    alt Holds community tokens
-        B->>M: purchase(offerId, params)
-    else Holds USDC only
-        B->>M: purchaseWithBacking(offerId, params, maxBackingAmount)
-        M->>CT: mint(price) 1:1 into escrow
-    end
-    OP->>M: markOrderFulfilled(orderId)
-    Note over M: 3-day dispute window
+    B->>M: purchase(offerId, params, maxPrice)
+    M->>SC: takeUnit(offerId)
+    Note over M: USDC held in escrow
 
-    alt No action, window passes
+    alt Delivered
+        S->>M: markOrderDelivered(orderId, positionTokenId)
+        Note over M: Claim window (3 days by default)
+    else Not delivered in the delivery period
+        B->>M: cancelUndeliveredOrder(orderId)
+        M->>B: full refund
+        M->>SC: restoreUnit(offerId)
+    end
+
+    alt No claim, window passes
         B->>M: settleOrder(orderId) (anyone may call)
         M->>RR: routeRevenue(token, amount, cohortTag)
     else Buyer takes the refund policy
         B->>M: claimPolicyRefund(orderId)
         M->>B: refund (refundBps share)
         M->>RR: routeRevenue(remainder)
-    else Dispute (an arbitrator is set)
-        B->>M: openOrderDispute(orderId, evidenceURI)
-        M->>CD: openDispute(MARKETPLACE_ORDER, ...)
-        CD->>ARB: createDispute
-        ARB->>CD: rule(disputeId, ruling)
-        CD->>M: onDisputeResolved(disputeId, outcome)
-        Note over M: buyer: refund; community: settle and route; refused: refund policy
+    else Claim
+        B->>CD: claimOrder(orderId, amount, evidenceURI)
+        CD->>M: holdOrder(orderId)
+        alt Community accepts or stays silent
+            S->>CD: acceptClaim(orderId, positionTokenId)
+        else Community offers less
+            S->>CD: offerClaim(orderId, offer, positionTokenId)
+            B->>CD: acceptClaimOffer(orderId)
+        else Jury
+            S->>CD: sendClaimToJury(orderId, evidenceURI, positionTokenId)
+            CD->>ARB: createDispute
+            ARB->>CD: rule(disputeId, ruling)
+        end
+        CD->>M: onDisputeResolved(orderId, refundAmount)
+        M->>RR: routeRevenue(remainder)
     end
 ```
 
-- References: [Marketplace](./contracts/Marketplace.md), [CommerceDisputes](./contracts/CommerceDisputes.md), [RevenueRouter](./contracts/RevenueRouter.md), [CommunityToken](./contracts/CommunityToken.md).
+- References: [Marketplace](./contracts/Marketplace.md), [CommerceDisputes](./contracts/CommerceDisputes.md), [RevenueRouter](./contracts/RevenueRouter.md), [ParamController](./contracts/ParamController.md).
 
 ---
 
-## Housing Bookings: Short-term Stays Through the Marketplace
+## Housing Bookings: Short-term Stays Through the Store
 
-For communities operating shared housing or co-living spaces, the HousingManager provides the units and the booking rules, and the Marketplace provides the payment. A reservation is a Marketplace order: Housing moves no stablecoin itself.
+For communities operating shared housing or co-living spaces, the HousingManager provides the units and the booking rules, and the store provides the payment. HousingManager is a stock provider of the StoreCatalog; a reservation is a Marketplace order, and Housing moves no money itself.
 
-**Listing and Availability**: Units are created by the community's authority (`createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)`); the unit's owner is the community (the single unit token is minted to the community treasury). The authority then publishes a HOUSING offer in the Marketplace pointing at the unit. There are no individual hosts listing units. The module calculates the price from the dates, duration and the community's rules.
+**Listing and Availability**: Units are created by the community's authority (`createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)`); the unit's owner is the community (the single unit token is minted to the community treasury). The store manager then publishes an offer with the provider stock type, pointing at the housing module and the unit. There are no individual hosts listing units. The module calculates the price from the dates, duration and the community's rules.
 
-**The Booking Process**: The guest buys the HOUSING offer with `purchase` (community tokens) or `purchaseWithBacking` (USDC), passing the check-in and check-out dates. The Marketplace escrows the payment and asks the HousingManager to create the reservation and block the dates; payment goes to the community only after the stay.
+**The Booking Process**: The guest buys the offer with `purchase(offerId, abi.encode(checkIn, checkOut), maxPrice)`. The Marketplace escrows the payment and asks the HousingManager to create the reservation and block the dates; payment goes to the community only after the stay.
 
 **Cancellation**: Before check-in the guest can cancel (`cancelReservation`); the refund follows the community policy in ParamController (full refund before the cutoff, a configured percentage after it), falling back to the unit's own policy, and the remainder is routed to the RevenueRouter. The dates are freed.
 
-**Check-in and Stay**: The guest checks in at the start of the reservation and checks out at the end; check-out fulfils the order, which starts the 3-day dispute window.
+**Check-in and Stay**: The guest checks in at the start of the reservation and checks out at the end; check-out fulfils the order. The claim window of a housing order runs from the start date of the reservation until 3 days after its end, whether or not anyone marked check-in or check-out. A stay nobody marked counts as done on the reserved date, with the same rights.
 
-**Settlement and Disputes**: After the window, anyone can call `settleOrder` and the payment is routed to the RevenueRouter like any other sale. If something went wrong, the guest has the same remedies as any buyer: the offer's refund policy (`claimPolicyRefund`) and, if the community has plugged in an arbitrator, a dispute. HousingManager is not a dispute receiver; the Marketplace is.
+**Settlement and Claims**: After the window, anyone can call `settleOrder` and the payment is routed to the RevenueRouter like any other sale. If something went wrong, the guest has the same remedies as any buyer: the refund policy and, with an arbitrator plugged in, a claim. HousingManager is not a dispute receiver; the Marketplace is.
 
 > **Not supported:** fractional ownership or timeshare of units is not supported (`createUnit` mints exactly one unit token). Investing in a house goes through the same cohort flow as any project.
 
 ```mermaid
 sequenceDiagram
     participant G as Authority (governance/admin)
+    participant SM as Store manager
     participant GU as Guest
     participant M as Marketplace
     participant HM as HousingManager
     participant RR as RevenueRouter
 
     G->>HM: createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)
-    G->>M: createOffer(HOUSING, housingManager, unitId, basePrice, cohortTag, operator, metadataURI)
-    GU->>M: purchase(offerId, abi.encode(checkIn, checkOut))
+    SM->>M: createOffer(provider offer for the unit)
+    GU->>M: purchase(offerId, abi.encode(checkIn, checkOut), maxPrice)
     M->>HM: consume(unitId, guest, params, amountPaid, orderId)
     HM-->>M: reservationId
 
@@ -433,7 +443,7 @@ sequenceDiagram
         GU->>HM: checkIn(reservationId)
         GU->>HM: checkOut(reservationId)
         HM->>M: fulfillFromProduct(reservationId)
-        Note over M: 3-day dispute window
+        Note over M: Claim window
         GU->>M: settleOrder(orderId) (anyone may call)
         M->>RR: routeRevenue(token, amount, cohortTag)
     end
@@ -753,40 +763,71 @@ sequenceDiagram
 
 ---
 
-## Creating Marketplace Offers: Publishing the Storefront
+## Running the Store: Store Manager and Shopkeeper Flows
 
-The Marketplace is the community's storefront: the community decides what is offered, there are no outside sellers, and every sale pays the community through the RevenueRouter. This section explains who creates offers, what an offer contains, and what happens when offers go live.
+The store is run by members, not by a company. Two position types do the daily work, and governance decides which positions they are: the **store manager** position, whose holders keep the catalog, and the **shopkeeper** (delivery) position each offer names. The AccessManager authority (a governance proposal in Governance-managed communities, the admin in Admin-managed staging communities) can always do the same, so nobody is locked out. A member who wants something offered opens a request in RequestHub and the community decides.
 
-**Who Creates Offers**: Only the community's authority: a governance proposal in Governance-managed communities, or the admin in Admin-managed staging communities. `createOffer` is restricted; members do not list their own goods, and there is no seller eligibility to configure. A member who wants something offered opens a request in RequestHub and the community decides.
+**Store manager: the catalog**: A store manager holds a position token and passes its id with each call (`positionTokenId`; 0 when acting as the authority). They can:
 
-**Creating an Offer**: An offer defines its kind (GENERIC, or HOUSING for a unit of the HousingManager), the product contract and id when it points at a module product, a base price in community tokens, an optional `cohortTag`, the `operator` and a metadata link describing the goods or service. The operator is only the address that fulfils and marks orders; it is never paid. The 3-day dispute window is a fixed rule of the contract, not an offer setting.
+- Create an offer (`createOffer`): stock type (counted, unlimited, or a stock provider such as housing), base price in USDC (never zero), initial stock, an optional `cohortTag`, the position type that delivers it and a metadata link describing the goods or service.
+- Change its price or take it down (`updateOffer(offerId, active, basePrice, positionTokenId)`).
+- Add or remove units (`addStock`, `removeStock`) for counted offers.
 
-**Refund policy**: After creating an offer the authority sets its refund policy (`setRefundPolicy(offerId, refundBps, feePayer, buyerFeeShareBps)`): the share of the order the buyer can take back inside the dispute window, and who pays an arbitration fee if the community has plugged in an arbitrator. With no arbitrator the refund policy is the only remedy.
+Only the authority sets the offer's refund policy (`setRefundPolicy(offerId, refundBps)`), the list of allowed stock providers (`setStockProvider`) and the opening and closing of the whole store (`setCommunityActive`, or `pause`).
 
-**Offer Visibility and Management**: Once created, offers are visible on chain and in the Manager. The authority can update an offer's price or take it down (`updateOffer(offerId, active, basePrice)`) and can pause the whole storefront (`setCommunityActive`, or the module `pause`). The operator cannot change or remove an offer. There are no categories on-chain.
+**Shopkeeper: deliveries**: The shopkeeper watches the orders of the offers their position delivers and calls `markOrderDelivered(orderId, positionTokenId)` once the goods or service are delivered. This must happen before the delivery period ends; after it the buyer may cancel and recover the payment. The order records who delivered it.
+
+**Claims desk**: Governance picks, in SBTPermissions, the position whose holders answer claims, and its holders answer them: accept, offer a smaller amount, or send the claim to the jury (see the store flow above). Sanctions, when needed, are separate (see Position Sanctions below).
 
 **Revenue**: When a sale settles, 100% of the order amount is routed to the RevenueRouter and split by the community's revenue policy among workers, the treasury and investors. There is no platform fee and no seller commission. If the offer carries a `cohortTag`, that cohort has first claim on the investor-pool share.
 
 ```mermaid
 sequenceDiagram
     participant G as Authority (governance/admin)
-    participant M as Marketplace
+    participant SM as Store manager (position holder)
+    participant SC as StoreCatalog
     participant B as Buyers
-    participant RR as RevenueRouter
+    participant S as Shopkeeper (position holder)
+    participant M as Marketplace
 
-    G->>M: createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)
-    G->>M: setRefundPolicy(offerId, refundBps, feePayer, buyerFeeShareBps)
-    Note over M: Offer now live
+    G->>SC: setStockProvider(provider, true) (only for provider offers)
+    SM->>SC: createOffer(params, positionTokenId)
+    G->>SC: setRefundPolicy(offerId, refundBps)
+    Note over SC: Offer now live
 
-    B->>M: getOffer(offerId)
-    B->>M: purchase(offerId, params) or purchaseWithBacking(offerId, params, maxBackingAmount)
-
-    opt Update or take down
-        G->>M: updateOffer(offerId, active, basePrice)
+    opt Update, restock or take down
+        SM->>SC: updateOffer(offerId, active, basePrice, positionTokenId)
+        SM->>SC: addStock(offerId, units, positionTokenId)
     end
 
-    Note over M,RR: On settlement, 100% of the order is routed
-    M->>RR: routeRevenue(token, amount, cohortTag)
+    B->>M: purchase(offerId, params, maxPrice)
+    S->>M: markOrderDelivered(orderId, positionTokenId)
 ```
 
-- References: [Marketplace](./contracts/Marketplace.md), [RevenueRouter](./contracts/RevenueRouter.md), [CommerceDisputes](./contracts/CommerceDisputes.md).
+- References: [Marketplace](./contracts/Marketplace.md), [CommerceDisputes](./contracts/CommerceDisputes.md), [RevenueRouter](./contracts/RevenueRouter.md), [Access Role Matrix](./guides/Access-Role-Matrix.md).
+
+---
+
+## Position Sanctions: Suspending a Position's Revenue
+
+A position pays its holder a share of the community's revenue. When a holder acts against the community, the member holding the coordination position (as configured in SBTPermissions), or the authority, can sanction the position token (`sanction(positionTokenId, reason, tokenId)`; nobody sanctions their own position). The sanction applies at once: there is no notice, grace period or duration.
+
+**What it touches**: Only that position's share of revenue. While the position is suspended, its share goes to the community treasury, never to other positions. Investors, investments and amounts the holder already earned are untouched, and the RevenueRouter keeps those claimable.
+
+**How it ends**: The sanction lasts until governance lifts it (`lift`, restricted to the authority, which in Governance-managed communities is a governance proposal) or the position is revoked. The only appeal is that proposal; any compensation is an ordinary treasury spend proposal. Revoking a position is always a separate governance decision.
+
+```mermaid
+sequenceDiagram
+    participant C as Coordination position holder (or authority)
+    participant PS as PositionSanctions
+    participant RR as RevenueRouter
+    participant GV as Governance
+
+    C->>PS: sanction(positionTokenId, reason, tokenId)
+    PS->>RR: suspend the position's share
+    Note over RR: Its share goes to the treasury
+    GV->>PS: lift(positionTokenId) (appeal)
+    PS->>RR: resume the position's share
+```
+
+- References: [RevenueRouter](./contracts/RevenueRouter.md), [PositionManager](./contracts/PositionManager.md), [Architecture](./Architecture.md).

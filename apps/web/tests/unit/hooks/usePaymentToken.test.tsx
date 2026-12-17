@@ -11,7 +11,7 @@ vi.mock("wagmi", () => ({
   useChainId: () => state.chainId,
   usePublicClient: () => ({
     readContract: async ({ functionName }: { functionName: string }) =>
-      functionName === "USDC" ? USDC : functionName === "decimals" ? state.decimals : "USDC",
+      functionName === "usdc" ? USDC : functionName === "decimals" ? state.decimals : "USDC",
   }),
 }));
 
