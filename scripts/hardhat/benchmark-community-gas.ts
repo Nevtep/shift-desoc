@@ -260,13 +260,11 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     await getCreationCode("CohortRegistry"),
     await getCreationCode("InvestmentCohortManager"),
     await getCreationCode("RevenueRouter"),
-    await getCreationCode("CommunityToken"),
     await getCreationCode("TreasuryAdapter"),
   ];
 
   const economicTx = await economicFactory.deployLayer(
     nextCommunityId,
-    config.communityName,
     accessManagerAddress,
     shared.paramController,
     shared.communityRegistry,
@@ -278,7 +276,6 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     economicCreationCodes[1],
     economicCreationCodes[2],
     economicCreationCodes[3],
-    economicCreationCodes[4],
     txOverrides,
   );
   const economicReceipt = await economicTx.wait();
@@ -290,6 +287,9 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     await getCreationCode("Marketplace"),
     await getCreationCode("HousingManager"),
     await getCreationCode("ProjectFactory"),
+    await getCreationCode("StoreCatalog"),
+    await getCreationCode("SBTPermissions"),
+    await getCreationCode("PositionSanctions"),
   ];
 
   const commerceTx = await commerceFactory.deployLayer(
@@ -297,10 +297,15 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     accessManagerAddress,
     config.treasuryStableToken,
     economic.revenueRouter,
+    verification.valuableActionSBT,
+    shared.paramController,
     commerceCreationCodes[0],
     commerceCreationCodes[1],
     commerceCreationCodes[2],
     commerceCreationCodes[3],
+    commerceCreationCodes[4],
+    commerceCreationCodes[5],
+    commerceCreationCodes[6],
     txOverrides,
   );
   const commerceReceipt = await commerceTx.wait();
@@ -400,7 +405,6 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     revenueRouter: economic.revenueRouter,
     treasuryVault: config.treasuryVault,
     treasuryAdapter: economic.treasuryAdapter,
-    communityToken: economic.communityToken,
     paramController: shared.paramController,
     commerceDisputes: commerce.commerceDisputes,
     marketplace: commerce.marketplace,

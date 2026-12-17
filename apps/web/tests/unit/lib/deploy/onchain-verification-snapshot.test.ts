@@ -145,8 +145,8 @@ describe("readVerificationSnapshot commerce wiring", () => {
   it.each([true, false])("reports the wiring read from chain (wired: %s)", async (wired) => {
     const snapshot = await readVerificationSnapshot(reader(wired), 84532, 1, undefined, undefined, { arbitrator: ARBITRATOR });
     expect(snapshot.commerce).toEqual({
-      communityTokenSet: wired,
-      communityTokenRoutable: wired,
+      paymentTokenSet: wired,
+      paymentTokenRoutable: wired,
       disputeReceiverSet: wired,
       arbitratorSet: wired
     });

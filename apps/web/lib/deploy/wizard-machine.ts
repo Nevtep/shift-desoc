@@ -16,13 +16,11 @@ export type PlannedTransactionId =
   | "installModuleGuard"
   | "installTransactionGuard"
   | "setAdapterGuard"
-  | "allowCommunityTokenTreasury"
-  | "allowCommunityTokenRedeem"
   | "bindGuardTimelock"
   | "setCohortParamController"
   | "setHousingParamController"
   | "setHousingTreasury"
-  | "supportCommunityTokenRevenue"
+  | "supportPaymentTokenRevenue"
   | "setDisputeReceiver"
   | "setArbitrator"
   | "keepCredentialApprover"
@@ -53,13 +51,11 @@ const PLAN_DEPLOY_GUARD: PlannedTransaction = { id: "deployTreasuryGuard", contr
 const PLAN_INSTALL_MODULE_GUARD: PlannedTransaction = { id: "installModuleGuard", contract: "Safe", functionName: "setModuleGuard" };
 const PLAN_INSTALL_TX_GUARD: PlannedTransaction = { id: "installTransactionGuard", contract: "Safe", functionName: "setGuard" };
 const PLAN_ADAPTER_GUARD: PlannedTransaction = { id: "setAdapterGuard", contract: "TreasuryAdapter", functionName: "setGuard" };
-const PLAN_ALLOW_TOKEN: PlannedTransaction = { id: "allowCommunityTokenTreasury", contract: "TreasuryAdapter", functionName: "setTokenAllowed" };
-const PLAN_ALLOW_REDEEM: PlannedTransaction = { id: "allowCommunityTokenRedeem", contract: "TreasuryAdapter", functionName: "setCallAllowed" };
 const PLAN_BIND_TIMELOCK: PlannedTransaction = { id: "bindGuardTimelock", contract: "TreasuryPolicyGuard", functionName: "bindTimelock" };
 const PLAN_COHORT_PARAMS: PlannedTransaction = { id: "setCohortParamController", contract: "CohortRegistry", functionName: "setParamController" };
 const PLAN_HOUSING_PARAMS: PlannedTransaction = { id: "setHousingParamController", contract: "HousingManager", functionName: "setParamController" };
 const PLAN_HOUSING_TREASURY: PlannedTransaction = { id: "setHousingTreasury", contract: "HousingManager", functionName: "setCommunityTreasury" };
-const PLAN_ROUTER_TOKEN: PlannedTransaction = { id: "supportCommunityTokenRevenue", contract: "RevenueRouter", functionName: "setSupportedToken" };
+const PLAN_ROUTER_TOKEN: PlannedTransaction = { id: "supportPaymentTokenRevenue", contract: "RevenueRouter", functionName: "setSupportedToken" };
 const PLAN_DISPUTE_RECEIVER: PlannedTransaction = { id: "setDisputeReceiver", contract: "CommerceDisputes", functionName: "setDisputeReceiver" };
 const PLAN_ARBITRATOR: PlannedTransaction = { id: "setArbitrator", contract: "CommerceDisputes", functionName: "setArbitrator" };
 const PLAN_KEEP_APPROVER: PlannedTransaction = { id: "keepCredentialApprover", contract: "AccessManager", functionName: "grantRole" };
@@ -95,7 +91,7 @@ export function getPlannedTransactions(
       PLAN_BOOTSTRAP_COMMUNITY,
       // SHI-245: the guard is deployed and installed on the Safe before the access wiring references it.
       ...(safeFlow
-        ? [PLAN_DEPLOY_GUARD, PLAN_INSTALL_MODULE_GUARD, PLAN_INSTALL_TX_GUARD, PLAN_ADAPTER_GUARD, PLAN_ALLOW_TOKEN, PLAN_ALLOW_REDEEM, PLAN_BIND_TIMELOCK]
+        ? [PLAN_DEPLOY_GUARD, PLAN_INSTALL_MODULE_GUARD, PLAN_INSTALL_TX_GUARD, PLAN_ADAPTER_GUARD, PLAN_BIND_TIMELOCK]
         : []),
       PLAN_BOOTSTRAP_ACCESS,
       PLAN_BOOTSTRAP_MEMBERSHIP,

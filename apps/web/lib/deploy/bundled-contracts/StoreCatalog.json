@@ -1,0 +1,863 @@
+{
+  "contractName": "StoreCatalog",
+  "sourceName": "contracts/modules/StoreCatalog.sol",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "manager",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "_communityId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "address",
+          "name": "_permissions",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "authority",
+          "type": "address"
+        }
+      ],
+      "name": "AccessManagedInvalidAuthority",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "caller",
+          "type": "address"
+        },
+        {
+          "internalType": "uint32",
+          "name": "delay",
+          "type": "uint32"
+        }
+      ],
+      "name": "AccessManagedRequiredDelay",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "caller",
+          "type": "address"
+        }
+      ],
+      "name": "AccessManagedUnauthorized",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "communityId",
+          "type": "uint256"
+        }
+      ],
+      "name": "CommunityNotActive",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "EnforcedPause",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ExpectedPause",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "string",
+          "name": "reason",
+          "type": "string"
+        }
+      ],
+      "name": "InvalidInput",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        }
+      ],
+      "name": "NotCountedOffer",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        }
+      ],
+      "name": "OfferNotActive",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        }
+      ],
+      "name": "OfferNotFound",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        }
+      ],
+      "name": "OutOfStock",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "provider",
+          "type": "address"
+        }
+      ],
+      "name": "ProviderNotApproved",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ZeroAddress",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "authority",
+          "type": "address"
+        }
+      ],
+      "name": "AuthorityUpdated",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "communityId",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "bytes32",
+          "name": "deliveryRole",
+          "type": "bytes32"
+        },
+        {
+          "indexed": false,
+          "internalType": "enum IStoreCatalog.StockType",
+          "name": "stockType",
+          "type": "uint8"
+        },
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "provider",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "productId",
+          "type": "uint256"
+        }
+      ],
+      "name": "OfferCreated",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "bool",
+          "name": "active",
+          "type": "bool"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "basePrice",
+          "type": "uint256"
+        }
+      ],
+      "name": "OfferUpdated",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "Paused",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint16",
+          "name": "refundBps",
+          "type": "uint16"
+        }
+      ],
+      "name": "RefundPolicyUpdated",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "provider",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "bool",
+          "name": "allowed",
+          "type": "bool"
+        }
+      ],
+      "name": "StockProviderSet",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "stock",
+          "type": "uint256"
+        }
+      ],
+      "name": "StockUpdated",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "Unpaused",
+      "type": "event"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "units",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "positionTokenId",
+          "type": "uint256"
+        }
+      ],
+      "name": "addStock",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "authority",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "communityActive",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "communityId",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "components": [
+            {
+              "internalType": "enum IStoreCatalog.StockType",
+              "name": "stockType",
+              "type": "uint8"
+            },
+            {
+              "internalType": "address",
+              "name": "provider",
+              "type": "address"
+            },
+            {
+              "internalType": "uint256",
+              "name": "productId",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "basePrice",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "stock",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "cohortTag",
+              "type": "uint256"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "deliveryRole",
+              "type": "bytes32"
+            },
+            {
+              "internalType": "string",
+              "name": "metadataURI",
+              "type": "string"
+            }
+          ],
+          "internalType": "struct IStoreCatalog.OfferParams",
+          "name": "p",
+          "type": "tuple"
+        },
+        {
+          "internalType": "uint256",
+          "name": "positionTokenId",
+          "type": "uint256"
+        }
+      ],
+      "name": "createOffer",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        }
+      ],
+      "name": "getOffer",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint256",
+              "name": "offerId",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "communityId",
+              "type": "uint256"
+            },
+            {
+              "internalType": "enum IStoreCatalog.StockType",
+              "name": "stockType",
+              "type": "uint8"
+            },
+            {
+              "internalType": "bool",
+              "name": "active",
+              "type": "bool"
+            },
+            {
+              "internalType": "address",
+              "name": "provider",
+              "type": "address"
+            },
+            {
+              "internalType": "uint256",
+              "name": "productId",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "basePrice",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "stock",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "cohortTag",
+              "type": "uint256"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "deliveryRole",
+              "type": "bytes32"
+            },
+            {
+              "internalType": "string",
+              "name": "metadataURI",
+              "type": "string"
+            }
+          ],
+          "internalType": "struct IStoreCatalog.Offer",
+          "name": "",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "isConsumingScheduledOp",
+      "outputs": [
+        {
+          "internalType": "bytes4",
+          "name": "",
+          "type": "bytes4"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "nextOfferId",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        }
+      ],
+      "name": "offerTerms",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "enum IStoreCatalog.StockType",
+              "name": "stockType",
+              "type": "uint8"
+            },
+            {
+              "internalType": "address",
+              "name": "provider",
+              "type": "address"
+            },
+            {
+              "internalType": "uint256",
+              "name": "productId",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "basePrice",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "cohortTag",
+              "type": "uint256"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "deliveryRole",
+              "type": "bytes32"
+            }
+          ],
+          "internalType": "struct IStoreCatalog.OfferTerms",
+          "name": "",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "pause",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "paused",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "permissions",
+      "outputs": [
+        {
+          "internalType": "contract ISBTPermissions",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "refundPolicies",
+      "outputs": [
+        {
+          "internalType": "uint16",
+          "name": "",
+          "type": "uint16"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "units",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "positionTokenId",
+          "type": "uint256"
+        }
+      ],
+      "name": "removeStock",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        }
+      ],
+      "name": "restoreUnit",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "newAuthority",
+          "type": "address"
+        }
+      ],
+      "name": "setAuthority",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bool",
+          "name": "active",
+          "type": "bool"
+        }
+      ],
+      "name": "setCommunityActive",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint16",
+          "name": "refundBps",
+          "type": "uint16"
+        }
+      ],
+      "name": "setRefundPolicy",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "provider",
+          "type": "address"
+        },
+        {
+          "internalType": "bool",
+          "name": "allowed",
+          "type": "bool"
+        }
+      ],
+      "name": "setStockProvider",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "stockProviders",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        }
+      ],
+      "name": "takeUnit",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "enum IStoreCatalog.StockType",
+              "name": "stockType",
+              "type": "uint8"
+            },
+            {
+              "internalType": "address",
+              "name": "provider",
+              "type": "address"
+            },
+            {
+              "internalType": "uint256",
+              "name": "productId",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "basePrice",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "cohortTag",
+              "type": "uint256"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "deliveryRole",
+              "type": "bytes32"
+            }
+          ],
+          "internalType": "struct IStoreCatalog.OfferTerms",
+          "name": "terms",
+          "type": "tuple"
+        },
+        {
+          "internalType": "uint16",
+          "name": "refundBps",
+          "type": "uint16"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "unpause",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "offerId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bool",
+          "name": "active",
+          "type": "bool"
+        },
+        {
+          "internalType": "uint256",
+          "name": "basePrice",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "positionTokenId",
+          "type": "uint256"
+        }
+      ],
+      "name": "updateOffer",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ],
+  "bytecode": "0x60c06040908082523462000190576060816200195c8038038091620000258285620001fc565b83398101031262000190576200003b8162000234565b6020906200004f8483850151940162000234565b5f80546001600160a01b0319166001600160a01b0393841690811790915585519081527f2f658b440c35314f52658ea8a740e05b284cdc84dc9ae01e891f21b8933e7cad908490a1168015620001eb578060805260016002558215620001a65781600491855192838092633fa8430d60e11b82525afa80156200019c5783915f9162000161575b50036200011d575060a0525161171290816200024a82396080518181816103c7015261160e015260a0518181816104b201528181610ba101528181610dd001526110450152f35b60649083519063d647364f60e01b82526004820152601560248201527f5065726d697373696f6e7320636f6d6d756e69747900000000000000000000006044820152fd5b809250838092503d831162000194575b6200017d8183620001fc565b8101031262000190578290515f620000d6565b5f80fd5b503d62000171565b84513d5f823e3d90fd5b835163d647364f60e01b815260048101839052601b60248201527f436f6d6d756e6974792049442063616e6e6f74206265207a65726f00000000006044820152606490fd5b835163d92e233d60e01b8152600490fd5b601f909101601f19168101906001600160401b038211908210176200022057604052565b634e487b7160e01b5f52604160045260245ffd5b51906001600160a01b0382168203620001905756fe60806040526004361015610011575f80fd5b5f3560e01c8063120c05de1461106e5780631df656f314610a615780632312bb7614610a24578063367ba4ae146109655780633b5040ae146109435780633f4ba83a146108d25780634579268a1461066a5780635029191f146106025780635c80d3c9146105c15780635c975abb1461059d5780635f5d0655146105805780637a9e5e4b146104d55780637f50861a1461049b5780638456cb59146104395780638fb36037146103f6578063ab8c71c0146103b2578063b68a8c3a14610384578063b9cd1b9a1461035e578063bf7e214f14610337578063e588460e14610289578063edcbb1aa1461024f578063f99f2088146101b85763fc38257214610116575f80fd5b346101b45760803660031901126101b4576004357fe39eaecce2d1ddf3a18cc260e6c343b85cb5319d7a62273263c4ec5759192bca6040610155611220565b604435610161856114e4565b61016c6064356115d4565b5f858152600160205283902060028101805461ff00191684151560081b61ff00161790558190816101a9575b5050825191151582526020820152a2005b60040155805f610198565b5f80fd5b346101b45760403660031901126101b4576101d16111f0565b6101d9611220565b906101e43633611396565b6001600160a01b031690811561023d5760207f67d91c27627d6d5c5b72aaad1f8f330cce8c8695abd4bef5e07b20727673449f91835f526004825260405f209015159060ff1981541660ff8316179055604051908152a2005b60405163d92e233d60e01b8152600490fd5b346101b45760203660031901126101b4576004358015158091036101b4576102773633611396565b60ff8019600554169116176005555f80f35b346101b4576102ab61029a36611206565b6102a6839492946114e4565b6115d4565b6102b48161169e565b916001600160801b03808211908115610320575b506102e8576102df60056102e69401918254611389565b9055611511565b005b60405163d647364f60e01b815260206004820152600f60248201526e53746f636b20746f6f206c6172676560881b6044820152606490fd5b9050610330826005860154611389565b11846102c8565b346101b4575f3660031901126101b4575f546040516001600160a01b039091168152602090f35b346101b45760203660031901126101b4576103793633611396565b6102e6600435611350565b346101b45760203660031901126101b4576004355f526003602052602061ffff60405f205416604051908152f35b346101b4575f3660031901126101b4576040517f00000000000000000000000000000000000000000000000000000000000000006001600160a01b03168152602090f35b346101b4575f3660031901126101b4575f5460a01c60ff1615610431576020638fb3603760e01b5b6040516001600160e01b03199091168152f35b60205f61041e565b346101b4575f3660031901126101b4576104533633611396565b61045b6115b4565b5f805460ff60a81b1916600160a81b1790556040513381527f62e78cea01bee320cd4e420270b5ea74000d11b0c9f74754ebdbfc544b05a25890602090a1005b346101b4575f3660031901126101b45760206040517f00000000000000000000000000000000000000000000000000000000000000008152f35b346101b45760203660031901126101b4576104ee6111f0565b5f54906001600160a01b0390818316330361056957803b1561055057916020917f2f658b440c35314f52658ea8a740e05b284cdc84dc9ae01e891f21b8933e7cad931680916bffffffffffffffffffffffff60a01b16175f55604051908152a1005b6040516361798f2f60e11b815291166004820152602490fd5b60405162d1953b60e31b8152336004820152602490fd5b346101b4575f3660031901126101b4576020600254604051908152f35b346101b4575f3660031901126101b457602060ff5f5460a81c166040519015158152f35b346101b45760203660031901126101b4576105da6112ba565b506004355f52600160205260c06105f360405f2061154d565b61060060405180926111ab565bf35b346101b45761061361029a36611206565b600561061e8261169e565b019182549081811161065157810390811161063d576102e69255611511565b634e487b7160e01b5f52601160045260245ffd5b604051638ac7203560e01b815260048101849052602490fd5b346101b45760203660031901126101b457606061014060405161068c8161122f565b5f81525f60208201525f60408201525f838201525f60808201525f60a08201525f60c08201525f60e08201525f6101008201525f61012082015201526004355f52600160205260405f20604051906106e38261122f565b8054825260018101546020830152600281015461070660ff82166040850161130c565b60ff8160081c161515606084015260018060a01b039060101c166080830152600381015460a0830152600481015460c0830152600581015460e08301526006810154610100830152600781015461012083015260405190815f60088301549261076e84611318565b80845293600181169081156108b05750600114610869575b5061079392500382611298565b610140820152610140604051916020835280516020840152602081015160408401526107c76040820151606085019061119e565b60608101511515608084015260018060a01b0360808201511660a084015260a081015160c084015260c081015160e084015260e081015161010084015261010081015161012084015261012081015182840152015161016080830152805190816101808401525f5b828110610852575050816101a0915f838284010152601f80199101168101030190f35b8060208092840101516101a082870101520161082f565b60089150929192015f5260205f20905f915b8183106108945750509060206107939282010185610786565b602091935080600191548385880101520191019091839261087b565b90506020925061079394915060ff191682840152151560051b82010185610786565b346101b4575f3660031901126101b4576108ec3633611396565b5f5460ff8160a81c16156109315760ff60a81b19165f556040513381527f5db9ee0a495bf2e6ff9c91a7834c1ba4fdd244a5e8aa4e537bd38aeae4b073aa90602090a1005b604051638dfc202b60e01b8152600490fd5b346101b4575f3660031901126101b457602060ff600554166040519015158152f35b346101b45760403660031901126101b45760043560243561ffff81168091036101b4576109923633611396565b61099b826114e4565b61271081116109e75760207fada80bd5288f90598ec7c122ff7ce38e9eab002fbe7cbf17d0fd4eb75c1f06fa91835f526003825260405f208161ffff19825416179055604051908152a2005b60405163d647364f60e01b8152602060048201526014602482015273726566756e644270732061626f7665203130302560601b6044820152606490fd5b346101b45760203660031901126101b4576001600160a01b03610a456111f0565b165f526004602052602060ff60405f2054166040519015158152f35b346101b4576003196040368201126101b45767ffffffffffffffff600435116101b4576101006004353603918201126101b457610a9c6115b4565b610aa76024356115d4565b60ff60055416156110365760036004356004013510156101b457600480350135600203610fca576001600160a01b0360043560240181610ae6826112ea565b165f52600460205260ff60405f20541615610fa85750505b60043560040135151580610f99575b610f53576001600160801b0360846004350135116102e8576064600435013515610f2057600254610b3d816112fe565b600255610b4e6024600435016112ea565b9160043560e4013590602219018112156101b45767ffffffffffffffff6004828135010135116101b457600481813501013536036024826004350101136101b45760405192610b9c8461122f565b8284527f00000000000000000000000000000000000000000000000000000000000000006020850152610bd8600435600401356040860161130c565b600160608501526001600160a01b0316608084015260048035604481013560a0860152606481013560c0860152608481013560e086015260a481013561010086015260c48101356101208601526040519291610c429183010135601f01601f191660200183611298565b60048035820190810135808452369101602401116101b4576020600482815f9481350101356024828435010184870137813501013583010152610140830152805f52600160205260405f209180518355602081015160018401556040810151906003821015610f0c576002840180546060830151608084015162010000600160b01b0360109190911b166001600160b01b031990921660ff959095169490941793151560081b61ff0016939093179290921790915560a0810151600384015560c0810151600484015560e08101516005840155610100810151600684015561012081015160078401556101400151805190929067ffffffffffffffff8111610ef857610d516008830154611318565b93601f8511610eb0575b602094508490601f8311600114610e4657600892915f9183610e3b575b50508160011b915f199060031b1c1916179101555b610d9b6024600435016112ea565b60405190610daf826004356004013561119e565b6001600160a01b0316818401526004356044810135604083015260c40135907f00000000000000000000000000000000000000000000000000000000000000009083907f45bed6fe94ef754e25e9f48af20ab620bf2dd2caaff6e5d392073e356961c01590606090a46004356004013515610e2d575b604051908152f35b610e3681611511565b610e25565b015190508680610d78565b90600884015f52855f20915f5b601f1985168110610e995750918391600193600895601f19811610610e81575b505050811b01910155610d8d565b01515f1960f88460031b161c19169055868080610e73565b919287600181928685015181550194019201610e53565b600883015f5260205f20601f830160051c81019560208410610eee575b601f0160051c01945b858110610ee35750610d5b565b5f8155600101610ed6565b9095508590610ecd565b634e487b7160e01b5f52604160045260245ffd5b634e487b7160e01b5f52602160045260245ffd5b60405163d647364f60e01b815260206004820152600a6024820152695a65726f20707269636560b01b6044820152606490fd5b60405163d647364f60e01b815260206004820152601f60248201527f556e6c696d69746564206f6666657273206361727279206e6f2073746f636b006044820152606490fd5b50608460043501351515610b0d565b90610fb46024926112ea565b60405163335d67ab60e21b815291166004820152fd5b6001600160a01b03610fe06004356024016112ea565b1615610afe5760405163d647364f60e01b815260206004820152602160248201527f50726f7669646572206f6e6c7920666f722070726f7669646572206f666665726044820152607360f81b6064820152608490fd5b604051638947da3560e01b81527f00000000000000000000000000000000000000000000000000000000000000006004820152602490fd5b346101b45760203660031901126101b45760043561108a6112ba565b506110953633611396565b61109e816114e4565b805f52600160205260405f209060ff60055416156110365760028201805460ff8160081c16156111855760ff166003811015610f0c576002810361114957505460101c6001600160a01b03165f8181526004602052604090205460ff1615611131575061110c60e09261154d565b905f52600360205261ffff60405f20541661112a60405180936111ab565b60c0820152f35b6024906040519063335d67ab60e21b82526004820152fd5b90501561115c575b61110c60e09261154d565b6005820180548015610651575f1901905560e09161110c9061117d83611511565b925050611151565b604051630e3dde1b60e11b815260048101849052602490fd5b906003821015610f0c5752565b60a080916111ba84825161119e565b600180831b0360208201511660208501526040810151604085015260608101516060850152608081015160808501520151910152565b600435906001600160a01b03821682036101b457565b60609060031901126101b457600435906024359060443590565b6024359081151582036101b457565b610160810190811067ffffffffffffffff821117610ef857604052565b60c0810190811067ffffffffffffffff821117610ef857604052565b67ffffffffffffffff8111610ef857604052565b60a0810190811067ffffffffffffffff821117610ef857604052565b90601f8019910116810190811067ffffffffffffffff821117610ef857604052565b604051906112c78261124c565b5f60a0838281528260208201528260408201528260608201528260808201520152565b356001600160a01b03811681036101b45790565b5f19811461063d5760010190565b6003821015610f0c5752565b90600182811c92168015611346575b602083101461133257565b634e487b7160e01b5f52602260045260245ffd5b91607f1691611327565b805f52600160205260405f209060ff6002830154166003811015610f0c5761138557600561138392016102df81546112fe565b565b5050565b9190820180921161063d57565b5f8054909290916001600160a01b0380841692600481106101b4575f928384916040958691825196602088019163b700961360e01b8352169687602482015230604482015263ffffffff60e01b8335166064820152606481526113f88161127c565b828052826020525190895afa6114d1575b15611418575b50505050505050565b63ffffffff16156114bb5760ff60a01b19948516600160a01b175f55833b156101b4576064935f92838551968780958194634a63ebf760e11b835260048301528860248301528060448301528084848401378181018301849052601f01601f191681010301925af19081156114b2575061149f575b5081541690555f80808080808061140f565b6114aa919250611268565b5f905f61148d565b513d5f823e3d90fd5b50602491519062d1953b60e31b82526004820152fd5b50505f516020518060201c150290611409565b805f52600160205260405f2054156114f95750565b602490604051906307cddb9360e21b82526004820152fd5b805f5260016020527febcfd4ce21b6aefd071d3e0f4bfa57e491b5308a1ffb5a3a8e4805e23f00b8d76020600560405f200154604051908152a2565b6115556112ba565b50600281015490600381015490600481015460076006830154920154926040519461157f8661124c565b61158c60ff82168761130c565b60101c6001600160a01b0316602086015260408501526060840152608083015260a082015290565b60ff5f5460a81c166115c257565b60405163d93c066560e01b8152600490fd5b604051639133786960e01b81523360048201523060248201525f356001600160e01b031916604482015260648101919091526020816084817f00000000000000000000000000000000000000000000000000000000000000006001600160a01b03165afa908115611693575f91611658575b501561164e57565b6113833633611396565b90506020813d60201161168b575b8161167360209383611298565b810103126101b4575180151581036101b4575f611646565b3d9150611666565b6040513d5f823e3d90fd5b90815f52600160205260405f209160ff6002840154166003811015610f0c576116c45750565b60249060405190630748887f60e31b82526004820152fdfea2646970667358221220d097bceb4e9159a44d9bbcb43e949addb754c83efc7172b409811c1d2f89f91c64736f6c63430008180033"
+}

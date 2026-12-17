@@ -11,12 +11,15 @@
     "REVENUE_ROUTER_POSITION_MANAGER_ROLE": 7,
     "MEMBERSHIP_TOKEN_MINTER_ROLE": 11,
     "MEMBERSHIP_TOKEN_GOVERNANCE_ROLE": 12,
-    "COMMERCE_DISPUTES_CALLER_ROLE": 13,
+    "COMMERCE_DISPUTES_HOLDER_ROLE": 13,
     "HOUSING_MARKETPLACE_CALLER_ROLE": 14,
     "VERIFIER_MANAGER_CALLER_ROLE": 15,
     "CREDENTIAL_MANAGER_APPROVER_ROLE": 16,
     "VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE": 17,
     "TREASURY_GUARDIAN_ROLE": 18,
+    "STORE_CHECKOUT_CALLER_ROLE": 19,
+    "COMMERCE_DISPUTES_RESOLVER_ROLE": 20,
+    "REVENUE_ROUTER_SANCTIONS_ROLE": 21,
     "VPT_ELECTION_POWER_ROLE": 1001
   },
   "entries": [
@@ -146,6 +149,15 @@
       ]
     },
     {
+      "target": "revenueRouter",
+      "contract": "RevenueRouter",
+      "role": "REVENUE_ROUTER_SANCTIONS_ROLE",
+      "signatures": [
+        "suspendPosition(uint256)",
+        "resumePosition(uint256)"
+      ]
+    },
+    {
       "target": "positionManager",
       "contract": "PositionManager",
       "role": "ADMIN",
@@ -241,15 +253,62 @@
       "contract": "Marketplace",
       "role": "ADMIN",
       "signatures": [
-        "setCommunityActive(bool)",
-        "setCommunityToken(address)",
-        "setCommerceDisputes(address)",
         "setRevenueRouter(address)",
         "pause()",
-        "unpause()",
-        "createOffer(uint8,address,uint256,uint256,uint256,address,string)",
-        "setRefundPolicy(uint256,uint16,uint8,uint16)",
-        "updateOffer(uint256,bool,uint256)"
+        "unpause()"
+      ]
+    },
+    {
+      "target": "marketplace",
+      "contract": "Marketplace",
+      "role": "COMMERCE_DISPUTES_HOLDER_ROLE",
+      "signatures": [
+        "holdOrder(uint256)"
+      ]
+    },
+    {
+      "target": "marketplace",
+      "contract": "Marketplace",
+      "role": "COMMERCE_DISPUTES_RESOLVER_ROLE",
+      "signatures": [
+        "onDisputeResolved(uint256,uint256)"
+      ]
+    },
+    {
+      "target": "storeCatalog",
+      "contract": "StoreCatalog",
+      "role": "ADMIN",
+      "signatures": [
+        "setCommunityActive(bool)",
+        "setStockProvider(address,bool)",
+        "setRefundPolicy(uint256,uint16)",
+        "pause()",
+        "unpause()"
+      ]
+    },
+    {
+      "target": "storeCatalog",
+      "contract": "StoreCatalog",
+      "role": "STORE_CHECKOUT_CALLER_ROLE",
+      "signatures": [
+        "takeUnit(uint256)",
+        "restoreUnit(uint256)"
+      ]
+    },
+    {
+      "target": "positionSanctions",
+      "contract": "PositionSanctions",
+      "role": "ADMIN",
+      "signatures": [
+        "lift(uint256)"
+      ]
+    },
+    {
+      "target": "sbtPermissions",
+      "contract": "SBTPermissions",
+      "role": "ADMIN",
+      "signatures": [
+        "setRequirements(address,bytes4[],uint8,bytes32)"
       ]
     },
     {
@@ -297,14 +356,6 @@
         "setDisputeTemplate(uint256,string)",
         "submitCommunityEvidence(uint256,string)",
         "withdrawNative(address,uint256)"
-      ]
-    },
-    {
-      "target": "commerceDisputes",
-      "contract": "CommerceDisputes",
-      "role": "COMMERCE_DISPUTES_CALLER_ROLE",
-      "signatures": [
-        "openDispute(uint8,uint256,address,address,uint256,string)"
       ]
     },
     {

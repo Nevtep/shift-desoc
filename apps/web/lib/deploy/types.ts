@@ -44,8 +44,11 @@ export type VerificationCheckKey =
   | "ROLE_MEMBERSHIP_MINTER_ENGAGEMENTS"
   | "ROLE_VA_SBT_MANAGER_REGISTRY"
   | "MARKETPLACE_COMMUNITY_ACTIVE"
-  | "MARKETPLACE_COMMUNITY_TOKEN_SET"
-  | "REVENUE_ROUTER_COMMUNITY_TOKEN_SUPPORTED"
+  | "ROLE_STORE_CHECKOUT_CALLER"
+  | "ROLE_POSITION_SANCTIONS"
+  | "COMMERCE_HOUSING_STOCK_PROVIDER"
+  | "MARKETPLACE_PAYMENT_TOKEN_SET"
+  | "REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED"
   | "COMMERCE_DISPUTE_RECEIVER_SET"
   | "COMMERCE_ARBITRATOR_SET"
   | "ADMIN_APPROVER_ROLE"
@@ -88,12 +91,14 @@ export type DeploymentRunAddresses = {
   treasurySafe?: `0x${string}`;
   treasuryGuard?: `0x${string}`;
   safeHandoffHelper?: `0x${string}`;
-  communityToken: `0x${string}`;
   revenueRouter: `0x${string}`;
   commerceDisputes?: `0x${string}`;
   marketplace: `0x${string}`;
   housingManager?: `0x${string}`;
   projectFactory?: `0x${string}`;
+  storeCatalog?: `0x${string}`;
+  sbtPermissions?: `0x${string}`;
+  positionSanctions?: `0x${string}`;
 };
 
 export type DeploymentStepState = {
@@ -224,13 +229,20 @@ export type VerificationSnapshot = {
     vaSbtManagerRegistry: boolean;
     /** SHI-284: Engagements mints verified-engagement SBTs through the registry (issuer role). Read only when known. */
     vaIssuerEngagements?: boolean;
+    /** The Marketplace may take and restore store units. Read only when known. */
+    storeCheckoutCaller?: boolean;
+    /** PositionSanctions may suspend positions in the RevenueRouter. Read only when known. */
+    positionSanctionsRole?: boolean;
   };
+  /** The store catalog is open for the community. */
   marketplaceActive: boolean;
   revenueTreasurySet: boolean;
   /** Commerce wiring read from chain; a fact that cannot be read is `false` and fails its check. */
   commerce?: {
-    communityTokenSet: boolean;
-    communityTokenRoutable: boolean;
+    paymentTokenSet: boolean;
+    paymentTokenRoutable: boolean;
+    /** HousingManager is an approved stock provider of the catalog. */
+    housingStockProvider?: boolean;
     disputeReceiverSet: boolean;
     /** Only when the run configured an arbitrator (it is optional). */
     arbitratorSet?: boolean;
@@ -247,8 +259,8 @@ export type VerificationSnapshot = {
     safeConfig: { ok: boolean; reason?: string };
     guardInstalled: boolean;
     adapterGuardSet: boolean;
-    /** Registry `treasuryVault`, RevenueRouter treasury and CommunityToken treasury all equal the Safe. */
-    consumersAreSafe: { registryVault: boolean; revenueRouter: boolean; communityToken: boolean };
+    /** Registry `treasuryVault` and RevenueRouter treasury both equal the Safe. */
+    consumersAreSafe: { registryVault: boolean; revenueRouter: boolean };
     /** The guard's bound timelock is the community timelock. */
     guardBoundToTimelock: boolean;
     /** The guard pins the audited SafeHandoffHelper code hash and the recorded helper address. */

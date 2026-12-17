@@ -8,7 +8,7 @@ import type {
 const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   TREASURY_SAFE_CONFIG: "Treasury Safe owners, threshold, singleton and guards match the deployment",
   TREASURY_GUARD_INSTALLED: "Treasury Safe has the policy guard installed (module guard and transaction guard)",
-  TREASURY_CONSUMERS_SAFE: "Registry, RevenueRouter and CommunityToken treasuries are the Safe",
+  TREASURY_CONSUMERS_SAFE: "Registry and RevenueRouter treasuries are the Safe",
   TREASURY_GUARD_TIMELOCK: "Treasury guard is bound to the community timelock",
   TREASURY_GUARD_HELPER_PINNED: "Treasury guard pins the audited handoff helper",
   TREASURY_GUARDIANS: "Treasury guardians hold the guardian role",
@@ -20,7 +20,10 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   ROLE_RR_POSITION_MANAGER: "PositionManager has REVENUE_ROUTER_POSITION_MANAGER_ROLE",
   ROLE_VERIFIER_MANAGER_CALLER_ENGAGEMENTS: "Engagements has VERIFIER_MANAGER_CALLER_ROLE",
   ROLE_RR_DISTRIBUTOR: "Marketplace has REVENUE_ROUTER_DISTRIBUTOR_ROLE",
-  ROLE_COMMERCE_DISPUTES_CALLER: "Marketplace has COMMERCE_DISPUTES_CALLER_ROLE",
+  ROLE_COMMERCE_DISPUTES_CALLER: "CommerceDisputes holds the order hold and resolve roles",
+  ROLE_STORE_CHECKOUT_CALLER: "Marketplace has STORE_CHECKOUT_CALLER_ROLE",
+  ROLE_POSITION_SANCTIONS: "PositionSanctions has REVENUE_ROUTER_SANCTIONS_ROLE",
+  COMMERCE_HOUSING_STOCK_PROVIDER: "HousingManager is a stock provider of the store catalog",
   ROLE_COHORT_REVENUE_ROUTER: "RevenueRouter has COHORT_REVENUE_ROUTER_ROLE",
   ROLE_HOUSING_MARKETPLACE_CALLER: "Marketplace has HOUSING_MARKETPLACE_CALLER_ROLE",
   ROLE_COHORT_INVESTMENT_RECORDER: "InvestmentCohortManager has COHORT_INVESTMENT_RECORDER_ROLE",
@@ -31,10 +34,10 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   ROLE_VA_ISSUER_CREDENTIAL_MANAGER: "CredentialManager has VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   ROLE_MEMBERSHIP_MINTER_ENGAGEMENTS: "Engagements has MEMBERSHIP_TOKEN_MINTER_ROLE",
   ROLE_VA_SBT_MANAGER_REGISTRY: "ValuableActionRegistry has VALUABLE_ACTION_SBT_MANAGER_ROLE",
-  MARKETPLACE_COMMUNITY_ACTIVE: "Marketplace community is active",
+  MARKETPLACE_COMMUNITY_ACTIVE: "Store catalog is open for the community",
   REVENUE_ROUTER_TREASURY_SET: "RevenueRouter treasury is configured",
-  MARKETPLACE_COMMUNITY_TOKEN_SET: "Marketplace payment token is the community token",
-  REVENUE_ROUTER_COMMUNITY_TOKEN_SUPPORTED: "RevenueRouter accepts the community token (purchases can be routed)",
+  MARKETPLACE_PAYMENT_TOKEN_SET: "Marketplace payment token is USDC",
+  REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED: "RevenueRouter accepts USDC (purchases can be routed)",
   COMMERCE_DISPUTE_RECEIVER_SET: "CommerceDisputes receiver is the Marketplace",
   COMMERCE_ARBITRATOR_SET: "CommerceDisputes arbitrator is the configured one",
   ADMIN_APPROVER_ROLE: "Admin wallet holds the credential approver role (16)",
@@ -226,7 +229,7 @@ export function evaluateVerificationSnapshot(
       passed: snapshot.roles.commerceDisputesCaller,
       failureReason: snapshot.roles.commerceDisputesCaller
         ? undefined
-        : "Marketplace missing COMMERCE_DISPUTES_CALLER_ROLE"
+        : "CommerceDisputes missing COMMERCE_DISPUTES_HOLDER_ROLE or COMMERCE_DISPUTES_RESOLVER_ROLE"
     },
     {
       key: "ROLE_COHORT_REVENUE_ROUTER",
@@ -304,7 +307,7 @@ export function evaluateVerificationSnapshot(
       key: "MARKETPLACE_COMMUNITY_ACTIVE",
       label: CHECK_LABELS.MARKETPLACE_COMMUNITY_ACTIVE,
       passed: snapshot.marketplaceActive,
-      failureReason: snapshot.marketplaceActive ? undefined : "Marketplace not activated for community"
+      failureReason: snapshot.marketplaceActive ? undefined : "Store catalog not activated for community"
     },
     {
       key: "REVENUE_ROUTER_TREASURY_SET",
@@ -335,14 +338,19 @@ export function evaluateVerificationSnapshot(
       ]
     : baseChecks;
   const commerce = snapshot.commerce;
-  const commerceFacts = commerce
-    ? ([
-        ["MARKETPLACE_COMMUNITY_TOKEN_SET", commerce.communityTokenSet],
-        ["REVENUE_ROUTER_COMMUNITY_TOKEN_SUPPORTED", commerce.communityTokenRoutable],
-        ["COMMERCE_DISPUTE_RECEIVER_SET", commerce.disputeReceiverSet],
-        ["COMMERCE_ARBITRATOR_SET", commerce.arbitratorSet]
-      ] as const)
-    : [];
+  const commerceFacts: ReadonlyArray<readonly [VerificationCheckKey, boolean | undefined]> = [
+    ...(commerce
+      ? ([
+          ["MARKETPLACE_PAYMENT_TOKEN_SET", commerce.paymentTokenSet],
+          ["REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED", commerce.paymentTokenRoutable],
+          ["COMMERCE_HOUSING_STOCK_PROVIDER", commerce.housingStockProvider],
+          ["COMMERCE_DISPUTE_RECEIVER_SET", commerce.disputeReceiverSet],
+          ["COMMERCE_ARBITRATOR_SET", commerce.arbitratorSet]
+        ] as const)
+      : []),
+    ["ROLE_STORE_CHECKOUT_CALLER", snapshot.roles.storeCheckoutCaller],
+    ["ROLE_POSITION_SANCTIONS", snapshot.roles.positionSanctionsRole]
+  ];
   const commerceChecks: VerificationCheckResult[] = commerceFacts.flatMap(([key, passed]) =>
     passed === undefined
       ? []
@@ -403,8 +411,7 @@ export function evaluateVerificationSnapshot(
           const c = treasury.consumersAreSafe;
           const wrong = [
             c.registryVault ? null : "CommunityRegistry treasuryVault",
-            c.revenueRouter ? null : "RevenueRouter",
-            c.communityToken ? null : "CommunityToken"
+            c.revenueRouter ? null : "RevenueRouter"
           ].filter((name): name is string => name !== null);
           return {
             key: "TREASURY_CONSUMERS_SAFE" as const,

@@ -7,8 +7,7 @@ import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "js
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
-import { ACCESS_MANAGED_AUTHORITY_ABI, COMMERCE_DISPUTES_ABI, COMMUNITY_REGISTRY_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI } from "./compiled-abis";
-import communityTokenArtifact from "../../abis/CommunityToken.json" assert { type: "json" };
+import { ACCESS_MANAGED_AUTHORITY_ABI, COMMERCE_DISPUTES_ABI, COMMUNITY_REGISTRY_ABI, STORE_CATALOG_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI } from "./compiled-abis";
 import { assertSafeConfig, loadSafeConstants } from "./safe-treasury";
 import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
 
@@ -27,7 +26,10 @@ const ROLES = {
   MEMBERSHIP_TOKEN_MINTER_ROLE: 11n,
   REVENUE_ROUTER_DISTRIBUTOR_ROLE: 6n,
   REVENUE_ROUTER_POSITION_MANAGER_ROLE: 7n,
-  COMMERCE_DISPUTES_CALLER_ROLE: 13n,
+  COMMERCE_DISPUTES_HOLDER_ROLE: 13n,
+  COMMERCE_DISPUTES_RESOLVER_ROLE: 20n,
+  STORE_CHECKOUT_CALLER_ROLE: 19n,
+  REVENUE_ROUTER_SANCTIONS_ROLE: 21n,
   HOUSING_MARKETPLACE_CALLER_ROLE: 14n,
   VERIFIER_MANAGER_CALLER_ROLE: 15n,
   TREASURY_GUARDIAN_ROLE: 18n,
@@ -166,8 +168,9 @@ export async function readVerificationSnapshot(
     revenueRouter: `0x${string}`;
     marketplace: `0x${string}`;
     treasuryVault: `0x${string}`;
-    communityToken?: `0x${string}`;
     commerceDisputes?: `0x${string}`;
+    storeCatalog?: `0x${string}`;
+    positionSanctions?: `0x${string}`;
   };
 
   // These modules have no run-scoped fallback: a zero entry means the registry wiring step never completed.
@@ -261,6 +264,10 @@ export async function readVerificationSnapshot(
     functionName: "communityInitialized"
   });
 
+  const commerceDisputes = modules.commerceDisputes ?? deploymentAddresses?.commerceDisputes;
+  const storeCatalog = modules.storeCatalog ?? deploymentAddresses?.storeCatalog;
+  const positionSanctions = modules.positionSanctions ?? deploymentAddresses?.positionSanctions;
+
   const [
     rrPosRoleRaw,
     rrDistributorRaw,
@@ -295,7 +302,7 @@ export async function readVerificationSnapshot(
         address: accessManager,
         abi: accessManagerAbi,
         functionName: "hasRole",
-        args: [ROLES.COMMERCE_DISPUTES_CALLER_ROLE, marketplace]
+        args: [ROLES.COMMERCE_DISPUTES_HOLDER_ROLE, commerceDisputes ?? ZERO_ADDRESS]
       }),
       publicClient.readContract({
         address: accessManager,
@@ -357,11 +364,13 @@ export async function readVerificationSnapshot(
         functionName: "hasRole",
         args: [ROLES.VALUABLE_ACTION_SBT_MANAGER_ROLE, valuableActionRegistry]
       }),
-      publicClient.readContract({
-        address: marketplace,
-        abi: marketplaceAbi,
-        functionName: "communityActive"
-      }),
+      publicClient
+        .readContract({
+          address: (storeCatalog ?? ZERO_ADDRESS) as `0x${string}`,
+          abi: STORE_CATALOG_ABI,
+          functionName: "communityActive"
+        })
+        .catch(() => false),
       publicClient.readContract({
         address: revenueRouter,
         abi: revenueRouterAbi,
@@ -507,12 +516,6 @@ export async function readVerificationSnapshot(
       revenueRouter: await attempt(
         async () => lower(await publicClient.readContract({ address: revenueRouterFromRegistry, abi: revenueRouterAbi, functionName: "communityTreasuries" })) === lower(safeAddress),
         false
-      ),
-      communityToken: await attempt(
-        async () =>
-          lower(await publicClient.readContract({ address: deploymentAddresses.communityToken, abi: communityTokenArtifact.abi as Abi, functionName: "treasury" })) ===
-          lower(safeAddress),
-        false
       )
     };
     const guardBoundToTimelock = await attempt(
@@ -555,8 +558,7 @@ export async function readVerificationSnapshot(
   }
 
   // Commerce wiring: each fact is read on its own and fails closed.
-  const communityToken = modules.communityToken ?? deploymentAddresses?.communityToken;
-  const commerceDisputes = modules.commerceDisputes ?? deploymentAddresses?.commerceDisputes;
+  const paymentToken = (await publicClient.readContract({ address: marketplace, abi: marketplaceAbi, functionName: "usdc" }).catch(() => ZERO_ADDRESS)) as `0x${string}`;
   const holds = async (read: () => Promise<unknown>, expected: string | boolean | undefined): Promise<boolean> => {
     try {
       const value = await read();
@@ -567,14 +569,45 @@ export async function readVerificationSnapshot(
   };
   const disputesAt = (functionName: string) => () =>
     publicClient.readContract({ address: commerceDisputes as `0x${string}`, abi: COMMERCE_DISPUTES_ABI, functionName });
+  const roleHeld = async (role: bigint, account: string | undefined): Promise<boolean> =>
+    account
+      ? holds(
+          async () =>
+            ((await publicClient.readContract({
+              address: accessManager,
+              abi: accessManagerAbi,
+              functionName: "hasRole",
+              args: [role, account]
+            })) as readonly [boolean, number])[0],
+          true
+        )
+      : false;
+  const disputesResolver = await roleHeld(ROLES.COMMERCE_DISPUTES_RESOLVER_ROLE, commerceDisputes);
+  const storeCheckout = await roleHeld(ROLES.STORE_CHECKOUT_CALLER_ROLE, marketplace);
+  const sanctionsRole = await roleHeld(ROLES.REVENUE_ROUTER_SANCTIONS_ROLE, positionSanctions);
   const commerce: NonNullable<VerificationSnapshot["commerce"]> = {
-    communityTokenSet: await holds(
-      () => publicClient.readContract({ address: marketplace, abi: marketplaceAbi, functionName: "communityTokens" }),
-      communityToken
+    paymentTokenSet: await holds(
+      () => publicClient.readContract({ address: marketplace, abi: marketplaceAbi, functionName: "usdc" }),
+      paymentToken
     ),
-    communityTokenRoutable: await holds(
+    paymentTokenRoutable: await holds(
       () =>
-        publicClient.readContract({ address: revenueRouter, abi: revenueRouterAbi, functionName: "supportedTokens", args: [communityToken] }),
+        publicClient.readContract({
+          address: revenueRouter,
+          abi: revenueRouterAbi,
+          functionName: "supportedTokens",
+          args: [paymentToken]
+        }),
+      true
+    ),
+    housingStockProvider: await holds(
+      () =>
+        publicClient.readContract({
+          address: (storeCatalog ?? ZERO_ADDRESS) as `0x${string}`,
+          abi: STORE_CATALOG_ABI,
+          functionName: "stockProviders",
+          args: [modules.housingManager ?? deploymentAddresses?.housingManager ?? ZERO_ADDRESS]
+        }),
       true
     ),
     disputeReceiverSet: await holds(disputesAt("disputeReceiver"), marketplace),
@@ -632,7 +665,9 @@ export async function readVerificationSnapshot(
       rrPositionManager: rrPosRole,
       verifierManagerCallerEngagements,
       rrDistributor: rrDistributor,
-      commerceDisputesCaller: disputesCaller,
+      commerceDisputesCaller: disputesCaller && disputesResolver,
+      storeCheckoutCaller: storeCheckout,
+      positionSanctionsRole: sanctionsRole,
       cohortRevenueRouter,
       housingMarketplaceCaller: housingCaller,
       cohortInvestmentRecorder,
