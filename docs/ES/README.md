@@ -26,6 +26,12 @@
 | [Layers.md](./Layers.md) | Referencia unificada de capas: coordinación, gobernanza, verificación, económica, comercio |
 | [Tokenomics.md](./Tokenomics.md) | MembershipToken, CommunityToken, ValuableActionSBT (5 tipos), cascada de ingresos, cohortes |
 
+### Add-ons (fuera del Core)
+
+| Documento | Descripción |
+|-----------|-------------|
+| [addons/Ration.md](./addons/Ration.md) | Créditos de ración: un módulo a medida que una comunidad puede construir sobre la tienda |
+
 ### Documentación de Contratos (páginas por contrato)
 
 #### Capa 1: Coordinación Comunitaria (4 contratos)
