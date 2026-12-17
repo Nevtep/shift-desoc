@@ -86,6 +86,10 @@ contract ParamController {
     /// @notice Seconds the community store has to mark an order delivered (0 or unset = the Marketplace default)
     bytes32 public constant STORE_DELIVERY_PERIOD = keccak256("STORE_DELIVERY_PERIOD");
 
+    /// @notice Seconds a buyer has to claim an order (0 or unset = the Marketplace default)
+    bytes32 public constant STORE_CLAIM_WINDOW = keccak256("STORE_CLAIM_WINDOW");
+    /// @notice Seconds each side has to answer a claim (0 or unset = the Marketplace default)
+    bytes32 public constant STORE_CLAIM_ANSWER_PERIOD = keccak256("STORE_CLAIM_ANSWER_PERIOD");
     /// @notice Position sanctions, in seconds (0 or unset = the PositionSanctions default)
     bytes32 public constant POSITION_SANCTION_GRACE = keccak256("POSITION_SANCTION_GRACE");
     bytes32 public constant POSITION_SANCTION_MAX_DURATION = keccak256("POSITION_SANCTION_MAX_DURATION");
@@ -180,6 +184,11 @@ contract ParamController {
             if (value != 0) {
                 if (value > type(uint32).max) revert Errors.InvalidInput("Cap min members out of range");
                 _requireCapSatisfiable(_effectiveShareBps(communityId), value);
+            }
+        } else if (key == STORE_CLAIM_WINDOW || key == STORE_CLAIM_ANSWER_PERIOD) {
+            // the upper bound keeps escrow from being locked behind an endless deadline
+            if (value != 0 && (value < 1 days || value > 30 days)) {
+                revert Errors.InvalidInput("Claim deadline out of range");
             }
         } else if (key == STORE_DELIVERY_PERIOD) {
             if (value != 0 && (value < 1 days || value > 90 days)) {

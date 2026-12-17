@@ -141,21 +141,49 @@ contract StoreHandler is CommonBase, StdCheats, StdUtils {
         try store.cancelUndeliveredOrder(_pick(i)) {} catch {}
     }
 
-    function dispute(uint256 i) external {
+    function claim(uint256 i, uint256 amount) external {
+        uint256 id = _pick(i);
+        if (id == 0) return;
+        uint256 paid = store.getOrder(id).amount;
         vm.prank(buyer);
-        try store.openOrderDispute(_pick(i), "e") {} catch {}
+        try disputes.claimOrder(id, paid == 0 ? 0 : bound(amount, 1, paid), "e") {} catch {}
+    }
+
+    /// @dev The handler is an AccessManager admin, so it answers for the community
+    function answer(uint256 i, uint256 offer, uint8 kind) external {
+        uint256 id = _pick(i);
+        if (kind % 3 == 0) {
+            try disputes.acceptClaim(id, 0) {} catch {}
+        } else if (kind % 3 == 1) {
+            try disputes.offerClaim(id, bound(offer, 1, 100e6), 0) {} catch {}
+        } else {
+            try disputes.sendClaimToJury(id, "c", 0) {} catch {}
+        }
+    }
+
+    function reply(uint256 i, bool accept) external {
+        vm.prank(buyer);
+        if (accept) {
+            try disputes.acceptClaimOffer(_pick(i)) {} catch {}
+        } else {
+            try disputes.rejectClaimOffer(_pick(i), "r") {} catch {}
+        }
+    }
+
+    function closeExpiredClaim(uint256 i) external {
+        try disputes.closeExpiredClaim(_pick(i)) {} catch {}
     }
 
     function rule(uint256 i, uint8 ruling) external {
         if (orderIds.length == 0) return;
-        uint256 disputeId = store.getOrder(_pick(i)).disputeId;
+        uint256 disputeId = disputes.getClaim(_pick(i)).disputeId;
         if (disputeId == 0) return;
         try arbitrator.giveRuling(disputes.getDispute(disputeId).arbitratorDisputeId, ruling % 3) {} catch {}
     }
 
     function cancelDispute(uint256 i) external {
         if (orderIds.length == 0) return;
-        uint256 disputeId = store.getOrder(_pick(i)).disputeId;
+        uint256 disputeId = disputes.getClaim(_pick(i)).disputeId;
         if (disputeId == 0) return;
         try disputes.cancelDispute(disputeId) {} catch {}
     }
@@ -195,7 +223,7 @@ contract StoreInvariantsTest is StoreFixture {
             addons[i] = new MockStoreAddon(store);
             catalog.approveAddon(address(addons[i]));
         }
-        catalog.setRefundPolicy(offerId, 4000, IStoreCatalog.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(offerId, 4000);
         handler = new StoreHandler(
             store,
             disputes,
@@ -230,7 +258,9 @@ contract StoreInvariantsTest is StoreFixture {
         uint256 taken;
         for (uint256 i = 0; i < handler.orderCount(); i++) {
             Marketplace.OrderStatus s = _status(handler.orderIdAt(i));
-            if (s != Marketplace.OrderStatus.REFUNDED && s != Marketplace.OrderStatus.CANCELLED) taken++;
+            // a partly refunded claim keeps the unit sold
+            bool partClaim = s == Marketplace.OrderStatus.CANCELLED && disputes.getClaim(handler.orderIdAt(i)).amount != 0;
+            if (partClaim || (s != Marketplace.OrderStatus.REFUNDED && s != Marketplace.OrderStatus.CANCELLED)) taken++;
         }
         assertEq(stock + taken, handler.supplied());
     }
@@ -238,13 +268,16 @@ contract StoreInvariantsTest is StoreFixture {
     /// @dev the checkout holds exactly the USDC of the orders still open, and the catalog holds none
     function invariant_escrowConservation() public view {
         uint256 escrowed;
+        uint256 held;
         for (uint256 i = 0; i < handler.orderCount(); i++) {
             Marketplace.Order memory o = store.getOrder(handler.orderIdAt(i));
             if (
                 o.status == Marketplace.OrderStatus.ESCROWED || o.status == Marketplace.OrderStatus.FULFILLED
                     || o.status == Marketplace.OrderStatus.DISPUTED
             ) escrowed += o.amount;
+            if (o.status == Marketplace.OrderStatus.DISPUTED) held++;
         }
+        assertEq(disputes.openClaims(), held);
         assertEq(usdc.balanceOf(address(store)), escrowed);
         assertEq(usdc.balanceOf(address(catalog)), 0);
     }

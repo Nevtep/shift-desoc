@@ -40,6 +40,12 @@ interface IModuleProduct {
         returns (uint256 resourceId);
 
     /**
+     * @notice When the resource is used. The buyer can claim the order from `start` until the claim window after `end`
+     * @dev Read once, right after `consume`: the dates of a resource must not change
+     */
+    function resourcePeriod(uint256 resourceId) external view returns (uint64 start, uint64 end);
+
+    /**
      * @notice Optional hook called after order settlement
      * @dev Allows modules to update state based on settlement outcome
      * @param productId Module-specific product identifier

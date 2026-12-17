@@ -52,7 +52,7 @@ contract HousingCancellationTest is StorefrontFixture {
     function setUp() public {
         usdc = new ERC20Mock();
         am = new AccessManager(address(this));
-        disputes = new CommerceDisputes(address(am), COMMUNITY_ID);
+        disputes = _newDisputes(address(am), COMMUNITY_ID);
         marketplace = _newStore(address(am), address(disputes), COMMUNITY_ID, address(usdc));
         housing = new HousingManager(address(am), COMMUNITY_ID);
         housing.setCommunityTreasury(address(0x7EA5));

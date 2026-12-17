@@ -25,7 +25,6 @@ contract StoreCatalogTest is StoreFixture {
     function _market(uint256 communityId_, StoreCatalog bound) internal returns (Marketplace) {
         return new Marketplace(
             address(am),
-            address(disputes),
             address(router),
             communityId_,
             address(usdc),

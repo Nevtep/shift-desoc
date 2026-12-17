@@ -54,6 +54,12 @@ abstract contract StorefrontFixture is Test {
     address internal constant SAFE_TREASURY = address(0x5AFE5AFE);
     bytes32 internal constant FIXTURE_DELIVERY_ROLE = bytes32("role:fixture-delivery");
     StoreCatalog internal catalog;
+    /// @dev Disputes module of the last store built by `_newStore`
+    address internal _disputes;
+
+    function _disputesOfStore() internal view returns (CommerceDisputes) {
+        return CommerceDisputes(payable(_disputes));
+    }
 
     function _newStore(address am, address disputes_, uint256 communityId_, address token)
         internal
@@ -69,19 +75,21 @@ abstract contract StorefrontFixture is Test {
     {
         address positions = address(new StorePositionsMock(communityId_, FIXTURE_DELIVERY_ROLE));
         catalog = new StoreCatalog(am, communityId_, address(new SBTPermissions(am, communityId_, positions)));
-        m = new Marketplace(
-            am, disputes_, router_, communityId_, token, address(new StoreParamsMock()), address(catalog)
-        );
+        m = new Marketplace(am, router_, communityId_, token, address(new StoreParamsMock()), address(catalog));
+        _disputes = disputes_;
         _grantCheckout(AccessManager(am), catalog, address(m));
         if (disputes_ != address(0)) _grantDisputeCallbacks(AccessManager(am), m, disputes_);
     }
 
-    /// @dev Grants `disputes_` the role that delivers dispute outcomes. The test contract is the AccessManager admin
+    /// @dev `disputes_` holds claimed orders and closes them. The test contract is the AccessManager admin
     function _grantDisputeCallbacks(AccessManager am, Marketplace m, address disputes_) internal {
-        bytes4[] memory callbacks = new bytes4[](2);
-        callbacks[0] = m.onDisputeResolved.selector;
-        callbacks[1] = m.onDisputeCancelled.selector;
-        am.setTargetFunctionRole(address(m), callbacks, Roles.COMMERCE_DISPUTES_RESOLVER_ROLE);
+        bytes4[] memory hold = new bytes4[](1);
+        hold[0] = m.holdOrder.selector;
+        am.setTargetFunctionRole(address(m), hold, Roles.COMMERCE_DISPUTES_HOLDER_ROLE);
+        am.grantRole(Roles.COMMERCE_DISPUTES_HOLDER_ROLE, disputes_, 0);
+        bytes4[] memory resolve = new bytes4[](1);
+        resolve[0] = m.onDisputeResolved.selector;
+        am.setTargetFunctionRole(address(m), resolve, Roles.COMMERCE_DISPUTES_RESOLVER_ROLE);
         am.grantRole(Roles.COMMERCE_DISPUTES_RESOLVER_ROLE, disputes_, 0);
     }
 
@@ -147,6 +155,28 @@ abstract contract StorefrontFixture is Test {
     function _wireArbitrator(CommerceDisputes d) internal returns (MockArbitrator a) {
         a = new MockArbitrator();
         d.setArbitrator(address(a), "");
+    }
+
+    /// @dev The buyer claims the whole order and the caller, as AccessManager authority, sends it to the jury
+    function _toJury(Marketplace m, address buyer_, uint256 orderId) internal {
+        CommerceDisputes d = _disputesOfStore();
+        uint256 amount = m.getOrder(orderId).amount;
+        vm.prank(buyer_);
+        d.claimOrder(orderId, amount, "ipfs://e");
+        d.sendClaimToJury(orderId, "ipfs://c", 0);
+    }
+
+    /// @dev Local id of the dispute of a claimed order
+    function _disputeOf(Marketplace, uint256 orderId) internal view returns (uint256) {
+        return _disputesOfStore().getClaim(orderId).disputeId;
+    }
+
+    /// @dev A CommerceDisputes wired to `am`; its own permissions, no SBT answers its claims
+    function _newDisputes(address am, uint256 communityId_) internal returns (CommerceDisputes) {
+        address positions = address(new StorePositionsMock(communityId_, FIXTURE_DELIVERY_ROLE));
+        return new CommerceDisputes(
+            am, communityId_, address(new SBTPermissions(am, communityId_, positions)), address(new StoreParamsMock())
+        );
     }
 
     /// @dev Arbitrator gives `ruling` on a local dispute

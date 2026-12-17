@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {Test} from "forge-std/Test.sol";
 import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
@@ -94,7 +95,7 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         revenueRouter = new RevenueRouter(address(accessManager), address(paramController), address(cohortRegistry), address(sbt), communityId);
         positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
         credentialManager = new CredentialManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
-        commerceDisputes = new CommerceDisputes(address(accessManager), communityId);
+        commerceDisputes = _newDisputes(address(accessManager), communityId);
         marketplace = _newStore(address(accessManager), address(commerceDisputes), address(revenueRouter), communityId, address(stable));
         housingManager = new HousingManager(address(accessManager), communityId);
         housingManager.setCommunityTreasury(address(0x7EA5));
@@ -214,7 +215,7 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         positionManager.approveApplication(appId2, bytes("meta2"));
     }
 
-    function testMarketplaceDisputeOpenRequiresCallerRole() public {
+    function testStoreAndDisputesNeedTheirRolesOnEachOther() public {
         uint256 offerId = _list(10e18, 0);
 
         vm.prank(buyer);
@@ -222,24 +223,22 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
 
         vm.prank(buyer);
         uint256 orderId = marketplace.purchase(offerId, bytes(""), type(uint256).max);
-
         vm.prank(seller);
         marketplace.markOrderDelivered(orderId, _courier(seller));
-
-        vm.prank(buyer);
-        vm.expectRevert();
-        marketplace.openOrderDispute(orderId, "evidence");
-
-        bytes4[] memory openSel = new bytes4[](1);
-        openSel[0] = bytes4(
-            keccak256("openDispute(uint8,uint256,address,address,uint256,string)")
-        );
-        accessManager.setTargetFunctionRole(address(commerceDisputes), openSel, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
-        accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
         commerceDisputes.setArbitrator(address(new MockArbitrator()), "");
+        commerceDisputes.setDisputeReceiver(address(marketplace));
+
+        // the disputes module holds what is claimed
+        accessManager.revokeRole(Roles.COMMERCE_DISPUTES_HOLDER_ROLE, address(commerceDisputes));
+        vm.prank(buyer);
+        vm.expectRevert(
+            abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, address(commerceDisputes))
+        );
+        commerceDisputes.claimOrder(orderId, 10e18, "evidence");
+        accessManager.grantRole(Roles.COMMERCE_DISPUTES_HOLDER_ROLE, address(commerceDisputes), 0);
 
         vm.prank(buyer);
-        marketplace.openOrderDispute(orderId, "evidence-2");
+        commerceDisputes.claimOrder(orderId, 10e18, "evidence");
     }
 
     function testCredentialIssuanceRequiresIssuerRole() public {

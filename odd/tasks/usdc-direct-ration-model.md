@@ -1,6 +1,6 @@
-# Final redeploy: USDC store, add-on plug and ration add-on
+# Final redeploy: USDC store, claims, position sanctions and the optional ration module
 
-Objective: the community store takes USDC, communities add special rules through add-ons without protocol changes, and the ration is the first add-on. Everything ships in one final Base Sepolia redeploy.
+Objective: the community store takes USDC, buyers can claim before the jury, position holders can be sanctioned, and the core carries no add-on code. A community that wants a ration installs a custom module. Everything ships in one final Base Sepolia redeploy.
 Integration branch: `feat/final-redeploy`. Delivery: one PR per task. Test runner: `forge test`. Linear: SHI-328, SHI-306/307/308.
 This file holds only current decisions. Earlier designs live in git history and in the Log; they are not requirements.
 
@@ -12,27 +12,27 @@ This file holds only current decisions. Earlier designs live in git history and 
 - S2. Every offer belongs to the community. There are no third-party sellers.
 - S3. Stock is tracked on-chain: a unit counter or an unlimited flag (services). Every order decrements it; refunds and cancellations restore it.
 - S4. An offer may declare a stock provider instead of a counter (generalize the existing product module interface). Housing is core; `HousingManager` is a provider.
-- S5. Governance designates the position type that manages the store. Its holders create and edit offers (price, stock), release set-aside stock and pause an add-on immediately. ADMIN keeps all of it as a fallback.
+- S5. Governance designates the position type that manages the store. Its holders create and edit offers (price, stock). ADMIN keeps all of it as a fallback. An offer price is always above zero: no order is ever 0 USDC.
 - S6. Each offer declares the position type that delivers it. Any current holder can mark an order delivered (no per-offer operator wallet). Whoever marked it is recorded and is the counterparty in a dispute.
 - S7. If an order is not marked delivered within a period the community configures, the buyer can cancel and recover the full payment. Housing keeps its own cancellation.
 
-### Add-on plug (core, generic)
+### Optional modules (no add-on code in core)
 
-- S8. No core contract, ParamController key, role or ValuableActionSBT hook names any particular add-on.
-- S9. Only community governance approves, re-enables or revokes an add-on. An approved add-on can set aside units of an offer, release them, create orders without USDC (from its set-aside units, or through the offer's stock provider) and is notified of settlement, refund and cancellation.
-- S10. Set-aside units are tracked per offer and add-on. An add-on only sells or releases its own, the total set aside never exceeds stock, and USDC buyers only take the rest. No per-add-on cap in core; the community answers for what it approves.
-- S11. Pausing an add-on is immediate (S5) and stops its new set-asides and orders; existing orders continue. Units of a paused or revoked add-on can be released per offer without unbounded loops.
+- S8. No core contract, ParamController key, role or ValuableActionSBT hook names or special-cases an optional module.
+- S9. The Marketplace is only the Marketplace: no add-on orders, no add-on callbacks. The catalog has no set-aside and no add-on registry.
+- S10. The catalog keeps the stock and does not care who sells: `takeUnit` and `restoreUnit` are `restricted`, and governance grants that role to the Marketplace and to any module it installs. The community answers for what it grants.
+- S11. A module keeps its own orders, its own payment token and its own rules.
 
-### Ration add-on (`contracts/addons/ration/`)
+### Ration module (custom, optional, not part of this batch)
 
 - S12. Ration credit: non-transferable, unbacked, not redeemable, 6 decimals, 1 credit = 1 USDC unit of the offer's price.
-- S13. Its parameters live in the add-on and change only through governance: ratio, period length, carryover (max 12 periods), wallet cap factor, eligible offers and housing units, credential points.
-- S14. It sets aside the ratio of each eligible offer's stock automatically; that is its limit. Housing units are eligible yes/no and rented for the whole period.
-- S15. The period pool is the value of what was set aside for the period.
+- S13. Its parameters live in the module and change only through governance.
+- S14. Nothing is reserved. The configured share of stock only sizes how many ration tokens a period issues; if USDC buyers empty the stock, none is left for rations.
+- S15. A ration delivery takes units from the catalog when it happens, and restores them if it is undone.
 - S16. A member's weight is the points of their active position tokens plus the points of listed credentials (for example a dependent). Members enroll their tokens once and count from the next period. The add-on keeps its own checkpointed total; anyone can remove an ended token. The SBT does not change.
 - S17. Claims are pull-based, computed at period start. A past period can be claimed while its credits would still be alive. Claims per period never exceed the pool.
 - S18. Credits are fungible, spent oldest first, expire lazily. Refunds return them with their original period stamp.
-- S19. Per-wallet cap per offer = share of weight x factor x set-aside units (100% = strictly proportional; no factor = no cap).
+- S19. Ration orders are handled by the module and have no claims.
 
 ### Already merged into the integration branch
 
@@ -45,32 +45,34 @@ This file holds only current decisions. Earlier designs live in git history and 
 - S23. Optional holder cap per position type (0 = no limit), accurate however the position ends.
 - S24. Role 16 can reject credential applications; ProjectFactory restricted functions are wired to a role.
 - S25. Community templates are wizard presets only; no new contracts.
-- S26. The store is two contracts. `StoreCatalog` holds offers, prices, refund policies, stock, set-aside, add-on approval, stock providers. `Marketplace` holds the money and the orders (purchase, escrow, delivery, settlement, refunds, disputes, provider and add-on callbacks). Taking and restoring units is `restricted`: an AccessManager role granted to the community's Marketplace; an add-on order consumes only that add-on's set-aside. No behaviour changes beyond the split.
+- S26. `StoreCatalog` holds offers, prices, refund policies, stock and stock providers. `Marketplace` holds the money and the orders (purchase, escrow, delivery, settlement, refunds, the claim window, provider callbacks) and knows nothing about claims: its only disputes entry points are `holdOrder` (role 13) and `onDisputeResolved` (role 20), both granted to `CommerceDisputes`, which owns claims and disputes. Replacing the disputes module moves role 13 at once; the old one keeps role 20 until its claims close. Each held order records which module holds it.
 - S27. `SBTPermissions` is core, one per community like its AccessManager. Governance (`restricted`) sets per (target, selector) one requirement: a position type or a credential (course). A holder whose SBT is owned by the caller, of the same community and not ended or revoked passes; otherwise AccessManager decides, so ADMIN is never locked out; with no requirement only AccessManager applies; a target closed in the AccessManager is closed to holders too. It is usable as a modifier (`sbtPermitted`) or a function call, and answers the data-level query for an offer's delivery position. The store-manager setting lives there. Other existing permissions are not moved.
-- S28. Position sanctions are a new core module, one per community, wired through AccessManager. A holder of the coordination position (configured in `SBTPermissions`) or the authority gives notice against a position token; after a grace period the position is suspended for a time bounded by a governance maximum. Nobody sanctions their own position. Sanctions touch positions only: never investors, investments or amounts already earned. Every step is recorded on chain.
-- S29. While suspended, the position's share of revenue goes to the community treasury, never to peers. After expiry the holder, or anyone, sends the reactivation; until then revenue keeps going to the treasury. `RevenueRouter` gets only the suspend and resume entry points it needs, `restricted`.
-- S30. The only appeal is a governance proposal that lifts the sanction; compensation, if any, is a treasury spend proposal. Revoking a position stays a governance decision. Modules and add-ons can query whether a position is suspended; nothing but revenue reacts by default.
+- S28. Position sanctions are a core module, one per community. A holder of the coordination position (`SBTPermissions`) or the authority sanctions a position token and it is suspended at once. No notice, grace, duration or reactivation step. Nobody sanctions their own position. Sanctions touch positions only: never investors, investments or amounts already earned.
+- S29. While suspended, the position's share of revenue goes to the community treasury, never to peers. It stays suspended until governance lifts the sanction or the position is revoked. `RevenueRouter` gets only the suspend and resume entry points, `restricted`.
+- S30. The only appeal is a governance proposal that lifts the sanction; compensation, if any, is a treasury spend proposal. Revoking a position stays a governance decision. Modules can query whether a position is suspended; nothing but revenue reacts by default.
 - S31. Every store order can be claimed before the external jury. The buyer claims an amount with evidence. Window: counted and unlimited offers, 3 days from delivery by default; provider offers (housing), from the start date of the reservation until the window after its end, without check-in or check-out. Cancellation before the start date and the self-service refund policy are unchanged.
 - S32. The community answers a claim through a holder of the position governance chose (`SBTPermissions`) or the authority: accept, offer another amount, or send it to the jury with evidence. The buyer accepts the offer or sends it to the jury. A community silent past its deadline loses: the buyer collects the claimed amount. A buyer silent past the deadline accepts the offer. No claim in the window: the community collects. Funds are never locked forever.
 - S33. The jury picks one of the two amounts (the claim or the offer, 0 without an offer), never another. Whoever rejects the agreement pays arbitration: the buyer who refuses an offer, the community that sends the claim. This replaces the per-offer fee payer.
 - S34. Claim and answer deadlines are governance settings per community in `ParamController`, default 3 days, with a minimum of 1 day.
+- S35. The answer period of a claim is the one in force when the claim is opened. The self-service refund window (3 days) of a provider order starts at the marked departure or the reserved departure, whichever comes first; a stay nobody marked counts as done on the reserved date, with the same rights.
 
 ## Tasks
 
-- T1 (S1-S11, S23, S24): core contracts. Status: pending. Route: delegated writer.
-- T2 (S12-S19): ration add-on contracts. Status: blocked on Q1. Route: delegated writer.
+- Done and merged: store split, SBT permissions, position sanctions (first version).
+- T8 (S26, S31-S35): claim in `CommerceDisputes`, PR #214.
+- T9 (S28-S30): immediate sanctions, own PR.
+- T10 (S5, S8-S11): remove add-on code from core, price above zero, own PR.
 - T3: deploy scripts, bootstrap, wizard, access matrix (includes S25).
-- T4: indexer and Manager (store, add-on, ration).
-- T5: docs EN/ES and the new runbook.
-- T6: owner test findings, when they arrive.
-- T7 (S28-S30): position sanctions. Route: delegated writer, own PR.
-- T8 (S31-S34): order claim before the jury. Route: delegated writer, own PR.
+- T4: indexer and Manager.
+- T5: docs EN/ES and the new runbook; the ration documented apart as an add-on.
+- T2 (S12-S19): ration module, later.
+- T6: owner test findings.
+- One independent verification after T8-T10, at most one Copilot review per PR, completeness audit before the final merge.
 
-Contract tasks are high-risk: independent verifier each, at most one Copilot review per PR, completeness audit before the final merge.
 
 ## Open questions
 
-- Q1 (blocks T2). S14/S15 need the add-on to set aside stock on every eligible offer when a period starts. A bounded eligible list processed in one permissionless transaction is the simplest way; the limit and the trigger need the owner's agreement.
+- None.
 
 ## Log
 
@@ -123,3 +125,5 @@ Contract tasks are high-risk: independent verifier each, at most one Copilot rev
 - 2026-12-16 (PR 212 review): the permission check reads the authority of the target, not its own, so a migrated and closed target stays closed to SBT holders; a nonexistent token fails the check and leaves the AccessManager path; batch module validation covers all 27 addresses; StoreCatalog rejects a permission module of another community. Four tests observed failing before the fix; forge test 1128 pass, 0 fail, 1 skip. T3 must wire both pause switches (Marketplace and StoreCatalog). Risk: items 2 and 3.
 - 2026-12-16 (owner, sanctions): "las sanciones se aplican en core a Revenue Router y listo"; "solo apelación ante la gobernanza"; "El que está sancionado, ese dinero no se reparte entre los demás. Va a la tesorería."
 - 2026-12-16 (owner, claims): "la comunidad puede aceptarlo o elevarlo a un jurado externo con evidencias"; "configurables, pero si juan reclama y nadie le contesta, gana juan no?"; jury picks between the two amounts and whoever rejects the agreement pays (approved).
+- 2026-12-16 (owner, T8 placement): "quiero que lo arregles [...] con responsabilidades separadas, sin engordar el marketplace, con las disputas donde van las disputas de comercio". The claim (S31-S34) moves to `CommerceDisputes`; `Marketplace` keeps escrow, the claim window, the policy refund, `holdOrder` and `onDisputeResolved`. Rewrites S26 only. The store registers each paid order in `CommerceDisputes` so the answer period stays the one in force at purchase. A claimed order is `DISPUTED` in the store; the claim status tells an unanswered claim from one at the jury. `setDisputeReceiver` is refused while claims are open. RED: the moved tests do not compile against the previous contracts (`holdOrder` not found).
+- 2026-12-16 (owner, design review): "Yo no quiero que Marketplace tenga un montón de reglas para poder soportar un sistema de raciones"; "el catálogo gestiona el catálogo"; sanctions apply at once and "la duración máxima de las sanciones, sacala"; unmarked check-in or check-out is assumed done; no sanction cooldown. Plan approved ("Sí, avanzá"): T8, then T9, then T10, one at a time. Supersedes earlier add-on plug and sanction specs.

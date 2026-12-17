@@ -122,11 +122,11 @@ contract StoreAddonTest is StoreFixture {
     }
 
     function testRefundNotifiesAndReturnsTheUnitToTheAddon() public {
+        catalog.setRefundPolicy(offerId, 10_000);
         uint256 orderId = _order();
         _deliver(orderId);
         vm.prank(buyer);
-        store.openOrderDispute(orderId, "ipfs://e");
-        _rule(disputes, arbitrator, store.getOrder(orderId).disputeId, 1);
+        store.claimPolicyRefund(orderId);
 
         assertEq(addon.lastStatus(), uint8(Marketplace.OrderStatus.REFUNDED));
         assertEq(addon.lastRefundBps(), 10_000);

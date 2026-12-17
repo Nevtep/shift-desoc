@@ -69,15 +69,15 @@ contract MarketplaceHousingTest is StorefrontFixture {
 
         // Deploy system contracts
         accessManager = new AccessManager(owner);
-        disputes = new CommerceDisputes(address(accessManager), COMMUNITY_ID);
+        disputes = _newDisputes(address(accessManager), COMMUNITY_ID);
         marketplace = _newStore(address(accessManager), address(disputes), COMMUNITY_ID, address(usdc));
         housing = new HousingManager(address(accessManager), COMMUNITY_ID);
         housing.setCommunityTreasury(address(0x7EA5));
 
         bytes4[] memory marketplaceAdmin = new bytes4[](4);
-        marketplaceAdmin[0] = marketplace.setCommerceDisputes.selector;
+        marketplaceAdmin[0] = marketplace.setRevenueRouter.selector;
         marketplaceAdmin[1] = marketplace.setRevenueRouter.selector;
-        marketplaceAdmin[2] = marketplace.setCommerceDisputes.selector;
+        marketplaceAdmin[2] = marketplace.setRevenueRouter.selector;
         marketplaceAdmin[3] = marketplace.setRevenueRouter.selector;
         accessManager.setTargetFunctionRole(address(marketplace), marketplaceAdmin, accessManager.ADMIN_ROLE());
 
@@ -99,14 +99,8 @@ contract MarketplaceHousingTest is StorefrontFixture {
         disputesAdmin[0] = disputes.setDisputeReceiver.selector;
         accessManager.setTargetFunctionRole(address(disputes), disputesAdmin, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory disputeCaller = new bytes4[](1);
-        disputeCaller[0] = bytes4(
-            keccak256("openDispute(uint8,uint256,address,address,uint256,string)")
-        );
-        accessManager.setTargetFunctionRole(address(disputes), disputeCaller, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
 
         // Configure disputes system
-        accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
         disputes.setDisputeReceiver(address(marketplace));
         arbitrator = _wireArbitrator(disputes);
 
@@ -381,7 +375,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         // Check-out fulfilled the order (SHI-290): no operator action needed
         assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.FULFILLED));
 
-        // Wait for dispute window
+        // Wait for the claim window after the reservation ends
         vm.warp(block.timestamp + 3 days + 1 seconds);
 
         // Anyone settles
@@ -452,19 +446,18 @@ contract MarketplaceHousingTest is StorefrontFixture {
         // Verify dates occupied
         assertFalse(housing.isAvailable(unitId, checkIn, checkOut));
 
-        // Complete stay and open dispute
+        // Complete stay and claim
         vm.warp(checkOut);
         vm.prank(unitOwner);
         marketplace.markOrderDelivered(orderId, _courier(unitOwner));
 
-        vm.prank(guest1);
-        marketplace.openOrderDispute(orderId, "ipfs://complaint");
+        _toJury(marketplace, guest1, orderId);
 
         Marketplace.Order memory order = marketplace.getOrder(orderId);
 
         // Resolve dispute with refund
         vm.prank(owner);
-        _rule(disputes, arbitrator, order.disputeId, 1);
+        _rule(disputes, arbitrator, disputes.getClaim(orderId).disputeId, 1);
 
         // Dates should be freed
         assertTrue(housing.isAvailable(unitId, checkIn, checkOut));

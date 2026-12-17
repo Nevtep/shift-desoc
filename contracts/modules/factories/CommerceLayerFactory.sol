@@ -47,12 +47,15 @@ contract CommerceLayerFactory {
         if (accessManager == address(0)) revert Errors.ZeroAddress();
         if (revenueRouter == address(0)) revert Errors.ZeroAddress();
 
-        deployment.commerceDisputes = _deployWithArgs(commerceDisputesCreationCode, abi.encode(accessManager, communityId));
-
-        // the deploy grants the Marketplace the catalog's checkout role (`Roles.STORE_CHECKOUT_CALLER_ROLE`)
         deployment.sbtPermissions = _deployWithArgs(
             sbtPermissionsCreationCode, abi.encode(accessManager, communityId, valuableActionSBT)
         );
+        deployment.commerceDisputes = _deployWithArgs(
+            commerceDisputesCreationCode,
+            abi.encode(accessManager, communityId, deployment.sbtPermissions, paramController)
+        );
+
+        // the deploy grants the Marketplace the catalog's checkout role (`Roles.STORE_CHECKOUT_CALLER_ROLE`)
         // the deploy grants it the RevenueRouter's suspend role (`Roles.REVENUE_ROUTER_SANCTIONS_ROLE`)
         deployment.positionSanctions = _deployWithArgs(
             positionSanctionsCreationCode,
@@ -66,7 +69,6 @@ contract CommerceLayerFactory {
             marketplaceCreationCode,
             abi.encode(
                 accessManager,
-                deployment.commerceDisputes,
                 revenueRouter,
                 communityId,
                 stablecoin, // the only payment token; the Marketplace rejects a zero address

@@ -24,8 +24,8 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
     mapping(uint256 => Offer) internal _offers;
     uint256 public nextOfferId = 1;
 
-    // Per-offer refund policy (default: refundBps 0, feePayer BUYER)
-    mapping(uint256 => RefundPolicy) public refundPolicies;
+    /// @notice Per offer: share of an order the buyer may take back without a claim (0 = none)
+    mapping(uint256 => uint16) public refundPolicies;
 
     /// @notice Stock providers offers may declare
     mapping(address => bool) public stockProviders;
@@ -53,7 +53,7 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
 
     event SetAsideUpdated(uint256 indexed offerId, address indexed addon, uint256 units);
 
-    event RefundPolicyUpdated(uint256 indexed offerId, uint16 refundBps, FeePayer feePayer, uint16 buyerFeeShareBps);
+    event RefundPolicyUpdated(uint256 indexed offerId, uint16 refundBps);
 
     event StockProviderSet(address indexed provider, bool allowed);
     event AddonStatusChanged(address indexed addon, AddonStatus status);
@@ -237,18 +237,11 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
     /**
      * @notice Set the refund policy of an offer (governance/admin)
      * @param refundBps Share of the order refunded to the buyer as policy remedy (0 = none)
-     * @param feePayer Who funds the native arbitration fee for disputes on this offer
-     * @param buyerFeeShareBps Buyer share of the fee when `feePayer == SPLIT`
      */
-    function setRefundPolicy(uint256 offerId, uint16 refundBps, FeePayer feePayer, uint16 buyerFeeShareBps)
-        external
-        restricted
-        offerExists(offerId)
-    {
+    function setRefundPolicy(uint256 offerId, uint16 refundBps) external restricted offerExists(offerId) {
         if (refundBps > BPS_DENOMINATOR) revert Errors.InvalidInput("refundBps above 100%");
-        if (buyerFeeShareBps > BPS_DENOMINATOR) revert Errors.InvalidInput("buyerFeeShareBps above 100%");
-        refundPolicies[offerId] = RefundPolicy(refundBps, feePayer, buyerFeeShareBps);
-        emit RefundPolicyUpdated(offerId, refundBps, feePayer, buyerFeeShareBps);
+        refundPolicies[offerId] = refundBps;
+        emit RefundPolicyUpdated(offerId, refundBps);
     }
 
     // ============ Checkout (restricted: the Marketplace role) ============
@@ -257,7 +250,7 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
         external
         restricted
         offerExists(offerId)
-        returns (OfferTerms memory terms, RefundPolicy memory policy)
+        returns (OfferTerms memory terms, uint16 refundBps)
     {
         Offer storage offer = _offers[offerId];
         if (!_communityActive) revert CommunityNotActive(communityId);
