@@ -35,6 +35,16 @@ contract StoreTest is StoreFixture {
         assertEq(_stock(id), 0);
     }
 
+    function testAFullPolicyRefundReturnsTheUnit() public {
+        uint256 id = _counted(2);
+        catalog.setRefundPolicy(id, 10_000);
+        uint256 orderId = _buy(id);
+        _deliver(orderId);
+        vm.prank(buyer);
+        store.claimPolicyRefund(orderId);
+        assertEq(_stock(id), 2);
+    }
+
     function testSettlementKeepsTheUnitSold() public {
         uint256 id = _counted(2);
         uint256 orderId = _buy(id);
@@ -59,7 +69,7 @@ contract StoreTest is StoreFixture {
         assertEq(store.getOrder(orderId).refundedBps, 10_000);
     }
 
-    function testPartialPolicyRefundRestoresStock() public {
+    function testPartialPolicyRefundKeepsTheUnitSold() public {
         uint256 id = _counted(1);
         catalog.setRefundPolicy(id, 4000);
         uint256 orderId = _buy(id);
@@ -68,7 +78,7 @@ contract StoreTest is StoreFixture {
         store.claimPolicyRefund(orderId);
 
         assertEq(uint8(_status(orderId)), uint8(Marketplace.OrderStatus.CANCELLED));
-        assertEq(_stock(id), 1);
+        assertEq(_stock(id), 0); // the buyer keeps what was delivered
         assertEq(router.treasuryAccrual(address(usdc)), PRICE - (PRICE * 4000) / 10_000);
         assertEq(usdc.balanceOf(address(store)), 0);
     }

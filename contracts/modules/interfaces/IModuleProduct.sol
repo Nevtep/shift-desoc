@@ -31,7 +31,7 @@ interface IModuleProduct {
      * @param productId Module-specific product identifier
      * @param buyer Address of the buyer
      * @param params ABI-encoded module-specific parameters
-     * @param amountPaid Amount that was paid and escrowed (0 for add-on orders)
+     * @param amountPaid Amount that was paid and escrowed
      * @param orderId Marketplace order id the resource belongs to (assigned before this call)
      * @return resourceId Module-specific resource identifier (e.g. reservationId)
      */
