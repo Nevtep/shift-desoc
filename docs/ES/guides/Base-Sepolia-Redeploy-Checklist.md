@@ -111,7 +111,7 @@ En orden: `AccessManager`, el Safe (`SafeProxyFactory.createProxyWithNonce`, det
 
 Escribe el registro completo (`communityId`, todas las direcciones de módulos, más `treasurySafe`, `treasuryGuard`, `safeHandoffHelper`, `safeSingleton`, `safeFallbackHandler`, `safeProxyFactory`, `safeCodeHashes`, `configuration`).
 
-**3.3 Cableado de roles y traspaso a gobernanza** (96 transacciones, unos 7,3 M de gas)
+**3.3 Cableado de roles y traspaso a gobernanza** (97 transacciones, unos 7,3 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
@@ -203,17 +203,17 @@ Unidades de gas del ensayo local (gas de ejecución; los contratos de Safe son c
 
 | Fase | Script | Transacciones | Gas |
 | --- | --- | ---: | ---: |
-| Infra compartida | `deploy-shared-infra.ts` | 9 | 13.674.418 |
-| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69.516.324 |
-| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 96 | 7.311.702 |
+| Infra compartida | `deploy-shared-infra.ts` | 9 | 13.671.824 |
+| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69.611.495 |
+| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 97 | 7.365.649 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **167** | **90.502.444** |
+| **Total** | | **168** | **90.648.968** |
 
-Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 76,8 M de gas (unos 76,4 M si se reutiliza el helper).
+Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 77,0 M de gas (unos 76,6 M si se reutiliza el helper).
 
 Despliegues más grandes: CommunityRegistry 5,82 M, Engagements 5,10 M, ShiftGovernor 4,82 M, InvestmentCohortManager 4,14 M, ValuableActionRegistry 3,97 M, DraftsManager 3,56 M, VerifierElection 3,46 M, TreasuryPolicyGuard 3,31 M, HousingManager 3,20 M, RevenueRouter 3,03 M. El aprovisionamiento del Safe es barato: creación del proxy 0,25 M, instalación del guard 0,18 M, traspaso 0,27 M.
 
-El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 90,5 M de gas son unos 0,0091 ETH; a 0,01 gwei, unos 0,0009 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
+El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 90,6 M de gas son unos 0,0091 ETH; a 0,01 gwei, unos 0,0009 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
 
 ## 8. Si un paso falla
 

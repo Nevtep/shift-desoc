@@ -101,7 +101,7 @@ Writes `deployments/base_sepolia.json` and `deployments/latest.json` (`addresses
 
 Write the value of `START_BLOCK` down now. Step 3.2 overwrites `startBlock` in the record with the block at the **end** of the community deploy, which is later than the registry events the indexer must see.
 
-**3.2 Community stack with Safe, guard and helper** (62 transactions, about 69.5M gas)
+**3.2 Community stack with Safe, guard and helper** (62 transactions, about 69.6M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
@@ -111,7 +111,7 @@ In order: `AccessManager`, the Safe (`SafeProxyFactory.createProxyWithNonce`, de
 
 Writes the full record (`communityId`, every module address, plus `treasurySafe`, `treasuryGuard`, `safeHandoffHelper`, `safeSingleton`, `safeFallbackHandler`, `safeProxyFactory`, `safeCodeHashes`, `configuration`).
 
-**3.3 Role wiring and governance handoff** (96 transactions, about 7.3M gas)
+**3.3 Role wiring and governance handoff** (97 transactions, about 7.4M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
@@ -203,17 +203,17 @@ Gas units from the local rehearsal (execution gas; the Safe contracts are canoni
 
 | Phase | Script | Transactions | Gas |
 | --- | --- | ---: | ---: |
-| Shared infra | `deploy-shared-infra.ts` | 9 | 13,674,418 |
-| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69,516,324 |
-| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 96 | 7,311,702 |
+| Shared infra | `deploy-shared-infra.ts` | 9 | 13,671,824 |
+| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69,611,495 |
+| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 97 | 7,365,649 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **167** | **90,502,444** |
+| **Total** | | **168** | **90,648,968** |
 
-A second community on the same shared infra costs steps 3.2 and 3.3 only: about 76.8M gas (about 76.4M if the helper is reused).
+A second community on the same shared infra costs steps 3.2 and 3.3 only: about 77.0M gas (about 76.6M if the helper is reused).
 
 Largest deployments: CommunityRegistry 5.82M, Engagements 5.10M, ShiftGovernor 4.82M, InvestmentCohortManager 4.14M, ValuableActionRegistry 3.97M, DraftsManager 3.56M, VerifierElection 3.46M, TreasuryPolicyGuard 3.31M, HousingManager 3.20M, RevenueRouter 3.03M. Safe provisioning is cheap: proxy creation 0.25M, guard installation 0.18M, handoff 0.27M.
 
-Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 90.5M gas is about 0.0091 ETH; at 0.01 gwei about 0.0009 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
+Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 90.6M gas is about 0.0091 ETH; at 0.01 gwei about 0.0009 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
 
 ## 8. If a step fails
 
