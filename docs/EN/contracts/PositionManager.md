@@ -80,6 +80,16 @@ enum CloseOutcome {
 
 **Validations**: `roleTypeId` is not empty; `points` is not zero. Emits `PositionTypeDefined(roleTypeId, communityId, points, active)`.
 
+#### `setPositionTypeMembershipGrant(bytes32 roleTypeId, uint256 amount)`
+
+**Purpose**: Set how many MembershipTokens the holder receives when a position of this type is assigned (`0` = none, the default). The points of a position type set its share of revenue; the grant sets its voting weight. The two are independent, so a community decides per position whether the people who hold it also govern.
+
+**Access**: Restricted (AccessManager `ADMIN`).
+
+**Validations**: the position type must exist. Emits `PositionTypeMembershipGrantSet(roleTypeId, amount)`.
+
+**On assignment**: `approveApplication` and `appoint` mint the grant to the holder through the MembershipToken. A mint the token refuses (holdings cap, supply cap) never blocks the assignment: the position is still issued and the event `PositionMembershipSkipped` records it. A successful mint emits `PositionMembershipGranted`. Closing a position takes nothing back. The PositionManager holds `MEMBERSHIP_TOKEN_MINTER_ROLE` for this.
+
 ### Application Flow
 
 #### `applyForPosition(bytes32 roleTypeId, bytes calldata evidence)`
@@ -137,6 +147,7 @@ enum CloseOutcome {
 | `withdrawApplication` | The applicant, while pending |
 | `closePosition` | AccessManager `ADMIN` |
 | `setRevenueRouter` | AccessManager `ADMIN` |
+| `setPositionTypeMembershipGrant` | AccessManager `ADMIN` |
 
 There is no moderator list and no `updateGovernance` here; authority comes from the AccessManager. A position exists only after governance calls `approveApplication`.
 
