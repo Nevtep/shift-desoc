@@ -20,6 +20,14 @@ describe("buildPositionCall", () => {
     expect(buildPositionCall({ kind: "define", label: "moderator", points: 25, active: false }).args).toEqual([ROLE, 25, false]);
   });
 
+  it("sets the membership grant in wei from whole tokens and rejects a bad amount", () => {
+    const call = buildPositionCall({ kind: "grant", roleTypeId: ROLE, tokens: "1.5" });
+    expect(call).toEqual({ functionName: "setPositionTypeMembershipGrant", args: [ROLE, 1_500_000_000_000_000_000n] });
+    expect(buildPositionCall({ kind: "grant", roleTypeId: ROLE, tokens: "" }).args).toEqual([ROLE, 0n]);
+    expect(() => buildPositionCall({ kind: "grant", roleTypeId: ROLE, tokens: "-1" })).toThrow(/non-negative/);
+    expect(() => enc(call)).not.toThrow();
+  });
+
   it("approves an application with optional metadata bytes", () => {
     const call = buildPositionCall({ kind: "approve", appId: 4n, metadata: "welcome" });
     expect(call).toEqual({ functionName: "approveApplication", args: [4n, toHex("welcome")] });

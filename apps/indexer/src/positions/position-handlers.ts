@@ -11,6 +11,7 @@ import {
   projectPositionAssigned,
   projectPositionClosed,
   projectPositionTypeDefined,
+  projectPositionTypeMembershipGrantSet,
 } from "./projection";
 
 const meta = (event: any) => ({
@@ -27,6 +28,17 @@ ponder.on("PositionManager:PositionTypeDefined", async ({ event, context }) => {
     roleTypeId: String(event.args.roleTypeId),
     points: Number(event.args.points),
     active: Boolean(event.args.active),
+    ...meta(event),
+  });
+});
+
+ponder.on("PositionManager:PositionTypeMembershipGrantSet", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "PositionManager");
+  if (!resolved) return;
+  await projectPositionTypeMembershipGrantSet(context.db, {
+    communityId: resolved.communityId,
+    roleTypeId: String(event.args.roleTypeId),
+    amount: BigInt(event.args.amount),
     ...meta(event),
   });
 });

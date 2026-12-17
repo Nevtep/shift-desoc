@@ -19,8 +19,8 @@ const position = (tokenId: string, holder: string, status: "assigned" | "closed"
   outcome: status === "closed" ? "SUCCESS" : null, roleTokenId, assignedAt: "2026-01-02T00:00:00.000Z", closedAt: status === "closed" ? "2026-01-05T00:00:00.000Z" : null
 });
 
-const allowed: PositionsAuthority = { definePositionType: "verified", approveApplication: "verified", closePosition: "verified" };
-const denied: PositionsAuthority = { definePositionType: "unauthorized", approveApplication: "unauthorized", closePosition: "unauthorized" };
+const allowed: PositionsAuthority = { definePositionType: "verified", setPositionTypeMembershipGrant: "verified", approveApplication: "verified", closePosition: "verified" };
+const denied: PositionsAuthority = { definePositionType: "unauthorized", setPositionTypeMembershipGrant: "unauthorized", approveApplication: "unauthorized", closePosition: "unauthorized" };
 
 function setup(overrides: Partial<React.ComponentProps<typeof PositionsAdminPanel>> = {}) {
   const execute = vi.fn().mockResolvedValue({ txHash: "0xabc" });
@@ -54,6 +54,15 @@ describe("PositionsAdminPanel", () => {
     const { execute } = setup();
     fireEvent.click(within(screen.getByTestId(`type-${ROLE}`)).getByRole("button", { name: "Deactivate" }));
     await waitFor(() => expect(execute).toHaveBeenCalledWith({ functionName: "definePositionType", args: [ROLE, 25, false] }));
+  });
+
+  it("sets the membership grant of a position type in whole tokens", async () => {
+    const { execute } = setup();
+    fireEvent.change(screen.getByLabelText(`membership-grant-${ROLE}`), { target: { value: "2.5" } });
+    fireEvent.click(within(screen.getByTestId(`type-${ROLE}`)).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(execute).toHaveBeenCalledWith({ functionName: "setPositionTypeMembershipGrant", args: [ROLE, 2_500_000_000_000_000_000n] })
+    );
   });
 
   it("assigns by approving a pending application", async () => {

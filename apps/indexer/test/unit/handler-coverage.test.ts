@@ -49,7 +49,7 @@ const REQUIRED: Record<string, string[]> = {
   ProjectFactory: ["ProjectCreated", "ProjectDetailsSet", "ProjectStatusChanged"],
   VerifierElection: ["VerifierAdded", "VerifierRemoved"],
   CredentialManager: ["CourseVerifierUpdated", "CredentialRejected", "CredentialWithdrawn"],
-  PositionManager: ["PositionRejected", "PositionWithdrawn"],
+  PositionManager: ["PositionRejected", "PositionWithdrawn", "PositionTypeMembershipGrantSet"],
   Engagements: ["FraudReportOutcome", "VerificationCreditClaimed", "VerificationActionSet", "VerificationFinalized", "MembershipRewardSkipped"],
   // Safe treasury
   TreasuryAdapter: ["PolicyUpdated", "GuardSet", "Paused", "Unpaused"],

@@ -31,6 +31,7 @@
   "positionManager|appoint(address,bytes32,bytes)|ADMIN",
   "positionManager|rejectApplication(uint256,bytes)|ADMIN",
   "positionManager|setPositionTypeCap(bytes32,uint32)|ADMIN",
+  "positionManager|setPositionTypeMembershipGrant(bytes32,uint256)|ADMIN",
   "positionSanctions|lift(uint256)|ADMIN",
   "revenueRouter|pause()|ADMIN",
   "revenueRouter|resumePosition(uint256)|REVENUE_ROUTER_SANCTIONS_ROLE",

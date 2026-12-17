@@ -10,6 +10,7 @@ import {
   projectPositionAssigned,
   projectPositionClosed,
   projectPositionTypeDefined,
+  projectPositionTypeMembershipGrantSet,
 } from "../../src/positions/projection";
 
 // Minimal in-memory stand-in for Ponder's context.db (insert/update/select by id).
@@ -72,6 +73,15 @@ describe("positions projection", () => {
     await projectPositionTypeDefined(db, { communityId: 3, roleTypeId: ROLE, points: 10, active: true, ...meta(1) });
     await projectPositionTypeDefined(db, { communityId: 3, roleTypeId: ROLE, points: 25, active: false, ...meta(2) });
     expect(await db.find(positionTypes, { id: buildPositionTypeKey(3, ROLE) })).toMatchObject({ points: 25, active: false, roleTypeId: ROLE });
+  });
+
+  it("the membership grant starts at zero, is set on its own and survives a redefinition", async () => {
+    const db = createDb();
+    await projectPositionTypeDefined(db, { communityId: 3, roleTypeId: ROLE, points: 10, active: true, ...meta(1) });
+    expect(await db.find(positionTypes, { id: buildPositionTypeKey(3, ROLE) })).toMatchObject({ membershipGrant: 0n });
+    await projectPositionTypeMembershipGrantSet(db, { communityId: 3, roleTypeId: ROLE, amount: 7n * 10n ** 18n, ...meta(2) });
+    await projectPositionTypeDefined(db, { communityId: 3, roleTypeId: ROLE, points: 25, active: true, ...meta(3) });
+    expect(await db.find(positionTypes, { id: buildPositionTypeKey(3, ROLE) })).toMatchObject({ points: 25, membershipGrant: 7n * 10n ** 18n });
   });
 
   it("an application is pending, then assigned with its position token", async () => {

@@ -1,8 +1,16 @@
-import { toHex } from "viem";
+import { parseUnits, toHex } from "viem";
 
 import { courseIdFromLabel, courseLabel, validateCourseLabel } from "../credentials/credentials";
 
-export type PositionTypeDto = { id: string; communityId: number; roleTypeId: string; points: number; active: boolean };
+export type PositionTypeDto = {
+  id: string;
+  communityId: number;
+  roleTypeId: string;
+  points: number;
+  /** MembershipToken (wei, decimal string) the holder receives on assignment; absent or "0" means none. */
+  membershipGrant?: string;
+  active: boolean;
+};
 
 export type PositionApplicationDto = {
   id: string;
@@ -46,11 +54,12 @@ export type CloseOutcome = (typeof CLOSE_OUTCOMES)[number];
 
 export type PositionAdminAction =
   | { kind: "define"; label: string; points: number; active: boolean }
+  | { kind: "grant"; roleTypeId: string; tokens: string }
   | { kind: "approve"; appId: bigint; metadata: string }
   | { kind: "close"; positionTokenId: bigint; outcome: CloseOutcome; evidence: string };
 
 export type PositionManagerCall = {
-  functionName: "definePositionType" | "approveApplication" | "closePosition";
+  functionName: "definePositionType" | "setPositionTypeMembershipGrant" | "approveApplication" | "closePosition";
   args: readonly unknown[];
 };
 
@@ -67,6 +76,11 @@ export function buildPositionCall(action: PositionAdminAction): PositionManagerC
       }
       return { functionName: "definePositionType", args: [roleTypeIdFromLabel(action.label), action.points, action.active] };
     }
+    case "grant": {
+      const tokens = action.tokens.trim() || "0";
+      if (!/^\d+(\.\d{1,18})?$/.test(tokens)) throw new Error("The membership grant must be a non-negative number of tokens.");
+      return { functionName: "setPositionTypeMembershipGrant", args: [action.roleTypeId, parseUnits(tokens, 18)] };
+    }
     case "approve":
       return { functionName: "approveApplication", args: [action.appId, optionalBytes(action.metadata)] };
     case "close":
@@ -81,6 +95,8 @@ export function describePositionCall(call: PositionManagerCall): string {
   switch (call.functionName) {
     case "definePositionType":
       return `${call.args[2] ? "Define or activate" : "Deactivate"} position type ${roleTypeLabel(String(call.args[0]))} (${call.args[1]} points).`;
+    case "setPositionTypeMembershipGrant":
+      return `Set the membership grant of position type ${roleTypeLabel(String(call.args[0]))} to ${call.args[1]} wei of MembershipToken.`;
     case "approveApplication":
       return `Approve position application #${call.args[0]}.`;
     case "closePosition":

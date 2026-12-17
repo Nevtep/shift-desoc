@@ -13,11 +13,11 @@ export const POSITION_MANAGER_ABI = positionManagerArtifact.abi as Abi;
 
 const valid = (communityId: number) => Number.isFinite(communityId) && communityId > 0;
 
-export const POSITION_ADMIN_CONFIG: ModuleAdminConfig<"definePositionType" | "approveApplication" | "closePosition"> = {
+export const POSITION_ADMIN_CONFIG: ModuleAdminConfig<"definePositionType" | "setPositionTypeMembershipGrant" | "approveApplication" | "closePosition"> = {
   moduleKey: "positionManager",
   targetId: "positionManager",
   abi: POSITION_MANAGER_ABI,
-  functions: ["definePositionType", "approveApplication", "closePosition"],
+  functions: ["definePositionType", "setPositionTypeMembershipGrant", "approveApplication", "closePosition"],
   invalidate: ["positions", "position-types", "position-applications", "positions-readiness"]
 };
 

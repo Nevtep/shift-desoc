@@ -20,11 +20,15 @@ import { getPositionsI18n } from "../../lib/i18n-positions";
 import { shortAddress } from "../../lib/verifiers/roster";
 import { Input } from "../ui/input";
 import { Select } from "../ui/select";
+import { PositionGrantEditor } from "./position-grant-editor";
 import { Button } from "../ui/button";
 
 export type DirectAuthorityStatus = "unknown" | "verified" | "delayed" | "unauthorized" | "unavailable";
 
-export type PositionsAuthority = Record<"definePositionType" | "approveApplication" | "closePosition", DirectAuthorityStatus>;
+export type PositionsAuthority = Record<
+  "definePositionType" | "setPositionTypeMembershipGrant" | "approveApplication" | "closePosition",
+  DirectAuthorityStatus
+>;
 
 export type PositionsAdminPanelProps = {
   types: PositionTypeDto[];
@@ -101,13 +105,23 @@ export function PositionsAdminPanel({ types, applications, positions, authority,
         {types.length > 0 ? (
           <table className="w-full text-left text-sm">
             <thead>
-              <tr><th>{t.colType}</th><th>{t.colPoints}</th><th>{t.colStatus}</th><th /></tr>
+              <tr><th>{t.colType}</th><th>{t.colPoints}</th><th>{t.colGrant}</th><th>{t.colStatus}</th><th /></tr>
             </thead>
             <tbody>
               {types.map((type) => (
                 <tr key={type.roleTypeId} data-testid={`type-${type.roleTypeId}`}>
                   <td>{roleTypeLabel(type.roleTypeId)}</td>
                   <td>{type.points}</td>
+                  <td>
+                    <PositionGrantEditor
+                      roleTypeId={type.roleTypeId}
+                      current={type.membershipGrant}
+                      disabled={busy || !can("setPositionTypeMembershipGrant")}
+                      saveLabel={t.grantSave}
+                      hint={t.grantHint}
+                      onSave={(roleTypeId, tokens) => void run({ kind: "grant", roleTypeId, tokens })}
+                    />
+                  </td>
                   <td>{type.active ? t.active : t.inactive}</td>
                   <td>
                     <button

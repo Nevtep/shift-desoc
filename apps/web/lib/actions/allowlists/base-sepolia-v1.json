@@ -118,6 +118,7 @@
         "definePositionType(bytes32,uint32,bool)",
         "rejectApplication(uint256,bytes)",
         "setPositionTypeCap(bytes32,uint32)",
+        "setPositionTypeMembershipGrant(bytes32,uint256)",
         "setRevenueRouter(address)"
       ],
       "targetId": "positionManager"
