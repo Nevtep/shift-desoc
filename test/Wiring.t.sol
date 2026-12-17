@@ -115,7 +115,7 @@ contract WiringTest is Test {
         sbt = new ValuableActionSBT(address(accessManager), communityId);
         cohortRegistry = new CohortRegistry(address(accessManager), communityId);
         router = new RevenueRouter(address(accessManager), address(paramController), address(cohortRegistry), address(sbt), communityId);
-        positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
+        positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), address(membershipToken), communityId);
         investmentManager = new InvestmentCohortManager(
             address(accessManager),
             address(cohortRegistry),
@@ -266,7 +266,7 @@ contract WiringTest is Test {
 
         // Position type setup
         vm.prank(governance);
-        positionManager.definePositionType(ROLE_TYPE, 10, true);
+        positionManager.definePositionType(ROLE_TYPE, 10, true, 0);
 
         // Valuable action for RequestHub one-shot
         Types.ValuableAction memory action = Types.ValuableAction({
@@ -428,14 +428,14 @@ contract WiringTest is Test {
 
         vm.prank(governance);
         vm.expectRevert();
-        positionManager.definePositionType(postHandoffRole, 5, true);
+        positionManager.definePositionType(postHandoffRole, 5, true, 0);
 
         vm.prank(distributor);
         vm.expectRevert();
-        positionManager.definePositionType(postHandoffRole, 5, true);
+        positionManager.definePositionType(postHandoffRole, 5, true, 0);
 
         vm.prank(timelockAdmin);
-        positionManager.definePositionType(postHandoffRole, 5, true);
+        positionManager.definePositionType(postHandoffRole, 5, true, 0);
     }
 
     function testScopedPrivilegedMutationUpdatesLocalState() public {

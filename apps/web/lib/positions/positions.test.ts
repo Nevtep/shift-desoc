@@ -11,13 +11,21 @@ describe("buildPositionCall", () => {
     encodeFunctionData({ abi: POSITION_MANAGER_ABI, functionName: call.functionName, args: call.args } as never);
 
   it("defines a position type", () => {
-    const call = buildPositionCall({ kind: "define", label: "moderator", points: 25, active: true });
-    expect(call).toEqual({ functionName: "definePositionType", args: [ROLE, 25, true] });
+    const call = buildPositionCall({ kind: "define", label: "moderator", points: 25, active: true, grant: "" });
+    expect(call).toEqual({ functionName: "definePositionType", args: [ROLE, 25, true, 0n] });
     expect(() => enc(call)).not.toThrow();
   });
 
   it("re-defines to toggle activation keeping the points", () => {
-    expect(buildPositionCall({ kind: "define", label: "moderator", points: 25, active: false }).args).toEqual([ROLE, 25, false]);
+    expect(buildPositionCall({ kind: "define", label: "moderator", points: 25, active: false, grant: "2" }).args).toEqual([ROLE, 25, false, 2_000_000_000_000_000_000n]);
+  });
+
+  it("sends the membership grant in wei with the definition and rejects a bad amount", () => {
+    const define = (grant: string) => buildPositionCall({ kind: "define", label: "moderator", points: 25, active: true, grant });
+    expect(define("1.5").args).toEqual([ROLE, 25, true, 1_500_000_000_000_000_000n]);
+    expect(define("").args).toEqual([ROLE, 25, true, 0n]);
+    expect(() => define("-1")).toThrow(/non-negative/);
+    expect(() => enc(define("1.5"))).not.toThrow();
   });
 
   it("approves an application with optional metadata bytes", () => {
@@ -38,14 +46,14 @@ describe("buildPositionCall", () => {
     expect(validatePoints("0")).toBe("invalid");
     expect(validatePoints("4294967296")).toBe("invalid");
     expect(validatePoints("12")).toBeNull();
-    expect(() => buildPositionCall({ kind: "define", label: "", points: 5, active: true })).toThrow();
-    expect(() => buildPositionCall({ kind: "define", label: "ok", points: 0, active: true })).toThrow(/points/i);
+    expect(() => buildPositionCall({ kind: "define", label: "", points: 5, active: true, grant: "" })).toThrow();
+    expect(() => buildPositionCall({ kind: "define", label: "ok", points: 0, active: true, grant: "" })).toThrow(/points/i);
   });
 });
 
 describe("describe and explain", () => {
   it("summarises each call", () => {
-    expect(describePositionCall(buildPositionCall({ kind: "define", label: "moderator", points: 25, active: true }))).toContain("moderator");
+    expect(describePositionCall(buildPositionCall({ kind: "define", label: "moderator", points: 25, active: true, grant: "" }))).toContain("moderator");
     expect(describePositionCall(buildPositionCall({ kind: "approve", appId: 4n, metadata: "" }))).toContain("application #4");
     expect(describePositionCall(buildPositionCall({ kind: "close", positionTokenId: 9n, outcome: "SUCCESS", evidence: "" }))).toContain("SUCCESS");
   });

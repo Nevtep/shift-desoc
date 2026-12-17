@@ -115,7 +115,7 @@
         "appoint(address,bytes32,bytes)",
         "approveApplication(uint256,bytes)",
         "closePosition(uint256,uint8,bytes)",
-        "definePositionType(bytes32,uint32,bool)",
+        "definePositionType(bytes32,uint32,bool,uint256)",
         "rejectApplication(uint256,bytes)",
         "setPositionTypeCap(bytes32,uint32)",
         "setRevenueRouter(address)"

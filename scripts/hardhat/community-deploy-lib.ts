@@ -922,6 +922,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     accessManagerAddress,
     await valuableActionRegistry.getAddress(),
     await valuableActionSBT.getAddress(),
+    await membershipToken.getAddress(),
     nextCommunityId,
   );
   const credentialManager = await deploy<any>(
@@ -1215,6 +1216,7 @@ export async function wireCommunityRoles(
   await grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, addresses.marketplace);
 
   await grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, addresses.engagements);
+  await grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, addresses.positionManager);
 
   await grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, addresses.valuableActionRegistry);
   await grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, addresses.engagements);

@@ -1,8 +1,16 @@
-import { toHex } from "viem";
+import { formatUnits, parseUnits, toHex } from "viem";
 
 import { courseIdFromLabel, courseLabel, validateCourseLabel } from "../credentials/credentials";
 
-export type PositionTypeDto = { id: string; communityId: number; roleTypeId: string; points: number; active: boolean };
+export type PositionTypeDto = {
+  id: string;
+  communityId: number;
+  roleTypeId: string;
+  points: number;
+  /** MembershipToken (wei, decimal string) the holder receives on assignment; absent or "0" means none. */
+  membershipGrant?: string;
+  active: boolean;
+};
 
 export type PositionApplicationDto = {
   id: string;
@@ -45,7 +53,7 @@ export const CLOSE_OUTCOMES = ["SUCCESS", "NEUTRAL", "NEGATIVE"] as const;
 export type CloseOutcome = (typeof CLOSE_OUTCOMES)[number];
 
 export type PositionAdminAction =
-  | { kind: "define"; label: string; points: number; active: boolean }
+  | { kind: "define"; label: string; points: number; active: boolean; grant: string }
   | { kind: "approve"; appId: bigint; metadata: string }
   | { kind: "close"; positionTokenId: bigint; outcome: CloseOutcome; evidence: string };
 
@@ -65,7 +73,12 @@ export function buildPositionCall(action: PositionAdminAction): PositionManagerC
       if (!Number.isInteger(action.points) || action.points < 1 || action.points > POINTS_MAX) {
         throw new Error("Points must be an integer between 1 and 4294967295.");
       }
-      return { functionName: "definePositionType", args: [roleTypeIdFromLabel(action.label), action.points, action.active] };
+      const grant = action.grant.trim() || "0";
+      if (!/^\d+(\.\d{1,18})?$/.test(grant)) throw new Error("The membership grant must be a non-negative number of tokens.");
+      return {
+        functionName: "definePositionType",
+        args: [roleTypeIdFromLabel(action.label), action.points, action.active, parseUnits(grant, 18)]
+      };
     }
     case "approve":
       return { functionName: "approveApplication", args: [action.appId, optionalBytes(action.metadata)] };
@@ -80,7 +93,7 @@ export function buildPositionCall(action: PositionAdminAction): PositionManagerC
 export function describePositionCall(call: PositionManagerCall): string {
   switch (call.functionName) {
     case "definePositionType":
-      return `${call.args[2] ? "Define or activate" : "Deactivate"} position type ${roleTypeLabel(String(call.args[0]))} (${call.args[1]} points).`;
+      return `${call.args[2] ? "Define or activate" : "Deactivate"} position type ${roleTypeLabel(String(call.args[0]))} (${call.args[1]} points, ${formatUnits(BigInt(String(call.args[3])), 18)} membership tokens on assignment).`;
     case "approveApplication":
       return `Approve position application #${call.args[0]}.`;
     case "closePosition":

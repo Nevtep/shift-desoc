@@ -99,7 +99,7 @@ describe("DraftCreateForm", () => {
     renderWithProviders(<DraftCreateForm mode="expert" />);
 
     await userEvent.selectOptions(screen.getByLabelText(/Target contract/i), "positionManager");
-    await userEvent.selectOptions(screen.getByLabelText(/Action signature/i), "definePositionType(bytes32,uint32,bool)");
+    await userEvent.selectOptions(screen.getByLabelText(/Action signature/i), "definePositionType(bytes32,uint32,bool,uint256)");
     await userEvent.type(screen.getByLabelText(/points \(uint32\)/i), "10");
     await userEvent.type(screen.getByLabelText(/active \(bool\)/i), "true");
 

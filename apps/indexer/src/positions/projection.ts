@@ -15,10 +15,11 @@ const OUTCOMES = ["SUCCESS", "NEUTRAL", "NEGATIVE"] as const;
 
 export async function projectPositionTypeDefined(
   db: Db,
-  input: { communityId: number; roleTypeId: string; points: number; active: boolean } & PositionMeta
+  input: { communityId: number; roleTypeId: string; points: number; membershipGrant: bigint; active: boolean } & PositionMeta
 ) {
   const values = {
     points: input.points,
+    membershipGrant: input.membershipGrant,
     active: input.active,
     updatedAtBlock: input.blockNumber,
     lastEventTxHash: input.txHash,

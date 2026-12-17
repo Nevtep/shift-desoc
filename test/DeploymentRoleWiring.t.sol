@@ -93,7 +93,7 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         sbt = new ValuableActionSBT(address(accessManager), communityId);
         cohortRegistry = new CohortRegistry(address(accessManager), communityId);
         revenueRouter = new RevenueRouter(address(accessManager), address(paramController), address(cohortRegistry), address(sbt), communityId);
-        positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
+        positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), address(0xBEEF), communityId);
         credentialManager = new CredentialManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
         commerceDisputes = _newDisputes(address(accessManager), communityId);
         marketplace = _newStore(address(accessManager), address(commerceDisputes), address(revenueRouter), communityId, address(stable));
@@ -196,7 +196,7 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(positionManager), 0);
 
         positionManager.setRevenueRouter(address(revenueRouter));
-        positionManager.definePositionType(ROLE_TYPE, 10, true);
+        positionManager.definePositionType(ROLE_TYPE, 10, true, 0);
 
         vm.prank(applicant);
         uint256 appId = positionManager.applyForPosition(ROLE_TYPE, bytes("evidence"));

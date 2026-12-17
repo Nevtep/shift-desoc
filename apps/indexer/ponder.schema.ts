@@ -854,6 +854,7 @@ export const positionTypes = schema.table("position_types", (t) => ({
   communityId: t.integer().notNull(),
   roleTypeId: t.text().notNull(), // bytes32, lowercase
   points: t.integer().notNull(),
+  membershipGrant: t.bigint().notNull(), // MembershipToken minted to the holder on assignment (0 = none)
   active: t.boolean().notNull(),
   updatedAtBlock: t.bigint().notNull(),
   lastEventTxHash: t.text().notNull(),

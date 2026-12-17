@@ -31,6 +31,7 @@
   "positionManager|appoint(address,bytes32,bytes)|ADMIN",
   "positionManager|rejectApplication(uint256,bytes)|ADMIN",
   "positionManager|setPositionTypeCap(bytes32,uint32)|ADMIN",
+  "positionManager|definePositionType(bytes32,uint32,bool,uint256)|ADMIN",
   "positionSanctions|lift(uint256)|ADMIN",
   "revenueRouter|pause()|ADMIN",
   "revenueRouter|resumePosition(uint256)|REVENUE_ROUTER_SANCTIONS_ROLE",
@@ -62,6 +63,7 @@
   "verifierElection|removeVerifier(address,string)|ADMIN"
  ],
  "removed": [
+  "positionManager|definePositionType(bytes32,uint32,bool)|ADMIN",
   "commerceDisputes|openDispute(uint8,uint256,address,address,uint256,string)|COMMERCE_DISPUTES_CALLER_ROLE",
   "housingManager|consume(uint256,address,bytes,uint256)|HOUSING_MARKETPLACE_CALLER_ROLE",
   "housingManager|createUnit(address,string,uint256,uint256,uint256)|ADMIN",

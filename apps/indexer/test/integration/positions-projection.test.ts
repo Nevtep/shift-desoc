@@ -69,9 +69,9 @@ describe("positions projection", () => {
 
   it("defining a position type again updates points and activation", async () => {
     const db = createDb();
-    await projectPositionTypeDefined(db, { communityId: 3, roleTypeId: ROLE, points: 10, active: true, ...meta(1) });
-    await projectPositionTypeDefined(db, { communityId: 3, roleTypeId: ROLE, points: 25, active: false, ...meta(2) });
-    expect(await db.find(positionTypes, { id: buildPositionTypeKey(3, ROLE) })).toMatchObject({ points: 25, active: false, roleTypeId: ROLE });
+    await projectPositionTypeDefined(db, { communityId: 3, roleTypeId: ROLE, points: 10, membershipGrant: 0n, active: true, ...meta(1) });
+    await projectPositionTypeDefined(db, { communityId: 3, roleTypeId: ROLE, points: 25, membershipGrant: 7n * 10n ** 18n, active: false, ...meta(2) });
+    expect(await db.find(positionTypes, { id: buildPositionTypeKey(3, ROLE) })).toMatchObject({ points: 25, membershipGrant: 7n * 10n ** 18n, active: false, roleTypeId: ROLE });
   });
 
   it("an application is pending, then assigned with its position token", async () => {

@@ -72,13 +72,17 @@ enum CloseOutcome {
 
 ### Position Type Management
 
-#### `definePositionType(bytes32 roleTypeId, uint32 points, bool active)`
+#### `definePositionType(bytes32 roleTypeId, uint32 points, bool active, uint256 membershipGrant)`
 
 **Purpose**: Create (or overwrite) a position type for the community.
 
 **Access**: Restricted (AccessManager `ADMIN`, i.e. governance).
 
 **Validations**: `roleTypeId` is not empty; `points` is not zero. Emits `PositionTypeDefined(roleTypeId, communityId, points, active)`.
+
+**Membership grant**: `membershipGrant` is how many MembershipTokens the holder receives when a position of this type is assigned (`0` = none). The points set the position's share of revenue; the grant sets its voting weight. The two are independent. Redefining a type replaces the grant.
+
+**On assignment**: `approveApplication` and `appoint` mint the grant to the holder through the MembershipToken. A mint the token refuses (holdings cap, supply cap) never blocks the assignment: the position is still issued and the event `PositionMembershipSkipped` records it. A successful mint emits `PositionMembershipGranted`. Closing a position takes nothing back. The PositionManager holds `MEMBERSHIP_TOKEN_MINTER_ROLE` for this.
 
 ### Application Flow
 
@@ -179,7 +183,8 @@ event PositionTypeDefined(
     bytes32 indexed roleTypeId, 
     uint256 indexed communityId,
     uint32 points, 
-    bool active
+    bool active,
+    uint256 membershipGrant
 );
 
 event PositionApplied(

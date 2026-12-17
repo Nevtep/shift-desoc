@@ -27,6 +27,7 @@ ponder.on("PositionManager:PositionTypeDefined", async ({ event, context }) => {
     roleTypeId: String(event.args.roleTypeId),
     points: Number(event.args.points),
     active: Boolean(event.args.active),
+    membershipGrant: BigInt(event.args.membershipGrant),
     ...meta(event),
   });
 });
