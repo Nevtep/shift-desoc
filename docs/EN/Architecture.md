@@ -215,7 +215,6 @@ struct ValuableAction {
     uint32 verifyWindow;            // Time limit for the jury decision (must be > 0)
     uint32 cooldownPeriod;          // Minimum time between engagements of this type (must be > 0)
     uint32 maxConcurrent;           // Maximum active engagements per person
-    bool revocable;                 // Can governance revoke the resulting SBT
     string evidenceSpecCID;         // IPFS: evidence requirements (must be non-empty)
     string titleTemplate;
     // ...plus the stored-but-inert fields listed below
@@ -1017,7 +1016,6 @@ function resolveExpired(uint256 engagementId) external;
 function submitAppeal(uint256 engagementId, string calldata reason) external returns (uint256 appealId);
 function voteAppeal(uint256 appealId, bool approve) external;
 function resolveExpiredAppeal(uint256 appealId) external;
-function revoke(uint256 engagementId) external;                        // restricted
 ```
 
 #### **Governance-Elected Verification System**

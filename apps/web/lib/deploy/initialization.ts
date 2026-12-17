@@ -28,7 +28,6 @@ export const STARTER_VALUABLE_ACTION = {
   slashVerifierBps: 0,
   cooldownPeriod: 24 * 60 * 60,
   maxConcurrent: 3,
-  revocable: true,
   evidenceTypes: 1,
   proposalThreshold: 0n,
   proposer: "0x0000000000000000000000000000000000000000" as Address,

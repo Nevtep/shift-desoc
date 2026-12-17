@@ -50,7 +50,6 @@ enum EngagementStatus {
     Pending,     // Enviado, en espera de verificación
     Approved,    // Verificado y aceptado
     Rejected,    // Verificado y denegado
-    Revoked      // Anulación por gobernanza (para tipos revocables)
 }
 ```
 
@@ -201,7 +200,6 @@ if (block.timestamp > engagement.verifyDeadline)
 
 - **Verificación por jurados**: Solo los jurados asignados pueden votar en compromisos específicos
 - **Autenticación del participante**: Solo el remitente del compromiso puede apelar
-- **Anulación por gobernanza**: `revoke` restringido (`ADMIN` de AccessManager) para compromisos aprobados de tipos de acción revocables
 
 ## 📊 Arquitectura de datos y almacenamiento
 
@@ -236,7 +234,7 @@ No existe un callback de actualización de desempeño. Que la selección sea pon
 
 ### Integración con ValuableActionRegistry
 
-- Obtiene los parámetros de verificación (`panelSize`, `jurorsMin`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent`, `revocable`); `evidenceSpecCID` no se lee on-chain
+- Obtiene los parámetros de verificación (`panelSize`, `jurorsMin`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent`); `evidenceSpecCID` no se lee on-chain
 - Valida que el tipo de acción esté activo y correctamente configurado
 - Recupera los parámetros de recompensa (`membershipTokenReward`; el campo `communityTokenReward` se almacena pero no se consume aquí)
 - Emite SBT de Engagement mediante `issueVerifiedEngagement()` (la ruta exclusiva de Engagements)
@@ -277,7 +275,6 @@ Ver "Créditos de verificación y sanciones": un jurado cuyo voto coincide con e
 Todas las funciones restringidas están protegidas por el AccessManager (`ADMIN`, es decir, gobernanza):
 
 - `updateContracts(verifierManager, valuableActionSBT)` (la dirección cero mantiene el valor actual; `actionRegistry` y `communityId` son inmutables)
-- `revoke(engagementId)` para compromisos aprobados de tipos de acción revocables
 - `setVerificationAction(actionId)` para designar la ValuableAction que acredita a los verificadores (0 la desactiva)
 
 Este contrato no tiene "ajustes de parámetros de emergencia"; los parámetros de verificación viven en cada ValuableAction y en ParamController.
@@ -288,7 +285,7 @@ El contrato Engagements representa el núcleo operativo del sistema de verificac
 
 ## Resolución de la apelación (SHI-131)
 
-- **Quién/cuándo**: solo el participante, una vez por compromiso, para un compromiso `Rejected` (incluido uno rechazado por `resolveExpired`), dentro de `APPEAL_WINDOW` (7 días desde `resolvedAt`). Los compromisos Revoked/Approved/Pending no son apelables.
+- **Quién/cuándo**: solo el participante, una vez por compromiso, para un compromiso `Rejected` (incluido uno rechazado por `resolveExpired`), dentro de `APPEAL_WINDOW` (7 días desde `resolvedAt`). Los compromisos Approved/Pending no son apelables.
 - **Panel**: `submitAppeal` compromete un bloque semilla como el jurado original (SHI-190); la función sin permisos `selectAppealJurors(appealId)` sortea un **panel nuevo** del `panelSize` de la acción mediante `VerifierManager.selectJurorsExcluding`, excluyendo al participante y a todos los jurados originales (almacenado bajo `2^128 + appealId` para que nunca colisione con los ids de compromisos). El quórum es el `jurorsMin` de la acción; la ventana de votación es el `verifyWindow` de la acción, que comienza en el sorteo. Emite `AppealJurorsAssigned`.
 - **Votos**: `voteAppeal(appealId, approve)` (solo jurados asignados a la apelación, un voto cada uno, `AppealVoted`). `jurorsMin` aprobaciones resuelven la apelación como `Approved`; `panel - jurorsMin + 1` rechazos la resuelven como `Rejected`. `resolveExpiredAppeal` cierra como `Rejected` una apelación que superó su plazo.
 - **Resultado**: una victoria mueve el compromiso de `Rejected -> Approved` con los mismos efectos que una aprobación normal (recompensa de membresía, enfriamiento, SBT tipado; `_applyApprovalEffects` compartido), emite `EngagementResolved(Approved)` y luego `AppealResolved(appealId, Approved)`. Una derrota es definitiva (`AppealResolved(.., Rejected)`). La doble resolución revierte.
@@ -302,14 +299,10 @@ El contrato Engagements representa el núcleo operativo del sistema de verificac
 - **Aprobaciones parciales al vencimiento** se reflejan en el registro (`approvalsCount`/`rejectionsCount` en `EngagementResolved`) pero no en el resultado: sin quórum el compromiso queda `Rejected` y el participante puede apelar (SHI-131).
 - **`assignJurors` eliminada**: no tenía llamadores y un panel reemplazado menor que `jurorsMin` provocaría un underflow en `verify`. El panel solo lo establece `selectJurors`, que hace cumplir `jurorsMin`.
 
-## Efectos secundarios de la revocación (SHI-54)
+## Los resultados son definitivos
 
-`revoke(engagementId)` (restringido a `ADMIN` de AccessManager, es decir, gobernanza) tiene un comportamiento explícito:
+Un compromiso se verifica o se rechaza; una aprobación no se puede revocar. Los cargos se cierran y las credenciales se revocan desde sus propios módulos.
 
-- Solo puede revocarse un compromiso `Approved` y resuelto de un tipo de acción `revocable` (de lo contrario revierte; ya no falla en silencio sin hacer nada). La revocación es terminal.
-- El estado pasa a `Revoked`; el SBT tipado del compromiso sigue siendo soulbound pero queda **cerrado** (`setEndedAt`) para que los consumidores puedan saber que ya no cuenta. Si el cierre falla, la revocación igualmente tiene éxito y `EngagementRevocationEffects.sbtClosed` es false.
-- El enfriamiento establecido en la aprobación se **mantiene** (un compromiso revocado no puede explotarse de nuevo de inmediato); los contadores de compromisos activos se liberaron en la aprobación y no se tocan.
-- Los tokens de membresía ya acuñados **no** se recuperan automáticamente (pueden haber sido delegados o gastados). `EngagementRevocationEffects(engagementId, participant, sbtTokenId, sbtClosed, membershipRewardIssued)` informa el monto para que la gobernanza pueda decidir un `MembershipToken.emergencyBurn` por separado.
 - `engagementSbtId(engagementId)` expone el SBT acuñado en la aprobación.
 
 ## Créditos de verificación y sanciones (SHI-297, SHI-298)

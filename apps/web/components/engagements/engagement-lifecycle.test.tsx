@@ -85,24 +85,6 @@ describe("EngagementDetail lifecycle evidence", () => {
     expect(await screen.findByText(/No SBT record indexed for this engagement/i)).toBeInTheDocument();
     expect(screen.queryByText(/SBT minted/i)).not.toBeInTheDocument();
   });
-
-  it("shows REVOKED with the revoker and tx evidence, and no revoke button", async () => {
-    mockWagmiHooks({ connected: true });
-    serve({
-      status: "REVOKED",
-      revokedBy: "0xGOVERNANCE0000000000000000000000000000",
-      lastEventName: "EngagementRevoked",
-      lastEventTxHash: "0xrevoketx",
-      lastEventBlock: "2000",
-      resolvedAt: "2024-04-03T00:00:00.000Z"
-    });
-    renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
-
-    expect(await screen.findByText("0xGOVERNANCE0000000000000000000000000000")).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /0xrevoketx/i }).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: /revoke/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /governance/i })).toBeInTheDocument();
-  });
 });
 
 describe("EngagementDetail appeals", () => {

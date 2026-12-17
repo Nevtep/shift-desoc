@@ -158,7 +158,6 @@ export const engagements = schema.table("engagements", (t) => ({
   // Lifecycle evidence (SHI-19): vote tallies from EngagementResolved and the last on-chain event.
   approvalsCount: t.integer(),
   rejectionsCount: t.integer(),
-  revokedBy: t.text(),
   // Tx of EngagementResolved; the engagement SBT is minted in the same tx (see sbt-correlation.ts).
   resolvedTxHash: t.text(),
   lastEventName: t.text(),

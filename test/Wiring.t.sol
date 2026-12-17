@@ -284,7 +284,6 @@ contract WiringTest is Test {
             slashVerifierBps: 0,
             cooldownPeriod: 1,
             maxConcurrent: 1,
-            revocable: true,
             evidenceTypes: 1,
             proposalThreshold: 0,
             proposer: governance,

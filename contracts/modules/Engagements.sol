@@ -6,7 +6,6 @@ import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessMana
 import {Types} from "contracts/libs/Types.sol";
 import {Errors} from "contracts/libs/Errors.sol";
 import {IVerifierManager} from "contracts/core/interfaces/IVerifierManager.sol";
-import {IValuableActionSBT} from "contracts/core/interfaces/IValuableActionSBT.sol";
 import {MembershipTokenERC20Votes} from "../tokens/MembershipTokenERC20Votes.sol";
 import {ValuableActionRegistry} from "./ValuableActionRegistry.sol";
 
@@ -131,8 +130,6 @@ contract Engagements is AccessManaged {
     error CreditLimitReached();
     error AppealPanelNotDrawn();
     error AppealDeadlineNotReached();
-    error NotApproved();
-    error ActionNotRevocable();
     error AlreadyFinalized();
     error NoPendingReport();
 
@@ -152,14 +149,6 @@ contract Engagements is AccessManaged {
         Types.EngagementStatus status,
         uint32 finalApprovals,
         uint32 finalRejections
-    );
-    event EngagementRevoked(uint256 indexed engagementId, address indexed revoker);
-    event EngagementRevocationEffects(
-        uint256 indexed engagementId,
-        address indexed participant,
-        uint256 sbtTokenId,
-        bool sbtClosed,
-        uint256 membershipRewardIssued
     );
     event AppealSubmitted(uint256 indexed appealId, uint256 indexed engagementId, address indexed appellant, string reason);
     event AppealResolved(uint256 indexed appealId, Types.EngagementStatus status);
@@ -589,45 +578,6 @@ contract Engagements is AccessManaged {
             emit EngagementResolved(appeal.engagementId, Types.EngagementStatus.Approved, engagement.approvalsCount, engagement.rejectionsCount);
         }
         emit AppealResolved(appealId, outcome);
-    }
-
-    /// @notice Revoke an approved engagement (governance only, for revocable action types)
-    /// @dev Defined side effects (SHI-54):
-    ///      - status becomes Revoked (terminal; the engagement stays resolved);
-    ///      - the typed engagement SBT stays soulbound but is closed (`endedAt` stamped) so consumers can
-    ///        tell it no longer counts; if closing fails the revocation still succeeds and `sbtClosed` is false;
-    ///      - the cooldown set at approval is kept, so a revoked engagement cannot be farmed again immediately;
-    ///      - membership tokens already minted are NOT clawed back automatically (they may be delegated or
-    ///        spent); `EngagementRevocationEffects` reports the amount so governance can decide a separate
-    ///        `emergencyBurn`;
-    ///      - active-engagement counters were released at approval and are untouched.
-    /// @param engagementId Engagement to revoke
-    function revoke(uint256 engagementId) external restricted {
-        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.EngagementNotFound(engagementId);
-
-        Engagement storage engagement = engagements[engagementId];
-        if (!engagement.resolved || engagement.status != Types.EngagementStatus.Approved) {
-            revert NotApproved();
-        }
-        Types.ValuableAction memory action = actionRegistry.getValuableAction(engagement.typeId);
-        if (!action.revocable) revert ActionNotRevocable();
-
-        engagement.status = Types.EngagementStatus.Revoked;
-
-        uint256 tokenId = engagementSbtId[engagementId];
-        bool sbtClosed = false;
-        // The SBT that issuance used (the registry's) is the one that holds this token
-        address sbt = address(actionRegistry.valuableActionSBT());
-        if (tokenId != 0 && sbt != address(0)) {
-            try IValuableActionSBT(sbt).setEndedAt(tokenId, uint64(block.timestamp)) {
-                sbtClosed = true;
-            } catch {
-                sbtClosed = false;
-            }
-        }
-
-        emit EngagementRevoked(engagementId, msg.sender);
-        emit EngagementRevocationEffects(engagementId, engagement.participant, tokenId, sbtClosed, mintedMembershipReward[engagementId]);
     }
 
     /// @notice Internal function to resolve engagement

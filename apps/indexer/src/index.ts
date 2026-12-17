@@ -42,7 +42,6 @@ import {
   projectAppealResolved,
   projectAppealSubmitted,
   projectEngagementResolved,
-  projectEngagementRevoked,
   projectEngagementSubmitted,
 } from "./engagements/projection";
 import {
@@ -1598,20 +1597,6 @@ ponder.on("Engagements:EngagementResolved", async ({ event, context }) => {
     subjectId: Number(event.args.engagementId),
     final: Number(event.args.status) === 2 ? "REJECTED" : "APPROVED",
     at: toDate(event.block.timestamp),
-  });
-});
-
-ponder.on("Engagements:EngagementRevoked", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "Engagements");
-  if (!resolved) return;
-
-  const meta = getEventMeta(event);
-  await projectEngagementRevoked(context.db, {
-    communityId: resolved.communityId,
-    engagementId: Number(event.args.engagementId),
-    revoker: event.args.revoker,
-    resolvedAt: toDate(event.block.timestamp),
-    evidence: { eventName: "EngagementRevoked", txHash: meta.txHash, blockNumber: meta.blockNumber },
   });
 });
 

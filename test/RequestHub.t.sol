@@ -159,7 +159,6 @@ contract RequestHubTest is Test {
             slashVerifierBps: 0,
             cooldownPeriod: 1,
             maxConcurrent: 1,
-            revocable: false,
             evidenceTypes: 0,
             proposalThreshold: 0,
             proposer: admin,

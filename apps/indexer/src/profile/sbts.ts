@@ -31,8 +31,6 @@ export type WalletSbtRows = {
   credentials: CredentialRow[];
   positions: PositionRow[];
   positionTypes?: PositionTypeRow[];
-  /** `EngagementRevocationEffects` of this wallet: the named SBT no longer counts. */
-  revoked?: { communityId: number; tokenId: bigint | null; at: Date }[];
 };
 
 /** bytes32 text ids ("community-member"); anything that is not printable text stays null. */
@@ -71,10 +69,8 @@ export function buildWalletSbtsResponse(
   for (const row of rows.sbts) {
     const kind = (KINDS as readonly string[]).includes(row.kind) ? (row.kind as SbtKind) : null;
     if (!kind) continue;
-    const revocation = rows.revoked?.find((r) => r.communityId === row.communityId && r.tokenId === BigInt(row.tokenId));
     items.set(key(kind, String(row.tokenId)), {
       ...base(kind, String(row.tokenId), row.issuedAt, row.txHash),
-      ...(revocation ? { status: "revoked" as const, endedAt: revocation.at } : {}),
     });
   }
   for (const row of rows.credentials) {
@@ -121,7 +117,6 @@ export function buildWalletProfileResponse(address: string, rows: WalletSbtRows)
       credentials: rows.credentials.filter((r) => r.communityId === id),
       positions: rows.positions.filter((r) => r.communityId === id),
       positionTypes: (rows.positionTypes ?? []).filter((r) => r.communityId === id),
-      revoked: rows.revoked,
     })
   );
   return {

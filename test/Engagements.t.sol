@@ -164,14 +164,6 @@ contract EngagementsTest is Test {
     event CooldownUpdated(address indexed participant, uint256 indexed typeId, uint64 nextAllowed);
     event JurySeedCommitted(uint256 indexed engagementId, uint64 seedBlock);
     event JurorsNonParticipation(uint256 indexed engagementId, address[] jurors);
-    event EngagementRevoked(uint256 indexed engagementId, address indexed revoker);
-    event EngagementRevocationEffects(
-        uint256 indexed engagementId,
-        address indexed participant,
-        uint256 sbtTokenId,
-        bool sbtClosed,
-        uint256 membershipRewardIssued
-    );
     event AppealResolved(uint256 indexed appealId, Types.EngagementStatus status);
     event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
     event VerificationFinalized(uint256 indexed engagementId, Types.EngagementStatus finalStatus);
@@ -268,9 +260,8 @@ contract EngagementsTest is Test {
         );
 
         vm.startPrank(governance);
-        bytes4[] memory adminSelectors = new bytes4[](2);
-        adminSelectors[0] = engagements.revoke.selector;
-        adminSelectors[1] = engagements.updateContracts.selector;
+        bytes4[] memory adminSelectors = new bytes4[](1);
+        adminSelectors[0] = engagements.updateContracts.selector;
         accessManager.setTargetFunctionRole(address(engagements), adminSelectors, accessManager.ADMIN_ROLE());
         accessManager.grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, address(engagements), 0);
         // SHI-284: engagement SBTs are issued through the registry so issuancePaused is honored
@@ -361,7 +352,6 @@ contract EngagementsTest is Test {
             slashVerifierBps: 500, // 5%
             cooldownPeriod: 3600, // 1 hour
             maxConcurrent: 2,
-            revocable: true,
             evidenceTypes: 1,
             proposalThreshold: 1000,
             proposer: governance,
@@ -388,7 +378,6 @@ contract EngagementsTest is Test {
             slashVerifierBps: 1000, // 10%
             cooldownPeriod: 86400, // 1 day
             maxConcurrent: 1,
-            revocable: false,
             evidenceTypes: 3,
             proposalThreshold: 2000,
             proposer: governance,
@@ -602,7 +591,6 @@ contract EngagementsTest is Test {
             slashVerifierBps: 100,
             cooldownPeriod: 1,
             maxConcurrent: 1,
-            revocable: false,
             evidenceTypes: 1,
             proposalThreshold: 100,
             proposer: governance,
@@ -655,7 +643,6 @@ contract EngagementsTest is Test {
             slashVerifierBps: 100,
             cooldownPeriod: 1,
             maxConcurrent: 1,
-            revocable: false,
             evidenceTypes: 1,
             proposalThreshold: 100,
             proposer: governance,
@@ -828,7 +815,6 @@ contract EngagementsTest is Test {
             slashVerifierBps: 100,
             cooldownPeriod: 1,
             maxConcurrent: 1,
-            revocable: false,
             evidenceTypes: 1,
             proposalThreshold: 100,
             proposer: governance,
@@ -985,7 +971,6 @@ contract EngagementsTest is Test {
             slashVerifierBps: 100,
             cooldownPeriod: 1,
             maxConcurrent: 1,
-            revocable: false,
             evidenceTypes: 1,
             proposalThreshold: 100,
             proposer: governance,
@@ -1174,12 +1159,6 @@ contract EngagementsTest is Test {
         assertTrue(resolved);
         assertEq(membershipToken.balanceOf(worker1), balBefore, "reward forgone");
         assertGt(engagements.getParticipantCooldown(worker1, ACTION_TYPE_1), 0, "other effects still applied");
-
-        // revocation reports the reward actually minted, which is zero when it was skipped over cap
-        vm.expectEmit(true, true, false, true);
-        emit EngagementRevocationEffects(id, worker1, 1, true, 0);
-        vm.prank(governance);
-        engagements.revoke(id);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -1680,99 +1659,4 @@ contract EngagementsTest is Test {
         actionRegistry.issueVerifiedEngagement(worker1, Types.EngagementSubtype.WORK, bytes32(ACTION_TYPE_1), "");
     }
 
-    function testRevokeApprovedEngagementClosesSbtAndReportsEffects() public {
-        uint256 id = _approvedEngagement();
-        assertEq(engagements.engagementSbtId(id), 1);
-        uint256 balance = membershipToken.balanceOf(worker1);
-        uint64 cooldown = engagements.getParticipantCooldown(worker1, ACTION_TYPE_1);
-        uint256 active = engagements.activeEngagementCounts(worker1, ACTION_TYPE_1);
-
-        vm.expectEmit(true, true, false, true);
-        emit EngagementRevoked(id, governance);
-        vm.expectEmit(true, true, false, true);
-        emit EngagementRevocationEffects(id, worker1, 1, true, actionRegistry.getValuableAction(ACTION_TYPE_1).membershipTokenReward);
-        vm.prank(governance);
-        engagements.revoke(id);
-
-        (, , , Types.EngagementStatus status, , , , , , bool resolved) = engagements.getEngagement(id);
-        assertEq(uint8(status), uint8(Types.EngagementStatus.Revoked));
-        assertTrue(resolved);
-        assertEq(valuableActionSBT.endedAt(1), block.timestamp);
-        // no automatic clawback, cooldown and counters untouched
-        assertEq(membershipToken.balanceOf(worker1), balance);
-        assertEq(engagements.getParticipantCooldown(worker1, ACTION_TYPE_1), cooldown);
-        assertEq(engagements.activeEngagementCounts(worker1, ACTION_TYPE_1), active);
-    }
-
-    function testRevokeClosesTheSbtThatIssuanceUsed() public {
-        uint256 id = _approvedEngagement();
-        MockValuableActionSBT other = new MockValuableActionSBT();
-        vm.prank(governance);
-        engagements.updateContracts(address(0), address(other)); // local pointer diverges from the registry's SBT
-
-        vm.prank(governance);
-        engagements.revoke(id);
-        assertEq(valuableActionSBT.endedAt(1), block.timestamp, "registry SBT closed");
-        assertEq(other.endedAt(1), 0, "diverged local pointer untouched");
-    }
-
-    function testRevokeSucceedsWhenSbtCannotBeClosed() public {
-        uint256 id = _approvedEngagement();
-        valuableActionSBT.setFailSetEndedAt(true);
-        vm.expectEmit(true, true, false, true);
-        emit EngagementRevocationEffects(id, worker1, 1, false, actionRegistry.getValuableAction(ACTION_TYPE_1).membershipTokenReward);
-        vm.prank(governance);
-        engagements.revoke(id);
-        (, , , Types.EngagementStatus status, , , , , , ) = engagements.getEngagement(id);
-        assertEq(uint8(status), uint8(Types.EngagementStatus.Revoked));
-    }
-
-    function testRevokeRequiresApprovedEngagement() public {
-        vm.prank(worker1);
-        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
-        vm.expectRevert(Engagements.NotApproved.selector);
-        vm.prank(governance);
-        engagements.revoke(id);
-    }
-
-    function testRevokeTwiceReverts() public {
-        uint256 id = _approvedEngagement();
-        vm.prank(governance);
-        engagements.revoke(id);
-        vm.expectRevert(Engagements.NotApproved.selector);
-        vm.prank(governance);
-        engagements.revoke(id);
-    }
-
-    function testRevokeOnlyGovernance() public {
-        uint256 id = _approvedEngagement();
-        vm.expectRevert();
-        vm.prank(worker2);
-        engagements.revoke(id);
-    }
-
-    function testRevokeNonRevocableActionReverts() public {
-        Types.ValuableAction memory action = actionRegistry.getValuableAction(ACTION_TYPE_1);
-        assertTrue(action.revocable);
-        action.revocable = false;
-        action.maxConcurrent = 5;
-        action.cooldownPeriod = 1;
-        vm.startPrank(governance);
-        uint256 actionId = actionRegistry.proposeValuableActionByAuthority(action, bytes32("non-revocable"));
-        actionRegistry.activateFromGovernance(actionId, bytes32("non-revocable"));
-        vm.stopPrank();
-
-        vm.prank(worker1);
-        uint256 id = engagements.submit(actionId, EVIDENCE_CID);
-        _select(id);
-        address[] memory jurors = engagements.getEngagementJurors(id);
-        vm.prank(jurors[0]);
-        engagements.verify(id, true);
-        vm.prank(jurors[1]);
-        engagements.verify(id, true);
-
-        vm.expectRevert(Engagements.ActionNotRevocable.selector);
-        vm.prank(governance);
-        engagements.revoke(id);
-    }
 }

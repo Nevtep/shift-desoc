@@ -57,7 +57,7 @@
   "treasuryGuard|unpause()|ADMIN",
   "valuableActionRegistry|issueInvestment(address,uint256,uint128,bytes)|VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   "valuableActionRegistry|issueVerifiedEngagement(address,uint8,bytes32,bytes)|VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
-  "valuableActionRegistry|update(uint256,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[]))|ADMIN",
+  "valuableActionRegistry|update(uint256,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[]))|ADMIN",
   "valuableActionSBT|mintInvestment(address,uint256,uint128,bytes)|VALUABLE_ACTION_SBT_MANAGER_ROLE",
   "verifierElection|addVerifier(address,uint256,string)|ADMIN",
   "verifierElection|removeVerifier(address,string)|ADMIN"
@@ -72,7 +72,7 @@
   "marketplace|setCommunityActive(bool)|ADMIN",
   "marketplace|setCommunityToken(address)|ADMIN",
   "valuableActionRegistry|issueInvestment(address,uint256,uint32,bytes)|VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
-  "valuableActionRegistry|update(uint256,(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64))|ADMIN",
+  "valuableActionRegistry|update(uint256,(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[],uint64,uint64))|ADMIN",
   "valuableActionSBT|mintInvestment(address,uint256,uint32,bytes)|VALUABLE_ACTION_SBT_MANAGER_ROLE"
  ]
 }

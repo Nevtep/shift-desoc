@@ -328,7 +328,6 @@ export function ValuableActionAdminPanel({
             panelSize: payload.panelSize,
             verifyWindow: payload.verifyWindow,
             cooldownPeriod: payload.cooldownPeriod,
-            revocable: payload.revocable,
             proposalThreshold: payload.proposalThreshold,
             titleTemplate: payload.title,
           };

@@ -89,7 +89,7 @@ describe("verifier accuracy against the final outcome (SHI-302)", () => {
     expect(reputationOf(flow.db, A)).toEqual(rep(1, 1, 0, 10_000));
   });
 
-  it("keeps the pre-revocation outcome and rounds accuracy to basis points", async () => {
+  it("rounds accuracy to basis points", async () => {
     const flow = createFlow();
     for (const [id, approve] of [[1n, true], [2n, true], [3n, false]] as const) {
       await flow.submit(id);
@@ -97,8 +97,6 @@ describe("verifier accuracy against the final outcome (SHI-302)", () => {
       await flow.vote(id, A, approve);
       await flow.resolved(id, 1);
     }
-    await flow.send("Engagements:EngagementRevoked", { engagementId: 1n, revoker: D }, flow.tx());
-
     expect(reputationOf(flow.db, A)).toEqual(rep(3, 2, 0, 6667));
   });
 

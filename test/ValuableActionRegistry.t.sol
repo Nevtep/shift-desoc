@@ -209,7 +209,6 @@ contract ValuableActionRegistryTest is Test {
             slashVerifierBps: 1000,
             cooldownPeriod: 1 days,
             maxConcurrent: 5,
-            revocable: true,
             evidenceTypes: 1,
             proposalThreshold: 1000,
             proposer: user,

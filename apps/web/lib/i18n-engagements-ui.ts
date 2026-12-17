@@ -70,9 +70,6 @@ const engagementsUi = {
       lastEvent: "Último evento on-chain",
       block: (n: number | string) => ` (bloque ${n})`,
       noEvent: "Todavía no se indexó ningún evento del ciclo de vida on-chain para este engagement.",
-      revokedBy: "Revocado por",
-      unknownRevoker: "desconocido",
-      revokedSuffix: ". La revocación es solo por gobernanza; usá las propuestas de gobernanza de la comunidad (abajo) para actuar.",
       checkingSbt: "Verificando el registro del SBT…",
       noSbt: "No hay ningún registro de SBT indexado para este engagement.",
       sbtMinted: (tokenId: string | number, kind: string) => `SBT emitido: token #${tokenId} (${kind})`,
@@ -256,7 +253,6 @@ const engagementsUi = {
         cooldown: "Período de espera",
         membershipReward: "Recompensa de membresía",
         communityReward: "Recompensa de la comunidad",
-        revocable: "Revocable",
         yes: "sí",
         no: "no",
         proposalThreshold: "Umbral de propuesta"
@@ -324,7 +320,6 @@ const engagementsUi = {
         showAdvanced: "Mostrar avanzado",
         cooldown: "Período de espera (segundos) *",
         proposalThreshold: "Umbral de propuesta",
-        revocableByGovernance: "Revocable por gobernanza",
         evidenceSpecCid: "CID de la especificación de evidencia",
         uploading: "Subiendo la especificación de evidencia...",
         submit: "Crear propuesta de acción valiosa"
@@ -453,9 +448,6 @@ const engagementsUi = {
       lastEvent: "Last on-chain event",
       block: (n: number | string) => ` (block ${n})`,
       noEvent: "No on-chain lifecycle event has been indexed for this engagement yet.",
-      revokedBy: "Revoked by",
-      unknownRevoker: "unknown",
-      revokedSuffix: ". Revocation is governance-only; use the community governance proposals below to act on it.",
       checkingSbt: "Checking SBT record…",
       noSbt: "No SBT record indexed for this engagement.",
       sbtMinted: (tokenId: string | number, kind: string) => `SBT minted: token #${tokenId} (${kind})`,
@@ -639,7 +631,6 @@ const engagementsUi = {
         cooldown: "Cooldown",
         membershipReward: "Membership reward",
         communityReward: "Community reward",
-        revocable: "Revocable",
         yes: "yes",
         no: "no",
         proposalThreshold: "Proposal threshold"
@@ -707,7 +698,6 @@ const engagementsUi = {
         showAdvanced: "Show advanced",
         cooldown: "Cooldown Period (seconds) *",
         proposalThreshold: "Proposal Threshold",
-        revocableByGovernance: "Revocable by governance",
         evidenceSpecCid: "Evidence spec CID",
         uploading: "Uploading Evidence Spec...",
         submit: "Create Valuable Action Proposal"

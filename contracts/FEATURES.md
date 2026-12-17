@@ -159,7 +159,6 @@ Composer authority surface update (2026-04): manager draft action availability i
 | **M-of-N Jury Verification** | Engagements are verified by a randomly-selected jury panel; majority approval/rejection triggers resolution. |
 | **Automatic Reward Issuance** | On approval: MembershipToken minted for governance power, engagement SBT issued, cooldown set. |
 | **Appeal System** | Rejected engagements can be appealed by the participant. Appeal resolution is planned via integration with **Kleros** (or other decentralized arbitration protocols) for external, impartial jury adjudication. |
-| **Revocation** | Governance can revoke approved engagements for action types marked as revocable. |
 | **Fraud Reporting** | Jurors who vote against the final outcome are automatically reported to VerifierManager for governance review. |
 | **Cooldown Enforcement** | Per-participant, per-action-type cooldown period prevents spam submissions. |
 | **Max Concurrent Limit** | Action types can limit how many active engagements a participant may have simultaneously. |

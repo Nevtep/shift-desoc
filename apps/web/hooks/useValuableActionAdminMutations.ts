@@ -57,7 +57,6 @@ export type ValuableActionMutationPayload = {
   panelSize?: number;
   verifyWindow?: number;
   cooldownPeriod?: number;
-  revocable?: boolean;
   proposalThreshold?: string;
   investorSBTReward?: number;
   roleTypeId?: string;
@@ -90,7 +89,6 @@ export type ValuableActionContractPayload = {
   slashVerifierBps: number;
   cooldownPeriod: number;
   maxConcurrent: number;
-  revocable: boolean;
   evidenceTypes: number;
   proposalThreshold: bigint;
   proposer: `0x${string}`;
@@ -146,7 +144,6 @@ export function buildValuableActionContractPayload(payload: ValuableActionMutati
     slashVerifierBps: clampUnsigned(payload.slashVerifierBps ?? 0, 10_000),
     cooldownPeriod: clampUnsigned(payload.cooldownPeriod ?? 0, 2 ** 32 - 1),
     maxConcurrent: clampUnsigned(payload.maxConcurrent ?? 0, 2 ** 32 - 1),
-    revocable: payload.revocable ?? true,
     evidenceTypes: clampUnsigned(payload.evidenceTypes ?? 0, 2 ** 32 - 1),
     proposalThreshold: BigInt(payload.proposalThreshold && /^\d+$/.test(payload.proposalThreshold) ? payload.proposalThreshold : "0"),
     proposer: normalizeAddress(payload.proposer),

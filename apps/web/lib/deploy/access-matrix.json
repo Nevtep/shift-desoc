@@ -34,10 +34,10 @@
         "setCommunityNarrowing(bool)",
         "setCommunityIssuanceModule(address,bool)",
         "addFounder(address)",
-        "proposeValuableActionByAuthority((uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[]),bytes32)",
+        "proposeValuableActionByAuthority((uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[]),bytes32)",
         "rejectPendingValuableAction(uint256)",
         "activateFromGovernance(uint256,bytes32)",
-        "update(uint256,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[]))",
+        "update(uint256,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[]))",
         "deactivate(uint256)"
       ]
     },
@@ -67,7 +67,6 @@
       "contract": "Engagements",
       "role": "ADMIN",
       "signatures": [
-        "revoke(uint256)",
         "updateContracts(address,address)",
         "setVerificationAction(uint256)"
       ]

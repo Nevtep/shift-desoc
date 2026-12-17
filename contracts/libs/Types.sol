@@ -25,7 +25,7 @@ library Types {
         JURY,
         MULTISIG
     }
-    enum EngagementStatus { Pending, Approved, Rejected, Revoked }
+    enum EngagementStatus { Pending, Approved, Rejected }
     
     struct ValuableAction {
         uint32 membershipTokenReward;   // MembershipToken amount minted on completion
@@ -48,7 +48,6 @@ library Types {
         // Quality Control
         uint32 cooldownPeriod;         // Minimum time between engagements of this type
         uint32 maxConcurrent;          // Maximum active engagements per person
-        bool revocable;                // Can community governance revoke this SBT
         uint32 evidenceTypes;          // Bitmask of required evidence formats
         
         // Governance Requirements

@@ -1,7 +1,7 @@
 import { normalizeEngagementStatus, type EngagementStatus } from "./engagement-status";
 
-// Types.EngagementStatus order (contracts/libs/Types.sol): Pending, Approved, Rejected, Revoked.
-const CHAIN_STATUS_BY_INDEX: EngagementStatus[] = ["PENDING", "APPROVED", "REJECTED", "REVOKED"];
+// Types.EngagementStatus order (contracts/libs/Types.sol): Pending, Approved, Rejected.
+const CHAIN_STATUS_BY_INDEX: EngagementStatus[] = ["PENDING", "APPROVED", "REJECTED"];
 
 export type ChainEngagement = {
   valuableActionId: number;
