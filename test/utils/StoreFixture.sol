@@ -47,9 +47,8 @@ abstract contract StoreFixture is StorefrontFixture {
         permissions = new SBTPermissions(address(am), COMMUNITY_ID, address(sbt));
         disputes = new CommerceDisputes(address(am), COMMUNITY_ID, address(permissions), address(params));
         catalog = new StoreCatalog(address(am), COMMUNITY_ID, address(permissions));
-        store = new Marketplace(
-            address(am), address(disputes), address(0), COMMUNITY_ID, address(usdc), address(params), address(catalog)
-        );
+        store = new Marketplace(address(am), address(0), COMMUNITY_ID, address(usdc), address(params), address(catalog));
+        _disputes = address(disputes);
         _grantCheckout(am, catalog, address(store));
         _grantDisputeCallbacks(am, store, address(disputes));
         router = _wireRouter(am, store, address(usdc), COMMUNITY_ID);

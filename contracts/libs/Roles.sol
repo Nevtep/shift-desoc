@@ -16,8 +16,8 @@ library Roles {
     // 8, 9 and 10 belonged to the removed CommunityToken: retired, do not reuse
     uint64 public constant MEMBERSHIP_TOKEN_MINTER_ROLE = 11;
     uint64 public constant MEMBERSHIP_TOKEN_GOVERNANCE_ROLE = 12;
-    /// @dev Registers paid orders (CommerceDisputes.registerOrder): the community Marketplace
-    uint64 public constant COMMERCE_DISPUTES_CALLER_ROLE = 13;
+    /// @dev Holds claimed orders (Marketplace.holdOrder): the community's current CommerceDisputes
+    uint64 public constant COMMERCE_DISPUTES_HOLDER_ROLE = 13;
     uint64 public constant HOUSING_MARKETPLACE_CALLER_ROLE = 14;
     uint64 public constant VERIFIER_MANAGER_CALLER_ROLE = 15;
     uint64 public constant CREDENTIAL_MANAGER_APPROVER_ROLE = 16;
@@ -28,7 +28,7 @@ library Roles {
     /// @dev Takes and restores store units (StoreCatalog.takeUnit / restoreUnit): the community Marketplace
     uint64 public constant STORE_CHECKOUT_CALLER_ROLE = 19;
 
-    /// @dev Holds claimed orders and closes them (Marketplace.holdOrder / onDisputeResolved): CommerceDisputes
+    /// @dev Closes held orders (Marketplace.onDisputeResolved): a replaced CommerceDisputes keeps it to finish
     uint64 public constant COMMERCE_DISPUTES_RESOLVER_ROLE = 20;
 
     /// @dev Suspends and resumes a position's revenue (RevenueRouter.suspendPosition / resumePosition): PositionSanctions

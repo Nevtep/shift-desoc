@@ -75,9 +75,9 @@ contract MarketplaceHousingTest is StorefrontFixture {
         housing.setCommunityTreasury(address(0x7EA5));
 
         bytes4[] memory marketplaceAdmin = new bytes4[](4);
-        marketplaceAdmin[0] = marketplace.setCommerceDisputes.selector;
+        marketplaceAdmin[0] = marketplace.setRevenueRouter.selector;
         marketplaceAdmin[1] = marketplace.setRevenueRouter.selector;
-        marketplaceAdmin[2] = marketplace.setCommerceDisputes.selector;
+        marketplaceAdmin[2] = marketplace.setRevenueRouter.selector;
         marketplaceAdmin[3] = marketplace.setRevenueRouter.selector;
         accessManager.setTargetFunctionRole(address(marketplace), marketplaceAdmin, accessManager.ADMIN_ROLE());
 

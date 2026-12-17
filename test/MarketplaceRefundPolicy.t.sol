@@ -18,8 +18,11 @@ contract ReentrantMarketBuyer {
     Marketplace public market;
     uint256 public orderId;
 
-    constructor(Marketplace m) {
+    CommerceDisputes private disputes;
+
+    constructor(Marketplace m, CommerceDisputes d) {
         market = m;
+        disputes = d;
     }
 
     function buy(ERC20Mock token, uint256 offerId) external returns (uint256) {
@@ -29,11 +32,11 @@ contract ReentrantMarketBuyer {
     }
 
     function claim(uint256 amount) external {
-        market.commerceDisputes().claimOrder(orderId, amount, "ipfs://e");
+        disputes.claimOrder(orderId, amount, "ipfs://e");
     }
 
     function reject() external payable {
-        market.commerceDisputes().rejectClaimOffer{value: msg.value}(orderId, "ipfs://r");
+        disputes.rejectClaimOffer{value: msg.value}(orderId, "ipfs://r");
     }
 
     receive() external payable {
@@ -168,7 +171,7 @@ contract MarketplaceRefundPolicyTest is StorefrontFixture {
     function testReentrantBuyerCannotBreakSendingToTheJury() public {
         arb.setCost(1 ether);
         uint256 id = _offer(5000);
-        ReentrantMarketBuyer evil = new ReentrantMarketBuyer(marketplace);
+        ReentrantMarketBuyer evil = new ReentrantMarketBuyer(marketplace, disputes);
         token.mint(address(evil), PRICE);
         uint256 orderId = evil.buy(token, id);
         vm.prank(operator);

@@ -221,15 +221,6 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         vm.prank(buyer);
         stable.approve(address(marketplace), type(uint256).max);
 
-        // the store registers what it sells
-        accessManager.revokeRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace));
-        vm.prank(buyer);
-        vm.expectRevert(
-            abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, address(marketplace))
-        );
-        marketplace.purchase(offerId, bytes(""), type(uint256).max);
-        accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
-
         vm.prank(buyer);
         uint256 orderId = marketplace.purchase(offerId, bytes(""), type(uint256).max);
         vm.prank(seller);
@@ -238,13 +229,13 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         commerceDisputes.setDisputeReceiver(address(marketplace));
 
         // the disputes module holds what is claimed
-        accessManager.revokeRole(Roles.COMMERCE_DISPUTES_RESOLVER_ROLE, address(commerceDisputes));
+        accessManager.revokeRole(Roles.COMMERCE_DISPUTES_HOLDER_ROLE, address(commerceDisputes));
         vm.prank(buyer);
         vm.expectRevert(
             abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, address(commerceDisputes))
         );
         commerceDisputes.claimOrder(orderId, 10e18, "evidence");
-        accessManager.grantRole(Roles.COMMERCE_DISPUTES_RESOLVER_ROLE, address(commerceDisputes), 0);
+        accessManager.grantRole(Roles.COMMERCE_DISPUTES_HOLDER_ROLE, address(commerceDisputes), 0);
 
         vm.prank(buyer);
         commerceDisputes.claimOrder(orderId, 10e18, "evidence");

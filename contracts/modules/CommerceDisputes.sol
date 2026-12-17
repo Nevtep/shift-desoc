@@ -114,7 +114,6 @@ contract CommerceDisputes is SBTPermissioned, ReentrancyGuard, IArbitrableV2, IE
     /// @dev One claim per order
     mapping(uint256 => Claim) internal _claims;
     /// @dev Answer period captured when the store created the order: store => orderId => seconds
-    mapping(address => mapping(uint256 => uint32)) internal _answerPeriods;
     /// @notice Claims not closed yet; the store cannot be replaced under them
     uint256 public openClaims;
 
@@ -266,14 +265,6 @@ contract CommerceDisputes is SBTPermissioned, ReentrancyGuard, IArbitrableV2, IE
     // ============ Order claims ============
 
     /**
-     * @notice The store records the answer period in force when it created a paid order
-     * @dev Restricted to the store. An order the module never heard of takes the period in force when claimed
-     */
-    function registerOrder(uint256 orderId) external restricted {
-        _answerPeriods[msg.sender][orderId] = _currentAnswerPeriod();
-    }
-
-    /**
      * @notice The buyer claims part or all of what the order paid, with evidence
      * @dev One claim per order. Not paused: it moves no funds and the window keeps running. Needs a jury to appeal to.
      *      The store refuses an order that cannot be claimed
@@ -286,8 +277,7 @@ contract CommerceDisputes is SBTPermissioned, ReentrancyGuard, IArbitrableV2, IE
         if (amount == 0 || amount > paid) revert InvalidAmount(amount, paid);
         if (arbitrator == address(0)) revert NoArbitrator();
 
-        uint32 answerPeriod = _answerPeriods[store][orderId];
-        if (answerPeriod == 0) answerPeriod = _currentAnswerPeriod();
+        uint32 answerPeriod = _currentAnswerPeriod();
         uint64 answerBy = uint64(block.timestamp) + answerPeriod;
         _claims[orderId] =
             Claim(ClaimStatus.OPEN, buyer, seller, address(0), amount, 0, answerBy, answerPeriod, 0, evidenceURI);

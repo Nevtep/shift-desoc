@@ -9,7 +9,6 @@ import {IParamController} from "./interfaces/IParamController.sol";
 import {IStoreCatalog} from "./interfaces/IStoreCatalog.sol";
 import {ISBTPermissions} from "./interfaces/ISBTPermissions.sol";
 import {SBTPermissioned} from "./SBTPermissioned.sol";
-import {CommerceDisputes} from "./CommerceDisputes.sol";
 import {RevenueRouter} from "./RevenueRouter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
@@ -108,7 +107,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     mapping(address => mapping(uint256 => uint256)) public productResourceOrder;
 
     // Module references
-    CommerceDisputes public commerceDisputes;
     RevenueRouter public revenueRouter;
 
     // ============ Events ============
@@ -149,7 +147,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     error InsufficientCallbackGas();
     error ClaimWindowClosed();
     error ClaimWindowActive();
-    error NotDisputesModule();
     error NotOrderHolder();
     error InvalidAmount(uint256 amount, uint256 limit);
 
@@ -164,7 +161,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
 
     constructor(
         address manager,
-        address _commerceDisputes,
         address _revenueRouter,
         uint256 _communityId,
         address _usdc,
@@ -182,7 +178,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         if (IStoreCatalog(_catalog).communityId() != _communityId) {
             revert Errors.InvalidInput("Catalog of another community");
         }
-        commerceDisputes = CommerceDisputes(payable(_commerceDisputes));
         revenueRouter = RevenueRouter(_revenueRouter);
         communityId = _communityId;
         usdc = _usdc;
@@ -191,10 +186,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     }
 
     // ============ Admin Functions ============
-
-    function setCommerceDisputes(address _commerceDisputes) external restricted {
-        commerceDisputes = CommerceDisputes(payable(_commerceDisputes));
-    }
 
     function setRevenueRouter(address _revenueRouter) external restricted {
         revenueRouter = RevenueRouter(_revenueRouter);
@@ -302,7 +293,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
 
         emit OrderCreated(orderId, offerId, buyer, amount, addon, listPrice, deliverBy);
         // Only paid orders can be claimed; the disputes module captures the terms of a claim at this moment
-        if (amount != 0 && address(commerceDisputes) != address(0)) commerceDisputes.registerOrder(orderId);
     }
 
     /// @dev ParamController bounds it to 30 days
@@ -376,8 +366,11 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     function claimPolicyRefund(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
         Order storage order = _orders[orderId];
         _requireBuyer(order);
-        _requireStatus(order, OrderStatus.FULFILLED);
-        if (block.timestamp > order.fulfilledAt + POLICY_REFUND_WINDOW) revert ClaimWindowClosed();
+        // a stay nobody marked counts as done on the reserved date
+        if (!_isClaimableStatus(order) || (order.status != OrderStatus.FULFILLED && block.timestamp < order.endsAt)) {
+            _requireStatus(order, OrderStatus.FULFILLED);
+        }
+        if (block.timestamp > _policyEnd(order)) revert ClaimWindowClosed();
 
         uint16 refundBps = orderPolicies[orderId];
         if (refundBps == 0) revert NoRefundPolicy();
@@ -523,7 +516,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         returns (address buyer, address seller, uint256 amount)
     {
         // a replaced module keeps its role to resolve what it holds, but takes no new orders
-        if (msg.sender != address(commerceDisputes)) revert NotDisputesModule();
         Order storage order = _orders[orderId];
         if (!_isClaimableStatus(order)) revert InvalidStatus(order.status, OrderStatus.FULFILLED);
         if (!_inClaimWindow(order)) revert ClaimWindowClosed();
@@ -576,8 +568,15 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     /// @dev Nothing is left for the buyer to do. Only meaningful for a claimable status
     function _windowsClosed(uint256 orderId, Order storage order) internal view returns (bool) {
         if (block.timestamp <= _claimEnd(order)) return false;
-        return order.status != OrderStatus.FULFILLED || orderPolicies[orderId] == 0
-            || block.timestamp > order.fulfilledAt + POLICY_REFUND_WINDOW;
+        return orderPolicies[orderId] == 0 || block.timestamp > _policyEnd(order);
+    }
+
+    /// @dev Last second of the self-service refund. A provider order counts from the marked or the reserved
+    ///      departure, whichever comes first, so marking it late never reopens the refund
+    function _policyEnd(Order storage order) internal view returns (uint256) {
+        bool reserved = order.deliverBy == 0
+            && (order.status == OrderStatus.ESCROWED || order.endsAt < order.fulfilledAt);
+        return (reserved ? order.endsAt : order.fulfilledAt) + POLICY_REFUND_WINDOW;
     }
 
     function _inClaimWindow(Order storage order) internal view returns (bool) {

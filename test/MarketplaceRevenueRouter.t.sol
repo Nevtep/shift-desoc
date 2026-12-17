@@ -415,7 +415,6 @@ contract MarketplaceSettlementRegressionTest is Test {
         );
         marketplace = new Marketplace(
             address(accessManager),
-            address(0),
             address(router),
             COMMUNITY_ID,
             address(token),
@@ -438,7 +437,7 @@ contract MarketplaceSettlementRegressionTest is Test {
         );
 
         bytes4[] memory marketplaceAdminSelectors = new bytes4[](2);
-        marketplaceAdminSelectors[0] = marketplace.setCommerceDisputes.selector;
+        marketplaceAdminSelectors[0] = marketplace.setRevenueRouter.selector;
         marketplaceAdminSelectors[1] = marketplace.setRevenueRouter.selector;
         accessManager.setTargetFunctionRole(address(marketplace), marketplaceAdminSelectors, accessManager.ADMIN_ROLE());
 

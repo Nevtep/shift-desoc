@@ -69,7 +69,6 @@ contract CommerceLayerFactory {
             marketplaceCreationCode,
             abi.encode(
                 accessManager,
-                deployment.commerceDisputes,
                 revenueRouter,
                 communityId,
                 stablecoin, // the only payment token; the Marketplace rejects a zero address

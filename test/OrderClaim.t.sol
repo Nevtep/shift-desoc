@@ -236,6 +236,42 @@ contract OrderClaimTest is StoreFixture {
         store.claimPolicyRefund(orderId);
     }
 
+    // S35: marking the departure late never reopens the refund of a stay
+    function testALateDepartureMarkDoesNotReopenThePolicyRefund() public {
+        (, uint256 id) = _housingOffer();
+        catalog.setRefundPolicy(id, 10_000);
+        uint64 checkIn = uint64(block.timestamp + 10 days);
+        uint256 orderId = _book(id, checkIn, 1);
+        vm.warp(store.getOrder(orderId).endsAt + 3 days + 1);
+        _deliver(orderId);
+        vm.prank(buyer);
+        vm.expectRevert(Marketplace.ClaimWindowClosed.selector);
+        store.claimPolicyRefund(orderId);
+        assertTrue(store.canSettle(orderId));
+    }
+
+    // S35: a stay nobody marked counts as done on the reserved date, with the same rights
+    function testAnUnmarkedStayKeepsThePolicyRefundFromTheReservedDeparture() public {
+        params.setUint256(COMMUNITY_ID, CLAIM_WINDOW, 1 days);
+        (, uint256 id) = _housingOffer();
+        catalog.setRefundPolicy(id, 10_000);
+        uint64 checkIn = uint64(block.timestamp + 10 days);
+        uint256 orderId = _book(id, checkIn, 1);
+        uint256 endsAt = store.getOrder(orderId).endsAt;
+
+        vm.warp(endsAt - 1);
+        vm.prank(buyer);
+        vm.expectRevert();
+        store.claimPolicyRefund(orderId);
+
+        vm.warp(endsAt + 2 days);
+        assertFalse(store.canSettle(orderId));
+        vm.prank(buyer);
+        store.claimPolicyRefund(orderId);
+        assertEq(uint8(_status(orderId)), uint8(Marketplace.OrderStatus.REFUNDED));
+        assertEq(usdc.balanceOf(address(store)), 0);
+    }
+
     function testPolicyRefundKeepsItsThreeDaysUnderAShorterClaimWindow() public {
         params.setUint256(COMMUNITY_ID, CLAIM_WINDOW, 1 days);
         catalog.setRefundPolicy(offerId, 4000);
@@ -525,13 +561,13 @@ contract OrderClaimTest is StoreFixture {
         _assertPaid(orderId, CLAIM, Marketplace.OrderStatus.CANCELLED);
     }
 
-    function testOrderKeepsTheDeadlinesItWasCreatedWith() public {
+    function testTheClaimWindowIsFixedAtPurchaseAndTheAnswerPeriodWhenClaimed() public {
         uint256 orderId = _delivered();
         params.setUint256(COMMUNITY_ID, CLAIM_WINDOW, 1 days);
         params.setUint256(COMMUNITY_ID, ANSWER_PERIOD, 1 days);
         _later(3 days);
         _claim(orderId, CLAIM);
-        assertEq(disputes.getClaim(orderId).deadline, vm.getBlockTimestamp() + 3 days);
+        assertEq(disputes.getClaim(orderId).deadline, vm.getBlockTimestamp() + 1 days);
     }
 
     function testParamControllerBoundsTheClaimDeadlines() public {
@@ -654,8 +690,6 @@ contract OrderClaimTest is StoreFixture {
         store.holdOrder(orderId);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, random));
         store.onDisputeResolved(orderId, PRICE);
-        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, random));
-        disputes.registerOrder(orderId);
         vm.stopPrank();
     }
 
@@ -671,10 +705,12 @@ contract OrderClaimTest is StoreFixture {
         uint256 untouched = _delivered();
         CommerceDisputes next = new CommerceDisputes(address(am), COMMUNITY_ID, address(permissions), address(params));
         _grantDisputeCallbacks(am, store, address(next));
-        store.setCommerceDisputes(address(next));
+        am.revokeRole(Roles.COMMERCE_DISPUTES_HOLDER_ROLE, address(disputes));
 
         vm.prank(buyer);
-        vm.expectRevert(Marketplace.NotDisputesModule.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, address(disputes))
+        );
         disputes.claimOrder(untouched, CLAIM, "ipfs://claim");
         vm.prank(address(next));
         vm.expectRevert(Marketplace.NotOrderHolder.selector);
