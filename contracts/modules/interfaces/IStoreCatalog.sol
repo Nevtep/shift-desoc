@@ -11,13 +11,6 @@ interface IStoreCatalog is ISBTPermissioned {
         PROVIDER // Availability lives in a stock provider (IModuleProduct)
     }
 
-    enum AddonStatus {
-        NONE,
-        ACTIVE,
-        PAUSED,
-        REVOKED
-    }
-
     struct OfferParams {
         StockType stockType;
         address provider; // Stock provider, only for PROVIDER offers
@@ -37,7 +30,7 @@ interface IStoreCatalog is ISBTPermissioned {
         address provider;
         uint256 productId;
         uint256 basePrice;
-        uint256 stock; // Units left (COUNTED), including the ones set aside
+        uint256 stock; // Units left (COUNTED)
         uint256 cohortTag;
         bytes32 deliveryRole;
         string metadataURI;
@@ -57,11 +50,9 @@ interface IStoreCatalog is ISBTPermissioned {
 
     function offerTerms(uint256 offerId) external view returns (OfferTerms memory);
 
-    /// @notice Sell one unit (restricted to the checkout). `addon` 0 = paid in USDC, else from that add-on's set-aside
-    function takeUnit(uint256 offerId, address addon)
-        external
-        returns (OfferTerms memory terms, uint16 refundBps);
+    /// @notice Take one unit of an offer (restricted: the checkout and installed modules that take stock)
+    function takeUnit(uint256 offerId) external returns (OfferTerms memory terms, uint16 refundBps);
 
-    /// @notice Return the unit of a closed order (restricted to the checkout)
-    function restoreUnit(uint256 offerId, address addon) external;
+    /// @notice Return a taken unit (same callers)
+    function restoreUnit(uint256 offerId) external;
 }

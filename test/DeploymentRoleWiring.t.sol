@@ -268,7 +268,7 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
 
         uint256 unitId = housingManager.createUnit("", 5e18, 2, 0);
 
-        uint256 offerId = _listProvider(address(housingManager), unitId, 0);
+        uint256 offerId = _listProvider(address(housingManager), unitId, 1e6); // housing quotes its own price
 
         vm.prank(buyer);
         stable.approve(address(marketplace), type(uint256).max);

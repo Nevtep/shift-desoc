@@ -4,11 +4,11 @@ pragma solidity ^0.8.24;
 import {Marketplace} from "contracts/modules/Marketplace.sol";
 import {BootstrapCoordinator} from "contracts/core/BootstrapCoordinator.sol";
 import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
 import {Errors} from "contracts/libs/Errors.sol";
 import {Roles} from "contracts/libs/Roles.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {StoreFixture} from "test/utils/StoreFixture.sol";
-import {MockStoreAddon} from "test/mocks/MockStoreAddon.sol";
 
 /// @dev Stands in for the other modules the runtime bootstrap touches: everything already configured
 contract RuntimeStub {
@@ -65,24 +65,39 @@ contract StoreCatalogTest is StoreFixture {
 
     function testOnlyTheCheckoutRoleTakesOrRestoresUnits() public {
         uint256 offerId = _counted(3);
-        MockStoreAddon addon = new MockStoreAddon(store);
-        catalog.approveAddon(address(addon));
-        addon.setAsideStock(offerId, 2);
 
-        // the store manager, an approved add-on and a stranger hold no checkout role
-        address[3] memory callers = [storeKeeper, address(addon), random];
+        // the store manager and a stranger hold no checkout role
+        address[2] memory callers = [storeKeeper, random];
         for (uint256 i; i < callers.length; i++) {
             bytes memory refused =
                 abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, callers[i]);
             vm.prank(callers[i]);
             vm.expectRevert(refused);
-            catalog.takeUnit(offerId, address(0));
+            catalog.takeUnit(offerId);
             vm.prank(callers[i]);
             vm.expectRevert(refused);
-            catalog.restoreUnit(offerId, address(addon));
+            catalog.restoreUnit(offerId);
         }
         assertEq(_stock(offerId), 3);
-        assertEq(catalog.setAside(offerId, address(addon)), 2);
+    }
+
+    function testAnInstalledModuleWithTheRoleTakesAndRestoresUnits() public {
+        uint256 offerId = _counted(1);
+        am.grantRole(Roles.STORE_CHECKOUT_CALLER_ROLE, random, 0);
+        vm.startPrank(random);
+        catalog.takeUnit(offerId);
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.OutOfStock.selector, offerId));
+        catalog.takeUnit(offerId);
+        catalog.restoreUnit(offerId);
+        vm.stopPrank();
+        assertEq(_stock(offerId), 1);
+    }
+
+    function testAnOfferNeedsAPriceAboveZero() public {
+        IStoreCatalog.OfferParams memory p = _params(IStoreCatalog.StockType.UNLIMITED, address(0), 0, 0);
+        p.basePrice = 0;
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Zero price"));
+        catalog.createOffer(p, 0);
     }
 
     function testAReplacementCheckoutWorksOnceItHoldsTheRole() public {

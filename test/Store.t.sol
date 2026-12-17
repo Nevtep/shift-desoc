@@ -21,7 +21,6 @@ contract StoreTest is StoreFixture {
         uint256 id = _counted(1);
         _buy(id);
         assertEq(_stock(id), 0);
-        assertEq(_available(id), 0);
 
         vm.prank(buyer);
         vm.expectRevert(abi.encodeWithSelector(StoreCatalog.OutOfStock.selector, id));

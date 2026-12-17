@@ -10,7 +10,7 @@ import {Errors} from "../libs/Errors.sol";
 
 /**
  * @title StoreCatalog
- * @notice What the community store sells: offers, prices, refund policies, stock and what add-ons set aside
+ * @notice What the community store sells: offers, prices, refund policies, stock
  * @dev Holds no money. Offers are managed by holders of the store manager position type (AccessManager authority
  *      as fallback). Taking and restoring units is `restricted`: the AccessManager grants it to the checkout.
  */
@@ -30,12 +30,6 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
     /// @notice Stock providers offers may declare
     mapping(address => bool) public stockProviders;
 
-    mapping(address => AddonStatus) public addonStatus;
-    /// @notice Units of an offer reserved for one add-on
-    mapping(uint256 => mapping(address => uint256)) public setAside;
-    /// @notice Units of an offer reserved for all add-ons; never exceeds its stock
-    mapping(uint256 => uint256) public totalSetAside;
-
     bool internal _communityActive;
 
     event OfferCreated(
@@ -49,14 +43,11 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
 
     event OfferUpdated(uint256 indexed offerId, bool active, uint256 basePrice);
 
-    event StockUpdated(uint256 indexed offerId, uint256 stock, uint256 totalSetAside);
-
-    event SetAsideUpdated(uint256 indexed offerId, address indexed addon, uint256 units);
+    event StockUpdated(uint256 indexed offerId, uint256 stock);
 
     event RefundPolicyUpdated(uint256 indexed offerId, uint16 refundBps);
 
     event StockProviderSet(address indexed provider, bool allowed);
-    event AddonStatusChanged(address indexed addon, AddonStatus status);
 
     error OfferNotFound(uint256 offerId);
     error OfferNotActive(uint256 offerId);
@@ -64,8 +55,6 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
     error OutOfStock(uint256 offerId);
     error NotCountedOffer(uint256 offerId);
     error ProviderNotApproved(address provider);
-    error AddonNotActive(address addon);
-    error InsufficientSetAside(uint256 available, uint256 requested);
 
     modifier offerExists(uint256 offerId) {
         _requireOffer(offerId);
@@ -120,6 +109,7 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
         }
 
         if (p.stock > MAX_STOCK) revert Errors.InvalidInput("Stock too large");
+        if (p.basePrice == 0) revert Errors.InvalidInput("Zero price");
 
         offerId = nextOfferId++;
 
@@ -169,69 +159,16 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
         _emitStock(offerId);
     }
 
-    /// @notice Remove units that are not set aside. Store manager or authority
+    /// @notice Remove units from a counted offer. Store manager or authority
     function removeStock(uint256 offerId, uint256 units, uint256 positionTokenId)
         external
         offerExists(offerId)
         sbtPermitted(positionTokenId)
     {
         Offer storage offer = _countedOffer(offerId);
-        uint256 reserved = totalSetAside[offerId];
-        if (units > offer.stock - reserved) revert OutOfStock(offerId);
+        if (units > offer.stock) revert OutOfStock(offerId);
         offer.stock -= units;
         _emitStock(offerId);
-    }
-
-    // ============ Add-on plug ============
-
-    /// @notice Approve or re-enable an add-on (governance, or the admin in Admin-managed mode)
-    function approveAddon(address addon) external restricted {
-        if (addon.code.length == 0) revert Errors.InvalidInput("Add-on must be a contract");
-        _setAddonStatus(addon, AddonStatus.ACTIVE);
-    }
-
-    /// @notice Revoke an add-on (governance, or the admin in Admin-managed mode)
-    function revokeAddon(address addon) external restricted {
-        if (addonStatus[addon] == AddonStatus.NONE) revert AddonNotActive(addon);
-        _setAddonStatus(addon, AddonStatus.REVOKED);
-    }
-
-    /// @notice Immediately stop an add-on's new set-asides and orders. Store manager or authority
-    function pauseAddon(address addon, uint256 positionTokenId) external sbtPermitted(positionTokenId) {
-        if (addonStatus[addon] != AddonStatus.ACTIVE) revert AddonNotActive(addon);
-        _setAddonStatus(addon, AddonStatus.PAUSED);
-    }
-
-    /// @notice Return to general stock what a paused or revoked add-on holds on one offer. Store manager or authority
-    function releaseAddonStock(uint256 offerId, address addon, uint256 positionTokenId)
-        external
-        offerExists(offerId)
-        sbtPermitted(positionTokenId)
-    {
-        if (addonStatus[addon] == AddonStatus.ACTIVE) revert Errors.InvalidInput("Pause or revoke first");
-        _release(offerId, addon, setAside[offerId][addon]);
-    }
-
-    /// @notice An active add-on reserves units of a counted offer for itself
-    function setAsideStock(uint256 offerId, uint256 units) external offerExists(offerId) whenNotPaused {
-        _requireActiveAddon();
-        if (units == 0) revert Errors.InvalidInput("Zero units");
-        Offer storage offer = _countedOffer(offerId);
-        uint256 reserved = totalSetAside[offerId] + units;
-        if (reserved > offer.stock) revert OutOfStock(offerId);
-
-        totalSetAside[offerId] = reserved;
-        uint256 own = setAside[offerId][msg.sender] + units;
-        setAside[offerId][msg.sender] = own;
-
-        emit SetAsideUpdated(offerId, msg.sender, own);
-        _emitStock(offerId);
-    }
-
-    /// @notice An add-on returns units it holds to general stock
-    function releaseStock(uint256 offerId, uint256 units) external offerExists(offerId) {
-        if (units == 0) revert Errors.InvalidInput("Zero units");
-        _release(offerId, msg.sender, units);
     }
 
     /**
@@ -244,9 +181,9 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
         emit RefundPolicyUpdated(offerId, refundBps);
     }
 
-    // ============ Checkout (restricted: the Marketplace role) ============
+    // ============ Checkout (restricted: the Marketplace and installed modules that take stock) ============
 
-    function takeUnit(uint256 offerId, address addon)
+    function takeUnit(uint256 offerId)
         external
         restricted
         offerExists(offerId)
@@ -255,23 +192,11 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
         Offer storage offer = _offers[offerId];
         if (!_communityActive) revert CommunityNotActive(communityId);
         if (!offer.active) revert OfferNotActive(offerId);
-        if (addon != address(0)) {
-            if (addonStatus[addon] != AddonStatus.ACTIVE) revert AddonNotActive(addon);
-            if (offer.stockType == StockType.UNLIMITED) revert NotCountedOffer(offerId);
-        }
 
         if (offer.stockType == StockType.PROVIDER) {
             if (!stockProviders[offer.provider]) revert ProviderNotApproved(offer.provider);
         } else if (offer.stockType == StockType.COUNTED) {
-            if (addon == address(0)) {
-                if (offer.stock <= totalSetAside[offerId]) revert OutOfStock(offerId);
-            } else {
-                uint256 own = setAside[offerId][addon];
-                if (own == 0) revert OutOfStock(offerId);
-                setAside[offerId][addon] = own - 1;
-                --totalSetAside[offerId];
-                emit SetAsideUpdated(offerId, addon, own - 1);
-            }
+            if (offer.stock == 0) revert OutOfStock(offerId);
             --offer.stock;
             _emitStock(offerId);
         }
@@ -279,16 +204,10 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
         return (_terms(offer), refundPolicies[offerId]);
     }
 
-    /// @dev The unit goes back where it came from; a paused or revoked add-on does not get it back
-    function restoreUnit(uint256 offerId, address addon) external restricted {
+    function restoreUnit(uint256 offerId) external restricted {
         Offer storage offer = _offers[offerId];
         if (offer.stockType != StockType.COUNTED) return;
         ++offer.stock;
-        if (addon != address(0) && addonStatus[addon] == AddonStatus.ACTIVE) {
-            ++totalSetAside[offerId];
-            uint256 own = ++setAside[offerId][addon];
-            emit SetAsideUpdated(offerId, addon, own);
-        }
         _emitStock(offerId);
     }
 
@@ -308,7 +227,7 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
 
     // ============ Circuit breaker ============
 
-    /// @notice Stop new offers and set-asides (restricted: governance, or the admin in Admin-managed mode)
+    /// @notice Stop new offers (restricted: governance, or the admin in Admin-managed mode)
     function pause() external restricted {
         _pause();
     }
@@ -331,30 +250,11 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
         if (offer.stockType != StockType.COUNTED) revert NotCountedOffer(offerId);
     }
 
-    function _requireActiveAddon() internal view {
-        if (addonStatus[msg.sender] != AddonStatus.ACTIVE) revert AddonNotActive(msg.sender);
-    }
-
-    function _setAddonStatus(address addon, AddonStatus status) internal {
-        addonStatus[addon] = status;
-        emit AddonStatusChanged(addon, status);
-    }
-
-    function _release(uint256 offerId, address addon, uint256 units) internal {
-        uint256 own = setAside[offerId][addon];
-        if (units > own) revert InsufficientSetAside(own, units);
-        setAside[offerId][addon] = own - units;
-        uint256 reserved = totalSetAside[offerId] - units;
-        totalSetAside[offerId] = reserved;
-        emit SetAsideUpdated(offerId, addon, own - units);
-        _emitStock(offerId);
-    }
-
     function _requireOffer(uint256 offerId) internal view {
         if (_offers[offerId].offerId == 0) revert OfferNotFound(offerId);
     }
 
     function _emitStock(uint256 offerId) internal {
-        emit StockUpdated(offerId, _offers[offerId].stock, totalSetAside[offerId]);
+        emit StockUpdated(offerId, _offers[offerId].stock);
     }
 }

@@ -10,7 +10,6 @@ import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
 import {ISBTPermissions} from "contracts/modules/interfaces/ISBTPermissions.sol";
 import {IArbitratorV2} from "contracts/modules/interfaces/IArbitratorV2.sol";
 import {Roles} from "contracts/libs/Roles.sol";
-import {MockStoreAddon} from "test/mocks/MockStoreAddon.sol";
 import {StoreFixture} from "test/utils/StoreFixture.sol";
 import {ParamController} from "contracts/modules/ParamController.sol";
 import {Errors} from "contracts/libs/Errors.sol";
@@ -630,18 +629,6 @@ contract OrderClaimTest is StoreFixture {
         vm.prank(buyer);
         _expectStatus(Marketplace.OrderStatus.DISPUTED, Marketplace.OrderStatus.FULFILLED);
         store.claimPolicyRefund(orderId);
-    }
-
-    function testAddonOrderWithoutUsdcCannotBeClaimed() public {
-        MockStoreAddon addon = new MockStoreAddon(store);
-        catalog.approveAddon(address(addon));
-        addon.setAsideStock(offerId, 1);
-        (uint256 orderId,) = addon.order(offerId, buyer, "");
-        _deliver(orderId);
-        assertFalse(store.canClaim(orderId));
-        vm.prank(buyer);
-        vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.InvalidAmount.selector, 1, 0));
-        disputes.claimOrder(orderId, 1, "ipfs://x");
     }
 
     function testOneUnitClaimClosesCleanly() public {
