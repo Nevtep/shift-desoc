@@ -90,9 +90,6 @@ contract ParamController {
     bytes32 public constant STORE_CLAIM_WINDOW = keccak256("STORE_CLAIM_WINDOW");
     /// @notice Seconds each side has to answer a claim (0 or unset = the Marketplace default)
     bytes32 public constant STORE_CLAIM_ANSWER_PERIOD = keccak256("STORE_CLAIM_ANSWER_PERIOD");
-    /// @notice Position sanctions, in seconds (0 or unset = the PositionSanctions default)
-    bytes32 public constant POSITION_SANCTION_GRACE = keccak256("POSITION_SANCTION_GRACE");
-    bytes32 public constant POSITION_SANCTION_MAX_DURATION = keccak256("POSITION_SANCTION_MAX_DURATION");
 
     /// @notice Events
     event FeeScheduled(uint256 indexed communityId, FeePeriod p);
@@ -193,15 +190,6 @@ contract ParamController {
         } else if (key == STORE_DELIVERY_PERIOD) {
             if (value != 0 && (value < 1 days || value > 90 days)) {
                 revert Errors.InvalidInput("Delivery period out of range");
-            }
-        } else if (key == POSITION_SANCTION_GRACE) {
-            // at least a day: a position always has notice before it stops earning
-            if (value != 0 && (value < 1 days || value > 30 days)) {
-                revert Errors.InvalidInput("Sanction grace out of range");
-            }
-        } else if (key == POSITION_SANCTION_MAX_DURATION) {
-            if (value != 0 && (value < 1 days || value > 365 days)) {
-                revert Errors.InvalidInput("Sanction duration out of range");
             }
         }
         uintParams[communityId][key] = value;

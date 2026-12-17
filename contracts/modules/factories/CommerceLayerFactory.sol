@@ -59,7 +59,7 @@ contract CommerceLayerFactory {
         // the deploy grants it the RevenueRouter's suspend role (`Roles.REVENUE_ROUTER_SANCTIONS_ROLE`)
         deployment.positionSanctions = _deployWithArgs(
             positionSanctionsCreationCode,
-            abi.encode(accessManager, communityId, deployment.sbtPermissions, revenueRouter, paramController)
+            abi.encode(accessManager, communityId, deployment.sbtPermissions, revenueRouter)
         );
         deployment.storeCatalog = _deployWithArgs(
             storeCatalogCreationCode, abi.encode(accessManager, communityId, deployment.sbtPermissions)

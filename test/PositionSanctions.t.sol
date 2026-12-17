@@ -41,11 +41,7 @@ contract PositionSanctionsTest is Test {
     uint256 internal aliceToken;
     uint256 internal bobToken;
 
-    event SanctionNoticed(
-        uint256 indexed positionTokenId, address indexed by, uint64 suspendFrom, uint64 until, bytes reason
-    );
-    event PositionSuspended(uint256 indexed positionTokenId, uint64 until);
-    event PositionReactivated(uint256 indexed positionTokenId);
+    event PositionSuspended(uint256 indexed positionTokenId, address indexed by, bytes reason);
     event SanctionLifted(uint256 indexed positionTokenId);
     event SuspendedShareToTreasury(uint256 indexed communityId, address indexed token, uint256 amount);
 
@@ -63,9 +59,7 @@ contract PositionSanctionsTest is Test {
         CohortRegistry cohorts = new CohortRegistry(address(am), COMMUNITY_ID);
         router = new RevenueRouter(address(am), address(params), address(cohorts), address(sbt), COMMUNITY_ID);
         permissions = new SBTPermissions(address(am), COMMUNITY_ID, address(sbt));
-        sanctions = new PositionSanctions(
-            address(am), COMMUNITY_ID, address(permissions), address(router), address(params)
-        );
+        sanctions = new PositionSanctions(address(am), COMMUNITY_ID, address(permissions), address(router));
 
         bytes4[] memory suspend = new bytes4[](2);
         suspend[0] = router.suspendPosition.selector;
@@ -74,7 +68,7 @@ contract PositionSanctionsTest is Test {
         am.grantRole(Roles.REVENUE_ROUTER_SANCTIONS_ROLE, address(sanctions), 0);
 
         bytes4[] memory notice = new bytes4[](1);
-        notice[0] = sanctions.giveNotice.selector;
+        notice[0] = sanctions.sanction.selector;
         permissions.setRequirements(
             address(sanctions), notice, ISBTPermissions.RequirementKind.POSITION, COORDINATOR
         );
@@ -90,37 +84,26 @@ contract PositionSanctionsTest is Test {
     }
 
     /*//////////////////////////////////////////////////////////////
-                                 NOTICE
+                                SANCTION
     //////////////////////////////////////////////////////////////*/
 
-    function testCoordinatorNoticeSuspendsOnlyAfterTheGracePeriod() public {
-        uint64 from = uint64(block.timestamp + 3 days);
+    function testCoordinatorSanctionSuspendsAtOnce() public {
         vm.expectEmit(true, true, false, true);
-        emit SanctionNoticed(aliceToken, coordinator, from, from + 10 days, "missed shifts");
+        emit PositionSuspended(aliceToken, coordinator, "missed shifts");
         vm.prank(coordinator);
-        sanctions.giveNotice(aliceToken, 10 days, "missed shifts", coordinatorToken);
+        sanctions.sanction(aliceToken, "missed shifts", coordinatorToken);
 
-        assertFalse(sanctions.isSuspended(aliceToken));
-        _route();
-        assertEq(_claimable(aliceToken), SALE / 3, "the notice alone changes nothing");
-
-        vm.warp(from - 1);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Grace period not over"));
-        sanctions.suspend(aliceToken);
-
-        vm.warp(from);
-        vm.expectEmit(true, false, false, true);
-        emit PositionSuspended(aliceToken, from + 10 days);
-        vm.prank(random); // the notice was already authorized: anyone applies it
-        sanctions.suspend(aliceToken);
         assertTrue(sanctions.isSuspended(aliceToken));
         assertFalse(sanctions.isSuspended(bobToken));
+        _route();
+        assertEq(_claimable(aliceToken), 0);
 
+        vm.prank(coordinator);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Already suspended"));
-        sanctions.suspend(aliceToken);
+        sanctions.sanction(aliceToken, "", coordinatorToken);
     }
 
-    function testOnlyTheCoordinationPositionOrTheAuthorityGivesNotice() public {
+    function testOnlyTheCoordinationPositionOrTheAuthoritySanctions() public {
         uint256 randomToken = _position(random, WORKER);
         _expectDenied(random, randomToken); // wrong position type
         _expectDenied(random, coordinatorToken); // not the owner
@@ -128,31 +111,31 @@ contract PositionSanctionsTest is Test {
         sbt.closePositionToken(coordinatorToken, 1);
         _expectDenied(coordinator, coordinatorToken); // ended position
 
-        sanctions.giveNotice(aliceToken, 1 days, "", 0); // the AccessManager admin is never locked out
+        sanctions.sanction(aliceToken, "", 0); // the AccessManager admin is never locked out
     }
 
     function testNobodySanctionsTheirOwnPosition() public {
         vm.prank(coordinator);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Own position"));
-        sanctions.giveNotice(coordinatorToken, 1 days, "", coordinatorToken);
+        sanctions.sanction(coordinatorToken, "", coordinatorToken);
 
         address admin = address(0xAD);
         am.grantRole(am.ADMIN_ROLE(), admin, 0); // the authority is not exempt
         uint256 adminToken = _position(admin, WORKER);
         vm.prank(admin);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Own position"));
-        sanctions.giveNotice(adminToken, 1 days, "", 0);
+        sanctions.sanction(adminToken, "", 0);
     }
 
     function testRelayingThroughTheAccessManagerCannotHideTheCaller() public {
         address admin = address(0xAD);
         am.grantRole(am.ADMIN_ROLE(), admin, 0);
         uint256 adminToken = _position(admin, WORKER);
-        bytes memory notice = abi.encodeCall(sanctions.giveNotice, (adminToken, 1 days, "", 0));
+        bytes memory call_ = abi.encodeCall(sanctions.sanction, (adminToken, "", 0));
 
         vm.prank(admin);
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, address(am)));
-        am.execute(address(sanctions), notice);
+        am.execute(address(sanctions), call_);
     }
 
     function testOnlyEarningPositionsCanBeSanctioned() public {
@@ -165,64 +148,12 @@ contract PositionSanctionsTest is Test {
         _expectNotEarning(aliceToken);
     }
 
-    function testTheSuspensionIsBoundedByTheGovernanceMaximum() public {
-        _expectBadDuration(0);
-        _expectBadDuration(30 days + 1); // default maximum
-        params.setUint256(COMMUNITY_ID, params.POSITION_SANCTION_MAX_DURATION(), 5 days);
-        _expectBadDuration(5 days + 1);
-        _notice(5 days);
-    }
-
-    function testGovernanceSetsTheGracePeriod() public {
-        params.setUint256(COMMUNITY_ID, params.POSITION_SANCTION_GRACE(), 7 days);
-        _notice(1 days);
-        vm.warp(block.timestamp + 7 days - 1);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Grace period not over"));
-        sanctions.suspend(aliceToken);
-        vm.warp(block.timestamp + 1);
-        sanctions.suspend(aliceToken);
-    }
-
-    function testSanctionParamsAreBounded() public {
-        bytes32 grace = params.POSITION_SANCTION_GRACE();
-        bytes32 max = params.POSITION_SANCTION_MAX_DURATION();
-        _expectOutOfRange(grace, 1 days - 1, "Sanction grace out of range");
-        _expectOutOfRange(grace, 30 days + 1, "Sanction grace out of range");
-        _expectOutOfRange(max, 1 days - 1, "Sanction duration out of range");
-        _expectOutOfRange(max, 365 days + 1, "Sanction duration out of range");
-        params.setUint256(COMMUNITY_ID, grace, 0); // back to the default
-        params.setUint256(COMMUNITY_ID, max, 0);
-    }
-
-    function testRepeatedSanctionsNeverExtendASuspension() public {
-        _notice(30 days);
-        _expectSanctionOpen(); // pending
-        vm.warp(block.timestamp + 3 days);
-        sanctions.suspend(aliceToken);
-        _expectSanctionOpen(); // suspended
-        vm.warp(block.timestamp + 30 days);
-        _expectSanctionOpen(); // expired, not yet reactivated
-
-        sanctions.reactivate(aliceToken);
-        _notice(30 days); // a new one starts with a new grace period, in which the position earns
-        uint256 before = _claimable(aliceToken);
+    function testASuspensionNeverExpiresByItself() public {
+        _suspend();
+        vm.warp(vm.getBlockTimestamp() + 3650 days);
+        assertTrue(sanctions.isSuspended(aliceToken));
         _route();
-        assertEq(_claimable(aliceToken) - before, SALE / 3);
-    }
-
-    function testAnUnappliedNoticeLapsesWithItsWindow() public {
-        _notice(2 days);
-        vm.warp(block.timestamp + 5 days);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Sanction lapsed"));
-        sanctions.suspend(aliceToken);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Not suspended"));
-        sanctions.reactivate(aliceToken);
-        _notice(2 days); // does not block a new one
-    }
-
-    function testSuspendNeedsANotice() public {
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No sanction"));
-        sanctions.suspend(aliceToken);
+        assertEq(_claimable(aliceToken), 0);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -230,7 +161,7 @@ contract PositionSanctionsTest is Test {
     //////////////////////////////////////////////////////////////*/
 
     function testTheSuspendedShareGoesToTheTreasuryNeverToPeers() public {
-        _suspend(10 days);
+        _suspend();
         vm.expectEmit(true, true, false, true, address(router));
         emit SuspendedShareToTreasury(COMMUNITY_ID, address(usdc), SALE / 3);
         _route();
@@ -243,7 +174,7 @@ contract PositionSanctionsTest is Test {
 
     function testSpilloverToPositionsAlsoSkipsTheSuspendedPosition() public {
         params.setRevenuePolicy(COMMUNITY_ID, 0, 0, 0, 0); // everything arrives as spillover
-        _suspend(10 days);
+        _suspend();
         _route();
         assertEq(_claimable(bobToken), SALE / 3);
         assertEq(router.treasuryAccrual(address(usdc)), SALE / 3);
@@ -251,38 +182,15 @@ contract PositionSanctionsTest is Test {
 
     function testRevenueEarnedBeforeTheSuspensionStaysClaimable() public {
         _route();
-        _suspend(10 days);
+        _suspend();
         _route();
         assertEq(_claim(aliceToken, alice), SALE / 3);
         assertEq(_claim(aliceToken, alice), 0);
     }
 
-    function testRevenueKeepsGoingToTheTreasuryUntilReactivation() public {
-        _suspend(10 days);
-        vm.warp(block.timestamp + 10 days - 1);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Sanction not expired"));
-        sanctions.reactivate(aliceToken);
-
-        vm.warp(block.timestamp + 30 days); // expired long ago
-        assertTrue(sanctions.isSuspended(aliceToken));
-        _route();
-        assertEq(_claimable(aliceToken), 0);
-
-        vm.expectEmit(true, false, false, false);
-        emit PositionReactivated(aliceToken);
-        vm.prank(random); // the holder or anyone
-        sanctions.reactivate(aliceToken);
-        assertFalse(sanctions.isSuspended(aliceToken));
-        assertEq(_claimable(aliceToken), 0, "nothing retroactive");
-
-        _route();
-        assertEq(_claimable(aliceToken), SALE / 3);
-        assertEq(router.treasuryAccrual(address(usdc)), SALE / 3);
-    }
-
     function testRevokingASuspendedPositionKeepsOnlyWhatItEarnedBefore() public {
         _route();
-        _suspend(10 days);
+        _suspend();
         _route();
 
         sbt.closePositionToken(aliceToken, 2);
@@ -295,9 +203,8 @@ contract PositionSanctionsTest is Test {
         assertEq(_claimable(bobToken), SALE / 3 * 2 + SALE / 2);
         assertEq(router.treasuryAccrual(address(usdc)), SALE / 3);
 
-        vm.warp(block.timestamp + 10 days);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Not suspended"));
-        sanctions.reactivate(aliceToken);
+        sanctions.lift(aliceToken);
     }
 
     function testOnlyTheSanctionsModuleSuspendsInTheRouter() public {
@@ -340,16 +247,15 @@ contract PositionSanctionsTest is Test {
         assertEq(_claimable(coordinatorToken) + _claimable(aliceToken) + _claimable(bobToken), 0);
     }
 
-    function testATokenListedDuringASuspensionIsNotRecoveredOnReactivation() public {
-        _suspend(10 days);
+    function testATokenListedDuringASuspensionIsNotRecoveredOnLift() public {
+        _suspend();
         MockERC20Dec other = new MockERC20Dec(18);
         router.setSupportedToken(address(other), true);
         other.mint(address(this), 999e18);
         other.approve(address(router), type(uint256).max);
         router.routeRevenue(address(other), 999e18);
 
-        vm.warp(vm.getBlockTimestamp() + 10 days);
-        sanctions.reactivate(aliceToken);
+        sanctions.lift(aliceToken);
 
         assertEq(router.getClaimablePosition(aliceToken, address(other)), 0);
         assertEq(router.treasuryAccrual(address(other)), 333e18);
@@ -360,7 +266,7 @@ contract PositionSanctionsTest is Test {
     //////////////////////////////////////////////////////////////*/
 
     function testGovernanceLiftsASuspension() public {
-        _suspend(10 days);
+        _suspend();
         _route();
 
         vm.expectEmit(true, false, false, false);
@@ -372,18 +278,8 @@ contract PositionSanctionsTest is Test {
         assertEq(_claimable(aliceToken), SALE / 3);
     }
 
-    function testGovernanceLiftsAPendingNotice() public {
-        _notice(10 days);
-        sanctions.lift(aliceToken);
-        vm.warp(block.timestamp + 3 days);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No sanction"));
-        sanctions.suspend(aliceToken);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No sanction"));
-        sanctions.lift(aliceToken);
-    }
-
     function testNeitherTheCoordinatorNorTheHolderCanLift() public {
-        _suspend(10 days);
+        _suspend();
         address[2] memory callers = [coordinator, alice];
         for (uint256 i; i < 2; ++i) {
             vm.prank(callers[i]);
@@ -401,15 +297,9 @@ contract PositionSanctionsTest is Test {
         router.registerPosition(id);
     }
 
-    function _notice(uint64 duration) internal {
+    function _suspend() internal {
         vm.prank(coordinator);
-        sanctions.giveNotice(aliceToken, duration, "", coordinatorToken);
-    }
-
-    function _suspend(uint64 duration) internal {
-        _notice(duration);
-        vm.warp(block.timestamp + 3 days);
-        sanctions.suspend(aliceToken);
+        sanctions.sanction(aliceToken, "", coordinatorToken);
     }
 
     function _route() internal {
@@ -430,29 +320,12 @@ contract PositionSanctionsTest is Test {
     function _expectDenied(address who, uint256 token) internal {
         vm.prank(who);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, who));
-        sanctions.giveNotice(aliceToken, 1 days, "", token);
+        sanctions.sanction(aliceToken, "", token);
     }
 
     function _expectNotEarning(uint256 target) internal {
         vm.prank(coordinator);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Not an earning position"));
-        sanctions.giveNotice(target, 1 days, "", coordinatorToken);
-    }
-
-    function _expectBadDuration(uint64 duration) internal {
-        vm.prank(coordinator);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Sanction duration"));
-        sanctions.giveNotice(aliceToken, duration, "", coordinatorToken);
-    }
-
-    function _expectSanctionOpen() internal {
-        vm.prank(coordinator);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Sanction open"));
-        sanctions.giveNotice(aliceToken, 30 days, "", coordinatorToken);
-    }
-
-    function _expectOutOfRange(bytes32 key, uint256 value, string memory reason) internal {
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, reason));
-        params.setUint256(COMMUNITY_ID, key, value);
+        sanctions.sanction(target, "", coordinatorToken);
     }
 }
