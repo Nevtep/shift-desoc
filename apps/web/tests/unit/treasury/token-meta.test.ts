@@ -1,7 +1,7 @@
 import { getAddress } from "viem";
 import { describe, expect, it, vi } from "vitest";
 
-import { createTokenMetaReader, readBackingToken } from "../../../lib/treasury/token-meta";
+import { createTokenMetaReader, readStoreToken } from "../../../lib/treasury/token-meta";
 
 const CT = getAddress("0x00000000000000000000000000000000000000c2");
 const USDC = getAddress("0x00000000000000000000000000000000000000c1");
@@ -19,8 +19,8 @@ describe("token meta", () => {
     const onlyDecimals = createTokenMetaReader({ readContract: async ({ functionName }) => { if (functionName === "decimals") return 18; throw new Error("x"); } });
     expect(await onlyDecimals(USDC)).toEqual({ decimals: 18, symbol: null });
   });
-  it("reads the backing token from CommunityToken.USDC()", async () => {
-    expect(await readBackingToken({ readContract: async () => USDC }, CT)).toBe(USDC);
-    expect(await readBackingToken({ readContract: async () => { throw new Error("x"); } }, CT)).toBeNull();
+  it("reads the store payment token from Marketplace.usdc()", async () => {
+    expect(await readStoreToken({ readContract: async () => USDC }, CT)).toBe(USDC);
+    expect(await readStoreToken({ readContract: async () => { throw new Error("x"); } }, CT)).toBeNull();
   });
 });

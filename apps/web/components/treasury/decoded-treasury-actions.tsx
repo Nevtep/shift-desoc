@@ -14,8 +14,6 @@ function describe(a: DecodedTreasuryAction, t: Tr): string {
   switch (a.kind) {
     case "pay":
       return fillTemplate(t.pay, { amount: a.amount.toString(), token: a.token, to: a.to });
-    case "redeem":
-      return fillTemplate(t.redeem, { amount: a.amount.toString() });
     case "routerWithdraw":
       return fillTemplate(t.routerWithdraw, { amount: a.amount.toString(), token: a.token, to: a.to });
     case "vaultDeposit":

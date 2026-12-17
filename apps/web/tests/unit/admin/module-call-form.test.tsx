@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import tokenArtifact from "../../../abis/CommunityToken.json" assert { type: "json" };
+import tokenArtifact from "../../../abis/StoreCatalog.json" assert { type: "json" };
 import { moduleCallDraftKey, parseCallDraft } from "../../../lib/admin/module-call";
 
 const ME = "0x00000000000000000000000000000000000000a1";
@@ -57,7 +57,7 @@ const renderForm = () =>
   render(
     <ModuleCallForm
       communityId={1}
-      targetId="communityToken"
+      targetId="storeCatalog"
       target={TOKEN}
       accessManager={AM}
       abi={tokenArtifact.abi as never}
@@ -120,7 +120,7 @@ describe("ModuleCallForm on useWriteSurface", () => {
     fireEvent.click(button);
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("draft saved"));
     expect(parseCallDraft(window.sessionStorage.getItem(moduleCallDraftKey(1)))).toMatchObject({
-      targetId: "communityToken",
+      targetId: "storeCatalog",
       functionName: "pause",
     });
     expect(write).not.toHaveBeenCalled();

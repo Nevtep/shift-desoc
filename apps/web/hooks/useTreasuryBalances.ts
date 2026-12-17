@@ -8,15 +8,15 @@ import type { TreasuryBalance } from "../lib/economy/treasury";
 import { readSafeBalances } from "../lib/treasury/balances";
 
 /** Safe token balances read on chain (SHI-247): independent of the indexer. */
-export function useTreasuryBalances(input: { safe?: Address; communityToken?: string; tokens: string[] }) {
+export function useTreasuryBalances(input: { safe?: Address; marketplace?: string; tokens: string[] }) {
   const chainId = useChainId();
   const publicClient = usePublicClient();
-  const { safe, communityToken } = input;
+  const { safe, marketplace } = input;
   const tokens = [...new Set(input.tokens.map((t) => t.toLowerCase()))].sort();
   const query = useQuery<TreasuryBalance[]>({
-    queryKey: ["treasury-balances", chainId, safe ?? null, communityToken ?? null, tokens],
+    queryKey: ["treasury-balances", chainId, safe ?? null, marketplace ?? null, tokens],
     queryFn: () =>
-      readSafeBalances(publicClient as unknown as Parameters<typeof readSafeBalances>[0], { safe: safe as Address, communityToken, tokens }),
+      readSafeBalances(publicClient as unknown as Parameters<typeof readSafeBalances>[0], { safe: safe as Address, marketplace, tokens }),
     enabled: Boolean(safe && publicClient),
     staleTime: 10_000,
     retry: false,

@@ -8,7 +8,6 @@ import { preValidatedSignature } from "../../../lib/deploy/safe-treasury";
 import {
   MAX_PAY_ROWS,
   buildPayActions,
-  buildRedeemAction,
   buildRouterWithdrawAction,
   buildVaultAction,
   type SafeWrapReader,
@@ -86,16 +85,6 @@ describe("buildPayActions", () => {
 
   it("refuses a new destination that no row pays", async () => {
     await expect(buildPayActions(reader, { adapter: ADAPTER, token: USDC, rows: [{ to: ALICE, amount: 1n }], newDestinations: [BOB] })).rejects.toThrow();
-  });
-});
-
-describe("buildRedeemAction", () => {
-  it("wraps CommunityToken.redeem(amount) in a Safe execution", async () => {
-    const action = await buildRedeemAction(reader, { communityToken: CTOKEN, amount: 7n });
-    const inner = innerOf(action.data);
-    expect(inner.to).toBe(CTOKEN);
-    expect(inner.data).toBe(enc({ abi: parseAbi(["function redeem(uint256 tokenAmount) returns (uint256)"]), functionName: "redeem", args: [7n] }));
-    expect(action.target).toBe(SAFE);
   });
 });
 

@@ -11,7 +11,6 @@ import verifierElectionArtifact from "../abis/VerifierElection.json" assert { ty
 import verifierManagerArtifact from "../abis/VerifierManager.json" assert { type: "json" };
 import valuableActionSBTArtifact from "../abis/ValuableActionSBT.json" assert { type: "json" };
 import treasuryAdapterArtifact from "../abis/TreasuryAdapter.json" assert { type: "json" };
-import communityTokenArtifact from "../abis/CommunityToken.json" assert { type: "json" };
 import paramControllerArtifact from "../abis/ParamController.json" assert { type: "json" };
 
 export type CommunityModules = {
@@ -35,7 +34,9 @@ export type CommunityModules = {
   revenueRouter?: Address;
   treasuryVault?: Address;
   treasuryAdapter?: Address;
-  communityToken?: Address;
+  storeCatalog?: Address;
+  sbtPermissions?: Address;
+  positionSanctions?: Address;
   paramController?: Address;
   commerceDisputes?: Address;
   marketplace?: Address;
@@ -80,12 +81,14 @@ function mapModules(raw: unknown): CommunityModules | null {
     revenueRouter: parseAddress(value.revenueRouter ?? value[17]),
     treasuryVault: parseAddress(value.treasuryVault ?? value[18]),
     treasuryAdapter: parseAddress(value.treasuryAdapter ?? value[19]),
-    communityToken: parseAddress(value.communityToken ?? value[20]),
-    paramController: parseAddress(value.paramController ?? value[21]),
-    commerceDisputes: parseAddress(value.commerceDisputes ?? value[22]),
-    marketplace: parseAddress(value.marketplace ?? value[23]),
-    housingManager: parseAddress(value.housingManager ?? value[24]),
-    projectFactory: parseAddress(value.projectFactory ?? value[25])
+    paramController: parseAddress(value.paramController ?? value[20]),
+    commerceDisputes: parseAddress(value.commerceDisputes ?? value[21]),
+    marketplace: parseAddress(value.marketplace ?? value[22]),
+    storeCatalog: parseAddress(value.storeCatalog ?? value[23]),
+    sbtPermissions: parseAddress(value.sbtPermissions ?? value[24]),
+    positionSanctions: parseAddress(value.positionSanctions ?? value[25]),
+    housingManager: parseAddress(value.housingManager ?? value[26]),
+    projectFactory: parseAddress(value.projectFactory ?? value[27])
   };
 }
 
@@ -182,6 +185,5 @@ export const COMMUNITY_MODULE_ABIS = {
   verifierManager: verifierManagerArtifact.abi as Abi,
   valuableActionSBT: valuableActionSBTArtifact.abi as Abi,
   treasuryAdapter: treasuryAdapterArtifact.abi as Abi,
-  communityToken: communityTokenArtifact.abi as Abi,
   paramController: paramControllerArtifact.abi as Abi
 } as const;

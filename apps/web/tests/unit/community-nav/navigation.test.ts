@@ -64,7 +64,6 @@ describe("community navigation model", () => {
       cohorts: "/communities/7/economy/cohorts",
       revenue: "/communities/7/economy/revenue",
       treasury: "/communities/7/economy/treasury",
-      token: "/communities/7/economy/token",
       marketplace: "/communities/7/commerce/marketplace",
       housing: "/communities/7/commerce/housing",
       disputes: "/communities/7/commerce/disputes",

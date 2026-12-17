@@ -75,10 +75,12 @@ const MODULE_DEFS: Array<{ key: keyof CommunityModules; label: string; moduleKey
   { key: "revenueRouter", label: "RevenueRouter", moduleKey: "revenueRouter" },
   { key: "treasuryVault", label: "TreasuryVault", moduleKey: "treasuryVault" },
   { key: "treasuryAdapter", label: "TreasuryAdapter", moduleKey: "treasuryAdapter" },
-  { key: "communityToken", label: "CommunityToken", moduleKey: "communityToken" },
   { key: "paramController", label: "ParamController", moduleKey: "paramController" },
   { key: "commerceDisputes", label: "CommerceDisputes", moduleKey: "commerceDisputes" },
   { key: "marketplace", label: "Marketplace", moduleKey: "marketplace" },
+  { key: "storeCatalog", label: "StoreCatalog", moduleKey: "storeCatalog" },
+  { key: "sbtPermissions", label: "SBTPermissions", moduleKey: "sbtPermissions" },
+  { key: "positionSanctions", label: "PositionSanctions", moduleKey: "positionSanctions" },
   { key: "housingManager", label: "HousingManager", moduleKey: "housingManager" },
   { key: "projectFactory", label: "ProjectFactory", moduleKey: "projectFactory" }
 ];

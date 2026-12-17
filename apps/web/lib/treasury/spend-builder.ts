@@ -1,6 +1,5 @@
-import { encodeFunctionData, type Abi, type Address, type Hex } from "viem";
+import { encodeFunctionData, erc20Abi, type Abi, type Address, type Hex } from "viem";
 
-import communityTokenArtifact from "../../abis/CommunityToken.json" assert { type: "json" };
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import treasuryAdapterArtifact from "../../abis/TreasuryAdapter.json" assert { type: "json" };
 import { fillTemplate } from "../i18n-economy-treasury";
@@ -37,14 +36,14 @@ export type TreasuryAction = {
 /**
  * Wraps an inner call in `Safe.execTransaction` with the Timelock's pre-validated signature, the same encoding as
  * `TreasuryAdapter._buildSafeExecTx` but without its `isSafeTxAllowed` revert (see `createSafeWrapReader`), so a destination or
- * call that is not allowed yet (the batched "allow destination + pay" proposal, `redeem` before `setCallAllowed`) still assembles.
+ * call that is not allowed yet (the batched "allow destination + pay" proposal) still assembles.
  */
 export type SafeWrapReader = {
   buildSafeExecTx(to: Address, value: bigint, data: Hex): Promise<{ target: Address; value: bigint; data: Hex }>;
 };
 
-// The community token is the ERC-20 the treasury moves and redeems; both functions exist in its compiled ABI.
-const TOKEN_ABI = communityTokenArtifact.abi as Abi;
+// The treasury moves plain ERC-20 tokens (the store's USDC).
+const TOKEN_ABI = erc20Abi as Abi;
 const ROUTER_ABI = revenueRouterArtifact.abi as Abi;
 /** `IInvestmentVaultAdapter` is not a deployed module, so its two functions live in a small JSON ABI. */
 export const VAULT_ADAPTER_ABI = vaultAdapterAbi as Abi;
@@ -93,13 +92,6 @@ export async function buildPayActions(reader: SafeWrapReader, input: PayInput): 
 function dedupe(list: readonly Address[]): Address[] {
   const seen = new Set<string>();
   return list.filter((a) => (seen.has(a.toLowerCase()) ? false : (seen.add(a.toLowerCase()), true)));
-}
-
-/** D3: the Safe redeems community tokens for USDC through the registered allowed call `CommunityToken.redeem(uint256)`. */
-export async function buildRedeemAction(reader: SafeWrapReader, input: { communityToken: Address; amount: bigint; labels?: SummaryLabels }): Promise<TreasuryAction> {
-  if (input.amount <= 0n) throw new TreasuryFormError("amountPositive");
-  const data = encodeFunctionData({ abi: TOKEN_ABI, functionName: "redeem", args: [input.amount] });
-  return wrap(reader, input.communityToken, data, fillTemplate(tpl(input.labels).redeem, { amount: fmt(input.labels)(input.communityToken, input.amount) }));
 }
 
 /** D3: bring revenue into the Safe. `to` is fixed to the Safe (the adapter rejects anything else). */

@@ -1,7 +1,6 @@
 import type { Route } from "next";
 import Link from "next/link";
 
-import { MarketplacePanel } from "../../../../../components/commerce/marketplace-panel";
 
 export const metadata = { title: "Marketplace | Shift" };
 
@@ -23,7 +22,7 @@ export default async function MarketplacePage({ params }: PageParams) {
           Admin
         </Link>
       </header>
-      <MarketplacePanel communityId={safeId} />
+      <p>The community store is being rebuilt on the new catalog.</p>
     </main>
   );
 }

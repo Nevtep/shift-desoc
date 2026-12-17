@@ -6,7 +6,7 @@ import guardAbi from "../../../abis/TreasuryPolicyGuard.json" assert { type: "js
 import isafe from "../../../abis/ISafe.json" assert { type: "json" };
 import { preValidatedSignature } from "../../../lib/deploy/safe-treasury";
 import { decodeTreasuryAction, projectWindowUsage } from "../../../lib/treasury/decode";
-import { buildPayActions, buildRedeemAction, buildRouterWithdrawAction, buildVaultAction, type SafeWrapReader } from "../../../lib/treasury/spend-builder";
+import { buildPayActions, buildRouterWithdrawAction, buildVaultAction, type SafeWrapReader } from "../../../lib/treasury/spend-builder";
 
 const SAFE = getAddress("0x00000000000000000000000000000000000000a1");
 const TIMELOCK = getAddress("0x00000000000000000000000000000000000000a4");
@@ -28,7 +28,7 @@ const reader: SafeWrapReader = {
     return { target: SAFE, value: 0n, data: out };
   },
 };
-const ctx = { safe: SAFE, adapter: ADAPTER, guard: GUARD, communityToken: CTOKEN };
+const ctx = { safe: SAFE, adapter: ADAPTER, guard: GUARD };
 
 describe("decodeTreasuryAction round trip", () => {
   it("decodes a pay action back to token, recipient and amount", async () => {
@@ -38,10 +38,6 @@ describe("decodeTreasuryAction round trip", () => {
   it("decodes setDestinationAllowed", async () => {
     const [a] = await buildPayActions(reader, { adapter: ADAPTER, token: USDC, rows: [{ to: ALICE, amount: 1n }], newDestinations: [ALICE] });
     expect(decodeTreasuryAction(a, ctx)).toEqual({ kind: "allowDestination", destination: ALICE, allowed: true });
-  });
-  it("decodes a community-token redeem", async () => {
-    const a = await buildRedeemAction(reader, { communityToken: CTOKEN, amount: 50n });
-    expect(decodeTreasuryAction(a, ctx)).toEqual({ kind: "redeem", communityToken: CTOKEN, amount: 50n });
   });
   it("decodes a router withdrawal to the Safe", async () => {
     const a = await buildRouterWithdrawAction(reader, { router: ROUTER, token: CTOKEN, amount: 8n, safe: SAFE });

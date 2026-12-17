@@ -42,8 +42,8 @@ export function ProposalTreasuryActions({
   const guard = (indexerGuard ?? custody?.policyGuard ?? null) as Address | null;
 
   const ctx: DecodeContext | null = useMemo(
-    () => (safe && adapter ? { safe, adapter, guard, communityToken: modules?.communityToken ?? null } : null),
-    [safe, adapter, guard, modules?.communityToken]
+    () => (safe && adapter ? { safe, adapter, guard } : null),
+    [safe, adapter, guard]
   );
 
   const touchesTreasury = useMemo(

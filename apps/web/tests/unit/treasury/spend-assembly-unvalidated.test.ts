@@ -13,7 +13,7 @@ const CTOKEN = getAddress("0x00000000000000000000000000000000000000c2");
 const NEW_DEST = getAddress("0x00000000000000000000000000000000000000d9");
 
 // TreasuryAdapter.buildSafeExecTx runs isSafeTxAllowed and reverts for anything not yet allowed. The wrap must not depend on it.
-const ctx: SpendContext = { safe: SAFE, adapter: ADAPTER, communityToken: CTOKEN, router: null };
+const ctx: SpendContext = { safe: SAFE, adapter: ADAPTER, router: null };
 const reader = createSafeWrapReader({ safe: SAFE, timelock: TIMELOCK });
 
 describe("spend assembly does not depend on the adapter's validating buildSafeExecTx", () => {
@@ -25,10 +25,4 @@ describe("spend assembly does not depend on the adapter's validating buildSafeEx
     expect(outer.functionName).toBe("execTransaction");
   });
 
-  it("redeem assembles before setCallAllowed", async () => {
-    const form = { ...emptySpendForm("redeem", ctx), amount: "7" };
-    const out = await assembleSpend(reader, form, ctx);
-    expect(out.actions).toHaveLength(1);
-    expect(out.actions[0].target).toBe(SAFE);
-  });
 });
