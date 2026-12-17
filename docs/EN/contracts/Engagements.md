@@ -309,7 +309,7 @@ The Engagements contract represents the operational core of Shift DeSoc's one-sh
 - Only an `Approved`, resolved engagement of a `revocable` action type can be revoked (otherwise it reverts; it no longer silently does nothing). Revocation is terminal.
 - Status becomes `Revoked`; the typed engagement SBT stays soulbound but is **closed** (`setEndedAt`) so consumers can tell it no longer counts. If closing fails the revocation still succeeds and `EngagementRevocationEffects.sbtClosed` is false.
 - The cooldown set at approval is **kept** (a revoked engagement cannot be farmed again immediately); active-engagement counters were released at approval and are untouched.
-- The membership tokens this engagement minted are burned from the participant in the same transaction. If part of them was transferred away, what is left is burned, so moving tokens cannot block a revocation (tokens earned elsewhere can cover the amount). `EngagementRevocationEffects(engagementId, participant, sbtTokenId, sbtClosed, membershipBurned)` reports the burned amount. `Engagements` holds `MEMBERSHIP_TOKEN_GOVERNANCE_ROLE` for this.
+- Membership tokens already minted are **not** clawed back automatically (they may be delegated or spent). `EngagementRevocationEffects(engagementId, participant, sbtTokenId, sbtClosed, membershipRewardIssued)` reports the amount so governance can decide a separate `MembershipToken.emergencyBurn`.
 - `engagementSbtId(engagementId)` exposes the SBT minted at approval.
 
 ## Verification credits and sanctions (SHI-297, SHI-298)

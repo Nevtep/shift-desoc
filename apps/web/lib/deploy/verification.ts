@@ -33,7 +33,6 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
     "InvestmentCohortManager has VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   ROLE_VA_ISSUER_CREDENTIAL_MANAGER: "CredentialManager has VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   ROLE_MEMBERSHIP_MINTER_ENGAGEMENTS: "Engagements has MEMBERSHIP_TOKEN_MINTER_ROLE",
-  ROLE_MEMBERSHIP_BURNER_ENGAGEMENTS: "Engagements has MEMBERSHIP_TOKEN_GOVERNANCE_ROLE",
   ROLE_VA_SBT_MANAGER_REGISTRY: "ValuableActionRegistry has VALUABLE_ACTION_SBT_MANAGER_ROLE",
   MARKETPLACE_COMMUNITY_ACTIVE: "Store catalog is open for the community",
   REVENUE_ROUTER_TREASURY_SET: "RevenueRouter treasury is configured",
@@ -295,14 +294,6 @@ export function evaluateVerificationSnapshot(
       failureReason: snapshot.roles.membershipMinterEngagements
         ? undefined
         : "Engagements missing MEMBERSHIP_TOKEN_MINTER_ROLE"
-    },
-    {
-      key: "ROLE_MEMBERSHIP_BURNER_ENGAGEMENTS",
-      label: CHECK_LABELS.ROLE_MEMBERSHIP_BURNER_ENGAGEMENTS,
-      passed: snapshot.roles.membershipBurnerEngagements,
-      failureReason: snapshot.roles.membershipBurnerEngagements
-        ? undefined
-        : "Engagements missing MEMBERSHIP_TOKEN_GOVERNANCE_ROLE"
     },
     {
       key: "ROLE_VA_SBT_MANAGER_REGISTRY",

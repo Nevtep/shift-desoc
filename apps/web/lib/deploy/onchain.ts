@@ -24,7 +24,6 @@ const ROLES = {
   VALUABLE_ACTION_REGISTRY_ISSUER_ROLE: 3n,
   VALUABLE_ACTION_SBT_MANAGER_ROLE: 4n,
   MEMBERSHIP_TOKEN_MINTER_ROLE: 11n,
-  MEMBERSHIP_TOKEN_GOVERNANCE_ROLE: 12n,
   REVENUE_ROUTER_DISTRIBUTOR_ROLE: 6n,
   REVENUE_ROUTER_POSITION_MANAGER_ROLE: 7n,
   COMMERCE_DISPUTES_HOLDER_ROLE: 13n,
@@ -283,7 +282,6 @@ export async function readVerificationSnapshot(
     cohortRevenueRouterRaw,
     cohortInvestmentRecorderRaw,
     membershipMinterRaw,
-    membershipBurnerRaw,
     valuableActionSbtManagerRaw,
     communityActiveRaw,
     treasuryRaw
@@ -365,12 +363,6 @@ export async function readVerificationSnapshot(
         address: accessManager,
         abi: accessManagerAbi,
         functionName: "hasRole",
-        args: [ROLES.MEMBERSHIP_TOKEN_GOVERNANCE_ROLE, engagements]
-      }),
-      publicClient.readContract({
-        address: accessManager,
-        abi: accessManagerAbi,
-        functionName: "hasRole",
         args: [ROLES.VALUABLE_ACTION_SBT_MANAGER_ROLE, valuableActionRegistry]
       }),
       publicClient
@@ -406,7 +398,6 @@ export async function readVerificationSnapshot(
   const vaIssuerInvestmentCohortManager = pickBool(vaIssuerInvestmentCohortManagerRaw);
   const vaIssuerCredentialManager = pickBool(vaIssuerCredentialManagerRaw);
   const membershipMinterEngagements = pickBool(membershipMinterRaw);
-  const membershipBurnerEngagements = pickBool(membershipBurnerRaw);
   const vaSbtManagerRegistry = pickBool(valuableActionSbtManagerRaw);
   const communityActive = pickBool(communityActiveRaw);
   const treasury = typeof treasuryRaw === "string" ? treasuryRaw : "0x0000000000000000000000000000000000000000";
@@ -686,7 +677,6 @@ export async function readVerificationSnapshot(
       vaIssuerInvestmentCohortManager,
       vaIssuerCredentialManager,
       membershipMinterEngagements,
-      membershipBurnerEngagements,
       vaSbtManagerRegistry,
       ...(vaIssuerEngagements === undefined ? {} : { vaIssuerEngagements })
     },

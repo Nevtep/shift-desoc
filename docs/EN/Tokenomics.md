@@ -174,7 +174,7 @@ enum TokenKind {
 ### Access Control
 
 - **Minting**: only authorized module contracts through the ValuableActionRegistry (Engagements, CredentialManager, PositionManager, InvestmentCohortManager).
-- **Revocation**: approved engagements of revocable action types can be revoked by governance (the SBT is closed, the membership tokens it minted are burned, or what is left of them). Credentials can be revoked by governance.
+- **Revocation**: approved engagements of revocable action types can be revoked by governance (the SBT is closed, membership tokens already minted are not clawed back automatically). Credentials can be revoked by governance.
 - **Metadata updates**: manager contracts only.
 
 ---

@@ -28,7 +28,7 @@ type Flow = ReturnType<typeof createFlow>;
 const revoke = (flow: Flow, engagementId: bigint, sbtTokenId: bigint) =>
   flow.send(
     "Engagements:EngagementRevocationEffects",
-    { engagementId, participant: W.toUpperCase().replace("0X", "0x"), sbtTokenId, sbtClosed: true, membershipBurned: 0n },
+    { engagementId, participant: W.toUpperCase().replace("0X", "0x"), sbtTokenId, sbtClosed: true, membershipRewardIssued: 0n },
     flow.tx()
   );
 

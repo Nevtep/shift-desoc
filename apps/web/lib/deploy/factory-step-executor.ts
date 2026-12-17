@@ -2572,11 +2572,6 @@ async function executeConfigureAccessPermissions(
       executionDelay: 0
     },
     {
-      role: ROLES.MEMBERSHIP_TOKEN_GOVERNANCE_ROLE,
-      account: engagements as `0x${string}`,
-      executionDelay: 0
-    },
-    {
       role: ROLES.MEMBERSHIP_TOKEN_MINTER_ROLE,
       account: positionManager as `0x${string}`,
       executionDelay: 0
