@@ -100,6 +100,42 @@ contract Engagements is AccessManaged {
 
     /// @notice Events for engagement lifecycle
     /// @notice The membership token reward could not be minted (holdings cap); the engagement still resolves
+    error InvalidCommunityId();
+    error EmptyEvidence();
+    error ActionNotActive();
+    error ActionCommunityMismatch();
+    error CooldownActive();
+    error TooManyConcurrent();
+    error VerifierManagerUnavailable();
+    error EngagementNotPending();
+    error JurorsAlreadyAssigned();
+    error SeedBlockNotReached();
+    error InsufficientJurors();
+    error EngagementAlreadyResolved();
+    error VerificationDeadlinePassed();
+    error JurorAlreadyVoted();
+    error VerificationDeadlineNotReached();
+    error NotRejected();
+    error EmptyAppealReason();
+    error AlreadyAppealed();
+    error AppealWindowClosed();
+    error AppealNotFound();
+    error AppealAlreadyResolved();
+    error AppealDeadlinePassed();
+    error VerificationActionNotActive();
+    error VerificationActionNotWork();
+    error VerificationCreditsDisabled();
+    error OutcomeNotFinal();
+    error AlreadyClaimed();
+    error NoMatchingVote();
+    error CreditLimitReached();
+    error AppealPanelNotDrawn();
+    error AppealDeadlineNotReached();
+    error NotApproved();
+    error ActionNotRevocable();
+    error AlreadyFinalized();
+    error NoPendingReport();
+
     event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
 
     event VerificationFinalized(uint256 indexed engagementId, Types.EngagementStatus finalStatus);
@@ -170,7 +206,7 @@ contract Engagements is AccessManaged {
         if (_verifierManager == address(0)) revert Errors.ZeroAddress();
         if (_valuableActionSBT == address(0)) revert Errors.ZeroAddress();
         if (_membershipToken == address(0)) revert Errors.ZeroAddress();
-        if (_communityId == 0) revert Errors.InvalidInput("Invalid communityId");
+        if (_communityId == 0) revert InvalidCommunityId();
 
         actionRegistry = ValuableActionRegistry(_actionRegistry);
         verifierManager = _verifierManager;
@@ -184,27 +220,27 @@ contract Engagements is AccessManaged {
     /// @param evidenceCID IPFS hash of work evidence
     /// @return engagementId The created engagement ID
     function submit(uint256 typeId, string calldata evidenceCID) external returns (uint256 engagementId) {
-        if (bytes(evidenceCID).length == 0) revert Errors.InvalidInput("Evidence CID cannot be empty");
+        if (bytes(evidenceCID).length == 0) revert EmptyEvidence();
         
         // Check action type exists and is active
         Types.ValuableAction memory action = actionRegistry.getValuableAction(typeId);
         if (!actionRegistry.isValuableActionActive(typeId)) {
-            revert Errors.InvalidInput("Action type is not active");
+            revert ActionNotActive();
         }
         if (actionRegistry.communityByActionId(typeId) != communityId) {
-            revert Errors.InvalidInput("Action type community mismatch");
+            revert ActionCommunityMismatch();
         }
         
         // Check cooldown period
         uint64 nextAllowed = participantCooldowns[msg.sender][typeId];
         if (block.timestamp < nextAllowed) {
-            revert Errors.InvalidInput("Participant is in cooldown period");
+            revert CooldownActive();
         }
 
         // Check max concurrent engagements for this action type
         uint256 currentConcurrent = activeEngagementCounts[msg.sender][typeId];
         if (currentConcurrent >= action.maxConcurrent) {
-            revert Errors.InvalidInput("Too many concurrent engagements for this action type");
+            revert TooManyConcurrent();
         }
 
         // Create engagement
@@ -221,7 +257,7 @@ contract Engagements is AccessManaged {
 
         // Juror selection is deferred (SHI-190): commit to a future block whose hash seeds the draw.
         if (verifierManager == address(0) || verifierManager.code.length == 0) {
-            revert Errors.InvalidInput("VerifierManager unavailable");
+            revert VerifierManagerUnavailable();
         }
         uint64 seedBlock = uint64(block.number) + JUROR_SEED_DELAY;
         jurySeedBlock[engagementId] = seedBlock;
@@ -239,14 +275,14 @@ contract Engagements is AccessManaged {
     ///      If the seed block's hash is no longer available (> 256 blocks old) the commitment is re-armed.
     /// @param engagementId Engagement waiting for jurors
     function selectJurors(uint256 engagementId) external {
-        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
+        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.EngagementNotFound(engagementId);
 
         Engagement storage engagement = engagements[engagementId];
-        if (engagement.status != Types.EngagementStatus.Pending) revert Errors.InvalidInput("Engagement not pending");
-        if (engagement.jurors.length != 0) revert Errors.InvalidInput("Jurors already assigned");
+        if (engagement.status != Types.EngagementStatus.Pending) revert EngagementNotPending();
+        if (engagement.jurors.length != 0) revert JurorsAlreadyAssigned();
 
         uint64 seedBlock = jurySeedBlock[engagementId];
-        if (block.number <= seedBlock) revert Errors.InvalidInput("Seed block not reached");
+        if (block.number <= seedBlock) revert SeedBlockNotReached();
 
         if (block.number - seedBlock > BLOCKHASH_WINDOW) {
             uint64 newSeedBlock = uint64(block.number) + JUROR_SEED_DELAY;
@@ -265,7 +301,7 @@ contract Engagements is AccessManaged {
         );
 
         if (selectedJurors.length < action.jurorsMin) {
-            revert Errors.InvalidInput("Insufficient jurors selected");
+            revert InsufficientJurors();
         }
 
         engagement.jurors = selectedJurors;
@@ -281,9 +317,9 @@ contract Engagements is AccessManaged {
         Engagement storage engagement = engagements[engagementId];
         
         if (msg.sender == engagement.participant) revert Errors.NotAuthorized(msg.sender);
-        if (engagement.resolved) revert Errors.InvalidInput("Engagement already resolved");
-        if (block.timestamp > engagement.verifyDeadline) revert Errors.InvalidInput("Verification deadline passed");
-        if (engagement.hasVoted[msg.sender]) revert Errors.InvalidInput("Juror already voted");
+        if (engagement.resolved) revert EngagementAlreadyResolved();
+        if (block.timestamp > engagement.verifyDeadline) revert VerificationDeadlinePassed();
+        if (engagement.hasVoted[msg.sender]) revert JurorAlreadyVoted();
 
         // Record vote
         engagement.hasVoted[msg.sender] = true;
@@ -312,12 +348,12 @@ contract Engagements is AccessManaged {
     /// @notice Resolve a pending engagement that exceeded verification deadline
     /// @param engagementId Engagement ID to resolve
     function resolveExpired(uint256 engagementId) external {
-        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
+        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.EngagementNotFound(engagementId);
 
         Engagement storage engagement = engagements[engagementId];
-        if (engagement.resolved) revert Errors.InvalidInput("Engagement already resolved");
-        if (engagement.status != Types.EngagementStatus.Pending) revert Errors.InvalidInput("Engagement not pending");
-        if (block.timestamp <= engagement.verifyDeadline) revert Errors.InvalidInput("Verification deadline not reached");
+        if (engagement.resolved) revert EngagementAlreadyResolved();
+        if (engagement.status != Types.EngagementStatus.Pending) revert EngagementNotPending();
+        if (block.timestamp <= engagement.verifyDeadline) revert VerificationDeadlineNotReached();
 
         _recordNonParticipation(engagementId);
         _resolveEngagement(engagementId, Types.EngagementStatus.Rejected);
@@ -330,14 +366,14 @@ contract Engagements is AccessManaged {
     /// @param reason Reason for appeal
     /// @return appealId Created appeal ID
     function submitAppeal(uint256 engagementId, string calldata reason) external returns (uint256 appealId) {
-        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
+        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.EngagementNotFound(engagementId);
         
         Engagement storage engagement = engagements[engagementId];
         if (engagement.participant != msg.sender) revert Errors.NotAuthorized(msg.sender);
-        if (engagement.status != Types.EngagementStatus.Rejected) revert Errors.InvalidInput("Can only appeal rejected engagements");
-        if (bytes(reason).length == 0) revert Errors.InvalidInput("Appeal reason cannot be empty");
-        if (appealOf[engagementId] != 0) revert Errors.InvalidInput("Engagement already appealed");
-        if (block.timestamp > resolvedAt[engagementId] + APPEAL_WINDOW) revert Errors.InvalidInput("Appeal window closed");
+        if (engagement.status != Types.EngagementStatus.Rejected) revert NotRejected();
+        if (bytes(reason).length == 0) revert EmptyAppealReason();
+        if (appealOf[engagementId] != 0) revert AlreadyAppealed();
+        if (block.timestamp > resolvedAt[engagementId] + APPEAL_WINDOW) revert AppealWindowClosed();
 
         appealId = ++lastAppealId;
         appealOf[engagementId] = appealId;
@@ -355,11 +391,11 @@ contract Engagements is AccessManaged {
     /// @notice Draw the appeal panel once the committed seed block has been mined (permissionless)
     /// @dev Same re-arm behaviour as `selectJurors`. Panel size and quorum come from the action type.
     function selectAppealJurors(uint256 appealId) external {
-        if (appealId == 0 || appealId > lastAppealId) revert Errors.InvalidInput("Invalid appeal ID");
+        if (appealId == 0 || appealId > lastAppealId) revert AppealNotFound();
         Appeal storage appeal = appeals[appealId];
-        if (appeal.resolved) revert Errors.InvalidInput("Appeal already resolved");
-        if (appeal.jurors.length != 0) revert Errors.InvalidInput("Jurors already assigned");
-        if (block.number <= appeal.seedBlock) revert Errors.InvalidInput("Seed block not reached");
+        if (appeal.resolved) revert AppealAlreadyResolved();
+        if (appeal.jurors.length != 0) revert JurorsAlreadyAssigned();
+        if (block.number <= appeal.seedBlock) revert SeedBlockNotReached();
 
         if (block.number - appeal.seedBlock > BLOCKHASH_WINDOW) {
             appeal.seedBlock = uint64(block.number) + JUROR_SEED_DELAY;
@@ -380,7 +416,7 @@ contract Engagements is AccessManaged {
             false,
             excluded
         );
-        if (selected.length < action.jurorsMin) revert Errors.InvalidInput("Insufficient jurors selected");
+        if (selected.length < action.jurorsMin) revert InsufficientJurors();
 
         appeal.jurors = selected;
         appeal.deadline = uint64(block.timestamp + action.verifyWindow);
@@ -389,9 +425,9 @@ contract Engagements is AccessManaged {
 
     /// @notice Vote on an appeal as an assigned appeal juror
     function voteAppeal(uint256 appealId, bool approve) external {
-        if (appealId == 0 || appealId > lastAppealId) revert Errors.InvalidInput("Invalid appeal ID");
+        if (appealId == 0 || appealId > lastAppealId) revert AppealNotFound();
         Appeal storage appeal = appeals[appealId];
-        if (appeal.resolved) revert Errors.InvalidInput("Appeal already resolved");
+        if (appeal.resolved) revert AppealAlreadyResolved();
 
         bool isAssigned = false;
         for (uint256 i = 0; i < appeal.jurors.length; i++) {
@@ -401,8 +437,8 @@ contract Engagements is AccessManaged {
             }
         }
         if (!isAssigned) revert Errors.NotAuthorized(msg.sender);
-        if (block.timestamp > appeal.deadline) revert Errors.InvalidInput("Appeal deadline passed");
-        if (appeal.hasVoted[msg.sender]) revert Errors.InvalidInput("Juror already voted");
+        if (block.timestamp > appeal.deadline) revert AppealDeadlinePassed();
+        if (appeal.hasVoted[msg.sender]) revert JurorAlreadyVoted();
 
         appeal.hasVoted[msg.sender] = true;
         appeal.votes[msg.sender] = approve;
@@ -423,11 +459,11 @@ contract Engagements is AccessManaged {
     function setVerificationAction(uint256 actionId) external restricted {
         if (actionId != 0) {
             if (!actionRegistry.isValuableActionActive(actionId)) {
-                revert Errors.InvalidInput("Verification action not active");
+                revert VerificationActionNotActive();
             }
             Types.ActionCategory category = actionRegistry.getValuableAction(actionId).category;
             if (_mapCategoryToSubtype(category) != Types.EngagementSubtype.WORK) {
-                revert Errors.InvalidInput("Verification action must be work");
+                revert VerificationActionNotWork();
             }
         }
         uint256 old = verificationAction;
@@ -449,10 +485,10 @@ contract Engagements is AccessManaged {
     ///         action's membership reward). Credits are recognition; paying verifiers is done with a position.
     function claimVerificationCredit(uint256 engagementId) external {
         uint256 actionId = verificationAction;
-        if (actionId == 0) revert Errors.InvalidInput("Verification credits disabled");
-        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
-        if (!isFinal(engagementId)) revert Errors.InvalidInput("Outcome not final");
-        if (verificationClaimed[engagementId][msg.sender]) revert Errors.InvalidInput("Already claimed");
+        if (actionId == 0) revert VerificationCreditsDisabled();
+        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.EngagementNotFound(engagementId);
+        if (!isFinal(engagementId)) revert OutcomeNotFinal();
+        if (verificationClaimed[engagementId][msg.sender]) revert AlreadyClaimed();
 
         Engagement storage engagement = engagements[engagementId];
         bool finalApprove = engagement.status != Types.EngagementStatus.Rejected;
@@ -478,7 +514,7 @@ contract Engagements is AccessManaged {
             }
         }
         if (!listed) revert Errors.NotAuthorized(msg.sender);
-        if (!matched) revert Errors.InvalidInput("No matching vote");
+        if (!matched) revert NoMatchingVote();
 
         verificationClaimed[engagementId][msg.sender] = true;
 
@@ -486,7 +522,7 @@ contract Engagements is AccessManaged {
         uint256 limit = MembershipTokenERC20Votes(membershipToken).paramController().getUint256(communityId, keccak256("MAX_PANELS_PER_EPOCH"));
         if (limit == 0) limit = DEFAULT_CREDITS_PER_EPOCH;
         if (++verificationCreditsInEpoch[msg.sender][block.timestamp / VERIFICATION_EPOCH] > limit) {
-            revert Errors.InvalidInput("Verification credit limit reached");
+            revert CreditLimitReached();
         }
 
         Types.ValuableAction memory action = actionRegistry.getValuableAction(actionId);
@@ -514,11 +550,11 @@ contract Engagements is AccessManaged {
 
     /// @notice Close an appeal whose voting deadline passed without quorum; the rejection stands (final)
     function resolveExpiredAppeal(uint256 appealId) external {
-        if (appealId == 0 || appealId > lastAppealId) revert Errors.InvalidInput("Invalid appeal ID");
+        if (appealId == 0 || appealId > lastAppealId) revert AppealNotFound();
         Appeal storage appeal = appeals[appealId];
-        if (appeal.resolved) revert Errors.InvalidInput("Appeal already resolved");
-        if (appeal.jurors.length == 0) revert Errors.InvalidInput("Appeal panel not drawn");
-        if (block.timestamp <= appeal.deadline) revert Errors.InvalidInput("Appeal deadline not reached");
+        if (appeal.resolved) revert AppealAlreadyResolved();
+        if (appeal.jurors.length == 0) revert AppealPanelNotDrawn();
+        if (block.timestamp <= appeal.deadline) revert AppealDeadlineNotReached();
         _resolveAppeal(appealId, Types.EngagementStatus.Rejected);
     }
 
@@ -535,7 +571,7 @@ contract Engagements is AccessManaged {
         uint32 rejectionsCount,
         bool resolved
     ) {
-        if (appealId == 0 || appealId > lastAppealId) revert Errors.InvalidInput("Invalid appeal ID");
+        if (appealId == 0 || appealId > lastAppealId) revert AppealNotFound();
         Appeal storage a = appeals[appealId];
         return (a.engagementId, a.appellant, a.appealReason, a.status, a.createdAt, a.deadline, a.jurors,
             a.approvalsCount, a.rejectionsCount, a.resolved);
@@ -567,14 +603,14 @@ contract Engagements is AccessManaged {
     ///      - active-engagement counters were released at approval and are untouched.
     /// @param engagementId Engagement to revoke
     function revoke(uint256 engagementId) external restricted {
-        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
+        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.EngagementNotFound(engagementId);
 
         Engagement storage engagement = engagements[engagementId];
         if (!engagement.resolved || engagement.status != Types.EngagementStatus.Approved) {
-            revert Errors.InvalidInput("Only approved engagements can be revoked");
+            revert NotApproved();
         }
         Types.ValuableAction memory action = actionRegistry.getValuableAction(engagement.typeId);
-        if (!action.revocable) revert Errors.InvalidInput("Action type is not revocable");
+        if (!action.revocable) revert ActionNotRevocable();
 
         engagement.status = Types.EngagementStatus.Revoked;
 
@@ -705,9 +741,9 @@ contract Engagements is AccessManaged {
     ///      outcome and a juror who was right must not be reported. Informational only: governance decides any
     ///      sanction (no staking, no automatic slashing).
     function finalizeVerification(uint256 engagementId) external {
-        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
-        if (!isFinal(engagementId)) revert Errors.InvalidInput("Outcome not final");
-        if (verificationFinalized[engagementId]) revert Errors.InvalidInput("Already finalized");
+        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.EngagementNotFound(engagementId);
+        if (!isFinal(engagementId)) revert OutcomeNotFinal();
+        if (verificationFinalized[engagementId]) revert AlreadyFinalized();
         verificationFinalized[engagementId] = true;
 
         Engagement storage engagement = engagements[engagementId];
@@ -763,7 +799,7 @@ contract Engagements is AccessManaged {
     /// @param selectionId Engagement id (first panel) or APPEAL_SELECTION_BASE + appealId (appeal panel)
     function retryFraudReport(uint256 selectionId) external {
         PendingReport memory pending = pendingReports[selectionId];
-        if (pending.offenders.length == 0) revert Errors.InvalidInput("No pending report");
+        if (pending.offenders.length == 0) revert NoPendingReport();
         delete pendingReports[selectionId];
         string memory evidenceCID = string(abi.encodePacked("engagement-", _uint2str(pending.engagementId), "-incorrect-votes"));
         bool ok;
@@ -820,7 +856,7 @@ contract Engagements is AccessManaged {
         uint32 rejectionsCount,
         bool resolved
     ) {
-        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.InvalidInput("Invalid engagement ID");
+        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.EngagementNotFound(engagementId);
         
         Engagement storage engagement = engagements[engagementId];
         return (

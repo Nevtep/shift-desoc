@@ -1602,17 +1602,6 @@
     },
     {
       "type": "error",
-      "name": "InvalidInput",
-      "inputs": [
-        {
-          "name": "reason",
-          "type": "string",
-          "internalType": "string"
-        }
-      ]
-    },
-    {
-      "type": "error",
       "name": "NotAuthorized",
       "inputs": [
         {
@@ -1626,6 +1615,192 @@
       "type": "error",
       "name": "ZeroAddress",
       "inputs": []
+    },
+    {
+      "inputs": [],
+      "name": "ActionCommunityMismatch",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ActionNotActive",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ActionNotRevocable",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "AlreadyAppealed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "AlreadyClaimed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "AlreadyFinalized",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "AppealAlreadyResolved",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "AppealDeadlineNotReached",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "AppealDeadlinePassed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "AppealNotFound",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "AppealPanelNotDrawn",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "AppealWindowClosed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "CooldownActive",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "CreditLimitReached",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "EmptyAppealReason",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "EmptyEvidence",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "EngagementAlreadyResolved",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "engagementId",
+          "type": "uint256"
+        }
+      ],
+      "name": "EngagementNotFound",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "EngagementNotPending",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InsufficientJurors",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidCommunityId",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "JurorAlreadyVoted",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "JurorsAlreadyAssigned",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "NoMatchingVote",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "NoPendingReport",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "NotApproved",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "NotRejected",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "OutcomeNotFinal",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "SeedBlockNotReached",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "TooManyConcurrent",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "VerificationActionNotActive",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "VerificationActionNotWork",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "VerificationCreditsDisabled",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "VerificationDeadlineNotReached",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "VerificationDeadlinePassed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "VerifierManagerUnavailable",
+      "type": "error"
     }
   ],
   "bytecode": {

@@ -70,25 +70,25 @@ El remitente se almacena como `participant`.
 
    ```solidity
    // Asegurar que se proporciona evidencia
-   if (bytes(evidenceCID).length == 0) revert InvalidInput("Evidence CID cannot be empty");
+   if (bytes(evidenceCID).length == 0) revert EmptyEvidence();
 
    // Comprobar que el tipo de acción existe, está activo y pertenece a esta comunidad
    Types.ValuableAction memory action = actionRegistry.getValuableAction(typeId);
    if (!actionRegistry.isValuableActionActive(typeId)) {
-       revert InvalidInput("Action type is not active");
+       revert ActionNotActive();
    }
    if (actionRegistry.communityByActionId(typeId) != communityId) {
-       revert InvalidInput("Action type community mismatch");
+       revert ActionCommunityMismatch();
    }
 
    // Comprobar que el participante no está en enfriamiento (se establece solo tras una aprobación)
    uint64 nextAllowed = participantCooldowns[msg.sender][typeId];
-   if (block.timestamp < nextAllowed) revert InvalidInput("Participant is in cooldown period");
+   if (block.timestamp < nextAllowed) revert CooldownActive();
 
    // Comprobar el máximo de compromisos concurrentes para este tipo de acción
    uint256 currentConcurrent = activeEngagementCounts[msg.sender][typeId];
    if (currentConcurrent >= action.maxConcurrent) {
-       revert InvalidInput("Too many concurrent engagements for this action type");
+       revert TooManyConcurrent();
    }
    ```
 
@@ -192,7 +192,7 @@ mapping(address => mapping(uint256 => uint64)) public participantCooldowns;
 
 ```solidity
 if (block.timestamp > engagement.verifyDeadline)
-    revert InvalidInput("Verification deadline passed");
+    revert VerificationDeadlinePassed();
 ```
 
 **Propósito**: Evita que se acumulen compromisos obsoletos y asegura una resolución oportuna.

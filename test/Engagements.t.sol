@@ -430,7 +430,7 @@ contract EngagementsTest is Test {
     }
 
     function testConstructorZeroCommunityIdReverts() public {
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Invalid communityId"));
+        vm.expectRevert(Engagements.InvalidCommunityId.selector);
         new Engagements(
             governance,
             address(actionRegistry),
@@ -504,11 +504,11 @@ contract EngagementsTest is Test {
         vm.prank(worker1);
         uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Seed block not reached"));
+        vm.expectRevert(Engagements.SeedBlockNotReached.selector);
         engagements.selectJurors(id);
 
         vm.roll(engagements.jurySeedBlock(id));
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Seed block not reached"));
+        vm.expectRevert(Engagements.SeedBlockNotReached.selector);
         engagements.selectJurors(id);
     }
 
@@ -521,7 +521,7 @@ contract EngagementsTest is Test {
         engagements.selectJurors(id);
         assertEq(engagements.getEngagementJurors(id).length, 3);
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Jurors already assigned"));
+        vm.expectRevert(Engagements.JurorsAlreadyAssigned.selector);
         engagements.selectJurors(id);
     }
 
@@ -574,13 +574,13 @@ contract EngagementsTest is Test {
     }
 
     function testSubmitEngagementInactiveActionReverts() public {
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Action type is not active"));
+        vm.expectRevert(Engagements.ActionNotActive.selector);
         vm.prank(worker1);
         engagements.submit(ACTION_TYPE_2, EVIDENCE_CID);
     }
 
     function testSubmitEngagementEmptyEvidenceReverts() public {
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Evidence CID cannot be empty"));
+        vm.expectRevert(Engagements.EmptyEvidence.selector);
         vm.prank(worker1);
         engagements.submit(ACTION_TYPE_1, "");
     }
@@ -673,7 +673,7 @@ contract EngagementsTest is Test {
         uint256 firstEngagementId = engagements.submit(actionId, EVIDENCE_CID);
         _select(firstEngagementId);
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Too many concurrent engagements for this action type"));
+        vm.expectRevert(Engagements.TooManyConcurrent.selector);
         vm.prank(worker1);
         engagements.submit(actionId, "QmSecondEvidence");
 
@@ -924,7 +924,7 @@ contract EngagementsTest is Test {
         vm.prank(jurors[0]);
         engagements.verify(engagementId, true);
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Juror already voted"));
+        vm.expectRevert(Engagements.JurorAlreadyVoted.selector);
         vm.prank(jurors[0]);
         engagements.verify(engagementId, true);
     }
@@ -941,7 +941,7 @@ contract EngagementsTest is Test {
         engagements.verify(engagementId, true);
 
         // Attempt another submission immediately should revert due to cooldown
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Participant is in cooldown period"));
+        vm.expectRevert(Engagements.CooldownActive.selector);
         vm.prank(worker1);
         engagements.submit(ACTION_TYPE_1, "QmSecondEvidence");
 
@@ -1072,13 +1072,13 @@ contract EngagementsTest is Test {
         vm.prank(worker2);
         engagements.submitAppeal(id, "x");
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Appeal reason cannot be empty"));
+        vm.expectRevert(Engagements.EmptyAppealReason.selector);
         vm.prank(worker1);
         engagements.submitAppeal(id, "");
 
         vm.prank(worker1);
         engagements.submitAppeal(id, "reason");
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Engagement already appealed"));
+        vm.expectRevert(Engagements.AlreadyAppealed.selector);
         vm.prank(worker1);
         engagements.submitAppeal(id, "again");
     }
@@ -1086,7 +1086,7 @@ contract EngagementsTest is Test {
     function testAppealWindowCloses() public {
         uint256 id = _rejectedEngagement();
         vm.warp(block.timestamp + engagements.APPEAL_WINDOW() + 1);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Appeal window closed"));
+        vm.expectRevert(Engagements.AppealWindowClosed.selector);
         vm.prank(worker1);
         engagements.submitAppeal(id, "late");
     }
@@ -1095,7 +1095,7 @@ contract EngagementsTest is Test {
         _eightVerifiers();
         vm.prank(worker1);
         uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Can only appeal rejected engagements"));
+        vm.expectRevert(Engagements.NotRejected.selector);
         vm.prank(worker1);
         engagements.submitAppeal(id, "x");
     }
@@ -1106,7 +1106,7 @@ contract EngagementsTest is Test {
 
         vm.prank(worker1);
         uint256 appealId = engagements.submitAppeal(id, "reason");
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Seed block not reached"));
+        vm.expectRevert(Engagements.SeedBlockNotReached.selector);
         engagements.selectAppealJurors(appealId);
 
         vm.roll(block.number + 3);
@@ -1120,7 +1120,7 @@ contract EngagementsTest is Test {
             for (uint256 j = 0; j < original.length; j++) assertTrue(panel[i] != original[j]);
         }
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Jurors already assigned"));
+        vm.expectRevert(Engagements.JurorsAlreadyAssigned.selector);
         engagements.selectAppealJurors(appealId);
     }
 
@@ -1208,9 +1208,9 @@ contract EngagementsTest is Test {
         engagements.setVerificationAction(ACTION_TYPE_1);
 
         vm.startPrank(governance);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Verification action not active"));
+        vm.expectRevert(Engagements.VerificationActionNotActive.selector);
         engagements.setVerificationAction(2); // proposed, never activated
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Verification action not active"));
+        vm.expectRevert(Engagements.VerificationActionNotActive.selector);
         engagements.setVerificationAction(999);
 
         vm.expectEmit(true, true, false, false);
@@ -1269,7 +1269,7 @@ contract EngagementsTest is Test {
         assertTrue(engagements.verificationClaimed(id, jurors[0]));
         assertEq(engagements.engagementSbtId(id), workerSbt, "worker data untouched");
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Already claimed"));
+        vm.expectRevert(Engagements.AlreadyClaimed.selector);
         vm.prank(jurors[0]);
         engagements.claimVerificationCredit(id);
     }
@@ -1308,7 +1308,7 @@ contract EngagementsTest is Test {
             }
         }
         assertTrue(found, "the same juror was drawn again");
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Verification credit limit reached"));
+        vm.expectRevert(Engagements.CreditLimitReached.selector);
         vm.prank(repeated);
         engagements.claimVerificationCredit(id2);
 
@@ -1321,7 +1321,7 @@ contract EngagementsTest is Test {
         (uint256 id, address[] memory jurors) = _approvedByFirstPanel();
 
         // feature disabled by default
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Verification credits disabled"));
+        vm.expectRevert(Engagements.VerificationCreditsDisabled.selector);
         vm.prank(jurors[0]);
         engagements.claimVerificationCredit(id);
 
@@ -1333,14 +1333,14 @@ contract EngagementsTest is Test {
         engagements.claimVerificationCredit(id);
 
         // juror who never voted
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No matching vote"));
+        vm.expectRevert(Engagements.NoMatchingVote.selector);
         vm.prank(jurors[2]);
         engagements.claimVerificationCredit(id);
 
         // unresolved engagement
         vm.prank(worker2);
         uint256 pending = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Outcome not final"));
+        vm.expectRevert(Engagements.OutcomeNotFinal.selector);
         vm.prank(jurors[0]);
         engagements.claimVerificationCredit(pending);
     }
@@ -1358,14 +1358,14 @@ contract EngagementsTest is Test {
         vm.prank(jurors[2]);
         engagements.verify(id, false); // rejected
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Outcome not final"));
+        vm.expectRevert(Engagements.OutcomeNotFinal.selector);
         vm.prank(jurors[1]);
         engagements.claimVerificationCredit(id);
 
         vm.warp(block.timestamp + engagements.APPEAL_WINDOW() + 1);
         vm.prank(jurors[1]);
         engagements.claimVerificationCredit(id);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No matching vote"));
+        vm.expectRevert(Engagements.NoMatchingVote.selector);
         vm.prank(jurors[0]);
         engagements.claimVerificationCredit(id);
     }
@@ -1381,7 +1381,7 @@ contract EngagementsTest is Test {
         engagements.voteAppeal(appealId, true);
 
         // first panel rejected an engagement that is now approved: no credit
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No matching vote"));
+        vm.expectRevert(Engagements.NoMatchingVote.selector);
         vm.prank(first[0]);
         engagements.claimVerificationCredit(id);
 
@@ -1425,7 +1425,7 @@ contract EngagementsTest is Test {
         engagements.finalizeVerification(id); // permissionless, no offenders so no FraudReportOutcome
         assertTrue(engagements.verificationFinalized(id));
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Already finalized"));
+        vm.expectRevert(Engagements.AlreadyFinalized.selector);
         engagements.finalizeVerification(id);
     }
 
@@ -1453,7 +1453,7 @@ contract EngagementsTest is Test {
         assertEq(_countFraudLogs(vm.getRecordedLogs()), 1, "retry emits the outcome");
         assertEq(engagements.incorrectVoteCount(jurors[2]), 1, "offender counted once");
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No pending report"));
+        vm.expectRevert(Engagements.NoPendingReport.selector);
         engagements.retryFraudReport(id);
     }
 
@@ -1475,7 +1475,7 @@ contract EngagementsTest is Test {
 
     function testFinalizeBeforeFinalityReverts() public {
         uint256 id = _rejectedEngagement();
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Outcome not final"));
+        vm.expectRevert(Engagements.OutcomeNotFinal.selector);
         engagements.finalizeVerification(id);
     }
 
@@ -1538,12 +1538,12 @@ contract EngagementsTest is Test {
         assertEq(uint8(status), uint8(Types.EngagementStatus.Rejected));
         assertEq(membershipToken.balanceOf(worker1), balBefore);
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Appeal already resolved"));
+        vm.expectRevert(Engagements.AppealAlreadyResolved.selector);
         vm.prank(panel[2]);
         engagements.voteAppeal(appealId, true);
 
         vm.prank(worker1);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Engagement already appealed"));
+        vm.expectRevert(Engagements.AlreadyAppealed.selector);
         engagements.submitAppeal(id, "second try");
     }
 
@@ -1557,7 +1557,7 @@ contract EngagementsTest is Test {
 
         vm.prank(panel[0]);
         engagements.voteAppeal(appealId, true);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Juror already voted"));
+        vm.expectRevert(Engagements.JurorAlreadyVoted.selector);
         vm.prank(panel[0]);
         engagements.voteAppeal(appealId, true);
     }
@@ -1566,7 +1566,7 @@ contract EngagementsTest is Test {
         uint256 id = _rejectedEngagement();
         (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Appeal deadline not reached"));
+        vm.expectRevert(Engagements.AppealDeadlineNotReached.selector);
         engagements.resolveExpiredAppeal(appealId);
 
         vm.prank(panel[0]);
@@ -1574,14 +1574,14 @@ contract EngagementsTest is Test {
         (, , , , , uint64 deadline, , , , ) = engagements.getAppeal(appealId);
         vm.warp(uint256(deadline) + 1);
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Appeal deadline passed"));
+        vm.expectRevert(Engagements.AppealDeadlinePassed.selector);
         vm.prank(panel[1]);
         engagements.voteAppeal(appealId, true);
 
         engagements.resolveExpiredAppeal(appealId);
         (, , , Types.EngagementStatus status, , , , , , ) = engagements.getEngagement(id);
         assertEq(uint8(status), uint8(Types.EngagementStatus.Rejected));
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Appeal already resolved"));
+        vm.expectRevert(Engagements.AppealAlreadyResolved.selector);
         engagements.resolveExpiredAppeal(appealId);
     }
 
@@ -1730,7 +1730,7 @@ contract EngagementsTest is Test {
     function testRevokeRequiresApprovedEngagement() public {
         vm.prank(worker1);
         uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Only approved engagements can be revoked"));
+        vm.expectRevert(Engagements.NotApproved.selector);
         vm.prank(governance);
         engagements.revoke(id);
     }
@@ -1739,7 +1739,7 @@ contract EngagementsTest is Test {
         uint256 id = _approvedEngagement();
         vm.prank(governance);
         engagements.revoke(id);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Only approved engagements can be revoked"));
+        vm.expectRevert(Engagements.NotApproved.selector);
         vm.prank(governance);
         engagements.revoke(id);
     }
@@ -1771,7 +1771,7 @@ contract EngagementsTest is Test {
         vm.prank(jurors[1]);
         engagements.verify(id, true);
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Action type is not revocable"));
+        vm.expectRevert(Engagements.ActionNotRevocable.selector);
         vm.prank(governance);
         engagements.revoke(id);
     }

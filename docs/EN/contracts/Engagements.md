@@ -70,25 +70,25 @@ The submitter is stored as `participant`.
 
    ```solidity
    // Ensure evidence is provided
-   if (bytes(evidenceCID).length == 0) revert InvalidInput("Evidence CID cannot be empty");
+   if (bytes(evidenceCID).length == 0) revert EmptyEvidence();
 
    // Check action type exists, is active and belongs to this community
    Types.ValuableAction memory action = actionRegistry.getValuableAction(typeId);
    if (!actionRegistry.isValuableActionActive(typeId)) {
-       revert InvalidInput("Action type is not active");
+       revert ActionNotActive();
    }
    if (actionRegistry.communityByActionId(typeId) != communityId) {
-       revert InvalidInput("Action type community mismatch");
+       revert ActionCommunityMismatch();
    }
 
    // Check the participant isn't in cooldown (set after an approval only)
    uint64 nextAllowed = participantCooldowns[msg.sender][typeId];
-   if (block.timestamp < nextAllowed) revert InvalidInput("Participant is in cooldown period");
+   if (block.timestamp < nextAllowed) revert CooldownActive();
 
    // Check max concurrent engagements for this action type
    uint256 currentConcurrent = activeEngagementCounts[msg.sender][typeId];
    if (currentConcurrent >= action.maxConcurrent) {
-       revert InvalidInput("Too many concurrent engagements for this action type");
+       revert TooManyConcurrent();
    }
    ```
 
@@ -192,7 +192,7 @@ mapping(address => mapping(uint256 => uint64)) public participantCooldowns;
 
 ```solidity
 if (block.timestamp > engagement.verifyDeadline)
-    revert InvalidInput("Verification deadline passed");
+    revert VerificationDeadlinePassed();
 ```
 
 **Purpose**: Prevents stale engagements from accumulating and ensures timely resolution.
