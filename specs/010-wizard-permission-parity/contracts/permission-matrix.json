@@ -565,6 +565,17 @@
       "contractName": "PositionManager",
       "roleName": "ADMIN_ROLE",
       "roleValue": "adminRole",
+      "selector": "0x13a152d0",
+      "signature": "setPositionTypeMembershipGrant(bytes32,uint256)",
+      "sourceFile": "apps/web/lib/deploy/access-matrix.json",
+      "sourceLine": 13,
+      "targetKey": "positionManager",
+      "targetVariable": "positionManager"
+    },
+    {
+      "contractName": "PositionManager",
+      "roleName": "ADMIN_ROLE",
+      "roleValue": "adminRole",
       "selector": "0x2d1d45ca",
       "signature": "rejectApplication(uint256,bytes)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",

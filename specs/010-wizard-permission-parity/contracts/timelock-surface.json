@@ -136,6 +136,7 @@
       "contractName": "PositionManager",
       "selectors": [
         "0x06711c77",
+        "0x13a152d0",
         "0x2d1d45ca",
         "0x7cd93e89",
         "0x8e9c9bd6",
@@ -150,6 +151,7 @@
         "definePositionType(bytes32,uint32,bool)",
         "rejectApplication(uint256,bytes)",
         "setPositionTypeCap(bytes32,uint32)",
+        "setPositionTypeMembershipGrant(bytes32,uint256)",
         "setRevenueRouter(address)"
       ],
       "targetKey": "positionManager"
