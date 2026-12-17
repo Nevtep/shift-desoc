@@ -16,8 +16,8 @@ const CTOKEN = getAddress("0x00000000000000000000000000000000000000c2");
 const NEW_DEST = getAddress("0x00000000000000000000000000000000000000d9");
 const GOVERNOR = getAddress("0x00000000000000000000000000000000000000f1");
 
-const ctx: SpendContext = { safe: SAFE, adapter: ADAPTER, communityToken: CTOKEN, router: null };
-const modules = { treasuryVault: SAFE, treasuryAdapter: ADAPTER, communityToken: CTOKEN, timelock: TIMELOCK };
+const ctx: SpendContext = { safe: SAFE, adapter: ADAPTER, router: null };
+const modules = { treasuryVault: SAFE, treasuryAdapter: ADAPTER, timelock: TIMELOCK };
 
 function guardResult(map: ReturnType<typeof buildModuleAddressMap>, prepared: ReturnType<typeof spendDraftToPreparedActions>) {
   const sets: Record<string, Set<string>> = {};
@@ -52,11 +52,10 @@ describe("a prepared treasury spend passes the REAL composer guard", () => {
     expect(guardResult(buildModuleAddressMap(modules, { treasuryPolicyGuard: GUARD }), prepared)).toEqual({ ok: true });
   });
 
-  it("module map exposes the Safe, the guard, the community token and the access manager", () => {
+  it("module map exposes the Safe, the guard and the access manager", () => {
     const map = buildModuleAddressMap({ ...modules, accessManager: GUARD as Address }, { treasuryPolicyGuard: GUARD });
     expect(map.treasuryVault).toBe(SAFE);
     expect(map.treasuryPolicyGuard).toBe(GUARD);
-    expect(map.communityToken).toBe(CTOKEN);
     expect(map.accessManager).toBe(GUARD);
   });
 });

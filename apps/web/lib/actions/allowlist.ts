@@ -13,6 +13,9 @@ export type AllowlistTargetId =
   | "revenueRouter"
   | "treasuryAdapter"
   | "marketplace"
+  | "storeCatalog"
+  | "sbtPermissions"
+  | "positionSanctions"
   | "housingManager"
   | "paramController"
   | "draftsManager"
@@ -21,7 +24,7 @@ export type AllowlistTargetId =
   | "positionManager"
   | "credentialManager"
   | "communityRegistry"
-  | "communityToken"
+  | "projectFactory"
   | "accessManager"
   | "treasuryVault"
   | "treasuryPolicyGuard";
@@ -130,14 +133,20 @@ export function getCanonicalAllowlistMeta(): TimelockAllowlistMeta {
 
 /**
  * Targets the generated profile cannot carry because they are not wired through the deploy executor's
- * ADMIN_ROLE selector table (the Safe, the policy guard, the community token and the AccessManager).
+ * ADMIN_ROLE selector table (the Safe, the policy guard and the AccessManager).
  * They are static, sorted and covered by tests; the generated JSON stays the single source for everything else.
  */
 const SUPPLEMENTAL_SIGNATURES: Partial<Record<AllowlistTargetId, readonly string[]>> = {
   accessManager: ["grantRole(uint64,address,uint32)", "revokeRole(uint64,address)"],
-  communityToken: ["mintTo(address,uint256)", "pause()", "setMaxSupply(uint256)", "setTreasury(address)", "unpause()"],
   // Window-limit drafts call setUint256 (the generated profile only carries the typed setters).
   paramController: ["setUint256(uint256,bytes32,uint256)"],
+  // ProjectFactory writes are restricted (AccessManager default ADMIN_ROLE, not wired by the deploy flow), so the generated
+  // profile does not carry them; the timelock can call them once it holds the admin role. setAuthority is excluded on purpose.
+  projectFactory: [
+    "create(string,address,uint256,uint256,string[],uint8)",
+    "setProjectStatus(uint256,uint8)",
+    "updateProject(uint256,string,address,uint256,uint256,string[])"
+  ],
   treasuryPolicyGuard: ["announceAdminOp(bytes32)", "cancelAdminOp(bytes32)", "unpause()"],
   treasuryVault: ["execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"]
 };

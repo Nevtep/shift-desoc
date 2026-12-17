@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Abi } from "viem";
 
-import tokenArtifact from "../../../abis/CommunityToken.json" assert { type: "json" };
+import catalogArtifact from "../../../abis/StoreCatalog.json" assert { type: "json" };
 import { moduleCallDraftKey, parseCallDraft } from "../../../lib/admin/module-call";
 
 const ME = "0x00000000000000000000000000000000000000a1";
@@ -11,7 +11,7 @@ const GOVERNOR = "0x00000000000000000000000000000000000000e5";
 const AM = "0x00000000000000000000000000000000000000a2";
 const TOKEN = "0x00000000000000000000000000000000000000c1";
 const ZERO = "0x0000000000000000000000000000000000000000";
-const ABI = tokenArtifact.abi as Abi;
+const ABI = catalogArtifact.abi as Abi;
 
 const net = {
   walletCanCall: [false, 0] as [boolean, number],
@@ -19,7 +19,7 @@ const net = {
   role: 8n as bigint | Error,
   registryTimelock: ZERO as string | Error,
   registryAdmin: {} as Record<string, boolean>,
-  modules: { communityToken: TOKEN, accessManager: AM } as Record<string, string>,
+  modules: { storeCatalog: TOKEN, accessManager: AM } as Record<string, string>,
   connected: true,
 };
 const simulate = vi.fn();
@@ -54,7 +54,7 @@ import { useWriteSurface } from "../../../hooks/useWriteSurface";
 import { isUserRejection, WriteRejectedError } from "../../../lib/admin/write-surface";
 
 const surfaceOf = (patch: Partial<Parameters<typeof useWriteSurface>[0]> = {}) =>
-  renderHook(() => useWriteSurface({ communityId: 1, targetId: "communityToken", abi: ABI, functionName: "pause", ...patch }));
+  renderHook(() => useWriteSurface({ communityId: 1, targetId: "storeCatalog", abi: ABI, functionName: "setCommunityActive", ...patch }));
 
 beforeEach(() => {
   simulate.mockReset();
@@ -66,7 +66,7 @@ beforeEach(() => {
   net.role = 8n;
   net.registryTimelock = ZERO;
   net.registryAdmin = {};
-  net.modules = { communityToken: TOKEN, accessManager: AM };
+  net.modules = { storeCatalog: TOKEN, accessManager: AM };
   net.connected = true;
   window.sessionStorage.clear();
 });
@@ -74,7 +74,7 @@ beforeEach(() => {
 describe("useWriteSurface", () => {
   it("direct: simulates before it writes and writes the simulated request", async () => {
     net.walletCanCall = [true, 0];
-    simulate.mockResolvedValue({ request: { functionName: "pause", simulated: true } });
+    simulate.mockResolvedValue({ request: { functionName: "setCommunityActive", simulated: true } });
     write.mockResolvedValue("0xhash");
     waitReceipt.mockResolvedValue({ status: "success" });
     const { result } = surfaceOf();
@@ -85,14 +85,14 @@ describe("useWriteSurface", () => {
       out = await result.current.execute([]);
     });
     expect(out?.txHash).toBe("0xhash");
-    expect(simulate).toHaveBeenCalledWith(expect.objectContaining({ address: TOKEN, functionName: "pause", account: ME }));
-    expect(write).toHaveBeenCalledWith({ functionName: "pause", simulated: true });
+    expect(simulate).toHaveBeenCalledWith(expect.objectContaining({ address: TOKEN, functionName: "setCommunityActive", account: ME }));
+    expect(write).toHaveBeenCalledWith({ functionName: "setCommunityActive", simulated: true });
     expect(simulate.mock.invocationCallOrder[0]).toBeLessThan(write.mock.invocationCallOrder[0]);
   });
 
   it("reports distinct phases: simulating, then awaiting the signature (before the wallet is asked), then confirming", async () => {
     net.walletCanCall = [true, 0];
-    simulate.mockResolvedValue({ request: { functionName: "pause" } });
+    simulate.mockResolvedValue({ request: { functionName: "setCommunityActive" } });
     const phases: string[] = [];
     write.mockImplementation(async () => {
       phases.push("wallet-asked");
@@ -118,7 +118,7 @@ describe("useWriteSurface", () => {
 
   it("a rejected wallet signature is a WriteRejectedError, not a simulation failure", async () => {
     net.walletCanCall = [true, 0];
-    simulate.mockResolvedValue({ request: { functionName: "pause" } });
+    simulate.mockResolvedValue({ request: { functionName: "setCommunityActive" } });
     write.mockRejectedValue(Object.assign(new Error("long viem text"), { name: "UserRejectedRequestError", shortMessage: "User rejected the request." }));
     const { result } = surfaceOf();
     await waitFor(() => expect(result.current.surface.kind).toBe("direct"));
@@ -159,7 +159,7 @@ describe("useWriteSurface", () => {
   });
 
   it("Governance-managed: a wallet without the role gets a proposal when the timelock can execute", async () => {
-    net.modules = { communityToken: TOKEN, accessManager: AM, governor: GOVERNOR, timelock: TIMELOCK };
+    net.modules = { storeCatalog: TOKEN, accessManager: AM, governor: GOVERNOR, timelock: TIMELOCK };
     net.timelockCanCall = [true, 0];
     const { result } = surfaceOf();
     await waitFor(() => expect(result.current.surface.kind).toBe("proposal"));
@@ -170,7 +170,7 @@ describe("useWriteSurface", () => {
     });
     expect(saved).toBe(true);
     const draft = parseCallDraft(window.sessionStorage.getItem(moduleCallDraftKey(1)));
-    expect(draft).toMatchObject({ targetId: "communityToken", functionName: "pause", summary: "Pause token" });
+    expect(draft).toMatchObject({ targetId: "storeCatalog", functionName: "setCommunityActive", summary: "Pause token" });
     await expect(result.current.execute([])).rejects.toThrow();
     expect(write).not.toHaveBeenCalled();
   });
@@ -185,7 +185,7 @@ describe("useWriteSurface", () => {
   it("registry timelock gate: a direct-capable wallet is moved to the proposal path (R-02)", async () => {
     net.walletCanCall = [true, 0];
     net.registryTimelock = TIMELOCK;
-    net.modules = { communityToken: TOKEN, accessManager: AM, governor: GOVERNOR, timelock: TIMELOCK };
+    net.modules = { storeCatalog: TOKEN, accessManager: AM, governor: GOVERNOR, timelock: TIMELOCK };
     const { result } = surfaceOf({ timelockGated: true });
     await waitFor(() => expect(result.current.surface.kind).toBe("proposal"));
   });

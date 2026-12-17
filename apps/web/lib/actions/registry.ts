@@ -3,7 +3,7 @@ import type { Abi } from "viem";
 import communityRegistryArtifact from "../../abis/CommunityRegistry.json" assert { type: "json" };
 import treasuryPolicyGuardArtifact from "../../abis/TreasuryPolicyGuard.json" assert { type: "json" };
 import iSafeArtifact from "../../abis/ISafe.json" assert { type: "json" };
-import communityTokenArtifact from "../../abis/CommunityToken.json" assert { type: "json" };
+import projectFactoryArtifact from "../../abis/ProjectFactory.json" assert { type: "json" };
 import shiftAccessManagerArtifact from "../../abis/ShiftAccessManager.json" assert { type: "json" };
 import cohortRegistryArtifact from "../../abis/CohortRegistry.json" assert { type: "json" };
 import commerceDisputesArtifact from "../../abis/CommerceDisputes.json" assert { type: "json" };
@@ -13,6 +13,9 @@ import engagementsArtifact from "../../abis/Engagements.json" assert { type: "js
 import housingManagerArtifact from "../../abis/HousingManager.json" assert { type: "json" };
 import investmentCohortManagerArtifact from "../../abis/InvestmentCohortManager.json" assert { type: "json" };
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
+import positionSanctionsArtifact from "../../abis/PositionSanctions.json" assert { type: "json" };
+import sbtPermissionsArtifact from "../../abis/SBTPermissions.json" assert { type: "json" };
+import storeCatalogArtifact from "../../abis/StoreCatalog.json" assert { type: "json" };
 import membershipTokenArtifact from "../../abis/MembershipTokenERC20Votes.json" assert { type: "json" };
 import paramControllerArtifact from "../../abis/ParamController.json" assert { type: "json" };
 import positionManagerArtifact from "../../abis/PositionManager.json" assert { type: "json" };
@@ -42,11 +45,11 @@ const TARGET_DEFINITIONS: Record<ActionTargetId, ActionTargetDefinition> = {
     description: "Community metadata, module wiring, and role management",
     abi: communityRegistryArtifact.abi as Abi
   },
-  communityToken: {
-    id: "communityToken",
-    label: "CommunityToken",
-    description: "Community token pause, mint, treasury, and supply controls",
-    abi: communityTokenArtifact.abi as Abi
+  projectFactory: {
+    id: "projectFactory",
+    label: "ProjectFactory",
+    description: "Create projects, update their cohort, goal and links, and move their status",
+    abi: projectFactoryArtifact.abi as Abi
   },
   treasuryVault: {
     id: "treasuryVault",
@@ -113,6 +116,24 @@ const TARGET_DEFINITIONS: Record<ActionTargetId, ActionTargetDefinition> = {
     label: "Marketplace",
     description: "Commerce marketplace configuration and routing",
     abi: marketplaceArtifact.abi as Abi
+  },
+  storeCatalog: {
+    id: "storeCatalog",
+    label: "StoreCatalog",
+    description: "The community store: offers, stock providers and refund policy",
+    abi: storeCatalogArtifact.abi as Abi
+  },
+  sbtPermissions: {
+    id: "sbtPermissions",
+    label: "SBTPermissions",
+    description: "Which credentials may call which functions of the community modules",
+    abi: sbtPermissionsArtifact.abi as Abi
+  },
+  positionSanctions: {
+    id: "positionSanctions",
+    label: "PositionSanctions",
+    description: "Suspension of earning positions and the governance lift",
+    abi: positionSanctionsArtifact.abi as Abi
   },
   membershipToken: {
     id: "membershipToken",

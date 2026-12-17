@@ -1,6 +1,6 @@
 import type { Address } from "viem";
 
-import { resolveTargetAddress, type CommunityModuleAddressMap } from "../actions/target-resolution";
+import { nonZeroAddress, resolveTargetAddress, type CommunityModuleAddressMap } from "../actions/target-resolution";
 
 import type {
   DirectProposalGuardResult,
@@ -117,7 +117,7 @@ export function validateComposerAllowlist(params: {
 type ModuleLike = Partial<Record<string, Address | undefined>> | null | undefined;
 
 /**
- * Community module addresses the composer resolves targets with. The treasury Safe (`treasuryVault`), the community token and
+ * Community module addresses the composer resolves targets with. The treasury Safe (`treasuryVault`), the community token, the project factory and
  * the access manager come from the module record; the TreasuryPolicyGuard is not a registry module, it is `TreasuryAdapter.guard()`
  * and is passed in (on-chain custody read).
  */
@@ -142,7 +142,10 @@ export function buildModuleAddressMap(modules: ModuleLike, extras: { treasuryPol
     commerceDisputes: m.commerceDisputes,
     marketplace: m.marketplace,
     housingManager: m.housingManager,
-    communityToken: m.communityToken,
+    storeCatalog: nonZeroAddress(m.storeCatalog),
+    sbtPermissions: nonZeroAddress(m.sbtPermissions),
+    positionSanctions: nonZeroAddress(m.positionSanctions),
+    projectFactory: nonZeroAddress(m.projectFactory),
     accessManager: m.accessManager,
     treasuryVault: m.treasuryVault,
     treasuryPolicyGuard: extras.treasuryPolicyGuard ?? undefined,

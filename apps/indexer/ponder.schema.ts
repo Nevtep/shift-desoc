@@ -27,13 +27,6 @@ export const communityAdmins = schema.table("community_admins", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
-export const communityAlliances = schema.table("community_alliances", (t) => ({
-  id: t.text().primaryKey(), // lowerId:higherId
-  communityId1: t.integer().notNull(),
-  communityId2: t.integer().notNull(),
-  formedAt: t.timestamp({ withTimezone: true }).notNull(),
-}));
-
 /** Pause state of every pausable fund module (SHI-284), per community and module key. */
 export const modulePauseState = schema.table("module_pause_state", (t) => ({
   id: t.text().primaryKey(), // communityId:moduleKey
@@ -389,21 +382,6 @@ export const capitalMilestones = schema.table("capital_milestones", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
-/** One row per CommunityToken event; a/b/c hold the numeric args in declaration order. */
-export const communityTokenEvents = schema.table("community_token_events", (t) => ({
-  id: t.text().primaryKey(),
-  communityId: t.integer().notNull(),
-  kind: t.text().notNull(),
-  account: t.text(),
-  a: t.bigint().notNull(),
-  b: t.bigint().notNull(),
-  c: t.bigint().notNull(),
-  note: t.text(),
-  txHash: t.text().notNull(),
-  blockNumber: t.bigint().notNull(),
-  at: t.timestamp({ withTimezone: true }).notNull(),
-}));
-
 /** Current TreasuryAdapter policy per (kind, target); the last PolicyUpdated wins. */
 export const treasuryPolicies = schema.table("treasury_policies", (t) => ({
   id: t.text().primaryKey(),
@@ -464,7 +442,7 @@ export const treasurySpends = schema.table("treasury_spend", (t) => ({
 
 /** Money that reached the Safe: investor capital, cohort escrow tranches, revenue share and plain token transfers. */
 export const treasuryInflows = schema.table("treasury_inflow", (t) => ({
-  id: t.text().primaryKey(), // txHash:token:to:amount (the same money seen by two handlers is one row)
+  id: t.text().primaryKey(), // txHash:token:to:amount[:n], one row per movement (n counts equal movements in one tx)
   communityId: t.integer().notNull(),
   kind: t.text().notNull(), // investor_entry | tranche_release | revenue_share | token_transfer | native
   token: t.text(),
@@ -473,8 +451,16 @@ export const treasuryInflows = schema.table("treasury_inflow", (t) => ({
   to: t.text().notNull(),
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
-  logIndex: t.integer().notNull(),
+  logIndex: t.integer().notNull(), // the transfer's log when there is one, else the cause's
+  /** Log of the protocol event that explains the movement; null while it is only a plain transfer. */
+  causeLogIndex: t.integer(),
   at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Which community a Safe address belongs to: a primary-key lookup for transfers of tokens that name no community. */
+export const treasurySafeAddresses = schema.table("treasury_safe_address", (t) => ({
+  safe: t.text().primaryKey(), // lowercase
+  communityId: t.integer().notNull(),
 }));
 
 /** Guard admin operations (announce, then execute after the delay or cancel). */
@@ -556,21 +542,23 @@ export const housingReservations = schema.table("housing_reservations", (t) => (
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
-/** Marketplace offers; price details live on-chain (getOffer), basePrice is only known from OfferUpdated. */
-export const marketplaceOffers = schema.table("marketplace_offers", (t) => ({
+/** Store catalog offers (StoreCatalog): the community sells, so there is no seller; stock comes from a provider. */
+export const storeOffers = schema.table("store_offers", (t) => ({
   id: t.text().primaryKey(),
   communityId: t.integer().notNull(),
   offerId: t.bigint().notNull(),
-  seller: t.text().notNull(),
-  kind: t.integer().notNull(),
-  productContract: t.text().notNull(),
+  /** Position role (bytes32) that delivers the offer; "0x00..00" when delivery needs no role. */
+  deliveryRole: t.text().notNull(),
+  /** 0 = counted units, 1 = unlimited (services), 2 = availability lives in a stock provider (e.g. housing). */
+  stockType: t.integer().notNull(),
+  provider: t.text().notNull(),
   productId: t.bigint().notNull(),
   active: t.boolean().notNull(),
   basePrice: t.bigint(),
-  /** Refund policy (SHI-288): set by `RefundPolicyUpdated`; null until the seller sets one. */
+  /** Last `StockUpdated`; null until the catalog reports it. */
+  stock: t.bigint(),
+  /** Refund policy in bps set by `RefundPolicyUpdated`; null until one is set. */
   refundBps: t.integer(),
-  feePayer: t.integer(),
-  buyerFeeShareBps: t.integer(),
   createdAtBlock: t.bigint().notNull(),
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
@@ -582,23 +570,64 @@ export const marketplaceOrders = schema.table("marketplace_orders", (t) => ({
   orderId: t.bigint().notNull(),
   offerId: t.bigint().notNull(),
   buyer: t.text().notNull(),
-  seller: t.text().notNull(),
-  paymentToken: t.text().notNull(),
   amount: t.bigint().notNull(),
+  /** escrowed | fulfilled | disputed | settled | refunded | cancelled (`disputed` = held for a claim). */
   status: t.text().notNull(),
-  disputeId: t.bigint(),
-  /** Set when the order was cancelled (housing cancellation): the part returned to the buyer. */
+  /** The buyer may cancel an undelivered order after this timestamp (0 = the stock provider owns cancellation). */
+  deliverBy: t.bigint(),
+  deliveredBy: t.text(),
+  /** Set when the order closed partially or fully refunded: the part returned to the buyer / routed to the community. */
   refundAmount: t.bigint(),
-  /** Set when the order was cancelled: the part paid out to the seller. */
-  sellerAmount: t.bigint(),
-  /** Mint+pay offers (SHI-291): the part of the payment that backed community tokens minted to the buyer. */
-  backingAmount: t.bigint(),
-  /** Last dispute outcome the order went through (0 none, 1 refund, 2 pay seller, 3 policy). */
-  disputeOutcome: t.integer(),
+  routedAmount: t.bigint(),
   createdAt: t.timestamp({ withTimezone: true }).notNull(),
   fulfilledAt: t.timestamp({ withTimezone: true }),
   settledAt: t.timestamp({ withTimezone: true }),
   txHash: t.text().notNull(),
+}));
+
+/** Buyer claims on delivered orders (CommerceDisputes): one row per order, the latest claim wins. */
+export const orderClaims = schema.table("order_claims", (t) => ({
+  id: t.text().primaryKey(), // communityId:orderId
+  communityId: t.integer().notNull(),
+  orderId: t.bigint().notNull(),
+  buyer: t.text().notNull(),
+  amount: t.bigint().notNull(),
+  evidenceUri: t.text().notNull(),
+  /** open | offered | at_jury | closed */
+  status: t.text().notNull(),
+  offer: t.bigint(),
+  representative: t.text(),
+  answerBy: t.bigint(),
+  /** ClaimEnd: 0 accepted, 1 offer accepted, 2 community silent, 3 buyer silent, 4 jury. */
+  closedHow: t.integer(),
+  closedRefund: t.bigint(),
+  closedBy: t.text(),
+  openedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Position sanctions (PositionSanctions): a suspended position stops earning until it is lifted. */
+export const positionSuspensions = schema.table("position_suspensions", (t) => ({
+  id: t.text().primaryKey(), // communityId:positionTokenId
+  communityId: t.integer().notNull(),
+  positionTokenId: t.bigint().notNull(),
+  suspended: t.boolean().notNull(),
+  by: t.text(),
+  reason: t.text(),
+  updatedAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** SBT requirements (SBTPermissions) per target and selector: which SBT kind and id a caller must hold. */
+export const sbtRequirements = schema.table("sbt_requirements", (t) => ({
+  id: t.text().primaryKey(), // communityId:target:selector
+  communityId: t.integer().notNull(),
+  target: t.text().notNull(),
+  selector: t.text().notNull(),
+  kind: t.integer().notNull(),
+  requirementId: t.text().notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
 /** Project shells created through ProjectFactory. */
@@ -954,7 +983,6 @@ export const schemaTables = {
   valuableActions,
   cohorts,
   cohortInvestments,
-  communityTokenEvents,
   treasuryPolicies,
   revenueEvents,
   revenueTokens,
@@ -973,8 +1001,11 @@ export const schemaTables = {
   membershipInvites,
   housingUnits,
   housingReservations,
-  marketplaceOffers,
+  storeOffers,
   marketplaceOrders,
+  orderClaims,
+  positionSuspensions,
+  sbtRequirements,
   projects,
   commerceDisputes,
   jurorAssignments,

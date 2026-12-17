@@ -323,7 +323,7 @@ describe("verification of the freeze wiring (Safe treasury, registry admin, Enga
     safeConfig: { ok: true },
     guardInstalled: true,
     adapterGuardSet: true,
-    consumersAreSafe: { registryVault: true, revenueRouter: true, communityToken: true },
+    consumersAreSafe: { registryVault: true, revenueRouter: true },
     guardBoundToTimelock: true,
     guardPinsHelper: true,
     missingGuardians: [] as string[],
@@ -415,11 +415,11 @@ describe("verification of the freeze wiring (Safe treasury, registry admin, Enga
       const checks = evaluateVerificationSnapshot({
         ...base,
         treasuryExpected: true,
-        treasury: { ...goodTreasury, consumersAreSafe: { registryVault: true, revenueRouter: false, communityToken: false } },
+        treasury: { ...goodTreasury, consumersAreSafe: { registryVault: true, revenueRouter: false } },
       });
       expect(find(checks, "TREASURY_CONSUMERS_SAFE")).toMatchObject({
         passed: false,
-        failureReason: expect.stringMatching(/revenueRouter.*communityToken|RevenueRouter.*CommunityToken/),
+        failureReason: expect.stringMatching(/RevenueRouter/),
       });
     });
 
@@ -462,7 +462,7 @@ describe("commerce wiring checks", () => {
     marketplaceActive: true,
     revenueTreasurySet: true
   };
-  const keys = ["MARKETPLACE_COMMUNITY_TOKEN_SET", "REVENUE_ROUTER_COMMUNITY_TOKEN_SUPPORTED", "COMMERCE_DISPUTE_RECEIVER_SET"];
+  const keys = ["MARKETPLACE_PAYMENT_TOKEN_SET", "REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED", "COMMERCE_DISPUTE_RECEIVER_SET"];
   const commerceOf = (checks: ReturnType<typeof evaluateVerificationSnapshot>) =>
     checks.filter((c) => [...keys, "COMMERCE_ARBITRATOR_SET"].includes(c.key));
 
@@ -470,7 +470,7 @@ describe("commerce wiring checks", () => {
     const checks = commerceOf(
       evaluateVerificationSnapshot({
         ...snapshot,
-        commerce: { communityTokenSet: false, communityTokenRoutable: false, disputeReceiverSet: false }
+        commerce: { paymentTokenSet: false, paymentTokenRoutable: false, disputeReceiverSet: false }
       })
     );
     expect(checks.map((c) => c.key)).toEqual(keys);
@@ -478,7 +478,7 @@ describe("commerce wiring checks", () => {
   });
 
   it("checks the arbitrator only when one was configured", () => {
-    const commerce = { communityTokenSet: true, communityTokenRoutable: true, disputeReceiverSet: true };
+    const commerce = { paymentTokenSet: true, paymentTokenRoutable: true, disputeReceiverSet: true };
     expect(commerceOf(evaluateVerificationSnapshot({ ...snapshot, commerce })).map((c) => c.key)).toEqual(keys);
     expect(
       commerceOf(evaluateVerificationSnapshot({ ...snapshot, commerce: { ...commerce, arbitratorSet: false } })).at(-1)

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
@@ -35,12 +37,12 @@ contract PauseCommerceTest is StorefrontFixture {
     function setUp() public {
         token = new ERC20Mock();
         am = new AccessManager(address(this));
-        disputes = new CommerceDisputes(address(am), 1);
-        marketplace = new Marketplace(address(am), address(disputes), address(0), 1);
+        disputes = _newDisputes(address(am), 1);
+        marketplace = _newStore(address(am), address(disputes), 1, address(token));
         housing = new HousingManager(address(am), 1);
         housing.setCommunityTreasury(address(0x7EA5));
         router = _wireRouter(am, marketplace, address(token), 1);
-        marketplace.setCommunityActive(true);
+        catalog.setCommunityActive(true);
 
         bytes4[] memory hMarket = new bytes4[](2);
         hMarket[0] = housing.consume.selector;
@@ -48,18 +50,14 @@ contract PauseCommerceTest is StorefrontFixture {
         am.setTargetFunctionRole(address(housing), hMarket, Roles.HOUSING_MARKETPLACE_CALLER_ROLE);
         am.grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, address(marketplace), 0);
 
-        bytes4[] memory sel = new bytes4[](1);
-        sel[0] = disputes.openDispute.selector;
-        am.setTargetFunctionRole(address(disputes), sel, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
-        am.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
         disputes.setDisputeReceiver(address(marketplace));
         arb = _wireArbitrator(disputes);
 
         genericOffer =
-            marketplace.createOffer(Marketplace.OfferKind.GENERIC, address(0), 0, PRICE, 0, operator, "ipfs://g");
+            _list(PRICE, 0);
         uint256 unitId = housing.createUnit("ipfs://u", PRICE, 2, 0);
         housingOffer =
-            marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housing), unitId, PRICE, 0, operator, "ipfs://h");
+            _listProvider(address(housing), unitId, PRICE);
 
         token.mint(buyer, 10_000e6);
         vm.prank(buyer);
@@ -71,15 +69,16 @@ contract PauseCommerceTest is StorefrontFixture {
 
     function _fulfilledOrder() internal returns (uint256 orderId) {
         vm.prank(buyer);
-        orderId = marketplace.purchase(genericOffer, "");
+        orderId = marketplace.purchase(genericOffer, "", type(uint256).max);
         vm.prank(operator);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(operator));
     }
 
     // ---- authority (S5, S10-a)
 
     function testPauseAndUnpauseAreRestrictedOnEveryModule() public {
-        address[4] memory mods = [address(marketplace), address(disputes), address(housing), address(router)];
+        address[5] memory mods =
+            [address(marketplace), address(disputes), address(housing), address(router), address(catalog)];
         for (uint256 i; i < mods.length; i++) {
             vm.prank(stranger);
             vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
@@ -102,44 +101,42 @@ contract PauseCommerceTest is StorefrontFixture {
 
     function testMarketplacePausedBlocksFundEntryPointsAndKeepsDisputeOpening() public {
         uint256 orderId = _fulfilledOrder();
-        marketplace.setRefundPolicy(genericOffer, 5000, Marketplace.FeePayer.BUYER, 0);
+        catalog.setRefundPolicy(genericOffer, 5000);
         uint256 policyOrder = _fulfilledOrder(); // snapshot has 50%
 
         marketplace.pause();
         vm.startPrank(buyer);
         vm.expectRevert(Pausable.EnforcedPause.selector);
-        marketplace.purchase(genericOffer, "");
-        vm.expectRevert(Pausable.EnforcedPause.selector);
-        marketplace.purchaseWithBacking(genericOffer, "", type(uint256).max);
+        marketplace.purchase(genericOffer, "", type(uint256).max);
         vm.expectRevert(Pausable.EnforcedPause.selector);
         marketplace.claimPolicyRefund(policyOrder);
         vm.stopPrank();
+        catalog.pause(); // the catalog has its own breaker for new offers
         vm.expectRevert(Pausable.EnforcedPause.selector);
-        marketplace.createOffer(Marketplace.OfferKind.GENERIC, address(0), 0, PRICE, 0, operator, "ipfs://x");
+        _list(PRICE, 0);
+        catalog.unpause();
         vm.warp(block.timestamp + 3 days + 1);
         vm.expectRevert(Pausable.EnforcedPause.selector);
         marketplace.settleOrder(orderId);
 
-        // the buyer's right to dispute stays open (the window is not extended by the pause)
+        // the buyer's right to claim stays open (the window is not extended by the pause)
         vm.warp(block.timestamp - 3 days);
-        vm.prank(buyer);
-        marketplace.openOrderDispute(orderId, "ipfs://e");
+        _toJury(marketplace, buyer, orderId);
 
         marketplace.unpause();
         vm.prank(buyer);
-        marketplace.purchase(genericOffer, "");
+        marketplace.purchase(genericOffer, "", type(uint256).max);
     }
 
     function testPausedMarketplaceBlocksRulingCallbackAtomically() public {
         uint256 orderId = _fulfilledOrder();
-        vm.prank(buyer);
-        marketplace.openOrderDispute(orderId, "ipfs://e");
+        _toJury(marketplace, buyer, orderId);
         marketplace.pause();
 
         vm.expectRevert(Pausable.EnforcedPause.selector);
         arb.giveRuling(1, 1); // arbitrator ruling reaches the paused Marketplace
         vm.warp(block.timestamp + 31 days);
-        uint256 disputeId = marketplace.getOrder(orderId).disputeId;
+        uint256 disputeId = disputes.getClaim(orderId).disputeId;
         vm.expectRevert(Pausable.EnforcedPause.selector);
         disputes.finalizeDispute(disputeId, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
         assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.DISPUTED));
@@ -151,9 +148,8 @@ contract PauseCommerceTest is StorefrontFixture {
         uint256 orderId = _fulfilledOrder();
         disputes.pause();
 
-        vm.prank(buyer);
-        marketplace.openOrderDispute(orderId, "ipfs://e"); // exempt: protects the buyer's window
-        uint256 disputeId = marketplace.getOrder(orderId).disputeId;
+        _toJury(marketplace, buyer, orderId); // exempt: protects the buyer's window
+        uint256 disputeId = disputes.getClaim(orderId).disputeId;
         vm.prank(buyer);
         disputes.submitEvidence(disputeId, "ipfs://more");
 
@@ -174,13 +170,13 @@ contract PauseCommerceTest is StorefrontFixture {
 
     function testHousingPausedBlocksReservationsAndCancellationButNotCheckIn() public {
         vm.prank(buyer);
-        uint256 orderId = marketplace.purchase(housingOffer, abi.encode(checkIn, checkOut));
+        uint256 orderId = marketplace.purchase(housingOffer, abi.encode(checkIn, checkOut), type(uint256).max);
         uint256 rid = marketplace.getOrder(orderId).resourceId;
 
         housing.pause();
         vm.prank(buyer);
         vm.expectRevert(Pausable.EnforcedPause.selector);
-        marketplace.purchase(housingOffer, abi.encode(checkIn + 5 days, checkOut + 5 days));
+        marketplace.purchase(housingOffer, abi.encode(checkIn + 5 days, checkOut + 5 days), type(uint256).max);
         vm.prank(buyer);
         vm.expectRevert(Pausable.EnforcedPause.selector);
         housing.cancelReservation(rid);
@@ -195,9 +191,9 @@ contract PauseCommerceTest is StorefrontFixture {
 
     function testRouterPausedBlocksRoutingAndPayoutsAtomically() public {
         vm.prank(buyer);
-        uint256 orderId = marketplace.purchase(genericOffer, "");
+        uint256 orderId = marketplace.purchase(genericOffer, "", type(uint256).max);
         vm.prank(operator);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(operator));
         vm.warp(block.timestamp + 3 days + 1);
 
         router.pause();

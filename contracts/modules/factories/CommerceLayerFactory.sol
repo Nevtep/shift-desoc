@@ -9,6 +9,9 @@ contract CommerceLayerFactory {
         address marketplace;
         address housingManager;
         address projectFactory;
+        address storeCatalog;
+        address sbtPermissions;
+        address positionSanctions;
     }
 
     mapping(address => Deployment) public lastDeploymentByCaller;
@@ -19,7 +22,10 @@ contract CommerceLayerFactory {
         address commerceDisputes,
         address marketplace,
         address housingManager,
-        address projectFactory
+        address projectFactory,
+        address storeCatalog,
+        address sbtPermissions,
+        address positionSanctions
     );
 
     function deployLayer(
@@ -27,22 +33,48 @@ contract CommerceLayerFactory {
         address accessManager,
         address stablecoin,
         address revenueRouter,
+        address valuableActionSBT,
+        address paramController,
         bytes calldata commerceDisputesCreationCode,
         bytes calldata marketplaceCreationCode,
         bytes calldata housingManagerCreationCode,
-        bytes calldata projectFactoryCreationCode
+        bytes calldata projectFactoryCreationCode,
+        bytes calldata storeCatalogCreationCode,
+        bytes calldata sbtPermissionsCreationCode,
+        bytes calldata positionSanctionsCreationCode
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (accessManager == address(0)) revert Errors.ZeroAddress();
-        // `stablecoin` is kept only so the factory ABI does not change; no commerce module takes it any more
-        stablecoin;
         if (revenueRouter == address(0)) revert Errors.ZeroAddress();
 
-        deployment.commerceDisputes = _deployWithArgs(commerceDisputesCreationCode, abi.encode(accessManager, communityId));
+        deployment.sbtPermissions = _deployWithArgs(
+            sbtPermissionsCreationCode, abi.encode(accessManager, communityId, valuableActionSBT)
+        );
+        deployment.commerceDisputes = _deployWithArgs(
+            commerceDisputesCreationCode,
+            abi.encode(accessManager, communityId, deployment.sbtPermissions, paramController)
+        );
+
+        // the deploy grants the Marketplace the catalog's checkout role (`Roles.STORE_CHECKOUT_CALLER_ROLE`)
+        // the deploy grants it the RevenueRouter's suspend role (`Roles.REVENUE_ROUTER_SANCTIONS_ROLE`)
+        deployment.positionSanctions = _deployWithArgs(
+            positionSanctionsCreationCode,
+            abi.encode(accessManager, communityId, deployment.sbtPermissions, revenueRouter)
+        );
+        deployment.storeCatalog = _deployWithArgs(
+            storeCatalogCreationCode, abi.encode(accessManager, communityId, deployment.sbtPermissions)
+        );
 
         deployment.marketplace = _deployWithArgs(
             marketplaceCreationCode,
-            abi.encode(accessManager, deployment.commerceDisputes, revenueRouter, communityId)
+            abi.encode(
+                accessManager,
+                revenueRouter,
+                communityId,
+                stablecoin, // the only payment token; the Marketplace rejects a zero address
+                paramController,
+                deployment.storeCatalog
+            )
         );
 
         deployment.housingManager = _deployWithArgs(
@@ -60,7 +92,10 @@ contract CommerceLayerFactory {
             deployment.commerceDisputes,
             deployment.marketplace,
             deployment.housingManager,
-            deployment.projectFactory
+            deployment.projectFactory,
+            deployment.storeCatalog,
+            deployment.sbtPermissions,
+            deployment.positionSanctions
         );
     }
 

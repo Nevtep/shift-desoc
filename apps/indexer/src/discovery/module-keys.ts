@@ -28,7 +28,9 @@ export const moduleKeys = {
   COMMERCE_DISPUTES: "COMMERCE_DISPUTES",
   PROJECT_FACTORY: "PROJECT_FACTORY",
   MEMBERSHIP_INVITES: "MEMBERSHIP_INVITES",
-  COMMUNITY_TOKEN: "COMMUNITY_TOKEN",
+  STORE_CATALOG: "STORE_CATALOG",
+  SBT_PERMISSIONS: "SBT_PERMISSIONS",
+  POSITION_SANCTIONS: "POSITION_SANCTIONS",
 } as const;
 
 const canonicalByName: Record<string, string> = {
@@ -82,8 +84,12 @@ const canonicalByName: Record<string, string> = {
   projectFactory: moduleKeys.PROJECT_FACTORY,
   MEMBERSHIP_INVITES: moduleKeys.MEMBERSHIP_INVITES,
   membershipInvites: moduleKeys.MEMBERSHIP_INVITES,
-  COMMUNITY_TOKEN: moduleKeys.COMMUNITY_TOKEN,
-  communityToken: moduleKeys.COMMUNITY_TOKEN,
+  STORE_CATALOG: moduleKeys.STORE_CATALOG,
+  storeCatalog: moduleKeys.STORE_CATALOG,
+  SBT_PERMISSIONS: moduleKeys.SBT_PERMISSIONS,
+  sbtPermissions: moduleKeys.SBT_PERMISSIONS,
+  POSITION_SANCTIONS: moduleKeys.POSITION_SANCTIONS,
+  positionSanctions: moduleKeys.POSITION_SANCTIONS,
 };
 
 const knownHexKeyMap: Record<string, string> = {
@@ -112,7 +118,9 @@ const knownHexKeyMap: Record<string, string> = {
   [keccak256(toBytes("commerceDisputes")).toLowerCase()]: moduleKeys.COMMERCE_DISPUTES,
   [keccak256(toBytes("projectFactory")).toLowerCase()]: moduleKeys.PROJECT_FACTORY,
   [keccak256(toBytes("membershipInvites")).toLowerCase()]: moduleKeys.MEMBERSHIP_INVITES,
-  [keccak256(toBytes("communityToken")).toLowerCase()]: moduleKeys.COMMUNITY_TOKEN,
+  [keccak256(toBytes("storeCatalog")).toLowerCase()]: moduleKeys.STORE_CATALOG,
+  [keccak256(toBytes("sbtPermissions")).toLowerCase()]: moduleKeys.SBT_PERMISSIONS,
+  [keccak256(toBytes("positionSanctions")).toLowerCase()]: moduleKeys.POSITION_SANCTIONS,
 };
 
 export const normalizeModuleKey = (value: string): string => {

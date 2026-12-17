@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
 import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
 import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
@@ -67,15 +69,15 @@ contract MarketplaceHousingTest is StorefrontFixture {
 
         // Deploy system contracts
         accessManager = new AccessManager(owner);
-        disputes = new CommerceDisputes(address(accessManager), COMMUNITY_ID);
-        marketplace = new Marketplace(address(accessManager), address(disputes), address(0), COMMUNITY_ID);
+        disputes = _newDisputes(address(accessManager), COMMUNITY_ID);
+        marketplace = _newStore(address(accessManager), address(disputes), COMMUNITY_ID, address(usdc));
         housing = new HousingManager(address(accessManager), COMMUNITY_ID);
         housing.setCommunityTreasury(address(0x7EA5));
 
         bytes4[] memory marketplaceAdmin = new bytes4[](4);
-        marketplaceAdmin[0] = marketplace.setCommunityActive.selector;
-        marketplaceAdmin[1] = marketplace.setCommunityToken.selector;
-        marketplaceAdmin[2] = marketplace.setCommerceDisputes.selector;
+        marketplaceAdmin[0] = marketplace.setRevenueRouter.selector;
+        marketplaceAdmin[1] = marketplace.setRevenueRouter.selector;
+        marketplaceAdmin[2] = marketplace.setRevenueRouter.selector;
         marketplaceAdmin[3] = marketplace.setRevenueRouter.selector;
         accessManager.setTargetFunctionRole(address(marketplace), marketplaceAdmin, accessManager.ADMIN_ROLE());
 
@@ -97,19 +99,13 @@ contract MarketplaceHousingTest is StorefrontFixture {
         disputesAdmin[0] = disputes.setDisputeReceiver.selector;
         accessManager.setTargetFunctionRole(address(disputes), disputesAdmin, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory disputeCaller = new bytes4[](1);
-        disputeCaller[0] = bytes4(
-            keccak256("openDispute(uint8,uint256,address,address,uint256,string)")
-        );
-        accessManager.setTargetFunctionRole(address(disputes), disputeCaller, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
 
         // Configure disputes system
-        accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
         disputes.setDisputeReceiver(address(marketplace));
         arbitrator = _wireArbitrator(disputes);
 
         // Configure marketplace
-        marketplace.setCommunityActive(true);
+        catalog.setCommunityActive(true);
         router = _wireRouter(accessManager, marketplace, address(usdc), COMMUNITY_ID);
 
         // Create housing unit
@@ -121,7 +117,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         );
 
         // Unit owner creates marketplace offer
-        offerId = marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housing), unitId, PRICE_PER_NIGHT, 0, unitOwner, "ipfs://housing-offer1");
+        offerId = _listProvider(address(housing), unitId, PRICE_PER_NIGHT);
 
         // Mint tokens to guests
         usdc.mint(guest1, 10000e6);
@@ -150,9 +146,9 @@ contract MarketplaceHousingTest is StorefrontFixture {
     }
 
     function test_OfferLinksToUnit() public {
-        Marketplace.Offer memory offer = marketplace.getOffer(offerId);
-        assertEq(uint8(offer.kind), uint8(Marketplace.OfferKind.HOUSING));
-        assertEq(offer.productContract, address(housing));
+        IStoreCatalog.Offer memory offer = catalog.getOffer(offerId);
+        assertEq(uint8(offer.stockType), uint8(IStoreCatalog.StockType.PROVIDER));
+        assertEq(offer.provider, address(housing));
         assertEq(offer.productId, unitId);
         assertEq(offer.basePrice, PRICE_PER_NIGHT);
     }
@@ -197,7 +193,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         vm.prank(guest1);
         vm.expectEmit(true, true, true, true);
         emit ReservationCreated(1, unitId, expectedOrderId, guest1, checkIn, checkOut);
-        uint256 orderId = marketplace.purchase(offerId, params);
+        uint256 orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         // Verify order created
         Marketplace.Order memory order = marketplace.getOrder(orderId);
@@ -225,7 +221,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         assertTrue(housing.isAvailable(unitId, checkIn, checkOut));
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
 
         // Now unavailable
         assertFalse(housing.isAvailable(unitId, checkIn, checkOut));
@@ -238,12 +234,12 @@ contract MarketplaceHousingTest is StorefrontFixture {
 
         // First booking succeeds
         vm.prank(guest1);
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
 
         // Second booking with overlapping dates fails
         vm.prank(guest2);
         vm.expectRevert();
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
     }
 
     function test_NonOverlappingReservationsAllowed() public {
@@ -253,7 +249,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params1 = abi.encode(checkIn1, checkOut1);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, params1);
+        marketplace.purchase(offerId, params1, type(uint256).max);
 
         // Second reservation: days 4-7 (starts when first ends)
         uint64 checkIn2 = checkOut1; // No overlap
@@ -261,7 +257,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params2 = abi.encode(checkIn2, checkOut2);
 
         vm.prank(guest2);
-        uint256 orderId2 = marketplace.purchase(offerId, params2);
+        uint256 orderId2 = marketplace.purchase(offerId, params2, type(uint256).max);
 
         // Both reservations should exist
         assertGt(orderId2, 0);
@@ -275,7 +271,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
 
         // Fast forward to check-in date
         vm.warp(checkIn);
@@ -296,7 +292,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
 
         // Try to check in immediately (before checkInDate)
         vm.prank(guest1);
@@ -310,7 +306,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.warp(checkIn);
 
@@ -326,7 +322,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
 
         vm.warp(checkIn);
         vm.prank(guest1);
@@ -349,7 +345,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
 
         // Try to check out without checking in
         vm.prank(guest1);
@@ -365,7 +361,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        uint256 orderId = marketplace.purchase(offerId, params);
+        uint256 orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         // Complete stay lifecycle
         vm.warp(checkIn);
@@ -379,7 +375,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         // Check-out fulfilled the order (SHI-290): no operator action needed
         assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.FULFILLED));
 
-        // Wait for dispute window
+        // Wait for the claim window after the reservation ends
         vm.warp(block.timestamp + 3 days + 1 seconds);
 
         // Anyone settles
@@ -401,7 +397,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
 
         // Cancel 8 days before check-in (>7 days = 100% refund)
         vm.warp(checkIn - 8 days);
@@ -415,7 +411,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
 
         // Cancel 5 days before check-in (3-7 days = 50% refund)
         vm.warp(checkIn - 5 days);
@@ -429,7 +425,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
 
         // Cancel 2 days before check-in (<3 days = 0% refund)
         vm.warp(checkIn - 2 days);
@@ -445,24 +441,23 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        uint256 orderId = marketplace.purchase(offerId, params);
+        uint256 orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
         // Verify dates occupied
         assertFalse(housing.isAvailable(unitId, checkIn, checkOut));
 
-        // Complete stay and open dispute
+        // Complete stay and claim
         vm.warp(checkOut);
         vm.prank(unitOwner);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(unitOwner));
 
-        vm.prank(guest1);
-        marketplace.openOrderDispute(orderId, "ipfs://complaint");
+        _toJury(marketplace, guest1, orderId);
 
         Marketplace.Order memory order = marketplace.getOrder(orderId);
 
         // Resolve dispute with refund
         vm.prank(owner);
-        _rule(disputes, arbitrator, order.disputeId, 1);
+        _rule(disputes, arbitrator, disputes.getClaim(orderId).disputeId, 1);
 
         // Dates should be freed
         assertTrue(housing.isAvailable(unitId, checkIn, checkOut));
@@ -479,7 +474,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
             0
         );
 
-        uint256 offerId2 = marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housing), unitId2, PRICE_PER_NIGHT * 2, 0, unitOwner, "ipfs://unit2-offer");
+        uint256 offerId2 = _listProvider(address(housing), unitId2, PRICE_PER_NIGHT * 2);
 
         // Book unit 1
         uint64 checkIn = uint64(block.timestamp + 1 days);
@@ -487,7 +482,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
 
         // Unit 1 unavailable
         assertFalse(housing.isAvailable(unitId, checkIn, checkOut));
@@ -497,7 +492,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
 
         // Book unit 2 for same dates
         vm.prank(guest2);
-        uint256 orderId2 = marketplace.purchase(offerId2, params);
+        uint256 orderId2 = marketplace.purchase(offerId2, params, type(uint256).max);
         assertGt(orderId2, 0);
     }
 
@@ -581,7 +576,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         uint256 expectedOrder = marketplace.nextOrderId();
         vm.recordLogs();
         vm.prank(guest1);
-        uint256 orderId = marketplace.purchase(offerId, params);
+        uint256 orderId = marketplace.purchase(offerId, params, type(uint256).max);
         assertEq(orderId, expectedOrder);
 
         uint256 resourceId = marketplace.getOrder(orderId).resourceId;
@@ -610,7 +605,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         assertEq(housing.quote(unitId, params, 0), PRICE_PER_NIGHT * 2);
 
         vm.prank(guest1);
-        uint256 orderId = marketplace.purchase(offerId, params);
+        uint256 orderId = marketplace.purchase(offerId, params, type(uint256).max);
         assertEq(marketplace.getOrder(orderId).amount, PRICE_PER_NIGHT * 2);
         assertFalse(housing.isAvailable(unitId, day + 1 days, day + 2 days));
     }
@@ -622,7 +617,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
 
         vm.prank(guest1);
         vm.expectRevert();
-        marketplace.purchase(offerId, params);
+        marketplace.purchase(offerId, params, type(uint256).max);
     }
 
     function test_MaxStayBoundaryAllowed() public {
@@ -631,7 +626,7 @@ contract MarketplaceHousingTest is StorefrontFixture {
         bytes memory params = abi.encode(checkIn, checkOut);
 
         vm.prank(guest1);
-        uint256 orderId = marketplace.purchase(offerId, params);
+        uint256 orderId = marketplace.purchase(offerId, params, type(uint256).max);
         assertGt(orderId, 0);
     }
 }

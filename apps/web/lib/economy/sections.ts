@@ -1,6 +1,6 @@
 import type { CommunityModules } from "../../hooks/useCommunityModules";
 
-export type EconomySectionKey = "cohorts" | "investments" | "revenue" | "treasury" | "token";
+export type EconomySectionKey = "cohorts" | "investments" | "revenue" | "treasury";
 
 export type EconomySection = {
   key: EconomySectionKey;
@@ -14,7 +14,6 @@ export const ECONOMY_SECTIONS: EconomySection[] = [
   { key: "investments", requires: ["investmentCohortManager"], path: (id) => `/communities/${id}/economy/investments` },
   { key: "revenue", requires: ["revenueRouter"], path: (id) => `/communities/${id}/economy/revenue` },
   { key: "treasury", requires: ["treasuryAdapter"], path: (id) => `/communities/${id}/economy/treasury` },
-  { key: "token", requires: ["communityToken"], path: (id) => `/communities/${id}/economy/token` },
 ];
 
 const ZERO = "0x0000000000000000000000000000000000000000";

@@ -19,10 +19,12 @@ const registered = new Set(
 
 const REQUIRED: Record<string, string[]> = {
   // A1: commerce and token
-  Marketplace: ["OrderBackingMinted", "OrderDisputeCancelled", "OrderDisputeResolved", "RefundPolicyUpdated", "Paused", "Unpaused"],
-  CommerceDisputes: ["DisputeRequest", "Ruling", "Evidence", "MetaEvidence", "Paused", "Unpaused"],
+  Marketplace: ["OrderCreated", "OrderHeld", "OrderFulfilled", "OrderSettled", "OrderRefunded", "OrderCancelled", "Paused", "Unpaused"],
+  StoreCatalog: ["OfferCreated", "OfferUpdated", "StockUpdated", "RefundPolicyUpdated", "Paused", "Unpaused"],
+  PositionSanctions: ["PositionSuspended", "SanctionLifted"],
+  SBTPermissions: ["RequirementSet"],
+  CommerceDisputes: ["DisputeRequest", "Ruling", "Evidence", "MetaEvidence", "OrderClaimed", "OrderClaimOffered", "OrderClaimClosed", "OrderDisputeCancelled", "Paused", "Unpaused"],
   HousingManager: ["Paused", "Unpaused"],
-  CommunityToken: ["TokensMinted", "TokensRedeemed", "RedemptionFeeUpdated", "TreasuryUpdated", "MaxSupplyUpdated", "Transfer"],
   // A2: economy
   RevenueRouter: ["TreasuryAllocated", "TreasuryWithdrawn", "TaggedRevenueRouted", "RevenueDistributed", "Paused", "Unpaused"],
   InvestmentCohortManager: [
@@ -43,7 +45,7 @@ const REQUIRED: Record<string, string[]> = {
   ],
   CohortRegistry: ["Paused", "Unpaused"],
   // A3: registry, projects, verifiers, credentials, engagements
-  CommunityRegistry: ["CommunityAdminGranted", "CommunityAdminRevoked", "CommunityStatusChanged", "CommunityAllianceFormed"],
+  CommunityRegistry: ["CommunityAdminGranted", "CommunityAdminRevoked", "CommunityStatusChanged"],
   ProjectFactory: ["ProjectCreated", "ProjectDetailsSet", "ProjectStatusChanged"],
   VerifierElection: ["VerifierAdded", "VerifierRemoved"],
   CredentialManager: ["CourseVerifierUpdated", "CredentialRejected", "CredentialWithdrawn"],
@@ -68,12 +70,11 @@ test("every required event exists in its ABI and has a handler", () => {
   expect(problems).toEqual([]);
 });
 
-test("the removed events have no handler (CommunityToken is reserve-only, housing does not stake, no commerce jury)", () => {
+test("the removed events have no handler (no community token, housing does not stake, no commerce jury)", () => {
   for (const event of [
-    "CommunityToken:TreasuryDeposit",
-    "CommunityToken:TreasuryWithdrawal",
-    "CommunityToken:EmergencyWithdrawalRequested",
-    "CommunityToken:EmergencyWithdrawalExecuted",
+    "CommunityToken:Transfer",
+    "Marketplace:OrderDisputeOpened",
+    "Marketplace:OfferCreated",
     "HousingManager:UnitStaked",
     "HousingManager:UnitUnstaked",
     "CommerceDisputes:DisputeJurorsAssigned",

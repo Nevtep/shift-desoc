@@ -57,7 +57,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         uint256 communityId;
         address owner; // Owner of UnitToken (ERC1155)
         string metadataURI;
-        uint256 basePrice; // Price per night in community tokens
+        uint256 basePrice; // Price per night in USDC
         uint256 capacity; // Max guests
         bool active; // Whether unit can be reserved
         uint256 cancellationPolicyBps; // Custom refund % if set (0 = use default tiers)
@@ -319,6 +319,12 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
         emit ReservationCreated(resourceId, productId, orderId, buyer, checkInTime, checkOutTime);
     }
 
+    /// @inheritdoc IModuleProduct
+    function resourcePeriod(uint256 resourceId) external view override returns (uint64 start, uint64 end) {
+        Reservation storage reservation = reservations[resourceId];
+        return (reservation.checkInDate, reservation.checkOutDate);
+    }
+
     /**
      * @notice Handle settlement outcomes from Marketplace
      * @param productId The unitId
@@ -379,7 +385,7 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
 
         emit CheckedOut(reservationId, reservation.checkedOutAt);
 
-        // Check-out fulfils the order so it can be settled after the dispute window. Tolerant on purpose:
+        // Check-out fulfils the order (the claim window still follows the reservation dates). Tolerant on purpose:
         // an order the operator already fulfilled must not block the guest's check-out.
         address market = reservationMarketplace[reservationId];
         if (market != address(0)) {

@@ -1,24 +1,24 @@
 import { erc20Abi, getAddress, isAddress, zeroAddress, type Address } from "viem";
 
 import type { TreasuryBalance } from "../economy/treasury";
-import { createTokenMetaReader, readBackingToken } from "./token-meta";
+import { createTokenMetaReader, readStoreToken } from "./token-meta";
 
 type ReadClient = {
   readContract(args: { address: Address; abi: readonly unknown[]; functionName: string; args?: readonly unknown[] }): Promise<unknown>;
 };
 
 /**
- * `balanceOf(safe)` on chain for the tokens the page knows about, plus the community token and its backing token.
+ * `balanceOf(safe)` on chain for the tokens the page knows about, plus the store's payment token (read from the Marketplace).
  * A failed read is `balance: null` (unknown), never zero. ERC-20 has no on-chain enumeration of holdings.
  */
 export async function readSafeBalances(
   client: ReadClient,
-  input: { safe: Address; communityToken: string | null | undefined; tokens: string[] }
+  input: { safe: Address; marketplace: string | null | undefined; tokens: string[] }
 ): Promise<TreasuryBalance[]> {
-  const community = input.communityToken && isAddress(input.communityToken, { strict: false }) ? (input.communityToken as Address) : null;
-  const backing = community ? await readBackingToken(client, community) : null;
+  const store = input.marketplace && isAddress(input.marketplace, { strict: false }) ? (input.marketplace as Address) : null;
+  const backing = store ? await readStoreToken(client, store) : null;
   const unique = new Map<string, Address>();
-  for (const token of [...input.tokens, community, backing]) {
+  for (const token of [...input.tokens, backing]) {
     if (!token || !isAddress(token, { strict: false }) || token === zeroAddress) continue;
     const key = token.toLowerCase();
     if (!unique.has(key)) unique.set(key, token as Address);

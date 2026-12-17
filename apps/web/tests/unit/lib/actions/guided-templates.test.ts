@@ -37,8 +37,7 @@ const FIXTURES: Record<string, Record<string, string>> = {
     destination: "0x0000000000000000000000000000000000001008",
     allowed: "true"
   },
-  "mp.setCommunityActive": { active: "true" },
-  "mp.setCommunityToken": { token: "0x0000000000000000000000000000000000001009" },
+  "sc.setCommunityActive": { active: "true" },
   "ve.setVerifierSet": {
     verifiers: "0x0000000000000000000000000000000000001010,0x0000000000000000000000000000000000001011",
     powers: "100,200",

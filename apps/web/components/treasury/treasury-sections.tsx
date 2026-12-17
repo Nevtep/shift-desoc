@@ -134,13 +134,11 @@ export function CustodySection({
 
 export function BalancesSection({
   balances,
-  communityToken,
   loading,
   unavailable,
   locale,
 }: {
   balances: TreasuryBalance[] | null;
-  communityToken?: string | null;
   loading: boolean;
   unavailable: boolean;
   locale?: AppLocale;
@@ -166,7 +164,6 @@ export function BalancesSection({
               <tr key={row.token}>
                 <td>
                   {row.symbol ?? shortAddress(row.token)}
-                  {sameAddress(row.token, communityToken) ? ` (${b.communityToken})` : ""}
                 </td>
                 <td>{row.balance === null ? t.unknown : formatAmount(row.balance, row.decimals, null)}</td>
               </tr>

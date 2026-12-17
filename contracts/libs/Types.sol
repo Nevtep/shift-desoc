@@ -29,7 +29,6 @@ library Types {
     
     struct ValuableAction {
         uint32 membershipTokenReward;   // MembershipToken amount minted on completion
-        uint32 communityTokenReward;    // CommunityToken amount earned for period salary calculation  
         uint32 investorSBTReward;      // InvestorSBT minting for investment-type actions
 
         // Action classification
@@ -60,10 +59,6 @@ library Types {
         string evidenceSpecCID;        // IPFS: detailed evidence requirements
         string titleTemplate;          // Template for engagement titles
         bytes32[] automationRules;     // Integration with external systems (GitHub, etc)
-        
-        // Time-Based Parameters
-        uint64 activationDelay;        // Governance approval → active period
-        uint64 deprecationWarning;     // Time before auto-deactivation
     }
     
     // Legacy support - will be removed after migration

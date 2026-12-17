@@ -11,6 +11,10 @@ interface IRevenueRouter {
     function unregisterPosition(uint256 tokenId) external;
 }
 
+interface IPositionCount {
+    function activePositions(bytes32 roleTypeId) external view returns (uint32);
+}
+
 /// @title PositionManager
 /// @notice Manages position definitions, applications, assignments, and closures with ROLE minting on SUCCESS
 contract PositionManager is AccessManaged {
@@ -27,9 +31,12 @@ contract PositionManager is AccessManaged {
         uint64 endedAt,
         uint256 roleTokenId
     );
+    event PositionTypeCapSet(bytes32 indexed roleTypeId, uint32 cap);
     event RevenueRouterUpdated(address indexed router);
     event PositionRejected(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId, bytes reason);
     event PositionWithdrawn(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId);
+    /// @notice A position assigned directly, without an application
+    event PositionAppointed(address indexed holder, bytes32 indexed roleTypeId, uint256 indexed positionTokenId);
 
     /*//////////////////////////////////////////////////////////////
                                    STRUCTS
@@ -70,6 +77,8 @@ contract PositionManager is AccessManaged {
     mapping(bytes32 => PositionType) public positionTypes;
     mapping(uint256 => PositionApplication) public applications;
     uint256 public nextAppId = 1;
+    /// @notice Optional holder cap per position type (0 = no limit)
+    mapping(bytes32 => uint32) public maxHolders;
 
     /*//////////////////////////////////////////////////////////////
                                  CONSTRUCTOR
@@ -115,6 +124,18 @@ contract PositionManager is AccessManaged {
         emit PositionTypeDefined(roleTypeId, communityId, points, active);
     }
 
+    /// @notice Limit how many open positions of a type may exist (0 = no limit). Lowering it closes none
+    function setPositionTypeCap(bytes32 roleTypeId, uint32 cap) external restricted {
+        if (positionTypes[roleTypeId].roleTypeId == bytes32(0)) revert Errors.InvalidInput("Unknown roleTypeId");
+        maxHolders[roleTypeId] = cap;
+        emit PositionTypeCapSet(roleTypeId, cap);
+    }
+
+    /// @notice Open positions of a type, read from the SBT so a position ended anywhere frees its slot
+    function activeHolders(bytes32 roleTypeId) public view returns (uint32) {
+        return IPositionCount(address(valuableActionSBT)).activePositions(roleTypeId);
+    }
+
     /*//////////////////////////////////////////////////////////////
                               APPLICATION FLOW
     //////////////////////////////////////////////////////////////*/
@@ -144,24 +165,43 @@ contract PositionManager is AccessManaged {
         if (application.status != STATUS_PENDING) revert Errors.InvalidInput("Application not pending");
         if (application.applicant == address(0)) revert Errors.InvalidInput("Application not found");
 
-        PositionType memory positionType = positionTypes[application.roleTypeId];
-        if (positionType.roleTypeId == bytes32(0)) revert Errors.InvalidInput("Unknown roleTypeId");
-        if (!positionType.active) revert Errors.InvalidInput("Position type inactive");
-
-        positionTokenId = valuableActionRegistry.issuePosition(
-            application.applicant,
-            application.roleTypeId,
-            positionType.points,
-            metadata
-        );
-
-        if (address(revenueRouter) == address(0)) revert Errors.InvalidInput("RevenueRouter not set");
-        revenueRouter.registerPosition(positionTokenId);
+        positionTokenId = _assign(application.applicant, application.roleTypeId, metadata);
 
         application.status = STATUS_APPROVED;
         application.positionTokenId = positionTokenId;
 
         emit PositionAssigned(appId, application.applicant, positionTokenId);
+    }
+
+    /// @notice Appoint a holder without a prior application, so types and people fit in one proposal
+    function appoint(address holder, bytes32 roleTypeId, bytes calldata metadata)
+        external
+        restricted
+        returns (uint256 positionTokenId)
+    {
+        if (holder == address(0)) revert Errors.ZeroAddress();
+        positionTokenId = _assign(holder, roleTypeId, metadata);
+        emit PositionAppointed(holder, roleTypeId, positionTokenId);
+    }
+
+    /// @dev Every assignment: active type, holder cap, mint and revenue points
+    function _assign(address holder, bytes32 roleTypeId, bytes calldata metadata)
+        internal
+        returns (uint256 positionTokenId)
+    {
+        PositionType memory positionType = positionTypes[roleTypeId];
+        if (positionType.roleTypeId == bytes32(0)) revert Errors.InvalidInput("Unknown roleTypeId");
+        if (!positionType.active) revert Errors.InvalidInput("Position type inactive");
+
+        uint32 cap = maxHolders[roleTypeId];
+        if (cap != 0 && activeHolders(roleTypeId) >= cap) {
+            revert Errors.InvalidInput("Position type full");
+        }
+
+        positionTokenId = valuableActionRegistry.issuePosition(holder, roleTypeId, positionType.points, metadata);
+
+        if (address(revenueRouter) == address(0)) revert Errors.InvalidInput("RevenueRouter not set");
+        revenueRouter.registerPosition(positionTokenId);
     }
 
     /// @notice Reject a pending application. Same gate as `approveApplication` (a course verifier has no power here).

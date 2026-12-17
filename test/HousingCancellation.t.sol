@@ -52,14 +52,14 @@ contract HousingCancellationTest is StorefrontFixture {
     function setUp() public {
         usdc = new ERC20Mock();
         am = new AccessManager(address(this));
-        disputes = new CommerceDisputes(address(am), COMMUNITY_ID);
-        marketplace = new Marketplace(address(am), address(disputes), address(0), COMMUNITY_ID);
+        disputes = _newDisputes(address(am), COMMUNITY_ID);
+        marketplace = _newStore(address(am), address(disputes), COMMUNITY_ID, address(usdc));
         housing = new HousingManager(address(am), COMMUNITY_ID);
         housing.setCommunityTreasury(address(0x7EA5));
         params = new MockCancelParams();
 
         bytes4[] memory mAdmin = new bytes4[](1);
-        mAdmin[0] = marketplace.setCommunityActive.selector;
+        mAdmin[0] = marketplace.setRevenueRouter.selector;
         am.setTargetFunctionRole(address(marketplace), mAdmin, am.ADMIN_ROLE());
 
         bytes4[] memory hAdmin = new bytes4[](2);
@@ -73,12 +73,12 @@ contract HousingCancellationTest is StorefrontFixture {
         am.setTargetFunctionRole(address(housing), hMarket, Roles.HOUSING_MARKETPLACE_CALLER_ROLE);
         am.grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, address(marketplace), 0);
 
-        marketplace.setCommunityActive(true);
+        catalog.setCommunityActive(true);
         router = _wireRouter(am, marketplace, address(usdc), COMMUNITY_ID);
         housing.setParamController(address(params));
 
         uint256 unitId = housing.createUnit("ipfs://u", PRICE, 2, 0);
-        offerId = marketplace.createOffer(Marketplace.OfferKind.HOUSING, address(housing), unitId, PRICE, 0, seller, "ipfs://o");
+        offerId = _listProvider(address(housing), unitId, PRICE);
 
         usdc.mint(guest, 10000e6);
         vm.prank(guest);
@@ -94,7 +94,7 @@ contract HousingCancellationTest is StorefrontFixture {
     function _book() internal returns (uint256 reservationId, uint256 orderId, uint256 paid) {
         uint256 before = usdc.balanceOf(guest);
         vm.prank(guest);
-        orderId = marketplace.purchase(offerId, abi.encode(checkIn, checkOut));
+        orderId = marketplace.purchase(offerId, abi.encode(checkIn, checkOut), type(uint256).max);
         paid = before - usdc.balanceOf(guest);
         reservationId = marketplace.getOrder(orderId).resourceId;
     }

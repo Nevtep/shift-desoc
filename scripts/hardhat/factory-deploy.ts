@@ -377,14 +377,12 @@ async function main() {
     await getCreationCode("CohortRegistry"),
     await getCreationCode("InvestmentCohortManager"),
     await getCreationCode("RevenueRouter"),
-    await getCreationCode("CommunityToken"),
     await getCreationCode("TreasuryAdapter"),
   ];
 
   await sendTxWithProgress("EconomicLayerFactory.deployLayer", () =>
     economicFactory.deployLayer(
       nextCommunityId,
-      config.communityName,
       accessManagerAddress,
       shared.paramController,
       shared.communityRegistry,
@@ -396,7 +394,6 @@ async function main() {
       economicCreationCodes[1],
       economicCreationCodes[2],
       economicCreationCodes[3],
-      economicCreationCodes[4],
       txOverrides,
     )
   );
@@ -407,6 +404,9 @@ async function main() {
     await getCreationCode("Marketplace"),
     await getCreationCode("HousingManager"),
     await getCreationCode("ProjectFactory"),
+    await getCreationCode("StoreCatalog"),
+    await getCreationCode("SBTPermissions"),
+    await getCreationCode("PositionSanctions"),
   ];
 
   await sendTxWithProgress("CommerceLayerFactory.deployLayer", () =>
@@ -415,10 +415,15 @@ async function main() {
       accessManagerAddress,
       config.treasuryStableToken,
       economic.revenueRouter,
+      verification.valuableActionSBT,
+      shared.paramController,
       commerceCreationCodes[0],
       commerceCreationCodes[1],
       commerceCreationCodes[2],
       commerceCreationCodes[3],
+      commerceCreationCodes[4],
+      commerceCreationCodes[5],
+      commerceCreationCodes[6],
       txOverrides,
     )
   );
@@ -456,7 +461,6 @@ async function main() {
     valuableActionSBT: verification.valuableActionSBT,
     treasuryVault: config.treasuryVault,
     treasuryAdapter: economic.treasuryAdapter,
-    communityToken: economic.communityToken,
     paramController: shared.paramController,
   };
 
@@ -487,7 +491,6 @@ async function main() {
     cohortRegistry: economic.cohortRegistry,
     investmentCohortManager: economic.investmentCohortManager,
     revenueRouter: economic.revenueRouter,
-    communityToken: economic.communityToken,
     treasuryAdapter: economic.treasuryAdapter,
     requestHub: coordination.requestHub,
     draftsManager: coordination.draftsManager,

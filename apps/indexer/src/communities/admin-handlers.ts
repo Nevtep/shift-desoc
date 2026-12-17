@@ -1,7 +1,7 @@
 import { desc, eq } from "@ponder/core";
 import { ponder } from "@/generated";
 
-import { communities, communityAdmins, communityAlliances } from "../../ponder.schema";
+import { communities, communityAdmins } from "../../ponder.schema";
 import { parseCommunityId, serialize, toDate } from "../economy/api-utils";
 import { findRow } from "../store/find-row";
 import { buildAdminId, reduceAdmin, summarizeAdmins, type AdminEvent, type AdminState } from "./admins";
@@ -33,16 +33,6 @@ ponder.on("CommunityRegistry:CommunityStatusChanged", async ({ event, context })
   const row = await findRow(context.db, communities, Number(event.args.communityId) as unknown as string);
   if (!row) return;
   await context.db.update(communities, { id: Number(event.args.communityId) }).set({ active: Boolean(event.args.active) });
-});
-
-ponder.on("CommunityRegistry:CommunityAllianceFormed", async ({ event, context }) => {
-  const a = Number(event.args.communityId1);
-  const b = Number(event.args.communityId2);
-  const [low, high] = a < b ? [a, b] : [b, a];
-  await context.db
-    .insert(communityAlliances)
-    .values({ id: `${low}:${high}`, communityId1: low, communityId2: high, formedAt: toDate(BigInt(event.block.timestamp)) })
-    .onConflictDoNothing();
 });
 
 ponder.get("/communities/:communityId/admins", async (c) => {

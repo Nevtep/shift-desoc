@@ -5,7 +5,6 @@ import { formatAmount } from "./format";
 import type { PreflightRow } from "./preflight";
 import {
   buildPayActions,
-  buildRedeemAction,
   buildRouterWithdrawAction,
   buildVaultAction,
   type SafeWrapReader,
@@ -14,7 +13,7 @@ import {
   type TreasuryAction,
 } from "./spend-builder";
 
-export type SpendTemplate = "pay" | "payNew" | "offramp" | "redeem" | "router" | "vault";
+export type SpendTemplate = "pay" | "payNew" | "offramp" | "router" | "vault";
 
 export type SpendForm = {
   template: SpendTemplate;
@@ -28,7 +27,6 @@ export type SpendForm = {
 export type SpendContext = {
   safe: Address;
   adapter: Address;
-  communityToken?: Address | null;
   router?: Address | null;
   /** Default token of the off-ramp template. */
   usdc?: Address | null;
@@ -41,7 +39,7 @@ export type SpendContext = {
 export function emptySpendForm(template: SpendTemplate, ctx: SpendContext): SpendForm {
   return {
     template,
-    token: template === "offramp" ? ctx.usdc ?? "" : template === "redeem" ? ctx.communityToken ?? "" : "",
+    token: template === "offramp" ? ctx.usdc ?? "" : "",
     rows: [{ to: "", amount: "" }],
     amount: "",
     vaultAdapter: "",
@@ -106,12 +104,6 @@ export async function assembleSpend(reader: SafeWrapReader, form: SpendForm, ctx
         rows: spendRows(actions, (_a, i) => ({ token, amount: rows[i].amount, recipient: rows[i].to })),
         pendingDestinations: newDestinations,
       };
-    }
-    case "redeem": {
-      if (!ctx.communityToken) throw new TreasuryFormError("noCommunityToken");
-      const amount = amountOf(form.amount);
-      const action = await buildRedeemAction(reader, { communityToken: ctx.communityToken, amount, labels: await summaryLabels(ctx, [ctx.communityToken]) });
-      return { actions: [action], rows: spendRows([action], () => ({ token: ctx.communityToken as Address, amount })), pendingDestinations: [] };
     }
     case "router": {
       if (!ctx.router) throw new TreasuryFormError("noRouter");

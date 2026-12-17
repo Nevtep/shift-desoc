@@ -12,6 +12,7 @@ import {
   GuidedActionBuilder,
   type PreparedAction
 } from "../drafts/draft-create-form";
+import { useProjectFactoryAuthority } from "../../hooks/useProjectFactoryAuthority";
 import { useTreasuryCustody } from "../../hooks/useTreasuryCustody";
 import { useCommunityModules, COMMUNITY_MODULE_ABIS } from "../../hooks/useCommunityModules";
 import {
@@ -83,11 +84,16 @@ export function DirectProposalCreateContainer({
   const treasuryPolicyGuard = custody.data?.policyGuard && custody.data.policyGuard !== zeroAddress ? custody.data.policyGuard : null;
   const moduleAddressMap = useMemo(() => buildModuleAddressMap(modules, { treasuryPolicyGuard }), [modules, treasuryPolicyGuard]);
 
+  const projectFactory = useProjectFactoryAuthority({
+    factory: moduleAddressMap.projectFactory,
+    governor: modules?.governor,
+  });
+
   const targetAvailability = useMemo(() => {
-    return buildTargetAvailability(targetIds, chainId, moduleAddressMap, (targetId) =>
+    return projectFactory.gate(buildTargetAvailability(targetIds, chainId, moduleAddressMap, (targetId) =>
       [...getAllowlistedSignatureSet(targetId)]
-    );
-  }, [targetIds, chainId, moduleAddressMap]);
+    ));
+  }, [targetIds, chainId, moduleAddressMap, projectFactory.gate]);
 
   const targetAvailabilityMap = useMemo(() => {
     return targetAvailability.reduce<Record<ActionTargetId, (typeof targetAvailability)[number]>>((acc, entry) => {
@@ -98,10 +104,10 @@ export function DirectProposalCreateContainer({
 
   const allowlistedSignaturesByTarget = useMemo(() => {
     return targetIds.reduce<Record<string, Set<string>>>((acc, targetId) => {
-      acc[targetId] = getAllowlistedSignatureSet(targetId);
+      acc[targetId] = targetId === "projectFactory" ? projectFactory.signatures : getAllowlistedSignatureSet(targetId);
       return acc;
     }, {});
-  }, [targetIds]);
+  }, [targetIds, projectFactory.signatures]);
 
   useEffect(() => {
     if (!valuableActionTemplate) return;
@@ -262,7 +268,7 @@ export function DirectProposalCreateContainer({
           calldata,
           targetLabel: getTargetDefinition("valuableActionRegistry").label,
           functionSignature:
-            "update(uint256,(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64))",
+            "update(uint256,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[]))",
           argsPreview: [
             `valuableActionId: ${actionId.toString()}`,
             `title: ${payload.title ?? ""}`,
@@ -497,6 +503,12 @@ export function DirectProposalCreateContainer({
 
     try {
       setIsSubmitting(true);
+      // Busy before awaiting, so the button cannot start a second submission meanwhile.
+      const refused = await projectFactory.recheck(actions);
+      if (refused) {
+        setErrorMessage(refused);
+        return;
+      }
       setIsUploadingMetadata(true);
       setStatusMessage("Uploading proposal metadata to IPFS...");
 

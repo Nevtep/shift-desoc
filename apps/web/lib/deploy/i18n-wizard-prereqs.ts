@@ -11,13 +11,15 @@ const wizardPrereqs = {
       "Esta comunidad tendrá poder de voto cero. Nunca podrá pasar a gobernanza hasta que un fundador reciba tokens.",
     zeroPowerAck: "Entiendo que la comunidad queda con poder de voto cero",
     plannedLabels: {
-      supportCommunityTokenRevenue: "Aceptar el token de la comunidad en ingresos",
+      supportPaymentTokenRevenue: "Aceptar USDC en ingresos",
+      setHousingStockProvider: "Conectar la vivienda a la tienda",
       setDisputeReceiver: "Conectar disputas con el Marketplace",
       setArbitrator: "Configurar el árbitro de comercio",
       keepCredentialApprover: "Conservar el rol de aprobador de credenciales"
     },
     plannedPurpose: {
-      supportCommunityTokenRevenue: "Permite que las compras pagadas en el token de la comunidad se repartan por el RevenueRouter.",
+      supportPaymentTokenRevenue: "Permite que las compras pagadas en USDC se repartan por el RevenueRouter.",
+      setHousingStockProvider: "La vivienda descuenta y devuelve stock a través de la tienda de la comunidad.",
       setDisputeReceiver: "Las resoluciones y cancelaciones de disputas llegan al Marketplace.",
       setArbitrator: "Permite abrir disputas de órdenes con el árbitro que indicaste.",
       keepCredentialApprover: "Deja el rol 16 en tu billetera admin para aprobar credenciales mientras la comunidad sea administrada por admin."
@@ -32,13 +34,15 @@ const wizardPrereqs = {
       "This community will have zero voting power. It can never be handed to governance until a founder receives tokens.",
     zeroPowerAck: "I understand the community will have zero voting power",
     plannedLabels: {
-      supportCommunityTokenRevenue: "Accept the community token as revenue",
+      supportPaymentTokenRevenue: "Accept USDC as revenue",
+      setHousingStockProvider: "Connect housing to the store",
       setDisputeReceiver: "Connect disputes to the Marketplace",
       setArbitrator: "Set the commerce arbitrator",
       keepCredentialApprover: "Keep the credential approver role"
     },
     plannedPurpose: {
-      supportCommunityTokenRevenue: "Lets purchases paid in the community token be routed through the RevenueRouter.",
+      supportPaymentTokenRevenue: "Lets purchases paid in USDC be routed through the RevenueRouter.",
+      setHousingStockProvider: "Housing takes and returns stock through the community store.",
       setDisputeReceiver: "Dispute rulings and cancellations reach the Marketplace.",
       setArbitrator: "Lets order disputes be opened with the arbitrator you gave.",
       keepCredentialApprover: "Keeps role 16 on your admin wallet so you can approve credentials while the community is admin-managed."

@@ -96,11 +96,12 @@ contract TreasuryGuardReviewTest is GuardBase {
         adapter.setCallAllowed(helper, bytes4(0x12345678), true);
     }
 
-    function testSetCallAllowedOnTokenOnlyAllowsRedeem() public {
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "token call must be redeem"));
+    function testSetCallAllowedRefusesAnAllowedToken() public {
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "token calls not allowed"));
         adapter.setCallAllowed(address(token), bytes4(keccak256("mint(address,uint256)")), true);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "token call must be redeem"));
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "token calls not allowed"));
         adapter.setCallAllowed(address(token), bytes4(keccak256("permit(address,address,uint256,uint256,bytes)")), true);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "token calls not allowed"));
         adapter.setCallAllowed(address(token), bytes4(keccak256("redeem(uint256)")), true);
     }
 

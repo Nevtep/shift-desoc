@@ -4,22 +4,23 @@ import { getTargetAbi, getTargetDefinition, listActionTargetIds } from "../../..
 import { resolveFunctionSelector } from "../../../../lib/admin/module-call";
 import { buildTargetAvailability, resolveTargetAddress } from "../../../../lib/actions/target-resolution";
 
-const TOKEN = "0x00000000000000000000000000000000000000c1";
 const AM = "0x00000000000000000000000000000000000000a2";
+const SC = "0x00000000000000000000000000000000000000c1";
 
-describe("communityToken and accessManager proposal targets (SHI-301 S5)", () => {
-  it("registers both targets with their compiled ABIs", () => {
-    expect(listActionTargetIds()).toEqual(expect.arrayContaining(["communityToken", "accessManager"]));
-    expect(getTargetDefinition("communityToken").label).toBe("CommunityToken");
+describe("store, permission, sanction and accessManager proposal targets", () => {
+  it("registers the targets with their compiled ABIs", () => {
+    expect(listActionTargetIds()).toEqual(expect.arrayContaining(["storeCatalog", "sbtPermissions", "positionSanctions", "accessManager"]));
+    expect(getTargetDefinition("storeCatalog").label).toBe("StoreCatalog");
     expect(getTargetDefinition("accessManager").label).toBe("ShiftAccessManager");
-    expect(resolveFunctionSelector(getTargetAbi("communityToken"), "pause")).toMatch(/^0x[0-9a-f]{8}$/);
+    expect(resolveFunctionSelector(getTargetAbi("storeCatalog"), "pause")).toMatch(/^0x[0-9a-f]{8}$/);
+    expect(resolveFunctionSelector(getTargetAbi("positionSanctions"), "lift")).toMatch(/^0x[0-9a-f]{8}$/);
     expect(resolveFunctionSelector(getTargetAbi("accessManager"), "grantRole")).toMatch(/^0x[0-9a-f]{8}$/);
   });
 
   it("resolves their addresses from the community module map", () => {
-    expect(resolveTargetAddress("communityToken", 84532, { communityToken: TOKEN })).toBe(TOKEN);
+    expect(resolveTargetAddress("storeCatalog", 84532, { storeCatalog: SC })).toBe(SC);
     expect(resolveTargetAddress("accessManager", 84532, { accessManager: AM })).toBe(AM);
-    expect(resolveTargetAddress("communityToken", 84532, {})).toBeNull();
+    expect(resolveTargetAddress("storeCatalog", 84532, {})).toBeNull();
   });
 
   it("keeps them visible but disabled until the allowlist has signatures", () => {

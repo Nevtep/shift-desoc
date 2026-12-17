@@ -1,8 +1,11 @@
 import type { Address } from "viem";
 
-import communityTokenArtifact from "../../abis/CommunityToken.json" assert { type: "json" };
+import { erc20Abi } from "viem";
 
-const TOKEN_ABI = communityTokenArtifact.abi as readonly unknown[];
+import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
+
+const TOKEN_ABI = erc20Abi as readonly unknown[];
+const STORE_ABI = marketplaceArtifact.abi as readonly unknown[];
 
 type ReadClient = {
   readContract(args: { address: Address; abi: readonly unknown[]; functionName: string; args?: readonly unknown[] }): Promise<unknown>;
@@ -11,7 +14,7 @@ type ReadClient = {
 export type TokenMeta = { decimals: number; symbol: string | null };
 
 /**
- * ERC-20 `decimals()` / `symbol()` reads (the CommunityToken ABI carries both and any ERC-20 answers them). Cached per token;
+ * ERC-20 `decimals()` / `symbol()` reads (any ERC-20 answers them). Cached per token;
  * a failed `decimals()` read is `null` (unknown, raw base units are shown), a failed `symbol()` only drops the symbol.
  */
 export function createTokenMetaReader(client: ReadClient): (token: Address) => Promise<TokenMeta | null> {
@@ -35,10 +38,10 @@ export function createTokenMetaReader(client: ReadClient): (token: Address) => P
   };
 }
 
-/** `CommunityToken.USDC()`: the backing token the off-ramp pays out; `null` when it cannot be read. */
-export async function readBackingToken(client: ReadClient, communityToken: Address): Promise<Address | null> {
+/** `Marketplace.usdc()`: the stablecoin the store sells in and the off-ramp pays out; `null` when it cannot be read. */
+export async function readStoreToken(client: ReadClient, marketplace: Address): Promise<Address | null> {
   try {
-    const v = await client.readContract({ address: communityToken, abi: TOKEN_ABI, functionName: "USDC" });
+    const v = await client.readContract({ address: marketplace, abi: STORE_ABI, functionName: "usdc" });
     return typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v) && !/^0x0{40}$/.test(v) ? (v as Address) : null;
   } catch {
     return null;

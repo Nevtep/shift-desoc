@@ -14,6 +14,8 @@ import {
 import { useAccount, useChainId, useReadContract, useWriteContract } from "wagmi";
 
 import { getContractConfig } from "../../lib/contracts";
+import { useProjectFactoryAuthority } from "../../hooks/useProjectFactoryAuthority";
+import { nonZeroAddress } from "../../lib/actions/target-resolution";
 import { getDraftsRequestsI18n } from "../../lib/i18n-drafts-requests";
 import { COMMUNITY_MODULE_ABIS } from "../../hooks/useCommunityModules";
 import { useToast } from "../ui/toaster";
@@ -164,16 +166,24 @@ export function DraftCreateForm({
       paramController: modules.paramController ?? modules[21],
       commerceDisputes: modules.commerceDisputes ?? modules[22],
       marketplace: modules.marketplace ?? modules[23],
-      housingManager: modules.housingManager ?? modules[24]
+      housingManager: modules.housingManager ?? modules[24],
+      projectFactory: nonZeroAddress(modules.projectFactory ?? modules[25])
     };
   }, [moduleAddresses]);
 
   const timelockAddress = (moduleAddresses as any)?.timelock ?? (moduleAddresses as any)?.[3] ?? null;
   const targetIds = useMemo(() => listActionTargetIds(), []);
 
+  const projectFactory = useProjectFactoryAuthority({
+    factory: moduleAddressMap.projectFactory,
+    draftsManager: moduleAddressMap.draftsManager
+  });
+
   const targetAvailability = useMemo(() => {
-    return buildTargetAvailability(targetIds, chainId, moduleAddressMap, (targetId) => getAllowlistedSignatures(targetId));
-  }, [targetIds, chainId, moduleAddressMap]);
+    return projectFactory.gate(
+      buildTargetAvailability(targetIds, chainId, moduleAddressMap, (targetId) => getAllowlistedSignatures(targetId))
+    );
+  }, [targetIds, chainId, moduleAddressMap, projectFactory.gate]);
 
   const targetAvailabilityMap = useMemo(() => {
     return targetAvailability.reduce<Record<ActionTargetId, ActionTargetAvailability>>((acc, availability) => {
@@ -184,10 +194,10 @@ export function DraftCreateForm({
 
   const allowlistedSignatureMap = useMemo(() => {
     return targetIds.reduce<Record<ActionTargetId, Set<string>>>((acc, targetId) => {
-      acc[targetId] = getAllowlistedSignatureSet(targetId);
+      acc[targetId] = targetId === "projectFactory" ? projectFactory.signatures : getAllowlistedSignatureSet(targetId);
       return acc;
     }, {} as Record<ActionTargetId, Set<string>>);
-  }, [targetIds]);
+  }, [targetIds, projectFactory.signatures]);
 
   function resolveActionTarget(targetId: AllowlistTargetId): Address | null {
     try {
@@ -231,8 +241,15 @@ export function DraftCreateForm({
 
     let cidToUse = versionCid;
     try {
+      // Busy before awaiting, so the button cannot start a second submission meanwhile.
+      setIsUploading(true);
+      const refused = await projectFactory.recheck(actions);
+      if (refused) {
+        alert(refused);
+        return;
+      }
+
       if (!versionCid) {
-        setIsUploading(true);
         const uploadRes = await fetch("/api/ipfs/upload", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

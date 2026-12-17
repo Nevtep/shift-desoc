@@ -48,9 +48,9 @@ contract CommunityRegistryAdminTest is Test {
             keccak256("verifierElection"), keccak256("verifierManager"), keccak256("valuableActionSBT"),
             keccak256("positionManager"), keccak256("credentialManager"), keccak256("cohortRegistry"),
             keccak256("investmentCohortManager"), keccak256("revenueRouter"), keccak256("treasuryVault"),
-            keccak256("treasuryAdapter"), keccak256("communityToken"), keccak256("paramController"),
+            keccak256("treasuryAdapter"), keccak256("paramController"),
             keccak256("commerceDisputes"), keccak256("marketplace"), keccak256("housingManager"),
-            keccak256("projectFactory")
+            keccak256("projectFactory"), keccak256("storeCatalog")
         ];
     }
 
@@ -269,6 +269,12 @@ contract CommunityRegistryAdminTest is Test {
         vm.prank(creatorA);
         registry.setModuleAddresses(idA, m);
         assertEq(registry.getCommunityModules(idA).marketplace, module);
+
+        CommunityRegistry.ModuleAddresses memory last;
+        last.projectFactory = address(0xBEEF);
+        vm.prank(creatorA);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Module has no code"));
+        registry.setModuleAddresses(idA, last);
 
         CommunityRegistry.ModuleAddresses memory empty;
         vm.prank(creatorA);

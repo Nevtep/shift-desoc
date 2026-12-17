@@ -92,7 +92,7 @@ contract VerifierElection is AccessManaged {
     );
     event CandidateApplied(uint256 indexed communityId, uint256 indexed electionId, address indexed candidate, string platformCID);
     event ElectionVoteCast(uint256 indexed communityId, uint256 indexed electionId, address indexed voter, address candidate, uint256 weight);
-    event ElectionFinalized(uint256 indexed communityId, uint256 indexed electionId, address[] winners, uint64 termEnd);
+    event ElectionFinalized(uint256 indexed communityId, uint256 indexed electionId, address[] winners);
 
     /// @notice Page size used when reading the token roster
     uint256 internal constant ROSTER_PAGE = 100;
@@ -351,7 +351,7 @@ contract VerifierElection is AccessManaged {
             _setVerifierSet(winners, weights, e.metadataCID);
         }
 
-        emit ElectionFinalized(communityId, electionId, winners, uint64(block.timestamp) + e.termDuration);
+        emit ElectionFinalized(communityId, electionId, winners);
     }
 
     function getElection(uint256 electionId) external view returns (

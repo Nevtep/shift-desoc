@@ -1,6 +1,6 @@
-import { treasuryPauses, treasurySafe } from "../../ponder.schema";
+import { emitterMappingActive, treasuryPauses, treasurySafe, treasurySafeAddresses } from "../../ponder.schema";
 
-const pkOf = (table: unknown) => (table === treasurySafe || table === treasuryPauses ? "communityId" : "id");
+const pkOf = (table: unknown) => (table === emitterMappingActive ? "emitterAddress" : table === treasurySafeAddresses ? "safe" : table === treasurySafe || table === treasuryPauses ? "communityId" : "id");
 
 /** Postgres rejects an insert that omits a NOT NULL column without a default; so does the fake. */
 const assertNotNull = (table: any, row: Record<string, unknown>) => {
@@ -28,6 +28,9 @@ export const createFakeDb = () => {
     __getEmitterWindows: (emitter: string) => windows.filter((w) => w.emitterAddress === emitter.toLowerCase()),
     __seedWindow: (w: { emitterAddress: string; communityId: number; moduleKey: string; activeFromBlock?: bigint }) =>
       windows.push({ activeFromBlock: 0n, activeFromLogIndex: 0, activeToBlock: null, ...w, emitterAddress: w.emitterAddress.toLowerCase() }),
+    async delete(table: unknown, key: Record<string, unknown>) {
+      return rows(table).delete(key[pkOf(table)]);
+    },
     async find(table: unknown, key: Record<string, unknown>) {
       return rows(table).get(key[pkOf(table)]) ?? null;
     },

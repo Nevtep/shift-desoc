@@ -92,15 +92,9 @@
     {
       "contractName": "Marketplace",
       "signatures": [
-        "createOffer(uint8,address,uint256,uint256,uint256,address,string)",
         "pause()",
-        "setCommerceDisputes(address)",
-        "setCommunityActive(bool)",
-        "setCommunityToken(address)",
-        "setRefundPolicy(uint256,uint16,uint8,uint16)",
         "setRevenueRouter(address)",
-        "unpause()",
-        "updateOffer(uint256,bool,uint256)"
+        "unpause()"
       ],
       "targetId": "marketplace"
     },
@@ -118,13 +112,22 @@
     {
       "contractName": "PositionManager",
       "signatures": [
+        "appoint(address,bytes32,bytes)",
         "approveApplication(uint256,bytes)",
         "closePosition(uint256,uint8,bytes)",
         "definePositionType(bytes32,uint32,bool)",
         "rejectApplication(uint256,bytes)",
+        "setPositionTypeCap(bytes32,uint32)",
         "setRevenueRouter(address)"
       ],
       "targetId": "positionManager"
+    },
+    {
+      "contractName": "PositionSanctions",
+      "signatures": [
+        "lift(uint256)"
+      ],
+      "targetId": "positionSanctions"
     },
     {
       "contractName": "RevenueRouter",
@@ -137,6 +140,24 @@
         "unpause()"
       ],
       "targetId": "revenueRouter"
+    },
+    {
+      "contractName": "SBTPermissions",
+      "signatures": [
+        "setRequirements(address,bytes4[],uint8,bytes32)"
+      ],
+      "targetId": "sbtPermissions"
+    },
+    {
+      "contractName": "StoreCatalog",
+      "signatures": [
+        "pause()",
+        "setCommunityActive(bool)",
+        "setRefundPolicy(uint256,uint16)",
+        "setStockProvider(address,bool)",
+        "unpause()"
+      ],
+      "targetId": "storeCatalog"
     },
     {
       "contractName": "TreasuryAdapter",
@@ -169,14 +190,14 @@
         "activateFromGovernance(uint256,bytes32)",
         "addFounder(address)",
         "deactivate(uint256)",
-        "proposeValuableActionByAuthority((uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64),bytes32)",
+        "proposeValuableActionByAuthority((uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[]),bytes32)",
         "rejectPendingValuableAction(uint256)",
         "setCommunityIssuanceModule(address,bool)",
         "setCommunityNarrowing(bool)",
         "setIssuanceModule(address,bool)",
         "setIssuancePaused(bool)",
         "setValuableActionSBT(address)",
-        "update(uint256,(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64))"
+        "update(uint256,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[]))"
       ],
       "targetId": "valuableActionRegistry"
     },

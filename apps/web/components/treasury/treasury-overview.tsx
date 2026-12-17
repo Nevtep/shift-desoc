@@ -24,7 +24,6 @@ export type TreasuryOverviewViewProps = {
   chainId: number;
   now: number;
   safe: string | null;
-  communityToken: string | null;
   summary: Async<TreasurySummary>;
   /** Read on chain, so they survive an indexer outage. */
   balances: Async<TreasuryBalance[]>;
@@ -43,7 +42,6 @@ export function TreasuryOverviewView(props: TreasuryOverviewViewProps) {
       <CustodySection safe={props.safe} facts={custody.data} loading={custody.loading} failed={custody.failed} chainId={props.chainId} locale={locale} />
       <BalancesSection
         balances={balances.data}
-        communityToken={props.communityToken}
         loading={balances.loading}
         unavailable={balances.failed}
         locale={locale}
@@ -104,7 +102,7 @@ export function TreasuryOverview({ communityId, locale }: { communityId: number;
     ...(summary.data && Array.isArray(summary.data.limits) ? summary.data.limits.map((entry) => entry.token) : []),
     ...(items?.flatMap((item) => (item.token ? [item.token] : [])) ?? []),
   ];
-  const balances = useTreasuryBalances({ safe, communityToken: modules?.communityToken, tokens });
+  const balances = useTreasuryBalances({ safe, marketplace: modules?.marketplace, tokens });
 
   return (
     <TreasuryOverviewView
@@ -112,7 +110,6 @@ export function TreasuryOverview({ communityId, locale }: { communityId: number;
       chainId={chainId}
       now={now}
       safe={safe ?? null}
-      communityToken={modules?.communityToken ?? null}
       summary={{ data: summary.data, loading: summary.isLoading, failed: summary.isError }}
       balances={{ data: balances.data, loading: balances.isLoading, failed: balances.isError }}
       custody={{ data: custody.data, loading: custody.isLoading, failed: custody.isError }}

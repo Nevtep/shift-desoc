@@ -147,6 +147,24 @@ const TARGETS: Record<string, PermissionMatrixContractTarget> = {
     contractName: "CommerceDisputes",
     abiFileName: "CommerceDisputes.json"
   },
+  storeCatalog: {
+    targetVariable: "storeCatalog",
+    targetKey: "storeCatalog",
+    contractName: "StoreCatalog",
+    abiFileName: "StoreCatalog.json"
+  },
+  sbtPermissions: {
+    targetVariable: "sbtPermissions",
+    targetKey: "sbtPermissions",
+    contractName: "SBTPermissions",
+    abiFileName: "SBTPermissions.json"
+  },
+  positionSanctions: {
+    targetVariable: "positionSanctions",
+    targetKey: "positionSanctions",
+    contractName: "PositionSanctions",
+    abiFileName: "PositionSanctions.json"
+  },
   housingManager: {
     targetVariable: "housingManager",
     targetKey: "housingManager",

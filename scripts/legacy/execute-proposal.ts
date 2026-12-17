@@ -87,8 +87,6 @@ async function main() {
       evidenceSpecCID: "ipfs://QmE2ETestValuableActionForDevelopment",
       titleTemplate: "Complete Development Task",
       automationRules: [] as string[],
-      activationDelay: 0,
-      deprecationWarning: 0,
     };
 
     const targets = [VALUABLE_ACTION_REGISTRY];
@@ -116,8 +114,6 @@ async function main() {
             actionParams.evidenceSpecCID,
             actionParams.titleTemplate,
             actionParams.automationRules,
-            actionParams.activationDelay,
-            actionParams.deprecationWarning,
           ],
           PROPOSAL_REF,
         ],

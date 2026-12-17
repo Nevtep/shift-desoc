@@ -884,7 +884,7 @@ class ShiftDeSocDeployer {
     await setRoleCustom(
       this.contracts.commerceDisputes,
       [this.contracts.commerceDisputes.interface.getFunction("openDispute").selector],
-      Roles.COMMERCE_DISPUTES_CALLER_ROLE,
+      Roles.COMMERCE_DISPUTES_HOLDER_ROLE,
       "CommerceDisputes openDispute selectors wired",
     );
 
@@ -1063,7 +1063,7 @@ class ShiftDeSocDeployer {
     if (this.config.devMode) {
       // Grant dispute caller role to Marketplace via AccessManager
       await this.contracts.accessManager.grantRole(
-        Roles.COMMERCE_DISPUTES_CALLER_ROLE,
+        Roles.COMMERCE_DISPUTES_HOLDER_ROLE,
         await this.contracts.marketplace.getAddress(),
         0,
         this.gasSettings,

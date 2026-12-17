@@ -271,7 +271,6 @@ contract WiringTest is Test {
         // Valuable action for RequestHub one-shot
         Types.ValuableAction memory action = Types.ValuableAction({
             membershipTokenReward: 1,
-            communityTokenReward: 0,
             investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
@@ -291,9 +290,7 @@ contract WiringTest is Test {
             proposer: governance,
             evidenceSpecCID: "cid",
             titleTemplate: "title",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            automationRules: new bytes32[](0)
         });
 
         vm.startPrank(governance, governance);

@@ -15,7 +15,12 @@ export default async function CommercePage({ params }: PageParams) {
       <ul className="space-y-2">
         <li>
           <Link className="underline" href={`/communities/${safeId}/commerce/marketplace` as Route}>
-            Marketplace
+            Store
+          </Link>
+        </li>
+        <li>
+          <Link className="underline" href={`/communities/${safeId}/commerce/sanctions` as Route}>
+            Sanctions and SBT requirements
           </Link>
         </li>
       </ul>

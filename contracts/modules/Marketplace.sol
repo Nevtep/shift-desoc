@@ -4,7 +4,10 @@ pragma solidity ^0.8.24;
 import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManaged.sol";
 import {IModuleProduct} from "./interfaces/IModuleProduct.sol";
 import {IDisputeReceiver} from "./interfaces/IDisputeReceiver.sol";
-import {CommerceDisputes} from "./CommerceDisputes.sol";
+import {IParamController} from "./interfaces/IParamController.sol";
+import {IStoreCatalog} from "./interfaces/IStoreCatalog.sol";
+import {ISBTPermissions} from "./interfaces/ISBTPermissions.sol";
+import {SBTPermissioned} from "./SBTPermissioned.sol";
 import {RevenueRouter} from "./RevenueRouter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
@@ -12,420 +15,263 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 import {Errors} from "../libs/Errors.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
-/// @dev Minimal view of the community token used by `purchaseWithBacking` (public `mint`, no roles)
-interface ICommunityTokenBacking {
-    function USDC() external view returns (IERC20);
-    function mint(uint256 usdcAmount) external returns (uint256 tokensAmount);
-}
-
 /**
  * @title Marketplace
- * @notice Canonical commerce surface for community transactions
- * @dev Handles offers, orders, escrow, and settlement for all commerce types
+ * @notice Checkout of the community store: every offer belongs to the community and is paid in USDC
+ * @dev Handles orders, escrow, delivery and settlement. Offers and stock live in StoreCatalog, claims and disputes
+ *      in CommerceDisputes.
  *
  * Key Features:
- * - Multi-offer types (GENERIC, HOUSING) via ModuleProduct adapters
- * - Single payment token: the community token (no stablecoin path, no discount)
- * - Escrow-based order fulfillment with 3-day dispute window
- * - Integration with CommerceDisputes for buyer protection
- * - Revenue routing through cohort system via RevenueRouter
- *
- * Architecture:
- * - Marketplace holds all escrow (no funds in modules)
- * - ModuleProduct adapters (e.g. HousingManager) handle domain logic
- * - CommerceDisputes handles all dispute resolution
- * - RevenueRouter distributes settlement proceeds
+ * - Units are taken from and returned to the catalog; money is held only here
+ * - Orders are delivered by holders of the offer's delivery position type, or whoever the AccessManager allows
+ * - The buyer cancels if delivery does not happen in the community period
+ * - Says until when a paid order can be claimed: 3 days from delivery by default, or from the start of a provider
+ *   resource until that long after its end. The disputes module holds a claimed order and says what to refund
+ * - Revenue routing through the cohort system via RevenueRouter
  */
-contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausable {
+contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Pausable {
     using SafeERC20 for IERC20;
 
     // ============ Constants ============
 
-    uint256 public constant DISPUTE_WINDOW = 3 days;
     uint256 public constant BPS_DENOMINATOR = 10_000;
 
-    // Settlement outcomes for ModuleProduct callbacks
+    // Settlement outcomes for stock provider callbacks
     uint8 public constant OUTCOME_PAID = 1;
     uint8 public constant OUTCOME_REFUNDED = 2;
 
-    // ============ Types ============
+    /// @dev ParamController key: seconds the community has to mark an order delivered (0 = default)
+    bytes32 internal constant STORE_DELIVERY_PERIOD = keccak256("STORE_DELIVERY_PERIOD");
+    uint256 internal constant DEFAULT_DELIVERY_PERIOD = 14 days;
 
-    enum OfferKind {
-        GENERIC, // Simple services/products
-        HOUSING // Housing stays via HousingManager
-            // FUTURE: Add more offer kinds as needed
-    }
+    /// @dev ParamController key: seconds to claim an order (0 = default)
+    bytes32 internal constant STORE_CLAIM_WINDOW = keccak256("STORE_CLAIM_WINDOW");
+    uint256 internal constant DEFAULT_CLAIM_PERIOD = 3 days;
+    /// @dev The self-service refund policy has its own window from delivery, whatever the claim window is
+    uint256 internal constant POLICY_REFUND_WINDOW = 3 days;
+
+    // ============ Types ============
 
     enum OrderStatus {
         NONE,
-        ESCROWED, // Payment held, awaiting fulfillment
-        FULFILLED, // Seller marked done, dispute window active
-        DISPUTED, // Buyer opened dispute
-        SETTLED, // Funds released to seller via RevenueRouter
+        ESCROWED, // Payment held, awaiting delivery
+        FULFILLED, // Delivered, claim window active
+        DISPUTED, // Claimed: held until the disputes module resolves it
+        SETTLED, // Funds released to the community via RevenueRouter
         REFUNDED, // Funds returned to buyer
-        CANCELLED // Order cancelled (future: pre-fulfillment cancellation)
-    }
-
-    /// @notice Who funds the native arbitration fee for disputes on an offer
-    enum FeePayer {
-        BUYER,
-        COMMUNITY,
-        SPLIT
-    }
-
-    /// @notice Per-offer remedy: share of the order refunded to the buyer; the rest goes to the RevenueRouter
-    struct RefundPolicy {
-        uint16 refundBps; // 0 = no policy remedy
-        FeePayer feePayer;
-        uint16 buyerFeeShareBps; // buyer share of the arbitration fee when feePayer == SPLIT
-    }
-
-    struct Offer {
-        uint256 offerId;
-        uint256 communityId;
-        address seller; // OPERATOR: fulfils/settles, never a payee
-        OfferKind kind;
-        address productContract; // ModuleProduct adapter (0 for GENERIC)
-        uint256 productId; // Module-specific ID (e.g. unitId for HOUSING)
-        uint256 basePrice; // Price in community-token units (1:1 with the backing stablecoin units)
-        bool active; // Whether offer can be purchased
-        uint256 cohortTag; // 0 = distribute to all cohorts, else specific cohortId
-        string metadataURI; // Off-chain description, terms, etc.
+        CANCELLED // Cancelled, or partially refunded
     }
 
     struct Order {
         uint256 orderId;
         uint256 offerId;
         address buyer;
-        address paymentToken; // always the community token
-        uint256 amount; // Amount in escrow
-        OrderStatus status;
         uint64 createdAt;
-        uint64 fulfilledAt; // When seller marked done (0 if never)
-        uint256 resourceId; // Module-specific resource (e.g. reservationId for HOUSING)
-        uint256 disputeId; // CommerceDisputes ID (0 if none)
+        OrderStatus status;
+        uint16 refundedBps; // Share returned to the buyer once closed
+        uint64 fulfilledAt; // When marked delivered (0 if never)
+        address deliveredBy; // Who marked it (0 when the stock provider did)
+        uint64 deliverBy; // Buyer may cancel after this (0 = the stock provider owns cancellation)
+        uint256 amount; // USDC in escrow
+        uint256 resourceId; // Provider resource (e.g. reservationId for housing)
+        address heldBy; // Disputes module that held the order (0 = never claimed)
+        uint32 claimWindow; // Captured when the order is created
+        uint64 startsAt; // Provider resource dates (0 for other offers)
+        uint64 endsAt;
     }
 
     // ============ State ============
 
     uint256 public immutable communityId;
+    /// @notice The only payment token of the store
+    address public immutable usdc;
+    /// @notice Offers and stock of this store
+    IStoreCatalog public immutable catalog;
+    IParamController public immutable paramController;
 
-    mapping(uint256 => Offer) public offers;
-    uint256 public nextOfferId = 1;
-
-    mapping(uint256 => Order) public orders;
+    mapping(uint256 => Order) internal _orders;
     uint256 public nextOrderId = 1;
 
-    // Per-offer refund policy (default: refundBps 0, feePayer BUYER)
-    mapping(uint256 => RefundPolicy) public refundPolicies;
-
     /// @dev Policy captured when the order is created; later offer policy changes never alter paid orders
-    mapping(uint256 => RefundPolicy) public orderPolicies;
+    mapping(uint256 => uint16) public orderPolicies;
 
-    // Dispute tracking
-    mapping(uint256 => uint256) public disputeToOrder; // disputeId => orderId
-
-    // Product-module resource lookup: productContract => resourceId => orderId (used by product-initiated cancellation)
+    // Provider resource lookup: provider => resourceId => orderId (used by provider-initiated calls)
     mapping(address => mapping(uint256 => uint256)) public productResourceOrder;
 
     // Module references
-    CommerceDisputes public commerceDisputes;
     RevenueRouter public revenueRouter;
-    address internal _communityToken;
-    bool internal _communityActive;
 
     // ============ Events ============
 
-    event OfferCreated(
-        uint256 indexed offerId,
-        uint256 indexed communityId,
-        address indexed seller,
-        OfferKind kind,
-        address productContract,
-        uint256 productId
-    );
-
-    event OfferUpdated(uint256 indexed offerId, bool active, uint256 basePrice);
-
     event OrderCreated(
-        uint256 indexed orderId, uint256 indexed offerId, address indexed buyer, address paymentToken, uint256 amount
-    );
-
-    event OrderFulfilled(uint256 indexed orderId, uint64 fulfilledAt);
-
-    event OrderDisputeOpened(uint256 indexed orderId, uint256 indexed disputeId);
-
-    event RefundPolicyUpdated(uint256 indexed offerId, uint16 refundBps, FeePayer feePayer, uint16 buyerFeeShareBps);
-
-    event OrderBackingMinted(uint256 indexed orderId, address indexed buyer, uint256 backingAmount);
-
-    event OrderDisputeCancelled(uint256 indexed orderId, uint256 indexed disputeId);
-
-    event OrderDisputeResolved(
         uint256 indexed orderId,
-        uint256 indexed disputeId,
-        uint8 outcome,
-        address seller,
-        address buyer,
-        uint256 communityId
+        uint256 indexed offerId,
+        address indexed buyer,
+        uint256 amount,
+        uint64 deliverBy
     );
 
-    event OrderSettled(uint256 indexed orderId, uint256 amount, address paymentToken);
+    /// @notice `deliveredBy` is 0 when the stock provider fulfilled the order
+    event OrderFulfilled(uint256 indexed orderId, address indexed deliveredBy, uint64 fulfilledAt);
 
-    event OrderRefunded(uint256 indexed orderId, uint256 amount, address paymentToken);
-    event OrderCancelled(uint256 indexed orderId, uint256 refundAmount, uint256 sellerAmount, address paymentToken);
+    /// @notice The order was claimed: `holder` keeps it until it resolves it
+    event OrderHeld(uint256 indexed orderId, address indexed holder);
+
+    event OrderSettled(uint256 indexed orderId, uint256 amount);
+    event OrderRefunded(uint256 indexed orderId, uint256 amount);
+    event OrderCancelled(uint256 indexed orderId, uint256 refundAmount, uint256 routedAmount);
 
     // ============ Errors ============
 
-    error OfferNotFound(uint256 offerId);
-    error OfferNotActive(uint256 offerId);
     error OrderNotFound(uint256 orderId);
     error InvalidStatus(OrderStatus current, OrderStatus required);
     error RoutingUnavailable();
-    error PriceAboveMax(uint256 price, uint256 maxBackingAmount);
-    error MintShortfall(uint256 expected, uint256 minted);
+    error PriceAboveMax(uint256 price, uint256 maxPrice);
     error NoRefundPolicy();
-    error NoArbitrator();
-    error FeeUnderpaid(uint256 required, uint256 sent);
-    error RefundFailed();
-    error CommunityTokenNotSet();
-    error DisputeWindowClosed();
-    error DisputeWindowActive();
     error OnlyBuyer();
-    error OnlySeller();
-    error CommunityNotActive(uint256 communityId);
+    error DeliveryPeriodActive();
+    error DeliveryPeriodExpired();
+    error NotCancellable();
+    error ClaimWindowClosed();
+    error ClaimWindowActive();
+    error NotOrderHolder();
+    error InvalidAmount(uint256 amount, uint256 limit);
 
     // ============ Modifiers ============
 
-    modifier offerExists(uint256 offerId) {
-        if (offers[offerId].offerId == 0) revert OfferNotFound(offerId);
-        _;
-    }
-
     modifier orderExists(uint256 orderId) {
-        if (orders[orderId].orderId == 0) revert OrderNotFound(orderId);
+        _requireOrder(orderId);
         _;
     }
 
     // ============ Constructor ============
 
-    constructor(address manager, address _commerceDisputes, address _revenueRouter, uint256 _communityId)
+    constructor(
+        address manager,
+        address _revenueRouter,
+        uint256 _communityId,
+        address _usdc,
+        address _paramController,
+        address _catalog
+    )
         AccessManaged(manager)
+        // a zero catalog is reported as ZeroAddress by the base
+        SBTPermissioned(_catalog == address(0) ? address(0) : address(IStoreCatalog(_catalog).permissions()))
     {
         if (_communityId == 0) revert Errors.InvalidInput("Community ID cannot be zero");
-        commerceDisputes = CommerceDisputes(payable(_commerceDisputes));
+        if (_usdc == address(0) || _paramController == address(0) || _catalog == address(0)) {
+            revert Errors.ZeroAddress();
+        }
+        if (IStoreCatalog(_catalog).communityId() != _communityId) {
+            revert Errors.InvalidInput("Catalog of another community");
+        }
         revenueRouter = RevenueRouter(_revenueRouter);
         communityId = _communityId;
+        usdc = _usdc;
+        catalog = IStoreCatalog(_catalog);
+        paramController = IParamController(_paramController);
     }
 
     // ============ Admin Functions ============
-
-    function setCommunityActive(bool active) external restricted {
-        _communityActive = active;
-    }
-
-    function setCommunityToken(address token) external restricted {
-        _communityToken = token;
-    }
-
-    function setCommerceDisputes(address _commerceDisputes) external restricted {
-        commerceDisputes = CommerceDisputes(payable(_commerceDisputes));
-    }
 
     function setRevenueRouter(address _revenueRouter) external restricted {
         revenueRouter = RevenueRouter(_revenueRouter);
     }
 
-    // ============ Offer Management ============
-
-    /**
-     * @notice Create a storefront offer (governance proposal, or admin in Admin-managed mode)
-     * @param operator Address that fulfils/settles orders of this offer; never a payee
-     */
-    function createOffer(
-        OfferKind kind,
-        address productContract,
-        uint256 productId,
-        uint256 basePrice,
-        uint256 cohortTag,
-        address operator,
-        string calldata metadataURI
-    ) external restricted whenNotPaused returns (uint256 offerId) {
-        if (!_communityActive) revert CommunityNotActive(communityId);
-        if (operator == address(0)) revert Errors.ZeroAddress();
-        if (kind == OfferKind.HOUSING && productContract == address(0)) {
-            revert Errors.InvalidInput("HOUSING requires product");
-        }
-        if (kind == OfferKind.GENERIC && productContract != address(0)) {
-            revert Errors.InvalidInput("GENERIC has no product");
-        }
-
-        offerId = nextOfferId++;
-
-        offers[offerId] = Offer({
-            offerId: offerId,
-            communityId: communityId,
-            seller: operator,
-            kind: kind,
-            productContract: productContract,
-            productId: productId,
-            basePrice: basePrice,
-            active: true,
-            cohortTag: cohortTag,
-            metadataURI: metadataURI
-        });
-
-        emit OfferCreated(offerId, communityId, operator, kind, productContract, productId);
-    }
-
-    /**
-     * @notice Update offer status and pricing
-     * @dev Governance/admin only: the operator cannot change or take down offers
-     */
-    function updateOffer(uint256 offerId, bool active, uint256 basePrice) external restricted offerExists(offerId) {
-        Offer storage offer = offers[offerId];
-
-        offer.active = active;
-        if (basePrice > 0) {
-            offer.basePrice = basePrice;
-        }
-
-        emit OfferUpdated(offerId, active, basePrice);
-    }
-
-    /**
-     * @notice Set the refund policy of an offer (governance/admin)
-     * @param refundBps Share of the order refunded to the buyer as policy remedy (0 = none)
-     * @param feePayer Who funds the native arbitration fee for disputes on this offer
-     * @param buyerFeeShareBps Buyer share of the fee when `feePayer == SPLIT`
-     */
-    function setRefundPolicy(uint256 offerId, uint16 refundBps, FeePayer feePayer, uint16 buyerFeeShareBps)
-        external
-        restricted
-        offerExists(offerId)
-    {
-        if (refundBps > BPS_DENOMINATOR) revert Errors.InvalidInput("refundBps above 100%");
-        if (buyerFeeShareBps > BPS_DENOMINATOR) revert Errors.InvalidInput("buyerFeeShareBps above 100%");
-        refundPolicies[offerId] = RefundPolicy(refundBps, feePayer, buyerFeeShareBps);
-        emit RefundPolicyUpdated(offerId, refundBps, feePayer, buyerFeeShareBps);
-    }
-
     // ============ Purchase & Escrow ============
 
     /**
-     * @notice Purchase an offer (GENERIC or HOUSING), always paid in the community token
+     * @notice Buy one unit of an offer, paid in USDC
      * @param offerId The offer to purchase
-     * @param params Module-specific parameters (e.g. dates for HOUSING)
+     * @param params Provider-specific parameters (e.g. dates for housing)
+     * @param maxPrice Refuse to pay more than this
      * @return orderId The created order ID
      */
-    function purchase(uint256 offerId, bytes calldata params)
+    function purchase(uint256 offerId, bytes calldata params, uint256 maxPrice)
         external
         nonReentrant
-        offerExists(offerId)
-        whenNotPaused returns (uint256 orderId)
+        whenNotPaused
+        returns (uint256 orderId)
     {
-        Offer storage offer = offers[offerId];
-        address paymentToken = _requirePurchasable(offer, offerId);
-        uint256 finalPrice = _calculatePrice(offer, params);
-
-        // Pull payment into escrow
-        IERC20(paymentToken).safeTransferFrom(msg.sender, address(this), finalPrice);
-
-        orderId = _createOrder(offerId, offer, paymentToken, finalPrice, params);
-    }
-
-    /**
-     * @notice Mint community tokens from the backing asset and pay the offer in ONE call
-     * @dev The buyer approves the backing asset (e.g. USDC) to the Marketplace once. The Marketplace pulls the
-     *      exact price, mints community tokens 1:1 into its own escrow through the public `mint` (no minter
-     *      role needed) and creates the order. Refunds and dispute outcomes pay the buyer in community tokens.
-     * @param offerId The offer to purchase
-     * @param params Module-specific parameters (e.g. dates for HOUSING)
-     * @param maxBackingAmount Slippage guard: revert when the quoted price is higher
-     */
-    function purchaseWithBacking(uint256 offerId, bytes calldata params, uint256 maxBackingAmount)
-        external
-        nonReentrant
-        offerExists(offerId)
-        whenNotPaused returns (uint256 orderId)
-    {
-        Offer storage offer = offers[offerId];
-        address paymentToken = _requirePurchasable(offer, offerId);
-        uint256 finalPrice = _calculatePrice(offer, params);
-        if (finalPrice > maxBackingAmount) revert PriceAboveMax(finalPrice, maxBackingAmount);
-
-        IERC20 backing = ICommunityTokenBacking(paymentToken).USDC();
-        backing.safeTransferFrom(msg.sender, address(this), finalPrice);
-        backing.forceApprove(paymentToken, finalPrice);
-        uint256 minted = ICommunityTokenBacking(paymentToken).mint(finalPrice);
-        backing.forceApprove(paymentToken, 0);
-        if (minted != finalPrice) revert MintShortfall(finalPrice, minted);
-
-        orderId = _createOrder(offerId, offer, paymentToken, finalPrice, params);
-
-        emit OrderBackingMinted(orderId, msg.sender, finalPrice);
-    }
-
-    /// @dev Shared purchase checks; returns the community token (the only payment token)
-    function _requirePurchasable(Offer storage offer, uint256 offerId) internal view returns (address paymentToken) {
-        if (!_communityActive) revert CommunityNotActive(communityId);
-        if (!offer.active) revert OfferNotActive(offerId);
-
-        paymentToken = _communityToken;
-        if (paymentToken == address(0)) revert CommunityTokenNotSet();
+        (IStoreCatalog.OfferTerms memory terms, uint16 refundBps) =
+            catalog.takeUnit(offerId);
         // Fail closed: never create escrow that cannot be routed to the waterfall later
-        if (address(revenueRouter) == address(0) || !revenueRouter.supportedTokens(paymentToken)) {
+        if (address(revenueRouter) == address(0) || !revenueRouter.supportedTokens(usdc)) {
             revert RoutingUnavailable();
         }
+        uint256 price = _calculatePrice(terms, params);
+        if (price > maxPrice) revert PriceAboveMax(price, maxPrice);
+
+        // Pull payment into escrow
+        IERC20(usdc).safeTransferFrom(msg.sender, address(this), price);
+
+        orderId = _createOrder(offerId, terms, msg.sender, price, params);
+        orderPolicies[orderId] = refundBps;
     }
 
-    /// @dev Shared order creation (module `consume` + order record); payment is already in escrow
+    /// @dev Provider `consume` (if any) and order record; payment and stock are already taken
     function _createOrder(
         uint256 offerId,
-        Offer storage offer,
-        address paymentToken,
-        uint256 finalPrice,
+        IStoreCatalog.OfferTerms memory offer,
+        address buyer,
+        uint256 amount,
         bytes calldata params
     ) internal returns (uint256 orderId) {
-        // For non-GENERIC offers, call ModuleProduct to create resource
-        uint256 expectedOrderId = nextOrderId;
+        orderId = nextOrderId++;
         uint256 resourceId = 0;
-        if (offer.kind != OfferKind.GENERIC && offer.productContract != address(0)) {
-            resourceId = IModuleProduct(offer.productContract).consume(
-                offer.productId, msg.sender, params, finalPrice, expectedOrderId
-            );
-        }
-        if (resourceId != 0 && offer.productContract != address(0)) {
-            productResourceOrder[offer.productContract][resourceId] = expectedOrderId;
+        uint64 deliverBy = 0;
+        uint64 startsAt = 0;
+        uint64 endsAt = 0;
+        if (offer.stockType == IStoreCatalog.StockType.PROVIDER) {
+            address provider = offer.provider;
+            resourceId = IModuleProduct(provider).consume(offer.productId, buyer, params, amount, orderId);
+            if (resourceId != 0) productResourceOrder[provider][resourceId] = orderId;
+            (startsAt, endsAt) = IModuleProduct(provider).resourcePeriod(resourceId);
+            // Dates in the past still leave a whole window from the purchase
+            if (endsAt < block.timestamp) endsAt = uint64(block.timestamp);
+        } else {
+            uint256 period = paramController.getUint256(communityId, STORE_DELIVERY_PERIOD);
+            deliverBy = uint64(block.timestamp + (period == 0 ? DEFAULT_DELIVERY_PERIOD : period));
         }
 
-        // Create order
-        orderId = nextOrderId++;
-        orders[orderId] = Order({
+        _orders[orderId] = Order({
             orderId: orderId,
             offerId: offerId,
-            buyer: msg.sender,
-            paymentToken: paymentToken,
-            amount: finalPrice,
-            status: OrderStatus.ESCROWED,
+            buyer: buyer,
             createdAt: uint64(block.timestamp),
+            status: OrderStatus.ESCROWED,
+            refundedBps: 0,
             fulfilledAt: 0,
+            deliveredBy: address(0),
+            deliverBy: deliverBy,
+            amount: amount,
             resourceId: resourceId,
-            disputeId: 0
+            heldBy: address(0),
+            claimWindow: _claimWindow(),
+            startsAt: startsAt,
+            endsAt: endsAt
         });
 
-        orderPolicies[orderId] = refundPolicies[offerId];
+        emit OrderCreated(orderId, offerId, buyer, amount, deliverBy);
+    }
 
-        emit OrderCreated(orderId, offerId, msg.sender, paymentToken, finalPrice);
+    /// @dev ParamController bounds it to 30 days
+    function _claimWindow() internal view returns (uint32) {
+        uint256 period = paramController.getUint256(communityId, STORE_CLAIM_WINDOW);
+        return uint32(period == 0 ? DEFAULT_CLAIM_PERIOD : period);
     }
 
     /**
-     * @notice Final price: module quote for product offers, else the offer base price
+     * @notice Final price: provider quote for provider offers, else the offer base price
      */
-    function _calculatePrice(Offer storage offer, bytes calldata params) internal view returns (uint256 finalPrice) {
+    function _calculatePrice(IStoreCatalog.OfferTerms memory offer, bytes calldata params)
+        internal
+        view
+        returns (uint256 finalPrice)
+    {
         finalPrice = offer.basePrice;
-        if (offer.productContract != address(0)) {
-            finalPrice = IModuleProduct(offer.productContract).quote(offer.productId, params, offer.basePrice);
+        if (offer.stockType == IStoreCatalog.StockType.PROVIDER) {
+            finalPrice = IModuleProduct(offer.provider).quote(offer.productId, params, finalPrice);
         }
         // A zero-amount order could never settle (the router rejects zero), so it is refused up front
         if (finalPrice == 0) revert Errors.InvalidInput("Zero price");
@@ -434,336 +280,272 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, AccessManaged, Pausab
     // ============ Order Fulfillment ============
 
     /**
-     * @notice Seller marks order as fulfilled
-     * @dev Starts 3-day dispute window for buyer
+     * @notice A holder of the offer's delivery position marks the order delivered
+     * @dev Starts the claim window (provider orders keep the one their dates set). Refused once the buyer may
+     *      already cancel for non-delivery
      */
-    function markOrderFulfilled(uint256 orderId) external orderExists(orderId) {
-        Order storage order = orders[orderId];
-        Offer storage offer = offers[order.offerId];
+    function markOrderDelivered(uint256 orderId, uint256 positionTokenId) external orderExists(orderId) {
+        Order storage order = _orders[orderId];
+        bytes32 role = catalog.offerTerms(order.offerId).deliveryRole;
+        _checkPermittedBy(positionTokenId, ISBTPermissions.RequirementKind.POSITION, role);
+        _requireStatus(order, OrderStatus.ESCROWED);
+        if (order.deliverBy != 0 && block.timestamp > order.deliverBy) revert DeliveryPeriodExpired();
 
-        if (msg.sender != offer.seller) revert OnlySeller();
-        if (order.status != OrderStatus.ESCROWED) {
-            revert InvalidStatus(order.status, OrderStatus.ESCROWED);
-        }
+        order.deliveredBy = msg.sender;
+        _markFulfilled(orderId, order);
+    }
 
-        order.status = OrderStatus.FULFILLED;
-        order.fulfilledAt = uint64(block.timestamp);
+    /// @notice Buyer recovers the full payment of an order not marked delivered within the community period
+    function cancelUndeliveredOrder(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
+        Order storage order = _orders[orderId];
+        _requireBuyer(order);
+        _requireStatus(order, OrderStatus.ESCROWED);
+        if (order.deliverBy == 0) revert NotCancellable();
+        if (block.timestamp <= order.deliverBy) revert DeliveryPeriodActive();
 
-        emit OrderFulfilled(orderId, order.fulfilledAt);
+        _close(orderId, order, OrderStatus.CANCELLED, uint16(BPS_DENOMINATOR), order.amount, false);
     }
 
     /**
-     * @notice Settle order after dispute window expires
-     * @dev Permissionless once the window has passed; funds go only through the RevenueRouter
+     * @notice Settle an order nobody claimed once its claim window, and any policy refund window, have passed
+     * @dev Permissionless; funds go only through the RevenueRouter. Provider orders settle even if never delivered
      */
     function settleOrder(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
-        Order storage order = orders[orderId];
-        Offer storage offer = offers[order.offerId];
+        Order storage order = _orders[orderId];
+        if (!_isClaimableStatus(order)) revert InvalidStatus(order.status, OrderStatus.FULFILLED);
+        if (!_windowsClosed(orderId, order)) revert ClaimWindowActive();
 
-        if (order.status != OrderStatus.FULFILLED) {
-            revert InvalidStatus(order.status, OrderStatus.FULFILLED);
-        }
-
-        // Ensure dispute window has passed
-        if (block.timestamp <= order.fulfilledAt + DISPUTE_WINDOW) {
-            revert DisputeWindowActive();
-        }
-
-        order.status = OrderStatus.SETTLED;
-
-        // Route settlement through RevenueRouter
-        _settleToSeller(order, offer);
-
-        emit OrderSettled(orderId, order.amount, order.paymentToken);
+        _close(orderId, order, OrderStatus.SETTLED, 0, 0, true);
     }
 
     /**
-     * @notice Internal settlement logic via RevenueRouter
-     */
-    function _settleToSeller(Order storage order, Offer storage offer) internal {
-        _routeRevenue(order, order.amount);
-
-        // Notify product module of settlement
-        if (offer.productContract != address(0)) {
-            IModuleProduct(offer.productContract).onOrderSettled(offer.productId, order.resourceId, OUTCOME_PAID);
-        }
-    }
-
-    /**
-     * @notice Buyer takes the offer's refund policy remedy without any dispute
-     * @dev Buyer only, FULFILLED order inside the dispute window with no open dispute. Refunds
+     * @notice Buyer takes the offer's refund policy remedy without any claim
+     * @dev Buyer only, FULFILLED order within 3 days of delivery. Refunds
      *      `amount * refundBps / 10000` and routes the remainder 100% to the RevenueRouter.
      */
     function claimPolicyRefund(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
-        Order storage order = orders[orderId];
-        if (msg.sender != order.buyer) revert OnlyBuyer();
-        if (order.status != OrderStatus.FULFILLED) revert InvalidStatus(order.status, OrderStatus.FULFILLED);
-        if (block.timestamp > order.fulfilledAt + DISPUTE_WINDOW) revert DisputeWindowClosed();
-        if (order.disputeId != 0) revert Errors.InvalidInput("Dispute already exists");
+        Order storage order = _orders[orderId];
+        _requireBuyer(order);
+        // a stay nobody marked counts as done on the reserved date
+        if (!_isClaimableStatus(order) || (order.status != OrderStatus.FULFILLED && block.timestamp < order.endsAt)) {
+            _requireStatus(order, OrderStatus.FULFILLED);
+        }
+        if (block.timestamp > _policyEnd(order)) revert ClaimWindowClosed();
 
-        uint16 refundBps = orderPolicies[orderId].refundBps;
+        uint16 refundBps = orderPolicies[orderId];
         if (refundBps == 0) revert NoRefundPolicy();
 
-        _applyPolicy(orderId, order, offers[order.offerId], refundBps);
+        OrderStatus status = refundBps == BPS_DENOMINATOR ? OrderStatus.REFUNDED : OrderStatus.CANCELLED;
+        _close(orderId, order, status, refundBps, (order.amount * refundBps) / BPS_DENOMINATOR, true);
     }
 
     /**
-     * @dev Shared by `claimPolicyRefund` and the POLICY dispute outcome. Conservation: refund + routed == amount.
-     */
-    function _applyPolicy(uint256 orderId, Order storage order, Offer storage offer, uint16 refundBps) internal {
-        uint256 refundAmount = (order.amount * refundBps) / BPS_DENOMINATOR;
-        uint256 routedAmount = order.amount - refundAmount;
-
-        bool fullRefund = refundAmount == order.amount;
-        order.status =
-            refundBps == 0 ? OrderStatus.SETTLED : (fullRefund ? OrderStatus.REFUNDED : OrderStatus.CANCELLED);
-
-        if (refundAmount > 0) {
-            IERC20(order.paymentToken).safeTransfer(order.buyer, refundAmount);
-        }
-        if (routedAmount > 0) {
-            _routeRevenue(order, routedAmount);
-        }
-
-        if (offer.productContract != address(0)) {
-            IModuleProduct(offer.productContract).onOrderSettled(
-                offer.productId, order.resourceId, fullRefund ? OUTCOME_REFUNDED : OUTCOME_PAID
-            );
-        }
-
-        if (refundBps == 0) {
-            emit OrderSettled(orderId, order.amount, order.paymentToken);
-        } else if (fullRefund) {
-            emit OrderRefunded(orderId, refundAmount, order.paymentToken);
-        } else {
-            emit OrderCancelled(orderId, refundAmount, routedAmount, order.paymentToken);
-        }
-    }
-
-    /**
-     * @notice Product-initiated fulfilment (e.g. housing check-out) of an escrowed order
-     * @dev Only the offer's own product module can call, for its own resource. Starts the dispute window.
+     * @notice Provider-initiated fulfilment (e.g. housing check-out) of an escrowed order
+     * @dev Only the offer's own stock provider can call, for its own resource. Records the delivery.
      */
     function fulfillFromProduct(uint256 resourceId) external {
         uint256 orderId = productResourceOrder[msg.sender][resourceId];
         if (orderId == 0) revert OrderNotFound(orderId);
 
-        Order storage order = orders[orderId];
-        if (order.status != OrderStatus.ESCROWED) revert InvalidStatus(order.status, OrderStatus.ESCROWED);
+        Order storage order = _orders[orderId];
+        _requireStatus(order, OrderStatus.ESCROWED);
 
-        order.status = OrderStatus.FULFILLED;
-        order.fulfilledAt = uint64(block.timestamp);
-
-        emit OrderFulfilled(orderId, order.fulfilledAt);
+        _markFulfilled(orderId, order);
     }
 
     /**
-     * @notice Product-initiated cancellation of an escrowed order (e.g. guest cancels a housing reservation)
-     * @dev Only the offer's product module can call, for its own resource. Refunds `refundBps` of the escrow
-     *      to the buyer and pays the remainder to the seller path. Settlement stays seller-only.
+     * @notice Provider-initiated cancellation of an escrowed order (e.g. guest cancels a housing reservation)
+     * @dev Only the offer's stock provider can call, for its own resource. Refunds `refundBps` of the escrow
+     *      to the buyer and routes the remainder to the community.
      */
     function cancelFromProduct(uint256 resourceId, uint256 refundBps)
         external
         nonReentrant
-        whenNotPaused returns (uint256 refundAmount)
+        whenNotPaused
+        returns (uint256 refundAmount)
     {
         uint256 orderId = productResourceOrder[msg.sender][resourceId];
         if (orderId == 0) revert OrderNotFound(orderId);
-        if (refundBps > 10000) revert Errors.InvalidInput("refundBps above 100%");
+        if (refundBps > BPS_DENOMINATOR) revert Errors.InvalidInput("refundBps above 100%");
 
-        Order storage order = orders[orderId];
-        Offer storage offer = offers[order.offerId];
-        if (order.status != OrderStatus.ESCROWED) revert InvalidStatus(order.status, OrderStatus.ESCROWED);
+        Order storage order = _orders[orderId];
+        _requireStatus(order, OrderStatus.ESCROWED);
 
-        order.status = OrderStatus.CANCELLED;
-        refundAmount = (order.amount * refundBps) / 10000;
-        uint256 sellerAmount = order.amount - refundAmount;
-
-        if (refundAmount > 0) {
-            IERC20(order.paymentToken).safeTransfer(order.buyer, refundAmount);
-        }
-        if (sellerAmount > 0) {
-            _routeRevenue(order, sellerAmount);
-        }
-
-        emit OrderCancelled(orderId, refundAmount, sellerAmount, order.paymentToken);
+        // The provider started this, so it is not called back
+        refundAmount = (order.amount * refundBps) / BPS_DENOMINATOR;
+        _close(orderId, order, OrderStatus.CANCELLED, uint16(refundBps), refundAmount, false);
     }
 
-    /**
-     * @dev 100% of every sale goes to the RevenueRouter waterfall (workers, treasury, investors).
-     *      The seller/operator is never paid. The offer cohortTag is passed through (SHI-292).
-     */
-    function _routeRevenue(Order storage order, uint256 amount) internal {
-        IERC20(order.paymentToken).forceApprove(address(revenueRouter), amount);
-        // The offer's cohortTag gives that cohort first claim on the investor pool (0 = all cohorts)
-        revenueRouter.routeRevenue(order.paymentToken, amount, offers[order.offerId].cohortTag);
-    }
-
-    // ============ Dispute Handling ============
-
-    /**
-     * @notice Buyer opens a dispute within the 3-day window; requires an arbitrator at CommerceDisputes
-     * @dev Payable: the native arbitration fee is funded per the offer policy (buyer, community or split).
-     *      Without an arbitrator the refund policy (`claimPolicyRefund`) is the only remedy.
-     */
-    function openOrderDispute(uint256 orderId, string calldata evidenceURI)
-        external
-        payable
-        nonReentrant
-        orderExists(orderId)
-    {
-        Order storage order = orders[orderId];
-        Offer storage offer = offers[order.offerId];
-
-        if (msg.sender != order.buyer) revert OnlyBuyer();
-        if (order.status != OrderStatus.FULFILLED) {
-            revert InvalidStatus(order.status, OrderStatus.FULFILLED);
-        }
-
-        // Ensure within dispute window
-        if (block.timestamp > order.fulfilledAt + DISPUTE_WINDOW) {
-            revert DisputeWindowClosed();
-        }
-
-        // Prevent duplicate disputes
-        if (order.disputeId != 0) revert Errors.InvalidInput("Dispute already exists");
-
-        if (commerceDisputes.arbitrator() == address(0)) revert NoArbitrator();
-
-        // Fee funding per offer policy: forward only what the buyer owes, the rest is returned below
-        RefundPolicy memory policy = orderPolicies[orderId];
-        uint256 forwardValue = 0;
-        if (policy.feePayer == FeePayer.BUYER) {
-            uint256 cost = commerceDisputes.arbitrationCost();
-            if (msg.value < cost) revert FeeUnderpaid(cost, msg.value);
-            forwardValue = msg.value; // CommerceDisputes refunds the excess to the buyer
-        } else if (policy.feePayer == FeePayer.SPLIT) {
-            uint256 buyerShare = (commerceDisputes.arbitrationCost() * policy.buyerFeeShareBps) / BPS_DENOMINATOR;
-            if (msg.value < buyerShare) revert FeeUnderpaid(buyerShare, msg.value);
-            forwardValue = buyerShare;
-        }
-
-        // Create dispute in CommerceDisputes
-        uint256 disputeId = commerceDisputes.openDispute{value: forwardValue}(
-            CommerceDisputes.DisputeType.MARKETPLACE_ORDER,
-            orderId,
-            order.buyer,
-            offer.seller,
-            order.amount,
-            evidenceURI
-        );
-
-        order.status = OrderStatus.DISPUTED;
-        order.disputeId = disputeId;
-        disputeToOrder[disputeId] = orderId;
-
-        emit OrderDisputeOpened(orderId, disputeId);
-
-        // Return whatever the buyer sent above their share
-        if (msg.value > forwardValue && policy.feePayer != FeePayer.BUYER) {
-            (bool ok,) = payable(order.buyer).call{value: msg.value - forwardValue}("");
-            if (!ok) revert RefundFailed();
-        }
-    }
-
-    /**
-     * @notice IDisputeReceiver callback from CommerceDisputes
-     * @dev Executes economic outcome (refund or settlement)
-     */
-    function onDisputeResolved(uint256 disputeId, uint8 outcomeValue) external override nonReentrant whenNotPaused {
-        if (msg.sender != address(commerceDisputes)) {
-            revert Errors.UnauthorizedCaller(msg.sender);
-        }
-
-        uint256 orderId = disputeToOrder[disputeId];
-        if (orderId == 0) revert OrderNotFound(orderId);
-
-        Order storage order = orders[orderId];
-        Offer storage offer = offers[order.offerId];
-
-        if (order.status != OrderStatus.DISPUTED) {
-            revert InvalidStatus(order.status, OrderStatus.DISPUTED);
-        }
-
-        if (outcomeValue == 1) {
-            // REFUND_BUYER
-            order.status = OrderStatus.REFUNDED;
-            IERC20(order.paymentToken).safeTransfer(order.buyer, order.amount);
-
-            // Notify product module
-            if (offer.productContract != address(0)) {
-                IModuleProduct(offer.productContract).onOrderSettled(offer.productId, order.resourceId, OUTCOME_REFUNDED);
-            }
-
-            emit OrderRefunded(orderId, order.amount, order.paymentToken);
-        } else if (outcomeValue == 2) {
-            // PAY_SELLER
-            order.status = OrderStatus.SETTLED;
-            _settleToSeller(order, offer);
-
-            emit OrderSettled(orderId, order.amount, order.paymentToken);
-        } else if (outcomeValue == 3) {
-            // POLICY: arbitrator refused to rule, apply the offer refund policy (0 bps = community is paid)
-            _applyPolicy(orderId, order, offer, orderPolicies[orderId].refundBps);
-        } else {
-            revert Errors.InvalidInput("Unknown dispute outcome");
-        }
-
-        emit OrderDisputeResolved(orderId, disputeId, outcomeValue, offer.seller, order.buyer, offer.communityId);
-    }
-
-    /**
-     * @notice IDisputeReceiver callback when governance cancels a dispute
-     * @dev Order returns to FULFILLED with a fresh dispute window so it can be settled (or disputed once more)
-     */
-    function onDisputeCancelled(uint256 disputeId) external override nonReentrant {
-        if (msg.sender != address(commerceDisputes)) {
-            revert Errors.UnauthorizedCaller(msg.sender);
-        }
-
-        uint256 orderId = disputeToOrder[disputeId];
-        if (orderId == 0) revert OrderNotFound(orderId);
-
-        Order storage order = orders[orderId];
-        if (order.status != OrderStatus.DISPUTED) {
-            revert InvalidStatus(order.status, OrderStatus.DISPUTED);
-        }
-
+    function _markFulfilled(uint256 orderId, Order storage order) internal {
         order.status = OrderStatus.FULFILLED;
         order.fulfilledAt = uint64(block.timestamp);
-        order.disputeId = 0;
-        delete disputeToOrder[disputeId];
+        emit OrderFulfilled(orderId, order.deliveredBy, order.fulfilledAt);
+    }
 
-        emit OrderDisputeCancelled(orderId, disputeId);
+    /**
+     * @dev The only way an order reaches a final state. Conservation: refund + routed == amount. 100% of what the
+     *      buyer does not get back goes to the RevenueRouter waterfall. A full refund or a cancellation before delivery
+     *      restores the unit; a partial refund of a delivered or held order keeps it sold.
+     */
+    function _close(
+        uint256 orderId,
+        Order storage order,
+        OrderStatus status,
+        uint16 refundBps,
+        uint256 refundAmount,
+        bool tellProvider
+    ) internal {
+        IStoreCatalog.OfferTerms memory offer = catalog.offerTerms(order.offerId);
+        uint256 amount = order.amount;
+        uint256 routedAmount = amount - refundAmount;
+
+        order.status = status;
+        order.refundedBps = refundBps;
+        // Only an order that was never delivered or was refunded in full gives its unit back
+        if (
+            status == OrderStatus.REFUNDED
+                || (status == OrderStatus.CANCELLED && order.heldBy == address(0) && order.fulfilledAt == 0)
+        ) {
+            catalog.restoreUnit(order.offerId);
+        }
+
+        if (refundAmount > 0) {
+            IERC20(usdc).safeTransfer(order.buyer, refundAmount);
+        }
+        if (routedAmount > 0) {
+            IERC20(usdc).forceApprove(address(revenueRouter), routedAmount);
+            // The offer's cohortTag gives that cohort first claim on the investor pool (0 = all cohorts)
+            revenueRouter.routeRevenue(usdc, routedAmount, offer.cohortTag);
+        }
+        if (tellProvider && offer.stockType == IStoreCatalog.StockType.PROVIDER) {
+            IModuleProduct(offer.provider).onOrderSettled(
+                offer.productId,
+                order.resourceId,
+                status == OrderStatus.REFUNDED ? OUTCOME_REFUNDED : OUTCOME_PAID
+            );
+        }
+
+        if (status == OrderStatus.SETTLED) {
+            emit OrderSettled(orderId, amount);
+        } else if (status == OrderStatus.REFUNDED) {
+            emit OrderRefunded(orderId, refundAmount);
+        } else {
+            emit OrderCancelled(orderId, refundAmount, routedAmount);
+        }
+    }
+
+    // ============ Internal checks ============
+
+    function _requireOrder(uint256 orderId) internal view {
+        if (_orders[orderId].orderId == 0) revert OrderNotFound(orderId);
+    }
+
+    function _requireBuyer(Order storage order) internal view {
+        if (msg.sender != order.buyer) revert OnlyBuyer();
+    }
+
+    function _requireStatus(Order storage order, OrderStatus required) internal view {
+        if (order.status != required) revert InvalidStatus(order.status, required);
+    }
+
+    // ============ Held orders ============
+
+    /**
+     * @notice The disputes module freezes a claimable order within its claim window (restricted)
+     * @dev Not paused: it moves no funds and the window keeps running
+     * @inheritdoc IDisputeReceiver
+     */
+    function holdOrder(uint256 orderId)
+        external
+        override
+        restricted
+        nonReentrant
+        orderExists(orderId)
+        returns (address buyer, address seller, uint256 amount)
+    {
+        // a replaced module keeps its role to resolve what it holds, but takes no new orders
+        Order storage order = _orders[orderId];
+        if (!_isClaimableStatus(order)) revert InvalidStatus(order.status, OrderStatus.FULFILLED);
+        if (!_inClaimWindow(order)) revert ClaimWindowClosed();
+
+        order.status = OrderStatus.DISPUTED;
+        order.heldBy = msg.sender;
+        emit OrderHeld(orderId, msg.sender);
+
+        // The community answers for orders nobody marked delivered
+        seller = order.deliveredBy == address(0) ? revenueRouter.communityTreasuries() : order.deliveredBy;
+        return (order.buyer, seller, order.amount);
+    }
+
+    /**
+     * @notice The disputes module closes an order it holds: `refundAmount` to the buyer, the rest to the community
+     * @dev Restricted. Only a full refund returns the unit
+     * @inheritdoc IDisputeReceiver
+     */
+    function onDisputeResolved(uint256 orderId, uint256 refundAmount)
+        external
+        override
+        restricted
+        nonReentrant
+        whenNotPaused
+    {
+        Order storage order = _orders[orderId];
+        _requireStatus(order, OrderStatus.DISPUTED);
+        if (order.heldBy != msg.sender) revert NotOrderHolder();
+        uint256 amount = order.amount;
+        if (refundAmount > amount) revert InvalidAmount(refundAmount, amount);
+
+        OrderStatus status = refundAmount == 0
+            ? OrderStatus.SETTLED
+            : (refundAmount == amount ? OrderStatus.REFUNDED : OrderStatus.CANCELLED);
+        _close(orderId, order, status, uint16((refundAmount * BPS_DENOMINATOR) / amount), refundAmount, true);
+    }
+
+    /// @dev Provider orders (no delivery deadline) are claimed by their dates, delivered or not
+    function _isClaimableStatus(Order storage order) internal view returns (bool) {
+        return order.status == OrderStatus.FULFILLED
+            || (order.status == OrderStatus.ESCROWED && order.deliverBy == 0);
+    }
+
+    /// @dev Last second a claim can be opened. Only meaningful for a claimable status
+    function _claimEnd(Order storage order) internal view returns (uint256) {
+        uint256 from = order.deliverBy == 0 ? order.endsAt : order.fulfilledAt;
+        return from + order.claimWindow;
+    }
+
+    /// @dev Nothing is left for the buyer to do. Only meaningful for a claimable status
+    function _windowsClosed(uint256 orderId, Order storage order) internal view returns (bool) {
+        if (block.timestamp <= _claimEnd(order)) return false;
+        return orderPolicies[orderId] == 0 || block.timestamp > _policyEnd(order);
+    }
+
+    /// @dev Last second of the self-service refund. A provider order counts from the marked or the reserved
+    ///      departure, whichever comes first, so marking it late never reopens the refund
+    function _policyEnd(Order storage order) internal view returns (uint256) {
+        bool reserved = order.deliverBy == 0
+            && (order.status == OrderStatus.ESCROWED || order.endsAt < order.fulfilledAt);
+        return (reserved ? order.endsAt : order.fulfilledAt) + POLICY_REFUND_WINDOW;
+    }
+
+    function _inClaimWindow(Order storage order) internal view returns (bool) {
+        return block.timestamp >= order.startsAt && block.timestamp <= _claimEnd(order);
     }
 
     // ============ View Functions ============
 
-    function getOffer(uint256 offerId) external view returns (Offer memory) {
-        return offers[offerId];
-    }
-
     function getOrder(uint256 orderId) external view returns (Order memory) {
-        return orders[orderId];
+        return _orders[orderId];
     }
 
-    function canOpenDispute(uint256 orderId) external view returns (bool) {
-        Order storage order = orders[orderId];
-        return order.status == OrderStatus.FULFILLED && block.timestamp <= order.fulfilledAt + DISPUTE_WINDOW
-            && order.disputeId == 0;
+    /// @notice Whether the buyer can open a claim now (a jury must also be configured)
+    function canClaim(uint256 orderId) external view returns (bool) {
+        Order storage order = _orders[orderId];
+        return _isClaimableStatus(order) && _inClaimWindow(order);
     }
 
     function canSettle(uint256 orderId) external view returns (bool) {
-        Order storage order = orders[orderId];
-        return order.status == OrderStatus.FULFILLED && block.timestamp > order.fulfilledAt + DISPUTE_WINDOW;
-    }
-
-    function communityTokens() external view returns (address) {
-        return _communityToken;
-    }
-
-    function communityActive() external view returns (bool) {
-        return _communityActive;
+        Order storage order = _orders[orderId];
+        return _isClaimableStatus(order) && _windowsClosed(orderId, order);
     }
 
     // ============ Circuit breaker (SHI-284) ============

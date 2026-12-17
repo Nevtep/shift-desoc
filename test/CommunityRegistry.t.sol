@@ -59,15 +59,16 @@ contract CommunityRegistryTest is Test {
         uint256 indexed newParentCommunityId
     );
     
-    event CommunityAllianceFormed(
-        uint256 indexed communityId1,
-        uint256 indexed communityId2
+    event CommunityParentApprovalSet(
+        uint256 indexed parentCommunityId,
+        uint256 indexed communityId,
+        bool approved
     );
     
     function setUp() public {
         // SHI-286: module addresses must be contracts; give the placeholders code
         vm.etch(admin, hex"00");
-        for (uint160 a = 0x1000; a <= 0x1021; a++) vm.etch(address(a), hex"00");
+        for (uint160 a = 0x1000; a <= 0x1024; a++) vm.etch(address(a), hex"00");
         vm.etch(address(0xBEEF), hex"00");
         vm.etch(address(0x1234), hex"00");
         vm.etch(address(0x5678), hex"00");
@@ -164,10 +165,12 @@ contract CommunityRegistryTest is Test {
             revenueRouter: address(0x1017),
             treasuryVault: address(0x1010),
             treasuryAdapter: address(0x1011),
-            communityToken: address(0x1012),
             paramController: address(paramController),
             commerceDisputes: address(0x1018),
             marketplace: address(0x1019),
+            storeCatalog: address(0x1022),
+            sbtPermissions: address(0x1023),
+            positionSanctions: address(0x1024),
             housingManager: address(0x1020),
             projectFactory: address(0x1021)
         });
@@ -491,12 +494,12 @@ contract CommunityRegistryTest is Test {
         vm.prank(user1);
         uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
         
-        address[] memory addresses = new address[](26);
-        for (uint256 i = 0; i < 26; i++) {
+        address[] memory addresses = new address[](28);
+        for (uint256 i = 0; i < 28; i++) {
             addresses[i] = address(uint160(0x1000 + i));
         }
         
-        bytes32[] memory moduleKeys = new bytes32[](26);
+        bytes32[] memory moduleKeys = new bytes32[](28);
         moduleKeys[0] = keccak256("accessManager");
         moduleKeys[1] = keccak256("membershipToken");
         moduleKeys[2] = keccak256("governor");
@@ -517,15 +520,17 @@ contract CommunityRegistryTest is Test {
         moduleKeys[17] = keccak256("revenueRouter");
         moduleKeys[18] = keccak256("treasuryVault");
         moduleKeys[19] = keccak256("treasuryAdapter");
-        moduleKeys[20] = keccak256("communityToken");
-        moduleKeys[21] = keccak256("paramController");
-        moduleKeys[22] = keccak256("commerceDisputes");
-        moduleKeys[23] = keccak256("marketplace");
-        moduleKeys[24] = keccak256("housingManager");
-        moduleKeys[25] = keccak256("projectFactory");
+        moduleKeys[20] = keccak256("paramController");
+        moduleKeys[21] = keccak256("commerceDisputes");
+        moduleKeys[22] = keccak256("marketplace");
+        moduleKeys[23] = keccak256("housingManager");
+        moduleKeys[24] = keccak256("projectFactory");
+        moduleKeys[25] = keccak256("storeCatalog");
+        moduleKeys[26] = keccak256("sbtPermissions");
+        moduleKeys[27] = keccak256("positionSanctions");
         
         vm.startPrank(user1, user1);
-        for (uint256 i = 0; i < 26; i++) {
+        for (uint256 i = 0; i < 28; i++) {
             registry.setModuleAddress(communityId, moduleKeys[i], addresses[i]);
         }
         vm.stopPrank();
@@ -552,12 +557,14 @@ contract CommunityRegistryTest is Test {
         assertEq(modules.revenueRouter, addresses[17]);
         assertEq(modules.treasuryVault, addresses[18]);
         assertEq(modules.treasuryAdapter, addresses[19]);
-        assertEq(modules.communityToken, addresses[20]);
-        assertEq(modules.paramController, addresses[21]);
-        assertEq(modules.commerceDisputes, addresses[22]);
-        assertEq(modules.marketplace, addresses[23]);
-        assertEq(modules.housingManager, addresses[24]);
-        assertEq(modules.projectFactory, addresses[25]);
+        assertEq(modules.paramController, addresses[20]);
+        assertEq(modules.commerceDisputes, addresses[21]);
+        assertEq(modules.marketplace, addresses[22]);
+        assertEq(modules.housingManager, addresses[23]);
+        assertEq(modules.projectFactory, addresses[24]);
+        assertEq(modules.storeCatalog, addresses[25]);
+        assertEq(modules.sbtPermissions, addresses[26]);
+        assertEq(modules.positionSanctions, addresses[27]);
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -688,49 +695,102 @@ contract CommunityRegistryTest is Test {
                        COMMUNITY RELATIONSHIPS TESTS
     //////////////////////////////////////////////////////////////*/
     
-    function testFormAlliance() public {
+    function _parentAndChild() internal returns (uint256 parentId, uint256 childId) {
         vm.prank(user1);
-        uint256 communityId1 = registry.registerCommunity("Community 1", "Description 1", "ipfs://metadata1", 0);
-        
+        parentId = registry.registerCommunity("Parent", "Parent desc", "ipfs://parent", 0);
         vm.prank(user2);
-        uint256 communityId2 = registry.registerCommunity("Community 2", "Description 2", "ipfs://metadata2", 0);
-        
-        vm.expectEmit(true, true, false, true);
-        emit CommunityAllianceFormed(communityId1, communityId2);
-        
-        vm.prank(user1);
-        registry.formAlliance(communityId1, communityId2);
-        
-        (, uint256[] memory allies1) = registry.getCommunityRelationships(communityId1);
-        (, uint256[] memory allies2) = registry.getCommunityRelationships(communityId2);
-        
-        assertEq(allies1.length, 1);
-        assertEq(allies1[0], communityId2);
-        assertEq(allies2.length, 1);
-        assertEq(allies2[0], communityId1);
+        childId = registry.registerCommunity("Child", "Child desc", "ipfs://child", parentId);
     }
-    
-    function testFormAllianceSelfAlliance() public {
-        vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
-        
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cannot ally with self"));
-        
-        vm.prank(user1);
-        registry.formAlliance(communityId, communityId);
+
+    function testAlliancesRemoved() public {
+        (bool ok,) = address(registry).call(abi.encodeWithSignature("formAlliance(uint256,uint256)", 1, 2));
+        assertFalse(ok, "alliances must not exist");
     }
-    
-    function testFormAllianceUnauthorized() public {
+
+    function testChildStartsUnapproved() public {
+        (uint256 parentId, uint256 childId) = _parentAndChild();
+        assertFalse(registry.parentApproved(childId));
+        assertEq(registry.getCommunityRelationships(childId), parentId);
+    }
+
+    function testParentAdminApprovesAndRevokesChild() public {
+        (uint256 parentId, uint256 childId) = _parentAndChild();
+
+        vm.expectEmit(true, true, false, true, address(registry));
+        emit CommunityParentApprovalSet(parentId, childId, true);
         vm.prank(user1);
-        uint256 communityId1 = registry.registerCommunity("Community 1", "Description 1", "ipfs://metadata1", 0);
-        
-        vm.prank(user2);
-        uint256 communityId2 = registry.registerCommunity("Community 2", "Description 2", "ipfs://metadata2", 0);
-        
+        registry.setParentApproval(childId, true);
+        assertTrue(registry.parentApproved(childId));
+
+        vm.expectEmit(true, true, false, true, address(registry));
+        emit CommunityParentApprovalSet(parentId, childId, false);
+        vm.prank(user1);
+        registry.setParentApproval(childId, false);
+        assertFalse(registry.parentApproved(childId));
+    }
+
+    function testSetParentApprovalRejectsNonParentAdmin() public {
+        (, uint256 childId) = _parentAndChild();
+        // user2 is the child's admin, not the parent's
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, user2));
-        
         vm.prank(user2);
-        registry.formAlliance(communityId1, communityId2);
+        registry.setParentApproval(childId, true);
+    }
+
+    function testSetParentApprovalRequiresAParentAndAnExistingCommunity() public {
+        vm.prank(user1);
+        uint256 rootId = registry.registerCommunity("Root", "Desc", "ipfs://root", 0);
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Community has no parent"));
+        vm.prank(user1);
+        registry.setParentApproval(rootId, true);
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Community does not exist"));
+        registry.setParentApproval(999, true);
+    }
+
+    function testParentTimelockApprovesAfterGovernanceHandoff() public {
+        (uint256 parentId, uint256 childId) = _parentAndChild();
+        address timelock = address(0xBEEF);
+        vm.startPrank(user1);
+        registry.setModuleAddress(parentId, keccak256("timelock"), timelock);
+        registry.transferCommunityAdmin(parentId, timelock);
+        vm.stopPrank();
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, user1));
+        vm.prank(user1);
+        registry.setParentApproval(childId, true);
+
+        vm.prank(timelock);
+        registry.setParentApproval(childId, true);
+        assertTrue(registry.parentApproved(childId));
+    }
+
+    function testChangingParentClearsApproval() public {
+        (uint256 parentId, uint256 childId) = _parentAndChild();
+        vm.prank(user1);
+        uint256 otherId = registry.registerCommunity("Other", "Desc", "ipfs://other", 0);
+        address timelock = address(0xBEEF);
+        vm.prank(user2);
+        registry.setModuleAddress(childId, keccak256("timelock"), timelock);
+        vm.prank(user1);
+        registry.setParentApproval(childId, true);
+
+        // re-setting the same parent is not a change
+        vm.prank(timelock);
+        registry.updateParentCommunity(childId, parentId);
+        assertTrue(registry.parentApproved(childId));
+
+        vm.expectEmit(true, true, false, true, address(registry));
+        emit CommunityParentApprovalSet(parentId, childId, false);
+        vm.prank(timelock);
+        registry.updateParentCommunity(childId, otherId);
+        assertFalse(registry.parentApproved(childId));
+
+        // returning to the previous parent does not restore it
+        vm.prank(timelock);
+        registry.updateParentCommunity(childId, parentId);
+        assertFalse(registry.parentApproved(childId));
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -811,31 +871,6 @@ contract CommunityRegistryTest is Test {
         assertEq(activeCommunities.length, 2);
         assertEq(activeCommunities[0], id1);
         assertEq(activeCommunities[1], id3);
-    }
-    
-    function testGetCommunityRelationships() public {
-        // Create parent and child communities
-        vm.prank(user1);
-        uint256 parentId = registry.registerCommunity("Parent Community", "Parent desc", "ipfs://parent", 0);
-        
-        vm.prank(user2);
-        uint256 childId = registry.registerCommunity("Child Community", "Child desc", "ipfs://child", parentId);
-        
-        vm.prank(user1);
-        uint256 allyId = registry.registerCommunity("Ally Community", "Ally desc", "ipfs://ally", 0);
-        
-        // Form alliance
-        vm.prank(user1);
-        registry.formAlliance(parentId, allyId);
-        
-        (uint256 returnedParentId, uint256[] memory allies) = registry.getCommunityRelationships(childId);
-        assertEq(returnedParentId, parentId);
-        assertEq(allies.length, 0);
-        
-        (uint256 parentParentId, uint256[] memory parentAllies) = registry.getCommunityRelationships(parentId);
-        assertEq(parentParentId, 0);
-        assertEq(parentAllies.length, 1);
-        assertEq(parentAllies[0], allyId);
     }
     
     /*//////////////////////////////////////////////////////////////

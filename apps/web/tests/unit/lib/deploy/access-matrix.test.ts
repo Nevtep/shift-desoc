@@ -28,8 +28,10 @@ const signaturesOf = (contract: string) =>
 // governance reject are the new restricted functions. The "before" snapshots predate this change.
 const VA_PARAMS = "(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64)";
 const SHI_238_REMOVED = `valuableActionRegistry|proposeValuableAction(${VA_PARAMS},bytes32)|ADMIN`;
+// The struct lost its unused timing fields and the community-token reward since the snapshot was taken.
+const VA_PARAMS_NOW = "(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[])";
 const SHI_238_ADDED = [
-  `valuableActionRegistry|proposeValuableActionByAuthority(${VA_PARAMS},bytes32)|ADMIN`,
+  `valuableActionRegistry|proposeValuableActionByAuthority(${VA_PARAMS_NOW},bytes32)|ADMIN`,
   "valuableActionRegistry|rejectPendingValuableAction(uint256)|ADMIN"
 ];
 const withShi238 = (rows: string[]) =>
@@ -97,7 +99,7 @@ describe("access matrix registry", () => {
     const unwired = ACCESS_MATRIX.unwired;
     const missing: string[] = [];
     for (const [contract, target] of contracts) {
-      const dir = ["MembershipTokenERC20Votes", "VerifierPowerToken1155", "CommunityToken"].includes(contract) ? "tokens" : "modules";
+      const dir = ["MembershipTokenERC20Votes", "VerifierPowerToken1155"].includes(contract) ? "tokens" : "modules";
       const src = read(`contracts/${dir}/${contract}.sol`);
       const restricted = new Set(
         [...src.matchAll(/function\s+(\w+)\s*\(([^)]*(?:\([^)]*\)[^)]*)*)\)([^{;]*)[{;]/g)]

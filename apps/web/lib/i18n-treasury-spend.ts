@@ -34,7 +34,6 @@ const spend = {
         pay: "Pagar (token y destinos permitidos)",
         payNew: "Pagar a un destino NUEVO (permitir destino + pagar)",
         offramp: "Off-ramp: pagar USDC a la cuenta del operador",
-        redeem: "Canjear tokens comunitarios por USDC",
         router: "Traer ingresos a la Safe",
         vault: "Bóveda: depositar / retirar",
       },
@@ -54,8 +53,6 @@ const spend = {
       withdraw: "Retirar",
       offrampHelp:
         "Es un pago normal de USDC a la cuenta del operador, ejecutado por el timelock a través de la Safe; el token no interviene. Cambiar de cuenta es otra propuesta. Guía del off-ramp: docs/ES/guides/Safe-Treasury.md.",
-      redeemHelp:
-        "La Safe canjea tokens comunitarios por USDC. Con límites activos, los tokens quemados cuentan como salida y el USDC recibido no.",
       routerHelp: "El router envía la parte del tesoro a la Safe; el destino queda fijado a la Safe.",
       newDestinationNote: "Dos acciones ordenadas: primero se permite el destino, luego se paga. La comprobación del pago asume que la primera ya se ejecutó y se vuelve a comprobar al ejecutar.",
       recheck: "Se vuelve a comprobar al ejecutar: la ventana y las listas permitidas pueden cambiar entre la propuesta y su ejecución.",
@@ -98,7 +95,6 @@ const spend = {
     summaries: {
       allowDestination: "Permitir el destino {to}",
       pay: "Pagar {amount} a {to}",
-      redeem: "Canjear {amount} tokens comunitarios por USDC",
       routerWithdraw: "Retirar {amount} del router de ingresos hacia la Safe",
       vaultDeposit: "Depósito en la bóveda {amount}",
       vaultWithdraw: "Retiro de la bóveda {amount}",
@@ -120,7 +116,6 @@ const spend = {
     detail: {
       title: "Acciones de tesorería",
       pay: "Pagar {amount} de {token} a {to}",
-      redeem: "Canjear {amount} tokens comunitarios por USDC",
       routerWithdraw: "Traer {amount} de {token} del router a {to}",
       vaultDeposit: "Depositar {amount} de {token} en la bóveda {adapter}",
       vaultWithdraw: "Retirar {amount} de {token} de la bóveda {adapter} a {to}",
@@ -217,7 +212,6 @@ const spend = {
         pay: "Pay (allowed token and destinations)",
         payNew: "Pay a NEW destination (allow destination + pay)",
         offramp: "Off-ramp: pay USDC to the operator's account",
-        redeem: "Redeem community tokens to USDC",
         router: "Bring revenue into the Safe",
         vault: "Vault: deposit / withdraw",
       },
@@ -237,8 +231,6 @@ const spend = {
       withdraw: "Withdraw",
       offrampHelp:
         "This is a normal USDC payment to the operator's account, executed by the timelock through the Safe; the token plays no part. Changing the account is another proposal. Off-ramp guide: docs/EN/guides/Safe-Treasury.md.",
-      redeemHelp:
-        "The Safe redeems community tokens for USDC. With limits active, the burned community tokens count as outflow and the USDC that arrives does not.",
       routerHelp: "The router sends the treasury share to the Safe; the receiver is fixed to the Safe.",
       newDestinationNote: "Two ordered actions: the destination is allowed first, then paid. The payment check assumes the first already executed and is re-checked at execution.",
       recheck: "Re-checked at execution: the window and the allowlists can change between the proposal and its execution.",
@@ -281,7 +273,6 @@ const spend = {
     summaries: {
       allowDestination: "Allow destination {to}",
       pay: "Pay {amount} to {to}",
-      redeem: "Redeem {amount} community tokens to USDC",
       routerWithdraw: "Withdraw {amount} from the revenue router into the Safe",
       vaultDeposit: "Vault deposit {amount}",
       vaultWithdraw: "Vault withdrawal {amount}",
@@ -303,7 +294,6 @@ const spend = {
     detail: {
       title: "Treasury actions",
       pay: "Pay {amount} of {token} to {to}",
-      redeem: "Redeem {amount} community tokens for USDC",
       routerWithdraw: "Bring {amount} of {token} from the router to {to}",
       vaultDeposit: "Deposit {amount} of {token} into vault {adapter}",
       vaultWithdraw: "Withdraw {amount} of {token} from vault {adapter} to {to}",

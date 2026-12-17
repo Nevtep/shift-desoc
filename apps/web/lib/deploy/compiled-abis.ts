@@ -3,9 +3,13 @@ import type { Abi } from "viem";
 import bootstrapCoordinatorArtifact from "../../abis/BootstrapCoordinator.json" assert { type: "json" };
 import commerceDisputesArtifact from "../../abis/CommerceDisputes.json" assert { type: "json" };
 import cohortRegistryArtifact from "../../abis/CohortRegistry.json" assert { type: "json" };
+import draftsManagerArtifact from "../../abis/DraftsManager.json" assert { type: "json" };
+import projectFactoryArtifact from "../../abis/ProjectFactory.json" assert { type: "json" };
+import shiftGovernorArtifact from "../../abis/ShiftGovernor.json" assert { type: "json" };
 import communityRegistryArtifact from "../../abis/CommunityRegistry.json" assert { type: "json" };
 import housingManagerArtifact from "../../abis/HousingManager.json" assert { type: "json" };
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
+import storeCatalogArtifact from "../../abis/StoreCatalog.json" assert { type: "json" };
 import membershipTokenArtifact from "../../abis/MembershipTokenERC20Votes.json" assert { type: "json" };
 import paramControllerArtifact from "../../abis/ParamController.json" assert { type: "json" };
 import treasuryPolicyGuardArtifact from "../../abis/TreasuryPolicyGuard.json" assert { type: "json" };
@@ -33,6 +37,7 @@ export const HOUSING_MANAGER_ABI = housingManagerArtifact.abi as Abi;
 export const TREASURY_POLICY_GUARD_ABI = treasuryPolicyGuardArtifact.abi as Abi;
 export const SAFE_HANDOFF_HELPER_ABI = safeHandoffHelperArtifact.abi as Abi;
 export const MARKETPLACE_ABI = marketplaceArtifact.abi as Abi;
+export const STORE_CATALOG_ABI = storeCatalogArtifact.abi as Abi;
 export const BOOTSTRAP_COORDINATOR_ABI = bootstrapCoordinatorArtifact.abi as Abi;
 export const COMMERCE_DISPUTES_ABI = commerceDisputesArtifact.abi as Abi;
 // Every AccessManaged module exposes `authority()`; ValuableActionRegistry is the one the wizard probes.
@@ -53,7 +58,11 @@ export const COMPILED_ABIS = {
   TREASURY_POLICY_GUARD_ABI,
   SAFE_HANDOFF_HELPER_ABI,
   MARKETPLACE_ABI,
+  STORE_CATALOG_ABI,
   BOOTSTRAP_COORDINATOR_ABI,
   ACCESS_MANAGED_AUTHORITY_ABI,
   COMMERCE_DISPUTES_ABI,
 } as const;
+export const DRAFTS_MANAGER_ABI = draftsManagerArtifact.abi as Abi;
+export const PROJECT_FACTORY_ABI = projectFactoryArtifact.abi as Abi;
+export const SHIFT_GOVERNOR_ABI = shiftGovernorArtifact.abi as Abi;

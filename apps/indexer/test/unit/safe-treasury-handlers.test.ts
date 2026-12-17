@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
+  emitterMappingActive,
   revenueEvents,
   treasuryAdminOps,
   treasuryInflows,
   treasuryPauses,
   treasurySafe,
+  treasurySafeAddresses,
   treasurySpends,
   treasuryPolicyEvents,
   unmappedEmitterAlerts,
@@ -36,6 +38,10 @@ let db: any;
 let client: any;
 const context = () => ({ db, network: { chainId: 84532 }, client });
 
+const seedSafeAddress = async () => {
+  await db.insert(treasurySafeAddresses).values({ safe: SAFE, communityId: 1 });
+  await db.insert(emitterMappingActive).values({ emitterAddress: SAFE, chainId: 84532, communityId: 1, moduleKey: "TREASURY_VAULT", activeFromBlock: 0n, activeFromLogIndex: 0, updatedAt: new Date(0) });
+};
 const seedSafe = (over: Record<string, unknown> = {}) =>
   db.insert(treasurySafe).values({
     communityId: 1,
@@ -58,10 +64,10 @@ beforeEach(async () => {
   db = createFakeDb();
   client = { getCode: vi.fn().mockResolvedValue("0x6080"), readContract: vi.fn(), getStorageAt: vi.fn().mockResolvedValue("0x" + "0".repeat(64)) };
   db.__seedWindow({ emitterAddress: SAFE, communityId: 1, moduleKey: "TREASURY_VAULT" });
-  db.__seedWindow({ emitterAddress: TOKEN, communityId: 1, moduleKey: "COMMUNITY_TOKEN" });
   db.__seedWindow({ emitterAddress: MANAGER, communityId: 1, moduleKey: "INVESTMENT_COHORT_MANAGER" });
   db.__seedWindow({ emitterAddress: ROUTER, communityId: 1, moduleKey: "REVENUE_ROUTER" });
   await seedSafe();
+  await seedSafeAddress();
 });
 
 describe("guard events", () => {
@@ -80,7 +86,7 @@ describe("guard events", () => {
   });
 
   test("SpendExecuted with a real cap upserts onto the transfer row of the same movement", async () => {
-    await emit("CommunityToken:Transfer", fakeEvent({ from: SAFE, to: ALICE, value: 50n }, { emitter: TOKEN, logIndex: 3 }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: SAFE, to: ALICE, value: 50n }, { emitter: TOKEN, logIndex: 3 }), context());
     await emit("TreasuryPolicyGuard:SpendExecuted", fakeEvent({ communityId: 1n, token: TOKEN, amount: 50n, windowSpent: 50n, windowCap: 500n }, { emitter: GUARD, logIndex: 4 }), context());
     const rows = db.__rows(treasurySpends);
     expect(rows).toHaveLength(1);
@@ -88,8 +94,8 @@ describe("guard events", () => {
   });
 
   test("two spends of the same token in one transaction are two rows", async () => {
-    await emit("CommunityToken:Transfer", fakeEvent({ from: SAFE, to: ALICE, value: 50n }, { emitter: TOKEN, logIndex: 3 }), context());
-    await emit("CommunityToken:Transfer", fakeEvent({ from: SAFE, to: ALICE, value: 70n }, { emitter: TOKEN, logIndex: 5 }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: SAFE, to: ALICE, value: 50n }, { emitter: TOKEN, logIndex: 3 }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: SAFE, to: ALICE, value: 70n }, { emitter: TOKEN, logIndex: 5 }), context());
     expect(db.__rows(treasurySpends).map((r: any) => r.amount).sort()).toEqual([50n, 70n]);
   });
 
@@ -114,24 +120,114 @@ describe("guard events", () => {
   });
 });
 
+describe("inflows from tokens outside the protocol (TREASURY_TRACKED_TOKENS)", () => {
+  const USDC = "0x05dc000000000000000000000000000000000010";
+
+  test("a tracked ERC-20 sent straight to the community Safe is an inflow of that community", async () => {
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 5_000_000n }, { emitter: USDC, logIndex: 4 }), context());
+    const rows = db.__rows(treasuryInflows);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ communityId: 1, kind: "token_transfer", token: USDC, amount: 5_000_000n, from: ALICE, to: SAFE, logIndex: 4 });
+  });
+
+  test("a transfer to any address that is not a community Safe is ignored", async () => {
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: ROUTER, value: 5n }, { emitter: USDC }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: "0x00000000000000000000000000000000000000bb", value: 5n }, { emitter: USDC }), context());
+    expect(db.__rows(treasuryInflows)).toHaveLength(0);
+  });
+
+  test("a transfer out of the Safe is not an inflow, and a zero amount is ignored", async () => {
+    await emit("TrackedToken:Transfer", fakeEvent({ from: SAFE, to: ALICE, value: 5n }, { emitter: USDC }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 0n }, { emitter: USDC }), context());
+    expect(db.__rows(treasuryInflows)).toHaveLength(0);
+  });
+
+  test("two equal transfers in one transaction are two rows (batched payout)", async () => {
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 7n }, { emitter: USDC, logIndex: 2 }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 7n }, { emitter: USDC, logIndex: 3 }), context());
+    expect(db.__rows(treasuryInflows).map((r: any) => r.logIndex)).toEqual([2, 3]);
+  });
+
+  test("two equal movements explained by two protocol events are two relabelled rows, also after replay", async () => {
+    const events = [
+      ["TrackedToken:Transfer", fakeEvent({ from: ROUTER, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 1 })],
+      ["RevenueRouter:TreasuryWithdrawn", fakeEvent({ communityId: 1n, token: TOKEN, amount: 40n, to: SAFE }, { emitter: ROUTER, logIndex: 2 })],
+      ["TrackedToken:Transfer", fakeEvent({ from: ROUTER, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 3 })],
+      ["RevenueRouter:TreasuryWithdrawn", fakeEvent({ communityId: 1n, token: TOKEN, amount: 40n, to: SAFE }, { emitter: ROUTER, logIndex: 4 })],
+    ] as const;
+    for (const [name, event] of events) await emit(name, event, context());
+    const rows = () => db.__rows(treasuryInflows).map((r: any) => [r.kind, r.logIndex]);
+    expect(rows()).toEqual([["revenue_share", 1], ["revenue_share", 3]]);
+    for (const [name, event] of events) await emit(name, event, context());
+    expect(rows()).toEqual([["revenue_share", 1], ["revenue_share", 3]]);
+  });
+
+  test("an unrelated recipient costs no mapping-window scan", async () => {
+    const scan = vi.spyOn(db, "__getEmitterWindows");
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: ROUTER, value: 5n }, { emitter: USDC }), context());
+    expect(scan).not.toHaveBeenCalled();
+  });
+
+  test("registering the Safe records its address so tracked transfers find the community", async () => {
+    db = createFakeDb();
+    client.readContract.mockImplementation(async ({ functionName }: any) =>
+      functionName === "getOwners" ? [ALICE] : functionName === "getThreshold" ? 1n : [[], "0x0000000000000000000000000000000000000001"],
+    );
+    await projectTreasurySafeRegistered(context(), fakeEvent({}), { communityId: 1, safe: SAFE });
+    // The same ModuleAddressUpdated handler then opens the active mapping.
+    await db.insert(emitterMappingActive).values({ emitterAddress: SAFE, chainId: 84532, communityId: 1, moduleKey: "TREASURY_VAULT", activeFromBlock: 0n, activeFromLogIndex: 0, updatedAt: new Date(0) });
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 9n }, { emitter: USDC, logIndex: 1 }), context());
+    expect(db.__rows(treasuryInflows)).toMatchObject([{ communityId: 1, amount: 9n }]);
+  });
+
+  test("a deposit into a retired Safe (treasuryVault replaced) is ignored", async () => {
+    // What `applyModuleAddressUpdate` does to the old address; the custody row keeps it when the new vault is no Safe.
+    await db.delete(emitterMappingActive, { emitterAddress: SAFE });
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 5n }, { emitter: USDC }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 5n }, { emitter: TOKEN }), context());
+    expect(db.__rows(treasuryInflows)).toHaveLength(0);
+  });
+
+  test("an equal donation in the same transaction is not labelled as the revenue share", async () => {
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 1 }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ROUTER, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 2 }), context());
+    await emit("RevenueRouter:TreasuryWithdrawn", fakeEvent({ communityId: 1n, token: TOKEN, amount: 40n, to: SAFE }, { emitter: ROUTER, logIndex: 3 }), context());
+    expect(db.__rows(treasuryInflows).map((r: any) => [r.from, r.kind])).toEqual([[ALICE, "token_transfer"], [ROUTER, "revenue_share"]]);
+  });
+
+  test("a cause takes the nearest preceding transfer of the same sender", async () => {
+    client.readContract.mockResolvedValue(TOKEN);
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 1 }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 2 }), context());
+    await emit("InvestmentCohortManager:InvestorEntered", fakeEvent({ investor: ALICE, cohortId: 1n, tokenId: 1n, treasury: SAFE, amount: 40n }, { emitter: MANAGER, logIndex: 3 }), context());
+    expect(db.__rows(treasuryInflows).map((r: any) => [r.logIndex, r.kind])).toEqual([[1, "token_transfer"], [2, "investor_entry"]]);
+  });
+
+  test("replaying the same log leaves one row", async () => {
+    const ev = () => fakeEvent({ from: ALICE, to: SAFE, value: 7n }, { emitter: USDC, logIndex: 2 });
+    await emit("TrackedToken:Transfer", ev(), context());
+    await emit("TrackedToken:Transfer", ev(), context());
+    expect(db.__rows(treasuryInflows)).toHaveLength(1);
+  });
+});
+
 describe("inflows", () => {
-  test("a community-token transfer into the Safe is an inflow; one from another module's token is not", async () => {
-    db.__seedWindow({ emitterAddress: OTHER_TOKEN, communityId: 1, moduleKey: "MEMBERSHIP_TOKEN" });
-    await emit("CommunityToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 10n }, { emitter: TOKEN, logIndex: 1 }), context());
-    await emit("CommunityToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 99n }, { emitter: OTHER_TOKEN, logIndex: 2 }), context());
+  test("a tracked-token transfer into the Safe is an inflow; one between other addresses is not", async () => {
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 10n }, { emitter: TOKEN, logIndex: 1 }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: OTHER_TOKEN, value: 99n }, { emitter: TOKEN, logIndex: 2 }), context());
     const rows = db.__rows(treasuryInflows);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ kind: "token_transfer", token: TOKEN, amount: 10n, logIndex: 1 });
   });
 
   test("two transfers of one token in one transaction with different amounts are two inflows", async () => {
-    await emit("CommunityToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 10n }, { emitter: TOKEN, logIndex: 1 }), context());
-    await emit("CommunityToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 25n }, { emitter: TOKEN, logIndex: 2 }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 10n }, { emitter: TOKEN, logIndex: 1 }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 25n }, { emitter: TOKEN, logIndex: 2 }), context());
     expect(db.__rows(treasuryInflows)).toHaveLength(2);
   });
 
   test("TreasuryWithdrawn relabels the transfer of the same movement as revenue_share and is not counted twice", async () => {
-    await emit("CommunityToken:Transfer", fakeEvent({ from: ROUTER, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 1 }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: ROUTER, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 1 }), context());
     await emit("RevenueRouter:TreasuryWithdrawn", fakeEvent({ communityId: 1n, token: TOKEN, amount: 40n, to: SAFE }, { emitter: ROUTER, logIndex: 2 }), context());
     const inflows = db.__rows(treasuryInflows);
     expect(inflows).toHaveLength(1);
@@ -253,7 +349,7 @@ describe("Safe custody", () => {
 
 describe("registration", () => {
   test("every handler of the treasury projection is registered once", () => {
-    for (const name of ["TreasuryPolicyGuard:SpendExecuted", "Safe:ExecutionSuccess", "CommunityToken:Transfer", "TreasuryAdapter:GuardSet"]) {
+    for (const name of ["TreasuryPolicyGuard:SpendExecuted", "Safe:ExecutionSuccess", "TrackedToken:Transfer", "TreasuryAdapter:GuardSet"]) {
       expect(registry.handlers.has(name)).toBe(true);
     }
   });

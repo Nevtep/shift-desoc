@@ -105,14 +105,10 @@ interface ITreasuryAdapterBootstrap {
     function setCapBps(address token, uint16 capBpsValue) external;
 }
 
-interface IMarketplaceBootstrap {
+interface IStoreCatalogBootstrap {
     function communityActive() external view returns (bool);
 
-    function communityTokens() external view returns (address);
-
     function setCommunityActive(bool active) external;
-
-    function setCommunityToken(address token) external;
 }
 
 /// @title BootstrapCoordinator
@@ -141,8 +137,7 @@ contract BootstrapCoordinator {
         address valuableActionSBT;
         address revenueRouter;
         address treasuryAdapter;
-        address marketplace;
-        address communityToken;
+        address storeCatalog;
         address treasuryVault;
         address[] supportedTokens;
         uint16 tokenCapBps;
@@ -423,8 +418,7 @@ contract BootstrapCoordinator {
         if (cfg.valuableActionSBT == address(0)) revert Errors.ZeroAddress();
         if (cfg.revenueRouter == address(0)) revert Errors.ZeroAddress();
         if (cfg.treasuryAdapter == address(0)) revert Errors.ZeroAddress();
-        if (cfg.marketplace == address(0)) revert Errors.ZeroAddress();
-        if (cfg.communityToken == address(0)) revert Errors.ZeroAddress();
+        if (cfg.storeCatalog == address(0)) revert Errors.ZeroAddress();
         if (cfg.treasuryVault == address(0)) revert Errors.ZeroAddress();
         if (cfg.tokenCapBps > 10_000) revert Errors.InvalidInput("Invalid token cap bps");
 
@@ -473,13 +467,9 @@ contract BootstrapCoordinator {
             adapter.setDestinationAllowed(cfg.requestHub, true);
         }
 
-        IMarketplaceBootstrap marketplace = IMarketplaceBootstrap(cfg.marketplace);
-        if (!marketplace.communityActive()) {
-            marketplace.setCommunityActive(true);
-        }
-
-        if (marketplace.communityTokens() != cfg.communityToken) {
-            marketplace.setCommunityToken(cfg.communityToken);
+        IStoreCatalogBootstrap catalog = IStoreCatalogBootstrap(cfg.storeCatalog);
+        if (!catalog.communityActive()) {
+            catalog.setCommunityActive(true);
         }
     }
 }

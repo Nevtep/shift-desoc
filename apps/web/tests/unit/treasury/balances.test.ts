@@ -23,20 +23,19 @@ const client = {
 };
 
 describe("Safe balances read on chain (SHI-247)", () => {
-  it("reads balanceOf(safe) for the known tokens plus the community and backing token, deduped", async () => {
-    const rows = await readSafeBalances(client, { safe: SAFE, communityToken: CT, tokens: [USDC.toLowerCase(), "not-an-address"] });
+  it("reads balanceOf(safe) for the known tokens plus the store payment token, deduped", async () => {
+    const rows = await readSafeBalances(client, { safe: SAFE, marketplace: CT, tokens: [USDC.toLowerCase(), "not-an-address"] });
     expect(rows).toEqual([
       { token: USDC.toLowerCase(), symbol: "USDC", decimals: 6, balance: 1_500_000n },
-      { token: CT, symbol: "CT", decimals: 6, balance: 0n },
     ]);
   });
 
   it("reports an unreadable balance as unknown, never as zero", async () => {
-    const rows = await readSafeBalances(client, { safe: SAFE, communityToken: null, tokens: [BROKEN] });
+    const rows = await readSafeBalances(client, { safe: SAFE, marketplace: null, tokens: [BROKEN] });
     expect(rows).toEqual([{ token: BROKEN, symbol: null, decimals: null, balance: null }]);
   });
 
   it("ignores the zero address", async () => {
-    expect(await readSafeBalances(client, { safe: SAFE, communityToken: null, tokens: ["0x0000000000000000000000000000000000000000"] })).toEqual([]);
+    expect(await readSafeBalances(client, { safe: SAFE, marketplace: null, tokens: ["0x0000000000000000000000000000000000000000"] })).toEqual([]);
   });
 });

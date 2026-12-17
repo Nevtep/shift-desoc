@@ -64,14 +64,9 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
 
     const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
     expect((await registry.getCommunityModules(communityId)).treasuryVault).to.equal(addresses.treasurySafe);
-    const token = await ethers.getContractAt("CommunityToken", addresses.communityToken);
-    expect(await token.treasury()).to.equal(addresses.treasurySafe);
 
     const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
     expect(await adapter.guard()).to.equal(addresses.treasuryGuard);
-    expect(await adapter.tokenAllowed(addresses.communityToken)).to.equal(true);
-    const redeem = new ethers.Interface(["function redeem(uint256)"]).getFunction("redeem")!.selector;
-    expect(await adapter.callAllowed(addresses.communityToken, redeem)).to.equal(true);
     expect(await adapter.capBps(deployer), "limits are off by default (D4)").to.equal(0n);
 
     const guard = await ethers.getContractAt("TreasuryPolicyGuard", addresses.treasuryGuard!);

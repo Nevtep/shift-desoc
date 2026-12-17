@@ -11,8 +11,7 @@ const BASELINE_FLOW_IDS = [
   "verification.valuableActionRegistry.activateFromGovernance",
   "economy.treasuryAdapter.setCapBps",
   "economy.revenueRouter.setSupportedToken",
-  "commerce.marketplace.setCommunityActive",
-  "commerce_housing.marketplace.setCommerceDisputes"
+  "commerce.store.setCommunityActive"
 ];
 
 describe("crucial flows catalog", () => {
