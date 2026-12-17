@@ -56,7 +56,7 @@ Set these in your shell or in the untracked `.env` the deploy scripts load. Do n
 | `INITIAL_MEMBERSHIP_TOKENS` | stack, wiring | Wei amount minted to the founder. `> 0` selects **governance-managed** (handoff to the Timelock); `0` leaves the community admin-managed. |
 | `HANDOFF_TO_GOVERNANCE` | stack, wiring | Optional `true`/`false`. `true` requires `INITIAL_MEMBERSHIP_TOKENS > 0`. |
 | `COMMUNITY_NAME`, `COMMUNITY_DESCRIPTION`, `COMMUNITY_METADATA_URI` | stack, wiring | Community identity. |
-| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, wiring | The store's payment token (Base Sepolia USDC; it is the token every Marketplace order is paid in) and the accepted tokens. **Set `TREASURY_STABLE_TOKEN`:** unset, it defaults to the founder wallet address, the Marketplace keeps it forever and VERIFY still passes. |
+| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, wiring | The store's payment token (Base Sepolia USDC; it is the token every Marketplace order is paid in) and the accepted tokens. **Set `TREASURY_STABLE_TOKEN`:** unset, it defaults to the deployer wallet address, the Marketplace keeps it forever and VERIFY still passes. |
 | `COMMERCE_ARBITRATOR` | wiring, verify | ERC-792 arbitrator contract for store claims. Unset, no order can be claimed, and after the handoff only a governance proposal can set it. |
 | `VOTING_DELAY`, `VOTING_PERIOD`, `EXECUTION_DELAY`, `PROPOSAL_THRESHOLD` | stack, wiring | Governance timing and threshold. |
 | `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN`, `MAX_PANELS_PER_EPOCH`, `USE_VPT_WEIGHTING`, `MAX_WEIGHT_PER_VERIFIER`, `COOLDOWN_AFTER_FRAUD`, `VPT_METADATA_URI` | stack, wiring | Verification parameters. |

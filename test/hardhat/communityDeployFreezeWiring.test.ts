@@ -54,6 +54,17 @@ describe("Community deploy freeze wiring", function () {
     expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("governance-managed");
   });
 
+  it("leaves the deployer without minting power when an earlier run died holding it", async function () {
+    const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: FOUNDER_TOKENS });
+    const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+    await (await accessManager.grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer, 0)).wait();
+
+    await wireCommunityRoles(communityId, addresses, config);
+
+    const [held] = await accessManager.hasRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer);
+    expect(held).to.equal(false);
+  });
+
   it("grants Engagements the registry issuer role (SHI-284: verified engagements mint through the registry)", async function () {
     const { communityId, addresses, config } = await deploy({ initialMembershipTokens: 0n });
     await wireCommunityRoles(communityId, addresses, config);
