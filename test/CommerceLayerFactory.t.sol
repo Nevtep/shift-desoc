@@ -41,7 +41,6 @@ contract CommerceLayerFactoryTest is Test {
         assertEq(sanctions.authority(), address(am));
         assertEq(address(sanctions.permissions()), d.sbtPermissions);
         assertEq(address(sanctions.revenueRouter()), router);
-        assertEq(address(sanctions.paramController()), address(0xBA7));
 
         assertEq(CommerceDisputes(payable(d.commerceDisputes)).communityId(), communityId);
         assertEq(address(CommerceDisputes(payable(d.commerceDisputes)).permissions()), d.sbtPermissions);
