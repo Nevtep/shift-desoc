@@ -138,7 +138,13 @@ contract VerificationLayerFactory {
 
         deployment.positionManager = _deployWithArgs(
             positionManagerCreationCode,
-            abi.encode(accessManager, core.valuableActionRegistry, deployment.valuableActionSBT, communityId)
+            abi.encode(
+                accessManager,
+                core.valuableActionRegistry,
+                deployment.valuableActionSBT,
+                membershipToken,
+                communityId
+            )
         );
 
         deployment.credentialManager = _deployWithArgs(

@@ -115,7 +115,7 @@ contract WiringTest is Test {
         sbt = new ValuableActionSBT(address(accessManager), communityId);
         cohortRegistry = new CohortRegistry(address(accessManager), communityId);
         router = new RevenueRouter(address(accessManager), address(paramController), address(cohortRegistry), address(sbt), communityId);
-        positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
+        positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), address(membershipToken), communityId);
         investmentManager = new InvestmentCohortManager(
             address(accessManager),
             address(cohortRegistry),

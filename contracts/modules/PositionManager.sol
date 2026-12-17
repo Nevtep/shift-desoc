@@ -11,6 +11,10 @@ interface IRevenueRouter {
     function unregisterPosition(uint256 tokenId) external;
 }
 
+interface IMembershipTokenMinter {
+    function mint(address to, uint256 amount, string calldata reason) external;
+}
+
 interface IPositionCount {
     function activePositions(bytes32 roleTypeId) external view returns (uint32);
 }
@@ -32,6 +36,11 @@ contract PositionManager is AccessManaged {
         uint256 roleTokenId
     );
     event PositionTypeCapSet(bytes32 indexed roleTypeId, uint32 cap);
+    /// @notice The MembershipToken amount a holder receives when a position of this type is assigned
+    event PositionTypeMembershipGrantSet(bytes32 indexed roleTypeId, uint256 amount);
+    event PositionMembershipGranted(address indexed holder, bytes32 indexed roleTypeId, uint256 amount);
+    /// @notice The grant could not be minted (holdings cap, supply cap); the position was still assigned
+    event PositionMembershipSkipped(address indexed holder, bytes32 indexed roleTypeId, uint256 amount);
     event RevenueRouterUpdated(address indexed router);
     event PositionRejected(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId, bytes reason);
     event PositionWithdrawn(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId);
@@ -72,6 +81,7 @@ contract PositionManager is AccessManaged {
     ValuableActionRegistry public immutable valuableActionRegistry;
     IValuableActionSBT public immutable valuableActionSBT;
     uint256 public immutable communityId;
+    IMembershipTokenMinter public immutable membershipToken;
     IRevenueRouter public revenueRouter;
 
     mapping(bytes32 => PositionType) public positionTypes;
@@ -79,20 +89,29 @@ contract PositionManager is AccessManaged {
     uint256 public nextAppId = 1;
     /// @notice Optional holder cap per position type (0 = no limit)
     mapping(bytes32 => uint32) public maxHolders;
+    /// @notice MembershipToken minted to the holder on assignment, per position type (0 = none). Governance weight
+    ///         for the people who hold the cargo; revenue weight stays in `PositionType.points`.
+    mapping(bytes32 => uint256) public membershipGrant;
 
     /*//////////////////////////////////////////////////////////////
                                  CONSTRUCTOR
     //////////////////////////////////////////////////////////////*/
-    constructor(address manager, address _valuableActionRegistry, address _valuableActionSBT, uint256 _communityId)
-        AccessManaged(manager)
-    {
+    constructor(
+        address manager,
+        address _valuableActionRegistry,
+        address _valuableActionSBT,
+        address _membershipToken,
+        uint256 _communityId
+    ) AccessManaged(manager) {
         if (manager == address(0)) revert Errors.ZeroAddress();
         if (_valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
         if (_valuableActionSBT == address(0)) revert Errors.ZeroAddress();
+        if (_membershipToken == address(0)) revert Errors.ZeroAddress();
         if (_communityId == 0) revert Errors.InvalidInput("Invalid communityId");
 
         valuableActionRegistry = ValuableActionRegistry(_valuableActionRegistry);
         valuableActionSBT = IValuableActionSBT(_valuableActionSBT);
+        membershipToken = IMembershipTokenMinter(_membershipToken);
         communityId = _communityId;
     }
 
@@ -122,6 +141,14 @@ contract PositionManager is AccessManaged {
         });
 
         emit PositionTypeDefined(roleTypeId, communityId, points, active);
+    }
+
+    /// @notice Set the MembershipToken a holder receives when a position of this type is assigned (0 = none).
+    ///         Already assigned positions keep what they received; closing a position takes nothing back.
+    function setPositionTypeMembershipGrant(bytes32 roleTypeId, uint256 amount) external restricted {
+        if (positionTypes[roleTypeId].roleTypeId == bytes32(0)) revert Errors.InvalidInput("Unknown roleTypeId");
+        membershipGrant[roleTypeId] = amount;
+        emit PositionTypeMembershipGrantSet(roleTypeId, amount);
     }
 
     /// @notice Limit how many open positions of a type may exist (0 = no limit). Lowering it closes none
@@ -184,7 +211,7 @@ contract PositionManager is AccessManaged {
         emit PositionAppointed(holder, roleTypeId, positionTokenId);
     }
 
-    /// @dev Every assignment: active type, holder cap, mint and revenue points
+    /// @dev Every assignment: active type, holder cap, position SBT, revenue points and the type's membership grant
     function _assign(address holder, bytes32 roleTypeId, bytes calldata metadata)
         internal
         returns (uint256 positionTokenId)
@@ -202,6 +229,20 @@ contract PositionManager is AccessManaged {
 
         if (address(revenueRouter) == address(0)) revert Errors.InvalidInput("RevenueRouter not set");
         revenueRouter.registerPosition(positionTokenId);
+
+        _grantMembership(holder, roleTypeId);
+    }
+
+    /// @dev A refused mint (holdings cap, supply cap) never blocks the assignment, like engagement rewards
+    function _grantMembership(address holder, bytes32 roleTypeId) internal {
+        uint256 amount = membershipGrant[roleTypeId];
+        if (amount == 0) return;
+
+        try membershipToken.mint(holder, amount, "Position assigned") {
+            emit PositionMembershipGranted(holder, roleTypeId, amount);
+        } catch {
+            emit PositionMembershipSkipped(holder, roleTypeId, amount);
+        }
     }
 
     /// @notice Reject a pending application. Same gate as `approveApplication` (a course verifier has no power here).

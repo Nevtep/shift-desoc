@@ -34,7 +34,7 @@ contract StoreProposalTest is StoreFixture {
         // the wiring a community deploy already does for position issuance
         ValuableActionRegistry registry =
             new ValuableActionRegistry(address(am), address(0xC0FFEE), address(this), COMMUNITY_ID);
-        positions = new PositionManager(address(am), address(registry), address(sbt), COMMUNITY_ID);
+        positions = new PositionManager(address(am), address(registry), address(sbt), address(0xBEEF), COMMUNITY_ID);
         bytes4[] memory mint = new bytes4[](1);
         mint[0] = sbt.mintPosition.selector;
         am.setTargetFunctionRole(address(sbt), mint, Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE);

@@ -168,7 +168,8 @@
         "closePosition(uint256,uint8,bytes)",
         "rejectApplication(uint256,bytes)",
         "appoint(address,bytes32,bytes)",
-        "setPositionTypeCap(bytes32,uint32)"
+        "setPositionTypeCap(bytes32,uint32)",
+        "setPositionTypeMembershipGrant(bytes32,uint256)"
       ]
     },
     {
