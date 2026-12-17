@@ -63,8 +63,6 @@ contract Engagements is AccessManaged {
     mapping(uint256 => Appeal) public appeals;
     mapping(address => mapping(uint256 => uint64)) public participantCooldowns; // participant => typeId => nextAllowedTime
     mapping(address => mapping(uint256 => uint256)) public activeEngagementCounts; // participant => typeId => active pending count
-    mapping(uint256 => uint256[]) public engagementsByParticipant; // participant address hash => engagement IDs
-    mapping(uint256 => uint256[]) public pendingEngagements; // typeId => pending engagement IDs
     mapping(uint256 => uint64) public jurySeedBlock; // engagementId => block whose hash seeds the jury draw
     mapping(uint256 => uint256) public engagementSbtId; // engagementId => minted engagement SBT (0 when none)
     mapping(address => uint32) public nonParticipationCount; // juror => expired engagements where they never voted
@@ -230,8 +228,6 @@ contract Engagements is AccessManaged {
         emit JurySeedCommitted(engagementId, seedBlock);
 
         // Track pending engagements
-        pendingEngagements[typeId].push(engagementId);
-        engagementsByParticipant[uint256(uint160(msg.sender))].push(engagementId);
         activeEngagementCounts[msg.sender][typeId] = currentConcurrent + 1;
 
         emit EngagementSubmitted(engagementId, typeId, msg.sender, evidenceCID);
@@ -610,9 +606,6 @@ contract Engagements is AccessManaged {
         if (status == Types.EngagementStatus.Approved) {
             _applyApprovalEffects(engagementId);
         }
-
-        // Remove from pending engagements
-        _removePendingEngagement(engagement.typeId, engagementId);
         uint256 currentActiveCount = activeEngagementCounts[engagement.participant][engagement.typeId];
         if (currentActiveCount > 0) {
             activeEngagementCounts[engagement.participant][engagement.typeId] = currentActiveCount - 1;
@@ -802,20 +795,6 @@ contract Engagements is AccessManaged {
         emit FraudReportOutcome(engagementId, communityId, offenders, reportSucceeded, evidenceCID);
     }
 
-    /// @notice Remove engagement from pending list
-    /// @param typeId Action type ID
-    /// @param engagementId Engagement ID to remove
-    function _removePendingEngagement(uint256 typeId, uint256 engagementId) internal {
-        uint256[] storage pending = pendingEngagements[typeId];
-        for (uint256 i = 0; i < pending.length; i++) {
-            if (pending[i] == engagementId) {
-                pending[i] = pending[pending.length - 1];
-                pending.pop();
-                break;
-            }
-        }
-    }
-
     /// @notice Get engagement details
     /// @param engagementId Engagement ID
     /// @return typeId Action type ID
@@ -858,20 +837,6 @@ contract Engagements is AccessManaged {
         );
     }
 
-    /// @notice Get pending engagements for action type
-    /// @param typeId Action type ID
-    /// @return Array of pending engagement IDs
-    function getPendingEngagements(uint256 typeId) external view returns (uint256[] memory) {
-        return pendingEngagements[typeId];
-    }
-
-    /// @notice Get engagements by participant
-    /// @param participant Participant address
-    /// @return Array of engagement IDs for participant
-    function getEngagementsByParticipant(address participant) external view returns (uint256[] memory) {
-        return engagementsByParticipant[uint256(uint160(participant))];
-    }
-
     /// @notice Check if juror has voted on engagement
     /// @param engagementId Engagement ID
     /// @param juror Juror address
@@ -912,51 +877,12 @@ contract Engagements is AccessManaged {
         if (_valuableActionSBT != address(0)) valuableActionSBT = _valuableActionSBT;
     }
 
-    /// @notice Get the community ID for this engagements contract
-    /// @return The immutable community identifier
-    function getCommunityId() external view returns (uint256) {
-        return communityId;
-    }
-
     /// @dev Count active engagements for a participant for a specific action type
     /// @param participant Participant address
     /// @param typeId Action type ID
     /// @return count Number of active engagements
     function _countActiveEngagements(address participant, uint256 typeId) internal view returns (uint256 count) {
         return activeEngagementCounts[participant][typeId];
-    }
-
-    /// @notice Get basic engagement info (excludes mappings)
-    /// @param engagementId Engagement ID to get info for
-    /// @return typeId Action type ID
-    /// @return participant Participant address
-    /// @return evidenceCID Evidence IPFS hash
-    /// @return status Engagement status
-    /// @return createdAt Creation timestamp
-    /// @return verifyDeadline Verification deadline
-    /// @return approvalsCount Number of approvals
-    /// @return rejectionsCount Number of rejections
-    function getEngagementInfo(uint256 engagementId) external view returns (
-        uint256 typeId,
-        address participant,
-        string memory evidenceCID,
-        Types.EngagementStatus status,
-        uint64 createdAt,
-        uint64 verifyDeadline,
-        uint32 approvalsCount,
-        uint32 rejectionsCount
-    ) {
-        Engagement storage engagement = engagements[engagementId];
-        return (
-            engagement.typeId,
-            engagement.participant,
-            engagement.evidenceCID,
-            engagement.status,
-            engagement.createdAt,
-            engagement.verifyDeadline,
-            engagement.approvalsCount,
-            engagement.rejectionsCount
-        );
     }
 
     /// @notice Get jurors assigned to an engagement

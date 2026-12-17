@@ -409,7 +409,7 @@ contract EngagementsTest is Test {
         assertEq(engagements.verifierManager(), address(verifierManager));
         assertEq(engagements.valuableActionSBT(), address(valuableActionSBT));
         assertEq(engagements.membershipToken(), address(membershipToken));
-        assertEq(engagements.getCommunityId(), COMMUNITY_ID);
+        assertEq(engagements.communityId(), COMMUNITY_ID);
     }
 
     function testConstructorZeroAddressesRevert() public {

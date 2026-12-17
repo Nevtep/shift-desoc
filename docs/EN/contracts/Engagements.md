@@ -158,7 +158,7 @@ if (engagement.approvalsCount >= requiredApprovals) {
    engagementSbtId[engagementId] = actionRegistry.issueVerifiedEngagement(participant, subtype, bytes32(typeId), metadata);
    ```
 
-3. **Cleanup**: remove from the pending list, release the participant's concurrent counter, emit `EngagementResolved`.
+3. **Cleanup**: release the participant's concurrent counter, emit `EngagementResolved`.
 
 Rejection triggers no cooldown. The registry's pause switch (`issuancePaused`) covers verified engagements too, because the mint goes through `issueVerifiedEngagement`.
 
@@ -208,8 +208,6 @@ if (block.timestamp > engagement.verifyDeadline)
 ### Efficient Indexing
 
 ```solidity
-mapping(uint256 => uint256[]) public engagementsByParticipant; // keyed by uint256(uint160(participant))
-mapping(uint256 => uint256[]) public pendingEngagements;       // typeId => pending ids
 ```
 
 ### Event-Driven Architecture

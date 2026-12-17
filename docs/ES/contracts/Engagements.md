@@ -158,7 +158,7 @@ if (engagement.approvalsCount >= requiredApprovals) {
    engagementSbtId[engagementId] = actionRegistry.issueVerifiedEngagement(participant, subtype, bytes32(typeId), metadata);
    ```
 
-3. **Limpieza**: eliminar de la lista de pendientes, liberar el contador de concurrencia del participante, emitir `EngagementResolved`.
+3. **Limpieza**: liberar el contador de concurrencia del participante, emitir `EngagementResolved`.
 
 El rechazo no activa ningún enfriamiento. El interruptor de pausa del registro (`issuancePaused`) también cubre los compromisos verificados, porque la acuñación pasa por `issueVerifiedEngagement`.
 
@@ -208,8 +208,6 @@ if (block.timestamp > engagement.verifyDeadline)
 ### Indexación eficiente
 
 ```solidity
-mapping(uint256 => uint256[]) public engagementsByParticipant; // indexado por uint256(uint160(participant))
-mapping(uint256 => uint256[]) public pendingEngagements;       // typeId => ids pendientes
 ```
 
 ### Arquitectura orientada a eventos
