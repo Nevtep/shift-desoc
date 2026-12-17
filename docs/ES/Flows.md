@@ -126,7 +126,7 @@ En el flujo de administración de Valuable Actions de la aplicación web, los ma
 
 **Revisión y Resolución**: Cada jurado asignado tiene una ventana de tiempo para emitir un voto (`verify(engagementId, approve)`); cada voto queda registrado en un evento `EngagementVerified`. El engagement se resuelve apenas las aprobaciones alcanzan el umbral M de la acción (aprobado) o suficientes rechazos hacen imposible la aprobación (rechazado). Si la ventana vence sin resultado, cualquiera puede llamar a `resolveExpired` y el engagement se rechaza, registrando a los jurados que permanecieron en silencio.
 
-**Resultados**: Si se aprueba, el trabajador recibe automáticamente las recompensas de la acción: un ValuableActionSBT WORK que documenta la contribución y los MembershipTokens configurados que aumentan su poder de voto (sujeto al tope de tenencia; un mint omitido emite `MembershipRewardSkipped`), y comienza el cooldown de la acción. El campo `communityTokenReward` de una acción se almacena pero no se consume: el token de la comunidad siempre está respaldado 1:1 y nunca se acuña como recompensa, y el pago a los trabajadores proviene de los Position SBT a través del RevenueRouter. Si se rechaza, el resultado queda registrado y no se fija cooldown, por lo que el trabajador puede reenviar (limitado por el tope de engagements concurrentes). Cualquier engagement rechazado puede apelarse una vez dentro de 7 días (`submitAppeal`); se sortea un panel de apelación que excluye al trabajador y a los jurados originales con `selectAppealJurors`, que decide con `voteAppeal`, o `resolveExpiredAppeal` lo cierra tras su plazo. La gobernanza puede revocar un engagement aprobado de un tipo de acción revocable (`revoke`); el SBT se cierra, pero los MembershipTokens ya acuñados no se recuperan automáticamente.
+**Resultados**: Si se aprueba, el trabajador recibe automáticamente las recompensas de la acción: un ValuableActionSBT WORK que documenta la contribución y los MembershipTokens configurados que aumentan su poder de voto (sujeto al tope de tenencia; un mint omitido emite `MembershipRewardSkipped`), y comienza el cooldown de la acción. El pago a los trabajadores proviene de los Position SBT a través del RevenueRouter. Si se rechaza, el resultado queda registrado y no se fija cooldown, por lo que el trabajador puede reenviar (limitado por el tope de engagements concurrentes). Cualquier engagement rechazado puede apelarse una vez dentro de 7 días (`submitAppeal`); se sortea un panel de apelación que excluye al trabajador y a los jurados originales con `selectAppealJurors`, que decide con `voteAppeal`, o `resolveExpiredAppeal` lo cierra tras su plazo. La gobernanza puede revocar un engagement aprobado de un tipo de acción revocable (`revoke`); el SBT se cierra, pero los MembershipTokens ya acuñados no se recuperan automáticamente.
 
 **Responsabilidad de los Verificadores**: El poder de verificador proviene de la gobernanza y las elecciones, nunca del staking. Una vez que un resultado es final (terminó la ventana de apelación o se resolvió la apelación), cualquiera puede llamar a `finalizeVerification` para reportar a los jurados cuyo voto difirió del resultado final; el reporte es informativo y la gobernanza decide cualquier sanción (puede remover a un verificador o vetarlo). Un jurado cuyo voto coincide con el resultado final puede reclamar un crédito de verificación (`claimVerificationCredit`): un SBT WORK más la recompensa de membresía de la acción de verificación designada de la comunidad. Los créditos son reconocimiento; pagar a los verificadores se hace mediante una posición.
 
@@ -331,96 +331,106 @@ sequenceDiagram
     end
 ```
 
-- Referencias: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [RevenueRouter](./contracts/RevenueRouter.md), [CommunityToken](./contracts/CommunityToken.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md), [guía de Tesorería Safe](./guides/Safe-Treasury.md), [ParamController](./contracts/ParamController.md), [Tokenomics](./Tokenomics.md).
+- Referencias: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [RevenueRouter](./contracts/RevenueRouter.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md), [guía de Tesorería Safe](./guides/Safe-Treasury.md), [ParamController](./contracts/ParamController.md), [Tokenomics](./Tokenomics.md).
 
 ---
 
-## Marketplace: La Tienda de la Comunidad
+## La Tienda de la Comunidad: Compra, Entrega y Reclamos
 
-El Marketplace es la tienda propia de la comunidad, no un mercado de terceros. La comunidad, a través de la gobernanza (o el admin en modo Admin-managed), crea las ofertas; no hay vendedores externos, ni comisión de vendedor, ni comisión de plataforma. Toda oferta se paga con el único token de pago de la comunidad, el token de la comunidad, que siempre está respaldado 1:1 por USDC. Las reglas están on-chain y se aplican automáticamente.
+La tienda es propia de la comunidad: la comunidad decide qué ofrece, no hay vendedores externos, ni comisión de vendedor, ni comisión de plataforma. Toda oferta se paga en USDC y todo pago queda retenido en custodia por el Marketplace hasta que el pedido se entrega y pasa su ventana de reclamo. El StoreCatalog guarda lo que se vende (ofertas, precios, políticas de reembolso, stock); el Marketplace guarda el dinero y los pedidos; CommerceDisputes guarda los reclamos. Las reglas están on-chain y se aplican automáticamente.
 
-**Creación de Ofertas**: `createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)` está restringido a la autoridad de la comunidad. Una oferta es GENERIC (un bien o servicio con precio `basePrice`) o HOUSING (una unidad del HousingManager, con precio calculado por el módulo). El `operator` es la dirección que cumple los pedidos de la oferta; nunca es un beneficiario de pago. El `cohortTag` opcional da a una cohorte de inversión el primer derecho sobre la participación del pool de inversores de las ventas de esa oferta. La autoridad también puede cambiar o dar de baja una oferta (`updateOffer`) y fijar la política de reembolso de la oferta (`setRefundPolicy`).
+**Compra**: El comprador aprueba USDC para el Marketplace y llama a `purchase(offerId, params, maxPrice)`. El Marketplace toma una unidad del catálogo, trae el precio a custodia y crea el pedido; `maxPrice` protege al comprador de un cambio de precio entre la lectura y el envío. Las ofertas con stock contado se agotan; los servicios tienen stock ilimitado; las ofertas respaldadas por un proveedor de stock (alojamiento) le piden disponibilidad y precio al proveedor.
 
-**Compra**: Un comprador que posee tokens de la comunidad llama a `purchase(offerId, params)`. Un comprador que solo tiene USDC llama a `purchaseWithBacking(offerId, params, maxBackingAmount)`: el Marketplace toma el USDC, acuña tokens de la comunidad 1:1 en su propio escrow y crea el pedido en una sola transacción. En ambos casos el pago queda retenido en escrow por el contrato Marketplace, no por un operador ni un tercero.
+**Entrega por el tendero**: Cada oferta nombra el tipo de posición que la entrega. Cualquier titular actual de esa posición (el tendero) llama a `markOrderDelivered(orderId, positionTokenId)`; no hay una wallet operadora por oferta. El Marketplace registra quién entregó, lo que inicia la ventana de reclamo (3 días por defecto). La autoridad del AccessManager siempre puede entregar como respaldo.
 
-**Cumplimiento**: El operador de la oferta marca el pedido como cumplido (`markOrderFulfilled`), lo que inicia una ventana de disputa de 3 días. Los pedidos de alojamiento se cumplen con el check-out del huésped (o por el operador).
+**Si nadie entrega**: La comunidad tiene un plazo de entrega (14 días por defecto, configurable en ParamController). Cuando termina con el pedido sin entregar, el comprador llama a `cancelUndeliveredOrder` y recupera el pago completo, y la unidad vuelve al stock. El alojamiento mantiene sus propias reglas de cancelación.
 
-**Liquidación**: Cuando la ventana pasa sin disputa, cualquiera puede llamar a `settleOrder`; no hay keeper, por lo que alguien debe enviar la llamada. La liquidación encamina el 100% del pedido al RevenueRouter: trabajadores (por puntos de posición), tesorería e inversores (por cohorte). A nadie se le paga directamente.
+**Liquidación**: Cuando la ventana de reclamo pasa sin reclamo, cualquiera puede llamar a `settleOrder`; no hay keeper, por lo que alguien debe enviar la llamada. La liquidación encamina el 100% del pedido al RevenueRouter: trabajadores (por puntos de posición), tesorería e inversores (por cohorte). A nadie se le paga directamente.
 
-**Política de reembolso**: Cada oferta tiene una política de reembolso fijada por la autoridad: `refundBps` es la parte del pedido que el comprador puede recuperar (`claimPolicyRefund`) dentro de la ventana de disputa, y el resto se encamina al RevenueRouter, además de quién financia una tarifa de arbitraje (comprador, comunidad o dividida). Esto funciona sin árbitro.
+**Política de reembolso**: Cada oferta tiene una política de reembolso fijada por la autoridad: `refundBps` es la parte del pedido que el comprador puede recuperar con `claimPolicyRefund` dentro de los 3 días posteriores a la entrega, sin ningún reclamo; el resto se encamina al RevenueRouter. Un reembolso total devuelve la unidad al stock; uno parcial la deja vendida.
 
-**Disputas**: Un comprador puede abrir una disputa dentro de la ventana solo si la comunidad ha conectado un árbitro externo. CommerceDisputes es un hook para un árbitro estilo ERC-792 que fija la autoridad de la comunidad (`setArbitrator`); no se incluye ni se recomienda ningún proveedor, y ningún jurado de la comunidad juzga una disputa comercial, porque la comunidad es la vendedora. El árbitro falla a favor del comprador (reembolso total), a favor de la comunidad (el pedido se liquida y se encamina), o se niega a fallar, en cuyo caso se aplica la política de reembolso de la oferta. Las tarifas se pagan en el token nativo. **Si no hay árbitro configurado, no se puede abrir ninguna disputa y la política de reembolso es el único remedio.** Una vía de escape de gobernanza puede finalizar o cancelar una disputa atascada.
+**Reclamos**: Si la política no alcanza, el comprador reclama un monto con evidencia (`claimOrder(orderId, amount, evidenceURI)`) dentro de la ventana de reclamo. Esto requiere un árbitro externo conectado por la gobernanza (`setArbitrator`); sin uno no se puede reclamar ningún pedido y la política de reembolso es el único remedio. Mientras está reclamado, el Marketplace retiene el pedido y paga lo que CommerceDisputes decida. La comunidad responde a través de un titular de la posición que la gobernanza eligió en SBTPermissions (o la autoridad): acepta el reclamo (`acceptClaim`), ofrece un monto menor (`offerClaim`) o manda el reclamo al jurado con evidencia (`sendClaimToJury`, y la comunidad paga el arbitraje). El comprador entonces acepta la oferta (`acceptClaimOffer`) o la manda al jurado (`rejectClaimOffer`, y el comprador paga el arbitraje). Una comunidad que calla pasado su plazo paga el reclamo; un comprador que calla acepta la oferta; cualquiera cierra el reclamo vencido con `closeExpiredClaim`. Los plazos son de 3 días por defecto y son ajustes de gobernanza en ParamController. El jurado solo elige uno de los dos montos (el reclamo, o la oferta de la comunidad, cero si no hubo) y nunca otro; si se niega a fallar, el resultado es el que habría dado el silencio. Los jurados de la comunidad nunca juzgan un reclamo comercial, porque la comunidad es la vendedora. Una salida de emergencia de gobernanza puede finalizar una disputa luego de que el árbitro tuvo 30 días para fallar, o cancelarla y reabrir el reclamo.
 
 ```mermaid
 sequenceDiagram
-    participant G as Autoridad (gobernanza/admin)
-    participant OP as Operador
     participant B as Comprador
     participant M as Marketplace
-    participant CT as CommunityToken
+    participant SC as StoreCatalog
+    participant S as Tendero (titular de posición)
     participant CD as CommerceDisputes
-    participant ARB as Árbitro externo (opcional)
+    participant ARB as Árbitro externo
     participant RR as RevenueRouter
 
-    G->>M: createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)
-    G->>M: setRefundPolicy(offerId, refundBps, feePayer, buyerFeeShareBps)
-    alt Posee tokens de la comunidad
-        B->>M: purchase(offerId, params)
-    else Solo posee USDC
-        B->>M: purchaseWithBacking(offerId, params, maxBackingAmount)
-        M->>CT: mint(price) 1:1 en escrow
-    end
-    OP->>M: markOrderFulfilled(orderId)
-    Note over M: ventana de disputa de 3 días
+    B->>M: purchase(offerId, params, maxPrice)
+    M->>SC: takeUnit(offerId)
+    Note over M: USDC retenido en custodia
 
-    alt Sin acción, la ventana pasa
+    alt Entregado
+        S->>M: markOrderDelivered(orderId, positionTokenId)
+        Note over M: Ventana de reclamo (3 días por defecto)
+    else No entregado en el plazo de entrega
+        B->>M: cancelUndeliveredOrder(orderId)
+        M->>B: reembolso total
+        M->>SC: restoreUnit(offerId)
+    end
+
+    alt Sin reclamo, la ventana pasa
         B->>M: settleOrder(orderId) (cualquiera puede llamar)
         M->>RR: routeRevenue(token, amount, cohortTag)
     else El comprador toma la política de reembolso
         B->>M: claimPolicyRefund(orderId)
         M->>B: reembolso (parte refundBps)
-        M->>RR: routeRevenue(remainder)
-    else Disputa (hay un árbitro configurado)
-        B->>M: openOrderDispute(orderId, evidenceURI)
-        M->>CD: openDispute(MARKETPLACE_ORDER, ...)
-        CD->>ARB: createDispute
-        ARB->>CD: rule(disputeId, ruling)
-        CD->>M: onDisputeResolved(disputeId, outcome)
-        Note over M: comprador: reembolso; comunidad: liquidar y encaminar; se niega: política de reembolso
+        M->>RR: routeRevenue(resto)
+    else Reclamo
+        B->>CD: claimOrder(orderId, amount, evidenceURI)
+        CD->>M: holdOrder(orderId)
+        alt La comunidad acepta o calla
+            S->>CD: acceptClaim(orderId, positionTokenId)
+        else La comunidad ofrece menos
+            S->>CD: offerClaim(orderId, offer, positionTokenId)
+            B->>CD: acceptClaimOffer(orderId)
+        else Jurado
+            S->>CD: sendClaimToJury(orderId, evidenceURI, positionTokenId)
+            CD->>ARB: createDispute
+            ARB->>CD: rule(disputeId, ruling)
+        end
+        CD->>M: onDisputeResolved(orderId, refundAmount)
+        M->>RR: routeRevenue(resto)
     end
 ```
 
-- Referencias: [Marketplace](./contracts/Marketplace.md), [CommerceDisputes](./contracts/CommerceDisputes.md), [RevenueRouter](./contracts/RevenueRouter.md), [CommunityToken](./contracts/CommunityToken.md).
+- Referencias: [Marketplace](./contracts/Marketplace.md), [CommerceDisputes](./contracts/CommerceDisputes.md), [RevenueRouter](./contracts/RevenueRouter.md), [ParamController](./contracts/ParamController.md).
 
 ---
 
-## Reservas de Alojamiento: Estancias de Corta Duración a Través del Marketplace
+## Reservas de Alojamiento: Estancias de Corta Duración a Través de la Tienda
 
-Para las comunidades que operan viviendas compartidas o espacios de co-living, HousingManager provee las unidades y las reglas de reserva, y el Marketplace provee el pago. Una reserva es un pedido del Marketplace: Housing no mueve ninguna stablecoin por sí mismo.
+Para las comunidades que operan viviendas compartidas o espacios de co-living, HousingManager provee las unidades y las reglas de reserva, y la tienda provee el pago. HousingManager es un proveedor de stock del StoreCatalog; una reserva es un pedido del Marketplace y Housing no mueve dinero por sí mismo.
 
-**Listado y Disponibilidad**: Las unidades las crea la autoridad de la comunidad (`createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)`); el dueño de la unidad es la comunidad (el token único de la unidad se acuña a la tesorería de la comunidad). Luego la autoridad publica una oferta HOUSING en el Marketplace que apunta a la unidad. No hay anfitriones individuales que listen unidades. El módulo calcula el precio a partir de las fechas, la duración y las reglas de la comunidad.
+**Listado y Disponibilidad**: Las unidades las crea la autoridad de la comunidad (`createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)`); el dueño de la unidad es la comunidad (el token único de la unidad se acuña a la tesorería de la comunidad). Luego el gestor de la tienda publica una oferta de tipo proveedor que apunta al módulo de alojamiento y a la unidad. No hay anfitriones individuales que listen unidades. El módulo calcula el precio a partir de las fechas, la duración y las reglas de la comunidad.
 
-**El Proceso de Reserva**: El huésped compra la oferta HOUSING con `purchase` (tokens de la comunidad) o `purchaseWithBacking` (USDC), indicando las fechas de check-in y check-out. El Marketplace retiene el pago en escrow y pide al HousingManager que cree la reserva y bloquee las fechas; el pago llega a la comunidad solo después de la estancia.
+**El Proceso de Reserva**: El huésped compra la oferta con `purchase(offerId, abi.encode(checkIn, checkOut), maxPrice)`. El Marketplace retiene el pago en custodia y le pide al HousingManager que cree la reserva y bloquee las fechas; el pago llega a la comunidad solo después de la estancia.
 
-**Cancelación**: Antes del check-in el huésped puede cancelar (`cancelReservation`); el reembolso sigue la política de la comunidad en ParamController (reembolso total antes del corte, un porcentaje configurado después), con respaldo en la política propia de la unidad, y el resto se encamina al RevenueRouter. Las fechas se liberan.
+**Cancelación**: Antes del check-in el huésped puede cancelar (`cancelReservation`); el reembolso sigue la política de la comunidad en ParamController (reembolso total antes del límite, un porcentaje configurado después), con la política propia de la unidad como respaldo, y el resto se encamina al RevenueRouter. Las fechas se liberan.
 
-**Check-in y Estancia**: El huésped hace check-in al inicio de la reserva y check-out al final; el check-out cumple el pedido, lo que inicia la ventana de disputa de 3 días.
+**Check-in y Estancia**: El huésped hace check-in al inicio de la reserva y check-out al final; el check-out cumple el pedido. La ventana de reclamo de un pedido de alojamiento corre desde la fecha de inicio de la reserva hasta 3 días después de su fin, se haya marcado o no el check-in o el check-out. Una estancia que nadie marcó cuenta como realizada en la fecha reservada, con los mismos derechos.
 
-**Liquidación y Disputas**: Pasada la ventana, cualquiera puede llamar a `settleOrder` y el pago se encamina al RevenueRouter como cualquier otra venta. Si algo salió mal, el huésped tiene los mismos remedios que cualquier comprador: la política de reembolso de la oferta (`claimPolicyRefund`) y, si la comunidad ha conectado un árbitro, una disputa. HousingManager no es receptor de disputas; el Marketplace sí.
+**Liquidación y Reclamos**: Pasada la ventana, cualquiera puede llamar a `settleOrder` y el pago se encamina al RevenueRouter como cualquier otra venta. Si algo salió mal, el huésped tiene los mismos remedios que cualquier comprador: la política de reembolso y, con un árbitro conectado, un reclamo. HousingManager no es receptor de disputas; el Marketplace sí.
 
-> **No soportado:** la propiedad fraccionada o el tiempo compartido de unidades no está soportado (`createUnit` acuña exactamente un token de unidad). Invertir en una casa pasa por el mismo flujo de cohortes que cualquier proyecto.
+> **No soportado:** la propiedad fraccionada o el tiempo compartido de las unidades no está soportado (`createUnit` acuña exactamente un token de unidad). Invertir en una casa pasa por el mismo flujo de cohortes que cualquier proyecto.
 
 ```mermaid
 sequenceDiagram
     participant G as Autoridad (gobernanza/admin)
+    participant SM as Gestor de la tienda
     participant GU as Huésped
     participant M as Marketplace
     participant HM as HousingManager
     participant RR as RevenueRouter
 
     G->>HM: createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)
-    G->>M: createOffer(HOUSING, housingManager, unitId, basePrice, cohortTag, operator, metadataURI)
-    GU->>M: purchase(offerId, abi.encode(checkIn, checkOut))
+    SM->>M: createOffer(oferta de proveedor para la unidad)
+    GU->>M: purchase(offerId, abi.encode(checkIn, checkOut), maxPrice)
     M->>HM: consume(unitId, guest, params, amountPaid, orderId)
     HM-->>M: reservationId
 
@@ -428,12 +438,12 @@ sequenceDiagram
         GU->>HM: cancelReservation(reservationId)
         HM->>M: cancelFromProduct(reservationId, refundBps)
         M->>GU: reembolso
-        M->>RR: routeRevenue(remainder)
+        M->>RR: routeRevenue(resto)
     else Estancia
         GU->>HM: checkIn(reservationId)
         GU->>HM: checkOut(reservationId)
         HM->>M: fulfillFromProduct(reservationId)
-        Note over M: ventana de disputa de 3 días
+        Note over M: Ventana de reclamo
         GU->>M: settleOrder(orderId) (cualquiera puede llamar)
         M->>RR: routeRevenue(token, amount, cohortTag)
     end
@@ -753,40 +763,71 @@ sequenceDiagram
 
 ---
 
-## Creación de Ofertas del Marketplace: Publicando la Tienda
+## Operar la Tienda: Flujos del Gestor de la Tienda y del Tendero
 
-El Marketplace es la tienda de la comunidad: la comunidad decide qué se ofrece, no hay vendedores externos y cada venta paga a la comunidad a través del RevenueRouter. Esta sección explica quién crea las ofertas, qué contiene una oferta y qué sucede cuando las ofertas se publican.
+La tienda la operan miembros, no una empresa. Dos tipos de posición hacen el trabajo diario y la gobernanza decide qué posiciones son: la posición de **gestor de la tienda**, cuyos titulares mantienen el catálogo, y la posición de **tendero** (entrega) que nombra cada oferta. La autoridad del AccessManager (una propuesta de gobernanza en comunidades Governance-managed, el admin en comunidades de staging Admin-managed) siempre puede hacer lo mismo, de modo que nadie queda afuera. Un miembro que quiere que se ofrezca algo abre una solicitud en RequestHub y la comunidad decide.
 
-**Quién Crea Ofertas**: Solo la autoridad de la comunidad: una propuesta de gobernanza en comunidades Governance-managed, o el admin en comunidades de staging Admin-managed. `createOffer` está restringido; los miembros no listan sus propios bienes y no hay elegibilidad de vendedor que configurar. Un miembro que quiere que se ofrezca algo abre una solicitud en RequestHub y la comunidad decide.
+**Gestor de la tienda: el catálogo**: Un gestor de la tienda tiene un token de posición y pasa su id en cada llamada (`positionTokenId`; 0 cuando actúa como autoridad). Puede:
 
-**Creación de una Oferta**: Una oferta define su tipo (GENERIC, o HOUSING para una unidad del HousingManager), el contrato de producto y el id cuando apunta a un producto de un módulo, un precio base en tokens de la comunidad, un `cohortTag` opcional, el `operator` y un enlace de metadatos que describe los bienes o el servicio. El operador es solo la dirección que cumple y marca los pedidos; nunca recibe pagos. La ventana de disputa de 3 días es una regla fija del contrato, no un ajuste de la oferta.
+- Crear una oferta (`createOffer`): tipo de stock (contado, ilimitado o un proveedor de stock como alojamiento), precio base en USDC (nunca cero), stock inicial, un `cohortTag` opcional, el tipo de posición que la entrega y un enlace de metadatos que describe el bien o servicio.
+- Cambiar su precio o darla de baja (`updateOffer(offerId, active, basePrice, positionTokenId)`).
+- Agregar o quitar unidades (`addStock`, `removeStock`) en ofertas contadas.
 
-**Política de reembolso**: Tras crear una oferta, la autoridad fija su política de reembolso (`setRefundPolicy(offerId, refundBps, feePayer, buyerFeeShareBps)`): la parte del pedido que el comprador puede recuperar dentro de la ventana de disputa, y quién paga una tarifa de arbitraje si la comunidad ha conectado un árbitro. Sin árbitro, la política de reembolso es el único remedio.
+Solo la autoridad fija la política de reembolso de la oferta (`setRefundPolicy(offerId, refundBps)`), la lista de proveedores de stock permitidos (`setStockProvider`) y la apertura y el cierre de toda la tienda (`setCommunityActive`, o `pause`).
 
-**Visibilidad y Gestión de Ofertas**: Una vez creadas, las ofertas son visibles on-chain y en el Manager. La autoridad puede actualizar el precio de una oferta o darla de baja (`updateOffer(offerId, active, basePrice)`) y puede pausar toda la tienda (`setCommunityActive`, o el `pause` del módulo). El operador no puede cambiar ni quitar una oferta. No hay categorías on-chain.
+**Tendero: las entregas**: El tendero sigue los pedidos de las ofertas que su posición entrega y llama a `markOrderDelivered(orderId, positionTokenId)` cuando el bien o servicio fue entregado. Debe hacerlo antes de que termine el plazo de entrega; después, el comprador puede cancelar y recuperar el pago. El pedido registra quién lo entregó.
 
-**Ingresos**: Cuando una venta se liquida, el 100% del monto del pedido se encamina al RevenueRouter y se reparte según la política de ingresos de la comunidad entre trabajadores, tesorería e inversores. No hay comisión de plataforma ni comisión de vendedor. Si la oferta lleva un `cohortTag`, esa cohorte tiene el primer derecho sobre la participación del pool de inversores.
+**Mesa de reclamos**: La gobernanza elige, en SBTPermissions, la posición cuyos titulares responden los reclamos, y sus titulares los responden: aceptar, ofrecer un monto menor o mandar el reclamo al jurado (ver el flujo de la tienda arriba). Las sanciones, cuando hacen falta, son aparte (ver Sanciones de Posición más abajo).
+
+**Ingresos**: Cuando una venta se liquida, el 100% del monto del pedido se encamina al RevenueRouter y se reparte según la política de ingresos de la comunidad entre trabajadores, tesorería e inversores. No hay comisión de plataforma ni comisión de vendedor. Si la oferta lleva un `cohortTag`, esa cohorte tiene el primer derecho sobre la parte del pool de inversores.
 
 ```mermaid
 sequenceDiagram
     participant G as Autoridad (gobernanza/admin)
-    participant M as Marketplace
+    participant SM as Gestor de la tienda (titular de posición)
+    participant SC as StoreCatalog
     participant B as Compradores
-    participant RR as RevenueRouter
+    participant S as Tendero (titular de posición)
+    participant M as Marketplace
 
-    G->>M: createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)
-    G->>M: setRefundPolicy(offerId, refundBps, feePayer, buyerFeeShareBps)
-    Note over M: Oferta ahora activa
+    G->>SC: setStockProvider(provider, true) (solo para ofertas de proveedor)
+    SM->>SC: createOffer(params, positionTokenId)
+    G->>SC: setRefundPolicy(offerId, refundBps)
+    Note over SC: La oferta ya está publicada
 
-    B->>M: getOffer(offerId)
-    B->>M: purchase(offerId, params) o purchaseWithBacking(offerId, params, maxBackingAmount)
-
-    opt Actualizar o dar de baja
-        G->>M: updateOffer(offerId, active, basePrice)
+    opt Actualizar, reponer o dar de baja
+        SM->>SC: updateOffer(offerId, active, basePrice, positionTokenId)
+        SM->>SC: addStock(offerId, units, positionTokenId)
     end
 
-    Note over M,RR: En la liquidación, se encamina el 100% del pedido
-    M->>RR: routeRevenue(token, amount, cohortTag)
+    B->>M: purchase(offerId, params, maxPrice)
+    S->>M: markOrderDelivered(orderId, positionTokenId)
 ```
 
-- Referencias: [Marketplace](./contracts/Marketplace.md), [RevenueRouter](./contracts/RevenueRouter.md), [CommerceDisputes](./contracts/CommerceDisputes.md).
+- Referencias: [Marketplace](./contracts/Marketplace.md), [CommerceDisputes](./contracts/CommerceDisputes.md), [RevenueRouter](./contracts/RevenueRouter.md), [Matriz de roles de acceso](./guides/Access-Role-Matrix.md).
+
+---
+
+## Sanciones de Posición: Suspender los Ingresos de una Posición
+
+Una posición le paga a su titular una parte de los ingresos de la comunidad. Cuando un titular actúa contra la comunidad, el miembro que tiene la posición de coordinación (según lo configurado en SBTPermissions), o la autoridad, puede sancionar el token de la posición (`sanction(positionTokenId, reason, tokenId)`; nadie sanciona su propia posición). La sanción se aplica de inmediato: no hay aviso, período de gracia ni duración.
+
+**Qué toca**: Solo la parte de ingresos de esa posición. Mientras la posición está suspendida, su parte va a la tesorería de la comunidad, nunca a otras posiciones. Los inversores, las inversiones y lo que el titular ya ganó no se tocan, y el RevenueRouter lo mantiene reclamable.
+
+**Cómo termina**: La sanción dura hasta que la gobernanza la levanta (`lift`, restringido a la autoridad, que en comunidades Governance-managed es una propuesta de gobernanza) o la posición se revoca. La única apelación es esa propuesta; cualquier compensación es una propuesta ordinaria de gasto de tesorería. Revocar una posición es siempre una decisión de gobernanza aparte.
+
+```mermaid
+sequenceDiagram
+    participant C as Titular de la posición de coordinación (o autoridad)
+    participant PS as PositionSanctions
+    participant RR as RevenueRouter
+    participant GV as Gobernanza
+
+    C->>PS: sanction(positionTokenId, reason, tokenId)
+    PS->>RR: suspende la parte de la posición
+    Note over RR: Su parte va a la tesorería
+    GV->>PS: lift(positionTokenId) (apelación)
+    PS->>RR: reanuda la parte de la posición
+```
+
+- Referencias: [RevenueRouter](./contracts/RevenueRouter.md), [PositionManager](./contracts/PositionManager.md), [Arquitectura](./Architecture.md).
