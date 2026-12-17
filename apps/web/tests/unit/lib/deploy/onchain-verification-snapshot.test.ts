@@ -120,7 +120,7 @@ describe("readVerificationSnapshot commerce wiring", () => {
   const TOKEN = addr(0x21);
   const DISPUTES = addr(0x22);
   const ARBITRATOR = addr(0x23);
-  const modules = { ...FULL_MODULES, communityToken: TOKEN, commerceDisputes: DISPUTES };
+  const modules = { ...FULL_MODULES, commerceDisputes: DISPUTES, storeCatalog: addr(0x24), housingManager: addr(0x25) };
 
   beforeEach(() => {
     vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);
@@ -133,7 +133,8 @@ describe("readVerificationSnapshot commerce wiring", () => {
     const base = client(modules);
     const fallback = base.readContract.getMockImplementation()!;
     base.readContract.mockImplementation(async (call: any) => {
-      if (call.functionName === "communityTokens") return wired ? TOKEN : ZERO;
+      if (call.functionName === "usdc") return TOKEN;
+      if (call.functionName === "stockProviders") return wired;
       if (call.functionName === "supportedTokens") return wired && call.args[0] === TOKEN;
       if (call.functionName === "disputeReceiver") return wired ? modules.marketplace : ZERO;
       if (call.functionName === "arbitrator") return wired ? ARBITRATOR : ZERO;
@@ -145,8 +146,9 @@ describe("readVerificationSnapshot commerce wiring", () => {
   it.each([true, false])("reports the wiring read from chain (wired: %s)", async (wired) => {
     const snapshot = await readVerificationSnapshot(reader(wired), 84532, 1, undefined, undefined, { arbitrator: ARBITRATOR });
     expect(snapshot.commerce).toEqual({
-      paymentTokenSet: wired,
+      paymentTokenSet: true,
       paymentTokenRoutable: wired,
+      housingStockProvider: wired,
       disputeReceiverSet: wired,
       arbitratorSet: wired
     });

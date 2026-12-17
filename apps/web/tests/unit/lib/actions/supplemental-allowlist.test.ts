@@ -12,12 +12,10 @@ describe("supplemental allowlist targets", () => {
     }
   });
 
-  it("exposes role and token admin calls as sorted proposal signatures", () => {
-    for (const id of ["accessManager", "communityToken"] as const) {
-      const sigs = getAllowlistedSignatures(id);
-      expect(sigs.length).toBeGreaterThan(0);
-      expect([...sigs].sort()).toEqual(sigs);
-    }
+  it("exposes role admin calls as sorted proposal signatures", () => {
+    const sigs = getAllowlistedSignatures("accessManager");
+    expect(sigs.length).toBeGreaterThan(0);
+    expect([...sigs].sort()).toEqual(sigs);
   });
 
   it("merges supplements into a generated target instead of returning early (ParamController keeps generated entries and gains setUint256)", () => {
@@ -28,7 +26,4 @@ describe("supplemental allowlist targets", () => {
     expect(new Set(sigs).size).toBe(sigs.length);
   });
 
-  it("allowlists the restricted CommunityToken.mintTo(address,uint256)", () => {
-    expect(getAllowlistedSignatures("communityToken")).toContain("mintTo(address,uint256)");
-  });
 });

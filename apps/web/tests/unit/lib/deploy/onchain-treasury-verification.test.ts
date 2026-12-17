@@ -31,7 +31,6 @@ const RUN = {
   treasurySafe: SAFE,
   treasuryGuard: GUARD,
   treasuryAdapter: ADAPTER,
-  communityToken: TOKEN,
   safeHandoffHelper: HELPER,
   timelock: TIMELOCK,
   accessManager: ACCESS_MANAGER,
@@ -119,7 +118,7 @@ describe("readVerificationSnapshot treasury facts (fail closed + Hardhat parity)
     const hash = await expectedHelperHash();
     const snapshot = await readVerificationSnapshot(client({}, hash), 84532, 3, RUN, { deployer: DEPLOYER, timelock: TIMELOCK } as any, { guardians: [FOUNDER] });
     expect(snapshot.treasury).toMatchObject({
-      consumersAreSafe: { registryVault: true, revenueRouter: true, communityToken: true },
+      consumersAreSafe: { registryVault: true, revenueRouter: true },
       guardBoundToTimelock: true,
       guardPinsHelper: true,
       missingGuardians: [],
@@ -147,7 +146,7 @@ describe("readVerificationSnapshot treasury facts (fail closed + Hardhat parity)
       { guardians: [FOUNDER] },
     );
     expect(snapshot.treasury).toMatchObject({
-      consumersAreSafe: { registryVault: false, revenueRouter: false, communityToken: false },
+      consumersAreSafe: { registryVault: false, revenueRouter: false },
       guardBoundToTimelock: false,
       guardPinsHelper: false,
       missingGuardians: [FOUNDER],

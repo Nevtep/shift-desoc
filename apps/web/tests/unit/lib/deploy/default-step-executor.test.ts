@@ -29,12 +29,14 @@ function expectedModules(): Record<string, string> {
     revenueRouter: a.revenueRouter,
     treasuryVault: makeContext().config.treasuryVault,
     treasuryAdapter: a.treasuryAdapter,
-    communityToken: a.communityToken,
     paramController: a.paramController,
     commerceDisputes: a.commerceDisputes,
     marketplace: a.marketplace,
     housingManager: a.housingManager,
     projectFactory: a.projectFactory,
+    storeCatalog: a.storeCatalog,
+    sbtPermissions: a.sbtPermissions,
+    positionSanctions: a.positionSanctions,
   };
 }
 
@@ -97,12 +99,14 @@ function makeSession() {
       cohortRegistry: "0x1000000000000000000000000000000000000029",
       investmentCohortManager: "0x1000000000000000000000000000000000000030",
       treasuryAdapter: "0x1000000000000000000000000000000000000014",
-      communityToken: "0x1000000000000000000000000000000000000015",
       revenueRouter: "0x1000000000000000000000000000000000000016",
       commerceDisputes: "0x1000000000000000000000000000000000000031",
       marketplace: "0x1000000000000000000000000000000000000017",
       housingManager: "0x1000000000000000000000000000000000000032",
-      projectFactory: "0x1000000000000000000000000000000000000033"
+      projectFactory: "0x1000000000000000000000000000000000000033",
+      storeCatalog: "0x1000000000000000000000000000000000000034",
+      sbtPermissions: "0x1000000000000000000000000000000000000035",
+      positionSanctions: "0x1000000000000000000000000000000000000036"
     },
     steps: []
   } as any;
@@ -210,8 +214,6 @@ describe("factory-step-executor strict staging guards", () => {
             return true;
           case "communityActive":
             return true;
-          case "communityTokens":
-            return "0x1000000000000000000000000000000000000015";
           default:
             return true;
         }

@@ -34,10 +34,10 @@
         "setCommunityNarrowing(bool)",
         "setCommunityIssuanceModule(address,bool)",
         "addFounder(address)",
-        "proposeValuableActionByAuthority((uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64),bytes32)",
+        "proposeValuableActionByAuthority((uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[]),bytes32)",
         "rejectPendingValuableAction(uint256)",
         "activateFromGovernance(uint256,bytes32)",
-        "update(uint256,(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64))",
+        "update(uint256,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[]))",
         "deactivate(uint256)"
       ]
     },
@@ -166,7 +166,9 @@
         "definePositionType(bytes32,uint32,bool)",
         "approveApplication(uint256,bytes)",
         "closePosition(uint256,uint8,bytes)",
-        "rejectApplication(uint256,bytes)"
+        "rejectApplication(uint256,bytes)",
+        "appoint(address,bytes32,bytes)",
+        "setPositionTypeCap(bytes32,uint32)"
       ]
     },
     {
@@ -399,12 +401,6 @@
       "contract": "DraftsManager",
       "signature": "*",
       "reason": "DraftsManager is not part of the wired deploy stack. Not wired by the deploy flow: falls back to the AccessManager default (ADMIN_ROLE). Wiring it is a policy decision."
-    },
-    {
-      "target": "communityToken",
-      "contract": "CommunityToken",
-      "signature": "*",
-      "reason": "CommunityToken restricted functions use COMMUNITY_TOKEN_* roles that the deploy flow does not wire. Not wired by the deploy flow: falls back to the AccessManager default (ADMIN_ROLE). Wiring it is a policy decision."
     },
     {
       "target": "projectFactory",

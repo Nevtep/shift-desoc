@@ -171,6 +171,7 @@ export async function readVerificationSnapshot(
     commerceDisputes?: `0x${string}`;
     storeCatalog?: `0x${string}`;
     positionSanctions?: `0x${string}`;
+    housingManager?: `0x${string}`;
   };
 
   // These modules have no run-scoped fallback: a zero entry means the registry wiring step never completed.

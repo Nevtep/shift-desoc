@@ -2761,9 +2761,10 @@ async function executeConfigureAccessPermissions(
   // left: orders are paid in USDC, so the router must accept it (purchases revert `RoutingUnavailable` otherwise),
   // the housing module sells through the store as a stock provider, and dispute rulings need the Marketplace as
   // receiver (`NoReceiver` otherwise).
+  // The store sells in the stablecoin the Marketplace was deployed with: the first supported token, as at deploy time.
   const orderToken = requireAddressArg(
-    await readAddress(marketplace, MARKETPLACE_ABI, "usdc"),
-    "marketplace.usdc"
+    tokens[0] ?? context.config.treasuryStableToken,
+    "treasury stable token"
   );
   const router = requireAddressArg(revenueRouter, "run.revenueRouter");
   const routable = await publicClient.readContract({

@@ -323,7 +323,7 @@ describe("verification of the freeze wiring (Safe treasury, registry admin, Enga
     safeConfig: { ok: true },
     guardInstalled: true,
     adapterGuardSet: true,
-    consumersAreSafe: { registryVault: true, revenueRouter: true, communityToken: true },
+    consumersAreSafe: { registryVault: true, revenueRouter: true },
     guardBoundToTimelock: true,
     guardPinsHelper: true,
     missingGuardians: [] as string[],
@@ -415,11 +415,11 @@ describe("verification of the freeze wiring (Safe treasury, registry admin, Enga
       const checks = evaluateVerificationSnapshot({
         ...base,
         treasuryExpected: true,
-        treasury: { ...goodTreasury, consumersAreSafe: { registryVault: true, revenueRouter: false, communityToken: false } },
+        treasury: { ...goodTreasury, consumersAreSafe: { registryVault: true, revenueRouter: false } },
       });
       expect(find(checks, "TREASURY_CONSUMERS_SAFE")).toMatchObject({
         passed: false,
-        failureReason: expect.stringMatching(/revenueRouter.*communityToken|RevenueRouter.*CommunityToken/),
+        failureReason: expect.stringMatching(/RevenueRouter/),
       });
     });
 
