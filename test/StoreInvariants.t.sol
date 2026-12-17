@@ -203,8 +203,9 @@ contract StoreInvariantsTest is StoreFixture {
         uint256 taken;
         for (uint256 i = 0; i < handler.orderCount(); i++) {
             Marketplace.OrderStatus s = _status(handler.orderIdAt(i));
-            // a partly refunded claim keeps the unit sold
-            bool partClaim = s == Marketplace.OrderStatus.CANCELLED && disputes.getClaim(handler.orderIdAt(i)).amount != 0;
+            // a partial refund of a delivered order, by claim or by policy, keeps the unit sold
+            bool partClaim = s == Marketplace.OrderStatus.CANCELLED
+                && (disputes.getClaim(handler.orderIdAt(i)).amount != 0 || store.getOrder(handler.orderIdAt(i)).fulfilledAt != 0);
             if (partClaim || (s != Marketplace.OrderStatus.REFUNDED && s != Marketplace.OrderStatus.CANCELLED)) taken++;
         }
         assertEq(stock + taken, handler.supplied());

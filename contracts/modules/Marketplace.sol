@@ -72,7 +72,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         uint64 fulfilledAt; // When marked delivered (0 if never)
         address deliveredBy; // Who marked it (0 when the stock provider did)
         uint64 deliverBy; // Buyer may cancel after this (0 = the stock provider owns cancellation)
-        uint256 amount; // USDC in escrow (0 for add-on orders)
+        uint256 amount; // USDC in escrow
         uint256 resourceId; // Provider resource (e.g. reservationId for housing)
         address heldBy; // Disputes module that held the order (0 = never claimed)
         uint32 claimWindow; // Captured when the order is created
@@ -384,9 +384,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
 
     /**
      * @dev The only way an order reaches a final state. Conservation: refund + routed == amount. 100% of what the
-     *      buyer does not get back goes to the RevenueRouter waterfall. Every status but SETTLED restores the unit,
-     *      except a partly refunded held order.
-     *      The add-on is notified last, after all state and transfers.
+     *      buyer does not get back goes to the RevenueRouter waterfall. A full refund or a cancellation before delivery
+     *      restores the unit; a partial refund of a delivered or held order keeps it sold.
      */
     function _close(
         uint256 orderId,
@@ -402,7 +401,11 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
 
         order.status = status;
         order.refundedBps = refundBps;
-        if (status == OrderStatus.REFUNDED || (status == OrderStatus.CANCELLED && order.heldBy == address(0))) {
+        // Only an order that was never delivered or was refunded in full gives its unit back
+        if (
+            status == OrderStatus.REFUNDED
+                || (status == OrderStatus.CANCELLED && order.heldBy == address(0) && order.fulfilledAt == 0)
+        ) {
             catalog.restoreUnit(order.offerId);
         }
 
