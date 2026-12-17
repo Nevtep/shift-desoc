@@ -341,7 +341,7 @@ The store is the community's own: the community decides what it offers, there ar
 
 **Buying**: The buyer approves USDC for the Marketplace and calls `purchase(offerId, params, maxPrice)`. The Marketplace takes one unit from the catalog, pulls the price into escrow and creates the order; `maxPrice` protects the buyer from a price change between reading and sending. Offers with counted stock sell out; services have unlimited stock; offers backed by a stock provider (housing) ask the provider for availability and price.
 
-**Delivery by the shopkeeper**: Each offer names the position type that delivers it. Any current holder of that position (the shopkeeper) calls `markOrderDelivered(orderId, positionTokenId)`; there is no per-offer operator wallet. The Marketplace records who delivered, which starts the claim window (3 days by default). The AccessManager authority can always deliver as a fallback.
+**Delivery by the shopkeeper**: Each offer names the position type that delivers it. Any current holder of that position (the shopkeeper) calls `markOrderDelivered(orderId, positionTokenId)`; there is no per-offer operator wallet. The Marketplace records who delivered, which starts the claim window (3 days by default). The AccessManager authority can always deliver as a fallback. A reservation (housing) cannot be marked delivered before its start date, so the buyer keeps the cancellation until then.
 
 **If nobody delivers**: The community has a delivery period (14 days by default, configurable in ParamController). When it ends with the order still undelivered, the buyer calls `cancelUndeliveredOrder` and recovers the full payment, and the unit returns to stock. Housing keeps its own cancellation rules.
 

@@ -227,9 +227,10 @@ contract OrderClaimTest is StoreFixture {
         catalog.setRefundPolicy(id, 10_000);
         uint64 checkIn = uint64(block.timestamp + 30 days);
         uint256 orderId = _book(id, checkIn, 2);
+        vm.warp(checkIn);
         _deliver(orderId);
 
-        vm.warp(checkIn + 3 days);
+        vm.warp(checkIn + 3 days + 1);
         vm.prank(buyer);
         vm.expectRevert(Marketplace.ClaimWindowClosed.selector);
         store.claimPolicyRefund(orderId);

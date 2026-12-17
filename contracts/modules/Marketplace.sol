@@ -131,6 +131,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     error OnlyBuyer();
     error DeliveryPeriodActive();
     error DeliveryPeriodExpired();
+    error DeliveryNotStarted();
     error NotCancellable();
     error ClaimWindowClosed();
     error ClaimWindowActive();
@@ -282,7 +283,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     /**
      * @notice A holder of the offer's delivery position marks the order delivered
      * @dev Starts the claim window (provider orders keep the one their dates set). Refused once the buyer may
-     *      already cancel for non-delivery
+     *      already cancel for non-delivery, and before a provider order's start date, so the buyer keeps the
+     *      provider's cancellation until then
      */
     function markOrderDelivered(uint256 orderId, uint256 positionTokenId) external orderExists(orderId) {
         Order storage order = _orders[orderId];
@@ -290,6 +292,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         _checkPermittedBy(positionTokenId, ISBTPermissions.RequirementKind.POSITION, role);
         _requireStatus(order, OrderStatus.ESCROWED);
         if (order.deliverBy != 0 && block.timestamp > order.deliverBy) revert DeliveryPeriodExpired();
+        if (block.timestamp < order.startsAt) revert DeliveryNotStarted();
 
         order.deliveredBy = msg.sender;
         _markFulfilled(orderId, order);

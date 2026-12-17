@@ -13,7 +13,7 @@ This file holds only current decisions. Earlier designs live in git history and 
 - S3. Stock is tracked on-chain: a unit counter or an unlimited flag (services). Every order decrements it; refunds and cancellations restore it.
 - S4. An offer may declare a stock provider instead of a counter (generalize the existing product module interface). Housing is core; `HousingManager` is a provider.
 - S5. Governance designates the position type that manages the store. Its holders create and edit offers (price, stock). ADMIN keeps all of it as a fallback. An offer price is always above zero: no order is ever 0 USDC.
-- S6. Each offer declares the position type that delivers it. Any current holder can mark an order delivered (no per-offer operator wallet). Whoever marked it is recorded and is the counterparty in a dispute.
+- S6. Each offer declares the position type that delivers it. Any current holder can mark an order delivered (no per-offer operator wallet). Whoever marked it is recorded and is the counterparty in a dispute. A provider order (reservation) cannot be marked delivered before its start date.
 - S7. If an order is not marked delivered within a period the community configures, the buyer can cancel and recover the full payment. Housing keeps its own cancellation.
 
 ### Optional modules (no add-on code in core)
@@ -67,6 +67,7 @@ This file holds only current decisions. Earlier designs live in git history and 
 - T5: docs EN/ES and the new runbook; the ration documented apart as an add-on.
 - T2 (S12-S19): ration module, later.
 - T6: owner test findings.
+- T9b (S6, S31): no delivery before the reservation starts, own PR.
 - One independent verification after T8-T10, at most one Copilot review per PR, completeness audit before the final merge.
 
 
@@ -139,3 +140,4 @@ This file holds only current decisions. Earlier designs live in git history and 
   - Evidence: RED = new tests did not compile (`membershipGrant` missing, constructor arity). GREEN = `forge test` 1172 passed, 0 failed, 1 skipped; Hardhat 45 passing; `deploy:rehearse` OK (90,677,810 gas); web 304/305 files (the remaining one is a worker crash, the route test passes alone); indexer 60/61 files (the RPC range test needs the patched ponder install).
   - Pending: the redeploy must use these artifacts (the wizard bundles are regenerated). The ERC20 community token as an add-on (mint only by valuable actions, optional store currency) is deferred until after the redeploy.
 - 2026-12-17 (owner, one signature): the grant is a parameter of `definePositionType(roleTypeId, points, active, membershipGrant)` as proposed and approved; the separate setter shipped first was a change nobody approved and cost two signatures. `PositionTypeDefined` carries the grant; `setPositionTypeMembershipGrant` and its event are gone (allowlist back to 102).
+- 2026-12-17 (completeness audit, owner approved the fix: "Sí, corregilo"): a housing order could be marked delivered before the stay started, which removed the guest's pre-stay cancellation and let the self-service refund window expire before the stay. `markOrderDelivered` now reverts `DeliveryNotStarted` before `startsAt`. RED: the new tests did not compile (`DeliveryNotStarted` missing). GREEN: `forge test` 1174 passed, 0 failed, 1 skipped; 14 existing provider tests now deliver on or after the start date; Hardhat 45 passing; `deploy:rehearse` OK. Risk: item 3 (contract behavior change).
