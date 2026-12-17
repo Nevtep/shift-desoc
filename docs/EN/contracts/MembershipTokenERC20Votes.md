@@ -30,7 +30,7 @@ Access control uses OpenZeppelin **AccessManager** (`AccessManaged` and `restric
 | Function | AccessManager role | Notes |
 | --- | --- | --- |
 | `mint`, `batchMint` | `MEMBERSHIP_TOKEN_MINTER_ROLE` | Wired to the Engagements module; `BootstrapCoordinator` borrows the role temporarily for the founders' `batchMint` |
-| `emergencyBurn` | `MEMBERSHIP_TOKEN_GOVERNANCE_ROLE` | Governance only |
+| `emergencyBurn` | `MEMBERSHIP_TOKEN_GOVERNANCE_ROLE` | `Engagements` on revocation; any other account needs the role granted |
 
 There is no `PAUSER` role: the token cannot be paused, so transfers and delegation always work and governance cannot be locked out.
 

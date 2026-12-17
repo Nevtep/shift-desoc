@@ -88,7 +88,7 @@ ponder.on("Engagements:EngagementRevocationEffects", ({ event, context }) =>
     engagementId: BigInt(event.args.engagementId),
     account: String(event.args.participant),
     tokenId: BigInt(event.args.sbtTokenId),
-    amount: BigInt(event.args.membershipRewardIssued),
+    amount: BigInt(event.args.membershipBurned),
     flag: Boolean(event.args.sbtClosed),
   })
 );

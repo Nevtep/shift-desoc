@@ -170,7 +170,7 @@ contract EngagementsTest is Test {
         address indexed participant,
         uint256 sbtTokenId,
         bool sbtClosed,
-        uint256 membershipRewardIssued
+        uint256 membershipBurned
     );
     event AppealResolved(uint256 indexed appealId, Types.EngagementStatus status);
     event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
@@ -255,6 +255,10 @@ contract EngagementsTest is Test {
         membershipMinterSelectors[0] = membershipToken.mint.selector;
         membershipMinterSelectors[1] = membershipToken.batchMint.selector;
         accessManager.setTargetFunctionRole(address(membershipToken), membershipMinterSelectors, membershipToken.MINTER_ROLE());
+
+        bytes4[] memory membershipBurnSelectors = new bytes4[](1);
+        membershipBurnSelectors[0] = membershipToken.emergencyBurn.selector;
+        accessManager.setTargetFunctionRole(address(membershipToken), membershipBurnSelectors, Roles.MEMBERSHIP_TOKEN_GOVERNANCE_ROLE);
         vm.stopPrank();
 
         // Deploy Engagements contract
@@ -344,6 +348,7 @@ contract EngagementsTest is Test {
 
         // Initialize membership token minter role
         accessManager.grantRole(membershipToken.MINTER_ROLE(), address(engagements), 0);
+        accessManager.grantRole(Roles.MEMBERSHIP_TOKEN_GOVERNANCE_ROLE, address(engagements), 0);
 
         // Create test ValuableActions
         Types.ValuableAction memory action1 = Types.ValuableAction({
@@ -1698,10 +1703,36 @@ contract EngagementsTest is Test {
         assertEq(uint8(status), uint8(Types.EngagementStatus.Revoked));
         assertTrue(resolved);
         assertEq(valuableActionSBT.endedAt(1), block.timestamp);
-        // no automatic clawback, cooldown and counters untouched
-        assertEq(membershipToken.balanceOf(worker1), balance);
+        // the voting power it granted is burned; cooldown and counters untouched
+        assertEq(membershipToken.balanceOf(worker1), balance - actionRegistry.getValuableAction(ACTION_TYPE_1).membershipTokenReward);
         assertEq(engagements.getParticipantCooldown(worker1, ACTION_TYPE_1), cooldown);
         assertEq(engagements.activeEngagementCounts(worker1, ACTION_TYPE_1), active);
+    }
+
+    function testRevokeBurnsOnlyWhatIsLeftAfterATransfer() public {
+        uint256 id = _approvedEngagement();
+        uint256 minted = engagements.mintedMembershipReward(id);
+        vm.prank(worker1);
+        membershipToken.transfer(worker2, minted - 4);
+
+        vm.expectEmit(true, true, false, true);
+        emit EngagementRevocationEffects(id, worker1, 1, true, 4);
+        vm.prank(governance);
+        engagements.revoke(id);
+
+        assertEq(membershipToken.balanceOf(worker1), 0);
+    }
+
+    function testRevokeSucceedsWhenNothingIsLeftToBurn() public {
+        uint256 id = _approvedEngagement();
+        uint256 held = membershipToken.balanceOf(worker1);
+        vm.prank(worker1);
+        membershipToken.transfer(worker2, held);
+
+        vm.expectEmit(true, true, false, true);
+        emit EngagementRevocationEffects(id, worker1, 1, true, 0);
+        vm.prank(governance);
+        engagements.revoke(id);
     }
 
     function testRevokeClosesTheSbtThatIssuanceUsed() public {

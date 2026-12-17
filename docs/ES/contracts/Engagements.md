@@ -309,7 +309,7 @@ El contrato Engagements representa el núcleo operativo del sistema de verificac
 - Solo puede revocarse un compromiso `Approved` y resuelto de un tipo de acción `revocable` (de lo contrario revierte; ya no falla en silencio sin hacer nada). La revocación es terminal.
 - El estado pasa a `Revoked`; el SBT tipado del compromiso sigue siendo soulbound pero queda **cerrado** (`setEndedAt`) para que los consumidores puedan saber que ya no cuenta. Si el cierre falla, la revocación igualmente tiene éxito y `EngagementRevocationEffects.sbtClosed` es false.
 - El enfriamiento establecido en la aprobación se **mantiene** (un compromiso revocado no puede explotarse de nuevo de inmediato); los contadores de compromisos activos se liberaron en la aprobación y no se tocan.
-- Los tokens de membresía ya acuñados **no** se recuperan automáticamente (pueden haber sido delegados o gastados). `EngagementRevocationEffects(engagementId, participant, sbtTokenId, sbtClosed, membershipRewardIssued)` informa el monto para que la gobernanza pueda decidir un `MembershipToken.emergencyBurn` por separado.
+- Los tokens de membresía que acuñó ese engagement se queman del participante en la misma transacción. Si transfirió una parte, se quema lo que quede, así mover los tokens no bloquea la revocación (el monto puede cubrirse con tokens obtenidos por otra vía). `EngagementRevocationEffects(engagementId, participant, sbtTokenId, sbtClosed, membershipBurned)` informa el monto quemado. Para esto `Engagements` tiene `MEMBERSHIP_TOKEN_GOVERNANCE_ROLE`.
 - `engagementSbtId(engagementId)` expone el SBT acuñado en la aprobación.
 
 ## Créditos de verificación y sanciones (SHI-297, SHI-298)

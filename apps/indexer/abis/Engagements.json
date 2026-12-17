@@ -1291,7 +1291,7 @@
           "internalType": "bool"
         },
         {
-          "name": "membershipRewardIssued",
+          "name": "membershipBurned",
           "type": "uint256",
           "indexed": false,
           "internalType": "uint256"
@@ -2256,7 +2256,7 @@
             },
             {
               "internalType": "uint256",
-              "name": "membershipRewardIssued",
+              "name": "membershipBurned",
               "type": "uint256",
               "indexed": false
             }

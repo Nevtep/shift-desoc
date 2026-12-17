@@ -1216,6 +1216,7 @@ export async function wireCommunityRoles(
   await grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, addresses.marketplace);
 
   await grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, addresses.engagements);
+  await grantRole(Roles.MEMBERSHIP_TOKEN_GOVERNANCE_ROLE, addresses.engagements);
   await grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, addresses.positionManager);
 
   await grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, addresses.valuableActionRegistry);

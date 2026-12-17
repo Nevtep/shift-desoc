@@ -42,6 +42,7 @@ export type VerificationCheckKey =
   | "ROLE_VA_ISSUER_INVESTMENT_COHORT_MANAGER"
   | "ROLE_VA_ISSUER_CREDENTIAL_MANAGER"
   | "ROLE_MEMBERSHIP_MINTER_ENGAGEMENTS"
+  | "ROLE_MEMBERSHIP_BURNER_ENGAGEMENTS"
   | "ROLE_VA_SBT_MANAGER_REGISTRY"
   | "MARKETPLACE_COMMUNITY_ACTIVE"
   | "ROLE_STORE_CHECKOUT_CALLER"
@@ -226,6 +227,7 @@ export type VerificationSnapshot = {
     vaIssuerInvestmentCohortManager: boolean;
     vaIssuerCredentialManager: boolean;
     membershipMinterEngagements: boolean;
+    membershipBurnerEngagements: boolean;
     vaSbtManagerRegistry: boolean;
     /** SHI-284: Engagements mints verified-engagement SBTs through the registry (issuer role). Read only when known. */
     vaIssuerEngagements?: boolean;

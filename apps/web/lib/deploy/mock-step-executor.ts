@@ -95,6 +95,7 @@ export async function mockReadVerificationSnapshot(
       vaIssuerInvestmentCohortManager: true,
       vaIssuerCredentialManager: true,
       membershipMinterEngagements: true,
+      membershipBurnerEngagements: true,
       vaSbtManagerRegistry: true,
       storeCheckoutCaller: true,
       positionSanctionsRole: true

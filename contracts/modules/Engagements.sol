@@ -159,7 +159,7 @@ contract Engagements is AccessManaged {
         address indexed participant,
         uint256 sbtTokenId,
         bool sbtClosed,
-        uint256 membershipRewardIssued
+        uint256 membershipBurned
     );
     event AppealSubmitted(uint256 indexed appealId, uint256 indexed engagementId, address indexed appellant, string reason);
     event AppealResolved(uint256 indexed appealId, Types.EngagementStatus status);
@@ -597,9 +597,9 @@ contract Engagements is AccessManaged {
     ///      - the typed engagement SBT stays soulbound but is closed (`endedAt` stamped) so consumers can
     ///        tell it no longer counts; if closing fails the revocation still succeeds and `sbtClosed` is false;
     ///      - the cooldown set at approval is kept, so a revoked engagement cannot be farmed again immediately;
-    ///      - membership tokens already minted are NOT clawed back automatically (they may be delegated or
-    ///        spent); `EngagementRevocationEffects` reports the amount so governance can decide a separate
-    ///        `emergencyBurn`;
+    ///      - the membership tokens this engagement minted are burned from the participant; if part of them
+    ///        was transferred away, what is left is burned, so moving tokens cannot block a revocation.
+    ///        `EngagementRevocationEffects` reports the burned amount;
     ///      - active-engagement counters were released at approval and are untouched.
     /// @param engagementId Engagement to revoke
     function revoke(uint256 engagementId) external restricted {
@@ -626,8 +626,18 @@ contract Engagements is AccessManaged {
             }
         }
 
+        uint256 burned = _burnMembershipReward(engagementId, engagement.participant);
+
         emit EngagementRevoked(engagementId, msg.sender);
-        emit EngagementRevocationEffects(engagementId, engagement.participant, tokenId, sbtClosed, mintedMembershipReward[engagementId]);
+        emit EngagementRevocationEffects(engagementId, engagement.participant, tokenId, sbtClosed, burned);
+    }
+
+    function _burnMembershipReward(uint256 engagementId, address participant) internal returns (uint256 amount) {
+        amount = mintedMembershipReward[engagementId];
+        if (amount == 0) return 0;
+        uint256 balance = MembershipTokenERC20Votes(membershipToken).balanceOf(participant);
+        if (balance < amount) amount = balance;
+        if (amount > 0) MembershipTokenERC20Votes(membershipToken).emergencyBurn(participant, amount);
     }
 
     /// @notice Internal function to resolve engagement

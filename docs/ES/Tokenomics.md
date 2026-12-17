@@ -174,7 +174,7 @@ enum TokenKind {
 ### Control de Acceso
 
 - **Acuñación**: solo contratos de módulo autorizados a través del ValuableActionRegistry (Engagements, CredentialManager, PositionManager, InvestmentCohortManager).
-- **Revocación**: los engagements aprobados de tipos de acción revocables pueden ser revocados por la gobernanza (el SBT se cierra; los tokens de membresía ya acuñados no se recuperan automáticamente). Las credenciales pueden ser revocadas por la gobernanza.
+- **Revocación**: los engagements aprobados de tipos de acción revocables pueden ser revocados por la gobernanza (el SBT se cierra; los tokens de membresía que acuñó se queman, o lo que quede de ellos). Las credenciales pueden ser revocadas por la gobernanza.
 - **Actualizaciones de metadatos**: solo contratos gestores.
 
 ---

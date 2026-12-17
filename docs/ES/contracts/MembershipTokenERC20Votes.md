@@ -30,7 +30,7 @@ El control de acceso usa **AccessManager** de OpenZeppelin (`AccessManaged` y `r
 | Función | Rol de AccessManager | Notas |
 | --- | --- | --- |
 | `mint`, `batchMint` | `MEMBERSHIP_TOKEN_MINTER_ROLE` | Conectado al módulo Engagements; `BootstrapCoordinator` toma el rol prestado de forma temporal para el `batchMint` de los fundadores |
-| `emergencyBurn` | `MEMBERSHIP_TOKEN_GOVERNANCE_ROLE` | Solo gobernanza |
+| `emergencyBurn` | `MEMBERSHIP_TOKEN_GOVERNANCE_ROLE` | `Engagements` al revocar; otra cuenta necesita que se le otorgue el rol |
 
 No existe rol `PAUSER`: el token no se puede pausar, por lo que las transferencias y la delegación siempre funcionan y la gobernanza no puede quedar bloqueada.
 
