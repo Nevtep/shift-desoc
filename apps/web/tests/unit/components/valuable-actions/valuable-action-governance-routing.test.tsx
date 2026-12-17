@@ -17,7 +17,7 @@ describe("valuable action governance routing", () => {
       panelSize: 5,
       verifyWindow: 3600,
       cooldownPeriod: 300,
-      revocable: true,
+
       proposalThreshold: "0",
     });
 
