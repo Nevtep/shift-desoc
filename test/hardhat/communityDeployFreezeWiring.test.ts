@@ -43,6 +43,17 @@ describe("Community deploy freeze wiring", function () {
     expect(String(error)).to.match(match);
   }
 
+  it("re-runs role wiring after a partial run without minting the founder twice", async function () {
+    const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: FOUNDER_TOKENS });
+    await wireCommunityRoles(communityId, addresses, { ...config, handoffToGovernance: false });
+
+    expect(await wireCommunityRoles(communityId, addresses, config)).to.equal("governance-managed");
+
+    const token = await ethers.getContractAt("MembershipTokenERC20Votes", addresses.membershipToken);
+    expect(await token.balanceOf(config.founderAddress)).to.equal(FOUNDER_TOKENS);
+    expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("governance-managed");
+  });
+
   it("grants Engagements the registry issuer role (SHI-284: verified engagements mint through the registry)", async function () {
     const { communityId, addresses, config } = await deploy({ initialMembershipTokens: 0n });
     await wireCommunityRoles(communityId, addresses, config);

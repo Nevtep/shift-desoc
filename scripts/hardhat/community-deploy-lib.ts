@@ -1155,6 +1155,17 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
   return { communityId, addresses };
 }
 
+/** The token exposes no initialized flag: a simulation tells whether an earlier run already initialized it. */
+async function initializeVerifierPowerOnce(token: any, metadataURI: string, txOverrides: object): Promise<void> {
+  try {
+    await token.initializeCommunity.staticCall(metadataURI);
+  } catch (error: any) {
+    if (`${error?.revert?.args?.[0] ?? ""} ${error}`.includes("Community already initialized")) return;
+    throw error;
+  }
+  await (await token.initializeCommunity(metadataURI, txOverrides)).wait();
+}
+
 export async function wireCommunityRoles(
   communityId: number,
   addresses: CommunityStackAddresses,
@@ -1267,12 +1278,7 @@ export async function wireCommunityRoles(
   await (await timelock.grantRole(executorRole, addresses.governor, txOverrides)).wait();
   await (await timelock.grantRole(cancellerRole, addresses.governor, txOverrides)).wait();
 
-  try {
-    await (await verifierPowerToken["initializeCommunity(string)"](config.vptMetadataURI, txOverrides)).wait();
-  } catch {
-    // Backward compatibility for legacy ABI variants that still include communityId.
-    await (await verifierPowerToken.initializeCommunity(communityId, config.vptMetadataURI, txOverrides)).wait();
-  }
+  await initializeVerifierPowerOnce(verifierPowerToken, config.vptMetadataURI, txOverrides);
 
   await (await valuableActionRegistry.setValuableActionSBT(addresses.valuableActionSBT, txOverrides)).wait();
   await (await valuableActionRegistry.setIssuanceModule(addresses.requestHub, true, txOverrides)).wait();
@@ -1312,7 +1318,8 @@ export async function wireCommunityRoles(
   }
 
   // Founder power is minted BEFORE any handoff so governance never takes over a community with zero votes.
-  if (config.initialMembershipTokens > 0n) {
+  // A re-run of the wiring finds the founder already funded and must not mint twice.
+  if ((await membershipToken.balanceOf(config.founderAddress)) < config.initialMembershipTokens) {
     await mintFounderTokens(addresses, config.founderAddress, config.initialMembershipTokens);
   }
 
