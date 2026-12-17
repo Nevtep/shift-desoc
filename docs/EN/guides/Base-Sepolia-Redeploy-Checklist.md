@@ -56,7 +56,8 @@ Set these in your shell or in the untracked `.env` the deploy scripts load. Do n
 | `INITIAL_MEMBERSHIP_TOKENS` | stack, wiring | Wei amount minted to the founder. `> 0` selects **governance-managed** (handoff to the Timelock); `0` leaves the community admin-managed. |
 | `HANDOFF_TO_GOVERNANCE` | stack, wiring | Optional `true`/`false`. `true` requires `INITIAL_MEMBERSHIP_TOKENS > 0`. |
 | `COMMUNITY_NAME`, `COMMUNITY_DESCRIPTION`, `COMMUNITY_METADATA_URI` | stack, wiring | Community identity. |
-| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, wiring | The store's payment token (Base Sepolia USDC; it is the token every Marketplace order is paid in) and the accepted tokens. |
+| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, wiring | The store's payment token (Base Sepolia USDC; it is the token every Marketplace order is paid in) and the accepted tokens. Required: unset, the founder wallet is taken as the payment token and it cannot be changed. |
+| `COMMERCE_ARBITRATOR` | wiring, verify | ERC-792 arbitrator contract for store claims. Unset: claims revert (`NoArbitrator`) until governance calls `CommerceDisputes.setArbitrator`. |
 | `VOTING_DELAY`, `VOTING_PERIOD`, `EXECUTION_DELAY`, `PROPOSAL_THRESHOLD` | stack, wiring | Governance timing and threshold. |
 | `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN`, `MAX_PANELS_PER_EPOCH`, `USE_VPT_WEIGHTING`, `MAX_WEIGHT_PER_VERIFIER`, `COOLDOWN_AFTER_FRAUD`, `VPT_METADATA_URI` | stack, wiring | Verification parameters. |
 | `MIN_TREASURY_BPS`, `MIN_POSITIONS_BPS`, `SPILLOVER_TARGET`, `SPILLOVER_SPLIT_BPS_TREASURY` | stack, wiring | Revenue policy. |
@@ -71,6 +72,7 @@ export TREASURY_GUARDIANS=<founder wallet address>[,<second guardian address>]  
 export INITIAL_MEMBERSHIP_TOKENS=<founder token amount in wei>                   # > 0 => governance-managed; unset or 0 ends admin-managed
 export TREASURY_STABLE_TOKEN=<Base Sepolia USDC address>
 export SUPPORTED_TOKENS=<Base Sepolia USDC address>
+export COMMERCE_ARBITRATOR=<ERC-792 arbitrator address>
 unset SHIFT_ENABLE_LEGACY_DEPLOY SHIFT_ENABLE_BACKFILL SHIFT_ENABLE_MIXED_MODE    # any of these makes every deploy step throw
 ```
 
@@ -140,7 +142,7 @@ Addresses are public chain data; no key or RPC URL is in these files. `deploymen
 
 ## 5. Indexer and Manager
 
-**Indexer (Railway service variables, names only):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (new `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (the `START_BLOCK` from step 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, and the optional tuning variables `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`.
+**Indexer (Railway service variables, names only):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (new `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (the `START_BLOCK` from step 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, and the optional tuning variables `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`. Also set `TREASURY_TRACKED_TOKENS` to the USDC address, or the indexer records no USDC inflow to the Safe.
 
 1. Set the three registry variables, then redeploy the service.
 2. On start, `apps/indexer/scripts/prepare-start.js` compares `COMMUNITY_REGISTRY_START_BLOCK` with the value stored in the database. If it changed it clears the Ponder app metadata so indexing restarts from the new block; the old community's rows are not deleted, but they belong to an unreachable registry. For a clean read model, point `DATABASE_URL` at an empty database instead.
@@ -224,7 +226,7 @@ All four scripts are safe to stop after any transaction; none of them rolls back
 | 3.1 shared infra | Some shared contracts deployed, record incomplete | Re-run 3.1 with `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1`. Orphaned contracts are harmless. |
 | 3.2 before the guard is installed | New contracts without a registered community | Re-run 3.2. It creates a new `AccessManager` and community; the deterministic Safe for that community id is reused only if it has no guard. |
 | 3.2 after the guard is installed on the Safe | The next run refuses: `Treasury Safe ... already has guard ... installed by an interrupted earlier run` | The guard belongs to the unfinished stack. Resume that stack from its record instead of redeploying, or announce and execute `setGuard`/`setModuleGuard` on the Safe through that guard before retrying. Do not try to bypass the check: the Safe is bound to that guard. This path is not rehearsed. |
-| 3.3 before the deployer's ADMIN is revoked | Community registered, some roles or handoff steps missing | Re-run 3.3 with the same environment. Role grants skip roles already held, and each handoff step (Safe, member-course verifier, registry admin, ADMIN grant) checks its own state first. |
+| 3.3 before the deployer's ADMIN is revoked | Community registered, some roles or handoff steps missing | Do not re-run 3.3 yet: it fails at the verifier token initialization and would mint the founder tokens again. |
 | 3.3 after the deployer's ADMIN was revoked | `Role wiring requires the signer to hold AccessManager ADMIN_ROLE` | Run section 6. The only step that can remain is the deployer's Timelock `DEFAULT_ADMIN_ROLE`: renounce it with `cast send $TL "renounceRole(bytes32,address)" 0x0000000000000000000000000000000000000000000000000000000000000000 $DEPLOYER --private-key ...` (use your wallet tooling; never paste the key into a shared place), then re-run VERIFY. |
 | 3.4 VERIFY fails | The message names the invariant | Fix the named gap, then re-run VERIFY. `handoff-community-governance.ts` finishes an admin-managed community that must be handed off; `fix-admin-handoff.ts` only moves AccessManager ADMIN (it does not move the Safe or the registry admin), so prefer re-running 3.3. Never edit the deployment record by hand to make VERIFY pass. |
 | Nonce or stuck transaction | Later transactions queue behind it | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` replaces the pending nonce with a zero-value self-transfer. On `base_sepolia` it defaults to 0.05 / 0.01 gwei and refuses values above 0.1 / 0.02; on other networks the defaults are 20 / 5 gwei. |
