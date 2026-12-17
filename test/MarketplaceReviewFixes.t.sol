@@ -56,14 +56,6 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
         marketplace.markOrderDelivered(orderId, _courier(operator));
     }
 
-    // Review item 2: a zero-price order could never settle (router rejects zero), so it is refused up front
-    function testZeroPricePurchaseReverts() public {
-        uint256 id = _offer(0);
-        vm.prank(buyer);
-        vm.expectRevert(abi.encodeWithSignature("InvalidInput(string)", "Zero price"));
-        marketplace.purchase(id, "", type(uint256).max);
-    }
-
     // Review item 3: at exactly fulfilledAt + 3 days only the buyer remedies are open, never settlement
     function testWindowsAreDisjointAtTheBoundary() public {
         uint256 id = _offer(PRICE);

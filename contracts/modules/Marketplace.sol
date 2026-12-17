@@ -4,7 +4,6 @@ pragma solidity ^0.8.24;
 import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManaged.sol";
 import {IModuleProduct} from "./interfaces/IModuleProduct.sol";
 import {IDisputeReceiver} from "./interfaces/IDisputeReceiver.sol";
-import {IStoreAddon} from "./interfaces/IStoreAddon.sol";
 import {IParamController} from "./interfaces/IParamController.sol";
 import {IStoreCatalog} from "./interfaces/IStoreCatalog.sol";
 import {ISBTPermissions} from "./interfaces/ISBTPermissions.sol";
@@ -28,7 +27,6 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
  * - The buyer cancels if delivery does not happen in the community period
  * - Says until when a paid order can be claimed: 3 days from delivery by default, or from the start of a provider
  *   resource until that long after its end. The disputes module holds a claimed order and says what to refund
- * - Add-ons approved in the catalog create orders without USDC from what they set aside
  * - Revenue routing through the cohort system via RevenueRouter
  */
 contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Pausable {
@@ -52,11 +50,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     /// @dev The self-service refund policy has its own window from delivery, whatever the claim window is
     uint256 internal constant POLICY_REFUND_WINDOW = 3 days;
 
-    /// @dev Gas forwarded to an add-on callback
-    uint256 internal constant ADDON_CALLBACK_GAS = 200_000;
-    /// @dev Gas that must remain besides the callback allowance so the closing transaction can always finish
-    uint256 private constant CALLBACK_RESERVE_GAS = 50_000;
-
     // ============ Types ============
 
     enum OrderStatus {
@@ -76,7 +69,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         uint64 createdAt;
         OrderStatus status;
         uint16 refundedBps; // Share returned to the buyer once closed
-        address addon; // Add-on that created the order (0 = paid in USDC)
         uint64 fulfilledAt; // When marked delivered (0 if never)
         address deliveredBy; // Who marked it (0 when the stock provider did)
         uint64 deliverBy; // Buyer may cancel after this (0 = the stock provider owns cancellation)
@@ -116,8 +108,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         uint256 indexed offerId,
         address indexed buyer,
         uint256 amount,
-        address addon,
-        uint256 listPrice,
         uint64 deliverBy
     );
 
@@ -131,8 +121,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     event OrderRefunded(uint256 indexed orderId, uint256 amount);
     event OrderCancelled(uint256 indexed orderId, uint256 refundAmount, uint256 routedAmount);
 
-    event AddonNotificationFailed(uint256 indexed orderId, address indexed addon);
-
     // ============ Errors ============
 
     error OrderNotFound(uint256 orderId);
@@ -144,7 +132,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     error DeliveryPeriodActive();
     error DeliveryPeriodExpired();
     error NotCancellable();
-    error InsufficientCallbackGas();
     error ClaimWindowClosed();
     error ClaimWindowActive();
     error NotOrderHolder();
@@ -191,29 +178,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         revenueRouter = RevenueRouter(_revenueRouter);
     }
 
-    // ============ Add-on orders ============
-
-    /**
-     * @notice An active add-on creates an order without USDC, from its set-aside units or through the offer's provider
-     * @return orderId The created order
-     * @return listPrice USDC price the order would have cost, for the add-on to account for
-     */
-    function createAddonOrder(uint256 offerId, address buyer, bytes calldata params)
-        external
-        nonReentrant
-        whenNotPaused
-        returns (uint256 orderId, uint256 listPrice)
-    {
-        if (buyer == address(0)) revert Errors.ZeroAddress();
-        // the catalog only takes from the caller's own set-aside, and only if it is an active add-on
-        (IStoreCatalog.OfferTerms memory terms, uint16 refundBps) =
-            catalog.takeUnit(offerId, msg.sender);
-        listPrice = _calculatePrice(terms, params);
-
-        orderId = _createOrder(offerId, terms, buyer, msg.sender, 0, listPrice, params);
-        orderPolicies[orderId] = refundBps;
-    }
-
     // ============ Purchase & Escrow ============
 
     /**
@@ -230,7 +194,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         returns (uint256 orderId)
     {
         (IStoreCatalog.OfferTerms memory terms, uint16 refundBps) =
-            catalog.takeUnit(offerId, address(0));
+            catalog.takeUnit(offerId);
         // Fail closed: never create escrow that cannot be routed to the waterfall later
         if (address(revenueRouter) == address(0) || !revenueRouter.supportedTokens(usdc)) {
             revert RoutingUnavailable();
@@ -241,7 +205,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         // Pull payment into escrow
         IERC20(usdc).safeTransferFrom(msg.sender, address(this), price);
 
-        orderId = _createOrder(offerId, terms, msg.sender, address(0), price, price, params);
+        orderId = _createOrder(offerId, terms, msg.sender, price, params);
         orderPolicies[orderId] = refundBps;
     }
 
@@ -250,9 +214,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         uint256 offerId,
         IStoreCatalog.OfferTerms memory offer,
         address buyer,
-        address addon,
         uint256 amount,
-        uint256 listPrice,
         bytes calldata params
     ) internal returns (uint256 orderId) {
         orderId = nextOrderId++;
@@ -279,7 +241,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
             createdAt: uint64(block.timestamp),
             status: OrderStatus.ESCROWED,
             refundedBps: 0,
-            addon: addon,
             fulfilledAt: 0,
             deliveredBy: address(0),
             deliverBy: deliverBy,
@@ -291,8 +252,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
             endsAt: endsAt
         });
 
-        emit OrderCreated(orderId, offerId, buyer, amount, addon, listPrice, deliverBy);
-        // Only paid orders can be claimed; the disputes module captures the terms of a claim at this moment
+        emit OrderCreated(orderId, offerId, buyer, amount, deliverBy);
     }
 
     /// @dev ParamController bounds it to 30 days
@@ -439,12 +399,11 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         IStoreCatalog.OfferTerms memory offer = catalog.offerTerms(order.offerId);
         uint256 amount = order.amount;
         uint256 routedAmount = amount - refundAmount;
-        address addon = order.addon;
 
         order.status = status;
         order.refundedBps = refundBps;
         if (status == OrderStatus.REFUNDED || (status == OrderStatus.CANCELLED && order.heldBy == address(0))) {
-            catalog.restoreUnit(order.offerId, addon);
+            catalog.restoreUnit(order.offerId);
         }
 
         if (refundAmount > 0) {
@@ -469,20 +428,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
             emit OrderRefunded(orderId, refundAmount);
         } else {
             emit OrderCancelled(orderId, refundAmount, routedAmount);
-        }
-
-        if (addon != address(0)) _notifyAddon(orderId, addon, status, refundBps);
-    }
-
-    /// @dev A reverting or gas-hungry add-on never blocks a closing order. The gas floor stops a caller from
-    ///      skipping the notification of a healthy add-on by starving it.
-    function _notifyAddon(uint256 orderId, address addon, OrderStatus status, uint16 refundBps) internal {
-        if (gasleft() < ADDON_CALLBACK_GAS + ADDON_CALLBACK_GAS / 63 + CALLBACK_RESERVE_GAS) {
-            revert InsufficientCallbackGas();
-        }
-        try IStoreAddon(addon).onOrderClosed{gas: ADDON_CALLBACK_GAS}(orderId, uint8(status), refundBps) {}
-        catch {
-            emit AddonNotificationFailed(orderId, addon);
         }
     }
 
@@ -592,7 +537,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     /// @notice Whether the buyer can open a claim now (a jury must also be configured)
     function canClaim(uint256 orderId) external view returns (bool) {
         Order storage order = _orders[orderId];
-        return order.amount != 0 && _isClaimableStatus(order) && _inClaimWindow(order);
+        return _isClaimableStatus(order) && _inClaimWindow(order);
     }
 
     function canSettle(uint256 orderId) external view returns (bool) {

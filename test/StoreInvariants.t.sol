@@ -7,9 +7,7 @@ import {StdUtils} from "forge-std/StdUtils.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
 import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {CommerceDisputes} from "contracts/modules/CommerceDisputes.sol";
-import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
 import {StoreFixture} from "test/utils/StoreFixture.sol";
-import {MockStoreAddon} from "test/mocks/MockStoreAddon.sol";
 import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
 
 /// @dev Random walk over one counted offer: cash and add-on orders, two add-ons, every closing path including
@@ -26,7 +24,6 @@ contract StoreHandler is CommonBase, StdCheats, StdUtils {
     address internal immutable keeper;
     uint256 internal immutable keeperToken;
 
-    MockStoreAddon[2] internal addons;
     uint256[] internal orderIds;
     /// @dev Units put on sale over time (initial stock + additions - removals)
     uint256 public supplied;
@@ -35,7 +32,6 @@ contract StoreHandler is CommonBase, StdCheats, StdUtils {
         Marketplace _store,
         CommerceDisputes _disputes,
         MockArbitrator _arbitrator,
-        MockStoreAddon[2] memory _addons,
         uint256 _offerId,
         address[3] memory actors, // buyer, courier, keeper
         uint256[2] memory tokens, // courier, keeper
@@ -45,7 +41,6 @@ contract StoreHandler is CommonBase, StdCheats, StdUtils {
         catalog = StoreCatalog(address(_store.catalog()));
         disputes = _disputes;
         arbitrator = _arbitrator;
-        addons = _addons;
         offerId = _offerId;
         (buyer, courier, keeper) = (actors[0], actors[1], actors[2]);
         (courierToken, keeperToken) = (tokens[0], tokens[1]);
@@ -69,44 +64,6 @@ contract StoreHandler is CommonBase, StdCheats, StdUtils {
         try store.purchase(offerId, "", type(uint256).max) returns (uint256 id) {
             orderIds.push(id);
         } catch {}
-    }
-
-    function addonBuy(uint8 k) external {
-        try addons[k % 2].order(offerId, buyer, "") returns (uint256 id, uint256) {
-            orderIds.push(id);
-        } catch {}
-    }
-
-    function setAside(uint8 k, uint256 units) external {
-        try addons[k % 2].setAsideStock(offerId, bound(units, 1, 5)) {} catch {}
-    }
-
-    function release(uint8 k, uint256 units) external {
-        try addons[k % 2].releaseStock(offerId, bound(units, 1, 5)) {} catch {}
-    }
-
-    function toggleAddon(uint8 k, bool active) public {
-        if (active) {
-            try catalog.approveAddon(address(addons[k % 2])) {} catch {}
-        } else {
-            try catalog.revokeAddon(address(addons[k % 2])) {} catch {}
-        }
-    }
-
-    function pauseAddon(uint8 k) external {
-        vm.prank(keeper);
-        try catalog.pauseAddon(address(addons[k % 2]), keeperToken) {} catch {}
-    }
-
-    function managerRelease(uint8 k) external {
-        vm.prank(keeper);
-        try catalog.releaseAddonStock(offerId, address(addons[k % 2]), keeperToken) {} catch {}
-    }
-
-    function callbackMode(uint8 k, uint8 m) external {
-        MockStoreAddon.Mode[3] memory modes =
-            [MockStoreAddon.Mode.OK, MockStoreAddon.Mode.REVERT, MockStoreAddon.Mode.RELEASE];
-        addons[k % 2].setMode(modes[m % 3]);
     }
 
     function addStock(uint256 units) external {
@@ -197,12 +154,11 @@ contract StoreHandler is CommonBase, StdCheats, StdUtils {
     }
 
     /// @dev Outsiders try to move units behind the checkout's back; success would break the accounting
-    function intrude(uint256 seed) external {
-        address who = seed % 2 == 0 ? address(addons[0]) : courier;
-        vm.prank(who);
-        try catalog.takeUnit(offerId, seed % 4 < 2 ? address(0) : address(addons[0])) {} catch {}
-        vm.prank(who);
-        try catalog.restoreUnit(offerId, address(addons[0])) {} catch {}
+    function intrude() external {
+        vm.prank(courier);
+        try catalog.takeUnit(offerId) {} catch {}
+        vm.prank(courier);
+        try catalog.restoreUnit(offerId) {} catch {}
     }
 
     function wait_(uint256 secondsForward) external {
@@ -212,23 +168,17 @@ contract StoreHandler is CommonBase, StdCheats, StdUtils {
 
 contract StoreInvariantsTest is StoreFixture {
     StoreHandler internal handler;
-    MockStoreAddon[2] internal addons;
     uint256 internal offerId;
     uint256 internal constant INITIAL = 10;
 
     function setUp() public override {
         super.setUp();
         offerId = _counted(INITIAL);
-        for (uint256 i; i < 2; i++) {
-            addons[i] = new MockStoreAddon(store);
-            catalog.approveAddon(address(addons[i]));
-        }
         catalog.setRefundPolicy(offerId, 4000);
         handler = new StoreHandler(
             store,
             disputes,
             arbitrator,
-            addons,
             offerId,
             [buyer, courier, storeKeeper],
             [courierToken, keeperToken],
@@ -239,21 +189,16 @@ contract StoreInvariantsTest is StoreFixture {
     }
 
     /// @dev The handler's own actions must reach the store, or the walk fuzzes nothing
-    function testHandlerCanRevokeAndReapprove() public {
-        handler.toggleAddon(0, false);
-        assertEq(uint8(catalog.addonStatus(address(addons[0]))), uint8(IStoreCatalog.AddonStatus.REVOKED));
-        handler.toggleAddon(0, true);
-        assertEq(uint8(catalog.addonStatus(address(addons[0]))), uint8(IStoreCatalog.AddonStatus.ACTIVE));
+    function testHandlerCanBuy() public {
+        vm.prank(buyer);
+        usdc.approve(address(store), type(uint256).max);
+        handler.buy();
+        assertEq(handler.orderCount(), 1);
     }
 
-    /// @dev set aside <= stock, and stock + units held by open or sold orders == units supplied
+    /// @dev stock + units held by open or sold orders == units supplied
     function invariant_stockAccounting() public view {
         uint256 stock = _stock(offerId);
-        uint256 reserved = catalog.totalSetAside(offerId);
-        assertLe(reserved, stock);
-        assertEq(
-            catalog.setAside(offerId, address(addons[0])) + catalog.setAside(offerId, address(addons[1])), reserved
-        );
 
         uint256 taken;
         for (uint256 i = 0; i < handler.orderCount(); i++) {

@@ -25,7 +25,7 @@ library Roles {
     /// @dev Pauses community treasury outflows only (TreasuryPolicyGuard.pause); never unpauses or moves funds
     uint64 public constant TREASURY_GUARDIAN_ROLE = 18;
 
-    /// @dev Takes and restores store units (StoreCatalog.takeUnit / restoreUnit): the community Marketplace
+    /// @dev Takes and restores store units (StoreCatalog.takeUnit / restoreUnit): the Marketplace and any installed module that takes stock
     uint64 public constant STORE_CHECKOUT_CALLER_ROLE = 19;
 
     /// @dev Closes held orders (Marketplace.onDisputeResolved): a replaced CommerceDisputes keeps it to finish

@@ -68,13 +68,11 @@ abstract contract StoreFixture is StorefrontFixture {
     }
 
     function _storeManagerSelectors() internal view returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](4);
         s[0] = catalog.createOffer.selector;
         s[1] = catalog.updateOffer.selector;
         s[2] = catalog.addStock.selector;
         s[3] = catalog.removeStock.selector;
-        s[4] = catalog.pauseAddon.selector;
-        s[5] = catalog.releaseAddonStock.selector;
     }
 
     /// @dev Positions of this type manage the store
@@ -121,11 +119,6 @@ abstract contract StoreFixture is StorefrontFixture {
 
     function _stock(uint256 offerId) internal view returns (uint256) {
         return catalog.getOffer(offerId).stock;
-    }
-
-    /// @dev Units a USDC buyer can take from a counted offer
-    function _available(uint256 offerId) internal view returns (uint256) {
-        return _stock(offerId) - catalog.totalSetAside(offerId);
     }
 
     function _status(uint256 orderId) internal view returns (Marketplace.OrderStatus) {
