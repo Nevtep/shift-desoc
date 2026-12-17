@@ -55,6 +55,7 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
     error OutOfStock(uint256 offerId);
     error NotCountedOffer(uint256 offerId);
     error ProviderNotApproved(address provider);
+    error NoRefundPolicyForReservations(uint256 offerId);
 
     modifier offerExists(uint256 offerId) {
         _requireOffer(offerId);
@@ -172,11 +173,15 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
     }
 
     /**
-     * @notice Set the refund policy of an offer (governance/admin)
+     * @notice Set the refund policy of an offer (governance/admin). Provider offers (reservations) take none:
+     *         a used stay must not be refundable without a claim
      * @param refundBps Share of the order refunded to the buyer as policy remedy (0 = none)
      */
     function setRefundPolicy(uint256 offerId, uint16 refundBps) external restricted offerExists(offerId) {
         if (refundBps > BPS_DENOMINATOR) revert Errors.InvalidInput("refundBps above 100%");
+        if (refundBps != 0 && _offers[offerId].stockType == StockType.PROVIDER) {
+            revert NoRefundPolicyForReservations(offerId);
+        }
         refundPolicies[offerId] = refundBps;
         emit RefundPolicyUpdated(offerId, refundBps);
     }

@@ -9,7 +9,7 @@ Commerce disputes are **not judged by community jurors**: the community is the s
 1. **Refund policy (always available)**: each Marketplace offer carries a refund policy (`refundBps`, fee payer). The buyer can take it directly with `Marketplace.claimPolicyRefund`, and it is the fallback when an arbitrator refuses to rule. See [Marketplace](Marketplace.md).
 2. **Optional external arbitrator**: governance (or the admin in Admin-managed mode) plugs an arbitrator that implements the ERC-792 style `IArbitratorV2` interface with `setArbitrator`. Rulings come back through the `IArbitrableV2.rule` callback and evidence uses ERC-1497 events. **No provider is hardcoded**, integrated or recommended in the contract. Appeal rounds, if any, live inside the external court; Shift builds none.
 
-Without an arbitrator, no dispute can be opened and the refund policy is the only remedy.
+Without an arbitrator, no dispute can be opened and the refund policy is the only remedy (reservations take none).
 
 Status: implemented (code: `contracts/modules/CommerceDisputes.sol`). The internal jury (`setJuryConfig`, `requestJury`, `drawJury`, `castVote`) was removed.
 
@@ -103,7 +103,7 @@ Each resolution sets the dispute `RESOLVED`, emits `DisputeResolved`, and calls 
 - **Roles**: the Marketplace holds `COMMERCE_DISPUTES_CALLER_ROLE`; every other function above is ADMIN (see [Access Role Matrix](../guides/Access-Role-Matrix.md)).
 - **Deploy**: `scripts/hardhat/community-deploy-lib.ts` calls `setDisputeReceiver(marketplace)`. No deploy path sets an arbitrator: governance chooses one with `setArbitrator`.
 
-> **Deploy wizard:** the Manager deploy wizard calls `setDisputeReceiver(marketplace)` when needed, and `setArbitrator` only when the admin provides an arbitrator; with no arbitrator the refund policy is the only remedy.
+> **Deploy wizard:** the Manager deploy wizard calls `setDisputeReceiver(marketplace)` when needed, and `setArbitrator` only when the admin provides an arbitrator; with no arbitrator the refund policy is the only remedy (reservations take none).
 
 > **Indexer:** the indexer projects `DisputeOpened`, `DisputeRequest`, `Ruling`, `Evidence`, `MetaEvidence`, `DisputeResolved` and `DisputeCancelled`; the removed jury events are not projected. `ArbitratorUpdated` is not projected (the current arbitrator is readable on chain).
 

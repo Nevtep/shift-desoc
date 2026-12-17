@@ -9,7 +9,7 @@ Las disputas de comercio **no las juzgan jurados de la comunidad**: la comunidad
 1. **Política de reembolso (siempre disponible)**: cada oferta del Marketplace lleva una política de reembolso (`refundBps`, quién paga la tarifa). El comprador puede tomarla directamente con `Marketplace.claimPolicyRefund`, y es el respaldo cuando un árbitro se niega a fallar. Ver [Marketplace](Marketplace.md).
 2. **Árbitro externo opcional**: la gobernanza (o el admin en modo Admin-managed) conecta con `setArbitrator` un árbitro que implemente la interfaz `IArbitratorV2` al estilo ERC-792. Los fallos regresan mediante el callback `IArbitrableV2.rule` y la evidencia usa eventos ERC-1497. **Ningún proveedor está fijado**, integrado ni recomendado en el contrato. Las rondas de apelación, si las hay, viven dentro del tribunal externo; Shift no construye ninguna.
 
-Sin árbitro no se puede abrir ninguna disputa y la política de reembolso es el único remedio.
+Sin árbitro no se puede abrir ninguna disputa y la política de reembolso es el único remedio (las reservas no la admiten).
 
 Estado: implementado (código: `contracts/modules/CommerceDisputes.sol`). El jurado interno (`setJuryConfig`, `requestJury`, `drawJury`, `castVote`) fue eliminado.
 
@@ -103,7 +103,7 @@ Cada resolución deja la disputa en `RESOLVED`, emite `DisputeResolved` y llama 
 - **Roles**: el Marketplace tiene `COMMERCE_DISPUTES_CALLER_ROLE`; todas las demás funciones indicadas son ADMIN (ver [Matriz función-rol de acceso](../guides/Access-Role-Matrix.md)).
 - **Despliegue**: `scripts/hardhat/community-deploy-lib.ts` llama a `setDisputeReceiver(marketplace)`. Ninguna vía de despliegue fija un árbitro: la gobernanza elige uno con `setArbitrator`.
 
-> **Wizard de despliegue:** el wizard de despliegue del Manager llama a `setDisputeReceiver(marketplace)` cuando hace falta y a `setArbitrator` solo si el admin indica un árbitro; sin árbitro, la política de reembolso es el único remedio.
+> **Wizard de despliegue:** el wizard de despliegue del Manager llama a `setDisputeReceiver(marketplace)` cuando hace falta y a `setArbitrator` solo si el admin indica un árbitro; sin árbitro, la política de reembolso es el único remedio (las reservas no la admiten).
 
 > **Indexador:** el indexador proyecta `DisputeOpened`, `DisputeRequest`, `Ruling`, `Evidence`, `MetaEvidence`, `DisputeResolved` y `DisputeCancelled`; los eventos de jurado eliminados no se proyectan. `ArbitratorUpdated` no se proyecta (el árbitro actual se lee on-chain).
 

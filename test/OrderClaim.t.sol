@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
@@ -222,54 +223,41 @@ contract OrderClaimTest is StoreFixture {
         assertFalse(store.canSettle(orderId));
     }
 
-    function testProviderPolicyRefundStaysWithinThreeDaysOfDelivery() public {
+    function testAReservationOfferRefusesARefundPolicy() public {
         (, uint256 id) = _housingOffer();
-        catalog.setRefundPolicy(id, 10_000);
-        uint64 checkIn = uint64(block.timestamp + 30 days);
-        uint256 orderId = _book(id, checkIn, 2);
-        vm.warp(checkIn);
-        _deliver(orderId);
-
-        vm.warp(checkIn + 3 days + 1);
-        vm.prank(buyer);
-        vm.expectRevert(Marketplace.ClaimWindowClosed.selector);
-        store.claimPolicyRefund(orderId);
+        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.NoRefundPolicyForReservations.selector, id));
+        catalog.setRefundPolicy(id, 1);
+        catalog.setRefundPolicy(id, 0);
     }
 
-    // S35: marking the departure late never reopens the refund of a stay
-    function testALateDepartureMarkDoesNotReopenThePolicyRefund() public {
+    function testALateDepartureMarkStillLetsTheStaySettle() public {
         (, uint256 id) = _housingOffer();
-        catalog.setRefundPolicy(id, 10_000);
-        uint64 checkIn = uint64(block.timestamp + 10 days);
-        uint256 orderId = _book(id, checkIn, 1);
+        uint256 orderId = _book(id, uint64(block.timestamp + 10 days), 1);
         vm.warp(store.getOrder(orderId).endsAt + 3 days + 1);
         _deliver(orderId);
-        vm.prank(buyer);
-        vm.expectRevert(Marketplace.ClaimWindowClosed.selector);
-        store.claimPolicyRefund(orderId);
         assertTrue(store.canSettle(orderId));
     }
 
-    // S35: a stay nobody marked counts as done on the reserved date, with the same rights
-    function testAnUnmarkedStayKeepsThePolicyRefundFromTheReservedDeparture() public {
-        params.setUint256(COMMUNITY_ID, CLAIM_WINDOW, 1 days);
+    function testAStayThatWasUsedHasNoSelfServiceRefund() public {
         (, uint256 id) = _housingOffer();
-        catalog.setRefundPolicy(id, 10_000);
         uint64 checkIn = uint64(block.timestamp + 10 days);
-        uint256 orderId = _book(id, checkIn, 1);
-        uint256 endsAt = store.getOrder(orderId).endsAt;
+        uint256 marked = _book(id, checkIn, 2);
+        uint256 unmarked = _book(id, checkIn + 5 days, 2);
 
-        vm.warp(endsAt - 1);
+        vm.warp(checkIn);
+        _deliver(marked);
+        vm.prank(buyer);
+        vm.expectRevert(Marketplace.NoRefundPolicy.selector);
+        store.claimPolicyRefund(marked);
+
+        vm.warp(store.getOrder(unmarked).endsAt + 1);
         vm.prank(buyer);
         vm.expectRevert();
-        store.claimPolicyRefund(orderId);
+        store.claimPolicyRefund(unmarked);
 
-        vm.warp(endsAt + 2 days);
-        assertFalse(store.canSettle(orderId));
-        vm.prank(buyer);
-        store.claimPolicyRefund(orderId);
-        assertEq(uint8(_status(orderId)), uint8(Marketplace.OrderStatus.REFUNDED));
-        assertEq(usdc.balanceOf(address(store)), 0);
+        vm.warp(store.getOrder(unmarked).endsAt + 3 days + 1);
+        store.settleOrder(unmarked);
+        assertEq(uint8(_status(unmarked)), uint8(Marketplace.OrderStatus.SETTLED));
     }
 
     function testPolicyRefundKeepsItsThreeDaysUnderAShorterClaimWindow() public {

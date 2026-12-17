@@ -329,10 +329,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     function claimPolicyRefund(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
         Order storage order = _orders[orderId];
         _requireBuyer(order);
-        // a stay nobody marked counts as done on the reserved date
-        if (!_isClaimableStatus(order) || (order.status != OrderStatus.FULFILLED && block.timestamp < order.endsAt)) {
-            _requireStatus(order, OrderStatus.FULFILLED);
-        }
+        _requireStatus(order, OrderStatus.FULFILLED);
         if (block.timestamp > _policyEnd(order)) revert ClaimWindowClosed();
 
         uint16 refundBps = orderPolicies[orderId];
@@ -522,12 +519,9 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         return orderPolicies[orderId] == 0 || block.timestamp > _policyEnd(order);
     }
 
-    /// @dev Last second of the self-service refund. A provider order counts from the marked or the reserved
-    ///      departure, whichever comes first, so marking it late never reopens the refund
+    /// @dev Last second of the self-service refund. Only delivered orders without a reservation carry a policy
     function _policyEnd(Order storage order) internal view returns (uint256) {
-        bool reserved = order.deliverBy == 0
-            && (order.status == OrderStatus.ESCROWED || order.endsAt < order.fulfilledAt);
-        return (reserved ? order.endsAt : order.fulfilledAt) + POLICY_REFUND_WINDOW;
+        return order.fulfilledAt + POLICY_REFUND_WINDOW;
     }
 
     function _inClaimWindow(Order storage order) internal view returns (bool) {
