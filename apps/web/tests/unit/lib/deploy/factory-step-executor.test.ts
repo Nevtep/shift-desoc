@@ -29,12 +29,14 @@ function expectedModules(): Record<string, string> {
     revenueRouter: a.revenueRouter,
     treasuryVault: makeContext().config.treasuryVault,
     treasuryAdapter: a.treasuryAdapter,
-    communityToken: a.communityToken,
     paramController: a.paramController,
     commerceDisputes: a.commerceDisputes,
     marketplace: a.marketplace,
     housingManager: a.housingManager,
     projectFactory: a.projectFactory,
+    storeCatalog: a.storeCatalog,
+    sbtPermissions: a.sbtPermissions,
+    positionSanctions: a.positionSanctions,
   };
 }
 
@@ -97,12 +99,14 @@ function makeSession() {
       cohortRegistry: "0x1000000000000000000000000000000000000029",
       investmentCohortManager: "0x1000000000000000000000000000000000000030",
       treasuryAdapter: "0x1000000000000000000000000000000000000014",
-      communityToken: "0x1000000000000000000000000000000000000015",
       revenueRouter: "0x1000000000000000000000000000000000000016",
       commerceDisputes: "0x1000000000000000000000000000000000000031",
       marketplace: "0x1000000000000000000000000000000000000017",
       housingManager: "0x1000000000000000000000000000000000000032",
-      projectFactory: "0x1000000000000000000000000000000000000033"
+      projectFactory: "0x1000000000000000000000000000000000000033",
+      storeCatalog: "0x1000000000000000000000000000000000000034",
+      sbtPermissions: "0x1000000000000000000000000000000000000035",
+      positionSanctions: "0x1000000000000000000000000000000000000036"
     },
     steps: []
   } as any;
@@ -234,8 +238,6 @@ describe("factory-step-executor strict staging guards", () => {
             return true;
           case "communityActive":
             return true;
-          case "communityTokens":
-            return "0x1000000000000000000000000000000000000015";
           default:
             return true;
         }
@@ -861,7 +863,8 @@ describe("SHI-182: one registration path, community id only from this session's 
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
         if (functionName === "hasRole") return [true, 0];
-        if (functionName === "supportedTokens") return false; // fresh run: the community token is not routable yet
+        if (functionName === "supportedTokens") return false; // fresh run: USDC is not routable yet
+        if (functionName === "stockProviders") return false; // fresh run: housing is not connected to the store yet
         return true;
       }),
       simulateContract: vi.fn(options.simulate ?? (async () => ({}))),
@@ -1207,13 +1210,15 @@ describe("SHI-170: a reverting gas estimate stops the step before signing", () =
 describe("commerce wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-290/SHI-295)", () => {
   const COORDINATOR = "0x2000000000000000000000000000000000000002";
   const ROUTER = "0x1000000000000000000000000000000000000016";
-  const TOKEN = "0x1000000000000000000000000000000000000015";
+  const TOKEN = "0x2222222222222222222222222222222222222222"; // the configured stablecoin the store sells in
+  const CATALOG = "0x1000000000000000000000000000000000000034";
+  const HOUSING = "0x1000000000000000000000000000000000000032";
   const DISPUTES = "0x1000000000000000000000000000000000000031";
   const MARKETPLACE = "0x1000000000000000000000000000000000000017";
   const ARBITRATOR = "0x3000000000000000000000000000000000000009";
   const ZERO = "0x0000000000000000000000000000000000000000";
 
-  async function configure(chain: { routable?: boolean; receiver?: string; arbitrator?: string }, arbitratorConfig?: string) {
+  async function configure(chain: { routable?: boolean; provider?: boolean; receiver?: string; arbitrator?: string }, arbitratorConfig?: string) {
     process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = COORDINATOR;
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
@@ -1223,6 +1228,7 @@ describe("commerce wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-290/SHI-295)", ()
         if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
         if (functionName === "hasRole") return [true, 0];
         if (functionName === "supportedTokens") return Boolean(chain.routable);
+        if (functionName === "stockProviders") return Boolean(chain.provider);
         if (functionName === "disputeReceiver") return chain.receiver ?? ZERO;
         if (functionName === "arbitrator") return chain.arbitrator ?? ZERO;
         return true;
@@ -1244,25 +1250,26 @@ describe("commerce wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-290/SHI-295)", ()
     delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
     return writeContractAsync.mock.calls
       .map(([call]: any[]) => call)
-      .filter((call) => ["setSupportedToken", "setDisputeReceiver", "setArbitrator"].includes(call.functionName))
+      .filter((call) => ["setSupportedToken", "setStockProvider", "setDisputeReceiver", "setArbitrator"].includes(call.functionName))
       .map((call) => [call.address, call.functionName, ...call.args]);
   }
 
-  it("makes the community token routable and wires the Marketplace as dispute receiver, with no arbitrator by default", async () => {
+  it("makes USDC routable, connects housing to the store and wires the Marketplace as dispute receiver, with no arbitrator by default", async () => {
     expect(await configure({})).toEqual([
       [ROUTER, "setSupportedToken", TOKEN, true],
+      [CATALOG, "setStockProvider", HOUSING, true],
       [DISPUTES, "setDisputeReceiver", MARKETPLACE]
     ]);
   });
 
   it("sends nothing that the chain already shows", async () => {
-    expect(await configure({ routable: true, receiver: MARKETPLACE })).toEqual([]);
+    expect(await configure({ routable: true, provider: true, receiver: MARKETPLACE })).toEqual([]);
   });
 
   it("sets the arbitrator only when one was configured", async () => {
-    expect(await configure({ routable: true, receiver: MARKETPLACE }, ARBITRATOR)).toEqual([
+    expect(await configure({ routable: true, provider: true, receiver: MARKETPLACE }, ARBITRATOR)).toEqual([
       [DISPUTES, "setArbitrator", ARBITRATOR, "0x"]
     ]);
-    expect(await configure({ routable: true, receiver: MARKETPLACE, arbitrator: ARBITRATOR }, ARBITRATOR)).toEqual([]);
+    expect(await configure({ routable: true, provider: true, receiver: MARKETPLACE, arbitrator: ARBITRATOR }, ARBITRATOR)).toEqual([]);
   });
 });

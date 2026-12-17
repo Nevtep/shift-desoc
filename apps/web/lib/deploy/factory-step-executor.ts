@@ -15,6 +15,7 @@ import {
   SHIFT_TIMELOCK_ABI,
   COMMUNITY_REGISTRY_ABI,
   MARKETPLACE_ABI,
+  STORE_CATALOG_ABI,
   PARAM_CONTROLLER_ABI,
   REVENUE_ROUTER_ABI,
   SHIFT_ACCESS_MANAGER_ABI,
@@ -141,8 +142,8 @@ const GAS_FALLBACK_BY_FUNCTION: Record<string, bigint> = {
   setCapBps: 250000n,
   setDestinationAllowed: 250000n,
   setCommunityActive: 250000n,
-  setCommunityToken: 250000n,
   setDisputeReceiver: 250000n,
+  setStockProvider: 250000n,
   setArbitrator: 250000n,
   configureAccessManager: 800000n,
   bootstrapAccessAndRuntime: 1800000n,
@@ -231,15 +232,13 @@ function normalizeEconomicDeployment(raw: unknown): {
   cohortRegistry: `0x${string}`;
   investmentCohortManager: `0x${string}`;
   revenueRouter: `0x${string}`;
-  communityToken: `0x${string}`;
   treasuryAdapter: `0x${string}`;
 } {
   return {
     cohortRegistry: pickAddress(raw, "cohortRegistry", 0, "economic.cohortRegistry"),
     investmentCohortManager: pickAddress(raw, "investmentCohortManager", 1, "economic.investmentCohortManager"),
     revenueRouter: pickAddress(raw, "revenueRouter", 2, "economic.revenueRouter"),
-    communityToken: pickAddress(raw, "communityToken", 3, "economic.communityToken"),
-    treasuryAdapter: pickAddress(raw, "treasuryAdapter", 4, "economic.treasuryAdapter"),
+    treasuryAdapter: pickAddress(raw, "treasuryAdapter", 3, "economic.treasuryAdapter"),
   };
 }
 
@@ -248,12 +247,18 @@ function normalizeCommerceDeployment(raw: unknown): {
   marketplace: `0x${string}`;
   housingManager: `0x${string}`;
   projectFactory: `0x${string}`;
+  storeCatalog: `0x${string}`;
+  sbtPermissions: `0x${string}`;
+  positionSanctions: `0x${string}`;
 } {
   return {
     commerceDisputes: pickAddress(raw, "commerceDisputes", 0, "commerce.commerceDisputes"),
     marketplace: pickAddress(raw, "marketplace", 1, "commerce.marketplace"),
     housingManager: pickAddress(raw, "housingManager", 2, "commerce.housingManager"),
     projectFactory: pickAddress(raw, "projectFactory", 3, "commerce.projectFactory"),
+    storeCatalog: pickAddress(raw, "storeCatalog", 4, "commerce.storeCatalog"),
+    sbtPermissions: pickAddress(raw, "sbtPermissions", 5, "commerce.sbtPermissions"),
+    positionSanctions: pickAddress(raw, "positionSanctions", 6, "commerce.positionSanctions"),
   };
 }
 
@@ -277,6 +282,9 @@ function decodeCommerceDeploymentFromReceipt(
   marketplace: `0x${string}`;
   housingManager: `0x${string}`;
   projectFactory: `0x${string}`;
+  storeCatalog: `0x${string}`;
+  sbtPermissions: `0x${string}`;
+  positionSanctions: `0x${string}`;
 } | null {
   const logs = Array.isArray(receipt.logs) ? receipt.logs : [];
   for (const log of logs) {
@@ -292,12 +300,18 @@ function decodeCommerceDeploymentFromReceipt(
         marketplace?: unknown;
         housingManager?: unknown;
         projectFactory?: unknown;
+        storeCatalog?: unknown;
+        sbtPermissions?: unknown;
+        positionSanctions?: unknown;
       };
       return {
         commerceDisputes: requireAddressArg(args.commerceDisputes, "commerce.commerceDisputes"),
         marketplace: requireAddressArg(args.marketplace, "commerce.marketplace"),
         housingManager: requireAddressArg(args.housingManager, "commerce.housingManager"),
         projectFactory: requireAddressArg(args.projectFactory, "commerce.projectFactory"),
+        storeCatalog: requireAddressArg(args.storeCatalog, "commerce.storeCatalog"),
+        sbtPermissions: requireAddressArg(args.sbtPermissions, "commerce.sbtPermissions"),
+        positionSanctions: requireAddressArg(args.positionSanctions, "commerce.positionSanctions"),
       };
     } catch {
       // Ignore unrelated logs.
@@ -434,7 +448,6 @@ function decodeEconomicDeploymentFromReceipt(
   cohortRegistry: `0x${string}`;
   investmentCohortManager: `0x${string}`;
   revenueRouter: `0x${string}`;
-  communityToken: `0x${string}`;
   treasuryAdapter: `0x${string}`;
 } | null {
   const logs = receipt.logs ?? [];
@@ -450,14 +463,12 @@ function decodeEconomicDeploymentFromReceipt(
         cohortRegistry?: unknown;
         investmentCohortManager?: unknown;
         revenueRouter?: unknown;
-        communityToken?: unknown;
         treasuryAdapter?: unknown;
       };
       return {
         cohortRegistry: requireAddressArg(args.cohortRegistry, "economic.event.cohortRegistry"),
         investmentCohortManager: requireAddressArg(args.investmentCohortManager, "economic.event.investmentCohortManager"),
         revenueRouter: requireAddressArg(args.revenueRouter, "economic.event.revenueRouter"),
-        communityToken: requireAddressArg(args.communityToken, "economic.event.communityToken"),
         treasuryAdapter: requireAddressArg(args.treasuryAdapter, "economic.event.treasuryAdapter"),
       };
     } catch {
@@ -968,12 +979,14 @@ let factoryArtifactsPromise: Promise<{
     cohortRegistry: `0x${string}`;
     investmentCohortManager: `0x${string}`;
     revenueRouter: `0x${string}`;
-    communityToken: `0x${string}`;
     treasuryAdapter: `0x${string}`;
     commerceDisputes: `0x${string}`;
     marketplace: `0x${string}`;
     housingManager: `0x${string}`;
     projectFactory: `0x${string}`;
+    storeCatalog: `0x${string}`;
+    sbtPermissions: `0x${string}`;
+    positionSanctions: `0x${string}`;
     requestHub: `0x${string}`;
     draftsManager: `0x${string}`;
     membershipInvites: `0x${string}`;
@@ -1004,12 +1017,14 @@ async function loadFactoryArtifacts() {
         cohortRegistry,
         investmentCohortManager,
         revenueRouter,
-        communityToken,
         treasuryAdapter,
         commerceDisputes,
         marketplace,
         housingManager,
         projectFactory,
+        storeCatalog,
+        sbtPermissions,
+        positionSanctions,
         requestHub,
         draftsManager,
         membershipInvites,
@@ -1034,12 +1049,14 @@ async function loadFactoryArtifacts() {
         import("./bundled-contracts/CohortRegistry.json"),
         import("./bundled-contracts/InvestmentCohortManager.json"),
         import("./bundled-contracts/RevenueRouter.json"),
-        import("./bundled-contracts/CommunityToken.json"),
         import("./bundled-contracts/TreasuryAdapter.json"),
         import("./bundled-contracts/CommerceDisputes.json"),
         import("./bundled-contracts/Marketplace.json"),
         import("./bundled-contracts/HousingManager.json"),
         import("./bundled-contracts/ProjectFactory.json"),
+        import("./bundled-contracts/StoreCatalog.json"),
+        import("./bundled-contracts/SBTPermissions.json"),
+        import("./bundled-contracts/PositionSanctions.json"),
         import("./bundled-contracts/RequestHub.json"),
         import("./bundled-contracts/DraftsManager.json"),
         import("./bundled-contracts/MembershipInvites.json"),
@@ -1067,12 +1084,14 @@ async function loadFactoryArtifacts() {
           cohortRegistry: cohortRegistry.bytecode as `0x${string}`,
           investmentCohortManager: investmentCohortManager.bytecode as `0x${string}`,
           revenueRouter: revenueRouter.bytecode as `0x${string}`,
-          communityToken: communityToken.bytecode as `0x${string}`,
           treasuryAdapter: treasuryAdapter.bytecode as `0x${string}`,
           commerceDisputes: commerceDisputes.bytecode as `0x${string}`,
           marketplace: marketplace.bytecode as `0x${string}`,
           housingManager: housingManager.bytecode as `0x${string}`,
           projectFactory: projectFactory.bytecode as `0x${string}`,
+          storeCatalog: storeCatalog.bytecode as `0x${string}`,
+          sbtPermissions: sbtPermissions.bytecode as `0x${string}`,
+          positionSanctions: positionSanctions.bytecode as `0x${string}`,
           requestHub: requestHub.bytecode as `0x${string}`,
           draftsManager: draftsManager.bytecode as `0x${string}`,
           membershipInvites: membershipInvites.bytecode as `0x${string}`,
@@ -1615,20 +1634,18 @@ async function executeDeployStackWithFactories(
       cohortRegistry: `0x${string}`;
       investmentCohortManager: `0x${string}`;
       revenueRouter: `0x${string}`;
-      communityToken: `0x${string}`;
       treasuryAdapter: `0x${string}`;
     }
     | undefined;
 
   if (
     accessManagerFromPriorDeployProgress &&
-    hasAddresses(runAddresses, ["cohortRegistry", "investmentCohortManager", "revenueRouter", "communityToken", "treasuryAdapter"])
+    hasAddresses(runAddresses, ["cohortRegistry", "investmentCohortManager", "revenueRouter", "treasuryAdapter"])
   ) {
     economic = {
       cohortRegistry: requireAddressArg(runAddresses.cohortRegistry, "run.cohortRegistry"),
       investmentCohortManager: requireAddressArg(runAddresses.investmentCohortManager, "run.investmentCohortManager"),
       revenueRouter: requireAddressArg(runAddresses.revenueRouter, "run.revenueRouter"),
-      communityToken: requireAddressArg(runAddresses.communityToken, "run.communityToken"),
       treasuryAdapter: requireAddressArg(runAddresses.treasuryAdapter, "run.treasuryAdapter"),
     };
   } else {
@@ -1643,14 +1660,12 @@ async function executeDeployStackWithFactories(
         );
         console.log("[DeployWizard] Recovered economic layer from prior factory deployment mapping", {
           revenueRouter: economic.revenueRouter,
-          communityToken: economic.communityToken,
           treasuryAdapter: economic.treasuryAdapter,
         });
         publishAddresses({
           cohortRegistry: economic.cohortRegistry,
           investmentCohortManager: economic.investmentCohortManager,
           revenueRouter: economic.revenueRouter,
-          communityToken: economic.communityToken,
           treasuryAdapter: economic.treasuryAdapter,
         });
       } catch {
@@ -1665,7 +1680,6 @@ async function executeDeployStackWithFactories(
       functionName: "deployLayer",
       args: [
         nextCommunityId,
-        context.config.communityName,
         accessManager,
         sharedInfra.paramController,
         sharedInfra.communityRegistry,
@@ -1676,7 +1690,6 @@ async function executeDeployStackWithFactories(
         artifacts.creationCodes.cohortRegistry,
         artifacts.creationCodes.investmentCohortManager,
         artifacts.creationCodes.revenueRouter,
-        artifacts.creationCodes.communityToken,
         artifacts.creationCodes.treasuryAdapter,
       ],
     }, connectedAddress, consumeNonce(), context.onTxConfirmed);
@@ -1700,14 +1713,12 @@ async function executeDeployStackWithFactories(
       cohortRegistry: economic.cohortRegistry,
       investmentCohortManager: economic.investmentCohortManager,
       revenueRouter: economic.revenueRouter,
-      communityToken: economic.communityToken,
       treasuryAdapter: economic.treasuryAdapter,
     });
     console.log("[DeployWizard] Economic layer deployed", {
       cohortRegistry: economic.cohortRegistry,
       investmentCohortManager: economic.investmentCohortManager,
       revenueRouter: economic.revenueRouter,
-      communityToken: economic.communityToken,
       treasuryAdapter: economic.treasuryAdapter,
     });
     }
@@ -1719,18 +1730,32 @@ async function executeDeployStackWithFactories(
       marketplace: `0x${string}`;
       housingManager: `0x${string}`;
       projectFactory: `0x${string}`;
+      storeCatalog: `0x${string}`;
+      sbtPermissions: `0x${string}`;
+      positionSanctions: `0x${string}`;
     }
     | undefined;
 
   if (
     accessManagerFromPriorDeployProgress &&
-    hasAddresses(runAddresses, ["commerceDisputes", "marketplace", "housingManager", "projectFactory"])
+    hasAddresses(runAddresses, [
+      "commerceDisputes",
+      "marketplace",
+      "housingManager",
+      "projectFactory",
+      "storeCatalog",
+      "sbtPermissions",
+      "positionSanctions",
+    ])
   ) {
     commerce = {
       commerceDisputes: requireAddressArg(runAddresses.commerceDisputes, "run.commerceDisputes"),
       marketplace: requireAddressArg(runAddresses.marketplace, "run.marketplace"),
       housingManager: requireAddressArg(runAddresses.housingManager, "run.housingManager"),
       projectFactory: requireAddressArg(runAddresses.projectFactory, "run.projectFactory"),
+      storeCatalog: requireAddressArg(runAddresses.storeCatalog, "run.storeCatalog"),
+      sbtPermissions: requireAddressArg(runAddresses.sbtPermissions, "run.sbtPermissions"),
+      positionSanctions: requireAddressArg(runAddresses.positionSanctions, "run.positionSanctions"),
     };
   } else {
     if (accessManagerFromPriorDeployProgress && wasAddressTouchedInPriorTx(factories.commerce)) {
@@ -1750,6 +1775,9 @@ async function executeDeployStackWithFactories(
           commerceDisputes: commerce.commerceDisputes,
           housingManager: commerce.housingManager,
           projectFactory: commerce.projectFactory,
+          storeCatalog: commerce.storeCatalog,
+          sbtPermissions: commerce.sbtPermissions,
+          positionSanctions: commerce.positionSanctions,
         });
       } catch {
         // Fall through to normal deploy path.
@@ -1766,10 +1794,15 @@ async function executeDeployStackWithFactories(
         accessManager,
         treasuryStableToken,
         economic.revenueRouter,
+        verification.valuableActionSBT,
+        sharedInfra.paramController,
         artifacts.creationCodes.commerceDisputes,
         artifacts.creationCodes.marketplace,
         artifacts.creationCodes.housingManager,
         artifacts.creationCodes.projectFactory,
+        artifacts.creationCodes.storeCatalog,
+        artifacts.creationCodes.sbtPermissions,
+        artifacts.creationCodes.positionSanctions,
       ],
     }, connectedAddress, consumeNonce(), context.onTxConfirmed);
 
@@ -1793,12 +1826,18 @@ async function executeDeployStackWithFactories(
       marketplace: commerce.marketplace,
       housingManager: commerce.housingManager,
       projectFactory: commerce.projectFactory,
+      storeCatalog: commerce.storeCatalog,
+      sbtPermissions: commerce.sbtPermissions,
+      positionSanctions: commerce.positionSanctions,
     });
     console.log("[DeployWizard] Commerce layer deployed", {
       commerceDisputes: commerce.commerceDisputes,
       marketplace: commerce.marketplace,
       housingManager: commerce.housingManager,
       projectFactory: commerce.projectFactory,
+      storeCatalog: commerce.storeCatalog,
+      sbtPermissions: commerce.sbtPermissions,
+      positionSanctions: commerce.positionSanctions,
     });
     }
   }
@@ -1912,12 +1951,14 @@ async function executeDeployStackWithFactories(
     cohortRegistry: economic.cohortRegistry,
     investmentCohortManager: economic.investmentCohortManager,
     treasuryAdapter: economic.treasuryAdapter,
-    communityToken: economic.communityToken,
     revenueRouter: economic.revenueRouter,
     commerceDisputes: commerce.commerceDisputes,
     marketplace: commerce.marketplace,
     housingManager: commerce.housingManager,
     projectFactory: commerce.projectFactory,
+    storeCatalog: commerce.storeCatalog,
+    sbtPermissions: commerce.sbtPermissions,
+    positionSanctions: commerce.positionSanctions,
   };
   publishAddresses(deploymentAddresses);
 
@@ -1953,12 +1994,14 @@ function buildModulePayload(
     revenueRouter: runAddresses.revenueRouter,
     treasuryVault,
     treasuryAdapter: runAddresses.treasuryAdapter,
-    communityToken: runAddresses.communityToken,
     paramController: runAddresses.paramController,
     commerceDisputes: runAddresses.commerceDisputes ?? ZERO_ADDRESS,
     marketplace: runAddresses.marketplace,
     housingManager: runAddresses.housingManager ?? ZERO_ADDRESS,
     projectFactory: runAddresses.projectFactory ?? ZERO_ADDRESS,
+    storeCatalog: runAddresses.storeCatalog ?? ZERO_ADDRESS,
+    sbtPermissions: runAddresses.sbtPermissions ?? ZERO_ADDRESS,
+    positionSanctions: runAddresses.positionSanctions ?? ZERO_ADDRESS,
   };
 }
 
@@ -2160,7 +2203,6 @@ async function executeConfigureAccessPermissions(
       nextAddresses.cohortRegistry,
       nextAddresses.investmentCohortManager,
       nextAddresses.revenueRouter,
-      nextAddresses.communityToken,
       nextAddresses.treasuryAdapter,
     ].some((value) => !isNonZeroAddress(value));
 
@@ -2177,7 +2219,6 @@ async function executeConfigureAccessPermissions(
           cohortRegistry: economic.cohortRegistry,
           investmentCohortManager: economic.investmentCohortManager,
           revenueRouter: economic.revenueRouter,
-          communityToken: economic.communityToken,
           treasuryAdapter: economic.treasuryAdapter,
         };
         nextAddresses = { ...nextAddresses, ...patch };
@@ -2194,6 +2235,9 @@ async function executeConfigureAccessPermissions(
       nextAddresses.commerceDisputes,
       nextAddresses.marketplace,
       nextAddresses.housingManager,
+      nextAddresses.storeCatalog,
+      nextAddresses.sbtPermissions,
+      nextAddresses.positionSanctions,
     ].some((value) => !isNonZeroAddress(value));
 
     if (needsCommerceHydration) {
@@ -2209,6 +2253,9 @@ async function executeConfigureAccessPermissions(
           commerceDisputes: commerce.commerceDisputes,
           marketplace: commerce.marketplace,
           housingManager: commerce.housingManager,
+          storeCatalog: commerce.storeCatalog,
+          sbtPermissions: commerce.sbtPermissions,
+          positionSanctions: commerce.positionSanctions,
         };
         nextAddresses = { ...nextAddresses, ...patch };
         context.onDeploymentAddresses?.(patch);
@@ -2264,12 +2311,14 @@ async function executeConfigureAccessPermissions(
   const verifierElection = hydratedRunAddresses.verifierElection;
   const valuableActionSBT = hydratedRunAddresses.valuableActionSBT;
   const treasuryAdapter = hydratedRunAddresses.treasuryAdapter;
-  const communityToken = hydratedRunAddresses.communityToken;
   const revenueRouter = hydratedRunAddresses.revenueRouter;
   const membershipToken = requireAddressArg(hydratedRunAddresses.membershipToken, "run.membershipToken");
   const commerceDisputes = requireAddressArg(hydratedRunAddresses.commerceDisputes, "run.commerceDisputes");
   const marketplace = hydratedRunAddresses.marketplace;
   const housingManager = requireAddressArg(hydratedRunAddresses.housingManager, "run.housingManager");
+  const storeCatalog = requireAddressArg(hydratedRunAddresses.storeCatalog, "run.storeCatalog");
+  const sbtPermissions = requireAddressArg(hydratedRunAddresses.sbtPermissions, "run.sbtPermissions");
+  const positionSanctions = requireAddressArg(hydratedRunAddresses.positionSanctions, "run.positionSanctions");
   const timelock = hydratedRunAddresses.timelock;
 
   const founder = connectedAddress ?? session.deployerAddress;
@@ -2383,7 +2432,6 @@ async function executeConfigureAccessPermissions(
       accessManager,
       adapter: requireAddressArg(treasuryAdapter, "run.treasuryAdapter"),
       paramController: resolveSharedInfra(context.preflight).paramController,
-      communityToken: requireAddressArg(communityToken, "run.communityToken"),
       timelock: requireAddressArg(timelock, "run.timelock"),
       helper: requireAddressArg(hydratedRunAddresses.safeHandoffHelper, "run.safeHandoffHelper"),
       helperCodehash: keccak256(safeArtifacts.helper.deployedBytecode),
@@ -2417,7 +2465,10 @@ async function executeConfigureAccessPermissions(
     membershipToken,
     valuableActionSBT,
     commerceDisputes,
-    housingManager
+    housingManager,
+    storeCatalog,
+    sbtPermissions,
+    positionSanctions
   };
   const selectorRoleAssignments = ACCESS_MATRIX.entries.filter((entry) => matrixTargets[entry.target] || entry.target !== "treasuryGuard").map((entry) => {
     const target = matrixTargets[entry.target];
@@ -2452,9 +2503,25 @@ async function executeConfigureAccessPermissions(
       account: marketplace as `0x${string}`,
       executionDelay: 0
     },
+    // The disputes module holds and closes orders; the Marketplace is its only entry point for both
     {
-      role: ROLES.COMMERCE_DISPUTES_CALLER_ROLE,
+      role: ROLES.COMMERCE_DISPUTES_HOLDER_ROLE,
+      account: commerceDisputes as `0x${string}`,
+      executionDelay: 0
+    },
+    {
+      role: ROLES.COMMERCE_DISPUTES_RESOLVER_ROLE,
+      account: commerceDisputes as `0x${string}`,
+      executionDelay: 0
+    },
+    {
+      role: ROLES.STORE_CHECKOUT_CALLER_ROLE,
       account: marketplace as `0x${string}`,
+      executionDelay: 0
+    },
+    {
+      role: ROLES.REVENUE_ROUTER_SANCTIONS_ROLE,
+      account: positionSanctions as `0x${string}`,
       executionDelay: 0
     },
     {
@@ -2594,8 +2661,7 @@ async function executeConfigureAccessPermissions(
         valuableActionSBT,
         revenueRouter,
         treasuryAdapter,
-        marketplace,
-        communityToken,
+        storeCatalog,
         treasuryVault: resolveTreasuryVault(hydratedRunAddresses, context),
         supportedTokens: tokens,
         // D4: spend limits are optional and OFF by default for a Safe treasury; only the EOA flow keeps the 10% cap.
@@ -2691,10 +2757,15 @@ async function executeConfigureAccessPermissions(
     await executeRestrictedWrite({ address: housingManager, abi: HOUSING_MANAGER_ABI, functionName: "setCommunityTreasury", args: [communityTreasury] });
   }
 
-  // Commerce wiring. The coordinator already activates the Marketplace and sets its token; what is left:
-  // orders are paid in the community token, so the router must accept it (purchases revert `RoutingUnavailable`
-  // otherwise), and dispute rulings/cancellations need the Marketplace as receiver (`NoReceiver` otherwise).
-  const orderToken = requireAddressArg(communityToken, "run.communityToken");
+  // Commerce wiring. The coordinator already activates the store catalog and registers the supported tokens. What is
+  // left: orders are paid in USDC, so the router must accept it (purchases revert `RoutingUnavailable` otherwise),
+  // the housing module sells through the store as a stock provider, and dispute rulings need the Marketplace as
+  // receiver (`NoReceiver` otherwise).
+  // The store sells in the stablecoin the Marketplace was deployed with: the first supported token, as at deploy time.
+  const orderToken = requireAddressArg(
+    tokens[0] ?? context.config.treasuryStableToken,
+    "treasury stable token"
+  );
   const router = requireAddressArg(revenueRouter, "run.revenueRouter");
   const routable = await publicClient.readContract({
     address: router,
@@ -2704,6 +2775,15 @@ async function executeConfigureAccessPermissions(
   });
   if (!routable) {
     await executeRestrictedWrite({ address: router, abi: REVENUE_ROUTER_ABI, functionName: "setSupportedToken", args: [orderToken, true] });
+  }
+  const isHousingProvider = await publicClient.readContract({
+    address: storeCatalog,
+    abi: STORE_CATALOG_ABI,
+    functionName: "stockProviders",
+    args: [housingManager]
+  });
+  if (!isHousingProvider) {
+    await executeRestrictedWrite({ address: storeCatalog, abi: STORE_CATALOG_ABI, functionName: "setStockProvider", args: [housingManager, true] });
   }
   const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const receiver = await readAddress(commerceDisputes, COMMERCE_DISPUTES_ABI, "disputeReceiver");

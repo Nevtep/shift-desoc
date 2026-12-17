@@ -95,11 +95,13 @@ export async function mockReadVerificationSnapshot(
       vaIssuerInvestmentCohortManager: true,
       vaIssuerCredentialManager: true,
       membershipMinterEngagements: true,
-      vaSbtManagerRegistry: true
+      vaSbtManagerRegistry: true,
+      storeCheckoutCaller: true,
+      positionSanctionsRole: true
     },
     marketplaceActive: true,
     revenueTreasurySet: true,
-    commerce: { communityTokenSet: true, communityTokenRoutable: true, disputeReceiverSet: true },
+    commerce: { paymentTokenSet: true, paymentTokenRoutable: true, housingStockProvider: true, disputeReceiverSet: true },
     adminApprover: { held: true, accessManager: "0x0000000000000000000000000000000000000000", account: "0x0000000000000000000000000000000000000000" },
     membershipTokenSupply: 10n ** 18n
   };

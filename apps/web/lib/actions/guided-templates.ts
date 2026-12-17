@@ -175,22 +175,13 @@ const GUIDED_TEMPLATES: readonly GuidedTemplateDefinition[] = [
     ]
   },
   {
-    id: "mp.setCommunityActive",
-    targetId: "marketplace",
+    id: "sc.setCommunityActive",
+    targetId: "storeCatalog",
     signature: "setCommunityActive(bool)",
-    label: "Marketplace community active",
-    description: "Enable or disable marketplace activity for this community.",
-    effectCopy: "Toggles marketplace availability for the community.",
+    label: "Store open for the community",
+    description: "Open or close the community store.",
+    effectCopy: "Toggles whether the community store can sell.",
     fields: [{ key: "active", label: "Active", type: "bool", required: true }]
-  },
-  {
-    id: "mp.setCommunityToken",
-    targetId: "marketplace",
-    signature: "setCommunityToken(address)",
-    label: "Marketplace community token",
-    description: "Update marketplace settlement token.",
-    effectCopy: "Sets token used for marketplace settlement.",
-    fields: [{ key: "token", label: "Token address", type: "address", required: true }]
   },
   {
     id: "ve.setVerifierSet",

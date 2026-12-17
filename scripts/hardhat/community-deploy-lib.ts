@@ -44,7 +44,6 @@ export type CommunityStackAddresses = SharedInfra & {
   cohortRegistry: string;
   investmentCohortManager: string;
   revenueRouter: string;
-  communityToken: string;
   treasuryAdapter: string;
   /** SHI-245: the treasury Safe, its TreasuryPolicyGuard and the SafeHandoffHelper (absent in legacy EOA mode). */
   treasurySafe?: string;
@@ -61,6 +60,9 @@ export type CommunityStackAddresses = SharedInfra & {
   commerceDisputes: string;
   marketplace: string;
   housingManager: string;
+  storeCatalog: string;
+  sbtPermissions: string;
+  positionSanctions: string;
   projectFactory: string;
 };
 
@@ -278,11 +280,13 @@ export type CommunityModuleAddresses = {
   revenueRouter: string;
   treasuryVault: string;
   treasuryAdapter: string;
-  communityToken: string;
   paramController: string;
   commerceDisputes: string;
   marketplace: string;
   housingManager: string;
+  storeCatalog: string;
+  sbtPermissions: string;
+  positionSanctions: string;
   projectFactory: string;
 };
 
@@ -781,11 +785,13 @@ export async function registerAndConfigureCommunity(
     ["revenueRouter", moduleAddresses.revenueRouter],
     ["treasuryVault", moduleAddresses.treasuryVault],
     ["treasuryAdapter", moduleAddresses.treasuryAdapter],
-    ["communityToken", moduleAddresses.communityToken],
     ["paramController", moduleAddresses.paramController],
     ["commerceDisputes", moduleAddresses.commerceDisputes],
     ["marketplace", moduleAddresses.marketplace],
     ["housingManager", moduleAddresses.housingManager],
+    ["storeCatalog", moduleAddresses.storeCatalog],
+    ["sbtPermissions", moduleAddresses.sbtPermissions],
+    ["positionSanctions", moduleAddresses.positionSanctions],
     ["projectFactory", moduleAddresses.projectFactory],
   ];
 
@@ -946,18 +952,6 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     nextCommunityId,
   );
 
-  const communityToken = await deploy<any>(
-    "CommunityToken",
-    requireAddress(config.treasuryStableToken, "treasuryStableToken"),
-    nextCommunityId,
-    `${config.communityName} Token`,
-    `SCT-${nextCommunityId}`,
-    requireAddress(config.treasuryVault, "treasuryVault"),
-    ethers.parseEther("1000000"),
-    shared.paramController,
-    accessManagerAddress,
-  );
-
   const treasuryAdapter = await deploy<any>("TreasuryAdapter", accessManagerAddress, shared.communityRegistry, nextCommunityId);
 
   // SHI-245 S4: guard installed (module guard first, then transaction guard) before the stack touches the Safe.
@@ -1011,13 +1005,41 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     accessManagerAddress,
     nextCommunityId,
   );
-  const commerceDisputes = await deploy<any>("CommerceDisputes", accessManagerAddress, nextCommunityId);
+  const sbtPermissions = await deploy<any>(
+    "SBTPermissions",
+    accessManagerAddress,
+    nextCommunityId,
+    await valuableActionSBT.getAddress(),
+  );
+  const commerceDisputes = await deploy<any>(
+    "CommerceDisputes",
+    accessManagerAddress,
+    nextCommunityId,
+    await sbtPermissions.getAddress(),
+    shared.paramController,
+  );
+  const positionSanctions = await deploy<any>(
+    "PositionSanctions",
+    accessManagerAddress,
+    nextCommunityId,
+    await sbtPermissions.getAddress(),
+    await revenueRouter.getAddress(),
+  );
+  const storeCatalog = await deploy<any>(
+    "StoreCatalog",
+    accessManagerAddress,
+    nextCommunityId,
+    await sbtPermissions.getAddress(),
+  );
+  // The only payment token is the treasury stablecoin (USDC)
   const marketplace = await deploy<any>(
     "Marketplace",
     accessManagerAddress,
-    await commerceDisputes.getAddress(),
     await revenueRouter.getAddress(),
     nextCommunityId,
+    requireAddress(config.treasuryStableToken, "treasuryStableToken"),
+    shared.paramController,
+    await storeCatalog.getAddress(),
   );
   const housingManager = await deploy<any>(
     "HousingManager",
@@ -1047,11 +1069,13 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     revenueRouter: await revenueRouter.getAddress(),
     treasuryVault: config.treasuryVault,
     treasuryAdapter: await treasuryAdapter.getAddress(),
-    communityToken: await communityToken.getAddress(),
     paramController: shared.paramController,
     commerceDisputes: await commerceDisputes.getAddress(),
     marketplace: await marketplace.getAddress(),
     housingManager: await housingManager.getAddress(),
+    storeCatalog: await storeCatalog.getAddress(),
+    sbtPermissions: await sbtPermissions.getAddress(),
+    positionSanctions: await positionSanctions.getAddress(),
     projectFactory: await projectFactory.getAddress(),
   };
 
@@ -1085,7 +1109,6 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     cohortRegistry: await cohortRegistry.getAddress(),
     investmentCohortManager: await investmentCohortManager.getAddress(),
     revenueRouter: await revenueRouter.getAddress(),
-    communityToken: await communityToken.getAddress(),
     treasuryAdapter: await treasuryAdapter.getAddress(),
     ...(treasurySafe && safeInfra
       ? {
@@ -1103,6 +1126,9 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     commerceDisputes: await commerceDisputes.getAddress(),
     marketplace: await marketplace.getAddress(),
     housingManager: await housingManager.getAddress(),
+    storeCatalog: await storeCatalog.getAddress(),
+    sbtPermissions: await sbtPermissions.getAddress(),
+    positionSanctions: await positionSanctions.getAddress(),
     projectFactory: await projectFactory.getAddress(),
   };
 
@@ -1204,7 +1230,12 @@ export async function wireCommunityRoles(
   await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.credentialManager);
   await grantRole(Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE, addresses.timelock);
 
-  await grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, addresses.marketplace);
+  // The disputes module holds an order and closes it; the Marketplace is its only entry point for both
+  await grantRole(Roles.COMMERCE_DISPUTES_HOLDER_ROLE, addresses.commerceDisputes);
+  await grantRole(Roles.COMMERCE_DISPUTES_RESOLVER_ROLE, addresses.commerceDisputes);
+  // The checkout takes and restores store units; sanctions suspend positions in the router
+  await grantRole(Roles.STORE_CHECKOUT_CALLER_ROLE, addresses.marketplace);
+  await grantRole(Roles.REVENUE_ROUTER_SANCTIONS_ROLE, addresses.positionSanctions);
 
   await grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, addresses.marketplace);
 
@@ -1258,20 +1289,18 @@ export async function wireCommunityRoles(
     if (!addresses.treasurySafe) await (await treasuryAdapter.setCapBps(token, 1000, txOverrides)).wait();
   }
   if (addresses.treasurySafe && addresses.treasuryGuard) {
-    // D3: the community token is a treasury token and the Safe may redeem it for USDC through a registered call.
-    await (await treasuryAdapter.setTokenAllowed(addresses.communityToken, true, txOverrides)).wait();
-    const redeemSelector = new ethers.Interface(["function redeem(uint256)"]).getFunction("redeem")!.selector;
-    await (await treasuryAdapter.setCallAllowed(addresses.communityToken, redeemSelector, true, txOverrides)).wait();
     const guard = await ethers.getContractAt("TreasuryPolicyGuard", addresses.treasuryGuard, signer);
     if ((await guard.timelock()) === ethers.ZeroAddress) await (await guard.bindTimelock(addresses.timelock, txOverrides)).wait();
   }
   await (await treasuryAdapter.setDestinationAllowed(addresses.requestHub, true, txOverrides)).wait();
 
   await (await commerceDisputes.setDisputeReceiver(addresses.marketplace, txOverrides)).wait();
-  await (await marketplace.setCommunityActive(true, txOverrides)).wait();
-  await (await marketplace.setCommunityToken(addresses.communityToken, txOverrides)).wait();
-  // Orders are paid in the community token: without this every purchase reverts `RoutingUnavailable`.
-  await (await revenueRouter.setSupportedToken(addresses.communityToken, true, txOverrides)).wait();
+  const storeCatalog = await ethers.getContractAt("StoreCatalog", addresses.storeCatalog, signer);
+  await (await storeCatalog.setCommunityActive(true, txOverrides)).wait();
+  // Housing sells its stays through the store as a stock provider
+  await (await storeCatalog.setStockProvider(addresses.housingManager, true, txOverrides)).wait();
+  // Orders are paid in USDC: without this every purchase reverts `RoutingUnavailable`.
+  await (await revenueRouter.setSupportedToken(config.treasuryStableToken, true, txOverrides)).wait();
   // SHI-295: the arbitrator is optional and no provider is assumed.
   if (config.commerceArbitrator) {
     if ((await ethers.provider.getCode(config.commerceArbitrator)) === "0x") {
@@ -1618,8 +1647,14 @@ export async function verifyCommunityDeployment(
   const [rrDistRole] = await accessManager.hasRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, addresses.marketplace);
   if (!rrDistRole) throw new Error("Marketplace missing REVENUE_ROUTER_DISTRIBUTOR_ROLE");
 
-  const [disputesCaller] = await accessManager.hasRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, addresses.marketplace);
-  if (!disputesCaller) throw new Error("Marketplace missing COMMERCE_DISPUTES_CALLER_ROLE");
+  const [disputesHolder] = await accessManager.hasRole(Roles.COMMERCE_DISPUTES_HOLDER_ROLE, addresses.commerceDisputes);
+  if (!disputesHolder) throw new Error("CommerceDisputes missing COMMERCE_DISPUTES_HOLDER_ROLE");
+  const [disputesResolver] = await accessManager.hasRole(Roles.COMMERCE_DISPUTES_RESOLVER_ROLE, addresses.commerceDisputes);
+  if (!disputesResolver) throw new Error("CommerceDisputes missing COMMERCE_DISPUTES_RESOLVER_ROLE");
+  const [checkoutCaller] = await accessManager.hasRole(Roles.STORE_CHECKOUT_CALLER_ROLE, addresses.marketplace);
+  if (!checkoutCaller) throw new Error("Marketplace missing STORE_CHECKOUT_CALLER_ROLE");
+  const [sanctionsRole] = await accessManager.hasRole(Roles.REVENUE_ROUTER_SANCTIONS_ROLE, addresses.positionSanctions);
+  if (!sanctionsRole) throw new Error("PositionSanctions missing REVENUE_ROUTER_SANCTIONS_ROLE");
 
   const [housingCaller] = await accessManager.hasRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, addresses.marketplace);
   if (!housingCaller) throw new Error("Marketplace missing HOUSING_MARKETPLACE_CALLER_ROLE");
@@ -1630,8 +1665,6 @@ export async function verifyCommunityDeployment(
     const safeAddr = addresses.treasurySafe.toLowerCase();
     if (String(modules.treasuryVault).toLowerCase() !== safeAddr) throw new Error("Registry treasuryVault is not the treasury Safe");
     if ((await revenueRouter.communityTreasuries()).toLowerCase() !== safeAddr) throw new Error("RevenueRouter treasury is not the Safe");
-    const token = await ethers.getContractAt("CommunityToken", addresses.communityToken);
-    if ((await token.treasury()).toLowerCase() !== safeAddr) throw new Error("CommunityToken treasury is not the Safe");
     const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
     if ((await adapter.guard()).toLowerCase() !== addresses.treasuryGuard.toLowerCase()) throw new Error("TreasuryAdapter guard is not set");
     const infra = expectedSafeInfra(addresses);
@@ -1702,8 +1735,12 @@ export async function verifyCommunityDeployment(
   const [issuerRole] = await accessManager.hasRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.requestHub);
   if (!issuerRole) throw new Error("RequestHub missing VALUABLE_ACTION_REGISTRY_ISSUER_ROLE");
 
-  if (!(await marketplace.communityActive())) {
-    throw new Error("Marketplace not activated for community");
+  const storeCatalog = await ethers.getContractAt("StoreCatalog", addresses.storeCatalog);
+  if (!(await storeCatalog.communityActive())) {
+    throw new Error("StoreCatalog not activated for community");
+  }
+  if (!(await storeCatalog.stockProviders(addresses.housingManager))) {
+    throw new Error("HousingManager is not an approved stock provider in the StoreCatalog");
   }
 
   if ((await revenueRouter.communityTreasuries()).toLowerCase() === ethers.ZeroAddress) {
@@ -1711,11 +1748,9 @@ export async function verifyCommunityDeployment(
   }
 
   // Commerce wiring (SHI-290/SHI-295).
-  if ((await marketplace.communityTokens()).toLowerCase() !== addresses.communityToken.toLowerCase()) {
-    throw new Error("Marketplace payment token is not the community token");
-  }
-  if (!(await revenueRouter.supportedTokens(addresses.communityToken))) {
-    throw new Error("RevenueRouter does not support the community token (purchases would revert RoutingUnavailable)");
+  const paymentToken = await marketplace.usdc();
+  if (!(await revenueRouter.supportedTokens(paymentToken))) {
+    throw new Error("RevenueRouter does not support the store payment token (purchases would revert RoutingUnavailable)");
   }
   const commerceDisputes = await ethers.getContractAt("CommerceDisputes", addresses.commerceDisputes);
   if ((await commerceDisputes.disputeReceiver()).toLowerCase() !== addresses.marketplace.toLowerCase()) {

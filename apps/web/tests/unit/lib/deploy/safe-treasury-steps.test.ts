@@ -100,7 +100,6 @@ describe("setupTreasuryGuardStep and completeTreasuryHandoff", () => {
     accessManager: getAddress("0x6666666666666666666666666666666666666666"),
     adapter: getAddress("0x7777777777777777777777777777777777777777"),
     paramController: getAddress("0x8888888888888888888888888888888888888888"),
-    communityToken: getAddress("0x9999999999999999999999999999999999999999"),
     timelock: TIMELOCK,
     helper,
     helperCodehash: keccak256("0x00") as `0x${string}`,
@@ -108,7 +107,7 @@ describe("setupTreasuryGuardStep and completeTreasuryHandoff", () => {
   };
 
   it("a finished setup sends nothing again (idempotent resume)", async () => {
-    const reads: Record<string, unknown> = { guard, tokenAllowed: true, callAllowed: true, timelock: TIMELOCK };
+    const reads: Record<string, unknown> = { guard, timelock: TIMELOCK };
     const publicClient = {
       getBytecode: vi.fn(async () => "0x6001"),
       getStorageAt: vi.fn(async () => word(guard)),
@@ -123,7 +122,7 @@ describe("setupTreasuryGuardStep and completeTreasuryHandoff", () => {
   });
 
   it("a fresh setup installs the module guard first, then the transaction guard, then wires the adapter and the timelock", async () => {
-    const reads: Record<string, unknown> = { guard: "0x0000000000000000000000000000000000000000", tokenAllowed: false, callAllowed: false, timelock: "0x0000000000000000000000000000000000000000" };
+    const reads: Record<string, unknown> = { guard: "0x0000000000000000000000000000000000000000", timelock: "0x0000000000000000000000000000000000000000" };
     const publicClient = {
       getBytecode: vi.fn(async () => "0x6001"),
       getStorageAt: vi.fn(async () => ZERO_WORD),
@@ -141,7 +140,7 @@ describe("setupTreasuryGuardStep and completeTreasuryHandoff", () => {
     });
     const selectorOf = (name: "setModuleGuard" | "setGuard") => encodeFunctionData({ abi: SAFE_ABI, functionName: name, args: [guard] }).slice(0, 10);
     expect(order.slice(0, 2)).toEqual([`safe:${selectorOf("setModuleGuard")}`, `safe:${selectorOf("setGuard")}`]);
-    expect(order.slice(2)).toEqual(["setGuard", "setTokenAllowed", "setCallAllowed", "bindTimelock"]);
+    expect(order.slice(2)).toEqual(["setGuard", "bindTimelock"]);
   });
 
   it("the handoff delegatecalls the helper once and is skipped when the timelock already owns the Safe", async () => {
@@ -169,7 +168,7 @@ describe("setupTreasuryGuardStep and completeTreasuryHandoff", () => {
   });
 
   it("reports the guard address right after it is deployed, before any install transaction", async () => {
-    const reads: Record<string, unknown> = { guard: "0x0000000000000000000000000000000000000000", tokenAllowed: false, callAllowed: false, timelock: "0x0000000000000000000000000000000000000000" };
+    const reads: Record<string, unknown> = { guard: "0x0000000000000000000000000000000000000000", timelock: "0x0000000000000000000000000000000000000000" };
     const publicClient = {
       getBytecode: vi.fn(async () => "0x6001"),
       getStorageAt: vi.fn(async () => ZERO_WORD),
@@ -192,7 +191,7 @@ describe("setupTreasuryGuardStep and completeTreasuryHandoff", () => {
 
   it("resumes an interrupted setup with the recorded guard: no replacement guard, only the missing transactions", async () => {
     const installed = { module: false, tx: false };
-    const reads: Record<string, unknown> = { guard: "0x0000000000000000000000000000000000000000", tokenAllowed: false, callAllowed: false, timelock: "0x0000000000000000000000000000000000000000" };
+    const reads: Record<string, unknown> = { guard: "0x0000000000000000000000000000000000000000", timelock: "0x0000000000000000000000000000000000000000" };
     const publicClient = {
       getBytecode: vi.fn(async () => "0x6001"),
       getStorageAt: vi.fn(async ({ slot }: { slot: string }) => {

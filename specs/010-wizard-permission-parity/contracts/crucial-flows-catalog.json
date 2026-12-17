@@ -66,21 +66,12 @@
     },
     {
       "layer": "commerce_housing",
-      "flowId": "commerce.marketplace.setCommunityActive",
-      "targetKey": "marketplace",
+      "flowId": "commerce.store.setCommunityActive",
+      "targetKey": "storeCatalog",
       "signature": "setCommunityActive(bool)",
-      "templateId": "mp.setCommunityActive",
+      "templateId": "sc.setCommunityActive",
       "enabled": true,
       "disabledReason": null
-    },
-    {
-      "layer": "commerce_housing",
-      "flowId": "commerce_housing.marketplace.setCommerceDisputes",
-      "targetKey": "marketplace",
-      "signature": "setCommerceDisputes(address)",
-      "templateId": "disabled.marketplace.setCommerceDisputes",
-      "enabled": false,
-      "disabledReason": "Not representable as safe guided draft template"
     }
   ]
 }

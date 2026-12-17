@@ -96,11 +96,14 @@ describe("Community deploy freeze wiring", function () {
     expect(String(error)).to.match(/still a CommunityRegistry admin/);
   });
 
-  it("wires commerce (SHI-290/SHI-295): routable community token, Marketplace as dispute receiver, no jury, no arbitrator by default", async function () {
+  it("wires commerce (SHI-290/SHI-295): routable USDC, housing connected to the store, Marketplace as dispute receiver, no jury, no arbitrator by default", async function () {
     const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: 0n });
     await wireCommunityRoles(communityId, addresses, config);
     const router = await ethers.getContractAt("RevenueRouter", addresses.revenueRouter);
-    expect(await router.supportedTokens(addresses.communityToken)).to.equal(true);
+    expect(await router.supportedTokens(config.treasuryStableToken)).to.equal(true);
+    const catalog = await ethers.getContractAt("StoreCatalog", addresses.storeCatalog);
+    expect(await catalog.communityActive()).to.equal(true);
+    expect(await catalog.stockProviders(addresses.housingManager)).to.equal(true);
     const disputes = await ethers.getContractAt("CommerceDisputes", addresses.commerceDisputes);
     expect(await disputes.disputeReceiver()).to.equal(addresses.marketplace);
     expect(await disputes.arbitrator()).to.equal(ethers.ZeroAddress);
@@ -110,9 +113,9 @@ describe("Community deploy freeze wiring", function () {
     expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("admin-managed");
 
     // VERIFY catches each gap
-    await (await router.setSupportedToken(addresses.communityToken, false)).wait();
-    await expectVerifyError(communityId, addresses, deployer, /RevenueRouter does not support the community token/);
-    await (await router.setSupportedToken(addresses.communityToken, true)).wait();
+    await (await router.setSupportedToken(config.treasuryStableToken, false)).wait();
+    await expectVerifyError(communityId, addresses, deployer, /RevenueRouter does not support the store payment token/);
+    await (await router.setSupportedToken(config.treasuryStableToken, true)).wait();
     await (await disputes.setDisputeReceiver(ethers.ZeroAddress)).wait();
     await expectVerifyError(communityId, addresses, deployer, /dispute receiver is not the Marketplace/);
   });

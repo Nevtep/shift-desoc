@@ -44,7 +44,7 @@ const PAUSABLE_MODULES = [
   "marketplace",
   "revenueRouter",
   "treasuryAdapter",
-  "communityToken",
+  "storeCatalog",
   "treasuryGuard",
 ];
 
@@ -233,8 +233,6 @@ async function assertInvariants(
   // Treasury wiring: reserve-only token, router, cohort, marketplace, housing
   const modulesOf = await registry.getCommunityModules(communityId);
   check("registry treasuryVault == Safe", eq(modulesOf.treasuryVault, a.treasurySafe!));
-  const token = await ethers.getContractAt("CommunityToken", a.communityToken);
-  check("CommunityToken treasury == Safe", eq(await token.treasury(), a.treasurySafe!));
   const router = await ethers.getContractAt("RevenueRouter", a.revenueRouter);
   check("RevenueRouter treasury == Safe", eq(await router.communityTreasuries(), a.treasurySafe!));
   const adapter = await ethers.getContractAt("TreasuryAdapter", a.treasuryAdapter);
@@ -244,8 +242,10 @@ async function assertInvariants(
   const housing = await ethers.getContractAt("HousingManager", a.housingManager);
   check("HousingManager treasury == Safe", eq(await housing.communityTreasury(), a.treasurySafe!));
   const marketplace = await ethers.getContractAt("Marketplace", a.marketplace);
-  check("Marketplace active for the community", (await marketplace.communityActive()) === true);
-  check("RevenueRouter supports the community token", (await router.supportedTokens(a.communityToken)) === true);
+  const catalog = await ethers.getContractAt("StoreCatalog", a.storeCatalog);
+  check("Store catalog active for the community", (await catalog.communityActive()) === true);
+  check("Housing is a stock provider of the store", (await catalog.stockProviders(a.housingManager)) === true);
+  check("RevenueRouter supports USDC", (await router.supportedTokens(await marketplace.usdc())) === true);
   const disputes = await ethers.getContractAt("CommerceDisputes", a.commerceDisputes);
   check("CommerceDisputes receiver == Marketplace", eq(await disputes.disputeReceiver(), a.marketplace));
   const guard = await ethers.getContractAt("TreasuryPolicyGuard", a.treasuryGuard!);

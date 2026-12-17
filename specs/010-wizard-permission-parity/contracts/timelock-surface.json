@@ -121,26 +121,14 @@
     {
       "contractName": "Marketplace",
       "selectors": [
-        "0x0562d1cd",
-        "0x3b21ba81",
         "0x3f4ba83a",
-        "0x63b8ba0e",
         "0x8456cb59",
-        "0x8c15e6a4",
-        "0x9eb97177",
-        "0xb3b917d9",
-        "0xedcbb1aa"
+        "0xb3b917d9"
       ],
       "signatures": [
-        "createOffer(uint8,address,uint256,uint256,uint256,address,string)",
         "pause()",
-        "setCommerceDisputes(address)",
-        "setCommunityActive(bool)",
-        "setCommunityToken(address)",
-        "setRefundPolicy(uint256,uint16,uint8,uint16)",
         "setRevenueRouter(address)",
-        "unpause()",
-        "updateOffer(uint256,bool,uint256)"
+        "unpause()"
       ],
       "targetKey": "marketplace"
     },
@@ -149,18 +137,32 @@
       "selectors": [
         "0x06711c77",
         "0x2d1d45ca",
+        "0x7cd93e89",
         "0x8e9c9bd6",
+        "0x91508bca",
         "0xb3b917d9",
         "0xe7ad0d2b"
       ],
       "signatures": [
+        "appoint(address,bytes32,bytes)",
         "approveApplication(uint256,bytes)",
         "closePosition(uint256,uint8,bytes)",
         "definePositionType(bytes32,uint32,bool)",
         "rejectApplication(uint256,bytes)",
+        "setPositionTypeCap(bytes32,uint32)",
         "setRevenueRouter(address)"
       ],
       "targetKey": "positionManager"
+    },
+    {
+      "contractName": "PositionSanctions",
+      "selectors": [
+        "0x52cd0d40"
+      ],
+      "signatures": [
+        "lift(uint256)"
+      ],
+      "targetKey": "positionSanctions"
     },
     {
       "contractName": "RevenueRouter",
@@ -181,6 +183,34 @@
         "unpause()"
       ],
       "targetKey": "revenueRouter"
+    },
+    {
+      "contractName": "SBTPermissions",
+      "selectors": [
+        "0xc67ab856"
+      ],
+      "signatures": [
+        "setRequirements(address,bytes4[],uint8,bytes32)"
+      ],
+      "targetKey": "sbtPermissions"
+    },
+    {
+      "contractName": "StoreCatalog",
+      "selectors": [
+        "0x367ba4ae",
+        "0x3f4ba83a",
+        "0x8456cb59",
+        "0xedcbb1aa",
+        "0xf99f2088"
+      ],
+      "signatures": [
+        "pause()",
+        "setCommunityActive(bool)",
+        "setRefundPolicy(uint256,uint16)",
+        "setStockProvider(address,bool)",
+        "unpause()"
+      ],
+      "targetKey": "storeCatalog"
     },
     {
       "contractName": "TreasuryAdapter",
@@ -229,28 +259,28 @@
       "selectors": [
         "0x14f1d4f1",
         "0x408a6802",
-        "0x6da7a0ba",
-        "0x71a36b59",
         "0x7d0df1be",
         "0x916b9bef",
         "0xc6ffb6cb",
         "0xcd316268",
         "0xe08d5b8a",
         "0xef4ec047",
+        "0xf846c2a1",
+        "0xf9b66028",
         "0xff012a43"
       ],
       "signatures": [
         "activateFromGovernance(uint256,bytes32)",
         "addFounder(address)",
         "deactivate(uint256)",
-        "proposeValuableActionByAuthority((uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64),bytes32)",
+        "proposeValuableActionByAuthority((uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[]),bytes32)",
         "rejectPendingValuableAction(uint256)",
         "setCommunityIssuanceModule(address,bool)",
         "setCommunityNarrowing(bool)",
         "setIssuanceModule(address,bool)",
         "setIssuancePaused(bool)",
         "setValuableActionSBT(address)",
-        "update(uint256,(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64))"
+        "update(uint256,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[]))"
       ],
       "targetKey": "valuableActionRegistry"
     },

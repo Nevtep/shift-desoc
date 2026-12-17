@@ -83,8 +83,6 @@ function TxItem({
     installModuleGuard: t.installModuleGuard,
     installTransactionGuard: t.installTransactionGuard,
     setAdapterGuard: t.setAdapterGuard,
-    allowCommunityTokenTreasury: t.allowCommunityTokenTreasury,
-    allowCommunityTokenRedeem: t.allowCommunityTokenRedeem,
     bindGuardTimelock: t.bindGuardTimelock,
     setCohortParamController: t.setCohortParamController,
     setHousingParamController: t.setHousingParamController,

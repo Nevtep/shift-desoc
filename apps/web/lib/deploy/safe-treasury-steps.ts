@@ -28,7 +28,6 @@ export type SafeStepDeps = {
   deploy: (action: { abi: Abi; bytecode: `0x${string}`; args: readonly unknown[] }) => Promise<`0x${string}`>;
 };
 
-const REDEEM_SELECTOR = "0xdb006a75" as const; // redeem(uint256)
 
 const lower = (value: string) => value.toLowerCase();
 const isZero = (value: string) => lower(value) === zeroAddress;
@@ -113,7 +112,6 @@ export async function setupTreasuryGuardStep(
     accessManager: `0x${string}`;
     adapter: `0x${string}`;
     paramController: `0x${string}`;
-    communityToken: `0x${string}`;
     timelock: `0x${string}`;
     helper: `0x${string}`;
     helperCodehash: `0x${string}`;
@@ -147,20 +145,6 @@ export async function setupTreasuryGuardStep(
   const adapterGuard = (await publicClient.readContract({ address: input.adapter, abi: TREASURY_ADAPTER_ABI, functionName: "guard" })) as string;
   if (lower(adapterGuard) !== lower(guard)) {
     await deps.write({ address: input.adapter, abi: TREASURY_ADAPTER_ABI, functionName: "setGuard", args: [guard] });
-  }
-  // D3: the community token is a treasury token and the Safe may redeem it for the stablecoin through one registered call.
-  const tokenAllowed = await publicClient.readContract({ address: input.adapter, abi: TREASURY_ADAPTER_ABI, functionName: "tokenAllowed", args: [input.communityToken] });
-  if (!tokenAllowed) {
-    await deps.write({ address: input.adapter, abi: TREASURY_ADAPTER_ABI, functionName: "setTokenAllowed", args: [input.communityToken, true] });
-  }
-  const redeemAllowed = await publicClient.readContract({
-    address: input.adapter,
-    abi: TREASURY_ADAPTER_ABI,
-    functionName: "callAllowed",
-    args: [input.communityToken, REDEEM_SELECTOR],
-  });
-  if (!redeemAllowed) {
-    await deps.write({ address: input.adapter, abi: TREASURY_ADAPTER_ABI, functionName: "setCallAllowed", args: [input.communityToken, REDEEM_SELECTOR, true] });
   }
   const boundTimelock = (await publicClient.readContract({ address: guard, abi: TREASURY_POLICY_GUARD_ABI, functionName: "timelock" })) as string;
   if (isZero(boundTimelock)) {

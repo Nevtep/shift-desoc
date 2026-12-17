@@ -62,8 +62,8 @@ function makeSession() {
         "communityRegistry", "paramController", "accessManager", "membershipToken", "governor", "timelock",
         "requestHub", "draftsManager", "membershipInvites", "engagements", "valuableActionRegistry", "verifierPowerToken",
         "verifierElection", "verifierManager", "valuableActionSBT", "positionManager", "credentialManager",
-        "cohortRegistry", "investmentCohortManager", "treasuryAdapter", "communityToken", "revenueRouter",
-        "commerceDisputes", "marketplace", "housingManager",
+        "cohortRegistry", "investmentCohortManager", "treasuryAdapter", "revenueRouter",
+        "commerceDisputes", "marketplace", "housingManager", "storeCatalog", "sbtPermissions", "positionSanctions",
       ].map((key, index) => [key, addr(0x1000 + index)])
     ),
     steps: [],
@@ -154,7 +154,7 @@ async function runStep3(simulateContract: (args: any) => Promise<unknown>) {
 }
 
 describe("registry wiring step uses the compiled CommunityRegistry/ParamController ABIs", () => {
-  it("sends bootstrapCommunity once with 26 module addresses and no other registry write", async () => {
+  it("sends bootstrapCommunity once with 28 module addresses and no other registry write", async () => {
     const { writes } = await runStep3(async () => ({}));
 
     const registryWrites = writes.filter((w) => w.address.toLowerCase() === "0x00000000000000000000000000000000000000a1");
@@ -169,7 +169,7 @@ describe("registry wiring step uses the compiled CommunityRegistry/ParamControll
     });
     expect(data.startsWith(selectorOf(registryAbi, "bootstrapCommunity"))).toBe(true);
     const decoded = decodeFunctionData({ abi: registryAbi, data });
-    expect(Object.keys((decoded.args as any)[5])).toHaveLength(26);
+    expect(Object.keys((decoded.args as any)[5])).toHaveLength(28);
   });
 
   it("stops with the node's reason and sends nothing when bootstrapCommunity cannot be simulated", async () => {
@@ -217,11 +217,11 @@ describe("every function the executor calls exists in the compiled ABI", () => {
 const EXPECTED_SIGNATURES: Record<string, string> = {
   "ACCESS_MANAGED_AUTHORITY_ABI.authority": "authority()",
   "BOOTSTRAP_COORDINATOR_ABI.bootstrapInitialization":
-    "bootstrapInitialization(address,(uint256,address,address[],uint256[],string,address,address[],uint256[],string,address,(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64)[]))",
+    "bootstrapInitialization(address,(uint256,address,address[],uint256[],string,address,address[],uint256[],string,address,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[])[]))",
   "BOOTSTRAP_COORDINATOR_ABI.bootstrapMembership": "bootstrapMembership(address,(address,address,address,uint64))",
   "COMMUNITY_REGISTRY_ABI.setExtensionModule": "setExtensionModule(uint256,bytes32,address)",
-  "BOOTSTRAP_COORDINATOR_ABI.bootstrapAccessAndRuntime": "bootstrapAccessAndRuntime(address,(address,bytes4[],uint64)[],(uint64,address,uint32)[],(uint256,address,address,address,address,address,address,address,address,address,address,address[],uint16,string))",
-  "COMMUNITY_REGISTRY_ABI.bootstrapCommunity": "bootstrapCommunity(string,string,string,uint256,(uint256,uint256,uint256,bool,uint256,uint256,uint256,uint256,uint256,uint16,uint16,uint8,uint16),(address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address))",
+  "BOOTSTRAP_COORDINATOR_ABI.bootstrapAccessAndRuntime": "bootstrapAccessAndRuntime(address,(address,bytes4[],uint64)[],(uint64,address,uint32)[],(uint256,address,address,address,address,address,address,address,address,address,address[],uint16,string))",
+  "COMMUNITY_REGISTRY_ABI.bootstrapCommunity": "bootstrapCommunity(string,string,string,uint256,(uint256,uint256,uint256,bool,uint256,uint256,uint256,uint256,uint256,uint16,uint16,uint8,uint16),(address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address))",
   "COHORT_REGISTRY_ABI.setParamController": "setParamController(address)",
   "COMMUNITY_REGISTRY_ABI.communityAdmins": "communityAdmins(uint256,address)",
   "COMMUNITY_REGISTRY_ABI.transferCommunityAdmin": "transferCommunityAdmin(uint256,address)",
@@ -230,6 +230,8 @@ const EXPECTED_SIGNATURES: Record<string, string> = {
   "COMMUNITY_REGISTRY_ABI.getCommunityModules": "getCommunityModules(uint256)",
   "COMMUNITY_REGISTRY_ABI.nextCommunityId": "nextCommunityId()",
   "PARAM_CONTROLLER_ABI.getRevenuePolicy": "getRevenuePolicy(uint256)",
+  "STORE_CATALOG_ABI.setStockProvider": "setStockProvider(address,bool)",
+  "STORE_CATALOG_ABI.stockProviders": "stockProviders(address)",
   "COMMERCE_DISPUTES_ABI.setArbitrator": "setArbitrator(address,bytes)",
   "COMMERCE_DISPUTES_ABI.setDisputeReceiver": "setDisputeReceiver(address)",
   "REVENUE_ROUTER_ABI.setSupportedToken": "setSupportedToken(address,bool)",

@@ -84,8 +84,6 @@ describe("planned transactions for steps 3 and 4", () => {
       "Safe.setModuleGuard",
       "Safe.setGuard",
       "TreasuryAdapter.setGuard",
-      "TreasuryAdapter.setTokenAllowed",
-      "TreasuryAdapter.setCallAllowed",
       "TreasuryPolicyGuard.bindTimelock",
       "BootstrapCoordinator.bootstrapAccessAndRuntime",
       "BootstrapCoordinator.bootstrapMembership",
@@ -94,6 +92,7 @@ describe("planned transactions for steps 3 and 4", () => {
       "HousingManager.setParamController",
       "HousingManager.setCommunityTreasury",
       "RevenueRouter.setSupportedToken",
+      "StoreCatalog.setStockProvider",
       "CommerceDisputes.setDisputeReceiver"
     ]);
   });
@@ -111,6 +110,7 @@ describe("planned transactions for steps 3 and 4", () => {
       "HousingManager.setParamController",
       "HousingManager.setCommunityTreasury",
       "RevenueRouter.setSupportedToken",
+      "StoreCatalog.setStockProvider",
       "CommerceDisputes.setDisputeReceiver"
     ]);
     expect(getPlannedTransactions("PROVISION_TREASURY_SAFE", undefined, { eoaTreasury: true })).toEqual([]);
@@ -131,6 +131,7 @@ describe("planned transactions for steps 3 and 4", () => {
       "setParamController",
       "setCommunityTreasury",
       "setSupportedToken",
+      "setStockProvider",
       "setDisputeReceiver"
     ]);
   });
