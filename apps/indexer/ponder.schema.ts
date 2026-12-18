@@ -732,12 +732,10 @@ export const verifierElections = schema.table("verifier_elections", (t) => ({
   seats: t.integer().notNull(),
   applyEnd: t.bigint().notNull(), // unix seconds
   voteEnd: t.bigint().notNull(),
-  termDuration: t.bigint().notNull(),
   snapshot: t.bigint().notNull(), // membership votes timepoint
   metadataCid: t.text().notNull(),
   finalized: t.boolean().notNull(),
   winners: t.text().notNull(), // JSON array of lowercase addresses
-  termEnd: t.bigint(),
   createdAtBlock: t.bigint().notNull(),
   createdTxHash: t.text().notNull(),
   createdAt: t.timestamp({ withTimezone: true }).notNull(),

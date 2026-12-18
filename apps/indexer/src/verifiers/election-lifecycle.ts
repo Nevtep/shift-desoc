@@ -13,7 +13,7 @@ export async function projectElectionCreated(
   db: Db,
   input: {
     communityId: number; electionId: bigint; seats: number; applyEnd: bigint; voteEnd: bigint;
-    termDuration: bigint; snapshot: bigint; metadataCid: string;
+    snapshot: bigint; metadataCid: string;
   } & Meta
 ) {
   await db
@@ -25,12 +25,10 @@ export async function projectElectionCreated(
       seats: input.seats,
       applyEnd: input.applyEnd,
       voteEnd: input.voteEnd,
-      termDuration: input.termDuration,
       snapshot: input.snapshot,
       metadataCid: input.metadataCid,
       finalized: false,
       winners: "[]",
-      termEnd: null,
       createdAtBlock: input.blockNumber,
       createdTxHash: input.txHash,
       createdAt: input.occurredAt,
@@ -87,13 +85,13 @@ export async function projectElectionVoteCast(
 
 export async function projectElectionFinalized(
   db: Db,
-  input: { communityId: number; electionId: bigint; winners: string[]; termEnd: bigint } & Meta
+  input: { communityId: number; electionId: bigint; winners: string[] } & Meta
 ) {
   const id = buildElectionId(input.communityId, input.electionId);
   if (!(await db.find(verifierElections, { id }))) return;
   await db
     .update(verifierElections, { id })
-    .set({ finalized: true, winners: JSON.stringify(input.winners.map((w) => w.toLowerCase())), termEnd: input.termEnd, updatedAtBlock: input.blockNumber });
+    .set({ finalized: true, winners: JSON.stringify(input.winners.map((w) => w.toLowerCase())), updatedAtBlock: input.blockNumber });
 }
 
 export type ElectionPhase = "applying" | "voting" | "awaiting_finalize" | "finalized";
@@ -124,8 +122,6 @@ export function buildElectionsResponse(communityId: number, elections: ElectionR
         seats: e.seats,
         applyEnd: e.applyEnd,
         voteEnd: e.voteEnd,
-        termDuration: e.termDuration,
-        termEnd: e.termEnd,
         snapshot: e.snapshot,
         metadataCid: e.metadataCid,
         phase: deriveElectionPhase(e, nowSeconds),

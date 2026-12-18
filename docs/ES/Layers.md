@@ -273,7 +273,7 @@ struct ValuableAction {
 }
 ```
 
-Varios campos se almacenan y se emiten pero ningún contrato los lee: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (solo se valida que sea <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`, `activationDelay`, `deprecationWarning`. Hoy no tienen efecto on-chain. El pago a los trabajadores proviene de los puntos de posición en el RevenueRouter. Ver [ValuableActionRegistry](./contracts/ValuableActionRegistry.md).
+Varios campos se almacenan y se emiten pero ningún contrato los lee: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (solo se valida que sea <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`. Hoy no tienen efecto on-chain. El pago a los trabajadores proviene de los puntos de posición en el RevenueRouter. Ver [ValuableActionRegistry](./contracts/ValuableActionRegistry.md).
 
 Un miembro propone una acción con `proposeValuableAction` (pendiente, con tope por proponente y vencimiento); la gobernanza la activa con `activateFromGovernance`. No existe una vía por acción de "sin votación".
 

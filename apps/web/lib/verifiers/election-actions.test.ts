@@ -14,18 +14,17 @@ const C = "0x" + "a".repeat(40);
 
 describe("buildElectionActionCall", () => {
   it("builds createElection with windows in seconds and encodes against the ABI", () => {
-    const call = buildElectionActionCall({ kind: "create", seats: 3, applyHours: 24, voteHours: 48, termDays: 90, metadataCid: " bafyRules " });
-    expect(call).toEqual({ functionName: "createElection", args: [3, 86_400n, 172_800n, 7_776_000n, "bafyRules"] });
+    const call = buildElectionActionCall({ kind: "create", seats: 3, applyHours: 24, voteHours: 48, metadataCid: " bafyRules " });
+    expect(call).toEqual({ functionName: "createElection", args: [3, 86_400n, 172_800n, "bafyRules"] });
     expect(() => encodeFunctionData({ abi: ELECTION_ADMIN_CONFIG.abi, functionName: call.functionName, args: call.args } as never)).not.toThrow();
   });
 
   it("rejects invalid election parameters", () => {
-    const base = { kind: "create", seats: 3, applyHours: 24, voteHours: 48, termDays: 90, metadataCid: "c" } as const;
+    const base = { kind: "create", seats: 3, applyHours: 24, voteHours: 48, metadataCid: "c" } as const;
     expect(() => buildElectionActionCall({ ...base, seats: 0 })).toThrow(/seats/i);
     expect(() => buildElectionActionCall({ ...base, seats: 256 })).toThrow(/seats/i);
     expect(() => buildElectionActionCall({ ...base, applyHours: 0 })).toThrow(/window/i);
     expect(() => buildElectionActionCall({ ...base, voteHours: -1 })).toThrow(/window/i);
-    expect(() => buildElectionActionCall({ ...base, termDays: 0 })).toThrow(/term/i);
     expect(() => buildElectionActionCall({ ...base, metadataCid: " " })).toThrow(/rules/i);
   });
 
@@ -51,8 +50,8 @@ describe("buildElectionActionCall", () => {
 
 describe("describe and explain", () => {
   it("summarises the proposal call", () => {
-    const call = buildElectionActionCall({ kind: "create", seats: 3, applyHours: 24, voteHours: 48, termDays: 90, metadataCid: "bafyRules" });
-    expect(describeElectionCall(call)).toBe("Open a verifier election: 3 seats, 24h to apply, 48h to vote, 90 day term. Rules: bafyRules.");
+    const call = buildElectionActionCall({ kind: "create", seats: 3, applyHours: 24, voteHours: 48, metadataCid: "bafyRules" });
+    expect(describeElectionCall(call)).toBe("Open a verifier election: 3 seats, 24h to apply, 48h to vote. Rules: bafyRules.");
   });
 
   it("maps contract reverts to plain language", () => {
@@ -66,7 +65,7 @@ describe("describe and explain", () => {
   });
 
   it("exposes the ElectionDto shape used by the panel", () => {
-    const e: ElectionDto = { electionId: "1", seats: 1, applyEnd: "1", voteEnd: "2", termDuration: "3", termEnd: null, snapshot: "4", metadataCid: "r", phase: "applying", winners: [], candidates: [], voterCount: 0 };
+    const e: ElectionDto = { electionId: "1", seats: 1, applyEnd: "1", voteEnd: "2", snapshot: "4", metadataCid: "r", phase: "applying", winners: [], candidates: [], voterCount: 0 };
     expect(e.phase).toBe("applying");
   });
 });

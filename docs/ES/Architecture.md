@@ -223,11 +223,9 @@ struct ValuableAction {
 }
 ```
 
-**Almacenados pero no aplicados hoy.** Estos campos se validan o se almacenan y se emiten en eventos, pero ningún contrato los lee, por lo que no tienen efecto on-chain: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (solo se verifica que sea <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`, `activationDelay` y `deprecationWarning`.
+**Almacenados pero no aplicados hoy.** Estos campos se validan o se almacenan y se emiten en eventos, pero ningún contrato los lee, por lo que no tienen efecto on-chain: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (solo se verifica que sea <= 10000), `evidenceTypes`, `proposalThreshold` y `automationRules`.
 
 > **Incentivos de verificadores (implementados):** la gobernanza puede designar una acción valiosa "verificar engagements" que reclaman los jurados cuyo voto coincidió con el resultado final (`claimVerificationCredit`); la sanción sin staking es `removeVerifier` o `banVerifiers` por gobernanza, y `finalizeVerification` reporta a los jurados cuyo voto difirió del resultado final (informativo, sin slash automático). El indexador calcula la precisión acumulada del verificador y el Manager la muestra.
->
-> **Planificado ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** términos de verificadores, reelección y guardas de activación (los campos `activationDelay` y `deprecationWarning` pertenecen a este trabajo).
 
 ### **Propuesta y Activación**
 
@@ -272,7 +270,7 @@ Los fundadores los agrega el titular de la autoridad durante el bootstrap (el Bo
 #### **Aseguramiento de Calidad**
 
 - **Selección Basada en Mérito**: Las comunidades eligen verificadores por sus calificaciones, no por su riqueza
-- **Límites de Mandato**: Las elecciones regulares evitan el atrincheramiento y aportan perspectivas frescas
+- **Elecciones**: La gobernanza puede abrir una nueva elección en cualquier momento para renovar el padrón
 - **Reporte de Fraude**: Los jurados en minoría se reportan mediante eventos `FraudReported` sobre los que la gobernanza puede actuar (no hay un puntaje de precisión on-chain)
 - **Prevención de Fraude**: Supervisión comunitaria y mecanismos de reporte
 
@@ -682,10 +680,10 @@ No existe un evento `ReputationUpdated`: la reputación del verificador no se ra
 ```solidity
 // contracts/modules/VerifierElection.sol
 event ElectionCreated(uint256 indexed communityId, uint256 indexed electionId, uint8 seats, uint64 applyEnd,
-                      uint64 voteEnd, uint64 termDuration, uint256 snapshot, string metadataCID);
+                      uint64 voteEnd, uint256 snapshot, string metadataCID);
 event CandidateApplied(uint256 indexed communityId, uint256 indexed electionId, address indexed candidate, string platformCID);
 event ElectionVoteCast(uint256 indexed communityId, uint256 indexed electionId, address indexed voter, address candidate, uint256 weight);
-event ElectionFinalized(uint256 indexed communityId, uint256 indexed electionId, address[] winners, uint64 termEnd);
+event ElectionFinalized(uint256 indexed communityId, uint256 indexed electionId, address[] winners);
 event VerifierAdded(uint256 indexed communityId, address indexed verifier, uint256 power, string reasonCID);
 event VerifierRemoved(uint256 indexed communityId, address indexed verifier, uint256 powerBurned, string reasonCID);
 event VerifiersBanned(uint256 indexed communityId, address[] offenders, string reasonCID);
@@ -707,7 +705,7 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 - **Elecciones de Gobernanza**: Selección de verificadores controlada por la comunidad mediante tokens VPT1155
 - **Reporte de Fraude**: Los jurados en minoría se reportan mediante eventos `FraudReported` sobre los que la gobernanza puede actuar; no hay un puntaje de precisión on-chain
 - **Rendición de Cuentas Comunitaria**: Remoción democrática de verificadores con bajo desempeño o maliciosos
-- **Límites de Mandato**: Las re-elecciones regulares aseguran confianza comunitaria continua y evitan el atrincheramiento
+- **Elecciones**: La gobernanza puede abrir una nueva elección en cualquier momento para renovar el padrón
 
 #### Capa 3: Seguridad de Gobernanza
 
@@ -898,7 +896,7 @@ function resolveExpiredAppeal(uint256 appealId) external;
 **Padrón de verificadores y elecciones (`VerifierElection`)**
 
 ```solidity
-function createElection(...) external;                                  // asientos, ventanas de aplicación/voto, mandato
+function createElection(...) external;                                  // asientos, ventanas de aplicación/voto
 function applyAsCandidate(uint256 electionId, string calldata platformCID) external;
 function vote(uint256 electionId, address candidate) external;
 function finalize(uint256 electionId) external;                         // acuña poder de verificador a los ganadores

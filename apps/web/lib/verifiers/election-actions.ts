@@ -10,8 +10,6 @@ export type ElectionDto = {
   seats: number;
   applyEnd: string;
   voteEnd: string;
-  termDuration: string;
-  termEnd: string | null;
   snapshot: string;
   metadataCid: string;
   phase: ElectionPhase;
@@ -42,7 +40,7 @@ export const ELECTION_ACTION_CONFIG: ModuleAdminConfig<"applyAsCandidate" | "vot
 };
 
 export type ElectionAction =
-  | { kind: "create"; seats: number; applyHours: number; voteHours: number; termDays: number; metadataCid: string }
+  | { kind: "create"; seats: number; applyHours: number; voteHours: number; metadataCid: string }
   | { kind: "apply"; electionId: string; platformCid: string }
   | { kind: "vote"; electionId: string; candidate: string }
   | { kind: "finalize"; electionId: string };
@@ -50,7 +48,6 @@ export type ElectionAction =
 export type ElectionCall = { functionName: "createElection" | "applyAsCandidate" | "vote" | "finalize"; args: readonly unknown[] };
 
 const HOUR = 3600n;
-const DAY = 86_400n;
 
 function electionId(raw: string): bigint {
   if (!/^\d+$/.test(raw) || BigInt(raw) === 0n) throw new Error("A valid election id is required.");
@@ -69,10 +66,9 @@ export function buildElectionActionCall(action: ElectionAction): ElectionCall {
       if (!Number.isInteger(action.seats) || action.seats < 1 || action.seats > 255) throw new Error("Seats must be between 1 and 255.");
       const apply = wholePositive(action.applyHours, "The application window must be a positive number of hours.");
       const vote = wholePositive(action.voteHours, "The voting window must be a positive number of hours.");
-      const term = wholePositive(action.termDays, "The term must be a positive number of days.");
       const rules = action.metadataCid.trim();
       if (!rules) throw new Error("The rules CID is required.");
-      return { functionName: "createElection", args: [action.seats, apply * HOUR, vote * HOUR, term * DAY, rules] };
+      return { functionName: "createElection", args: [action.seats, apply * HOUR, vote * HOUR, rules] };
     }
     case "apply": {
       const cid = action.platformCid.trim();
@@ -89,8 +85,8 @@ export function buildElectionActionCall(action: ElectionAction): ElectionCall {
 
 export function describeElectionCall(call: ElectionCall): string {
   if (call.functionName !== "createElection") return `${call.functionName} election #${String(call.args[0])}.`;
-  const [seats, apply, vote, term, cid] = call.args as [number, bigint, bigint, bigint, string];
-  return `Open a verifier election: ${seats} seats, ${apply / HOUR}h to apply, ${vote / HOUR}h to vote, ${term / DAY} day term. Rules: ${cid}.`;
+  const [seats, apply, vote, cid] = call.args as [number, bigint, bigint, string];
+  return `Open a verifier election: ${seats} seats, ${apply / HOUR}h to apply, ${vote / HOUR}h to vote. Rules: ${cid}.`;
 }
 
 export function explainElectionRevert(err: unknown): string {

@@ -176,7 +176,7 @@ sequenceDiagram
 
 Verifiers are the quality gatekeepers of a community. Unlike systems where anyone can stake tokens to become a validator, Shift requires verifiers to be elected by the community. This ensures that verification power reflects community trust, not just financial resources.
 
-**Setting Up an Election**: The process begins with a governance proposal to create or update an election. The proposal calls `createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)`: how many seats, how long candidates can apply, how long members can vote, an intended term length and a link to the election rules. Policy limits (maximum seats, minimum windows) come from ParamController. Once approved and executed through the Timelock, the VerifierElection contract opens for applications.
+**Setting Up an Election**: The process begins with a governance proposal to create or update an election. The proposal calls `createElection(seats, applyWindow, voteWindow, metadataCID)`: how many seats, how long candidates can apply, how long members can vote and a link to the election rules. Policy limits (maximum seats, minimum windows) come from ParamController. Once approved and executed through the Timelock, the VerifierElection contract opens for applications.
 
 **Candidate Applications**: During the application period, community members who want to serve as verifiers submit their candidacy. They typically include their qualifications, past contributions, and platform—explaining how they would approach the verification role. This information helps voters make informed decisions.
 
@@ -184,9 +184,7 @@ Verifiers are the quality gatekeepers of a community. Unlike systems where anyon
 
 **Finalizing Results and Granting Power**: When voting concludes, the election is finalized and the winning candidates are identified. Anyone can then call `finalize`, which mints VerifierPowerTokens (VPT) to the winners through the same effect as `setVerifierSet`. These tokens are non-transferable—they represent a community grant of trust, not a tradeable asset.
 
-**Ongoing Accountability**: Verifiers are called to serve on verification panels based on their VPT balance. The term length is informational today: it is emitted when the election is finalized, but nothing expires a seat automatically, so governance refreshes the roster by running a new election or by editing it (`addVerifier`, `removeVerifier`, `adjustVerifierPower`, `setVerifierSet`). If a verifier violates community standards, governance can remove them, or ban them (`banVerifiers`), which burns their power and blocks further assignment. There is no staking and no automatic slashing.
-
-> **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** enforced verifier terms, re-election and activation guards (a seat that expires by itself).
+**Ongoing Accountability**: Verifiers are called to serve on verification panels based on their VPT balance. A seat lasts until governance changes it: governance refreshes the roster by running a new election or by editing it (`addVerifier`, `removeVerifier`, `adjustVerifierPower`, `setVerifierSet`). If a verifier violates community standards, governance can remove them, or ban them (`banVerifiers`), which burns their power and blocks further assignment. There is no staking and no automatic slashing.
 
 ```mermaid
 sequenceDiagram
@@ -199,7 +197,7 @@ sequenceDiagram
     participant VM as VerifierManager
 
     SG->>TL: queue(createElection proposal)
-    TL->>VE: createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)
+    TL->>VE: createElection(seats, applyWindow, voteWindow, metadataCID)
     
     loop Application Period
         C->>VE: applyAsCandidate(electionId, platformCID)

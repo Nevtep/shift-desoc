@@ -1,5 +1,6 @@
 {
  "added": [
+  "verifierElection|createElection(uint8,uint64,uint64,string)|ADMIN",
   "cohortRegistry|activatePlanCohort(uint256)|COHORT_INVESTMENT_RECORDER_ROLE",
   "cohortRegistry|pause()|ADMIN",
   "cohortRegistry|setParamController(address)|ADMIN",
@@ -62,6 +63,7 @@
   "verifierElection|removeVerifier(address,string)|ADMIN"
  ],
  "removed": [
+  "verifierElection|createElection(uint8,uint64,uint64,uint64,string)|ADMIN",
   "positionManager|definePositionType(bytes32,uint32,bool)|ADMIN",
   "commerceDisputes|openDispute(uint8,uint256,address,address,uint256,string)|COMMERCE_DISPUTES_CALLER_ROLE",
   "housingManager|consume(uint256,address,bytes,uint256)|HOUSING_MARKETPLACE_CALLER_ROLE",
