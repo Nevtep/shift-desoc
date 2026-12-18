@@ -63,7 +63,16 @@ describe("CohortsPanel (SHI-333 rounds)", () => {
     expect(terms.projectId).toBe(4n);
     expect(terms.targetAmount).toBe(1_000_000_000n);
     expect(terms.trancheBps).toEqual([10000]);
-    expect(() => form.buildArgs({ projectId: "0", sharePercent: "10", recoveryPercent: "150", targetAmount: "1", minAmount: "0", deadline: "2027-01-01", objectionWindowDays: "7", document: "x", tranchePercents: "60, 30", dueDates: "", milestones: "" })).toThrow(t.errors["tranches-sum"]);
+    expect(() => form.buildArgs({ projectId: "0", sharePercent: "10", recoveryPercent: "150", targetAmount: "1", minAmount: "1", deadline: "2027-01-01", objectionWindowDays: "7", document: "x", tranchePercents: "60, 30", dueDates: "", milestones: "" })).toThrow(t.errors["tranches-sum"]);
+  });
+
+  it("asks for a positive minimum: no zero default, and a clear message when it is zero", () => {
+    render(<CohortsPanel communityId={1} />);
+    const form = state.forms.find((f) => f.functionName === "createRound")!;
+    expect((form.fields.find((f) => f.name === "minAmount") as { defaultValue?: string }).defaultValue).toBeUndefined();
+    const v = { projectId: "0", sharePercent: "10", recoveryPercent: "150", targetAmount: "1000", deadline: "2027-01-01", objectionWindowDays: "7", document: "x", tranchePercents: "100", dueDates: "", milestones: "" };
+    expect(() => form.buildArgs({ ...v, minAmount: "0" })).toThrow(t.errors["invalid-minimum"]);
+    expect(() => form.buildArgs({ ...v, minAmount: "0.000001", tranchePercents: "50, 50", dueDates: "2027-02-01", milestones: "m" })).toThrow(t.errors["minimum-too-small"]);
   });
 
   it("warns that rounds with milestones need the arbitrator, and says when there is none", () => {

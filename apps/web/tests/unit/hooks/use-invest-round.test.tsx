@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const ME = "0x00000000000000000000000000000000000000a1";
 const ICM = "0x00000000000000000000000000000000000000b2";
+// The manager that created the round; the community has since replaced it with ICM.
+const ROUND_ICM = "0x00000000000000000000000000000000000000b9";
 const REGISTRY = "0x00000000000000000000000000000000000000c1";
 const USDC = "0x00000000000000000000000000000000000000d3";
 const TERMS = `0x${"ab".repeat(32)}` as `0x${string}`;
@@ -14,16 +16,18 @@ const w = vi.hoisted(() => ({
   simulate: vi.fn(),
   waitReceipt: vi.fn(),
   switchChain: vi.fn(),
-  status: 0,
+  status: 1, // CohortRegistry.Status: NONE 0, OPEN 1, COLLECTING 2, ENDED 3, FAILED 4
   deadline: 4_000_000_000n,
+  reads: [] as Array<{ address: string; functionName: string; args?: unknown[] }>,
 }));
 
-const readContract = vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
+const readContract = vi.fn(async ({ address, functionName, args }: { address: string; functionName: string; args?: unknown[] }) => {
+  w.reads.push({ address, functionName, args });
   switch (functionName) {
     case "investmentToken": return USDC;
     case "paused": return false;
     case "getRound": return [{ deadline: w.deadline }, ZERO, 0, false, 0n, 0n];
-    case "getCohort": return { status: w.status, raised: 4_000_000n, targetAmount: 10_000_000n, termsHash: TERMS, id: args?.[0] };
+    case "getCohort": return { status: w.status, raised: 4_000_000n, targetAmount: 10_000_000n, termsHash: TERMS, manager: ROUND_ICM, id: args?.[0] };
     case "decimals": return 6;
     case "balanceOf": return 9_000_000n;
     case "allowance": return 9_000_000n;
@@ -55,8 +59,9 @@ beforeEach(() => {
   w.simulate.mockReset().mockResolvedValue({ request: { simulated: true } });
   w.waitReceipt.mockReset().mockResolvedValue({ status: "success", logs: [] });
   w.switchChain.mockReset().mockResolvedValue(undefined);
-  w.status = 0;
+  w.status = 1;
   w.deadline = 4_000_000_000n;
+  w.reads = [];
 });
 
 describe("useInvestRound", () => {
@@ -71,7 +76,7 @@ describe("useInvestRound", () => {
       pending = result.current.invest(5_000_000n);
     });
     await waitFor(() => expect(w.write).toHaveBeenCalledTimes(1));
-    expect(w.simulate.mock.calls[0][0]).toMatchObject({ address: ICM, functionName: "invest", args: [2n, 5_000_000n, TERMS, "0x"], account: ME });
+    expect(w.simulate.mock.calls[0][0]).toMatchObject({ address: ROUND_ICM, functionName: "invest", args: [2n, 5_000_000n, TERMS, "0x"], account: ME });
     expect(result.current.status.kind).toBe("sending");
     await act(async () => {
       mined.resolve({ status: "success", logs: [] });
@@ -91,10 +96,23 @@ describe("useInvestRound", () => {
     expect(late.result.current.round?.open).toBe(false);
     late.unmount();
     w.deadline = 4_000_000_000n;
-    w.status = 1;
+    w.status = 2; // COLLECTING
     const closed = renderHook(() => useInvestRound(1, 2));
     await waitFor(() => expect(closed.result.current.ready).toBe(true));
     expect(closed.result.current.round?.open).toBe(false);
+  });
+
+  it("reads, approves and invests against the manager recorded on the cohort, not the community's current one", async () => {
+    w.reads = [];
+    const { result } = renderHook(() => useInvestRound(1, 2));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    const managerReads = w.reads.filter((r) => ["investmentToken", "paused", "getRound"].includes(r.functionName));
+    expect(managerReads.map((r) => r.address)).toEqual([ROUND_ICM, ROUND_ICM, ROUND_ICM]);
+    expect(w.reads.find((r) => r.functionName === "allowance")?.args).toEqual([ME, ROUND_ICM]);
+    await act(async () => {
+      await result.current.approve(5_000_000n);
+    });
+    expect(w.simulate.mock.calls[0][0]).toMatchObject({ address: USDC, functionName: "approve", args: [ROUND_ICM, 5_000_000n] });
   });
 
   it("reports awaiting_signature while the wallet prompt is open", async () => {

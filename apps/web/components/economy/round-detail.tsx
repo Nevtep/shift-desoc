@@ -35,9 +35,10 @@ export function RoundDetail({ communityId, cohortId }: { communityId: number; co
   const chainId = useChainId();
   const { address } = useAccount();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
-  const icm = modules?.investmentCohortManager as `0x${string}` | undefined;
   const { detail, isLoading, isError, refetch } = useCohortDetail(communityId, cohortId);
-  const decimals = useInvestmentTokenDecimals(communityId);
+  // Each round finishes with the manager that created it, even after the community replaced its manager.
+  const icm = (detail?.round?.manager ?? detail?.cohort.manager ?? undefined) as `0x${string}` | undefined;
+  const decimals = useInvestmentTokenDecimals(communityId, icm);
   const cost = useReadContract({
     address: icm,
     abi: ICM_ABI,

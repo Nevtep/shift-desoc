@@ -37,6 +37,10 @@ const ALICE = "0xa11ce00000000000000000000000000000000009";
 const BOB = "0xb0b0000000000000000000000000000000000010";
 const NEW_ROUTER = "0x4e40000000000000000000000000000000000011";
 const ZERO = "0x0000000000000000000000000000000000000000";
+const REGISTRY_2 = "0xc0c0000000000000000000000000000000000012";
+const APPROVAL_2 = "0xa990000000000000000000000000000000000013";
+const MANAGER_2 = "0xc0a0000000000000000000000000000000000014";
+const approvalRegistry: Record<string, string> = { [APPROVAL]: REGISTRY, [APPROVAL_2]: REGISTRY_2 };
 
 let db: any;
 let client: any;
@@ -81,8 +85,9 @@ beforeEach(async () => {
   clearInvestmentCurrencyCache();
   db = createFakeDb();
   client = {
-    readContract: vi.fn(async ({ functionName }: any) => {
+    readContract: vi.fn(async ({ functionName, address }: any) => {
       if (functionName === "getRound") return [terms, ARBITRATOR, 0, false, 0n, 0n];
+      if (functionName === "cohortRegistry") return approvalRegistry[address] ?? ZERO;
       if (functionName === "investmentToken" || functionName === "usdc") return USDC;
       if (functionName === "getOrder") return { currency: ZERO };
       if (functionName === "getOffer") return { basePrice: 10n, projectId: 5n, currency: EURC };
@@ -138,6 +143,34 @@ describe("cohort and round lifecycle", () => {
     expect(db.__rows(cohortInvestors)[0]).toMatchObject({ withdrawn: 100n });
     expect(db.__rows(investmentRounds)[0].withdrawnTotal).toBe(100n);
     expect(db.__rows(cohortInvestments)[0].endedAt).toEqual(new Date(1_700_000_500 * 1000));
+  });
+});
+
+describe("cohort manager replacement", () => {
+  test("the replaced manager's events about the rounds it created are still projected", async () => {
+    await invest(ALICE, 600n, 11n);
+    await emit("CohortRegistry:RoundClosed", fakeEvent({ cohortId: 1n, raised: 600n, reservedBps: 2000 }, at(REGISTRY)), context());
+    // The community replaces the manager (investor-approved): the old manager's mapping window closes
+    db.__getEmitterWindows(MANAGER)[0].activeToBlock = 150n;
+    db.__seedWindow({ emitterAddress: MANAGER_2, communityId: 1, moduleKey: "INVESTMENT_COHORT_MANAGER", activeFromBlock: 150n });
+    const later = (ts?: number) => ({ ...at(MANAGER, ts), block: 200 });
+    await emit("InvestmentCohortManager:TrancheReleased", fakeEvent({ cohortId: 1n, tranche: 0n, amount: 300n, treasury: "0x5afe" }, later()), context());
+    await emit("InvestmentCohortManager:MilestoneSubmitted", fakeEvent({ cohortId: 1n, tranche: 1n, evidenceHash: "0xe1", windowEnd: 1n }, later()), context());
+    await emit("InvestmentCohortManager:MilestoneResolved", fakeEvent({ cohortId: 1n, tranche: 1n, status: 4 }, later()), context());
+    await emit("InvestmentCohortManager:DueDatesShifted", fakeEvent({ cohortId: 1n, totalShift: 1_000n }, later()), context());
+    await emit("InvestmentCohortManager:RefundOpened", fakeEvent({ cohortId: 1n }, later()), context());
+    expect(db.__rows(investmentRounds)[0]).toMatchObject({ releasedTranches: 1, releasedTotal: 300n, dueDateShift: 1_000n, refundOpen: true });
+    expect(milestone(1)).toMatchObject({ status: "MET", evidenceHash: "0xe1" });
+    expect(milestone(2).dueDate).toBe(1_700_301_000n);
+    expect(db.__rows(unmappedEmitterAlerts)).toHaveLength(0);
+  });
+
+  test("a replaced manager cannot open a new round, and events about rounds it never created stay unmapped", async () => {
+    db.__getEmitterWindows(MANAGER)[0].activeToBlock = 150n;
+    await emit("InvestmentCohortManager:RoundCreated", fakeEvent({ cohortId: 2n, termsHash: "0x7e", tranches: 3n, arbitrator: ARBITRATOR }, { ...at(MANAGER), block: 200 }), context());
+    await emit("InvestmentCohortManager:RefundOpened", fakeEvent({ cohortId: 2n }, { ...at(MANAGER), block: 200 }), context());
+    expect(db.__rows(investmentRounds)).toHaveLength(1);
+    expect(db.__rows(unmappedEmitterAlerts)).toHaveLength(2);
   });
 });
 
@@ -216,6 +249,24 @@ describe("investor approval", () => {
     expect(db.__rows(investorApprovals)[0]).toMatchObject({ weight: 1000n, approvers: 2 });
     res = await get("/communities/:communityId/investor-approvals", db, { communityId: "1" }, { kind: "1", target: NEW_ROUTER });
     expect(res.body.approved).toBe(true);
+  });
+
+  test("another community cannot announce this community's InvestorApproval and take its votes", async () => {
+    db.__seedWindow({ emitterAddress: REGISTRY_2, communityId: 2, moduleKey: "COHORT_REGISTRY" });
+    await emit("CohortRegistry:InvestorApprovalSet", fakeEvent({ investorApproval: APPROVAL }, at(REGISTRY_2)), context());
+    await emit("InvestorApproval:Approved", fakeEvent({ cohortId: 1n, kind: 1, target: NEW_ROUTER, investor: BOB, weight: 400n }, at(APPROVAL)), context());
+    expect(db.__rows(investorApprovals)).toEqual([expect.objectContaining({ communityId: 1, weight: 400n })]);
+  });
+
+  test("an InvestorApproval bound to another community's registry is not recorded", async () => {
+    // Community 2 has no contract yet: community 1's admin announces community 2's InvestorApproval first
+    db.__seedWindow({ emitterAddress: REGISTRY_2, communityId: 2, moduleKey: "COHORT_REGISTRY" });
+    await emit("CohortRegistry:InvestorApprovalSet", fakeEvent({ investorApproval: APPROVAL_2 }, at(REGISTRY)), context());
+    await emit("InvestorApproval:Approved", fakeEvent({ cohortId: 1n, kind: 1, target: NEW_ROUTER, investor: BOB, weight: 400n }, at(APPROVAL_2)), context());
+    expect(db.__rows(investorApprovals)).toHaveLength(0);
+    await emit("CohortRegistry:InvestorApprovalSet", fakeEvent({ investorApproval: APPROVAL_2 }, at(REGISTRY_2)), context());
+    await emit("InvestorApproval:Approved", fakeEvent({ cohortId: 1n, kind: 1, target: NEW_ROUTER, investor: BOB, weight: 400n }, at(APPROVAL_2)), context());
+    expect(db.__rows(investorApprovals)).toEqual([expect.objectContaining({ communityId: 2 })]);
   });
 
   test("events from a contract nobody announced are dropped with telemetry", async () => {

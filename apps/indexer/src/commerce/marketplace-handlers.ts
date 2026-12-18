@@ -153,8 +153,8 @@ ponder.on("Marketplace:InvestorApprovalSet", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "Marketplace");
   if (!resolved) return;
   const address = String(event.args.investorApproval).toLowerCase();
+  if (!(await recordInvestorApprovalContract(context, resolved.communityId, address))) return;
   await saveConfig(context, event, resolved.communityId, { investorApproval: address });
-  await recordInvestorApprovalContract(context, resolved.communityId, address);
 });
 
 /**

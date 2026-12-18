@@ -114,7 +114,7 @@ export function CohortsPanel({ communityId }: { communityId: number }) {
           field("sharePercent", "text", { help: t.shareHelp }),
           field("recoveryPercent", "text", { defaultValue: "150" }),
           field("targetAmount"),
-          field("minAmount", "text", { defaultValue: "0" }),
+          field("minAmount"),
           field("deadline"),
           field("objectionWindowDays", "text", { defaultValue: "7" }),
           field("document"),

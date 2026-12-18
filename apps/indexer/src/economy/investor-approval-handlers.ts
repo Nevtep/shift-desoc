@@ -1,7 +1,10 @@
 import { and, eq } from "@ponder/core";
 import { ponder } from "@/generated";
+import { parseAbi } from "viem";
 
 import { cohorts, investorApprovalContracts, investorApprovals, investorObjectionWindows, investorObjections } from "../../ponder.schema";
+import { moduleKeys } from "../discovery/module-keys";
+import { resolveCommunityFromEmitter } from "../discovery/resolve-community-from-emitter";
 import { writeUnmappedEmitterTelemetry } from "../discovery/unmapped-emitter-telemetry";
 import { findRow } from "../store/find-row";
 import { parseCommunityId, serialize, toDate } from "./api-utils";
@@ -30,12 +33,43 @@ const approvalCommunity = async (context: any, event: any, eventName: string): P
   return null;
 };
 
-/** Remember an announced InvestorApproval contract (CohortRegistry or Marketplace `InvestorApprovalSet`). */
-export const recordInvestorApprovalContract = async (context: any, communityId: number, address: string) => {
-  await context.db
-    .insert(investorApprovalContracts)
-    .values({ address: address.toLowerCase(), communityId })
-    .onConflictDoUpdate({ communityId });
+const approvalAbi = parseAbi(["function cohortRegistry() view returns (address)"]);
+
+// Current state: the registry's open mapping window, whatever block the announcement came in.
+const LATEST_BLOCK = 2n ** 63n - 1n; // int8 max
+
+/**
+ * Remember an announced InvestorApproval contract (CohortRegistry or Marketplace `InvestorApprovalSet`). Any community
+ * admin can announce any address, so the contract is accepted only when its immutable `cohortRegistry()` is this
+ * community's CohortRegistry, and never moves to another community once mapped. Returns whether it was recorded.
+ */
+export const recordInvestorApprovalContract = async (context: any, communityId: number, address: string): Promise<boolean> => {
+  const approval = address.toLowerCase();
+  const skip = (reason: string, extra: Record<string, unknown> = {}) => {
+    console.warn(`[indexer][investor-approval] ${reason}, skipped`, { communityId, investorApproval: approval, ...extra });
+    return false;
+  };
+  const existing = await context.db.find(investorApprovalContracts, { address: approval });
+  if (existing && existing.communityId !== communityId) {
+    return skip("already mapped to another community", { mappedCommunityId: existing.communityId });
+  }
+  let registry: string;
+  try {
+    registry = String(await context.client.readContract({ abi: approvalAbi, address: approval, functionName: "cohortRegistry" })).toLowerCase();
+  } catch {
+    return skip("cohortRegistry() unreadable (not an InvestorApproval)");
+  }
+  const owner = await resolveCommunityFromEmitter({
+    db: context.db,
+    emitterAddress: registry,
+    blockNumber: LATEST_BLOCK,
+    expectedModuleKeys: [moduleKeys.COHORT_REGISTRY],
+  });
+  if (!owner || owner.communityId !== communityId || owner.moduleKey !== moduleKeys.COHORT_REGISTRY) {
+    return skip("cohortRegistry() is not this community's CohortRegistry", { cohortRegistry: registry });
+  }
+  if (!existing) await context.db.insert(investorApprovalContracts).values({ address: approval, communityId }).onConflictDoNothing();
+  return true;
 };
 
 export const buildApprovalId = (communityId: number, kind: number, target: string, cohortId: number) =>

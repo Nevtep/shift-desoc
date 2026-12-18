@@ -200,6 +200,8 @@ describe("buildRoundTerms (createRound)", () => {
     [{ sharePercent: "0" }, "invalid-share"],
     [{ recoveryPercent: "99" }, "invalid-recovery"],
     [{ targetAmount: "0" }, "invalid-amount"],
+    [{ minAmount: "0" }, "invalid-minimum"],
+    [{ minAmount: "" }, "invalid-minimum"],
     [{ minAmount: "2000" }, "min-above-target"],
     [{ deadline: "soon" }, "invalid-deadline"],
     [{ objectionWindowDays: "0" }, "invalid-window"],
@@ -212,5 +214,15 @@ describe("buildRoundTerms (createRound)", () => {
     [{ milestones: "Only one" }, "milestones-count"],
   ])("rejects %o", (over, code) => {
     expect(() => buildRoundTerms(form(over), 6)).toThrow(code);
+  });
+
+  it("requires a minimum that funds every part before the last (createRound rejects a zero tranche)", () => {
+    const twoParts = { tranchePercents: "50, 50", dueDates: "2027-02-01", milestones: "Coop built" };
+    // 1 base unit * 50% rounds to 0: the first part would release nothing if the round closed at the minimum
+    expect(() => buildRoundTerms(form({ ...twoParts, minAmount: "0.000001" }), 6)).toThrow("minimum-too-small");
+    expect(buildRoundTerms(form({ ...twoParts, minAmount: "0.000002" }), 6).minAmount).toBe(2n);
+    // The last part takes the remainder, so it is never checked
+    expect(buildRoundTerms(form({ tranchePercents: "99.99, 0.01", dueDates: "2027-02-01", milestones: "Coop built", minAmount: "0.0001" }), 6).minAmount).toBe(100n);
+    expect(() => buildRoundTerms(form({ minAmount: "1" }), null)).toThrow("minimum-too-small");
   });
 });

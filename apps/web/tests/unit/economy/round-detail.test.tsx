@@ -7,18 +7,22 @@ const ME = "0x00000000000000000000000000000000000000a1";
 const state = vi.hoisted(() => ({
   detail: null as unknown,
   cost: 3n as bigint | undefined,
-  buttons: [] as Array<{ functionName: string; args: readonly unknown[]; value?: bigint; label: string; disabled?: boolean }>,
-  forms: [] as Array<{ functionName: string; buildArgs: (v: Record<string, unknown>) => unknown[] }>,
+  buttons: [] as Array<{ functionName: string; target?: string; args: readonly unknown[]; value?: bigint; label: string; disabled?: boolean }>,
+  forms: [] as Array<{ functionName: string; target?: string; buildArgs: (v: Record<string, unknown>) => unknown[] }>,
+  reads: [] as Array<{ address?: string; functionName: string }>,
+  decimalsManager: [] as Array<string | undefined>,
 }));
 
 vi.mock("wagmi", () => ({
   useChainId: () => 84532,
   useAccount: () => ({ address: "0x00000000000000000000000000000000000000A1" }),
-  useReadContract: () => ({ data: state.cost }),
+  useReadContract: (q: { address?: string; functionName: string }) => (state.reads.push(q), { data: state.cost }),
 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({ useCommunityModules: () => ({ modules: { investmentCohortManager: "0x1", accessManager: "0x2" } }) }));
 vi.mock("../../../hooks/useCohorts", () => ({ useCohortDetail: () => ({ detail: state.detail, isLoading: false, isError: false, refetch: vi.fn() }) }));
-vi.mock("../../../hooks/useInvestments", () => ({ useInvestmentTokenDecimals: () => 0 }));
+vi.mock("../../../hooks/useInvestments", () => ({
+  useInvestmentTokenDecimals: (_: number, manager?: string) => (state.decimalsManager.push(manager), 0),
+}));
 vi.mock("../../../components/economy/invest-card", () => ({ InvestCard: () => <div data-testid="invest-card" /> }));
 vi.mock("../../../components/admin/direct-action-button", () => ({
   DirectActionButton: (props: (typeof state.buttons)[number]) => {
@@ -60,6 +64,8 @@ const button = (functionName: string) => state.buttons.find((b) => b.functionNam
 beforeEach(() => {
   state.buttons = [];
   state.forms = [];
+  state.reads = [];
+  state.decimalsManager = [];
   state.cost = 3n;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(1_900_000_000 * 1000));
@@ -145,5 +151,22 @@ describe("RoundDetail (SHI-333)", () => {
     });
     render(<RoundDetail communityId={1} cohortId={2} />);
     expect(button("finalizeMilestone")).toMatchObject({ args: [2n] });
+  });
+
+  it("talks to the manager that created the round, not the community's current one", () => {
+    const OLD = "0x0000000000000000000000000000000000000009";
+    setDetail({
+      cohort: { status: "COLLECTING", raised: "1000", manager: OLD },
+      round: { manager: OLD, releasedTranches: 1, releasedTotal: "500" },
+      milestones: [milestone({ status: "OBJECTED", objectedAt: "1899999000", objectedWeight: "600" })],
+    });
+    render(<RoundDetail communityId={1} cohortId={2} />);
+    expect(button("requestArbitration")).toMatchObject({ target: OLD });
+    expect(state.reads.at(-1)).toMatchObject({ address: OLD, functionName: "arbitrationCost" });
+    expect(state.decimalsManager.at(-1)).toBe(OLD);
+    state.buttons = [];
+    setDetail({ cohort: { status: "COLLECTING", raised: "1000", manager: OLD }, round: { manager: OLD, releasedTranches: 1, releasedTotal: "500" } });
+    render(<RoundDetail communityId={1} cohortId={2} />);
+    expect(state.forms.at(-1)).toMatchObject({ functionName: "submitMilestone", target: OLD });
   });
 });

@@ -23,11 +23,13 @@ import {
   milestoneStatusLabel,
 } from "./cohorts";
 import { readInvestmentToken } from "./investment-token";
+import { resolveRoundByCohortId, resolveRoundEvent } from "./round-resolve";
 import { recordTreasuryInflow } from "./safe-inflows";
-import { resolveExpectedModule } from "./treasury-resolve";
 
 // Rounds of InvestmentCohortManager (SHI-333): one round is one cohort (round id == cohort id). The money stays in the
-// manager's escrow until a tranche is released to the community Safe.
+// manager's escrow until a tranche is released to the community Safe. A replaced manager keeps running the rounds it
+// created: only RoundCreated and ArbitratorUpdated need the active manager, every other event resolves by the round's
+// recorded manager (round-resolve).
 const CONTRACT = "InvestmentCohortManager" as const;
 
 const roundAbi = parseAbi([
@@ -120,7 +122,7 @@ ponder.on("InvestmentCohortManager:RoundCreated", async ({ event, context }) => 
 
 // The investment SBT minted into the round (the escrow side is CohortRegistry's InvestmentAdded).
 ponder.on("InvestmentCohortManager:Invested", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  const resolved = await resolveRoundByCohortId(context, event);
   if (!resolved) return;
   const tokenId = String(event.args.tokenId);
   await context.db
@@ -140,7 +142,7 @@ ponder.on("InvestmentCohortManager:Invested", async ({ event, context }) => {
 });
 
 ponder.on("InvestmentCohortManager:TrancheReleased", async ({ event, context }) => {
-  const resolved = await resolveExpectedModule(context, event, CONTRACT);
+  const resolved = await resolveRoundByCohortId(context, event, true);
   if (!resolved) return;
   const cohortId = Number(event.args.cohortId);
   const tranche = Number(event.args.tranche);
@@ -166,7 +168,7 @@ ponder.on("InvestmentCohortManager:TrancheReleased", async ({ event, context }) 
 });
 
 ponder.on("InvestmentCohortManager:MilestoneSubmitted", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  const resolved = await resolveRoundByCohortId(context, event);
   if (!resolved) return;
   await patchMilestone(context, event, resolved.communityId, () => ({
     status: "SUBMITTED",
@@ -177,7 +179,7 @@ ponder.on("InvestmentCohortManager:MilestoneSubmitted", async ({ event, context 
 
 // A cohort majority (more than half of what it raised) turns the milestone OBJECTED, as the contract does.
 ponder.on("InvestmentCohortManager:MilestoneObjected", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  const resolved = await resolveRoundByCohortId(context, event);
   if (!resolved) return;
   const communityId = resolved.communityId;
   const cohortId = Number(event.args.cohortId);
@@ -202,7 +204,7 @@ ponder.on("InvestmentCohortManager:MilestoneObjected", async ({ event, context }
 });
 
 ponder.on("InvestmentCohortManager:DisputeRequest", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  const resolved = await resolveRoundEvent(context, event, () => Number(event.args._externalDisputeID));
   if (!resolved) return;
   const arbitrator = String(event.args._arbitrator).toLowerCase();
   const disputeId = BigInt(event.args._arbitratorDisputeID);
@@ -220,7 +222,7 @@ ponder.on("InvestmentCohortManager:DisputeRequest", async ({ event, context }) =
 });
 
 ponder.on("InvestmentCohortManager:MilestoneDisputed", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  const resolved = await resolveRoundByCohortId(context, event);
   if (!resolved) return;
   const disputeId = BigInt(event.args.disputeId);
   await patchMilestone(context, event, resolved.communityId, () => ({
@@ -237,7 +239,13 @@ ponder.on("InvestmentCohortManager:MilestoneDisputed", async ({ event, context }
 });
 
 ponder.on("InvestmentCohortManager:Ruling", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  const resolved = await resolveRoundEvent(
+    context,
+    event,
+    async (communityId) =>
+      (await findRow(context.db, roundDisputes, buildRoundDisputeId(communityId, String(event.args._arbitrator), BigInt(event.args._disputeID))))
+        ?.cohortId ?? null
+  );
   if (!resolved) return;
   const ruling = BigInt(event.args._ruling);
   const dispute = await patch(
@@ -254,14 +262,14 @@ ponder.on("InvestmentCohortManager:Ruling", async ({ event, context }) => {
 });
 
 ponder.on("InvestmentCohortManager:MilestoneResolved", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  const resolved = await resolveRoundByCohortId(context, event);
   if (!resolved) return;
   await patchMilestone(context, event, resolved.communityId, () => ({ status: milestoneStatusLabel(Number(event.args.status)) }));
 });
 
 // Review time of a met milestone moves every later due date out; only milestones still to submit change.
 ponder.on("InvestmentCohortManager:DueDatesShifted", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  const resolved = await resolveRoundByCohortId(context, event);
   if (!resolved) return;
   const communityId = resolved.communityId;
   const cohortId = Number(event.args.cohortId);
@@ -281,7 +289,7 @@ ponder.on("InvestmentCohortManager:DueDatesShifted", async ({ event, context }) 
 });
 
 ponder.on("InvestmentCohortManager:RefundOpened", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  const resolved = await resolveRoundByCohortId(context, event);
   if (!resolved) return;
   await patch(context, investmentRounds, buildCohortId(resolved.communityId, Number(event.args.cohortId)), () => ({
     refundOpen: true,
@@ -291,7 +299,7 @@ ponder.on("InvestmentCohortManager:RefundOpened", async ({ event, context }) => 
 
 // One withdrawal per investor: the whole investment when the round failed (its SBTs end), else the unreleased part.
 ponder.on("InvestmentCohortManager:Withdrawn", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  const resolved = await resolveRoundByCohortId(context, event);
   if (!resolved) return;
   const communityId = resolved.communityId;
   const cohortId = Number(event.args.cohortId);

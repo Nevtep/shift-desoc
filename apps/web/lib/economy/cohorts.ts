@@ -239,7 +239,9 @@ export type RoundInputError =
   | "invalid-share"
   | "invalid-recovery"
   | "invalid-amount"
+  | "invalid-minimum"
   | "min-above-target"
+  | "minimum-too-small"
   | "invalid-deadline"
   | "invalid-window"
   | "missing-document"
@@ -268,10 +270,10 @@ function dateSeconds(raw: string, code: RoundInputError): bigint {
   return BigInt(ms / 1000);
 }
 
-function amount(raw: string, decimals: number | null): bigint {
+function amount(raw: string, decimals: number | null, code: RoundInputError = "invalid-amount"): bigint {
   const value = raw.trim();
   const match = /^\d+(?:\.(\d+))?$/.exec(value);
-  if (!match || (match[1]?.length ?? 0) > (decimals ?? 0)) throw new Error("invalid-amount");
+  if (!match || (match[1]?.length ?? 0) > (decimals ?? 0)) throw new Error(code);
   return parseUnits(value, decimals ?? 0);
 }
 
@@ -293,8 +295,10 @@ export function buildRoundTerms(form: RoundForm, decimals: number | null): Round
   const targetRoiBps = percentBps(form.recoveryPercent, "invalid-recovery", 65_535);
   if (targetRoiBps < 10_000) throw new Error("invalid-recovery");
   const targetAmount = amount(form.targetAmount, decimals);
-  const minAmount = amount(form.minAmount || "0", decimals);
   if (targetAmount === 0n) throw new Error("invalid-amount");
+  // CohortRegistry.createCohort rejects a zero minimum.
+  const minAmount = amount(form.minAmount, decimals, "invalid-minimum");
+  if (minAmount === 0n) throw new Error("invalid-minimum");
   if (minAmount > targetAmount) throw new Error("min-above-target");
   const deadline = dateSeconds(form.deadline, "invalid-deadline");
   const documentHash = toContentHash(form.document);
@@ -302,6 +306,9 @@ export function buildRoundTerms(form: RoundForm, decimals: number | null): Round
   const trancheBps = list(form.tranchePercents, /,/).map((p) => percentBps(p, "invalid-tranches", 10_000));
   if (trancheBps.length === 0 || trancheBps.some((b) => b === 0)) throw new Error("invalid-tranches");
   if (trancheBps.reduce((a, b) => a + b, 0) !== 10_000) throw new Error("tranches-sum");
+  // A round closing at its minimum must still fund every part but the last (which takes the remainder): the contract
+  // rejects a round where minAmount * trancheBps[i] / 10000 rounds to zero.
+  if (trancheBps.slice(0, -1).some((bps) => (minAmount * BigInt(bps)) / 10_000n === 0n)) throw new Error("minimum-too-small");
   const milestones = trancheBps.length - 1;
 
   const days = form.objectionWindowDays.trim() || "0";
