@@ -2,7 +2,7 @@
 
 Esta guía explica cómo leer datos de Shift desde el indexador y qué funciones de los contratos llama una integración para cohortes e ingresos. Todo lo que aparece aquí se comprobó contra `apps/indexer/src` y `contracts/modules` en `ia/develop`. Cuando esta página y el código no coincidan, manda el código; las páginas de contratos en [docs/ES/contracts](../contracts/) describen el comportamiento con más detalle.
 
-> **Advertencia de riesgo.** Las cohortes tienen un **objetivo de recuperación**, no un rendimiento garantizado. Los inversores recuperan una parte de las ventas futuras hasta alcanzar el objetivo, y pueden perder el importe completo. No presente los datos de una cohorte en una integración como un rendimiento prometido.
+> **Advertencia de riesgo.** Las cohortes tienen una **meta de retorno**, no un rendimiento garantizado. Los inversores recuperan una participación fija de las ventas futuras en la moneda de inversión hasta alcanzar la meta, y pueden perder el importe completo. No presente los datos de una cohorte en una integración como un rendimiento prometido.
 
 ## La arquitectura en un párrafo
 
@@ -14,7 +14,7 @@ Los contratos son la fuente de verdad. El indexador (`apps/indexer`, Ponder sobr
 - **GraphQL**: `POST /graphql` (servido por Ponder a partir de `ponder.schema.ts`).
 - **Estado**: `GET /api/health` devuelve `{ "ok": true }`; `GET /api/discovery/health` informa del descubrimiento de comunidades y de la telemetría de emisores no asociados.
 - **Serialización**: las columnas `uint256` y otros bigint se devuelven como cadenas decimales.
-- **Paginación en las rutas de economía** (`cohorts`, `investments`, `investor-entries`, `revenue`, `capital-plans`): `limit` (50 por defecto, limitado a 1-200) y `offset` (0 por defecto). La respuesta incluye `nextOffset`.
+- **Paginación en las rutas de economía** (`cohorts`, `investments`, `revenue`): `limit` (50 por defecto, limitado a 1-200) y `offset` (0 por defecto). La respuesta incluye `nextOffset`.
 - **Errores**: un identificador de comunidad o de entidad no válido devuelve `400 { "error": "invalid ..." }`; una entidad desconocida devuelve `404 { "error": "not found" }`.
 
 ### Rutas
@@ -31,15 +31,15 @@ Todas las rutas de comunidad se delimitan con `:communityId` (el identificador d
 | Engagements | `GET /engagements`, `GET /engagements/:id`, `GET /communities/:communityId/engagements/readiness`, `.../engagements/:engagementId/jury`, `.../appeals/:appealId`, `.../verification-events` |
 | Verificadores | `GET /communities/:communityId/verifiers`, `.../verifiers/:address`, `.../verifiers/readiness`, `.../elections`, `.../verifier-set-updates`, `.../fraud-reports`, `GET /verifiers/:address/reputation` |
 | Perfil y reputación | `GET /communities/:communityId/members/:address/sbts`, `GET /wallets/:address/sbts`, `GET /wallets/:address/reputation` |
-| Cohortes e inversores | `GET /communities/:communityId/cohorts`, `.../cohorts/:cohortId`, `.../investments?investor=`, `.../investor-entries?investor=`, `.../capital-plans`, `.../capital-plans/:planId` |
+| Cohortes e inversores | `GET /communities/:communityId/cohorts`, `.../cohorts/:cohortId`, `.../investments?investor=`, `.../investor-approvals?kind=&target=` |
 | Ingresos y tesorería | `GET /communities/:communityId/revenue`, `.../treasury`, `.../treasury/activity`, `.../treasury/policy`, `.../token`, `.../module-pause` |
-| Comercio | `GET /communities/:communityId/marketplace/offers`, `.../marketplace/orders`, `.../housing`, `.../projects`, `.../disputes`, `.../disputes/:disputeId/evidence` |
+| Comercio | `GET /communities/:communityId/marketplace/offers`, `.../marketplace/orders`, `.../marketplace/currencies`, `.../housing`, `.../projects`, `.../disputes`, `.../disputes/:disputeId/evidence` |
 
 Notas sobre respuestas concretas:
 
-- Los elementos de `cohorts` incluyen `investedTotal`, `recoveredTotal`, `targetRoiBps` y un valor derivado `roiProgressBps` (con tope de 10000). La ruta con `:cohortId` devuelve `{ cohort, investors, investments }`.
+- Los elementos de `cohorts` incluyen `projectId`, `status` (`OPEN`, `COLLECTING`, `ENDED`, `FAILED`), `shareBps`, `targetRoiBps`, `targetAmount`, `minAmount`, `raised`, `released`, `recovered`, `reservedBps`, `collectingBps`, un valor derivado `owedTotal` y un valor derivado `roiProgressBps` (con tope de 10000). La ruta con `:cohortId` devuelve `{ cohort, round, milestones, investors, investments }`; cada hito incluye sus objeciones.
+- `investor-approvals` devuelve, para una dirección de reemplazo (`kind` 1 = router, 2 = cohort manager), el peso que aprueba en cada cohorte adeudada y si el reemplazo está aprobado.
 - `revenue` devuelve `{ communityId, treasury, tokens, totals, events, nextOffset }`.
-- `capital-plans/:planId` devuelve `{ plan, milestones, commitments }` para un plan de liberación por etapas.
 - `treasury` devuelve la vista indexada de la política; su lista `builds` está siempre vacía y se mantiene solo por compatibilidad de la forma de la respuesta.
 
 Ejemplo:
@@ -51,7 +51,7 @@ async function getCohorts(communityId: number) {
   const res = await fetch(`${base}/communities/${communityId}/cohorts?limit=50`);
   if (!res.ok) throw new Error(`indexer ${res.status}`);
   const { items } = await res.json();
-  // Show progress toward the recovery target, never a promised return.
+  // Show progress toward the return target, never a promised return.
   return items.map((c: { cohortId: number; roiProgressBps: number }) => ({
     cohortId: c.cohortId,
     recoveryProgressPct: c.roiProgressBps / 100,
@@ -67,39 +67,45 @@ Cada llamada de las siguientes se hace a la instancia desplegada propia de la co
 
 | Función | Acceso | Propósito |
 |---|---|---|
-| `createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)` | ADMIN | Crea una cohorte con condiciones inmutables; el documento de condiciones vive fuera de la cadena y queda anclado por `termsHash`. |
-| `invest(cohortId, amount, acceptedTermsHash, metadata)` | cualquier wallet | Entrada del inversor. `acceptedTermsHash` debe ser igual al `termsHash` de la cohorte; revierte para una cohorte que pertenece a un plan de liberación por etapas. Devuelve el `tokenId` del SBT INVESTMENT. |
-| `setCohortActive(cohortId, active)` | ADMIN | Abre o cierra una cohorte. |
-| `createPlan(terms)`, `commit(planId, amount, acceptedTermsHash)`, `closeCommitments(planId)` | `createPlan` y `closeCommitments` ADMIN; `commit` cualquier wallet | Planes de liberación por etapas: el capital se compromete en depósito. |
-| `submitMilestone` (ADMIN), `voteMilestone` (inversores comprometidos), `attest` (el atestador del plan), `finalizeMilestone`, `releaseTranche` | mixto | Validación de hitos y liberación de tramos a la Safe de tesorería. |
-| `enableRefund(planId)`, `claimRefund(planId)` | ADMIN / inversor | Reembolso del capital que nunca se liberó del depósito. |
-| `isCohortActive`, `getInvestmentWeight(cohortId, investor)`, `getInvestmentWeightByToken(tokenId)`, `getPlanTerms`, `getPlanInvestors`, `getMilestone`, `escrowBalanceOf` | view | Lecturas de estado. |
+| `createRound(terms)` | ADMIN | Abre una ronda (una cohorte) con su participación, meta de retorno, monto objetivo, mínimo, plazo, proyecto opcional e hitos. Una ronda con hitos revierte con `NoArbitrator` mientras no haya árbitro configurado. |
+| `invest(cohortId, amount, acceptedTermsHash, metadata)` | cualquier wallet | Mueve `amount` al escrow de la ronda y acuña el SBT INVESTMENT. `acceptedTermsHash` debe ser igual al `termsHash` de la cohorte. Devuelve el `tokenId` del SBT. |
+| `closeRound(cohortId)` | cualquier wallet | Una vez alcanzado el monto objetivo o vencido el plazo: por debajo del mínimo la ronda fracasa; si no, el tramo 0 se libera a la tesorería. |
+| `withdraw(cohortId)` | inversor | Todo lo invertido en una ronda fracasada, o la parte no liberada cuando los reembolsos están abiertos. |
+| `submitMilestone(cohortId, evidenceHash)` | ADMIN | La comunidad presenta el siguiente hito antes de su fecha límite. |
+| `objectMilestone(cohortId)`, `requestArbitration(cohortId)` (con pago), `finalizeMilestone(cohortId)` | inversor / cualquier wallet / cualquier wallet | Objeción, solicitud de jurado (quien llama paga `arbitrationCost`) y resolución cuando se agotó el tiempo. |
+| `rule(disputeId, ruling)` | el árbitro de la ronda | Fallo ERC-792: 2 a favor de los inversores, cualquier otro a favor de la comunidad. |
+| `setArbitrator(arbitrator, extraData)` | ADMIN | Jurado para las rondas que se creen desde ahora. |
+| `getRound`, `getMilestone`, `tokensOf`, `escrowOf`, `arbitrationCost` | view | Lecturas de estado. |
 
-Eventos: `CohortCreated`, `CohortActivationUpdated`, `InvestmentIssued`, `InvestorEntered`, `PlanCreated`, `Committed`, `CommitmentsClosed`, `MilestoneSubmitted`, `MilestoneVoted`, `MilestoneAttested`, `MilestoneValidated`, `MilestoneFailed`, `TrancheReleased`, `RefundEnabled`, `RefundClaimed`. Véase [InvestmentCohortManager](../contracts/InvestmentCohortManager.md).
+Eventos: `RoundCreated`, `Invested`, `TrancheReleased`, `MilestoneSubmitted`, `MilestoneObjected`, `MilestoneDisputed`, `MilestoneResolved`, `RefundOpened`, `Withdrawn`, `ArbitratorUpdated`, más `DisputeRequest` y `Ruling` de ERC-792. Véase [InvestmentCohortManager](../contracts/InvestmentCohortManager.md).
 
 ### CohortRegistry
 
-Vistas: `getCohort`, `getActiveCohorts`, `getCohortInvestors`, `getInvestmentAmount(cohortId, investor)`, `getInvestmentAmountByToken`, `getUnrecoveredAmount`, `getCohortWeight`, `hasReachedTargetROI`, `getCohortROIProgress`. `markRecovered(cohortId, amount)` requiere `COHORT_REVENUE_ROUTER_ROLE`, que se concede al RevenueRouter (una llamada entre módulos, no para integradores). Véase [CohortRegistry](../contracts/CohortRegistry.md).
+Vistas: `getCohort`, `getActiveCohorts`, `investedBy(cohortId, investor)`, `getInvestmentAmountByToken`, `reservedBps`, `collectingBps`, `payableNow`, `owedTotal`, `owedTo`, `reservedFor(projectId)`, `collecting(projectId)`. Solo las direcciones exactas del cohort manager y del router guardadas en el registro pueden escribir; `markRecovered(cohortId, amount)` es una llamada entre módulos desde el RevenueRouter, no para integradores. Véase [CohortRegistry](../contracts/CohortRegistry.md).
+
+### InvestorApproval
+
+`approve(cohortId, kind, target)` (inversor), `object(cohortId, key)` (inversor de una cohorte adeudada, dentro de una ventana de objeción de moneda), vistas `isApproved`, `blocked`, `hasOwedCohort`. Eventos `Approved`, `ObjectionOpened`, `Objected`. Véase [InvestorApproval](../contracts/InvestorApproval.md).
 
 ### RevenueRouter
 
 | Función | Acceso | Propósito |
 |---|---|---|
-| `routeRevenue(token, amount)` y `routeRevenue(token, amount, cohortTag)` | `REVENUE_ROUTER_DISTRIBUTOR_ROLE` (lo tiene el Marketplace) | Reparte una venta según la cascada del ParamController; `cohortTag` da a esa cohorte prioridad sobre la parte del fondo de inversores (0 = todas las cohortes). Los integradores no la llaman: quien llama es el Marketplace. |
+| `routeRevenue(token, amount, projectId)` | `REVENUE_ROUTER_DISTRIBUTOR_ROLE` (lo tiene el Marketplace) | Reparte una venta: en la moneda de inversión cobran primero las cohortes que cobran (generales o de `projectId`); `WORK_SHARE_BPS` reparte el resto entre posiciones y tesorería. Los integradores no la llaman: quien llama es el Marketplace. |
 | `claimPosition(tokenId, token, to)` | dueño de la posición | Reclamo (pull) de una posición de trabajo. |
 | `claimInvestment(tokenId, token, to)` | dueño de la inversión | Reclamo (pull) de un inversor. |
 | `withdrawTreasury(token, amount, to)` | solo la tesorería de la comunidad (Safe) | La tesorería retira lo acumulado; cualquier otro llamante revierte con `NotAuthorized`. |
-| `getClaimablePosition(tokenId, token)`, `getClaimableInvestment(tokenId, token)`, `treasuryAccrual(token)`, `activePositionPoints()` | view | Lecturas de estado. |
+| `getClaimablePosition(tokenId, token)`, `getClaimableInvestment(tokenId, token)`, `treasuryAccrual(token)`, `activePositionPoints()`, `investmentToken()` | view | Lecturas de estado. |
 
-El router es **pull-based**: acumula los derechos y cada beneficiario los reclama; no se envía nada automáticamente. Entre los eventos están `RevenueDistributed`, `TreasuryAllocated`, `PositionsAllocated`, `CohortsAllocated`, `TaggedRevenueRouted`, `SpilloverAllocated` y `TreasuryWithdrawn`. Véase [RevenueRouter](../contracts/RevenueRouter.md).
+El router es **pull-based**: acumula los derechos y cada beneficiario los reclama; no se envía nada automáticamente. Entre los eventos están `RevenueDistributed`, `CohortsAllocated`, `PositionsAllocated`, `TreasuryAllocated`, `ProjectRevenueRouted`, `SuspendedShareToTreasury` y `TreasuryWithdrawn`. Véase [RevenueRouter](../contracts/RevenueRouter.md).
 
 ## Reglas de integración
 
 - **Lea la política en ParamController**, por `communityId`; no copie repartos de ingresos ni límites en su propia configuración.
 - **No sustituya la autoridad de los contratos** con lógica paralela en el indexador o en la aplicación: una fila indexada es una vista de un evento, no un permiso.
 - **Contemple el retraso del indexador**: después de escribir, consulte la ruta correspondiente hasta que muestre el nuevo estado (el Manager lo hace así) en lugar de suponer que la proyección es inmediata.
-- **Respete la pausa**: la gobernanza o el administrador pueden pausar los módulos que manejan fondos (`/communities/:communityId/module-pause`); los reclamos, las entradas y las liberaciones revierten mientras estén en pausa.
-- **Nunca muestre un rendimiento garantizado.** Una cohorte tiene un objetivo de recuperación; los datos anteriores permiten hablar de «progreso de recuperación» y de nada más fuerte.
+- **Respete la pausa**: la gobernanza o el administrador pueden pausar los módulos que manejan fondos (`/communities/:communityId/module-pause`); los reclamos, las inversiones, los cierres, los retiros y las liberaciones revierten mientras estén en pausa.
+- **Nunca muestre un rendimiento garantizado.** Una cohorte tiene una meta de retorno; los datos anteriores permiten hablar de «progreso de recuperación» y de nada más fuerte.
 
 ## Pruebas y despliegue
 

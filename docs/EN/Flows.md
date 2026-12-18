@@ -244,17 +244,17 @@ sequenceDiagram
 
 Shift provides an economic infrastructure for communities that want to accept investment and distribute revenue among workers, the community treasury, and investors.
 
-> **Risk notice.** Investing in a community carries total risk: the capital can be lost in full. A cohort has a *recovery target*: the community routes a share of its future sales to the cohort until the target is reached. It is not a guaranteed return, not a yield, and not a loan. An investor cannot withdraw invested capital.
+> **Risk notice.** Investing in a community carries total risk: the capital can be lost in full. This is revenue-based financing: a cohort takes a fixed share of the community's future sales until it reaches its *return target*. It is not a guaranteed return, not a yield, and not a loan. An investor can only withdraw money that is still in the round's escrow.
 
-**Creating Investment Cohorts**: Investment in a Shift community is organized into cohorts: groups of investors who enter under the same terms. Through the community's authority (governance in Governance-managed communities), `InvestmentCohortManager.createCohort` defines the recovery target (`targetRoiBps`, at least 100% of the capital), a priority weight, a hash of the plain-language terms and risk statement, and an optional end date. Each cohort is tracked separately in the CohortRegistry.
+**Opening an Investment Round**: Investment in a Shift community is organized into cohorts. A cohort is one raise round: one set of terms, one or more milestones. Through the community's authority (governance in Governance-managed communities), `InvestmentCohortManager.createRound` defines the project it finances (or none, for the whole venture), the share of sales for a fully raised target, the return target (`targetRoiBps`, at least 100% of the capital), the target and minimum amounts, the deadline, the objection window, the tranches with their due dates and milestone hashes, and a hash of the plain-language terms and risk statement. A round with milestones needs an arbitrator. Each cohort is tracked in the CohortRegistry.
 
-**The Investment Process**: A direct cohort entry is one transaction: `invest(cohortId, amount, acceptedTermsHash, metadata)`. The investor passes the terms hash to confirm they accepted the stated terms, their USDC goes **straight to the community treasury (the Safe)** and they receive a soulbound Investment token whose `weight` equals the amount. The manager never holds the capital and the Investment token mints no governance tokens.
+**The Investment Process**: Investing is one transaction: `invest(cohortId, amount, acceptedTermsHash, metadata)`. The investor passes the terms hash to confirm they accepted the stated terms; their money is held in the round's **escrow** and they receive a soulbound Investment token whose `weight` equals the amount. Nobody can invest above the target. Anyone closes the round once the target is reached or the deadline has passed: below the minimum the round fails and investors withdraw everything; otherwise the first tranche goes to the treasury (the Safe) and the cohort starts collecting.
 
-**Staged release (optional)**: For larger raises a plan can hold the capital in escrow and release it in tranches. Investors `commit` USDC into escrow (nothing is minted yet); when commitments close the first tranche goes to the treasury, and each next tranche is released only after its milestone is approved by the committed investors (weighted by commitment), by a designated attestor, or by both, depending on the plan. Each release activates that tranche's cohort and issues the investors' tokens. If a milestone fails or the plan deadline passes, governance can enable refunds of the unreleased part; capital already released is never refundable.
+**Milestones and the jury**: Each later tranche is released by a milestone. The community submits the milestone with its evidence; during the objection window investors may object. Without a majority objection (by money raised), anyone finalizes the milestone and the tranche goes to the Safe. With a majority objection, an objector takes it to the arbitrator and pays the fee. A ruling for the investors, or a milestone not submitted by its due date, stops releases and lets investors withdraw what was not released; capital already released is never refundable. Kleros V2 is not yet live on Base, so the arbitrator a community configures today is not an external jury.
 
-**Revenue Distribution**: As the community sells through its storefront, 100% of each sale flows into the RevenueRouter. The router consults ParamController for the revenue policy: a minimum share to the treasury, a minimum share to the worker pool (split among Position tokens by their points) and, with the rest, the investor pool for the active cohorts. Whatever the cohorts cannot absorb is the spillover and goes to positions, the treasury or both, per the policy. Nothing is pushed: workers claim with `claimPosition`, investors with `claimInvestment`, and the Safe pulls the treasury share with `withdrawTreasury`.
+**Revenue Distribution**: As the community sells through its storefront, 100% of each sale flows into the RevenueRouter with the offer's project. Investors are paid first, only from sales in the investment currency: each collecting cohort, general or of that project, takes its share, up to what it may be paid now. The total investors take from one sale is capped by the community's `INVESTOR_SHARE_CAP_BPS`. The rest is split by `WORK_SHARE_BPS`: that part to the worker pool (split among Position tokens by their points) and the remainder to the treasury; with no positions the work part goes to the treasury. Nothing is pushed: workers claim with `claimPosition`, investors with `claimInvestment`, and the Safe pulls the treasury share with `withdrawTreasury`.
 
-The investor share is not fixed. A cohort stops receiving revenue when it reaches its recovery target, and from then on its share spills over. If sales are insufficient the target is never reached.
+A cohort's share is proportional to the money raised and is collected only on the money released. It ends when the cohort reaches its return target, and from then on its share goes back to work and treasury. If sales are insufficient the target is never reached.
 
 **Treasury Spending**: The treasury is a Safe. The TreasuryAdapter holds the community's static spend policy (allowed tokens, destinations and registered calls) and builds Safe-ready payloads; the TreasuryPolicyGuard installed on the Safe enforces that policy on every transaction. Per-transaction and rolling-window limits are optional and off by default. Governance-managed communities spend through a proposal that the Timelock executes on the Safe. See the [Safe Treasury guide](./guides/Safe-Treasury.md).
 
@@ -270,16 +270,30 @@ sequenceDiagram
     participant RR as RevenueRouter
     participant W as Worker (position holder)
 
-    TL->>ICM: createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)
-    ICM->>CR: createCohort(...)
+    TL->>ICM: createRound(RoundTerms)
+    ICM->>CR: createCohort(projectId, shareBps, targetRoiBps, targetAmount, minAmount, termsHash)
     I->>ICM: invest(cohortId, amount, acceptedTermsHash, metadata)
-    ICM->>SAFE: transferFrom(investor, safe, amount)
+    Note over ICM: money held in escrow
     ICM->>SBT: mint INVESTMENT token (weight = amount)
     ICM->>CR: addInvestment(cohortId, investor, amount, tokenId)
+    I->>ICM: closeRound(cohortId) (anyone)
+    ICM->>SAFE: tranche 0
+    ICM->>CR: closeRound + release
+
+    loop Each milestone
+        TL->>ICM: submitMilestone(cohortId, evidenceHash)
+        alt No majority objection
+            I->>ICM: finalizeMilestone(cohortId) (anyone)
+            ICM->>SAFE: next tranche
+        else Majority objection
+            I->>ICM: requestArbitration(cohortId) (pays the fee)
+            Note over ICM: the arbitrator rules; for the investors,<br/>releases stop and they withdraw the rest
+        end
+    end
 
     loop Each sale
-        MK->>RR: routeRevenue(token, amount, cohortTag)
-        Note over RR: treasury minimum, positions minimum,<br/>investor pool, spillover
+        MK->>RR: routeRevenue(token, amount, projectId)
+        Note over RR: investors first (investment currency),<br/>then WORK_SHARE_BPS to positions, rest to treasury
         RR->>CR: markRecovered(cohortId, paid)
     end
 
@@ -287,20 +301,20 @@ sequenceDiagram
     I->>RR: claimInvestment(tokenId, token, to)
     SAFE->>RR: withdrawTreasury(token, amount, to)
 
-    alt Cohort reaches its recovery target
-        CR->>CR: deactivate cohort (emits CohortCompleted)
+    alt Cohort reaches its return target
+        CR->>CR: cohort ends (emits CohortCompleted)
     end
 ```
 
-- References: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [RevenueRouter](./contracts/RevenueRouter.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md), [Safe Treasury guide](./guides/Safe-Treasury.md), [ParamController](./contracts/ParamController.md), [Tokenomics](./Tokenomics.md).
+- References: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [InvestorApproval](./contracts/InvestorApproval.md), [RevenueRouter](./contracts/RevenueRouter.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md), [Safe Treasury guide](./guides/Safe-Treasury.md), [ParamController](./contracts/ParamController.md), [Tokenomics](./Tokenomics.md).
 
 ---
 
 ## The Community Store: Buying, Delivery and Claims
 
-The store is the community's own: the community decides what it offers, there are no outside sellers, no seller commission and no platform fee. Every offer is paid in USDC and every payment is held in escrow by the Marketplace until the order is delivered and its claim window has passed. The StoreCatalog holds what is sold (offers, prices, stock); the Marketplace holds the money and the orders; CommerceDisputes holds claims. Rules are on-chain and enforced automatically.
+The store is the community's own: the community decides what it offers, there are no outside sellers, no seller commission and no platform fee. Every offer is paid in its accepted currency (the investment currency, USDC by default, or another currency the community added) and every payment is held in escrow by the Marketplace until the order is delivered and its claim window has passed. The StoreCatalog holds what is sold (offers, prices, stock); the Marketplace holds the money and the orders; CommerceDisputes holds claims. Rules are on-chain and enforced automatically.
 
-**Buying**: The buyer approves USDC for the Marketplace and calls `purchase(offerId, params, maxPrice)`. The Marketplace takes one unit from the catalog, pulls the price into escrow and creates the order; `maxPrice` protects the buyer from a price change between reading and sending. Offers with counted stock sell out; services have unlimited stock; offers backed by a stock provider (housing) ask the provider for availability and price.
+**Buying**: The buyer approves the offer's currency for the Marketplace and calls `purchase(offerId, params, maxPrice)`. The Marketplace takes one unit from the catalog, pulls the price into escrow and creates the order; `maxPrice` protects the buyer from a price change between reading and sending. Offers with counted stock sell out; services have unlimited stock; offers backed by a stock provider (housing) ask the provider for availability and price.
 
 **Delivery by the shopkeeper**: Each offer names the position type that delivers it. Any current holder of that position (the shopkeeper) calls `markOrderDelivered(orderId, positionTokenId)`; there is no per-offer operator wallet. The Marketplace records who delivered, which starts the claim window (3 days by default). The AccessManager authority can always deliver as a fallback. A reservation (housing) cannot be marked delivered before its start date, so the buyer keeps the cancellation until then.
 
@@ -324,7 +338,7 @@ sequenceDiagram
 
     B->>M: purchase(offerId, params, maxPrice)
     M->>SC: takeUnit(offerId)
-    Note over M: USDC held in escrow
+    Note over M: payment held in escrow
 
     alt Delivered
         S->>M: markOrderDelivered(orderId, positionTokenId)
@@ -337,7 +351,7 @@ sequenceDiagram
 
     alt No claim, window passes
         B->>M: settleOrder(orderId) (anyone may call)
-        M->>RR: routeRevenue(token, amount, cohortTag)
+        M->>RR: routeRevenue(token, amount, projectId)
     else Claim
         B->>CD: claimOrder(orderId, amount, evidenceURI)
         CD->>M: holdOrder(orderId)
@@ -402,7 +416,7 @@ sequenceDiagram
         HM->>M: fulfillFromProduct(reservationId)
         Note over M: Claim window
         GU->>M: settleOrder(orderId) (anyone may call)
-        M->>RR: routeRevenue(token, amount, cohortTag)
+        M->>RR: routeRevenue(token, amount, projectId)
     end
 ```
 
@@ -525,17 +539,17 @@ sequenceDiagram
 
 ## Creating Investment Cohorts: Structuring Community Funding Rounds
 
-When a community wants to accept investment, it creates cohorts: structured funding rounds with clear terms. Each cohort defines the conditions under which investors participate and the recovery target after which the cohort stops receiving revenue. Investing is risky and a cohort never guarantees a return.
+When a community wants to accept investment, it opens a round: one cohort with clear terms and one or more milestones. Each round defines the conditions under which investors participate, the share of sales they receive, and the return target after which the cohort stops receiving revenue. Investing is risky and a cohort never guarantees a return.
 
-**Planning the Cohort**: Before proposing a cohort, community members typically discuss the funding need: How much capital is required? What recovery target is realistic given the risk? What does the plain-language risk statement say? These discussions happen in RequestHub before formalization.
+**Planning the Cohort**: Before proposing a cohort, community members typically discuss the funding need: How much capital is required, and what is the minimum that still makes sense? Which project does it finance, or is it for the whole venture? What share of sales and what return target are realistic given the risk? Which milestones release each tranche? What does the plain-language risk statement say? These discussions happen in RequestHub before formalization.
 
-**The Governance Proposal**: A member creates a proposal to establish the cohort through `InvestmentCohortManager.createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)`. The recovery target is expressed in basis points of the invested capital (at least 10000, i.e. 100%), `termsHash` commits to the terms and risk statement that every investor must accept, and `endAt` optionally closes the cohort to new investors on a date. The number of cohorts that can be active at the same time is capped by a ParamController policy. This goes through the full governance process in Governance-managed communities; the admin calls it directly in Admin-managed communities.
+**The Governance Proposal**: A member creates a proposal to open the round through `InvestmentCohortManager.createRound(RoundTerms)`: the project (`projectId`, 0 for the whole venture), the share of sales for a fully raised target (`shareBps`), the return target in basis points of the invested capital (at least 10000, i.e. 100%), the target and minimum amounts, the deadline, the objection window, the tranches (tranche 0 is released at close) with one due date and milestone hash per later tranche, and the hash of the terms and risk statement that every investor must accept. The share is checked against the investor cap per sale (`INVESTOR_SHARE_CAP_BPS`), and the number of active cohorts is capped by a ParamController policy. A round with milestones needs the community arbitrator to be set. This goes through the full governance process in Governance-managed communities; the admin calls it directly in Admin-managed communities.
 
-**Timelock Execution**: Once approved and executed, the cohort exists in CohortRegistry (the manager creates it there) and, if active, is open for investment.
+**Timelock Execution**: Once approved and executed, the cohort exists in CohortRegistry (the manager creates it there) and the round is open for investment.
 
-**Investor Onboarding**: Investors enter with `invest(cohortId, amount, acceptedTermsHash, metadata)`: their USDC goes straight to the community Safe and they receive an Investment SBT with a weight equal to the amount, so they share in the cohort's revenue in proportion to it. There are no per-investor caps on direct entry; caps belong to staged-release plans. The cohort closes to new investment once it has received its first revenue.
+**Investor Onboarding**: Investors enter with `invest(cohortId, amount, acceptedTermsHash, metadata)`: their money is held in the round's escrow and they receive an Investment SBT with a weight equal to the amount, so they share in the cohort's revenue in proportion to it. Nobody can invest above the target. Anyone closes the round once the target is reached or the deadline has passed; below the minimum it fails and investors withdraw everything.
 
-**Cohort Lifecycle**: As sales flow into the RevenueRouter, the cohort tracks the revenue it has received. When it reaches its recovery target, it is marked complete and stops receiving revenue. Governance can also activate or deactivate cohorts (`setCohortActive`).
+**Cohort Lifecycle**: After close, tranche 0 reaches the Safe and the cohort collects its share on the money released. Each milestone releases the next tranche unless a majority of investors object and the jury rules for them. When the cohort reaches its return target it is marked complete and stops receiving revenue. There is no manual activation switch, and replacing the contracts that pay a cohort needs the approval of its investors ([InvestorApproval](./contracts/InvestorApproval.md)).
 
 ```mermaid
 sequenceDiagram
@@ -549,8 +563,8 @@ sequenceDiagram
     participant I as Investors
 
     M->>RH: createRequest(communityId, "Create Series A cohort", cid, tags)
-    Note over M,RH: Discuss: recovery target, terms, risk statement
-    M->>DM: createDraft(requestId, createCohort action, versionCID)
+    Note over M,RH: Discuss: share, return target, milestones, risk statement
+    M->>DM: createDraft(requestId, createRound action, versionCID)
     M->>DM: escalateToProposal(draftId, false, description)
     DM->>SG: propose(...)
 
@@ -560,17 +574,18 @@ sequenceDiagram
 
     M->>SG: queue(...) then execute(...)
     SG->>TL: execute
-    TL->>ICM: createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)
+    TL->>ICM: createRound(RoundTerms)
     ICM->>CR: createCohort(...)
 
-    Note over CR,I: Cohort now open for investment
+    Note over CR,I: Round now open for investment (escrow)
 
     loop Investment Window
         I->>ICM: invest(cohortId, amount, acceptedTermsHash, metadata)
         ICM->>CR: addInvestment(cohortId, investor, amount, tokenId)
     end
 
-    Note over CR: Revenue sharing runs as sales are routed
+    I->>ICM: closeRound(cohortId) (anyone)
+    Note over CR: Tranche 0 released; revenue sharing runs as sales are routed
 ```
 
 - References: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [RevenueRouter](./contracts/RevenueRouter.md), [Tokenomics](./Tokenomics.md).
@@ -671,7 +686,7 @@ sequenceDiagram
 
 After a community is created, all configuration changes must flow through governance. This section explains how communities modify their operational parameters—voting durations, economic splits, eligibility rules, and more.
 
-**What Can Be Configured**: ParamController stores per-community parameters that other modules read: the revenue policy (minimum treasury and positions shares, spillover target), cohort limits, the redemption fee, the holdings cap, verifier panel and election limits, housing cancellation policy and similar module settings. Each parameter affects how the community operates. Voting settings (delay, period, threshold, quorum) are not ParamController values: they belong to ShiftGovernor and change through a proposal that calls the Governor's own setters.
+**What Can Be Configured**: ParamController stores per-community parameters that other modules read: the revenue policy (investor cap and work share), the currency objection window, cohort limits, the redemption fee, the holdings cap, verifier panel and election limits, housing cancellation policy and similar module settings. Each parameter affects how the community operates. Voting settings (delay, period, threshold, quorum) are not ParamController values: they belong to ShiftGovernor and change through a proposal that calls the Governor's own setters.
 
 **Proposing Changes**: A community member identifies a parameter that should be adjusted—perhaps voting periods are too short for thoughtful deliberation, or the treasury allocation should increase to fund new initiatives. They create a governance proposal specifying the parameter key, the new value (for example `ParamController.setUint256(communityId, key, value)` or a dedicated setter such as `setRevenuePolicy`), and justification for the change.
 
@@ -693,7 +708,7 @@ sequenceDiagram
     participant PC as ParamController
     participant Modules as Affected Modules
 
-    M->>RH: createRequest(communityId, "Change the minimum treasury share", cid, tags)
+    M->>RH: createRequest(communityId, "Change the work share", cid, tags)
     Note over M,RH: Discuss implications
     M->>DM: createDraft(requestId, setRevenuePolicy action, versionCID)
     M->>DM: escalateToProposal(draftId, false, description)
@@ -705,7 +720,7 @@ sequenceDiagram
 
     M->>SG: queue(...) then execute(...)
     Note over TL: Current timelock delay applies
-    TL->>PC: setRevenuePolicy(communityId, minTreasuryBps, minPositionsBps, spilloverTarget, splitBps)
+    TL->>PC: setRevenuePolicy(communityId, investorShareCapBps, workShareBps)
 
     Note over PC,Modules: Parameter updated
     Modules->>PC: getRevenuePolicy(communityId)
@@ -724,7 +739,7 @@ The store is run by members, not by a company. Two position types do the daily w
 
 **Store manager: the catalog**: A store manager holds a position token and passes its id with each call (`positionTokenId`; 0 when acting as the authority). They can:
 
-- Create an offer (`createOffer`): stock type (counted, unlimited, or a stock provider such as housing), base price in USDC (never zero), initial stock, an optional `cohortTag`, the position type that delivers it and a metadata link describing the goods or service.
+- Create an offer (`createOffer`): stock type (counted, unlimited, or a stock provider such as housing), base price (never zero) in an accepted currency (`currency`, 0 = the investment currency), initial stock, an optional `projectId`, the position type that delivers it and a metadata link describing the goods or service.
 - Change its price or take it down (`updateOffer(offerId, active, basePrice, positionTokenId)`).
 - Add or remove units (`addStock`, `removeStock`) for counted offers.
 
@@ -734,7 +749,7 @@ Only the authority sets the list of allowed stock providers (`setStockProvider`)
 
 **Claims desk**: Governance picks, in SBTPermissions, the position whose holders answer claims, and its holders answer them: accept, offer a smaller amount, or send the claim to the jury (see the store flow above). Sanctions, when needed, are separate (see Position Sanctions below).
 
-**Revenue**: When a sale settles, 100% of the order amount is routed to the RevenueRouter and split by the community's revenue policy among workers, the treasury and investors. There is no platform fee and no seller commission. If the offer carries a `cohortTag`, that cohort has first claim on the investor-pool share.
+**Revenue**: When a sale settles, 100% of the order amount is routed to the RevenueRouter and split by the community's revenue policy among workers, the treasury and investors. There is no platform fee and no seller commission. Investors are paid first, only from sales in the investment currency; if the offer carries a `projectId`, that project's cohorts are paid along with the general ones.
 
 ```mermaid
 sequenceDiagram

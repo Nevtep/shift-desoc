@@ -51,7 +51,7 @@ All state-changing functions are `restricted` through the community AccessManage
 | `mintEngagement(to, subtype, actionTypeId, metadata)` | Mint a WORK, ROLE or CREDENTIAL token (kind mapped from the engagement subtype) |
 | `mintPosition(to, positionTypeId, points, metadata)` | Mint a POSITION token |
 | `mintRoleFromPosition(to, roleTypeId, points, issuedAt, endedAt, closeOutcome, metadata)` | Mint the ROLE record derived from a closed position |
-| `mintInvestment(to, cohortId, weight, metadata)` | Mint an INVESTMENT token (uses a plain mint so a reverting contract investor cannot block a staged-release tranche) |
+| `mintInvestment(to, cohortId, weight, metadata)` | Mint an INVESTMENT token (minted when the investment is made; uses a plain mint so a reverting contract investor cannot block it). A full refund of a failed round marks it ended (`setEndedAt`) |
 | `setEndedAt(tokenId, endedAt)` | Stamp the end time (credential revocation) |
 | `closePositionToken(tokenId, outcome)` | Close a POSITION token with an outcome |
 | `updateTokenURI(tokenId, newURI)` | Update the metadata URI |

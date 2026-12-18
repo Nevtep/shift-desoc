@@ -1,15 +1,16 @@
 # Contrato InvestmentCohortManager
 
-El InvestmentCohortManager es el **punto de entrada de inversores** de una comunidad. Crea cohortes, permite que los inversores financien a la comunidad en una sola transacción, emite el SBT de INVERSIÓN que lleva su peso de ingresos y, opcionalmente, retiene capital en escrow para la **liberación por etapas contra hitos**. El almacenamiento vive en [CohortRegistry](CohortRegistry.md); la acuñación del SBT pasa por ValuableActionRegistry.
+El InvestmentCohortManager gestiona las **rondas de inversión** de una comunidad: abrir, invertir, cerrar, reembolsar, hitos y liberación de tramos. Una ronda es una cohorte, tenga los hitos que tenga. Los datos de la cohorte viven en [CohortRegistry](CohortRegistry.md); la acuñación del SBT pasa por ValuableActionRegistry. El manager no reparte ventas: eso lo hace el [RevenueRouter](RevenueRouter.md).
 
 ## Propósito y función
 
-- La gobernanza (o el admin en modo Admin-managed) crea y activa cohortes.
-- Un inversor llama a `invest`: el token de inversión (USDC) va **directo al Safe de tesorería de la comunidad** en la misma llamada que emite el SBT de inversión. El contrato nunca retiene ese capital.
-- Alternativamente, una cohorte puede formar parte de un **plan de liberación por etapas**: el capital se compromete en el escrow de este contrato y se libera al Safe tramo a tramo conforme se validan los hitos.
-- Aplica las reglas de la cohorte (activa, no vencida, términos aceptados) y es pausable.
+- La gobernanza (o el admin en modo Admin-managed) abre una ronda con sus términos.
+- Los inversores depositan dinero en el **escrow** de la ronda, dentro de este contrato. Ningún dinero llega a la comunidad antes de que la ronda cierre.
+- La ronda cierra al alcanzar su meta o al vencer su plazo, lo que ocurra primero. Cualquiera puede cerrarla.
+- Con un solo tramo (una inversión directa) todo se libera al cierre. Con varios tramos, el tramo 0 se libera al cierre y cada hito cumplido libera el siguiente.
+- Los hitos los juzga un jurado ERC-792 cuando una mayoría de la cohorte objeta.
 
-Los inversores financian a la comunidad y recuperan una parte de las ventas futuras (una **meta de recuperación**, nunca una garantía). **No existe retiro de inversores**: el capital que llegó a la tesorería no puede retirarse, y el único reembolso del sistema lo habilita la gobernanza y cubre capital que nunca se liberó de un escrow por etapas. Todo el monto puede perderse. Los productos de "poner dinero un tiempo y recuperarlo" están fuera de alcance.
+Los inversores financian a la comunidad y recuperan una participación fija de las ventas futuras hasta alcanzar una **meta de retorno**, nunca una garantía. El dinero liberado a la comunidad no puede recuperarse; los inversores solo retiran dinero que sigue en escrow (una ronda fracasada, un hito resuelto a favor de los inversores o un hito no presentado a su fecha límite). Todo el monto puede perderse.
 
 ## Arquitectura central
 
@@ -18,74 +19,101 @@ CohortRegistry          public immutable cohortRegistry;
 ValuableActionRegistry  public immutable valuableActionRegistry;
 ValuableActionSBT       public immutable sbt;
 uint256                 public immutable communityId;
-ICommunityRegistry      public immutable communityRegistry;   // fuente del Safe de tesorería (treasuryVault)
-IERC20                  public immutable investmentToken;     // el activo de respaldo (USDC)
+ICommunityRegistry      public immutable communityRegistry;   // fuente de la tesorería (treasuryVault)
+IERC20                  public immutable investmentToken;     // la moneda de inversión
+
+uint256 public constant MAX_TRANCHES = 8;
+uint64  public constant ARBITRATION_TIMEOUT = 30 days;
+uint256 public constant RULING_FOR_INVESTORS = 2;
+
+address public arbitrator;        // jurado para las rondas que se creen desde ahora
+bytes   public arbitratorExtraData;
 ```
+
+### Términos de la ronda
+
+```solidity
+struct RoundTerms {
+    uint256 projectId;        // proyecto de ProjectFactory, 0 = todo el emprendimiento
+    uint16  shareBps;         // participación en ventas para la meta completa
+    uint16  targetRoiBps;     // meta de retorno (>= 10000)
+    uint256 targetAmount;
+    uint256 minAmount;
+    uint64  deadline;         // meta alcanzada o plazo vencido: cualquiera cierra la ronda
+    uint64  objectionWindow;  // por hito
+    bytes32 documentHash;     // términos de inversión en lenguaje claro
+    uint16[] trancheBps;      // suman 10000; el tramo 0 se libera al cierre
+    uint64[] dueDates;        // una por hito, crecientes, posteriores al plazo
+    bytes32[] milestoneHashes;
+}
+```
+
+El `termsHash` de la cohorte es `keccak256(abi.encode(terms, arbitrator, arbitratorExtraData))`: los inversores aceptan los términos exactos y el jurado exacto.
 
 ## Funciones clave y lógica
 
-### Cohortes (restricted; ADMIN, o el Timelock en modo gobernanza)
+| Función | Quién | Propósito |
+| --- | --- | --- |
+| `setArbitrator(arbitrator, extraData)` | ADMIN (Timelock en modo gobernanza) | Jurado para las rondas que se creen desde ahora. Las rondas abiertas conservan el jurado con el que se crearon. |
+| `createRound(terms)` | ADMIN; `whenNotPaused` | Valida los términos (1 a 8 tramos, suma 10000, fechas límite crecientes, hitos no vacíos) y crea la cohorte, que reserva toda su participación contra el tope de la comunidad. **Una ronda con hitos revierte con `NoArbitrator` mientras no haya árbitro configurado.** |
+| `invest(cohortId, amount, acceptedTermsHash, metadata)` | Cualquiera; `whenNotPaused` | Mueve `amount` al escrow, acuña ya el SBT de INVERSIÓN y registra la inversión. Revierte después del plazo, por encima de la meta o con `Terms mismatch`. |
+| `closeRound(cohortId)` | Cualquiera, con la meta alcanzada o el plazo vencido | Por debajo del mínimo la ronda **fracasa**; si no, cierra y libera el tramo 0 a la tesorería. |
+| `withdraw(cohortId)` | Cada inversor, una vez | Ronda fracasada: toda la inversión, y el SBT de inversión queda marcado como terminado. Reembolso abierto: su parte de lo no liberado; un reembolso parcial mantiene el SBT cobrando sobre la parte liberada. |
+| `submitMilestone(cohortId, evidenceHash)` | ADMIN | La comunidad presenta el siguiente hito antes de su fecha límite y abre la ventana de objeción. |
+| `objectMilestone(cohortId)` | Inversores de la cohorte, dentro de la ventana | Peso = lo que invirtió. Una mayoría de lo recaudado por la ronda pasa el hito a OBJECTED. |
+| `requestArbitration(cohortId)` | Cualquiera, con pago, dentro de `ARBITRATION_TIMEOUT` desde la objeción | Abre una disputa ERC-792 con dos opciones. Quien llama paga `arbitrationCost`; el excedente se devuelve. |
+| `rule(disputeId, ruling)` | El árbitro de la ronda | El fallo `2` favorece a los inversores; cualquier otro fallo cuenta a favor de la comunidad. |
+| `finalizeMilestone(cohortId)` | Cualquiera | Resuelve un hito cuyo tiempo se agotó (abajo). |
+| `pause()` / `unpause()` | ADMIN | Interruptor de emergencia. |
 
-- `createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)` (`whenNotPaused`): delega en el registro y emite `CohortCreated`. No hay argumento `communityId`; el manager está ligado a una comunidad.
-- `setCohortActive(cohortId, active)`: no se pausa (válvula de seguridad).
+Vistas: `getRound`, `getMilestone(cohortId, k)`, `tokensOf(cohortId, investor)`, `escrowOf(cohortId)`, `arbitrationCost(cohortId)`.
 
-### Entrada directa: `invest(cohortId, amount, acceptedTermsHash, metadata)`
+Eventos: `ArbitratorUpdated`, `RoundCreated`, `Invested`, `TrancheReleased`, `MilestoneSubmitted`, `MilestoneObjected`, `MilestoneDisputed`, `MilestoneResolved`, `RefundOpened`, `Withdrawn`, más `DisputeRequest` y `Ruling` de ERC-792.
 
-Abierta a cualquiera, `nonReentrant`, `whenNotPaused`. Revierte cuando:
+### Resultados de un hito
 
-- `amount` es cero o supera `uint128`;
-- la cohorte pertenece a un plan de liberación por etapas (`Staged cohort`, usar `commit`);
-- `acceptedTermsHash` difiere del `termsHash` de la cohorte (`Terms mismatch`; el inversor debe aceptar la declaración de riesgo en lenguaje claro a la que apunta el hash);
-- la cohorte está inactiva o vencida (`endAt`);
-- la comunidad no tiene un Safe de tesorería registrado (`treasuryVault == 0`).
+| Situación | Resultado |
+| --- | --- |
+| Presentado, sin objeción mayoritaria al cerrar la ventana | **Cumplido**: se libera el siguiente tramo. |
+| Objetado, nadie solicita el jurado dentro de los 30 días desde la objeción | **Cumplido**: la carga de la prueba es de quienes objetan. |
+| En el jurado, fallo 1 o cualquier fallo distinto de 2 | **Cumplido**. |
+| En el jurado, sin fallo dentro de los 30 días desde la solicitud | **Cumplido**. |
+| En el jurado, fallo 2 | **No cumplido**: se abren los reembolsos; cada inversor retira su parte de lo no liberado. |
+| No presentado a su fecha límite | **Atrasado**: se abren los reembolsos, sin permiso de nadie. |
 
-Luego ejecuta `investmentToken.safeTransferFrom(investor, treasuryVault, amount)`, emite un SBT de INVERSIÓN cuyo **peso es igual al monto invertido** (unidades crudas del token de inversión), registra la inversión en el registro y emite `InvestorEntered(investor, cohortId, tokenId, treasury, amount)` e `InvestmentIssued`. El antiguo `issueInvestment` solo para admin (una acuñación sin capital detrás) ya no existe: nadie puede obtener peso sin mover capital.
+Un hito presentado a tiempo sigue el camino normal aunque su fecha límite venza mientras está objetado o en el jurado. Los inversores no pueden salir solo objetando, y la comunidad no puede quedarse con dinero de un hito resuelto como no cumplido. Cuando se abren los reembolsos, la cohorte deja de contar lo no liberado: su participación reservada, su meta de retorno y lo que cobra se calculan sobre lo liberado.
 
-### Liberación por etapas del capital invertido (SHI-293)
+### El jurado
 
-Una función opcional de la cohorte que protege a los inversores **sin garantizar retornos**: el capital se libera a la tesorería solo conforme se validan hitos. Reemplaza la antigua afirmación, no implementada, de "1 gasto por semana / 10%" en la tesorería.
+Las disputas de inversión usan la misma interfaz ERC-792 (`IArbitratorV2`) y el mismo tipo de dirección de árbitro configurable que CommerceDisputes. Al jurado se le hace una pregunta con dos respuestas: liberar los fondos a la comunidad (1) o fallar a favor de los inversores (2). Los costos de arbitraje y de apelación los paga quien los solicita.
 
-**Plan** (`createPlan(PlanTerms)`, restricted): de 2 a 8 tramos, cada uno ligado a una cohorte creada de antemano, inactiva y vacía. `trancheBps` debe sumar 10000; el tramo 0 se libera al cerrar los compromisos; los tramos 1..n-1 tienen cada uno un hash de criterios de aceptación (`milestoneHashes`). Términos: `mode` de validación (`INVESTORS`, `ATTESTOR` o `BOTH`), `thresholdBps` por encima del 50%, `voteWindow`, `deadline`, `maxInvestors` (máximo `MAX_PLAN_INVESTORS = 20`), `attestor` opcional, `minCommit` (obligatorio) y `maxTotalCommit` opcional. `termsHash = keccak256(abi.encode(terms))`.
-
-Ciclo de vida:
-
-1. `commit(planId, amount, acceptedTermsHash)`: cualquier inversor deposita en el escrow de este contrato. Todavía no se acuña nada; aplican `minCommit`, `maxInvestors` y `maxTotalCommit`.
-2. `closeCommitments(planId)` (restricted): cierra la ventana y libera el tramo 0 al Safe.
-3. `submitMilestone(planId, k, evidenceHash)` (restricted) abre una ventana de votación para el siguiente tramo sin liberar.
-4. Validación: los inversores comprometidos hacen `voteMilestone` (peso = su compromiso) y/o el attestor configurado llama a `attest`. Un hito se aprueba cuando se cumple la condición del modo y falla cuando ya no puede aprobarse; terminada la ventana, cualquiera puede ejecutar `finalizeMilestone` sobre un hito que no aprobó.
-5. `releaseTranche(planId, k)` (cualquiera, una vez aprobado, en orden) mueve ese tramo al Safe, activa la cohorte del tramo y emite a cada inversor un SBT por su parte del tramo. El último tramo libera el residuo exacto restante de cada inversor.
-6. Reembolso: `enableRefund(planId)` (restricted) solo se permite tras un hito fallido o pasado el `deadline` del plan; entonces cada inversor puede hacer `claimRefund` de la parte de su compromiso que **nunca se liberó**. El capital ya liberado nunca es reembolsable.
-
-Vistas: `getPlan`, `getPlanTerms`, `getPlanInvestors`, `getMilestone`, `escrowBalanceOf(planId)`, `cohortPlan(cohortId)`, `committed`, `releasedOf`.
-
-Eventos: `PlanCreated`, `Committed`, `CommitmentsClosed`, `TrancheReleased`, `MilestoneSubmitted`, `MilestoneVoted`, `MilestoneAttested`, `MilestoneValidated`, `MilestoneFailed`, `RefundEnabled`, `RefundClaimed`.
+> **Estado del árbitro:** Kleros Court V2 es el jurado previsto, pero todavía no tiene un gateway publicado en Base ni en Base Sepolia. Hasta que esté disponible, la dirección del árbitro contiene el contrato que configure la comunidad (`INVESTMENT_ARBITRATOR` en el despliegue, `setArbitrator` después), y ese contrato debe presentarse a los inversores como **un árbitro que no es un jurado externo**.
 
 ## Pausa (SHI-284)
 
-`pause()`/`unpause()` (restricted, ADMIN por defecto) detienen `createCohort`, `invest`, `commit`, `closeCommitments`, `releaseTranche` y `claimRefund`. La desactivación de cohortes (`setCohortActive`), el envío de hitos, la votación, la attestation y `finalizeMilestone` siguen disponibles. El escrow es un módulo que maneja fondos y se pausa con la misma regla que los demás. Pausar no mueve fondos ni extiende ningún plazo.
+`pause()`/`unpause()` (restringidas, ADMIN por defecto) detienen `createRound`, `invest`, `closeRound`, `withdraw`, `submitMilestone` y `finalizeMilestone`. Las objeciones, las solicitudes de jurado y los fallos siguen disponibles. Pausar no mueve fondos ni extiende plazos ni ventanas.
 
 ## Puntos de integración
 
-- **CohortRegistry:** almacenamiento de cohortes, registros de inversión, seguimiento de recuperación.
-- **ValuableActionRegistry / ValuableActionSBT:** emiten el SBT de INVERSIÓN (`weight` = monto invertido). El SBT es el ticket de reclamo para `RevenueRouter.claimInvestment`; lleva peso de ingresos, no peso de gobernanza.
-- **CommunityRegistry:** `treasuryVault` es el destino del capital invertido y de los tramos liberados; el flujo de despliegue verifica que coincida con la tesorería del token de la comunidad.
-- **RevenueRouter:** paga a las cohortes activas y llama a `markRecovered`; ver [RevenueRouter](RevenueRouter.md).
-- **Dirección de ingresos:** el `cohortTag` de una oferta hace que el router pague primero a la cohorte etiquetada (por ejemplo, la que financió un gallinero).
-
-## Términos de la cohorte
-
-Los términos se documentan fuera de la cadena y se condensan en `termsHash`: meta de recuperación, divulgación de riesgos, reglas de distribución, terminación anticipada. La declaración debe decir con claridad que no hay retorno garantizado y que el capital no puede retirarse. Las cohortes también exponen un calendario `startAt`/`endAt`; `endAt` se aplica al entrar.
-
-> **Planificado ([SHI-289](https://linear.app/phantom-cortex/issue/SHI-289)):** topes de inversores por cohorte (`maxInvestors`, inversión mínima, recaudación total) para cohortes ordinarias; los planes de liberación por etapas ya tienen `maxInvestors`, `minCommit` y `maxTotalCommit`.
+- **CohortRegistry:** crea, cierra, hace fracasar, libera y detiene la cohorte; este manager es la única dirección que el registro acepta para esas escrituras, y cada cohorte termina con el manager que la creó.
+- **ValuableActionRegistry / ValuableActionSBT:** emiten el SBT de INVERSIÓN al invertir (`weight` = monto invertido). El SBT es el comprobante de reclamo para `RevenueRouter.claimInvestment`; lleva peso de ingresos, no peso de gobernanza.
+- **CommunityRegistry:** `treasuryVault` recibe los tramos liberados.
+- **Árbitro (ERC-792):** juzga los hitos objetados.
+- **RevenueRouter:** paga a las cohortes que cobran en la moneda de inversión; ver [RevenueRouter](RevenueRouter.md).
+- **InvestorApproval:** reemplazar este manager mientras se adeuda dinero a inversores requiere su aprobación; ver [InvestorApproval](InvestorApproval.md).
 
 ## Flujo de inversión
 
 ```
-1. Crear cohorte            createCohort -> CohortRegistry
-2a. Entrada directa         invest -> USDC directo al Safe -> SBT (peso = monto) -> registro en el registry
-2b. Entrada por etapas      createPlan -> commit (escrow) -> closeCommitments (tramo 0 al Safe)
-                            -> submitMilestone -> votar/attest -> releaseTranche (siguiente tramo + SBTs)
-3. Ingresos                 venta en Marketplace -> RevenueRouter.routeRevenue(token, amount, cohortTag)
-                            -> índice de cohorte -> el inversor llama a claimInvestment
-4. Finalización             recoveredTotal alcanza la meta -> la cohorte se desactiva
+1. Abrir ronda       createRound(terms) -> CohortRegistry.createCohort (participación reservada contra el tope)
+2. Invertir          invest -> escrow -> SBT de INVERSIÓN acuñado -> registro
+3. Cerrar            closeRound (cualquiera, con la meta o el plazo)
+                     por debajo del mínimo: la ronda fracasa -> withdraw de todo (SBT terminado)
+                     si no: tramo 0 a la tesorería -> la cohorte cobra sobre él
+4. Hitos             submitMilestone -> ventana de objeción -> cumplido (siguiente tramo, sube la participación cobrada)
+                     u objeción mayoritaria -> requestArbitration -> rule
+                     o no cumplido / atrasado -> reembolso abierto -> withdraw de lo no liberado
+5. Ingresos          venta del Marketplace en la moneda de inversión -> RevenueRouter.routeRevenue(token, amount, projectId)
+                     -> índice de la cohorte -> el inversor llama a claimInvestment
+6. Finalización      la cohorte recupera su meta sobre todo lo liberado -> ENDED
 ```

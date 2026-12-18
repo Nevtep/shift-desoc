@@ -120,7 +120,7 @@ Oráculo de parámetros controlado por gobernanza para toda la configuración de
 **Parámetros Clave**:
 - Tiempos de gobernanza (ventana de debate, ventana de votación, retraso de ejecución)
 - Configuración de verificación (tamaño del panel, aprobaciones mínimas)
-- Política de ingresos (`minTreasuryBps`, `minPositionsBps`, destino y reparto del excedente); el pool de inversores es lo que queda después de esos dos
+- Política de ingresos (`investorShareCapBps`, lo máximo de una venta comprometido con cohortes de inversores, y `workShareBps`, la parte de las posiciones en el resto); la ventana de objeción de los inversores para una nueva moneda de la tienda
 - Plazos de la tienda: plazo de entrega, ventana de reclamo y plazo de respuesta a un reclamo
 - Política del tope de tenencia del token de membresía
 
@@ -373,18 +373,19 @@ enum TokenKind {
 
 ## Capa 4: Motor Económico
 
-**Propósito**: Distribución de ingresos basada en cohortes y custodia de tesorería en un Safe. Las metas de recuperación de los inversores son metas, no garantías: el riesgo es total y el capital solo se recupera desde los ingresos a medida que se producen ventas.
+**Propósito**: Distribución de ingresos basada en cohortes y custodia de tesorería en un Safe. La inversión es financiamiento basado en ingresos: una meta de retorno es una meta, no una garantía; el riesgo es total y el capital solo se recupera desde los ingresos a medida que se producen ventas.
 
 ### Componentes
 
 | Contrato | Rol |
 |----------|-----|
-| **CohortRegistry** | Contabilidad de cohortes de inversión con una meta de recuperación |
-| **RevenueRouter** | Cascada basada en pull: tesorería, posiciones de trabajadores, cohortes de inversores |
+| **CohortRegistry** | Contabilidad de cohortes de inversión: participación en ventas, meta de retorno, recaudado, liberado y recuperado |
+| **RevenueRouter** | Contabilidad basada en pull: primero las cohortes de inversores, luego las posiciones de trabajadores y la tesorería |
 | **TreasuryAdapter** | Política de tesorería y constructores de payloads para el Safe (no custodia fondos) |
 | **TreasuryPolicyGuard** | Guard de transacciones y de módulos del Safe que aplica la política del adapter en el momento de la ejecución |
-| **InvestmentCohortManager** | Entrada de inversores (`invest`) y planes de liberación por etapas con custodia y hitos |
+| **InvestmentCohortManager** | Rondas de inversión: escrow, tramos liberados por hitos, objeciones de inversores y el jurado |
 | **PositionSanctions** | Suspende la parte de ingresos de una posición hasta que la gobernanza levante la sanción |
+| **InvestorApproval** | Consentimiento de los inversores, contado por cohorte, para reemplazar los contratos que les pagan, y objeciones a una nueva moneda de la tienda |
 
 ### PositionSanctions
 
@@ -404,50 +405,52 @@ function isSuspended(uint256 positionTokenId) → bool
 
 ### CohortRegistry
 
-Registra las cohortes de inversión de una comunidad (la comunidad es fija por despliegue).
+Registra las cohortes de inversión de una comunidad (la comunidad es fija por despliegue). Una cohorte es una ronda de recaudación.
 
-**Estructura de Cohorte**:
+**Estructura de la Cohorte**:
 ```solidity
+enum Status { OPEN, COLLECTING, ENDED, FAILED }
+
 struct Cohort {
-    uint256 id;
-    uint256 communityId;
-    uint16 targetRoiBps;      // meta de recuperación en bps del capital invertido, ej. 15000 = 150% (no es una garantía)
-    uint64 createdAt;
-    uint64 startAt;           // opcional (se almacena; no se aplica en la entrada)
-    uint64 endAt;             // vencimiento opcional (0 = ninguno)
-    uint32 priorityWeight;    // > 0
-    uint256 investedTotal;
-    uint256 recoveredTotal;
-    bool active;              // se desactiva automáticamente al alcanzar la meta de recuperación
-    bytes32 termsHash;        // hash inmutable de los términos de la cohorte
+    uint256 projectId;     // proyecto de ProjectFactory, 0 = todo el emprendimiento
+    uint16 shareBps;       // participación en ventas declarada para el monto objetivo completo
+    uint16 targetRoiBps;   // meta de retorno sobre el capital invertido (>= 10000), no una garantía
+    Status status;
+    bool releasesStopped;  // el dinero no liberado volvió a los inversores
+    address manager;       // cohort manager que la creó
+    bytes32 termsHash;
+    uint256 targetAmount;  // nadie invierte por encima
+    uint256 minAmount;     // por debajo al vencer el plazo, la ronda fracasa
+    uint256 raised;
+    uint256 released;      // dinero ya entregado a la comunidad
+    uint256 recovered;     // pagado a los inversores hasta ahora
 }
 ```
 
-**Funciones Clave** (todas `restricted`, conectadas mediante roles de AccessManager):
+**Participaciones**: mientras una ronda está abierta se reserva todo su `shareBps`; tras el cierre la participación es proporcional a lo recaudado (`shareBps * raised / targetAmount`), y la cohorte cobra solo sobre lo liberado (`shareBps * released / targetAmount`). El tope de inversores (`INVESTOR_SHARE_CAP_BPS`) se aplica por venta: las cohortes generales más las cohortes del proyecto de esa venta.
+
+**Funciones Clave** (`restricted`; los escritores además se verifican por dirección exacta: el cohort manager y el RevenueRouter):
 ```solidity
-function createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active) → cohortId
-function addInvestment(cohortId, investor, amount, tokenId)   // solo el registrador de inversiones
-function markRecovered(cohortId, amount)                      // solo RevenueRouter
-function setCohortActive(cohortId, active)
-function getActiveCohorts() → uint256[]
+function createCohort(projectId, shareBps, targetRoiBps, targetAmount, minAmount, termsHash) → cohortId   // cohort manager
+function addInvestment / closeRound / failRound / release / stopReleases                                 // cohort manager
+function markRecovered(cohortId, amount)                                                                 // RevenueRouter
+function payableNow(cohortId) / owedTotal(cohortId) / owedTo(cohortId, investor) / collecting(projectId)
+function setRevenueRouter(addr) / setCohortManager(addr)   // después de la primera vez, solo con InvestorApproval.isApproved
 ```
+
+No hay interruptor manual de activación: una cohorte termina cuando recupera su meta, y una cohorte financiada a la que todavía se le debe no puede desactivarse.
 
 ### RevenueRouter
 
-Cascada determinista basada en pull. No empuja pagos: avanza índices de acumulación y los titulares reclaman.
+Contabilidad determinista basada en pull. No empuja pagos: avanza índices de acumulación y los titulares reclaman.
 
-**Orden de Distribución** (`routeRevenue(token, amount)`, opcionalmente con un `cohortTag`):
-1. **Base de tesorería**: `minTreasuryBps` del monto se acumula en la tesorería comunitaria.
-2. **Posiciones de trabajadores**: `minPositionsBps` del monto se reparte por puntos de posición (estos reclamos son los salarios de los trabajadores).
-3. **Cohortes de inversores**: el remanente va a las cohortes activas a prorrata de su monto no recuperado (multiplicado por `priorityWeight` cuando la comunidad usa el esquema ponderado). Una cohorte nunca recibe más que su monto no recuperado. Un `cohortTag` da a esa cohorte el primer derecho sobre la parte de inversores.
-4. **Excedente (spillover)**: lo que las cohortes no pueden absorber (y los pagos de posiciones sin posiciones registradas) va a posiciones, a la tesorería o se divide, según el `spilloverTarget` de la política.
-
-La parte de los inversores no es un valor bps configurable; es lo que queda después de los mínimos de tesorería y de posiciones.
+**Orden de Distribución** (`routeRevenue(token, amount, projectId)`):
+1. **Cohortes de inversores**: solo cuando el token es la moneda de inversión inmutable. Cada cohorte que cobra, general o del `projectId` de la venta, toma su participación de la venta, limitada a lo que se le puede pagar ahora.
+2. **Trabajo y tesorería**: el resto se reparte según `workShareBps`: esa parte va a las posiciones por puntos (estos reclamos son los salarios de los trabajadores) y el resto a la tesorería. Sin posiciones registradas, o para una posición suspendida, la parte de trabajo va a la tesorería.
 
 **Funciones Clave**:
 ```solidity
-function routeRevenue(address token, uint256 amount)                     // restringida (el Marketplace en una comunidad desplegada)
-function routeRevenue(address token, uint256 amount, uint256 cohortTag)  // restringida
+function routeRevenue(address token, uint256 amount, uint256 projectId)  // restringida (el Marketplace en una comunidad desplegada)
 function registerPosition(uint256 tokenId) / unregisterPosition(uint256 tokenId)   // restringida (PositionManager)
 function claimPosition(uint256 tokenId, address token, address to)       // titular del SBT POSITION
 function claimInvestment(uint256 tokenId, address token, address to)     // titular del SBT INVESTMENT
@@ -472,28 +475,33 @@ No hay límite semanal de pagos ni un 10% por defecto. El gasto se aplica en la 
 
 ### InvestmentCohortManager
 
-Entrada de inversores y liberación por etapas.
+Rondas de inversión. Una ronda es una cohorte con uno o más hitos.
 
 **Funciones Clave**:
 ```solidity
-function createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active) → cohortId   // restringida
-function setCohortActive(cohortId, active)                                                          // restringida
-function invest(cohortId, amount, acceptedTermsHash, metadata) → tokenId   // el inversor paga directo al Safe; SBT INVESTMENT con weight = amount
-function createPlan(PlanTerms) / commit(planId, amount, acceptedTermsHash) / closeCommitments(planId)
-function submitMilestone / voteMilestone / attest / finalizeMilestone / releaseTranche
-function enableRefund(planId) / claimRefund(planId)
+function createRound(RoundTerms t) → cohortId        // restringida: participación, meta de retorno, monto objetivo, mínimo, plazo, ventana de objeción, tramos, fechas límite, hashes de hitos
+function invest(cohortId, amount, acceptedTermsHash, metadata) → tokenId   // el dinero queda en escrow; SBT INVESTMENT acuñado ahora con weight = amount
+function closeRound(cohortId)                        // cualquiera, alcanzado el monto objetivo o vencido el plazo
+function withdraw(cohortId)                          // el inversor retira el dinero que sigue en escrow
+function submitMilestone(cohortId, evidenceHash)     // restringida
+function objectMilestone(cohortId)                   // inversor; una mayoría del dinero recaudado abre una disputa
+function requestArbitration(cohortId)                // payable: cualquiera (normalmente un objetor) paga el costo del arbitraje, dentro de 30 días
+function rule(disputeId, ruling)                     // solo el árbitro (ERC-792)
+function finalizeMilestone(cohortId)                 // cualquiera, al terminar la ventana de objeción
+function setArbitrator(arbitrator, extraData)        // restringida
 ```
 
-- **Entrada directa (`invest`)**: el inversor paga USDC directamente al Safe de la comunidad y recibe un SBT INVESTMENT cuyo peso es igual al monto. No hay retiro: el capital se recupera solo desde la cascada de ingresos. `acceptedTermsHash` debe ser igual al hash de términos de la cohorte (la declaración de riesgo en lenguaje claro).
-- **Liberación por etapas (planes)**: el capital comprometido se mantiene en custodia en el manager; el tramo 0 se libera cuando se cierran los compromisos y cada tramo posterior se libera después de que su hito sea validado por los inversores, un atestador, o ambos. Tras un hito fallido o una vez vencido el plazo del plan, la gobernanza puede habilitar reembolsos del saldo no liberado; el capital ya liberado nunca es reembolsable.
+- **Escrow**: el dinero invertido queda en el manager hasta que la ronda cierra. Por debajo del mínimo al vencer el plazo, la ronda fracasa y los inversores retiran todo. Al cierre, el tramo 0 va al Safe y la cohorte empieza a cobrar.
+- **Hitos**: la comunidad presenta cada hito con su evidencia. Sin una objeción mayoritaria en la ventana, cualquiera lo finaliza y se libera el siguiente tramo. Con una objeción mayoritaria, un objetor lo lleva al árbitro y paga; un fallo a favor de los inversores, o un hito no presentado antes de su fecha límite, detiene las liberaciones y los inversores retiran lo no liberado. El capital ya liberado nunca es reembolsable.
+- **Jurado**: una ronda con hitos necesita un árbitro. Kleros V2 todavía no funciona en Base, así que el árbitro que una comunidad configure hoy no es un jurado externo y así debe describirse en los términos de inversión.
 
-**Flujo de Trabajo**: `Venta → Base de Tesorería + Posiciones de Trabajadores + Cohortes de Inversores → Reclamos → Seguimiento de Recuperación → Desactivación Automática de la Cohorte`
+**Flujo de Trabajo**: `Ronda → Escrow → Cierre (tramo 0) → Hitos (tramos) → Ventas → Primero los inversores → Reclamos → La cohorte termina en su meta`
 
 ---
 
 ## Capa 5: Comercio y Vivienda
 
-**Propósito**: La tienda propia de la comunidad y las reservas de vivienda. No hay vendedores externos ni comisión de vendedor: toda venta se paga en USDC y se enruta íntegramente por la cascada del RevenueRouter.
+**Propósito**: La tienda propia de la comunidad y las reservas de vivienda. No hay vendedores externos ni comisión de vendedor: toda venta se paga en una moneda aceptada (la moneda de inversión o una agregada con `proposeCurrency`) y se enruta íntegramente por el RevenueRouter.
 
 ### Componentes
 
@@ -503,7 +511,7 @@ function enableRefund(planId) / claimRefund(planId)
 | **Marketplace** | Checkout con custodia: compra, entrega, cancelación, liquidación y la ventana de reclamo |
 | **CommerceDisputes** | Reclamos y disputas de pedidos, con un árbitro externo opcional (compatible con ERC-792 / `IArbitrableV2`) |
 | **HousingManager** | Unidades de vivienda de propiedad comunitaria y reservas, un proveedor de stock detrás del mismo checkout |
-| **ProjectFactory** | Registro de proyectos comunitarios, vinculados a una cohorte, una meta y enlaces |
+| **ProjectFactory** | Registro de proyectos comunitarios, con una meta y enlaces; las cohortes y las ofertas de la tienda apuntan a un proyecto |
 
 Cada módulo tiene una sola responsabilidad: el catálogo no guarda dinero, CommerceDisputes tampoco, y el Marketplace guarda la custodia y nada más. Las llamadas entre módulos (`takeUnit`, `restoreUnit`, `holdOrder`, `onDisputeResolved`) son funciones `restricted` cuyo rol se otorga en el AccessManager al módulo que llama.
 
@@ -511,7 +519,7 @@ Cada módulo tiene una sola responsabilidad: el catálogo no guarda dinero, Comm
 
 Guarda las ofertas de una comunidad. La gestión diaria les corresponde a los titulares de la posición de gestor de la tienda (SBTPermissions); la autoridad del AccessManager siempre puede hacer lo mismo, y es la única que fija la política.
 
-**Campos de la oferta**: tipo de stock (`COUNTED`, `UNLIMITED` o `PROVIDER`), proveedor e id de producto (ofertas de proveedor), precio base (siempre mayor que cero), stock, `cohortTag` opcional, el tipo de posición que entrega la oferta y una URI de metadatos.
+**Campos de la oferta**: tipo de stock (`COUNTED`, `UNLIMITED` o `PROVIDER`), proveedor e id de producto (ofertas de proveedor), precio base (siempre mayor que cero), stock, `projectId` opcional, `currency` (0 = la moneda de inversión), el tipo de posición que entrega la oferta y una URI de metadatos.
 
 **Funciones Clave**:
 ```solidity
@@ -600,12 +608,12 @@ Registro que da visibilidad a los proyectos comunitarios y a las oportunidades d
 
 **Funciones Clave** (todas `restricted`: gobernanza o administrador):
 ```solidity
-function create(cid, token1155, cohortId, goal, links, initialStatus) → projectId
-function updateProject(id, cid, token1155, cohortId, goal, links)
+function create(cid, token1155, goal, links, initialStatus) → projectId
+function updateProject(id, cid, token1155, goal, links)
 function setProjectStatus(id, next)   // Draft -> Active | Cancelled, Active -> Completed | Cancelled
 ```
 
-Un proyecto almacena un CID de metadatos, una colección ERC-1155 opcional, un `cohortId` vinculado opcional, una `goal` y hasta 8 enlaces. Es un registro: no custodia fondos, no ejecuta un flujo de recaudación ni valida hitos. Invertir en un proyecto pasa por el flujo de cohortes de la Capa 4.
+Un proyecto almacena un CID de metadatos, una colección ERC-1155 opcional, una `goal` y hasta 8 enlaces. Las cohortes y las ofertas de la tienda apuntan a un proyecto, no al revés. Es un registro: no custodia fondos, no ejecuta un flujo de recaudación ni valida hitos. Invertir en un proyecto pasa por una ronda de inversión de la Capa 4 que declara el proyecto.
 
 ---
 

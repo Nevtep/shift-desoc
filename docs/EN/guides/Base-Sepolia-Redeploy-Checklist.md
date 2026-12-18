@@ -9,7 +9,7 @@ Every number below comes from a local rehearsal of the same library functions, i
 | Layer | Before | After |
 | --- | --- | --- |
 | Shared infra (ParamController, CommunityRegistry, BootstrapCoordinator, five layer factories) | Previous deployment in `deployments/base_sepolia.json` | New addresses; the old ones are abandoned, not upgraded |
-| Community stack (26 contracts plus the Safe handoff helper: the store catalog, SBT permissions and position sanctions are part of it) | Previous community | New community with `communityId` read from the new registry |
+| Community stack (27 contracts plus the Safe handoff helper: the store catalog, SBT permissions, position sanctions and the InvestorApproval are part of it) | Previous community | New community with `communityId` read from the new registry |
 | Treasury | Deployer EOA or older Safe | Safe v1.5.0 (SafeL2) provisioned by the script, guarded by `TreasuryPolicyGuard`, owned by the community Timelock after the handoff |
 | Indexer | Indexes the old registry | Must point at the new `CommunityRegistry` and replay from the new start block |
 | Manager | Reads the old shared addresses | Must be configured with the new shared addresses |
@@ -58,9 +58,10 @@ Set these in your shell or in the untracked `.env` the deploy scripts load. Do n
 | `COMMUNITY_NAME`, `COMMUNITY_DESCRIPTION`, `COMMUNITY_METADATA_URI` | stack, wiring | Community identity. |
 | `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, wiring | The store's payment token (Base Sepolia USDC; it is the token every Marketplace order is paid in) and the accepted tokens. **Set `TREASURY_STABLE_TOKEN`:** unset, it defaults to the deployer wallet address, the Marketplace keeps it forever and VERIFY still passes. |
 | `COMMERCE_ARBITRATOR` | wiring, verify | ERC-792 arbitrator contract for store claims. Unset, no order can be claimed, and after the handoff only a governance proposal can set it. |
+| `INVESTMENT_ARBITRATOR` | wiring, verify | Optional ERC-792 arbitrator contract for investment milestones (`InvestmentCohortManager.setArbitrator`). Unset, rounds with milestones cannot be created (single-tranche rounds still can), and after the handoff only a governance proposal can set it. Kleros V2 has no gateway on Base yet: whatever contract you set here is **not an external jury** and must be described that way in the investment terms. The script refuses an address with no code. |
 | `VOTING_DELAY`, `VOTING_PERIOD`, `EXECUTION_DELAY`, `PROPOSAL_THRESHOLD` | stack, wiring | Governance timing and threshold. |
 | `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN`, `MAX_PANELS_PER_EPOCH`, `USE_VPT_WEIGHTING`, `MAX_WEIGHT_PER_VERIFIER`, `COOLDOWN_AFTER_FRAUD`, `VPT_METADATA_URI` | stack, wiring | Verification parameters. |
-| `MIN_TREASURY_BPS`, `MIN_POSITIONS_BPS`, `SPILLOVER_TARGET`, `SPILLOVER_SPLIT_BPS_TREASURY` | stack, wiring | Revenue policy. |
+| `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` | stack, wiring | Revenue policy, in bps (0 to 10000). The cap is the most of each sale committed to investor cohorts; the work share splits the rest between positions and treasury. Defaults `5000` and `5000`; governance can change them later. |
 | `SHIFT_FORCE_REDEPLOY_SHARED_INFRA` | shared infra | `1` forces a new shared infra even if the record points at live code. See step 3. |
 
 Export the community configuration once, in the same shell, before steps 3.2 to 3.4. Replace every `<...>` placeholder; none of these is a secret, and `PRIVATE_KEY` and `RPC_BASE_SEPOLIA` stay in your untracked environment.
@@ -73,6 +74,9 @@ export INITIAL_MEMBERSHIP_TOKENS=<founder token amount in wei>                  
 export TREASURY_STABLE_TOKEN=<Base Sepolia USDC address>
 export SUPPORTED_TOKENS=<Base Sepolia USDC address>
 export COMMERCE_ARBITRATOR=<arbitrator contract address>   # leave unset to deploy without claims
+export INVESTMENT_ARBITRATOR=<arbitrator contract address> # leave unset to deploy without milestone rounds
+export INVESTOR_SHARE_CAP_BPS=5000                          # default
+export WORK_SHARE_BPS=5000                                  # default
 unset SHIFT_ENABLE_LEGACY_DEPLOY SHIFT_ENABLE_BACKFILL SHIFT_ENABLE_MIXED_MODE    # any of these makes every deploy step throw
 ```
 
@@ -121,13 +125,13 @@ cast call "$(jq -r .addresses.marketplace deployments/base_sepolia.json)" "usdc(
 
 It must print the Base Sepolia USDC address.
 
-**3.3 Role wiring and governance handoff** (96 transactions, about 7.3M gas)
+**3.3 Role wiring and governance handoff** (about 97 transactions and 7.4M gas measured before SHI-333; the investor wiring adds a few)
 
 ```bash
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
 ```
 
-Applies every row of the access matrix (`apps/web/lib/deploy/access-matrix.json`, 131 selector rows), grants the guardian role, mints the founder tokens, binds the guard to the Timelock, then, in governance-managed mode, hands the Safe to the Timelock (`SafeHandoffHelper.completeHandoff`), transfers the registry admin, rotates the community-member course verifier and revokes the deployer's ADMIN. Prints `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
+Applies every row of the access matrix (`apps/web/lib/deploy/access-matrix.json`, 135 selector rows), grants the guardian role and `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) to the Marketplace, wires the investor contracts (InvestorApproval set once on the CohortRegistry and the Marketplace, the CohortRegistry's revenue router and cohort manager, the Marketplace router, and the investment arbitrator when `INVESTMENT_ARBITRATOR` is set), mints the founder tokens, binds the guard to the Timelock, then, in governance-managed mode, hands the Safe to the Timelock (`SafeHandoffHelper.completeHandoff`), transfers the registry admin, rotates the community-member course verifier and revokes the deployer's ADMIN. Prints `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
 
 **3.4 VERIFY** (read-only)
 
@@ -186,9 +190,13 @@ DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=${FOUNDER_ADDRESS:-$DEPLOYER
 | Deployer guardian role | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $DEPLOYER --rpc-url $RPC` | `true, 0` if the deployer is one of those guardians (the default when the founder is the deployer), otherwise `false, 0` |
 | Registry admin = Timelock only | `cast call $REG "communityAdmins(uint256,address)(bool)" $CID $DEPLOYER --rpc-url $RPC` (and `$TL`); `communityAdminCount(uint256)(uint256)` | `false`; `true`; `1` |
 | Treasury consumers | `RevenueRouter.communityTreasuries()`, `HousingManager.communityTreasury()`, `getCommunityModules(cid).treasuryVault` | all `<Safe>` |
+| Investor wiring (SHI-333) | `CohortRegistry.revenueRouter()`, `cohortManager()`, `investorApproval()`; `Marketplace.revenueRouter()`, `investorApproval()` | the community RevenueRouter, InvestmentCohortManager and InvestorApproval; the Marketplace router equal to the registry's |
+| Marketplace objection role | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 22 <marketplace> --rpc-url $RPC` | `true, 0` |
+| Investment arbitrator | `InvestmentCohortManager.arbitrator()` | `INVESTMENT_ARBITRATOR`, or zero when unset |
+| Revenue policy | `ParamController.getRevenuePolicy(cid)(uint16,uint16)` | `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` (default `5000`, `5000`) |
 | Pause switches | `paused()(bool)` on each of cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, storeCatalog, revenueRouter, treasuryAdapter; `pausedUntil()(uint256)` on the guard | `false`; `0` |
 
-`verify-community-deployment.ts` enforces most of these, plus the guard and helper code hashes and the member-course verifier rotation. It does not check the pause switches, the `HousingManager` treasury or that no address outside the expected guardians holds the role (so not the deployer row when it expects `false`), so run those `cast` commands yourself. It does not check the access-matrix selector rows or the MembershipToken minter role (`11`) either, and a missing minter role makes position grants skip silently: for Engagements and PositionManager run `cast call $AM "hasRole(uint64,address)(bool,uint32)" 11 <module address> --rpc-url $RPC` (expected `true, 0`), and check the selector rows of a governance-managed community with the command below (`"ok": true`). The others are an independent read of the chain for the run log.
+`verify-community-deployment.ts` enforces most of these, including the investor wiring, the objection role and the investment arbitrator when `INVESTMENT_ARBITRATOR` is set, plus the guard and helper code hashes and the member-course verifier rotation. It does not check the pause switches, the `HousingManager` treasury or that no address outside the expected guardians holds the role (so not the deployer row when it expects `false`), so run those `cast` commands yourself. It does not check the access-matrix selector rows or the MembershipToken minter role (`11`) either, and a missing minter role makes position grants skip silently: for Engagements and PositionManager run `cast call $AM "hasRole(uint64,address)(bool,uint32)" 11 <module address> --rpc-url $RPC` (expected `true, 0`), and check the selector rows of a governance-managed community with the command below (`"ok": true`). The others are an independent read of the chain for the run log.
 
 ```bash
 pnpm --filter @shift/web verify:access-wiring --rpcUrl $RPC --chain base_sepolia $(jq -r '.addresses | to_entries[] | "--\(.key) \(.value)"' $D)
@@ -214,7 +222,7 @@ Expected: every step shows its status in the transaction list and none of them t
 
 ## 7. Expected gas and cost
 
-Gas units from the local rehearsal (execution gas; the Safe contracts are canonical and not redeployed):
+Gas units from the local rehearsal (execution gas; the Safe contracts are canonical and not redeployed). These numbers were measured before SHI-333 (InvestorApproval, rounds, currencies); re-measure them on the next rehearsal:
 
 | Phase | Script | Transactions | Gas |
 | --- | --- | ---: | ---: |

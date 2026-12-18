@@ -2,7 +2,7 @@
 
 This document describes the token economics of the Shift DeSoc protocol, covering governance tokens, community currencies, soulbound credentials, and revenue distribution mechanisms.
 
-> **Risk notice.** Nothing in this document is a promise of return. Investing in a community is a risk-bearing act and the capital can be lost in full. A cohort "recovery target" describes how revenue is routed to investors until the target is reached; it is not a guarantee, a yield, or a repayment obligation.
+> **Risk notice.** Nothing in this document is a promise of return. Investing in a community is a risk-bearing act and the capital can be lost in full. Investment is revenue-based financing: a cohort "return target" describes how much of future sales is routed to investors before the cohort ends; it is not a guarantee, a yield, or a repayment obligation.
 
 ---
 
@@ -163,7 +163,7 @@ enum TokenKind {
 | CREDENTIAL | CredentialManager | The course verifier or the general approver approves an application |
 | POSITION | PositionManager | An authorized approver approves a position application; the position is registered in the RevenueRouter |
 | ROLE | PositionManager | Position closed with SUCCESS outcome |
-| INVESTMENT | InvestmentCohortManager | Investor enters a cohort (`invest`) or a staged-release tranche is released |
+| INVESTMENT | InvestmentCohortManager | Investor invests in a round (`invest`); the money stays in escrow, and a full refund marks the token ended |
 
 ### Points and Weight
 
@@ -185,32 +185,27 @@ enum TokenKind {
 
 Every storefront sale is routed **100% to the RevenueRouter**. The community is the seller: there are no third-party sellers, no seller commission and no platform fee. The offer's operator only fulfils the order and is never a payee.
 
-### Revenue Router Waterfall
+### Revenue Router Order
 
-The RevenueRouter applies a deterministic waterfall with minimum guarantees and a remainder:
+The RevenueRouter applies a deterministic order: investors first, then one split of the rest.
 
 ```
-Revenue input (community token)
+Revenue input (offer currency, with the offer's projectId)
      │
      ▼
 ┌─────────────────────────────┐
-│ 1. Treasury minimum         │ ← minTreasuryBps of the amount
-└─────────────────────────────┘
-     │
+│ 1. Investor cohorts         │ ← investment currency only: each collecting cohort
+└─────────────────────────────┘     (general, or of the projectId) takes its share,
+     │                              capped at what it may be paid now
      ▼
 ┌─────────────────────────────┐
-│ 2. Positions minimum        │ ← minPositionsBps, split by position points
+│ 2. Positions                │ ← workShareBps of the rest, split by position points
 └─────────────────────────────┘     (the worker pool: pull-based salaries)
      │
      ▼
 ┌─────────────────────────────┐
-│ 3. Investor pool            │ ← the remainder, to active cohorts
-└─────────────────────────────┘     (capped at what each cohort still needs)
-     │
-     ▼
-┌─────────────────────────────┐
-│ 4. Spillover                │ ← unallocated amounts, per spilloverTarget
-└─────────────────────────────┘
+│ 3. Treasury                 │ ← the remainder, plus the work part when no
+└─────────────────────────────┘     position is registered or a position is suspended
 ```
 
 ### Distribution Parameters
@@ -219,28 +214,18 @@ Read from ParamController (`getRevenuePolicy`), per community:
 
 | Parameter | Meaning |
 |-----------|---------|
-| `minTreasuryBps` | Minimum share routed to the treasury (default 2500 = 25%) |
-| `minPositionsBps` | Minimum share routed to the worker pool (default 2500 = 25%) |
-| `spilloverTarget` | Where unallocated amounts go: 0 = positions, 1 = treasury (default), 2 = split |
-| `spilloverSplitBpsToTreasury` | Treasury share when the target is split (0 means 50/50) |
+| `investorShareCapBps` | Most of one sale that investor cohorts may take together: the general cohorts plus that sale's project cohorts (default 5000 = 50%) |
+| `workShareBps` | Positions' part of what investors do not take; the treasury gets the rest (default 5000 = 50%) |
 
-`minTreasuryBps + minPositionsBps` cannot exceed 10000. The investor pool is whatever remains after the two minimums, not a configured percentage. Rounding dust goes to the treasury.
+Each value is at most 10000. The cap is checked when a round is opened, against the shares already reserved; lowering it never touches existing cohorts. Rounding dust goes to the treasury.
 
-### Spillover Rules
+### Cohort shares
 
-Whatever the investor pool cannot absorb (no active cohorts, or every cohort already at its target), plus the position share when no position is registered, is the **spillover pool**:
+A round declares `shareBps`: its share of sales for a fully raised target. While the round is open the whole share is reserved; after close the share is proportional to what was raised (`shareBps * raised / targetAmount`), and the cohort collects only on the money released so far (`shareBps * released / targetAmount`). A cohort is paid at most what it may be paid now; what it does not take goes to work and treasury. Sales in a currency other than the investment currency pay no cohort; there is no swap.
 
-| `spilloverTarget` | Behavior |
-|-------------------|----------|
-| 0 | Accrued to the active position holders by points |
-| 1 | Accrued to the treasury |
-| 2 | Split between treasury and positions (`spilloverSplitBpsToTreasury`) |
+### Project tagging
 
-If the target sends funds to positions but no position is registered, those funds fall back to the treasury. A sale never reverts because of the spillover path.
-
-### Cohort tag
-
-An offer may carry a `cohortTag`. When the tag points to an active cohort that still needs revenue, that cohort has first claim on the investor-pool share (up to what it needs); the rest of the pool is split among the other cohorts. A stale or invalid tag is treated as 0 and never reverts the sale.
+An offer may carry a `projectId`. A sale of that offer pays the general cohorts (project 0) and the cohorts that financed that project; other projects' cohorts are not paid from it. The community decides which offers carry a project.
 
 ### Pull-based claims
 
@@ -260,51 +245,42 @@ The router does not push payments. Funds accrue as indices and are claimed by th
 
 ### Cohort Structure
 
-Investment cohorts group investors with shared terms:
+A cohort is one investment round with shared terms:
 
 ```solidity
+enum Status { OPEN, COLLECTING, ENDED, FAILED }
+
 struct Cohort {
-    uint256 id;
-    uint256 communityId;
-    uint16 targetRoiBps;      // recovery target in bps of invested capital (>= 10000), not a guarantee
-    uint64 createdAt;
-    uint64 startAt;           // stored; not enforced
-    uint64 endAt;             // 0 = none; investing after it reverts
-    uint32 priorityWeight;    // > 0
-    uint256 investedTotal;    // capital invested in this cohort
-    uint256 recoveredTotal;   // revenue routed to this cohort so far
-    bool active;
-    bytes32 termsHash;        // hash of the plain-language terms and risk statement
+    uint256 projectId;     // ProjectFactory project, 0 = the whole venture
+    uint16 shareBps;       // share of sales for a fully raised target
+    uint16 targetRoiBps;   // return target over invested capital (>= 10000), not a guarantee
+    Status status;
+    bool releasesStopped;  // unreleased money went back to investors
+    address manager;
+    bytes32 termsHash;     // hash of the plain-language terms and risk statement
+    uint256 targetAmount;  // nobody invests above it
+    uint256 minAmount;     // below it at the deadline the round fails
+    uint256 raised;
+    uint256 released;      // money delivered to the community so far
+    uint256 recovered;     // revenue paid to this cohort so far
 }
 ```
 
 ### Investing
 
-- **Direct entry**: `InvestmentCohortManager.invest(cohortId, amount, acceptedTermsHash, metadata)` transfers the USDC straight to the community treasury (the Safe registered as `treasuryVault`) and mints an Investment SBT whose `weight` equals the amount. The investor must pass the cohort `termsHash`, i.e. accept the stated terms. The manager never holds the capital.
-- **Staged release**: for a plan, investors `commit` into escrow held by the manager and nothing is minted yet. When commitments close, tranche 0 is released to the treasury; each later tranche is released only after its milestone is approved (by investor vote weighted by commitment, by a designated attestor, or both, per plan mode). At each release the tranche's cohort is activated and the investor SBTs are issued. If a milestone fails or the plan deadline passes, governance can enable refunds of the **unreleased** part; released capital is never refundable. Plans allow 2 to 8 tranches and up to 20 investors.
-- A cohort closes to new investment once it has received its first revenue.
-- Ordinary `invest` has no per-investor caps; caps exist only as plan parameters (`minCommit`, `maxTotalCommit`, `maxInvestors`).
+- **Round**: `InvestmentCohortManager.invest(cohortId, amount, acceptedTermsHash, metadata)` holds the money in the round's escrow and mints an Investment SBT whose `weight` equals the amount. The investor must pass the round `termsHash`, i.e. accept the stated terms.
+- **Close**: anyone closes the round once the target is reached or the deadline has passed. Below the minimum the round fails and investors withdraw everything. Otherwise tranche 0 is released to the treasury (the Safe registered as `treasuryVault`) and the cohort starts collecting.
+- **Milestones**: a round has up to 8 tranches. Each later tranche is released by a milestone the community submits; without a majority objection by money raised, anyone finalizes it after the objection window. With a majority objection, an objector takes it to the ERC-792 arbitrator and pays. A ruling for the investors, or a milestone not submitted by its due date, stops releases and investors withdraw the **unreleased** part; released capital is never refundable. Until Kleros V2 is live on Base, the configured arbitrator is not an external jury.
 
-### Recovery Target Mechanics
+### Return Target Mechanics
 
-- **Recovery, not a guaranteed return**: the cohort receives a share of future sales until `recoveredTotal >= investedTotal * targetRoiBps / 10000`, then it deactivates. If sales are insufficient, the target is not reached and the capital is lost in whole or in part.
-- **No withdrawal**: an investor cannot withdraw invested capital. The only recovery path is the revenue waterfall, and the only exception is the unreleased escrow of a staged plan.
-- **Terms**: the terms hash is fixed when the cohort is created.
-- **Routing**: payments to a cohort never exceed what it still needs; the excess stays in the pool and spills over.
+- **Recovery, not a guaranteed return**: the cohort receives its share of future sales up to `released * targetRoiBps / 10000` (the target on the money released so far); it ends once all its money has been released (or releases stopped) and that target is reached. If sales are insufficient, the target is not reached and the capital is lost in whole or in part.
+- **Withdrawal**: an investor can withdraw only money still in escrow (a failed round, a ruling for the investors, or a missed due date). Otherwise the only recovery path is the revenue share.
+- **Terms**: the terms hash is fixed when the round is created.
+- **Routing**: payments to a cohort never exceed what it may be paid now; the excess goes to work and treasury.
+- **Replacement**: the contracts that pay a cohort can be replaced only with the approval of every cohort that is still owed, by majority of money invested ([InvestorApproval](./contracts/InvestorApproval.md)).
 
-### Weight Calculation
-
-The investor-pool share is split among active cohorts by the configured scheme (`COHORT_PRIORITY_SCHEME` in ParamController):
-
-```solidity
-function getCohortWeight(uint256 cohortId, bool useWeights) returns (uint256) {
-    uint256 unrecovered = targetTotal - recoveredTotal;   // 0 when inactive
-    if (unrecovered == 0) return 0;
-    return useWeights ? unrecovered * priorityWeight : unrecovered;
-}
-```
-
-Scheme 0 splits by unrecovered amount; scheme 1 multiplies by `priorityWeight`. Within a cohort, each investor's claim is proportional to the SBT `weight` over `investedTotal`.
+Within a cohort, each investor's claim is proportional to the SBT `weight` over `raised`.
 
 ---
 
@@ -337,14 +313,14 @@ claimable = positionOwed + points * (positionsIndex - positionIndexPaid) / 1e18;
 
 ### Revenue Integrity
 
-- Every unit routed is allocated to the treasury, the positions pool, a cohort, or the spillover target; rounding dust goes to the treasury.
+- Every unit routed is allocated to a cohort, the positions pool or the treasury; rounding dust goes to the treasury.
 - Tests cover solvency and bounded dust (`RevenueRouterInvariants.t.sol`).
 
 ### Investment Protection
 
 - Cohort terms hash is fixed at creation.
-- Cohorts never receive more than their recovery target.
-- Staged plans release capital only after approved milestones; unreleased capital can be refunded.
+- Cohorts never receive more than their return target, and the investor cap limits what investors take from each sale.
+- Rounds keep the money in escrow and release it in tranches by milestones; unreleased capital can be withdrawn when releases stop.
 - None of this guarantees any return.
 
 ### Governance Control
@@ -376,16 +352,16 @@ claimable = positionOwed + points * (positionsIndex - positionIndexPaid) / 1e18;
 │                                                                  │
 │  Investment                                                      │
 │  ──────────                                                      │
-│  Investor → USDC to the Safe → INVESTMENT SBT (weight)           │
-│  → share of sales until the recovery target (no guarantee)       │
+│  Investor → round escrow → INVESTMENT SBT (weight)               │
+│  → tranches to the Safe by milestones                            │
+│  → share of sales until the return target (no guarantee)         │
 │                                                                  │
 │  Revenue Distribution                                            │
 │  ────────────────────                                            │
-│  Storefront sale (community token) → RevenueRouter →             │
-│    → Treasury minimum (Safe withdraws)                           │
+│  Storefront sale (offer currency) → RevenueRouter →              │
+│    → Investor cohorts first (investors claim by weight)          │
 │    → Positions pool (workers claim by points)                    │
-│    → Investor pool (investors claim by weight)                   │
-│    → Spillover per policy                                        │
+│    → Treasury, the remainder (Safe withdraws)                    │
 │                                                                  │
 │  Payments                                                        │
 │  ────────                                                        │

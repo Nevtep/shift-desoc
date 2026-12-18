@@ -31,9 +31,9 @@ Parameter keys are `keccak256("KEY_NAME")` constants declared on the contract. R
 | --- | --- |
 | Governance windows (stored only) | `DEBATE_WINDOW`, `VOTE_WINDOW`, `EXECUTION_DELAY` |
 | Holdings cap (SHI-285) | `MAX_VOTING_SHARE_BPS`, `CAP_MIN_MEMBERS` |
-| Revenue policy | `MIN_TREASURY_BPS`, `MIN_POSITIONS_BPS`, `SPILLOVER_TARGET`, `SPILLOVER_SPLIT_BPS_TREASURY` |
+| Revenue policy | `INVESTOR_SHARE_CAP_BPS` (most of each sale committed to investor cohorts), `WORK_SHARE_BPS` (positions' part of what investors do not take; the treasury takes the rest), `CURRENCY_OBJECTION_WINDOW` (investor objection window for a new Marketplace currency) |
 | Economic | `FEE_ON_WITHDRAW`, `BACKING_ASSETS` (address array) |
-| Cohorts | `MAX_INVESTOR_COHORTS_ACTIVE`, `COHORT_PRIORITY_SCHEME` |
+| Cohorts | `MAX_INVESTOR_COHORTS_ACTIVE` |
 | Verifiers | `VERIFIER_PANEL_SIZE` (stored, **unconsumed**: panel size comes from each action's `panelSize`), `VERIFIER_MIN` (stored, **unconsumed**: quorum comes from the action's `jurorsMin`), `MAX_PANELS_PER_EPOCH` (per-epoch credit cap, read by `Engagements`), `USE_VPT_WEIGHTING` and `MAX_WEIGHT_PER_VERIFIER` (read by `VerifierManager`), `COOLDOWN_AFTER_FRAUD` (stored, **unconsumed**) |
 | Valuable actions | `VALUABLE_ACTION_PENDING_CAP`, `VALUABLE_ACTION_PENDING_EXPIRY` (0 or unset falls back to the registry defaults) |
 
@@ -84,8 +84,9 @@ Events: `UintParamSet`, `BoolParamSet`, `AddressArrayParamSet`, `FeeScheduled`, 
 | `setVerifierParams(communityId, panelSize, min, maxPanelsPerEpoch, useVPTWeighting, maxWeightPerVerifier, cooldownAfterFraud)` | `getVerifierParams` | panel size non-zero; `min <= panelSize` |
 | `setGovernanceParams(communityId, debateWindow, voteWindow, executionDelay)` | `getGovernanceParams` | none (stored only, see above) |
 | `setHoldingCapParams(communityId, maxShareBps, minMembers)` | `getHoldingCapParams` | share in 2500..4999 bps; `minMembers >= 1`; `minMembers * maxShareBps >= 10000` (a cap that no holder distribution could satisfy is rejected) |
-| `setRevenuePolicy(communityId, minTreasuryBps, minPositionsBps, spilloverTarget, spilloverSplitBpsToTreasury)` | `getRevenuePolicy` | `minTreasuryBps + minPositionsBps <= 10000`; `spilloverTarget` 0..2; split bps <= 10000 when target is 2 |
-| `setCohortParams(communityId, maxActiveCohorts, priorityScheme)` | `getCohortParams` | max cohorts > 0; scheme 0 or 1 |
+| `setRevenuePolicy(communityId, investorShareCapBps, workShareBps)` | `getRevenuePolicy` | each <= 10000. Lowering the cap never touches cohorts that already exist |
+| `setCurrencyObjectionWindow(communityId, window)` | `getUint256(CURRENCY_OBJECTION_WINDOW)` | 1 to 30 days |
+| `setCohortParams(communityId, maxActiveCohorts)` | `getCohortParams` | max cohorts > 0 |
 | `scheduleFeeChange(communityId, FeePeriod)` | `currentFeeBps(communityId)` | `start < end`; `bps <= 10000`; the schedule is stored only: no contract reads `currentFeeBps` (withdraw fees use `FEE_ON_WITHDRAW`) |
 
 `setUint256` applies the same holdings-cap bounds to `MAX_VOTING_SHARE_BPS` and `CAP_MIN_MEMBERS` (value `0` resets to the token's fail-safe default). Only parameters that a module actually consumes are range-validated; the governance windows are not.
@@ -103,8 +104,8 @@ function bootstrapConfigureFromRegistry(uint256 communityId, address deployerAdm
 
 Both require the community timelock to be unset and `deployerAdmin` to be a community admin.
 
-- `initializeDefaultParameters` writes: governance windows 7 days / 3 days / 2 days (stored only), revenue policy 25% treasury / 25% positions with spillover to treasury, the holdings cap defaults (3333 bps, 4 members) and an empty `BACKING_ASSETS` list.
-- `bootstrapConfigureFromRegistry` is the deterministic one-call path used by `CommunityRegistry.bootstrapCommunity`. It re-applies the verifier and revenue validations, writes the full bundle (verifier, governance windows, revenue policy) and the holdings cap defaults, and emits the same `UintParamSet`/`BoolParamSet` events as discrete writes.
+- `initializeDefaultParameters` writes: governance windows 7 days / 3 days / 2 days (stored only), revenue policy (investor cap 50%, work share 50%), a 7-day currency objection window, the holdings cap defaults (3333 bps, 4 members) and an empty `BACKING_ASSETS` list.
+- `bootstrapConfigureFromRegistry` is the deterministic one-call path used by `CommunityRegistry.bootstrapCommunity`. It re-applies the verifier and revenue validations, writes the full bundle (verifier, governance windows, investor cap and work share from the deploy configuration), the 7-day currency objection window and the holdings cap defaults, and emits the same `UintParamSet`/`BoolParamSet` events as discrete writes.
 
 ## 🛡️ Security Features
 
@@ -118,8 +119,9 @@ Both require the community timelock to be unset and `deployerAdmin` to be a comm
 Consumers read through `getUint256`/`getBool` or the typed getters:
 
 - `MembershipTokenERC20Votes`: holdings cap keys.
-- `RevenueRouter`: `getRevenuePolicy` (minimum treasury and positions shares, spillover) and `getCohortParams` (priority scheme).
-- `CohortRegistry`: `getCohortParams` (active cohort limit).
+- `RevenueRouter`: `getRevenuePolicy` (work share).
+- `CohortRegistry`: `getRevenuePolicy` (investor cap) and `getCohortParams` (active cohort limit).
+- `Marketplace`: `CURRENCY_OBJECTION_WINDOW`.
 - `CommunityRegistry`: pass-through `getGovernanceParameters` and `getEconomicParameters` views.
 - `VerifierManager`: `USE_VPT_WEIGHTING` and `MAX_WEIGHT_PER_VERIFIER`; `Engagements`: `MAX_PANELS_PER_EPOCH`; `VerifierElection`: the `ELECTION_*` keys. `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN` and `COOLDOWN_AFTER_FRAUD` are stored but no contract reads them.
 - `ValuableActionRegistry`: pending cap and expiry.
@@ -131,11 +133,11 @@ Consumers read through `getUint256`/`getBool` or the typed getters:
 ### Revenue policy
 
 ```solidity
-// 25% of revenue guaranteed to the treasury, 25% to positions, spillover to the treasury
-paramController.setRevenuePolicy(communityId, 2500, 2500, 1, 0);
+// Investor cohorts may take at most 30% of a sale; the rest is split 60% positions / 40% treasury
+paramController.setRevenuePolicy(communityId, 3000, 6000);
 ```
 
-The revenue split is a minimum-bps waterfall (guaranteed treasury and positions shares plus a spillover target), not a fixed workers/treasury/investors split. See [RevenueRouter](./RevenueRouter.md).
+Investors are paid first, in the investment currency only, up to the share each cohort holds; the cap limits the total per sale (general cohorts plus that offer's project cohorts). `WORK_SHARE_BPS` splits the rest between positions and treasury, and with no active positions the work part goes to the treasury. See [RevenueRouter](./RevenueRouter.md).
 
 ### Holdings cap
 

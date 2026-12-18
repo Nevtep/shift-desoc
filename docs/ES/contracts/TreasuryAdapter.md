@@ -25,7 +25,7 @@ Cada setter emite `PolicyUpdated(communityId, kind, target, value)`; `setCallAll
 
 `capBps == 0` significa **sin límite por transacción** en la ruta del Safe (`isSafeTxAllowed`). El límite por ventana vive en el guard (`TREASURY_WINDOW_BPS`, `TREASURY_WINDOW_ABS` por token; apagado por defecto). `validateSpend` sigue la misma regla: `capBps == 0` significa sin tope por transacción y la llamada no se rechaza por ello (`CAP_NOT_SET` queda en el ABI pero nunca se devuelve).
 
-`capBps` es **orientativo**: limita una sola transacción a una fracción del saldo del Safe, viene apagado por defecto y nada obliga a un Safe a usar los constructores del adapter. El contrato **no** implementa una regla de "1 gasto por semana / 10% de la tesorería"; esa afirmación se eliminó. La protección de los inversores viene de la liberación por etapas del capital invertido contra hitos (ver [InvestmentCohortManager](InvestmentCohortManager.md)), no de un tope de gasto de la tesorería.
+`capBps` es **orientativo**: limita una sola transacción a una fracción del saldo del Safe, viene apagado por defecto y nada obliga a un Safe a usar los constructores del adapter. El contrato **no** implementa una regla de "1 gasto por semana / 10% de la tesorería"; esa afirmación se eliminó. La protección de los inversores viene de las rondas en escrow que se liberan por tramos a medida que se cumplen los hitos, juzgados por un jurado cuando los inversores objetan (ver [InvestmentCohortManager](InvestmentCohortManager.md)), no de un tope de gasto de la tesorería.
 
 ### Endurecimiento de `setCallAllowed`
 

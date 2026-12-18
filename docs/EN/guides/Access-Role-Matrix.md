@@ -40,6 +40,17 @@ These four modules are deployed per community. Who can call what, taken from `ac
 
 Pausing a fund-handling module is `ADMIN` in both modes. `Marketplace`, `CommerceDisputes` and `HousingManager` are pausable; `ProjectFactory` is not (it handles no funds).
 
+## Investor modules
+
+Deployed per community with the economic layer. Taken from `access-matrix.json`:
+
+| Module | `ADMIN` | Dedicated role | Open to any wallet or party |
+| --- | --- | --- | --- |
+| `InvestmentCohortManager` | `createRound`, `submitMilestone`, `setArbitrator`, `pause`, `unpause` | none | `invest`, `closeRound` (at the target or after the deadline), `withdraw`, `objectMilestone` (investors), `requestArbitration` (anyone who pays the fee, within 30 days of the objection), `finalizeMilestone`, `rule` (only the arbitrator) |
+| `CohortRegistry` | `setInvestorApproval` (once), `setRevenueRouter` and `setCohortManager` (after the first setting, only with `InvestorApproval.isApproved`), `setParamController`, `pause`, `unpause` | `COHORT_INVESTMENT_RECORDER_ROLE` (2) for `createCohort`, `addInvestment`, `closeRound`, `failRound`, `release`, `stopReleases`, held by the InvestmentCohortManager; `COHORT_REVENUE_ROUTER_ROLE` (1) for `markRecovered`, held by the RevenueRouter. Both also check the exact configured address | views only |
+| `InvestorApproval` | none | `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) for `openObjection`, held by the Marketplace | `approve` and `object` (investors of an owed cohort) |
+| `Marketplace` (currencies) | `setInvestorApproval` (once), `setRevenueRouter` (after the first setting, only with `InvestorApproval.isApproved`), `proposeCurrency`, `removeCurrency` | none | `acceptCurrency` (after the objection window, unless investors blocked it) |
+
 ## Treasury guardian role
 
 `TREASURY_GUARDIAN_ROLE = 18` (`contracts/libs/Roles.sol`, `scripts/roles.ts`, `access-matrix.json` `roles`). It only lets its holders call `TreasuryPolicyGuard.pause()`; the guard checks `hasRole` directly, so no selector is mapped. `TreasuryPolicyGuard` admin operations are `ADMIN` and are added to `entries` at the freeze gate (see SHI-244, "Integration wiring needed at freeze"). See [Safe Treasury](Safe-Treasury.md).

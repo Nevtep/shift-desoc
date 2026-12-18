@@ -50,12 +50,12 @@ Each module has its own `pause()`/`unpause()`, `restricted` (ADMIN by default: t
 | Module | Paused entry points | Stays available |
 | --- | --- | --- |
 | `CommunityToken` | `mint`, `redeem`, `mintTo` | transfers (no freeze, so router payouts keep working) |
-| `RevenueRouter` | both `routeRevenue`, `claimPosition`, `claimInvestment`, `withdrawTreasury` | `registerPosition`, `unregisterPosition` |
-| `Marketplace` | `createOffer`, `purchase`, `purchaseWithBacking`, `settleOrder`, `cancelFromProduct`, `onDisputeResolved` | dispute opening |
+| `RevenueRouter` | `routeRevenue`, `claimPosition`, `claimInvestment`, `withdrawTreasury` | `registerPosition`, `unregisterPosition` |
+| `Marketplace` | `purchase`, `settleOrder`, `cancelFromProduct`, `onDisputeResolved` | dispute opening |
 | `HousingManager` | `consume` (reservation creation), `cancelReservation`, `onOrderSettled` | |
 | `CommerceDisputes` | `finalizeDispute`, `cancelDispute`, the arbitrator `rule` callback | `openDispute` |
-| `InvestmentCohortManager` | `createCohort`, `invest`, `commit`, `closeCommitments`, `releaseTranche`, `claimRefund` | `setCohortActive`, milestone submission, voting and attestation |
-| `CohortRegistry` | `createCohort`, `addInvestment`, `markRecovered` | `setCohortActive` |
+| `InvestmentCohortManager` | `createRound`, `invest`, `closeRound`, `withdraw`, `submitMilestone`, `finalizeMilestone` | `objectMilestone`, `requestArbitration`, the arbitrator `rule` callback |
+| `CohortRegistry` | `createCohort`, `addInvestment`, `markRecovered` | round close, release and refund bookkeeping |
 | `TreasuryAdapter` | `validateSpend` returns `PAUSED` and the payload builders revert | `isSafeTxAllowed`; it does **not** stop a Safe transaction built earlier |
 
 A purchase that needs a paused router reverts as a whole. A long pause can leave orders unsettled or dispute windows elapsed; no window is extended. To stop the Safe itself use the guard pause (scenarios a and e). To replace a module, deploy a new one and repoint its address in the community registry; state does not migrate and roles must be granted again.

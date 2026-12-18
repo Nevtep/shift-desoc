@@ -120,7 +120,7 @@ Governance-controlled parameter oracle for all system configuration.
 **Key Parameters**:
 - Governance timing (debate window, vote window, execution delay)
 - Verification settings (panel size, minimum approvals)
-- Revenue policy (`minTreasuryBps`, `minPositionsBps`, spillover target and split); the investor pool is whatever remains after those two
+- Revenue policy (`investorShareCapBps`, the most of a sale committed to investor cohorts, and `workShareBps`, the positions' part of the rest); the investor objection window for a new store currency
 - Store windows: delivery period, claim window and claim answer period
 - Holdings cap policy for the membership token
 
@@ -373,18 +373,19 @@ enum TokenKind {
 
 ## Layer 4: Economic Engine
 
-**Purpose**: Cohort-based revenue distribution and Safe-based treasury custody. Investor recovery targets are targets, not guarantees: risk is total, and capital comes back only from revenue as sales happen.
+**Purpose**: Cohort-based revenue distribution and Safe-based treasury custody. Investment is revenue-based financing: a return target is a target, not a guarantee; risk is total, and capital comes back only from revenue as sales happen.
 
 ### Components
 
 | Contract | Role |
 |----------|------|
-| **CohortRegistry** | Investment cohort accounting with a recovery target |
-| **RevenueRouter** | Pull-based waterfall: treasury, worker positions, investor cohorts |
+| **CohortRegistry** | Investment cohort accounting: share of sales, return target, raised, released and recovered |
+| **RevenueRouter** | Pull-based accounting: investor cohorts first, then worker positions and treasury |
 | **TreasuryAdapter** | Treasury policy and Safe-ready payload builders (holds no funds) |
 | **TreasuryPolicyGuard** | Safe transaction and module guard that enforces the adapter policy at execution time |
-| **InvestmentCohortManager** | Investor entry (`invest`), and staged-release plans with escrow and milestones |
+| **InvestmentCohortManager** | Investment rounds: escrow, tranches released by milestones, investor objections and the jury |
 | **PositionSanctions** | Suspends a position's revenue share until governance lifts the sanction |
+| **InvestorApproval** | Investor consent, counted per cohort, to replace the contracts that pay them and objections to a new store currency |
 
 ### PositionSanctions
 
@@ -404,50 +405,52 @@ function isSuspended(uint256 positionTokenId) → bool
 
 ### CohortRegistry
 
-Tracks investment cohorts for one community (the community is fixed per deployment).
+Tracks investment cohorts for one community (the community is fixed per deployment). A cohort is one raise round.
 
 **Cohort Structure**:
 ```solidity
+enum Status { OPEN, COLLECTING, ENDED, FAILED }
+
 struct Cohort {
-    uint256 id;
-    uint256 communityId;
-    uint16 targetRoiBps;      // recovery target in bps of invested capital, e.g. 15000 = 150% (not a guarantee)
-    uint64 createdAt;
-    uint64 startAt;           // optional (stored; not enforced on entry)
-    uint64 endAt;             // optional expiry (0 = none)
-    uint32 priorityWeight;    // > 0
-    uint256 investedTotal;
-    uint256 recoveredTotal;
-    bool active;              // deactivated automatically once the recovery target is reached
-    bytes32 termsHash;        // immutable hash of the cohort terms
+    uint256 projectId;     // ProjectFactory project, 0 = the whole venture
+    uint16 shareBps;       // share of sales declared for a fully raised target
+    uint16 targetRoiBps;   // return target over invested capital (>= 10000), not a guarantee
+    Status status;
+    bool releasesStopped;  // unreleased money went back to investors
+    address manager;       // cohort manager that created it
+    bytes32 termsHash;
+    uint256 targetAmount;  // nobody invests above it
+    uint256 minAmount;     // below it at the deadline the round fails
+    uint256 raised;
+    uint256 released;      // money already delivered to the community
+    uint256 recovered;     // paid to investors so far
 }
 ```
 
-**Key Functions** (all `restricted`, wired through AccessManager roles):
+**Shares**: while a round is open its whole `shareBps` is reserved; after close the share is proportional to what was raised (`shareBps * raised / targetAmount`), and the cohort collects only on what was released (`shareBps * released / targetAmount`). The investor cap (`INVESTOR_SHARE_CAP_BPS`) applies per sale: the general cohorts plus the cohorts of that sale's project.
+
+**Key Functions** (`restricted`; the writers are also checked by exact address: the cohort manager and the RevenueRouter):
 ```solidity
-function createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active) → cohortId
-function addInvestment(cohortId, investor, amount, tokenId)   // investment recorder only
-function markRecovered(cohortId, amount)                      // RevenueRouter only
-function setCohortActive(cohortId, active)
-function getActiveCohorts() → uint256[]
+function createCohort(projectId, shareBps, targetRoiBps, targetAmount, minAmount, termsHash) → cohortId   // cohort manager
+function addInvestment / closeRound / failRound / release / stopReleases                                 // cohort manager
+function markRecovered(cohortId, amount)                                                                 // RevenueRouter
+function payableNow(cohortId) / owedTotal(cohortId) / owedTo(cohortId, investor) / collecting(projectId)
+function setRevenueRouter(addr) / setCohortManager(addr)   // after the first setting, only with InvestorApproval.isApproved
 ```
+
+There is no manual activation switch: a cohort ends when it recovers its target, and a funded cohort that is still owed cannot be deactivated.
 
 ### RevenueRouter
 
-Deterministic, pull-based waterfall. It does not push payouts: it advances accrual indices and holders claim.
+Deterministic, pull-based accounting. It does not push payouts: it advances accrual indices and holders claim.
 
-**Distribution Order** (`routeRevenue(token, amount)`, optionally with a `cohortTag`):
-1. **Treasury base**: `minTreasuryBps` of the amount accrues to the community treasury.
-2. **Worker positions**: `minPositionsBps` of the amount is shared by position points (these claims are the worker salaries).
-3. **Investor cohorts**: the remainder goes to active cohorts pro rata to their unrecovered amount (times `priorityWeight` when the community uses the weighted scheme). A cohort never receives more than its unrecovered amount. A `cohortTag` gives that cohort first claim on the investor share.
-4. **Spillover**: what cohorts cannot absorb (and positions payouts with no registered positions) goes to positions, to the treasury, or is split, per the policy `spilloverTarget`.
-
-The investor share is not a configurable bps value; it is what remains after the treasury and positions minimums.
+**Distribution Order** (`routeRevenue(token, amount, projectId)`):
+1. **Investor cohorts**: only when the token is the immutable investment currency. Each collecting cohort, general or of the sale's `projectId`, takes its share of the sale, capped at what it may be paid now.
+2. **Work and treasury**: the rest is split by `workShareBps`: that part goes to positions by points (these claims are the worker salaries) and the remainder to the treasury. With no registered positions, or for a suspended position, the work part goes to the treasury.
 
 **Key Functions**:
 ```solidity
-function routeRevenue(address token, uint256 amount)                     // restricted (the Marketplace in a deployed community)
-function routeRevenue(address token, uint256 amount, uint256 cohortTag)  // restricted
+function routeRevenue(address token, uint256 amount, uint256 projectId)  // restricted (the Marketplace in a deployed community)
 function registerPosition(uint256 tokenId) / unregisterPosition(uint256 tokenId)   // restricted (PositionManager)
 function claimPosition(uint256 tokenId, address token, address to)       // POSITION SBT owner
 function claimInvestment(uint256 tokenId, address token, address to)     // INVESTMENT SBT owner
@@ -472,28 +475,33 @@ There is no weekly rate limit and no 10% default. Spending is enforced at execut
 
 ### InvestmentCohortManager
 
-Investor entry and staged release.
+Investment rounds. One round is one cohort with one or more milestones.
 
 **Key Functions**:
 ```solidity
-function createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active) → cohortId   // restricted
-function setCohortActive(cohortId, active)                                                          // restricted
-function invest(cohortId, amount, acceptedTermsHash, metadata) → tokenId   // investor pays straight to the Safe; INVESTMENT SBT with weight = amount
-function createPlan(PlanTerms) / commit(planId, amount, acceptedTermsHash) / closeCommitments(planId)
-function submitMilestone / voteMilestone / attest / finalizeMilestone / releaseTranche
-function enableRefund(planId) / claimRefund(planId)
+function createRound(RoundTerms t) → cohortId        // restricted: share, return target, target, minimum, deadline, objection window, tranches, due dates, milestone hashes
+function invest(cohortId, amount, acceptedTermsHash, metadata) → tokenId   // money held in escrow; INVESTMENT SBT minted now with weight = amount
+function closeRound(cohortId)                        // anyone, once the target is reached or the deadline passed
+function withdraw(cohortId)                          // investor takes back money still in escrow
+function submitMilestone(cohortId, evidenceHash)     // restricted
+function objectMilestone(cohortId)                   // investor; a majority of the money raised opens a dispute
+function requestArbitration(cohortId)                // payable: anyone (usually an objector) pays the arbitration fee, within 30 days
+function rule(disputeId, ruling)                     // the arbitrator only (ERC-792)
+function finalizeMilestone(cohortId)                 // anyone, after the objection window
+function setArbitrator(arbitrator, extraData)        // restricted
 ```
 
-- **Direct entry (`invest`)**: the investor pays USDC straight to the community Safe and receives an INVESTMENT SBT whose weight equals the amount. There is no withdrawal: capital is recovered only from the revenue waterfall. `acceptedTermsHash` must equal the cohort terms hash (the plain risk statement).
-- **Staged release (plans)**: committed capital is held in escrow by the manager; tranche 0 is released when commitments close and each later tranche is released after its milestone is validated by investors, an attestor, or both. After a failed milestone or once the plan deadline has passed, governance can enable refunds of the unreleased balance; capital already released is never refundable.
+- **Escrow**: invested money stays in the manager until the round closes. Below the minimum at the deadline the round fails and investors withdraw everything. At close, tranche 0 goes to the Safe and the cohort starts collecting.
+- **Milestones**: the community submits each milestone with its evidence. Without a majority objection in the window, anyone finalizes it and the next tranche is released. With a majority objection, an objector takes it to the arbitrator and pays; a ruling for the investors, or a milestone not submitted by its due date, stops releases and investors withdraw what was not released. Capital already released is never refundable.
+- **Jury**: a round with milestones needs an arbitrator. Kleros V2 is not yet live on Base, so the arbitrator a community configures today is not an external jury and must be described that way in the investment terms.
 
-**Workflow**: `Sale → Treasury Base + Worker Positions + Investor Cohorts → Claims → Recovery Tracking → Cohort Auto-Deactivation`
+**Workflow**: `Round → Escrow → Close (tranche 0) → Milestones (tranches) → Sales → Investors first → Claims → Cohort ends at its target`
 
 ---
 
 ## Layer 5: Commerce & Housing
 
-**Purpose**: The community's own store and housing reservations. There are no third-party sellers and no seller commission: every sale is paid in USDC and routed entirely through the RevenueRouter waterfall.
+**Purpose**: The community's own store and housing reservations. There are no third-party sellers and no seller commission: every sale is paid in an accepted currency (the investment currency or one added through `proposeCurrency`) and routed entirely through the RevenueRouter.
 
 ### Components
 
@@ -503,7 +511,7 @@ function enableRefund(planId) / claimRefund(planId)
 | **Marketplace** | Checkout with escrow: purchase, delivery, cancellation, settlement and the claim window |
 | **CommerceDisputes** | Claims and disputes of orders, with an optional external arbitrator (ERC-792 / `IArbitrableV2` compatible) |
 | **HousingManager** | Community-owned housing units and reservations, a stock provider behind the same checkout |
-| **ProjectFactory** | Registry of community projects, linked to a cohort, a goal and links |
+| **ProjectFactory** | Registry of community projects, with a goal and links; cohorts and store offers point to a project |
 
 Each module has one responsibility: the catalog holds no money, CommerceDisputes holds no money, and the Marketplace holds the escrow and nothing else. Module-to-module calls (`takeUnit`, `restoreUnit`, `holdOrder`, `onDisputeResolved`) are `restricted` functions whose role is granted to the calling module in the AccessManager.
 
@@ -511,7 +519,7 @@ Each module has one responsibility: the catalog holds no money, CommerceDisputes
 
 Holds the offers of one community. Day-to-day management belongs to the holders of the store manager position (SBTPermissions); the AccessManager authority can always do the same, and alone sets policy.
 
-**Offer fields**: stock type (`COUNTED`, `UNLIMITED` or `PROVIDER`), provider and product id (provider offers), base price (always above zero), stock, optional `cohortTag`, the position type that delivers the offer and a metadata URI.
+**Offer fields**: stock type (`COUNTED`, `UNLIMITED` or `PROVIDER`), provider and product id (provider offers), base price (always above zero), stock, optional `projectId`, `currency` (0 = the investment currency), the position type that delivers the offer and a metadata URI.
 
 **Key Functions**:
 ```solidity
@@ -600,12 +608,12 @@ Registry that gives visibility to community projects and investment opportunitie
 
 **Key Functions** (all `restricted`: governance or the admin):
 ```solidity
-function create(cid, token1155, cohortId, goal, links, initialStatus) → projectId
-function updateProject(id, cid, token1155, cohortId, goal, links)
+function create(cid, token1155, goal, links, initialStatus) → projectId
+function updateProject(id, cid, token1155, goal, links)
 function setProjectStatus(id, next)   // Draft -> Active | Cancelled, Active -> Completed | Cancelled
 ```
 
-A project stores a metadata CID, an optional ERC-1155 collection, an optional linked `cohortId`, a `goal` and up to 8 links. It is a registry: it does not custody funds, run a fundraising flow, or validate milestones. Investing in a project goes through the cohort flow in Layer 4.
+A project stores a metadata CID, an optional ERC-1155 collection, a `goal` and up to 8 links. Cohorts and store offers point to a project, not the other way around. It is a registry: it does not custody funds, run a fundraising flow, or validate milestones. Investing in a project goes through an investment round in Layer 4 that declares the project.
 
 ---
 

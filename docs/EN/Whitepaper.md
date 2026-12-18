@@ -69,9 +69,9 @@ The $2.8 billion governance technology market is experiencing explosive growth a
 >   - **Position SBT** (active roles that earn a share of the worker pool by points).  
 >   - **Investment SBT** (capital participation in a cohort; carries revenue weight, no votes; risk of total loss).  
 > - **Position SBT**: Active role; when closed, may issue a historical *Role Engagement SBT*.
-> - **Investment Cohorts (with a recovery target, not a guaranteed return)**: Investor groups that receive a share of sales until their cohort reaches its recovery target.
-> - **RevenueRouter (economic routing engine)**: Pays the minimum treasury and positions shares first, then distributes the remainder to cohorts; spillover goes to positions, treasury or both. Workers and investors claim their share (pull-based).
-> - **Community storefront**: The Marketplace is the community's own storefront: offers are created by governance or the admin, paid in the community token (always backed 1:1 by USDC), and 100% of every sale goes to the RevenueRouter.
+> - **Investment Cohorts (revenue-based financing, not a guaranteed return)**: Each cohort is one raise round held in escrow and released in tranches by milestones; investors receive a fixed share of sales until their cohort reaches its return target.
+> - **RevenueRouter (economic routing engine)**: Pays investor cohorts first, within a community cap and only from sales in the investment currency, then splits the rest between positions and treasury. Workers and investors claim their share (pull-based).
+> - **Community storefront**: The Marketplace is the community's own storefront: offers are created by governance or the admin, paid in an accepted currency (the investment currency, or another one the community adds), and 100% of every sale goes to the RevenueRouter.
 > - **VPT (Verifier Power Token)**: Verification power assigned through elections; used to select M-of-N juries for Engagement verification.
 
 ## The Problem: Why Our Current Systems Hold Communities Back
@@ -195,10 +195,10 @@ _Our Solution_: **Governance-Controlled Revenue Distribution**
 **How it works**:
 
 - **Community Treasury**: The treasury is a Safe controlled by the community; every sale is routed to the RevenueRouter
-- **Democratic Allocation**: The community governs a revenue policy that sets the minimum share for:
-  - **Contributors** (people who hold positions, split by points)
-  - **Community Fund** (the treasury, for shared infrastructure and growth)
-  - **Investors** (cohorts that provided startup capital, paid up to their recovery target)
+- **Democratic Allocation**: The community governs a revenue policy that sets:
+  - **Investors** (cohorts that provided capital): the most of each sale they may take together, paid first and only up to their return target
+  - **Contributors** (people who hold positions, split by points): their part of the rest
+  - **Community Fund** (the treasury, for shared infrastructure and growth): what remains
 - **Transparent Distribution**: All payments are publicly auditable on blockchain
 - **Verified Contributions**: Positions are approved by the community's authority (governance, or the admin in Admin-managed mode) and work is verified by drawn juries, not by politics
 
@@ -290,12 +290,12 @@ _Our Democratic Innovation_: **VerifierPowerToken1155 (VPT) - Community-Elected 
 
 **Shift DeSoc Solution**:
 
-- **Transparent Recovery Tracking**: See exactly how much of each cohort's recovery target has been reached from sales
+- **Transparent Recovery Tracking**: See exactly how much of each cohort's return target has been reached from sales
 - **No Governance Purchase**: Investing earns a share of revenue, not votes; governance power comes from verified contribution
-- **Risk Mitigation**: Staged release of capital by milestones approved by the investors or a designated attestor, with refunds of unreleased capital if a milestone fails
-- **Plain Risk Statement**: Every cohort carries a terms hash the investor must accept; capital can be lost in full and cannot be withdrawn
+- **Risk Mitigation**: The money stays in escrow and is released in tranches by milestones; a majority of investors can object and take a milestone to a jury, and a ruling for them returns what was not released
+- **Plain Risk Statement**: Every round carries a terms hash the investor must accept; capital can be lost in full, and only money still in escrow can be withdrawn
 
-**Example**: Alex invests in a local food cooperative's expansion through a cohort. She accepts its stated terms and risk, can see verified milestone progress, and receives a proportional share of the cooperative's sales until her cohort reaches its recovery target. If sales fall short, she recovers less than she invested.
+**Example**: Alex invests in a local food cooperative's expansion through a cohort. She accepts its stated terms and risk, can see verified milestone progress, and receives a proportional share of the cooperative's sales until her cohort reaches its return target. If sales fall short, she recovers less than she invested.
 
 ---
 
@@ -307,13 +307,13 @@ Traditional platforms and organizations use **fixed percentage splits** that for
 
 **Shift DeSoc replaces opaque splits with a transparent, on-chain revenue policy that the community governs**:
 
-- **Minimum guarantees first**: each community sets a minimum share for its treasury and a minimum share for its workers (defaults: 25% each); everything else goes to the investor cohorts that still have a recovery target to reach
-- **Recovery targets, not perpetual claims**: an investor cohort receives a share of sales only until it reaches its stated recovery target, after which its share flows back to workers and the treasury
+- **A cap on investors**: each community caps the share of each sale committed to investor cohorts (default 50%); investors are paid first, within that cap, and the rest is split between workers and the treasury by a work share (default 50/50)
+- **Return targets, not perpetual claims**: an investor cohort receives its fixed share of sales only until it reaches its stated return target, after which its share flows back to workers and the treasury
 - **Community-governed parameters**: the policy is a set of numbers in the community's ParamController, changed only through the community's authority (governance proposals in Governance-managed communities)
 
-**Core Principle**: _Revenue goes first to the people who do the work and to the community's own treasury; capital providers recover their contribution from future sales, and their claim ends when their cohort completes._
+**Core Principle**: _Capital providers recover their contribution from a bounded share of future sales, and their claim ends when their cohort completes; everything else goes to the people who do the work and to the community's own treasury._
 
-> **Risk notice.** Investing in a community is risky and the capital can be lost in full. A recovery target is the level at which a cohort stops receiving revenue; it is not a promise of repayment, a yield, or a guaranteed return. If the community does not sell enough, investors recover less than they put in. Investors cannot withdraw their capital.
+> **Risk notice.** Investing in a community is risky and the capital can be lost in full. A return target is the level at which a cohort stops receiving revenue; it is not a promise of repayment, a yield, or a guaranteed return. If the community does not sell enough, investors recover less than they put in. Investors can withdraw only money still in the round's escrow.
 
 ### **The Revolutionary Token Architecture: Merit-Driven Governance**
 
@@ -381,32 +381,33 @@ The token itself is a standard transferable ERC-20; the cap limits how much any 
 
 **How it works:**
 
-- **Direct entry**: the investor sends USDC through `InvestmentCohortManager.invest`; the USDC goes **straight to the community treasury (a Safe)** and the investor receives the SBT in the same transaction
-- **Accepted terms**: the investor must pass the cohort's `termsHash`, the hash of the plain-language terms and risk statement, so entering means accepting them
-- **Cohort recovery**: revenue is routed to the cohort until its recovery target is reached, then the cohort completes; if sales are insufficient the target is not reached
-- **No withdrawal**: the investor cannot withdraw invested capital; the only way back is the revenue waterfall
-- **Staged release for protection**: a cohort plan can hold the capital in escrow and release it to the treasury in tranches, each unlocked by a milestone approved by the investors, a designated attestor or both; unreleased capital can be refunded if a milestone fails or the deadline passes
+- **Investment round**: the investor pays through `InvestmentCohortManager.invest`; the money is held in the round's **escrow** and the investor receives the SBT in the same transaction
+- **Accepted terms**: the investor must pass the round's `termsHash`, the hash of the plain-language terms and risk statement, so entering means accepting them
+- **Tranches and milestones**: when the round closes, the first tranche goes to the community treasury (a Safe); each later tranche is released by a milestone. A majority of investors (by money invested) can object and take the milestone to an ERC-792 jury, paying the fee; a ruling for them, or a missed due date, returns what was not released. Until Kleros V2 is live on Base, the configured arbitrator is not an external jury
+- **Cohort recovery**: the cohort receives its share of sales until its return target is reached, then it completes; if sales are insufficient the target is not reached
+- **No withdrawal of released money**: money already released cannot be withdrawn; the only way back is the revenue share
 
 **Cohort Investment Features:**
 
-- **Fixed terms**: each cohort has a recovery target, a priority weight and a terms hash fixed at creation
-- **Multiple cohorts per community**: communities can create different cohorts with different terms
-- **Priority weighting**: an optional priority scheme weights cohorts by how much they still have to recover
-- **Transparent tracking**: all investment amounts, recovered amounts and cohort status are publicly visible
-- **Community-controlled creation**: new cohorts are created by the community's authority (a governance proposal in Governance-managed communities)
+- **Fixed terms**: each round has a share of sales, a return target, target and minimum amounts, a deadline, milestones and a terms hash fixed at creation
+- **Projects**: a round can finance one project; its cohort is then paid from that project's sales and from general sales only
+- **Multiple cohorts per community**: communities can open different rounds with different terms, within the community cap on investors
+- **Investor consent**: the contracts that pay a cohort cannot be replaced without the approval of its investors
+- **Transparent tracking**: all investment amounts, released and recovered amounts and cohort status are publicly visible
+- **Community-controlled creation**: new rounds are opened by the community's authority (a governance proposal in Governance-managed communities)
 
 **Cohort examples (illustrative terms, not offers):**
 
-- **Seed Cohort**: general community funding with a high priority weight because of startup risk
-- **Infrastructure Cohort**: land and facility development with a steadier weight
+- **Seed Cohort**: general community funding (no project), with a larger share because of startup risk
+- **Infrastructure Cohort**: land and facility development as one project, with milestones for each construction stage
 - **Equipment Cohort**: a specific equipment purchase with a smaller target and faster completion
 
 **Who earns Investment SBTs:**
 
-- Capital providers joining specific cohorts with defined terms, who accept that they may lose their capital
-- Supporters investing in several cohorts across different projects
+- Capital providers joining specific rounds with defined terms, who accept that they may lose their capital
+- Supporters investing in several rounds across different projects
 
-> **Not covered:** "put money in for a while and get it back" lending is a different product and is outside the scope of Shift. Investor protection comes from staged release by milestones, not from guaranteed returns.
+> **Not covered:** "put money in for a while and get it back" lending is a different product and is outside the scope of Shift. Investor protection comes from escrow, milestones and the jury, not from guaranteed returns.
 
 #### **The Foundation: ValuableAction Registry (Community Value Definition Engine)**
 
@@ -438,37 +439,38 @@ Investment is not a Valuable Action: investors enter through cohorts, described 
 5. **Ongoing evolution**: parameters change through the governance pipeline: community requests, collaborative drafts, formal proposals, voting and Timelock execution
 6. **Public launch**: the community opens offers on its storefront and cohorts to investors
 
-#### **Cohort-Based Revenue Distribution: Recovery Targets, Not Guaranteed Returns**
+#### **Cohort-Based Revenue Distribution: Return Targets, Not Guaranteed Returns**
 
-**The Philosophy**: investment cohorts recover their contribution from sales while workers and the treasury are paid first. **Cohort completion creates a natural transition from investor recovery to worker rewards.**
+**The Philosophy**: investment cohorts recover their contribution from a bounded share of sales. **Cohort completion creates a natural transition from investor recovery to worker rewards.**
 
 **How it works:**
 
-- **Recovery target**: each cohort receives a share of sales until its recovered total reaches its target (a percentage of its invested capital, at least 100%), then it deactivates. If sales are insufficient the target is not reached and capital is lost
-- **Priority weight**: an optional scheme splits the investor pool among active cohorts in proportion to what each still has to recover, multiplied by its priority weight
-- **Spillover**: whatever the cohorts cannot absorb (no active cohort, or all at target) goes to workers, to the treasury, or is split, per the community's policy
+- **Share and return target**: each cohort receives a fixed share of sales (proportional to the money raised, collected on the money released) until its recovered total reaches its target (a percentage of its capital, at least 100%), then it ends. If sales are insufficient the target is not reached and capital is lost
+- **Cap per sale**: the community caps what all cohorts paid from one sale may take together
+- **Investment currency**: only sales in the investment currency pay cohorts; there is no swap
+- **The rest**: what investors do not take is split between workers and the treasury by the community's work share
 - **Governance power separate**: voting power comes from MembershipTokens minted by approved work, independent of revenue distribution
-- **Cohort tag**: an offer may give one cohort first claim on the investor pool for that offer's sales, e.g. the cohort that funded the project being sold
-- **Community-controlled parameters**: cohort terms and the revenue policy are set through the community's authority
+- **Project tag**: an offer may carry a project, so its sales pay the cohorts that financed that project along with the general cohorts
+- **Community-controlled parameters**: round terms and the revenue policy are set through the community's authority
 
 **Example Cohort Revenue Distribution (illustrative):**
 
-**Active Cohorts Phase**: multiple cohorts receive the investor pool in proportion to what they still have to recover
+**Active Cohorts Phase**: several cohorts collect at the same time, each its own share
 
-- **Seed Cohort**: large unrecovered amount and high priority weight, so the largest share
-- **Infrastructure Cohort**: medium unrecovered amount, steadier share
-- **Equipment Cohort**: small unrecovered amount, small share, completes first
+- **Seed Cohort**: general cohort, paid from every sale in the investment currency
+- **Infrastructure Cohort**: paid only from general sales and from sales tagged with its project
+- **Equipment Cohort**: smaller target, completes first
 
-**Cohort Completion Phase**: cohorts that reach their target deactivate and their share spills over
+**Cohort Completion Phase**: cohorts that reach their target end and their share goes back to workers and the treasury
 
-- **Equipment Cohort complete**: its revenue now flows to the other cohorts, and once none is active, per the spillover policy
-- **Seed Cohort complete**: all investor allocation now follows the spillover policy
+- **Equipment Cohort complete**: its share now goes to workers and the treasury
+- **Seed Cohort complete**: when no cohort is collecting, all revenue is split between workers and the treasury
 
 **Note**: governance power follows separate rules defined by each community's Valuable Actions. Workers can earn voting power through consistent contribution regardless of revenue splits.
 
 **Built-in Cooperation Incentives:**
 
-- **Minimum shares protect both groups**: the worker pool and the treasury are paid before investors, and investors are paid only up to their recovery target
+- **The cap protects both groups**: investors are paid first but never more than the community cap per sale, and only up to their return target
 - **Holdings cap**: no single holder can accumulate a controlling share of governance tokens
 - **Shared long-term interests**: investors recover from sales the community generates, which also pay the workers
 
@@ -505,7 +507,7 @@ Investment is not a Valuable Action: investors enter through cohorts, described 
 
 **1. A Share of Every Sale**
 
-- **Governance sets the minimum**: the community's revenue policy reserves a minimum share of every sale for positions (default 25%)
+- **Governance sets the share**: the community's revenue policy gives positions a share of what investors do not take (default 50%)
 - **Points decide the split**: each active Position SBT carries points set by its position type; a position's share is its points over the total active points
 - **Separate from other spending**: worker entitlements accrue in the router's own index, apart from the treasury accrual; the treasury can only withdraw its own accrual, so treasury spending cannot reach worker or investor entitlements
 
@@ -536,16 +538,15 @@ _A community sets 25% of sales for positions. Three workers hold positions with 
 
 **The Problem**: Traditional organizations use arbitrary fixed percentages like "40% investors, 40% workers, 20% operations" forever.
 
-**Our Solution**: a **deterministic waterfall with minimum guarantees**, governed by the community.
+**Our Solution**: a **deterministic, capped order**, governed by the community.
 
 **How Revenue Gets Split:**
 
 Every storefront sale is routed 100% to the RevenueRouter (there are no outside sellers, no seller commission and no platform fee), and the router applies the community's policy:
 
-1. **Treasury minimum**: a minimum share (default 25%) accrues for the community treasury
-2. **Worker pool**: a minimum share (default 25%) accrues to active Position SBTs by points
-3. **Investor pool**: the remainder goes to the active cohorts, each capped at what it still has to recover
-4. **Spillover**: whatever the cohorts cannot absorb goes to positions, to the treasury, or is split, per the community's policy
+1. **Investor cohorts**: from sales in the investment currency, each collecting cohort takes its share, up to what it may be paid now; together at most the community cap (default 50%)
+2. **Worker pool**: the work share of the rest (default 50%) accrues to active Position SBTs by points
+3. **Treasury**: what remains accrues for the community treasury, including the work part when no position is registered
 
 Nothing is pushed: workers claim with `claimPosition`, investors with `claimInvestment`, and the Safe pulls the treasury share with `withdrawTreasury`.
 
@@ -564,25 +565,25 @@ Shift does not impose a fixed schedule. There are no built-in time phases and no
 
 #### **Early Phase: Capital and Setup**
 
-**What is happening**: a new community with high uncertainty. Investor cohorts open, capital enters the treasury Safe, and the first positions and Valuable Actions are defined.
+**What is happening**: a new community with high uncertainty. Investment rounds open, capital is held in escrow and reaches the treasury Safe in tranches, and the first positions and Valuable Actions are defined.
 
 - **Governance**: founders hold the initial MembershipTokens, within the holdings cap
-- **Revenue**: with few or no sales, nothing flows; once sales start, the worker and treasury minimums are paid first and the rest recovers the open cohorts
-- **Investor protection**: staged release keeps part of the capital in escrow until milestones are approved
+- **Revenue**: with few or no sales, nothing flows; once sales start, collecting cohorts take their share first and the rest is split between workers and the treasury
+- **Investor protection**: escrow keeps the unreleased capital until milestones are met, and investors can object and take a milestone to a jury
 
 #### **Growth Phase: Work and Sales**
 
 **What is happening**: the community sells, workers earn positions and verified contributions, and cohorts recover part of their target.
 
 - **Governance**: MembershipTokens minted for approved work spread voting power among contributors
-- **Revenue**: the investor pool shrinks as cohorts approach their targets, and the spillover policy decides where the freed share goes
+- **Revenue**: as cohorts reach their targets they end, and their share goes back to workers and the treasury
 
 #### **Mature Phase: Worker-Led Community**
 
 **What is happening**: cohorts have completed or are close to completion and the investor pool is empty or small.
 
 - **Governance**: contributors hold most of the voting power if the community has chosen work-based Valuable Actions
-- **Revenue**: the worker pool and the treasury receive the revenue not needed by cohorts; the community can raise or lower the minimums by proposal
+- **Revenue**: the worker pool and the treasury receive the revenue not taken by cohorts; the community can change the work share and the investor cap by proposal
 
 None of the stages is guaranteed: whether and how fast a community moves through them depends on its sales and its decisions.
 
@@ -599,8 +600,8 @@ Distribution follows simple, verifiable inputs rather than performance multiplie
 
 #### **Investor Factors**
 
-1. **Invested amount**: the investor's share of a cohort is its SBT weight over the cohort's invested total
-2. **Cohort priority**: the cohort's share of the investor pool depends on what it still has to recover and, optionally, its priority weight
+1. **Invested amount**: the investor's share of a cohort is its SBT weight over the money the cohort raised
+2. **Cohort share**: the cohort's share of each sale is fixed by its round terms, proportional to the money raised and collected on the money released
 
 Bonus multipliers for milestone achievement, network contribution or governance participation are not implemented.
 
@@ -663,9 +664,10 @@ Bonus multipliers for milestone achievement, network contribution or governance 
 
 **Revenue Policy**:
 
-- **Minimum treasury share and minimum worker-pool share** (together at most 100%)
-- **Spillover target**: positions, treasury or a split, and the split ratio
-- **Cohort limits**: the maximum number of active cohorts and the priority scheme
+- **Investor cap**: the most of each sale committed to investor cohorts
+- **Work share**: the worker pool's part of what investors do not take; the treasury gets the rest
+- **Currency objection window**: how long investors have to object to a new store currency
+- **Cohort limits**: the maximum number of active cohorts
 
 **Governance Safety**:
 
@@ -837,7 +839,7 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 
 **Shift DeSoc Solution**:
 
-- **Milestone-Based Funding**: Capital committed to a staged plan is released in tranches as milestones are approved by the committed investors or a designated attestor; governance can enable refunds of unreleased capital if a milestone fails
+- **Milestone-Based Funding**: Capital raised in a round stays in escrow and is released in tranches as milestones are met; a majority of investors can object and take a milestone to a jury, and a ruling for them returns the unreleased capital
 - **Transparent Treasury**: All fund flows visible and governed by community decisions (the treasury is a Safe)
 - **Contributor Rewards**: Contributors receive SBT reputation, governance tokens for verified work and a share of the worker pool through positions
 - **Risk Management**: Investing is risky; investors cannot withdraw, and capital is recovered only from future sales
@@ -863,8 +865,8 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 
 **Shift DeSoc Solution**:
 
-- **Community Storefront**: The Marketplace is the community's own storefront. Offers are created by governance or the admin, there are no outside sellers and no commission, and every sale goes to the community's revenue waterfall
-- **Community Currency Integration**: The community token is the only payment token and is always backed 1:1 by USDC; outsiders can buy USDC-to-token and pay in one transaction
+- **Community Storefront**: The Marketplace is the community's own storefront. Offers are created by governance or the admin, there are no outside sellers and no commission, and every sale goes to the community's RevenueRouter
+- **Accepted Currencies**: Offers are paid in the investment currency (USDC by default) or in another currency the community adds; while investors are owed, adding a currency opens an objection window for them
 - **Claims and Optional Arbitration**: A community can plug in an external arbitrator; without one there are no claims, and buyers are told before they buy
 - **Quality Reputation**: Contributors build long-term reputation for excellence and reliability through verified work
 
@@ -1146,7 +1148,7 @@ Shift DeSoc offers a valuable platform for strategic partnerships with leading d
 - **Multi-Choice Governance**: Beyond simple yes/no votes, enabling nuanced community decision-making that most protocols desperately need
 - **Merit-Minted Voting**: Governance tokens minted for verified work, with a holdings cap, reducing plutocracy and rewarding contribution over capital accumulation
 - **Cross-Community Reputation**: Credentials readable from any community, creating network effects that individual protocols cannot achieve alone
-- **Transparent Revenue Policy**: A deterministic on-chain waterfall with minimum guarantees, replacing opaque tokenomics
+- **Transparent Revenue Policy**: A deterministic on-chain order with a cap on investors and a governed work share, replacing opaque tokenomics
 - **Peer Verification**: M-of-N work verification by drawn juries providing community validation
 - **Community Coordination Infrastructure**: Discussion → drafts → governance pipeline that transforms how decentralized organizations operate
 

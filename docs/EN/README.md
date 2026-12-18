@@ -26,7 +26,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 | [Whitepaper.md](./Whitepaper.md) | Executive vision, business model, market opportunity, investment case |
 | [Architecture.md](./Architecture.md) | System design, 5-layer architecture, component relationships, security model |
 | [Layers.md](./Layers.md) | Unified layer reference merging coordination, governance, verification, economic, commerce |
-| [Tokenomics.md](./Tokenomics.md) | MembershipToken, CommunityToken, ValuableActionSBT (5 types), revenue waterfall, cohorts |
+| [Tokenomics.md](./Tokenomics.md) | MembershipToken, CommunityToken, ValuableActionSBT (5 types), revenue order, investment cohorts |
 
 ### Add-ons (not part of Core)
 
@@ -56,12 +56,13 @@ The canonical product is the contract system itself. The web admin and indexer s
 - [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — Multi-type Soulbound tokens (5 types)
 - [CredentialManager.md](./contracts/CredentialManager.md) — Credential issuance
 - [PositionManager.md](./contracts/PositionManager.md) — Ongoing position lifecycle
-- [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Investment cohort coordination
+- [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Investment rounds: escrow, milestones and the jury
+- [InvestorApproval.md](./contracts/InvestorApproval.md) — Investor consent to replace the contracts that pay them
 
 #### Layer 4: Economic Engine (4 contracts)
 - [CommunityToken.md](./contracts/CommunityToken.md) — 1:1 USDC-backed community currency
 - [CohortRegistry.md](./contracts/CohortRegistry.md) — Investment cohort storage and tracking
-- [RevenueRouter.md](./contracts/RevenueRouter.md) — Pull-based revenue waterfall (treasury, positions, cohorts)
+- [RevenueRouter.md](./contracts/RevenueRouter.md) — Pull-based revenue accounting (investor cohorts first, then positions and treasury)
 - [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Static spend policy and Safe-ready payload builder for the Safe treasury
 
 #### Layer 5: Community Modules (3 contracts)
@@ -107,7 +108,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 3. [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Investment coordination
 
 ### Setting Up Revenue Distribution
-1. [Tokenomics.md](./Tokenomics.md) — Revenue waterfall explanation
+1. [Tokenomics.md](./Tokenomics.md) — Revenue order explanation
 2. [RevenueRouter.md](./contracts/RevenueRouter.md) — Distribution implementation
 3. [CohortRegistry.md](./contracts/CohortRegistry.md) — Cohort tracking
 
@@ -128,7 +129,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 | **Core infrastructure** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager |
 | **Governance** | ShiftGovernor (native multi-choice), MembershipTokenERC20Votes, TimelockController |
 | **Verification & reputation** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
-| **Economic** | CommunityToken, CohortRegistry, InvestmentCohortManager, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
+| **Economic** | CommunityToken, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
 | **Commerce & coordination** | RequestHub, DraftsManager, Marketplace, CommerceDisputes, HousingManager, ProjectFactory |
 
 ### SBT Types (via ValuableActionSBT)
