@@ -103,7 +103,7 @@ Writes `deployments/base_sepolia.json` and `deployments/latest.json` (`addresses
 
 Write the value of `START_BLOCK` down now. Step 3.2 overwrites `startBlock` in the record with the block at the **end** of the community deploy, which is later than the registry events the indexer must see.
 
-**3.2 Community stack with Safe, guard and helper** (62 transactions, about 69.5M gas)
+**3.2 Community stack with Safe, guard and helper** (62 transactions, about 69.6M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
@@ -219,17 +219,17 @@ Gas units from the local rehearsal (execution gas; the Safe contracts are canoni
 
 | Phase | Script | Transactions | Gas |
 | --- | --- | ---: | ---: |
-| Shared infra | `deploy-shared-infra.ts` | 9 | 13,674,418 |
-| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69,516,324 |
-| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 96 | 7,311,702 |
+| Shared infra | `deploy-shared-infra.ts` | 9 | 13,671,824 |
+| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69,611,495 |
+| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 97 | 7,365,649 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **167** | **90,502,444** |
+| **Total** | | **168** | **90,648,968** |
 
-A second community on the same shared infra costs steps 3.2 and 3.3 only: about 76.8M gas (about 76.4M if the helper is reused).
+A second community on the same shared infra costs steps 3.2 and 3.3 only: about 77.0M gas (about 76.6M if the helper is reused).
 
 Largest deployments: CommunityRegistry 5.82M, Engagements 5.10M, ShiftGovernor 4.82M, InvestmentCohortManager 4.14M, ValuableActionRegistry 3.97M, DraftsManager 3.56M, VerifierElection 3.46M, TreasuryPolicyGuard 3.31M, HousingManager 3.20M, RevenueRouter 3.03M. Safe provisioning is cheap: proxy creation 0.25M, guard installation 0.18M, handoff 0.27M.
 
-Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 90.5M gas is about 0.0091 ETH; at 0.01 gwei about 0.0009 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
+Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 90.6M gas is about 0.0091 ETH; at 0.01 gwei about 0.0009 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
 
 ## 8. If a step fails
 
@@ -240,7 +240,7 @@ All four scripts are safe to stop after any transaction; none of them rolls back
 | 3.1 shared infra | Some shared contracts deployed, record incomplete | Re-run 3.1 with `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1`. Orphaned contracts are harmless. |
 | 3.2 before the guard is installed | New contracts without a registered community | Re-run 3.2. It creates a new `AccessManager` and community; the deterministic Safe for that community id is reused only if it has no guard. |
 | 3.2 after the guard is installed on the Safe | The next run refuses: `Treasury Safe ... already has guard ... installed by an interrupted earlier run` | The guard belongs to the unfinished stack. Resume that stack from its record instead of redeploying, or announce and execute `setGuard`/`setModuleGuard` on the Safe through that guard before retrying. Do not try to bypass the check: the Safe is bound to that guard. This path is not rehearsed. |
-| 3.3 before the deployer's ADMIN is revoked | Community registered, some roles or handoff steps missing | Re-run 3.3 with the same environment. Role grants skip roles already held, and each handoff step (Safe, member-course verifier, registry admin, ADMIN grant) checks its own state first. |
+| 3.3 before the deployer's ADMIN is revoked | Community registered, some roles or handoff steps missing | Do not re-run 3.3 yet: it fails at the verifier token initialization and would mint the founder tokens again. |
 | 3.3 after the deployer's ADMIN was revoked | `Role wiring requires the signer to hold AccessManager ADMIN_ROLE` | Run section 6. The only step that can remain is the deployer's Timelock `DEFAULT_ADMIN_ROLE`: renounce it with `cast send $TL "renounceRole(bytes32,address)" 0x0000000000000000000000000000000000000000000000000000000000000000 $DEPLOYER --private-key ...` (use your wallet tooling; never paste the key into a shared place), then re-run VERIFY. |
 | 3.4 VERIFY fails | The message names the invariant | Fix the named gap, then re-run VERIFY. `handoff-community-governance.ts` finishes an admin-managed community that must be handed off; `fix-admin-handoff.ts` only moves AccessManager ADMIN (it does not move the Safe or the registry admin), so prefer re-running 3.3. Never edit the deployment record by hand to make VERIFY pass. |
 | Nonce or stuck transaction | Later transactions queue behind it | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` replaces the pending nonce with a zero-value self-transfer. On `base_sepolia` it defaults to 0.05 / 0.01 gwei and refuses values above 0.1 / 0.02; on other networks the defaults are 20 / 5 gwei. |

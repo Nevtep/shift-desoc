@@ -219,17 +219,17 @@ Unidades de gas del ensayo local (gas de ejecución; los contratos de Safe son c
 
 | Fase | Script | Transacciones | Gas |
 | --- | --- | ---: | ---: |
-| Infra compartida | `deploy-shared-infra.ts` | 9 | 13.674.418 |
-| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69.516.324 |
-| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 96 | 7.311.702 |
+| Infra compartida | `deploy-shared-infra.ts` | 9 | 13.671.824 |
+| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69.611.495 |
+| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 97 | 7.365.649 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **167** | **90.502.444** |
+| **Total** | | **168** | **90.648.968** |
 
-Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 76,8 M de gas (unos 76,4 M si se reutiliza el helper).
+Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 77,0 M de gas (unos 76,6 M si se reutiliza el helper).
 
 Despliegues más grandes: CommunityRegistry 5,82 M, Engagements 5,10 M, ShiftGovernor 4,82 M, InvestmentCohortManager 4,14 M, ValuableActionRegistry 3,97 M, DraftsManager 3,56 M, VerifierElection 3,46 M, TreasuryPolicyGuard 3,31 M, HousingManager 3,20 M, RevenueRouter 3,03 M. El aprovisionamiento del Safe es barato: creación del proxy 0,25 M, instalación del guard 0,18 M, traspaso 0,27 M.
 
-El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 90,5 M de gas son unos 0,0091 ETH; a 0,01 gwei, unos 0,0009 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
+El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 90,6 M de gas son unos 0,0091 ETH; a 0,01 gwei, unos 0,0009 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
 
 ## 8. Si un paso falla
 
@@ -240,7 +240,7 @@ Los cuatro scripts pueden detenerse tras cualquier transacción; ninguno reviert
 | 3.1 infra compartida | Algunos contratos compartidos desplegados, registro incompleto | Repite 3.1 con `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1`. Los contratos huérfanos son inofensivos. |
 | 3.2 antes de instalar el guard | Contratos nuevos sin comunidad registrada | Repite 3.2. Crea un `AccessManager` y una comunidad nuevos; el Safe determinista de ese id de comunidad solo se reutiliza si no tiene guard. |
 | 3.2 con el guard ya instalado en el Safe | La siguiente ejecución se niega: `Treasury Safe ... already has guard ... installed by an interrupted earlier run` | El guard pertenece al stack inconcluso. Reanuda ese stack desde su registro en lugar de redesplegar, o anuncia y ejecuta `setGuard`/`setModuleGuard` en el Safe a través de ese guard antes de reintentar. No intentes saltar la comprobación: el Safe está atado a ese guard. Este camino no está ensayado. |
-| 3.3 antes de revocar el ADMIN del deployer | Comunidad registrada, faltan roles o pasos del traspaso | Repite 3.3 con el mismo entorno. Las asignaciones de rol omiten los roles ya otorgados y cada paso del traspaso (Safe, verificador del curso de miembro, admin del registro, ADMIN) comprueba su propio estado primero. |
+| 3.3 antes de revocar el ADMIN del deployer | Comunidad registrada, faltan roles o pasos del traspaso | No repitas 3.3 todavía: falla al inicializar el token de verificador y volvería a mintear los tokens del fundador. |
 | 3.3 tras revocar el ADMIN del deployer | `Role wiring requires the signer to hold AccessManager ADMIN_ROLE` | Ejecuta la sección 6. Lo único que puede quedar es el `DEFAULT_ADMIN_ROLE` del deployer en el Timelock: renúncialo con `cast send $TL "renounceRole(bytes32,address)" 0x0000000000000000000000000000000000000000000000000000000000000000 $DEPLOYER --private-key ...` (usa tu herramienta de billetera; nunca pegues la clave en un lugar compartido) y vuelve a ejecutar VERIFY. |
 | 3.4 VERIFY falla | El mensaje nombra el invariante | Corrige la brecha indicada y vuelve a ejecutar VERIFY. `handoff-community-governance.ts` termina el traspaso de una comunidad administrada que debe pasar a gobernanza; `fix-admin-handoff.ts` solo mueve el ADMIN del AccessManager (no mueve el Safe ni el admin del registro), así que conviene repetir 3.3. Nunca edites a mano el registro de despliegue para que VERIFY pase. |
 | Nonce o transacción atascada | Las siguientes transacciones quedan en cola | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` reemplaza el nonce pendiente con una autotransferencia de valor cero. En `base_sepolia` usa por defecto 0,05 / 0,01 gwei y rechaza valores por encima de 0,1 / 0,02; en otras redes los valores por defecto son 20 / 5 gwei. |
