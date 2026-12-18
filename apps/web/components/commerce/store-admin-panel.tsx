@@ -17,7 +17,7 @@ const CATALOG_ABI = storeCatalogArtifact.abi as Abi;
 const MARKET_ABI = marketplaceArtifact.abi as Abi;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
-/** Store manager: the catalog (offers, stock, refund policy, open/close), deliveries and the community side of claims. */
+/** Store manager: the catalog (offers, stock, open/close), deliveries and the community side of claims. */
 export function StoreAdminPanel({ communityId }: { communityId: number }) {
   const t = getStoreI18n();
   const chainId = useChainId();

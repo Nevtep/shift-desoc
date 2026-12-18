@@ -52,6 +52,14 @@ describe("StorePanel appeals", () => {
     expect(screen.queryByTestId("call-claimOrder")).toBeNull();
   });
 
+  it("sells nothing and offers no claim until the arbitrator is known", () => {
+    state.arbitrator = undefined;
+    render(<StorePanel communityId={1} />);
+    expect(screen.getByTestId("offer-1").textContent).toContain(t.appealsUnknown);
+    expect((screen.getByRole("button", { name: t.buy }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByTestId("call-claimOrder")).toBeNull();
+  });
+
   it("offers the claim and no warning with an arbitrator", () => {
     render(<StorePanel communityId={1} />);
     expect(screen.getByTestId("offer-1").textContent).not.toContain(t.noAppeals);

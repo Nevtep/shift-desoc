@@ -5,7 +5,7 @@ const wizardPrereqs = {
   es: {
     arbitratorLabel: "Árbitro de comercio (opcional)",
     arbitratorHelp:
-      "Contrato árbitro ERC-792 para disputas de órdenes. Déjalo vacío si no tienes uno: solo aplica la política de reembolso de cada oferta, y se puede configurar más adelante.",
+      "Contrato árbitro ERC-792 para disputas de órdenes. Déjalo vacío si no tienes uno: los compradores no podrán hacer reclamos, y se puede configurar más adelante.",
     arbitratorInvalid: "Ingresa la dirección 0x de un contrato árbitro, o deja el campo vacío.",
     zeroPowerWarning:
       "Esta comunidad tendrá poder de voto cero. Nunca podrá pasar a gobernanza hasta que un fundador reciba tokens.",
@@ -28,7 +28,7 @@ const wizardPrereqs = {
   en: {
     arbitratorLabel: "Commerce arbitrator (optional)",
     arbitratorHelp:
-      "ERC-792 arbitrator contract for order disputes. Leave it empty if you have none: only each offer's refund policy applies, and it can be set later.",
+      "ERC-792 arbitrator contract for order disputes. Leave it empty if you have none: buyers will not be able to make claims, and it can be set later.",
     arbitratorInvalid: "Enter the 0x address of an arbitrator contract, or leave the field empty.",
     zeroPowerWarning:
       "This community will have zero voting power. It can never be handed to governance until a founder receives tokens.",
