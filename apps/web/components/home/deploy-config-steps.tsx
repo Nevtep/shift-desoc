@@ -3,7 +3,15 @@
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useChainId, useSwitchChain } from "wagmi";
-import { mintsNoVotingPower, validateFounderSetup, type CommunityDeploymentConfig } from "../../lib/deploy/config";
+import {
+  bpsToPercent,
+  isValidRevenuePolicy,
+  mintsNoVotingPower,
+  percentToBps,
+  resolveRevenuePolicy,
+  validateFounderSetup,
+  type CommunityDeploymentConfig
+} from "../../lib/deploy/config";
 import { parseFounderWallets } from "../../lib/deploy/initialization";
 import type { PreflightAssessment } from "../../lib/deploy/types";
 import { getChainName, getDefaultChainId } from "../../lib/chains/registry";
@@ -57,6 +65,45 @@ type Props = {
   onDesignModeChange?: (enabled: boolean) => void;
   onExit?: () => void;
 };
+
+/** Percentage input that keeps what the user typed and stores basis points (NaN while it is not a valid one). */
+function PercentField({
+  id,
+  label,
+  help,
+  invalidText,
+  bps,
+  onBps
+}: {
+  id: string;
+  label: string;
+  help: string;
+  invalidText: string;
+  bps: number;
+  onBps: (bps: number) => void;
+}) {
+  const [text, setText] = useState(() => (Number.isNaN(bps) ? "" : bpsToPercent(bps)));
+  const invalid = Number.isNaN(percentToBps(text));
+  return (
+    <label className="block space-y-2">
+      <span className="text-sm font-medium">{label}</span>
+      <input
+        id={id}
+        type="text"
+        inputMode="decimal"
+        className="w-full rounded-xl border border-border bg-background px-4 py-3 text-sm focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          onBps(percentToBps(e.target.value));
+        }}
+        aria-label={label}
+      />
+      <span className="block text-xs text-muted-foreground">{help}</span>
+      {invalid ? <span className="block text-xs text-destructive">{invalidText}</span> : null}
+    </label>
+  );
+}
 
 function updateField(
   value: CommunityDeploymentConfig,
@@ -135,7 +182,7 @@ export function DeployConfigSteps({
   const canGoNext = (() => {
     if (stepIndex === 0) return value.communityName.trim().length > 0;
     if (stepIndex === 1) return value.communityDescription.trim().length > 0;
-    if (stepIndex === 2) return value.treasuryStableToken.trim().length > 0;
+    if (stepIndex === 2) return value.treasuryStableToken.trim().length > 0 && isValidRevenuePolicy(value);
     if (stepIndex === 3) return Boolean(value.authorityMode) && !arbitratorInvalid && !investmentArbitratorInvalid;
     if (stepIndex === 4) return founderErrors.length === 0;
     return false;
@@ -261,6 +308,24 @@ export function DeployConfigSteps({
                   ) : null}
                 </button>
               ))}
+            </div>
+            <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
+              <PercentField
+                id="investor-share-cap"
+                label={prereqs.investorShareCapLabel}
+                help={prereqs.investorShareCapHelp}
+                invalidText={prereqs.percentInvalid}
+                bps={resolveRevenuePolicy(value).investorShareCapBps}
+                onBps={(bps) => onChange({ ...value, investorShareCapBps: bps })}
+              />
+              <PercentField
+                id="work-share"
+                label={prereqs.workShareLabel}
+                help={prereqs.workShareHelp}
+                invalidText={prereqs.percentInvalid}
+                bps={resolveRevenuePolicy(value).workShareBps}
+                onBps={(bps) => onChange({ ...value, workShareBps: bps })}
+              />
             </div>
           </div>
         )}

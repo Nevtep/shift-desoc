@@ -52,6 +52,24 @@ export function resolveRevenuePolicy(config: Pick<CommunityDeploymentConfig, "in
 
 const isBps = (value: number) => Number.isInteger(value) && value >= 0 && value <= 10000;
 
+/** Percentage text (0 to 100, up to 2 decimals) to basis points; NaN when it is not one. */
+export function percentToBps(text: string): number {
+  const trimmed = text.trim();
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(trimmed)) return Number.NaN;
+  const bps = Math.round(Number(trimmed) * 100);
+  return bps <= 10000 ? bps : Number.NaN;
+}
+
+/** Basis points to the percentage text the wizard shows. */
+export function bpsToPercent(bps: number): string {
+  return String(bps / 100);
+}
+
+export function isValidRevenuePolicy(config: Pick<CommunityDeploymentConfig, "investorShareCapBps" | "workShareBps">): boolean {
+  const policy = resolveRevenuePolicy(config);
+  return isBps(policy.investorShareCapBps) && isBps(policy.workShareBps);
+}
+
 export type DeploymentConfigValidation = {
   isValid: boolean;
   errors: string[];

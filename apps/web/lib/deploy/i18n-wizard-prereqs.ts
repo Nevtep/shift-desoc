@@ -8,6 +8,13 @@ const wizardPrereqs = {
       "Contrato árbitro ERC-792 para disputas de órdenes. Déjalo vacío si no tienes uno: los compradores no podrán hacer reclamos, y se puede configurar más adelante.",
     arbitratorInvalid: "Ingresa la dirección 0x de un contrato árbitro, o deja el campo vacío.",
     investmentArbitratorLabel: "Árbitro de hitos de inversión (opcional)",
+    investorShareCapLabel: "Tope de participación de inversores (%)",
+    investorShareCapHelp:
+      "Parte máxima de cada venta que pueden cobrar todas las rondas de inversión juntas. La gobernanza puede cambiarlo después; bajarlo no afecta a las rondas existentes.",
+    workShareLabel: "Parte para el trabajo (%)",
+    workShareHelp:
+      "Después de pagar a los inversores, esta parte del resto va a las posiciones y lo demás a la tesorería. Sin posiciones activas, todo va a la tesorería.",
+    percentInvalid: "Ingresa un porcentaje entre 0 y 100, con hasta dos decimales.",
     investmentArbitratorHelp:
       "Contrato árbitro ERC-792 que decide los hitos objetados de las rondas de inversión. Sin árbitro no se pueden crear rondas con hitos; se puede configurar más adelante.",
     zeroPowerWarning:
@@ -44,6 +51,13 @@ const wizardPrereqs = {
       "ERC-792 arbitrator contract for order disputes. Leave it empty if you have none: buyers will not be able to make claims, and it can be set later.",
     arbitratorInvalid: "Enter the 0x address of an arbitrator contract, or leave the field empty.",
     investmentArbitratorLabel: "Investment milestone arbitrator (optional)",
+    investorShareCapLabel: "Investor share cap (%)",
+    investorShareCapHelp:
+      "Most of each sale that all investment rounds together can collect. Governance can change it later; lowering it does not affect existing rounds.",
+    workShareLabel: "Work share (%)",
+    workShareHelp:
+      "After investors are paid, this part of the rest goes to positions and the remainder to the treasury. With no active positions, all of it goes to the treasury.",
+    percentInvalid: "Enter a percentage between 0 and 100, with up to two decimals.",
     investmentArbitratorHelp:
       "ERC-792 arbitrator contract that rules on objected milestones of investment rounds. Without one, rounds with milestones cannot be created; it can be set later.",
     zeroPowerWarning:
