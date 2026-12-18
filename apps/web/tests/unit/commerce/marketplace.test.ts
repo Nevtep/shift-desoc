@@ -20,26 +20,24 @@ describe("marketplace helpers (single payment token: the community token)", () =
   });
 
   it("derives allowed order actions by role and state", () => {
-    const base = { isBuyer: false, isSeller: false, isConnected: true, canOpenDispute: false, canSettle: false, canClaimPolicyRefund: false };
+    const base = { isBuyer: false, isSeller: false, isConnected: true, canOpenDispute: false, canSettle: false };
     expect(orderActions({ ...base, status: "escrowed", isSeller: true })).toEqual(["fulfill"]);
     expect(orderActions({ ...base, status: "fulfilled", isBuyer: true, canOpenDispute: true })).toEqual(["dispute"]);
     expect(orderActions({ ...base, status: "settled", isBuyer: true })).toEqual([]);
   });
 
   it("lets any connected wallet settle once the window passed (settleOrder is permissionless)", () => {
-    const base = { status: "fulfilled" as const, isBuyer: false, isSeller: false, canOpenDispute: false, canSettle: true, canClaimPolicyRefund: false };
+    const base = { status: "fulfilled" as const, isBuyer: false, isSeller: false, canOpenDispute: false, canSettle: true };
     expect(orderActions({ ...base, isConnected: true })).toEqual(["settle"]);
     expect(orderActions({ ...base, isConnected: true, isSeller: true })).toEqual(["settle"]);
     expect(orderActions({ ...base, isConnected: false })).toEqual([]);
     expect(orderActions({ ...base, isConnected: true, canSettle: false })).toEqual([]);
   });
 
-  it("offers claimPolicyRefund to the buyer (the only remedy without an arbitrator) and hides dispute when there is none", () => {
-    const base = { status: "fulfilled" as const, isBuyer: true, isSeller: false, isConnected: true, canOpenDispute: true, canSettle: false, canClaimPolicyRefund: true };
-    expect(orderActions({ ...base, hasArbitrator: true })).toEqual(["dispute", "claimPolicyRefund"]);
-    expect(orderActions({ ...base, hasArbitrator: false })).toEqual(["claimPolicyRefund"]);
-    expect(orderActions({ ...base, isBuyer: false })).toEqual([]);
-    expect(orderActions({ ...base, canClaimPolicyRefund: false })).toEqual(["dispute"]);
+  it("hides the dispute action when there is no arbitrator", () => {
+    const base = { status: "fulfilled" as const, isBuyer: true, isSeller: false, isConnected: true, canOpenDispute: true, canSettle: false };
+    expect(orderActions({ ...base, hasArbitrator: true })).toEqual(["dispute"]);
+    expect(orderActions({ ...base, hasArbitrator: false })).toEqual([]);
   });
 
   it("computes the arbitration fee the buyer must send per FeePayer policy", () => {

@@ -500,7 +500,7 @@ function enableRefund(planId) / claimRefund(planId)
 
 | Contract | Role |
 |----------|------|
-| **StoreCatalog** | What the community sells: offers, prices, refund policies, stock and allowed stock providers (holds no money) |
+| **StoreCatalog** | What the community sells: offers, prices, stock and allowed stock providers (holds no money) |
 | **Marketplace** | Checkout with escrow: purchase, delivery, cancellation, settlement and the claim window |
 | **CommerceDisputes** | Claims and disputes of orders, with an optional external arbitrator (ERC-792 / `IArbitrableV2` compatible) |
 | **HousingManager** | Community-owned housing units and reservations, a stock provider behind the same checkout |
@@ -519,7 +519,6 @@ Holds the offers of one community. Day-to-day management belongs to the holders 
 function createOffer(OfferParams p, uint256 positionTokenId) → offerId          // store manager position or authority
 function updateOffer(offerId, active, basePrice, positionTokenId)               // store manager position or authority
 function addStock(offerId, units, positionTokenId) / removeStock(...)           // store manager position or authority, counted offers
-function setRefundPolicy(offerId, refundBps)                                    // restricted
 function setStockProvider(provider, allowed)                                    // restricted
 function setCommunityActive(bool) / pause() / unpause()                         // restricted
 function takeUnit(offerId) / restoreUnit(offerId)                               // restricted: granted to the Marketplace
@@ -534,7 +533,7 @@ Checkout for every offer of the store. One payment token: USDC (`usdc()`).
 2. For provider offers (housing), the provider's `consume` creates the reservation.
 3. A holder of the offer's delivery position marks the order delivered (`markOrderDelivered`), which records who delivered and starts the claim window (3 days by default).
 4. If nobody delivers within the delivery period (14 days by default) the buyer cancels and recovers everything (`cancelUndeliveredOrder`).
-5. During the window the buyer may take the offer's refund policy (`claimPolicyRefund`) or claim before the jury (CommerceDisputes).
+5. During the window the buyer may claim (CommerceDisputes), if the community has an arbitrator configured.
 6. After the windows anyone can settle (`settleOrder`); the amount is routed through the RevenueRouter.
 
 **Key Functions**:
@@ -543,7 +542,6 @@ function purchase(offerId, params, maxPrice) → orderId
 function markOrderDelivered(orderId, positionTokenId)       // delivery position (SBTPermissions) or authority
 function cancelUndeliveredOrder(orderId)                    // buyer, after the delivery period
 function settleOrder(orderId)                               // permissionless after the windows
-function claimPolicyRefund(orderId)                         // buyer
 function holdOrder(orderId) / onDisputeResolved(orderId, refundAmount)   // restricted: granted to CommerceDisputes
 ```
 
@@ -551,7 +549,7 @@ function holdOrder(orderId) / onDisputeResolved(orderId, refundAmount)   // rest
 
 ### CommerceDisputes
 
-Claims and disputes of orders, separate from work verification. Commerce disputes are not judged by community jurors (the community is the seller). Governance may plug in an external arbitrator that implements the ERC-792 style interface (`IArbitratorV2`/`IArbitrableV2`, with ERC-1497 evidence); no provider is built in or recommended, and on Base a gateway or proxy that implements the interface is needed. Without an arbitrator no order can be claimed and the refund policy is the only remedy.
+Claims and disputes of orders, separate from work verification. Commerce disputes are not judged by community jurors (the community is the seller). Governance may plug in an external arbitrator that implements the ERC-792 style interface (`IArbitratorV2`/`IArbitrableV2`, with ERC-1497 evidence); no provider is built in or recommended, and on Base a gateway or proxy that implements the interface is needed. Without an arbitrator no order can be claimed and the store says so before the purchase.
 
 **Claim flow**: the buyer claims an amount with evidence. The community, through a holder of the position governance chose in SBTPermissions (or the authority), accepts, offers a smaller amount or sends the claim to the jury. The buyer accepts the offer or sends it to the jury. A silent community pays the claim and a silent buyer takes the offer. Whoever rejects the agreement pays the arbitration: the buyer who refuses an offer, the community that sends the claim. Answer deadlines are 3 days by default and are governance settings (between 1 and 30 days).
 

@@ -64,7 +64,7 @@
 
 #### Capa 5: Módulos Comunitarios (3 contratos)
 - [Marketplace.md](./contracts/Marketplace.md) — Tienda de la comunidad (ofertas creadas por gobernanza o admin, sin vendedores ni comisiones)
-- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Política de reembolso y gancho opcional de árbitro externo ERC-792
+- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Reclamos y gancho opcional de árbitro externo ERC-792
 - [HousingManager.md](./contracts/HousingManager.md) — Coordinación de co-vivienda
 
 ### Guías

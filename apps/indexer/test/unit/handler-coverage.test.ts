@@ -20,7 +20,7 @@ const registered = new Set(
 const REQUIRED: Record<string, string[]> = {
   // A1: commerce and token
   Marketplace: ["OrderCreated", "OrderHeld", "OrderFulfilled", "OrderSettled", "OrderRefunded", "OrderCancelled", "Paused", "Unpaused"],
-  StoreCatalog: ["OfferCreated", "OfferUpdated", "StockUpdated", "RefundPolicyUpdated", "Paused", "Unpaused"],
+  StoreCatalog: ["OfferCreated", "OfferUpdated", "StockUpdated", "Paused", "Unpaused"],
   PositionSanctions: ["PositionSuspended", "SanctionLifted"],
   SBTPermissions: ["RequirementSet"],
   CommerceDisputes: ["DisputeRequest", "Ruling", "Evidence", "MetaEvidence", "OrderClaimed", "OrderClaimOffered", "OrderClaimClosed", "OrderDisputeCancelled", "Paused", "Unpaused"],

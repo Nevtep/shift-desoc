@@ -51,7 +51,7 @@ Cada módulo tiene su propio `pause()`/`unpause()`, `restricted` (ADMIN por defe
 | --- | --- | --- |
 | `CommunityToken` | `mint`, `redeem`, `mintTo` | transferencias (sin congelamiento, para que los pagos del router sigan funcionando) |
 | `RevenueRouter` | ambos `routeRevenue`, `claimPosition`, `claimInvestment`, `withdrawTreasury` | `registerPosition`, `unregisterPosition` |
-| `Marketplace` | `createOffer`, `purchase`, `purchaseWithBacking`, `settleOrder`, `claimPolicyRefund`, `cancelFromProduct`, `onDisputeResolved` | apertura de disputas |
+| `Marketplace` | `createOffer`, `purchase`, `purchaseWithBacking`, `settleOrder`, `cancelFromProduct`, `onDisputeResolved` | apertura de disputas |
 | `HousingManager` | `consume` (creación de reservas), `cancelReservation`, `onOrderSettled` | |
 | `CommerceDisputes` | `finalizeDispute`, `cancelDispute`, el callback `rule` del árbitro | `openDispute` |
 | `InvestmentCohortManager` | `createCohort`, `invest`, `commit`, `closeCommitments`, `releaseTranche`, `claimRefund` | `setCohortActive`, envío de hitos, votación y attestation |

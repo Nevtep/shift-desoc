@@ -65,7 +65,7 @@ export function disputeDeadline(fulfilledAtSeconds: number): number {
   return fulfilledAtSeconds + DISPUTE_WINDOW_SECONDS;
 }
 
-export type OrderAction = "fulfill" | "dispute" | "settle" | "claimPolicyRefund";
+export type OrderAction = "fulfill" | "dispute" | "settle";
 
 export function orderActions(input: {
   status: OrderStatus;
@@ -74,16 +74,12 @@ export function orderActions(input: {
   isConnected: boolean;
   canOpenDispute: boolean;
   canSettle: boolean;
-  /** Buyer, inside the window, no dispute, and the order's refund policy has refundBps > 0. */
-  canClaimPolicyRefund?: boolean;
   /** CommerceDisputes.arbitrator() is set; without one openOrderDispute reverts NoArbitrator. Defaults to true. */
   hasArbitrator?: boolean;
 }): OrderAction[] {
   const out: OrderAction[] = [];
   if (input.status === "escrowed" && input.isSeller) out.push("fulfill");
   if (input.status === "fulfilled" && input.isBuyer && input.canOpenDispute && input.hasArbitrator !== false) out.push("dispute");
-  // claimPolicyRefund is the only remedy when there is no arbitrator.
-  if (input.status === "fulfilled" && input.isBuyer && input.canClaimPolicyRefund) out.push("claimPolicyRefund");
   // SHI-290: settleOrder is permissionless once the dispute window passed (canSettle is the on-chain truth).
   if (input.status === "fulfilled" && input.isConnected && input.canSettle) out.push("settle");
   return out;

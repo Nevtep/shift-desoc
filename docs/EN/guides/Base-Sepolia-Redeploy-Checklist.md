@@ -205,11 +205,10 @@ In a **governance-managed** community no wallet is "the admin": the steps done "
 1. **Offer.** Open `/communities/<id>/commerce/marketplace/admin` as the admin and create an offer: stock type `0` (counted), base price `1000000` (1 USDC, 6 decimals), stock `3`, the zero role as delivery role, and position token id `0` (acting as the authority). The offer appears in `/communities/<id>/commerce/marketplace` once the indexer catches up.
 2. **Purchase.** From a second wallet holding Base Sepolia USDC, press Approve USDC and then Buy. The order shows as In escrow and the offer's stock drops to `2`.
 3. **Delivery.** In the admin page, mark the order delivered (position token id `0`). The order becomes Delivered and the claim window starts (3 days by default).
-4. **Refund policy.** As the authority set a 50% refund policy on the offer (`setRefundPolicy`, `5000` bps); the buyer takes it with Collect the policy refund on a new order. A partial refund keeps the unit sold; a cancellation before delivery restores it.
-5. **Cancel undelivered.** Buy once more and do not deliver; after the delivery period (14 days by default, `STORE_DELIVERY_PERIOD` in ParamController) the buyer's Cancel button appears and returns the full payment.
-6. **Settlement.** When the claim window ends, Settle the order from any wallet; the USDC reaches the RevenueRouter. To test faster, a governance setting of `STORE_CLAIM_WINDOW` as low as 1 day is allowed.
-7. **Claims (only with an arbitrator).** Without `CommerceDisputes.setArbitrator` the buyer cannot claim and the policy refund is the only remedy. If an arbitrator is configured, claim from the buyer wallet, answer from the admin wallet (accept, counteroffer or send to the jury) and check the order's final state.
-8. **Sanctions.** In `/communities/<id>/commerce/sanctions`, sanction a test position token and lift it again. While it is suspended its revenue share goes to the treasury.
+4. **Cancel undelivered.** Buy once more and do not deliver; after the delivery period (14 days by default, `STORE_DELIVERY_PERIOD` in ParamController) the buyer's Cancel button appears and returns the full payment.
+5. **Settlement.** When the claim window ends, Settle the order from any wallet; the USDC reaches the RevenueRouter. To test faster, a governance setting of `STORE_CLAIM_WINDOW` as low as 1 day is allowed.
+6. **Claims (only with an arbitrator).** Without `CommerceDisputes.setArbitrator` the buyer cannot claim and the offer says so before the purchase. If an arbitrator is configured, claim from the buyer wallet, answer from the admin wallet (accept, counteroffer or send to the jury) and check the order's final state.
+7. **Sanctions.** In `/communities/<id>/commerce/sanctions`, sanction a test position token and lift it again. While it is suspended its revenue share goes to the treasury.
 
 Expected: every step shows its status in the transaction list and none of them touches funds other than the test order.
 

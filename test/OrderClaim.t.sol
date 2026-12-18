@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
@@ -222,80 +223,17 @@ contract OrderClaimTest is StoreFixture {
         assertFalse(store.canSettle(orderId));
     }
 
-    function testProviderPolicyRefundStaysWithinThreeDaysOfDelivery() public {
-        (, uint256 id) = _housingOffer();
-        catalog.setRefundPolicy(id, 10_000);
-        uint64 checkIn = uint64(block.timestamp + 30 days);
-        uint256 orderId = _book(id, checkIn, 2);
-        _deliver(orderId);
 
-        vm.warp(checkIn + 3 days);
-        vm.prank(buyer);
-        vm.expectRevert(Marketplace.ClaimWindowClosed.selector);
-        store.claimPolicyRefund(orderId);
-    }
-
-    // S35: marking the departure late never reopens the refund of a stay
-    function testALateDepartureMarkDoesNotReopenThePolicyRefund() public {
+    function testALateDepartureMarkStillLetsTheStaySettle() public {
         (, uint256 id) = _housingOffer();
-        catalog.setRefundPolicy(id, 10_000);
-        uint64 checkIn = uint64(block.timestamp + 10 days);
-        uint256 orderId = _book(id, checkIn, 1);
+        uint256 orderId = _book(id, uint64(block.timestamp + 10 days), 1);
         vm.warp(store.getOrder(orderId).endsAt + 3 days + 1);
         _deliver(orderId);
-        vm.prank(buyer);
-        vm.expectRevert(Marketplace.ClaimWindowClosed.selector);
-        store.claimPolicyRefund(orderId);
         assertTrue(store.canSettle(orderId));
     }
 
-    // S35: a stay nobody marked counts as done on the reserved date, with the same rights
-    function testAnUnmarkedStayKeepsThePolicyRefundFromTheReservedDeparture() public {
-        params.setUint256(COMMUNITY_ID, CLAIM_WINDOW, 1 days);
-        (, uint256 id) = _housingOffer();
-        catalog.setRefundPolicy(id, 10_000);
-        uint64 checkIn = uint64(block.timestamp + 10 days);
-        uint256 orderId = _book(id, checkIn, 1);
-        uint256 endsAt = store.getOrder(orderId).endsAt;
 
-        vm.warp(endsAt - 1);
-        vm.prank(buyer);
-        vm.expectRevert();
-        store.claimPolicyRefund(orderId);
 
-        vm.warp(endsAt + 2 days);
-        assertFalse(store.canSettle(orderId));
-        vm.prank(buyer);
-        store.claimPolicyRefund(orderId);
-        assertEq(uint8(_status(orderId)), uint8(Marketplace.OrderStatus.REFUNDED));
-        assertEq(usdc.balanceOf(address(store)), 0);
-    }
-
-    function testPolicyRefundKeepsItsThreeDaysUnderAShorterClaimWindow() public {
-        params.setUint256(COMMUNITY_ID, CLAIM_WINDOW, 1 days);
-        catalog.setRefundPolicy(offerId, 4000);
-        uint256 orderId = _delivered();
-        _later(3 days);
-        assertFalse(store.canClaim(orderId));
-        assertFalse(store.canSettle(orderId));
-        vm.expectRevert(Marketplace.ClaimWindowActive.selector);
-        store.settleOrder(orderId);
-
-        vm.prank(buyer);
-        store.claimPolicyRefund(orderId);
-        _assertPaid(orderId, (PRICE * 4000) / 10_000, Marketplace.OrderStatus.CANCELLED);
-    }
-
-    function testPolicyRefundDoesNotFollowALongerClaimWindow() public {
-        params.setUint256(COMMUNITY_ID, CLAIM_WINDOW, 5 days);
-        catalog.setRefundPolicy(offerId, 4000);
-        uint256 orderId = _delivered();
-        _later(3 days + 1);
-        vm.prank(buyer);
-        vm.expectRevert(Marketplace.ClaimWindowClosed.selector);
-        store.claimPolicyRefund(orderId);
-        assertTrue(store.canClaim(orderId));
-    }
 
     function testProviderClaimWindowToTheSecond() public {
         uint64 checkIn = uint64(block.timestamp + 10 days);
@@ -620,15 +558,11 @@ contract OrderClaimTest is StoreFixture {
         disputes.claimOrder(orderId, CLAIM, "ipfs://late");
     }
 
-    function testAClaimBlocksSettlementAndThePolicyRefund() public {
-        catalog.setRefundPolicy(offerId, 4000);
+    function testAClaimBlocksSettlement() public {
         uint256 orderId = _claimed();
         _later(3 days + 1);
         _expectStatus(Marketplace.OrderStatus.DISPUTED, Marketplace.OrderStatus.FULFILLED);
         store.settleOrder(orderId);
-        vm.prank(buyer);
-        _expectStatus(Marketplace.OrderStatus.DISPUTED, Marketplace.OrderStatus.FULFILLED);
-        store.claimPolicyRefund(orderId);
     }
 
     function testOneUnitClaimClosesCleanly() public {

@@ -13,7 +13,7 @@ export type CommunityDeploymentConfig = {
   allowEoaTreasury?: boolean;
   treasuryStableToken: string;
   supportedTokensCsv: string;
-  /** Optional ERC-792 arbitrator for commerce disputes (SHI-295). Empty = none: only the offer refund policy applies. */
+  /** Optional ERC-792 arbitrator for commerce disputes (SHI-295). Empty = none: buyers cannot make claims. */
   commerceArbitrator?: string;
   /** Post-deploy authority outcome. Empty until the admin chooses; required to start. */
   authorityMode: AuthorityMode | "";

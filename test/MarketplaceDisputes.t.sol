@@ -135,6 +135,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         vm.prank(buyer);
         orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
+        vm.warp(marketplace.getOrder(orderId).startsAt);
         vm.prank(seller);
         marketplace.markOrderDelivered(orderId, _courier(seller));
 
@@ -151,6 +152,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         vm.prank(buyer);
         orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
+        vm.warp(marketplace.getOrder(orderId).startsAt);
         vm.prank(buyer); // Buyer tries to mark fulfilled
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, buyer));
         marketplace.markOrderDelivered(orderId, _courier(seller));
@@ -167,6 +169,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         vm.prank(buyer);
         orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
+        vm.warp(marketplace.getOrder(orderId).startsAt);
         vm.prank(seller);
         marketplace.markOrderDelivered(orderId, _courier(seller));
 
@@ -206,6 +209,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         vm.prank(buyer);
         orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
+        vm.warp(marketplace.getOrder(orderId).startsAt);
         vm.prank(seller);
         marketplace.markOrderDelivered(orderId, _courier(seller));
 
@@ -253,6 +257,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         // Verify dates initially occupied
         assertFalse(housing.isAvailable(unitId, checkIn, checkOut));
 
+        vm.warp(marketplace.getOrder(orderId).startsAt);
         vm.prank(seller);
         marketplace.markOrderDelivered(orderId, _courier(seller));
 
@@ -280,6 +285,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         vm.prank(buyer);
         orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
+        vm.warp(marketplace.getOrder(orderId).startsAt);
         vm.prank(seller);
         marketplace.markOrderDelivered(orderId, _courier(seller));
 
@@ -306,6 +312,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         vm.prank(buyer);
         orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
+        vm.warp(marketplace.getOrder(orderId).startsAt);
         vm.prank(seller);
         marketplace.markOrderDelivered(orderId, _courier(seller));
 
@@ -325,6 +332,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
         vm.prank(buyer);
         orderId = marketplace.purchase(offerId, params, type(uint256).max);
 
+        vm.warp(marketplace.getOrder(orderId).startsAt);
         vm.prank(seller);
         marketplace.markOrderDelivered(orderId, _courier(seller));
 
@@ -348,6 +356,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
 
     function test_AnyWalletSettlesAfterWindow() public {
         uint256 oid = _book();
+        vm.warp(marketplace.getOrder(oid).startsAt);
         vm.prank(seller);
         marketplace.markOrderDelivered(oid, _courier(seller));
 
@@ -417,6 +426,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
     function test_CheckOutStillWorksWhenOperatorAlreadyFulfilled() public {
         uint256 oid = _book();
         uint256 rid = marketplace.getOrder(oid).resourceId;
+        vm.warp(marketplace.getOrder(oid).startsAt);
         vm.prank(seller);
         marketplace.markOrderDelivered(oid, _courier(seller));
         uint64 checkIn = uint64(block.timestamp + 1 days);
@@ -429,6 +439,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
 
     function test_CancelDisputeReopensTheClaim() public {
         uint256 oid = _book();
+        vm.warp(marketplace.getOrder(oid).startsAt);
         vm.prank(seller);
         marketplace.markOrderDelivered(oid, _courier(seller));
         vm.warp(block.timestamp + 1 days);
@@ -444,6 +455,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
 
     function test_RevertWhen_CancellingDisputeTwice() public {
         uint256 oid = _book();
+        vm.warp(marketplace.getOrder(oid).startsAt);
         vm.prank(seller);
         marketplace.markOrderDelivered(oid, _courier(seller));
         vm.warp(block.timestamp + 1 days);
@@ -465,6 +477,7 @@ contract MarketplaceDisputesTest is StorefrontFixture {
 
     function test_ReplacedDisputesModuleStillClosesItsOpenDisputesAndCannotCollide() public {
         uint256 oid = _book();
+        vm.warp(marketplace.getOrder(oid).startsAt);
         vm.prank(seller);
         marketplace.markOrderDelivered(oid, _courier(seller));
         vm.warp(block.timestamp + 1 days);
