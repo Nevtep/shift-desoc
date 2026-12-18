@@ -28,7 +28,7 @@ export function useParamGroups(paramController: Address | undefined, communityId
             address: paramController!,
             abi: PARAM_CONTROLLER_ABI,
             functionName: group.getter,
-            args: [BigInt(communityId)],
+            args: [BigInt(communityId), ...(group.getterArgs ?? [])],
           });
           return [group.id, mapGroupResult(group, raw)] as const;
         })

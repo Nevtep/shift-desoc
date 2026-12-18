@@ -199,12 +199,15 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
   );
 
   const execute = useCallback(
-    async (args: readonly unknown[], options: { waitForReceipt?: boolean; onPhase?: (phase: WritePhase) => void } = {}): Promise<WriteSurfaceExecution> => {
+    async (
+      args: readonly unknown[],
+      options: { waitForReceipt?: boolean; onPhase?: (phase: WritePhase) => void; /** Native value for payable functions. */ value?: bigint } = {}
+    ): Promise<WriteSurfaceExecution> => {
       const t = getWriteSurfaceI18n();
       if (surface.kind !== "direct") throw new Error(t.notDirect);
       const client = clientRef.current;
       if (!client || !target || !abi) throw new Error(t.moduleUnavailable);
-      const request = { address: target as Address, abi, functionName, args };
+      const request = { address: target as Address, abi, functionName, args, ...(options.value ? { value: options.value } : {}) };
       let phase: WritePhase = "simulating";
       try {
         options.onPhase?.("simulating");

@@ -68,6 +68,7 @@ const LINKED_FROM_PARENT: Record<string, string> = {
   "/communities/[communityId]/governance/handoff": "roles page link (Move to governance)",
   "/communities/[communityId]/governance/delayed-operations": "roles page link (Delayed operations)",
   "/communities/[communityId]/coordination/drafts/[draftId]": "drafts list rows",
+  "/communities/[communityId]/economy/cohorts/[cohortId]": "investment rounds list rows",
   "/communities/[communityId]/coordination/drafts/new": "drafts list create button",
   "/communities/[communityId]/coordination/drafts/new/expert": "new draft wizard expert mode",
   "/communities/[communityId]/coordination/requests/[requestId]": "requests list rows",

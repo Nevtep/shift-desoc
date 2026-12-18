@@ -11,10 +11,8 @@ describe("community overview parameter summary", () => {
         executionDelay: 1800n
       },
       revenue: {
-        minTreasuryBps: 2500,
-        minPositionsBps: 3500,
-        spilloverTarget: 2,
-        spilloverSplitBpsToTreasury: 4000
+        investorShareCapBps: 5000,
+        workShareBps: 7000
       }
     });
 
@@ -22,10 +20,14 @@ describe("community overview parameter summary", () => {
       "governance.debateWindow",
       "governance.votingWindow",
       "governance.executionDelay",
-      "economics.revenueSplit.workersBps",
-      "economics.revenueSplit.treasuryBps",
-      "economics.revenueSplit.investorsBps"
+      "economics.investorShareCapBps",
+      "economics.revenueSplit.workBps",
+      "economics.revenueSplit.treasuryBps"
     ]);
+    const byId = Object.fromEntries(rows.map((row) => [row.id, row.rawValue]));
+    expect(byId["economics.investorShareCapBps"]).toBe("5000");
+    expect(byId["economics.revenueSplit.workBps"]).toBe("7000");
+    expect(byId["economics.revenueSplit.treasuryBps"]).toBe("3000");
   });
 
   it("marks unavailable values without hiding rows", () => {

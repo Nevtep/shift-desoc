@@ -18,20 +18,22 @@ describe("investor-facing wording (S5: risk is total and stated plainly)", () =>
     });
   }
 
-  it("en: the statement says the money enters the treasury, no withdrawal, repayment only from future sales up to the recovery target, total loss possible", () => {
+  it("en: the statement says escrow until close, withdrawal only on failure, repayment only from future sales up to the recovery target, total loss possible", () => {
     const s = getInvestI18n("en").statement.join(" ").toLowerCase();
+    expect(s).toMatch(/escrow/);
     expect(s).toMatch(/treasury/);
-    expect(s).toMatch(/cannot (be )?withdraw|no withdrawal|not be able to withdraw/);
+    expect(s).toMatch(/withdraw only if the round fails/);
     expect(s).toMatch(/future sales/);
     expect(s).toMatch(/revenue waterfall/);
     expect(s).toMatch(/recovery target/);
     expect(s).toMatch(/lose all/);
   });
 
-  it("es: the same five facts are present", () => {
+  it("es: the same facts are present", () => {
     const s = getInvestI18n("es").statement.join(" ").toLowerCase();
+    expect(s).toMatch(/en depósito/);
     expect(s).toMatch(/tesorería/);
-    expect(s).toMatch(/no (se )?(podés|puedes|podrás|podras|permite)[^.]*retir|sin retiro|no hay retiro/);
+    expect(s).toMatch(/solo puedes retirar/);
     expect(s).toMatch(/ventas futuras/);
     expect(s).toMatch(/cascada/);
     expect(s).toMatch(/objetivo de recuperación/);

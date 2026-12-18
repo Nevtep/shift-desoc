@@ -1,6 +1,7 @@
 "use client";
 
 import { useApiQuery } from "./useApiQuery";
+import type { MarketplaceCurrenciesDto } from "../lib/commerce/currencies";
 import type { ClaimsResponse, SanctionsResponse, SbtRequirementsResponse, StoreOffersResponse, StoreOrdersResponse } from "../lib/commerce/store";
 
 const options = { staleTime: 10_000, retry: false } as const;
@@ -43,5 +44,14 @@ export function useSanctions(communityId: number, onlySuspended = false) {
 
 export function useSbtRequirements(communityId: number) {
   const q = useApiQuery<SbtRequirementsResponse>(["sbt-requirements", communityId], `/communities/${communityId}/sbt-requirements`, { ...options, enabled: communityId > 0 });
+  return { data: q.data ?? null, isLoading: q.isLoading, isError: q.isError, refetch: q.refetch };
+}
+
+/** Accepted and pending Marketplace currencies (SHI-331); the investment currency is always accepted. */
+export function useMarketplaceCurrencies(communityId: number) {
+  const q = useApiQuery<MarketplaceCurrenciesDto>(["marketplace-currencies", communityId], `/communities/${communityId}/marketplace/currencies`, {
+    ...options,
+    enabled: communityId > 0,
+  });
   return { data: q.data ?? null, isLoading: q.isLoading, isError: q.isError, refetch: q.refetch };
 }

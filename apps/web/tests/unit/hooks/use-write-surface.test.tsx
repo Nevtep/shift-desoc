@@ -90,6 +90,20 @@ describe("useWriteSurface", () => {
     expect(simulate.mock.invocationCallOrder[0]).toBeLessThan(write.mock.invocationCallOrder[0]);
   });
 
+  it("SHI-333: sends the native value of a payable call (jury fee) through the simulation", async () => {
+    net.walletCanCall = [true, 0];
+    simulate.mockResolvedValue(undefined);
+    write.mockResolvedValue("0xhash");
+    waitReceipt.mockResolvedValue({ status: "success" });
+    const { result } = surfaceOf({ unrestricted: true });
+    await waitFor(() => expect(result.current.surface.kind).toBe("direct"));
+    await act(async () => {
+      await result.current.execute([], { value: 7n });
+    });
+    expect(simulate).toHaveBeenCalledWith(expect.objectContaining({ value: 7n }));
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({ value: 7n }));
+  });
+
   it("reports distinct phases: simulating, then awaiting the signature (before the wallet is asked), then confirming", async () => {
     net.walletCanCall = [true, 0];
     simulate.mockResolvedValue({ request: { functionName: "setCommunityActive" } });

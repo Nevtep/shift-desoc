@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CLAIMABLE_FUNCTION, CLAIM_FUNCTION, parseClaimKind } from "../../../lib/economy/revenue";
+import { CLAIMABLE_FUNCTION, CLAIM_FUNCTION, REVENUE_KINDS, parseClaimKind, routeRevenueArgs } from "../../../lib/economy/revenue";
 import revenueRouter from "../../../abis/RevenueRouter.json" assert { type: "json" };
 
 describe("revenue helpers", () => {
@@ -15,5 +15,16 @@ describe("revenue helpers", () => {
   it("rejects unknown claim kinds", () => {
     expect(parseClaimKind("position")).toBe("position");
     expect(() => parseClaimKind("x")).toThrow();
+  });
+
+  it("SHI-333: lists the indexer revenue kinds, with no spillover", () => {
+    expect(REVENUE_KINDS).toEqual(["distributed", "treasury", "positions", "cohorts", "withdrawn", "project"]);
+  });
+
+  it("SHI-333: routeRevenue takes the project id as third argument (0 = untagged)", () => {
+    const route = (revenueRouter.abi as Array<{ type: string; name?: string; inputs?: Array<{ name: string }> }>).find((i) => i.name === "routeRevenue")!;
+    expect(route.inputs!.map((i) => i.name)).toEqual(["token", "amount", "projectId"]);
+    expect(routeRevenueArgs({ token: "0x1", amount: 5n, projectId: undefined })).toEqual(["0x1", 5n, 0n]);
+    expect(routeRevenueArgs({ token: "0x1", amount: 5n, projectId: 3n })).toEqual(["0x1", 5n, 3n]);
   });
 });
