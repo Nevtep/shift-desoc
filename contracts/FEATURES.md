@@ -395,17 +395,13 @@ Composer authority surface update (2026-04): manager draft action availability i
 | **Request Creation** | Community members post requests (needs, ideas, proposals) with title, IPFS content, and tags. |
 | **Threaded Comments** | Nested comment system with parent-child relationships and IPFS content. |
 | **Moderation** | Moderators can freeze/archive requests and hide/unhide comments. |
-| **Bounties** | Requests can have ERC-20 bounties funded by community members (funds held in community treasury vault). |
-| **ValuableAction Linking** | Requests can be linked to a ValuableAction (one-shot engagement) for formal work verification. |
-| **Winner Approval & Completion** | Moderators approve a winner → winner calls `completeEngagement()` → WORK SBT minted + atomic on-chain bounty transfer from treasury vault to the winner. |
 | **Rate Limiting** | Max 10 posts/day per user with 1-minute minimum between posts. |
 | **Tag-Based Filtering** | On-chain tag-based request filtering (with recommendation for off-chain indexing). |
 
 #### Use Cases
 
-1. **Community bounty board**: "Fix the community center roof" request with 500 USDC bounty → a contractor completes the work → moderator approves → WORK SBT + atomic on-chain bounty transfer.
-2. **Idea incubation**: Members discuss community improvement ideas; popular ones get linked to ValuableActions for formal execution.
-3. **Moderation**: Inappropriate comments are hidden by moderators; spam requests are frozen.
+1. **Idea incubation**: Members discuss community improvement ideas; popular ones become drafts and proposals.
+2. **Moderation**: Inappropriate comments are hidden by moderators; spam requests are frozen.
 
 ---
 
@@ -444,7 +440,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 |---|---|
 | **Policy Engine** | Configurable allowlists for tokens, destinations, and vault adapters per community. |
 | **Spending Caps** | Per-token basis-point cap on single-transaction spending relative to treasury balance. |
-| **Safe Transaction Builder** | Generates Safe-compatible calldata for ERC-20 transfers, bounty setup, vault deposits, and vault withdrawals. |
+| **Safe Transaction Builder** | Generates Safe-compatible calldata for ERC-20 transfers, vault deposits, and vault withdrawals. |
 | **No Fund Custody** | TreasuryAdapter never holds funds — it only validates and builds transaction payloads. |
 | **Spend Validation** | `validateSpend()` checks token allowlist, destination allowlist, and cap compliance before building transactions. |
 | **Vault Integration** | Supports deposit/withdraw to external investment vault adapters (e.g., yield vaults). |
@@ -452,9 +448,8 @@ Composer authority surface update (2026-04): manager draft action availability i
 #### Use Cases
 
 1. **Governance-controlled spending**: Timelock executes a treasury transfer by calling `buildERC20TransferTx()` → Safe executes the returned calldata.
-2. **Bounty funding**: Built-in transaction builder for setting bounties in RequestHub.
-3. **Treasury yield**: Community governance deposits excess treasury funds into yield vaults via adapter.
-4. **Spending guardrails**: Maximum 5% of treasury balance per transaction, only to whitelisted destinations.
+2. **Treasury yield**: Community governance deposits excess treasury funds into yield vaults via adapter.
+3. **Spending guardrails**: Maximum 5% of treasury balance per transaction, only to whitelisted destinations.
 
 ---
 
@@ -602,8 +597,6 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 ## 5. Design Notes (Clarified)
 
-1. **RequestHub bounty payouts**: Atomic on-chain transfers are planned — `completeEngagement()` will transfer bounty tokens directly from the treasury vault to the winner in the same transaction.
+1. **Engagement appeal resolution**: Appeal resolution will integrate with **Kleros** (or other decentralized arbitration protocols) for impartial, external jury adjudication. The existing `Appeal` struct provides the on-chain scaffolding for this integration.
 
-2. **Engagement appeal resolution**: Appeal resolution will integrate with **Kleros** (or other decentralized arbitration protocols) for impartial, external jury adjudication. The existing `Appeal` struct provides the on-chain scaffolding for this integration.
-
-3. **CohortRegistry revenue tracking**: `markRecovered()` is called by the **RevenueRouter** itself during distribution cycles, serving as a synchronized bookkeeping layer that tracks cumulative revenue routed to each cohort.
+2. **CohortRegistry revenue tracking**: `markRecovered()` is called by the **RevenueRouter** itself during distribution cycles, serving as a synchronized bookkeeping layer that tracks cumulative revenue routed to each cohort.

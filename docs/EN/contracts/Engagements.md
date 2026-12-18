@@ -24,7 +24,7 @@ The system supports three engagement subtypes:
 
 ```solidity
 enum EngagementSubtype {
-    WORK,        // One-shot task completion (bounties, deliverables)
+    WORK,        // One-shot task completion (deliverables)
     ROLE,        // Certified past role (minted when Position closes with SUCCESS)
     CREDENTIAL   // Course/training completion (handled by CredentialManager)
 }

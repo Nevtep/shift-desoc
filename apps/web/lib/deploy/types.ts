@@ -37,7 +37,6 @@ export type VerificationCheckKey =
   | "ROLE_COHORT_REVENUE_ROUTER"
   | "ROLE_HOUSING_MARKETPLACE_CALLER"
   | "ROLE_COHORT_INVESTMENT_RECORDER"
-  | "ROLE_VA_ISSUER_REQUEST_HUB"
   | "ROLE_VA_ISSUER_POSITION_MANAGER"
   | "ROLE_VA_ISSUER_INVESTMENT_COHORT_MANAGER"
   | "ROLE_VA_ISSUER_CREDENTIAL_MANAGER"
@@ -221,7 +220,6 @@ export type VerificationSnapshot = {
     cohortRevenueRouter: boolean;
     housingMarketplaceCaller: boolean;
     cohortInvestmentRecorder: boolean;
-    vaIssuerRequestHub: boolean;
     vaIssuerPositionManager: boolean;
     vaIssuerInvestmentCohortManager: boolean;
     vaIssuerCredentialManager: boolean;

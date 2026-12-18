@@ -29,7 +29,6 @@ const snapshot = (held?: boolean): VerificationSnapshot => ({
     cohortRevenueRouter: true,
     housingMarketplaceCaller: true,
     cohortInvestmentRecorder: true,
-    vaIssuerRequestHub: true,
     vaIssuerPositionManager: true,
     vaIssuerInvestmentCohortManager: true,
     vaIssuerCredentialManager: true,

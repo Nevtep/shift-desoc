@@ -75,41 +75,6 @@ sequenceDiagram
 
 ---
 
-## Bounties: Connecting Community Needs with Skilled Contributors
-
-Bounties bridge the gap between what communities need and who can deliver it. A bounty is a request in RequestHub that carries a payout and is tied to a one-shot ValuableAction type, so the community's recognition standards stay the same as for any other work.
-
-**How it works**: A community member posts a request in RequestHub (`createRequest`). The request author or a community admin links it to a one-shot ValuableAction (`linkValuableAction`), and anyone can fund it with `addBounty(requestId, token, amount)`: the bounty is transferred into the community treasury (the Safe), and it can only be raised, never lowered, until a winner is approved.
-
-**Choosing the winner**: Bounties do not go through juror verification. A request moderator reviews the work discussed in the request and approves the winner (`setApprovedWinner`). The approval cannot be cleared once set.
-
-**Payout**: The approved winner calls `completeEngagement(requestId, metadata)`. In one transaction RequestHub issues a WORK soulbound token for the linked action and pays the bounty from the treasury to the winner. The treasury must have approved RequestHub for the bounty token; TreasuryAdapter builds that approval payload (`buildSetRequestBountyTx`) for the Safe. The request is then marked consumed.
-
-Work that is not tied to a bounty uses the verified-work path described in Work Verification below: the worker submits an engagement to a ValuableAction and a drawn jury decides.
-
-```mermaid
-sequenceDiagram
-    participant P as Poster
-    participant W as Winner
-    participant Mod as Moderator
-    participant RH as RequestHub
-    participant TR as Treasury (Safe)
-    participant VAR as ValuableActionRegistry
-
-    P->>RH: createRequest(communityId, title, cid, tags)
-    P->>RH: linkValuableAction(requestId, valuableActionId)
-    P->>RH: addBounty(requestId, token, amount)
-    RH->>TR: transfer bounty
-    Mod->>RH: setApprovedWinner(requestId, winner)
-    W->>RH: completeEngagement(requestId, metadata)
-    RH->>VAR: issueEngagement(winner, WORK, valuableActionId, metadata)
-    RH->>W: pay bounty from the treasury
-```
-
-- References: [RequestHub](./contracts/RequestHub.md), [ValuableActionRegistry](./contracts/ValuableActionRegistry.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md).
-
----
-
 ## Work Verification: How Contributions Become Recognized Value
 
 At the heart of Shift is the principle that governance power should flow from demonstrated contribution, not capital. The Verifier Power System (VPS) makes this real by providing a transparent, community-controlled process for validating work.

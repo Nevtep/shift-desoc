@@ -221,7 +221,6 @@ uint256 draftId = draftsManager.createDraft(
 - **Vinculación de solicitud**: Conexión opcional con las discusiones de la comunidad
 - **Preservación del contexto**: Guarda solo el vínculo `requestId`; la discusión permanece en RequestHub
 - **Misma comunidad**: la solicitud debe pertenecer a la comunidad del borrador
-- **Sin acoplamiento con recompensas**: las recompensas viven en RequestHub y DraftsManager no las lee
 
 ### Integración con ShiftGovernor
 

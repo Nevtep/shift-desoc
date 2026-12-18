@@ -64,13 +64,11 @@ interface ICredentialManagerBootstrap {
 interface IValuableActionRegistryBootstrap {
     function valuableActionSBT() external view returns (address);
 
-    function isIssuanceModule(address module) external view returns (bool);
 
     function founderWhitelist(address founder) external view returns (bool);
 
     function setValuableActionSBT(address sbt) external;
 
-    function setIssuanceModule(address module, bool allowed) external;
 
     function addFounder(address founder) external;
 }
@@ -94,13 +92,11 @@ interface IRevenueRouterBootstrap {
 interface ITreasuryAdapterBootstrap {
     function tokenAllowed(address token) external view returns (bool);
 
-    function destinationAllowed(address destination) external view returns (bool);
 
     function capBps(address token) external view returns (uint16);
 
     function setTokenAllowed(address token, bool allowed) external;
 
-    function setDestinationAllowed(address destination, bool allowed) external;
 
     function setCapBps(address token, uint16 capBpsValue) external;
 }
@@ -132,7 +128,6 @@ contract BootstrapCoordinator {
         uint256 communityId;
         address valuableActionRegistry;
         address verifierPowerToken;
-        address requestHub;
         address founder;
         address valuableActionSBT;
         address revenueRouter;
@@ -413,7 +408,6 @@ contract BootstrapCoordinator {
         if (cfg.communityId == 0) revert Errors.InvalidInput("Invalid communityId");
         if (cfg.valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
         if (cfg.verifierPowerToken == address(0)) revert Errors.ZeroAddress();
-        if (cfg.requestHub == address(0)) revert Errors.ZeroAddress();
         if (cfg.founder == address(0)) revert Errors.ZeroAddress();
         if (cfg.valuableActionSBT == address(0)) revert Errors.ZeroAddress();
         if (cfg.revenueRouter == address(0)) revert Errors.ZeroAddress();
@@ -425,10 +419,6 @@ contract BootstrapCoordinator {
         IValuableActionRegistryBootstrap registry = IValuableActionRegistryBootstrap(cfg.valuableActionRegistry);
         if (registry.valuableActionSBT() != cfg.valuableActionSBT) {
             registry.setValuableActionSBT(cfg.valuableActionSBT);
-        }
-
-        if (!registry.isIssuanceModule(cfg.requestHub)) {
-            registry.setIssuanceModule(cfg.requestHub, true);
         }
 
         if (!registry.founderWhitelist(cfg.founder)) {
@@ -461,10 +451,6 @@ contract BootstrapCoordinator {
             if (adapter.capBps(token) != cfg.tokenCapBps) {
                 adapter.setCapBps(token, cfg.tokenCapBps);
             }
-        }
-
-        if (!adapter.destinationAllowed(cfg.requestHub)) {
-            adapter.setDestinationAllowed(cfg.requestHub, true);
         }
 
         IStoreCatalogBootstrap catalog = IStoreCatalogBootstrap(cfg.storeCatalog);

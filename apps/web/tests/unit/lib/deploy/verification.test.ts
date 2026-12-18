@@ -19,7 +19,6 @@ describe("verification parity", () => {
         cohortRevenueRouter: true,
         housingMarketplaceCaller: true,
         cohortInvestmentRecorder: true,
-        vaIssuerRequestHub: true,
         vaIssuerPositionManager: true,
         vaIssuerInvestmentCohortManager: true,
         vaIssuerCredentialManager: true,
@@ -30,7 +29,7 @@ describe("verification parity", () => {
       revenueTreasurySet: true
     });
 
-    expect(checks).toHaveLength(17);
+    expect(checks).toHaveLength(16);
     expect(allVerificationChecksPassed(checks)).toBe(true);
   });
 
@@ -47,7 +46,6 @@ describe("verification parity", () => {
         cohortRevenueRouter: false,
         housingMarketplaceCaller: false,
         cohortInvestmentRecorder: false,
-        vaIssuerRequestHub: false,
         vaIssuerPositionManager: false,
         vaIssuerInvestmentCohortManager: false,
         vaIssuerCredentialManager: false,
@@ -75,7 +73,6 @@ describe("verification parity", () => {
         cohortRevenueRouter: true,
         housingMarketplaceCaller: true,
         cohortInvestmentRecorder: true,
-        vaIssuerRequestHub: true,
         vaIssuerPositionManager: true,
         vaIssuerInvestmentCohortManager: true,
         vaIssuerCredentialManager: true,
@@ -90,8 +87,8 @@ describe("verification parity", () => {
     const pick = (checks: ReturnType<typeof evaluateVerificationSnapshot>) =>
       Object.fromEntries(checks.filter((c) => c.key.startsWith("AUTHORITY_")).map((c) => [c.key, c]));
 
-    it("keeps the 17 legacy checks and adds none without a mode", () => {
-      expect(evaluateVerificationSnapshot(base)).toHaveLength(17);
+    it("keeps the 16 legacy checks and adds none without a mode", () => {
+      expect(evaluateVerificationSnapshot(base)).toHaveLength(16);
     });
 
     it("admin_managed passes when deployer holds ADMIN and timelock/coordinator do not", () => {
@@ -99,7 +96,7 @@ describe("verification parity", () => {
         { ...base, authority: { deployer: true, timelock: false, bootstrapCoordinator: false } },
         "admin_managed"
       );
-      expect(checks).toHaveLength(21);
+      expect(checks).toHaveLength(20);
       const a = pick(checks);
       expect(a.AUTHORITY_DEPLOYER_ADMIN).toMatchObject({ passed: true, polarity: "positive" });
       expect(a.AUTHORITY_TIMELOCK_ADMIN).toMatchObject({ passed: true, polarity: "negative" });
@@ -250,7 +247,7 @@ describe("verification parity", () => {
 
     it("fails closed when a mode is selected but ADMIN holders were not read", () => {
       const checks = evaluateVerificationSnapshot(base, "admin_managed");
-      expect(checks).toHaveLength(21);
+      expect(checks).toHaveLength(20);
       expect(Object.values(pick(checks)).every((c) => !c.passed)).toBe(true);
       expect(allVerificationChecksPassed(checks)).toBe(false);
     });
@@ -270,7 +267,6 @@ describe("SHI-236 member checks", () => {
       cohortRevenueRouter: true,
       housingMarketplaceCaller: true,
       cohortInvestmentRecorder: true,
-      vaIssuerRequestHub: true,
       vaIssuerPositionManager: true,
       vaIssuerInvestmentCohortManager: true,
       vaIssuerCredentialManager: true,
@@ -308,7 +304,6 @@ describe("verification of the freeze wiring (Safe treasury, registry admin, Enga
       cohortRevenueRouter: true,
       housingMarketplaceCaller: true,
       cohortInvestmentRecorder: true,
-      vaIssuerRequestHub: true,
       vaIssuerPositionManager: true,
       vaIssuerInvestmentCohortManager: true,
       vaIssuerCredentialManager: true,
@@ -330,7 +325,7 @@ describe("verification of the freeze wiring (Safe treasury, registry admin, Enga
   };
 
   it("adds nothing when the snapshot carries none of the new facts (legacy run)", () => {
-    expect(evaluateVerificationSnapshot(base)).toHaveLength(17);
+    expect(evaluateVerificationSnapshot(base)).toHaveLength(16);
   });
 
   it("fails the Safe checks with the reason the on-chain read gave", () => {

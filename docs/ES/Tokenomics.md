@@ -138,7 +138,7 @@ Tokens no transferibles que representan contribuciones verificadas, credenciales
 
 ```solidity
 enum TokenKind {
-    WORK,        // Tarea completada de una sola vez (bounties, entregables)
+    WORK,        // Tarea completada de una sola vez (entregables)
     ROLE,        // Rol certificado pasado (del cierre de una Position con SUCCESS)
     CREDENTIAL,  // Finalización de capacitación o certificación
     POSITION,    // Rol activo continuo (genera puntos de ingresos)

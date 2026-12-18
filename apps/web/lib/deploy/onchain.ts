@@ -183,7 +183,6 @@ export async function readVerificationSnapshot(
     }
   }
 
-  const requestHub = modules.requestHub;
   const engagementsFromRegistry = modules.engagementsManager;
   const positionManagerFromRegistry = modules.positionManager;
   const credentialManagerFromRegistry = modules.credentialManager;
@@ -274,7 +273,6 @@ export async function readVerificationSnapshot(
     rrDistributorRaw,
     disputesCallerRaw,
     housingCallerRaw,
-    vaIssuerRequestHubRaw,
     vaIssuerPositionManagerRaw,
     vaIssuerInvestmentCohortManagerRaw,
     vaIssuerCredentialManagerRaw,
@@ -310,12 +308,6 @@ export async function readVerificationSnapshot(
         abi: accessManagerAbi,
         functionName: "hasRole",
         args: [ROLES.HOUSING_MARKETPLACE_CALLER_ROLE, marketplace]
-      }),
-      publicClient.readContract({
-        address: accessManager,
-        abi: accessManagerAbi,
-        functionName: "hasRole",
-        args: [ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, requestHub]
       }),
       publicClient.readContract({
         address: accessManager,
@@ -393,7 +385,6 @@ export async function readVerificationSnapshot(
   const cohortRevenueRouter = pickBool(cohortRevenueRouterRaw);
   const housingCaller = pickBool(housingCallerRaw);
   const cohortInvestmentRecorder = pickBool(cohortInvestmentRecorderRaw);
-  const vaIssuerRequestHub = pickBool(vaIssuerRequestHubRaw);
   const vaIssuerPositionManager = pickBool(vaIssuerPositionManagerRaw);
   const vaIssuerInvestmentCohortManager = pickBool(vaIssuerInvestmentCohortManagerRaw);
   const vaIssuerCredentialManager = pickBool(vaIssuerCredentialManagerRaw);
@@ -672,7 +663,6 @@ export async function readVerificationSnapshot(
       cohortRevenueRouter,
       housingMarketplaceCaller: housingCaller,
       cohortInvestmentRecorder,
-      vaIssuerRequestHub,
       vaIssuerPositionManager,
       vaIssuerInvestmentCohortManager,
       vaIssuerCredentialManager,

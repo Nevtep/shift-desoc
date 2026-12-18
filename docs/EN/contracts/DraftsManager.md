@@ -221,7 +221,6 @@ uint256 draftId = draftsManager.createDraft(
 - **Request Linking**: Optional connection to community discussions
 - **Context Preservation**: Stores only the `requestId` link; the discussion itself stays in RequestHub
 - **Same community**: the request must belong to the draft's community
-- **No bounty coupling**: bounties live in RequestHub and are not read by DraftsManager
 
 ### ShiftGovernor Integration
 

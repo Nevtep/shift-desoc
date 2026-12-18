@@ -495,15 +495,6 @@ function getCommunityModules(uint256 communityId) returns (ModuleAddresses memor
 
 ### Integration Workflows
 
-#### **RequestHub → Engagements Integration (Bounty System)**:
-
-```solidity
-// Requests can spawn bounties by linking ValuableActions
-function createBountyRequest(string title, string cid, uint256 valuableActionId, uint256 reward)
-// Workers submit engagements referencing the source request / action type
-function submit(uint256 valuableActionId, string evidenceCID) returns (uint256 engagementId)
-```
-
 #### **DraftsManager ↔ ValuableActionRegistry Integration**:
 
 ```solidity
@@ -888,7 +879,7 @@ Before considering implementation complete, verify:
 2. ✅ **RequestHub**: Full discussion forum with commenting, moderation, tagging, and spam prevention
 3. ✅ **DraftsManager**: Multi-contributor proposal development with versioning and review cycles
 4. ✅ **API-Based Community Creation**: Scalable deployment system replacing oversized factory contracts
-5. ✅ **Integration workflows**: RequestHub → Engagement bounties, DraftsManager → ValuableAction proposals
+5. ✅ **Integration workflows**: DraftsManager → ValuableAction proposals
 
 #### **Phase 2: Core Governance ✅ COMPLETE**
 
@@ -903,7 +894,7 @@ Before considering implementation complete, verify:
 2. ✅ **VerifierPowerToken1155**: ERC1155 verifier power tokens with timelock governance and community isolation
 3. ✅ **VerifierElection**: Governance-controlled verifier set management with power distribution and slashing
 4. ✅ **VerifierManager**: M-of-N juror selection with configurable parameters and fraud reporting integration
-5. ✅ **Engagements**: Complete end-to-end workflow with VPS integration, appeal windows, and RequestHub integration
+5. ✅ **Engagements**: Complete end-to-end workflow with VPS integration, and appeal windows
 6. ✅ **ValuableActionSBT**: WorkerPoints EMA tracking, discussion privileges, and governance integration
 
 #### **Phase 4: Economic Modules ✅ COMPLETE**
