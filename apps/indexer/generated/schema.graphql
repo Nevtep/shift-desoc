@@ -5754,12 +5754,10 @@ type verifierElections {
   seats: Int!
   applyEnd: BigInt!
   voteEnd: BigInt!
-  termDuration: BigInt!
   snapshot: BigInt!
   metadataCid: String!
   finalized: Boolean!
   winners: String!
-  termEnd: BigInt
   createdAtBlock: BigInt!
   createdTxHash: String!
   createdAt: String!
@@ -5825,14 +5823,6 @@ input verifierElectionsFilter {
   voteEnd_lt: BigInt
   voteEnd_gte: BigInt
   voteEnd_lte: BigInt
-  termDuration: BigInt
-  termDuration_not: BigInt
-  termDuration_in: [BigInt]
-  termDuration_not_in: [BigInt]
-  termDuration_gt: BigInt
-  termDuration_lt: BigInt
-  termDuration_gte: BigInt
-  termDuration_lte: BigInt
   snapshot: BigInt
   snapshot_not: BigInt
   snapshot_in: [BigInt]
@@ -5865,14 +5855,6 @@ input verifierElectionsFilter {
   winners_ends_with: String
   winners_not_starts_with: String
   winners_not_ends_with: String
-  termEnd: BigInt
-  termEnd_not: BigInt
-  termEnd_in: [BigInt]
-  termEnd_not_in: [BigInt]
-  termEnd_gt: BigInt
-  termEnd_lt: BigInt
-  termEnd_gte: BigInt
-  termEnd_lte: BigInt
   createdAtBlock: BigInt
   createdAtBlock_not: BigInt
   createdAtBlock_in: [BigInt]
