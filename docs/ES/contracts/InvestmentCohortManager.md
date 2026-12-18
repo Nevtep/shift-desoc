@@ -55,7 +55,7 @@ El `termsHash` de la cohorte es `keccak256(abi.encode(terms, arbitrator, arbitra
 | Función | Quién | Propósito |
 | --- | --- | --- |
 | `setArbitrator(arbitrator, extraData)` | ADMIN (Timelock en modo gobernanza) | Jurado para las rondas que se creen desde ahora. Las rondas abiertas conservan el jurado con el que se crearon. |
-| `createRound(terms)` | ADMIN; `whenNotPaused` | Valida los términos (1 a 8 tramos, suma 10000, fechas límite crecientes, hitos no vacíos) y crea la cohorte, que reserva toda su participación contra el tope de la comunidad. **Una ronda con hitos revierte con `NoArbitrator` mientras no haya árbitro configurado.** |
+| `createRound(terms)` | ADMIN; `whenNotPaused` | Valida los términos (1 a 8 tramos, suma 10000, fechas límite crecientes, hitos no vacíos y un mínimo suficiente para que cada tramo salvo el último libere más que cero; si no, `Minimum too small for tranches`) y crea la cohorte, que reserva toda su participación contra el tope de la comunidad. **Una ronda con hitos revierte con `NoArbitrator` mientras no haya árbitro configurado.** |
 | `invest(cohortId, amount, acceptedTermsHash, metadata)` | Cualquiera; `whenNotPaused` | Mueve `amount` al escrow, acuña ya el SBT de INVERSIÓN y registra la inversión. Revierte después del plazo, por encima de la meta o con `Terms mismatch`. |
 | `closeRound(cohortId)` | Cualquiera, con la meta alcanzada o el plazo vencido | Por debajo del mínimo la ronda **fracasa**; si no, cierra y libera el tramo 0 a la tesorería. |
 | `withdraw(cohortId)` | Cada inversor, una vez | Ronda fracasada: toda la inversión, y el SBT de inversión queda marcado como terminado. Reembolso abierto: su parte de lo no liberado; un reembolso parcial mantiene el SBT cobrando sobre la parte liberada. |
@@ -77,7 +77,7 @@ Eventos: `ArbitratorUpdated`, `RoundCreated`, `Invested`, `TrancheReleased`, `Mi
 | Presentado, sin objeción mayoritaria al cerrar la ventana | **Cumplido**: se libera el siguiente tramo. |
 | Objetado, nadie solicita el jurado dentro de los 30 días desde la objeción | **Cumplido**: la carga de la prueba es de quienes objetan. |
 | En el jurado, fallo 1 o cualquier fallo distinto de 2 | **Cumplido**. |
-| En el jurado, sin fallo dentro de los 30 días desde la solicitud | **Cumplido**. |
+| En el jurado, sin fallo dentro de los 30 días desde la solicitud | **Cumplido**. Un fallo que llega después no lo cambia, aunque nadie haya llamado todavía a `finalizeMilestone`. |
 | En el jurado, fallo 2 | **No cumplido**: se abren los reembolsos; cada inversor retira su parte de lo no liberado. |
 | No presentado a su fecha límite | **Atrasado**: se abren los reembolsos, sin permiso de nadie. |
 

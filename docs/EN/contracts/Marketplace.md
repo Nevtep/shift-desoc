@@ -5,7 +5,7 @@
 The Marketplace is the **community's own storefront**, not an open third-party marketplace. One Marketplace is deployed per community (constructor `(manager, commerceDisputes, revenueRouter, communityId)`, `communityId` is immutable).
 
 - **Offers are created by the community**: `createOffer` is `restricted`, so it is a governance proposal in Governance-managed mode or a direct admin call in Admin-managed mode. There are no third-party sellers and no seller commission.
-- **Accepted currencies**: each offer is priced in one currency the community accepts. The default is the community's **investment currency** (the single token cohorts invest in, fixed at deploy). The same product may be offered in several currencies. Investor cohorts earn only from sales in the investment currency; there is no swap. See [Currencies](#currencies).
+- **Accepted currencies**: each offer is priced in one currency the community accepts. The default is the community's **investment currency** (the single token cohorts invest in, fixed at deploy). The same product may be offered in several currencies. Investor cohorts earn only from sales in the investment currency; there is no swap. Housing offers always use the investment currency, because the housing module quotes its prices in it. See [Currencies](#currencies).
 - **Every sale goes entirely to the RevenueRouter** (investors first, then workers and treasury; see [RevenueRouter](RevenueRouter.md)). The offer's `seller` field is an **operator**: the address that marks an order fulfilled. The operator is never a payee.
 - **Escrow lives in the Marketplace**: payment is held until the order settles, is refunded, or is cancelled.
 

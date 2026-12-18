@@ -16,6 +16,8 @@ import {IInvestorApproval} from "contracts/modules/interfaces/IInvestorApproval.
 ///      cohorts of the offer's project. Only the exact router and cohort manager addresses stored here can write.
 contract CohortRegistry is AccessManaged, Pausable {
     uint256 internal constant BPS = 10_000;
+    /// @notice Precision of the shares `collecting` returns (basis points times this)
+    uint256 public constant SHARE_SCALE = 1e18;
     /// @notice Investor approval kinds for the contracts that pay investors
     uint8 public constant KIND_ROUTER = 1;
     uint8 public constant KIND_MANAGER = 2;
@@ -272,7 +274,8 @@ contract CohortRegistry is AccessManaged, Pausable {
         return uint16((uint256(c.shareBps) * _basis(c)) / c.targetAmount);
     }
 
-    /// @notice Share collected today: proportional to what was released
+    /// @notice Share collected today, proportional to what was released (whole basis points, for display; the
+    ///         router uses the exact share from `collecting`)
     function collectingBps(uint256 cohortId) public view returns (uint16) {
         Cohort storage c = _cohorts[cohortId];
         if (c.status != Status.COLLECTING) return 0;
@@ -304,17 +307,17 @@ contract CohortRegistry is AccessManaged, Pausable {
 
     /// @notice Cohorts paid from a sale of `projectId` (0 = untagged): general cohorts plus that project's
     /// @return ids Cohorts collecting now
-    /// @return bps Share each collects
+    /// @return shares Share each collects, in basis points times SHARE_SCALE
     /// @return caps Most each may be paid now
     /// @return raised Claim divisor of each cohort
     function collecting(uint256 projectId)
         external
         view
-        returns (uint256[] memory ids, uint16[] memory bps, uint256[] memory caps, uint256[] memory raised)
+        returns (uint256[] memory ids, uint256[] memory shares, uint256[] memory caps, uint256[] memory raised)
     {
         uint256 n = _activeCohorts.length;
         ids = new uint256[](n);
-        bps = new uint16[](n);
+        shares = new uint256[](n);
         caps = new uint256[](n);
         raised = new uint256[](n);
         uint256 k;
@@ -323,14 +326,14 @@ contract CohortRegistry is AccessManaged, Pausable {
             Cohort storage c = _cohorts[id];
             if (c.projectId != 0 && c.projectId != projectId) continue;
             uint256 cap = payableNow(id);
-            uint16 share = collectingBps(id);
+            uint256 share = (uint256(c.shareBps) * SHARE_SCALE * c.released) / c.targetAmount;
             if (cap == 0 || share == 0) continue;
-            (ids[k], bps[k], caps[k], raised[k]) = (id, share, cap, c.raised);
+            (ids[k], shares[k], caps[k], raised[k]) = (id, share, cap, c.raised);
             k++;
         }
         assembly {
             mstore(ids, k)
-            mstore(bps, k)
+            mstore(shares, k)
             mstore(caps, k)
             mstore(raised, k)
         }

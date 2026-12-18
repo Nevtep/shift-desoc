@@ -167,6 +167,11 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable, IA
             }
         }
         if (sum != BPS) revert Errors.InvalidInput("Tranches must sum to 10000");
+        // The registry refuses an empty release: the minimum raise must fund every tranche but the last (the last
+        // takes the remainder, which is never zero)
+        for (uint256 i = 0; i + 1 < n; i++) {
+            if ((t.minAmount * t.trancheBps[i]) / BPS == 0) revert Errors.InvalidInput("Minimum too small for tranches");
+        }
 
         address arb = n > 1 ? arbitrator : address(0);
         bytes memory extra = n > 1 ? arbitratorExtraData : bytes("");
@@ -323,7 +328,8 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable, IA
         Milestone storage m = _milestones[cohortId][k];
         if (m.status != MilestoneStatus.DISPUTED || m.disputeId != disputeId) revert InvalidMilestoneStatus(m.status);
         emit Ruling(IArbitratorV2(msg.sender), disputeId, ruling);
-        if (ruling == RULING_FOR_INVESTORS) _resolve(cohortId, r, k, MilestoneStatus.NOT_MET);
+        // Past the arbitration timeout the milestone already counts as met: a late ruling cannot change that
+        if (ruling == RULING_FOR_INVESTORS && block.timestamp <= m.since + ARBITRATION_TIMEOUT) _resolve(cohortId, r, k, MilestoneStatus.NOT_MET);
         else _resolve(cohortId, r, k, MilestoneStatus.MET);
     }
 

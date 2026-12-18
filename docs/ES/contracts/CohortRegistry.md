@@ -41,7 +41,7 @@ Estado: `investedBy[cohortId][investor]`, `investmentByToken[tokenId]`, `tokenCo
 ### Participaciones
 
 - `reservedBps(cohortId)`: la participación reservada contra el tope. Toda la `shareBps` mientras está OPEN; después del cierre, proporcional al dinero que conserva la comunidad (`shareBps x raised / targetAmount`, o `released` en lugar de `raised` cuando se detuvieron las liberaciones). Una cohorte que recaudó la mitad de su meta reserva la mitad de su participación.
-- `collectingBps(cohortId)`: la participación que cobra hoy, proporcional a lo liberado (`shareBps x released / targetAmount`). Cada tramo liberado la aumenta.
+- `collectingBps(cohortId)`: la participación que cobra hoy, proporcional a lo liberado (`shareBps x released / targetAmount`). Cada tramo liberado la aumenta. Se redondea a puntos básicos enteros para mostrarla; `collecting(projectId)` devuelve la participación exacta (puntos básicos por `SHARE_SCALE` = 1e18), así una participación chica de una ronda liberada en parte igual cobra.
 - `payableNow(cohortId)`: lo máximo que el router puede pagar ahora, la meta de retorno sobre lo liberado menos lo ya pagado.
 - `owedTotal(cohortId)`: lo que todavía se adeuda según la meta de retorno, contando el dinero aún no liberado. Es el peso que usa [InvestorApproval](InvestorApproval.md).
 

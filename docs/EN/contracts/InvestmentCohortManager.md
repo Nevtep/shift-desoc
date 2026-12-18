@@ -55,7 +55,7 @@ The cohort's `termsHash` is `keccak256(abi.encode(terms, arbitrator, arbitratorE
 | Function | Who | Purpose |
 | --- | --- | --- |
 | `setArbitrator(arbitrator, extraData)` | ADMIN (Timelock in governance mode) | Jury for rounds created from now on. Open rounds keep the jury they were created with. |
-| `createRound(terms)` | ADMIN; `whenNotPaused` | Validates the terms (1 to 8 tranches, sum 10000, increasing due dates, non-empty milestones) and creates the cohort, which reserves its whole share against the community cap. **A round with milestones reverts `NoArbitrator` while no arbitrator is configured.** |
+| `createRound(terms)` | ADMIN; `whenNotPaused` | Validates the terms (1 to 8 tranches, sum 10000, increasing due dates, non-empty milestones, and a minimum large enough that every tranche but the last releases more than zero, or `Minimum too small for tranches`) and creates the cohort, which reserves its whole share against the community cap. **A round with milestones reverts `NoArbitrator` while no arbitrator is configured.** |
 | `invest(cohortId, amount, acceptedTermsHash, metadata)` | Anyone; `whenNotPaused` | Moves `amount` into escrow, mints the INVESTMENT SBT now, records the investment. Reverts after the deadline, above the target, or on `Terms mismatch`. |
 | `closeRound(cohortId)` | Anyone, once the target is reached or the deadline passed | Below the minimum the round **fails**; otherwise it closes and releases tranche 0 to the treasury. |
 | `withdraw(cohortId)` | Each investor, once | Failed round: the whole investment, and the investment SBT is marked ended. Refund open: the investor's part of what was not released; a partial refund keeps the SBT collecting on the released part. |
@@ -77,7 +77,7 @@ Events: `ArbitratorUpdated`, `RoundCreated`, `Invested`, `TrancheReleased`, `Mil
 | Submitted, no majority objection when the window ends | **Met**: the next tranche is released. |
 | Objected, nobody requests the jury within 30 days of the objection | **Met**: the burden of proof is on the objectors. |
 | At the jury, ruling 1 or any ruling other than 2 | **Met**. |
-| At the jury, no ruling within 30 days of the request | **Met**. |
+| At the jury, no ruling within 30 days of the request | **Met**. A ruling that arrives later cannot change it, even if nobody called `finalizeMilestone` yet. |
 | At the jury, ruling 2 | **Not met**: refunds open; every investor withdraws their part of what was not released. |
 | Not submitted by its due date | **Late**: refunds open, with no one's permission. |
 

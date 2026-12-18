@@ -96,6 +96,8 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
         if (!_communityActive) revert CommunityNotActive(communityId);
         if (p.stockType == StockType.PROVIDER) {
             if (!stockProviders[p.provider]) revert ProviderNotApproved(p.provider);
+            // Provider quotes (e.g. housing) are priced in the investment currency
+            if (p.currency != address(0)) revert Errors.InvalidInput("Provider offers use the investment currency");
         } else if (p.provider != address(0)) {
             revert Errors.InvalidInput("Provider only for provider offers");
         }

@@ -22,6 +22,9 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
     using SafeERC20 for IERC20;
 
     uint256 public constant MAX_BPS = 10_000;
+
+    /// @dev Precision of the cohort shares (CohortRegistry.SHARE_SCALE)
+    uint256 internal constant SHARE_SCALE = 1e18;
     uint256 private constant INDEX_SCALE = 1e18;
 
     uint256 public immutable communityId;
@@ -260,10 +263,10 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
     /// @dev Each collecting cohort takes its share of the sale, capped at what it may be paid now. The cohort index
     ///      advances over the money it raised, which is the sum of its investors' claim weights.
     function _payCohorts(address token, uint256 amount, uint256 projectId) internal returns (uint256 distributed) {
-        (uint256[] memory ids, uint16[] memory bps, uint256[] memory caps, uint256[] memory raised) =
+        (uint256[] memory ids, uint256[] memory shares, uint256[] memory caps, uint256[] memory raised) =
             cohortRegistry.collecting(projectId);
         for (uint256 i = 0; i < ids.length; i++) {
-            uint256 pay = (amount * bps[i]) / MAX_BPS;
+            uint256 pay = (amount * shares[i]) / (MAX_BPS * SHARE_SCALE);
             if (pay > caps[i]) pay = caps[i];
             if (pay == 0) continue;
             cohortIndex[ids[i]][token] += (pay * INDEX_SCALE) / raised[i];

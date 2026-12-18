@@ -65,6 +65,50 @@ contract MilestoneReviewTimeTest is CohortStack {
     }
 }
 
+/// Regressions found by the PR #233 review
+contract RoundEdgeCasesTest is CohortStack {
+    address alice = makeAddr("alice");
+
+    function setUp() public {
+        _deployStack();
+        arbitrator.setCost(1 ether);
+    }
+
+    /// A small cohort share of a partly released round still collects: no flooring to whole basis points
+    function testASmallShareOfAPartlyReleasedRoundStillCollects() public {
+        uint256 id = _round(0, 1, 1000e6, 100e6, _three());
+        _invest(alice, id, 1000e6);
+        manager.closeRound(id); // tranche 0 = 50% released: a 0.5 bps share
+        assertEq(cohortRegistry.collectingBps(id), 0); // the display value floors
+        _routeSale(1_000_000e6, 0);
+        // 1,000,000 * 0.5 bps = 50 USDC
+        assertEq(cohortRegistry.getCohort(id).recovered, 50e6);
+    }
+
+    /// A minimum that cannot fund a non-final tranche is refused up front, so close can never be stuck
+    function testAMinimumThatCannotFundEveryTrancheIsRefused() public {
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Minimum too small for tranches"));
+        _round(0, 1000, 1000e6, 1, _three());
+    }
+
+    /// A ruling that arrives after the arbitration timeout cannot override the community default
+    function testALateRulingCountsAsMet() public {
+        uint256 id = _round(0, 1000, 1000e6, 100e6, _three());
+        _invest(alice, id, 1000e6);
+        manager.closeRound(id);
+        manager.submitMilestone(id, keccak256("evidence"));
+        vm.prank(alice);
+        manager.objectMilestone(id);
+        vm.deal(alice, 1 ether);
+        vm.prank(alice);
+        manager.requestArbitration{value: 1 ether}(id);
+        uint256 disputeId = manager.getMilestone(id, 1).disputeId;
+        vm.warp(vm.getBlockTimestamp() + 30 days + 1);
+        arbitrator.giveRuling(disputeId, 2);
+        assertEq(uint8(manager.getMilestone(id, 1).status), uint8(InvestmentCohortManager.MilestoneStatus.MET));
+    }
+}
+
 contract BlockedCurrencyTest is CohortStack, StorefrontFixture {
     Marketplace store;
     MockERC20Dec eur;
