@@ -509,12 +509,6 @@ graph TD
     K --> E
     L --> M[Election for Replacement]
     M --> B
-
-    K --> N{Term Expires?}
-    N -->|Yes| O[Re-election Process]
-    N -->|No| E
-
-    O --> B
 ```
 
 ## 📊 Data Architecture
