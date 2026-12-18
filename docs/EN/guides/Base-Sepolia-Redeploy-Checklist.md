@@ -56,8 +56,8 @@ Set these in your shell or in the untracked `.env` the deploy scripts load. Do n
 | `INITIAL_MEMBERSHIP_TOKENS` | stack, wiring | Wei amount minted to the founder. `> 0` selects **governance-managed** (handoff to the Timelock); `0` leaves the community admin-managed. |
 | `HANDOFF_TO_GOVERNANCE` | stack, wiring | Optional `true`/`false`. `true` requires `INITIAL_MEMBERSHIP_TOKENS > 0`. |
 | `COMMUNITY_NAME`, `COMMUNITY_DESCRIPTION`, `COMMUNITY_METADATA_URI` | stack, wiring | Community identity. |
-| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, wiring | The store's payment token (Base Sepolia USDC; it is the token every Marketplace order is paid in) and the accepted tokens. Required: unset, the founder wallet is taken as the payment token and it cannot be changed. |
-| `COMMERCE_ARBITRATOR` | wiring, verify | ERC-792 arbitrator contract for store claims. Unset: claims revert (`NoArbitrator`) until governance calls `CommerceDisputes.setArbitrator`. |
+| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, wiring | The store's payment token (Base Sepolia USDC; it is the token every Marketplace order is paid in) and the accepted tokens. **Set `TREASURY_STABLE_TOKEN`:** unset, it defaults to the deployer wallet address, the Marketplace keeps it forever and VERIFY still passes. |
+| `COMMERCE_ARBITRATOR` | wiring, verify | ERC-792 arbitrator contract for store claims. Unset, no order can be claimed, and after the handoff only a governance proposal can set it. |
 | `VOTING_DELAY`, `VOTING_PERIOD`, `EXECUTION_DELAY`, `PROPOSAL_THRESHOLD` | stack, wiring | Governance timing and threshold. |
 | `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN`, `MAX_PANELS_PER_EPOCH`, `USE_VPT_WEIGHTING`, `MAX_WEIGHT_PER_VERIFIER`, `COOLDOWN_AFTER_FRAUD`, `VPT_METADATA_URI` | stack, wiring | Verification parameters. |
 | `MIN_TREASURY_BPS`, `MIN_POSITIONS_BPS`, `SPILLOVER_TARGET`, `SPILLOVER_SPLIT_BPS_TREASURY` | stack, wiring | Revenue policy. |
@@ -72,7 +72,7 @@ export TREASURY_GUARDIANS=<founder wallet address>[,<second guardian address>]  
 export INITIAL_MEMBERSHIP_TOKENS=<founder token amount in wei>                   # > 0 => governance-managed; unset or 0 ends admin-managed
 export TREASURY_STABLE_TOKEN=<Base Sepolia USDC address>
 export SUPPORTED_TOKENS=<Base Sepolia USDC address>
-export COMMERCE_ARBITRATOR=<ERC-792 arbitrator address>
+export COMMERCE_ARBITRATOR=<arbitrator contract address>   # leave unset to deploy without claims
 unset SHIFT_ENABLE_LEGACY_DEPLOY SHIFT_ENABLE_BACKFILL SHIFT_ENABLE_MIXED_MODE    # any of these makes every deploy step throw
 ```
 
@@ -109,11 +109,19 @@ Write the value of `START_BLOCK` down now. Step 3.2 overwrites `startBlock` in t
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
 ```
 
-In order: `AccessManager`, the Safe (`SafeProxyFactory.createProxyWithNonce`, deterministic per community id, owner = deployer, threshold 1, canonical singleton and fallback handler), the community contracts, `SafeHandoffHelper`, `TreasuryPolicyGuard` (pins the helper code hash), the guard installed on the Safe (module guard first, then transaction guard, through `execTransaction`), `TreasuryAdapter.setGuard`, then the remaining modules, `registerCommunity` and the 25 `setModuleAddress` calls. Prints `✅ Community stack deployed (communityId=N)` and the authority mode it will reach.
+In order: `AccessManager`, the Safe (`SafeProxyFactory.createProxyWithNonce`, deterministic per community id, owner = deployer, threshold 1, canonical singleton and fallback handler), the community contracts, `SafeHandoffHelper`, `TreasuryPolicyGuard` (pins the helper code hash), the guard installed on the Safe (module guard first, then transaction guard, through `execTransaction`), `TreasuryAdapter.setGuard`, then the remaining modules, `registerCommunity` and the 27 `setModuleAddress` calls. Prints `✅ Community stack deployed (communityId=N)` and the authority mode it will reach.
 
 Writes the full record (`communityId`, every module address, plus `treasurySafe`, `treasuryGuard`, `safeHandoffHelper`, `safeSingleton`, `safeFallbackHandler`, `safeProxyFactory`, `safeCodeHashes`, `configuration`).
 
-**3.3 Role wiring and governance handoff** (97 transactions, about 7.4M gas)
+Check the payment token before going on; it cannot be changed later:
+
+```bash
+cast call "$(jq -r .addresses.marketplace deployments/base_sepolia.json)" "usdc()(address)" --rpc-url $RPC_BASE_SEPOLIA
+```
+
+It must print the Base Sepolia USDC address.
+
+**3.3 Role wiring and governance handoff** (96 transactions, about 7.3M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
@@ -142,7 +150,7 @@ Addresses are public chain data; no key or RPC URL is in these files. `deploymen
 
 ## 5. Indexer and Manager
 
-**Indexer (Railway service variables, names only):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (new `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (the `START_BLOCK` from step 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, and the optional tuning variables `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`. Also set `TREASURY_TRACKED_TOKENS` to the USDC address, or the indexer records no USDC inflow to the Safe.
+**Indexer (Railway service variables, names only):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (new `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (the `START_BLOCK` from step 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, `TREASURY_TRACKED_TOKENS` (the Base Sepolia USDC address; without it direct USDC transfers to the Safe are not recorded), and the optional tuning variables `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`.
 
 1. Set the three registry variables, then redeploy the service.
 2. On start, `apps/indexer/scripts/prepare-start.js` compares `COMMUNITY_REGISTRY_START_BLOCK` with the value stored in the database. If it changed it clears the Ponder app metadata so indexing restarts from the new block; the old community's rows are not deleted, but they belong to an unreachable registry. For a clean read model, point `DATABASE_URL` at an empty database instead.
@@ -180,13 +188,19 @@ DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=${FOUNDER_ADDRESS:-$DEPLOYER
 | Treasury consumers | `RevenueRouter.communityTreasuries()`, `HousingManager.communityTreasury()`, `getCommunityModules(cid).treasuryVault` | all `<Safe>` |
 | Pause switches | `paused()(bool)` on each of cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, storeCatalog, revenueRouter, treasuryAdapter; `pausedUntil()(uint256)` on the guard | `false`; `0` |
 
-`verify-community-deployment.ts` enforces most of these, plus the access-matrix rows, the guard and helper code hashes and the member-course verifier rotation. It does not check the pause switches, the `HousingManager` treasury or that no address outside the expected guardians holds the role (so not the deployer row when it expects `false`), so run those `cast` commands yourself. The others are an independent read of the chain for the run log.
+`verify-community-deployment.ts` enforces most of these, plus the guard and helper code hashes and the member-course verifier rotation. It does not check the pause switches, the `HousingManager` treasury or that no address outside the expected guardians holds the role (so not the deployer row when it expects `false`), so run those `cast` commands yourself. It does not check the access-matrix selector rows or the MembershipToken minter role (`11`) either, and a missing minter role makes position grants skip silently: for Engagements and PositionManager run `cast call $AM "hasRole(uint64,address)(bool,uint32)" 11 <module address> --rpc-url $RPC` (expected `true, 0`), and check the selector rows of a governance-managed community with the command below (`"ok": true`). The others are an independent read of the chain for the run log.
 
-Then run the Base Sepolia admin validation in [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md).
+```bash
+pnpm --filter @shift/web verify:access-wiring --rpcUrl $RPC --chain base_sepolia $(jq -r '.addresses | to_entries[] | "--\(.key) \(.value)"' $D)
+```
+
+Then run the Base Sepolia admin validation in [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md). Parts of that runbook still describe the removed community token; skip those steps.
 
 ## 6b. Store smoke test (after VERIFY)
 
 The store is opened by the wiring step (`StoreCatalog.setCommunityActive(true)`). This checks the buying, delivery and claim paths end to end with a small test offer. Run it from the Manager; every write simulates first and tells you whether your wallet can do it directly or needs a proposal.
+
+In a **governance-managed** community no wallet is "the admin": the steps done "as the admin" below go through a proposal, or through a holder of a position that governance has allowed. The Manager does not yet let you propose `createOffer`, so this test is run most easily on an admin-managed community.
 
 1. **Offer.** Open `/communities/<id>/commerce/marketplace/admin` as the admin and create an offer: stock type `0` (counted), base price `1000000` (1 USDC, 6 decimals), stock `3`, the zero role as delivery role, and position token id `0` (acting as the authority). The offer appears in `/communities/<id>/commerce/marketplace` once the indexer catches up.
 2. **Purchase.** From a second wallet holding Base Sepolia USDC, press Approve USDC and then Buy. The order shows as In escrow and the offer's stock drops to `2`.
@@ -226,7 +240,7 @@ All four scripts are safe to stop after any transaction; none of them rolls back
 | 3.1 shared infra | Some shared contracts deployed, record incomplete | Re-run 3.1 with `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1`. Orphaned contracts are harmless. |
 | 3.2 before the guard is installed | New contracts without a registered community | Re-run 3.2. It creates a new `AccessManager` and community; the deterministic Safe for that community id is reused only if it has no guard. |
 | 3.2 after the guard is installed on the Safe | The next run refuses: `Treasury Safe ... already has guard ... installed by an interrupted earlier run` | The guard belongs to the unfinished stack. Resume that stack from its record instead of redeploying, or announce and execute `setGuard`/`setModuleGuard` on the Safe through that guard before retrying. Do not try to bypass the check: the Safe is bound to that guard. This path is not rehearsed. |
-| 3.3 before the deployer's ADMIN is revoked | Community registered, some roles or handoff steps missing | Do not re-run 3.3 yet: it fails at the verifier token initialization and would mint the founder tokens again. |
+| 3.3 before the deployer's ADMIN is revoked | Community registered, some roles or handoff steps missing | Re-run 3.3 with the same environment. Role grants skip roles already held, and each handoff step (Safe, member-course verifier, registry admin, ADMIN grant) checks its own state first. |
 | 3.3 after the deployer's ADMIN was revoked | `Role wiring requires the signer to hold AccessManager ADMIN_ROLE` | Run section 6. The only step that can remain is the deployer's Timelock `DEFAULT_ADMIN_ROLE`: renounce it with `cast send $TL "renounceRole(bytes32,address)" 0x0000000000000000000000000000000000000000000000000000000000000000 $DEPLOYER --private-key ...` (use your wallet tooling; never paste the key into a shared place), then re-run VERIFY. |
 | 3.4 VERIFY fails | The message names the invariant | Fix the named gap, then re-run VERIFY. `handoff-community-governance.ts` finishes an admin-managed community that must be handed off; `fix-admin-handoff.ts` only moves AccessManager ADMIN (it does not move the Safe or the registry admin), so prefer re-running 3.3. Never edit the deployment record by hand to make VERIFY pass. |
 | Nonce or stuck transaction | Later transactions queue behind it | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` replaces the pending nonce with a zero-value self-transfer. On `base_sepolia` it defaults to 0.05 / 0.01 gwei and refuses values above 0.1 / 0.02; on other networks the defaults are 20 / 5 gwei. |

@@ -3,7 +3,7 @@ import {
   CommunityStackAddresses,
   handoffCommunityToGovernance,
   loadDeploymentFile,
-  mintFounderTokens,
+  mintFounderTokensOnce,
   parseInitialMembershipTokens,
   verifyCommunityDeployment,
 } from "./community-deploy-lib";
@@ -30,8 +30,8 @@ async function main() {
   const amount = parseInitialMembershipTokens(process.env.INITIAL_MEMBERSHIP_TOKENS);
   if (amount > 0n) {
     const founder = process.env.FOUNDER_ADDRESS || deployer.address;
-    await mintFounderTokens(addresses, founder, amount);
-    console.log(`✅ Minted ${amount.toString()} founder tokens to ${founder}`);
+    const minted = await mintFounderTokensOnce(addresses, founder, amount);
+    console.log(minted ? `✅ Minted ${amount.toString()} founder tokens to ${founder}` : `ℹ️  ${founder} already holds them`);
   }
 
   await handoffCommunityToGovernance(addresses, deployment.communityId);

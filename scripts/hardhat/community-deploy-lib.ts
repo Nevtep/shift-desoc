@@ -1267,11 +1267,9 @@ export async function wireCommunityRoles(
   await (await timelock.grantRole(executorRole, addresses.governor, txOverrides)).wait();
   await (await timelock.grantRole(cancellerRole, addresses.governor, txOverrides)).wait();
 
-  try {
-    await (await verifierPowerToken["initializeCommunity(string)"](config.vptMetadataURI, txOverrides)).wait();
-  } catch {
-    // Backward compatibility for legacy ABI variants that still include communityId.
-    await (await verifierPowerToken.initializeCommunity(communityId, config.vptMetadataURI, txOverrides)).wait();
+  // A re-run of the wiring finds it already initialized.
+  if (!(await verifierPowerToken.communityInitialized())) {
+    await (await verifierPowerToken.initializeCommunity(config.vptMetadataURI, txOverrides)).wait();
   }
 
   await (await valuableActionRegistry.setValuableActionSBT(addresses.valuableActionSBT, txOverrides)).wait();
@@ -1313,8 +1311,10 @@ export async function wireCommunityRoles(
 
   // Founder power is minted BEFORE any handoff so governance never takes over a community with zero votes.
   if (config.initialMembershipTokens > 0n) {
-    await mintFounderTokens(addresses, config.founderAddress, config.initialMembershipTokens);
+    await mintFounderTokensOnce(addresses, config.founderAddress, config.initialMembershipTokens);
   }
+  // An earlier run that died during the mint can leave the deployer holding the minter role.
+  await revokeDeployerMinter(accessManager, deployer, txOverrides);
 
   // SHI-236: the deployer and the founder are real members (member SBT) while the deployer still holds ADMIN.
   await ensureCommunityMembers(addresses, [deployer, config.founderAddress], config.founderAddress);
@@ -1465,9 +1465,31 @@ export async function mintFounderTokens(
   try {
     await (await membershipToken.mint(founderAddress, amount, "Founder bootstrap", txOverrides)).wait();
   } finally {
-    if (!hadMinter) {
-      await (await accessManager.revokeRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer, txOverrides)).wait();
-    }
+    // Revoked even when an earlier attempt left it behind: a failed mint must not keep minting power.
+    await revokeDeployerMinter(accessManager, deployer, txOverrides);
+  }
+}
+
+/**
+ * Mints only while the community has no supply. The founder bootstrap is the first mint, so a re-run does
+ * not mint twice even if the founder has since transferred tokens away.
+ */
+export async function mintFounderTokensOnce(
+  addresses: CommunityStackAddresses,
+  founderAddress: string,
+  amount: bigint,
+): Promise<boolean> {
+  const token = await ethers.getContractAt("MembershipTokenERC20Votes", addresses.membershipToken);
+  if ((await token.totalSupply()) > 0n) return false;
+  await mintFounderTokens(addresses, founderAddress, amount);
+  return true;
+}
+
+/** The deployer mints only during the founder bootstrap; it must never keep that power. */
+async function revokeDeployerMinter(accessManager: any, deployer: string, txOverrides: object): Promise<void> {
+  const [held] = await accessManager.hasRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer);
+  if (held) {
+    await (await accessManager.revokeRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer, txOverrides)).wait();
   }
 }
 
@@ -1531,6 +1553,10 @@ export async function handoffCommunityToGovernance(addresses: CommunityStackAddr
   const membershipToken = await ethers.getContractAt("MembershipTokenERC20Votes", addresses.membershipToken, signer);
   const adminRole = await accessManager.ADMIN_ROLE();
   const defaultAdminRole = await timelock.DEFAULT_ADMIN_ROLE();
+
+  // Before ADMIN is given up: nobody but governance can revoke it afterwards.
+  const [signerIsAdmin] = await accessManager.hasRole(adminRole, deployer);
+  if (signerIsAdmin) await revokeDeployerMinter(accessManager, deployer, txOverrides);
 
   if ((await membershipToken.totalSupply()) === 0n) {
     throw new Error(

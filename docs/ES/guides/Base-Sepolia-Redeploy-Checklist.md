@@ -56,8 +56,8 @@ Defínelas en tu shell o en el `.env` sin versionar que cargan los scripts. No p
 | `INITIAL_MEMBERSHIP_TOKENS` | stack, cableado | Monto en wei acuñado al fundador. `> 0` elige **gobernanza** (traspaso al Timelock); `0` deja la comunidad administrada. |
 | `HANDOFF_TO_GOVERNANCE` | stack, cableado | Opcional `true`/`false`. `true` exige `INITIAL_MEMBERSHIP_TOKENS > 0`. |
 | `COMMUNITY_NAME`, `COMMUNITY_DESCRIPTION`, `COMMUNITY_METADATA_URI` | stack, cableado | Identidad de la comunidad. |
-| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, cableado | Token de respaldo y tokens aceptados (USDC de Base Sepolia; ver el runbook). Obligatoria: sin ella se toma la wallet del fundador como token de pago y no se puede cambiar. |
-| `COMMERCE_ARBITRATOR` | cableado, verify | Contrato árbitro ERC-792 para los reclamos de la tienda. Sin él, los reclamos revierten (`NoArbitrator`) hasta que la gobernanza llame a `CommerceDisputes.setArbitrator`. |
+| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, cableado | El token de pago de la tienda (USDC de Base Sepolia; es el token con el que se paga cada pedido del Marketplace) y los tokens aceptados. **Definí `TREASURY_STABLE_TOKEN`:** si falta, toma la dirección de la wallet del deployer, el Marketplace la conserva para siempre y VERIFY igual pasa. |
+| `COMMERCE_ARBITRATOR` | cableado, verify | Contrato árbitro ERC-792 para los reclamos de la tienda. Si falta, no se puede reclamar ningún pedido, y después del traspaso solo lo fija una propuesta de gobernanza. |
 | `VOTING_DELAY`, `VOTING_PERIOD`, `EXECUTION_DELAY`, `PROPOSAL_THRESHOLD` | stack, cableado | Tiempos y umbral de gobernanza. |
 | `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN`, `MAX_PANELS_PER_EPOCH`, `USE_VPT_WEIGHTING`, `MAX_WEIGHT_PER_VERIFIER`, `COOLDOWN_AFTER_FRAUD`, `VPT_METADATA_URI` | stack, cableado | Parámetros de verificación. |
 | `MIN_TREASURY_BPS`, `MIN_POSITIONS_BPS`, `SPILLOVER_TARGET`, `SPILLOVER_SPLIT_BPS_TREASURY` | stack, cableado | Política de ingresos. |
@@ -72,7 +72,7 @@ export TREASURY_GUARDIANS=<dirección de la billetera del fundador>[,<dirección
 export INITIAL_MEMBERSHIP_TOKENS=<cantidad de tokens del fundador en wei>                               # > 0 => gobernanza; sin definir o 0 termina administrada
 export TREASURY_STABLE_TOKEN=<dirección de USDC en Base Sepolia>
 export SUPPORTED_TOKENS=<dirección de USDC en Base Sepolia>
-export COMMERCE_ARBITRATOR=<dirección del árbitro ERC-792>
+export COMMERCE_ARBITRATOR=<dirección del contrato árbitro>   # sin definir = despliegue sin reclamos
 unset SHIFT_ENABLE_LEGACY_DEPLOY SHIFT_ENABLE_BACKFILL SHIFT_ENABLE_MIXED_MODE                          # cualquiera de estas hace fallar todos los pasos del despliegue
 ```
 
@@ -109,11 +109,19 @@ Anota ahora el valor de `START_BLOCK`. El paso 3.2 sobrescribe `startBlock` en e
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
 ```
 
-En orden: `AccessManager`, el Safe (`SafeProxyFactory.createProxyWithNonce`, determinista por id de comunidad, dueño = deployer, umbral 1, singleton y fallback handler canónicos), los contratos de la comunidad, `SafeHandoffHelper`, `TreasuryPolicyGuard` (fija el code hash del helper), el guard instalado en el Safe (primero el module guard, luego el transaction guard, mediante `execTransaction`), `TreasuryAdapter.setGuard`, el resto de los módulos, `registerCommunity` y las 25 llamadas `setModuleAddress`. Imprime `✅ Community stack deployed (communityId=N)` y el modo de autoridad al que llegará.
+En orden: `AccessManager`, el Safe (`SafeProxyFactory.createProxyWithNonce`, determinista por id de comunidad, dueño = deployer, umbral 1, singleton y fallback handler canónicos), los contratos de la comunidad, `SafeHandoffHelper`, `TreasuryPolicyGuard` (fija el code hash del helper), el guard instalado en el Safe (primero el module guard, luego el transaction guard, mediante `execTransaction`), `TreasuryAdapter.setGuard`, el resto de los módulos, `registerCommunity` y las 27 llamadas `setModuleAddress`. Imprime `✅ Community stack deployed (communityId=N)` y el modo de autoridad al que llegará.
 
 Escribe el registro completo (`communityId`, todas las direcciones de módulos, más `treasurySafe`, `treasuryGuard`, `safeHandoffHelper`, `safeSingleton`, `safeFallbackHandler`, `safeProxyFactory`, `safeCodeHashes`, `configuration`).
 
-**3.3 Cableado de roles y traspaso a gobernanza** (97 transacciones, unos 7,3 M de gas)
+Comprobá el token de pago antes de seguir; después no se puede cambiar:
+
+```bash
+cast call "$(jq -r .addresses.marketplace deployments/base_sepolia.json)" "usdc()(address)" --rpc-url $RPC_BASE_SEPOLIA
+```
+
+Tiene que imprimir la dirección de USDC en Base Sepolia.
+
+**3.3 Cableado de roles y traspaso a gobernanza** (96 transacciones, unos 7,3 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
@@ -142,7 +150,7 @@ Las direcciones son datos públicos de la cadena; ningún archivo contiene clave
 
 ## 5. Indexador y Manager
 
-**Indexador (variables del servicio en Railway, solo nombres):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (el nuevo `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (el `START_BLOCK` del paso 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL` y las variables opcionales de ajuste `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`. Define también `TREASURY_TRACKED_TOKENS` con la dirección de USDC; sin ella el indexer no registra los ingresos de USDC al Safe.
+**Indexador (variables del servicio en Railway, solo nombres):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (el nuevo `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (el `START_BLOCK` del paso 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, `TREASURY_TRACKED_TOKENS` (la dirección de USDC en Base Sepolia; sin ella no se registran las transferencias directas de USDC al Safe) y las variables opcionales de ajuste `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`.
 
 1. Define las tres variables del registro y vuelve a desplegar el servicio.
 2. Al arrancar, `apps/indexer/scripts/prepare-start.js` compara `COMMUNITY_REGISTRY_START_BLOCK` con el valor guardado en la base de datos. Si cambió, borra los metadatos de la app de Ponder para que la indexación reinicie desde el nuevo bloque; las filas de la comunidad vieja no se borran, pero pertenecen a un registro inaccesible. Para un modelo de lectura limpio, apunta `DATABASE_URL` a una base vacía.
@@ -180,13 +188,19 @@ DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=${FOUNDER_ADDRESS:-$DEPLOYER
 | Consumidores de la tesorería | `RevenueRouter.communityTreasuries()`, `HousingManager.communityTreasury()`, `getCommunityModules(cid).treasuryVault` | todos `<Safe>` |
 | Interruptores de pausa | `paused()(bool)` en cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, storeCatalog, revenueRouter, treasuryAdapter; `pausedUntil()(uint256)` en el guard | `false`; `0` |
 
-`verify-community-deployment.ts` exige la mayoría de estos puntos, además de las filas de la matriz de acceso, los code hashes del guard y del helper y la rotación del verificador del curso de miembro. No comprueba los interruptores de pausa, la tesorería de `HousingManager` ni que ninguna dirección fuera de los guardianes esperados tenga el rol (es decir, tampoco la fila del deployer cuando espera `false`), así que ejecuta tú esos comandos `cast`. El resto son una lectura independiente de la cadena para el registro de la ejecución.
+`verify-community-deployment.ts` exige la mayoría de estos puntos, además de los code hashes del guard y del helper y la rotación del verificador del curso de miembro. No comprueba los interruptores de pausa, la tesorería de `HousingManager` ni que ninguna dirección fuera de los guardianes esperados tenga el rol (es decir, tampoco la fila del deployer cuando espera `false`), así que ejecuta tú esos comandos `cast`. Tampoco comprueba las filas de selectores de la matriz de acceso ni el rol de acuñación del MembershipToken (`11`), y si ese rol falta las posiciones se asignan sin tokens y sin error: para Engagements y PositionManager ejecuta `cast call $AM "hasRole(uint64,address)(bool,uint32)" 11 <dirección del módulo> --rpc-url $RPC` (se espera `true, 0`), y revisa las filas de selectores de una comunidad en modo gobernanza con el comando de abajo (`"ok": true`). El resto son una lectura independiente de la cadena para el registro de la ejecución.
 
-Después ejecuta la validación de administración en Base Sepolia de [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md).
+```bash
+pnpm --filter @shift/web verify:access-wiring --rpcUrl $RPC --chain base_sepolia $(jq -r '.addresses | to_entries[] | "--\(.key) \(.value)"' $D)
+```
+
+Después ejecuta la validación de administración en Base Sepolia de [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md). Partes de ese runbook todavía describen el token de comunidad eliminado; salteá esos pasos.
 
 ## 6b. Prueba de humo de la tienda (después de VERIFY)
 
 El paso de cableado abre la tienda (`StoreCatalog.setCommunityActive(true)`). Esta prueba recorre de punta a punta la compra, la entrega y los reclamos con una oferta de prueba chica. Se hace desde el Manager; cada escritura se simula primero y avisa si tu wallet puede hacerla directamente o necesita una propuesta.
+
+En una comunidad en **modo gobernanza** ninguna wallet es "el admin": los pasos que dicen "como admin" pasan por una propuesta, o por el titular de una posición que la gobernanza haya autorizado. El Manager todavía no permite proponer `createOffer`, así que esta prueba es más simple en una comunidad en modo admin.
 
 1. **Oferta.** Abrí `/communities/<id>/commerce/marketplace/admin` como admin y creá una oferta: tipo de stock `0` (contado), precio base `1000000` (1 USDC, 6 decimales), stock `3`, rol cero como rol de entrega y id de token de posición `0` (actuando como autoridad). La oferta aparece en `/communities/<id>/commerce/marketplace` cuando el indexer se pone al día.
 2. **Compra.** Desde una segunda wallet con USDC de Base Sepolia, presioná Aprobar USDC y luego Comprar. El pedido queda En custodia y el stock de la oferta baja a `2`.
@@ -226,7 +240,7 @@ Los cuatro scripts pueden detenerse tras cualquier transacción; ninguno reviert
 | 3.1 infra compartida | Algunos contratos compartidos desplegados, registro incompleto | Repite 3.1 con `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1`. Los contratos huérfanos son inofensivos. |
 | 3.2 antes de instalar el guard | Contratos nuevos sin comunidad registrada | Repite 3.2. Crea un `AccessManager` y una comunidad nuevos; el Safe determinista de ese id de comunidad solo se reutiliza si no tiene guard. |
 | 3.2 con el guard ya instalado en el Safe | La siguiente ejecución se niega: `Treasury Safe ... already has guard ... installed by an interrupted earlier run` | El guard pertenece al stack inconcluso. Reanuda ese stack desde su registro en lugar de redesplegar, o anuncia y ejecuta `setGuard`/`setModuleGuard` en el Safe a través de ese guard antes de reintentar. No intentes saltar la comprobación: el Safe está atado a ese guard. Este camino no está ensayado. |
-| 3.3 antes de revocar el ADMIN del deployer | Comunidad registrada, faltan roles o pasos del traspaso | No repitas 3.3 todavía: falla al inicializar el token de verificador y volvería a mintear los tokens del fundador. |
+| 3.3 antes de revocar el ADMIN del deployer | Comunidad registrada, faltan roles o pasos del traspaso | Repite 3.3 con el mismo entorno. Las asignaciones de rol omiten los roles ya otorgados y cada paso del traspaso (Safe, verificador del curso de miembro, admin del registro, ADMIN) comprueba su propio estado primero. |
 | 3.3 tras revocar el ADMIN del deployer | `Role wiring requires the signer to hold AccessManager ADMIN_ROLE` | Ejecuta la sección 6. Lo único que puede quedar es el `DEFAULT_ADMIN_ROLE` del deployer en el Timelock: renúncialo con `cast send $TL "renounceRole(bytes32,address)" 0x0000000000000000000000000000000000000000000000000000000000000000 $DEPLOYER --private-key ...` (usa tu herramienta de billetera; nunca pegues la clave en un lugar compartido) y vuelve a ejecutar VERIFY. |
 | 3.4 VERIFY falla | El mensaje nombra el invariante | Corrige la brecha indicada y vuelve a ejecutar VERIFY. `handoff-community-governance.ts` termina el traspaso de una comunidad administrada que debe pasar a gobernanza; `fix-admin-handoff.ts` solo mueve el ADMIN del AccessManager (no mueve el Safe ni el admin del registro), así que conviene repetir 3.3. Nunca edites a mano el registro de despliegue para que VERIFY pase. |
 | Nonce o transacción atascada | Las siguientes transacciones quedan en cola | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` reemplaza el nonce pendiente con una autotransferencia de valor cero. En `base_sepolia` usa por defecto 0,05 / 0,01 gwei y rechaza valores por encima de 0,1 / 0,02; en otras redes los valores por defecto son 20 / 5 gwei. |

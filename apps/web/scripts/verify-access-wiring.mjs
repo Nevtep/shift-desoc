@@ -65,18 +65,14 @@ function selector(signature) {
   return `0x${keccak256(toBytes(signature)).slice(2, 10)}`;
 }
 
+// Every contract the matrix names, so a new module cannot be left out of the check.
+const ADDRESS_KEYS = [...new Set(["accessManager", "timelock", ...CHECKS.map((check) => check.targetKey)])];
+
 function usage() {
   return [
     "Usage:",
-    "node apps/web/scripts/verify-access-wiring.mjs \\",
-    "  --rpcUrl <url> --chain base_sepolia|base \\",
-    "  --accessManager <0x...> --timelock <0x...> \\",
-    "  --valuableActionRegistry <0x...> --verifierElection <0x...> --verifierManager <0x...> \\",
-    "  --verifierPowerToken <0x...> --engagements <0x...> --positionManager <0x...> --credentialManager <0x...> \\",
-    "  --membershipToken <0x...> --valuableActionSBT <0x...> --cohortRegistry <0x...> --investmentCohortManager <0x...> \\",
-    "  --commerceDisputes <0x...> --housingManager <0x...> \\",
-    "  --revenueRouter <0x...> --treasuryAdapter <0x...> \\",
-    "  --marketplace <0x...>"
+    "node apps/web/scripts/verify-access-wiring.mjs --rpcUrl <url> --chain base_sepolia|base \\",
+    `  ${ADDRESS_KEYS.map((key) => `--${key} <0x...>`).join(" ")}`
   ].join("\n");
 }
 
@@ -87,26 +83,7 @@ async function main() {
     process.exit(1);
   }
 
-  const addresses = {
-    accessManager: requireAddress(args, "accessManager"),
-    timelock: requireAddress(args, "timelock"),
-    valuableActionRegistry: requireAddress(args, "valuableActionRegistry"),
-    verifierElection: requireAddress(args, "verifierElection"),
-    verifierManager: requireAddress(args, "verifierManager"),
-    verifierPowerToken: requireAddress(args, "verifierPowerToken"),
-    engagements: requireAddress(args, "engagements"),
-    positionManager: requireAddress(args, "positionManager"),
-    credentialManager: requireAddress(args, "credentialManager"),
-    membershipToken: requireAddress(args, "membershipToken"),
-    valuableActionSBT: requireAddress(args, "valuableActionSBT"),
-    cohortRegistry: requireAddress(args, "cohortRegistry"),
-    investmentCohortManager: requireAddress(args, "investmentCohortManager"),
-    revenueRouter: requireAddress(args, "revenueRouter"),
-    treasuryAdapter: requireAddress(args, "treasuryAdapter"),
-    commerceDisputes: requireAddress(args, "commerceDisputes"),
-    housingManager: requireAddress(args, "housingManager"),
-    marketplace: requireAddress(args, "marketplace")
-  };
+  const addresses = Object.fromEntries(ADDRESS_KEYS.map((key) => [key, requireAddress(args, key)]));
 
   const chain = args.chain === "base" ? base : baseSepolia;
   const client = createPublicClient({ chain, transport: http(args.rpcUrl) });
