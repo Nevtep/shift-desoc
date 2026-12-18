@@ -1,0 +1,69 @@
+# SHI-333 + SHI-331: investor revenue share, rounds, milestone jury, currencies
+
+Objective: investor cohorts become revenue-based financing. Each cohort is one escrowed round that collects a fixed, capped share of investment-currency sales until it reaches its return target; milestones are judged by an ERC-792 jury; investors must approve the replacement of the contracts that pay them. Marketplace offers are priced in any accepted currency (SHI-331).
+Branch: `feat/SHI-333/investor-revenue-share` from `ia/develop`. Delivery: work-unit commits per task, one PR, one final redeploy (no live migration). Test runners: `pnpm forge:test`, `forge build --sizes`, `pnpm --filter @shift/indexer run test:unit|check:events|check:compat`, `pnpm --filter @shift/web test:unit`.
+Source of truth: Linear SHI-333 and SHI-331 (requirements, owner quotes, rejected alternatives). Replaces branch `feat/investor-guarantees` (only `153cad96` reused, as test ideas). Out of scope: SHI-336 items 2-6, SHI-329, SHI-330, SHI-337.
+
+## Specs
+
+- S1 Share per cohort, declared at creation with its target amount; applies to all sales or only to sales of offers tagged to the cohort's project.
+- S2 Proportional: a cohort that raises half of its target takes half of its share. Nobody can invest above the target.
+- S3 Community cap on the total share committed to investors, per sale (general cohorts plus that offer's project cohorts). Lowering it does not touch existing cohorts.
+- S4 Investors are paid first; one parameter splits the rest between work and treasury; with no active positions the work part goes to treasury.
+- S5 The whole share is reserved against the cap at round creation; what was not raised is freed at close; each tranche starts collecting when released; a refund frees what was reserved and not delivered.
+- S6 Return target unchanged; a recovered cohort's share goes back to work and treasury.
+- S7 A funded cohort that is still owed cannot be deactivated.
+- S8 Currency veto while a cohort is unrecovered: objection window; blocked when a majority of any one cohort objects; silence passes.
+- S9 Cap and split configurable in the wizard and deploy env variables, defaults 50% cap and 50/50 split, changeable by governance.
+- S10 One round is one cohort with several milestones; no 20-investor cap, no loop over investors, no per-tranche cohorts. A release only raises the share that cohort collects.
+- S11 A round has a target and a deadline; whichever comes first closes it. No money reaches the community before close. Cohorts collect from close.
+- S12 Below the minimum at the deadline the round fails; every investor withdraws; the reserved share is freed.
+- S13 A direct investment is a one-tranche round released at close; no other path pays the community on investment.
+- S14 Anyone can close a round once its target is reached or its deadline passed.
+- S15 The investment SBT is minted at investment; a refunded investment is marked ended (full refund only; a partial refund keeps collecting on the released part).
+- S16 With several tranches the first is released at close; each approved milestone releases the next.
+- S17 Each milestone has a due date set at creation; not submitted by then, investors withdraw the unreleased part with no one's permission. Submitted on time, it follows the normal path even if the date passes.
+- S18 The community submits; no majority objection within the window approves it. A cohort majority objection opens the jury path; the burden of proof is on the objector: if nobody takes it to the jury within `ARBITRATION_TIMEOUT` from the objection, it is met.
+- S19 Jury: same ERC-792 interface and configurable arbitrator address as CommerceDisputes; one question, two answers; ruling 1 community, 2 investors, anything else or no answer within 30 days community. Fees paid by the requester. A round with milestones cannot be created without an arbitrator.
+- S20 Projects: a cohort declares a `ProjectFactory` project id or none; a project can have several cohorts; the project's cohort field is removed; offers are tagged with a project; closing a project changes nothing owed.
+- S21 Replacing the router or the cohort manager while investors are owed needs express approval of every owed cohort by a majority of its weight (what is still owed at the return target); silence does not pass; open rounds count; the admin phase is locked too. With no investors owed, governance decides alone.
+- S22 The registry stores the router and the cohort manager; only those exact addresses record payments and investments; a role alone is not enough.
+- S23 The Marketplace keeps its own router address; changing it asks the approval contract first.
+- S24 Investors cannot propose, they approve one exact address. A normal Governor proposal; without approval execution fails and stays executable later without a new vote.
+- S25 Currencies (SHI-331): the community approves accepted currencies; one per offer; default is the investment currency; cohorts earn only from investment-currency sales; no swap; other currencies go to work and treasury.
+- S26 Investment terms state the limits listed in SHI-333 and SHI-331.
+
+## Module split
+
+As settled in SHI-333 (four boxes); *(tech)* marks implementation detail inside a box.
+
+- **CohortRegistry** (data, who may write, no money): per cohort `projectId, shareBps, targetAmount, minAmount, raised, released, reservedBps, status (OPEN, COLLECTING, ENDED, FAILED), manager` *(tech: each cohort finishes with the manager that created it)*; reservations per project checked against `INVESTOR_SHARE_CAP_BPS`; stores `revenueRouter`, `cohortManager`, `investorApproval` (set once). Writes: `restricted` role 2 and caller == cohort manager; `markRecovered` role 1 and caller == `revenueRouter`; `setRevenueRouter`/`setCohortManager` ADMIN and `investorApproval.isApproved`. Removed: priority, start/end, `getCohortWeight`, `activatePlanCohort`, `setCohortActive`.
+- **InvestmentCohortManager** (rounds, no sale split): `createRound`, `invest`, `closeRound`, `withdraw`, `submitMilestone`, `objectMilestone`, `requestArbitration` (payable, excess refunded), `rule` (IArbitrableV2), `finalizeMilestone`, `setArbitrator`, pause. Claim weight per investor = commitment / raised, fixed at close. Removed: direct `invest`, plans, attestor, threshold, investor cap and array, `enableRefund`, `voteMilestone`, wrappers.
+- **RevenueRouter** (split and claims, no rounds): immutable `investmentToken` and `cohortRegistry`; `routeRevenue(token, amount, projectId)`; investment token pays collecting cohorts first, capped at what is owed; the rest split by `WORK_SHARE_BPS`. Removed: tag-first, pro rata, priority, minimums, spillover.
+- **InvestorApproval** (new, counts, executes nothing): `approve`, `isApproved`, `openObjection` (role 22, Marketplace), `object`, `blocked`.
+- From decided text, outside the table: ProjectFactory drops `cohortId`; StoreCatalog offers carry `projectId` and `currency`; Marketplace currencies with the objection window; ParamController keys `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS`, `CURRENCY_OBJECTION_WINDOW` (default 7 days, 1-30 days) replace the minimums, spillover and priority keys.
+
+## Tasks
+
+| ID | Specs | Work | Route | Depends | Status |
+|---|---|---|---|---|---|
+| T1 | S3 S4 S9 | ParamController policy keys and bootstrap struct (CommunityRegistry margin 394 B: shrink only) | inline | - | pending |
+| T2 | S1-S7 S22 | CohortRegistry rewrite | inline | T1 | pending |
+| T3 | S8 S21 S24 | InvestorApproval and registry setters | inline | T2 | pending |
+| T4 | S1 S4 S6 S25 | RevenueRouter routing | inline | T2 | pending |
+| T5 | S10-S19 | Rounds and milestone jury in InvestmentCohortManager | inline | T2 | pending |
+| T6 | S20 S23 S25 S8 | StoreCatalog, Marketplace currencies, ProjectFactory | inline | T3 T4 | pending |
+| T7 | all | Deploy wiring, roles, access matrix, env, wizard executor, bundles | inline | T5 T6 | pending |
+| T8 | all | Indexer handlers, schema, ABIs | inline | T7 | pending |
+| T9 | all | Manager screens and wizard defaults | inline | T7 | pending |
+| T10 | S19 S26 | Terms, docs EN/ES, redeploy checklist, sizes, independent verifier | - | all | pending |
+
+## Risks
+
+Rounds contract size (20.0 KB, arbitration added; removals must pay for it). CommunityRegistry 394 B margin. A Marketplace router unknown to the registry makes investment-currency settlements revert (deploy verification checks both match). No bypass setters. Pro-rata dust.
+
+## Log
+
+- L1 Owner (2026-12-18): "quiero que apliques todo ese cambio grande que hicimos en G133, que cambia lo de los hitos, la corte, cómo se le paga, todo eso, y con ya los contratos cerrados, y hechos, ahí redespliego. Hacé todo. Y usá ODD, rompen tareas."
+- L2 Owner: "No reinventes la rueda": the module split was already settled; the design talk transcript was read in full and SHI-333/331/329/330/336 corrected.
+- L3 Technical gaps resolved by the owner's rules: objection never taken to the jury counts as met (burden of proof on the objector); each cohort finishes with its own manager; SBT ends only on a full refund; currency window default 7 days.
