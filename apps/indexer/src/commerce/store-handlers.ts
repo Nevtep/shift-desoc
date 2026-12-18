@@ -1,5 +1,6 @@
 import { and, desc, eq } from "@ponder/core";
 import { ponder } from "@/generated";
+import { parseAbi } from "viem";
 
 import { storeOffers } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
@@ -7,10 +8,22 @@ import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-u
 
 const offerKey = (communityId: number, offerId: bigint) => `${communityId}:${offerId}`;
 
+const catalogAbi = parseAbi([
+  "struct Offer { uint256 offerId; uint256 communityId; uint8 stockType; bool active; address provider; uint256 productId; uint256 basePrice; uint256 stock; uint256 projectId; address currency; bytes32 deliveryRole; string metadataURI; }",
+  "function getOffer(uint256 offerId) view returns (Offer)",
+]);
+
 ponder.on("StoreCatalog:OfferCreated", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "StoreCatalog");
   if (!resolved) return;
   const offerId = BigInt(event.args.offerId);
+  // The event does not carry the project and currency (SHI-333, SHI-331); both are fixed at creation, read them now.
+  const offer = (await context.client.readContract({
+    abi: catalogAbi,
+    address: String(event.log.address),
+    functionName: "getOffer",
+    args: [offerId],
+  })) as { projectId: bigint; currency: string };
   await context.db
     .insert(storeOffers)
     .values({
@@ -21,6 +34,8 @@ ponder.on("StoreCatalog:OfferCreated", async ({ event, context }) => {
       stockType: Number(event.args.stockType),
       provider: String(event.args.provider).toLowerCase(),
       productId: BigInt(event.args.productId),
+      projectId: BigInt(offer.projectId),
+      currency: String(offer.currency).toLowerCase(),
       active: true,
       createdAtBlock: BigInt(event.block.number),
       updatedAt: toDate(BigInt(event.block.timestamp)),

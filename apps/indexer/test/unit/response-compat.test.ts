@@ -31,24 +31,23 @@ const apiContext = (rowsByTable: Map<unknown, any[]>, params: Record<string, str
 };
 const call = async (path: string, c: any) => (await registry.routes.get(path)!(c)) as { body: any; status: number };
 
-describe("cohort weight stays numeric for existing consumers", () => {
+describe("investment amounts keep their exact value", () => {
   const rows = [
-    { id: "a", communityId: 1, cohortId: 1, tokenId: "1", investor: "0xaa", weight: 700n, blockNumber: 2n },
-    { id: "b", communityId: 1, cohortId: 1, tokenId: "2", investor: "0xaa", weight: 300n, blockNumber: 1n },
+    { id: "a", communityId: 1, cohortId: 1, tokenId: "1", investor: "0xaa", amount: 700n, blockNumber: 2n },
+    { id: "b", communityId: 1, cohortId: 1, tokenId: "2", investor: "0xaa", amount: 300n, blockNumber: 1n },
   ];
 
-  test("/investments returns weight as a number and the exact uint128 as weightExact", async () => {
+  test("/investments returns the amount as a decimal string", async () => {
     const { c } = apiContext(new Map([[cohortInvestments, rows]]), { communityId: "1" });
     const { body } = await call("/communities/:communityId/investments", c);
-    expect(body.items[0]).toMatchObject({ weight: 700, weightExact: "700" });
+    expect(body.items[0]).toMatchObject({ amount: "700", tokenId: "1" });
   });
 
-  test("a weight above 2^53 keeps its exact value in weightExact", async () => {
+  test("an amount above 2^53 is not rounded", async () => {
     const big = 2n ** 100n;
-    const { c } = apiContext(new Map([[cohortInvestments, [{ ...rows[0], weight: big }]]]), { communityId: "1" });
+    const { c } = apiContext(new Map([[cohortInvestments, [{ ...rows[0], amount: big }]]]), { communityId: "1" });
     const { body } = await call("/communities/:communityId/investments", c);
-    expect(body.items[0].weightExact).toBe(big.toString());
-    expect(typeof body.items[0].weight).toBe("number");
+    expect(body.items[0].amount).toBe(big.toString());
   });
 });
 

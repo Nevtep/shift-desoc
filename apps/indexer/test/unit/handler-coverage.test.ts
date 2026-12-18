@@ -19,31 +19,59 @@ const registered = new Set(
 
 const REQUIRED: Record<string, string[]> = {
   // A1: commerce and token
-  Marketplace: ["OrderCreated", "OrderHeld", "OrderFulfilled", "OrderSettled", "OrderRefunded", "OrderCancelled", "Paused", "Unpaused"],
+  Marketplace: [
+    "OrderCreated",
+    "OrderHeld",
+    "OrderFulfilled",
+    "OrderSettled",
+    "OrderRefunded",
+    "OrderCancelled",
+    "Paused",
+    "Unpaused",
+    "CurrencyProposed",
+    "CurrencyAccepted",
+    "CurrencyRemoved",
+    "RevenueRouterUpdated",
+    "InvestorApprovalSet",
+  ],
   StoreCatalog: ["OfferCreated", "OfferUpdated", "StockUpdated", "Paused", "Unpaused"],
   PositionSanctions: ["PositionSuspended", "SanctionLifted"],
   SBTPermissions: ["RequirementSet"],
   CommerceDisputes: ["DisputeRequest", "Ruling", "Evidence", "MetaEvidence", "OrderClaimed", "OrderClaimOffered", "OrderClaimClosed", "OrderDisputeCancelled", "Paused", "Unpaused"],
   HousingManager: ["Paused", "Unpaused"],
   // A2: economy
-  RevenueRouter: ["TreasuryAllocated", "TreasuryWithdrawn", "TaggedRevenueRouted", "RevenueDistributed", "Paused", "Unpaused"],
+  RevenueRouter: ["TreasuryAllocated", "TreasuryWithdrawn", "ProjectRevenueRouted", "RevenueDistributed", "Paused", "Unpaused"],
+  // SHI-333: one round is one cohort; milestones go to an ERC-792 jury
   InvestmentCohortManager: [
-    "CohortCreated",
-    "InvestorEntered",
-    "InvestmentIssued",
-    "PlanCreated",
-    "Committed",
-    "CommitmentsClosed",
-    "MilestoneSubmitted",
-    "MilestoneVoted",
-    "MilestoneAttested",
-    "MilestoneValidated",
-    "MilestoneFailed",
+    "RoundCreated",
+    "Invested",
     "TrancheReleased",
-    "RefundEnabled",
-    "RefundClaimed",
+    "MilestoneSubmitted",
+    "MilestoneObjected",
+    "MilestoneDisputed",
+    "MilestoneResolved",
+    "RefundOpened",
+    "Withdrawn",
+    "ArbitratorUpdated",
+    "DisputeRequest",
+    "Ruling",
   ],
-  CohortRegistry: ["Paused", "Unpaused"],
+  CohortRegistry: [
+    "CohortCreated",
+    "InvestmentAdded",
+    "RoundClosed",
+    "RoundFailed",
+    "ShareReleased",
+    "ReleasesStopped",
+    "CohortPaid",
+    "CohortCompleted",
+    "RevenueRouterUpdated",
+    "CohortManagerUpdated",
+    "InvestorApprovalSet",
+    "Paused",
+    "Unpaused",
+  ],
+  InvestorApproval: ["Approved", "ObjectionOpened", "Objected"],
   // A3: registry, projects, verifiers, credentials, engagements
   CommunityRegistry: ["CommunityAdminGranted", "CommunityAdminRevoked", "CommunityStatusChanged"],
   ProjectFactory: ["ProjectCreated", "ProjectDetailsSet", "ProjectStatusChanged"],
@@ -70,7 +98,7 @@ test("every required event exists in its ABI and has a handler", () => {
   expect(problems).toEqual([]);
 });
 
-test("the removed events have no handler (no community token, housing does not stake, no commerce jury)", () => {
+test("the removed events have no handler (no community token, housing does not stake, no commerce jury, no staged plans)", () => {
   for (const event of [
     "CommunityToken:Transfer",
     "Marketplace:OrderDisputeOpened",
@@ -80,6 +108,22 @@ test("the removed events have no handler (no community token, housing does not s
     "CommerceDisputes:DisputeJurorsAssigned",
     "CommerceDisputes:DisputeVoteCast",
     "TreasuryAdapter:TxBuilt",
+    // SHI-333: staged plans, tag-first routing and direct investor entry are gone
+    "InvestmentCohortManager:PlanCreated",
+    "InvestmentCohortManager:Committed",
+    "InvestmentCohortManager:CommitmentsClosed",
+    "InvestmentCohortManager:MilestoneVoted",
+    "InvestmentCohortManager:MilestoneAttested",
+    "InvestmentCohortManager:MilestoneValidated",
+    "InvestmentCohortManager:MilestoneFailed",
+    "InvestmentCohortManager:RefundEnabled",
+    "InvestmentCohortManager:RefundClaimed",
+    "InvestmentCohortManager:InvestorEntered",
+    "InvestmentCohortManager:InvestmentIssued",
+    "InvestmentCohortManager:CohortActivationUpdated",
+    "InvestmentCohortManager:CohortCreated",
+    "RevenueRouter:TaggedRevenueRouted",
+    "RevenueRouter:SpilloverAllocated",
   ]) {
     expect(registered.has(event)).toBe(false);
   }

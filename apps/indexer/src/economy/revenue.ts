@@ -3,11 +3,10 @@ export type RevenueEventKind =
   | "treasury"
   | "positions"
   | "cohorts"
-  | "spillover"
   /** Treasury share pulled out of the router (`TreasuryWithdrawn`); never revenue. */
   | "withdrawn"
-  /** Amount paid to the tagged cohort first (`TaggedRevenueRouted.toTagged`). */
-  | "tagged";
+  /** Sales of a project's offers (`ProjectRevenueRouted`): already counted in `distributed`, shown per project. */
+  | "project";
 
 export type RevenueEventRow = { kind: RevenueEventKind; token: string; amount: bigint; txHash?: string };
 
@@ -18,9 +17,8 @@ const emptyTotals = (): RevenueTotals => ({
   treasury: 0n,
   positions: 0n,
   cohorts: 0n,
-  spillover: 0n,
   withdrawn: 0n,
-  tagged: 0n,
+  project: 0n,
 });
 
 /**

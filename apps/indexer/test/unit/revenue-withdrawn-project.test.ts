@@ -36,9 +36,10 @@ describe("revenue withdrawals are not revenue (SHI-320 S2/S3)", () => {
   });
 });
 
-describe("tagged revenue (SHI-292)", () => {
-  it("sums the amount paid to the tagged cohort", () => {
-    const s = summarizeRevenue([ev("tagged", 40n, "0x1"), ev("tagged", 10n, "0x3")]);
-    expect(s["0xa"].tagged).toBe(50n);
+describe("project revenue (SHI-333)", () => {
+  it("sums the sales routed for a project without counting them again as distributed", () => {
+    const s = summarizeRevenue([ev("distributed", 40n, "0x1"), ev("project", 40n, "0x1"), ev("project", 10n, "0x3")]);
+    expect(s["0xa"].project).toBe(50n);
+    expect(s["0xa"].distributed).toBe(40n);
   });
 });

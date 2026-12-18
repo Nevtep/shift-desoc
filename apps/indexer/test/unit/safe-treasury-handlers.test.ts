@@ -21,7 +21,7 @@ import "../../src/economy/safe-treasury-handlers";
 import "../../src/economy/treasury-handlers";
 import "../../src/economy/revenue-handlers";
 import "../../src/economy/cohort-handlers";
-import "../../src/economy/capital-plan-handlers";
+import "../../src/economy/round-handlers";
 import { projectTreasurySafeRegistered } from "../../src/economy/safe-treasury-handlers";
 
 const SAFE = "0x5af0000000000000000000000000000000000001";
@@ -197,10 +197,10 @@ describe("inflows from tokens outside the protocol (TREASURY_TRACKED_TOKENS)", (
 
   test("a cause takes the nearest preceding transfer of the same sender", async () => {
     client.readContract.mockResolvedValue(TOKEN);
-    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 1 }), context());
-    await emit("TrackedToken:Transfer", fakeEvent({ from: ALICE, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 2 }), context());
-    await emit("InvestmentCohortManager:InvestorEntered", fakeEvent({ investor: ALICE, cohortId: 1n, tokenId: 1n, treasury: SAFE, amount: 40n }, { emitter: MANAGER, logIndex: 3 }), context());
-    expect(db.__rows(treasuryInflows).map((r: any) => [r.logIndex, r.kind])).toEqual([[1, "token_transfer"], [2, "investor_entry"]]);
+    await emit("TrackedToken:Transfer", fakeEvent({ from: MANAGER, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 1 }), context());
+    await emit("TrackedToken:Transfer", fakeEvent({ from: MANAGER, to: SAFE, value: 40n }, { emitter: TOKEN, logIndex: 2 }), context());
+    await emit("InvestmentCohortManager:TrancheReleased", fakeEvent({ cohortId: 1n, tranche: 0n, amount: 40n, treasury: SAFE }, { emitter: MANAGER, logIndex: 3 }), context());
+    expect(db.__rows(treasuryInflows).map((r: any) => [r.logIndex, r.kind])).toEqual([[1, "token_transfer"], [2, "tranche_release"]]);
   });
 
   test("replaying the same log leaves one row", async () => {
@@ -242,24 +242,18 @@ describe("inflows", () => {
     expect(db.__rows(revenueEvents)).toHaveLength(1);
   });
 
-  test("an investor entry carries the investment token read from the manager", async () => {
+  test("a released tranche carries the investment token; a zero tranche records no inflow", async () => {
     client.readContract.mockResolvedValue(INVESTMENT_TOKEN);
-    await emit("InvestmentCohortManager:InvestorEntered", fakeEvent({ investor: ALICE, cohortId: 1n, tokenId: 7n, treasury: SAFE, amount: 1000n }, { emitter: MANAGER }), context());
-    expect(db.__rows(treasuryInflows)[0]).toMatchObject({ kind: "investor_entry", token: INVESTMENT_TOKEN, amount: 1000n });
-  });
-
-  test("a released tranche carries the investment token; a zero-total tranche records no inflow", async () => {
-    client.readContract.mockResolvedValue(INVESTMENT_TOKEN);
-    await emit("InvestmentCohortManager:TrancheReleased", fakeEvent({ planId: 1n, tranche: 0n, total: 0n, treasury: SAFE }, { emitter: MANAGER, logIndex: 1 }), context());
+    await emit("InvestmentCohortManager:TrancheReleased", fakeEvent({ cohortId: 1n, tranche: 0n, amount: 0n, treasury: SAFE }, { emitter: MANAGER, logIndex: 1 }), context());
     expect(db.__rows(treasuryInflows)).toHaveLength(0);
-    await emit("InvestmentCohortManager:TrancheReleased", fakeEvent({ planId: 1n, tranche: 1n, total: 300n, treasury: SAFE }, { emitter: MANAGER, logIndex: 2 }), context());
+    await emit("InvestmentCohortManager:TrancheReleased", fakeEvent({ cohortId: 1n, tranche: 1n, amount: 300n, treasury: SAFE }, { emitter: MANAGER, logIndex: 2 }), context());
     expect(db.__rows(treasuryInflows)[0]).toMatchObject({ kind: "tranche_release", token: INVESTMENT_TOKEN, amount: 300n });
   });
 
   test("a failed investment token read is retried by Ponder, not swallowed", async () => {
     client.readContract.mockRejectedValue(new Error("HTTP request failed"));
     await expect(
-      emit("InvestmentCohortManager:InvestorEntered", fakeEvent({ investor: ALICE, cohortId: 1n, tokenId: 7n, treasury: SAFE, amount: 1000n }, { emitter: MANAGER }), context())
+      emit("InvestmentCohortManager:TrancheReleased", fakeEvent({ cohortId: 1n, tranche: 0n, amount: 1000n, treasury: SAFE }, { emitter: MANAGER }), context())
     ).rejects.toThrow("HTTP request failed");
   });
 });

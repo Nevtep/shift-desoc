@@ -3,7 +3,7 @@ import { toDate } from "./api-utils";
 
 export type InflowInput = {
   communityId: number;
-  kind: "investor_entry" | "tranche_release" | "revenue_share" | "token_transfer" | "native";
+  kind: "tranche_release" | "revenue_share" | "token_transfer" | "native";
   token: string | null;
   amount: bigint;
   from: string | null;

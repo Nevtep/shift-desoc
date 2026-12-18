@@ -290,17 +290,36 @@ export const verifierEvents = schema.table("verifier_events", (t) => ({
   occurredAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/**
+ * Investor cohorts (CohortRegistry, SHI-333): one cohort is one round. `status` mirrors the contract enum
+ * (OPEN | COLLECTING | ENDED | FAILED); `reservedBps` and `collectingBps` are recomputed with the contract formulas.
+ */
 export const cohorts = schema.table("cohorts", (t) => ({
-  id: t.text().primaryKey(),
+  id: t.text().primaryKey(), // communityId:cohortId
   communityId: t.integer().notNull(),
   cohortId: t.integer().notNull(),
+  /** ProjectFactory project id; 0 = the cohort collects from every sale. */
+  projectId: t.bigint().notNull(),
+  /** Cohort manager that created the cohort and finishes it. */
+  manager: t.text(),
+  shareBps: t.integer().notNull(),
   targetRoiBps: t.integer().notNull(),
-  priorityWeight: t.integer().notNull(),
+  targetAmount: t.bigint().notNull(),
+  minAmount: t.bigint().notNull(),
   termsHash: t.text().notNull(),
-  active: t.boolean().notNull(),
-  completed: t.boolean().notNull(),
-  investedTotal: t.bigint().notNull(),
-  recoveredTotal: t.bigint().notNull(),
+  status: t.text().notNull(),
+  raised: t.bigint().notNull(),
+  /** Money already delivered to the community (released tranches). */
+  released: t.bigint().notNull(),
+  /** Paid to investors so far. */
+  recovered: t.bigint().notNull(),
+  /** A milestone failed: what was not released went back to investors. */
+  releasesStopped: t.boolean().notNull(),
+  /** Share held against the community cap. */
+  reservedBps: t.integer().notNull(),
+  /** Share collected from sales now (shareBps * released / targetAmount). */
+  collectingBps: t.integer().notNull(),
+  investors: t.integer().notNull(),
   createdAtBlock: t.bigint().notNull(),
   updatedAtBlock: t.bigint().notNull(),
   lastEventName: t.text().notNull(),
@@ -309,75 +328,159 @@ export const cohorts = schema.table("cohorts", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
-/** One row per investment SBT issued through InvestmentCohortManager (also feeds SHI-108). */
+/** One row per investment SBT minted by the round (`Invested`); `endedAt` is set when a failed round refunded it. */
 export const cohortInvestments = schema.table("cohort_investments", (t) => ({
-  id: t.text().primaryKey(),
+  id: t.text().primaryKey(), // communityId:tokenId
   communityId: t.integer().notNull(),
   cohortId: t.integer().notNull(),
   tokenId: t.text().notNull(),
   investor: t.text().notNull(),
-  /** uint128 on-chain since SHI-289 (investment weight = amount); never a JS number. */
-  weight: t.bigint().notNull(),
-  txHash: t.text().notNull(),
-  blockNumber: t.bigint().notNull(),
-  issuedAt: t.timestamp({ withTimezone: true }).notNull(),
-}));
-
-/** Direct investor entry (SHI-289): the capital went straight to the community treasury together with the SBT. */
-export const investorEntries = schema.table("investor_entries", (t) => ({
-  id: t.text().primaryKey(), // txHash:logIndex
-  communityId: t.integer().notNull(),
-  cohortId: t.integer().notNull(),
-  investor: t.text().notNull(),
-  tokenId: t.text().notNull(),
-  treasury: t.text().notNull(),
   amount: t.bigint().notNull(),
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
-  at: t.timestamp({ withTimezone: true }).notNull(),
+  issuedAt: t.timestamp({ withTimezone: true }).notNull(),
+  endedAt: t.timestamp({ withTimezone: true }),
 }));
 
-/** Staged capital release plan (SHI-293); the escrow lives in InvestmentCohortManager until a tranche is released. */
-export const capitalPlans = schema.table("capital_plans", (t) => ({
-  id: t.text().primaryKey(), // communityId:planId
+/** What each investor put into a cohort (its approval and objection weight) and what they withdrew. */
+export const cohortInvestors = schema.table("cohort_investors", (t) => ({
+  id: t.text().primaryKey(), // communityId:cohortId:investor
   communityId: t.integer().notNull(),
-  planId: t.integer().notNull(),
+  cohortId: t.integer().notNull(),
+  investor: t.text().notNull(),
+  invested: t.bigint().notNull(),
+  tokenIds: t.text().notNull(), // JSON array of decimal strings
+  /** Null until the investor withdrew (failed round or refund of the unreleased part). */
+  withdrawn: t.bigint(),
+  withdrawnAt: t.timestamp({ withTimezone: true }),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Round terms and escrow progress (InvestmentCohortManager); the round id is the cohort id. */
+export const investmentRounds = schema.table("investment_rounds", (t) => ({
+  id: t.text().primaryKey(), // communityId:cohortId
+  communityId: t.integer().notNull(),
+  cohortId: t.integer().notNull(),
+  manager: t.text().notNull(),
   termsHash: t.text().notNull(),
+  /** Plain-language investment terms. */
+  documentHash: t.text().notNull(),
+  /** Target reached or deadline passed: anyone closes the round. */
+  deadline: t.bigint().notNull(),
+  /** Per milestone, in seconds. */
+  objectionWindow: t.bigint().notNull(),
   tranches: t.integer().notNull(),
-  cohortIds: t.text().notNull(), // JSON array
-  status: t.text().notNull(), // committing | active | refunding | completed
-  totalCommit: t.bigint().notNull(),
-  investors: t.integer().notNull(),
+  trancheBps: t.text().notNull(), // JSON array; tranche 0 is released at close
+  /** Jury captured at creation; null for a one-tranche round. */
+  arbitrator: t.text(),
   releasedTranches: t.integer().notNull(),
   releasedTotal: t.bigint().notNull(),
+  withdrawnTotal: t.bigint().notNull(),
+  refundOpen: t.boolean().notNull(),
+  /** Safe the last tranche went to. */
   treasury: t.text(),
   createdAt: t.timestamp({ withTimezone: true }).notNull(),
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
-export const capitalCommitments = schema.table("capital_commitments", (t) => ({
-  id: t.text().primaryKey(), // communityId:planId:investor
+/**
+ * One row per milestone (tranche k >= 1). `status` mirrors the contract enum:
+ * NONE | SUBMITTED | OBJECTED | DISPUTED | MET | NOT_MET | LATE.
+ */
+export const roundMilestones = schema.table("round_milestones", (t) => ({
+  id: t.text().primaryKey(), // communityId:cohortId:tranche
   communityId: t.integer().notNull(),
-  planId: t.integer().notNull(),
-  investor: t.text().notNull(),
-  committed: t.bigint().notNull(),
-  refunded: t.bigint().notNull(),
+  cohortId: t.integer().notNull(),
+  tranche: t.integer().notNull(),
+  milestoneHash: t.text().notNull(),
+  dueDate: t.bigint().notNull(),
+  status: t.text().notNull(),
+  evidenceHash: t.text(),
+  windowEnd: t.bigint(),
+  objectedWeight: t.bigint().notNull(),
+  objectors: t.integer().notNull(),
+  /** Unix time the cohort majority objected; the jury must be requested within ARBITRATION_TIMEOUT. */
+  objectedAt: t.bigint(),
+  /** Unix time it went to the jury; the jury must rule within ARBITRATION_TIMEOUT. */
+  disputedAt: t.bigint(),
+  disputeId: t.bigint(),
+  /** Jury ruling: 1 community, 2 investors, anything else the community. */
+  ruling: t.bigint(),
+  /** The tranche this milestone released. */
+  releasedAmount: t.bigint(),
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
-export const capitalMilestones = schema.table("capital_milestones", (t) => ({
-  id: t.text().primaryKey(), // communityId:planId:tranche
+export const milestoneObjections = schema.table("milestone_objections", (t) => ({
+  id: t.text().primaryKey(), // communityId:cohortId:tranche:investor
   communityId: t.integer().notNull(),
-  planId: t.integer().notNull(),
+  cohortId: t.integer().notNull(),
   tranche: t.integer().notNull(),
-  status: t.text().notNull(), // submitted | validated | failed | released
-  evidenceHash: t.text(),
-  windowEnd: t.bigint(),
-  votesFor: t.bigint().notNull(),
-  votesAgainst: t.bigint().notNull(),
-  attestedOk: t.integer().notNull(),
-  attestedRejected: t.integer().notNull(),
-  releasedTotal: t.bigint().notNull(),
+  investor: t.text().notNull(),
+  weight: t.bigint().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** ERC-792 disputes of milestones, so `Ruling` (arbitrator, disputeId) finds its milestone. */
+export const roundDisputes = schema.table("round_disputes", (t) => ({
+  id: t.text().primaryKey(), // communityId:arbitrator:disputeId
+  communityId: t.integer().notNull(),
+  cohortId: t.integer().notNull(),
+  tranche: t.integer(),
+  arbitrator: t.text().notNull(),
+  disputeId: t.bigint().notNull(),
+  ruling: t.bigint(),
+  requestedAt: t.timestamp({ withTimezone: true }).notNull(),
+  ruledAt: t.timestamp({ withTimezone: true }),
+}));
+
+/** The addresses CohortRegistry trusts (router, cohort manager, investor approval) and the round jury. */
+export const cohortConfig = schema.table("cohort_config", (t) => ({
+  communityId: t.integer().primaryKey(),
+  revenueRouter: t.text(),
+  cohortManager: t.text(),
+  investorApproval: t.text(),
+  arbitrator: t.text(),
+  arbitratorExtraData: t.text(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** InvestorApproval contracts announced by CohortRegistry or the Marketplace: their events are accepted only from here. */
+export const investorApprovalContracts = schema.table("investor_approval_contracts", (t) => ({
+  address: t.text().primaryKey(), // lowercase
+  communityId: t.integer().notNull(),
+}));
+
+/** Investor approval of one exact replacement address, per cohort (`Approved` adds the investor's new weight). */
+export const investorApprovals = schema.table("investor_approvals", (t) => ({
+  id: t.text().primaryKey(), // communityId:kind:target:cohortId
+  communityId: t.integer().notNull(),
+  cohortId: t.integer().notNull(),
+  /** 1 = revenue router, 2 = cohort manager. */
+  kind: t.integer().notNull(),
+  target: t.text().notNull(),
+  weight: t.bigint().notNull(),
+  approvers: t.integer().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Objection windows opened on InvestorApproval (a proposed Marketplace currency). */
+export const investorObjectionWindows = schema.table("investor_objection_windows", (t) => ({
+  id: t.text().primaryKey(), // communityId:key
+  communityId: t.integer().notNull(),
+  key: t.text().notNull(),
+  endsAt: t.bigint().notNull(),
+  openedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Objections per window and cohort: a majority of any one owed cohort blocks. */
+export const investorObjections = schema.table("investor_objections", (t) => ({
+  id: t.text().primaryKey(), // communityId:key:cohortId
+  communityId: t.integer().notNull(),
+  key: t.text().notNull(),
+  cohortId: t.integer().notNull(),
+  weight: t.bigint().notNull(),
+  objectors: t.integer().notNull(),
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
@@ -439,11 +542,11 @@ export const treasurySpends = schema.table("treasury_spend", (t) => ({
   at: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
-/** Money that reached the Safe: investor capital, cohort escrow tranches, revenue share and plain token transfers. */
+/** Money that reached the Safe: released round tranches, revenue share and plain token transfers. */
 export const treasuryInflows = schema.table("treasury_inflow", (t) => ({
   id: t.text().primaryKey(), // txHash:token:to:amount[:n], one row per movement (n counts equal movements in one tx)
   communityId: t.integer().notNull(),
-  kind: t.text().notNull(), // investor_entry | tranche_release | revenue_share | token_transfer | native
+  kind: t.text().notNull(), // tranche_release | revenue_share | token_transfer | native
   token: t.text(),
   amount: t.bigint().notNull(),
   from: t.text(),
@@ -493,9 +596,8 @@ export const revenueEvents = schema.table("revenue_events", (t) => ({
   kind: t.text().notNull(),
   token: t.text().notNull(),
   amount: t.bigint().notNull(),
+  /** `positions`: the index after the allocation; `project`: the project id of the sale. */
   extra: t.bigint(),
-  /** JSON detail for kinds that carry more than one amount (`tagged`: toOthers, applied). */
-  note: t.text(),
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
   at: t.timestamp({ withTimezone: true }).notNull(),
@@ -552,6 +654,10 @@ export const storeOffers = schema.table("store_offers", (t) => ({
   stockType: t.integer().notNull(),
   provider: t.text().notNull(),
   productId: t.bigint().notNull(),
+  /** ProjectFactory project the sales count for (0 = none); cohorts of that project collect from them. */
+  projectId: t.bigint().notNull(),
+  /** Price currency as set on the offer; the zero address means the investment currency. */
+  currency: t.text().notNull(),
   active: t.boolean().notNull(),
   basePrice: t.bigint(),
   /** Last `StockUpdated`; null until the catalog reports it. */
@@ -568,6 +674,8 @@ export const marketplaceOrders = schema.table("marketplace_orders", (t) => ({
   offerId: t.bigint().notNull(),
   buyer: t.text().notNull(),
   amount: t.bigint().notNull(),
+  /** ERC-20 the order was paid in (the offer currency, or the investment currency when the offer has none). */
+  currency: t.text().notNull(),
   /** escrowed | fulfilled | disputed | settled | refunded | cancelled (`disputed` = held for a claim). */
   status: t.text().notNull(),
   /** The buyer may cancel an undelivered order after this timestamp (0 = the stock provider owns cancellation). */
@@ -580,6 +688,28 @@ export const marketplaceOrders = schema.table("marketplace_orders", (t) => ({
   fulfilledAt: t.timestamp({ withTimezone: true }),
   settledAt: t.timestamp({ withTimezone: true }),
   txHash: t.text().notNull(),
+}));
+
+/** Currencies the community store accepts besides the investment currency (SHI-331). */
+export const marketplaceCurrencies = schema.table("marketplace_currencies", (t) => ({
+  id: t.text().primaryKey(), // communityId:currency
+  communityId: t.integer().notNull(),
+  currency: t.text().notNull(),
+  /** pending (investor objection window) | accepted | removed */
+  status: t.text().notNull(),
+  objectionKey: t.text(),
+  objectionEndsAt: t.bigint(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Marketplace wiring: its investment currency (always accepted), router and investor approval. */
+export const marketplaceConfig = schema.table("marketplace_config", (t) => ({
+  communityId: t.integer().primaryKey(),
+  marketplace: t.text().notNull(),
+  investmentCurrency: t.text().notNull(),
+  revenueRouter: t.text(),
+  investorApproval: t.text(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
 /** Buyer claims on delivered orders (CommerceDisputes): one row per order, the latest claim wins. */
@@ -638,7 +768,6 @@ export const projects = schema.table("projects", (t) => ({
   /** `ProjectDetailsSet` (SHI-287); null until the details event is seen. */
   status: t.text(),
   goal: t.bigint(),
-  cohortId: t.bigint(),
   links: t.text(), // JSON array
   txHash: t.text().notNull(),
   blockNumber: t.bigint().notNull(),
