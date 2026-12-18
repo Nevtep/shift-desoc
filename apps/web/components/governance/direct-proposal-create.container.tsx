@@ -3,7 +3,7 @@
 import { getDefaultChainId } from "../../lib/chains/registry";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { encodeFunctionData, zeroAddress, type Address } from "viem";
+import { encodeFunctionData, toFunctionSignature, zeroAddress, type AbiFunction, type Address } from "viem";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import {
@@ -324,10 +324,11 @@ export function DirectProposalCreateContainer({
     try {
       const definition = getTargetDefinition(draft.targetId);
       const item = definition.abi.find((entry) => entry.type === "function" && entry.name === draft.functionName) as
-        | { inputs: Array<{ type: string }> }
+        | AbiFunction
         | undefined;
       if (!item) throw new Error(`Unknown function ${draft.functionName}`);
-      const signature = `${draft.functionName}(${item.inputs.map((input) => input.type).join(",")})`;
+      // Canonical form (struct inputs expanded): the composer allowlist matches on it.
+      const signature = toFunctionSignature(item);
       const calldata = encodeFunctionData({ abi: definition.abi, functionName: draft.functionName, args: draft.args });
       setActions((prev) =>
         prev.some((a) => a.calldata === calldata && a.target === targetAddress)
@@ -341,7 +342,9 @@ export function DirectProposalCreateContainer({
                 calldata,
                 targetLabel: definition.label,
                 functionSignature: signature,
-                argsPreview: draft.args.map((arg) => String(arg)),
+                argsPreview: draft.args.map((arg) =>
+                  typeof arg === "object" ? JSON.stringify(arg, (_key, v) => (typeof v === "bigint" ? v.toString() : v)) : String(arg)
+                ),
               },
             ]
       );

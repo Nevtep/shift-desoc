@@ -889,7 +889,7 @@ export const positions = schema.table("positions", (t) => ({
   id: t.text().primaryKey(), // communityId:positionTokenId
   communityId: t.integer().notNull(),
   positionTokenId: t.bigint().notNull(),
-  appId: t.bigint().notNull(),
+  appId: t.bigint().notNull(), // 0 = appointed directly, no application
   holder: t.text().notNull(),
   roleTypeId: t.text(), // null when the application was not indexed
   status: t.text().notNull(), // assigned | closed

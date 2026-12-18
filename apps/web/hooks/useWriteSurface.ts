@@ -39,6 +39,8 @@ export type UseWriteSurfaceInput = {
   unrestricted?: boolean;
   /** CommunityRegistry/ParamController writer: once a registry timelock exists only it may write (R-02). */
   timelockGated?: boolean;
+  /** The SBT the caller acts with on an `sbtPermitted` function (0 or absent: AccessManager only). */
+  callerTokenId?: bigint;
   /**
    * Who authorizes the call on-chain. `accessManager` (default): AccessManager `canCall`. `communityAdmin`:
    * CommunityRegistry `communityAdmins(communityId, caller)` (`grantCommunityRole`/`revokeCommunityRole`).
@@ -58,7 +60,8 @@ export type WriteSurfaceExecution = { txHash: `0x${string}`; receipt?: unknown }
  * registry timelock) and never from a mode switch. `execute` always simulates before it sends.
  */
 export function useWriteSurface(input: UseWriteSurfaceInput) {
-  const { communityId, targetId, functionName, unrestricted = false, timelockGated = false, enabled = true, authority = "accessManager" } = input;
+  const { communityId, targetId, functionName, unrestricted = false, timelockGated = false, enabled = true, authority = "accessManager", callerTokenId } = input;
+  const positionNamed = callerTokenId !== undefined && callerTokenId > 0n;
   const abi = useMemo(() => input.abi ?? (targetId ? getTargetAbi(targetId) : undefined), [input.abi, targetId]);
   const chainId = useChainId();
   const account = useAccount();
@@ -194,20 +197,28 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
         governorPresent: Boolean(governor),
         registryTimelockGate,
         roleId,
+        positionNamed,
       }),
-    [connected, target, abi, selector, unrestricted, walletCanCall, executorCanCall, governor, registryTimelockGate, roleId]
+    [connected, target, abi, selector, unrestricted, walletCanCall, executorCanCall, governor, registryTimelockGate, roleId, positionNamed]
   );
 
   const execute = useCallback(
-    async (args: readonly unknown[], options: { waitForReceipt?: boolean; onPhase?: (phase: WritePhase) => void } = {}): Promise<WriteSurfaceExecution> => {
+    async (
+      args: readonly unknown[],
+      options: { waitForReceipt?: boolean; onPhase?: (phase: WritePhase) => void; valueFrom?: string } = {}
+    ): Promise<WriteSurfaceExecution> => {
       const t = getWriteSurfaceI18n();
       if (surface.kind !== "direct") throw new Error(t.notDirect);
       const client = clientRef.current;
       if (!client || !target || !abi) throw new Error(t.moduleUnavailable);
-      const request = { address: target as Address, abi, functionName, args };
       let phase: WritePhase = "simulating";
       try {
         options.onPhase?.("simulating");
+        // Payable calls send what the contract quotes right now (e.g. `arbitrationCost`).
+        const value = options.valueFrom
+          ? ((await client.readContract({ address: target as Address, abi, functionName: options.valueFrom })) as bigint)
+          : undefined;
+        const request = { address: target as Address, abi, functionName, args, ...(value === undefined ? {} : { value }) };
         const simulation = (await client.simulateContract({ ...request, account: account.address } as never)) as
           | { request?: unknown }
           | undefined;

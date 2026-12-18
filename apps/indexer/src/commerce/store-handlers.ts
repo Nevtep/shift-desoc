@@ -1,5 +1,6 @@
 import { and, desc, eq } from "@ponder/core";
 import { ponder } from "@/generated";
+import { parseAbi } from "viem";
 
 import { storeOffers } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
@@ -7,10 +8,16 @@ import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-u
 
 const offerKey = (communityId: number, offerId: bigint) => `${communityId}:${offerId}`;
 
+const offerTermsAbi = parseAbi([
+  "function offerTerms(uint256 offerId) view returns ((uint8 stockType, address provider, uint256 productId, uint256 basePrice, uint256 cohortTag, bytes32 deliveryRole))",
+]);
+
 ponder.on("StoreCatalog:OfferCreated", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "StoreCatalog");
   if (!resolved) return;
   const offerId = BigInt(event.args.offerId);
+  // OfferCreated carries no price; read it from the catalog. A failed read is not swallowed, so Ponder retries.
+  const terms = await context.client.readContract({ abi: offerTermsAbi, address: event.log.address, functionName: "offerTerms", args: [offerId] });
   await context.db
     .insert(storeOffers)
     .values({
@@ -22,6 +29,7 @@ ponder.on("StoreCatalog:OfferCreated", async ({ event, context }) => {
       provider: String(event.args.provider).toLowerCase(),
       productId: BigInt(event.args.productId),
       active: true,
+      basePrice: terms.basePrice,
       createdAtBlock: BigInt(event.block.number),
       updatedAt: toDate(BigInt(event.block.timestamp)),
     })
@@ -31,9 +39,11 @@ ponder.on("StoreCatalog:OfferCreated", async ({ event, context }) => {
 ponder.on("StoreCatalog:OfferUpdated", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "StoreCatalog");
   if (!resolved) return;
+  // `updateOffer` keeps the current price when it receives 0, but still emits that 0.
+  const basePrice = BigInt(event.args.basePrice);
   await context.db.update(storeOffers, { id: offerKey(resolved.communityId, BigInt(event.args.offerId)) }).set({
     active: Boolean(event.args.active),
-    basePrice: BigInt(event.args.basePrice),
+    ...(basePrice > 0n ? { basePrice } : {}),
     updatedAt: toDate(BigInt(event.block.timestamp)),
   });
 });
