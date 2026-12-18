@@ -5,15 +5,18 @@ import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
 import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
 import {StoreFixture} from "test/utils/StoreFixture.sol";
+import {Errors} from "contracts/libs/Errors.sol";
 
 /// @notice The community store: one payment token, fail-closed routing, 100% of sales through the RevenueRouter
 contract MarketplaceStorefrontTest is StoreFixture {
-    function testOfferStoresCohortTag() public {
+    function testOfferStoresProjectAndCurrency() public {
         IStoreCatalog.OfferParams memory p = _params(IStoreCatalog.StockType.UNLIMITED, address(0), 0, 0);
-        p.cohortTag = 7;
+        p.projectId = 7;
+        p.currency = address(0xC0FFEE);
         uint256 id = catalog.createOffer(p, 0);
         IStoreCatalog.Offer memory o = catalog.getOffer(id);
-        assertEq(o.cohortTag, 7);
+        assertEq(o.projectId, 7);
+        assertEq(o.currency, address(0xC0FFEE));
         assertEq(o.basePrice, PRICE);
     }
 
@@ -32,11 +35,9 @@ contract MarketplaceStorefrontTest is StoreFixture {
         vm.expectRevert(Marketplace.RoutingUnavailable.selector);
         store.purchase(id, "", PRICE);
 
-        router.setSupportedToken(address(usdc), true);
+        // The router can never be cleared
+        vm.expectRevert(Errors.ZeroAddress.selector);
         store.setRevenueRouter(address(0));
-        vm.prank(buyer);
-        vm.expectRevert(Marketplace.RoutingUnavailable.selector);
-        store.purchase(id, "", PRICE);
     }
 
     function testSettleSendsEverythingToTheRouter() public {

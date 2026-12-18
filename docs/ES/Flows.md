@@ -244,17 +244,17 @@ sequenceDiagram
 
 Shift proporciona una infraestructura económica para comunidades que quieren aceptar inversión y distribuir ingresos entre trabajadores, la tesorería de la comunidad e inversores.
 
-> **Aviso de riesgo.** Invertir en una comunidad conlleva un riesgo total: el capital puede perderse por completo. Una cohorte tiene un *objetivo de recuperación*: la comunidad encamina una parte de sus ventas futuras a la cohorte hasta alcanzar el objetivo. No es un retorno garantizado, no es un rendimiento y no es un préstamo. Un inversor no puede retirar el capital invertido.
+> **Aviso de riesgo.** Invertir en una comunidad conlleva un riesgo total: el capital puede perderse por completo. Es financiamiento basado en ingresos: una cohorte toma una participación fija de las ventas futuras de la comunidad hasta alcanzar su *meta de retorno*. No es un retorno garantizado, no es un rendimiento y no es un préstamo. Un inversor solo puede retirar el dinero que sigue en el escrow de la ronda.
 
-**Creación de Cohortes de Inversión**: La inversión en una comunidad Shift se organiza en cohortes: grupos de inversores que entran bajo los mismos términos. A través de la autoridad de la comunidad (la gobernanza en comunidades Governance-managed), `InvestmentCohortManager.createCohort` define el objetivo de recuperación (`targetRoiBps`, al menos 100% del capital), un peso de prioridad, un hash de los términos en lenguaje claro y la declaración de riesgo, y una fecha de fin opcional. Cada cohorte se registra por separado en CohortRegistry.
+**Apertura de una Ronda de Inversión**: La inversión en una comunidad Shift se organiza en cohortes. Una cohorte es una ronda de recaudación: un conjunto de términos, uno o más hitos. A través de la autoridad de la comunidad (la gobernanza en comunidades Governance-managed), `InvestmentCohortManager.createRound` define el proyecto que financia (o ninguno, para todo el emprendimiento), la participación en ventas para el monto objetivo completo, la meta de retorno (`targetRoiBps`, al menos 100% del capital), los montos objetivo y mínimo, el plazo, la ventana de objeción, los tramos con sus fechas límite y hashes de hitos, y un hash de los términos en lenguaje claro y la declaración de riesgo. Una ronda con hitos necesita un árbitro. Cada cohorte se registra en CohortRegistry.
 
-**El Proceso de Inversión**: La entrada directa a una cohorte es una sola transacción: `invest(cohortId, amount, acceptedTermsHash, metadata)`. El inversor pasa el hash de términos para confirmar que aceptó los términos declarados, su USDC va **directamente a la tesorería de la comunidad (el Safe)** y recibe un token de Inversión soulbound cuyo `weight` es igual al monto. El manager nunca custodia el capital y el token de Inversión no acuña tokens de gobernanza.
+**El Proceso de Inversión**: Invertir es una sola transacción: `invest(cohortId, amount, acceptedTermsHash, metadata)`. El inversor pasa el hash de términos para confirmar que aceptó los términos declarados; su dinero queda en el **escrow** de la ronda y recibe un token de Inversión soulbound cuyo `weight` es igual al monto. Nadie puede invertir por encima del monto objetivo. Cualquiera cierra la ronda una vez alcanzado el monto objetivo o vencido el plazo: por debajo del mínimo la ronda fracasa y los inversores retiran todo; si no, el primer tramo va a la tesorería (el Safe) y la cohorte empieza a cobrar.
 
-**Liberación por etapas (opcional)**: Para recaudaciones mayores, un plan puede mantener el capital en escrow y liberarlo en tramos. Los inversores hacen `commit` de USDC al escrow (aún no se acuña nada); cuando se cierran los compromisos, el primer tramo va a la tesorería, y cada tramo siguiente se libera solo después de que su hito sea aprobado por los inversores comprometidos (ponderados por compromiso), por un attestor designado, o por ambos, según el plan. Cada liberación activa la cohorte de ese tramo y emite los tokens de los inversores. Si un hito falla o vence el plazo del plan, la gobernanza puede habilitar reembolsos de la parte no liberada; el capital ya liberado nunca es reembolsable.
+**Hitos y el jurado**: Cada tramo posterior se libera con un hito. La comunidad presenta el hito con su evidencia; durante la ventana de objeción los inversores pueden objetar. Sin una objeción mayoritaria (por dinero recaudado), cualquiera finaliza el hito y el tramo va al Safe. Con una objeción mayoritaria, un objetor lo lleva al árbitro y paga el costo. Un fallo a favor de los inversores, o un hito no presentado antes de su fecha límite, detiene las liberaciones y permite a los inversores retirar lo no liberado; el capital ya liberado nunca es reembolsable. Kleros V2 todavía no funciona en Base, así que el árbitro que una comunidad configure hoy no es un jurado externo.
 
-**Distribución de Ingresos**: A medida que la comunidad vende a través de su tienda, el 100% de cada venta fluye al RevenueRouter. El router consulta a ParamController la política de ingresos: una participación mínima para la tesorería, una participación mínima para el pool de trabajadores (repartido entre los tokens de Posición según sus puntos) y, con el resto, el pool de inversores para las cohortes activas. Lo que las cohortes no pueden absorber es el excedente (spillover) y va a las posiciones, a la tesorería o a ambas, según la política. Nada se empuja automáticamente: los trabajadores reclaman con `claimPosition`, los inversores con `claimInvestment` y el Safe retira la participación de la tesorería con `withdrawTreasury`.
+**Distribución de Ingresos**: A medida que la comunidad vende a través de su tienda, el 100% de cada venta fluye al RevenueRouter con el proyecto de la oferta. Primero se paga a los inversores, solo con ventas en la moneda de inversión: cada cohorte que cobra, general o de ese proyecto, toma su participación, hasta lo que se le puede pagar ahora. El total que los inversores toman de una venta está limitado por `INVESTOR_SHARE_CAP_BPS` de la comunidad. El resto se reparte según `WORK_SHARE_BPS`: esa parte al pool de trabajadores (repartido entre los tokens de Posición por sus puntos) y lo que queda a la tesorería; sin posiciones, la parte de trabajo va a la tesorería. Nada se empuja: los trabajadores reclaman con `claimPosition`, los inversores con `claimInvestment`, y el Safe retira la parte de tesorería con `withdrawTreasury`.
 
-La participación del inversor no es fija. Una cohorte deja de recibir ingresos cuando alcanza su objetivo de recuperación, y desde ese momento su participación se desborda hacia el excedente. Si las ventas son insuficientes, el objetivo nunca se alcanza.
+La participación de una cohorte es proporcional al dinero recaudado y se cobra solo sobre el dinero liberado. Termina cuando la cohorte alcanza su meta de retorno, y desde entonces su participación vuelve a trabajo y tesorería. Si las ventas no alcanzan, la meta nunca se logra.
 
 **Gasto de la Tesorería**: La tesorería es un Safe. TreasuryAdapter guarda la política estática de gasto de la comunidad (tokens permitidos, destinos y llamadas registradas) y construye payloads listos para el Safe; el TreasuryPolicyGuard instalado en el Safe aplica esa política en cada transacción. Los límites por transacción y por ventana móvil son opcionales y están desactivados por defecto. Las comunidades Governance-managed gastan mediante una propuesta que el Timelock ejecuta sobre el Safe. Ver la [guía de Tesorería Safe](./guides/Safe-Treasury.md).
 
@@ -270,16 +270,30 @@ sequenceDiagram
     participant RR as RevenueRouter
     participant W as Trabajador (titular de posición)
 
-    TL->>ICM: createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)
-    ICM->>CR: createCohort(...)
+    TL->>ICM: createRound(RoundTerms)
+    ICM->>CR: createCohort(projectId, shareBps, targetRoiBps, targetAmount, minAmount, termsHash)
     I->>ICM: invest(cohortId, amount, acceptedTermsHash, metadata)
-    ICM->>SAFE: transferFrom(investor, safe, amount)
-    ICM->>SBT: mint INVESTMENT token (weight = amount)
+    Note over ICM: dinero retenido en escrow
+    ICM->>SBT: acuñar token INVESTMENT (weight = amount)
     ICM->>CR: addInvestment(cohortId, investor, amount, tokenId)
+    I->>ICM: closeRound(cohortId) (cualquiera)
+    ICM->>SAFE: tramo 0
+    ICM->>CR: closeRound + release
+
+    loop Cada hito
+        TL->>ICM: submitMilestone(cohortId, evidenceHash)
+        alt Sin objeción mayoritaria
+            I->>ICM: finalizeMilestone(cohortId) (cualquiera)
+            ICM->>SAFE: siguiente tramo
+        else Objeción mayoritaria
+            I->>ICM: requestArbitration(cohortId) (paga el costo)
+            Note over ICM: el árbitro falla; a favor de los inversores,<br/>se detienen las liberaciones y retiran el resto
+        end
+    end
 
     loop Cada venta
-        MK->>RR: routeRevenue(token, amount, cohortTag)
-        Note over RR: mínimo de tesorería, mínimo de posiciones,<br/>pool de inversores, excedente
+        MK->>RR: routeRevenue(token, amount, projectId)
+        Note over RR: primero los inversores (moneda de inversión),<br/>luego WORK_SHARE_BPS a posiciones, el resto a tesorería
         RR->>CR: markRecovered(cohortId, paid)
     end
 
@@ -287,20 +301,20 @@ sequenceDiagram
     I->>RR: claimInvestment(tokenId, token, to)
     SAFE->>RR: withdrawTreasury(token, amount, to)
 
-    alt La cohorte alcanza su objetivo de recuperación
-        CR->>CR: desactivar cohorte (emite CohortCompleted)
+    alt La cohorte alcanza su meta de retorno
+        CR->>CR: la cohorte termina (emite CohortCompleted)
     end
 ```
 
-- Referencias: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [RevenueRouter](./contracts/RevenueRouter.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md), [guía de Tesorería Safe](./guides/Safe-Treasury.md), [ParamController](./contracts/ParamController.md), [Tokenomics](./Tokenomics.md).
+- Referencias: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [InvestorApproval](./contracts/InvestorApproval.md), [RevenueRouter](./contracts/RevenueRouter.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md), [guía de Tesorería Safe](./guides/Safe-Treasury.md), [ParamController](./contracts/ParamController.md), [Tokenomics](./Tokenomics.md).
 
 ---
 
 ## La Tienda de la Comunidad: Compra, Entrega y Reclamos
 
-La tienda es propia de la comunidad: la comunidad decide qué ofrece, no hay vendedores externos, ni comisión de vendedor, ni comisión de plataforma. Toda oferta se paga en USDC y todo pago queda retenido en custodia por el Marketplace hasta que el pedido se entrega y pasa su ventana de reclamo. El StoreCatalog guarda lo que se vende (ofertas, precios, stock); el Marketplace guarda el dinero y los pedidos; CommerceDisputes guarda los reclamos. Las reglas están on-chain y se aplican automáticamente.
+La tienda es propia de la comunidad: la comunidad decide qué ofrece, no hay vendedores externos, ni comisión de vendedor, ni comisión de plataforma. Toda oferta se paga en su moneda aceptada (la moneda de inversión, USDC por defecto, u otra moneda que la comunidad agregó) y todo pago queda retenido en custodia por el Marketplace hasta que el pedido se entrega y pasa su ventana de reclamo. El StoreCatalog guarda lo que se vende (ofertas, precios, stock); el Marketplace guarda el dinero y los pedidos; CommerceDisputes guarda los reclamos. Las reglas están on-chain y se aplican automáticamente.
 
-**Compra**: El comprador aprueba USDC para el Marketplace y llama a `purchase(offerId, params, maxPrice)`. El Marketplace toma una unidad del catálogo, trae el precio a custodia y crea el pedido; `maxPrice` protege al comprador de un cambio de precio entre la lectura y el envío. Las ofertas con stock contado se agotan; los servicios tienen stock ilimitado; las ofertas respaldadas por un proveedor de stock (alojamiento) le piden disponibilidad y precio al proveedor.
+**Compra**: El comprador aprueba la moneda de la oferta para el Marketplace y llama a `purchase(offerId, params, maxPrice)`. El Marketplace toma una unidad del catálogo, trae el precio a custodia y crea el pedido; `maxPrice` protege al comprador de un cambio de precio entre la lectura y el envío. Las ofertas con stock contado se agotan; los servicios tienen stock ilimitado; las ofertas respaldadas por un proveedor de stock (alojamiento) le piden disponibilidad y precio al proveedor.
 
 **Entrega por el tendero**: Cada oferta nombra el tipo de posición que la entrega. Cualquier titular actual de esa posición (el tendero) llama a `markOrderDelivered(orderId, positionTokenId)`; no hay una wallet operadora por oferta. El Marketplace registra quién entregó, lo que inicia la ventana de reclamo (3 días por defecto). La autoridad del AccessManager siempre puede entregar como respaldo. Una reserva (vivienda) no puede marcarse como entregada antes de su fecha de inicio, así el comprador conserva la cancelación hasta entonces.
 
@@ -324,7 +338,7 @@ sequenceDiagram
 
     B->>M: purchase(offerId, params, maxPrice)
     M->>SC: takeUnit(offerId)
-    Note over M: USDC retenido en custodia
+    Note over M: pago retenido en custodia
 
     alt Entregado
         S->>M: markOrderDelivered(orderId, positionTokenId)
@@ -337,7 +351,7 @@ sequenceDiagram
 
     alt Sin reclamo, la ventana pasa
         B->>M: settleOrder(orderId) (cualquiera puede llamar)
-        M->>RR: routeRevenue(token, amount, cohortTag)
+        M->>RR: routeRevenue(token, amount, projectId)
     else Reclamo
         B->>CD: claimOrder(orderId, amount, evidenceURI)
         CD->>M: holdOrder(orderId)
@@ -402,7 +416,7 @@ sequenceDiagram
         HM->>M: fulfillFromProduct(reservationId)
         Note over M: Ventana de reclamo
         GU->>M: settleOrder(orderId) (cualquiera puede llamar)
-        M->>RR: routeRevenue(token, amount, cohortTag)
+        M->>RR: routeRevenue(token, amount, projectId)
     end
 ```
 
@@ -525,17 +539,17 @@ sequenceDiagram
 
 ## Creación de Cohortes de Inversión: Estructurando Rondas de Financiamiento Comunitario
 
-Cuando una comunidad quiere aceptar inversión, crea cohortes: rondas de financiamiento estructuradas con términos claros. Cada cohorte define las condiciones bajo las cuales participan los inversores y el objetivo de recuperación tras el cual la cohorte deja de recibir ingresos. Invertir es riesgoso y una cohorte nunca garantiza un retorno.
+Cuando una comunidad quiere aceptar inversión, abre una ronda: una cohorte con términos claros y uno o más hitos. Cada ronda define las condiciones bajo las cuales participan los inversores, la participación en ventas que reciben y la meta de retorno tras la cual la cohorte deja de recibir ingresos. Invertir es riesgoso y una cohorte nunca garantiza un retorno.
 
-**Planificación de la Cohorte**: Antes de proponer una cohorte, los miembros de la comunidad suelen discutir la necesidad de financiamiento: ¿Cuánto capital se requiere? ¿Qué objetivo de recuperación es realista dado el riesgo? ¿Qué dice la declaración de riesgo en lenguaje claro? Estas discusiones ocurren en RequestHub antes de la formalización.
+**Planificación de la Cohorte**: Antes de proponer una cohorte, los miembros de la comunidad suelen discutir la necesidad de financiamiento: ¿Cuánto capital se requiere, y cuál es el mínimo que todavía tiene sentido? ¿Qué proyecto financia, o es para todo el emprendimiento? ¿Qué participación en ventas y qué meta de retorno son realistas dado el riesgo? ¿Qué hitos liberan cada tramo? ¿Qué dice la declaración de riesgo en lenguaje claro? Estas discusiones ocurren en RequestHub antes de la formalización.
 
-**La Propuesta de Gobernanza**: Un miembro crea una propuesta para establecer la cohorte mediante `InvestmentCohortManager.createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)`. El objetivo de recuperación se expresa en puntos base del capital invertido (al menos 10000, es decir 100%), `termsHash` compromete los términos y la declaración de riesgo que cada inversor debe aceptar, y `endAt` cierra opcionalmente la cohorte a nuevos inversores en una fecha. La cantidad de cohortes que pueden estar activas al mismo tiempo está limitada por una política de ParamController. Esto pasa por el proceso completo de gobernanza en comunidades Governance-managed; el admin lo llama directamente en comunidades Admin-managed.
+**La Propuesta de Gobernanza**: Un miembro crea una propuesta para abrir la ronda mediante `InvestmentCohortManager.createRound(RoundTerms)`: el proyecto (`projectId`, 0 para todo el emprendimiento), la participación en ventas para el monto objetivo completo (`shareBps`), la meta de retorno en puntos base del capital invertido (al menos 10000, es decir 100%), los montos objetivo y mínimo, el plazo, la ventana de objeción, los tramos (el tramo 0 se libera al cierre) con una fecha límite y un hash de hito por cada tramo posterior, y el hash de los términos y la declaración de riesgo que cada inversor debe aceptar. La participación se verifica contra el tope de inversores por venta (`INVESTOR_SHARE_CAP_BPS`), y la cantidad de cohortes activas está limitada por una política de ParamController. Una ronda con hitos necesita que el árbitro de la comunidad esté configurado. Esto pasa por el proceso completo de gobernanza en comunidades Governance-managed; el admin lo llama directamente en comunidades Admin-managed.
 
-**Ejecución del Timelock**: Una vez aprobada y ejecutada, la cohorte existe en CohortRegistry (el manager la crea allí) y, si está activa, queda abierta a la inversión.
+**Ejecución del Timelock**: Una vez aprobada y ejecutada, la cohorte existe en CohortRegistry (el manager la crea allí) y la ronda queda abierta a la inversión.
 
-**Incorporación de Inversores**: Los inversores entran con `invest(cohortId, amount, acceptedTermsHash, metadata)`: su USDC va directamente al Safe de la comunidad y reciben un SBT de Inversión con un peso igual al monto, de modo que participan en los ingresos de la cohorte en proporción a él. No hay topes por inversor en la entrada directa; los topes pertenecen a los planes de liberación por etapas. La cohorte se cierra a nueva inversión una vez que ha recibido sus primeros ingresos.
+**Incorporación de Inversores**: Los inversores entran con `invest(cohortId, amount, acceptedTermsHash, metadata)`: su dinero queda en el escrow de la ronda y reciben un SBT de Inversión con un peso igual al monto, de modo que participan en los ingresos de la cohorte en proporción a él. Nadie puede invertir por encima del monto objetivo. Cualquiera cierra la ronda una vez alcanzado el monto objetivo o vencido el plazo; por debajo del mínimo fracasa y los inversores retiran todo.
 
-**Ciclo de Vida de la Cohorte**: A medida que las ventas fluyen al RevenueRouter, la cohorte registra los ingresos que ha recibido. Cuando alcanza su objetivo de recuperación, se marca como completada y deja de recibir ingresos. La gobernanza también puede activar o desactivar cohortes (`setCohortActive`).
+**Ciclo de Vida de la Cohorte**: Tras el cierre, el tramo 0 llega al Safe y la cohorte cobra su participación sobre el dinero liberado. Cada hito libera el siguiente tramo, salvo que una mayoría de inversores objete y el jurado falle a su favor. Cuando la cohorte alcanza su meta de retorno se marca como completada y deja de recibir ingresos. No hay interruptor manual de activación, y reemplazar los contratos que pagan a una cohorte requiere la aprobación de sus inversores ([InvestorApproval](./contracts/InvestorApproval.md)).
 
 ```mermaid
 sequenceDiagram
@@ -549,8 +563,8 @@ sequenceDiagram
     participant I as Inversores
 
     M->>RH: createRequest(communityId, "Crear cohorte Serie A", cid, tags)
-    Note over M,RH: Discutir: objetivo de recuperación, términos, declaración de riesgo
-    M->>DM: createDraft(requestId, acción createCohort, versionCID)
+    Note over M,RH: Discutir: participación, meta de retorno, hitos, declaración de riesgo
+    M->>DM: createDraft(requestId, acción createRound, versionCID)
     M->>DM: escalateToProposal(draftId, false, description)
     DM->>SG: propose(...)
 
@@ -560,17 +574,18 @@ sequenceDiagram
 
     M->>SG: queue(...) luego execute(...)
     SG->>TL: execute
-    TL->>ICM: createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)
+    TL->>ICM: createRound(RoundTerms)
     ICM->>CR: createCohort(...)
 
-    Note over CR,I: Cohorte ahora abierta a inversión
+    Note over CR,I: Ronda ahora abierta a inversión (escrow)
 
     loop Ventana de Inversión
         I->>ICM: invest(cohortId, amount, acceptedTermsHash, metadata)
         ICM->>CR: addInvestment(cohortId, investor, amount, tokenId)
     end
 
-    Note over CR: El reparto de ingresos corre a medida que se encaminan las ventas
+    I->>ICM: closeRound(cohortId) (cualquiera)
+    Note over CR: Tramo 0 liberado; el reparto de ingresos corre a medida que se encaminan las ventas
 ```
 
 - Referencias: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [RevenueRouter](./contracts/RevenueRouter.md), [Tokenomics](./Tokenomics.md).
@@ -671,7 +686,7 @@ sequenceDiagram
 
 Después de que se crea una comunidad, todos los cambios de configuración deben fluir a través de la gobernanza. Esta sección explica cómo las comunidades modifican sus parámetros operativos—duraciones de votación, reparto económico, reglas de elegibilidad y más.
 
-**Qué Puede Configurarse**: ParamController almacena parámetros por comunidad que otros módulos leen: la política de ingresos (participaciones mínimas de tesorería y posiciones, destino del excedente), límites de cohortes, la comisión de redención, el tope de tenencia, límites de paneles de verificadores y de elecciones, la política de cancelación de alojamiento y ajustes similares de módulos. Cada parámetro afecta cómo opera la comunidad. Los ajustes de votación (delay, período, umbral, quórum) no son valores de ParamController: pertenecen a ShiftGovernor y cambian mediante una propuesta que llama a los setters propios del Governor.
+**Qué Puede Configurarse**: ParamController almacena parámetros por comunidad que otros módulos leen: la política de ingresos (tope de inversores y parte de trabajo), la ventana de objeción de monedas, límites de cohortes, la comisión de redención, el tope de tenencia, límites de paneles de verificadores y de elecciones, la política de cancelación de alojamiento y ajustes similares de módulos. Cada parámetro afecta cómo opera la comunidad. Los ajustes de votación (delay, período, umbral, quórum) no son valores de ParamController: pertenecen a ShiftGovernor y cambian mediante una propuesta que llama a los setters propios del Governor.
 
 **Propuesta de Cambios**: Un miembro de la comunidad identifica un parámetro que debería ajustarse—quizás los períodos de votación son demasiado cortos para una deliberación meditada, o la asignación de tesorería debería aumentar para financiar nuevas iniciativas. Crea una propuesta de gobernanza que especifica la clave del parámetro, el nuevo valor (por ejemplo `ParamController.setUint256(communityId, key, value)` o un setter dedicado como `setRevenuePolicy`) y la justificación del cambio.
 
@@ -693,7 +708,7 @@ sequenceDiagram
     participant PC as ParamController
     participant Modules as Módulos Afectados
 
-    M->>RH: createRequest(communityId, "Cambiar la participación mínima de tesorería", cid, tags)
+    M->>RH: createRequest(communityId, "Cambiar la parte de trabajo", cid, tags)
     Note over M,RH: Discutir implicaciones
     M->>DM: createDraft(requestId, acción setRevenuePolicy, versionCID)
     M->>DM: escalateToProposal(draftId, false, description)
@@ -705,7 +720,7 @@ sequenceDiagram
 
     M->>SG: queue(...) luego execute(...)
     Note over TL: Aplica el delay vigente del timelock
-    TL->>PC: setRevenuePolicy(communityId, minTreasuryBps, minPositionsBps, spilloverTarget, splitBps)
+    TL->>PC: setRevenuePolicy(communityId, investorShareCapBps, workShareBps)
 
     Note over PC,Modules: Parámetro actualizado
     Modules->>PC: getRevenuePolicy(communityId)
@@ -724,7 +739,7 @@ La tienda la operan miembros, no una empresa. Dos tipos de posición hacen el tr
 
 **Gestor de la tienda: el catálogo**: Un gestor de la tienda tiene un token de posición y pasa su id en cada llamada (`positionTokenId`; 0 cuando actúa como autoridad). Puede:
 
-- Crear una oferta (`createOffer`): tipo de stock (contado, ilimitado o un proveedor de stock como alojamiento), precio base en USDC (nunca cero), stock inicial, un `cohortTag` opcional, el tipo de posición que la entrega y un enlace de metadatos que describe el bien o servicio.
+- Crear una oferta (`createOffer`): tipo de stock (contado, ilimitado o un proveedor de stock como alojamiento), precio base (nunca cero) en una moneda aceptada (`currency`, 0 = la moneda de inversión), stock inicial, un `projectId` opcional, el tipo de posición que la entrega y un enlace de metadatos que describe el bien o servicio.
 - Cambiar su precio o darla de baja (`updateOffer(offerId, active, basePrice, positionTokenId)`).
 - Agregar o quitar unidades (`addStock`, `removeStock`) en ofertas contadas.
 
@@ -734,7 +749,7 @@ Solo la autoridad fija la lista de proveedores de stock permitidos (`setStockPro
 
 **Mesa de reclamos**: La gobernanza elige, en SBTPermissions, la posición cuyos titulares responden los reclamos, y sus titulares los responden: aceptar, ofrecer un monto menor o mandar el reclamo al jurado (ver el flujo de la tienda arriba). Las sanciones, cuando hacen falta, son aparte (ver Sanciones de Posición más abajo).
 
-**Ingresos**: Cuando una venta se liquida, el 100% del monto del pedido se encamina al RevenueRouter y se reparte según la política de ingresos de la comunidad entre trabajadores, tesorería e inversores. No hay comisión de plataforma ni comisión de vendedor. Si la oferta lleva un `cohortTag`, esa cohorte tiene el primer derecho sobre la parte del pool de inversores.
+**Ingresos**: Cuando una venta se liquida, el 100% del monto del pedido se encamina al RevenueRouter y se reparte según la política de ingresos de la comunidad entre trabajadores, tesorería e inversores. No hay comisión de plataforma ni comisión de vendedor. Primero se paga a los inversores, solo con ventas en la moneda de inversión; si la oferta lleva un `projectId`, las cohortes de ese proyecto cobran junto con las generales.
 
 ```mermaid
 sequenceDiagram

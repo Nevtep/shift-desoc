@@ -13,10 +13,10 @@ import {
 
 describe("module-call helpers", () => {
   it("round-trips bigint arguments through the draft storage format", () => {
-    const raw = serializeCallDraft({ targetId: "cohortRegistry", functionName: "setCohortActive", args: [5n, true], summary: "x" });
+    const raw = serializeCallDraft({ targetId: "cohortRegistry", functionName: "setRevenueRouter", args: [5n, true], summary: "x" });
     const parsed = parseCallDraft(raw);
     expect(parsed?.args).toEqual([5n, true]);
-    expect(parsed?.functionName).toBe("setCohortActive");
+    expect(parsed?.functionName).toBe("setRevenueRouter");
   });
 
   it("rejects malformed drafts", () => {
@@ -29,7 +29,7 @@ describe("module-call helpers", () => {
     const store = new Map<string, string>();
     const ok = persistModuleCallDraft(
       3,
-      { targetId: "cohortRegistry", functionName: "setCohortActive", args: [1n, false], summary: "s" },
+      { targetId: "cohortRegistry", functionName: "setRevenueRouter", args: [1n, false], summary: "s" },
       { setItem: (k, v) => void store.set(k, v) }
     );
     expect(ok).toBe(true);
@@ -44,7 +44,7 @@ describe("module-call helpers", () => {
 
   it("resolves the selector of an ABI function and null for unknown ones", () => {
     const abi = cohortArtifact.abi as Abi;
-    expect(resolveFunctionSelector(abi, "setCohortActive")).toMatch(/^0x[0-9a-f]{8}$/);
+    expect(resolveFunctionSelector(abi, "setRevenueRouter")).toMatch(/^0x[0-9a-f]{8}$/);
     expect(resolveFunctionSelector(abi, "nope")).toBeNull();
   });
 

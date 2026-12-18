@@ -24,7 +24,7 @@
 | [Whitepaper.md](./Whitepaper.md) | Visión ejecutiva, modelo de negocio, oportunidad de mercado, caso de inversión |
 | [Architecture.md](./Architecture.md) | Diseño del sistema, arquitectura de 5 capas, relaciones entre componentes, modelo de seguridad |
 | [Layers.md](./Layers.md) | Referencia unificada de capas: coordinación, gobernanza, verificación, económica, comercio |
-| [Tokenomics.md](./Tokenomics.md) | MembershipToken, CommunityToken, ValuableActionSBT (5 tipos), cascada de ingresos, cohortes |
+| [Tokenomics.md](./Tokenomics.md) | MembershipToken, CommunityToken, ValuableActionSBT (5 tipos), orden de los ingresos, cohortes de inversión |
 
 ### Add-ons (fuera del Core)
 
@@ -54,12 +54,13 @@
 - [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — Tokens Soulbound multi-tipo (5 tipos)
 - [CredentialManager.md](./contracts/CredentialManager.md) — Emisión de certificaciones
 - [PositionManager.md](./contracts/PositionManager.md) — Ciclo de vida de posiciones
-- [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Coordinación de cohortes de inversión
+- [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Rondas de inversión: escrow, hitos y jurado
+- [InvestorApproval.md](./contracts/InvestorApproval.md) — Consentimiento de los inversores para reemplazar los contratos que les pagan
 
 #### Capa 4: Motor Económico (4 contratos)
 - [CommunityToken.md](./contracts/CommunityToken.md) — Moneda comunitaria respaldada 1:1 con USDC
 - [CohortRegistry.md](./contracts/CohortRegistry.md) — Almacenamiento y seguimiento de cohortes de inversión
-- [RevenueRouter.md](./contracts/RevenueRouter.md) — Cascada de ingresos basada en reclamos (tesorería, posiciones, cohortes)
+- [RevenueRouter.md](./contracts/RevenueRouter.md) — Contabilidad de ingresos basada en reclamos (primero las cohortes de inversión, luego posiciones y tesorería)
 - [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Política estática de gasto y constructor de payloads listos para Safe para la tesorería Safe
 
 #### Capa 5: Módulos Comunitarios (3 contratos)
@@ -99,7 +100,7 @@
 3. [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Coordinación de inversiones
 
 ### Configurando Distribución de Ingresos
-1. [Tokenomics.md](./Tokenomics.md) — Explicación de cascada de ingresos
+1. [Tokenomics.md](./Tokenomics.md) — Explicación del orden de los ingresos
 2. [RevenueRouter.md](./contracts/RevenueRouter.md) — Implementación de distribución
 3. [CohortRegistry.md](./contracts/CohortRegistry.md) — Seguimiento de cohortes
 
@@ -120,7 +121,7 @@
 | **Infraestructura core** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager |
 | **Gobernanza** | ShiftGovernor (multi-opción nativa), MembershipTokenERC20Votes, TimelockController |
 | **Verificación y reputación** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
-| **Económica** | CommunityToken, CohortRegistry, InvestmentCohortManager, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
+| **Económica** | CommunityToken, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
 | **Comercio y coordinación** | RequestHub, DraftsManager, Marketplace, CommerceDisputes, HousingManager, ProjectFactory |
 
 ### Tipos de SBT (vía ValuableActionSBT)

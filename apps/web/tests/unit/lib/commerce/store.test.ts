@@ -10,6 +10,8 @@ const offer = (over: Partial<StoreOfferDto> = {}): StoreOfferDto => ({
   stockType: 0,
   provider: "0x" + "0".repeat(40),
   productId: "0",
+  projectId: "0",
+  currency: "0x" + "0".repeat(40),
   active: true,
   basePrice: "5000000",
   stock: "3",

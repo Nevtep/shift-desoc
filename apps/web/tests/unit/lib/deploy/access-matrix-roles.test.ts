@@ -24,11 +24,17 @@ const EXPECTED_NON_ADMIN_ROLES: Record<string, string> = {
   "verifierPowerToken.batchBurn(address[],uint256[],string)": "VPT_ELECTION_POWER_ROLE",
   "revenueRouter.registerPosition(uint256)": "REVENUE_ROUTER_POSITION_MANAGER_ROLE",
   "revenueRouter.unregisterPosition(uint256)": "REVENUE_ROUTER_POSITION_MANAGER_ROLE",
-  "revenueRouter.routeRevenue(address,uint256)": "REVENUE_ROUTER_DISTRIBUTOR_ROLE",
   "revenueRouter.routeRevenue(address,uint256,uint256)": "REVENUE_ROUTER_DISTRIBUTOR_ROLE",
   "cohortRegistry.markRecovered(uint256,uint256)": "COHORT_REVENUE_ROUTER_ROLE",
+  // SHI-333: only the cohort manager opens, funds, closes, fails and releases a cohort's round
+  "cohortRegistry.createCohort(uint256,uint16,uint16,uint256,uint256,bytes32)": "COHORT_INVESTMENT_RECORDER_ROLE",
   "cohortRegistry.addInvestment(uint256,address,uint256,uint256)": "COHORT_INVESTMENT_RECORDER_ROLE",
-  "cohortRegistry.activatePlanCohort(uint256)": "COHORT_INVESTMENT_RECORDER_ROLE",
+  "cohortRegistry.closeRound(uint256)": "COHORT_INVESTMENT_RECORDER_ROLE",
+  "cohortRegistry.failRound(uint256)": "COHORT_INVESTMENT_RECORDER_ROLE",
+  "cohortRegistry.release(uint256,uint256)": "COHORT_INVESTMENT_RECORDER_ROLE",
+  "cohortRegistry.stopReleases(uint256)": "COHORT_INVESTMENT_RECORDER_ROLE",
+  // SHI-333: the Marketplace opens the investor objection window for a proposed currency
+  "investorApproval.openObjection(bytes32,uint64)": "INVESTOR_APPROVAL_OBJECTION_ROLE",
   "credentialManager.approveApplication(uint256)": "CREDENTIAL_MANAGER_APPROVER_ROLE",
   "credentialManager.grantCredential(bytes32,address)": "CREDENTIAL_MANAGER_APPROVER_ROLE",
   "membershipToken.mint(address,uint256,string)": "MEMBERSHIP_TOKEN_MINTER_ROLE",
@@ -60,6 +66,7 @@ const EXPECTED_ROLE_IDS: Record<string, number> = {
   STORE_CHECKOUT_CALLER_ROLE: 19,
   COMMERCE_DISPUTES_RESOLVER_ROLE: 20,
   REVENUE_ROUTER_SANCTIONS_ROLE: 21,
+  INVESTOR_APPROVAL_OBJECTION_ROLE: 22,
   VERIFIER_MANAGER_CALLER_ROLE: 15,
   VPT_ELECTION_POWER_ROLE: 1001,
 };

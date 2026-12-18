@@ -12,6 +12,10 @@ export type StoreOfferDto = {
   stockType: number;
   provider: string;
   productId: string;
+  /** ProjectFactory project the sales count for ("0" = none). */
+  projectId: string;
+  /** Price currency; the zero address is the investment currency. */
+  currency: string;
   active: boolean;
   basePrice: string | null;
   stock: string | null;
@@ -28,6 +32,8 @@ export type StoreOrderDto = {
   offerId: string;
   buyer: string;
   amount: string;
+  /** Currency the buyer paid in. */
+  currency: string | null;
   status: OrderStatus;
   deliverBy: string | null;
   deliveredBy: string | null;

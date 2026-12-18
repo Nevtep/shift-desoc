@@ -15,9 +15,10 @@ interface IStoreCatalog is ISBTPermissioned {
         StockType stockType;
         address provider; // Stock provider, only for PROVIDER offers
         uint256 productId; // Provider-specific id (e.g. unitId for housing)
-        uint256 basePrice; // Price in USDC units
+        uint256 basePrice; // Price in units of `currency`
         uint256 stock; // Initial units, only for COUNTED offers
-        uint256 cohortTag; // 0 = distribute to all cohorts, else specific cohortId
+        uint256 projectId; // ProjectFactory project whose cohorts this sale also pays (0 = none)
+        address currency; // A currency the Marketplace accepts (address(0) = the investment currency)
         bytes32 deliveryRole; // Position type whose holders mark orders delivered (0 = only whom the AccessManager allows)
         string metadataURI; // Off-chain description, terms, etc.
     }
@@ -31,7 +32,8 @@ interface IStoreCatalog is ISBTPermissioned {
         uint256 productId;
         uint256 basePrice;
         uint256 stock; // Units left (COUNTED)
-        uint256 cohortTag;
+        uint256 projectId;
+        address currency;
         bytes32 deliveryRole;
         string metadataURI;
     }
@@ -42,7 +44,8 @@ interface IStoreCatalog is ISBTPermissioned {
         address provider;
         uint256 productId;
         uint256 basePrice;
-        uint256 cohortTag;
+        uint256 projectId;
+        address currency;
         bytes32 deliveryRole;
     }
 

@@ -1,15 +1,16 @@
 # InvestmentCohortManager Contract
 
-The InvestmentCohortManager is the **investor entry point** of a community. It creates cohorts, lets investors fund the community in one transaction, issues the INVESTMENT SBT that carries their revenue weight, and optionally holds capital in escrow for **staged release by milestones**. Storage lives in [CohortRegistry](CohortRegistry.md); SBT minting goes through ValuableActionRegistry.
+The InvestmentCohortManager runs a community's **raise rounds**: open, invest, close, refund, milestones and tranche release. One round is one cohort, however many milestones it has. Cohort data lives in [CohortRegistry](CohortRegistry.md); SBT minting goes through ValuableActionRegistry. The manager does not split sales: the [RevenueRouter](RevenueRouter.md) does.
 
 ## Purpose & Role
 
-- Governance (or the admin in Admin-managed mode) creates and activates cohorts.
-- An investor calls `invest`: the investment token (USDC) goes **straight to the community treasury Safe** in the same call that issues the investment SBT. The contract never holds that capital.
-- Alternatively, a cohort can be part of a **staged-release plan**: capital is committed into this contract's escrow and released to the Safe tranche by tranche as milestones are validated.
-- It enforces the cohort rules (active, not expired, terms accepted) and is pausable.
+- Governance (or the admin in Admin-managed mode) opens a round with its terms.
+- Investors put money into the round's **escrow** in this contract. No money reaches the community before the round closes.
+- The round closes when its target is reached or its deadline passes, whichever comes first. Anyone can close it.
+- With one tranche (a direct investment) everything is released at close. With several tranches, tranche 0 is released at close and each met milestone releases the next one.
+- Milestones are judged by an ERC-792 jury when a majority of the cohort objects.
 
-Investors fund the community and recover a share of future sales (a **recovery target**, never a guarantee). There is **no investor withdrawal**: capital that reached the treasury cannot be taken back, and the only refund in the system is governance-enabled and covers capital that was never released from a staged-release escrow. The whole amount can be lost. "Put money for a while and get it back" products are out of scope.
+Investors fund the community and recover a fixed share of future sales until a **return target** is reached, never a guarantee. Money released to the community cannot be taken back; investors withdraw only money still in escrow (a failed round, a milestone ruled for the investors, or a milestone not submitted by its due date). The whole amount can be lost.
 
 ## Core Architecture
 
@@ -18,74 +19,101 @@ CohortRegistry          public immutable cohortRegistry;
 ValuableActionRegistry  public immutable valuableActionRegistry;
 ValuableActionSBT       public immutable sbt;
 uint256                 public immutable communityId;
-ICommunityRegistry      public immutable communityRegistry;   // source of the treasury Safe (treasuryVault)
-IERC20                  public immutable investmentToken;     // the backing asset (USDC)
+ICommunityRegistry      public immutable communityRegistry;   // source of the treasury (treasuryVault)
+IERC20                  public immutable investmentToken;     // the investment currency
+
+uint256 public constant MAX_TRANCHES = 8;
+uint64  public constant ARBITRATION_TIMEOUT = 30 days;
+uint256 public constant RULING_FOR_INVESTORS = 2;
+
+address public arbitrator;        // jury for rounds created from now on
+bytes   public arbitratorExtraData;
 ```
+
+### Round terms
+
+```solidity
+struct RoundTerms {
+    uint256 projectId;        // ProjectFactory project, 0 = the whole venture
+    uint16  shareBps;         // share of sales for a fully raised target
+    uint16  targetRoiBps;     // return target (>= 10000)
+    uint256 targetAmount;
+    uint256 minAmount;
+    uint64  deadline;         // target reached or deadline passed: anyone closes the round
+    uint64  objectionWindow;  // per milestone
+    bytes32 documentHash;     // plain-language investment terms
+    uint16[] trancheBps;      // sums to 10000; tranche 0 is released at close
+    uint64[] dueDates;        // one per milestone, increasing, after the deadline
+    bytes32[] milestoneHashes;
+}
+```
+
+The cohort's `termsHash` is `keccak256(abi.encode(terms, arbitrator, arbitratorExtraData))`: investors accept the exact terms and the exact jury.
 
 ## Key Functions & Logic
 
-### Cohorts (restricted; ADMIN, or the Timelock in governance mode)
+| Function | Who | Purpose |
+| --- | --- | --- |
+| `setArbitrator(arbitrator, extraData)` | ADMIN (Timelock in governance mode) | Jury for rounds created from now on. Open rounds keep the jury they were created with. |
+| `createRound(terms)` | ADMIN; `whenNotPaused` | Validates the terms (1 to 8 tranches, sum 10000, increasing due dates, non-empty milestones, and a minimum large enough that every tranche but the last releases more than zero, or `Minimum too small for tranches`) and creates the cohort, which reserves its whole share against the community cap. **A round with milestones reverts `NoArbitrator` while no arbitrator is configured.** |
+| `invest(cohortId, amount, acceptedTermsHash, metadata)` | Anyone; `whenNotPaused` | Moves `amount` into escrow, mints the INVESTMENT SBT now, records the investment. Reverts after the deadline, above the target, or on `Terms mismatch`. |
+| `closeRound(cohortId)` | Anyone, once the target is reached or the deadline passed | Below the minimum the round **fails**; otherwise it closes and releases tranche 0 to the treasury. |
+| `withdraw(cohortId)` | Each investor, once | Failed round: the whole investment, and the investment SBT is marked ended. Refund open: the investor's part of what was not released; a partial refund keeps the SBT collecting on the released part. |
+| `submitMilestone(cohortId, evidenceHash)` | ADMIN | The community submits the next milestone before its due date and opens the objection window. |
+| `objectMilestone(cohortId)` | Investors of the cohort, within the window | Weight = what the investor put in. A majority of what the round raised moves the milestone to OBJECTED. |
+| `requestArbitration(cohortId)` | Anyone, payable, within `ARBITRATION_TIMEOUT` of the objection | Opens an ERC-792 dispute with two choices. The caller pays `arbitrationCost`; any excess is returned. |
+| `rule(disputeId, ruling)` | The round's arbitrator | Ruling `2` rules for the investors; any other ruling counts for the community. |
+| `finalizeMilestone(cohortId)` | Anyone | Settles a milestone whose time ran out (below). |
+| `pause()` / `unpause()` | ADMIN | Circuit breaker. |
 
-- `createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active)` (`whenNotPaused`): delegates to the registry and emits `CohortCreated`. There is no `communityId` argument; the manager is bound to one community.
-- `setCohortActive(cohortId, active)`: not paused (a safety valve).
+Views: `getRound`, `getMilestone(cohortId, k)`, `tokensOf(cohortId, investor)`, `escrowOf(cohortId)`, `arbitrationCost(cohortId)`.
 
-### Direct entry: `invest(cohortId, amount, acceptedTermsHash, metadata)`
+Events: `ArbitratorUpdated`, `RoundCreated`, `Invested`, `TrancheReleased`, `MilestoneSubmitted`, `MilestoneObjected`, `MilestoneDisputed`, `MilestoneResolved`, `RefundOpened`, `Withdrawn`, plus the ERC-792 `DisputeRequest` and `Ruling`.
 
-Open to any caller, `nonReentrant`, `whenNotPaused`. Reverts when:
+### Milestone outcomes
 
-- `amount` is zero or above `uint128`;
-- the cohort belongs to a staged-release plan (`Staged cohort`, use `commit`);
-- `acceptedTermsHash` differs from the cohort `termsHash` (`Terms mismatch`; the investor must accept the plain risk statement the hash points to);
-- the cohort is inactive or expired (`endAt`);
-- the community has no treasury Safe registered (`treasuryVault == 0`).
+| Situation | Outcome |
+| --- | --- |
+| Submitted, no majority objection when the window ends | **Met**: the next tranche is released. |
+| Objected, nobody requests the jury within 30 days of the objection | **Met**: the burden of proof is on the objectors. |
+| At the jury, ruling 1 or any ruling other than 2 | **Met**. |
+| At the jury, no ruling within 30 days of the request | **Met**. A ruling that arrives later cannot change it, even if nobody called `finalizeMilestone` yet. |
+| At the jury, ruling 2 | **Not met**: refunds open; every investor withdraws their part of what was not released. |
+| Not submitted by its due date | **Late**: refunds open, with no one's permission. |
 
-It then does `investmentToken.safeTransferFrom(investor, treasuryVault, amount)`, issues one INVESTMENT SBT whose **weight equals the amount invested** (raw units of the investment token), records the investment in the registry, and emits `InvestorEntered(investor, cohortId, tokenId, treasury, amount)` and `InvestmentIssued`. The previous admin-only `issueInvestment` (a mint with no capital behind it) no longer exists: nobody can obtain weight without moving capital.
+A milestone submitted on time follows the normal path even if its due date passes while it is under objection or at the jury. The next milestone cannot be submitted while one is in review, so when a milestone is met, every later due date moves out by the time it spent in review, from submission to resolution (`dueDateShift`, `dueDate(cohortId, k)`, event `DueDatesShifted`). Investors cannot leave by objecting alone, and the community cannot keep money for a milestone ruled not met. When refunds open, the cohort stops counting what was not released: its reserved share, its return target and what it collects are based on what was released.
 
-### Staged release of invested capital (SHI-293)
+### The jury
 
-An optional cohort feature that protects investors **without guaranteeing returns**: capital is released to the treasury only as milestones are validated. It replaces the old, unimplemented "1 spend per week / 10%" treasury claim.
+Investment disputes use the same ERC-792 interface (`IArbitratorV2`) and the same kind of configurable arbitrator address as CommerceDisputes. The jury is asked one question with two answers: release the funds to the community (1) or rule for the investors (2). Arbitration fees and appeals are paid by whoever requests them.
 
-**Plan** (`createPlan(PlanTerms)`, restricted): 2 to 8 tranches, each tied to a pre-created, inactive, empty cohort. `trancheBps` must sum to 10000; tranche 0 is released when commitments close; tranches 1..n-1 each have an acceptance-criteria hash (`milestoneHashes`). Terms: validation `mode` (`INVESTORS`, `ATTESTOR` or `BOTH`), `thresholdBps` above 50%, `voteWindow`, `deadline`, `maxInvestors` (at most `MAX_PLAN_INVESTORS = 20`), optional `attestor`, `minCommit` (required) and optional `maxTotalCommit`. `termsHash = keccak256(abi.encode(terms))`.
-
-Lifecycle:
-
-1. `commit(planId, amount, acceptedTermsHash)`: any investor deposits into escrow in this contract. Nothing is minted yet; `minCommit`, `maxInvestors` and `maxTotalCommit` apply.
-2. `closeCommitments(planId)` (restricted): ends the window and releases tranche 0 to the Safe.
-3. `submitMilestone(planId, k, evidenceHash)` (restricted) opens a vote window for the next unreleased tranche.
-4. Validation: committed investors `voteMilestone` (weight = their commitment) and/or the configured attestor calls `attest`. A milestone passes when the mode's condition is met and fails when it can no longer pass; after the window anyone can `finalizeMilestone` a milestone that did not pass.
-5. `releaseTranche(planId, k)` (anyone, once approved, in order) moves that tranche to the Safe, activates the tranche cohort and issues each investor an SBT for their share of the tranche. The last tranche releases each investor's exact remaining residue.
-6. Refund: `enableRefund(planId)` (restricted) is allowed only after a failed milestone or after the plan `deadline`; then each investor can `claimRefund` the part of their commitment that was **never released**. Released capital is never refundable.
-
-Views: `getPlan`, `getPlanTerms`, `getPlanInvestors`, `getMilestone`, `escrowBalanceOf(planId)`, `cohortPlan(cohortId)`, `committed`, `releasedOf`.
-
-Events: `PlanCreated`, `Committed`, `CommitmentsClosed`, `TrancheReleased`, `MilestoneSubmitted`, `MilestoneVoted`, `MilestoneAttested`, `MilestoneValidated`, `MilestoneFailed`, `RefundEnabled`, `RefundClaimed`.
+> **Arbitrator status:** Kleros Court V2 is the target jury, but it has no published gateway on Base or Base Sepolia yet. Until it is live, the arbitrator address holds whatever contract the community configures (`INVESTMENT_ARBITRATOR` at deploy, `setArbitrator` later), and that contract must be described to investors as **not being an external jury**.
 
 ## Pause (SHI-284)
 
-`pause()`/`unpause()` (restricted, ADMIN by default) stop `createCohort`, `invest`, `commit`, `closeCommitments`, `releaseTranche` and `claimRefund`. Cohort deactivation (`setCohortActive`), milestone submission, voting, attestation and `finalizeMilestone` stay available. The escrow is a fund-handling module and is paused by the same rule as the others. Pausing moves no funds and extends no deadline.
+`pause()`/`unpause()` (restricted, ADMIN by default) stop `createRound`, `invest`, `closeRound`, `withdraw`, `submitMilestone` and `finalizeMilestone`. Objections, jury requests and rulings stay available. Pausing moves no funds and extends no deadline or window.
 
 ## Integration Points
 
-- **CohortRegistry:** cohort storage, investment records, recovery tracking.
-- **ValuableActionRegistry / ValuableActionSBT:** issue the INVESTMENT SBT (`weight` = invested amount). The SBT is the claim ticket for `RevenueRouter.claimInvestment`; it carries revenue weight, not governance weight.
-- **CommunityRegistry:** `treasuryVault` is the destination of invested capital and of released tranches; the deploy flow checks that it matches the community token treasury.
-- **RevenueRouter:** pays active cohorts and calls `markRecovered`; see [RevenueRouter](RevenueRouter.md).
-- **Revenue direction:** an offer's `cohortTag` makes the router pay the tagged cohort first (for example the cohort that financed a hen house).
-
-## Cohort Terms
-
-Terms are documented off-chain and hashed into `termsHash`: recovery target, risk disclosures, distribution rules, early termination. The statement must say plainly that there is no guaranteed return and that capital cannot be withdrawn. Cohorts also expose a `startAt`/`endAt` schedule; `endAt` is enforced on entry.
-
-> **Planned ([SHI-289](https://linear.app/phantom-cortex/issue/SHI-289)):** per-cohort investor caps (`maxInvestors`, minimum investment, total raise) for ordinary cohorts; staged-release plans already have `maxInvestors`, `minCommit` and `maxTotalCommit`.
+- **CohortRegistry:** creates, closes, fails, releases and stops the cohort; this manager is the only address the registry accepts for these writes, and each cohort finishes with the manager that created it.
+- **ValuableActionRegistry / ValuableActionSBT:** issue the INVESTMENT SBT at investment (`weight` = invested amount). The SBT is the claim ticket for `RevenueRouter.claimInvestment`; it carries revenue weight, not governance weight.
+- **CommunityRegistry:** `treasuryVault` receives released tranches.
+- **Arbitrator (ERC-792):** judges objected milestones.
+- **RevenueRouter:** pays collecting cohorts in the investment currency; see [RevenueRouter](RevenueRouter.md).
+- **InvestorApproval:** replacing this manager while investors are owed needs their approval; see [InvestorApproval](InvestorApproval.md).
 
 ## Investment Flow
 
 ```
-1. Create cohort            createCohort -> CohortRegistry
-2a. Direct entry            invest -> USDC straight to the Safe -> SBT (weight = amount) -> registry record
-2b. Staged entry            createPlan -> commit (escrow) -> closeCommitments (tranche 0 to the Safe)
-                            -> submitMilestone -> vote/attest -> releaseTranche (next tranche + SBTs)
-3. Revenue                  Marketplace sale -> RevenueRouter.routeRevenue(token, amount, cohortTag)
-                            -> cohort index -> investor calls claimInvestment
-4. Completion               recoveredTotal reaches the target -> cohort deactivates
+1. Open round          createRound(terms) -> CohortRegistry.createCohort (share reserved against the cap)
+2. Invest              invest -> escrow -> INVESTMENT SBT minted -> registry record
+3. Close               closeRound (anyone, at target or deadline)
+                       below minimum: round fails -> withdraw everything (SBT ended)
+                       otherwise: tranche 0 to the treasury -> cohort collects on it
+4. Milestones          submitMilestone -> objection window -> met (next tranche released, share collected rises)
+                       or majority objection -> requestArbitration -> rule
+                       or not met / late -> refund open -> withdraw what was not released
+5. Revenue             Marketplace sale in the investment currency -> RevenueRouter.routeRevenue(token, amount, projectId)
+                       -> cohort index -> investor calls claimInvestment
+6. Completion          the cohort recovers its target on everything released -> ENDED
 ```

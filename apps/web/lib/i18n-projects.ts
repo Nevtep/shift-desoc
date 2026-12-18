@@ -8,8 +8,6 @@ const p = {
     creator: "Creador",
     token: "Colección ERC-1155 (opcional)",
     cid: "CID de metadatos",
-    cohort: "Cohorte",
-    cohortField: "ID de cohorte (opcional)",
     goal: "Meta",
     baseUnits: "unidades base",
     links: "Enlaces (separados por comas, máximo 8)",
@@ -24,7 +22,6 @@ const p = {
     errors: {
       "missing-cid": "Ingresá un CID.",
       "invalid-token": "Ingresá una dirección de token válida o dejala vacía.",
-      "invalid-cohort": "El ID de cohorte debe ser un número entero.",
       "invalid-goal": "Ingresá una meta válida.",
       "too-many-links": "Máximo 8 enlaces.",
       "link-too-long": "Cada enlace admite hasta 256 bytes.",
@@ -54,8 +51,6 @@ const p = {
     creator: "Creator",
     token: "ERC-1155 collection (optional)",
     cid: "Metadata CID",
-    cohort: "Cohort",
-    cohortField: "Cohort ID (optional)",
     goal: "Goal",
     baseUnits: "base units",
     links: "Links (comma separated, up to 8)",
@@ -70,7 +65,6 @@ const p = {
     errors: {
       "missing-cid": "Enter a CID.",
       "invalid-token": "Enter a valid token address or leave it empty.",
-      "invalid-cohort": "The cohort ID must be a whole number.",
       "invalid-goal": "Enter a valid goal.",
       "too-many-links": "Up to 8 links.",
       "link-too-long": "Each link takes up to 256 bytes.",

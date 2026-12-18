@@ -25,7 +25,7 @@ Every setter emits `PolicyUpdated(communityId, kind, target, value)`; `setCallAl
 
 `capBps == 0` means **no per-transaction limit** on the Safe path (`isSafeTxAllowed`). The window limit lives in the guard (`TREASURY_WINDOW_BPS`, per-token `TREASURY_WINDOW_ABS`, default off). `validateSpend` follows the same rule: `capBps == 0` means no per-transaction cap and the call is not rejected for it (`CAP_NOT_SET` stays in the ABI but is never returned).
 
-`capBps` is **advisory**: it limits a single transaction to a share of the Safe balance, it is off by default, and nothing forces a Safe to use the adapter's builders. The contract does **not** implement a "1 spend per week / 10% of the treasury" rule; that claim was removed. Investor protection comes from staged release of invested capital by milestones (see [InvestmentCohortManager](InvestmentCohortManager.md)), not from a treasury spending cap.
+`capBps` is **advisory**: it limits a single transaction to a share of the Safe balance, it is off by default, and nothing forces a Safe to use the adapter's builders. The contract does **not** implement a "1 spend per week / 10% of the treasury" rule; that claim was removed. Investor protection comes from rounds held in escrow and released in tranches as milestones are met, judged by a jury when investors object (see [InvestmentCohortManager](InvestmentCohortManager.md)), not from a treasury spending cap.
 
 ### Hardening of `setCallAllowed`
 

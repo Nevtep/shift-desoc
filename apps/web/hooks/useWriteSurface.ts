@@ -205,7 +205,14 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
   const execute = useCallback(
     async (
       args: readonly unknown[],
-      options: { waitForReceipt?: boolean; onPhase?: (phase: WritePhase) => void; valueFrom?: string } = {}
+      options: {
+        waitForReceipt?: boolean;
+        onPhase?: (phase: WritePhase) => void;
+        /** Native value for payable functions. */
+        value?: bigint;
+        /** View function whose result is the native value to send, read right before the call. */
+        valueFrom?: string;
+      } = {}
     ): Promise<WriteSurfaceExecution> => {
       const t = getWriteSurfaceI18n();
       if (surface.kind !== "direct") throw new Error(t.notDirect);
@@ -215,9 +222,11 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
       try {
         options.onPhase?.("simulating");
         // Payable calls send what the contract quotes right now (e.g. `arbitrationCost`).
-        const value = options.valueFrom
-          ? ((await client.readContract({ address: target as Address, abi, functionName: options.valueFrom })) as bigint)
-          : undefined;
+        const value =
+          options.value ??
+          (options.valueFrom
+            ? ((await client.readContract({ address: target as Address, abi, functionName: options.valueFrom })) as bigint)
+            : undefined);
         const request = { address: target as Address, abi, functionName, args, ...(value === undefined ? {} : { value }) };
         const simulation = (await client.simulateContract({ ...request, account: account.address } as never)) as
           | { request?: unknown }

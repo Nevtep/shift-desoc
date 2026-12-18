@@ -33,7 +33,6 @@ ponder.on("ProjectFactory:ProjectDetailsSet", async ({ event, context }) => {
   await context.db.update(projects, { id: buildProjectId(resolved.communityId, BigInt(event.args.id)) }).set({
     cid: String(event.args.cid),
     token1155: String(event.args.token1155).toLowerCase(),
-    cohortId: BigInt(event.args.cohortId),
     goal: BigInt(event.args.goal),
     links: JSON.stringify(event.args.links),
     status: projectStatusLabel(Number(event.args.status)),

@@ -8,16 +8,23 @@ import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-u
 
 const offerKey = (communityId: number, offerId: bigint) => `${communityId}:${offerId}`;
 
-const offerTermsAbi = parseAbi([
-  "function offerTerms(uint256 offerId) view returns ((uint8 stockType, address provider, uint256 productId, uint256 basePrice, uint256 cohortTag, bytes32 deliveryRole))",
+const catalogAbi = parseAbi([
+  "struct Offer { uint256 offerId; uint256 communityId; uint8 stockType; bool active; address provider; uint256 productId; uint256 basePrice; uint256 stock; uint256 projectId; address currency; bytes32 deliveryRole; string metadataURI; }",
+  "function getOffer(uint256 offerId) view returns (Offer)",
 ]);
 
 ponder.on("StoreCatalog:OfferCreated", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "StoreCatalog");
   if (!resolved) return;
   const offerId = BigInt(event.args.offerId);
-  // OfferCreated carries no price; read it from the catalog. A failed read is not swallowed, so Ponder retries.
-  const terms = await context.client.readContract({ abi: offerTermsAbi, address: event.log.address, functionName: "offerTerms", args: [offerId] });
+  // OfferCreated carries no price, project or currency; read them from the catalog. A failed read is not
+  // swallowed, so Ponder retries.
+  const offer = (await context.client.readContract({
+    abi: catalogAbi,
+    address: String(event.log.address),
+    functionName: "getOffer",
+    args: [offerId],
+  })) as { basePrice: bigint; projectId: bigint; currency: string };
   await context.db
     .insert(storeOffers)
     .values({
@@ -28,8 +35,10 @@ ponder.on("StoreCatalog:OfferCreated", async ({ event, context }) => {
       stockType: Number(event.args.stockType),
       provider: String(event.args.provider).toLowerCase(),
       productId: BigInt(event.args.productId),
+      projectId: BigInt(offer.projectId),
+      currency: String(offer.currency).toLowerCase(),
       active: true,
-      basePrice: terms.basePrice,
+      basePrice: BigInt(offer.basePrice),
       createdAtBlock: BigInt(event.block.number),
       updatedAt: toDate(BigInt(event.block.timestamp)),
     })

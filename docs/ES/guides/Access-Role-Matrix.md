@@ -40,6 +40,17 @@ Estos cuatro módulos se despliegan por comunidad. Quién puede llamar a qué, t
 
 Pausar un módulo que maneja fondos es `ADMIN` en ambos modos. `Marketplace`, `CommerceDisputes` y `HousingManager` se pueden pausar; `ProjectFactory` no (no maneja fondos).
 
+## Módulos de inversores
+
+Se despliegan por comunidad con la capa económica. Tomado de `access-matrix.json`:
+
+| Módulo | `ADMIN` | Rol dedicado | Abierto a cualquier wallet o parte |
+| --- | --- | --- | --- |
+| `InvestmentCohortManager` | `createRound`, `submitMilestone`, `setArbitrator`, `pause`, `unpause` | ninguno | `invest`, `closeRound` (alcanzado el monto objetivo o vencido el plazo), `withdraw`, `objectMilestone` (inversores), `requestArbitration` (cualquiera que pague el costo, dentro de los 30 días de la objeción), `finalizeMilestone`, `rule` (solo el árbitro) |
+| `CohortRegistry` | `setInvestorApproval` (una vez), `setRevenueRouter` y `setCohortManager` (después de la primera vez, solo con `InvestorApproval.isApproved`), `setParamController`, `pause`, `unpause` | `COHORT_INVESTMENT_RECORDER_ROLE` (2) para `createCohort`, `addInvestment`, `closeRound`, `failRound`, `release`, `stopReleases`, en manos del InvestmentCohortManager; `COHORT_REVENUE_ROUTER_ROLE` (1) para `markRecovered`, en manos del RevenueRouter. Ambos verifican además la dirección exacta configurada | solo vistas |
+| `InvestorApproval` | ninguno | `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) para `openObjection`, en manos del Marketplace | `approve` y `object` (inversores de una cohorte a la que se le debe) |
+| `Marketplace` (monedas) | `setInvestorApproval` (una vez), `setRevenueRouter` (después de la primera vez, solo con `InvestorApproval.isApproved`), `proposeCurrency`, `removeCurrency` | ninguno | `acceptCurrency` (tras la ventana de objeción, salvo que los inversores la hayan bloqueado) |
+
 ## Rol de guardián de tesorería
 
 `TREASURY_GUARDIAN_ROLE = 18` (`contracts/libs/Roles.sol`, `scripts/roles.ts`, `roles` en `access-matrix.json`). Solo permite a sus titulares llamar a `TreasuryPolicyGuard.pause()`; el guard verifica `hasRole` directamente, por lo que no se asigna ningún selector. Las operaciones de administración de `TreasuryPolicyGuard` son `ADMIN` y se agregan a `entries` en el freeze gate (ver SHI-244, "Integration wiring needed at freeze"). Ver [Tesorería Safe](Safe-Treasury.md).

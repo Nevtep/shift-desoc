@@ -10,10 +10,11 @@
     {
       "contractName": "CohortRegistry",
       "signatures": [
-        "createCohort(uint16,uint32,bytes32,uint64,uint64,bool)",
         "pause()",
-        "setCohortActive(uint256,bool)",
+        "setCohortManager(address)",
+        "setInvestorApproval(address)",
         "setParamController(address)",
+        "setRevenueRouter(address)",
         "unpause()"
       ],
       "targetId": "cohortRegistry"
@@ -77,13 +78,10 @@
     {
       "contractName": "InvestmentCohortManager",
       "signatures": [
-        "closeCommitments(uint256)",
-        "createCohort(uint16,uint32,bytes32,uint64,uint64,bool)",
-        "createPlan((uint256[],uint16[],bytes32[],uint8,uint16,uint64,uint64,uint32,address,uint128,uint128))",
-        "enableRefund(uint256)",
+        "createRound((uint256,uint16,uint16,uint256,uint256,uint64,uint64,bytes32,uint16[],uint64[],bytes32[]))",
         "pause()",
-        "setCohortActive(uint256,bool)",
-        "submitMilestone(uint256,uint256,bytes32)",
+        "setArbitrator(address,bytes)",
+        "submitMilestone(uint256,bytes32)",
         "unpause()"
       ],
       "targetId": "investmentCohortManager"
@@ -92,6 +90,9 @@
       "contractName": "Marketplace",
       "signatures": [
         "pause()",
+        "proposeCurrency(address)",
+        "removeCurrency(address)",
+        "setInvestorApproval(address)",
         "setRevenueRouter(address)",
         "unpause()"
       ],
@@ -100,10 +101,11 @@
     {
       "contractName": "ParamController",
       "signatures": [
-        "setCohortParams(uint256,uint256,uint8)",
+        "setCohortParams(uint256,uint256)",
+        "setCurrencyObjectionWindow(uint256,uint256)",
         "setGovernanceParams(uint256,uint256,uint256,uint256)",
         "setHoldingCapParams(uint256,uint16,uint32)",
-        "setRevenuePolicy(uint256,uint16,uint16,uint8,uint16)",
+        "setRevenuePolicy(uint256,uint16,uint16)",
         "setVerifierParams(uint256,uint256,uint256,uint256,bool,uint256,uint256)"
       ],
       "targetId": "paramController"
@@ -132,7 +134,6 @@
       "contractName": "RevenueRouter",
       "signatures": [
         "pause()",
-        "setCohortRegistry(address)",
         "setCommunityTreasury(address)",
         "setParamController(address)",
         "setSupportedToken(address,bool)",

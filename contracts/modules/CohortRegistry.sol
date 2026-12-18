@@ -2,338 +2,399 @@
 pragma solidity ^0.8.24;
 
 import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManaged.sol";
-import {Errors} from "contracts/libs/Errors.sol";
-import {Roles} from "contracts/libs/Roles.sol";
-import {IParamController} from "contracts/modules/interfaces/IParamController.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {Errors} from "contracts/libs/Errors.sol";
+import {IParamController} from "contracts/modules/interfaces/IParamController.sol";
+import {IInvestorApproval} from "contracts/modules/interfaces/IInvestorApproval.sol";
+
 
 /// @title CohortRegistry
-/// @notice Manages investment cohorts with immutable terms and recovery-target tracking
-/// @dev A recovery target, NOT a guarantee: investors recover a share of future sales until the target
-///      (`targetRoiBps`) is reached; the whole amount can be lost and cannot be withdrawn.
+/// @notice Data of each investor cohort and who may write it. Moves no money.
+/// @dev Revenue-based financing: a cohort buys a fixed share of sales until it recovers its return target, a target
+///      and NOT a guarantee. The share is proportional to what the round raised, collected only on what was already
+///      released, and reserved against the community cap (INVESTOR_SHARE_CAP_BPS) per sale: general cohorts plus the
+///      cohorts of the offer's project. Only the exact router and cohort manager addresses stored here can write.
 contract CohortRegistry is AccessManaged, Pausable {
-    /// @notice Immutable community scope for this registry instance
-    uint256 public immutable communityId;
+    uint256 internal constant BPS = 10_000;
+    /// @notice Precision of the shares `collecting` returns (basis points times this)
+    uint256 public constant SHARE_SCALE = 1e18;
+    /// @notice Investor approval kinds for the contracts that pay investors
+    uint8 public constant KIND_ROUTER = 1;
+    uint8 public constant KIND_MANAGER = 2;
 
-    /// @notice Cohort data structure with immutable terms
-    struct Cohort {
-        uint256 id;                 // Unique cohort identifier
-        uint256 communityId;        // Associated community
-        uint16 targetRoiBps;        // Recovery target in basis points of invested capital (e.g., 15000 = 150%); not a guarantee
-        uint64 createdAt;           // Creation timestamp
-        uint64 startAt;             // Optional start time (0 = immediate)
-        uint64 endAt;               // Optional end/expiry time (0 = none)
-        uint32 priorityWeight;      // Priority weight for distribution (default: 1)
-        uint256 investedTotal;      // Total amount invested in this cohort
-        uint256 recoveredTotal;     // Total revenue paid to this cohort
-        bool active;                // Active until Target ROI reached or deactivated
-        bytes32 termsHash;          // Immutable hash of cohort terms
+    enum Status {
+        NONE,
+        OPEN, // Raising: the share is reserved, nothing is collected
+        COLLECTING, // Closed: collects on what was released
+        ENDED, // Recovered its target on everything that will ever be released
+        FAILED // Below its minimum at the deadline
     }
-    
 
-    /// @notice Cohort storage
-    mapping(uint256 => Cohort) public cohorts;
-    mapping(uint256 => mapping(address => uint256)) public investedBy; // [cohortId][investor] = amount
+    struct Cohort {
+        uint256 projectId; // ProjectFactory project id, 0 = the whole venture
+        uint16 shareBps; // Share of sales declared for a fully raised target
+        uint16 targetRoiBps; // Return target over invested capital (>= 10000)
+        Status status;
+        bool releasesStopped; // Unreleased money goes back to investors: it no longer counts
+        address manager; // Cohort manager that created it and finishes it
+        bytes32 termsHash;
+        uint256 targetAmount; // Nobody can invest above it
+        uint256 minAmount; // Below it at the deadline the round fails
+        uint256 raised;
+        uint256 released; // Money already delivered to the community
+        uint256 recovered; // Paid to investors so far
+    }
+
+    uint256 public immutable communityId;
+    IParamController public paramController;
+
+    /// @notice The only addresses that can record payments and investments
+    address public revenueRouter;
+    address public cohortManager;
+    /// @notice Counts investor approvals before the two addresses above change (set once)
+    address public investorApproval;
+
+    mapping(uint256 => Cohort) internal _cohorts;
+    mapping(uint256 => mapping(address => uint256)) public investedBy; // cohortId => investor => amount
     mapping(uint256 => uint256) public investmentByToken; // tokenId => amount
-    mapping(uint256 => uint256) public tokenCohort;       // tokenId => cohortId
-    uint256[] internal localActiveCohorts;
-    mapping(uint256 => address[]) public cohortInvestors; // [cohortId] = investor addresses
-    
-    /// @notice Global state
+    mapping(uint256 => uint256) public tokenCohort; // tokenId => cohortId
+    uint256[] internal _activeCohorts; // OPEN or COLLECTING
     uint256 public nextCohortId = 1;
 
-    /// @notice Optional policy source for MAX_INVESTOR_COHORTS_ACTIVE (zero = no limit)
-    IParamController public paramController;
-    event ParamControllerUpdated(address oldController, address newController);
-    
-    /// @notice Events
     event CohortCreated(
         uint256 indexed communityId,
         uint256 indexed cohortId,
+        uint256 indexed projectId,
+        uint16 shareBps,
         uint16 targetRoiBps,
-        uint32 priorityWeight,
+        uint256 targetAmount,
+        uint256 minAmount,
         bytes32 termsHash
     );
-    event InvestmentAdded(
-        uint256 indexed cohortId,
-        address indexed investor,
-        uint256 amount
-    );
-    event CohortPaid(
-        uint256 indexed cohortId,
-        uint256 amount,
-        uint256 newRecoveredTotal
-    );
-    event CohortCompleted(
-        uint256 indexed cohortId,
-        uint256 finalRecoveredTotal
-    );
+    event InvestmentAdded(uint256 indexed cohortId, address indexed investor, uint256 amount, uint256 tokenId);
+    event RoundClosed(uint256 indexed cohortId, uint256 raised, uint16 reservedBps);
+    event RoundFailed(uint256 indexed cohortId, uint256 raised);
+    event ShareReleased(uint256 indexed cohortId, uint256 amount, uint256 releasedTotal, uint16 collectingBps);
+    event ReleasesStopped(uint256 indexed cohortId, uint256 releasedTotal);
+    event CohortPaid(uint256 indexed cohortId, uint256 amount, uint256 newRecoveredTotal);
+    event CohortCompleted(uint256 indexed cohortId, uint256 finalRecoveredTotal);
     event RevenueRouterUpdated(address oldRouter, address newRouter);
-    event ValuableActionSBTUpdated(address oldSBT, address newSBT);
+    event CohortManagerUpdated(address oldManager, address newManager);
+    event InvestorApprovalSet(address investorApproval);
+    event ParamControllerUpdated(address oldController, address newController);
 
-    /// @notice Constructor
-    /// @param manager AccessManager address for governance-controlled operations
+    error NotRevenueRouter(address caller);
+    error NotCohortManager(address caller);
+    error InvestorApprovalRequired(uint8 kind, address target);
+    error InvestorShareCapExceeded(uint256 reservedBps, uint256 capBps);
+    error InvalidStatus(Status status);
+
     constructor(address manager, uint256 _communityId) AccessManaged(manager) {
         if (manager == address(0)) revert Errors.ZeroAddress();
         if (_communityId == 0) revert Errors.InvalidInput("Community ID cannot be zero");
         communityId = _communityId;
     }
-    
-    /// @notice Create a new investment cohort with immutable terms
-    /// @param targetRoiBps Target ROI in basis points (e.g., 15000 = 150%)
-    /// @param priorityWeight Priority weight for distribution (higher = faster recovery)
-    /// @param termsHash Immutable hash of cohort terms
-    /// @return cohortId Unique cohort identifier
-    function createCohort(
-        uint16 targetRoiBps,
-        uint32 priorityWeight,
-        bytes32 termsHash,
-        uint64 startAt,
-        uint64 endAt,
-        bool active
-    ) external restricted whenNotPaused returns (uint256 cohortId) {
-        if (targetRoiBps < 10000) revert Errors.InvalidInput("Target ROI must be >= 100%");
-        if (priorityWeight == 0) revert Errors.InvalidInput("Priority weight must be > 0");
-        if (termsHash == bytes32(0)) revert Errors.InvalidInput("Terms hash cannot be empty");
-        if (endAt != 0 && endAt <= startAt) revert Errors.InvalidInput("Invalid schedule");
-        if (active) _requireActiveSlot();
-        
-        cohortId = nextCohortId++;
-        
-        cohorts[cohortId] = Cohort({
-            id: cohortId,
-            communityId: communityId,
-            targetRoiBps: targetRoiBps,
-            createdAt: uint64(block.timestamp),
-            startAt: startAt,
-            endAt: endAt,
-            priorityWeight: priorityWeight,
-            investedTotal: 0,
-            recoveredTotal: 0,
-            active: active,
-            termsHash: termsHash
-        });
-        if (active) {
-            localActiveCohorts.push(cohortId);
-        }
-        
-        emit CohortCreated(communityId, cohortId, targetRoiBps, priorityWeight, termsHash);
-    }
-    
-    /// @notice Add investment to a cohort (called by ValuableActionSBT)
-    /// @param cohortId Cohort identifier
-    /// @param investor Investor address
-    /// @param amount Investment amount
-    /// @param tokenId Investment SBT identifier
-    function addInvestment(
-        uint256 cohortId,
-        address investor,
-        uint256 amount,
-        uint256 tokenId
-    ) external restricted whenNotPaused {
-        if (cohortId == 0 || cohortId >= nextCohortId) revert Errors.InvalidInput("Invalid cohort ID");
-        if (investor == address(0)) revert Errors.ZeroAddress();
-        if (amount == 0) revert Errors.InvalidInput("Investment amount must be > 0");
-        if (!cohorts[cohortId].active) revert Errors.InvalidInput("Cohort is not active");
-        // Index math cannot treat late money fairly once payments started.
-        if (cohorts[cohortId].recoveredTotal != 0) revert Errors.InvalidInput("Cohort closed to new investment");
-        if (tokenId == 0) revert Errors.InvalidInput("Invalid tokenId");
-        
-        // Add to investor's total in this cohort
-        if (investedBy[cohortId][investor] == 0) {
-            // First investment by this investor in this cohort
-            cohortInvestors[cohortId].push(investor);
-        }
-        investedBy[cohortId][investor] += amount;
-        cohorts[cohortId].investedTotal += amount;
 
+    /*//////////////////////////////////////////////////////////////
+                         WHO MAY WRITE (investor-guarded)
+    //////////////////////////////////////////////////////////////*/
+    /// @notice Set once, before or with the first cohort
+    function setInvestorApproval(address approval) external restricted {
+        if (approval == address(0)) revert Errors.ZeroAddress();
+        if (investorApproval != address(0)) revert Errors.InvalidInput("Already set");
+        investorApproval = approval;
+        emit InvestorApprovalSet(approval);
+    }
+
+    /// @notice Replace the router. While investors are owed it needs the approval of every owed cohort.
+    function setRevenueRouter(address router) external restricted {
+        if (router == address(0)) revert Errors.ZeroAddress();
+        _requireInvestorApproval(KIND_ROUTER, router);
+        emit RevenueRouterUpdated(revenueRouter, router);
+        revenueRouter = router;
+    }
+
+    /// @notice Replace the cohort manager for new rounds. Existing cohorts finish with the manager that created them.
+    function setCohortManager(address manager_) external restricted {
+        if (manager_ == address(0)) revert Errors.ZeroAddress();
+        _requireInvestorApproval(KIND_MANAGER, manager_);
+        emit CohortManagerUpdated(cohortManager, manager_);
+        cohortManager = manager_;
+    }
+
+    function setParamController(address newController) external restricted {
+        if (newController == address(0)) revert Errors.ZeroAddress();
+        emit ParamControllerUpdated(address(paramController), newController);
+        paramController = IParamController(newController);
+    }
+
+    /// @dev The first setting is free; later ones go through the approval contract, which passes when nobody is owed
+    function _requireInvestorApproval(uint8 kind, address target) internal view {
+        if (nextCohortId == 1) return;
+        address approval = investorApproval;
+        if (approval == address(0) || !IInvestorApproval(approval).isApproved(kind, target)) {
+            revert InvestorApprovalRequired(kind, target);
+        }
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                         ROUNDS (cohort manager only)
+    //////////////////////////////////////////////////////////////*/
+    /// @notice Open a cohort and reserve its whole share against the community cap
+    function createCohort(
+        uint256 projectId,
+        uint16 shareBps,
+        uint16 targetRoiBps,
+        uint256 targetAmount,
+        uint256 minAmount,
+        bytes32 termsHash
+    ) external restricted whenNotPaused returns (uint256 cohortId) {
+        if (msg.sender != cohortManager) revert NotCohortManager(msg.sender);
+        if (shareBps == 0 || shareBps > BPS) revert Errors.InvalidInput("Invalid share");
+        if (targetRoiBps < BPS) revert Errors.InvalidInput("Target ROI must be >= 100%");
+        if (targetAmount == 0 || minAmount == 0 || minAmount > targetAmount) revert Errors.InvalidInput("Invalid amounts");
+        if (termsHash == bytes32(0)) revert Errors.InvalidInput("Terms hash cannot be empty");
+        if (address(paramController) == address(0)) revert Errors.ZeroAddress();
+
+        uint256 maxActive = paramController.getCohortParams(communityId);
+        if (maxActive != 0 && _activeCohorts.length >= maxActive) revert Errors.InvalidInput("Too many active cohorts");
+        (uint16 capBps,) = paramController.getRevenuePolicy(communityId);
+        uint256 reserved = _worstReservedWith(projectId, shareBps);
+        if (reserved > capBps) revert InvestorShareCapExceeded(reserved, capBps);
+
+        cohortId = nextCohortId++;
+        Cohort storage c = _cohorts[cohortId];
+        c.projectId = projectId;
+        c.shareBps = shareBps;
+        c.targetRoiBps = targetRoiBps;
+        c.status = Status.OPEN;
+        c.manager = msg.sender;
+        c.termsHash = termsHash;
+        c.targetAmount = targetAmount;
+        c.minAmount = minAmount;
+        _activeCohorts.push(cohortId);
+
+        emit CohortCreated(communityId, cohortId, projectId, shareBps, targetRoiBps, targetAmount, minAmount, termsHash);
+    }
+
+    /// @notice Record an investment held in the round's escrow
+    function addInvestment(uint256 cohortId, address investor, uint256 amount, uint256 tokenId)
+        external
+        restricted
+        whenNotPaused
+    {
+        Cohort storage c = _managed(cohortId);
+        if (c.status != Status.OPEN) revert InvalidStatus(c.status);
+        if (investor == address(0)) revert Errors.ZeroAddress();
+        if (amount == 0 || tokenId == 0) revert Errors.InvalidInput("Invalid investment");
+        if (c.raised + amount > c.targetAmount) revert Errors.InvalidInput("Above target");
+
+        c.raised += amount;
+        investedBy[cohortId][investor] += amount;
         investmentByToken[tokenId] = amount;
         tokenCohort[tokenId] = cohortId;
-        
-        emit InvestmentAdded(cohortId, investor, amount);
+        emit InvestmentAdded(cohortId, investor, amount, tokenId);
     }
-    
-    /// @notice Mark revenue as recovered by a cohort (called by RevenueRouter)
-    /// @param cohortId Cohort identifier
-    /// @param amount Amount recovered
+
+    /// @notice Close the round: the share shrinks to what was raised and the rest of the reservation is freed
+    function closeRound(uint256 cohortId) external restricted {
+        Cohort storage c = _managed(cohortId);
+        if (c.status != Status.OPEN) revert InvalidStatus(c.status);
+        if (c.raised < c.minAmount) revert Errors.InvalidInput("Below minimum");
+        c.status = Status.COLLECTING;
+        emit RoundClosed(cohortId, c.raised, reservedBps(cohortId));
+    }
+
+    /// @notice The round failed: investors take everything back and the whole reservation is freed
+    function failRound(uint256 cohortId) external restricted {
+        Cohort storage c = _managed(cohortId);
+        if (c.status != Status.OPEN) revert InvalidStatus(c.status);
+        c.status = Status.FAILED;
+        _removeActive(cohortId);
+        emit RoundFailed(cohortId, c.raised);
+    }
+
+    /// @notice A tranche reached the community: the cohort collects on it from now on
+    function release(uint256 cohortId, uint256 amount) external restricted {
+        Cohort storage c = _managed(cohortId);
+        if (c.status != Status.COLLECTING || c.releasesStopped) revert InvalidStatus(c.status);
+        if (amount == 0 || c.released + amount > c.raised) revert Errors.InvalidInput("Invalid release");
+        c.released += amount;
+        emit ShareReleased(cohortId, amount, c.released, collectingBps(cohortId));
+    }
+
+    /// @notice What was not released goes back to investors: the cohort only counts what was released
+    function stopReleases(uint256 cohortId) external restricted {
+        Cohort storage c = _managed(cohortId);
+        if (c.status != Status.COLLECTING || c.releasesStopped) revert InvalidStatus(c.status);
+        c.releasesStopped = true;
+        emit ReleasesStopped(cohortId, c.released);
+        _completeIfRecovered(cohortId, c);
+    }
+
+    /// @notice Record a payment to a cohort (only the stored router)
     function markRecovered(uint256 cohortId, uint256 amount) external restricted whenNotPaused {
-        if (cohortId == 0 || cohortId >= nextCohortId) revert Errors.InvalidInput("Invalid cohort ID");
-        if (amount == 0) return; // No-op if no amount
-        
-        Cohort storage cohort = cohorts[cohortId];
-        if (!cohort.active) revert Errors.InvalidInput("Cohort is not active");
-        
-        cohort.recoveredTotal += amount;
-        
-        // Check if Target ROI reached
-        uint256 targetTotal = cohort.investedTotal * cohort.targetRoiBps / 10000;
-        if (cohort.recoveredTotal >= targetTotal) {
-            cohort.active = false;
-            _removeFromActiveCohorts(cohortId);
-            emit CohortCompleted(cohortId, cohort.recoveredTotal);
-        }
-        
-        emit CohortPaid(cohortId, amount, cohort.recoveredTotal);
+        if (msg.sender != revenueRouter) revert NotRevenueRouter(msg.sender);
+        if (amount == 0) return;
+        Cohort storage c = _cohorts[cohortId];
+        if (c.status != Status.COLLECTING) revert InvalidStatus(c.status);
+        if (amount > payableNow(cohortId)) revert Errors.InvalidInput("Above what is owed");
+        c.recovered += amount;
+        emit CohortPaid(cohortId, amount, c.recovered);
+        _completeIfRecovered(cohortId, c);
     }
 
-    /// @notice Manually toggle cohort active status
-    /// @param cohortId Cohort identifier
-    /// @param active New active status
-    function setCohortActive(uint256 cohortId, bool active) external restricted {
-        if (cohortId == 0 || cohortId >= nextCohortId) revert Errors.InvalidInput("Invalid cohort ID");
-        Cohort storage cohort = cohorts[cohortId];
-        if (cohort.active == active) return;
-        if (active) _requireActiveSlot();
-
-        cohort.active = active;
-        if (active) {
-            localActiveCohorts.push(cohortId);
-        } else {
-            _removeFromActiveCohorts(cohortId);
-        }
-    }
-    
-    /// @notice Activate a staged-release tranche cohort without the active-cohort cap
-    /// @dev Used by the cohort manager at tranche release so a release is never blocked by
-    ///      MAX_INVESTOR_COHORTS_ACTIVE (the capital was already committed by investors).
-    function activatePlanCohort(uint256 cohortId) external restricted {
-        if (cohortId == 0 || cohortId >= nextCohortId) revert Errors.InvalidInput("Invalid cohort ID");
-        Cohort storage cohort = cohorts[cohortId];
-        if (cohort.active) return;
-        cohort.active = true;
-        localActiveCohorts.push(cohortId);
+    function _managed(uint256 cohortId) internal view returns (Cohort storage c) {
+        c = _cohorts[cohortId];
+        if (c.status == Status.NONE) revert Errors.InvalidInput("Invalid cohort ID");
+        if (msg.sender != c.manager) revert NotCohortManager(msg.sender);
     }
 
-    /// @notice Set the optional ParamController used for the active-cohort limit
-    function setParamController(address newController) external restricted {
-        address old = address(paramController);
-        paramController = IParamController(newController);
-        emit ParamControllerUpdated(old, newController);
-    }
-
-    /// @notice Get cohort information
-    /// @param cohortId Cohort identifier
-    /// @return Cohort struct
-    function getCohort(uint256 cohortId) external view returns (Cohort memory) {
-        if (cohortId == 0 || cohortId >= nextCohortId) revert Errors.InvalidInput("Invalid cohort ID");
-        return cohorts[cohortId];
-    }
-
-    /// @notice Check if cohort is active
-    function isCohortActive(uint256 cohortId) external view returns (bool) {
-        if (cohortId == 0 || cohortId >= nextCohortId) revert Errors.InvalidInput("Invalid cohort ID");
-        return cohorts[cohortId].active;
-    }
-
-    /// @notice Get community for cohort
-    function getCohortCommunity(uint256 cohortId) external view returns (uint256) {
-        if (cohortId == 0 || cohortId >= nextCohortId) revert Errors.InvalidInput("Invalid cohort ID");
-        return cohorts[cohortId].communityId;
-    }
-    
-    /// @notice Get active cohorts for this contract's bound community
-    /// @return Array of active cohort IDs
-    function getActiveCohorts() external view returns (uint256[] memory) {
-        return localActiveCohorts;
-    }
-
-
-    /// @notice Get investors in a cohort
-    /// @param cohortId Cohort identifier
-    /// @return Array of investor addresses
-    function getCohortInvestors(uint256 cohortId) external view returns (address[] memory) {
-        return cohortInvestors[cohortId];
-    }
-    
-    /// @notice Get investment amount by investor in cohort
-    /// @param cohortId Cohort identifier
-    /// @param investor Investor address
-    /// @return Investment amount
-    function getInvestmentAmount(uint256 cohortId, address investor) external view returns (uint256) {
-        return investedBy[cohortId][investor];
-    }
-
-    /// @notice Get investment amount by tokenId
-    function getInvestmentAmountByToken(uint256 tokenId) external view returns (uint256) {
-        return investmentByToken[tokenId];
-    }
-    
-    /// @notice Calculate unrecovered amount for a cohort
-    /// @param cohortId Cohort identifier
-    /// @return Unrecovered amount needed to reach Target ROI
-    function getUnrecoveredAmount(uint256 cohortId) external view returns (uint256) {
-        Cohort memory cohort = cohorts[cohortId];
-        if (!cohort.active) return 0;
-        
-        uint256 targetTotal = cohort.investedTotal * cohort.targetRoiBps / 10000;
-        return targetTotal > cohort.recoveredTotal ? targetTotal - cohort.recoveredTotal : 0;
-    }
-    
-    /// @notice Calculate cohort weight for distribution
-    /// @param cohortId Cohort identifier
-    /// @return Distribution weight using priority weighting (default behavior)
-    function getCohortWeight(uint256 cohortId) external view returns (uint256) {
-        return this.getCohortWeight(cohortId, true);
-    }
-
-    /// @notice Calculate cohort weight for distribution
-    /// @param cohortId Cohort identifier
-    /// @param useWeights Whether to apply priority weights
-    /// @return Distribution weight
-    function getCohortWeight(uint256 cohortId, bool useWeights) external view returns (uint256) {
-        uint256 unrecovered = this.getUnrecoveredAmount(cohortId);
-        if (unrecovered == 0) return 0;
-        
-        if (useWeights) {
-            return unrecovered * cohorts[cohortId].priorityWeight;
-        } else {
-            return unrecovered;
-        }
-    }
-    
-    /// @notice Check if cohort has reached Target ROI
-    /// @param cohortId Cohort identifier
-    /// @return Whether Target ROI is reached
-    function hasReachedTargetROI(uint256 cohortId) external view returns (bool) {
-        Cohort memory cohort = cohorts[cohortId];
-        uint256 targetTotal = cohort.investedTotal * cohort.targetRoiBps / 10000;
-        return cohort.recoveredTotal >= targetTotal;
-    }
-    
-    /// @notice Get cohort ROI progress as percentage (basis points)
-    /// @param cohortId Cohort identifier
-    /// @return ROI progress in basis points (10000 = 100% of target)
-    function getCohortROIProgress(uint256 cohortId) external view returns (uint256) {
-        Cohort memory cohort = cohorts[cohortId];
-        if (cohort.investedTotal == 0) return 0;
-        
-        uint256 targetTotal = cohort.investedTotal * cohort.targetRoiBps / 10000;
-        if (targetTotal == 0) return 0;
-        
-        return (cohort.recoveredTotal * 10000) / targetTotal;
-    }
-    
-    /// @dev Reverts when the community's MAX_INVESTOR_COHORTS_ACTIVE (> 0) is already reached.
-    function _requireActiveSlot() internal view {
-        if (address(paramController) == address(0)) return;
-        (uint256 maxActive,) = paramController.getCohortParams(communityId);
-        if (maxActive != 0 && localActiveCohorts.length >= maxActive) {
-            revert Errors.InvalidInput("Too many active cohorts");
+    function _completeIfRecovered(uint256 cohortId, Cohort storage c) internal {
+        if (c.released == _basis(c) && c.recovered >= (_basis(c) * c.targetRoiBps) / BPS) {
+            c.status = Status.ENDED;
+            _removeActive(cohortId);
+            emit CohortCompleted(cohortId, c.recovered);
         }
     }
 
-    /// @notice Remove cohort from active list (internal helper)
-    /// @param cohortId Cohort identifier to remove
-    function _removeFromActiveCohorts(uint256 cohortId) internal {
-        uint256[] storage activeCohorts = localActiveCohorts;
-        
-        for (uint256 i = 0; i < activeCohorts.length; i++) {
-            if (activeCohorts[i] == cohortId) {
-                activeCohorts[i] = activeCohorts[activeCohorts.length - 1];
-                activeCohorts.pop();
-                break;
+    /*//////////////////////////////////////////////////////////////
+                                    SHARES
+    //////////////////////////////////////////////////////////////*/
+    /// @dev Money that will ever reach the community: once releases stop, only what was released
+    function _basis(Cohort storage c) internal view returns (uint256) {
+        return c.releasesStopped ? c.released : c.raised;
+    }
+
+    /// @notice Share held against the cap: the whole share while raising, then proportional to the money kept.
+    ///         Rounded up, so the exact shares `collecting` pays never add up past the cap.
+    function reservedBps(uint256 cohortId) public view returns (uint16) {
+        Cohort storage c = _cohorts[cohortId];
+        if (c.status == Status.OPEN) return c.shareBps;
+        if (c.status != Status.COLLECTING) return 0;
+        return uint16((uint256(c.shareBps) * _basis(c) + c.targetAmount - 1) / c.targetAmount);
+    }
+
+    /// @notice Share collected today, proportional to what was released (whole basis points, for display; the
+    ///         router uses the exact share from `collecting`)
+    function collectingBps(uint256 cohortId) public view returns (uint16) {
+        Cohort storage c = _cohorts[cohortId];
+        if (c.status != Status.COLLECTING) return 0;
+        return uint16((uint256(c.shareBps) * c.released) / c.targetAmount);
+    }
+
+    /// @notice Most the router may pay now: the return target on what was released, minus what was paid
+    function payableNow(uint256 cohortId) public view returns (uint256) {
+        Cohort storage c = _cohorts[cohortId];
+        if (c.status != Status.COLLECTING) return 0;
+        uint256 due = (c.released * c.targetRoiBps) / BPS;
+        return due > c.recovered ? due - c.recovered : 0;
+    }
+
+    /// @notice Still owed to the cohort at its return target, counting money not yet released (approval weight)
+    function owedTotal(uint256 cohortId) public view returns (uint256) {
+        Cohort storage c = _cohorts[cohortId];
+        if (c.status != Status.OPEN && c.status != Status.COLLECTING) return 0;
+        uint256 due = (_basis(c) * c.targetRoiBps) / BPS;
+        return due > c.recovered ? due - c.recovered : 0;
+    }
+
+    /// @notice What one investor is still owed at the return target
+    function owedTo(uint256 cohortId, address investor) external view returns (uint256) {
+        uint256 raised = _cohorts[cohortId].raised;
+        if (raised == 0) return 0;
+        return (owedTotal(cohortId) * investedBy[cohortId][investor]) / raised;
+    }
+
+    /// @notice Cohorts paid from a sale of `projectId` (0 = untagged): general cohorts plus that project's
+    /// @return ids Cohorts collecting now
+    /// @return shares Share each collects, in basis points times SHARE_SCALE
+    /// @return caps Most each may be paid now
+    /// @return raised Claim divisor of each cohort
+    function collecting(uint256 projectId)
+        external
+        view
+        returns (uint256[] memory ids, uint256[] memory shares, uint256[] memory caps, uint256[] memory raised)
+    {
+        uint256 n = _activeCohorts.length;
+        ids = new uint256[](n);
+        shares = new uint256[](n);
+        caps = new uint256[](n);
+        raised = new uint256[](n);
+        uint256 k;
+        for (uint256 i = 0; i < n; i++) {
+            uint256 id = _activeCohorts[i];
+            Cohort storage c = _cohorts[id];
+            if (c.projectId != 0 && c.projectId != projectId) continue;
+            uint256 cap = payableNow(id);
+            uint256 share = (uint256(c.shareBps) * SHARE_SCALE * c.released) / c.targetAmount;
+            if (cap == 0 || share == 0) continue;
+            (ids[k], shares[k], caps[k], raised[k]) = (id, share, cap, c.raised);
+            k++;
+        }
+        assembly {
+            mstore(ids, k)
+            mstore(shares, k)
+            mstore(caps, k)
+            mstore(raised, k)
+        }
+    }
+
+    /// @dev Largest share any sale would owe if a cohort of `shareBps` were added for `projectId`
+    function _worstReservedWith(uint256 projectId, uint16 shareBps) internal view returns (uint256 worst) {
+        uint256 n = _activeCohorts.length;
+        worst = _reservedFor(projectId) + shareBps;
+        if (projectId != 0) return worst;
+        // A general cohort adds to every project's sales: check the project with the most reserved
+        for (uint256 i = 0; i < n; i++) {
+            uint256 p = _cohorts[_activeCohorts[i]].projectId;
+            if (p == 0) continue;
+            uint256 r = _reservedFor(p) + shareBps;
+            if (r > worst) worst = r;
+        }
+    }
+
+    /// @dev Share reserved against a sale of `projectId`: general cohorts plus that project's
+    function _reservedFor(uint256 projectId) internal view returns (uint256 total) {
+        uint256 n = _activeCohorts.length;
+        for (uint256 i = 0; i < n; i++) {
+            uint256 id = _activeCohorts[i];
+            uint256 p = _cohorts[id].projectId;
+            if (p == 0 || p == projectId) total += reservedBps(id);
+        }
+    }
+
+    function _removeActive(uint256 cohortId) internal {
+        uint256 n = _activeCohorts.length;
+        for (uint256 i = 0; i < n; i++) {
+            if (_activeCohorts[i] == cohortId) {
+                _activeCohorts[i] = _activeCohorts[n - 1];
+                _activeCohorts.pop();
+                return;
             }
         }
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                                    VIEWS
+    //////////////////////////////////////////////////////////////*/
+    function getCohort(uint256 cohortId) external view returns (Cohort memory) {
+        if (_cohorts[cohortId].status == Status.NONE) revert Errors.InvalidInput("Invalid cohort ID");
+        return _cohorts[cohortId];
+    }
+
+    /// @notice Cohorts raising or collecting
+    function getActiveCohorts() external view returns (uint256[] memory) {
+        return _activeCohorts;
+    }
+
+    /// @notice Share reserved against a sale of `projectId` (0 = untagged sale)
+    function reservedFor(uint256 projectId) external view returns (uint256) {
+        return _reservedFor(projectId);
+    }
+
+    function getInvestmentAmountByToken(uint256 tokenId) external view returns (uint256) {
+        return investmentByToken[tokenId];
     }
 
     // ============ Circuit breaker (SHI-284) ============

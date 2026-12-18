@@ -21,7 +21,6 @@ contract ProjectFactoryTest is Test {
         uint256 indexed id,
         string cid,
         address token1155,
-        uint256 cohortId,
         uint256 goal,
         string[] links,
         ProjectFactory.ProjectStatus status
@@ -41,7 +40,7 @@ contract ProjectFactoryTest is Test {
 
     function _create(ProjectFactory.ProjectStatus s) internal returns (uint256 id) {
         vm.prank(admin);
-        id = projectFactory.create("ipfs://project-1", token1155, 7, 5000e6, _links(2), s);
+        id = projectFactory.create("ipfs://project-1", token1155, 5000e6, _links(2), s);
     }
 
     function testDraftAndActiveCreationEmitDistinctDetails() public {
@@ -60,17 +59,17 @@ contract ProjectFactoryTest is Test {
     }
 
     function ProjectDetailsSetTopic() internal pure returns (bytes32) {
-        return keccak256("ProjectDetailsSet(uint256,string,address,uint256,uint256,string[],uint8)");
+        return keccak256("ProjectDetailsSet(uint256,string,address,uint256,string[],uint8)");
     }
 
     function testAdminCreatesProjectWithExtendedFields() public {
         vm.expectEmit(true, true, false, true);
         emit ProjectCreated(1, admin, "ipfs://project-1", token1155, COMMUNITY_ID);
         vm.expectEmit(true, false, false, true);
-        emit ProjectDetailsSet(1, "ipfs://project-1", token1155, 7, 5000e6, _links(2), ProjectFactory.ProjectStatus.Active);
+        emit ProjectDetailsSet(1, "ipfs://project-1", token1155, 5000e6, _links(2), ProjectFactory.ProjectStatus.Active);
         uint256 id = _create(ProjectFactory.ProjectStatus.Active);
 
-        (address storedCreator, string memory cid, address storedToken, bool active, uint256 storedCommunityId,,,) =
+        (address storedCreator, string memory cid, address storedToken, bool active, uint256 storedCommunityId,,) =
             projectFactory.projects(id);
         assertEq(id, 1);
         assertEq(storedCreator, admin);
@@ -81,7 +80,6 @@ contract ProjectFactoryTest is Test {
         assertEq(projectFactory.communityId(), COMMUNITY_ID);
 
         (ProjectFactory.Project memory p, string[] memory links) = projectFactory.getProject(id);
-        assertEq(p.cohortId, 7);
         assertEq(p.goal, 5000e6);
         assertEq(uint8(p.status), uint8(ProjectFactory.ProjectStatus.Active));
         assertEq(links.length, 2);
@@ -89,17 +87,17 @@ contract ProjectFactoryTest is Test {
 
     function testActiveFlagMirrorsStatus() public {
         uint256 id = _create(ProjectFactory.ProjectStatus.Draft);
-        (, , , bool active,,,,) = projectFactory.projects(id);
+        (, , , bool active,,,) = projectFactory.projects(id);
         assertFalse(active);
 
         vm.prank(admin);
         projectFactory.setProjectStatus(id, ProjectFactory.ProjectStatus.Active);
-        (, , , active,,,,) = projectFactory.projects(id);
+        (, , , active,,,) = projectFactory.projects(id);
         assertTrue(active);
 
         vm.prank(admin);
         projectFactory.setProjectStatus(id, ProjectFactory.ProjectStatus.Completed);
-        (, , , active,,,,) = projectFactory.projects(id);
+        (, , , active,,,) = projectFactory.projects(id);
         assertFalse(active);
     }
 
@@ -109,9 +107,9 @@ contract ProjectFactoryTest is Test {
 
         vm.startPrank(stranger);
         vm.expectRevert(unauthorized);
-        projectFactory.create("ipfs://x", token1155, 0, 0, _links(0), ProjectFactory.ProjectStatus.Draft);
+        projectFactory.create("ipfs://x", token1155, 0, _links(0), ProjectFactory.ProjectStatus.Draft);
         vm.expectRevert(unauthorized);
-        projectFactory.updateProject(id, "ipfs://y", token1155, 0, 0, _links(0));
+        projectFactory.updateProject(id, "ipfs://y", token1155, 0, _links(0));
         vm.expectRevert(unauthorized);
         projectFactory.setProjectStatus(id, ProjectFactory.ProjectStatus.Active);
         vm.stopPrank();
@@ -155,35 +153,35 @@ contract ProjectFactoryTest is Test {
     function testCreateRejectsBadInitialStatusAndInputs() public {
         vm.startPrank(admin);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Invalid initial status"));
-        projectFactory.create("c", token1155, 0, 0, _links(0), ProjectFactory.ProjectStatus.Completed);
+        projectFactory.create("c", token1155, 0, _links(0), ProjectFactory.ProjectStatus.Completed);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Missing cid"));
-        projectFactory.create("", token1155, 0, 0, _links(0), ProjectFactory.ProjectStatus.Draft);
+        projectFactory.create("", token1155, 0, _links(0), ProjectFactory.ProjectStatus.Draft);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Too many links"));
-        projectFactory.create("c", token1155, 0, 0, _links(9), ProjectFactory.ProjectStatus.Draft);
+        projectFactory.create("c", token1155, 0, _links(9), ProjectFactory.ProjectStatus.Draft);
         string[] memory long_ = new string[](1);
         long_[0] = string(new bytes(257));
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Link too long"));
-        projectFactory.create("c", token1155, 0, 0, long_, ProjectFactory.ProjectStatus.Draft);
+        projectFactory.create("c", token1155, 0, long_, ProjectFactory.ProjectStatus.Draft);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Collection has no code"));
-        projectFactory.create("c", address(0xDEAD), 0, 0, _links(0), ProjectFactory.ProjectStatus.Draft);
+        projectFactory.create("c", address(0xDEAD), 0, _links(0), ProjectFactory.ProjectStatus.Draft);
         // zero collection is allowed
-        projectFactory.create("c", address(0), 0, 0, _links(0), ProjectFactory.ProjectStatus.Draft);
+        projectFactory.create("c", address(0), 0, _links(0), ProjectFactory.ProjectStatus.Draft);
         vm.stopPrank();
     }
 
     function testUpdateOnlyDraftOrActiveAndReplacesLinks() public {
         uint256 id = _create(ProjectFactory.ProjectStatus.Active);
         vm.prank(admin);
-        projectFactory.updateProject(id, "ipfs://v2", address(0), 9, 1e6, _links(1));
+        projectFactory.updateProject(id, "ipfs://v2", address(0), 1e6, _links(1));
         (ProjectFactory.Project memory p, string[] memory links) = projectFactory.getProject(id);
         assertEq(p.cid, "ipfs://v2");
-        assertEq(p.cohortId, 9);
+        assertEq(p.goal, 1e6);
         assertEq(links.length, 1);
 
         vm.startPrank(admin);
         projectFactory.setProjectStatus(id, ProjectFactory.ProjectStatus.Completed);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Project closed"));
-        projectFactory.updateProject(id, "ipfs://v3", address(0), 9, 1e6, _links(1));
+        projectFactory.updateProject(id, "ipfs://v3", address(0), 1e6, _links(1));
         vm.stopPrank();
     }
 
@@ -193,7 +191,7 @@ contract ProjectFactoryTest is Test {
         vm.expectRevert(unknown);
         projectFactory.setProjectStatus(1, ProjectFactory.ProjectStatus.Active);
         vm.expectRevert(unknown);
-        projectFactory.updateProject(1, "c", address(0), 0, 0, _links(0));
+        projectFactory.updateProject(1, "c", address(0), 0, _links(0));
         vm.stopPrank();
         vm.expectRevert(unknown);
         projectFactory.getProject(1);

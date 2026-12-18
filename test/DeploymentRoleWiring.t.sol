@@ -92,7 +92,9 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         valuableActionRegistry = new ValuableActionRegistry(address(accessManager), address(communityRegistry), governance, communityId);
         sbt = new ValuableActionSBT(address(accessManager), communityId);
         cohortRegistry = new CohortRegistry(address(accessManager), communityId);
-        revenueRouter = new RevenueRouter(address(accessManager), address(paramController), address(cohortRegistry), address(sbt), communityId);
+        revenueRouter = new RevenueRouter(
+            address(accessManager), address(paramController), address(cohortRegistry), address(sbt), communityId, address(stable)
+        );
         positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), address(0xBEEF), communityId);
         credentialManager = new CredentialManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
         commerceDisputes = _newDisputes(address(accessManager), communityId);
@@ -176,16 +178,15 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
 
         vm.prank(distributor);
         vm.expectRevert();
-        revenueRouter.routeRevenue(address(stable), 100e18);
+        revenueRouter.routeRevenue(address(stable), 100e18, 0);
 
-        bytes4[] memory routeSel = new bytes4[](2);
-        routeSel[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
-        routeSel[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
+        bytes4[] memory routeSel = new bytes4[](1);
+        routeSel[0] = revenueRouter.routeRevenue.selector;
         accessManager.setTargetFunctionRole(address(revenueRouter), routeSel, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
         accessManager.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, distributor, 0);
 
         vm.prank(distributor);
-        revenueRouter.routeRevenue(address(stable), 100e18);
+        revenueRouter.routeRevenue(address(stable), 100e18, 0);
     }
 
     function testPositionRegisterRequiresPositionManagerRole() public {

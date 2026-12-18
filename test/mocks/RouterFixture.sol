@@ -8,6 +8,7 @@ import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
 import {CohortRegistry} from "contracts/modules/CohortRegistry.sol";
 import {Roles} from "contracts/libs/Roles.sol";
 import {IValuableActionSBT} from "contracts/core/interfaces/IValuableActionSBT.sol";
+import {CohortWiring} from "test/mocks/CohortWiring.sol";
 
 contract MockERC20Dec is ERC20 {
     uint8 private immutable _dec;
@@ -25,33 +26,27 @@ contract MockERC20Dec is ERC20 {
     }
 }
 
+/// @dev ParamController stand-in: investor cap, work share and max active cohorts
 contract MockPolicyParams {
-    uint16 public minTreasuryBps;
-    uint16 public minPositionsBps;
-    uint8 public spilloverTarget;
-    uint16 public splitBps;
-
-    function setRevenuePolicy(uint256, uint16 t, uint16 p, uint8 target, uint16 split) external {
-        minTreasuryBps = t;
-        minPositionsBps = p;
-        spilloverTarget = target;
-        splitBps = split;
-    }
-
+    uint16 public investorShareCapBps;
+    uint16 public workShareBps;
     uint256 public maxActiveCohorts;
-    uint8 public priorityScheme;
 
-    function setCohortParams(uint256, uint256 maxActive, uint8 scheme) external {
+    function setRevenuePolicy(uint256, uint16 cap, uint16 work) external {
+        investorShareCapBps = cap;
+        workShareBps = work;
+    }
+
+    function getRevenuePolicy(uint256) external view returns (uint16, uint16) {
+        return (investorShareCapBps, workShareBps);
+    }
+
+    function setCohortParams(uint256, uint256 maxActive) external {
         maxActiveCohorts = maxActive;
-        priorityScheme = scheme;
     }
 
-    function getCohortParams(uint256) external view returns (uint256, uint8) {
-        return (maxActiveCohorts, priorityScheme);
-    }
-
-    function getRevenuePolicy(uint256) external view returns (uint16, uint16, uint8, uint16) {
-        return (minTreasuryBps, minPositionsBps, spilloverTarget, splitBps);
+    function getCohortParams(uint256) external view returns (uint256) {
+        return maxActiveCohorts;
     }
 }
 
@@ -86,9 +81,11 @@ contract MockPositionSBT {
     }
 }
 
-/// @dev Real RevenueRouter + real CohortRegistry wired through a real AccessManager.
-abstract contract RouterFixture is Test {
+/// @dev Real RevenueRouter + real CohortRegistry wired through a real AccessManager. The test contract is the
+///      registry's cohort manager (role 2 and the stored address); the router is its revenue router.
+abstract contract RouterFixture is CohortWiring {
     uint256 internal constant COMMUNITY_ID = 1;
+    bytes32 internal constant FIXTURE_TERMS = keccak256("terms");
 
     AccessManager internal am;
     RevenueRouter internal router;
@@ -106,18 +103,16 @@ abstract contract RouterFixture is Test {
         sbt = new MockPositionSBT();
         am = new AccessManager(address(this));
         cohorts = new CohortRegistry(address(am), COMMUNITY_ID);
-        router = new RevenueRouter(address(am), address(params), address(cohorts), address(sbt), COMMUNITY_ID);
+        router = new RevenueRouter(address(am), address(params), address(cohorts), address(sbt), COMMUNITY_ID, address(token));
 
-        bytes4[] memory adm = new bytes4[](4);
+        bytes4[] memory adm = new bytes4[](3);
         adm[0] = router.setCommunityTreasury.selector;
         adm[1] = router.setSupportedToken.selector;
         adm[2] = router.setParamController.selector;
-        adm[3] = router.setCohortRegistry.selector;
         am.setTargetFunctionRole(address(router), adm, am.ADMIN_ROLE());
 
-        bytes4[] memory dist = new bytes4[](2);
-        dist[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
-        dist[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
+        bytes4[] memory dist = new bytes4[](1);
+        dist[0] = router.routeRevenue.selector;
         am.setTargetFunctionRole(address(router), dist, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
 
         bytes4[] memory pos = new bytes4[](2);
@@ -125,22 +120,12 @@ abstract contract RouterFixture is Test {
         pos[1] = router.unregisterPosition.selector;
         am.setTargetFunctionRole(address(router), pos, Roles.REVENUE_ROUTER_POSITION_MANAGER_ROLE);
 
-        bytes4[] memory cadm = new bytes4[](3);
-        cadm[0] = cohorts.createCohort.selector;
-        cadm[1] = cohorts.setCohortActive.selector;
-        cadm[2] = cohorts.setParamController.selector;
-        am.setTargetFunctionRole(address(cohorts), cadm, am.ADMIN_ROLE());
-        bytes4[] memory crec = new bytes4[](1);
-        crec[0] = cohorts.addInvestment.selector;
-        am.setTargetFunctionRole(address(cohorts), crec, Roles.COHORT_INVESTMENT_RECORDER_ROLE);
-        bytes4[] memory crt = new bytes4[](1);
-        crt[0] = cohorts.markRecovered.selector;
-        am.setTargetFunctionRole(address(cohorts), crt, Roles.COHORT_REVENUE_ROUTER_ROLE);
+        _wireCohortRegistry(am, cohorts, address(this), address(router));
+        cohorts.setParamController(address(params));
+        params.setRevenuePolicy(COMMUNITY_ID, 10_000, 0);
 
         am.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, distributor, 0);
         am.grantRole(Roles.REVENUE_ROUTER_POSITION_MANAGER_ROLE, address(this), 0);
-        am.grantRole(Roles.COHORT_INVESTMENT_RECORDER_ROLE, address(this), 0);
-        am.grantRole(Roles.COHORT_REVENUE_ROUTER_ROLE, address(router), 0);
 
         router.setCommunityTreasury(treasury);
         router.setSupportedToken(address(token), true);
@@ -152,21 +137,38 @@ abstract contract RouterFixture is Test {
 
     function _route(uint256 amount) internal {
         vm.prank(distributor);
-        router.routeRevenue(address(token), amount);
+        router.routeRevenue(address(token), amount, 0);
     }
 
-    function _routeTagged(uint256 amount, uint256 tag) internal {
+    function _routeProject(uint256 amount, uint256 projectId) internal {
         vm.prank(distributor);
-        router.routeRevenue(address(token), amount, tag);
+        router.routeRevenue(address(token), amount, projectId);
     }
 
-    /// @dev Creates an active cohort and records one investment token for `investor`.
-    function _cohort(uint16 roiBps, uint32 prio) internal returns (uint256 id) {
-        id = cohorts.createCohort(roiBps, prio, keccak256("terms"), 0, 0, true);
+    /// @dev An open cohort (raising) of `projectId` (0 = general), minimum 1
+    function _cohort(uint256 projectId, uint16 shareBps, uint16 roiBps, uint256 target) internal returns (uint256 id) {
+        id = cohorts.createCohort(projectId, shareBps, roiBps, target, 1, FIXTURE_TERMS);
     }
 
+    /// @dev Records one investment token for `investor`
     function _invest(uint256 cohortId, address investor, uint256 amount) internal returns (uint256 tokenId) {
         tokenId = sbt.mintInvestmentToken(investor, COMMUNITY_ID, cohortId);
         cohorts.addInvestment(cohortId, investor, amount, tokenId);
+    }
+
+    /// @dev Close the round and release `amount` of it (0 = nothing released yet)
+    function _close(uint256 cohortId, uint256 amount) internal {
+        cohorts.closeRound(cohortId);
+        if (amount != 0) cohorts.release(cohortId, amount);
+    }
+
+    /// @dev A fully raised, fully released general cohort with one investor
+    function _collectingCohort(uint16 shareBps, uint16 roiBps, address investor, uint256 amount)
+        internal
+        returns (uint256 id, uint256 tokenId)
+    {
+        id = _cohort(0, shareBps, roiBps, amount);
+        tokenId = _invest(id, investor, amount);
+        _close(id, amount);
     }
 }

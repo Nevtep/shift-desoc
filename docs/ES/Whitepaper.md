@@ -69,9 +69,9 @@ El mercado de tecnología de gobernanza, de USD 2.800 millones, está experiment
 >   - **Position SBT** (roles activos que obtienen una parte del fondo de trabajadores según puntos).  
 >   - **Investment SBT** (participación de capital en una cohorte; lleva peso de ingresos, sin votos; riesgo de pérdida total).  
 > - **Position SBT**: Rol activo; al cerrarse, puede emitir un *Role Engagement SBT* histórico.
-> - **Cohortes de Inversión (con una meta de recuperación, no un retorno garantizado)**: Grupos de inversores que reciben una parte de las ventas hasta que su cohorte alcanza su meta de recuperación.
-> - **RevenueRouter (motor de enrutamiento económico)**: Paga primero el mínimo de la tesorería y las partes de las posiciones, y luego distribuye el remanente a las cohortes; el excedente va a las posiciones, a la tesorería o a ambas. Los trabajadores e inversores reclaman su parte (basado en pull).
-> - **Tienda de la comunidad**: El Marketplace es la tienda propia de la comunidad: las ofertas las crea la gobernanza o el administrador, se pagan con el token de la comunidad (siempre respaldado 1:1 por USDC), y el 100% de cada venta va al RevenueRouter.
+> - **Cohortes de Inversión (financiamiento basado en ingresos, no un retorno garantizado)**: Cada cohorte es una ronda de recaudación retenida en escrow y liberada por tramos según hitos; los inversores reciben una participación fija de las ventas hasta que su cohorte alcanza su meta de retorno.
+> - **RevenueRouter (motor de enrutamiento económico)**: Paga primero a las cohortes de inversión, dentro de un tope de la comunidad y solo con ventas en la moneda de inversión, y luego reparte el resto entre posiciones y tesorería. Los trabajadores y los inversores reclaman su parte (basado en pull).
+> - **Tienda de la comunidad**: El Marketplace es la tienda propia de la comunidad: las ofertas las crea la gobernanza o el administrador, se pagan en una moneda aceptada (la moneda de inversión u otra que la comunidad agregue), y el 100% de cada venta va al RevenueRouter.
 > - **VPT (Verifier Power Token)**: Poder de verificación asignado mediante elecciones; se usa para seleccionar jurados M-de-N para la verificación de Engagements.
 
 ## El Problema: Por Qué Nuestros Sistemas Actuales Frenan a las Comunidades
@@ -195,10 +195,10 @@ _Nuestra Solución_: **Distribución de Ingresos Controlada por la Gobernanza**
 **Cómo funciona**:
 
 - **Tesorería Comunitaria**: La tesorería es un Safe controlado por la comunidad; cada venta se enruta al RevenueRouter
-- **Asignación Democrática**: La comunidad gobierna una política de ingresos que fija la parte mínima para:
-  - **Contribuidores** (personas que ocupan posiciones, repartido por puntos)
-  - **Fondo Comunitario** (la tesorería, para infraestructura compartida y crecimiento)
-  - **Inversores** (cohortes que aportaron el capital inicial, pagadas hasta su meta de recuperación)
+- **Asignación Democrática**: La comunidad gobierna una política de ingresos que fija:
+  - **Inversores** (cohortes que aportaron el capital): lo máximo de cada venta que pueden tomar juntos, pagados primero y solo hasta su meta de retorno
+  - **Contribuidores** (personas que ocupan posiciones, repartido por puntos): su parte del resto
+  - **Fondo Comunitario** (la tesorería, para infraestructura compartida y crecimiento): lo que queda
 - **Distribución Transparente**: Todos los pagos son auditables públicamente en la blockchain
 - **Contribuciones Verificadas**: Las posiciones son aprobadas por la autoridad de la comunidad (la gobernanza, o el administrador en modo Admin-managed) y el trabajo es verificado por jurados sorteados, no por la política
 
@@ -290,12 +290,12 @@ _Nuestra Innovación Democrática_: **VerifierPowerToken1155 (VPT): Verificació
 
 **Solución de Shift DeSoc**:
 
-- **Seguimiento Transparente de la Recuperación**: Ve exactamente cuánto de la meta de recuperación de cada cohorte se ha alcanzado con las ventas
+- **Seguimiento Transparente de la Recuperación**: Ve exactamente cuánto de la meta de retorno de cada cohorte se ha alcanzado con las ventas
 - **Sin Compra de Gobernanza**: Invertir otorga una parte de los ingresos, no votos; el poder de gobernanza proviene de la contribución verificada
-- **Mitigación de Riesgos**: Liberación escalonada del capital por hitos aprobados por los inversores o por un attestor designado, con reembolso del capital no liberado si un hito fracasa
-- **Declaración de Riesgo en Lenguaje Claro**: Cada cohorte lleva un hash de términos que el inversor debe aceptar; el capital puede perderse por completo y no puede retirarse
+- **Mitigación de Riesgos**: El dinero queda en escrow y se libera por tramos según hitos; una mayoría de inversores puede objetar y llevar un hito a un jurado, y un fallo a su favor devuelve lo no liberado
+- **Declaración de Riesgo en Lenguaje Claro**: Cada ronda lleva un hash de términos que el inversor debe aceptar; el capital puede perderse por completo, y solo puede retirarse el dinero que sigue en escrow
 
-**Ejemplo**: Alex invierte en la expansión de una cooperativa alimentaria local a través de una cohorte. Acepta sus términos y riesgos declarados, puede ver el avance verificado de los hitos y recibe una parte proporcional de las ventas de la cooperativa hasta que su cohorte alcanza su meta de recuperación. Si las ventas se quedan cortas, recupera menos de lo que invirtió.
+**Ejemplo**: Alex invierte en la expansión de una cooperativa alimentaria local a través de una cohorte. Acepta sus términos y riesgos declarados, puede ver el avance verificado de los hitos y recibe una parte proporcional de las ventas de la cooperativa hasta que su cohorte alcanza su meta de retorno. Si las ventas se quedan cortas, recupera menos de lo que invirtió.
 
 ---
 
@@ -307,13 +307,13 @@ Las plataformas y organizaciones tradicionales usan **porcentajes fijos de repar
 
 **Shift DeSoc reemplaza los repartos opacos por una política de ingresos transparente, on-chain y gobernada por la comunidad**:
 
-- **Primero los mínimos garantizados**: cada comunidad fija una participación mínima para su tesorería y una participación mínima para sus trabajadores (por defecto: 25% cada una); todo lo demás va a las cohortes de inversión que todavía tienen una meta de recuperación por alcanzar
-- **Metas de recuperación, no reclamos perpetuos**: una cohorte de inversión recibe una parte de las ventas solo hasta alcanzar su meta de recuperación declarada; después, su parte vuelve a los trabajadores y a la tesorería
+- **Un tope para los inversores**: cada comunidad limita la parte de cada venta comprometida con cohortes de inversión (por defecto 50%); los inversores cobran primero, dentro de ese tope, y el resto se reparte entre trabajadores y tesorería según una parte de trabajo (por defecto 50/50)
+- **Metas de retorno, no reclamos perpetuos**: una cohorte de inversión recibe su participación fija de las ventas solo hasta alcanzar su meta de retorno declarada; después, su parte vuelve a los trabajadores y a la tesorería
 - **Parámetros gobernados por la comunidad**: la política es un conjunto de números en el ParamController de la comunidad, que solo cambian a través de la autoridad de la comunidad (propuestas de gobernanza en comunidades de gestión por gobernanza)
 
-**Principio Central**: _Los ingresos van primero a quienes hacen el trabajo y a la propia tesorería de la comunidad; quienes aportan capital recuperan su contribución con ventas futuras, y su reclamo termina cuando su cohorte se completa._
+**Principio Central**: _Quienes aportan capital recuperan su contribución con una parte acotada de las ventas futuras, y su reclamo termina cuando su cohorte se completa; todo lo demás va a quienes hacen el trabajo y a la propia tesorería de la comunidad._
 
-> **Aviso de riesgo.** Invertir en una comunidad es riesgoso y el capital puede perderse por completo. Una meta de recuperación es el nivel en el que una cohorte deja de recibir ingresos; no es una promesa de reembolso, un rendimiento ni un retorno garantizado. Si la comunidad no vende lo suficiente, los inversores recuperan menos de lo que aportaron. Los inversores no pueden retirar su capital.
+> **Aviso de riesgo.** Invertir en una comunidad es riesgoso y el capital puede perderse por completo. Una meta de retorno es el nivel en el que una cohorte deja de recibir ingresos; no es una promesa de reembolso, un rendimiento ni un retorno garantizado. Si la comunidad no vende lo suficiente, los inversores recuperan menos de lo que aportaron. Los inversores solo pueden retirar el dinero que sigue en el escrow de la ronda.
 
 ### **La Arquitectura de Tokens: Gobernanza Basada en Mérito**
 
@@ -381,32 +381,33 @@ El token en sí es un ERC-20 transferible estándar; el límite restringe cuánt
 
 **Cómo funciona:**
 
-- **Entrada directa**: el inversor envía USDC mediante `InvestmentCohortManager.invest`; el USDC va **directamente a la tesorería de la comunidad (un Safe)** y el inversor recibe el SBT en la misma transacción
-- **Términos aceptados**: el inversor debe pasar el `termsHash` de la cohorte, el hash de los términos y la declaración de riesgos en lenguaje claro, de modo que entrar implica aceptarlos
-- **Recuperación de la cohorte**: los ingresos se dirigen a la cohorte hasta alcanzar su meta de recuperación y luego la cohorte se completa; si las ventas son insuficientes, la meta no se alcanza
-- **Sin retiro**: el inversor no puede retirar el capital invertido; la única vía de regreso es la cascada de ingresos
-- **Liberación por etapas como protección**: un plan de cohorte puede mantener el capital en custodia y liberarlo a la tesorería en tramos, cada uno desbloqueado por un hito aprobado por los inversores, por un atestiguador designado o por ambos; el capital no liberado puede reembolsarse si un hito falla o vence el plazo
+- **Ronda de inversión**: el inversor paga mediante `InvestmentCohortManager.invest`; el dinero queda en el **escrow** de la ronda y el inversor recibe el SBT en la misma transacción
+- **Términos aceptados**: el inversor debe pasar el `termsHash` de la ronda, el hash de los términos y la declaración de riesgos en lenguaje claro, de modo que entrar implica aceptarlos
+- **Tramos e hitos**: al cerrar la ronda, el primer tramo va a la tesorería de la comunidad (un Safe); cada tramo posterior se libera con un hito. Una mayoría de inversores (por dinero invertido) puede objetar y llevar el hito a un jurado ERC-792, pagando el costo; un fallo a su favor, o una fecha límite vencida, devuelve lo no liberado. Hasta que Kleros V2 funcione en Base, el árbitro configurado no es un jurado externo
+- **Recuperación de la cohorte**: la cohorte recibe su participación de las ventas hasta alcanzar su meta de retorno y luego se completa; si las ventas son insuficientes, la meta no se alcanza
+- **Sin retiro del dinero liberado**: el dinero ya liberado no puede retirarse; la única vía de regreso es la participación en los ingresos
 
 **Características de Inversión por Cohorte:**
 
-- **Términos fijos**: cada cohorte tiene una meta de recuperación, un peso de prioridad y un hash de términos fijados en la creación
-- **Múltiples cohortes por comunidad**: las comunidades pueden crear distintas cohortes con distintos términos
-- **Ponderación por prioridad**: un esquema de prioridad opcional pondera las cohortes según cuánto les falta por recuperar
-- **Seguimiento transparente**: todos los montos invertidos, los montos recuperados y el estado de la cohorte son públicamente visibles
-- **Creación controlada por la comunidad**: las nuevas cohortes las crea la autoridad de la comunidad (una propuesta de gobernanza en comunidades de gestión por gobernanza)
+- **Términos fijos**: cada ronda tiene una participación en las ventas, una meta de retorno, montos objetivo y mínimo, un plazo, hitos y un hash de términos fijados en la creación
+- **Proyectos**: una ronda puede financiar un proyecto; su cohorte cobra entonces solo de las ventas de ese proyecto y de las ventas generales
+- **Múltiples cohortes por comunidad**: las comunidades pueden abrir distintas rondas con distintos términos, dentro del tope de inversores de la comunidad
+- **Consentimiento de los inversores**: los contratos que pagan a una cohorte no pueden reemplazarse sin la aprobación de sus inversores
+- **Seguimiento transparente**: todos los montos invertidos, liberados y recuperados y el estado de la cohorte son públicamente visibles
+- **Creación controlada por la comunidad**: las nuevas rondas las abre la autoridad de la comunidad (una propuesta de gobernanza en comunidades de gestión por gobernanza)
 
 **Ejemplos de cohortes (términos ilustrativos, no ofertas):**
 
-- **Cohorte Semilla**: financiamiento general de la comunidad con un peso de prioridad alto por el riesgo de arranque
-- **Cohorte de Infraestructura**: desarrollo de terrenos e instalaciones con un peso más estable
+- **Cohorte Semilla**: financiamiento general de la comunidad (sin proyecto), con una participación mayor por el riesgo de arranque
+- **Cohorte de Infraestructura**: desarrollo de terrenos e instalaciones como un proyecto, con hitos para cada etapa de construcción
 - **Cohorte de Equipamiento**: compra de un equipo específico con una meta menor y finalización más rápida
 
 **Quién obtiene Investment SBTs:**
 
-- Proveedores de capital que se unen a cohortes específicas con términos definidos y que aceptan que pueden perder su capital
-- Partidarios que invierten en varias cohortes de distintos proyectos
+- Proveedores de capital que se unen a rondas específicas con términos definidos y que aceptan que pueden perder su capital
+- Partidarios que invierten en varias rondas de distintos proyectos
 
-> **No cubierto:** el préstamo de "pongo dinero por un tiempo y me lo devuelven" es un producto distinto y queda fuera del alcance de Shift. La protección del inversor proviene de la liberación por etapas según hitos, no de retornos garantizados.
+> **No cubierto:** el préstamo de "pongo dinero por un tiempo y me lo devuelven" es un producto distinto y queda fuera del alcance de Shift. La protección del inversor proviene del escrow, los hitos y el jurado, no de retornos garantizados.
 
 #### **La Base: ValuableAction Registry (Motor de Definición de Valor Comunitario)**
 
@@ -438,37 +439,38 @@ La inversión no es una Acción Valiosa: los inversores entran a través de coho
 5. **Evolución continua**: los parámetros cambian a través del pipeline de gobernanza: solicitudes de la comunidad, borradores colaborativos, propuestas formales, votación y ejecución por Timelock
 6. **Lanzamiento público**: la comunidad abre las ofertas de su tienda y las cohortes a los inversores
 
-#### **Distribución de Ingresos por Cohorte: Metas de Recuperación, No Retornos Garantizados**
+#### **Distribución de Ingresos por Cohorte: Metas de Retorno, No Retornos Garantizados**
 
-**La Filosofía**: las cohortes de inversión recuperan su contribución con las ventas, mientras los trabajadores y la tesorería cobran primero. **La finalización de la cohorte crea una transición natural de la recuperación del inversor a las recompensas de los trabajadores.**
+**La Filosofía**: las cohortes de inversión recuperan su contribución con una parte acotada de las ventas. **La finalización de la cohorte crea una transición natural de la recuperación del inversor a las recompensas de los trabajadores.**
 
 **Cómo funciona:**
 
-- **Meta de recuperación**: cada cohorte recibe una parte de las ventas hasta que su total recuperado alcanza su meta (un porcentaje de su capital invertido, de al menos 100%) y entonces se desactiva. Si las ventas son insuficientes, la meta no se alcanza y el capital se pierde
-- **Peso de prioridad**: un esquema opcional reparte el pool de inversores entre las cohortes activas en proporción a lo que a cada una le falta por recuperar, multiplicado por su peso de prioridad
-- **Excedente (spillover)**: lo que las cohortes no pueden absorber (ninguna cohorte activa, o todas en su meta) va a los trabajadores, a la tesorería o se divide, según la política de la comunidad
+- **Participación y meta de retorno**: cada cohorte recibe una participación fija de las ventas (proporcional al dinero recaudado, cobrada sobre el dinero liberado) hasta que su total recuperado alcanza su meta (un porcentaje de su capital, de al menos 100%) y entonces termina. Si las ventas son insuficientes, la meta no se alcanza y el capital se pierde
+- **Tope por venta**: la comunidad limita lo que pueden tomar juntas todas las cohortes que cobran de una venta
+- **Moneda de inversión**: solo las ventas en la moneda de inversión pagan a las cohortes; no hay swap
+- **El resto**: lo que no toman los inversores se reparte entre trabajadores y tesorería según la parte de trabajo de la comunidad
 - **Poder de gobernanza separado**: el poder de voto proviene de los MembershipTokens acuñados por trabajo aprobado, independiente de la distribución de ingresos
-- **Etiqueta de cohorte**: una oferta puede dar a una cohorte el primer reclamo sobre el pool de inversores por las ventas de esa oferta, por ejemplo la cohorte que financió el proyecto que se vende
-- **Parámetros controlados por la comunidad**: los términos de las cohortes y la política de ingresos los fija la autoridad de la comunidad
+- **Etiqueta de proyecto**: una oferta puede llevar un proyecto, de modo que sus ventas pagan a las cohortes que financiaron ese proyecto junto con las cohortes generales
+- **Parámetros controlados por la comunidad**: los términos de las rondas y la política de ingresos los fija la autoridad de la comunidad
 
 **Ejemplo de Distribución de Ingresos por Cohorte (ilustrativo):**
 
-**Fase de Cohortes Activas**: varias cohortes reciben el pool de inversores en proporción a lo que les falta por recuperar
+**Fase de Cohortes Activas**: varias cohortes cobran al mismo tiempo, cada una su propia participación
 
-- **Cohorte Semilla**: monto por recuperar grande y peso de prioridad alto, por lo que recibe la mayor parte
-- **Cohorte de Infraestructura**: monto por recuperar medio, parte más estable
-- **Cohorte de Equipamiento**: monto por recuperar pequeño, parte pequeña, se completa primero
+- **Cohorte Semilla**: cohorte general, cobra de cada venta en la moneda de inversión
+- **Cohorte de Infraestructura**: cobra solo de las ventas generales y de las ventas etiquetadas con su proyecto
+- **Cohorte de Equipamiento**: meta menor, se completa primero
 
-**Fase de Finalización de Cohortes**: las cohortes que alcanzan su meta se desactivan y su parte pasa al excedente
+**Fase de Finalización de Cohortes**: las cohortes que alcanzan su meta terminan y su parte vuelve a los trabajadores y la tesorería
 
-- **Cohorte de Equipamiento completa**: sus ingresos pasan ahora a las demás cohortes y, cuando ninguna está activa, según la política de excedente
-- **Cohorte Semilla completa**: toda la asignación a inversores sigue ahora la política de excedente
+- **Cohorte de Equipamiento completa**: su parte va ahora a trabajadores y tesorería
+- **Cohorte Semilla completa**: cuando ninguna cohorte cobra, todos los ingresos se reparten entre trabajadores y tesorería
 
 **Nota**: el poder de gobernanza sigue reglas separadas definidas por las Acciones Valiosas de cada comunidad. Los trabajadores pueden ganar poder de voto mediante contribución constante, independientemente del reparto de ingresos.
 
 **Incentivos de Cooperación Incorporados:**
 
-- **Las participaciones mínimas protegen a ambos grupos**: el pool de trabajadores y la tesorería cobran antes que los inversores, y los inversores cobran solo hasta su meta de recuperación
+- **El tope protege a ambos grupos**: los inversores cobran primero pero nunca más que el tope de la comunidad por venta, y solo hasta su meta de retorno
 - **Límite de tenencia**: ningún titular puede acumular una participación de control de los tokens de gobernanza
 - **Intereses compartidos a largo plazo**: los inversores recuperan con las ventas que genera la comunidad, las mismas que pagan a los trabajadores
 
@@ -505,7 +507,7 @@ La inversión no es una Acción Valiosa: los inversores entran a través de coho
 
 **1. Una Parte de Cada Venta**
 
-- **La gobernanza fija el mínimo**: la política de ingresos de la comunidad reserva una participación mínima de cada venta para las posiciones (por defecto 25%)
+- **La gobernanza fija la parte**: la política de ingresos de la comunidad da a las posiciones una parte de lo que no toman los inversores (por defecto 50%)
 - **Los puntos deciden el reparto**: cada Position SBT activo lleva puntos fijados por su tipo de posición; la parte de una posición es sus puntos sobre el total de puntos activos
 - **Separado de otros gastos**: los derechos de los trabajadores se acumulan en el índice propio del router, aparte de la acumulación de la tesorería; la tesorería solo puede retirar su propia acumulación, de modo que el gasto de la tesorería no puede alcanzar los derechos de trabajadores ni de inversores
 
@@ -536,16 +538,15 @@ _Una comunidad fija el 25% de las ventas para las posiciones. Tres trabajadores 
 
 **El Problema**: Las organizaciones tradicionales usan porcentajes fijos arbitrarios como "40% inversores, 40% trabajadores, 20% operaciones" para siempre.
 
-**Nuestra Solución**: una **cascada determinista con garantías mínimas**, gobernada por la comunidad.
+**Nuestra Solución**: un **orden determinista y con tope**, gobernado por la comunidad.
 
 **Cómo se Reparten los Ingresos:**
 
 Cada venta de la tienda se enruta al 100% al RevenueRouter (no hay vendedores externos, ni comisión de vendedor, ni comisión de plataforma), y el router aplica la política de la comunidad:
 
-1. **Mínimo de la tesorería**: una participación mínima (por defecto 25%) se acumula para la tesorería de la comunidad
-2. **Pool de trabajadores**: una participación mínima (por defecto 25%) se acumula para los Position SBTs activos según sus puntos
-3. **Pool de inversores**: el resto va a las cohortes activas, cada una limitada a lo que todavía le falta por recuperar
-4. **Excedente (spillover)**: lo que las cohortes no pueden absorber va a las posiciones, a la tesorería o se divide, según la política de la comunidad
+1. **Cohortes de inversión**: de las ventas en la moneda de inversión, cada cohorte que cobra toma su participación, hasta lo que se le puede pagar ahora; juntas, como máximo el tope de la comunidad (por defecto 50%)
+2. **Pool de trabajadores**: la parte de trabajo del resto (por defecto 50%) se acumula para los Position SBTs activos según sus puntos
+3. **Tesorería**: lo que queda se acumula para la tesorería de la comunidad, incluida la parte de trabajo cuando no hay posiciones registradas
 
 Nada se empuja (push): los trabajadores reclaman con `claimPosition`, los inversores con `claimInvestment`, y el Safe retira la parte de la tesorería con `withdrawTreasury`.
 
@@ -564,25 +565,25 @@ Shift no impone un calendario fijo. No hay fases temporales incorporadas ni tran
 
 #### **Fase Temprana: Capital y Puesta en Marcha**
 
-**Qué está ocurriendo**: una comunidad nueva con alta incertidumbre. Se abren las cohortes de inversión, el capital entra al Safe de tesorería y se definen las primeras posiciones y Acciones Valiosas.
+**Qué está ocurriendo**: una comunidad nueva con alta incertidumbre. Se abren las rondas de inversión, el capital queda en escrow y llega al Safe de tesorería por tramos, y se definen las primeras posiciones y Acciones Valiosas.
 
 - **Gobernanza**: los fundadores poseen los MembershipTokens iniciales, dentro del límite de tenencia
-- **Ingresos**: con pocas ventas o ninguna, nada fluye; cuando comienzan las ventas, primero se pagan los mínimos de trabajadores y tesorería y el resto recupera las cohortes abiertas
-- **Protección del inversor**: la liberación por etapas mantiene parte del capital en custodia hasta que se aprueban los hitos
+- **Ingresos**: con pocas ventas o ninguna, nada fluye; cuando comienzan las ventas, las cohortes que cobran toman primero su participación y el resto se reparte entre trabajadores y tesorería
+- **Protección del inversor**: el escrow mantiene el capital no liberado hasta que se cumplen los hitos, y los inversores pueden objetar y llevar un hito a un jurado
 
 #### **Fase de Crecimiento: Trabajo y Ventas**
 
 **Qué está ocurriendo**: la comunidad vende, los trabajadores obtienen posiciones y contribuciones verificadas, y las cohortes recuperan parte de su meta.
 
 - **Gobernanza**: los MembershipTokens acuñados por trabajo aprobado distribuyen el poder de voto entre los contribuidores
-- **Ingresos**: el pool de inversores se reduce a medida que las cohortes se acercan a sus metas, y la política de excedente decide adónde va la parte liberada
+- **Ingresos**: a medida que las cohortes alcanzan sus metas terminan, y su parte vuelve a los trabajadores y la tesorería
 
 #### **Fase Madura: Comunidad Liderada por Trabajadores**
 
 **Qué está ocurriendo**: las cohortes se han completado o están cerca de completarse y el pool de inversores está vacío o es pequeño.
 
 - **Gobernanza**: los contribuidores poseen la mayor parte del poder de voto si la comunidad ha elegido Acciones Valiosas basadas en trabajo
-- **Ingresos**: el pool de trabajadores y la tesorería reciben los ingresos que las cohortes no necesitan; la comunidad puede subir o bajar los mínimos mediante una propuesta
+- **Ingresos**: el pool de trabajadores y la tesorería reciben los ingresos que no toman las cohortes; la comunidad puede cambiar la parte de trabajo y el tope de inversores mediante una propuesta
 
 Ninguna de las etapas está garantizada: que una comunidad las atraviese, y con qué rapidez, depende de sus ventas y de sus decisiones.
 
@@ -599,8 +600,8 @@ La distribución sigue entradas simples y verificables en lugar de multiplicador
 
 #### **Factores del Inversor**
 
-1. **Monto invertido**: la parte del inversor en una cohorte es el peso de su SBT sobre el total invertido de la cohorte
-2. **Prioridad de la cohorte**: la parte de la cohorte en el pool de inversores depende de lo que todavía le falta por recuperar y, opcionalmente, de su peso de prioridad
+1. **Monto invertido**: la parte del inversor en una cohorte es el peso de su SBT sobre el dinero que recaudó la cohorte
+2. **Participación de la cohorte**: la parte de la cohorte en cada venta la fijan los términos de su ronda, proporcional al dinero recaudado y cobrada sobre el dinero liberado
 
 Los multiplicadores de bonificación por logro de hitos, contribución a la red o participación en la gobernanza no están implementados.
 
@@ -663,9 +664,10 @@ Los multiplicadores de bonificación por logro de hitos, contribución a la red 
 
 **Política de Ingresos**:
 
-- **Participación mínima de la tesorería y participación mínima del pool de trabajadores** (juntas, como máximo 100%)
-- **Destino del excedente**: posiciones, tesorería o un reparto, y la proporción del reparto
-- **Límites de cohortes**: el número máximo de cohortes activas y el esquema de prioridad
+- **Tope de inversores**: lo máximo de cada venta comprometido con cohortes de inversión
+- **Parte de trabajo**: la parte del pool de trabajadores en lo que no toman los inversores; la tesorería recibe el resto
+- **Ventana de objeción de monedas**: cuánto tiempo tienen los inversores para objetar una nueva moneda de la tienda
+- **Límites de cohortes**: el número máximo de cohortes activas
 
 **Seguridad de la Gobernanza**:
 
@@ -836,7 +838,7 @@ Inspirándonos en el Proyecto Venus de Jacque Fresco y en los movimientos cooper
 
 **Solución de Shift DeSoc**:
 
-- **Financiamiento por Hitos**: El capital comprometido con un plan por etapas se libera en tramos a medida que los inversores comprometidos o un attestor designado aprueban los hitos; la gobernanza puede habilitar reembolsos del capital no liberado si un hito fracasa
+- **Financiamiento por Hitos**: El capital recaudado en una ronda queda en escrow y se libera en tramos a medida que se cumplen los hitos; una mayoría de inversores puede objetar y llevar un hito a un jurado, y un fallo a su favor devuelve el capital no liberado
 - **Tesorería Transparente**: Todos los flujos de fondos son visibles y se rigen por las decisiones de la comunidad (la tesorería es un Safe)
 - **Recompensas para Contribuidores**: Quienes contribuyen reciben reputación SBT, tokens de gobernanza por el trabajo verificado y una parte del pool de trabajadores mediante posiciones
 - **Gestión de Riesgos**: Invertir es riesgoso; los inversores no pueden retirarse y el capital se recupera únicamente a partir de ventas futuras
@@ -862,8 +864,8 @@ Inspirándonos en el Proyecto Venus de Jacque Fresco y en los movimientos cooper
 
 **Solución de Shift DeSoc**:
 
-- **Tienda Comunitaria**: El Marketplace es la tienda propia de la comunidad. Las ofertas las crea la gobernanza o el admin, no hay vendedores externos ni comisión, y cada venta va a la cascada de ingresos de la comunidad
-- **Integración de Moneda Comunitaria**: El token de la comunidad es el único token de pago y siempre está respaldado 1:1 por USDC; personas externas pueden comprar USDC-a-token y pagar en una sola transacción
+- **Tienda Comunitaria**: El Marketplace es la tienda propia de la comunidad. Las ofertas las crea la gobernanza o el admin, no hay vendedores externos ni comisión, y cada venta va al RevenueRouter de la comunidad
+- **Monedas Aceptadas**: Las ofertas se pagan en la moneda de inversión (USDC por defecto) o en otra moneda que la comunidad agregue; mientras se les deba a los inversores, agregar una moneda abre una ventana de objeción para ellos
 - **Reclamos y Arbitraje Opcional**: Una comunidad puede conectar un árbitro externo; sin él no hay reclamos, y se avisa a los compradores antes de que compren
 - **Reputación de Calidad**: Quienes contribuyen construyen una reputación duradera de excelencia y confiabilidad mediante el trabajo verificado
 
@@ -1145,7 +1147,7 @@ Shift DeSoc ofrece una plataforma valiosa para alianzas estratégicas con servic
 - **Gobernanza de Opción Múltiple**: Más allá de los simples votos de sí/no, permite una toma de decisiones comunitaria matizada que la mayoría de los protocolos necesita con urgencia
 - **Votación con Acuñación por Mérito**: Tokens de gobernanza acuñados por trabajo verificado, con un tope de tenencia, que reducen la plutocracia y premian la contribución por encima de la acumulación de capital
 - **Reputación entre Comunidades**: Credenciales legibles desde cualquier comunidad, que crean efectos de red que los protocolos individuales no pueden lograr por sí solos
-- **Política de Ingresos Transparente**: Una cascada determinista on-chain con mínimos garantizados, que reemplaza la tokenomics opaca
+- **Política de Ingresos Transparente**: Un orden determinista on-chain con un tope para los inversores y una parte de trabajo gobernada, que reemplaza la tokenomics opaca
 - **Verificación entre Pares**: Verificación de trabajo M-de-N por jurados sorteados que aporta validación comunitaria
 - **Infraestructura de Coordinación Comunitaria**: Flujo discusión → borradores → gobernanza que transforma la manera en que operan las organizaciones descentralizadas
 

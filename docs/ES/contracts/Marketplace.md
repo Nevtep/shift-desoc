@@ -5,8 +5,8 @@
 El Marketplace es la **tienda propia de la comunidad**, no un mercado abierto de terceros. Se despliega un Marketplace por comunidad (constructor `(manager, commerceDisputes, revenueRouter, communityId)`, `communityId` es inmutable).
 
 - **Las ofertas las crea la comunidad**: `createOffer` es `restricted`, así que es una propuesta de gobernanza en modo Governance-managed o una llamada directa del admin en modo Admin-managed. No hay vendedores externos ni comisión de vendedor.
-- **Un solo token de pago**: el token comunitario, que siempre está respaldado 1:1 por una stablecoin (ver [CommunityToken](CommunityToken.md)). No hay vía de listado en stablecoin ni descuento de precio.
-- **Cada venta va completa a la cascada del RevenueRouter** (trabajadores, tesorería, inversionistas; ver [RevenueRouter](RevenueRouter.md)). El campo `seller` de la oferta es un **operador**: la dirección que marca una orden como cumplida. El operador nunca cobra.
+- **Monedas aceptadas**: cada oferta tiene precio en una moneda que acepta la comunidad. La moneda por defecto es la **moneda de inversión** de la comunidad (el único token en que invierten las cohortes, fijado en el despliegue). El mismo producto puede ofrecerse en varias monedas. Las cohortes de inversores cobran solo de las ventas en la moneda de inversión; no hay swap. Las ofertas de vivienda usan siempre la moneda de inversión, porque el módulo de vivienda cotiza sus precios en ella. Ver [Monedas](#monedas).
+- **Cada venta va completa al RevenueRouter** (primero los inversionistas, luego trabajadores y tesorería; ver [RevenueRouter](RevenueRouter.md)). El campo `seller` de la oferta es un **operador**: la dirección que marca una orden como cumplida. El operador nunca cobra.
 - **El escrow vive en el Marketplace**: el pago se retiene hasta que la orden se liquida, se reembolsa o se cancela.
 
 Estado: implementado (código: `contracts/modules/Marketplace.sol`).
@@ -27,9 +27,10 @@ struct Offer {
     OfferKind kind;
     address productContract;   // adaptador ModuleProduct (0 para GENERIC), p. ej. HousingManager
     uint256 productId;         // id propio del módulo (unitId para HOUSING)
-    uint256 basePrice;         // unidades de token comunitario (1:1 con las unidades de la stablecoin de respaldo)
+    uint256 basePrice;         // unidades de la moneda de la oferta
     bool active;
-    uint256 cohortTag;         // 0 = todas las cohortes, si no la cohorte con primer derecho sobre el pool de inversionistas
+    uint256 projectId;         // proyecto de ProjectFactory (0 = ninguno): sus ventas pagan también a las cohortes de ese proyecto
+    address currency;          // moneda aceptada (0 = la moneda de inversión)
     string metadataURI;
 }
 
@@ -37,7 +38,7 @@ struct Order {
     uint256 orderId;
     uint256 offerId;
     address buyer;
-    address paymentToken;      // siempre el token comunitario
+    address currency;          // tomada de la oferta al crear la orden
     uint256 amount;            // monto en escrow
     OrderStatus status;
     uint64 createdAt;
@@ -55,18 +56,20 @@ struct Order {
 
 | Función | Notas |
 | --- | --- |
-| `createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)` | Requiere que la comunidad esté activa (`CommunityNotActive`), un `operator` distinto de cero, `productContract != 0` para `HOUSING` y `== 0` para `GENERIC`. No se puede llamar en pausa. |
+| `createOffer(kind, productContract, productId, basePrice, projectId, currency, operator, metadataURI)` | Requiere que la comunidad esté activa (`CommunityNotActive`), un `operator` distinto de cero, `productContract != 0` para `HOUSING` y `== 0` para `GENERIC`. No se puede llamar en pausa. |
 | `updateOffer(offerId, active, basePrice)` | Retira una oferta (`active = false`) o cambia su precio (`basePrice = 0` conserva el precio actual). El operador no puede llamarla. No hay categorías. |
-| `setCommunityActive`, `setCommunityToken`, `setCommerceDisputes`, `setRevenueRouter` | Cableado del módulo. |
+| `setCommunityActive`, `setCommerceDisputes` | Cableado del módulo. |
+| `setRevenueRouter(router)` | El Marketplace guarda su propia dirección de router. Una vez fijada, cambiarla consulta a [InvestorApproval](InvestorApproval.md): mientras se adeude algo a alguna cohorte, cada cohorte adeudada debe aprobar esa dirección exacta (si no, `InvestorApprovalRequired`). |
+| `setInvestorApproval(address)` | Se fija una vez, en el despliegue. |
+| `proposeCurrency`, `removeCurrency` | Monedas aceptadas, ver [Monedas](#monedas). |
 | `pause()` / `unpause()` | Interruptor de emergencia, ver abajo. |
 
 Para ofertas `HOUSING` el precio viene de `HousingManager.quote` (precio por noche de la unidad por noches); `basePrice` se ignora. Un precio cero se rechaza.
 
 ### Compra (abierta a cualquier wallet)
 
-- `purchase(offerId, params)`: toma el precio exacto en tokens comunitarios hacia el escrow y crea la orden (`ESCROWED`). Para `HOUSING`, `params` es `abi.encode(uint64 checkIn, uint64 checkOut)` y el Marketplace llama a `HousingManager.consume`.
-- `purchaseWithBacking(offerId, params, maxBackingAmount)`: acuñar y pagar en una sola llamada. El comprador aprueba una vez la stablecoin de respaldo (USDC) al Marketplace; el Marketplace toma el precio exacto, acuña tokens comunitarios 1:1 hacia su propio escrow mediante el `CommunityToken.mint` público y crea la orden. `maxBackingAmount` es una protección de deslizamiento (`PriceAboveMax`). Emite `OrderBackingMinted`. Los reembolsos se pagan en tokens comunitarios.
-- Ambas revierten cuando la comunidad está inactiva, la oferta no está activa, no hay token comunitario configurado (`CommunityTokenNotSet`) o el RevenueRouter no admite el token comunitario (`RoutingUnavailable`): nunca se crea un escrow que luego no pueda enrutarse.
+- `purchase(offerId, params, maxPrice)`: toma el precio exacto, en la moneda de la oferta, hacia el escrow y crea la orden (`ESCROWED`). `maxPrice` es una protección de deslizamiento (`PriceAboveMax`). Para `HOUSING`, `params` es `abi.encode(uint64 checkIn, uint64 checkOut)` y el Marketplace llama a `HousingManager.consume`.
+- Revierte cuando la comunidad está inactiva, la oferta no está activa, la moneda de la oferta no está aceptada (`CurrencyNotAccepted`) o el RevenueRouter no la admite (`RoutingUnavailable`): nunca se crea un escrow que luego no pueda enrutarse. Los reembolsos se pagan en la moneda de la orden.
 
 ### Cumplimiento y liquidación
 
@@ -97,28 +100,39 @@ Sin árbitro, una orden entregada no se puede reembolsar.
 
 ### Vistas
 
-`getOffer`, `getOrder`, `canOpenDispute`, `canSettle`, `communityTokens`, `communityActive`.
+`getOffer`, `getOrder`, `canOpenDispute`, `canSettle`, `communityActive`, `acceptedCurrency`, `pendingCurrency`.
+
+## Monedas
+
+La comunidad aprueba las monedas que acepta su tienda (por ejemplo una stablecoin, un activo envuelto o su propio token). Cada oferta tiene precio en exactamente una de ellas; la moneda por defecto es la moneda de inversión, que siempre se acepta.
+
+- `proposeCurrency(currency)` (restricted): si no se adeuda nada a ninguna cohorte, la moneda se acepta de inmediato. Mientras se adeude algo a alguna cohorte, abre en [InvestorApproval](InvestorApproval.md) una ventana de objeción de `CURRENCY_OBJECTION_WINDOW` (ParamController, 7 días por defecto, de 1 a 30 días) y emite `CurrencyProposed`.
+- `acceptCurrency(currency)` (cualquiera, al terminar la ventana): la acepta salvo que una mayoría de alguna cohorte adeudada haya objetado. El silencio aprueba. Emite `CurrencyAccepted`; una moneda bloqueada se cierra como rechazada (`CurrencyRejected`) y necesita una nueva propuesta y una nueva ventana. Una moneda que ya está pendiente no puede proponerse de nuevo.
+- `removeCurrency(currency)` (restricted): deja de aceptar una moneda (nunca la moneda de inversión); las órdenes abiertas se siguen liquidando.
+- El RevenueRouter también debe admitir la moneda (`setSupportedToken`) antes de que se vendan ofertas en ella.
+
+Las cohortes de inversores cobran solo de las ventas en la moneda de inversión. Las ventas en otras monedas van a trabajadores y tesorería. Los términos de inversión deben indicar que una comunidad podría mover sus ventas a otra moneda y reducir lo que recuperan los inversores.
 
 ## 🛡️ Características de Seguridad
 
-- **Enrutamiento con cierre seguro**: las compras revierten salvo que el RevenueRouter admita el token comunitario.
-- **Sin vendedor que cobre**: ninguna ruta de código transfiere lo recaudado al operador; la liquidación, las cancelaciones pasan por `RevenueRouter.routeRevenue(token, amount, cohortTag)`.
+- **Enrutamiento con cierre seguro**: las compras revierten salvo que la moneda de la oferta esté aceptada (`CurrencyNotAccepted`) y el RevenueRouter la admita (`RoutingUnavailable`).
+- **Sin vendedor que cobre**: ninguna ruta de código transfiere lo recaudado al operador; la liquidación, las cancelaciones pasan por `RevenueRouter.routeRevenue(currency, amount, projectId)`.
 - **Guardas de reentrada** en compra, liquidación, reembolsos y callbacks de disputa; los callbacks solo vienen de la dirección configurada de CommerceDisputes; los callbacks de producto solo del módulo de producto de la oferta.
-- **Pausa (SHI-284)**: `pause()` bloquea `createOffer`, `purchase`, `purchaseWithBacking`, `settleOrder`, `cancelFromProduct` y `onDisputeResolved`. `markOrderFulfilled`, `fulfillFromProduct`, `openOrderDispute`, `onDisputeCancelled` y los setters de administración siguen disponibles. `pause` y `unpause` son `restricted` (ADMIN: gobernanza, o el admin en modo Admin-managed).
+- **Pausa (SHI-284)**: `pause()` bloquea `createOffer`, `purchase`, `settleOrder`, `cancelFromProduct` y `onDisputeResolved`. `markOrderFulfilled`, `fulfillFromProduct`, `openOrderDispute`, `onDisputeCancelled` y los setters de administración siguen disponibles. `pause` y `unpause` son `restricted` (ADMIN: gobernanza, o el admin en modo Admin-managed).
 
 ## 🔗 Puntos de Integración
 
-- **CommunityToken**: token de pago y respaldo para acuñar y pagar.
-- **RevenueRouter**: recibe cada venta; el `cohortTag` de la oferta se transmite para que esa cohorte tenga el primer derecho sobre la parte del pool de inversionistas (0 = todas las cohortes).
+- **RevenueRouter**: recibe cada venta en la moneda de la orden; el `projectId` de la oferta se transmite para que la venta pague también a las cohortes de ese proyecto (0 = solo cohortes generales).
+- **InvestorApproval**: aprueba los reemplazos del router y cuenta las objeciones a nuevas monedas.
 - **CommerceDisputes**: creación de disputas y callbacks de resolución.
 - **HousingManager**: implementa `IModuleProduct` (`quote`, `consume`, `onOrderSettled`). Ver [HousingManager](HousingManager.md).
 - **Roles de AccessManager**: el Marketplace tiene `COMMERCE_DISPUTES_CALLER_ROLE` (para abrir disputas) y `HOUSING_MARKETPLACE_CALLER_ROLE` (para llamar los callbacks de housing). Los setters restringidos y las funciones de ofertas son ADMIN (ver [Matriz función-rol de acceso](../guides/Access-Role-Matrix.md)).
-- **Despliegue**: `BootstrapCoordinator` activa el Marketplace y fija el token comunitario. `scripts/hardhat/community-deploy-lib.ts` además cablea `CommerceDisputes.setDisputeReceiver(marketplace)`.
+- **Despliegue**: `BootstrapCoordinator` activa el Marketplace. El despliegue fija una vez la dirección de InvestorApproval y otorga al Marketplace `INVESTOR_APPROVAL_OBJECTION_ROLE` (22). `scripts/hardhat/community-deploy-lib.ts` además cablea `CommerceDisputes.setDisputeReceiver(marketplace)`.
 
 > **Wizard de despliegue:** el wizard de despliegue del Manager llama a `setDisputeReceiver(marketplace)` en `CommerceDisputes` cuando el receptor aún no es el Marketplace, y fija un árbitro solo si el admin lo indica (`apps/web/lib/deploy/factory-step-executor.ts`).
 
-> **Manager:** los paneles de comercio usan el modelo de storefront: campo operador, pago en token de la comunidad y checkout de acuñar y pagar en una sola transacción (`purchaseWithBacking`, una aprobación de USDC si hace falta).
+> **Manager:** los paneles de comercio usan el modelo de storefront: campo operador y pago en la moneda de la oferta.
 
 ## 📡 Eventos
 
-`OfferCreated`, `OfferUpdated`, `OrderCreated`, `OrderBackingMinted`, `OrderFulfilled`, `OrderDisputeOpened`, `OrderDisputeCancelled`, `OrderDisputeResolved`, `OrderSettled`, `OrderRefunded`, `OrderCancelled`.
+`OfferCreated`, `OfferUpdated`, `OrderCreated`, `CurrencyProposed`, `CurrencyAccepted`, `CurrencyRemoved`, `RevenueRouterUpdated`, `InvestorApprovalSet`, `OrderFulfilled`, `OrderDisputeOpened`, `OrderDisputeCancelled`, `OrderDisputeResolved`, `OrderSettled`, `OrderRefunded`, `OrderCancelled`.

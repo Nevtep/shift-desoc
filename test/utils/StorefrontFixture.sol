@@ -11,6 +11,8 @@ import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
 import {CommerceDisputes} from "contracts/modules/CommerceDisputes.sol";
 import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
 import {Roles} from "contracts/libs/Roles.sol";
+import {CohortRegistry} from "contracts/modules/CohortRegistry.sol";
+import {InvestorApproval} from "contracts/modules/InvestorApproval.sol";
 import {IValuableActionSBT} from "contracts/core/interfaces/IValuableActionSBT.sol";
 import {ParamControllerMock, CohortRegistryMock, ValuableActionSBTMock} from "test/MarketplaceRevenueRouter.t.sol";
 
@@ -98,17 +100,21 @@ abstract contract StorefrontFixture is Test {
         return uint160(who);
     }
 
-    function _offerParams(IStoreCatalog.StockType stockType, address provider, uint256 productId, uint256 price, uint256 tag)
-        internal
-        pure
-        returns (IStoreCatalog.OfferParams memory)
-    {
-        return IStoreCatalog.OfferParams(stockType, provider, productId, price, 0, tag, FIXTURE_DELIVERY_ROLE, "ipfs://o");
+    function _offerParams(
+        IStoreCatalog.StockType stockType,
+        address provider,
+        uint256 productId,
+        uint256 price,
+        uint256 projectId
+    ) internal pure returns (IStoreCatalog.OfferParams memory) {
+        return IStoreCatalog.OfferParams(
+            stockType, provider, productId, price, 0, projectId, address(0), FIXTURE_DELIVERY_ROLE, "ipfs://o"
+        );
     }
 
-    /// @dev Unlimited (service) offer, created by the caller as AccessManager authority
-    function _list(uint256 price, uint256 tag) internal returns (uint256) {
-        return catalog.createOffer(_offerParams(IStoreCatalog.StockType.UNLIMITED, address(0), 0, price, tag), 0);
+    /// @dev Unlimited (service) offer in the investment currency, created by the caller as AccessManager authority
+    function _list(uint256 price, uint256 projectId) internal returns (uint256) {
+        return catalog.createOffer(_offerParams(IStoreCatalog.StockType.UNLIMITED, address(0), 0, price, projectId), 0);
     }
 
     function _listProvider(address provider, uint256 productId, uint256 price)
@@ -134,21 +140,32 @@ abstract contract StorefrontFixture is Test {
     {
         ParamControllerMock params = new ParamControllerMock();
         router = new RevenueRouter(
-            address(am), address(params), address(new CohortRegistryMock()), address(new ValuableActionSBTMock()), communityId
+            address(am),
+            address(params),
+            address(new CohortRegistryMock()),
+            address(new ValuableActionSBTMock()),
+            communityId,
+            token
         );
         bytes4[] memory adminSel = new bytes4[](2);
         adminSel[0] = router.setCommunityTreasury.selector;
         adminSel[1] = router.setSupportedToken.selector;
         am.setTargetFunctionRole(address(router), adminSel, am.ADMIN_ROLE());
-        bytes4[] memory distSel = new bytes4[](2);
-        distSel[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
-        distSel[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
+        bytes4[] memory distSel = new bytes4[](1);
+        distSel[0] = router.routeRevenue.selector;
         am.setTargetFunctionRole(address(router), distSel, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
         am.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, address(m), 0);
         router.setCommunityTreasury(SAFE_TREASURY);
         router.setSupportedToken(token, true);
-        params.setRevenuePolicy(communityId, 10_000, 0, 1, 0);
+        params.setRevenuePolicy(communityId, 5000, 0); // no cohorts, no work share: all to the treasury
         m.setRevenueRouter(address(router));
+    }
+
+    /// @dev Give the store an investor approval contract over an empty cohort registry: nobody is owed, so
+    ///      governance alone may replace the router. The test contract is the AccessManager admin
+    function _wireEmptyApproval(AccessManager am, Marketplace m, uint256 communityId) internal returns (InvestorApproval a) {
+        a = new InvestorApproval(address(am), address(new CohortRegistry(address(am), communityId)));
+        m.setInvestorApproval(address(a));
     }
 
     /// @dev Plug a zero-cost mock arbitrator (disputes need one since SHI-295)

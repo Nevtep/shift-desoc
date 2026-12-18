@@ -236,7 +236,8 @@ contract MarketplaceDisputesTest is StorefrontFixture {
 
     function test_RevertWhen_PurchasingWithRouterTokenUnsupported() public {
         RevenueRouter unsupportedRouter =
-            new RevenueRouter(address(accessManager), address(0x10), address(0x11), address(0x12), COMMUNITY_ID);
+            new RevenueRouter(address(accessManager), address(0x10), address(0x11), address(0x12), COMMUNITY_ID, address(usdc));
+        _wireEmptyApproval(accessManager, marketplace, COMMUNITY_ID); // nobody owed: governance replaces the router alone
         marketplace.setRevenueRouter(address(unsupportedRouter));
 
         bytes memory params = abi.encode(uint64(block.timestamp + 1 days), uint64(block.timestamp + 3 days));

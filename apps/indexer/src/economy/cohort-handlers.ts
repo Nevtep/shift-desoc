@@ -1,221 +1,185 @@
-import { and, desc, eq } from "@ponder/core";
+import { and, asc, desc, eq } from "@ponder/core";
 import { ponder } from "@/generated";
 
-import { cohortInvestments, cohorts, investorEntries } from "../../ponder.schema";
+import {
+  cohortConfig,
+  cohortInvestments,
+  cohortInvestors,
+  cohorts,
+  investmentRounds,
+  milestoneObjections,
+  roundMilestones,
+} from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "./api-utils";
-import { buildCohortId, reduceCohort, type CohortEvent, type CohortState } from "./cohorts";
+import {
+  buildCohortId,
+  buildCohortInvestorId,
+  owedTotalOf,
+  reduceCohort,
+  roiProgressBpsOf,
+  type CohortEvent,
+  type CohortState,
+} from "./cohorts";
 import { findRow } from "../store/find-row";
-import { readInvestmentToken } from "./investment-token";
-import { recordTreasuryInflow } from "./safe-inflows";
+import { recordInvestorApprovalContract } from "./investor-approval-handlers";
 
-const loadCohort = async (context: any, communityId: number, cohortId: number): Promise<CohortState | null> => {
-  const row = await findRow(context.db, cohorts, buildCohortId(communityId, cohortId));
-  if (!row) return null;
-  return {
-    communityId: row.communityId,
-    cohortId: row.cohortId,
-    targetRoiBps: row.targetRoiBps,
-    priorityWeight: row.priorityWeight,
-    termsHash: row.termsHash,
-    active: row.active,
-    completed: row.completed,
-    investedTotal: row.investedTotal,
-    recoveredTotal: row.recoveredTotal,
-    createdAtBlock: row.createdAtBlock,
-    updatedAtBlock: row.updatedAtBlock,
-    lastEventName: row.lastEventName,
-    lastEventTxHash: row.lastEventTxHash,
-  };
+const CONTRACT = "CohortRegistry" as const;
+
+const rowToCohort = (row: any): CohortState => ({
+  communityId: row.communityId,
+  cohortId: row.cohortId,
+  projectId: row.projectId,
+  manager: row.manager ?? null,
+  shareBps: row.shareBps,
+  targetRoiBps: row.targetRoiBps,
+  targetAmount: row.targetAmount,
+  minAmount: row.minAmount,
+  termsHash: row.termsHash,
+  status: row.status,
+  raised: row.raised,
+  released: row.released,
+  recovered: row.recovered,
+  releasesStopped: row.releasesStopped,
+  reservedBps: row.reservedBps,
+  collectingBps: row.collectingBps,
+  investors: row.investors,
+  createdAtBlock: row.createdAtBlock,
+  updatedAtBlock: row.updatedAtBlock,
+  lastEventName: row.lastEventName,
+  lastEventTxHash: row.lastEventTxHash,
+});
+
+export const loadCohort = async (db: any, communityId: number, cohortId: number): Promise<CohortState | null> => {
+  const row = await findRow(db, cohorts, buildCohortId(communityId, cohortId));
+  return row ? rowToCohort(row) : null;
 };
 
 const saveCohort = async (context: any, state: CohortState, event: any) => {
   const at = toDate(BigInt(event.block.timestamp));
-  const values = {
-    targetRoiBps: state.targetRoiBps,
-    priorityWeight: state.priorityWeight,
-    termsHash: state.termsHash,
-    active: state.active,
-    completed: state.completed,
-    investedTotal: state.investedTotal,
-    recoveredTotal: state.recoveredTotal,
-    updatedAtBlock: state.updatedAtBlock,
-    lastEventName: state.lastEventName,
-    lastEventTxHash: state.lastEventTxHash,
-    updatedAt: at,
-  };
+  const { communityId, cohortId, createdAtBlock, ...rest } = state;
+  const values = { ...rest, updatedAt: at };
   await context.db
     .insert(cohorts)
-    .values({
-      id: buildCohortId(state.communityId, state.cohortId),
-      communityId: state.communityId,
-      cohortId: state.cohortId,
-      createdAtBlock: state.createdAtBlock,
-      createdAt: at,
-      ...values,
-    })
+    .values({ id: buildCohortId(communityId, cohortId), communityId, cohortId, createdAtBlock, createdAt: at, ...values })
     .onConflictDoUpdate(values);
 };
 
-const meta = (event: any) => ({
-  blockNumber: BigInt(event.block.number),
-  txHash: String(event.transaction.hash),
-});
+const meta = (event: any) => ({ blockNumber: BigInt(event.block.number), txHash: String(event.transaction.hash) });
 
-const apply = async (
-  contract: "CohortRegistry" | "InvestmentCohortManager",
-  event: any,
-  context: any,
-  cohortId: number,
-  build: () => CohortEvent
-) => {
-  const resolved = await resolveOrAlert(context, event, contract);
-  if (!resolved) return;
-  const current = await loadCohort(context, resolved.communityId, cohortId);
-  if (!current) return; // event for a cohort we never saw created (pre-start-block); skip safely
-  await saveCohort(context, reduceCohort(current, build()), event);
+/** Load, reduce and save one cohort; an event for a cohort created before the start block is skipped. */
+const apply = async (event: any, context: any, build: (current: CohortState) => CohortEvent) => {
+  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  if (!resolved) return null;
+  const current = await loadCohort(context.db, resolved.communityId, Number(event.args.cohortId));
+  if (!current) return null;
+  await saveCohort(context, reduceCohort(current, build(current)), event);
+  return resolved;
+};
+
+const saveConfig = async (context: any, event: any, communityId: number, patch: Record<string, string | null>) => {
+  const values = { ...patch, updatedAt: toDate(BigInt(event.block.timestamp)) };
+  await context.db.insert(cohortConfig).values({ communityId, ...values }).onConflictDoUpdate(values);
 };
 
 ponder.on("CohortRegistry:CohortCreated", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "CohortRegistry");
+  const resolved = await resolveOrAlert(context, event, CONTRACT);
   if (!resolved) return;
+  const config = await context.db.find(cohortConfig, { communityId: resolved.communityId });
   const state = reduceCohort(null, {
     kind: "created",
     communityId: resolved.communityId,
     cohortId: Number(event.args.cohortId),
+    projectId: BigInt(event.args.projectId),
+    // Only the stored cohort manager can create a cohort, and it is the one that finishes it.
+    manager: config?.cohortManager ?? null,
+    shareBps: Number(event.args.shareBps),
     targetRoiBps: Number(event.args.targetRoiBps),
-    priorityWeight: Number(event.args.priorityWeight),
+    targetAmount: BigInt(event.args.targetAmount),
+    minAmount: BigInt(event.args.minAmount),
     termsHash: String(event.args.termsHash),
     ...meta(event),
   });
   await saveCohort(context, state, event);
 });
 
+// The investment in escrow: raises the cohort and the investor's weight. The SBT row comes from the round's `Invested`.
 ponder.on("CohortRegistry:InvestmentAdded", async ({ event, context }) => {
-  await apply("CohortRegistry", event, context, Number(event.args.cohortId), () => ({
-    kind: "invested",
-    amount: BigInt(event.args.amount),
-    ...meta(event),
-  }));
-});
-
-ponder.on("CohortRegistry:CohortPaid", async ({ event, context }) => {
-  await apply("CohortRegistry", event, context, Number(event.args.cohortId), () => ({
-    kind: "paid",
-    amount: BigInt(event.args.amount),
-    recoveredTotal: BigInt(event.args.newRecoveredTotal),
-    ...meta(event),
-  }));
-});
-
-ponder.on("CohortRegistry:CohortCompleted", async ({ event, context }) => {
-  await apply("CohortRegistry", event, context, Number(event.args.cohortId), () => ({
-    kind: "completed",
-    recoveredTotal: BigInt(event.args.finalRecoveredTotal),
-    ...meta(event),
-  }));
-});
-
-ponder.on("InvestmentCohortManager:CohortActivationUpdated", async ({ event, context }) => {
-  await apply("InvestmentCohortManager", event, context, Number(event.args.cohortId), () => ({
-    kind: "activation",
-    active: Boolean(event.args.active),
-    ...meta(event),
-  }));
-});
-
-ponder.on("InvestmentCohortManager:InvestmentIssued", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "InvestmentCohortManager");
+  const resolved = await resolveOrAlert(context, event, CONTRACT);
   if (!resolved) return;
+  const cohortId = Number(event.args.cohortId);
+  const investor = String(event.args.investor).toLowerCase();
+  const amount = BigInt(event.args.amount);
+  const id = buildCohortInvestorId(resolved.communityId, cohortId, investor);
+  const row = await findRow(context.db, cohortInvestors, id);
+  const tokenIds: string[] = row ? JSON.parse(row.tokenIds) : [];
   const tokenId = String(event.args.tokenId);
-  await context.db
-    .insert(cohortInvestments)
-    .values({
-      id: `${resolved.communityId}:${tokenId}`,
-      communityId: resolved.communityId,
-      cohortId: Number(event.args.cohortId),
-      tokenId,
-      investor: String(event.args.investor).toLowerCase(),
-      weight: BigInt(event.args.weight),
-      txHash: String(event.transaction.hash),
-      blockNumber: BigInt(event.block.number),
-      issuedAt: toDate(BigInt(event.block.timestamp)),
-    })
-    .onConflictDoNothing();
+  // A replayed log finds its token already counted: nothing is raised twice.
+  if (tokenIds.includes(tokenId)) return;
+  const values = {
+    invested: (row?.invested ?? 0n) + amount,
+    tokenIds: JSON.stringify([...tokenIds, tokenId]),
+    updatedAt: toDate(BigInt(event.block.timestamp)),
+  };
+  await context.db.insert(cohortInvestors).values({ id, communityId: resolved.communityId, cohortId, investor, ...values }).onConflictDoUpdate(values);
+  const current = await loadCohort(context.db, resolved.communityId, cohortId);
+  if (!current) return;
+  await saveCohort(context, reduceCohort(current, { kind: "invested", amount, newInvestor: !row, ...meta(event) }), event);
 });
 
-// Investor entry (SHI-289): the token already went to the treasury in the same transaction; the SBT issuance is
-// projected by InvestmentIssued above, this row is the payment side (who paid how much to which treasury).
-ponder.on("InvestmentCohortManager:InvestorEntered", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "InvestmentCohortManager");
+ponder.on("CohortRegistry:RoundClosed", ({ event, context }) =>
+  apply(event, context, () => ({ kind: "closed", raised: BigInt(event.args.raised), ...meta(event) }))
+);
+ponder.on("CohortRegistry:RoundFailed", ({ event, context }) =>
+  apply(event, context, () => ({ kind: "failed", raised: BigInt(event.args.raised), ...meta(event) }))
+);
+ponder.on("CohortRegistry:ShareReleased", ({ event, context }) =>
+  apply(event, context, () => ({ kind: "released", releasedTotal: BigInt(event.args.releasedTotal), ...meta(event) }))
+);
+ponder.on("CohortRegistry:ReleasesStopped", ({ event, context }) =>
+  apply(event, context, () => ({ kind: "stopped", releasedTotal: BigInt(event.args.releasedTotal), ...meta(event) }))
+);
+ponder.on("CohortRegistry:CohortPaid", ({ event, context }) =>
+  apply(event, context, () => ({ kind: "paid", recoveredTotal: BigInt(event.args.newRecoveredTotal), ...meta(event) }))
+);
+ponder.on("CohortRegistry:CohortCompleted", ({ event, context }) =>
+  apply(event, context, () => ({ kind: "completed", recoveredTotal: BigInt(event.args.finalRecoveredTotal), ...meta(event) }))
+);
+
+ponder.on("CohortRegistry:RevenueRouterUpdated", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, CONTRACT);
   if (!resolved) return;
-  await context.db
-    .insert(investorEntries)
-    .values({
-      id: `${event.transaction.hash}:${event.log.logIndex}`,
-      communityId: resolved.communityId,
-      cohortId: Number(event.args.cohortId),
-      investor: String(event.args.investor).toLowerCase(),
-      tokenId: String(event.args.tokenId),
-      treasury: String(event.args.treasury).toLowerCase(),
-      amount: BigInt(event.args.amount),
-      txHash: String(event.transaction.hash),
-      blockNumber: BigInt(event.block.number),
-      at: toDate(BigInt(event.block.timestamp)),
-    })
-    .onConflictDoNothing();
-  await recordTreasuryInflow(context, event, {
-    communityId: resolved.communityId,
-    kind: "investor_entry",
-    token: await readInvestmentToken(context, String(event.log.address)),
-    amount: BigInt(event.args.amount),
-    from: String(event.args.investor),
-    to: String(event.args.treasury),
-  });
+  await saveConfig(context, event, resolved.communityId, { revenueRouter: String(event.args.newRouter).toLowerCase() });
 });
 
-// A cohort created through the manager reports whether it starts active.
-ponder.on("InvestmentCohortManager:CohortCreated", async ({ event, context }) => {
-  await apply("InvestmentCohortManager", event, context, Number(event.args.cohortId), () => ({
-    kind: "activation",
-    active: Boolean(event.args.active),
-    ...meta(event),
-  }));
+ponder.on("CohortRegistry:CohortManagerUpdated", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  if (!resolved) return;
+  await saveConfig(context, event, resolved.communityId, { cohortManager: String(event.args.newManager).toLowerCase() });
+});
+
+// Set once. InvestorApproval is not a registry module: this announcement is how its events are attributed.
+ponder.on("CohortRegistry:InvestorApprovalSet", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  if (!resolved) return;
+  const address = String(event.args.investorApproval).toLowerCase();
+  if (!(await recordInvestorApprovalContract(context, resolved.communityId, address))) return;
+  await saveConfig(context, event, resolved.communityId, { investorApproval: address });
 });
 
 // --- API -------------------------------------------------------------------------
 
-/**
- * `weight` is a uint128 on chain and a bigint column here. Consumers written against the old uint32 column read it as a
- * JSON number, so it stays a number (exact up to 2^53) and `weightExact` carries the full decimal string.
- */
-const numericWeight = (weight: bigint) => ({ weight: Number(weight), weightExact: weight.toString() });
-
-const roiProgressBps = (invested: bigint, recovered: bigint, targetRoiBps: number) => {
-  const target = (invested * BigInt(targetRoiBps)) / 10000n;
-  if (target === 0n) return 0;
-  const bps = Number((recovered * 10000n) / target);
-  return Math.min(bps, 10000);
-};
+const present = (row: any) => ({ ...row, owedTotal: owedTotalOf(row), roiProgressBps: roiProgressBpsOf(row) });
 
 ponder.get("/communities/:communityId/cohorts", async (c) => {
   const communityId = parseCommunityId(c.req.param("communityId"));
   if (!communityId) return c.json({ error: "invalid community id" }, 400);
   const { limit, offset } = parsePage(c.req.query("limit"), c.req.query("offset"));
-  const rows = await c.db
-    .select()
-    .from(cohorts)
-    .where(eq(cohorts.communityId, communityId))
-    .orderBy(desc(cohorts.cohortId))
-    .limit(limit)
-    .offset(offset);
-  return c.json(
-    serialize({
-      communityId,
-      items: rows.map((r) => ({ ...r, roiProgressBps: roiProgressBps(r.investedTotal, r.recoveredTotal, r.targetRoiBps) })),
-      nextOffset: offset + rows.length,
-    })
-  );
+  const [rows, config] = await Promise.all([
+    c.db.select().from(cohorts).where(eq(cohorts.communityId, communityId)).orderBy(desc(cohorts.cohortId)).limit(limit).offset(offset),
+    c.db.select().from(cohortConfig).where(eq(cohortConfig.communityId, communityId)).limit(1),
+  ]);
+  return c.json(serialize({ communityId, config: config[0] ?? null, items: rows.map(present), nextOffset: offset + rows.length }));
 });
 
 ponder.get("/communities/:communityId/cohorts/:cohortId", async (c) => {
@@ -225,23 +189,32 @@ ponder.get("/communities/:communityId/cohorts/:cohortId", async (c) => {
   const rows = await c.db.select().from(cohorts).where(eq(cohorts.id, buildCohortId(communityId, cohortId))).limit(1);
   const row = rows[0];
   if (!row) return c.json({ error: "not found" }, 404);
-  const investments = await c.db
-    .select()
-    .from(cohortInvestments)
-    .where(and(eq(cohortInvestments.communityId, communityId), eq(cohortInvestments.cohortId, cohortId)))
-    .orderBy(desc(cohortInvestments.blockNumber));
-  const byInvestor = new Map<string, { investor: string; weight: bigint; tokens: number }>();
-  for (const inv of investments) {
-    const cur = byInvestor.get(inv.investor) ?? { investor: inv.investor, weight: 0n, tokens: 0 };
-    cur.weight += inv.weight;
-    cur.tokens += 1;
-    byInvestor.set(inv.investor, cur);
-  }
+  const [rounds, milestones, objections, investors, investments] = await Promise.all([
+    c.db.select().from(investmentRounds).where(eq(investmentRounds.id, buildCohortId(communityId, cohortId))).limit(1),
+    c.db
+      .select()
+      .from(roundMilestones)
+      .where(and(eq(roundMilestones.communityId, communityId), eq(roundMilestones.cohortId, cohortId)))
+      .orderBy(asc(roundMilestones.tranche)),
+    c.db
+      .select()
+      .from(milestoneObjections)
+      .where(and(eq(milestoneObjections.communityId, communityId), eq(milestoneObjections.cohortId, cohortId))),
+    c.db.select().from(cohortInvestors).where(and(eq(cohortInvestors.communityId, communityId), eq(cohortInvestors.cohortId, cohortId))),
+    c.db
+      .select()
+      .from(cohortInvestments)
+      .where(and(eq(cohortInvestments.communityId, communityId), eq(cohortInvestments.cohortId, cohortId)))
+      .orderBy(desc(cohortInvestments.blockNumber)),
+  ]);
+  const round = rounds[0] ? { ...rounds[0], trancheBps: JSON.parse(rounds[0].trancheBps) as number[] } : null;
   return c.json(
     serialize({
-      cohort: { ...row, roiProgressBps: roiProgressBps(row.investedTotal, row.recoveredTotal, row.targetRoiBps) },
-      investors: [...byInvestor.values()].map((i) => ({ ...i, ...numericWeight(i.weight) })),
-      investments: investments.map((i) => ({ ...i, ...numericWeight(i.weight) })),
+      cohort: present(row),
+      round,
+      milestones: milestones.map((m) => ({ ...m, objections: objections.filter((o) => o.tranche === m.tranche) })),
+      investors: investors.map((i) => ({ ...i, tokenIds: JSON.parse(i.tokenIds) as string[] })),
+      investments,
     })
   );
 });
@@ -260,21 +233,6 @@ ponder.get("/communities/:communityId/investments", async (c) => {
         : eq(cohortInvestments.communityId, communityId)
     )
     .orderBy(desc(cohortInvestments.blockNumber))
-    .limit(limit)
-    .offset(offset);
-  return c.json(serialize({ communityId, items: rows.map((r) => ({ ...r, ...numericWeight(r.weight) })), nextOffset: offset + rows.length }));
-});
-
-ponder.get("/communities/:communityId/investor-entries", async (c) => {
-  const communityId = parseCommunityId(c.req.param("communityId"));
-  if (!communityId) return c.json({ error: "invalid community id" }, 400);
-  const investor = c.req.query("investor")?.toLowerCase();
-  const { limit, offset } = parsePage(c.req.query("limit"), c.req.query("offset"));
-  const rows = await c.db
-    .select()
-    .from(investorEntries)
-    .where(investor ? and(eq(investorEntries.communityId, communityId), eq(investorEntries.investor, investor)) : eq(investorEntries.communityId, communityId))
-    .orderBy(desc(investorEntries.blockNumber))
     .limit(limit)
     .offset(offset);
   return c.json(serialize({ communityId, items: rows, nextOffset: offset + rows.length }));

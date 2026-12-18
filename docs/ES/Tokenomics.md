@@ -2,7 +2,7 @@
 
 Este documento describe la economía de tokens del protocolo Shift DeSoc: tokens de gobernanza, monedas comunitarias, credenciales soulbound y mecanismos de distribución de ingresos.
 
-> **Aviso de riesgo.** Nada en este documento es una promesa de retorno. Invertir en una comunidad es un acto que conlleva riesgo y el capital puede perderse por completo. Un "objetivo de recuperación" de cohorte describe cómo se encauzan los ingresos hacia los inversores hasta alcanzar dicho objetivo; no es una garantía, un rendimiento ni una obligación de reembolso.
+> **Aviso de riesgo.** Nada en este documento es una promesa de retorno. Invertir en una comunidad es un acto que conlleva riesgo y el capital puede perderse por completo. La inversión es financiamiento basado en ingresos: la "meta de retorno" de una cohorte describe cuánto de las ventas futuras se encauza hacia los inversores antes de que la cohorte termine; no es una garantía, un rendimiento ni una obligación de reembolso.
 
 ---
 
@@ -163,7 +163,7 @@ enum TokenKind {
 | CREDENTIAL | CredentialManager | El verificador del curso o el aprobador general aprueba una solicitud |
 | POSITION | PositionManager | Un aprobador autorizado aprueba una solicitud de posición; la posición se registra en el RevenueRouter |
 | ROLE | PositionManager | Posición cerrada con resultado SUCCESS |
-| INVESTMENT | InvestmentCohortManager | El inversor entra en una cohorte (`invest`) o se libera un tramo de liberación escalonada |
+| INVESTMENT | InvestmentCohortManager | El inversor invierte en una ronda (`invest`); el dinero queda en escrow, y un reembolso total marca el token como terminado |
 
 ### Puntos y Peso
 
@@ -185,32 +185,27 @@ enum TokenKind {
 
 Cada venta de la tienda se encauza **100% al RevenueRouter**. La comunidad es la vendedora: no hay vendedores terceros, ni comisión de vendedor ni comisión de plataforma. El operador de la oferta solo cumple la orden y nunca es beneficiario de pago.
 
-### Cascada del Revenue Router
+### Orden del Revenue Router
 
-El RevenueRouter aplica una cascada determinista con mínimos garantizados y un remanente:
+El RevenueRouter aplica un orden determinista: primero los inversores, luego un único reparto del resto.
 
 ```
-Ingreso de entrada (token comunitario)
+Ingreso (moneda de la oferta, con el projectId de la oferta)
      │
      ▼
 ┌─────────────────────────────┐
-│ 1. Mínimo de tesorería      │ ← minTreasuryBps del monto
-└─────────────────────────────┘
-     │
+│ 1. Cohortes de inversores   │ ← solo moneda de inversión: cada cohorte que cobra
+└─────────────────────────────┘     (general, o del projectId) toma su participación,
+     │                              limitada a lo que se le puede pagar ahora
      ▼
 ┌─────────────────────────────┐
-│ 2. Mínimo de posiciones     │ ← minPositionsBps, dividido por puntos de posición
+│ 2. Posiciones               │ ← workShareBps del resto, repartido por puntos de posición
 └─────────────────────────────┘     (el pool de trabajadores: salarios por pull)
      │
      ▼
 ┌─────────────────────────────┐
-│ 3. Pool de inversores       │ ← el remanente, hacia las cohortes activas
-└─────────────────────────────┘     (limitado a lo que cada cohorte aún necesita)
-     │
-     ▼
-┌─────────────────────────────┐
-│ 4. Desborde (spillover)     │ ← montos sin asignar, según spilloverTarget
-└─────────────────────────────┘
+│ 3. Tesorería                │ ← lo que queda, más la parte de trabajo cuando no hay
+└─────────────────────────────┘     posiciones registradas o una posición está suspendida
 ```
 
 ### Parámetros de Distribución
@@ -219,28 +214,18 @@ Se leen de ParamController (`getRevenuePolicy`), por comunidad:
 
 | Parámetro | Significado |
 |-----------|-------------|
-| `minTreasuryBps` | Participación mínima encauzada a la tesorería (por defecto 2500 = 25%) |
-| `minPositionsBps` | Participación mínima encauzada al pool de trabajadores (por defecto 2500 = 25%) |
-| `spilloverTarget` | Destino de los montos sin asignar: 0 = posiciones, 1 = tesorería (por defecto), 2 = dividido |
-| `spilloverSplitBpsToTreasury` | Participación de la tesorería cuando el destino es dividido (0 significa 50/50) |
+| `investorShareCapBps` | Lo máximo de una venta que las cohortes de inversores pueden tomar juntas: las cohortes generales más las cohortes del proyecto de esa venta (por defecto 5000 = 50%) |
+| `workShareBps` | La parte de las posiciones en lo que no toman los inversores; la tesorería recibe el resto (por defecto 5000 = 50%) |
 
-`minTreasuryBps + minPositionsBps` no puede exceder 10000. El pool de inversores es lo que queda después de los dos mínimos, no un porcentaje configurado. El polvo de redondeo va a la tesorería.
+Cada valor es como máximo 10000. El tope se verifica al abrir una ronda, contra las participaciones ya reservadas; bajarlo nunca afecta a las cohortes existentes. El polvo de redondeo va a la tesorería.
 
-### Reglas de Desborde (Spillover)
+### Participaciones de las cohortes
 
-Lo que el pool de inversores no puede absorber (sin cohortes activas, o todas las cohortes ya en su objetivo), más la parte de posiciones cuando no hay ninguna posición registrada, es el **pool de desborde**:
+Una ronda declara `shareBps`: su participación en las ventas para el monto objetivo completo. Mientras la ronda está abierta se reserva toda la participación; tras el cierre la participación es proporcional a lo recaudado (`shareBps * raised / targetAmount`), y la cohorte cobra solo sobre el dinero liberado hasta el momento (`shareBps * released / targetAmount`). A una cohorte se le paga como máximo lo que se le puede pagar ahora; lo que no toma va a trabajo y tesorería. Las ventas en una moneda distinta de la moneda de inversión no pagan a ninguna cohorte; no hay swap.
 
-| `spilloverTarget` | Comportamiento |
-|-------------------|----------------|
-| 0 | Se acumula a los titulares de posiciones activas según sus puntos |
-| 1 | Se acumula a la tesorería |
-| 2 | Se divide entre tesorería y posiciones (`spilloverSplitBpsToTreasury`) |
+### Etiqueta de proyecto
 
-Si el destino envía fondos a posiciones pero no hay ninguna posición registrada, esos fondos vuelven a la tesorería. Una venta nunca revierte por la vía de desborde.
-
-### Etiqueta de cohorte
-
-Una oferta puede llevar un `cohortTag`. Cuando la etiqueta apunta a una cohorte activa que aún necesita ingresos, esa cohorte tiene el primer derecho sobre la parte del pool de inversores (hasta lo que necesita); el resto del pool se divide entre las demás cohortes. Una etiqueta obsoleta o inválida se trata como 0 y nunca revierte la venta.
+Una oferta puede llevar un `projectId`. Una venta de esa oferta paga a las cohortes generales (proyecto 0) y a las cohortes que financiaron ese proyecto; las cohortes de otros proyectos no cobran de ella. La comunidad decide qué ofertas llevan un proyecto.
 
 ### Reclamos por pull
 
@@ -260,51 +245,42 @@ El router no empuja pagos. Los fondos se acumulan como índices y sus dueños lo
 
 ### Estructura de la Cohorte
 
-Las cohortes de inversión agrupan inversores con términos compartidos:
+Una cohorte es una ronda de inversión con términos compartidos:
 
 ```solidity
+enum Status { OPEN, COLLECTING, ENDED, FAILED }
+
 struct Cohort {
-    uint256 id;
-    uint256 communityId;
-    uint16 targetRoiBps;      // objetivo de recuperación en bps del capital invertido (>= 10000), no es una garantía
-    uint64 createdAt;
-    uint64 startAt;           // almacenado; no se aplica
-    uint64 endAt;             // 0 = ninguno; invertir después de esta fecha revierte
-    uint32 priorityWeight;    // > 0
-    uint256 investedTotal;    // capital invertido en esta cohorte
-    uint256 recoveredTotal;   // ingresos encauzados a esta cohorte hasta ahora
-    bool active;
-    bytes32 termsHash;        // hash de los términos en lenguaje claro y la declaración de riesgo
+    uint256 projectId;     // proyecto de ProjectFactory, 0 = todo el emprendimiento
+    uint16 shareBps;       // participación en ventas para el monto objetivo completo
+    uint16 targetRoiBps;   // meta de retorno sobre el capital invertido (>= 10000), no una garantía
+    Status status;
+    bool releasesStopped;  // el dinero no liberado volvió a los inversores
+    address manager;
+    bytes32 termsHash;     // hash de los términos en lenguaje claro y la declaración de riesgo
+    uint256 targetAmount;  // nadie invierte por encima
+    uint256 minAmount;     // por debajo al vencer el plazo, la ronda fracasa
+    uint256 raised;
+    uint256 released;      // dinero entregado a la comunidad hasta ahora
+    uint256 recovered;     // ingresos pagados a esta cohorte hasta ahora
 }
 ```
 
 ### Inversión
 
-- **Entrada directa**: `InvestmentCohortManager.invest(cohortId, amount, acceptedTermsHash, metadata)` transfiere el USDC directamente a la tesorería de la comunidad (el Safe registrado como `treasuryVault`) y acuña un SBT de inversión cuyo `weight` es igual al monto. El inversor debe pasar el `termsHash` de la cohorte, es decir, aceptar los términos indicados. El manager nunca custodia el capital.
-- **Liberación escalonada**: en un plan, los inversores hacen `commit` hacia un escrow custodiado por el manager y todavía no se acuña nada. Cuando se cierran los compromisos, el tramo 0 se libera a la tesorería; cada tramo posterior se libera solo después de que se aprueba su hito (por voto de inversores ponderado por compromiso, por un attestor designado, o ambos, según el modo del plan). En cada liberación se activa la cohorte del tramo y se emiten los SBT de inversor. Si un hito falla o vence el plazo del plan, la gobernanza puede habilitar reembolsos de la parte **no liberada**; el capital liberado nunca es reembolsable. Los planes admiten de 2 a 8 tramos y hasta 20 inversores.
-- Una cohorte se cierra a nuevas inversiones una vez que ha recibido sus primeros ingresos.
-- La `invest` ordinaria no tiene topes por inversor; los topes existen solo como parámetros del plan (`minCommit`, `maxTotalCommit`, `maxInvestors`).
+- **Ronda**: `InvestmentCohortManager.invest(cohortId, amount, acceptedTermsHash, metadata)` retiene el dinero en el escrow de la ronda y acuña un SBT de Inversión cuyo `weight` es igual al monto. El inversor debe pasar el `termsHash` de la ronda, es decir, aceptar los términos declarados.
+- **Cierre**: cualquiera cierra la ronda una vez alcanzado el monto objetivo o vencido el plazo. Por debajo del mínimo la ronda fracasa y los inversores retiran todo. Si no, el tramo 0 se libera a la tesorería (el Safe registrado como `treasuryVault`) y la cohorte empieza a cobrar.
+- **Hitos**: una ronda tiene hasta 8 tramos. Cada tramo posterior se libera con un hito que presenta la comunidad; sin una objeción mayoritaria por dinero recaudado, cualquiera lo finaliza al terminar la ventana de objeción. Con una objeción mayoritaria, un objetor lo lleva al árbitro ERC-792 y paga. Un fallo a favor de los inversores, o un hito no presentado antes de su fecha límite, detiene las liberaciones y los inversores retiran la parte **no liberada**; el capital liberado nunca es reembolsable. Hasta que Kleros V2 funcione en Base, el árbitro configurado no es un jurado externo.
 
-### Mecánica del Objetivo de Recuperación
+### Mecánica de la Meta de Retorno
 
-- **Recuperación, no un retorno garantizado**: la cohorte recibe una parte de las ventas futuras hasta que `recoveredTotal >= investedTotal * targetRoiBps / 10000`, y entonces se desactiva. Si las ventas son insuficientes, el objetivo no se alcanza y el capital se pierde total o parcialmente.
-- **Sin retiro**: un inversor no puede retirar el capital invertido. La única vía de recuperación es la cascada de ingresos, y la única excepción es el escrow no liberado de un plan escalonado.
-- **Términos**: el hash de términos se fija cuando se crea la cohorte.
-- **Encauzamiento**: los pagos a una cohorte nunca exceden lo que aún necesita; el exceso permanece en el pool y se desborda.
+- **Recuperación, no un retorno garantizado**: la cohorte recibe su participación de las ventas futuras hasta `released * targetRoiBps / 10000` (la meta sobre el dinero liberado hasta el momento); termina una vez que todo su dinero fue liberado (o se detuvieron las liberaciones) y se alcanzó esa meta. Si las ventas no alcanzan, la meta no se logra y el capital se pierde total o parcialmente.
+- **Retiro**: un inversor solo puede retirar el dinero que sigue en escrow (una ronda fracasada, un fallo a favor de los inversores o una fecha límite vencida). Fuera de eso, la única vía de recuperación es la participación en los ingresos.
+- **Términos**: el hash de términos se fija al crear la ronda.
+- **Encauzamiento**: los pagos a una cohorte nunca superan lo que se le puede pagar ahora; el excedente va a trabajo y tesorería.
+- **Reemplazo**: los contratos que pagan a una cohorte solo pueden reemplazarse con la aprobación de cada cohorte a la que todavía se le debe, por mayoría del dinero invertido ([InvestorApproval](./contracts/InvestorApproval.md)).
 
-### Cálculo del Peso
-
-La parte del pool de inversores se divide entre las cohortes activas según el esquema configurado (`COHORT_PRIORITY_SCHEME` en ParamController):
-
-```solidity
-function getCohortWeight(uint256 cohortId, bool useWeights) returns (uint256) {
-    uint256 unrecovered = targetTotal - recoveredTotal;   // 0 cuando está inactiva
-    if (unrecovered == 0) return 0;
-    return useWeights ? unrecovered * priorityWeight : unrecovered;
-}
-```
-
-El esquema 0 divide por monto no recuperado; el esquema 1 multiplica por `priorityWeight`. Dentro de una cohorte, el derecho de cada inversor es proporcional al `weight` del SBT sobre `investedTotal`.
+Dentro de una cohorte, el reclamo de cada inversor es proporcional al `weight` del SBT sobre `raised`.
 
 ---
 
@@ -337,14 +313,14 @@ claimable = positionOwed + points * (positionsIndex - positionIndexPaid) / 1e18;
 
 ### Integridad de los Ingresos
 
-- Cada unidad encauzada se asigna a la tesorería, al pool de posiciones, a una cohorte o al destino de desborde; el polvo de redondeo va a la tesorería.
+- Cada unidad encauzada se asigna a una cohorte, al pool de posiciones o a la tesorería; el polvo de redondeo va a la tesorería.
 - Las pruebas cubren solvencia y polvo acotado (`RevenueRouterInvariants.t.sol`).
 
 ### Protección de la Inversión
 
 - El hash de términos de la cohorte se fija en la creación.
-- Las cohortes nunca reciben más que su objetivo de recuperación.
-- Los planes escalonados liberan capital solo después de hitos aprobados; el capital no liberado puede reembolsarse.
+- Las cohortes nunca reciben más que su meta de retorno, y el tope de inversores limita lo que los inversores toman de cada venta.
+- Las rondas mantienen el dinero en escrow y lo liberan por tramos según hitos; el capital no liberado puede retirarse cuando se detienen las liberaciones.
 - Nada de esto garantiza retorno alguno.
 
 ### Control de Gobernanza
@@ -377,17 +353,16 @@ claimable = positionOwed + points * (positionsIndex - positionIndexPaid) / 1e18;
 │                                                                  │
 │  Inversión                                                       │
 │  ─────────                                                       │
-│  Inversor → USDC al Safe → SBT INVESTMENT (peso)                 │
-│  → parte de las ventas hasta el objetivo de recuperación         │
-│    (sin garantía)                                                │
+│  Inversor → escrow de la ronda → SBT INVESTMENT (peso)           │
+│  → tramos al Safe según hitos                                    │
+│  → parte de las ventas hasta la meta de retorno (sin garantía)   │
 │                                                                  │
 │  Distribución de Ingresos                                        │
 │  ────────────────────────                                        │
-│  Venta en la tienda (token comunitario) → RevenueRouter →        │
-│    → Mínimo de tesorería (el Safe retira)                        │
+│  Venta en la tienda (moneda de la oferta) → RevenueRouter →      │
+│    → Primero las cohortes (los inversores reclaman por peso)     │
 │    → Pool de posiciones (los trabajadores reclaman por puntos)   │
-│    → Pool de inversores (los inversores reclaman por peso)       │
-│    → Desborde según la política                                  │
+│    → Tesorería, lo que queda (el Safe retira)                    │
 │                                                                  │
 │  Pagos                                                           │
 │  ─────                                                           │

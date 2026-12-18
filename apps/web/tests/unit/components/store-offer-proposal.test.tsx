@@ -21,7 +21,8 @@ const OFFER = {
   productId: 0n,
   basePrice: 25_000_000n,
   stock: 0n,
-  cohortTag: 0n,
+  projectId: 0n,
+  currency: "0x0000000000000000000000000000000000000000",
   deliveryRole: `0x${"0".repeat(64)}`,
   metadataURI: "ipfs://offer",
 };

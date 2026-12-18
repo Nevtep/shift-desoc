@@ -47,31 +47,11 @@ ponder.on("RevenueRouter:PositionsAllocated", ({ event, context }) =>
   record(context, event, "positions", BigInt(event.args.indexAfter))
 );
 ponder.on("RevenueRouter:CohortsAllocated", ({ event, context }) => record(context, event, "cohorts"));
-ponder.on("RevenueRouter:SpilloverAllocated", ({ event, context }) =>
-  record(context, event, "spillover", BigInt(event.args.target))
+// A sale of a project's offer (SHI-333): `amount` is the whole sale, `extra` the project id. It explains which project
+// cohorts collected from it; the split itself is in the other allocation events of the same transaction.
+ponder.on("RevenueRouter:ProjectRevenueRouted", ({ event, context }) =>
+  record(context, event, "project", BigInt(event.args.projectId))
 );
-
-// Tag-first routing (SHI-292): `amount` is what the tagged cohort received, `extra` the tag; the split lives in the
-// event row so the Manager can show "applied" vs "fell back to pro-rata".
-ponder.on("RevenueRouter:TaggedRevenueRouted", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "RevenueRouter");
-  if (!resolved) return;
-  await context.db
-    .insert(revenueEvents)
-    .values({
-      id: `${event.transaction.hash}:${event.log.logIndex}`,
-      communityId: resolved.communityId,
-      kind: "tagged",
-      token: String(event.args.token).toLowerCase(),
-      amount: BigInt(event.args.toTagged),
-      extra: BigInt(event.args.cohortTag),
-      note: JSON.stringify({ toOthers: String(event.args.toOthers), applied: Boolean(event.args.applied) }),
-      txHash: String(event.transaction.hash),
-      blockNumber: BigInt(event.block.number),
-      at: toDate(BigInt(event.block.timestamp)),
-    })
-    .onConflictDoNothing();
-});
 
 ponder.on("RevenueRouter:TokenSupportUpdated", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "RevenueRouter");

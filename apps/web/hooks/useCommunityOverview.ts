@@ -44,10 +44,10 @@ export type OverviewGovernanceParams = {
 };
 
 export type OverviewRevenuePolicy = {
-  minTreasuryBps: number;
-  minPositionsBps: number;
-  spilloverTarget: number;
-  spilloverSplitBpsToTreasury: number;
+  /** Cap on the share of each sale committed to investors (SHI-333). */
+  investorShareCapBps: number;
+  /** Share of what investors do not take that goes to work; the rest goes to the treasury. */
+  workShareBps: number;
 };
 
 export type OverviewRawParameters = {
@@ -150,17 +150,16 @@ export function buildParameterSummaryItems(raw: OverviewRawParameters | null): P
     rawValue: formatted.raw
   });
 
-  const workersBps = raw ? 10000 - raw.revenue.minTreasuryBps - raw.revenue.minPositionsBps : null;
-  const treasuryBps = raw ? raw.revenue.minTreasuryBps : null;
-  const investorsBps = raw ? raw.revenue.minPositionsBps : null;
+  const workBps = raw ? raw.revenue.workShareBps : null;
+  const treasuryBps = raw ? 10000 - raw.revenue.workShareBps : null;
 
   const byId: Record<string, { value: string; rawValue: string | null }> = {
     "governance.debateWindow": toEntry(formatSeconds(raw?.governance.debateWindow)),
     "governance.votingWindow": toEntry(formatSeconds(raw?.governance.voteWindow)),
     "governance.executionDelay": toEntry(formatSeconds(raw?.governance.executionDelay)),
-    "economics.revenueSplit.workersBps": toEntry(formatBps(workersBps)),
-    "economics.revenueSplit.treasuryBps": toEntry(formatBps(treasuryBps)),
-    "economics.revenueSplit.investorsBps": toEntry(formatBps(investorsBps))
+    "economics.investorShareCapBps": toEntry(formatBps(raw?.revenue.investorShareCapBps)),
+    "economics.revenueSplit.workBps": toEntry(formatBps(workBps)),
+    "economics.revenueSplit.treasuryBps": toEntry(formatBps(treasuryBps))
   };
 
   return OVERVIEW_PARAMETER_MAPPINGS.map((mapping) => {
@@ -284,7 +283,7 @@ export function useCommunityOverview(communityId: number) {
             functionName: "getGovernanceParams",
             args: [BigInt(communityId)]
           }),
-          publicClient.readContract<[number, number, number, number]>({
+          publicClient.readContract<[number, number]>({
             address: modules.paramController,
             abi: paramControllerArtifact.abi as Abi,
             functionName: "getRevenuePolicy",
@@ -300,10 +299,8 @@ export function useCommunityOverview(communityId: number) {
             executionDelay: governance[2]
           },
           revenue: {
-            minTreasuryBps: revenue[0],
-            minPositionsBps: revenue[1],
-            spilloverTarget: revenue[2],
-            spilloverSplitBpsToTreasury: revenue[3]
+            investorShareCapBps: revenue[0],
+            workShareBps: revenue[1]
           }
         });
       } catch {

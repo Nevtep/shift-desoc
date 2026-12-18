@@ -287,6 +287,15 @@ contract StoreTest is StoreFixture {
         offerId = catalog.createOffer(_params(IStoreCatalog.StockType.PROVIDER, address(housing), unitId, 0), 0);
     }
 
+    /// Provider quotes are in the investment currency, so provider offers cannot pick another one
+    function testProviderOffersUseTheInvestmentCurrency() public {
+        (HousingManager housing,) = _housingOffer();
+        IStoreCatalog.OfferParams memory p = _params(IStoreCatalog.StockType.PROVIDER, address(housing), 1, 0);
+        p.currency = address(0xE0);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Provider offers use the investment currency"));
+        catalog.createOffer(p, 0);
+    }
+
     function testProviderOffersKeepTheirOwnCancellation() public {
         (, uint256 offerId) = _housingOffer();
         uint64 checkIn = uint64(block.timestamp + 60 days);

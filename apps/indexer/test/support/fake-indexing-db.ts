@@ -1,6 +1,24 @@
-import { emitterMappingActive, treasuryPauses, treasurySafe, treasurySafeAddresses } from "../../ponder.schema";
+import {
+  cohortConfig,
+  emitterMappingActive,
+  investorApprovalContracts,
+  marketplaceConfig,
+  treasuryPauses,
+  treasurySafe,
+  treasurySafeAddresses,
+} from "../../ponder.schema";
 
-const pkOf = (table: unknown) => (table === emitterMappingActive ? "emitterAddress" : table === treasurySafeAddresses ? "safe" : table === treasurySafe || table === treasuryPauses ? "communityId" : "id");
+const byCommunity = new Set<unknown>([treasurySafe, treasuryPauses, cohortConfig, marketplaceConfig]);
+const pkOf = (table: unknown) =>
+  table === emitterMappingActive
+    ? "emitterAddress"
+    : table === treasurySafeAddresses
+      ? "safe"
+      : table === investorApprovalContracts
+        ? "address"
+        : byCommunity.has(table)
+          ? "communityId"
+          : "id";
 
 /** Postgres rejects an insert that omits a NOT NULL column without a default; so does the fake. */
 const assertNotNull = (table: any, row: Record<string, unknown>) => {

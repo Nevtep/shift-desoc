@@ -149,46 +149,51 @@ Estas fases describen una posible evolución hacia comunidades federadas. Son co
 - Preferir planos de datos compartidos (indexadores, vistas de reputación) sobre ejecución compartida. Si surge ejecución compartida, documentar los límites de autoridad y los flujos de timelock.
 - Mantener ParamController como la única fuente de política por comunidad; evitar configuraciones paralelas en capas compartidas.
 
-**Proyectos e inversión.** Un proyecto se registra en `ProjectFactory` (un registro, opcionalmente vinculado a una cohorte y una meta). La recaudación pasa por cohortes: los inversores pagan USDC directamente al Safe de la comunidad (o a una custodia con liberación por etapas), reciben un SBT INVESTMENT y recuperan capital desde la cascada de ingresos. La liberación por hitos está implementada en `InvestmentCohortManager`. Ver la sección de cohortes a continuación.
+**Proyectos e inversión.** Un proyecto se registra en `ProjectFactory` (un registro con una meta y enlaces). La recaudación pasa por rondas de inversión en `InvestmentCohortManager`: los inversores pagan al escrow de la ronda, reciben un SBT INVESTMENT, y el dinero llega al Safe de la comunidad por tramos a medida que se cumplen los hitos. Una ronda puede declarar un proyecto; su cohorte cobra entonces solo de las ventas de ese proyecto y de las ventas generales. Ver la sección de cohortes a continuación.
 
 ## **CohortRegistry: Gestión de Cohortes de Inversión**
 
-El CohortRegistry (uno por comunidad) registra las cohortes de inversión con términos inmutables y una **meta de recuperación**. La meta no es un retorno garantizado: el riesgo de inversión es total, y el capital se recupera solo desde los ingresos a medida que se producen ventas. Los inversores no pueden retirar; la comunidad gasta el capital invertido a través de la tesorería Safe.
+El CohortRegistry (uno por comunidad) registra las cohortes de inversión. Una cohorte es una ronda de recaudación con términos inmutables: una **participación en las ventas** y una **meta de retorno**. Es financiamiento basado en ingresos: la meta no es un retorno garantizado, el riesgo de la inversión es total y el capital se recupera solo desde los ingresos a medida que se producen ventas.
 
 ```solidity
 // contracts/modules/CohortRegistry.sol (resumido)
+enum Status { OPEN, COLLECTING, ENDED, FAILED }
+
 struct Cohort {
-    uint256 id;
-    uint256 communityId;
-    uint16 targetRoiBps;     // meta de recuperación en bps del capital invertido, ej. 15000 = 150% (no es una garantía)
-    uint64 createdAt;
-    uint64 startAt;          // opcional; se almacena, no se aplica en la entrada
-    uint64 endAt;            // vencimiento opcional (0 = ninguno); se aplica en la entrada
-    uint32 priorityWeight;   // > 0
-    uint256 investedTotal;   // total invertido en esta cohorte
-    uint256 recoveredTotal;  // total de ingresos pagados a esta cohorte
-    bool active;             // se desactiva automáticamente cuando recoveredTotal alcanza la meta
-    bytes32 termsHash;       // hash inmutable de los términos de la cohorte (la declaración de riesgo en lenguaje claro)
+    uint256 projectId;     // proyecto de ProjectFactory, 0 = todo el emprendimiento
+    uint16 shareBps;       // participación en ventas declarada para el monto objetivo completo
+    uint16 targetRoiBps;   // meta de retorno sobre el capital invertido (>= 10000), no una garantía
+    Status status;
+    bool releasesStopped;  // el dinero no liberado volvió a los inversores
+    address manager;
+    bytes32 termsHash;     // hash de los términos de la ronda (la declaración de riesgo en lenguaje claro)
+    uint256 targetAmount;
+    uint256 minAmount;
+    uint256 raised;
+    uint256 released;      // dinero ya entregado a la comunidad
+    uint256 recovered;     // pagado a los inversores hasta ahora
 }
 
-function createCohort(uint16 targetRoiBps, uint32 priorityWeight, bytes32 termsHash,
-                      uint64 startAt, uint64 endAt, bool active) external restricted returns (uint256 cohortId);
-function addInvestment(uint256 cohortId, address investor, uint256 amount, uint256 tokenId) external restricted;
+function createCohort(uint256 projectId, uint16 shareBps, uint16 targetRoiBps, uint256 targetAmount,
+                      uint256 minAmount, bytes32 termsHash) external restricted returns (uint256 cohortId);
 function markRecovered(uint256 cohortId, uint256 amount) external restricted;   // solo RevenueRouter
-function getActiveCohorts() external view returns (uint256[] memory);          // sin argumento de comunidad
-function getUnrecoveredAmount(uint256 cohortId) external view returns (uint256);
+function payableNow(uint256 cohortId) external view returns (uint256);
+function owedTotal(uint256 cohortId) external view returns (uint256);
+function collecting(uint256 projectId) external view returns (uint256[] memory);
 ```
 
-Las llamadas están controladas por roles de AccessManager, no por una dirección `timelock` almacenada: el RevenueRouter tiene el rol de ingresos (`markRecovered`) y el manager de inversiones tiene el rol registrador (`addInvestment`). Crear una cohorte requiere la vía de autoridad (una propuesta de gobernanza, o el administrador en modo `Admin-managed`). Los ingresos se reparten entre las cohortes activas en proporción a su monto **no recuperado** (multiplicado por `priorityWeight` cuando la comunidad usa el esquema ponderado), y una cohorte nunca recibe más que su monto no recuperado. Los inversores reclaman su parte desde el RevenueRouter (`claimInvestment`).
+Las escrituras están protegidas por roles de AccessManager y por dirección exacta: solo el cohort manager configurado registra rondas e inversiones, y solo el RevenueRouter configurado marca la recuperación. Después de la primera vez, reemplazar cualquiera de las dos direcciones requiere `InvestorApproval.isApproved`: la aprobación de cada cohorte a la que todavía se le debe, contada por el dinero que puso cada inversor. La participación de una cohorte se reserva completa mientras su ronda está abierta, es proporcional al dinero recaudado tras el cierre y se cobra solo sobre el dinero liberado. El tope de inversores (`INVESTOR_SHARE_CAP_BPS`) se aplica por venta. Los inversores reclaman su parte en el RevenueRouter (`claimInvestment`).
 
-Detalles: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [Gestión de cohortes](./guides/COHORT_MANAGEMENT.md).
+Detalles: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [InvestorApproval](./contracts/InvestorApproval.md), [guía de gestión de cohortes](./guides/COHORT_MANAGEMENT.md).
 
 ### **Entrada de Inversores y el SBT INVESTMENT**
 
 Los inversores entran a través de `InvestmentCohortManager`, nunca acuñando un SBT directamente:
 
-- **`invest(cohortId, amount, acceptedTermsHash, metadata)`**: el inversor paga USDC directamente al Safe de la comunidad (`treasuryVault`), no se acuña nada, y se emite un SBT INVESTMENT con `weight` igual al monto. `acceptedTermsHash` debe ser igual al `termsHash` de la cohorte.
-- **Planes de liberación por etapas** (`createPlan`, `commit`, `closeCommitments`, `submitMilestone`, `voteMilestone`, `attest`, `finalizeMilestone`, `releaseTranche`, `enableRefund`, `claimRefund`): el capital comprometido se mantiene en custodia en el manager. El primer tramo se libera al Safe cuando se cierran los compromisos; cada tramo posterior se libera después de que su hito sea validado por los inversores, por un atestador designado, o ambos. Tras un hito fallido o el plazo del plan, la gobernanza puede habilitar reembolsos del saldo no liberado. El capital liberado nunca es reembolsable.
+- **`createRound(RoundTerms)`** (la vía de la autoridad: una propuesta de gobernanza, o el admin en modo `Admin-managed`): proyecto, participación, meta de retorno, montos objetivo y mínimo, plazo, ventana de objeción, tramos (el tramo 0 se libera al cierre), fechas límite y hashes de hitos. Una ronda con hitos necesita un árbitro.
+- **`invest(cohortId, amount, acceptedTermsHash, metadata)`**: el dinero queda en el escrow de la ronda y se acuña de inmediato un SBT INVESTMENT con `weight` igual al monto. `acceptedTermsHash` debe ser igual al `termsHash` de la ronda.
+- **`closeRound`** (cualquiera, alcanzado el monto objetivo o vencido el plazo): por debajo del mínimo la ronda fracasa y los inversores retiran todo con `withdraw`; si no, el tramo 0 va al Safe y la cohorte empieza a cobrar.
+- **Hitos** (`submitMilestone`, `objectMilestone`, `requestArbitration`, `rule`, `finalizeMilestone`): sin una objeción mayoritaria en la ventana se libera el siguiente tramo; con una, un objetor lleva el hito a un árbitro ERC-792 y paga. Un fallo a favor de los inversores, o un hito no presentado antes de su fecha límite, detiene las liberaciones y permite a los inversores retirar lo no liberado. El capital liberado nunca es reembolsable. Hasta que Kleros V2 funcione en Base, el árbitro configurado no es un jurado externo.
 
 ```solidity
 // ValuableActionRegistry (restringida; la llama InvestmentCohortManager)
@@ -376,7 +381,7 @@ El dinero de tesorería y el de los trabajadores se contabilizan por separado. `
 
 ### **Tesorería: Safe y TreasuryAdapter**
 
-La tesorería comunitaria es un Safe, no un contrato de Shift (el reemplazo de la idea anterior de `TreasuryController`). El Safe recibe USDC de la parte de tesorería del router (`withdrawTreasury`) y lo gasta mediante propuestas de gobernanza ejecutadas por el Timelock. `TreasuryAdapter` mantiene la política (listas permitidas de tokens, destinos y llamadas, topes opcionales por transacción) y construye payloads listos para el Safe; `TreasuryPolicyGuard` aplica la política sobre el Safe en el momento de la ejecución. No existe runway, tasa de consumo ni porción dinámica de tesorería on-chain: la porción de tesorería es el valor estático de política `minTreasuryBps` que lee el router. Ver [Safe Treasury](./guides/Safe-Treasury.md) y [TreasuryAdapter](./contracts/TreasuryAdapter.md).
+La tesorería comunitaria es un Safe, no un contrato de Shift (el reemplazo de la idea anterior de `TreasuryController`). El Safe recibe USDC de la parte de tesorería del router (`withdrawTreasury`) y lo gasta mediante propuestas de gobernanza ejecutadas por el Timelock. `TreasuryAdapter` mantiene la política (listas permitidas de tokens, destinos y llamadas, topes opcionales por transacción) y construye payloads listos para el Safe; `TreasuryPolicyGuard` aplica la política sobre el Safe en el momento de la ejecución. No existe runway, tasa de consumo ni porción dinámica de tesorería on-chain: la tesorería recibe lo que no toman los inversores ni las posiciones, según el valor de política `workShareBps` que lee el router. Ver [Safe Treasury](./guides/Safe-Treasury.md) y [TreasuryAdapter](./contracts/TreasuryAdapter.md).
 
 > **Off-ramp.** Convertir USDC de la tesorería en gasto del mundo real (propuesta, validación del adapter, ejecución del Safe, transferencia a la cuenta de off-ramp de un operador) ocurre fuera de los contratos. La custodia, el KYC y los términos varían según el proveedor y requieren revisión legal; no se integra ni se recomienda ningún proveedor.
 
@@ -462,20 +467,20 @@ graph TD
 
 ```mermaid
 graph TD
-    A[Buyer pays an offer in USDC] --> B[Marketplace escrow, delivery and claim window]
+    A[Buyer pays an offer in an accepted currency] --> B[Marketplace escrow, delivery and claim window]
     B --> C[settleOrder after the window]
-    C --> D[RevenueRouter.routeRevenue]
+    C --> D[RevenueRouter.routeRevenue token, amount, projectId]
 
-    D --> E[Treasury base: minTreasuryBps accrues to the treasury]
-    D --> F[Positions pool: minPositionsBps accrues to the position index]
-    D --> G[Investor cohorts: the remainder, pro rata to unrecovered amount]
-    G --> H[Spillover per policy: positions, treasury or split]
+    D --> G[Investor cohorts first: investment currency only, each its share, capped by INVESTOR_SHARE_CAP_BPS]
+    D --> R[The rest]
+    R --> F[Positions: WORK_SHARE_BPS of the rest, by points]
+    R --> E[Treasury: the remainder, and the work part when no position is registered]
 
     F --> I[Workers claimPosition by POSITION SBT points]
     G --> J[Investors claimInvestment by INVESTMENT SBT weight]
     E --> K[Safe withdrawTreasury, spent through governance]
 
-    J --> L[Cohort deactivates automatically at its recovery target]
+    J --> L[Cohort ends at its return target]
 ```
 
 ### 4. Flujo de Reputación Entre Comunidades
@@ -573,37 +578,28 @@ La reputación entre comunidades no se almacena on-chain: cada comunidad mantien
 
 ### **Motor de Distribución de Ingresos Basado en Cohortes**
 
-El RevenueRouter es una cascada determinista **basada en pull**. Una venta enruta un monto de token según la política leída de ParamController (`getRevenuePolicy(communityId)` devuelve `minTreasuryBps`, `minPositionsBps`, `spilloverTarget` y el reparto del excedente). Nada se empuja a trabajadores ni a inversores: el router avanza índices de acumulación y cada titular reclama. Los retornos de los inversores son recuperación del capital invertido a medida que se producen ventas, no un rendimiento garantizado.
+El RevenueRouter es contabilidad determinista **basada en pull**. Una venta enruta un monto de token y el `projectId` de la oferta según la política leída de ParamController (`getRevenuePolicy(communityId)` devuelve `investorShareCapBps` y `workShareBps`). Nada se empuja a trabajadores ni a inversores: el router avanza índices de acumulación y cada titular reclama. Los retornos de los inversores son recuperación desde las ventas hasta una meta de retorno, no un rendimiento garantizado.
 
 ```solidity
 // contracts/modules/RevenueRouter.sol (resumido)
-function routeRevenue(address token, uint256 amount) external restricted;
-function routeRevenue(address token, uint256 amount, uint256 cohortTag) external restricted;
+function routeRevenue(address token, uint256 amount, uint256 projectId) external restricted;
 
-function _routeRevenue(address token, uint256 amount, uint256 cohortTag) internal {
-    (uint16 minTreasuryBps, uint16 minPositionsBps, uint8 spilloverTarget, uint16 splitBps) =
-        paramController.getRevenuePolicy(communityId);
-
-    uint256 treasuryShare = amount * minTreasuryBps / 10_000;   // 1. base de tesorería
-    uint256 positionsPool = amount * minPositionsBps / 10_000;  // 2. posiciones de trabajadores, por puntos
-    uint256 remaining = amount - treasuryShare - positionsPool; // 3. todo lo demás es el pool de inversores
-
-    // posiciones: avanza el índice por punto (sin asignar si aún no hay posiciones registradas)
-    // cohortes: a prorrata del monto no recuperado (x priorityWeight en el esquema ponderado),
-    //          con `cohortTag` opcional que da el primer derecho; cada cohorte está limitada a su monto no recuperado
-    // excedente (sobrante de cohortes + posiciones sin asignar) va a posiciones, tesorería o se divide
-}
+// 1. primero los inversores, solo cuando token == investmentToken (inmutable):
+//    cada cohorte que cobra (general, o de projectId) toma su participación de la venta,
+//    limitada a lo que se le puede pagar ahora; el tope por venta es investorShareCapBps
+// 2. el resto: workShareBps a las posiciones por puntos, lo que queda a la tesorería;
+//    sin posiciones registradas (o con una suspendida) la parte de trabajo va a la tesorería
 ```
 
-- La parte de los inversores **no** es un valor bps configurable: es lo que queda después de los mínimos de tesorería y de posiciones. Los valores y claves por defecto de la política están en la [referencia de ParamController](./contracts/ParamController.md).
+- Las ventas en una moneda distinta de la moneda de inversión no pagan a ninguna cohorte; no hay swap. Los valores y claves por defecto de la política están en la [referencia de ParamController](./contracts/ParamController.md).
 - La comunidad gasta el acumulado de tesorería mediante `withdrawTreasury`, que solo puede llamar la tesorería comunitaria (el Safe). Esa función solo puede usar `treasuryAccrual(token)`, por lo que nunca toca los derechos de trabajadores ni de inversores.
-- Cuando una cohorte alcanza su meta de recuperación, el registro la desactiva y los ingresos posteriores fluyen a las cohortes restantes y al excedente.
+- Cuando una cohorte alcanza su meta de retorno termina, y su participación vuelve a trabajo y tesorería.
 
 Ver la [referencia de RevenueRouter](./contracts/RevenueRouter.md) y la [guía de gestión de cohortes](./guides/COHORT_MANAGEMENT.md).
 
 ### **Tesorería: Safe y TreasuryAdapter**
 
-La tesorería es un Safe cuyo propietario es el Timelock de la comunidad una vez que la gobernanza está a cargo. Reemplaza al antiguo controlador de porción dinámica de tesorería: no hay estimación de runway, promedio de tasa de consumo ni cambio programado de la porción de tesorería on-chain. La porción de tesorería es el valor estático de política `minTreasuryBps`, que la gobernanza cambia como cualquier otro parámetro.
+La tesorería es un Safe cuyo propietario es el Timelock de la comunidad una vez que la gobernanza está a cargo. Reemplaza al antiguo controlador de porción dinámica de tesorería: no hay estimación de runway, promedio de tasa de consumo ni cambio programado de la porción de tesorería on-chain. La tesorería recibe lo que no toman los inversores ni las posiciones; el reparto es el valor de política `workShareBps`, que la gobernanza cambia como cualquier otro parámetro.
 
 - **`TreasuryAdapter`** mantiene la política estática (tokens, destinos y llamadas registradas permitidos, `capBps` opcional por token) y construye payloads listos para el Safe. Nunca custodia fondos y sus constructores son `view`.
 - **`TreasuryPolicyGuard`** es el guard de transacciones y de módulos del Safe que aplica la política en el momento de la ejecución; `validateSpend` del adapter es solo orientativo.
@@ -998,8 +994,8 @@ event EngagementVerified(uint256 indexed engagementId, address indexed verifier,
 - ✅ ParamController para la gestión de parámetros de gobernanza
 - ✅ Capa de coordinación comunitaria RequestHub + DraftsManager
 - ✅ CommunityRegistry con el inventario de módulos por comunidad
-- ✅ Cascada basada en pull del RevenueRouter (base de tesorería, posiciones de trabajadores, cohortes de inversores, excedente)
-- ✅ CohortRegistry e InvestmentCohortManager (entrada directa y planes de liberación por etapas)
+- ✅ Contabilidad basada en pull del RevenueRouter (primero las cohortes de inversores, luego las posiciones de trabajadores y la tesorería)
+- ✅ CohortRegistry, InvestmentCohortManager (rondas con escrow, hitos, jurado) e InvestorApproval
 - ✅ Vía de tesorería Safe: TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper
 - ✅ Tienda comunitaria: StoreCatalog, Marketplace, CommerceDisputes (reclamos, árbitro opcional), HousingManager, SBTPermissions, PositionSanctions, registro ProjectFactory
 - ✅ Tope de tenencia del MembershipToken (33% por defecto) y quórum de 51%
@@ -1053,8 +1049,8 @@ event EngagementVerified(uint256 indexed engagementId, address indexed verifier,
 
 ### **Democracia Económica**
 
-- **Política de ingresos transparente**: una cascada basada en pull (base de tesorería, posiciones de trabajadores por puntos, cohortes de inversores) con mínimos definidos por gobernanza en lugar de divisiones arbitrarias
-- **Recuperación de inversores desde los ingresos**: las cohortes recuperan el capital invertido a medida que se producen ventas y se desactivan al alcanzar su meta de recuperación; no es un retorno garantizado y el riesgo es total
+- **Política de ingresos transparente**: contabilidad basada en pull (primero las cohortes de inversores dentro de un tope, luego las posiciones de trabajadores por puntos y la tesorería) con parámetros definidos por la gobernanza en lugar de divisiones arbitrarias
+- **Recuperación de inversores desde los ingresos**: las cohortes toman una participación fija de las ventas hasta su meta de retorno y luego terminan; no es un retorno garantizado y el riesgo es total
 - **Soberanía comunitaria** mediante parámetros económicos controlados por gobernanza y una tesorería Safe
 
 ### **Coordinación Basada en Mérito**

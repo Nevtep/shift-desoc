@@ -50,7 +50,7 @@ const GET_COMMUNITY_ITEM = parseAbiItem(
 );
 
 const GET_ECONOMIC_PARAMETERS_ITEM = parseAbiItem(
-  "function getEconomicParameters(uint256 communityId) view returns (uint256 minTreasuryBps, uint256 minPositionsBps, uint256 feeOnWithdraw, address[] backingAssets)"
+  "function getEconomicParameters(uint256 communityId) view returns (uint256 investorShareCapBps, uint256 workShareBps, uint256 feeOnWithdraw, address[] backingAssets)"
 );
 
 async function inferCommunityIdsFromChain(params: {

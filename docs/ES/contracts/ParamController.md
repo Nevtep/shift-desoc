@@ -31,9 +31,9 @@ Las claves de parámetros son constantes `keccak256("NOMBRE_CLAVE")` declaradas 
 | --- | --- |
 | Ventanas de gobernanza (solo almacenadas) | `DEBATE_WINDOW`, `VOTE_WINDOW`, `EXECUTION_DELAY` |
 | Tope de tenencia (SHI-285) | `MAX_VOTING_SHARE_BPS`, `CAP_MIN_MEMBERS` |
-| Política de ingresos | `MIN_TREASURY_BPS`, `MIN_POSITIONS_BPS`, `SPILLOVER_TARGET`, `SPILLOVER_SPLIT_BPS_TREASURY` |
+| Política de ingresos | `INVESTOR_SHARE_CAP_BPS` (máximo de cada venta comprometido con cohortes de inversores), `WORK_SHARE_BPS` (parte de posiciones en lo que no toman los inversores; la tesorería toma el resto), `CURRENCY_OBJECTION_WINDOW` (ventana de objeción de inversores para una nueva moneda del Marketplace) |
 | Económicos | `FEE_ON_WITHDRAW`, `BACKING_ASSETS` (arreglo de direcciones) |
-| Cohortes | `MAX_INVESTOR_COHORTS_ACTIVE`, `COHORT_PRIORITY_SCHEME` |
+| Cohortes | `MAX_INVESTOR_COHORTS_ACTIVE` |
 | Verificadores | `VERIFIER_PANEL_SIZE` (almacenada, **sin consumir**: el tamaño del panel viene del `panelSize` de cada acción), `VERIFIER_MIN` (almacenada, **sin consumir**: el quórum viene del `jurorsMin` de la acción), `MAX_PANELS_PER_EPOCH` (tope de créditos por época, leído por `Engagements`), `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER` (leídas por `VerifierManager`), `COOLDOWN_AFTER_FRAUD` (almacenada, **sin consumir**) |
 | Acciones valiosas | `VALUABLE_ACTION_PENDING_CAP`, `VALUABLE_ACTION_PENDING_EXPIRY` (0 o sin definir usa los valores por defecto del registro) |
 
@@ -84,8 +84,9 @@ Eventos: `UintParamSet`, `BoolParamSet`, `AddressArrayParamSet`, `FeeScheduled`,
 | `setVerifierParams(communityId, panelSize, min, maxPanelsPerEpoch, useVPTWeighting, maxWeightPerVerifier, cooldownAfterFraud)` | `getVerifierParams` | tamaño de panel distinto de cero; `min <= panelSize` |
 | `setGovernanceParams(communityId, debateWindow, voteWindow, executionDelay)` | `getGovernanceParams` | ninguna (solo almacenado, ver arriba) |
 | `setHoldingCapParams(communityId, maxShareBps, minMembers)` | `getHoldingCapParams` | porcentaje entre 2500 y 4999 bps; `minMembers >= 1`; `minMembers * maxShareBps >= 10000` (se rechaza un tope que ninguna distribución de tenedores podría cumplir) |
-| `setRevenuePolicy(communityId, minTreasuryBps, minPositionsBps, spilloverTarget, spilloverSplitBpsToTreasury)` | `getRevenuePolicy` | `minTreasuryBps + minPositionsBps <= 10000`; `spilloverTarget` 0..2; bps de reparto <= 10000 cuando el destino es 2 |
-| `setCohortParams(communityId, maxActiveCohorts, priorityScheme)` | `getCohortParams` | máximo de cohortes > 0; esquema 0 o 1 |
+| `setRevenuePolicy(communityId, investorShareCapBps, workShareBps)` | `getRevenuePolicy` | cada uno <= 10000. Bajar el tope nunca afecta a las cohortes existentes |
+| `setCurrencyObjectionWindow(communityId, window)` | `getUint256(CURRENCY_OBJECTION_WINDOW)` | de 1 a 30 días |
+| `setCohortParams(communityId, maxActiveCohorts)` | `getCohortParams` | máximo de cohortes > 0 |
 | `scheduleFeeChange(communityId, FeePeriod)` | `currentFeeBps(communityId)` | `start < end`; `bps <= 10000`; el calendario solo se almacena: ningún contrato lee `currentFeeBps` (las comisiones de retiro usan `FEE_ON_WITHDRAW`) |
 
 `setUint256` aplica los mismos límites del tope de tenencia a `MAX_VOTING_SHARE_BPS` y `CAP_MIN_MEMBERS` (el valor `0` restablece el valor por defecto de seguridad del token). Solo se validan en rango los parámetros que algún módulo consume realmente; las ventanas de gobernanza no.
@@ -103,8 +104,8 @@ function bootstrapConfigureFromRegistry(uint256 communityId, address deployerAdm
 
 Ambos requieren que el timelock de la comunidad no esté definido y que `deployerAdmin` sea admin de la comunidad.
 
-- `initializeDefaultParameters` escribe: ventanas de gobernanza de 7 días / 3 días / 2 días (solo almacenadas), política de ingresos de 25% tesorería / 25% posiciones con excedente hacia la tesorería, los valores por defecto del tope de tenencia (3333 bps, 4 miembros) y una lista `BACKING_ASSETS` vacía.
-- `bootstrapConfigureFromRegistry` es la vía determinista de una sola llamada que usa `CommunityRegistry.bootstrapCommunity`. Reaplica las validaciones de verificadores e ingresos, escribe el paquete completo (verificadores, ventanas de gobernanza, política de ingresos) y los valores por defecto del tope de tenencia, y emite los mismos eventos `UintParamSet`/`BoolParamSet` que las escrituras individuales.
+- `initializeDefaultParameters` escribe: ventanas de gobernanza de 7 días / 3 días / 2 días (solo almacenadas), política de ingresos (tope de inversores 50%, parte de trabajo 50%), una ventana de objeción de monedas de 7 días, los valores por defecto del tope de tenencia (3333 bps, 4 miembros) y una lista `BACKING_ASSETS` vacía.
+- `bootstrapConfigureFromRegistry` es la vía determinista de una sola llamada que usa `CommunityRegistry.bootstrapCommunity`. Reaplica las validaciones de verificadores e ingresos, escribe el paquete completo (verificadores, ventanas de gobernanza, tope de inversores y parte de trabajo de la configuración del despliegue), la ventana de objeción de monedas de 7 días y los valores por defecto del tope de tenencia, y emite los mismos eventos `UintParamSet`/`BoolParamSet` que las escrituras individuales.
 
 ## 🛡️ Características de Seguridad
 
@@ -118,8 +119,9 @@ Ambos requieren que el timelock de la comunidad no esté definido y que `deploye
 Los consumidores leen mediante `getUint256`/`getBool` o los getters tipados:
 
 - `MembershipTokenERC20Votes`: claves del tope de tenencia.
-- `RevenueRouter`: `getRevenuePolicy` (participaciones mínimas de tesorería y posiciones, excedente) y `getCohortParams` (esquema de prioridad).
-- `CohortRegistry`: `getCohortParams` (límite de cohortes activas).
+- `RevenueRouter`: `getRevenuePolicy` (parte de trabajo).
+- `CohortRegistry`: `getRevenuePolicy` (tope de inversores) y `getCohortParams` (límite de cohortes activas).
+- `Marketplace`: `CURRENCY_OBJECTION_WINDOW`.
 - `CommunityRegistry`: vistas de paso `getGovernanceParameters` y `getEconomicParameters`.
 - `VerifierManager`: `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER`; `Engagements`: `MAX_PANELS_PER_EPOCH`; `VerifierElection`: las claves `ELECTION_*`. `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN` y `COOLDOWN_AFTER_FRAUD` se almacenan pero ningún contrato las lee.
 - `ValuableActionRegistry`: tope y expiración de pendientes.
@@ -131,11 +133,11 @@ Los consumidores leen mediante `getUint256`/`getBool` o los getters tipados:
 ### Política de ingresos
 
 ```solidity
-// 25% de los ingresos garantizado a la tesorería, 25% a posiciones, excedente a la tesorería
-paramController.setRevenuePolicy(communityId, 2500, 2500, 1, 0);
+// Las cohortes de inversores pueden tomar como máximo el 30% de una venta; el resto se reparte 60% posiciones / 40% tesorería
+paramController.setRevenuePolicy(communityId, 3000, 6000);
 ```
 
-El reparto de ingresos es una cascada de bps mínimos (participaciones garantizadas para tesorería y posiciones más un destino de excedente), no un reparto fijo trabajadores/tesorería/inversores. Ver [RevenueRouter](./RevenueRouter.md).
+Los inversores cobran primero, solo en la moneda de inversión, hasta la participación de cada cohorte; el tope limita el total por venta (cohortes generales más las cohortes del proyecto de la oferta). `WORK_SHARE_BPS` reparte el resto entre posiciones y tesorería, y sin posiciones activas la parte de trabajo va a la tesorería. Ver [RevenueRouter](./RevenueRouter.md).
 
 ### Tope de tenencia
 

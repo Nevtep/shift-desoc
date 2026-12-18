@@ -50,6 +50,13 @@ export type VerificationCheckKey =
   | "REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED"
   | "COMMERCE_DISPUTE_RECEIVER_SET"
   | "COMMERCE_ARBITRATOR_SET"
+  | "INVESTOR_REGISTRY_ROUTER"
+  | "INVESTOR_REGISTRY_COHORT_MANAGER"
+  | "INVESTOR_REGISTRY_APPROVAL"
+  | "INVESTOR_MARKETPLACE_APPROVAL"
+  | "INVESTOR_MARKETPLACE_ROUTER"
+  | "ROLE_INVESTOR_APPROVAL_OBJECTION"
+  | "INVESTMENT_ARBITRATOR_SET"
   | "ADMIN_APPROVER_ROLE"
   | "REVENUE_ROUTER_TREASURY_SET"
   | "AUTHORITY_DEPLOYER_ADMIN"
@@ -85,6 +92,8 @@ export type DeploymentRunAddresses = {
   valuableActionSBT: `0x${string}`;
   cohortRegistry?: `0x${string}`;
   investmentCohortManager?: `0x${string}`;
+  /** SHI-333: investor approvals and currency objections (absent in runs deployed before SHI-333). */
+  investorApproval?: `0x${string}`;
   treasuryAdapter: `0x${string}`;
   /** SHI-245: the treasury Safe, its TreasuryPolicyGuard and the SafeHandoffHelper (absent only in the EOA flow). */
   treasurySafe?: `0x${string}`;
@@ -243,6 +252,21 @@ export type VerificationSnapshot = {
     housingStockProvider?: boolean;
     disputeReceiverSet: boolean;
     /** Only when the run configured an arbitrator (it is optional). */
+    arbitratorSet?: boolean;
+  };
+  /**
+   * SHI-333 investor wiring read from chain (each fact fails closed): the registry pays and records only through the
+   * exact router and cohort manager it stores, and the Marketplace routes through the same router.
+   */
+  investors?: {
+    registryRouter: boolean;
+    registryCohortManager: boolean;
+    registryApproval: boolean;
+    marketplaceApproval: boolean;
+    marketplaceRouter: boolean;
+    /** The Marketplace holds INVESTOR_APPROVAL_OBJECTION_ROLE (opens currency objection windows). */
+    objectionRole: boolean;
+    /** Only when the run configured an investment arbitrator (it is optional). */
     arbitratorSet?: boolean;
   };
   /** SHI-327 (R-07): does the admin wallet hold role 16? Checked in admin-managed mode only. */

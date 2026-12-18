@@ -27,7 +27,7 @@ import { getProjectsI18n } from "../../../lib/i18n-projects";
 const t = getProjectsI18n();
 const project = (over: Record<string, unknown> = {}) => ({
   id: "1:1", projectId: "1", creator: "0xabc", cid: "ipfs://hens", token1155: ZERO, createdAt: "2026-01-01",
-  status: "draft", goal: "2500000000", cohortId: "3", links: '["https://a.org"]', ...over,
+  status: "draft", goal: "2500000000", links: '["https://a.org"]', ...over,
 });
 
 beforeEach(() => {
@@ -39,22 +39,22 @@ beforeEach(() => {
 });
 
 describe("ProjectsPanel", () => {
-  it("shows cohort, goal, status and links", () => {
+  it("shows goal, status and links, and no cohort (SHI-333)", () => {
     render(<ProjectsPanel communityId={1} />);
     const row = screen.getByTestId("project-1");
     expect(row.textContent).toContain(t.statuses.draft);
     expect(row.textContent).toContain("2500 USDC");
-    expect(within(row).getByRole("link", { name: `${t.cohort} #3` }).getAttribute("href")).toBe("/communities/1/economy/cohorts");
+    expect(row.textContent).not.toMatch(/cohort/i);
     expect(within(row).getByRole("link", { name: "https://a.org" })).toBeTruthy();
   });
 
-  it("calls create with the six contract arguments", async () => {
+  it("calls create with the five contract arguments", async () => {
     render(<ProjectsPanel communityId={1} />);
     fireEvent.change(screen.getByLabelText(t.cid), { target: { value: "ipfs://new" } });
     fireEvent.change(screen.getByLabelText(`${t.goal} (USDC)`), { target: { value: "10" } });
     fireEvent.click(screen.getByRole("button", { name: t.create }));
     await waitFor(() => expect(state.execute).toHaveBeenCalledTimes(1));
-    expect(state.execute.mock.calls[0][0]).toEqual(["ipfs://new", ZERO, 0n, 10_000_000n, [], 0]);
+    expect(state.execute.mock.calls[0][0]).toEqual(["ipfs://new", ZERO, 10_000_000n, [], 0]);
   });
 
   const refreshedKeys = () => state.invalidate.mock.calls.map((c) => c[0].queryKey);

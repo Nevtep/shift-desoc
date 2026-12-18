@@ -147,7 +147,7 @@ Las comunidades solo se agrupan mediante `parentCommunityId`. `setParentApproval
 `getCommunity`, `getTimelock`, `getCommunityModules`, `getCommunityRelationships`, `getActiveCommunities`, `hasRole`, más dos vistas de paso de valores de ParamController:
 
 - `getGovernanceParameters(communityId)` devuelve `(debateWindow, voteWindow, executionDelay)`. Son valores almacenados; el Governor no los lee (ver [ParamController](./ParamController.md)).
-- `getEconomicParameters(communityId)` devuelve `(minTreasuryBps, minPositionsBps, spilloverTarget, spilloverSplitBpsToTreasury, feeOnWithdraw, backingAssets)`.
+- `getEconomicParameters(communityId)` devuelve `(investorShareCapBps, workShareBps, feeOnWithdraw, backingAssets)`.
 
 ## 🛡️ Características de Seguridad
 

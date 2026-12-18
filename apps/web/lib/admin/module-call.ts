@@ -75,6 +75,8 @@ export type FormFieldSpec = {
   placeholder?: string;
   defaultValue?: string;
   help?: string;
+  /** Closed list of values: rendered as a select; the chosen value is parsed with `kind`. */
+  options?: Array<{ value: string; label: string }>;
 };
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;

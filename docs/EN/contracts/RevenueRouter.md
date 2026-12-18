@@ -2,38 +2,43 @@
 
 ## Purpose & Role
 
-The RevenueRouter is the community's **pull-based revenue waterfall and worker pool**. Every sale of the community storefront ([Marketplace](Marketplace.md)) is paid in the community token and routed here in full. The router splits it between the **treasury**, the **workers** (by position points, which is how salaries are paid) and the **investor cohorts** (a recovery target, never a guaranteed return), then holds the funds until each beneficiary claims.
+The RevenueRouter is the community's **pull-based revenue split and worker pool**. Every sale of the community storefront ([Marketplace](Marketplace.md)) is routed here in full, in the currency the offer was priced in. The router pays the **investor cohorts** first (a return target, never a guaranteed return), then splits the rest between the **workers** (by position points, which is how salaries are paid) and the **treasury**, and holds the funds until each beneficiary claims.
 
-It does not distribute by pushing tokens: it accrues entitlements and each claimant pulls. It replaces the older CommunityVault idea (a salary vault with token staking); there is no staking and no separate vault.
+It does not distribute by pushing tokens: it accrues entitlements and each claimant pulls. It replaces the older CommunityVault idea (a salary vault with token staking); there is no staking and no separate vault. It knows nothing about rounds or milestones.
 
-One router serves one community (`communityId` is immutable) and one payment token in practice: the community token. `setSupportedToken` allows up to `MAX_LISTED_TOKENS = 16` tokens, but all accounting is per token and there are no isolated per-community pools inside the contract.
+One router serves one community (`communityId` is immutable). `setSupportedToken` allows up to `MAX_LISTED_TOKENS = 16` currencies; all accounting is per token. The **investment currency** (`investmentToken`, immutable, fixed at deploy) is the only currency investor cohorts earn from. There is no swap.
 
 ## Core Architecture
 
-### Waterfall
+### Split
 
-For every `routeRevenue` call, with the policy read from `ParamController.getRevenuePolicy(communityId)` = `(minTreasuryBps, minPositionsBps, spilloverTarget, splitBps)`:
+For every `routeRevenue(token, amount, projectId)` call, with the policy read from `ParamController.getRevenuePolicy(communityId)` = `(investorShareCapBps, workShareBps)`:
 
 ```
 amount
- ├─ treasuryShare  = amount * minTreasuryBps  / 10000   -> treasury accrual
- ├─ positionsPool  = amount * minPositionsBps / 10000   -> worker index (by points)
- └─ remaining      = amount - treasuryShare - positionsPool
-      ├─ investor cohorts (tagged cohort first, then pro rata)   -> cohort indices
-      └─ spilloverPool = remaining - paid to cohorts (+ positions that had no active points)
-           └─ spillover target: 0 = positions, 1 = treasury, 2 = split (splitBps to treasury, rest to positions)
+ ├─ cohorts (only when token == investmentToken)
+ │    each collecting cohort that is general or of the sale's project takes
+ │    amount * its collecting share / 10000, capped at what it may be paid now   -> cohort indices
+ └─ rest = amount - paid to cohorts
+      ├─ work = rest * workShareBps / 10000   -> worker index (by points)
+      └─ treasury = rest - work               -> treasury accrual
 ```
 
-- `minTreasuryBps + minPositionsBps` must not exceed 10000 (enforced by ParamController). Defaults written by ParamController when the community Timelock is registered: 25% treasury, 25% positions, spillover to the treasury (target 1). The investor pool is whatever remains, so there is no `investorsBps` parameter.
-- If no position has points, the positions pool is not lost: it goes to spillover and, if still unallocated, to the treasury (`SpilloverAllocated`).
-- Any rounding remainder is added to the treasury accrual, so `treasury + positions + cohorts + remainder == amount`.
+- **Investors are paid first**, in the investment currency only. A cohort's collecting share is its declared share, proportional to the money its round raised and to what was already released (see [CohortRegistry](CohortRegistry.md)). Each cohort is capped at what it may be paid now: its return target on what was released, minus what it was paid.
+- The total share all cohorts take from one sale never exceeds `INVESTOR_SHARE_CAP_BPS`: the cap is enforced when a cohort is created, per sale (general cohorts plus the offer's project cohorts).
+- **Sales in other currencies skip cohorts** and go entirely to work and treasury.
+- **One parameter splits the rest:** `WORK_SHARE_BPS` (default 5000 = 50/50) between positions and treasury. With no active positions the work part goes to the treasury.
+- Suspended positions keep their points (peers gain nothing) and their share goes to the treasury (`SuspendedShareToTreasury`).
+- Any rounding remainder goes to the treasury accrual, so `cohorts + positions + treasury == amount`.
+- A cohort that recovered its target on everything it will ever receive stops collecting; its share goes back to work and treasury.
 
 ### State
 
 ```solidity
 uint256 public immutable communityId;
+ICohortRegistry public immutable cohortRegistry;
+address public immutable investmentToken;
 IParamController public paramController;
-ICohortRegistry  public cohortRegistry;
 IValuableActionSBT public valuableActionSBT;
 
 mapping(address => uint256) _treasuryAccrual;            // per token, withdrawable by the treasury
@@ -49,28 +54,25 @@ mapping(uint256 => mapping(address => uint256)) cohortIndexPaid;    // investmen
 ### Routing (restricted, `REVENUE_ROUTER_DISTRIBUTOR_ROLE = 6`, `whenNotPaused`)
 
 ```solidity
-function routeRevenue(address token, uint256 amount) external;                    // equals tag 0
-function routeRevenue(address token, uint256 amount, uint256 cohortTag) external; // tagged
+function routeRevenue(address token, uint256 amount, uint256 projectId) external;
 ```
 
-Both pull `amount` from the caller (the Marketplace) with `transferFrom`, revert on zero amount or an unsupported token, and emit `TreasuryAllocated`, `PositionsAllocated`, `CohortsAllocated` and `RevenueDistributed`. There is no `communityId` argument.
+Pulls `amount` from the caller (the Marketplace) with `transferFrom`, reverts on zero amount or an unsupported token, and emits `CohortsAllocated`, `PositionsAllocated`, `TreasuryAllocated` and `RevenueDistributed` (plus `ProjectRevenueRouted` when `projectId != 0`).
 
-**`cohortTag`.** An offer carries a `cohortTag` and the Marketplace passes it with every sale (for example a hen-house offer tagged with the cohort that financed the hen house). The tag never changes the treasury and positions shares. It only directs the investor pool: the tagged cohort is paid first, up to what it still has to recover, and the rest goes to the other active cohorts pro rata. A stale, unknown or already recovered tag is treated as `0` and never reverts the sale; `TaggedRevenueRouted(communityId, token, cohortTag, toTagged, toOthers, applied)` records whether it applied.
+**`projectId`.** An offer carries the `ProjectFactory` project it belongs to (0 = none), and the Marketplace passes it with every sale. A sale of a project pays that project's cohorts and the general ones; an untagged sale pays only the general cohorts. The project never changes the work and treasury split.
 
 ### Investor cohorts
 
-- Each active cohort is paid at most its **unrecovered amount** (recovery target minus recovered); anything above stays in the pool and spills over according to the policy.
-- Across cohorts the pool is split pro rata by `getCohortWeight`. With `COHORT_PRIORITY_SCHEME = 1` (ParamController `setCohortParams`) the weight is `unrecovered x priorityWeight`; with `0` or unset it is the unrecovered amount only.
-- The cohort index advances by `paid * 1e18 / investedTotal`, so an investor's claim is proportional to the amount they invested (the investment SBT weight).
-- When a cohort reaches its recovery target it deactivates and later sales skip it. When no cohort is active, the whole investor pool follows the spillover target.
-- A cohort is closed to new investment once it has recovered anything (`recoveredTotal != 0`), so a late investor cannot claim revenue routed before they joined.
+- The router asks `CohortRegistry.collecting(projectId)` for the cohorts the sale pays, with each one's collecting share, cap and claim divisor, and calls `markRecovered` for each payment. Only the exact router address stored in the registry can record payments.
+- The cohort index advances by `paid * 1e18 / raised`, so an investor's claim is proportional to the amount they invested (the investment SBT weight).
 
-> This is a **recovery target, not a guaranteed return**: investors recover a share of future sales until the target is reached, may recover less, and cannot withdraw their capital. Nothing here promises a yield or a payback date, and the router has no projection or "months to completion" view.
+> This is a **return target, not a guaranteed return**: investors recover a share of future sales in the investment currency until the target is reached, may recover less, and cannot withdraw capital that was released. Nothing here promises a yield or a payback date.
 
 ### Positions (workers)
 
 - `registerPosition(tokenId)` / `unregisterPosition(tokenId)` are restricted (`REVENUE_ROUTER_POSITION_MANAGER_ROLE = 7`, held by PositionManager) and are called when a position is approved or closed. They are not paused, so position approvals keep working during a pause.
 - Registering snapshots every listed token index, so a position earns **only revenue routed after it joined**. Unregistering settles what was earned into `positionOwed` and stops accrual.
+- `suspendPosition` / `resumePosition` (`REVENUE_ROUTER_SANCTIONS_ROLE = 21`, PositionSanctions) send a sanctioned position's share to the treasury.
 
 ### Claims (pull, `nonReentrant`, `whenNotPaused`)
 
@@ -80,26 +82,30 @@ Both pull `amount` from the caller (the Marketplace) with `transferFrom`, revert
 | `claimInvestment(tokenId, token, to)` | owner of the INVESTMENT SBT | `investedAmount x (cohortIndex - indexPaid) / 1e18` |
 | `withdrawTreasury(token, amount, to)` | only the address set by `setCommunityTreasury` (the community Safe) | up to `treasuryAccrual(token)` |
 
-`withdrawTreasury` is capped by the treasury accrual, which is separate from worker and investor entitlements, so it cannot take funds owed to workers or investors. Route the call through the Safe: `TreasuryAdapter.buildRouterTreasuryWithdrawTx` fixes `to` to the Safe and the guard rejects any other receiver (`ROUTER_TO_NOT_SAFE`). It emits `TreasuryWithdrawn` only (it no longer re-emits `TreasuryAllocated`).
+`withdrawTreasury` is capped by the treasury accrual, which is separate from worker and investor entitlements, so it cannot take funds owed to workers or investors. Route the call through the Safe: `TreasuryAdapter.buildRouterTreasuryWithdrawTx` fixes `to` to the Safe and the guard rejects any other receiver (`ROUTER_TO_NOT_SAFE`). It emits `TreasuryWithdrawn` only.
 
 Views: `getClaimablePosition`, `getClaimableInvestment`, `treasuryAccrual`, `activePositionPoints`, `positionsIndex`, `supportedTokens`, `communityTreasuries`.
 
 ### Admin (restricted, ADMIN)
 
-`setCommunityTreasury`, `setSupportedToken`, `setParamController`, `setCohortRegistry`, `pause`, `unpause`.
+`setCommunityTreasury`, `setSupportedToken`, `setParamController`, `pause`, `unpause`. The cohort registry and the investment currency are immutable.
+
+### Replacing the router
+
+The registry and the Marketplace each store the router address. While any cohort is still owed, replacing it needs the express approval of every owed cohort by a majority of its weight, through [InvestorApproval](InvestorApproval.md); silence does not pass, and the admin phase is locked too. With no investors owed, governance decides alone.
 
 ## Pause (SHI-284)
 
-`pause()`/`unpause()` stop the fund-moving entry points: **both `routeRevenue` overloads, `claimPosition`, `claimInvestment` and `withdrawTreasury`**. `registerPosition` and `unregisterPosition` stay available. While the router is paused a Marketplace purchase or settlement that needs `routeRevenue` reverts as a whole. Pausing does not move funds and does not change any accrual. By default `pause()` requires ADMIN (the deployer in Admin-managed mode, the Timelock in Governance-managed mode).
+`pause()`/`unpause()` stop the fund-moving entry points: **`routeRevenue`, `claimPosition`, `claimInvestment` and `withdrawTreasury`**. `registerPosition` and `unregisterPosition` stay available. While the router is paused a Marketplace settlement that needs `routeRevenue` reverts as a whole. Pausing does not move funds and does not change any accrual. By default `pause()` requires ADMIN (the deployer in Admin-managed mode, the Timelock in Governance-managed mode).
 
 ## Integration Points
 
-- **Marketplace:** the only caller of `routeRevenue`; it passes the community token and the offer's `cohortTag`.
-- **ParamController:** `getRevenuePolicy` (minimums and spillover) and `getCohortParams` (priority scheme). Governance changes them; the router has no hardcoded split.
-- **CohortRegistry:** active cohorts, unrecovered amounts, weights, `markRecovered`, investment weight by token ([CohortRegistry](CohortRegistry.md)).
+- **Marketplace:** the only caller of `routeRevenue`; it passes the order's currency and the offer's `projectId`.
+- **ParamController:** `getRevenuePolicy` (investor cap and work share). Governance changes them; the router has no hardcoded split.
+- **CohortRegistry:** `collecting(projectId)`, `markRecovered`, investment weight by token ([CohortRegistry](CohortRegistry.md)).
 - **ValuableActionSBT:** position points and ownership, investment token ownership.
 - **Treasury Safe:** `withdrawTreasury` is the only path from the router into the treasury; see [TreasuryAdapter](TreasuryAdapter.md).
 
 ## Example
 
-With a policy of 25% treasury, 25% positions and spillover to treasury, a sale of 1000 community tokens routes 250 to the treasury accrual, 250 to the worker index (shared by points among registered positions), and the remaining 500 to active cohorts (tagged cohort first, each capped at its unrecovered amount). With no active cohort the 500 follows the spillover target (here the treasury). The numbers illustrate the mechanics only; they say nothing about expected returns.
+With a work share of 50% and one general cohort collecting 10% of sales, a sale of 1000 in the investment currency pays 100 to the cohort (if it may still be paid that much), then splits the remaining 900: 450 to the worker index (shared by points among registered positions) and 450 to the treasury accrual. The same sale in another accepted currency pays nothing to the cohort: 500 to workers and 500 to the treasury. With no registered position, the work part also goes to the treasury. The numbers illustrate the mechanics only; they say nothing about expected returns.

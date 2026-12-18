@@ -51,7 +51,7 @@ Todas las funciones que cambian el estado son `restricted` a través del AccessM
 | `mintEngagement(to, subtype, actionTypeId, metadata)` | Acuñar un token WORK, ROLE o CREDENTIAL (el tipo se asigna a partir del subtipo del engagement) |
 | `mintPosition(to, positionTypeId, points, metadata)` | Acuñar un token POSITION |
 | `mintRoleFromPosition(to, roleTypeId, points, issuedAt, endedAt, closeOutcome, metadata)` | Acuñar el registro ROLE derivado de una posición cerrada |
-| `mintInvestment(to, cohortId, weight, metadata)` | Acuñar un token INVESTMENT (usa una acuñación simple para que un inversor contrato que revierta no pueda bloquear un tramo de liberación escalonada) |
+| `mintInvestment(to, cohortId, weight, metadata)` | Acuñar un token INVESTMENT (se acuña al invertir; usa una acuñación simple para que un inversor contrato que revierta no pueda bloquearlo). El reembolso total de una ronda fracasada lo marca como terminado (`setEndedAt`) |
 | `setEndedAt(tokenId, endedAt)` | Registrar la hora de fin (revocación de credenciales) |
 | `closePositionToken(tokenId, outcome)` | Cerrar un token POSITION con un resultado |
 | `updateTokenURI(tokenId, newURI)` | Actualizar la URI de metadatos |

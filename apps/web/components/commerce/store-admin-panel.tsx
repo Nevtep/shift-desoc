@@ -6,9 +6,12 @@ import { useChainId } from "wagmi";
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
 import storeCatalogArtifact from "../../abis/StoreCatalog.json" assert { type: "json" };
 import { useCommunityModules } from "../../hooks/useCommunityModules";
-import { useStoreOffers, useStoreOrders } from "../../hooks/useStore";
+import { useProjects } from "../../hooks/useProjects";
+import { useMarketplaceCurrencies, useStoreOffers, useStoreOrders } from "../../hooks/useStore";
+import { currencyState, isInvestmentCurrency, offerCurrencyOptions, offerProjectOptions } from "../../lib/commerce/currencies";
 import { formatPrice, stockTypeName, ZERO_ROLE } from "../../lib/commerce/store";
 import { getStoreI18n } from "../../lib/i18n-commerce-store";
+import { DirectActionButton } from "../admin/direct-action-button";
 import { ModuleCallForm } from "../admin/module-call-form";
 import { ClaimsPanel } from "./claims-panel";
 import { storeFormLabels } from "./store-form-labels";
@@ -16,14 +19,18 @@ import { storeFormLabels } from "./store-form-labels";
 const CATALOG_ABI = storeCatalogArtifact.abi as Abi;
 const MARKET_ABI = marketplaceArtifact.abi as Abi;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+const moment = (seconds: string | null) => (seconds === null ? "—" : new Date(Number(seconds) * 1000).toISOString().slice(0, 16).replace("T", " "));
 
-/** Store manager: the catalog (offers, stock, open/close), deliveries and the community side of claims. */
+/** Store manager: the catalog (offers, stock, open/close), accepted currencies, deliveries and the community side of claims. */
 export function StoreAdminPanel({ communityId }: { communityId: number }) {
   const t = getStoreI18n();
   const chainId = useChainId();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const offers = useStoreOffers(communityId);
   const orders = useStoreOrders(communityId);
+  const currencies = useMarketplaceCurrencies(communityId);
+  const projects = useProjects(communityId);
+  const now = Math.floor(Date.now() / 1000);
   const catalog = modules?.storeCatalog as string | undefined;
   const market = modules?.marketplace as string | undefined;
   const accessManager = modules?.accessManager as string | undefined;
@@ -48,13 +55,14 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
             { name: "productId", label: t.productId, kind: "uint", defaultValue: "0" },
             { name: "basePrice", label: t.basePrice, kind: "uint" },
             { name: "stock", label: t.initialStock, kind: "uint", defaultValue: "0" },
-            { name: "cohortTag", label: t.cohortTag, kind: "uint", defaultValue: "0" },
+            { name: "projectId", label: t.projectId, kind: "uint", defaultValue: "0", options: offerProjectOptions(projects.data?.projects ?? [], t.wholeCommunity) },
+            { name: "currency", label: t.currency, kind: "address", defaultValue: ZERO_ADDRESS, help: t.currencyHelp, options: offerCurrencyOptions(currencies.data, t.investmentCurrency) },
             { name: "deliveryRole", label: t.deliveryRole, kind: "bytes32", defaultValue: ZERO_ROLE },
             { name: "metadataURI", label: t.metadataURI, kind: "text" },
             position,
           ]}
           buildArgs={(v) => [
-            { stockType: v.stockType, provider: v.provider, productId: v.productId, basePrice: v.basePrice, stock: v.stock, cohortTag: v.cohortTag, deliveryRole: v.deliveryRole, metadataURI: String(v.metadataURI ?? "") },
+            { stockType: v.stockType, provider: v.provider, productId: v.productId, basePrice: v.basePrice, stock: v.stock, projectId: v.projectId, currency: v.currency, deliveryRole: v.deliveryRole, metadataURI: String(v.metadataURI ?? "") },
             v.positionTokenId,
           ]}
           summary={(v) => `${t.createOffer}: ${stockTypeName(Number(v.stockType))}`}
@@ -101,10 +109,75 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
         <ul className="space-y-1 text-sm">
           {offers.data?.offers.map((o) => (
             <li key={o.id}>
-              #{o.offerId} · {stockTypeName(o.stockType)} · {formatPrice(o.basePrice, null)} · {o.stock ?? "—"} · {o.active ? "active" : t.inactive}
+              #{o.offerId} · {stockTypeName(o.stockType)} · {formatPrice(o.basePrice, null)} {isInvestmentCurrency(o.currency) ? t.investmentCurrency : o.currency} ·{" "}
+              {o.projectId === "0" ? t.wholeCommunity : `${t.projectId} #${o.projectId}`} · {o.stock ?? "—"} · {o.active ? "active" : t.inactive}
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="space-y-3" aria-label={t.currencies}>
+        <h2 className="text-lg font-semibold">{t.currencies}</h2>
+        <p className="text-sm">{t.currenciesIntro}</p>
+        <ul className="space-y-2 text-sm">
+          {currencies.data?.investmentCurrency ? (
+            <li className="break-all">
+              {currencies.data.investmentCurrency} · {t.investmentCurrency}
+            </li>
+          ) : null}
+          {(currencies.data?.currencies ?? []).map((c) => {
+            const status = currencyState(c, now);
+            return (
+              <li key={c.id} className="space-y-1 break-all" data-testid={`currency-${c.currency}`}>
+                <p>
+                  {c.currency} · {t.currencyStates[status]}
+                  {c.status === "pending" ? ` · ${t.objectionUntil} ${moment(c.objectionEndsAt)}` : ""}
+                </p>
+                {status === "ready" || status === "blocked" ? (
+                  <DirectActionButton
+                    communityId={communityId}
+                    target={market}
+                    abi={MARKET_ABI}
+                    functionName="acceptCurrency"
+                    args={[c.currency]}
+                    label={status === "ready" ? t.acceptCurrency : t.closeRejectedCurrency}
+                    onDone={() => void currencies.refetch()}
+                  />
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+        {market ? (
+          <>
+            <ModuleCallForm
+              communityId={communityId}
+              targetId="marketplace"
+              target={market}
+              accessManager={accessManager}
+              abi={MARKET_ABI}
+              functionName="proposeCurrency"
+              labels={storeFormLabels(t.proposeCurrency)}
+              fields={[{ name: "currency", label: t.currencyAddress, kind: "address" }]}
+              buildArgs={(v) => [v.currency]}
+              summary={(v) => `${t.proposeCurrency}: ${String(v.currency)}`}
+              onSuccess={() => void currencies.refetch()}
+            />
+            <ModuleCallForm
+              communityId={communityId}
+              targetId="marketplace"
+              target={market}
+              accessManager={accessManager}
+              abi={MARKET_ABI}
+              functionName="removeCurrency"
+              labels={storeFormLabels(t.removeCurrency)}
+              fields={[{ name: "currency", label: t.currencyAddress, kind: "address" }]}
+              buildArgs={(v) => [v.currency]}
+              summary={(v) => `${t.removeCurrency}: ${String(v.currency)}`}
+              onSuccess={() => void currencies.refetch()}
+            />
+          </>
+        ) : null}
       </section>
 
       <section className="space-y-3">

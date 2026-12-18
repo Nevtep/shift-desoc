@@ -19,14 +19,14 @@ beforeEach(async () => {
   db = createFakeDb();
   db.__seedWindow({ emitterAddress: CATALOG, communityId: 1, moduleKey: "STORE_CATALOG" });
   readContract.mockReset();
-  readContract.mockResolvedValue({ basePrice: 25_000_000n });
+  readContract.mockResolvedValue({ basePrice: 25_000_000n, projectId: 0n, currency: "0x0000000000000000000000000000000000000000" });
 });
 
 describe("store offer price", () => {
   test("a new offer carries the price read from the catalog, since OfferCreated has none", async () => {
     await create();
     expect(offer().basePrice).toBe(25_000_000n);
-    expect(readContract).toHaveBeenCalledWith(expect.objectContaining({ address: CATALOG, functionName: "offerTerms", args: [1n] }));
+    expect(readContract).toHaveBeenCalledWith(expect.objectContaining({ address: CATALOG, functionName: "getOffer", args: [1n] }));
   });
 
   test("an update with price 0 keeps the price (the contract did not change it)", async () => {

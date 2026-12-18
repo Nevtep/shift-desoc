@@ -270,25 +270,13 @@ class CommunityAdmin {
     console.log("✅ Governance params updated");
   }
 
-  async setRevenuePolicy(
-    communityId: number,
-    minWorkersBps: number,
-    treasuryBps: number,
-    investorsBps: number,
-    spilloverTarget: number,
-  ): Promise<void> {
-    const total = minWorkersBps + treasuryBps + investorsBps;
-    if (total !== 10000) {
-      throw new Error("Revenue split must sum to 10000 bps");
+  /** SHI-333: investor cap per sale and the work share of the rest (the treasury takes the remainder), both in bps. */
+  async setRevenuePolicy(communityId: number, investorShareCapBps: number, workShareBps: number): Promise<void> {
+    for (const bps of [investorShareCapBps, workShareBps]) {
+      if (!Number.isInteger(bps) || bps < 0 || bps > 10000) throw new Error("Basis points must be 0-10000");
     }
 
-    const tx = await this.contracts.paramController.setRevenuePolicy(
-      communityId,
-      minWorkersBps,
-      treasuryBps,
-      investorsBps,
-      spilloverTarget,
-    );
+    const tx = await this.contracts.paramController.setRevenuePolicy(communityId, investorShareCapBps, workShareBps);
     await tx.wait();
     console.log("✅ Revenue policy updated");
   }
@@ -402,27 +390,13 @@ async function main() {
           }
           case "revenue": {
             const communityId = Number(process.env.COMMUNITY_ID || process.argv[4]);
-            const workers = Number(process.env.REVENUE_WORKERS_BPS || process.argv[5]);
-            const treasury = Number(process.env.REVENUE_TREASURY_BPS || process.argv[6]);
-            const investors = Number(process.env.REVENUE_INVESTORS_BPS || process.argv[7]);
-            const spillover = Number(process.env.REVENUE_SPILLOVER_TARGET || process.argv[8]);
-            if (
-              !communityId ||
-              Number.isNaN(workers) ||
-              Number.isNaN(treasury) ||
-              Number.isNaN(investors) ||
-              Number.isNaN(spillover)
-            ) {
-              console.log("Usage: set-params revenue <communityId> <workersBps> <treasuryBps> <investorsBps> <spilloverTarget 0|1>");
+            const cap = Number(process.env.INVESTOR_SHARE_CAP_BPS || process.argv[5]);
+            const work = Number(process.env.WORK_SHARE_BPS || process.argv[6]);
+            if (!communityId || Number.isNaN(cap) || Number.isNaN(work)) {
+              console.log("Usage: set-params revenue <communityId> <investorShareCapBps> <workShareBps>");
               return;
             }
-            await admin.setRevenuePolicy(
-              communityId,
-              workers,
-              treasury,
-              investors,
-              spillover,
-            );
+            await admin.setRevenuePolicy(communityId, cap, work);
             break;
           }
           case "verifier": {
@@ -495,7 +469,7 @@ function printHelp() {
   console.log("  create <name> <description> <metadataURI> [parentId]");
   console.log("  grant-role <communityId> <moderator|curator> <address>");
   console.log("  set-params governance <communityId> <debateWindow> <voteWindow> <executionDelay>");
-  console.log("  set-params revenue <communityId> <workersBps> <treasuryBps> <investorsBps> <spilloverTarget0or1>");
+  console.log("  set-params revenue <communityId> <investorShareCapBps> <workShareBps>");
   console.log("  set-params verifier <communityId> <panelSize> <minApprovals> <maxPanels> <useWeighting> <maxWeight> <cooldown>");
   console.log("  timelock-roles <grant|renounce> <proposer|executor|canceller|admin> [address]");
 }

@@ -126,6 +126,14 @@ export default createConfig({
       startBlock,
     },
     CohortRegistry: makeFactoryContract("CohortRegistry.json"),
+    // InvestorApproval is not a registry module: CohortRegistry (and the Marketplace) announce it with
+    // InvestorApprovalSet, which Ponder cannot chain as a factory. Index its events on any address and let the handlers
+    // accept only an announced contract. AuthorityUpdated is dropped for the same reason as on the guard.
+    InvestorApproval: {
+      network,
+      abi: loadAbi("InvestorApproval.json").filter((item: any) => !(item?.type === "event" && item?.name === "AuthorityUpdated")),
+      startBlock,
+    },
     InvestmentCohortManager: makeFactoryContract("InvestmentCohortManager.json"),
     PositionManager: makeFactoryContract("PositionManager.json"),
     CredentialManager: makeFactoryContract("CredentialManager.json"),

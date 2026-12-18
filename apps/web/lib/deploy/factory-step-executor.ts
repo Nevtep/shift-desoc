@@ -12,6 +12,7 @@ import {
   COHORT_REGISTRY_ABI,
   COMMERCE_DISPUTES_ABI,
   HOUSING_MANAGER_ABI,
+  INVESTMENT_COHORT_MANAGER_ABI,
   SHIFT_TIMELOCK_ABI,
   COMMUNITY_REGISTRY_ABI,
   MARKETPLACE_ABI,
@@ -31,9 +32,7 @@ import {
   provisionTreasurySafeStep,
   setupTreasuryGuardStep,
 } from "./safe-treasury-steps";
-import type {
-  CommunityDeploymentConfig,
-} from "./config";
+import { resolveRevenuePolicy, type CommunityDeploymentConfig } from "./config";
 import type {
   DeploymentRunAddresses,
   DeploymentWizardSession,
@@ -233,12 +232,14 @@ function normalizeEconomicDeployment(raw: unknown): {
   investmentCohortManager: `0x${string}`;
   revenueRouter: `0x${string}`;
   treasuryAdapter: `0x${string}`;
+  investorApproval: `0x${string}`;
 } {
   return {
     cohortRegistry: pickAddress(raw, "cohortRegistry", 0, "economic.cohortRegistry"),
     investmentCohortManager: pickAddress(raw, "investmentCohortManager", 1, "economic.investmentCohortManager"),
     revenueRouter: pickAddress(raw, "revenueRouter", 2, "economic.revenueRouter"),
     treasuryAdapter: pickAddress(raw, "treasuryAdapter", 3, "economic.treasuryAdapter"),
+    investorApproval: pickAddress(raw, "investorApproval", 4, "economic.investorApproval"),
   };
 }
 
@@ -449,6 +450,7 @@ function decodeEconomicDeploymentFromReceipt(
   investmentCohortManager: `0x${string}`;
   revenueRouter: `0x${string}`;
   treasuryAdapter: `0x${string}`;
+  investorApproval: `0x${string}`;
 } | null {
   const logs = receipt.logs ?? [];
   for (const rawLog of logs) {
@@ -464,12 +466,14 @@ function decodeEconomicDeploymentFromReceipt(
         investmentCohortManager?: unknown;
         revenueRouter?: unknown;
         treasuryAdapter?: unknown;
+        investorApproval?: unknown;
       };
       return {
         cohortRegistry: requireAddressArg(args.cohortRegistry, "economic.event.cohortRegistry"),
         investmentCohortManager: requireAddressArg(args.investmentCohortManager, "economic.event.investmentCohortManager"),
         revenueRouter: requireAddressArg(args.revenueRouter, "economic.event.revenueRouter"),
         treasuryAdapter: requireAddressArg(args.treasuryAdapter, "economic.event.treasuryAdapter"),
+        investorApproval: requireAddressArg(args.investorApproval, "economic.event.investorApproval"),
       };
     } catch {
       // Ignore unrelated logs.
@@ -980,6 +984,7 @@ let factoryArtifactsPromise: Promise<{
     investmentCohortManager: `0x${string}`;
     revenueRouter: `0x${string}`;
     treasuryAdapter: `0x${string}`;
+    investorApproval: `0x${string}`;
     commerceDisputes: `0x${string}`;
     marketplace: `0x${string}`;
     housingManager: `0x${string}`;
@@ -1018,6 +1023,7 @@ async function loadFactoryArtifacts() {
         investmentCohortManager,
         revenueRouter,
         treasuryAdapter,
+        investorApproval,
         commerceDisputes,
         marketplace,
         housingManager,
@@ -1050,6 +1056,7 @@ async function loadFactoryArtifacts() {
         import("./bundled-contracts/InvestmentCohortManager.json"),
         import("./bundled-contracts/RevenueRouter.json"),
         import("./bundled-contracts/TreasuryAdapter.json"),
+        import("./bundled-contracts/InvestorApproval.json"),
         import("./bundled-contracts/CommerceDisputes.json"),
         import("./bundled-contracts/Marketplace.json"),
         import("./bundled-contracts/HousingManager.json"),
@@ -1085,6 +1092,7 @@ async function loadFactoryArtifacts() {
           investmentCohortManager: investmentCohortManager.bytecode as `0x${string}`,
           revenueRouter: revenueRouter.bytecode as `0x${string}`,
           treasuryAdapter: treasuryAdapter.bytecode as `0x${string}`,
+          investorApproval: investorApproval.bytecode as `0x${string}`,
           commerceDisputes: commerceDisputes.bytecode as `0x${string}`,
           marketplace: marketplace.bytecode as `0x${string}`,
           housingManager: housingManager.bytecode as `0x${string}`,
@@ -1635,18 +1643,20 @@ async function executeDeployStackWithFactories(
       investmentCohortManager: `0x${string}`;
       revenueRouter: `0x${string}`;
       treasuryAdapter: `0x${string}`;
+      investorApproval: `0x${string}`;
     }
     | undefined;
 
   if (
     accessManagerFromPriorDeployProgress &&
-    hasAddresses(runAddresses, ["cohortRegistry", "investmentCohortManager", "revenueRouter", "treasuryAdapter"])
+    hasAddresses(runAddresses, ["cohortRegistry", "investmentCohortManager", "revenueRouter", "treasuryAdapter", "investorApproval"])
   ) {
     economic = {
       cohortRegistry: requireAddressArg(runAddresses.cohortRegistry, "run.cohortRegistry"),
       investmentCohortManager: requireAddressArg(runAddresses.investmentCohortManager, "run.investmentCohortManager"),
       revenueRouter: requireAddressArg(runAddresses.revenueRouter, "run.revenueRouter"),
       treasuryAdapter: requireAddressArg(runAddresses.treasuryAdapter, "run.treasuryAdapter"),
+      investorApproval: requireAddressArg(runAddresses.investorApproval, "run.investorApproval"),
     };
   } else {
     if (accessManagerFromPriorDeployProgress && wasAddressTouchedInPriorTx(factories.economic)) {
@@ -1667,6 +1677,7 @@ async function executeDeployStackWithFactories(
           investmentCohortManager: economic.investmentCohortManager,
           revenueRouter: economic.revenueRouter,
           treasuryAdapter: economic.treasuryAdapter,
+          investorApproval: economic.investorApproval,
         });
       } catch {
         // Fall through to normal deploy path.
@@ -1691,6 +1702,7 @@ async function executeDeployStackWithFactories(
         artifacts.creationCodes.investmentCohortManager,
         artifacts.creationCodes.revenueRouter,
         artifacts.creationCodes.treasuryAdapter,
+        artifacts.creationCodes.investorApproval,
       ],
     }, connectedAddress, consumeNonce(), context.onTxConfirmed);
 
@@ -1714,12 +1726,14 @@ async function executeDeployStackWithFactories(
       investmentCohortManager: economic.investmentCohortManager,
       revenueRouter: economic.revenueRouter,
       treasuryAdapter: economic.treasuryAdapter,
+      investorApproval: economic.investorApproval,
     });
     console.log("[DeployWizard] Economic layer deployed", {
       cohortRegistry: economic.cohortRegistry,
       investmentCohortManager: economic.investmentCohortManager,
       revenueRouter: economic.revenueRouter,
       treasuryAdapter: economic.treasuryAdapter,
+      investorApproval: economic.investorApproval,
     });
     }
   }
@@ -1951,6 +1965,7 @@ async function executeDeployStackWithFactories(
     investmentCohortManager: economic.investmentCohortManager,
     treasuryAdapter: economic.treasuryAdapter,
     revenueRouter: economic.revenueRouter,
+    investorApproval: economic.investorApproval,
     commerceDisputes: commerce.commerceDisputes,
     marketplace: commerce.marketplace,
     housingManager: commerce.housingManager,
@@ -2103,10 +2118,8 @@ async function registerAndWireCommunity(
         debateWindow: 7200n,
         voteWindow: 86400n,
         executionDelay: 21600n,
-        minTreasuryBps: 1000,
-        minPositionsBps: 2000,
-        spilloverTarget: 1,
-        spilloverSplitBpsToTreasury: 5000,
+        // SHI-333: investor cap and work/treasury split (wizard defaults 50% and 50/50; governance can change them).
+        ...resolveRevenuePolicy(context.config),
       },
       modulePayload,
     ],
@@ -2203,6 +2216,7 @@ async function executeConfigureAccessPermissions(
       nextAddresses.investmentCohortManager,
       nextAddresses.revenueRouter,
       nextAddresses.treasuryAdapter,
+      nextAddresses.investorApproval,
     ].some((value) => !isNonZeroAddress(value));
 
     if (needsEconomicHydration) {
@@ -2219,6 +2233,7 @@ async function executeConfigureAccessPermissions(
           investmentCohortManager: economic.investmentCohortManager,
           revenueRouter: economic.revenueRouter,
           treasuryAdapter: economic.treasuryAdapter,
+          investorApproval: economic.investorApproval,
         };
         nextAddresses = { ...nextAddresses, ...patch };
         context.onDeploymentAddresses?.(patch);
@@ -2304,6 +2319,7 @@ async function executeConfigureAccessPermissions(
   const credentialManager = requireAddressArg(hydratedRunAddresses.credentialManager, "run.credentialManager");
   const cohortRegistry = requireAddressArg(hydratedRunAddresses.cohortRegistry, "run.cohortRegistry");
   const investmentCohortManager = requireAddressArg(hydratedRunAddresses.investmentCohortManager, "run.investmentCohortManager");
+  const investorApproval = requireAddressArg(hydratedRunAddresses.investorApproval, "run.investorApproval");
   const valuableActionRegistry = hydratedRunAddresses.valuableActionRegistry;
   const verifierPowerToken = hydratedRunAddresses.verifierPowerToken;
   const verifierElection = hydratedRunAddresses.verifierElection;
@@ -2457,6 +2473,7 @@ async function executeConfigureAccessPermissions(
     positionManager,
     cohortRegistry,
     investmentCohortManager,
+    investorApproval,
     credentialManager,
     treasuryAdapter,
     marketplace,
@@ -2514,6 +2531,12 @@ async function executeConfigureAccessPermissions(
     },
     {
       role: ROLES.STORE_CHECKOUT_CALLER_ROLE,
+      account: marketplace as `0x${string}`,
+      executionDelay: 0
+    },
+    // SHI-333: the Marketplace opens the investor objection window for a proposed currency
+    {
+      role: ROLES.INVESTOR_APPROVAL_OBJECTION_ROLE,
       account: marketplace as `0x${string}`,
       executionDelay: 0
     },
@@ -2790,6 +2813,40 @@ async function executeConfigureAccessPermissions(
       abi: COMMERCE_DISPUTES_ABI,
       functionName: "setArbitrator",
       args: [requireAddressArg(arbitrator, "commerce arbitrator"), "0x"]
+    });
+  }
+
+  // SHI-333 investor wiring. The registry accepts investments and payments only from the exact cohort manager and router
+  // it stores, and both the registry and the Marketplace ask the approval contract before replacing them. Each setter
+  // reads first, so a resumed run only sends what is missing; the approval contract is set once.
+  if (!isNonZeroAddress(await readAddress(cohortRegistry, COHORT_REGISTRY_ABI, "investorApproval"))) {
+    await executeRestrictedWrite({ address: cohortRegistry, abi: COHORT_REGISTRY_ABI, functionName: "setInvestorApproval", args: [investorApproval] });
+  }
+  if (!sameAddress(await readAddress(cohortRegistry, COHORT_REGISTRY_ABI, "revenueRouter"), router)) {
+    await executeRestrictedWrite({ address: cohortRegistry, abi: COHORT_REGISTRY_ABI, functionName: "setRevenueRouter", args: [router] });
+  }
+  if (!sameAddress(await readAddress(cohortRegistry, COHORT_REGISTRY_ABI, "cohortManager"), investmentCohortManager)) {
+    await executeRestrictedWrite({
+      address: cohortRegistry,
+      abi: COHORT_REGISTRY_ABI,
+      functionName: "setCohortManager",
+      args: [investmentCohortManager]
+    });
+  }
+  if (!isNonZeroAddress(await readAddress(marketplace, MARKETPLACE_ABI, "investorApproval"))) {
+    await executeRestrictedWrite({ address: marketplace, abi: MARKETPLACE_ABI, functionName: "setInvestorApproval", args: [investorApproval] });
+  }
+  // Optional, like the commerce arbitrator: without one, rounds with milestones cannot be created.
+  const investmentArbitrator = (context.config.investmentArbitrator ?? "").trim();
+  if (
+    investmentArbitrator &&
+    !sameAddress(await readAddress(investmentCohortManager, INVESTMENT_COHORT_MANAGER_ABI, "arbitrator"), investmentArbitrator)
+  ) {
+    await executeRestrictedWrite({
+      address: investmentCohortManager,
+      abi: INVESTMENT_COHORT_MANAGER_ABI,
+      functionName: "setArbitrator",
+      args: [requireAddressArg(investmentArbitrator, "investment arbitrator"), "0x"]
     });
   }
 

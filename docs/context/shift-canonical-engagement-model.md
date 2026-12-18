@@ -11,9 +11,9 @@ It MUST be attached as **global context** to any Copilot prompt that modifies, c
 - revenue distribution mechanisms
 
 This version extends previous iterations by explicitly defining:
-- Investment SBTs and active cohorts
-- Guaranteed revenue floors
-- Spillover rules
+- Investment SBTs and cohorts as revenue-based financing (escrowed rounds, milestones judged by a jury)
+- Investors paid first, within a community cap
+- One work/treasury split for the rest
 - Reputation handling when Positions end
 
 ---
@@ -210,27 +210,27 @@ Action:
 
 **Purpose**
 - Represent capital contribution
-- Define investor participation in community or protocol revenue
-- Typically receive the **largest share of revenue**
+- Define investor participation in community revenue: a fixed share of sales until a return target, never a guarantee
 
 **Characteristics**
 - Non-transferable (unless governance allows otherwise)
 - Issued via **investment cohorts**
-- Carry points or weights
-- Participate in revenue distribution while their cohort is active
+- Carry a weight equal to the amount invested
+- Minted when the investment is made; a fully refunded investment is marked ended
+- Participate in revenue distribution while their cohort is collecting
 - Derived from ValuableActionRegistry (capital contribution as a valuable action)
 
 ---
 
 ### Cohorts
 
-- A cohort is a bounded group of Investment SBTs
-- Cohorts can be:
-  - time-limited
-  - milestone-bound
-  - perpetual
-- Only **active cohorts** receive revenue
-- Cohorts can be activated or deactivated by governance
+- A cohort is one raise round: a target, a minimum and a deadline; money stays in escrow until the round closes
+- A round has one or more tranches; tranche 0 is released at close, and each met milestone releases the next one
+- Milestones: the community submits, a cohort majority may object, the objectors take it to an ERC-792 jury and pay; a milestone ruled for the investors, or not submitted by its due date, lets investors withdraw what was not released
+- A cohort declares a ProjectFactory project, or none for the whole venture
+- Its share is proportional to the money raised and collected only on what was released
+- Only **collecting cohorts** receive revenue, until they recover their return target
+- A funded cohort that is still owed cannot be deactivated
 
 ---
 
@@ -272,31 +272,16 @@ The registry is the **single source of truth** for:
 
 The Revenue Router is the **only contract responsible for splitting revenue**.
 
-#### Step 1 — Treasury Minimum (Guaranteed)
-- A minimum percentage is routed to the Treasury
-- Defined by community parameters
-- Always executed first
+#### Step 1 — Investment Cohorts (Paid First)
+- Only sales in the community's investment currency pay cohorts; there is no swap
+- Each collecting cohort (general, or of the sale's project) takes its fixed share of the sale, capped at what it may be paid now
+- The total share committed to investors per sale is capped by a community parameter (`INVESTOR_SHARE_CAP_BPS`)
+- Distributed proportionally among Investment SBT holders by amount invested
 
-#### Step 2 — Positions Minimum (Guaranteed)
-- A minimum percentage is routed to active Position SBT holders
-- Distributed proportionally by Position points
-- Guaranteed regardless of investor presence
-
-#### Step 3 — Investment Cohorts (Primary Allocation)
-- Remaining revenue is allocated to **active Investment cohorts**
-- Distributed proportionally among Investment SBT holders
-- Expected to be the **largest portion of revenue** in most communities
-
----
-
-### Spillover Logic (No Active Cohorts)
-
-If **no investment cohorts are active**:
-
-The remaining revenue is redirected according to governance-defined parameters:
-- Option A: Redistribute among Position SBT holders
-- Option B: Redirect entirely to the Treasury
-- Option C: Split between Treasury and Positions
+#### Step 2 — Work and Treasury
+- One community parameter (`WORK_SHARE_BPS`) splits the rest between active Position SBT holders (by Position points) and the Treasury
+- With no active Positions, the work part goes to the Treasury
+- A recovered cohort's share goes back to work and Treasury
 
 This behavior MUST be explicit and deterministic.
 
@@ -321,12 +306,12 @@ The Treasury does NOT:
 ## Governance Responsibilities
 
 Governance:
-- Defines all minimum percentages and spillover rules
+- Defines the investor cap and the work/treasury split
 - Creates and configures Position types
 - Assigns and revokes Positions
 - Certifies completed roles when appropriate
-- Creates and manages Investment cohorts
-- Activates and deactivates cohorts
+- Opens investment rounds and submits their milestones
+- Replaces the contracts that pay investors only with the approval of every owed cohort
 - Updates Revenue Router parameters
 
 Governance never performs direct payouts.
@@ -341,8 +326,8 @@ Governance never performs direct payouts.
 | Position SBT     | Active operational role                                     |
 | Investment SBT   | Capital participation                                       |
 | Cohort           | Group of Investment SBTs                                    |
-| Guaranteed Share | Minimum allocation (Treasury / Positions)                   |
-| Spillover        | Revenue remaining after guarantees                          |
+| Investor Cap     | Most of each sale committed to investor cohorts             |
+| Work Share       | Positions' part of what investors do not take               |
 
 ---
 
@@ -378,7 +363,7 @@ This model does NOT:
 
 Any document or contract that:
 - ignores Investment SBTs or cohorts
-- distributes revenue without guarantees and spillover rules
+- distributes revenue without paying investors first, within the cap, and splitting the rest by the work share
 - treats Positions or Investors as Claims
 - erases role history without explicit certification
 

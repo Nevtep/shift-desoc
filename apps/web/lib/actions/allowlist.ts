@@ -143,15 +143,15 @@ const SUPPLEMENTAL_SIGNATURES: Partial<Record<AllowlistTargetId, readonly string
   // ProjectFactory writes are restricted (AccessManager default ADMIN_ROLE, not wired by the deploy flow), so the generated
   // profile does not carry them; the timelock can call them once it holds the admin role. setAuthority is excluded on purpose.
   projectFactory: [
-    "create(string,address,uint256,uint256,string[],uint8)",
+    "create(string,address,uint256,string[],uint8)",
     "setProjectStatus(uint256,uint8)",
-    "updateProject(uint256,string,address,uint256,uint256,string[])"
+    "updateProject(uint256,string,address,uint256,string[])"
   ],
   // Offer management is `sbtPermitted`, not wired by the deploy flow: besides position holders only the AccessManager
   // default ADMIN_ROLE (the timelock in governance-managed mode) can call it (SHI-335).
   storeCatalog: [
     "addStock(uint256,uint256,uint256)",
-    "createOffer((uint8,address,uint256,uint256,uint256,uint256,bytes32,string),uint256)",
+    "createOffer((uint8,address,uint256,uint256,uint256,uint256,address,bytes32,string),uint256)",
     "removeStock(uint256,uint256,uint256)",
     "updateOffer(uint256,bool,uint256,uint256)"
   ],

@@ -96,6 +96,8 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
         if (!_communityActive) revert CommunityNotActive(communityId);
         if (p.stockType == StockType.PROVIDER) {
             if (!stockProviders[p.provider]) revert ProviderNotApproved(p.provider);
+            // Provider quotes (e.g. housing) are priced in the investment currency
+            if (p.currency != address(0)) revert Errors.InvalidInput("Provider offers use the investment currency");
         } else if (p.provider != address(0)) {
             revert Errors.InvalidInput("Provider only for provider offers");
         }
@@ -117,7 +119,8 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
             productId: p.productId,
             basePrice: p.basePrice,
             stock: p.stock,
-            cohortTag: p.cohortTag,
+            projectId: p.projectId,
+            currency: p.currency,
             deliveryRole: p.deliveryRole,
             metadataURI: p.metadataURI
         });
@@ -226,7 +229,7 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
 
     function _terms(Offer storage offer) internal view returns (OfferTerms memory) {
         return OfferTerms(
-            offer.stockType, offer.provider, offer.productId, offer.basePrice, offer.cohortTag, offer.deliveryRole
+            offer.stockType, offer.provider, offer.productId, offer.basePrice, offer.projectId, offer.currency, offer.deliveryRole
         );
     }
 

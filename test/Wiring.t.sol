@@ -18,6 +18,7 @@ import {Types} from "contracts/libs/Types.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {Roles} from "contracts/libs/Roles.sol";
+import {CohortWiring} from "test/mocks/CohortWiring.sol";
 
 contract ERC20Mock {
     string public name = "Mock";
@@ -60,7 +61,7 @@ contract ERC20Mock {
     }
 }
 
-contract WiringTest is Test {
+contract WiringTest is CohortWiring {
     ParamController paramController;
     CommunityRegistry communityRegistry;
     ValuableActionRegistry valuableActionRegistry;
@@ -113,7 +114,9 @@ contract WiringTest is Test {
         );
         sbt = new ValuableActionSBT(address(accessManager), communityId);
         cohortRegistry = new CohortRegistry(address(accessManager), communityId);
-        router = new RevenueRouter(address(accessManager), address(paramController), address(cohortRegistry), address(sbt), communityId);
+        router = new RevenueRouter(
+            address(accessManager), address(paramController), address(cohortRegistry), address(sbt), communityId, address(token)
+        );
         positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), address(membershipToken), communityId);
         investmentManager = new InvestmentCohortManager(
             address(accessManager),
@@ -163,18 +166,8 @@ contract WiringTest is Test {
             Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE
         );
 
-        bytes4[] memory cohortAdminSelectors = new bytes4[](2);
-        cohortAdminSelectors[0] = cohortRegistry.createCohort.selector;
-        cohortAdminSelectors[1] = cohortRegistry.setCohortActive.selector;
-        accessManager.setTargetFunctionRole(address(cohortRegistry), cohortAdminSelectors, accessManager.ADMIN_ROLE());
-
-        bytes4[] memory cohortRecorderSelectors = new bytes4[](1);
-        cohortRecorderSelectors[0] = cohortRegistry.addInvestment.selector;
-        accessManager.setTargetFunctionRole(address(cohortRegistry), cohortRecorderSelectors, Roles.COHORT_INVESTMENT_RECORDER_ROLE);
-
-        bytes4[] memory cohortRouterSelectors = new bytes4[](1);
-        cohortRouterSelectors[0] = cohortRegistry.markRecovered.selector;
-        accessManager.setTargetFunctionRole(address(cohortRegistry), cohortRouterSelectors, Roles.COHORT_REVENUE_ROUTER_ROLE);
+        _wireCohortRegistry(accessManager, cohortRegistry, address(investmentManager), address(router));
+        cohortRegistry.setParamController(address(paramController));
 
         // Allow governance to manage position and investment managers
         bytes4[] memory positionSelectors = new bytes4[](4);
@@ -184,18 +177,9 @@ contract WiringTest is Test {
         positionSelectors[3] = positionManager.closePosition.selector;
         accessManager.setTargetFunctionRole(address(positionManager), positionSelectors, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory investmentSelectors = new bytes4[](2);
-        investmentSelectors[0] = investmentManager.createCohort.selector;
-        investmentSelectors[1] = investmentManager.setCohortActive.selector;
+        bytes4[] memory investmentSelectors = new bytes4[](1);
+        investmentSelectors[0] = investmentManager.createRound.selector;
         accessManager.setTargetFunctionRole(address(investmentManager), investmentSelectors, accessManager.ADMIN_ROLE());
-        bytes4[] memory investPublic = new bytes4[](1);
-        investPublic[0] = investmentManager.invest.selector;
-        accessManager.setTargetFunctionRole(address(investmentManager), investPublic, accessManager.PUBLIC_ROLE());
-
-        accessManager.grantRole(accessManager.ADMIN_ROLE(), address(investmentManager), 0);
-
-        accessManager.grantRole(Roles.COHORT_INVESTMENT_RECORDER_ROLE, address(investmentManager), 0);
-        accessManager.grantRole(Roles.COHORT_REVENUE_ROUTER_ROLE, address(router), 0);
 
         bytes4[] memory credentialSelectors = new bytes4[](3);
         credentialSelectors[0] = credentialManager.defineCourse.selector;
@@ -212,16 +196,14 @@ contract WiringTest is Test {
         accessManager.grantRole(Roles.CREDENTIAL_MANAGER_APPROVER_ROLE, governance, 0);
 
         // Router roles
-        bytes4[] memory routerAdminSelectors = new bytes4[](4);
+        bytes4[] memory routerAdminSelectors = new bytes4[](3);
         routerAdminSelectors[0] = router.setCommunityTreasury.selector;
         routerAdminSelectors[1] = router.setSupportedToken.selector;
         routerAdminSelectors[2] = router.setParamController.selector;
-        routerAdminSelectors[3] = router.setCohortRegistry.selector;
         accessManager.setTargetFunctionRole(address(router), routerAdminSelectors, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory routerDistributorSelectors = new bytes4[](2);
-        routerDistributorSelectors[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
-        routerDistributorSelectors[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
+        bytes4[] memory routerDistributorSelectors = new bytes4[](1);
+        routerDistributorSelectors[0] = router.routeRevenue.selector;
         accessManager.setTargetFunctionRole(address(router), routerDistributorSelectors, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
 
         bytes4[] memory routerPositionSelectors = new bytes4[](2);
@@ -258,7 +240,7 @@ contract WiringTest is Test {
         vm.stopPrank();
 
         // Revenue policy + router wiring
-        paramController.setRevenuePolicy(communityId, 1000, 0, 0, 0); // 10% treasury, spillover to positions
+        paramController.setRevenuePolicy(communityId, 5000, 9000); // 90% of what investors leave to work
         router.setCommunityTreasury(treasury);
         router.setSupportedToken(address(token), true);
         positionManager.setRevenueRouter(address(router));
@@ -309,7 +291,7 @@ contract WiringTest is Test {
         token.mint(distributor, 1_000e18);
         vm.startPrank(distributor, distributor);
         token.approve(address(router), type(uint256).max);
-        router.routeRevenue(address(token), 1_000e18);
+        router.routeRevenue(address(token), 1_000e18, 0);
         vm.stopPrank();
 
         uint256 claimablePosition = router.getClaimablePosition(positionTokenId, address(token));
@@ -326,33 +308,38 @@ contract WiringTest is Test {
 
         token.mint(distributor, 1_000e18);
         vm.prank(distributor);
-        router.routeRevenue(address(token), 1_000e18);
+        router.routeRevenue(address(token), 1_000e18, 0);
 
         assertEq(router.getClaimablePosition(positionTokenId, address(token)), 0);
         assertGt(router.treasuryAccrual(address(token)), treasuryBeforeSecondRoute);
         assertFalse(router.positionRegistered(positionTokenId));
 
         // ---- Investment flow ----
+        InvestmentCohortManager.RoundTerms memory terms;
+        terms.shareBps = 1000;
+        terms.targetRoiBps = 15_000;
+        terms.targetAmount = 1_000;
+        terms.minAmount = 1_000;
+        terms.deadline = uint64(block.timestamp + 1 days);
+        terms.documentHash = bytes32("terms");
+        terms.trancheBps = new uint16[](1);
+        terms.trancheBps[0] = 10_000;
         vm.prank(governance);
-        uint256 cohortId = investmentManager.createCohort(
-            15000,
-            1,
-            bytes32("terms"),
-            0,
-            0,
-            true
-        );
+        uint256 cohortId = investmentManager.createRound(terms);
+        bytes32 termsHash = cohortRegistry.getCohort(cohortId).termsHash;
 
         token.mint(investor, 1_000);
         vm.startPrank(investor);
         token.approve(address(investmentManager), 1_000);
-        uint256 investmentTokenId = investmentManager.invest(cohortId, 1_000, bytes32("terms"), bytes("meta"));
+        uint256 investmentTokenId = investmentManager.invest(cohortId, 1_000, termsHash, bytes("meta"));
         vm.stopPrank();
+        investmentManager.closeRound(cohortId); // target reached: the single tranche goes to the treasury
+        assertEq(token.balanceOf(treasury), 1_000);
 
         token.mint(distributor, 1_000e18);
         vm.startPrank(distributor, distributor);
         token.approve(address(router), type(uint256).max);
-        router.routeRevenue(address(token), 1_000e18);
+        router.routeRevenue(address(token), 1_000e18, 0);
         vm.stopPrank();
 
         uint256 claimableInvestment = router.getClaimableInvestment(investmentTokenId, address(token));

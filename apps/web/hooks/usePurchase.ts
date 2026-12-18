@@ -26,7 +26,8 @@ export type PurchaseStatus =
   | { kind: "error"; reason: "rejected" | "failed" };
 
 type Reads = {
-  usdc: `0x${string}`;
+  /** The offer's currency (SHI-331); the zero address on the offer means the investment currency. */
+  token: `0x${string}`;
   decimals: number | null;
   symbol: string;
   balance: bigint;
@@ -44,7 +45,7 @@ const PHASE_STATUS: Record<WritePhase, PurchaseStatus> = {
 };
 
 /**
- * Buying one unit of an offer: reads the buyer's USDC balance and allowance, the live price (the stock provider's
+ * Buying one unit of an offer: reads the buyer's balance and allowance in the offer's currency, the live price (the stock provider's
  * quote for housing stays, the catalog price otherwise) and sends `approve` then `purchase` through the one write surface.
  */
 export function usePurchase(input: { communityId: number; offerId: string; provider?: string | null; productId?: string | null; params: `0x${string}` }) {
@@ -62,7 +63,7 @@ export function usePurchase(input: { communityId: number; offerId: string; provi
   const [tick, setTick] = useState(0);
   const inFlight = useRef(false);
   const buyWriter = useWriteSurface({ communityId, target: market, abi: MARKET_ABI, functionName: "purchase", unrestricted: true });
-  const approveWriter = useWriteSurface({ communityId, target: reads?.usdc, abi: erc20Abi as Abi, functionName: "approve", unrestricted: true });
+  const approveWriter = useWriteSurface({ communityId, target: reads?.token, abi: erc20Abi as Abi, functionName: "approve", unrestricted: true });
 
   useEffect(() => {
     let cancelled = false;
@@ -73,13 +74,13 @@ export function usePurchase(input: { communityId: number; offerId: string; provi
     const read = (target: `0x${string}`, abi: Abi, functionName: string, args: unknown[] = []) =>
       client.readContract({ address: target, abi, functionName, args } as never);
     (async () => {
-      const usdc = (await read(market, MARKET_ABI, "usdc")) as `0x${string}`;
-      const offer = (await read(catalog, CATALOG_ABI, "getOffer", [BigInt(offerId)])) as { basePrice: bigint; active: boolean };
+      const offer = (await read(catalog, CATALOG_ABI, "getOffer", [BigInt(offerId)])) as { basePrice: bigint; active: boolean; currency: `0x${string}` };
+      const token = offer.currency && !/^0x0{40}$/i.test(offer.currency) ? offer.currency : ((await read(market, MARKET_ABI, "usdc")) as `0x${string}`);
       const [decimals, symbol, balance, allowance, communityActive, storePaused, quote] = await Promise.all([
-        read(usdc, erc20Abi as Abi, "decimals"),
-        read(usdc, erc20Abi as Abi, "symbol").catch(() => ""),
-        read(usdc, erc20Abi as Abi, "balanceOf", [address]),
-        read(usdc, erc20Abi as Abi, "allowance", [address, market]),
+        read(token, erc20Abi as Abi, "decimals"),
+        read(token, erc20Abi as Abi, "symbol").catch(() => ""),
+        read(token, erc20Abi as Abi, "balanceOf", [address]),
+        read(token, erc20Abi as Abi, "allowance", [address, market]),
         read(catalog, CATALOG_ABI, "communityActive"),
         read(market, MARKET_ABI, "paused"),
         provider && productId ? read(provider as `0x${string}`, QUOTE_ABI, "quote", [BigInt(productId), params, offer.basePrice]).catch(() => null) : Promise.resolve(offer.basePrice),
@@ -87,7 +88,7 @@ export function usePurchase(input: { communityId: number; offerId: string; provi
       if (cancelled) return;
       setReadError(false);
       setReads({
-        usdc,
+        token,
         decimals: onchainDecimals(decimals),
         symbol: String(symbol),
         balance: balance as bigint,

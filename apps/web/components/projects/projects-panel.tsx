@@ -1,7 +1,5 @@
 "use client";
 
-import Link from "next/link";
-import type { Route } from "next";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { encodeFunctionData, formatUnits, zeroAddress, type Abi } from "viem";
@@ -99,14 +97,7 @@ export function ProjectsPanel({ communityId }: { communityId: number }) {
                 #{p.projectId} · {p.cid}
               </p>
               <p>
-                {t.status}: {t.statuses[(p.status ?? "unknown") as keyof typeof t.statuses] ?? t.statuses.unknown} · {t.goal}: {formatGoal(p.goal)} ·{" "}
-                {p.cohortId && p.cohortId !== "0" ? (
-                  <Link className="underline" href={`/communities/${communityId}/economy/cohorts` as Route}>
-                    {t.cohort} #{p.cohortId}
-                  </Link>
-                ) : (
-                  `${t.cohort}: ${t.noValue}`
-                )}
+                {t.status}: {t.statuses[(p.status ?? "unknown") as keyof typeof t.statuses] ?? t.statuses.unknown} · {t.goal}: {formatGoal(p.goal)}
               </p>
               <p className="break-all text-xs text-muted-foreground">
                 {t.creator}: {p.creator}
@@ -157,7 +148,6 @@ export function ProjectsPanel({ communityId }: { communityId: number }) {
         fields={[
           { name: "cid", label: t.cid, kind: "text" },
           { name: "token1155", label: t.token, kind: "text" },
-          { name: "cohortId", label: t.cohortField, kind: "text" },
           { name: "goal", label: unit ? `${t.goal} (${unit})` : t.goal, kind: "text" },
           { name: "links", label: t.links, kind: "text" },
           { name: "active", label: t.activeField, kind: "bool", defaultValue: "false" },

@@ -17,6 +17,7 @@ type Props = {
   founderAdmissions?: number;
   /** SHI-295: the admin gave a commerce arbitrator, so one more transaction is planned. */
   hasArbitrator?: boolean;
+  hasInvestmentArbitrator?: boolean;
   /** Builds the explorer URL for a confirmed transaction hash. */
   txUrl?: (txHash: `0x${string}`) => string;
   /** SHI-247 S8: Safe/guard facts for the PROVISION_TREASURY_SAFE panel; the panel is hidden when omitted. */
@@ -149,7 +150,7 @@ function TxItem({
   );
 }
 
-export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, hasInitialization, founderAdmissions, hasArbitrator, txUrl, safeTreasury }: Props) {
+export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, hasInitialization, founderAdmissions, hasArbitrator, hasInvestmentArbitrator, txUrl, safeTreasury }: Props) {
   const t = getI18n().deploySteps;
   const SHORT_LABELS: Record<string, string> = {
     PRECHECKS: t.preflight,
@@ -173,7 +174,7 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
 
   const currentStep = order[idx];
   // Steps 3 and 4 have a fixed plan known before the first signature; the total never grows past it.
-  const plannedTxs = currentStep ? getPlannedTransactions(currentStep.key, authorityMode, { initialization: hasInitialization, founderAdmissions, arbitrator: hasArbitrator }) : [];
+  const plannedTxs = currentStep ? getPlannedTransactions(currentStep.key, authorityMode, { initialization: hasInitialization, founderAdmissions, arbitrator: hasArbitrator, investmentArbitrator: hasInvestmentArbitrator }) : [];
   const currentStepTxSlots =
     plannedTxs.length > 0
       ? plannedTxs.length

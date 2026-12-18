@@ -288,24 +288,24 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:set-params governance 2 86400 259200 864
 #### 3c. Revenue Policy
 
 ```bash
-cast send <paramController> "setRevenuePolicy(uint256,uint16,uint16,uint8,uint16)" <communityId> <minTreasuryBps> <minPositionsBps> <spilloverTarget> <spilloverSplitBpsToTreasury>
+cast send <paramController> "setRevenuePolicy(uint256,uint16,uint16)" <communityId> <investorShareCapBps> <workShareBps>
 ```
 
-> **CLI out of date.** The `admin:set-params revenue` subcommand (`scripts/manage-communities.ts:273-289`) still takes `<workersBps> <treasuryBps> <investorsBps> <spilloverTarget>` and passes `investorsBps` into the wrong argument; do not use it. The real function is `ParamController.setRevenuePolicy(communityId, minTreasuryBps, minPositionsBps, spilloverTarget, spilloverSplitBpsToTreasury)` (`contracts/modules/ParamController.sol:369`). It is a restricted write: after the timelock is registered it goes through a governance proposal.
+Or with the CLI: `pnpm admin:set-params revenue <communityId> <investorShareCapBps> <workShareBps>` (`scripts/manage-communities.ts`). The real function is `ParamController.setRevenuePolicy(communityId, investorShareCapBps, workShareBps)` (`contracts/modules/ParamController.sol:381`). It is a restricted write: after the timelock is registered it goes through a governance proposal.
 
 **Arguments:**
-- `minTreasuryBps` - Minimum share of every sale routed to the treasury (2500 = 25%)
-- `minPositionsBps` - Minimum share routed to the workers' position pool (2500 = 25%)
-- `spilloverTarget` - Where the excess goes: `0` = positions (workers), `1` = treasury, `2` = split between them
-- `spilloverSplitBpsToTreasury` - Only used when `spilloverTarget == 2`: share of the spillover sent to the treasury (max 10000)
+- `investorShareCapBps` - Most of each sale that investor cohorts may take together, per sale (general cohorts plus that offer's project cohorts). Default 5000 = 50%. Lowering it never touches existing cohorts; it only limits new rounds.
+- `workShareBps` - What investors do not take is split between the workers' position pool (this share) and the treasury (the rest). Default 5000 = 50/50. With no active positions the work part goes to the treasury.
 
-There is no `investorsBps`: the investor pool receives what remains after the cohort waterfall. **Constraint:** `minTreasuryBps + minPositionsBps <= 10000` (reverts `Guarantees exceed 100%`).
+Investors are paid first, and only from sales in the investment currency. **Constraint:** each value `<= 10000` (reverts `Bps > 100%`).
 
 **Example:**
 ```bash
-# 25% minimum to treasury, 25% minimum to positions, spillover split 50/50
-cast send <paramController> "setRevenuePolicy(uint256,uint16,uint16,uint8,uint16)" 2 2500 2500 2 5000
+# Investors may take up to 30% of a sale; the rest is split 60% positions / 40% treasury
+cast send <paramController> "setRevenuePolicy(uint256,uint16,uint16)" 2 3000 6000
 ```
+
+The investor objection window for a new store currency is a separate setting: `setCurrencyObjectionWindow(communityId, seconds)`, 1 to 30 days, default 7 days.
 
 #### 3d. Verifier Parameters
 
@@ -673,8 +673,9 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:set-params governance 2 86400 259200 864
 
 # Step 3: (eligibility rules were removed; nothing to set)
 
-# Step 4: Set revenue policy (minimum treasury and positions shares)
-# Revenue policy: call ParamController.setRevenuePolicy (the CLI subcommand is out of date, see 3c)
+# Step 4: Set revenue policy (investor cap and work share)
+# Revenue policy: investor cap and work share, see 3c
+HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 2 5000 5000
 
 # Step 5: Set verifier parameters (5 jurors, need 3, max 20 panels, weighted)
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params verifier 2 5 3 20 true 1000 86400
@@ -885,12 +886,12 @@ cast balance <YOUR_ADDRESS> --rpc-url <RPC_URL>
 # Fund from faucet (testnet) or transfer (mainnet)
 ```
 
-### "Guarantees exceed 100%"
+### "Bps > 100%"
 
 **Fix:**
 ```bash
-# Ensure minTreasuryBps + minPositionsBps <= 10000 (100%)
-# Revenue policy: call ParamController.setRevenuePolicy (the CLI subcommand is out of date, see 3c)
+# Ensure investorShareCapBps <= 10000 and workShareBps <= 10000 (100%)
+# Revenue policy: see 3c
 ```
 
 ---
@@ -910,7 +911,7 @@ pnpm admin:grant-role <communityId> <moderator|curator> <address>
 pnpm admin:set-params governance <cid> <debate> <vote> <exec>
 
 # Set revenue policy
-# Revenue policy: ParamController.setRevenuePolicy (CLI subcommand out of date, see 3c)
+pnpm admin:set-params revenue <cid> <investorShareCapBps> <workShareBps>
 
 # Set verifier params
 pnpm admin:set-params verifier <cid> <panel> <min> <maxPanels> <weight> <maxW> <cool>

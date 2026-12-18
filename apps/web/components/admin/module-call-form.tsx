@@ -143,7 +143,19 @@ export function ModuleCallForm(props: Props) {
         {fields.map((field) => (
           <label key={field.name} className="space-y-1 text-sm">
             <span className="font-medium">{field.label}</span>
-            {field.kind === "bool" ? (
+            {field.options ? (
+              <Select
+                value={values[field.name]}
+                aria-describedby={field.help ? `${uid}-${field.name}-help` : undefined}
+                onChange={(e) => setValues((v) => ({ ...v, [field.name]: e.target.value }))}
+              >
+                {field.options.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            ) : field.kind === "bool" ? (
               <Select
                 value={values[field.name]}
                 aria-describedby={field.help ? `${uid}-${field.name}-help` : undefined}

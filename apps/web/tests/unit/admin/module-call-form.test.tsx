@@ -126,3 +126,33 @@ describe("ModuleCallForm on useWriteSurface", () => {
     expect(write).not.toHaveBeenCalled();
   });
 });
+
+describe("ModuleCallForm select fields (SHI-331)", () => {
+  it("renders a field with options as a select and parses the chosen value with the field kind", async () => {
+    net.wallet = [true, 0];
+    simulate.mockResolvedValue({ request: {} });
+    write.mockResolvedValue("0xabc");
+    const buildArgs = vi.fn((v: Record<string, unknown>) => [v.projectId]);
+    render(
+      <ModuleCallForm
+        communityId={1}
+        targetId="storeCatalog"
+        target={TOKEN}
+        accessManager={AM}
+        abi={tokenArtifact.abi as never}
+        functionName="pause"
+        fields={[{ name: "projectId", label: "Project", kind: "uint", defaultValue: "0", options: [{ value: "0", label: "Whole community" }, { value: "4", label: "#4 Hens" }] }]}
+        buildArgs={buildArgs}
+        summary={() => "x"}
+        labels={labels}
+      />
+    );
+    const select = screen.getByLabelText("Project") as HTMLSelectElement;
+    expect(select.tagName).toBe("SELECT");
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Whole community", "#4 Hens"]);
+    fireEvent.change(select, { target: { value: "4" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Go" })).not.toBeDisabled());
+    fireEvent.click(screen.getByRole("button", { name: "Go" }));
+    await waitFor(() => expect(buildArgs).toHaveBeenCalledWith({ projectId: 4n }));
+  });
+});

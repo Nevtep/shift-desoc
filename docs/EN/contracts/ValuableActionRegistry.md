@@ -171,7 +171,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Rewards
 
-Each approved engagement mints the action's `membershipTokenReward` (governance weight) and a typed soulbound record. The community token is never minted by actions: it is always 1:1 backed by USDC and cannot be a reward. Paying people money for ongoing roles goes through POSITIONS in PositionManager and the RevenueRouter waterfall.
+Each approved engagement mints the action's `membershipTokenReward` (governance weight) and a typed soulbound record. The community token is never minted by actions: it is always 1:1 backed by USDC and cannot be a reward. Paying people money for ongoing roles goes through POSITIONS in PositionManager and the RevenueRouter.
 
 ### Verifier Incentives
 

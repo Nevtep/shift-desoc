@@ -15,6 +15,12 @@ export type CommunityDeploymentConfig = {
   supportedTokensCsv: string;
   /** Optional ERC-792 arbitrator for commerce disputes (SHI-295). Empty = none: buyers cannot make claims. */
   commerceArbitrator?: string;
+  /** Optional ERC-792 arbitrator for investment milestone disputes (SHI-333). Empty = none: rounds with milestones cannot be created. */
+  investmentArbitrator?: string;
+  /** SHI-333: maximum share of each sale committed to investors (bps, 0-10000). Default 5000 (50%). */
+  investorShareCapBps?: number;
+  /** SHI-333: part of what investors do not take that goes to work positions (bps, 0-10000); the treasury takes the rest. Default 5000. */
+  workShareBps?: number;
   /** Post-deploy authority outcome. Empty until the admin chooses; required to start. */
   authorityMode: AuthorityMode | "";
   /** SHI-231: founder wallets (0x addresses) that receive `initialTokenAmount` governance tokens at bootstrap. */
@@ -28,6 +34,41 @@ export type CommunityDeploymentConfig = {
   /** Optional (SHI-203): activate the recommended starter valuable action at bootstrap. */
   includeStarterAction?: boolean;
 };
+
+/** SHI-333 wizard defaults: investors may take at most half of each sale; the rest splits 50/50 between work and treasury. */
+export const DEFAULT_INVESTOR_SHARE_CAP_BPS = 5000;
+export const DEFAULT_WORK_SHARE_BPS = 5000;
+
+/** Revenue policy the bootstrap writes: the configured values, or the defaults when unset. */
+export function resolveRevenuePolicy(config: Pick<CommunityDeploymentConfig, "investorShareCapBps" | "workShareBps">): {
+  investorShareCapBps: number;
+  workShareBps: number;
+} {
+  return {
+    investorShareCapBps: config.investorShareCapBps ?? DEFAULT_INVESTOR_SHARE_CAP_BPS,
+    workShareBps: config.workShareBps ?? DEFAULT_WORK_SHARE_BPS,
+  };
+}
+
+const isBps = (value: number) => Number.isInteger(value) && value >= 0 && value <= 10000;
+
+/** Percentage text (0 to 100, up to 2 decimals) to basis points; NaN when it is not one. */
+export function percentToBps(text: string): number {
+  const trimmed = text.trim();
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(trimmed)) return Number.NaN;
+  const bps = Math.round(Number(trimmed) * 100);
+  return bps <= 10000 ? bps : Number.NaN;
+}
+
+/** Basis points to the percentage text the wizard shows. */
+export function bpsToPercent(bps: number): string {
+  return String(bps / 100);
+}
+
+export function isValidRevenuePolicy(config: Pick<CommunityDeploymentConfig, "investorShareCapBps" | "workShareBps">): boolean {
+  const policy = resolveRevenuePolicy(config);
+  return isBps(policy.investorShareCapBps) && isBps(policy.workShareBps);
+}
 
 export type DeploymentConfigValidation = {
   isValid: boolean;
@@ -54,6 +95,9 @@ export function createDefaultDeploymentConfig(connectedAddress?: `0x${string}`):
     treasuryStableToken: "",
     supportedTokensCsv: "",
     commerceArbitrator: "",
+    investmentArbitrator: "",
+    investorShareCapBps: DEFAULT_INVESTOR_SHARE_CAP_BPS,
+    workShareBps: DEFAULT_WORK_SHARE_BPS,
     authorityMode: "",
     founderWalletsCsv: "",
     initialTokenAmount: "",
@@ -137,6 +181,18 @@ export function validateDeploymentConfig(config: CommunityDeploymentConfig): Dep
   const arbitrator = (config.commerceArbitrator ?? "").trim();
   if (arbitrator && (!isAddress(arbitrator) || /^0x0{40}$/.test(arbitrator))) {
     errors.push("Commerce arbitrator must be a valid 0x contract address, or left empty.");
+  }
+  const investmentArbitrator = (config.investmentArbitrator ?? "").trim();
+  if (investmentArbitrator && (!isAddress(investmentArbitrator) || /^0x0{40}$/.test(investmentArbitrator))) {
+    errors.push("Investment arbitrator must be a valid 0x contract address, or left empty.");
+  }
+
+  const policy = resolveRevenuePolicy(config);
+  if (!isBps(policy.investorShareCapBps)) {
+    errors.push("Investor share cap must be a whole number of basis points between 0 and 10000.");
+  }
+  if (!isBps(policy.workShareBps)) {
+    errors.push("Work share must be a whole number of basis points between 0 and 10000.");
   }
 
   errors.push(...validateFounderSetup(config));

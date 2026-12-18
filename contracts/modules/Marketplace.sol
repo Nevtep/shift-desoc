@@ -9,6 +9,7 @@ import {IStoreCatalog} from "./interfaces/IStoreCatalog.sol";
 import {ISBTPermissions} from "./interfaces/ISBTPermissions.sol";
 import {SBTPermissioned} from "./SBTPermissioned.sol";
 import {RevenueRouter} from "./RevenueRouter.sol";
+import {IInvestorApproval} from "./interfaces/IInvestorApproval.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
@@ -17,7 +18,7 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /**
  * @title Marketplace
- * @notice Checkout of the community store: every offer belongs to the community and is paid in USDC
+ * @notice Checkout of the community store: every offer belongs to the community and is paid in one accepted currency
  * @dev Handles orders, escrow, delivery and settlement. Offers and stock live in StoreCatalog, claims and disputes
  *      in CommerceDisputes.
  *
@@ -39,6 +40,10 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     // Settlement outcomes for stock provider callbacks
     uint8 public constant OUTCOME_PAID = 1;
     uint8 public constant OUTCOME_REFUNDED = 2;
+    /// @notice Investor approval kind of the router (same as the cohort registry's)
+    uint8 public constant ROUTER_KIND = 1;
+    bytes32 public constant CURRENCY_OBJECTION_WINDOW = keccak256("CURRENCY_OBJECTION_WINDOW");
+    uint64 public constant DEFAULT_CURRENCY_OBJECTION_WINDOW = 7 days;
 
     /// @dev ParamController key: seconds the community has to mark an order delivered (0 = default)
     bytes32 internal constant STORE_DELIVERY_PERIOD = keccak256("STORE_DELIVERY_PERIOD");
@@ -70,19 +75,27 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         uint64 fulfilledAt; // When marked delivered (0 if never)
         address deliveredBy; // Who marked it (0 when the stock provider did)
         uint64 deliverBy; // Buyer may cancel after this (0 = the stock provider owns cancellation)
-        uint256 amount; // USDC in escrow
+        uint256 amount; // Payment in escrow, in `currency`
         uint256 resourceId; // Provider resource (e.g. reservationId for housing)
         address heldBy; // Disputes module that held the order (0 = never claimed)
         uint32 claimWindow; // Captured when the order is created
         uint64 startsAt; // Provider resource dates (0 for other offers)
         uint64 endsAt;
+        address currency; // Captured from the offer when the order is created
     }
 
     // ============ State ============
 
     uint256 public immutable communityId;
-    /// @notice The only payment token of the store
+    /// @notice The investment currency: always accepted, the default of every offer and the only one cohorts earn from
     address public immutable usdc;
+    /// @notice Other currencies the community accepts
+    mapping(address => bool) public acceptedCurrency;
+    /// @notice Objection key of a currency waiting for its investor objection window (0 = none)
+    mapping(address => bytes32) public pendingCurrency;
+    uint256 internal _currencyNonce;
+    /// @notice Counts investor objections and approvals (set once)
+    IInvestorApproval public investorApproval;
     /// @notice Offers and stock of this store
     IStoreCatalog public immutable catalog;
     IParamController public immutable paramController;
@@ -115,6 +128,12 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     event OrderSettled(uint256 indexed orderId, uint256 amount);
     event OrderRefunded(uint256 indexed orderId, uint256 amount);
     event OrderCancelled(uint256 indexed orderId, uint256 refundAmount, uint256 routedAmount);
+    event RevenueRouterUpdated(address oldRouter, address newRouter);
+    event InvestorApprovalSet(address investorApproval);
+    event CurrencyProposed(address indexed currency, bytes32 objectionKey);
+    event CurrencyAccepted(address indexed currency);
+    event CurrencyRemoved(address indexed currency);
+    event CurrencyRejected(address indexed currency);
 
     // ============ Errors ============
 
@@ -131,6 +150,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     error ClaimWindowActive();
     error NotOrderHolder();
     error InvalidAmount(uint256 amount, uint256 limit);
+    error CurrencyNotAccepted(address currency);
+    error InvestorApprovalRequired(address router);
 
     // ============ Modifiers ============
 
@@ -169,8 +190,73 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
 
     // ============ Admin Functions ============
 
+    /// @notice Set once, at deploy
+    function setInvestorApproval(address approval) external restricted {
+        if (approval == address(0)) revert Errors.ZeroAddress();
+        if (address(investorApproval) != address(0)) revert Errors.InvalidInput("Already set");
+        investorApproval = IInvestorApproval(approval);
+        emit InvestorApprovalSet(approval);
+    }
+
+    /// @notice Replace the router. While investors are owed, every owed cohort must approve this exact address.
     function setRevenueRouter(address _revenueRouter) external restricted {
+        if (_revenueRouter == address(0)) revert Errors.ZeroAddress();
+        if (address(revenueRouter) != address(0)) {
+            IInvestorApproval approval = investorApproval;
+            if (address(approval) == address(0) || !approval.isApproved(ROUTER_KIND, _revenueRouter)) {
+                revert InvestorApprovalRequired(_revenueRouter);
+            }
+        }
+        emit RevenueRouterUpdated(address(revenueRouter), _revenueRouter);
         revenueRouter = RevenueRouter(_revenueRouter);
+    }
+
+    // ============ Currencies ============
+
+    /// @notice Propose a new currency. With investors owed it waits for their objection window; otherwise it is
+    ///         accepted at once. The router must support it before offers in it can sell.
+    function proposeCurrency(address currency) external restricted {
+        if (currency == address(0) || currency == usdc || acceptedCurrency[currency]) {
+            revert Errors.InvalidInput("Invalid currency");
+        }
+        if (pendingCurrency[currency] != bytes32(0)) revert Errors.InvalidInput("Already proposed");
+        IInvestorApproval approval = investorApproval;
+        if (address(approval) == address(0)) revert Errors.ZeroAddress();
+        if (!approval.hasOwedCohort()) {
+            _acceptCurrency(currency);
+            return;
+        }
+        bytes32 key = keccak256(abi.encode(address(this), currency, ++_currencyNonce));
+        pendingCurrency[currency] = key;
+        uint256 window = paramController.getUint256(communityId, CURRENCY_OBJECTION_WINDOW);
+        approval.openObjection(key, uint64(window == 0 ? DEFAULT_CURRENCY_OBJECTION_WINDOW : window));
+        emit CurrencyProposed(currency, key);
+    }
+
+    /// @notice Anyone settles a proposed currency once its window ended: accepted, or rejected for good when a
+    ///         cohort majority objected (a new proposal opens a new window)
+    function acceptCurrency(address currency) external {
+        bytes32 key = pendingCurrency[currency];
+        if (key == bytes32(0)) revert Errors.InvalidInput("Not proposed");
+        if (block.timestamp <= investorApproval.objectionEnd(key)) revert Errors.InvalidInput("Window open");
+        delete pendingCurrency[currency];
+        if (investorApproval.blocked(key)) {
+            emit CurrencyRejected(currency);
+            return;
+        }
+        _acceptCurrency(currency);
+    }
+
+    /// @notice Stop accepting a currency (never the investment currency). Open orders still settle.
+    function removeCurrency(address currency) external restricted {
+        if (!acceptedCurrency[currency]) revert CurrencyNotAccepted(currency);
+        acceptedCurrency[currency] = false;
+        emit CurrencyRemoved(currency);
+    }
+
+    function _acceptCurrency(address currency) internal {
+        acceptedCurrency[currency] = true;
+        emit CurrencyAccepted(currency);
     }
 
     // ============ Purchase & Escrow ============
@@ -189,17 +275,20 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         returns (uint256 orderId)
     {
         IStoreCatalog.OfferTerms memory terms = catalog.takeUnit(offerId);
+        address currency = terms.currency == address(0) ? usdc : terms.currency;
+        if (currency != usdc && !acceptedCurrency[currency]) revert CurrencyNotAccepted(currency);
         // Fail closed: never create escrow that cannot be routed to the waterfall later
-        if (address(revenueRouter) == address(0) || !revenueRouter.supportedTokens(usdc)) {
+        if (address(revenueRouter) == address(0) || !revenueRouter.supportedTokens(currency)) {
             revert RoutingUnavailable();
         }
         uint256 price = _calculatePrice(terms, params);
         if (price > maxPrice) revert PriceAboveMax(price, maxPrice);
 
         // Pull payment into escrow
-        IERC20(usdc).safeTransferFrom(msg.sender, address(this), price);
+        IERC20(currency).safeTransferFrom(msg.sender, address(this), price);
 
         orderId = _createOrder(offerId, terms, msg.sender, price, params);
+        _orders[orderId].currency = currency;
     }
 
     /// @dev Provider `consume` (if any) and order record; payment and stock are already taken
@@ -242,7 +331,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
             heldBy: address(0),
             claimWindow: _claimWindow(),
             startsAt: startsAt,
-            endsAt: endsAt
+            endsAt: endsAt,
+            currency: address(0)
         });
 
         emit OrderCreated(orderId, offerId, buyer, amount, deliverBy);
@@ -383,13 +473,14 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
             catalog.restoreUnit(order.offerId);
         }
 
+        address currency = order.currency;
         if (refundAmount > 0) {
-            IERC20(usdc).safeTransfer(order.buyer, refundAmount);
+            IERC20(currency).safeTransfer(order.buyer, refundAmount);
         }
         if (routedAmount > 0) {
-            IERC20(usdc).forceApprove(address(revenueRouter), routedAmount);
-            // The offer's cohortTag gives that cohort first claim on the investor pool (0 = all cohorts)
-            revenueRouter.routeRevenue(usdc, routedAmount, offer.cohortTag);
+            IERC20(currency).forceApprove(address(revenueRouter), routedAmount);
+            // A sale of a project's offer also pays that project's cohorts
+            revenueRouter.routeRevenue(currency, routedAmount, offer.projectId);
         }
         if (tellProvider && offer.stockType == IStoreCatalog.StockType.PROVIDER) {
             IModuleProduct(offer.provider).onOrderSettled(

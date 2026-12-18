@@ -63,7 +63,7 @@ Pausar el token no pausa los demás módulos que manejan fondos; cada uno tiene 
 ## Puntos de integración
 
 - **Marketplace:** único token de pago; `purchase` paga en tokens de la comunidad y `purchaseWithBacking` acuña desde USDC y paga de forma atómica.
-- **RevenueRouter:** cada venta se enruta en este token (`routeRevenue(token, amount[, cohortTag])`). Trabajadores e inversores reclaman en tokens de la comunidad y pueden canjearlos 1:1 (menos la comisión) a USDC.
+- **RevenueRouter:** cada venta se enruta en este token (`routeRevenue(token, amount, projectId)`). Trabajadores e inversores reclaman en tokens de la comunidad y pueden canjearlos 1:1 (menos la comisión) a USDC.
 - **Safe de tesorería:** el Safe convierte tokens de la comunidad en USDC con `redeem`. `TreasuryAdapter.buildCommunityTokenRedeemTx` construye esa llamada; el token es un token permitido y `redeem` es la única llamada que el adapter deja hacer al Safe sobre él. Ver [TreasuryAdapter](TreasuryAdapter.md) y la [guía Safe Treasury](../guides/Safe-Treasury.md).
 - **Off-ramp:** convertir USDC en gasto del mundo real es externo a los contratos (propuesta, validación del TreasuryAdapter, ejecución del Safe, transferencia a una cuenta de off-ramp). La custodia, el KYC y los términos dependen del proveedor y requieren revisión legal; no se recomienda ningún proveedor y no hay código de contrato para ello.
 

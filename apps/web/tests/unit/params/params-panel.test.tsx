@@ -57,8 +57,9 @@ vi.mock("../../../hooks/useParamGroups", async (orig) => {
       isError: false,
       refetch: vi.fn(),
       values: {
-        revenue: { minTreasuryBps: "1000", minPositionsBps: "1000", spilloverTarget: "0", spilloverSplitBpsToTreasury: "0" },
-        cohort: { maxActiveCohorts: "3", priorityScheme: "0" },
+        revenue: { investorShareCapBps: "50", workShareBps: "50" },
+        cohort: { maxActiveCohorts: "3" },
+        currency: { currencyObjectionWindow: "7" },
         verifier: { verifierPanelSize: "3", verifierMin: "2", maxPanelsPerEpoch: "5", useVPTWeighting: "true", maxWeightPerVerifier: "100", cooldownAfterFraud: "600" },
       },
     }),
@@ -84,10 +85,11 @@ describe("ParamsPanel", () => {
 
   it("renders every group with current values", () => {
     render(<ParamsPanel communityId={1} />);
-    for (const id of ["revenue", "cohort", "verifier"]) {
+    for (const id of ["revenue", "cohort", "currency", "verifier"]) {
       expect(screen.getByTestId(`param-group-${id}`)).toBeInTheDocument();
     }
-    expect(screen.getAllByDisplayValue("1000").length).toBeGreaterThan(0);
+    expect(screen.getAllByDisplayValue("50").length).toBe(2);
+    expect(screen.getByDisplayValue("7")).toBeInTheDocument();
   });
 
   it("SHI-300: offers no field for the unconsumed verifier panel params", () => {

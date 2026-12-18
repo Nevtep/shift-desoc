@@ -138,10 +138,8 @@ contract CommunityRegistryTest is Test {
             debateWindow: 7200,
             voteWindow: 86400,
             executionDelay: 21600,
-            minTreasuryBps: 1000,
-            minPositionsBps: 2000,
-            spilloverTarget: 1,
-            spilloverSplitBpsToTreasury: 5000
+            investorShareCapBps: 4000,
+            workShareBps: 6000
         });
 
         CommunityRegistry.ModuleAddresses memory modules = CommunityRegistry.ModuleAddresses({
@@ -211,16 +209,10 @@ contract CommunityRegistryTest is Test {
         (bool okParams,) = address(paramController).staticcall(abi.encodeWithSignature("getEligibilityParams(uint256)", communityId));
         assertFalse(okParams, "eligibility getter must not exist");
 
-        (
-            uint16 minTreasuryBps,
-            uint16 minPositionsBps,
-            uint8 spilloverTarget,
-            uint16 spilloverSplit
-        ) = paramController.getRevenuePolicy(communityId);
-        assertEq(minTreasuryBps, 1000);
-        assertEq(minPositionsBps, 2000);
-        assertEq(spilloverTarget, 1);
-        assertEq(spilloverSplit, 5000);
+        (uint16 investorShareCapBps, uint16 workShareBps) = paramController.getRevenuePolicy(communityId);
+        assertEq(investorShareCapBps, 4000);
+        assertEq(workShareBps, 6000);
+        assertEq(paramController.getUint256(communityId, paramController.CURRENCY_OBJECTION_WINDOW()), 7 days);
 
         CommunityRegistry.ModuleAddresses memory wired = registry.getCommunityModules(communityId);
         assertEq(wired.governor, modules.governor);
@@ -835,18 +827,17 @@ contract CommunityRegistryTest is Test {
         vm.prank(user1);
         registry.setModuleAddress(communityId, keccak256("timelock"), admin);
         vm.startPrank(admin, admin);
-        paramController.setRevenuePolicy(communityId, 7000, 2000, 1, 0); // 70% treasury, 20% positions, spillover to treasury
+        paramController.setRevenuePolicy(communityId, 3000, 7000); // investors up to 30%, 70% of the rest to work
         
         address[] memory assets = new address[](0);
         paramController.setAddressArray(communityId, paramController.BACKING_ASSETS(), assets);
         vm.stopPrank();
         
-        (uint256 minTreasuryBps, uint256 minPositionsBps, uint8 spilloverTarget, uint256 splitBps, uint256 feeOnWithdraw, address[] memory backingAssets) = registry.getEconomicParameters(communityId);
-        
-        assertEq(minTreasuryBps, 7000); // 70% min treasury
-        assertEq(minPositionsBps, 2000); // 20% min positions
-        assertEq(spilloverTarget, 1); // spillover to treasury
-        assertEq(splitBps, 0);
+        (uint256 investorShareCapBps, uint256 workShareBps, uint256 feeOnWithdraw, address[] memory backingAssets) =
+            registry.getEconomicParameters(communityId);
+
+        assertEq(investorShareCapBps, 3000);
+        assertEq(workShareBps, 7000);
         assertEq(feeOnWithdraw, 0);
         assertEq(backingAssets.length, 0);
     }

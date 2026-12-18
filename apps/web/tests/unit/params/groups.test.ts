@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { keccak256, stringToHex } from "viem";
 
 import { PARAM_GROUPS, buildSetterArgs, mapGroupResult } from "../../../lib/params/groups";
 import { getAllowlistedSignatureSet } from "../../../lib/actions/allowlist";
@@ -20,13 +21,36 @@ describe("param groups", () => {
     }
   });
 
-  it("maps a getter tuple to named values and back to setter args", () => {
+  it("SHI-333: shows the revenue policy as percentages and sends basis points", () => {
     const rev = PARAM_GROUPS.find((g) => g.id === "revenue")!;
-    const values = mapGroupResult(rev, [1000, 1500, 2, 4000]);
-    expect(values).toEqual({ minTreasuryBps: "1000", minPositionsBps: "1500", spilloverTarget: "2", spilloverSplitBpsToTreasury: "4000" });
-    expect(
-      buildSetterArgs(rev, 7, { minTreasuryBps: 1000, minPositionsBps: 1500, spilloverTarget: 2, spilloverSplitBpsToTreasury: 4000 }),
-    ).toEqual([7n, 1000, 1500, 2, 4000]);
+    expect(rev.fields.map((f) => f.name)).toEqual(["investorShareCapBps", "workShareBps"]);
+    const values = mapGroupResult(rev, [5000, 1250]);
+    expect(values).toEqual({ investorShareCapBps: "50", workShareBps: "12.5" });
+    expect(buildSetterArgs(rev, 7, { investorShareCapBps: "50", workShareBps: "12.5" })).toEqual([7n, 5000, 1250]);
+  });
+
+  it("SHI-333: refuses a percentage above 100 or with more than two decimals", () => {
+    const rev = PARAM_GROUPS.find((g) => g.id === "revenue")!;
+    expect(() => buildSetterArgs(rev, 7, { investorShareCapBps: "101", workShareBps: "50" })).toThrow("investorShareCapBps");
+    expect(() => buildSetterArgs(rev, 7, { investorShareCapBps: "50", workShareBps: "1.234" })).toThrow("workShareBps");
+  });
+
+  it("SHI-333: the cohort group has one value, the active cohort limit", () => {
+    const cohort = PARAM_GROUPS.find((g) => g.id === "cohort")!;
+    expect(cohort.fields.map((f) => f.name)).toEqual(["maxActiveCohorts"]);
+    expect(mapGroupResult(cohort, 4n)).toEqual({ maxActiveCohorts: "4" });
+    expect(buildSetterArgs(cohort, 7, { maxActiveCohorts: 4n })).toEqual([7n, 4n]);
+  });
+
+  it("SHI-331: the currency objection window reads the key and is edited in days (1-30)", () => {
+    const currency = PARAM_GROUPS.find((g) => g.id === "currency")!;
+    expect(currency.getter).toBe("getUint256");
+    expect(currency.setter).toBe("setCurrencyObjectionWindow");
+    expect(currency.getterArgs).toEqual([keccak256(stringToHex("CURRENCY_OBJECTION_WINDOW"))]);
+    expect(mapGroupResult(currency, 604800n)).toEqual({ currencyObjectionWindow: "7" });
+    expect(buildSetterArgs(currency, 7, { currencyObjectionWindow: 3 })).toEqual([7n, 259200n]);
+    expect(() => buildSetterArgs(currency, 7, { currencyObjectionWindow: 0 })).toThrow("currencyObjectionWindow");
+    expect(() => buildSetterArgs(currency, 7, { currencyObjectionWindow: 31 })).toThrow("currencyObjectionWindow");
   });
 
   it("does not offer the unconsumed verifier panel params but passes their current values through (SHI-300)", () => {

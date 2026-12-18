@@ -56,83 +56,40 @@ contract MockERC20 {
 }
 
 contract ParamControllerMock {
-    uint16 public minTreasuryBps;
-    uint16 public minPositionsBps;
-    uint8 public spilloverTarget;
-    uint16 public splitBps;
+    uint16 public investorShareCapBps;
+    uint16 public workShareBps;
 
-    function setRevenuePolicy(uint256, uint16 _treasury, uint16 _positions, uint8 _target, uint16 _split) external {
-        minTreasuryBps = _treasury;
-        minPositionsBps = _positions;
-        spilloverTarget = _target;
-        splitBps = _split;
+    function setRevenuePolicy(uint256, uint16 cap, uint16 work) external {
+        investorShareCapBps = cap;
+        workShareBps = work;
     }
 
-    function getRevenuePolicy(uint256) external view returns (uint16, uint16, uint8, uint16) {
-        return (minTreasuryBps, minPositionsBps, spilloverTarget, splitBps);
+    function getRevenuePolicy(uint256) external view returns (uint16, uint16) {
+        return (investorShareCapBps, workShareBps);
     }
 }
 
+/// @dev Registry with no collecting cohort: every sale goes to work and treasury
 contract CohortRegistryMock {
-    struct CohortData {
-        uint256 communityId;
-        uint256 investedTotal;
-        bool active;
-    }
-
-    struct Cohort {
-        uint256 id;
-        uint256 communityId;
-        uint16 targetRoiBps;
-        uint64 createdAt;
-        uint64 startAt;
-        uint64 endAt;
-        uint32 priorityWeight;
-        uint256 investedTotal;
-        uint256 recoveredTotal;
-        bool active;
-        bytes32 termsHash;
-    }
-
-    uint256[] public activeCohorts;
-    mapping(uint256 => CohortData) public cohorts;
     mapping(uint256 => uint256) public tokenWeight;
-
-    function setActiveCohorts(uint256[] memory ids) external {
-        activeCohorts = ids;
-    }
-
-    function setCohort(uint256 id, uint256 communityId, uint256 investedTotal, bool active) external {
-        cohorts[id] = CohortData(communityId, investedTotal, active);
-    }
 
     function setInvestmentWeight(uint256 tokenId, uint256 weight) external {
         tokenWeight[tokenId] = weight;
     }
 
-    function getActiveCohorts() external view returns (uint256[] memory) {
-        return activeCohorts;
-    }
-
-    function getCohort(uint256 cohortId) external view returns (Cohort memory cohort) {
-        CohortData memory data = cohorts[cohortId];
-        cohort.id = cohortId;
-        cohort.communityId = data.communityId;
-        cohort.investedTotal = data.investedTotal;
-        cohort.active = data.active;
-    }
-
-    function isCohortActive(uint256 cohortId) external view returns (bool) {
-        return cohorts[cohortId].active;
-    }
-
-    function getCohortCommunity(uint256 cohortId) external view returns (uint256) {
-        return cohorts[cohortId].communityId;
+    function collecting(uint256)
+        external
+        pure
+        returns (uint256[] memory ids, uint16[] memory bps, uint256[] memory caps, uint256[] memory raised)
+    {
+        return (ids, bps, caps, raised);
     }
 
     function getInvestmentAmountByToken(uint256 tokenId) external view returns (uint256) {
         return tokenWeight[tokenId];
     }
+
+    function markRecovered(uint256, uint256) external pure {}
 }
 
 contract ValuableActionSBTMock is IValuableActionSBT {
@@ -233,19 +190,19 @@ contract MarketplaceRevenueRouterTest is Test {
         token = new MockERC20();
 
         accessManager = new AccessManager(admin);
-        router = new RevenueRouter(address(accessManager), address(paramController), address(cohortRegistry), address(sbt), COMMUNITY_ID);
+        router = new RevenueRouter(
+            address(accessManager), address(paramController), address(cohortRegistry), address(sbt), COMMUNITY_ID, address(token)
+        );
 
         vm.startPrank(admin, admin);
-        bytes4[] memory adminSelectors = new bytes4[](4);
+        bytes4[] memory adminSelectors = new bytes4[](3);
         adminSelectors[0] = router.setCommunityTreasury.selector;
         adminSelectors[1] = router.setSupportedToken.selector;
         adminSelectors[2] = router.setParamController.selector;
-        adminSelectors[3] = router.setCohortRegistry.selector;
         accessManager.setTargetFunctionRole(address(router), adminSelectors, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory distributorSelectors = new bytes4[](2);
-        distributorSelectors[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
-        distributorSelectors[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
+        bytes4[] memory distributorSelectors = new bytes4[](1);
+        distributorSelectors[0] = router.routeRevenue.selector;
         accessManager.setTargetFunctionRole(address(router), distributorSelectors, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
 
         bytes4[] memory positionSelectors = new bytes4[](2);
@@ -265,24 +222,24 @@ contract MarketplaceRevenueRouterTest is Test {
     }
 
     function testRouteRevenueAccruesPositions() public {
-        paramController.setRevenuePolicy(COMMUNITY_ID, 2000, 3000, 0, 0); // 20% treasury, 30% positions, spill to positions
+        paramController.setRevenuePolicy(COMMUNITY_ID, 5000, 8000); // no cohort collects: 80% work, 20% treasury
 
         uint256 positionId = sbt.mintPosition(positionHolder, COMMUNITY_ID, 100);
         router.registerPosition(positionId);
 
         vm.startPrank(distributor, distributor);
         token.approve(address(router), type(uint256).max);
-        router.routeRevenue(address(token), 1_000e18);
+        router.routeRevenue(address(token), 1_000e18, 0);
         vm.stopPrank();
 
         uint256 claimable = router.getClaimablePosition(positionId, address(token));
-        assertEq(claimable, 800e18); // 300e18 min positions + 700e18 spillover
+        assertEq(claimable, 800e18); // work share of the whole sale
 
         vm.prank(positionHolder);
         router.claimPosition(positionId, address(token), positionHolder);
         assertEq(token.balanceOf(positionHolder), 800e18);
 
-        assertEq(router.treasuryAccrual(address(token)), 200e18); // min treasury
+        assertEq(router.treasuryAccrual(address(token)), 200e18); // the rest
     }
 
     function testRegisterPositionRejectsEndedToken() public {
@@ -294,14 +251,14 @@ contract MarketplaceRevenueRouterTest is Test {
     }
 
     function testClaimPositionRequiresOwnerAndIsIdempotent() public {
-        paramController.setRevenuePolicy(COMMUNITY_ID, 0, 3000, 1, 0);
+        paramController.setRevenuePolicy(COMMUNITY_ID, 5000, 3000);
 
         uint256 positionId = sbt.mintPosition(positionHolder, COMMUNITY_ID, 100);
         router.registerPosition(positionId);
 
         vm.startPrank(distributor, distributor);
         token.approve(address(router), type(uint256).max);
-        router.routeRevenue(address(token), 1_000e18);
+        router.routeRevenue(address(token), 1_000e18, 0);
         vm.stopPrank();
 
         address other = address(0xBB);
@@ -319,23 +276,23 @@ contract MarketplaceRevenueRouterTest is Test {
         assertEq(token.balanceOf(positionHolder), before);
     }
 
-    function testSpilloverToTreasuryWhenNoPositions() public {
-        paramController.setRevenuePolicy(COMMUNITY_ID, 0, 3000, 1, 0); // min positions with treasury spillover
+    function testWorkShareGoesToTreasuryWhenNoPositions() public {
+        paramController.setRevenuePolicy(COMMUNITY_ID, 5000, 3000); // nobody holds a position
 
         vm.startPrank(distributor, distributor);
         token.approve(address(router), type(uint256).max);
-        router.routeRevenue(address(token), 1_000e18);
+        router.routeRevenue(address(token), 1_000e18, 0);
         vm.stopPrank();
 
         assertEq(router.treasuryAccrual(address(token)), 1_000e18);
     }
 
     function testWithdrawTreasuryAuthAndBalance() public {
-        paramController.setRevenuePolicy(COMMUNITY_ID, 1000, 0, 1, 0);
+        paramController.setRevenuePolicy(COMMUNITY_ID, 5000, 0);
 
         vm.startPrank(distributor, distributor);
         token.approve(address(router), type(uint256).max);
-        router.routeRevenue(address(token), 1_000e18);
+        router.routeRevenue(address(token), 1_000e18, 0);
         vm.stopPrank();
 
         address payout = address(0xFEED);
@@ -350,31 +307,29 @@ contract MarketplaceRevenueRouterTest is Test {
         router.withdrawTreasury(address(token), 1, distributor);
     }
 
-    function testSpilloverSplitDefaultsToHalf() public {
-        paramController.setRevenuePolicy(COMMUNITY_ID, 1000, 0, 2, 0); // split with default 50/50
+    function testDefaultFiftyFiftySplit() public {
+        paramController.setRevenuePolicy(COMMUNITY_ID, 5000, 5000); // the bootstrap default
 
         uint256 positionId = sbt.mintPosition(positionHolder, COMMUNITY_ID, 100);
         router.registerPosition(positionId);
 
         vm.startPrank(distributor, distributor);
         token.approve(address(router), type(uint256).max);
-        router.routeRevenue(address(token), 1_000e18);
+        router.routeRevenue(address(token), 1_000e18, 0);
         vm.stopPrank();
 
-        // Treasury: 10% min = 100, plus half of remaining 900 -> 450 => 550 total
-        assertEq(router.treasuryAccrual(address(token)), 550e18);
-
-        // Positions: half of remaining 900 => 450 claimable
+        // No cohort collects: half to the treasury, half to positions
+        assertEq(router.treasuryAccrual(address(token)), 500e18);
         uint256 claimable = router.getClaimablePosition(positionId, address(token));
-        assertEq(claimable, 450e18);
+        assertEq(claimable, 500e18);
     }
 
     function testRouteRevenueZeroAmountReverts() public {
-        paramController.setRevenuePolicy(COMMUNITY_ID, 2000, 0, 1, 0);
+        paramController.setRevenuePolicy(COMMUNITY_ID, 5000, 0);
         vm.startPrank(distributor, distributor);
         token.approve(address(router), type(uint256).max);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Zero amount"));
-        router.routeRevenue(address(token), 0);
+        router.routeRevenue(address(token), 0, 0);
         vm.stopPrank();
     }
 }
@@ -403,7 +358,9 @@ contract MarketplaceSettlementRegressionTest is Test {
         token = new MockERC20();
 
         accessManager = new AccessManager(admin);
-        router = new RevenueRouter(address(accessManager), address(paramController), address(cohortRegistry), address(sbt), COMMUNITY_ID);
+        router = new RevenueRouter(
+            address(accessManager), address(paramController), address(cohortRegistry), address(sbt), COMMUNITY_ID, address(token)
+        );
         catalog = new StoreCatalog(
             address(accessManager),
             COMMUNITY_ID,
@@ -429,9 +386,8 @@ contract MarketplaceSettlementRegressionTest is Test {
         routerAdminSelectors[1] = router.setSupportedToken.selector;
         accessManager.setTargetFunctionRole(address(router), routerAdminSelectors, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory routerDistributorSelectors = new bytes4[](2);
-        routerDistributorSelectors[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
-        routerDistributorSelectors[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
+        bytes4[] memory routerDistributorSelectors = new bytes4[](1);
+        routerDistributorSelectors[0] = router.routeRevenue.selector;
         accessManager.setTargetFunctionRole(
             address(router), routerDistributorSelectors, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE
         );
@@ -456,13 +412,13 @@ contract MarketplaceSettlementRegressionTest is Test {
         vm.prank(buyer);
         token.approve(address(marketplace), type(uint256).max);
 
-        paramController.setRevenuePolicy(COMMUNITY_ID, 10_000, 0, 1, 0);
+        paramController.setRevenuePolicy(COMMUNITY_ID, 5000, 0); // everything to the treasury
     }
 
     function _createGenericOffer() internal returns (uint256 offerId) {
         offerId = catalog.createOffer(
             IStoreCatalog.OfferParams(
-                IStoreCatalog.StockType.UNLIMITED, address(0), 0, 100e18, 0, 0, "role:courier", "ipfs://offer"
+                IStoreCatalog.StockType.UNLIMITED, address(0), 0, 100e18, 0, 0, address(0), "role:courier", "ipfs://offer"
             ),
             0
         );

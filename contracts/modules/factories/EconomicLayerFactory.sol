@@ -9,6 +9,7 @@ contract EconomicLayerFactory {
         address investmentCohortManager;
         address revenueRouter;
         address treasuryAdapter;
+        address investorApproval;
     }
 
     mapping(address => Deployment) public lastDeploymentByCaller;
@@ -19,7 +20,8 @@ contract EconomicLayerFactory {
         address cohortRegistry,
         address investmentCohortManager,
         address revenueRouter,
-        address treasuryAdapter
+        address treasuryAdapter,
+        address investorApproval
     );
 
     function deployLayer(
@@ -34,7 +36,8 @@ contract EconomicLayerFactory {
         bytes calldata cohortRegistryCreationCode,
         bytes calldata investmentCohortManagerCreationCode,
         bytes calldata revenueRouterCreationCode,
-        bytes calldata treasuryAdapterCreationCode
+        bytes calldata treasuryAdapterCreationCode,
+        bytes calldata investorApprovalCreationCode
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (accessManager == address(0)) revert Errors.ZeroAddress();
@@ -57,14 +60,19 @@ contract EconomicLayerFactory {
                 valuableActionSBT,
                 communityId,
                 communityRegistry,
-                treasuryStableToken // investors pay the backing stablecoin straight to the treasury vault
+                treasuryStableToken // the investment currency, held in round escrow until each tranche is released
             )
         );
 
         deployment.revenueRouter = _deployWithArgs(
             revenueRouterCreationCode,
-            abi.encode(accessManager, paramController, deployment.cohortRegistry, valuableActionSBT, communityId)
+            abi.encode(
+                accessManager, paramController, deployment.cohortRegistry, valuableActionSBT, communityId, treasuryStableToken
+            )
         );
+
+        deployment.investorApproval =
+            _deployWithArgs(investorApprovalCreationCode, abi.encode(accessManager, deployment.cohortRegistry));
 
         deployment.treasuryAdapter = _deployWithArgs(
             treasuryAdapterCreationCode,
@@ -79,7 +87,8 @@ contract EconomicLayerFactory {
             deployment.cohortRegistry,
             deployment.investmentCohortManager,
             deployment.revenueRouter,
-            deployment.treasuryAdapter
+            deployment.treasuryAdapter,
+            deployment.investorApproval
         );
     }
 

@@ -50,12 +50,12 @@ Cada módulo tiene su propio `pause()`/`unpause()`, `restricted` (ADMIN por defe
 | Módulo | Puntos de entrada pausados | Siguen disponibles |
 | --- | --- | --- |
 | `CommunityToken` | `mint`, `redeem`, `mintTo` | transferencias (sin congelamiento, para que los pagos del router sigan funcionando) |
-| `RevenueRouter` | ambos `routeRevenue`, `claimPosition`, `claimInvestment`, `withdrawTreasury` | `registerPosition`, `unregisterPosition` |
-| `Marketplace` | `createOffer`, `purchase`, `purchaseWithBacking`, `settleOrder`, `cancelFromProduct`, `onDisputeResolved` | apertura de disputas |
+| `RevenueRouter` | `routeRevenue`, `claimPosition`, `claimInvestment`, `withdrawTreasury` | `registerPosition`, `unregisterPosition` |
+| `Marketplace` | `purchase`, `settleOrder`, `cancelFromProduct`, `onDisputeResolved` | apertura de disputas |
 | `HousingManager` | `consume` (creación de reservas), `cancelReservation`, `onOrderSettled` | |
 | `CommerceDisputes` | `finalizeDispute`, `cancelDispute`, el callback `rule` del árbitro | `openDispute` |
-| `InvestmentCohortManager` | `createCohort`, `invest`, `commit`, `closeCommitments`, `releaseTranche`, `claimRefund` | `setCohortActive`, envío de hitos, votación y attestation |
-| `CohortRegistry` | `createCohort`, `addInvestment`, `markRecovered` | `setCohortActive` |
+| `InvestmentCohortManager` | `createRound`, `invest`, `closeRound`, `withdraw`, `submitMilestone`, `finalizeMilestone` | `objectMilestone`, `requestArbitration`, el callback `rule` del árbitro |
+| `CohortRegistry` | `createCohort`, `addInvestment`, `markRecovered` | el registro de cierres, liberaciones y reembolsos de rondas |
 | `TreasuryAdapter` | `validateSpend` devuelve `PAUSED` y los constructores de payload revierten | `isSafeTxAllowed`; **no** detiene una transacción del Safe construida antes |
 
 Una compra que necesita un router pausado revierte completa. Una pausa larga puede dejar órdenes sin liquidar o ventanas de disputa vencidas; no se extiende ninguna ventana. Para detener el Safe en sí, usa la pausa del guard (escenarios a y e). Para reemplazar un módulo, despliega uno nuevo y repunta su dirección en el registro de la comunidad; el estado no migra y los roles deben otorgarse de nuevo.

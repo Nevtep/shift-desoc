@@ -7,7 +7,7 @@ import { useAccount, useChainId, usePublicClient } from "wagmi";
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { useRevenue } from "../../hooks/useRevenue";
-import { CLAIMABLE_FUNCTION, parseClaimKind } from "../../lib/economy/revenue";
+import { CLAIMABLE_FUNCTION, REVENUE_KINDS, parseClaimKind, routeRevenueArgs } from "../../lib/economy/revenue";
 import { getEconomyI18n } from "../../lib/i18n-economy";
 import { getRevenueI18n } from "../../lib/i18n-economy-revenue";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
@@ -93,22 +93,18 @@ export function RevenuePanel({ communityId }: { communityId: number }) {
               <thead>
                 <tr className="text-left">
                   <th>{t.revenue.colToken}</th>
-                  <th>{t.revenue.colDistributed}</th>
-                  <th>{t.revenue.colTreasury}</th>
-                  <th>{t.revenue.colPositions}</th>
-                  <th>{t.revenue.colCohorts}</th>
-                  <th>{t.revenue.colSpillover}</th>
+                  {REVENUE_KINDS.map((kind) => (
+                    <th key={kind}>{t.revenue.kinds[kind]}</th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
                 {Object.entries(data.totals).map(([token, v]) => (
                   <tr key={token} data-testid={`revenue-total-${token}`}>
                     <td>{token}</td>
-                    <td>{v.distributed}</td>
-                    <td>{v.treasury}</td>
-                    <td>{v.positions}</td>
-                    <td>{v.cohorts}</td>
-                    <td>{v.spillover}</td>
+                    {REVENUE_KINDS.map((kind) => (
+                      <td key={kind}>{v[kind]}</td>
+                    ))}
                   </tr>
                 ))}
               </tbody>
@@ -119,7 +115,8 @@ export function RevenuePanel({ communityId }: { communityId: number }) {
             <ul>
               {data.events.map((e) => (
                 <li key={e.id}>
-                  {e.kind} · {e.token.slice(0, 10)}… · {e.amount}
+                  {t.revenue.kinds[e.kind] ?? e.kind}
+                  {e.kind === "project" && e.extra ? ` #${e.extra}` : ""} · {e.token.slice(0, 10)}… · {e.amount}
                 </li>
               ))}
             </ul>
@@ -153,8 +150,9 @@ export function RevenuePanel({ communityId }: { communityId: number }) {
         fields={[
           { name: "token", label: t.revenue.token, kind: "address" },
           { name: "amount", label: t.revenue.amount, kind: "uint", help: t.revenue.routeHelp },
+          { name: "projectId", label: t.revenue.projectId, kind: "uint", defaultValue: "0" },
         ]}
-        buildArgs={(v) => [v.token, v.amount]}
+        buildArgs={(v) => routeRevenueArgs({ token: v.token, amount: v.amount, projectId: v.projectId })}
         summary={(v) => `${t.revenue.routeTitle}: ${String(v.amount)} ${String(v.token)}`}
       />
 

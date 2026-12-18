@@ -24,6 +24,11 @@ export type PlannedTransactionId =
   | "setHousingStockProvider"
   | "setDisputeReceiver"
   | "setArbitrator"
+  | "setCohortInvestorApproval"
+  | "setCohortRevenueRouter"
+  | "setCohortManager"
+  | "setMarketplaceInvestorApproval"
+  | "setInvestmentArbitrator"
   | "keepCredentialApprover"
   | "handoffTreasurySafe"
   | "transferRegistryAdmin"
@@ -60,6 +65,12 @@ const PLAN_ROUTER_TOKEN: PlannedTransaction = { id: "supportPaymentTokenRevenue"
 const PLAN_STOCK_PROVIDER: PlannedTransaction = { id: "setHousingStockProvider", contract: "StoreCatalog", functionName: "setStockProvider" };
 const PLAN_DISPUTE_RECEIVER: PlannedTransaction = { id: "setDisputeReceiver", contract: "CommerceDisputes", functionName: "setDisputeReceiver" };
 const PLAN_ARBITRATOR: PlannedTransaction = { id: "setArbitrator", contract: "CommerceDisputes", functionName: "setArbitrator" };
+// SHI-333: the registry learns its router, cohort manager and approval contract; the Marketplace its approval contract.
+const PLAN_COHORT_APPROVAL: PlannedTransaction = { id: "setCohortInvestorApproval", contract: "CohortRegistry", functionName: "setInvestorApproval" };
+const PLAN_COHORT_ROUTER: PlannedTransaction = { id: "setCohortRevenueRouter", contract: "CohortRegistry", functionName: "setRevenueRouter" };
+const PLAN_COHORT_MANAGER: PlannedTransaction = { id: "setCohortManager", contract: "CohortRegistry", functionName: "setCohortManager" };
+const PLAN_MARKETPLACE_APPROVAL: PlannedTransaction = { id: "setMarketplaceInvestorApproval", contract: "Marketplace", functionName: "setInvestorApproval" };
+const PLAN_INVESTMENT_ARBITRATOR: PlannedTransaction = { id: "setInvestmentArbitrator", contract: "InvestmentCohortManager", functionName: "setArbitrator" };
 const PLAN_KEEP_APPROVER: PlannedTransaction = { id: "keepCredentialApprover", contract: "AccessManager", functionName: "grantRole" };
 const PLAN_HANDOFF_SAFE: PlannedTransaction = { id: "handoffTreasurySafe", contract: "Safe", functionName: "execTransaction" };
 const PLAN_TRANSFER_REGISTRY_ADMIN: PlannedTransaction = { id: "transferRegistryAdmin", contract: "CommunityRegistry", functionName: "transferCommunityAdmin" };
@@ -83,7 +94,13 @@ const PLAN_REVOKE_DEPLOYER: PlannedTransaction = { id: "revokeDeployerAdmin", co
 export function getPlannedTransactions(
   key: StepKey,
   authorityMode?: AuthorityMode | "",
-  options?: { initialization?: boolean; founderAdmissions?: number; eoaTreasury?: boolean; arbitrator?: boolean }
+  options?: {
+    initialization?: boolean;
+    founderAdmissions?: number;
+    eoaTreasury?: boolean;
+    arbitrator?: boolean;
+    investmentArbitrator?: boolean;
+  }
 ): PlannedTransaction[] {
   const safeFlow = !options?.eoaTreasury;
   if (key === "PROVISION_TREASURY_SAFE") return safeFlow ? [PLAN_CREATE_SAFE] : [];
@@ -108,7 +125,12 @@ export function getPlannedTransactions(
       PLAN_ROUTER_TOKEN,
       PLAN_STOCK_PROVIDER,
       PLAN_DISPUTE_RECEIVER,
-      ...(options?.arbitrator ? [PLAN_ARBITRATOR] : [])
+      ...(options?.arbitrator ? [PLAN_ARBITRATOR] : []),
+      PLAN_COHORT_APPROVAL,
+      PLAN_COHORT_ROUTER,
+      PLAN_COHORT_MANAGER,
+      PLAN_MARKETPLACE_APPROVAL,
+      ...(options?.investmentArbitrator ? [PLAN_INVESTMENT_ARBITRATOR] : [])
     ];
   }
   if (key === "FINALIZE_AUTHORITY_MODE") {

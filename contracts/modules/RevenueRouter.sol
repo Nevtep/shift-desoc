@@ -13,19 +13,27 @@ import {ICohortRegistry} from "./interfaces/ICohortRegistry.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /// @title RevenueRouter
-/// @notice Deterministic revenue splitter with minimum guarantees and spillover, using pull-based indices
-/// @dev No minting or lifecycle management; relies on external managers to register active positions
+/// @notice Splits each sale and pays claims, using pull-based indices
+/// @dev Investors are paid first: in the investment currency, each collecting cohort (general, or of the sale's
+///      project) takes its share of the sale, up to what it may be paid now. One parameter (WORK_SHARE_BPS) splits
+///      the rest between positions and the treasury; with no active positions the work part goes to the treasury.
+///      Sales in other currencies skip cohorts. Knows nothing about rounds.
 contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
     using SafeERC20 for IERC20;
 
     uint256 public constant MAX_BPS = 10_000;
+
+    /// @dev Precision of the cohort shares (CohortRegistry.SHARE_SCALE)
+    uint256 internal constant SHARE_SCALE = 1e18;
     uint256 private constant INDEX_SCALE = 1e18;
 
     uint256 public immutable communityId;
 
 
     IParamController public paramController;
-    ICohortRegistry public cohortRegistry;
+    ICohortRegistry public immutable cohortRegistry;
+    /// @notice The only currency cohorts earn from (no swap)
+    address public immutable investmentToken;
     IValuableActionSBT public valuableActionSBT;
 
     address internal _communityTreasury;
@@ -57,32 +65,32 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
     event PositionsAllocated(uint256 indexed communityId, address indexed token, uint256 amount, uint256 indexAfter);
     event CohortsAllocated(uint256 indexed communityId, address indexed token, uint256 amount);
     event TreasuryWithdrawn(uint256 indexed communityId, address indexed token, uint256 amount, address indexed to);
-    event TaggedRevenueRouted(
-        uint256 indexed communityId,
-        address indexed token,
-        uint256 cohortTag,
-        uint256 toTagged,
-        uint256 toOthers,
-        bool applied
-    );
-    event SpilloverAllocated(uint256 indexed communityId, address indexed token, uint256 amount, uint8 target);
+    event ProjectRevenueRouted(uint256 indexed communityId, address indexed token, uint256 indexed projectId, uint256 amount);
 
     event CommunityTreasuryUpdated(uint256 indexed communityId, address oldTreasury, address newTreasury);
     event TokenSupportUpdated(uint256 indexed communityId, address indexed token, bool supported);
     event ParamControllerUpdated(address oldController, address newController);
-    event CohortRegistryUpdated(address oldRegistry, address newRegistry);
     event PositionRegistered(uint256 indexed tokenId, uint256 indexed communityId, uint32 points);
     event PositionUnregistered(uint256 indexed tokenId, uint256 indexed communityId, uint32 points);
     event PositionSuspensionSet(uint256 indexed tokenId, bool suspended);
     /// @dev The part of a TreasuryAllocated amount that suspended positions did not receive
     event SuspendedShareToTreasury(uint256 indexed communityId, address indexed token, uint256 amount);
 
-    constructor(address manager, address _paramController, address _cohortRegistry, address _sbt, uint256 _communityId)
-        AccessManaged(manager)
-    {
-        if (_paramController == address(0) || _cohortRegistry == address(0) || _sbt == address(0) || manager == address(0)) {
+    constructor(
+        address manager,
+        address _paramController,
+        address _cohortRegistry,
+        address _sbt,
+        uint256 _communityId,
+        address _investmentToken
+    ) AccessManaged(manager) {
+        if (
+            _paramController == address(0) || _cohortRegistry == address(0) || _sbt == address(0)
+                || manager == address(0) || _investmentToken == address(0)
+        ) {
             revert Errors.ZeroAddress();
         }
+        investmentToken = _investmentToken;
         if (_communityId == 0) revert Errors.InvalidInput("Invalid community");
         paramController = IParamController(_paramController);
         cohortRegistry = ICohortRegistry(_cohortRegistry);
@@ -116,13 +124,6 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
         address old = address(paramController);
         paramController = IParamController(newController);
         emit ParamControllerUpdated(old, newController);
-    }
-
-    function setCohortRegistry(address newRegistry) external restricted {
-        if (newRegistry == address(0)) revert Errors.ZeroAddress();
-        address old = address(cohortRegistry);
-        cohortRegistry = ICohortRegistry(newRegistry);
-        emit CohortRegistryUpdated(old, newRegistry);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -209,189 +210,71 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
     /*//////////////////////////////////////////////////////////////
                                   REVENUE ROUTING
     //////////////////////////////////////////////////////////////*/
-    /// @notice Route revenue to every active cohort (equivalent to tag 0).
-    function routeRevenue(address token, uint256 amount) external restricted nonReentrant whenNotPaused {
-        _routeRevenue(token, amount, 0);
-    }
-
-    /// @notice Route revenue giving `cohortTag` first claim on the investor-pool share.
-    /// @dev A stale or invalid tag is treated as 0 and never reverts the sale.
-    function routeRevenue(address token, uint256 amount, uint256 cohortTag) external restricted nonReentrant whenNotPaused {
-        _routeRevenue(token, amount, cohortTag);
-    }
-
-    function _routeRevenue(address token, uint256 amount, uint256 cohortTag) internal {
+    /// @notice Route a sale. `projectId` is the offer's project (0 = untagged): it pays that project's cohorts
+    ///         and the general ones.
+    function routeRevenue(address token, uint256 amount, uint256 projectId)
+        external
+        restricted
+        nonReentrant
+        whenNotPaused
+    {
         if (amount == 0) revert Errors.InvalidInput("Zero amount");
         if (!_supportedTokens[token]) revert Errors.InvalidInput("Unsupported token");
 
         IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
 
-        (uint16 minTreasuryBps, uint16 minPositionsBps, uint8 spilloverTarget, uint16 splitBps) =
-            paramController.getRevenuePolicy(communityId);
-        if (spilloverTarget == 2 && splitBps == 0) {
-            splitBps = 5000; // default 50/50 if split target not configured
-        }
+        uint256 cohortDistributed = token == investmentToken ? _payCohorts(token, amount, projectId) : 0;
+        uint256 rest = amount - cohortDistributed;
 
-        uint256 treasuryShare = (amount * minTreasuryBps) / MAX_BPS;
-        uint256 positionsPool = (amount * minPositionsBps) / MAX_BPS;
-        uint256 remaining = amount - treasuryShare - positionsPool;
-
+        (, uint16 workShareBps) = paramController.getRevenuePolicy(communityId);
         uint256 indexBefore = _positionsIndex[token];
-        (uint256 positionsUsed, uint256 positionsUnallocated) = _accruePositions(token, positionsPool);
-
-        uint256 cohortDistributed = _distributeToCohorts(token, remaining, cohortTag);
-
-        uint256 spilloverPool = remaining - cohortDistributed + positionsUnallocated;
-        (uint256 spillToTreasury, uint256 spillToPositionsUsed, uint256 spillPositionsUnallocated) =
-            _handleSpillover(token, spilloverTarget, splitBps, spilloverPool);
-
-        uint256 treasuryAllocated = treasuryShare + spillToTreasury;
-        uint256 positionsAllocated = positionsUsed + spillToPositionsUsed;
-
-        if (spillPositionsUnallocated > 0) {
-            treasuryAllocated += spillPositionsUnallocated;
-            emit SpilloverAllocated(communityId, token, spillPositionsUnallocated, 1);
-        }
+        uint256 positionsAllocated = _accruePositions(token, (rest * workShareBps) / MAX_BPS);
 
         // Suspended positions stay in the points total, so peers gain nothing: what they would have accrued
         // moves from the positions allocation to the treasury
         uint256 suspendedShare = (_suspendedPoints * (_positionsIndex[token] - indexBefore)) / INDEX_SCALE;
         if (suspendedShare > 0) {
-            treasuryAllocated += suspendedShare;
             positionsAllocated -= suspendedShare;
             emit SuspendedShareToTreasury(communityId, token, suspendedShare);
         }
 
-        uint256 sumAllocated = treasuryAllocated + positionsAllocated + cohortDistributed;
-        uint256 remainder = amount > sumAllocated ? amount - sumAllocated : 0;
-        _treasuryAccrual[token] += treasuryAllocated + remainder;
+        // The treasury takes everything else: its part, the work part when nobody holds a position, rounding
+        uint256 treasuryAllocated = rest - positionsAllocated;
+        _treasuryAccrual[token] += treasuryAllocated;
 
-        emit TreasuryAllocated(communityId, token, treasuryAllocated + remainder);
+        emit TreasuryAllocated(communityId, token, treasuryAllocated);
         emit PositionsAllocated(communityId, token, positionsAllocated, _positionsIndex[token]);
         emit CohortsAllocated(communityId, token, cohortDistributed);
+        if (projectId != 0) emit ProjectRevenueRouted(communityId, token, projectId, amount);
         emit RevenueDistributed(communityId, token, amount);
     }
 
-    function _accruePositions(address token, uint256 amount)
-        internal
-        returns (uint256 used, uint256 unused)
-    {
+    /// @dev The whole work part is allocated to positions when any exist. Index rounding dust stays in the router
+    ///      unallocated: positions recover it over later sales through the accumulated index, so crediting it to the
+    ///      treasury would owe it twice.
+    function _accruePositions(address token, uint256 amount) internal returns (uint256 allocated) {
         uint256 totalPoints = _activePositionPoints;
-        if (amount == 0) return (0, 0);
-        if (totalPoints == 0) return (0, amount);
+        if (amount == 0 || totalPoints == 0) return 0;
 
-        uint256 deltaIndex = (amount * INDEX_SCALE) / totalPoints;
-        _positionsIndex[token] += deltaIndex;
-        return (amount, 0);
+        _positionsIndex[token] += (amount * INDEX_SCALE) / totalPoints;
+        allocated = amount;
     }
 
-    function _distributeToCohorts(address token, uint256 pool, uint256 cohortTag)
-        internal
-        returns (uint256 distributed)
-    {
-        if (pool == 0) return 0;
-        uint256[] memory active = cohortRegistry.getActiveCohorts();
-
-        uint256 skip = 0;
-        uint256 toTagged = 0;
-        bool applied = false;
-        if (cohortTag != 0) {
-            if (_isActiveCohort(active, cohortTag)) {
-                uint256 need = cohortRegistry.getUnrecoveredAmount(cohortTag);
-                if (need > 0) {
-                    applied = true;
-                    skip = cohortTag;
-                    toTagged = _payCohort(token, cohortTag, pool < need ? pool : need);
-                    distributed = toTagged;
-                }
-            }
+    /// @dev Each collecting cohort takes its share of the sale, capped at what it may be paid now. The cohort index
+    ///      advances over the money it raised, which is the sum of its investors' claim weights.
+    function _payCohorts(address token, uint256 amount, uint256 projectId) internal returns (uint256 distributed) {
+        (uint256[] memory ids, uint256[] memory shares, uint256[] memory caps, uint256[] memory raised) =
+            cohortRegistry.collecting(projectId);
+        for (uint256 i = 0; i < ids.length; i++) {
+            uint256 pay = (amount * shares[i]) / (MAX_BPS * SHARE_SCALE);
+            if (pay > caps[i]) pay = caps[i];
+            // Reservations round up, so this never binds; it keeps the split of the rest from ever underflowing
+            if (pay > amount - distributed) pay = amount - distributed;
+            if (pay == 0) continue;
+            cohortIndex[ids[i]][token] += (pay * INDEX_SCALE) / raised[i];
+            cohortRegistry.markRecovered(ids[i], pay);
+            distributed += pay;
         }
-
-        uint256 toOthers = 0;
-        if (pool > distributed && active.length > 0) {
-            toOthers = _payProRata(token, pool - distributed, active, skip);
-            distributed += toOthers;
-        }
-
-        if (cohortTag != 0) {
-            emit TaggedRevenueRouted(communityId, token, cohortTag, toTagged, toOthers, applied);
-        }
-    }
-
-    function _isActiveCohort(uint256[] memory active, uint256 cohortId) internal pure returns (bool) {
-        for (uint256 i = 0; i < active.length; i++) {
-            if (active[i] == cohortId) return true;
-        }
-        return false;
-    }
-
-    /// @dev Pro rata split of `pool` over `active` (minus `skip`) by the configured priority scheme.
-    function _payProRata(address token, uint256 pool, uint256[] memory active, uint256 skip)
-        internal
-        returns (uint256 distributed)
-    {
-        bool weighted = _priorityWeighted();
-        uint256 totalWeight = 0;
-        uint256[] memory weights = new uint256[](active.length);
-        for (uint256 i = 0; i < active.length; i++) {
-            if (active[i] == skip) continue;
-            weights[i] = cohortRegistry.getCohortWeight(active[i], weighted);
-            totalWeight += weights[i];
-        }
-        if (totalWeight == 0) return 0;
-
-        for (uint256 i = 0; i < active.length; i++) {
-            if (weights[i] == 0) continue;
-            uint256 payment = (pool * weights[i]) / totalWeight;
-            distributed += _payCohort(token, active[i], payment);
-        }
-    }
-
-    /// @dev Caps at the unrecovered amount (excess stays in the pool for spillover), advances the
-    ///      cohort index over the invested total (the claim weights) and records the recovery.
-    function _payCohort(address token, uint256 cohortId, uint256 payment) internal returns (uint256 paid) {
-        uint256 unrecovered = cohortRegistry.getUnrecoveredAmount(cohortId);
-        paid = payment > unrecovered ? unrecovered : payment;
-        if (paid == 0) return 0;
-        uint256 invested = cohortRegistry.getCohort(cohortId).investedTotal;
-        cohortIndex[cohortId][token] += (paid * INDEX_SCALE) / invested;
-        cohortRegistry.markRecovered(cohortId, paid);
-    }
-
-    /// @dev COHORT_PRIORITY_SCHEME: 1 = weight by unrecovered x priorityWeight; unset/0 = unrecovered only.
-    function _priorityWeighted() internal view returns (bool) {
-        try paramController.getCohortParams(communityId) returns (uint256, uint8 scheme) {
-            return scheme == 1;
-        } catch {
-            return false;
-        }
-    }
-
-    function _handleSpillover(
-        address token,
-        uint8 spilloverTarget,
-        uint16 splitBps,
-        uint256 amount
-    ) internal returns (uint256 toTreasury, uint256 toPositionsUsed, uint256 positionsUnallocated) {
-        if (amount == 0) return (0, 0, 0);
-
-        if (spilloverTarget == 0) {
-            (uint256 usedPositions, uint256 unusedPositions) = _accruePositions(token, amount);
-            emit SpilloverAllocated(communityId, token, amount - unusedPositions, 0);
-            return (0, usedPositions, unusedPositions);
-        }
-        if (spilloverTarget == 1) {
-            emit SpilloverAllocated(communityId, token, amount, 1);
-            return (amount, 0, 0);
-        }
-
-        // Split
-        uint256 toTreasurySplit = (amount * splitBps) / MAX_BPS;
-        uint256 toPositionsSplit = amount - toTreasurySplit;
-
-        (uint256 splitUsed, uint256 splitUnused) = _accruePositions(token, toPositionsSplit);
-        emit SpilloverAllocated(communityId, token, toTreasurySplit + splitUsed, 2);
-        return (toTreasurySplit, splitUsed, splitUnused);
     }
 
     /*//////////////////////////////////////////////////////////////
