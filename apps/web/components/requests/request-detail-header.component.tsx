@@ -1,4 +1,3 @@
-import Link from "next/link";
 
 import { getDraftsRequestsI18n } from "../../lib/i18n-drafts-requests";
 import { formatDate, statusBadge } from "./helpers";
@@ -13,12 +12,6 @@ export type RequestDetailHeaderProps = {
   status: RequestStatus;
   submittedAt?: string | number | Date | null;
   tags?: string[];
-  linkedValuableActionId?: number | null;
-  bountyAmount: string;
-  canLinkValuableAction: boolean;
-  linkDraft: string;
-  onLinkDraftChange: (value: string) => void;
-  onLinkValuableAction: () => void;
   isWriting: boolean;
   canModerate: boolean;
   statusDraft: string | null;
@@ -36,12 +29,6 @@ export function RequestDetailHeader({
   status,
   submittedAt,
   tags,
-  linkedValuableActionId,
-  bountyAmount,
-  canLinkValuableAction,
-  linkDraft,
-  onLinkDraftChange,
-  onLinkValuableAction,
   isWriting,
   canModerate,
   statusDraft,
@@ -90,41 +77,6 @@ export function RequestDetailHeader({
           </div>
         ) : null}
 
-        <div className="mt-4 grid gap-2 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-foreground">{t.linkedValuableAction}</span>
-            <span className="text-muted-foreground">
-              {linkedValuableActionId ? t.valuableActionLabel(linkedValuableActionId) : t.notLinked}
-            </span>
-            {linkedValuableActionId ? (
-              <Link className="text-xs underline" href={`/engagements?valuableActionId=${linkedValuableActionId}`}>
-                {t.submitOrViewEngagements}
-              </Link>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-foreground">{t.bounty}</span>
-            <span className="text-muted-foreground">{bountyAmount ?? "0"}</span>
-          </div>
-          {canLinkValuableAction ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                value={linkDraft}
-                onChange={(e) => onLinkDraftChange(e.target.value)}
-                className="w-40 rounded border border-border bg-background px-2 py-1 text-xs"
-                placeholder={t.vaIdPlaceholder}
-              />
-              <button
-                type="button"
-                onClick={() => void onLinkValuableAction()}
-                className="btn-primary-sm"
-                disabled={isWriting}
-              >
-                {linkedValuableActionId ? t.updateLink : t.linkVa}
-              </button>
-            </div>
-          ) : null}
-        </div>
         {canModerate ? (
           <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span className="font-medium text-foreground">{t.moderation}</span>

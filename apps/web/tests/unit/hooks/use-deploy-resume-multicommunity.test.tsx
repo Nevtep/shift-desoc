@@ -38,7 +38,6 @@ describe("useDeployResume multi-community targeting", () => {
             cohortRevenueRouter: communityId === 2,
             housingMarketplaceCaller: communityId === 2,
             cohortInvestmentRecorder: communityId === 2,
-            vaIssuerRequestHub: communityId === 2,
             vaIssuerPositionManager: communityId === 2,
             vaIssuerInvestmentCohortManager: communityId === 2,
             vaIssuerCredentialManager: communityId === 2,

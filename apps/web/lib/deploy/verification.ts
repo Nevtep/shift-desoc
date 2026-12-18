@@ -27,7 +27,6 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   ROLE_COHORT_REVENUE_ROUTER: "RevenueRouter has COHORT_REVENUE_ROUTER_ROLE",
   ROLE_HOUSING_MARKETPLACE_CALLER: "Marketplace has HOUSING_MARKETPLACE_CALLER_ROLE",
   ROLE_COHORT_INVESTMENT_RECORDER: "InvestmentCohortManager has COHORT_INVESTMENT_RECORDER_ROLE",
-  ROLE_VA_ISSUER_REQUEST_HUB: "RequestHub has VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   ROLE_VA_ISSUER_POSITION_MANAGER: "PositionManager has VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   ROLE_VA_ISSUER_INVESTMENT_COHORT_MANAGER:
     "InvestmentCohortManager has VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
@@ -254,14 +253,6 @@ export function evaluateVerificationSnapshot(
       failureReason: snapshot.roles.cohortInvestmentRecorder
         ? undefined
         : "InvestmentCohortManager missing COHORT_INVESTMENT_RECORDER_ROLE"
-    },
-    {
-      key: "ROLE_VA_ISSUER_REQUEST_HUB",
-      label: CHECK_LABELS.ROLE_VA_ISSUER_REQUEST_HUB,
-      passed: snapshot.roles.vaIssuerRequestHub,
-      failureReason: snapshot.roles.vaIssuerRequestHub
-        ? undefined
-        : "RequestHub missing VALUABLE_ACTION_REGISTRY_ISSUER_ROLE"
     },
     {
       key: "ROLE_VA_ISSUER_POSITION_MANAGER",

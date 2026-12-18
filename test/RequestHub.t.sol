@@ -110,11 +110,6 @@ contract RequestHubTest is Test {
         assertEq(request.tags[0], "development");
         assertEq(request.tags[1], "urgent");
         assertEq(request.commentCount, 0);
-        assertEq(request.bountyToken, address(0));
-        assertEq(request.bountyAmount, 0);
-        assertEq(request.linkedValuableAction, 0);
-        assertEq(request.consumed, false);
-        assertEq(request.winner, address(0));
         
         vm.stopPrank();
     }

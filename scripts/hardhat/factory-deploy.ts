@@ -386,7 +386,6 @@ async function main() {
       accessManagerAddress,
       shared.paramController,
       shared.communityRegistry,
-      verification.valuableActionRegistry,
       verification.valuableActionSBT,
       config.treasuryStableToken,
       config.treasuryVault,

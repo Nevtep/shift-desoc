@@ -268,7 +268,6 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     accessManagerAddress,
     shared.paramController,
     shared.communityRegistry,
-    verification.valuableActionRegistry,
     verification.valuableActionSBT,
     config.treasuryStableToken,
     config.treasuryVault,

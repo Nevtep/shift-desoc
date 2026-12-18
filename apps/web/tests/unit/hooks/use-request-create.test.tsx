@@ -62,18 +62,4 @@ describe("useRequestCreate receipts", () => {
     expect(w.write).toHaveBeenCalledTimes(1);
   });
 
-  it("does not say the Valuable Action was linked when the link transaction reverted", async () => {
-    w.waitReceipt.mockResolvedValueOnce({ status: "success", logs: [] }).mockResolvedValueOnce({ status: "reverted", logs: [] });
-    const { result } = renderHook(() => useRequestCreate({ toastPush: vi.fn() }));
-    await fill(result);
-    await act(async () => {
-      result.current.setRequestType("execution");
-      result.current.setSelectedValuableActionId("3");
-    });
-    await act(async () => {
-      await result.current.handleSubmit();
-    });
-    expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(/reverted/i));
-    expect(result.current.successMessage ?? "").not.toMatch(/linked/i);
-  });
 });

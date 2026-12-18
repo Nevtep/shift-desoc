@@ -17,7 +17,6 @@ contract CoordinationLayerFactoryTest is Test {
             address(0xA3),
             address(0xA4),
             address(0xA5),
-            address(0xA6),
             type(RequestHub).creationCode,
             type(DraftsManager).creationCode,
             type(MembershipInvites).creationCode
