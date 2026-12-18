@@ -1465,20 +1465,22 @@ export async function mintFounderTokens(
   try {
     await (await membershipToken.mint(founderAddress, amount, "Founder bootstrap", txOverrides)).wait();
   } finally {
-    if (!hadMinter) {
-      await (await accessManager.revokeRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer, txOverrides)).wait();
-    }
+    // Revoked even when an earlier attempt left it behind: a failed mint must not keep minting power.
+    await revokeDeployerMinter(accessManager, deployer, txOverrides);
   }
 }
 
-/** Mints only while the founder holds less than `amount`, so a re-run does not mint twice. */
+/**
+ * Mints only while the community has no supply. The founder bootstrap is the first mint, so a re-run does
+ * not mint twice even if the founder has since transferred tokens away.
+ */
 export async function mintFounderTokensOnce(
   addresses: CommunityStackAddresses,
   founderAddress: string,
   amount: bigint,
 ): Promise<boolean> {
   const token = await ethers.getContractAt("MembershipTokenERC20Votes", addresses.membershipToken);
-  if ((await token.balanceOf(founderAddress)) >= amount) return false;
+  if ((await token.totalSupply()) > 0n) return false;
   await mintFounderTokens(addresses, founderAddress, amount);
   return true;
 }
