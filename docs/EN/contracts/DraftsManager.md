@@ -246,7 +246,7 @@ if (multiChoice) {
 
 - **Module lookup**: resolves RequestHub and the community timelock through `getCommunityModules`
 - **Configuration**: `reviewPeriod`, `minReviewsForEscalation` and `supportThresholdBps` are stored in DraftsManager (not in ParamController) and changed through AccessManager-restricted `updateConfiguration`
-- **One community per deployment**: `communityId` is immutable; there is no cross-community or alliance workflow
+- **One community per deployment**: `communityId` is immutable; there is no cross-community workflow
 
 **Validation**: Community existence and RequestHub configuration are enforced via `CommunityRegistry.getCommunityModules(communityId)`, and optional request linkage is validated via `RequestHub.getRequest`.
 

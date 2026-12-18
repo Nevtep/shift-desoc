@@ -131,7 +131,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 | Feature | Description |
 |---|---|
 | **Community Registration** | Any address can create a new community with name, description, metadata URI, and optional parent community. |
-| **Hierarchical Communities** | Communities can have parent-child relationships and form alliances. |
+| **Hierarchical Communities** | A community can name a parent community; the parent's admin can approve the link. |
 | **Module Registry** | Each community tracks 14 module addresses (governor, timelock, requestHub, draftsManager, engagements, valuableActionRegistry, VPT, verifierElection, verifierManager, SBT, treasuryVault, treasuryAdapter, communityToken, paramController). |
 | **Role Management** | Community-scoped roles: Governance, Moderator, Curator — granted and revoked per-community. |
 | **Admin System** | Community creators become admins; admin privileges required for module address updates. |
@@ -142,7 +142,6 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 1. **DAO creation**: A cooperative creates a community, sets up governance, deploys its token, and registers all module contracts.
 2. **Sub-community spawning**: A regional chapter creates a child community linked to the national parent organization.
-3. **Cross-community alliances**: Communities form alliances for shared resource pools or mutual aid.
 
 ---
 
