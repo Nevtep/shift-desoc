@@ -103,7 +103,7 @@ Writes `deployments/base_sepolia.json` and `deployments/latest.json` (`addresses
 
 Write the value of `START_BLOCK` down now. Step 3.2 overwrites `startBlock` in the record with the block at the **end** of the community deploy, which is later than the registry events the indexer must see.
 
-**3.2 Community stack with Safe, guard and helper** (62 transactions, about 69.5M gas)
+**3.2 Community stack with Safe, guard and helper** (62 transactions, about 69.6M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
@@ -150,7 +150,7 @@ Addresses are public chain data; no key or RPC URL is in these files. `deploymen
 
 ## 5. Indexer and Manager
 
-**Indexer (Railway service variables, names only):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (new `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (the `START_BLOCK` from step 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, `TREASURY_TRACKED_TOKENS` (the Base Sepolia USDC address; without it USDC moving in and out of the Safe is not recorded), and the optional tuning variables `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`.
+**Indexer (Railway service variables, names only):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (new `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (the `START_BLOCK` from step 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, `TREASURY_TRACKED_TOKENS` (the Base Sepolia USDC address; without it direct USDC transfers to the Safe are not recorded), and the optional tuning variables `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`.
 
 1. Set the three registry variables, then redeploy the service.
 2. On start, `apps/indexer/scripts/prepare-start.js` compares `COMMUNITY_REGISTRY_START_BLOCK` with the value stored in the database. If it changed it clears the Ponder app metadata so indexing restarts from the new block; the old community's rows are not deleted, but they belong to an unreachable registry. For a clean read model, point `DATABASE_URL` at an empty database instead.
@@ -219,17 +219,17 @@ Gas units from the local rehearsal (execution gas; the Safe contracts are canoni
 
 | Phase | Script | Transactions | Gas |
 | --- | --- | ---: | ---: |
-| Shared infra | `deploy-shared-infra.ts` | 9 | 13,674,418 |
-| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69,516,324 |
-| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 96 | 7,311,702 |
+| Shared infra | `deploy-shared-infra.ts` | 9 | 13,671,824 |
+| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69,611,495 |
+| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 97 | 7,365,649 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **167** | **90,502,444** |
+| **Total** | | **168** | **90,648,968** |
 
-A second community on the same shared infra costs steps 3.2 and 3.3 only: about 76.8M gas (about 76.4M if the helper is reused).
+A second community on the same shared infra costs steps 3.2 and 3.3 only: about 77.0M gas (about 76.6M if the helper is reused).
 
 Largest deployments: CommunityRegistry 5.82M, Engagements 5.10M, ShiftGovernor 4.82M, InvestmentCohortManager 4.14M, ValuableActionRegistry 3.97M, DraftsManager 3.56M, VerifierElection 3.46M, TreasuryPolicyGuard 3.31M, HousingManager 3.20M, RevenueRouter 3.03M. Safe provisioning is cheap: proxy creation 0.25M, guard installation 0.18M, handoff 0.27M.
 
-Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 90.5M gas is about 0.0091 ETH; at 0.01 gwei about 0.0009 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
+Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 90.6M gas is about 0.0091 ETH; at 0.01 gwei about 0.0009 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
 
 ## 8. If a step fails
 
