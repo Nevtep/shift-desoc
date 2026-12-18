@@ -675,7 +675,7 @@ ponder.post("/communities/:communityId/valuable-actions/boundary-check", async (
 const requestStatuses = ["OPEN_DEBATE", "FROZEN", "ARCHIVED"] as const;
 const draftStatuses = ["DRAFTING", "REVIEW", "FINALIZED", "ESCALATED", "WON", "LOST"] as const;
 const reviewTypes = ["SUPPORT", "OPPOSE", "NEUTRAL", "REQUEST_CHANGES"] as const;
-const engagementStatuses = ["PENDING", "APPROVED", "REJECTED", "REVOKED"] as const;
+const engagementStatuses = ["PENDING", "APPROVED", "REJECTED"] as const;
 
 const toDate = (timestamp: bigint) => new Date(Number(timestamp) * 1000);
 const toNumberOrNull = (value: string | null | undefined) => {

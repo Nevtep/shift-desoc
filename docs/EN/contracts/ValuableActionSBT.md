@@ -54,7 +54,7 @@ All state-changing functions are `restricted` through the community AccessManage
 | `mintPosition(to, positionTypeId, points, metadata)` | Mint a POSITION token |
 | `mintRoleFromPosition(to, roleTypeId, points, issuedAt, endedAt, closeOutcome, metadata)` | Mint the ROLE record derived from a closed position |
 | `mintInvestment(to, cohortId, weight, metadata)` | Mint an INVESTMENT token (uses a plain mint so a reverting contract investor cannot block a staged-release tranche) |
-| `setEndedAt(tokenId, endedAt)` | Stamp the end time (revocation of credentials and engagements) |
+| `setEndedAt(tokenId, endedAt)` | Stamp the end time (credential revocation) |
 | `closePositionToken(tokenId, outcome)` | Close a POSITION token with an outcome |
 | `updateTokenURI(tokenId, newURI)` | Update the metadata URI |
 
@@ -64,7 +64,7 @@ Every mint emits `TokenIssued(tokenId, kind, communityId, subject)`. Zero addres
 
 - **Soulbound**: no transfers or approvals, ever.
 - **Single issuance gateway**: only the registry (through the AccessManager role) can mint tokens, and the registry's `issuancePaused` switch stops registry-gated issuance, including verified engagements.
-- **Revocation is closure**: revoking a credential or engagement sets `endedAt`; the token is kept as history and consumers read `endedAt` to know it no longer counts. Governance does not delete tokens.
+- **Revocation is closure**: revoking a credential sets `endedAt`; the token is kept as history and consumers read `endedAt` to know it no longer counts. Governance does not delete tokens.
 - **No power in the SBT**: membership of the community is the Community Member credential (CredentialManager), which carries no voting power by itself. Governance weight comes from MembershipToken, not from SBTs. An INVESTMENT SBT does not mint membership tokens by default.
 
 ## 🔗 Integration Points

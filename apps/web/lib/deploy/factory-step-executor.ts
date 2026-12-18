@@ -2583,11 +2583,6 @@ async function executeConfigureAccessPermissions(
     },
     {
       role: ROLES.VALUABLE_ACTION_SBT_MANAGER_ROLE,
-      account: engagements as `0x${string}`,
-      executionDelay: 0
-    },
-    {
-      role: ROLES.VALUABLE_ACTION_SBT_MANAGER_ROLE,
       account: positionManager as `0x${string}`,
       executionDelay: 0
     },
