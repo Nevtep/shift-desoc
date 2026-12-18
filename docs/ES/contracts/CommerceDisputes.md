@@ -18,7 +18,7 @@ Estado: implementado (código: `contracts/modules/CommerceDisputes.sol`). El jur
 ```solidity
 enum DisputeType { MARKETPLACE_ORDER, HOUSING_RESERVATION }
 
-enum DisputeOutcome { NONE, REFUND_BUYER, PAY_SELLER, POLICY }
+enum DisputeOutcome { NONE, REFUND_BUYER, PAY_SELLER, REFUSED }
 
 enum DisputeStatus { OPEN, RESOLVED, CANCELLED }
 
@@ -68,6 +68,7 @@ El árbitro llama a `rule(arbitratorDisputeId, ruling)` (el callback de `IArbitr
 | --- | --- | --- |
 | `1` | `REFUND_BUYER` (código al receptor `1`) | Escrow completo de vuelta al comprador. |
 | `2` | `PAY_SELLER` (código al receptor `2`) | Monto completo enrutado al RevenueRouter: cobra la comunidad, no un vendedor individual. |
+| `0` u otro | `REFUSED` (el jurado no quiso fallar) | El comprador recibe la oferta de la comunidad si la hubo; si no, el monto reclamado. |
 
 Cada resolución deja la disputa en `RESOLVED`, emite `DisputeResolved` y llama a `IDisputeReceiver.onDisputeResolved(disputeId, code)`. Los receptores deben implementar ambos callbacks de `IDisputeReceiver`: `onDisputeResolved` y `onDisputeCancelled`. Una disputa no puede resolverse mientras no haya receptor (`NoReceiver`).
 

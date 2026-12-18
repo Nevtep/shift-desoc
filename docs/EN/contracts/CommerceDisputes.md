@@ -18,7 +18,7 @@ Status: implemented (code: `contracts/modules/CommerceDisputes.sol`). The intern
 ```solidity
 enum DisputeType { MARKETPLACE_ORDER, HOUSING_RESERVATION }
 
-enum DisputeOutcome { NONE, REFUND_BUYER, PAY_SELLER, POLICY }
+enum DisputeOutcome { NONE, REFUND_BUYER, PAY_SELLER, REFUSED }
 
 enum DisputeStatus { OPEN, RESOLVED, CANCELLED }
 
@@ -68,6 +68,7 @@ The arbitrator calls `rule(arbitratorDisputeId, ruling)` (the `IArbitrableV2` ca
 | --- | --- | --- |
 | `1` | `REFUND_BUYER` (receiver code `1`) | Full escrow back to the buyer. |
 | `2` | `PAY_SELLER` (receiver code `2`) | Whole amount routed to the RevenueRouter: the community is paid, not an individual seller. |
+| `0` or any other | `REFUSED` (the jury declined to rule) | The buyer gets the community's offer if there was one, otherwise the claimed amount. |
 
 Each resolution sets the dispute `RESOLVED`, emits `DisputeResolved`, and calls `IDisputeReceiver.onDisputeResolved(disputeId, code)`. Receivers must implement both callbacks of `IDisputeReceiver`: `onDisputeResolved` and `onDisputeCancelled`. A dispute cannot be resolved while no receiver is set (`NoReceiver`).
 
