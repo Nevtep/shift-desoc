@@ -50,13 +50,13 @@ El token de la comunidad es un token permitido y `CommunityToken.redeem(uint256)
 - `buildSafeExecTxFor(owner, to, value, data)`: igual para un dueño explícito (fase administrada).
 - `buildCommunityTokenRedeemTx(tokenAmount)`: calldata de `CommunityToken.redeem(tokenAmount)` ejecutado por el Safe (el token de la comunidad debe ser un token permitido).
 - `buildRouterTreasuryWithdrawTx(router, token, amount)`: calldata de `RevenueRouter.withdrawTreasury(token, amount, safe)`; el receptor queda fijo en el Safe y el router debe ser un destino permitido.
-- Constructores que validan contra `validateSpend`: `buildERC20TransferTx`, `buildVaultDepositTx`, `buildVaultWithdrawTx` y `buildSetRequestBountyTx`.
+- Constructores que validan contra `validateSpend`: `buildERC20TransferTx`, `buildVaultDepositTx` y `buildVaultWithdrawTx`.
 
 Los constructores revierten con `TxValidationFailed(reason)`; un destino permitido en la misma propuesta aún no lo está cuando el Manager arma el payload, por eso las propuestas "permitir destino + pagar" codifican la llamada al Safe directamente (el guard lee la lista al ejecutar).
 
 ## Pausa (SHI-284)
 
-`pause()`/`unpause()` son `restricted` (ADMIN por defecto). Mientras está pausado, `validateSpend` devuelve `(false, "PAUSED")` y `buildERC20TransferTx`, `buildSetRequestBountyTx`, `buildVaultDepositTx` y `buildVaultWithdrawTx` revierten. El adapter no guarda ni mueve fondos, así que **pausarlo solo detiene la generación de payloads con esos constructores; no impide que un Safe ejecute una transacción construida antes.** El freno del Safe en sí es la pausa de guardián del guard (ver el [Runbook de emergencia de tesorería](../guides/Treasury-Emergency-Runbook.md)).
+`pause()`/`unpause()` son `restricted` (ADMIN por defecto). Mientras está pausado, `validateSpend` devuelve `(false, "PAUSED")` y `buildERC20TransferTx`, `buildVaultDepositTx` y `buildVaultWithdrawTx` revierten. El adapter no guarda ni mueve fondos, así que **pausarlo solo detiene la generación de payloads con esos constructores; no impide que un Safe ejecute una transacción construida antes.** El freno del Safe en sí es la pausa de guardián del guard (ver el [Runbook de emergencia de tesorería](../guides/Treasury-Emergency-Runbook.md)).
 
 ## Off-ramp
 

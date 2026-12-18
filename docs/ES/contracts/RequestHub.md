@@ -10,8 +10,6 @@ RequestHub es el **punto de entrada descentralizado de discusión** para la coor
 - Gestión del ciclo de vida de solicitudes (OPEN_DEBATE → FROZEN → ARCHIVED)
 - Sistema de moderación con control de acceso basado en roles
 - Mecanismos de límite de frecuencia y prevención de spam
-- Configuración opcional de recompensas (bounty), con los fondos en el Safe de tesorería de la comunidad
-- Integración con ValuableAction: un engagement de una sola vez completa el trabajo y paga la recompensa de forma atómica
 
 ## 🏗️ Arquitectura Central
 
@@ -29,11 +27,6 @@ struct Request {
     uint64 lastActivity;      // Último comentario (seguimiento de actividad)
     string[] tags;            // Categorización para descubrimiento
     uint256 commentCount;     // Métrica de actividad de la discusión
-    address bountyToken;      // ERC20 usado para el pago de la recompensa
-    uint256 bountyAmount;     // Monto opcional de recompensa (0 si no hay)
-    uint256 linkedValuableAction; // ValuableAction de una sola vez (0 si no hay)
-    bool consumed;            // True cuando el engagement se completó
-    address winner;           // Destinatario final
 }
 
 /// Estructura de comentario que soporta discusiones en hilos
@@ -57,7 +50,6 @@ uint256[] internal localRequests;                         // IDs de solicitudes 
 uint256 public nextRequestId = 1;                         // IDs autoincrementales
 uint256 public boundCommunityId;                          // Definido por la primera solicitud
 bool public communityBound;
-mapping(uint256 => address) public approvedWinner;        // Destinatario preaprobado de la recompensa por solicitud
 ```
 
 Cada despliegue de RequestHub atiende a una comunidad: el primer `createRequest` vincula el hub a ese id de comunidad y las solicitudes posteriores para otra comunidad revierten con `Community mismatch`.
@@ -185,7 +177,6 @@ Un moderador es quien tiene `MODERATOR_ROLE` en la comunidad o un admin de esa c
 
 - `setRequestStatus(requestId, newStatus)` - Cambiar el estado de la solicitud (FROZEN para detener nuevos comentarios). Se puede fijar cualquier estado desde cualquier otro; el contrato no impone el orden OPEN_DEBATE → FROZEN → ARCHIVED
 - `moderateComment(commentId, hide)` - Ocultar/mostrar comentarios individuales
-- `setApprovedWinner(requestId, winner)` - Preaprobar al destinatario de un engagement de una sola vez (no se puede borrar)
 - Las decisiones de moderación pueden revertirse por la gobernanza actuando mediante la configuración de admins y roles de la comunidad
 
 ### Sistema de Límite de Frecuencia
@@ -220,7 +211,6 @@ Los límites son por usuario, no por comunidad: un RequestHub atiende a una sola
 
 - **Validación de Comunidad:** el primer `createRequest` comprueba que la comunidad exista en `CommunityRegistry` y vincula el hub a ella. No hay una compuerta de credencial de miembro ni de titular de tokens para publicar: cualquier dirección puede crear solicitudes y comentarios, limitada solo por los límites de frecuencia descritos abajo
 - **Moderación Basada en Roles:** Los roles de moderador y admin los define la gobernanza de la comunidad
-- **Privilegios del Creador**: Los autores de solicitudes tienen permisos especiales para vincular ValuableActions
 
 ### Límite de Frecuencia y Prevención de Spam
 
@@ -228,7 +218,7 @@ Los límites son por usuario, no por comunidad: un RequestHub atiende a una sola
 - **Límites diarios:** Máximo 10 solicitudes por usuario por día (los comentarios no cuentan para el tope)
 - **Excepción de primera publicación:** No se penaliza a los usuarios nuevos por falta de historial
 - **Por usuario en este hub:** el hub atiende a una comunidad, por lo que los límites se indexan solo por usuario
-- **No pausable:** RequestHub no tiene interruptor de pausa; la pausa de módulos que manejan fondos se aplica a los módulos de tesorería y comercio, y una recompensa la custodia el Safe de tesorería, no este contrato
+- **No pausable:** RequestHub no tiene interruptor de pausa; la pausa de módulos que manejan fondos se aplica a los módulos de tesorería y comercio
 
 ### Validación de Entradas
 
@@ -276,56 +266,6 @@ function _requireModerator(uint256 communityId, address user) internal view {
 }
 ```
 
-### Integración con ValuableAction (Verificación de Trabajo)
-
-```solidity
-// Vincular solicitudes con el sistema de verificación de trabajo
-function linkValuableAction(uint256 requestId, uint256 valuableActionId) external {
-    Request storage request = requests[requestId];
-    if (request.author == address(0)) revert Errors.InvalidInput("Request does not exist");
-
-    // Solo el autor de la solicitud o un admin de la comunidad pueden vincular ValuableActions
-    if (msg.sender != request.author) {
-        _requireCommunityAdmin(request.communityId, msg.sender);
-    }
-
-    // La acción debe estar activa y ser de categoría ENGAGEMENT_ONE_SHOT
-    if (!valuableActionRegistry.isValuableActionActive(valuableActionId)) revert Errors.InvalidValuableAction(valuableActionId);
-    // ... en caso contrario revert Errors.InvalidInput("Not a one-shot action")
-
-    request.linkedValuableAction = valuableActionId;
-    emit ValuableActionLinking(requestId, valuableActionId, msg.sender);
-}
-```
-
-### Recompensa y flujo de engagement de una sola vez
-
-El escrow de recompensas está implementado. La recompensa se configura en una solicitud y se financia hacia el **Safe de tesorería de la comunidad** (`treasuryVault` en CommunityRegistry); RequestHub no la custodia.
-
-```solidity
-// Cualquiera puede financiar o aumentar una recompensa hasta que se apruebe un ganador o la solicitud se consuma.
-// Solo transfiere el incremento (delta) desde quien llama hacia el vault de tesorería de la comunidad.
-function addBounty(uint256 requestId, address token, uint256 amount) external
-```
-
-- Revierte si el token es cero, el monto es cero, el vault de tesorería no está definido, ya se aprobó un ganador o la solicitud ya se consumió.
-- El token queda fijado por la primera llamada (`Bounty token mismatch` después) y el monto solo puede aumentar (`Bounty cannot decrease`).
-- Quien llama debe haber aprobado a RequestHub para mover `delta` del token; la transferencia va directo al vault de tesorería.
-
-```solidity
-// Autor o admin de la comunidad; solo se puede vincular una ValuableAction ENGAGEMENT_ONE_SHOT activa
-function linkValuableAction(uint256 requestId, uint256 valuableActionId) external
-
-// Moderador o admin de la comunidad; no se puede cambiar una vez definido
-function setApprovedWinner(uint256 requestId, address winner) external
-
-// Lo llama el ganador aprobado
-function completeEngagement(uint256 requestId, bytes calldata metadata)
-    external nonReentrant returns (uint256 engagementTokenId)
-```
-
-`completeEngagement` es un único paso atómico: requiere una ValuableAction vinculada y un ganador aprobado, marca la solicitud como consumida, emite un engagement WORK mediante `ValuableActionRegistry.issueEngagement` y luego paga la recompensa con `transferFrom(treasuryVault, winner, amount)`. Por lo tanto, el Safe debe haber otorgado a RequestHub una asignación (allowance) ERC20 suficiente para el pago; de lo contrario toda la transacción revierte. Emite `OneShotEngagementCompleted`, y `BountyReady` solo cuando se definió un monto de recompensa.
-
 ### Sistema de Eventos para Integración Off-chain
 
 ```solidity
@@ -333,21 +273,9 @@ event RequestCreated(uint256 indexed requestId, uint256 indexed communityId, add
 event CommentPosted(uint256 indexed requestId, uint256 indexed commentId, address indexed author, string cid, uint256 parentCommentId);
 event RequestStatusChanged(uint256 indexed requestId, Status indexed newStatus, address indexed moderator);
 event CommentModerated(uint256 indexed requestId, uint256 indexed commentId, address indexed moderator, bool hidden);
-event BountyAdded(uint256 indexed requestId, uint256 indexed communityId, address indexed token, uint256 amount, address funder);
-event ValuableActionLinking(uint256 indexed requestId, uint256 indexed valuableActionId, address indexed linker);
-event ApprovedWinnerSet(uint256 indexed requestId, address indexed winner, address indexed setter);
-event BountyReady(uint256 indexed requestId, uint256 indexed communityId, address indexed winner, address token, uint256 amount);
-event OneShotEngagementCompleted(uint256 indexed requestId, address indexed winner, address bountyToken, uint256 bountyAmount, uint256 engagementTokenId);
 ```
 
 ## 📊 Modelo Económico
-
-### Sistema de Recompensas
-
-- **Incentivos Directos:** Los miembros pueden financiar una recompensa en una solicitud; los fondos van al Safe de tesorería de la comunidad.
-- **Token ERC20:** un token por solicitud, fijado por la primera llamada de financiación; el monto solo puede aumentar.
-- **Pago:** vinculado a una ValuableAction de una sola vez y a un ganador aprobado; se paga de forma atómica junto con el SBT de engagement, desde el Safe mediante una asignación.
-- **Financiación acumulativa:** una llamada define el nuevo total, y solo la diferencia se transfiere desde quien llama.
 
 ### Economía del Límite de Frecuencia
 
@@ -360,8 +288,8 @@ event OneShotEngagementCompleted(uint256 indexed requestId, address indexed winn
 ### Configuración de Despliegue
 
 ```solidity
-// Desplegar con integración de CommunityRegistry y ValuableActionRegistry
-RequestHub requestHub = new RequestHub(address(communityRegistry), address(valuableActionRegistry));
+// Desplegar con CommunityRegistry
+RequestHub requestHub = new RequestHub(address(communityRegistry));
 ```
 
 ### Parámetros del Límite de Frecuencia
@@ -420,7 +348,9 @@ struct Comment {
 
 ### No implementado
 
-Estas ideas no están construidas y todavía no tienen un issue asociado: escalado automático de una solicitud a borrador/propuesta, sondeos de señalización de consenso, moderación ponderada por reputación, distribución de recompensas a varios destinatarios o con bloqueo temporal, stake-to-post y compartir solicitudes entre comunidades. No debe confiarse en ellas.
+Estas ideas no están construidas y todavía no tienen un issue asociado: escalado automático de una solicitud a borrador/propuesta, sondeos de señalización de consenso, moderación ponderada por reputación, stake-to-post y compartir solicitudes entre comunidades. No debe confiarse en ellas.
+
+El trabajo puntual pagado a partir de una solicitud está planificado y se sigue en SHI-337.
 
 ## 📈 Patrones de Uso
 
@@ -429,8 +359,7 @@ Estas ideas no están construidas y todavía no tienen un issue asociado: escala
 1. **Creación de Solicitud:** Un miembro identifica una necesidad/oportunidad
 2. **Fase de Discusión:** Debate abierto y desarrollo de soluciones
 3. **Escalado:** Los miembros llevan a mano las solicitudes con buen respaldo a DraftsManager y ShiftGovernor (no hay escalado automático)
-4. **Asignación de Trabajo**: Solicitudes vinculadas a ValuableActions de una sola vez con un ganador aprobado
-5. **Resolución:** El ganador llama a `completeEngagement` (SBT de engagement más pago de la recompensa); un moderador archiva la solicitud
+4. **Resolución:** un moderador archiva la solicitud
 
 ### Flujos de Moderación
 
@@ -441,8 +370,6 @@ Estas ideas no están construidas y todavía no tienen un issue asociado: escala
 
 ### Flujos de Integración
 
-1. **Solicitud → Engagements**: Vincular solicitudes con la verificación de trabajo mediante ValuableActions
-2. **Discusión → Propuestas:** la discusión ocurre aquí; los borradores y propuestas se crean en DraftsManager y ShiftGovernor (sin escalado automático)
-3. **Recompensas → Pago:** se financian en el Safe de tesorería; las paga `completeEngagement` mediante una asignación ERC20 del Safe
+1. **Discusión → Propuestas:** la discusión ocurre aquí; los borradores y propuestas se crean en DraftsManager y ShiftGovernor (sin escalado automático)
 
 Esta implementación de RequestHub proporciona la capa de discusión fundamental para la coordinación comunitaria descentralizada, permitiendo la identificación estructurada de necesidades comunitarias y el desarrollo colaborativo de soluciones, con un camino manual hacia los procesos formales de gobernanza.

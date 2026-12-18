@@ -994,11 +994,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     await installTreasuryGuard({ signer, safe: treasurySafe, guard: treasuryGuardAddress, txOverrides });
     await (await treasuryAdapter.setGuard(treasuryGuardAddress, txOverrides)).wait();
   }
-  const requestHub = await deploy<any>(
-    "RequestHub",
-    shared.communityRegistry,
-    await valuableActionRegistry.getAddress(),
-  );
+  const requestHub = await deploy<any>("RequestHub", shared.communityRegistry);
   const draftsManager = await deploy<any>(
     "DraftsManager",
     shared.communityRegistry,
@@ -1223,7 +1219,6 @@ export async function wireCommunityRoles(
   await grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, addresses.investmentCohortManager);
   await grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, addresses.credentialManager);
 
-  await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.requestHub);
   // SHI-284: verified engagements mint their SBT through ValuableActionRegistry.issueVerifiedEngagement
   await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.engagements);
   await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.positionManager);
@@ -1272,7 +1267,6 @@ export async function wireCommunityRoles(
   }
 
   await (await valuableActionRegistry.setValuableActionSBT(addresses.valuableActionSBT, txOverrides)).wait();
-  await (await valuableActionRegistry.setIssuanceModule(addresses.requestHub, true, txOverrides)).wait();
   await (await valuableActionRegistry.setIssuanceModule(addresses.positionManager, true, txOverrides)).wait();
   await (await valuableActionRegistry.setIssuanceModule(addresses.investmentCohortManager, true, txOverrides)).wait();
   await (await valuableActionRegistry.setIssuanceModule(addresses.credentialManager, true, txOverrides)).wait();
@@ -1291,7 +1285,6 @@ export async function wireCommunityRoles(
     const guard = await ethers.getContractAt("TreasuryPolicyGuard", addresses.treasuryGuard, signer);
     if ((await guard.timelock()) === ethers.ZeroAddress) await (await guard.bindTimelock(addresses.timelock, txOverrides)).wait();
   }
-  await (await treasuryAdapter.setDestinationAllowed(addresses.requestHub, true, txOverrides)).wait();
 
   await (await commerceDisputes.setDisputeReceiver(addresses.marketplace, txOverrides)).wait();
   const storeCatalog = await ethers.getContractAt("StoreCatalog", addresses.storeCatalog, signer);
@@ -1464,20 +1457,22 @@ export async function mintFounderTokens(
   try {
     await (await membershipToken.mint(founderAddress, amount, "Founder bootstrap", txOverrides)).wait();
   } finally {
-    if (!hadMinter) {
-      await (await accessManager.revokeRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer, txOverrides)).wait();
-    }
+    // Revoked even when an earlier attempt left it behind: a failed mint must not keep minting power.
+    await revokeDeployerMinter(accessManager, deployer, txOverrides);
   }
 }
 
-/** Mints only while the founder holds less than `amount`, so a re-run does not mint twice. */
+/**
+ * Mints only while the community has no supply. The founder bootstrap is the first mint, so a re-run does
+ * not mint twice even if the founder has since transferred tokens away.
+ */
 export async function mintFounderTokensOnce(
   addresses: CommunityStackAddresses,
   founderAddress: string,
   amount: bigint,
 ): Promise<boolean> {
   const token = await ethers.getContractAt("MembershipTokenERC20Votes", addresses.membershipToken);
-  if ((await token.balanceOf(founderAddress)) >= amount) return false;
+  if ((await token.totalSupply()) > 0n) return false;
   await mintFounderTokens(addresses, founderAddress, amount);
   return true;
 }
@@ -1757,8 +1752,6 @@ export async function verifyCommunityDeployment(
     if (!isGuardian) throw new Error(`Treasury guardian ${guardian} is missing TREASURY_GUARDIAN_ROLE`);
   }
 
-  const [issuerRole] = await accessManager.hasRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.requestHub);
-  if (!issuerRole) throw new Error("RequestHub missing VALUABLE_ACTION_REGISTRY_ISSUER_ROLE");
 
   const storeCatalog = await ethers.getContractAt("StoreCatalog", addresses.storeCatalog);
   if (!(await storeCatalog.communityActive())) {

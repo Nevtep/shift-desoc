@@ -286,8 +286,8 @@
         "0x126d612e",
         "0x182e9743",
         "0x1cc06d10",
-        "0x3afde0f7",
         "0xb7cecec7",
+        "0xc52e2d56",
         "0xd4a7a2f3",
         "0xe9759d9c"
       ],
@@ -295,7 +295,7 @@
         "addVerifier(address,uint256,string)",
         "adjustVerifierPower(address,uint256,string)",
         "banVerifiers(address[],string)",
-        "createElection(uint8,uint64,uint64,uint64,string)",
+        "createElection(uint8,uint64,uint64,string)",
         "removeVerifier(address,string)",
         "setVerifierSet(address[],uint256[],string)",
         "unbanVerifier(address,string)"

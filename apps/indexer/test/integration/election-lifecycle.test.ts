@@ -61,7 +61,7 @@ const V1 = "0xCCCCccccCCCCccccCCCCccccCCCCccccCCCCcccc";
 const V2 = "0xDDDDddddDDDDddddDDDDddddDDDDddddDDDDdddd";
 const meta = (n: number) => ({ txHash: `0xTX${n}`, logIndex: n, blockNumber: BigInt(100 + n), occurredAt: new Date(Date.UTC(2026, 0, n)) });
 const create = (db: any, over: Record<string, unknown> = {}) =>
-  projectElectionCreated(db, { communityId: 3, electionId: 1n, seats: 2, applyEnd: 1000n, voteEnd: 2000n, termDuration: 500n, snapshot: 77n, metadataCid: "bafyRules", ...meta(1), ...over } as any);
+  projectElectionCreated(db, { communityId: 3, electionId: 1n, seats: 2, applyEnd: 1000n, voteEnd: 2000n, snapshot: 77n, metadataCid: "bafyRules", ...meta(1), ...over } as any);
 
 describe("election lifecycle projection", () => {
   it("builds ids", () => {
@@ -73,7 +73,7 @@ describe("election lifecycle projection", () => {
     const db = createDb();
     await create(db);
     expect(await db.find(verifierElections, { id: "3:1" })).toMatchObject({
-      seats: 2, applyEnd: 1000n, voteEnd: 2000n, termDuration: 500n, snapshot: 77n, metadataCid: "bafyRules", finalized: false, winners: "[]",
+      seats: 2, applyEnd: 1000n, voteEnd: 2000n, snapshot: 77n, metadataCid: "bafyRules", finalized: false, winners: "[]",
     });
   });
 
@@ -97,11 +97,11 @@ describe("election lifecycle projection", () => {
     expect(db.tables.get(electionVotes)!.size).toBe(2);
   });
 
-  it("marks the election finalized with its winners and term end", async () => {
+  it("marks the election finalized with its winners", async () => {
     const db = createDb();
     await create(db);
-    await projectElectionFinalized(db, { communityId: 3, electionId: 1n, winners: [C2, C1], termEnd: 9000n, ...meta(5) });
-    expect(await db.find(verifierElections, { id: "3:1" })).toMatchObject({ finalized: true, termEnd: 9000n });
+    await projectElectionFinalized(db, { communityId: 3, electionId: 1n, winners: [C2, C1], ...meta(5) });
+    expect(await db.find(verifierElections, { id: "3:1" })).toMatchObject({ finalized: true });
     expect(JSON.parse((await db.find(verifierElections, { id: "3:1" })).winners)).toEqual([C2.toLowerCase(), C1.toLowerCase()]);
   });
 });
@@ -120,8 +120,8 @@ describe("deriveElectionPhase", () => {
 describe("buildElectionsResponse", () => {
   it("lists elections newest first with phase, candidates sorted by tally, and voter count", () => {
     const elections = [
-      { id: "3:1", communityId: 3, electionId: 1n, seats: 2, applyEnd: 1000n, voteEnd: 2000n, termDuration: 500n, snapshot: 77n, metadataCid: "r", finalized: true, winners: JSON.stringify([C1.toLowerCase()]), termEnd: 9000n, createdAtBlock: 1n, createdTxHash: "0x", createdAt: new Date(0), updatedAtBlock: 1n },
-      { id: "3:2", communityId: 3, electionId: 2n, seats: 1, applyEnd: 5000n, voteEnd: 6000n, termDuration: 500n, snapshot: 80n, metadataCid: "r2", finalized: false, winners: "[]", termEnd: null, createdAtBlock: 2n, createdTxHash: "0x", createdAt: new Date(0), updatedAtBlock: 2n },
+      { id: "3:1", communityId: 3, electionId: 1n, seats: 2, applyEnd: 1000n, voteEnd: 2000n, snapshot: 77n, metadataCid: "r", finalized: true, winners: JSON.stringify([C1.toLowerCase()]), createdAtBlock: 1n, createdTxHash: "0x", createdAt: new Date(0), updatedAtBlock: 1n },
+      { id: "3:2", communityId: 3, electionId: 2n, seats: 1, applyEnd: 5000n, voteEnd: 6000n, snapshot: 80n, metadataCid: "r2", finalized: false, winners: "[]", createdAtBlock: 2n, createdTxHash: "0x", createdAt: new Date(0), updatedAtBlock: 2n },
     ];
     const candidates = [
       { id: "a", communityId: 3, electionId: 1n, candidate: C1.toLowerCase(), platformCid: "p1", tally: 40n, appliedAt: new Date(0), updatedAtBlock: 1n },
@@ -135,5 +135,6 @@ describe("buildElectionsResponse", () => {
     expect(res.items[1].candidates.map((c) => c.candidate)).toEqual([C2.toLowerCase(), C1.toLowerCase()]);
     expect(res.items[1].candidates[0]).toMatchObject({ tally: 90n, elected: false });
     expect(res.items[1].candidates[1]).toMatchObject({ tally: 40n, elected: true });
+    expect(Object.keys(res.items[1]).filter((k) => k.startsWith("term"))).toEqual([]);
   });
 });

@@ -39,8 +39,6 @@ export function useRequestCreate({
   const [body, setBody] = useState("");
   const [tags, setTags] = useState("");
   const [isUploading, setIsUploading] = useState(false);
-  const [requestType, setRequestType] = useState<"governance" | "execution">("governance");
-  const [selectedValuableActionId, setSelectedValuableActionId] = useState("");
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const isConnected = status === "connected";
@@ -60,32 +58,10 @@ export function useRequestCreate({
   });
 
   const requestHubAddress = modules?.requestHub;
-  const valuableActionRegistryAddress = modules?.valuableActionRegistry;
-
-  const { data: activeVaIdsRaw, isFetching: isFetchingVas } = useReadContract({
-    address: valuableActionRegistryAddress,
-    abi: COMMUNITY_MODULE_ABIS.valuableActionRegistry,
-    functionName: "getActiveValuableActions",
-    query: {
-      enabled:
-        requestType === "execution" &&
-        Boolean(valuableActionRegistryAddress) &&
-        Number.isFinite(communityIdNum) &&
-        communityIdNum > 0
-    }
-  });
-
-  const activeVaIds = useMemo(() => {
-    if (!Array.isArray(activeVaIdsRaw)) return [] as string[];
-    return (activeVaIdsRaw as bigint[]).map((id) => id.toString());
-  }, [activeVaIdsRaw]);
-
   function resetTransientFields(): void {
     setTitle("");
     setBody("");
     setTags("");
-    setSelectedValuableActionId("");
-    setRequestType("governance");
     setSuccessMessage(null);
   }
 
@@ -98,11 +74,6 @@ export function useRequestCreate({
     }
     if (!title.trim() || !body.trim()) {
       alert("Title and content are required");
-      return;
-    }
-
-    if (requestType === "execution" && !selectedValuableActionId.trim()) {
-      alert("Select a Valuable Action to link");
       return;
     }
 
@@ -123,9 +94,7 @@ export function useRequestCreate({
               .filter(Boolean),
             attachments: [],
             createdBy: address,
-            createdAt: new Date().toISOString(),
-            requestType,
-            linkedValuableActionId: requestType === "execution" ? selectedValuableActionId || null : null
+            createdAt: new Date().toISOString()
           }
         })
       });
@@ -141,20 +110,6 @@ export function useRequestCreate({
 
       const contractAddress = requestHubAddress;
       const abi = COMMUNITY_MODULE_ABIS.requestHub;
-
-      let anticipatedRequestId: bigint | null = null;
-      if (requestType === "execution" && publicClient) {
-        try {
-          const nextId = await publicClient.readContract({
-            address: contractAddress,
-            abi,
-            functionName: "nextRequestId"
-          });
-          anticipatedRequestId = typeof nextId === "bigint" ? nextId : BigInt(nextId as number);
-        } catch (readErr) {
-          console.error(readErr);
-        }
-      }
 
       const createTxHash = await writeContractAsync({
         address: contractAddress,
@@ -177,33 +132,7 @@ export function useRequestCreate({
         if (createReceipt.status === "reverted") throw new Error(getWriteSurfaceI18n().reverted);
       }
 
-      let linked = false;
-
-      if (requestType === "execution" && selectedValuableActionId && anticipatedRequestId && publicClient) {
-        try {
-          const vaId = BigInt(selectedValuableActionId);
-          const linkTxHash = await writeContractAsync({
-            address: contractAddress,
-            abi,
-            functionName: "linkValuableAction",
-            args: [anticipatedRequestId, vaId]
-          });
-          const linkReceipt = await publicClient.waitForTransactionReceipt({ hash: linkTxHash });
-          if (linkReceipt.status === "reverted") throw new Error(getWriteSurfaceI18n().reverted);
-          linked = true;
-        } catch (linkErr) {
-          console.error(linkErr);
-          alert(linkErr instanceof Error ? linkErr.message : "Failed to link Valuable Action");
-        }
-      }
-
-      setSuccessMessage(
-        requestType === "execution"
-          ? linked
-            ? "Request submitted and Valuable Action linked. It will appear after the indexer updates."
-            : "Request submitted on-chain, but the Valuable Action was not linked."
-          : "Request submitted on-chain. It will appear after the indexer updates."
-      );
+      setSuccessMessage("Request submitted on-chain. It will appear after the indexer updates.");
       resetTransientFields();
       toastPush?.("Request created. May take a moment to appear if the indexer is lagging.", "success");
       if (successRedirectHref) {
@@ -234,18 +163,11 @@ export function useRequestCreate({
     setBody,
     tags,
     setTags,
-    requestType,
-    setRequestType,
-    selectedValuableActionId,
-    setSelectedValuableActionId,
     isUploading,
     isPending,
     error,
     requestHubAddress,
     isFetchingModules,
-    isFetchingVas,
-    activeVaIds,
-    valuableActionRegistryAddress,
     communityIdNum,
     successMessage,
     handleSubmit

@@ -1,4 +1,4 @@
-import { stringToHex, type Abi, type Hex } from "viem";
+import { BaseError, ContractFunctionRevertedError, stringToHex, type Abi, type Hex } from "viem";
 
 import { CREDENTIAL_MANAGER_ABI } from "../../hooks/useMembers";
 import { POSITION_MANAGER_ABI } from "../../hooks/usePositions";
@@ -57,15 +57,24 @@ export function myApplications<T extends { appId: string; applicant: string }>(r
   return rows.filter((r) => r.applicant.toLowerCase() === me).sort((a, b) => (BigInt(a.appId) < BigInt(b.appId) ? 1 : -1));
 }
 
+/** The `Errors.InvalidInput(reason)` text: viem keeps it in the decoded args, not in `shortMessage`. */
+function revertReason(err: unknown): string | undefined {
+  if (!(err instanceof BaseError)) return undefined;
+  const revert = err.walk((e) => e instanceof ContractFunctionRevertedError);
+  const reason = revert instanceof ContractFunctionRevertedError ? revert.data?.args?.[0] : undefined;
+  return typeof reason === "string" && reason ? reason : undefined;
+}
+
 export function explainApplyRevert(err: unknown): string {
   const short = (err as { shortMessage?: unknown } | null)?.shortMessage;
-  const message = typeof short === "string" && short ? short : err instanceof Error ? err.message : String(err);
+  const message = revertReason(err) ?? (typeof short === "string" && short ? short : err instanceof Error ? err.message : String(err));
   if (/user rejected|user denied/i.test(message)) return "The transaction was cancelled in the wallet.";
   if (/AccessManagedUnauthorized|restricted|not authorized/i.test(message)) {
     return "The connected wallet is not authorized to call this function on the community's AccessManager.";
   }
   if (/Application already pending/i.test(message)) return "Your application for this course is already pending.";
   if (/Credential already issued/i.test(message)) return "You already hold this credential.";
+  if (/Position type full/i.test(message)) return "This position is full and is not taking applications.";
   if (/Course inactive|Position type inactive/i.test(message)) return "Applications are not open for this option right now.";
   if (/Unknown courseId|Unknown roleTypeId/i.test(message)) return "That option does not exist in this community.";
   return message.replace(/execution reverted: ?/i, "");

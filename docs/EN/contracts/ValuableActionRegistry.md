@@ -40,16 +40,12 @@ struct ValuableAction {
     string evidenceSpecCID;         // IPFS hash of evidence requirements (must be non-empty)
     string titleTemplate;           // template for engagement titles
     bytes32[] automationRules;      // integration hooks (stored)
-    uint64 activationDelay;         // reserved, not enforced
-    uint64 deprecationWarning;      // reserved, not enforced
 }
 ```
 
 There are no `requiresGovernanceApproval` or `founderVerified` fields: every action starts pending and becomes active only through `activateFromGovernance` (the authority path or governance).
 
 **Which fields do something today.** Engagements reads `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent` and `category`. `communityTokenReward` (the community token is always 1:1 backed, so it cannot be a reward), `investorSBTReward`, `verifierRewardWeight` and `slashVerifierBps` are stored but not consumed: verifier credit comes from the "verify engagements" action (Engagements), and sanctions are governance decisions without staking.
-
-> **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** `activationDelay` and `deprecationWarning` are stored but not enforced; governance guards on activation timing and auto-deprecation are not implemented.
 
 ### Design Philosophy
 
@@ -168,7 +164,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Bootstrap Path
 
-- **Founder Whitelist**: `addFounder` records founders; BootstrapCoordinator checks `founderWhitelist(founder)` and `isIssuanceModule(requestHub)` before bootstrapping. The registry itself does not gate anything on the whitelist.
+- **Founder Whitelist**: `addFounder` records founders; BootstrapCoordinator checks `founderWhitelist(founder)` before bootstrapping. The registry itself does not gate anything on the whitelist.
 - **Community Scoped**: one registry per community; the founder list is that community's.
 
 ## 📊 Economic Model

@@ -75,41 +75,6 @@ sequenceDiagram
 
 ---
 
-## Bounties: Connecting Community Needs with Skilled Contributors
-
-Bounties bridge the gap between what communities need and who can deliver it. A bounty is a request in RequestHub that carries a payout and is tied to a one-shot ValuableAction type, so the community's recognition standards stay the same as for any other work.
-
-**How it works**: A community member posts a request in RequestHub (`createRequest`). The request author or a community admin links it to a one-shot ValuableAction (`linkValuableAction`), and anyone can fund it with `addBounty(requestId, token, amount)`: the bounty is transferred into the community treasury (the Safe), and it can only be raised, never lowered, until a winner is approved.
-
-**Choosing the winner**: Bounties do not go through juror verification. A request moderator reviews the work discussed in the request and approves the winner (`setApprovedWinner`). The approval cannot be cleared once set.
-
-**Payout**: The approved winner calls `completeEngagement(requestId, metadata)`. In one transaction RequestHub issues a WORK soulbound token for the linked action and pays the bounty from the treasury to the winner. The treasury must have approved RequestHub for the bounty token; TreasuryAdapter builds that approval payload (`buildSetRequestBountyTx`) for the Safe. The request is then marked consumed.
-
-Work that is not tied to a bounty uses the verified-work path described in Work Verification below: the worker submits an engagement to a ValuableAction and a drawn jury decides.
-
-```mermaid
-sequenceDiagram
-    participant P as Poster
-    participant W as Winner
-    participant Mod as Moderator
-    participant RH as RequestHub
-    participant TR as Treasury (Safe)
-    participant VAR as ValuableActionRegistry
-
-    P->>RH: createRequest(communityId, title, cid, tags)
-    P->>RH: linkValuableAction(requestId, valuableActionId)
-    P->>RH: addBounty(requestId, token, amount)
-    RH->>TR: transfer bounty
-    Mod->>RH: setApprovedWinner(requestId, winner)
-    W->>RH: completeEngagement(requestId, metadata)
-    RH->>VAR: issueEngagement(winner, WORK, valuableActionId, metadata)
-    RH->>W: pay bounty from the treasury
-```
-
-- References: [RequestHub](./contracts/RequestHub.md), [ValuableActionRegistry](./contracts/ValuableActionRegistry.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md).
-
----
-
 ## Work Verification: How Contributions Become Recognized Value
 
 At the heart of Shift is the principle that governance power should flow from demonstrated contribution, not capital. The Verifier Power System (VPS) makes this real by providing a transparent, community-controlled process for validating work.
@@ -176,7 +141,7 @@ sequenceDiagram
 
 Verifiers are the quality gatekeepers of a community. Unlike systems where anyone can stake tokens to become a validator, Shift requires verifiers to be elected by the community. This ensures that verification power reflects community trust, not just financial resources.
 
-**Setting Up an Election**: The process begins with a governance proposal to create or update an election. The proposal calls `createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)`: how many seats, how long candidates can apply, how long members can vote, an intended term length and a link to the election rules. Policy limits (maximum seats, minimum windows) come from ParamController. Once approved and executed through the Timelock, the VerifierElection contract opens for applications.
+**Setting Up an Election**: The process begins with a governance proposal to create or update an election. The proposal calls `createElection(seats, applyWindow, voteWindow, metadataCID)`: how many seats, how long candidates can apply, how long members can vote and a link to the election rules. Policy limits (maximum seats, minimum windows) come from ParamController. Once approved and executed through the Timelock, the VerifierElection contract opens for applications.
 
 **Candidate Applications**: During the application period, community members who want to serve as verifiers submit their candidacy. They typically include their qualifications, past contributions, and platform—explaining how they would approach the verification role. This information helps voters make informed decisions.
 
@@ -184,9 +149,7 @@ Verifiers are the quality gatekeepers of a community. Unlike systems where anyon
 
 **Finalizing Results and Granting Power**: When voting concludes, the election is finalized and the winning candidates are identified. Anyone can then call `finalize`, which mints VerifierPowerTokens (VPT) to the winners through the same effect as `setVerifierSet`. These tokens are non-transferable—they represent a community grant of trust, not a tradeable asset.
 
-**Ongoing Accountability**: Verifiers are called to serve on verification panels based on their VPT balance. The term length is informational today: it is emitted when the election is finalized, but nothing expires a seat automatically, so governance refreshes the roster by running a new election or by editing it (`addVerifier`, `removeVerifier`, `adjustVerifierPower`, `setVerifierSet`). If a verifier violates community standards, governance can remove them, or ban them (`banVerifiers`), which burns their power and blocks further assignment. There is no staking and no automatic slashing.
-
-> **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** enforced verifier terms, re-election and activation guards (a seat that expires by itself).
+**Ongoing Accountability**: Verifiers are called to serve on verification panels based on their VPT balance. A seat lasts until governance changes it: governance refreshes the roster by running a new election or by editing it (`addVerifier`, `removeVerifier`, `adjustVerifierPower`, `setVerifierSet`). If a verifier violates community standards, governance can remove them, or ban them (`banVerifiers`), which burns their power and blocks further assignment. There is no staking and no automatic slashing.
 
 ```mermaid
 sequenceDiagram
@@ -199,7 +162,7 @@ sequenceDiagram
     participant VM as VerifierManager
 
     SG->>TL: queue(createElection proposal)
-    TL->>VE: createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)
+    TL->>VE: createElection(seats, applyWindow, voteWindow, metadataCID)
     
     loop Application Period
         C->>VE: applyAsCandidate(electionId, platformCID)
@@ -237,8 +200,6 @@ Approval and rejection are restricted to the AccessManager `ADMIN` role, i.e. th
 The course verifier approves or rejects applications for its own course (`approveApplication`, `rejectApplication`) and can issue a credential directly (`grantCredential`); the general approver role acts as a fallback for every course, and an emergency closure of the contract stops the course verifier too. A rejected or withdrawn application lets the applicant apply again. Approval mints a CREDENTIAL-type soulbound token.
 
 **Revocation**: Governance can revoke a credential (`revokeCredential`): the token stays soulbound but is closed (`endedAt` stamped) and the holder can apply again. This maintains the integrity of the credential system when fraud is discovered.
-
-> **Planned ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** credential validity periods and expiry, position terms and slot limits. None of these exist on-chain today: a credential or a position stays valid until it is revoked or closed.
 
 ```mermaid
 sequenceDiagram
@@ -669,11 +630,9 @@ Before anyone can apply for a position like "Community Moderator" or "Technical 
 
 **The Governance Proposal**: The position definition is submitted as a governance proposal through the standard flow: RequestHub discussion, DraftsManager formalization, ShiftGovernor voting, and Timelock execution of `definePositionType`.
 
-**Registration and Availability**: Once approved, the position type is stored in PositionManager and members can apply for it (`applyForPosition`). Multiple holders of the same position type can exist (e.g., several moderators); there is no slot limit on-chain.
+**Registration and Availability**: Once approved, the position type is stored in PositionManager and members can apply for it (`applyForPosition`). Multiple holders of the same position type can exist (e.g., several moderators). The community can cap them with `setPositionTypeCap`; a full type takes no new applications or assignments.
 
 **Position Instances vs Types**: Creating a position type doesn't fill the role. A position instance is the POSITION token minted when an application is approved, and it is registered in the RevenueRouter at the same moment.
-
-> **Planned ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** position terms and slot limits.
 
 ```mermaid
 sequenceDiagram

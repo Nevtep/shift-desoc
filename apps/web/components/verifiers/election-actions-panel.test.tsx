@@ -8,7 +8,7 @@ const A = "0x" + "a".repeat(40);
 const B = "0x" + "b".repeat(40);
 
 const election = (over: Partial<ElectionDto> = {}): ElectionDto => ({
-  electionId: "1", seats: 2, applyEnd: "1000", voteEnd: "2000", termDuration: "86400", termEnd: null, snapshot: "77", metadataCid: "bafyRules",
+  electionId: "1", seats: 2, applyEnd: "1000", voteEnd: "2000", snapshot: "77", metadataCid: "bafyRules",
   phase: "applying", winners: [], candidates: [], voterCount: 0, ...over
 });
 
@@ -28,15 +28,15 @@ function setup(over: Partial<React.ComponentProps<typeof ElectionActionsPanel>> 
 }
 
 describe("ElectionActionsPanel", () => {
-  it("creates an election with windows in hours and the term in days", async () => {
+  it("creates an election with windows in hours", async () => {
     const { execute } = setup({ elections: [] });
     fireEvent.change(screen.getByLabelText("Seats"), { target: { value: "3" } });
     fireEvent.change(screen.getByLabelText("Application window (hours)"), { target: { value: "24" } });
     fireEvent.change(screen.getByLabelText("Voting window (hours)"), { target: { value: "48" } });
-    fireEvent.change(screen.getByLabelText("Term (days)"), { target: { value: "90" } });
+    expect(screen.queryByLabelText(/term/i)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Rules CID"), { target: { value: "bafyRules" } });
     fireEvent.click(screen.getByRole("button", { name: "Open election" }));
-    await waitFor(() => expect(execute).toHaveBeenCalledWith({ functionName: "createElection", args: [3, 86_400n, 172_800n, 7_776_000n, "bafyRules"] }));
+    await waitFor(() => expect(execute).toHaveBeenCalledWith({ functionName: "createElection", args: [3, 86_400n, 172_800n, "bafyRules"] }));
     expect(await screen.findByText(/Transaction confirmed/)).toBeInTheDocument();
   });
 
@@ -84,7 +84,7 @@ describe("ElectionActionsPanel", () => {
 
   it("shows the results of a finalized election with elected candidates marked", () => {
     setup({
-      elections: [election({ phase: "finalized", winners: [A], termEnd: "9999", candidates: [{ candidate: A, platformCid: "p1", tally: "90", elected: true }, { candidate: B, platformCid: "p2", tally: "40", elected: false }] })]
+      elections: [election({ phase: "finalized", winners: [A], candidates: [{ candidate: A, platformCid: "p1", tally: "90", elected: true }, { candidate: B, platformCid: "p2", tally: "40", elected: false }] })]
     });
     const card = screen.getByTestId("election-1");
     expect(within(card).getByText(/Elected/)).toBeInTheDocument();

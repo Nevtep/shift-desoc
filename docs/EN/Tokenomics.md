@@ -138,7 +138,7 @@ Non-transferable tokens representing verified contributions, credentials, roles 
 
 ```solidity
 enum TokenKind {
-    WORK,        // One-shot task completion (bounties, deliverables)
+    WORK,        // One-shot task completion (deliverables)
     ROLE,        // Certified past role (from Position closure with SUCCESS)
     CREDENTIAL,  // Training or certification completion
     POSITION,    // Active ongoing role (earns revenue points)

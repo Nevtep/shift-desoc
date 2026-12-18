@@ -261,20 +261,6 @@ contract TreasuryAdapter is AccessManaged, Pausable {
         return _buildSafeExecTx(owner, to, value, data);
     }
 
-    /// @notice Build calldata to add or top-up a bounty in RequestHub (no funds move here)
-    function buildSetRequestBountyTx(address requestHub, uint256 requestId, address token, uint256 amount)
-        external
-        view
-        whenNotPaused returns (address target, uint256 value, bytes memory data)
-    {
-        if (!_tokenAllowed[token]) revert TxValidationFailed(REASON_TOKEN_NOT_ALLOWED);
-        if (!_destinationAllowed[requestHub]) revert TxValidationFailed(REASON_DEST_NOT_ALLOWED);
-        if (_getTreasuryVault() == address(0)) revert TxValidationFailed(REASON_TREASURY_NOT_SET);
-        target = requestHub;
-        value = 0;
-        data = abi.encodeCall(RequestHubLike.addBounty, (requestId, token, amount));
-    }
-
     function buildVaultDepositTx(address adapter, address token, uint256 amount, bytes calldata params)
         external
         view
@@ -427,10 +413,6 @@ interface TreasuryPolicyGuardLike {
 
 interface IRouterWithdrawLike {
     function withdrawTreasury(address token, uint256 amount, address to) external;
-}
-
-interface RequestHubLike {
-    function addBounty(uint256 requestId, address token, uint256 amount) external;
 }
 
 interface IInvestmentVaultAdapter {

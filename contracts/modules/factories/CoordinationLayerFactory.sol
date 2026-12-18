@@ -23,7 +23,6 @@ contract CoordinationLayerFactory {
     function deployLayer(
         uint256 communityId,
         address communityRegistry,
-        address valuableActionRegistry,
         address governor,
         address accessManager,
         address credentialManager,
@@ -34,7 +33,6 @@ contract CoordinationLayerFactory {
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (communityRegistry == address(0)) revert Errors.ZeroAddress();
-        if (valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
         if (governor == address(0)) revert Errors.ZeroAddress();
         if (accessManager == address(0)) revert Errors.ZeroAddress();
         if (credentialManager == address(0)) revert Errors.ZeroAddress();
@@ -42,7 +40,7 @@ contract CoordinationLayerFactory {
 
         deployment.requestHub = _deployWithArgs(
             requestHubCreationCode,
-            abi.encode(communityRegistry, valuableActionRegistry)
+            abi.encode(communityRegistry)
         );
 
         deployment.draftsManager = _deployWithArgs(

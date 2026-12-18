@@ -13,7 +13,6 @@ contract CoordinationLayerFactoryTest is Test {
         CoordinationLayerFactory.Deployment memory d = factory.deployLayer(
             7,
             address(0xA1),
-            address(0xA2),
             address(0xA3),
             address(0xA4),
             address(0xA5),

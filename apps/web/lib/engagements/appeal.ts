@@ -13,16 +13,18 @@ export function canSubmitAppeal(params: {
 }
 
 const APPEAL_REVERTS: Array<[RegExp, string]> = [
-  [/only participant/i, "Only the participant of this engagement can appeal."],
-  [/not rejected|must be rejected/i, "Only a rejected engagement can be appealed."],
+  [/only participant|NotAuthorized/i, "Only the participant of this engagement can appeal."],
+  [/not.?rejected|must be rejected/i, "Only a rejected engagement can be appealed."],
   [/reason/i, "An appeal needs a reason."],
   [/already|window|appeal/i, "This engagement cannot be appealed (an appeal already exists or the window has closed)."]
 ];
 
 export function formatAppealError(err: unknown): string {
   const message = formatResolveExpiredError(err);
+  // The custom error name is in `message` even when `shortMessage` only names the function.
+  const hay = `${message} ${err instanceof Error ? err.message.replace(/The contract function[^\n]*/g, "") : ""}`;
   for (const [pattern, text] of APPEAL_REVERTS) {
-    if (pattern.test(message)) return text;
+    if (pattern.test(hay)) return text;
   }
   return message;
 }

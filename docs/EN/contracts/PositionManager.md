@@ -84,6 +84,10 @@ enum CloseOutcome {
 
 **On assignment**: `approveApplication` and `appoint` mint the grant to the holder through the MembershipToken. A mint the token refuses (holdings cap, supply cap) never blocks the assignment: the position is still issued and the event `PositionMembershipSkipped` records it. A successful mint emits `PositionMembershipGranted`. Closing a position takes nothing back. The PositionManager holds `MEMBERSHIP_TOKEN_MINTER_ROLE` for this.
 
+### Holder cap
+
+`setPositionTypeCap(roleTypeId, cap)` (restricted, AccessManager `ADMIN`) limits how many open positions of a type may exist; `0` means no limit, and lowering it closes none. While a type is full, `applyForPosition`, `approveApplication` and `appoint` revert with `Position type full`. Applications filed before it filled stay pending: they can be approved once a position closes, rejected or withdrawn.
+
 ### Application Flow
 
 #### `applyForPosition(bytes32 roleTypeId, bytes calldata evidence)`
@@ -92,7 +96,7 @@ enum CloseOutcome {
 
 **Returns**: `appId` - Application identifier
 
-**Access**: Open to any wallet. The position type must exist and be active. Emits `PositionApplied(appId, applicant, roleTypeId, communityId)`.
+**Access**: Open to any wallet. The position type must exist, be active and not be full (see `setPositionTypeCap`). Emits `PositionApplied(appId, applicant, roleTypeId, communityId)`.
 
 #### `approveApplication(uint256 appId, bytes calldata metadata)`
 
@@ -102,7 +106,7 @@ enum CloseOutcome {
 
 **Access**: Restricted (AccessManager `ADMIN`, i.e. governance). Not available to credential course verifiers.
 
-**Process**: the application must be pending and its position type must exist and be active; `valuableActionRegistry.issuePosition(applicant, roleTypeId, points, metadata)` mints the token; `revenueRouter.registerPosition(positionTokenId)` is called (the RevenueRouter must be set or the call reverts); status becomes approved; emits `PositionAssigned`.
+**Process**: the application must be pending and its position type must exist, be active and not be full; `valuableActionRegistry.issuePosition(applicant, roleTypeId, points, metadata)` mints the token; `revenueRouter.registerPosition(positionTokenId)` is called (the RevenueRouter must be set or the call reverts); status becomes approved; emits `PositionAssigned`.
 
 #### `rejectApplication(uint256 appId, bytes calldata reason)`
 
@@ -254,8 +258,6 @@ After SUCCESS Closure:
 
 - `positionTypes[roleTypeId]` — Get position type configuration
 - `applications[appId]` — Get application details
-
-> **Planned ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** position terms, slots and expiry are not implemented; a position stays active until governance closes it.
 
 ---
 

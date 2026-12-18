@@ -42,7 +42,7 @@ const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)
 export function ElectionActionsPanel({ elections, wallet, authority, chainId, execute, proposal }: ElectionActionsPanelProps) {
   const t = getElectionActionsI18n();
   const [feedback, setFeedback] = useState<Feedback>(null);
-  const [create, setCreate] = useState({ seats: "3", applyHours: "72", voteHours: "72", termDays: "90", metadataCid: "" });
+  const [create, setCreate] = useState({ seats: "3", applyHours: "72", voteHours: "72", metadataCid: "" });
   const [platformCids, setPlatformCids] = useState<Record<string, string>>({});
 
   const busy = feedback?.kind === "sending";
@@ -72,7 +72,6 @@ export function ElectionActionsPanel({ elections, wallet, authority, chainId, ex
     seats: Number(create.seats),
     applyHours: Number(create.applyHours),
     voteHours: Number(create.voteHours),
-    termDays: Number(create.termDays),
     metadataCid: create.metadataCid
   });
 
@@ -92,7 +91,6 @@ export function ElectionActionsPanel({ elections, wallet, authority, chainId, ex
           {field("seats", t.seats)}
           {field("applyHours", t.applyHours)}
           {field("voteHours", t.voteHours)}
-          {field("termDays", t.termDays)}
           {field("metadataCid", t.rulesCid, "text")}
         </div>
         <Button

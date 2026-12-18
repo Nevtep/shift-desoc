@@ -221,11 +221,9 @@ struct ValuableAction {
 }
 ```
 
-**Stored but not enforced today.** These fields are validated or stored and emitted in events, but no contract reads them, so they have no on-chain effect: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (only checked to be <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`, `activationDelay` and `deprecationWarning`.
+**Stored but not enforced today.** These fields are validated or stored and emitted in events, but no contract reads them, so they have no on-chain effect: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (only checked to be <= 10000), `evidenceTypes`, `proposalThreshold` and `automationRules`.
 
 > **Verifier incentives (implemented):** governance can designate a "verify engagements" valuable action that jurors who matched the final outcome claim (`claimVerificationCredit`); sanction without staking is `removeVerifier` or `banVerifiers` by governance, and `finalizeVerification` reports jurors whose vote differed from the final outcome (informational, no automatic slash). Cumulative verifier accuracy is computed by the indexer and shown in the Manager.
->
-> **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** verifier terms, re-election and activation guards (the `activationDelay` and `deprecationWarning` fields belong to this work).
 
 ### **Proposal and Activation**
 
@@ -270,7 +268,7 @@ Founders are added by the authority holder during bootstrap (the BootstrapCoordi
 #### **Quality Assurance**
 
 - **Merit-Based Selection**: Communities choose verifiers based on qualifications, not wealth
-- **Term Limits**: Regular elections prevent entrenchment and ensure fresh perspectives
+- **Elections**: Governance can open a new election at any time to renew the roster
 - **Fraud Reporting**: Jurors in the minority are reported through `FraudReported` events that governance can act on (no on-chain accuracy score)
 - **Fraud Prevention**: Community oversight and reporting mechanisms
 
@@ -511,12 +509,6 @@ graph TD
     K --> E
     L --> M[Election for Replacement]
     M --> B
-
-    K --> N{Term Expires?}
-    N -->|Yes| O[Re-election Process]
-    N -->|No| E
-
-    O --> B
 ```
 
 ## 📊 Data Architecture
@@ -679,10 +671,10 @@ There is no `ReputationUpdated` event: verifier reputation is not tracked on-cha
 ```solidity
 // contracts/modules/VerifierElection.sol
 event ElectionCreated(uint256 indexed communityId, uint256 indexed electionId, uint8 seats, uint64 applyEnd,
-                      uint64 voteEnd, uint64 termDuration, uint256 snapshot, string metadataCID);
+                      uint64 voteEnd, uint256 snapshot, string metadataCID);
 event CandidateApplied(uint256 indexed communityId, uint256 indexed electionId, address indexed candidate, string platformCID);
 event ElectionVoteCast(uint256 indexed communityId, uint256 indexed electionId, address indexed voter, address candidate, uint256 weight);
-event ElectionFinalized(uint256 indexed communityId, uint256 indexed electionId, address[] winners, uint64 termEnd);
+event ElectionFinalized(uint256 indexed communityId, uint256 indexed electionId, address[] winners);
 event VerifierAdded(uint256 indexed communityId, address indexed verifier, uint256 power, string reasonCID);
 event VerifierRemoved(uint256 indexed communityId, address indexed verifier, uint256 powerBurned, string reasonCID);
 event VerifiersBanned(uint256 indexed communityId, address[] offenders, string reasonCID);
@@ -705,7 +697,7 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 - **Governance Elections**: Community-controlled verifier selection through VPT1155 tokens
 - **Fraud Reporting**: Minority-vote jurors are reported through `FraudReported` events that governance can act on; there is no on-chain accuracy score
 - **Community Accountability**: Democratic removal of underperforming or malicious verifiers
-- **Term Limits**: Regular re-elections ensure ongoing community trust and prevent entrenchment
+- **Elections**: Governance can open a new election at any time to renew the roster
 
 #### Layer 3: Governance Security
 

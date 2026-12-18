@@ -10,8 +10,6 @@ RequestHub is the **decentralized discussion entry point** for community coordin
 - Request lifecycle management (OPEN_DEBATE → FROZEN → ARCHIVED)
 - Moderation system with role-based access control
 - Rate limiting and spam prevention mechanisms
-- Optional bounty configuration, with the funds held in the community treasury Safe
-- ValuableAction integration: a one-shot engagement completes the work and pays the bounty atomically
 
 ## 🏗️ Core Architecture
 
@@ -29,11 +27,6 @@ struct Request {
     uint64 lastActivity;      // Last comment time (activity tracking)
     string[] tags;            // Categorization for discovery
     uint256 commentCount;     // Discussion activity metrics
-    address bountyToken;      // ERC20 used for the bounty payout
-    uint256 bountyAmount;     // Optional bounty amount (0 if none)
-    uint256 linkedValuableAction; // One-shot ValuableAction (0 if none)
-    bool consumed;            // True once the engagement was completed
-    address winner;           // Finalized recipient
 }
 
 /// Comment structure supporting threaded discussions
@@ -57,7 +50,6 @@ uint256[] internal localRequests;                         // Request IDs of the 
 uint256 public nextRequestId = 1;                         // Auto-incrementing IDs
 uint256 public boundCommunityId;                          // Set by the first request
 bool public communityBound;
-mapping(uint256 => address) public approvedWinner;        // Pre-approved bounty recipient per request
 ```
 
 Each RequestHub deployment serves one community: the first `createRequest` binds the hub to that community id and later requests for another community revert with `Community mismatch`.
@@ -185,7 +177,6 @@ A moderator is a holder of `MODERATOR_ROLE` for the community or an admin of tha
 
 - `setRequestStatus(requestId, newStatus)` - Change request status (FROZEN to stop new comments). Any status can be set from any other; the contract does not enforce the OPEN_DEBATE → FROZEN → ARCHIVED order
 - `moderateComment(commentId, hide)` - Hide/unhide individual comments
-- `setApprovedWinner(requestId, winner)` - Pre-approve the recipient of a one-shot engagement (non-clearable)
 - Moderation decisions can be reversed by governance acting through the community admin/role setup
 
 ### Rate Limiting System
@@ -220,7 +211,6 @@ The limits are per user, not per community: a RequestHub serves a single communi
 
 - **Community Validation:** the first `createRequest` checks that the community exists in `CommunityRegistry` and binds the hub to it. There is no member-credential or token-holder gate on posting: any address can create requests and comments, limited only by the rate limits below
 - **Role-Based Moderation:** Moderator and admin roles defined by community governance
-- **Creator Privileges**: Request authors have special permissions for ValuableAction linking
 
 ### Rate Limiting & Spam Prevention
 
@@ -228,7 +218,7 @@ The limits are per user, not per community: a RequestHub serves a single communi
 - **Daily limits:** Maximum 10 requests per user per day (comments do not count towards the cap)
 - **First-post exception:** New users not penalized for lack of history
 - **Per user on this hub:** the hub serves one community, so limits are keyed by user only
-- **Not pausable:** RequestHub has no pause switch; the fund-handling pause applies to the treasury and commerce modules, and a bounty is held by the treasury Safe, not by this contract
+- **Not pausable:** RequestHub has no pause switch; the fund-handling pause applies to the treasury and commerce modules
 
 ### Input Validation
 
@@ -276,56 +266,6 @@ function _requireModerator(uint256 communityId, address user) internal view {
 }
 ```
 
-### ValuableAction Integration (Work Verification)
-
-```solidity
-// Link requests to work verification system
-function linkValuableAction(uint256 requestId, uint256 valuableActionId) external {
-    Request storage request = requests[requestId];
-    if (request.author == address(0)) revert Errors.InvalidInput("Request does not exist");
-
-    // Only request author or community admin can link ValuableActions
-    if (msg.sender != request.author) {
-        _requireCommunityAdmin(request.communityId, msg.sender);
-    }
-
-    // The action must be active and of category ENGAGEMENT_ONE_SHOT
-    if (!valuableActionRegistry.isValuableActionActive(valuableActionId)) revert Errors.InvalidValuableAction(valuableActionId);
-    // ... revert Errors.InvalidInput("Not a one-shot action") otherwise
-
-    request.linkedValuableAction = valuableActionId;
-    emit ValuableActionLinking(requestId, valuableActionId, msg.sender);
-}
-```
-
-### Bounty and one-shot engagement flow
-
-Bounty escrow is implemented. The bounty is configured on a request and funded into the **community treasury Safe** (`treasuryVault` in CommunityRegistry); RequestHub does not custody it.
-
-```solidity
-// Anyone can fund or raise a bounty until a winner is approved or the request is consumed.
-// Pulls only the increase (delta) from the caller into the community treasury vault.
-function addBounty(uint256 requestId, address token, uint256 amount) external
-```
-
-- Reverts if the token is zero, the amount is zero, the treasury vault is unset, a winner is already approved, or the request is consumed.
-- The token is fixed by the first call (`Bounty token mismatch` afterwards) and the amount can only increase (`Bounty cannot decrease`).
-- The caller must have approved RequestHub to move `delta` of the token; the transfer goes straight to the treasury vault.
-
-```solidity
-// Author or community admin; only an active ENGAGEMENT_ONE_SHOT ValuableAction can be linked
-function linkValuableAction(uint256 requestId, uint256 valuableActionId) external
-
-// Moderator or community admin; cannot be changed once set
-function setApprovedWinner(uint256 requestId, address winner) external
-
-// Called by the approved winner
-function completeEngagement(uint256 requestId, bytes calldata metadata)
-    external nonReentrant returns (uint256 engagementTokenId)
-```
-
-`completeEngagement` is one atomic step: it requires a linked ValuableAction and an approved winner, marks the request consumed, issues a WORK engagement through `ValuableActionRegistry.issueEngagement`, and then pays the bounty with `transferFrom(treasuryVault, winner, amount)`. The Safe must therefore have granted RequestHub an ERC20 allowance large enough for the payout; otherwise the whole transaction reverts. It emits `OneShotEngagementCompleted`, and `BountyReady` only when a bounty amount was set.
-
 ### Event System for Off-chain Integration
 
 ```solidity
@@ -333,21 +273,9 @@ event RequestCreated(uint256 indexed requestId, uint256 indexed communityId, add
 event CommentPosted(uint256 indexed requestId, uint256 indexed commentId, address indexed author, string cid, uint256 parentCommentId);
 event RequestStatusChanged(uint256 indexed requestId, Status indexed newStatus, address indexed moderator);
 event CommentModerated(uint256 indexed requestId, uint256 indexed commentId, address indexed moderator, bool hidden);
-event BountyAdded(uint256 indexed requestId, uint256 indexed communityId, address indexed token, uint256 amount, address funder);
-event ValuableActionLinking(uint256 indexed requestId, uint256 indexed valuableActionId, address indexed linker);
-event ApprovedWinnerSet(uint256 indexed requestId, address indexed winner, address indexed setter);
-event BountyReady(uint256 indexed requestId, uint256 indexed communityId, address indexed winner, address token, uint256 amount);
-event OneShotEngagementCompleted(uint256 indexed requestId, address indexed winner, address bountyToken, uint256 bountyAmount, uint256 engagementTokenId);
 ```
 
 ## 📊 Economic Model
-
-### Bounty System
-
-- **Direct Incentives:** Community members can fund a bounty on a request; the funds go to the community treasury Safe.
-- **ERC20 token:** one token per request, fixed by the first funding call; the amount can only increase.
-- **Payout:** tied to a one-shot ValuableAction and an approved winner; paid atomically with the engagement SBT, from the Safe through an allowance.
-- **Cumulative funding:** a call sets the new total, and only the difference is pulled from the caller.
 
 ### Rate Limiting Economics
 
@@ -360,8 +288,8 @@ event OneShotEngagementCompleted(uint256 indexed requestId, address indexed winn
 ### Deployment Configuration
 
 ```solidity
-// Deploy with CommunityRegistry and ValuableActionRegistry integration
-RequestHub requestHub = new RequestHub(address(communityRegistry), address(valuableActionRegistry));
+// Deploy with CommunityRegistry
+RequestHub requestHub = new RequestHub(address(communityRegistry));
 ```
 
 ### Rate Limiting Parameters
@@ -420,7 +348,9 @@ struct Comment {
 
 ### Not implemented
 
-These ideas are not built and have no tracked issue yet: automatic draft/proposal escalation from a request, consensus-signaling polls, reputation-weighted moderation, multi-recipient or time-locked bounty distribution, stake-to-post, and cross-community request sharing. Do not rely on them.
+These ideas are not built and have no tracked issue yet: automatic draft/proposal escalation from a request, consensus-signaling polls, reputation-weighted moderation, stake-to-post, and cross-community request sharing. Do not rely on them.
+
+Paid one-shot work from a request is planned and tracked in SHI-337.
 
 ## 📈 Usage Patterns
 
@@ -429,8 +359,7 @@ These ideas are not built and have no tracked issue yet: automatic draft/proposa
 1. **Request Creation:** Community member identifies need/opportunity
 2. **Discussion Phase:** Open debate and solution development
 3. **Escalation:** Members take well-supported requests to DraftsManager and ShiftGovernor by hand (there is no automatic escalation)
-4. **Work Assignment**: Requests linked to one-shot ValuableActions with an approved winner
-5. **Resolution:** The winner calls `completeEngagement` (engagement SBT plus bounty payout); a moderator archives the request
+4. **Resolution:** a moderator archives the request
 
 ### Moderation Workflows
 
@@ -441,8 +370,6 @@ These ideas are not built and have no tracked issue yet: automatic draft/proposa
 
 ### Integration Workflows
 
-1. **Request → Engagements**: Link requests to work verification via ValuableActions
-2. **Discussion → Proposals:** discussion happens here; drafts and proposals are created in DraftsManager and ShiftGovernor (no automatic escalation)
-3. **Bounties → Payment:** funded into the treasury Safe; paid by `completeEngagement` through an ERC20 allowance of the Safe
+1. **Discussion → Proposals:** discussion happens here; drafts and proposals are created in DraftsManager and ShiftGovernor (no automatic escalation)
 
 This RequestHub implementation provides the foundational discussion layer for decentralized community coordination, enabling structured community needs identification, collaborative solution development, with a manual path to formal governance processes.

@@ -220,7 +220,7 @@ const EXPECTED_SIGNATURES: Record<string, string> = {
     "bootstrapInitialization(address,(uint256,address,address[],uint256[],string,address,address[],uint256[],string,address,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[])[]))",
   "BOOTSTRAP_COORDINATOR_ABI.bootstrapMembership": "bootstrapMembership(address,(address,address,address,uint64))",
   "COMMUNITY_REGISTRY_ABI.setExtensionModule": "setExtensionModule(uint256,bytes32,address)",
-  "BOOTSTRAP_COORDINATOR_ABI.bootstrapAccessAndRuntime": "bootstrapAccessAndRuntime(address,(address,bytes4[],uint64)[],(uint64,address,uint32)[],(uint256,address,address,address,address,address,address,address,address,address,address[],uint16,string))",
+  "BOOTSTRAP_COORDINATOR_ABI.bootstrapAccessAndRuntime": "bootstrapAccessAndRuntime(address,(address,bytes4[],uint64)[],(uint64,address,uint32)[],(uint256,address,address,address,address,address,address,address,address,address[],uint16,string))",
   "COMMUNITY_REGISTRY_ABI.bootstrapCommunity": "bootstrapCommunity(string,string,string,uint256,(uint256,uint256,uint256,bool,uint256,uint256,uint256,uint256,uint256,uint16,uint16,uint8,uint16),(address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address))",
   "COHORT_REGISTRY_ABI.setParamController": "setParamController(address)",
   "COMMUNITY_REGISTRY_ABI.communityAdmins": "communityAdmins(uint256,address)",

@@ -1891,7 +1891,6 @@ async function executeDeployStackWithFactories(
       args: [
         nextCommunityId,
         sharedInfra.communityRegistry,
-        verification.valuableActionRegistry,
         governance.governor,
         accessManager,
         verification.credentialManager,
@@ -2299,7 +2298,6 @@ async function executeConfigureAccessPermissions(
 
     return nextAddresses;
   })();
-  const requestHub = hydratedRunAddresses.requestHub;
   const positionManager = requireAddressArg(hydratedRunAddresses.positionManager, "run.positionManager");
   const verifierManager = hydratedRunAddresses.verifierManager;
   const engagements = hydratedRunAddresses.engagements;
@@ -2535,11 +2533,6 @@ async function executeConfigureAccessPermissions(
       account: account as `0x${string}`,
       executionDelay: 0
     })),
-    {
-      role: ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE,
-      account: requestHub as `0x${string}`,
-      executionDelay: 0
-    },
     // SHI-284: verified engagements mint their SBT through ValuableActionRegistry.issueVerifiedEngagement.
     {
       role: ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE,
@@ -2656,7 +2649,6 @@ async function executeConfigureAccessPermissions(
         communityId: BigInt(communityId),
         valuableActionRegistry,
         verifierPowerToken,
-        requestHub,
         founder,
         valuableActionSBT,
         revenueRouter,

@@ -216,7 +216,6 @@ _Our Democratic Innovation_: **VerifierPowerToken1155 (VPT) - Community-Elected 
 
 1. **Election Creation**: Community governance creates verifier elections with specific parameters
    - Number of verifier seats available
-   - An intended term length (informational today: it is recorded when the election is finalized, not enforced)
    - Candidate qualification requirements
 
 2. **Candidate Applications**: Community members apply to become verifiers by:
@@ -244,14 +243,12 @@ _Our Democratic Innovation_: **VerifierPowerToken1155 (VPT) - Community-Elected 
    - Replaced when governance runs a new election or edits the roster
    - Held accountable through transparent reporting
 
-   > **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** enforced terms and automatic re-election, so that a seat expires by itself.
-
 **Revolutionary Benefits:**
 
 **🗳️ True Democracy**: Merit and community trust matter more than wealth
 **🚫 No Financial Barriers**: Qualified people aren't excluded due to lack of crypto holdings
 **📊 Transparent Accountability**: All verifier decisions and performance are publicly trackable
-**🔄 Renewal**: Governance can refresh the roster through new elections at any time (enforced term limits are planned, SHI-306)
+**🔄 Renewal**: Governance can refresh the roster through new elections at any time
 **⚖️ Local Justice**: Communities choose verifiers who understand their values and context
 **🛡️ Fraud Prevention**: Multiple elected verifiers plus community oversight prevent manipulation
 
@@ -648,9 +645,6 @@ Bonus multipliers for milestone achievement, network contribution or governance 
 - **Reserve invariant**: the community token is backed 1:1, so redemptions cannot exceed the reserve
 - **Pause switches**: every fund-handling module can be paused by the community's authority in an emergency, and the treasury guard has its own pause
 - **Treasury guard**: the Safe only executes transactions allowed by the community's static policy
-- **Verifier terms**: the intended term of an elected verifier is informational today; governance refreshes the roster by election or by editing it
-
-> **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** enforced verifier terms and re-election (a seat that expires by itself).
 
 **Security posture (staging rollout)**:
 
@@ -1231,7 +1225,7 @@ Shift DeSoc offers a valuable platform for strategic partnerships with leading d
 
 #### **Phase 4: Regional Network & Abundance (Month 18+)**
 
-1. **Sister Community Incubation**: Help launch allied communities using proven governance templates
+1. **Sister Community Incubation**: Help launch sister communities using proven governance templates
 2. **Inter-Community Trade**: Establish resource sharing and expertise exchange networks
 3. **Nomad Integration**: Welcome mobile community members who contribute specialized skills
 4. **Educational Excellence**: Develop project-based learning that produces superior outcomes to traditional schooling
@@ -1353,7 +1347,7 @@ _Full technical documentation available in [Architecture.md](./Architecture.md)_
 
 #### **Economic Security**
 
-- **Democratic Accountability**: Community-elected verifiers whose votes are publicly recorded; governance can remove or ban them (enforced terms are planned, SHI-306)
+- **Democratic Accountability**: Community-elected verifiers whose votes are publicly recorded; governance can remove or ban them
 - **Reserve Backing**: The community token is always backed 1:1 by USDC
 - **Appeal Systems**: Multiple layers of recourse for disputed decisions
 - **Governance Oversight**: Community control over critical system parameters

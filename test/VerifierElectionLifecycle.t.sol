@@ -105,7 +105,7 @@ contract VerifierElectionLifecycleTest is Test {
 
     function _create(uint8 seats) internal returns (uint256 id) {
         vm.prank(admin);
-        id = election.createElection(seats, 1 days, 2 days, 90 days, "cid-meta");
+        id = election.createElection(seats, 1 days, 2 days, "cid-meta");
     }
 
     function _open(uint8 seats) internal returns (uint256 id) {
@@ -118,39 +118,38 @@ contract VerifierElectionLifecycleTest is Test {
     function testCreateElectionRestricted() public {
         vm.prank(stranger);
         vm.expectRevert();
-        election.createElection(2, 1 days, 2 days, 90 days, "m");
+        election.createElection(2, 1 days, 2 days, "m");
     }
 
     function testCreateElectionStoresWindowsAndSnapshot() public {
         uint256 id = _create(2);
-        (uint8 seats, uint64 applyEnd, uint64 voteEnd, uint64 term, uint256 snapshot,,,) = election.getElection(id);
+        (uint8 seats, uint64 applyEnd, uint64 voteEnd, uint256 snapshot,,,) = election.getElection(id);
         assertEq(id, 1);
         assertEq(seats, 2);
         assertEq(applyEnd, uint64(block.timestamp + 1 days));
         assertEq(voteEnd, uint64(block.timestamp + 3 days));
-        assertEq(term, 90 days);
         assertEq(snapshot, 100);
     }
 
     function testCreateElectionRejectsZeroSeatsAndEnforcesParamCaps() public {
         vm.startPrank(admin);
         vm.expectRevert();
-        election.createElection(0, 1 days, 2 days, 90 days, "m");
+        election.createElection(0, 1 days, 2 days, "m");
         vm.stopPrank();
 
         params.set(keccak256("ELECTION_MAX_SEATS"), 3);
         vm.prank(admin);
         vm.expectRevert();
-        election.createElection(4, 1 days, 2 days, 90 days, "m");
+        election.createElection(4, 1 days, 2 days, "m");
 
         params.set(keccak256("ELECTION_MIN_WINDOW"), 2 days);
         vm.prank(admin);
         vm.expectRevert();
-        election.createElection(2, 1 days, 2 days, 90 days, "m");
+        election.createElection(2, 1 days, 2 days, "m");
         // vote window ok, apply window too short
         vm.prank(admin);
         vm.expectRevert();
-        election.createElection(2, 1 days, 3 days, 90 days, "m");
+        election.createElection(2, 1 days, 3 days, "m");
     }
 
     // S2: apply
@@ -278,7 +277,7 @@ contract VerifierElectionLifecycleTest is Test {
         assertEq(vpt.balanceOf(carol, CID), 0);
         (address[] memory vers,,,,) = election.getVerifierSet();
         assertEq(vers.length, 2);
-        (,,,,, bool finalized, address[] memory winners,) = election.getElection(id);
+        (,,,, bool finalized, address[] memory winners,) = election.getElection(id);
         assertTrue(finalized);
         assertEq(winners.length, 2);
         assertEq(winners[0], bob);
@@ -288,7 +287,7 @@ contract VerifierElectionLifecycleTest is Test {
         election.finalize(id);
     }
 
-    function testFinalizeEmitsWinnersWithoutTermEnd() public {
+    function testFinalizeEmitsWinners() public {
         uint256 id = _open(2);
         _applyAll(id);
         _voteAndClose(id);
@@ -323,7 +322,7 @@ contract VerifierElectionLifecycleTest is Test {
 
         election.finalize(id);
         assertEq(vpt.balanceOf(v1, CID), 1);
-        (,,,,, bool finalized, address[] memory winners,) = election.getElection(id);
+        (,,,, bool finalized, address[] memory winners,) = election.getElection(id);
         assertTrue(finalized);
         assertEq(winners.length, 0);
     }

@@ -26,12 +26,16 @@ type Appeals = "unknown" | "none" | "available";
 
 /** Claims need an arbitrator: without one `claimOrder` reverts `NoArbitrator`. Unknown until the read answers. */
 function useAppeals(disputes: string | undefined): Appeals {
+  // A community can run the store without the disputes module: nobody can claim there.
+  const missing = disputes !== undefined && NO_ADDRESS.test(disputes);
   const { data } = useReadContract({
     address: disputes as `0x${string}` | undefined,
     abi: DISPUTES_ABI,
     functionName: "arbitrator",
-    query: { enabled: Boolean(disputes) },
+    // Governance can change the arbitrator while the page stays open.
+    query: { enabled: Boolean(disputes) && !missing, refetchInterval: 15_000 },
   });
+  if (missing) return "none";
   if (typeof data !== "string") return "unknown";
   return NO_ADDRESS.test(data) ? "none" : "available";
 }
