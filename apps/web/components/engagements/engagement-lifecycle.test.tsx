@@ -9,7 +9,11 @@ import { fixtures } from "../../tests/unit/mocks/fixtures";
 import { buildMockedHooks } from "../../tests/unit/mocks/wagmiMock";
 import { mockWagmiHooks, renderWithProviders } from "../../tests/unit/utils";
 
-const w = vi.hoisted(() => ({ write: vi.fn(), simulate: vi.fn() }));
+// The public client must keep its identity across renders, as wagmi's does: hooks use it as an effect dependency.
+const w = vi.hoisted(() => {
+  const simulate = vi.fn();
+  return { write: vi.fn(), simulate, publicClient: { simulateContract: simulate } };
+});
 
 vi.mock("wagmi", async () => {
   const actual = await vi.importActual<typeof import("wagmi")>("wagmi");
@@ -18,7 +22,7 @@ vi.mock("wagmi", async () => {
     useAccount: () => buildMockedHooks().account,
     useChainId: () => buildMockedHooks().chainId,
     useWriteContract: () => ({ writeContractAsync: w.write, isPending: false, error: null }),
-    usePublicClient: () => ({ simulateContract: w.simulate })
+    usePublicClient: () => w.publicClient
   };
 });
 
