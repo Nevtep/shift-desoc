@@ -118,12 +118,12 @@ export type AppealActionErrorKind =
 
 const APPEAL_ACTION_REVERTS: Array<[RegExp, AppealActionErrorKind]> = [
   [/not.?authorized/i, "not-assigned"],
-  [/juror already voted/i, "already-voted"],
-  [/appeal deadline not reached/i, "deadline-not-reached"],
-  [/appeal deadline passed/i, "deadline-passed"],
-  [/appeal panel not drawn/i, "not-drawn"],
-  [/appeal already resolved/i, "already-resolved"],
-  [/invalid appeal id/i, "invalid-appeal"]
+  [/juror.?already.?voted/i, "already-voted"],
+  [/appeal.?deadline.?not.?reached/i, "deadline-not-reached"],
+  [/appeal.?deadline.?passed/i, "deadline-passed"],
+  [/appeal.?panel.?not.?drawn/i, "not-drawn"],
+  [/appeal.?already.?resolved/i, "already-resolved"],
+  [/invalid.?appeal.?id|appeal.?not.?found/i, "invalid-appeal"]
 ];
 
 /** Maps a revert to a stable kind (the UI localizes it); `message` is the readable English fallback. */

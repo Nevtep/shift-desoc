@@ -5,19 +5,28 @@ const BUYER = "0x00000000000000000000000000000000000000a1";
 const ARBITRATOR = "0x00000000000000000000000000000000000000b2";
 const NONE = "0x0000000000000000000000000000000000000000";
 
-const state = vi.hoisted(() => ({ arbitrator: undefined as string | undefined }));
+const state = vi.hoisted(() => ({
+  arbitrator: undefined as string | undefined,
+  disputes: "0x00000000000000000000000000000000000000c3",
+  query: undefined as { refetchInterval?: number } | undefined,
+}));
 
 vi.mock("wagmi", () => ({
   useChainId: () => 84532,
   useAccount: () => ({ address: "0x00000000000000000000000000000000000000a1" }),
-  useReadContract: () => ({ data: state.arbitrator }),
+  useReadContract: (args: { query?: { refetchInterval?: number } }) => {
+    state.query = args.query;
+    return { data: state.arbitrator };
+  },
 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({
   useCommunityModules: () => ({
     modules: {
       storeCatalog: "0x00000000000000000000000000000000000000c1",
       marketplace: "0x00000000000000000000000000000000000000c2",
-      commerceDisputes: "0x00000000000000000000000000000000000000c3",
+      get commerceDisputes() {
+        return state.disputes;
+      },
     },
   }),
 }));
@@ -42,6 +51,7 @@ const t = getStoreI18n();
 
 beforeEach(() => {
   state.arbitrator = ARBITRATOR;
+  state.disputes = "0x00000000000000000000000000000000000000c3";
 });
 
 describe("StorePanel appeals", () => {
@@ -58,6 +68,19 @@ describe("StorePanel appeals", () => {
     expect(screen.getByTestId("offer-1").textContent).toContain(t.appealsUnknown);
     expect((screen.getByRole("button", { name: t.buy }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByTestId("call-claimOrder")).toBeNull();
+  });
+
+  it("sells with the no-appeals warning when the community has no disputes module", () => {
+    state.disputes = NONE;
+    state.arbitrator = undefined;
+    render(<StorePanel communityId={1} />);
+    expect(screen.getByTestId("offer-1").textContent).toContain(t.noAppeals);
+    expect((screen.getByRole("button", { name: t.buy }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("keeps re-reading the arbitrator so a governance change reaches an open page", () => {
+    render(<StorePanel communityId={1} />);
+    expect(state.query?.refetchInterval).toBeGreaterThan(0);
   });
 
   it("offers the claim and no warning with an arbitrator", () => {

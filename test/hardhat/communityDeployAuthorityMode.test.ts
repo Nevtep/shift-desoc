@@ -8,6 +8,7 @@ import {
   deployCommunityStack,
   handoffCommunityToGovernance,
   mintFounderTokens,
+  mintFounderTokensOnce,
   parseHandoffFlag,
   parseInitialMembershipTokens,
   resolveAuthorityMode,
@@ -178,6 +179,20 @@ describe("Community deploy authority mode (SHI-232)", function () {
       expect(state.deployerTimelockAdmin).to.equal(false);
       expect(state.totalSupply).to.equal(FOUNDER_TOKENS);
       expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("governance-managed");
+    });
+
+    it("does not mint the founder tokens again after the founder transferred some away", async function () {
+      const { communityId, addresses, config, deployer } = await deployFresh({ initialMembershipTokens: 0n });
+      await wireCommunityRoles(communityId, addresses, config);
+      const [founder, other] = await ethers.getSigners();
+      expect(config.founderAddress).to.equal(founder.address);
+      const token = await ethers.getContractAt("MembershipTokenERC20Votes", addresses.membershipToken, founder);
+
+      expect(await mintFounderTokensOnce(addresses, config.founderAddress, FOUNDER_TOKENS)).to.equal(true);
+      await (await token.transfer(other.address, 1n)).wait();
+
+      expect(await mintFounderTokensOnce(addresses, config.founderAddress, FOUNDER_TOKENS)).to.equal(false);
+      expect(await token.totalSupply()).to.equal(FOUNDER_TOKENS);
     });
 
     it("verification rejects an ambiguous state (deployer and timelock both admin)", async function () {

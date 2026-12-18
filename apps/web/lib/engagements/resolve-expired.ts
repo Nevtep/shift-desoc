@@ -18,18 +18,20 @@ export function isResolvableExpired(
 }
 
 const REVERT_EXPLANATIONS: Array<[RegExp, string]> = [
-  [/verification deadline not reached/i, "The verification window has not ended yet, so this engagement cannot be resolved as expired."],
-  [/engagement not pending/i, "This engagement is no longer pending."],
-  [/engagement already resolved/i, "This engagement is already resolved."],
-  [/invalid engagement id/i, "This engagement does not exist on-chain."]
+  [/verification.?deadline.?not.?reached/i, "The verification window has not ended yet, so this engagement cannot be resolved as expired."],
+  [/engagement.?not.?pending/i, "This engagement is no longer pending."],
+  [/engagement.?already.?resolved/i, "This engagement is already resolved."],
+  [/invalid.?engagement.?id/i, "This engagement does not exist on-chain."]
 ];
 
 export function formatResolveExpiredError(err: unknown): string {
   const short = (err as { shortMessage?: unknown } | null)?.shortMessage;
   const message = typeof short === "string" && short ? short : err instanceof Error ? err.message : String(err);
-  if (/user rejected|user denied/i.test(message)) return "The transaction was cancelled in the wallet.";
+  // viem puts the decoded custom error in `message`, not in `shortMessage`.
+  const hay = `${message} ${err instanceof Error ? err.message : ""}`;
+  if (/user rejected|user denied/i.test(hay)) return "The transaction was cancelled in the wallet.";
   for (const [pattern, text] of REVERT_EXPLANATIONS) {
-    if (pattern.test(message)) return text;
+    if (pattern.test(hay)) return text;
   }
   return message.replace(/execution reverted: ?/i, "");
 }
