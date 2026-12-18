@@ -85,7 +85,7 @@ beforeEach(async () => {
       if (functionName === "getRound") return [terms, ARBITRATOR, 0, false, 0n, 0n];
       if (functionName === "investmentToken" || functionName === "usdc") return USDC;
       if (functionName === "getOrder") return { currency: ZERO };
-      if (functionName === "getOffer") return { projectId: 5n, currency: EURC };
+      if (functionName === "getOffer") return { basePrice: 10n, projectId: 5n, currency: EURC };
       throw new Error(`unexpected read ${functionName}`);
     }),
   };
@@ -249,7 +249,7 @@ describe("store and marketplace currencies", () => {
       fakeEvent({ offerId: 3n, communityId: 1n, deliveryRole: "0x00", stockType: 0, provider: ZERO, productId: 0n }, at(CATALOG)),
       context()
     );
-    expect(db.__rows(storeOffers)[0]).toMatchObject({ projectId: 5n, currency: EURC });
+    expect(db.__rows(storeOffers)[0]).toMatchObject({ basePrice: 10n, projectId: 5n, currency: EURC });
   });
 
   test("an order without its own currency is paid in the investment currency", async () => {

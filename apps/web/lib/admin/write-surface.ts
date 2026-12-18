@@ -17,6 +17,8 @@ export type WriteSurfaceInput = {
   /** AccessManager `canCall(timelock, target, selector)`: can an executed proposal reach the target? */
   executorCanCall: CanCallStatus;
   governorPresent: boolean;
+  /** The caller named its own SBT: `sbtPermitted` functions admit holders that AccessManager does not know. */
+  positionNamed?: boolean;
   registryTimelockGate: RegistryTimelockGate;
   /** AccessManager role guarding the selector (`getTargetFunctionRole`), when readable. */
   roleId?: number;
@@ -33,7 +35,7 @@ export type WriteSurfaceReason =
   | "unverifiable";
 
 export type WriteSurface =
-  | { kind: "direct" }
+  | { kind: "direct"; asPositionHolder?: boolean }
   | { kind: "proposal" }
   | { kind: "disabled"; reason: WriteSurfaceReason; roleId?: number };
 
@@ -57,9 +59,12 @@ export function decideWriteSurface(input: WriteSurfaceInput): WriteSurface {
     return input.governorPresent ? { kind: "proposal" } : disabled("timelock_without_governor");
   }
 
+  if (input.walletCanCall === "verified") return { kind: "direct" };
+  // Only the contract can answer for a holder (the simulation that precedes every send does).
+  if (input.positionNamed) return { kind: "direct", asPositionHolder: true };
+
   const walletPending = pendingReason(input.walletCanCall);
   if (walletPending) return disabled(walletPending);
-  if (input.walletCanCall === "verified") return { kind: "direct" };
   if (input.walletCanCall === "delayed") return disabled("delayed_grant");
 
   if (input.governorPresent) {

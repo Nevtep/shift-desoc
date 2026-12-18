@@ -46,11 +46,12 @@ ponder.on("CommerceDisputes:OrderClaimOffered", async ({ event, context }) => {
 ponder.on("CommerceDisputes:OrderDisputeCancelled", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "CommerceDisputes");
   if (!resolved) return;
-  await context.db.update(orderClaims, { id: claimKey(resolved.communityId, BigInt(event.args.orderId)) }).set({
-    status: "open",
+  // A counteroffer survives the cancellation, so it is the buyer's turn again.
+  await context.db.update(orderClaims, { id: claimKey(resolved.communityId, BigInt(event.args.orderId)) }).set((claim: { offer: bigint | null }) => ({
+    status: claim.offer ? "offered" : "open",
     answerBy: BigInt(event.args.answerBy),
     updatedAt: toDate(BigInt(event.block.timestamp)),
-  });
+  }));
 });
 
 ponder.on("CommerceDisputes:OrderClaimClosed", async ({ event, context }) => {

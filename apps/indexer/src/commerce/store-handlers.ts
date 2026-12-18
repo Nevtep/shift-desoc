@@ -17,13 +17,14 @@ ponder.on("StoreCatalog:OfferCreated", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "StoreCatalog");
   if (!resolved) return;
   const offerId = BigInt(event.args.offerId);
-  // The event does not carry the project and currency (SHI-333, SHI-331); both are fixed at creation, read them now.
+  // OfferCreated carries no price, project or currency; read them from the catalog. A failed read is not
+  // swallowed, so Ponder retries.
   const offer = (await context.client.readContract({
     abi: catalogAbi,
     address: String(event.log.address),
     functionName: "getOffer",
     args: [offerId],
-  })) as { projectId: bigint; currency: string };
+  })) as { basePrice: bigint; projectId: bigint; currency: string };
   await context.db
     .insert(storeOffers)
     .values({
@@ -37,6 +38,7 @@ ponder.on("StoreCatalog:OfferCreated", async ({ event, context }) => {
       projectId: BigInt(offer.projectId),
       currency: String(offer.currency).toLowerCase(),
       active: true,
+      basePrice: BigInt(offer.basePrice),
       createdAtBlock: BigInt(event.block.number),
       updatedAt: toDate(BigInt(event.block.timestamp)),
     })
@@ -46,9 +48,11 @@ ponder.on("StoreCatalog:OfferCreated", async ({ event, context }) => {
 ponder.on("StoreCatalog:OfferUpdated", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "StoreCatalog");
   if (!resolved) return;
+  // `updateOffer` keeps the current price when it receives 0, but still emits that 0.
+  const basePrice = BigInt(event.args.basePrice);
   await context.db.update(storeOffers, { id: offerKey(resolved.communityId, BigInt(event.args.offerId)) }).set({
     active: Boolean(event.args.active),
-    basePrice: BigInt(event.args.basePrice),
+    ...(basePrice > 0n ? { basePrice } : {}),
     updatedAt: toDate(BigInt(event.block.timestamp)),
   });
 });

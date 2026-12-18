@@ -46,6 +46,10 @@ type Props = {
   unrestricted?: boolean;
   /** CommunityRegistry/ParamController writer: a registered registry timelock moves the write to a proposal. */
   timelockGated?: boolean;
+  /** Field holding the caller's own SBT id, for `sbtPermitted` functions. */
+  callerTokenField?: string;
+  /** Payable function: view of the same contract that quotes the value to send. */
+  valueFrom?: string;
   labels: ModuleCallFormLabels;
   onSuccess?: (hash: string) => void;
   /** Report success (and call `onSuccess`) only once the transaction is confirmed. */
@@ -59,6 +63,10 @@ type Props = {
 export function ModuleCallForm(props: Props) {
   const { communityId, targetId, target, accessManager, abi, functionName, fields, labels } = props;
   const uid = useId();
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(fields.map((f) => [f.name, f.defaultValue ?? ""]))
+  );
+  const callerToken = props.callerTokenField ? (values[props.callerTokenField] ?? "").trim() : "";
   const writer = useWriteSurface({
     communityId,
     targetId,
@@ -68,11 +76,9 @@ export function ModuleCallForm(props: Props) {
     functionName,
     unrestricted: props.unrestricted,
     timelockGated: props.timelockGated,
+    callerTokenId: /^\d+$/.test(callerToken) ? BigInt(callerToken) : undefined,
   });
   const { surface } = writer;
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(fields.map((f) => [f.name, f.defaultValue ?? ""]))
-  );
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [draftReady, setDraftReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -100,6 +106,7 @@ export function ModuleCallForm(props: Props) {
       try {
         const { txHash } = await writer.execute(args, {
           waitForReceipt: props.waitForReceipt ?? false,
+          valueFrom: props.valueFrom,
           onPhase: (next) => setPhase(next),
         });
         setMessage({ kind: "ok", text: `${labels.success} ${txHash}` });
@@ -196,7 +203,7 @@ export function ModuleCallForm(props: Props) {
 /** Caller-localized labels win for the reasons they already cover; the rest come from the shared dictionary. */
 function describeSurface(surface: WriteSurface, props: Pick<Props, "functionName" | "labels">): string {
   const { labels, functionName } = props;
-  if (surface.kind === "direct") return labels.authorityVerified;
+  if (surface.kind === "direct") return surface.asPositionHolder ? getWriteSurfaceI18n().positionHolder : labels.authorityVerified;
   if (surface.kind === "proposal") return labels.authorityGovernance;
   if (surface.reason === "wallet_disconnected") return labels.walletDisconnected;
   if (surface.reason === "module_unresolved") return labels.moduleMissing;

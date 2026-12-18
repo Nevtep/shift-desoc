@@ -47,7 +47,7 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
         <p className="text-sm">{t.housingOffer}</p>
         <ModuleCallForm
           {...catalogForm}
-          functionName="createOffer"
+          functionName="createOffer" callerTokenField="positionTokenId"
           labels={storeFormLabels(t.createOffer)}
           fields={[
             { name: "stockType", label: t.stockType, kind: "number", defaultValue: "0" },
@@ -69,7 +69,7 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
         />
         <ModuleCallForm
           {...catalogForm}
-          functionName="updateOffer"
+          functionName="updateOffer" callerTokenField="positionTokenId"
           labels={storeFormLabels(t.updateOffer)}
           fields={[
             { name: "offerId", label: t.offerId, kind: "uint" },
@@ -82,7 +82,7 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
         />
         <ModuleCallForm
           {...catalogForm}
-          functionName="addStock"
+          functionName="addStock" callerTokenField="positionTokenId"
           labels={storeFormLabels(t.addStock)}
           fields={[{ name: "offerId", label: t.offerId, kind: "uint" }, { name: "units", label: t.stockUnits, kind: "uint" }, position]}
           buildArgs={(v) => [v.offerId, v.units, v.positionTokenId]}
@@ -90,7 +90,7 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
         />
         <ModuleCallForm
           {...catalogForm}
-          functionName="removeStock"
+          functionName="removeStock" callerTokenField="positionTokenId"
           labels={storeFormLabels(t.removeStock)}
           fields={[{ name: "offerId", label: t.offerId, kind: "uint" }, { name: "units", label: t.stockUnits, kind: "uint" }, position]}
           buildArgs={(v) => [v.offerId, v.units, v.positionTokenId]}
@@ -189,7 +189,7 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
             target={market}
             accessManager={accessManager}
             abi={MARKET_ABI}
-            functionName="markOrderDelivered"
+            functionName="markOrderDelivered" callerTokenField="positionTokenId"
             labels={storeFormLabels(t.markDelivered)}
             fields={[{ name: "orderId", label: t.orderId, kind: "uint" }, position]}
             buildArgs={(v) => [v.orderId, v.positionTokenId]}
