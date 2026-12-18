@@ -47,16 +47,16 @@ As settled in SHI-333 (four boxes); *(tech)* marks implementation detail inside 
 
 | ID | Specs | Work | Route | Depends | Status |
 |---|---|---|---|---|---|
-| T1 | S3 S4 S9 | ParamController policy keys and bootstrap struct (CommunityRegistry margin 394 B: shrink only) | inline | - | pending |
-| T2 | S1-S7 S22 | CohortRegistry rewrite | inline | T1 | pending |
-| T3 | S8 S21 S24 | InvestorApproval and registry setters | inline | T2 | pending |
-| T4 | S1 S4 S6 S25 | RevenueRouter routing | inline | T2 | pending |
-| T5 | S10-S19 | Rounds and milestone jury in InvestmentCohortManager | inline | T2 | pending |
-| T6 | S20 S23 S25 S8 | StoreCatalog, Marketplace currencies, ProjectFactory | inline | T3 T4 | pending |
-| T7 | all | Deploy wiring, roles, access matrix, env, wizard executor, bundles | inline | T5 T6 | pending |
-| T8 | all | Indexer handlers, schema, ABIs | inline | T7 | pending |
-| T9 | all | Manager screens and wizard defaults | inline | T7 | pending |
-| T10 | S19 S26 | Terms, docs EN/ES, redeploy checklist, sizes, independent verifier | - | all | pending |
+| T1 | S3 S4 S9 | ParamController policy keys and bootstrap struct (CommunityRegistry margin 394 B: shrink only) | inline | - | done 5307bb13 |
+| T2 | S1-S7 S22 | CohortRegistry rewrite | inline | T1 | done 5307bb13 |
+| T3 | S8 S21 S24 | InvestorApproval and registry setters | inline | T2 | done 5307bb13 |
+| T4 | S1 S4 S6 S25 | RevenueRouter routing | inline | T2 | done 5307bb13, dust fix |
+| T5 | S10-S19 | Rounds and milestone jury in InvestmentCohortManager | inline | T2 | done 5307bb13, 23d56d87 |
+| T6 | S20 S23 S25 S8 | StoreCatalog, Marketplace currencies, ProjectFactory | inline | T3 T4 | done 5307bb13, 23d56d87 |
+| T7 | all | Deploy wiring, roles, access matrix, env, wizard executor, bundles | delegated (parallel unit, disjoint surface) | T5 T6 | done 388d27e6 |
+| T8 | all | Indexer handlers, schema, ABIs | delegated (parallel unit) | T7 | done b8798a44, 23d56d87 |
+| T9 | all | Manager screens and wizard defaults | delegated (parallel unit) | T7 | done 15439574, 23d56d87 |
+| T10 | S19 S26 | Terms, docs EN/ES, redeploy checklist, sizes, independent verifier | docs delegated; verifier independent | all | done f834aaae, 23d56d87; verifier blockers fixed |
 
 ## Risks
 
@@ -72,3 +72,4 @@ Rounds contract size (20.0 KB, arbitration added; removals must pay for it). Com
 - L6 2026-12-18: forge tests (delegated) found one contract bug: RevenueRouter credited index rounding dust to the treasury while positions recovered it through the accumulated index (owed > held). Fixed inline: the work part is fully allocated when positions exist, dust stays unallocated; the four marked tests became regressions. `forge test`: 1126 passed, 0 failed, 1 skipped. Commit 5307bb13 (T1-T6 contracts + forge tests). `pnpm cov:gate` falls back to a hardcoded estimate when `forge coverage` fails to compile (stack too deep in a governor-style function); pre-existing, coverage not measured. Docs (delegated) done: 53 files changed + 2 new, zero hits for the removed terms.
 - L7 2026-12-18: T9 Manager (delegated) done: web unit 312 files / 1958 tests pass, tsc 23 (base). Commits: 5307bb13 contracts+forge tests (T1-T6), 388d27e6 deploy (T7), b8798a44 indexer (T8), 15439574 web (T9), f834aaae docs (T10 docs). Independent verifier launched over adeee124..HEAD (high risk: contracts, roles, deploy).
 - L8 2026-12-18: independent verifier: every S# PASS except S17/S18 and S8. Blocker 1: the next milestone cannot be submitted while one is in review, so an objection nobody took to the jury still made the next milestone LATE. Fix: when a milestone is met, later due dates move out by its review time (`dueDateShift`, `dueDate()`, `DueDatesShifted`). Blocker 2: a vetoed currency stayed pending (the revert undid the delete) and anyone could accept it later. Fix: a veto settles it as rejected (`CurrencyRejected`), and a pending currency cannot be proposed again. RED: regression tests in test/MilestoneCurrencyRegressions.t.sol failed to compile before the fix; GREEN after. `forge test`: 1130 passed, 0 failed, 1 skipped. Indexer projects both events (unit 178, check:events OK); Manager closes a blocked currency as rejected (web unit 1958); docs EN/ES updated.
+- L9 2026-12-18: sizes (`forge build --sizes`, runtime bytes, limit 24,576): CommunityRegistry 24,035 (margin 541), InvestmentCohortManager 18,837, Marketplace 15,282, ParamController 14,097, RevenueRouter 11,067, CohortRegistry 10,154, InvestorApproval 4,591. All tasks done; next: separate-thread completeness audit, then PR to ia/develop.
