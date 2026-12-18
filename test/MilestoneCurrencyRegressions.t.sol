@@ -85,6 +85,25 @@ contract RoundEdgeCasesTest is CohortStack {
         assertEq(cohortRegistry.getCohort(id).recovered, 50e6);
     }
 
+    /// Reservations round up, so the exact shares cohorts collect never add up past the cap (or the sale)
+    function testExactSharesNeverExceedTheCap() public {
+        params.setRevenuePolicy(COMMUNITY_ID, 10_000, 5000);
+        uint256 a = _round(0, 5000, 3000e6, 100e6, _one());
+        _invest(alice, a, 1000e6);
+        vm.warp(vm.getBlockTimestamp() + 11 days);
+        manager.closeRound(a); // holds 1666.67 bps: reserved as 1667
+        assertEq(cohortRegistry.reservedBps(a), 1667);
+        vm.expectRevert(abi.encodeWithSelector(CohortRegistry.InvestorShareCapExceeded.selector, 10_001, 10_000));
+        _round(0, 8334, 1000e6, 100e6, _one());
+
+        uint256 b = _round(0, 8333, 1000e6, 100e6, _one());
+        _invest(alice, b, 1000e6);
+        manager.closeRound(b);
+        _routeSale(1000e6, 0);
+        uint256 paid = cohortRegistry.getCohort(a).recovered + cohortRegistry.getCohort(b).recovered;
+        assertLe(paid, 1000e6);
+    }
+
     /// A minimum that cannot fund a non-final tranche is refused up front, so close can never be stuck
     function testAMinimumThatCannotFundEveryTrancheIsRefused() public {
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Minimum too small for tranches"));

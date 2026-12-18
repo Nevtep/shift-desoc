@@ -266,12 +266,13 @@ contract CohortRegistry is AccessManaged, Pausable {
         return c.releasesStopped ? c.released : c.raised;
     }
 
-    /// @notice Share held against the cap: the whole share while raising, then proportional to the money kept
+    /// @notice Share held against the cap: the whole share while raising, then proportional to the money kept.
+    ///         Rounded up, so the exact shares `collecting` pays never add up past the cap.
     function reservedBps(uint256 cohortId) public view returns (uint16) {
         Cohort storage c = _cohorts[cohortId];
         if (c.status == Status.OPEN) return c.shareBps;
         if (c.status != Status.COLLECTING) return 0;
-        return uint16((uint256(c.shareBps) * _basis(c)) / c.targetAmount);
+        return uint16((uint256(c.shareBps) * _basis(c) + c.targetAmount - 1) / c.targetAmount);
     }
 
     /// @notice Share collected today, proportional to what was released (whole basis points, for display; the

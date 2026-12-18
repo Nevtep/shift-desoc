@@ -268,6 +268,8 @@ contract RevenueRouter is AccessManaged, ReentrancyGuard, Pausable {
         for (uint256 i = 0; i < ids.length; i++) {
             uint256 pay = (amount * shares[i]) / (MAX_BPS * SHARE_SCALE);
             if (pay > caps[i]) pay = caps[i];
+            // Reservations round up, so this never binds; it keeps the split of the rest from ever underflowing
+            if (pay > amount - distributed) pay = amount - distributed;
             if (pay == 0) continue;
             cohortIndex[ids[i]][token] += (pay * INDEX_SCALE) / raised[i];
             cohortRegistry.markRecovered(ids[i], pay);

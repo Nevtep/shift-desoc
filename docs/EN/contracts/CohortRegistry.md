@@ -40,7 +40,7 @@ State: `investedBy[cohortId][investor]`, `investmentByToken[tokenId]`, `tokenCoh
 
 ### Shares
 
-- `reservedBps(cohortId)`: the share held against the cap. The whole `shareBps` while OPEN; after close, proportional to the money the community keeps (`shareBps x raised / targetAmount`, or `released` instead of `raised` once releases stopped). A cohort that raised half of its target holds half of its share.
+- `reservedBps(cohortId)`: the share held against the cap. The whole `shareBps` while OPEN; after close, proportional to the money the community keeps (`shareBps x raised / targetAmount`, or `released` instead of `raised` once releases stopped). A cohort that raised half of its target holds half of its share. It is rounded up to whole basis points, so the exact shares cohorts collect never add up past the cap.
 - `collectingBps(cohortId)`: the share collected today, proportional to what was released (`shareBps x released / targetAmount`). Each released tranche raises it. It is floored to whole basis points for display; `collecting(projectId)` returns the exact share (basis points times `SHARE_SCALE` = 1e18), so a small share of a partly released round still collects.
 - `payableNow(cohortId)`: the most the router may pay now, the return target on what was released minus what was paid.
 - `owedTotal(cohortId)`: what is still owed at the return target, counting money not yet released. It is the weight used by [InvestorApproval](InvestorApproval.md).
