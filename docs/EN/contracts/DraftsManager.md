@@ -221,7 +221,6 @@ uint256 draftId = draftsManager.createDraft(
 - **Request Linking**: Optional connection to community discussions
 - **Context Preservation**: Stores only the `requestId` link; the discussion itself stays in RequestHub
 - **Same community**: the request must belong to the draft's community
-- **No bounty coupling**: bounties live in RequestHub and are not read by DraftsManager
 
 ### ShiftGovernor Integration
 
@@ -247,7 +246,7 @@ if (multiChoice) {
 
 - **Module lookup**: resolves RequestHub and the community timelock through `getCommunityModules`
 - **Configuration**: `reviewPeriod`, `minReviewsForEscalation` and `supportThresholdBps` are stored in DraftsManager (not in ParamController) and changed through AccessManager-restricted `updateConfiguration`
-- **One community per deployment**: `communityId` is immutable; there is no cross-community or alliance workflow
+- **One community per deployment**: `communityId` is immutable; there is no cross-community workflow
 
 **Validation**: Community existence and RequestHub configuration are enforced via `CommunityRegistry.getCommunityModules(communityId)`, and optional request linkage is validated via `RequestHub.getRequest`.
 

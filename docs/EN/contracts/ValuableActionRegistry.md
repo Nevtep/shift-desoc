@@ -164,7 +164,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Bootstrap Path
 
-- **Founder Whitelist**: `addFounder` records founders; BootstrapCoordinator checks `founderWhitelist(founder)` and `isIssuanceModule(requestHub)` before bootstrapping. The registry itself does not gate anything on the whitelist.
+- **Founder Whitelist**: `addFounder` records founders; BootstrapCoordinator checks `founderWhitelist(founder)` before bootstrapping. The registry itself does not gate anything on the whitelist.
 - **Community Scoped**: one registry per community; the founder list is that community's.
 
 ## 📊 Economic Model

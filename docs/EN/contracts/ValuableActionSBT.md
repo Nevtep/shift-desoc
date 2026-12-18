@@ -31,8 +31,6 @@ struct TokenData {
 
 `getTokenData(tokenId)` returns the struct; the raw metadata bytes passed at mint time are stored separately, and `tokenURI` can be updated with `updateTokenURI`.
 
-> **Planned ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** `expiry` is a reserved field that is always 0. Credential validity windows and expiry are not implemented.
-
 ### Soulbound Enforcement
 
 ```solidity

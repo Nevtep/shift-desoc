@@ -84,6 +84,10 @@ enum CloseOutcome {
 
 **Al asignar**: `approveApplication` y `appoint` acuñan el grant al titular a través del MembershipToken. Si el token rechaza el mint (tope de tenencia o de suministro), la asignación no se bloquea: la posición se emite igual y el evento `PositionMembershipSkipped` lo registra. Un mint exitoso emite `PositionMembershipGranted`. Cerrar una posición no quita nada. El PositionManager tiene `MEMBERSHIP_TOKEN_MINTER_ROLE` para esto.
 
+### Tope de titulares
+
+`setPositionTypeCap(roleTypeId, cap)` (restringido, AccessManager `ADMIN`) limita cuántas posiciones abiertas de un tipo pueden existir; `0` significa sin límite y bajarlo no cierra ninguna. Mientras un tipo está lleno, `applyForPosition`, `approveApplication` y `appoint` revierten con `Position type full`. Las solicitudes enviadas antes de llenarse quedan pendientes: pueden aprobarse cuando se cierre una posición, rechazarse o retirarse.
+
 ### Flujo de solicitud
 
 #### `applyForPosition(bytes32 roleTypeId, bytes calldata evidence)`
@@ -92,7 +96,7 @@ enum CloseOutcome {
 
 **Retorna**: `appId` - Identificador de la solicitud
 
-**Acceso**: Abierto a cualquier wallet. El tipo de posición debe existir y estar activo. Emite `PositionApplied(appId, applicant, roleTypeId, communityId)`.
+**Acceso**: Abierto a cualquier wallet. El tipo de posición debe existir, estar activo y no estar lleno (ver `setPositionTypeCap`). Emite `PositionApplied(appId, applicant, roleTypeId, communityId)`.
 
 #### `approveApplication(uint256 appId, bytes calldata metadata)`
 
@@ -102,7 +106,7 @@ enum CloseOutcome {
 
 **Acceso**: Restringido (AccessManager `ADMIN`, es decir, la gobernanza). No está disponible para verificadores de curso de credenciales.
 
-**Proceso**: la solicitud debe estar pendiente y su tipo de posición debe existir y estar activo; `valuableActionRegistry.issuePosition(applicant, roleTypeId, points, metadata)` acuña el token; se llama a `revenueRouter.registerPosition(positionTokenId)` (el RevenueRouter debe estar configurado o la llamada revierte); el estado pasa a aprobado; emite `PositionAssigned`.
+**Proceso**: la solicitud debe estar pendiente y su tipo de posición debe existir, estar activo y no estar lleno; `valuableActionRegistry.issuePosition(applicant, roleTypeId, points, metadata)` acuña el token; se llama a `revenueRouter.registerPosition(positionTokenId)` (el RevenueRouter debe estar configurado o la llamada revierte); el estado pasa a aprobado; emite `PositionAssigned`.
 
 #### `rejectApplication(uint256 appId, bytes calldata reason)`
 
@@ -254,8 +258,6 @@ Tras el cierre SUCCESS:
 
 - `positionTypes[roleTypeId]` — Obtener la configuración del tipo de posición
 - `applications[appId]` — Obtener los detalles de la solicitud
-
-> **Planificado ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** los plazos, cupos y vencimiento de posiciones no están implementados; una posición permanece activa hasta que la gobernanza la cierre.
 
 ---
 

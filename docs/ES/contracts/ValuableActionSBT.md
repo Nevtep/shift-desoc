@@ -31,8 +31,6 @@ struct TokenData {
 
 `getTokenData(tokenId)` devuelve el struct; los bytes de metadatos sin procesar pasados al acuñar se almacenan por separado, y `tokenURI` puede actualizarse con `updateTokenURI`.
 
-> **Planificado ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** `expiry` es un campo reservado que siempre vale 0. Las ventanas de validez y el vencimiento de credenciales no están implementados.
-
 ### Cumplimiento del carácter soulbound
 
 ```solidity

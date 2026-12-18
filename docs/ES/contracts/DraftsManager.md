@@ -221,7 +221,6 @@ uint256 draftId = draftsManager.createDraft(
 - **Vinculación de solicitud**: Conexión opcional con las discusiones de la comunidad
 - **Preservación del contexto**: Guarda solo el vínculo `requestId`; la discusión permanece en RequestHub
 - **Misma comunidad**: la solicitud debe pertenecer a la comunidad del borrador
-- **Sin acoplamiento con recompensas**: las recompensas viven en RequestHub y DraftsManager no las lee
 
 ### Integración con ShiftGovernor
 
@@ -247,7 +246,7 @@ if (multiChoice) {
 
 - **Búsqueda de módulos**: resuelve RequestHub y el timelock de la comunidad mediante `getCommunityModules`
 - **Configuración**: `reviewPeriod`, `minReviewsForEscalation` y `supportThresholdBps` se almacenan en DraftsManager (no en ParamController) y se cambian mediante `updateConfiguration`, restringido por AccessManager
-- **Una comunidad por despliegue**: `communityId` es inmutable; no existe un flujo entre comunidades ni de alianzas
+- **Una comunidad por despliegue**: `communityId` es inmutable; no existe un flujo entre comunidades
 
 **Validación**: La existencia de la comunidad y la configuración de RequestHub se hacen cumplir mediante `CommunityRegistry.getCommunityModules(communityId)`, y la vinculación opcional de la solicitud se valida mediante `RequestHub.getRequest`.
 

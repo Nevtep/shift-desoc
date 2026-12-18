@@ -2,7 +2,7 @@
 
 ## 🎯 Propósito y Función
 
-El **CommunityRegistry** es el directorio on-chain de comunidades del ecosistema Shift DeSoc. Para cada comunidad guarda metadatos, el inventario completo de direcciones de módulos, el conjunto de admins de la comunidad, roles de moderador/curador acotados y los vínculos entre comunidades (padre y alianzas). Los módulos, el Manager y el indexador resuelven los contratos de una comunidad a través de él.
+El **CommunityRegistry** es el directorio on-chain de comunidades del ecosistema Shift DeSoc. Para cada comunidad guarda metadatos, el inventario completo de direcciones de módulos, el conjunto de admins de la comunidad, roles de moderador/curador acotados y el vínculo con una comunidad padre. Los módulos, el Manager y el indexador resuelven los contratos de una comunidad a través de él.
 
 Guarda **solo metadatos de registro**. No custodia fondos, no ejecuta votaciones ni contiene los valores de política de la comunidad: los parámetros de gobernanza y económicos viven en [ParamController](./ParamController.md), y el registro solo expone vistas de paso hacia ellos.
 
@@ -48,7 +48,6 @@ struct Community {
 
     // Vínculos entre comunidades
     uint256 parentCommunityId;   // 0 para una comunidad raíz
-    uint256[] allyCommunityIds;
 }
 ```
 
@@ -134,14 +133,14 @@ function hasRole(uint256 communityId, address user, bytes32 role) external view 
 
 Aquí solo se pueden otorgar `MODERATOR_ROLE` y `CURATOR_ROLE` (moderación en [RequestHub](./RequestHub.md) y curaduría); cualquier otro rol revierte. El admin de la comunidad se registra por separado en `communityAdmins`.
 
-### Estado y alianzas
+### Estado y aprobación del padre
 
 ```solidity
 function setCommunityStatus(uint256 communityId, bool active) external      // admin de la comunidad
-function formAlliance(uint256 communityId1, uint256 communityId2) external  // admin de communityId1
+function setParentApproval(uint256 communityId, bool approved) external     // admin de la comunidad padre
 ```
 
-`formAlliance` agrega cada comunidad a la lista `allyCommunityIds` de la otra y emite `CommunityAllianceFormed`. Las alianzas se guardan solo como metadatos: nada en el protocolo otorga a los aliados comisiones reducidas, pools de verificación compartidos u otros beneficios.
+Las comunidades solo se agrupan mediante `parentCommunityId`. `setParentApproval` registra si el padre acepta a la comunidad hija (`parentApproved`) y emite `CommunityParentApprovalSet`; cambiar de padre borra la aprobación. El vínculo y su aprobación son metadatos del registro: ningún otro contrato los lee.
 
 ### Vistas
 
@@ -198,11 +197,12 @@ uint256 communityId = registry.registerCommunity(
 // o usar bootstrapCommunity, que configura ParamController en la misma transacción.
 ```
 
-### Metadatos de federación
+### Agrupación bajo una comunidad padre
 
 ```solidity
 uint256 childId = registry.registerCommunity("Developer Chapter", "Subcomunidad", "ipfs://QmChild...", parentId);
-registry.formAlliance(childId, anotherCommunityId);  // se guarda como metadato
+// Lo llama un admin de la comunidad padre
+registry.setParentApproval(childId, true);
 ```
 
 ### Traspaso a la gobernanza
@@ -214,7 +214,7 @@ registry.transferCommunityAdmin(communityId, timelock);
 
 ## 🚀 Planificado
 
-> **Planificado ([SHI-308](https://linear.app/phantom-cortex/issue/SHI-308)):** los beneficios de federación y alianza (políticas heredadas, restricciones vinculantes del padre, comisiones reducidas entre aliados, pools de verificación o tesorerías compartidos) no están implementados. Hoy el vínculo con el padre y la lista de aliados son solo metadatos. Las plantillas y transiciones de comunidad están planificadas bajo el mismo issue.
+> **Planificado:** las plantillas y transiciones de comunidad no están implementadas.
 
 ---
 

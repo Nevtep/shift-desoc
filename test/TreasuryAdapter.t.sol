@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
-import {TreasuryAdapter, RequestHubLike, IInvestmentVaultAdapter} from "contracts/modules/TreasuryAdapter.sol";
+import {TreasuryAdapter, IInvestmentVaultAdapter} from "contracts/modules/TreasuryAdapter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
@@ -87,13 +87,6 @@ contract CommunityRegistryMock {
     }
 }
 
-contract RequestHubMock is RequestHubLike {
-    event BountyCalled(uint256 requestId, address token, uint256 amount);
-    function addBounty(uint256 requestId, address token, uint256 amount) external override {
-        emit BountyCalled(requestId, token, amount);
-    }
-}
-
 contract VaultAdapterMock is IInvestmentVaultAdapter {
     event Deposit(address token, uint256 amount, bytes params);
     event Withdraw(address token, uint256 amount, address to, bytes params);
@@ -114,7 +107,6 @@ contract TreasuryAdapterTest is Test {
     TreasuryAdapter adapter;
     CommunityRegistryMock registry;
     TestToken token;
-    RequestHubMock requestHub;
     VaultAdapterMock vaultAdapter;
 
     uint256 constant COMMUNITY_ID = 1;
@@ -125,7 +117,6 @@ contract TreasuryAdapterTest is Test {
     function setUp() public {
         registry = new CommunityRegistryMock();
         token = new TestToken();
-        requestHub = new RequestHubMock();
         vaultAdapter = new VaultAdapterMock();
         manager = new AccessManager(governance);
         adapter = new TreasuryAdapter(address(manager), address(registry), COMMUNITY_ID);
@@ -135,7 +126,6 @@ contract TreasuryAdapterTest is Test {
 
         adapter.setTokenAllowed(address(token), true);
         adapter.setDestinationAllowed(destination, true);
-        adapter.setDestinationAllowed(address(requestHub), true);
         adapter.setDestinationAllowed(address(vaultAdapter), true);
         adapter.setVaultAdapterAllowed(address(vaultAdapter), true);
         adapter.setCapBps(address(token), 1_000); // 10%
@@ -198,20 +188,6 @@ contract TreasuryAdapterTest is Test {
         registry.setTreasuryVault(address(0));
         vm.expectRevert(abi.encodeWithSelector(TreasuryAdapter.TxValidationFailed.selector, adapter.REASON_TREASURY_NOT_SET()));
         adapter.buildERC20TransferTx(address(token), destination, 10 ether);
-    }
-
-    function testBuildRequestBountyTx() public view {
-        (address target, uint256 value, bytes memory data) = adapter.buildSetRequestBountyTx(address(requestHub), 1, address(token), 20 ether);
-        assertEq(target, address(requestHub));
-        assertEq(value, 0);
-        bytes memory expected = abi.encodeCall(RequestHubLike.addBounty, (1, address(token), 20 ether));
-        assertEq(data, expected);
-    }
-
-    function testBuildRequestBountyTxRevertsWhenNotAllowed() public {
-        adapter.setDestinationAllowed(address(requestHub), false);
-        vm.expectRevert(abi.encodeWithSelector(TreasuryAdapter.TxValidationFailed.selector, adapter.REASON_DEST_NOT_ALLOWED()));
-        adapter.buildSetRequestBountyTx(address(requestHub), 1, address(token), 20 ether);
     }
 
     function testBuildVaultDepositTx() public view {

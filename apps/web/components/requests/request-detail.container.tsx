@@ -100,9 +100,6 @@ export function RequestDetail({
   const [commentsCursor, setCommentsCursor] = useState<string | undefined>(undefined);
   const [commentNodes, setCommentNodes] = useState<CommentView[]>([]);
   const [moderatingCommentId, setModeratingCommentId] = useState<string | null>(null);
-  const [linkedValuableActionId, setLinkedValuableActionId] = useState<number | null>(null);
-  const [bountyAmount, setBountyAmount] = useState<string>("0");
-  const [linkDraft, setLinkDraft] = useState("");
 
   const communityRegistryConfig = useMemo(() => {
     try {
@@ -216,16 +213,6 @@ export function RequestDetail({
     refetch: refetchIpfs
   } = useIpfsDocument(cid, Boolean(cid));
 
-  const { data: onchainRequest } = useReadContract({
-    address: requestHubAddress,
-    abi: requestHubAbi as Abi,
-    functionName: "getRequest",
-    args: request ? [BigInt(request.id)] : undefined,
-    chainId,
-    query: {
-      enabled: Boolean(requestHubAddress && request)
-    }
-  });
 
   const ipfsDoc = useMemo(() => (isIpfsDocumentResponse(ipfsData) ? ipfsData : null), [ipfsData]);
   const ipfsMetadata = useMemo(() => {
@@ -264,35 +251,6 @@ export function RequestDetail({
   useEffect(() => {
     setStatusDraft(request?.status ?? null);
   }, [request?.status]);
-
-  useEffect(() => {
-    if (!onchainRequest || !Array.isArray(onchainRequest)) return;
-
-    const tuple = onchainRequest as unknown as [
-      bigint,
-      string,
-      string,
-      string,
-      number,
-      bigint,
-      bigint,
-      string[],
-      bigint,
-      bigint,
-      bigint
-    ];
-
-    const bounty = tuple[9];
-    const linked = tuple[10];
-
-    setBountyAmount(bounty ? bounty.toString() : "0");
-
-    const linkedNumeric = linked ? Number(linked) : 0;
-    setLinkedValuableActionId(linkedNumeric > 0 ? linkedNumeric : null);
-    if (!linkDraft && linkedNumeric > 0) {
-      setLinkDraft(String(linkedNumeric));
-    }
-  }, [linkDraft, onchainRequest]);
 
   const { push } = useToast();
 
@@ -472,37 +430,6 @@ export function RequestDetail({
     }
   };
 
-  const handleLinkValuableAction = async () => {
-    if (!request || !requestHubAddress) {
-      push(t.requestNotLoadedToast, "error");
-      return;
-    }
-    if (!isModerator && !isAuthor) {
-      push(t.onlyAuthorOrModeratorCanLink, "error");
-      return;
-    }
-
-    const vaIdNum = Number(linkDraft);
-    if (!Number.isFinite(vaIdNum) || vaIdNum <= 0) {
-      push(t.invalidVaId, "error");
-      return;
-    }
-
-    try {
-      await writeContractAsync({
-        address: requestHubAddress,
-        abi: requestHubAbi,
-        functionName: "linkValuableAction",
-        args: [BigInt(request.id), BigInt(vaIdNum)]
-      });
-      setLinkedValuableActionId(vaIdNum);
-      push(t.linkedToVa(vaIdNum), "success");
-    } catch (err) {
-      const message = err instanceof Error ? err.message : t.linkVaFailed;
-      push(message, "error");
-    }
-  };
-
   useEffect(() => {
     if (isError) {
       push(t.loadRequestFailedToast, "error");
@@ -608,12 +535,6 @@ export function RequestDetail({
         status={request.status}
         submittedAt={submittedAt}
         tags={request.tags}
-        linkedValuableActionId={linkedValuableActionId}
-        bountyAmount={bountyAmount}
-        canLinkValuableAction={isModerator || isAuthor}
-        linkDraft={linkDraft}
-        onLinkDraftChange={setLinkDraft}
-        onLinkValuableAction={handleLinkValuableAction}
         isWriting={isWriting}
         canModerate={isModerator}
         statusDraft={statusDraft}

@@ -164,7 +164,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Ruta de arranque
 
-- **Lista blanca de fundadores**: `addFounder` registra a los fundadores; BootstrapCoordinator verifica `founderWhitelist(founder)` e `isIssuanceModule(requestHub)` antes del arranque. El registro en sí no condiciona nada a la lista blanca.
+- **Lista blanca de fundadores**: `addFounder` registra a los fundadores; BootstrapCoordinator verifica `founderWhitelist(founder)` antes del arranque. El registro en sí no condiciona nada a la lista blanca.
 - **Alcance por comunidad**: un registro por comunidad; la lista de fundadores es la de esa comunidad.
 
 ## 📊 Modelo económico

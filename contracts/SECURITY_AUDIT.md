@@ -24,7 +24,7 @@ The following design questions were raised and resolved with the project owner d
 
 | Severity | Count | Description |
 |----------|-------|-------------|
-| **CRITICAL** | 3 | Fund drainage, permanent revenue breakage, unimplemented payout |
+| **CRITICAL** | 2 | Fund drainage, permanent revenue breakage |
 | **HIGH** | 5 | Stuck funds, broken mechanics, permanent DoS |
 | **MEDIUM** | 5 | Integrity risks, gas DoS, predictable randomness |
 | **DESIGN-AWARENESS** | 2 | Accepted design trade-offs requiring operational safeguards |
@@ -54,16 +54,6 @@ The function selectors differ. At runtime, every `routeRevenue()` call **reverts
 After the 7-day delay, `executeEmergencyWithdrawal` checks only `usdcBalance < withdrawal.amount` with **no backing-ratio enforcement**. All USDC can be withdrawn — including USDC backing outstanding CommunityTokens. Token holders are left unable to redeem.
 
 **Fix**: Enforce `withdrawal.amount <= usdcBalance - totalSupply()` to protect the 1:1 backing, or require token supply to be zero before emergency withdrawal.
-
----
-
-### C-3. `RequestHub.completeEngagement` does NOT transfer bounty — unimplemented atomic payout
-
-**File**: `RequestHub.sol:400`
-
-`completeEngagement()` only emits `BountyReady` and mints the SBT. **No token transfer occurs.** The bounty sits in the treasury vault with no on-chain path to the winner. The planned atomic on-chain bounty transfer from treasury vault to the winner is **not implemented**.
-
-**Fix**: Add `IERC20(request.bountyToken).safeTransferFrom(treasuryVault, winner, request.bountyAmount)` with appropriate approval flow.
 
 ---
 
@@ -206,6 +196,6 @@ O(n) iteration where n = number of nights. A 365-night booking iterates 365 time
 | Priority | Findings | Effort |
 |----------|----------|--------|
 | **Immediate** (blocks usage) | C-1 | Interface alignment — 1 line change |
-| **Before mainnet** | C-2, C-3, H-1, H-2, H-3, H-5, M-3 | Core logic fixes — 1-2 days |
+| **Before mainnet** | C-2, H-1, H-2, H-3, H-5, M-3 | Core logic fixes — 1-2 days |
 | **Pre-production hardening** | H-4, M-1, M-2, M-4, M-5 | Defense-in-depth — 2-3 days |
 | **Operational controls** | D-1, D-2 | Process documentation — 1 day |

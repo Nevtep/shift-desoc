@@ -75,41 +75,6 @@ sequenceDiagram
 
 ---
 
-## Recompensas/Bounties: Conectando Necesidades Comunitarias con Contribuidores Capacitados
-
-Los bounties conectan lo que las comunidades necesitan con quienes pueden entregarlo. Un bounty es una solicitud en RequestHub que lleva un pago y está vinculada a un tipo de ValuableAction de un solo uso, de modo que los estándares de reconocimiento de la comunidad son los mismos que para cualquier otro trabajo.
-
-**Cómo funciona**: Un miembro de la comunidad publica una solicitud en RequestHub (`createRequest`). El autor de la solicitud o un administrador de la comunidad la vincula a una ValuableAction de un solo uso (`linkValuableAction`), y cualquiera puede financiarla con `addBounty(requestId, token, amount)`: el bounty se transfiere a la tesorería de la comunidad (el Safe) y solo puede aumentarse, nunca reducirse, hasta que se apruebe un ganador.
-
-**Elección del ganador**: Los bounties no pasan por la verificación de jurados. Un moderador de solicitudes revisa el trabajo discutido en la solicitud y aprueba al ganador (`setApprovedWinner`). La aprobación no se puede borrar una vez establecida.
-
-**Pago**: El ganador aprobado llama a `completeEngagement(requestId, metadata)`. En una sola transacción RequestHub emite un token soulbound WORK para la acción vinculada y paga el bounty desde la tesorería al ganador. La tesorería debe haber aprobado a RequestHub para el token del bounty; TreasuryAdapter construye ese payload de aprobación (`buildSetRequestBountyTx`) para el Safe. La solicitud queda entonces marcada como consumida.
-
-El trabajo que no está ligado a un bounty usa la ruta de trabajo verificado descrita en Verificación de Trabajo más abajo: el trabajador envía un engagement a una ValuableAction y un jurado sorteado decide.
-
-```mermaid
-sequenceDiagram
-    participant P as Publicador
-    participant W as Ganador
-    participant Mod as Moderador
-    participant RH as RequestHub
-    participant TR as Tesorería (Safe)
-    participant VAR as ValuableActionRegistry
-
-    P->>RH: createRequest(communityId, title, cid, tags)
-    P->>RH: linkValuableAction(requestId, valuableActionId)
-    P->>RH: addBounty(requestId, token, amount)
-    RH->>TR: transfer bounty
-    Mod->>RH: setApprovedWinner(requestId, winner)
-    W->>RH: completeEngagement(requestId, metadata)
-    RH->>VAR: issueEngagement(winner, WORK, valuableActionId, metadata)
-    RH->>W: pagar el bounty desde la tesorería
-```
-
-- Referencias: [RequestHub](./contracts/RequestHub.md), [ValuableActionRegistry](./contracts/ValuableActionRegistry.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md).
-
----
-
 ## Verificación de Trabajo: Cómo las Contribuciones se Convierten en Valor Reconocido
 
 En el corazón de Shift está el principio de que el poder de gobernanza debe fluir de la contribución demostrada, no del capital. El Sistema de Poder de Verificadores (VPS) hace esto realidad al proporcionar un proceso transparente y controlado por la comunidad para validar el trabajo.
@@ -235,8 +200,6 @@ La aprobación y el rechazo están restringidos al rol `ADMIN` del AccessManager
 El verificador del curso aprueba o rechaza las postulaciones de su propio curso (`approveApplication`, `rejectApplication`) y puede emitir una credencial directamente (`grantCredential`); el rol aprobador general actúa como respaldo para todos los cursos, y un cierre de emergencia del contrato detiene también al verificador del curso. Una postulación rechazada o retirada permite al postulante volver a postular. La aprobación acuña un token soulbound de tipo CREDENTIAL.
 
 **Revocación**: La gobernanza puede revocar una credencial (`revokeCredential`): el token sigue siendo soulbound pero queda cerrado (`endedAt` marcado) y el titular puede volver a postular. Esto mantiene la integridad del sistema de credenciales cuando se descubre un fraude.
-
-> **Planificado ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** períodos de validez y expiración de credenciales, términos de posiciones y límites de cupos. Nada de esto existe hoy on-chain: una credencial o una posición sigue vigente hasta que se revoca o se cierra.
 
 ```mermaid
 sequenceDiagram
@@ -667,11 +630,9 @@ Antes de que alguien pueda postular a una posición como "Moderador de la Comuni
 
 **La Propuesta de Gobernanza**: La definición de la posición se envía como una propuesta de gobernanza a través del flujo estándar: discusión en RequestHub, formalización en DraftsManager, votación en ShiftGovernor y ejecución por el Timelock de `definePositionType`.
 
-**Registro y Disponibilidad**: Una vez aprobado, el tipo de posición se almacena en PositionManager y los miembros pueden postular a él (`applyForPosition`). Pueden existir múltiples titulares del mismo tipo de posición (por ejemplo, varios moderadores); no hay límite de cupos on-chain.
+**Registro y Disponibilidad**: Una vez aprobado, el tipo de posición se almacena en PositionManager y los miembros pueden postular a él (`applyForPosition`). Pueden existir múltiples titulares del mismo tipo de posición (por ejemplo, varios moderadores). La comunidad puede limitarlos con `setPositionTypeCap`; un tipo lleno no admite nuevas solicitudes ni asignaciones.
 
 **Instancias de Posición vs Tipos**: Crear un tipo de posición no llena el rol. Una instancia de posición es el token POSITION acuñado cuando se aprueba una postulación, y se registra en el RevenueRouter en el mismo momento.
-
-> **Planificado ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** términos de posición y límites de cupos.
 
 ```mermaid
 sequenceDiagram

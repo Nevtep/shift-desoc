@@ -83,7 +83,6 @@ contract WiringTest is Test {
     address positionHolder = address(0xAA);
     address investor = address(0xB0);
     address credentialApplicant = address(0xC0);
-    address requestWinner = address(0xE0);
     address treasury = address(0xF0);
 
     uint256 communityId;
@@ -125,7 +124,7 @@ contract WiringTest is Test {
             address(communityRegistry),
             address(token)
         );
-        requestHub = new RequestHub(address(communityRegistry), address(valuableActionRegistry));
+        requestHub = new RequestHub(address(communityRegistry));
         credentialManager = new CredentialManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
 
         communityRegistry.setModuleAddress(communityId, keccak256("governor"), governance);
@@ -362,26 +361,6 @@ contract WiringTest is Test {
         vm.prank(investor);
         router.claimInvestment(investmentTokenId, address(token), investor);
         assertEq(token.balanceOf(investor), claimableInvestment);
-
-        // ---- RequestHub one-shot ----
-        token.mint(governance, 100e18);
-        vm.prank(treasury);
-        token.approve(address(requestHub), type(uint256).max);
-
-        vm.startPrank(governance, governance);
-        uint256 requestId = requestHub.createRequest(communityId, "title", "cid", new string[](0));
-        requestHub.linkValuableAction(requestId, valuableActionId);
-        token.approve(address(requestHub), type(uint256).max);
-        requestHub.addBounty(requestId, address(token), 100e18);
-
-        requestHub.setApprovedWinner(requestId, requestWinner);
-        vm.stopPrank();
-
-        vm.prank(requestWinner);
-        requestHub.completeEngagement(requestId, bytes("meta"));
-        assertEq(token.balanceOf(requestWinner), 100e18);
-        assertEq(token.balanceOf(treasury), 1_000, "only the investment went straight to the treasury");
-        assertEq(token.balanceOf(address(requestHub)), 0);
 
         uint256 treasuryAfterRequest = router.treasuryAccrual(address(token));
 

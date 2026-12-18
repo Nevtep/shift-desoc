@@ -163,6 +163,12 @@ contract PositionManager is AccessManaged {
         return IPositionCount(address(valuableActionSBT)).activePositions(roleTypeId);
     }
 
+    /// @dev A full type takes no new applications and no assignments
+    function _requireOpenSlot(bytes32 roleTypeId) internal view {
+        uint32 cap = maxHolders[roleTypeId];
+        if (cap != 0 && activeHolders(roleTypeId) >= cap) revert Errors.InvalidInput("Position type full");
+    }
+
     /*//////////////////////////////////////////////////////////////
                               APPLICATION FLOW
     //////////////////////////////////////////////////////////////*/
@@ -170,6 +176,7 @@ contract PositionManager is AccessManaged {
         PositionType memory positionType = positionTypes[roleTypeId];
         if (positionType.roleTypeId == bytes32(0)) revert Errors.InvalidInput("Unknown roleTypeId");
         if (!positionType.active) revert Errors.InvalidInput("Position type inactive");
+        _requireOpenSlot(roleTypeId);
 
         appId = nextAppId++;
         applications[appId] = PositionApplication({
@@ -220,10 +227,7 @@ contract PositionManager is AccessManaged {
         if (positionType.roleTypeId == bytes32(0)) revert Errors.InvalidInput("Unknown roleTypeId");
         if (!positionType.active) revert Errors.InvalidInput("Position type inactive");
 
-        uint32 cap = maxHolders[roleTypeId];
-        if (cap != 0 && activeHolders(roleTypeId) >= cap) {
-            revert Errors.InvalidInput("Position type full");
-        }
+        _requireOpenSlot(roleTypeId);
 
         positionTokenId = valuableActionRegistry.issuePosition(holder, roleTypeId, positionType.points, metadata);
 
