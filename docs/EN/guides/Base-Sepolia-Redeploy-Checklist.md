@@ -117,7 +117,7 @@ Writes the full record (`communityId`, every module address, plus `treasurySafe`
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
 ```
 
-Applies every row of the access matrix (`apps/web/lib/deploy/access-matrix.json`, 133 selector rows), grants the guardian role, mints the founder tokens, binds the guard to the Timelock, then, in governance-managed mode, hands the Safe to the Timelock (`SafeHandoffHelper.completeHandoff`), transfers the registry admin, rotates the community-member course verifier and revokes the deployer's ADMIN. Prints `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
+Applies every row of the access matrix (`apps/web/lib/deploy/access-matrix.json`, 131 selector rows), grants the guardian role, mints the founder tokens, binds the guard to the Timelock, then, in governance-managed mode, hands the Safe to the Timelock (`SafeHandoffHelper.completeHandoff`), transfers the registry admin, rotates the community-member course verifier and revokes the deployer's ADMIN. Prints `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
 
 **3.4 VERIFY** (read-only)
 
