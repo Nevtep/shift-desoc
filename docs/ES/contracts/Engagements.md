@@ -24,7 +24,7 @@ El sistema admite tres subtipos de compromiso:
 
 ```solidity
 enum EngagementSubtype {
-    WORK,        // Tarea puntual completada (recompensas, entregables)
+    WORK,        // Tarea puntual completada (entregables)
     ROLE,        // Rol pasado certificado (se acuña cuando una Position se cierra con SUCCESS)
     CREDENTIAL   // Finalización de curso/formación (gestionado por CredentialManager)
 }

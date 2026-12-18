@@ -50,13 +50,13 @@ The community token is an allowed token and `CommunityToken.redeem(uint256)` is 
 - `buildSafeExecTxFor(owner, to, value, data)`: same for an explicit owner (admin-managed phase).
 - `buildCommunityTokenRedeemTx(tokenAmount)`: calldata for `CommunityToken.redeem(tokenAmount)` executed by the Safe (the community token must be an allowed token).
 - `buildRouterTreasuryWithdrawTx(router, token, amount)`: calldata for `RevenueRouter.withdrawTreasury(token, amount, safe)`; the receiver is fixed to the Safe, the router must be an allowed destination.
-- Payload builders that validate against `validateSpend`: `buildERC20TransferTx`, `buildVaultDepositTx`, `buildVaultWithdrawTx`, and `buildSetRequestBountyTx`.
+- Payload builders that validate against `validateSpend`: `buildERC20TransferTx`, `buildVaultDepositTx`, and `buildVaultWithdrawTx`.
 
 Builders revert with `TxValidationFailed(reason)`; a destination that is allowed in the same proposal is not yet allowed when the Manager builds the payload, so "allow destination + pay" proposals encode the Safe call directly (the guard reads the allowlist at execution time).
 
 ## Pause (SHI-284)
 
-`pause()`/`unpause()` are `restricted` (ADMIN by default). While paused, `validateSpend` returns `(false, "PAUSED")` and `buildERC20TransferTx`, `buildSetRequestBountyTx`, `buildVaultDepositTx` and `buildVaultWithdrawTx` revert. The adapter holds and moves no funds, so **pausing it only stops payload generation through those builders; it does not stop a Safe from executing a transaction that was built earlier.** The brake for the Safe itself is the guard's guardian pause (see the [Treasury Emergency Runbook](../guides/Treasury-Emergency-Runbook.md)).
+`pause()`/`unpause()` are `restricted` (ADMIN by default). While paused, `validateSpend` returns `(false, "PAUSED")` and `buildERC20TransferTx`, `buildVaultDepositTx` and `buildVaultWithdrawTx` revert. The adapter holds and moves no funds, so **pausing it only stops payload generation through those builders; it does not stop a Safe from executing a transaction that was built earlier.** The brake for the Safe itself is the guard's guardian pause (see the [Treasury Emergency Runbook](../guides/Treasury-Emergency-Runbook.md)).
 
 ## Off-ramp
 
