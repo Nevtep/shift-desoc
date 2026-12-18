@@ -203,8 +203,6 @@ El verificador del curso aprueba o rechaza las postulaciones de su propio curso 
 
 **Revocación**: La gobernanza puede revocar una credencial (`revokeCredential`): el token sigue siendo soulbound pero queda cerrado (`endedAt` marcado) y el titular puede volver a postular. Esto mantiene la integridad del sistema de credenciales cuando se descubre un fraude.
 
-> **Planificado ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** períodos de validez y expiración de credenciales, términos de posiciones y límites de cupos. Nada de esto existe hoy on-chain: una credencial o una posición sigue vigente hasta que se revoca o se cierra.
-
 ```mermaid
 sequenceDiagram
     participant G as Autoridad (gobernanza/admin)
@@ -634,11 +632,9 @@ Antes de que alguien pueda postular a una posición como "Moderador de la Comuni
 
 **La Propuesta de Gobernanza**: La definición de la posición se envía como una propuesta de gobernanza a través del flujo estándar: discusión en RequestHub, formalización en DraftsManager, votación en ShiftGovernor y ejecución por el Timelock de `definePositionType`.
 
-**Registro y Disponibilidad**: Una vez aprobado, el tipo de posición se almacena en PositionManager y los miembros pueden postular a él (`applyForPosition`). Pueden existir múltiples titulares del mismo tipo de posición (por ejemplo, varios moderadores); no hay límite de cupos on-chain.
+**Registro y Disponibilidad**: Una vez aprobado, el tipo de posición se almacena en PositionManager y los miembros pueden postular a él (`applyForPosition`). Pueden existir múltiples titulares del mismo tipo de posición (por ejemplo, varios moderadores). La comunidad puede limitarlos con `setPositionTypeCap`; un tipo lleno no admite nuevas solicitudes ni asignaciones.
 
 **Instancias de Posición vs Tipos**: Crear un tipo de posición no llena el rol. Una instancia de posición es el token POSITION acuñado cuando se aprueba una postulación, y se registra en el RevenueRouter en el mismo momento.
-
-> **Planificado ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** términos de posición y límites de cupos.
 
 ```mermaid
 sequenceDiagram

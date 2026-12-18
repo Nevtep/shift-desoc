@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { encodeFunctionData, stringToHex } from "viem";
+import { createPublicClient, custom, encodeErrorResult, encodeFunctionData, stringToHex } from "viem";
 
 import { APPLY_CONFIGS, buildApplyCall, buildApproveCredentialCall, explainApplyRevert, myApplications } from "./applications";
 import { courseIdFromLabel } from "../credentials/credentials";
@@ -55,5 +55,27 @@ describe("explainApplyRevert", () => {
     expect(explainApplyRevert({ shortMessage: "execution reverted: Position type inactive" })).toMatch(/not open/i);
     expect(explainApplyRevert({ shortMessage: "execution reverted: Unknown roleTypeId" })).toMatch(/does not exist/i);
     expect(explainApplyRevert({ shortMessage: "User rejected the request" })).toMatch(/cancelled/i);
+  });
+});
+
+describe("explainApplyRevert on the Manager's real simulation error", () => {
+  // What `simulateContract` throws for `revert Errors.InvalidInput(reason)`: the reason is only in the decoded args.
+  const simulate = async (reason: string): Promise<unknown> => {
+    const data = encodeErrorResult({ abi: APPLY_CONFIGS.position.abi, errorName: "InvalidInput", args: [reason] });
+    const client = createPublicClient({
+      transport: custom({ request: async () => { throw { code: 3, message: "execution reverted", data }; } }, { retryCount: 0 })
+    });
+    return client
+      .simulateContract({
+        address: "0x0000000000000000000000000000000000000001",
+        abi: APPLY_CONFIGS.position.abi,
+        functionName: "applyForPosition",
+        args: [COURSE, "0x"]
+      })
+      .then(() => null, (err: unknown) => err);
+  };
+
+  it("says a full position takes no applications", async () => {
+    expect(explainApplyRevert(await simulate("Position type full"))).toBe("This position is full and is not taking applications.");
   });
 });
