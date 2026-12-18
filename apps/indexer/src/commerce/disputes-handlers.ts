@@ -1,7 +1,7 @@
 import { and, asc, desc, eq } from "@ponder/core";
 import { ponder } from "@/generated";
 
-import { commerceDisputes, disputeArbitrations, disputeEvidence } from "../../ponder.schema";
+import { commerceDisputes, disputeArbitrations, disputeEvidence, orderClaims } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-utils";
 import {
@@ -36,6 +36,11 @@ ponder.on("CommerceDisputes:DisputeOpened", async ({ event, context }) => {
       openedAt: toDate(BigInt(event.block.timestamp)),
     })
     .onConflictDoNothing();
+  // A dispute is how a store claim reaches the jury (`relatedId` is the order); no claim event says so.
+  const claimId = key(resolved.communityId, BigInt(event.args.relatedId));
+  if (await context.db.find(orderClaims, { id: claimId })) {
+    await context.db.update(orderClaims, { id: claimId }).set({ status: "at_jury", updatedAt: toDate(BigInt(event.block.timestamp)) });
+  }
 });
 
 // ERC-792: the arbitrator took the case. `_externalDisputeID` is our dispute id (SHI-295).
