@@ -120,7 +120,7 @@ ponder.on("Marketplace:OrderCancelled", async ({ event, context }) => {
 
 // --- currencies (SHI-331) --------------------------------------------------------------
 
-const setCurrency = async (event: any, context: any, status: "pending" | "accepted" | "removed", extra: Record<string, unknown> = {}) => {
+const setCurrency = async (event: any, context: any, status: "pending" | "accepted" | "removed" | "rejected", extra: Record<string, unknown> = {}) => {
   const resolved = await resolveOrAlert(context, event, "Marketplace");
   if (!resolved) return;
   const currency = String(event.args.currency).toLowerCase();
@@ -141,6 +141,7 @@ ponder.on("Marketplace:CurrencyProposed", async ({ event, context }) => {
 });
 ponder.on("Marketplace:CurrencyAccepted", ({ event, context }) => setCurrency(event, context, "accepted"));
 ponder.on("Marketplace:CurrencyRemoved", ({ event, context }) => setCurrency(event, context, "removed"));
+ponder.on("Marketplace:CurrencyRejected", ({ event, context }) => setCurrency(event, context, "rejected"));
 
 ponder.on("Marketplace:RevenueRouterUpdated", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "Marketplace");

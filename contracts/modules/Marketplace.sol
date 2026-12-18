@@ -133,6 +133,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     event CurrencyProposed(address indexed currency, bytes32 objectionKey);
     event CurrencyAccepted(address indexed currency);
     event CurrencyRemoved(address indexed currency);
+    event CurrencyRejected(address indexed currency);
 
     // ============ Errors ============
 
@@ -218,6 +219,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         if (currency == address(0) || currency == usdc || acceptedCurrency[currency]) {
             revert Errors.InvalidInput("Invalid currency");
         }
+        if (pendingCurrency[currency] != bytes32(0)) revert Errors.InvalidInput("Already proposed");
         IInvestorApproval approval = investorApproval;
         if (address(approval) == address(0)) revert Errors.ZeroAddress();
         if (!approval.hasOwedCohort()) {
@@ -231,13 +233,17 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         emit CurrencyProposed(currency, key);
     }
 
-    /// @notice Anyone accepts a proposed currency once its window ended, unless a cohort majority objected
+    /// @notice Anyone settles a proposed currency once its window ended: accepted, or rejected for good when a
+    ///         cohort majority objected (a new proposal opens a new window)
     function acceptCurrency(address currency) external {
         bytes32 key = pendingCurrency[currency];
         if (key == bytes32(0)) revert Errors.InvalidInput("Not proposed");
         if (block.timestamp <= investorApproval.objectionEnd(key)) revert Errors.InvalidInput("Window open");
         delete pendingCurrency[currency];
-        if (investorApproval.blocked(key)) revert Errors.InvalidInput("Investors objected");
+        if (investorApproval.blocked(key)) {
+            emit CurrencyRejected(currency);
+            return;
+        }
         _acceptCurrency(currency);
     }
 

@@ -39,7 +39,7 @@ Events: `Approved`, `ObjectionOpened`, `Objected`.
 
 ## How the currency objection works
 
-When the community proposes a currency on the Marketplace while some cohort is owed, the Marketplace opens a window of `CURRENCY_OBJECTION_WINDOW` (default 7 days, 1 to 30 days, ParamController). After the window anyone calls `Marketplace.acceptCurrency`: it is accepted unless `blocked`. With nobody owed, the currency is accepted at once.
+When the community proposes a currency on the Marketplace while some cohort is owed, the Marketplace opens a window of `CURRENCY_OBJECTION_WINDOW` (default 7 days, 1 to 30 days, ParamController). After the window anyone calls `Marketplace.acceptCurrency`: it is accepted unless `blocked`, in which case it is closed as rejected. With nobody owed, the currency is accepted at once.
 
 ## Integration Points
 

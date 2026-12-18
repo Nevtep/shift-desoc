@@ -377,6 +377,8 @@ export const investmentRounds = schema.table("investment_rounds", (t) => ({
   releasedTotal: t.bigint().notNull(),
   withdrawnTotal: t.bigint().notNull(),
   refundOpen: t.boolean().notNull(),
+  /** Seconds earlier milestones spent in review; later due dates move out by it. */
+  dueDateShift: t.bigint().notNull(),
   /** Safe the last tranche went to. */
   treasury: t.text(),
   createdAt: t.timestamp({ withTimezone: true }).notNull(),

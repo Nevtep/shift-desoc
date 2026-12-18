@@ -142,9 +142,10 @@ contract MarketplaceCurrenciesTest is CohortStack, StorefrontFixture {
         approval.object(id, key);
         vm.warp(block.timestamp + 7 days + 1);
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Investors objected"));
+        // The veto settles the proposal as rejected; it needs a new proposal and window to come back
         store.acceptCurrency(address(eur));
         assertFalse(store.acceptedCurrency(address(eur)));
+        assertEq(store.pendingCurrency(address(eur)), bytes32(0));
     }
 
     function testSilencePassesAfterTheWindow() public {

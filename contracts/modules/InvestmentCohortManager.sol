@@ -89,6 +89,8 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable, IA
 
     mapping(uint256 => Round) internal _rounds; // cohortId => round
     mapping(uint256 => mapping(uint256 => Milestone)) internal _milestones; // cohortId => tranche k
+    /// @notice Time the round's milestones spent in review; it moves every later due date out by as much
+    mapping(uint256 => uint64) public dueDateShift;
     mapping(uint256 => mapping(uint256 => mapping(address => bool))) public objected;
     mapping(uint256 => mapping(address => bool)) public withdrawn;
     mapping(uint256 => mapping(address => uint256[])) internal _tokensOf; // cohortId => investor => SBTs
@@ -102,6 +104,7 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable, IA
     event MilestoneObjected(uint256 indexed cohortId, uint256 indexed tranche, address indexed investor, uint256 weight);
     event MilestoneDisputed(uint256 indexed cohortId, uint256 indexed tranche, uint256 disputeId);
     event MilestoneResolved(uint256 indexed cohortId, uint256 indexed tranche, MilestoneStatus status);
+    event DueDatesShifted(uint256 indexed cohortId, uint64 totalShift);
     event RefundOpened(uint256 indexed cohortId);
     event Withdrawn(uint256 indexed cohortId, address indexed investor, uint256 amount);
 
@@ -252,7 +255,7 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable, IA
         uint256 k = _nextMilestone(r);
         Milestone storage m = _milestones[cohortId][k];
         if (m.status != MilestoneStatus.NONE) revert InvalidMilestoneStatus(m.status);
-        if (block.timestamp > r.terms.dueDates[k - 1]) revert Errors.InvalidInput("Due date passed");
+        if (block.timestamp > _dueDate(cohortId, r, k)) revert Errors.InvalidInput("Due date passed");
         m.status = MilestoneStatus.SUBMITTED;
         m.evidenceHash = evidenceHash;
         m.windowEnd = uint64(block.timestamp) + r.terms.objectionWindow;
@@ -330,7 +333,7 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable, IA
         uint256 k = _nextMilestone(r);
         Milestone storage m = _milestones[cohortId][k];
         MilestoneStatus s = m.status;
-        if (s == MilestoneStatus.NONE && block.timestamp > r.terms.dueDates[k - 1]) {
+        if (s == MilestoneStatus.NONE && block.timestamp > _dueDate(cohortId, r, k)) {
             _resolve(cohortId, r, k, MilestoneStatus.LATE);
         } else if (
             (s == MilestoneStatus.SUBMITTED && block.timestamp > m.windowEnd)
@@ -344,9 +347,15 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable, IA
     }
 
     function _resolve(uint256 cohortId, Round storage r, uint256 k, MilestoneStatus outcome) internal {
-        _milestones[cohortId][k].status = outcome;
+        Milestone storage m = _milestones[cohortId][k];
+        m.status = outcome;
         emit MilestoneResolved(cohortId, k, outcome);
         if (outcome == MilestoneStatus.MET) {
+            // The next milestone could not be submitted while this one was in review: give that time back
+            uint64 submittedAt = m.windowEnd - r.terms.objectionWindow;
+            uint64 shift = dueDateShift[cohortId] + (uint64(block.timestamp) - submittedAt);
+            dueDateShift[cohortId] = shift;
+            emit DueDatesShifted(cohortId, shift);
             _releaseNext(cohortId, r, cohortRegistry.getCohort(cohortId).raised);
         } else {
             r.refundOpen = true;
@@ -375,6 +384,10 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable, IA
         if (r.terms.trancheBps.length == 0) revert Errors.InvalidInput("Unknown round");
     }
 
+    function _dueDate(uint256 cohortId, Round storage r, uint256 k) internal view returns (uint64) {
+        return r.terms.dueDates[k - 1] + dueDateShift[cohortId];
+    }
+
     /// @dev The milestone that releases the next tranche, while releases go on
     function _nextMilestone(Round storage r) internal view returns (uint256 k) {
         k = r.released;
@@ -384,6 +397,13 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable, IA
     /*//////////////////////////////////////////////////////////////
                                    VIEWS
     //////////////////////////////////////////////////////////////*/
+    /// @notice Due date of milestone k (1-based), moved out by the time earlier milestones spent in review
+    function dueDate(uint256 cohortId, uint256 k) external view returns (uint64) {
+        Round storage r = _round(cohortId);
+        if (k == 0 || k >= r.terms.trancheBps.length) revert Errors.InvalidInput("No such milestone");
+        return _dueDate(cohortId, r, k);
+    }
+
     function getRound(uint256 cohortId)
         external
         view

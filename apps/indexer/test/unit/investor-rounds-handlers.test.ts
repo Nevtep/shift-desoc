@@ -179,6 +179,17 @@ describe("milestones and the jury", () => {
     expect(milestone(1)).toMatchObject({ status: "MET", releasedAmount: 300n });
   });
 
+  test("review time moves the due dates of milestones still to submit", async () => {
+    await emit("InvestmentCohortManager:MilestoneResolved", fakeEvent({ cohortId: 1n, tranche: 1n, status: 4 }, at(MANAGER)), context());
+    await emit("InvestmentCohortManager:DueDatesShifted", fakeEvent({ cohortId: 1n, totalShift: 3_000n }, at(MANAGER)), context());
+    expect(milestone(1).dueDate).toBe(1_700_200_000n);
+    expect(milestone(2).dueDate).toBe(1_700_303_000n);
+    expect(db.__rows(investmentRounds)[0].dueDateShift).toBe(3_000n);
+    // The event carries the running total: a second shift moves by the difference only
+    await emit("InvestmentCohortManager:DueDatesShifted", fakeEvent({ cohortId: 1n, totalShift: 5_000n }, at(MANAGER)), context());
+    expect(milestone(2).dueDate).toBe(1_700_305_000n);
+  });
+
   test("the detail route returns the cohort with its round, milestones, objections and investors", async () => {
     await emit("InvestmentCohortManager:MilestoneObjected", fakeEvent({ cohortId: 1n, tranche: 1n, investor: BOB, weight: 400n }, at(MANAGER)), context());
     const res = await get("/communities/:communityId/cohorts/:cohortId", db, { communityId: "1", cohortId: "1" });
@@ -222,6 +233,12 @@ describe("investor approval", () => {
     await emit("InvestorApproval:Objected", fakeEvent({ cohortId: 1n, key: "0xkey", investor: ALICE, weight: 600n }, at(APPROVAL)), context());
     res = await get("/communities/:communityId/marketplace/currencies", db, { communityId: "1" });
     expect(res.body.currencies[0].blocked).toBe(true);
+  });
+
+  test("a vetoed currency settles as rejected", async () => {
+    await emit("Marketplace:CurrencyProposed", fakeEvent({ currency: EURC, objectionKey: "0xkey" }, at(MARKET)), context());
+    await emit("Marketplace:CurrencyRejected", fakeEvent({ currency: EURC }, at(MARKET)), context());
+    expect(db.__rows(marketplaceCurrencies)[0]).toMatchObject({ currency: EURC, status: "rejected" });
   });
 });
 

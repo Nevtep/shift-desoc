@@ -107,7 +107,7 @@ Without an arbitrator a delivered order cannot be refunded.
 The community approves the currencies its store accepts (for example a stablecoin, a wrapped asset or its own token). Each offer is priced in exactly one of them; the default is the investment currency, which is always accepted.
 
 - `proposeCurrency(currency)` (restricted): with no cohort owed, the currency is accepted at once. While any cohort is still owed, it opens an objection window in [InvestorApproval](InvestorApproval.md) of `CURRENCY_OBJECTION_WINDOW` (ParamController, default 7 days, 1 to 30 days) and emits `CurrencyProposed`.
-- `acceptCurrency(currency)` (anyone, after the window): accepts it unless a majority of any one owed cohort objected. Silence passes. Emits `CurrencyAccepted`.
+- `acceptCurrency(currency)` (anyone, after the window): accepts it unless a majority of any one owed cohort objected. Silence passes. Emits `CurrencyAccepted`; a blocked currency is closed as rejected instead (`CurrencyRejected`) and needs a new proposal and window. A currency already pending cannot be proposed again.
 - `removeCurrency(currency)` (restricted): stops accepting a currency (never the investment currency); open orders still settle.
 - The RevenueRouter must also support a currency (`setSupportedToken`) before offers in it can sell.
 

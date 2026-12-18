@@ -39,7 +39,7 @@ Eventos: `Approved`, `ObjectionOpened`, `Objected`.
 
 ## Cómo funciona la objeción a una moneda
 
-Cuando la comunidad propone una moneda en el Marketplace mientras se adeuda algo a alguna cohorte, el Marketplace abre una ventana de `CURRENCY_OBJECTION_WINDOW` (7 días por defecto, de 1 a 30 días, en ParamController). Al terminar la ventana, cualquiera llama a `Marketplace.acceptCurrency`: la moneda se acepta salvo que esté `blocked`. Si no se adeuda nada a nadie, la moneda se acepta de inmediato.
+Cuando la comunidad propone una moneda en el Marketplace mientras se adeuda algo a alguna cohorte, el Marketplace abre una ventana de `CURRENCY_OBJECTION_WINDOW` (7 días por defecto, de 1 a 30 días, en ParamController). Al terminar la ventana, cualquiera llama a `Marketplace.acceptCurrency`: la moneda se acepta salvo que esté `blocked`; en ese caso se cierra como rechazada. Si no se adeuda nada a nadie, la moneda se acepta de inmediato.
 
 ## Puntos de integración
 

@@ -81,7 +81,7 @@ Eventos: `ArbitratorUpdated`, `RoundCreated`, `Invested`, `TrancheReleased`, `Mi
 | En el jurado, fallo 2 | **No cumplido**: se abren los reembolsos; cada inversor retira su parte de lo no liberado. |
 | No presentado a su fecha límite | **Atrasado**: se abren los reembolsos, sin permiso de nadie. |
 
-Un hito presentado a tiempo sigue el camino normal aunque su fecha límite venza mientras está objetado o en el jurado. Los inversores no pueden salir solo objetando, y la comunidad no puede quedarse con dinero de un hito resuelto como no cumplido. Cuando se abren los reembolsos, la cohorte deja de contar lo no liberado: su participación reservada, su meta de retorno y lo que cobra se calculan sobre lo liberado.
+Un hito presentado a tiempo sigue el camino normal aunque su fecha límite venza mientras está objetado o en el jurado. El siguiente hito no puede presentarse mientras otro está en revisión, así que, cuando un hito se cumple, todas las fechas límite posteriores se corren lo que ese hito estuvo en revisión, desde la presentación hasta la resolución (`dueDateShift`, `dueDate(cohortId, k)`, evento `DueDatesShifted`). Los inversores no pueden salir solo objetando, y la comunidad no puede quedarse con dinero de un hito resuelto como no cumplido. Cuando se abren los reembolsos, la cohorte deja de contar lo no liberado: su participación reservada, su meta de retorno y lo que cobra se calculan sobre lo liberado.
 
 ### El jurado
 

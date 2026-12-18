@@ -2937,6 +2937,7 @@ type investmentRounds {
   releasedTotal: BigInt!
   withdrawnTotal: BigInt!
   refundOpen: Boolean!
+  dueDateShift: BigInt!
   treasury: String
   createdAt: String!
   updatedAt: String!
@@ -3079,6 +3080,14 @@ input investmentRoundsFilter {
   refundOpen_not: Boolean
   refundOpen_in: [Boolean]
   refundOpen_not_in: [Boolean]
+  dueDateShift: BigInt
+  dueDateShift_not: BigInt
+  dueDateShift_in: [BigInt]
+  dueDateShift_not_in: [BigInt]
+  dueDateShift_gt: BigInt
+  dueDateShift_lt: BigInt
+  dueDateShift_gte: BigInt
+  dueDateShift_lte: BigInt
   treasury: String
   treasury_not: String
   treasury_in: [String]

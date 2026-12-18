@@ -81,7 +81,7 @@ Events: `ArbitratorUpdated`, `RoundCreated`, `Invested`, `TrancheReleased`, `Mil
 | At the jury, ruling 2 | **Not met**: refunds open; every investor withdraws their part of what was not released. |
 | Not submitted by its due date | **Late**: refunds open, with no one's permission. |
 
-A milestone submitted on time follows the normal path even if its due date passes while it is under objection or at the jury. Investors cannot leave by objecting alone, and the community cannot keep money for a milestone ruled not met. When refunds open, the cohort stops counting what was not released: its reserved share, its return target and what it collects are based on what was released.
+A milestone submitted on time follows the normal path even if its due date passes while it is under objection or at the jury. The next milestone cannot be submitted while one is in review, so when a milestone is met, every later due date moves out by the time it spent in review, from submission to resolution (`dueDateShift`, `dueDate(cohortId, k)`, event `DueDatesShifted`). Investors cannot leave by objecting alone, and the community cannot keep money for a milestone ruled not met. When refunds open, the cohort stops counting what was not released: its reserved share, its return target and what it collects are based on what was released.
 
 ### The jury
 

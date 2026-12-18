@@ -133,14 +133,14 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
                   {c.currency} · {t.currencyStates[status]}
                   {c.status === "pending" ? ` · ${t.objectionUntil} ${moment(c.objectionEndsAt)}` : ""}
                 </p>
-                {status === "ready" ? (
+                {status === "ready" || status === "blocked" ? (
                   <DirectActionButton
                     communityId={communityId}
                     target={market}
                     abi={MARKET_ABI}
                     functionName="acceptCurrency"
                     args={[c.currency]}
-                    label={t.acceptCurrency}
+                    label={status === "ready" ? t.acceptCurrency : t.closeRejectedCurrency}
                     onDone={() => void currencies.refetch()}
                   />
                 ) : null}

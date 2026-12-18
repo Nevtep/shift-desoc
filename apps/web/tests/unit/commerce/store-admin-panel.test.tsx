@@ -85,11 +85,12 @@ describe("StoreAdminPanel (SHI-331)", () => {
     expect(state.buttons.find((b) => b.functionName === "acceptCurrency")).toMatchObject({ args: [GBPT] });
   });
 
-  it("does not offer accept while the window is open or when investors blocked it", () => {
+  it("closes a currency investors blocked as rejected instead of accepting it", () => {
     (state.currencies as { currencies: Array<{ blocked: boolean }> }).currencies[1].blocked = true;
     render(<StoreAdminPanel communityId={1} />);
     expect(screen.getByTestId(`currency-${GBPT}`).textContent).toContain(t.currencyStates.blocked);
-    expect(state.buttons.find((b) => b.functionName === "acceptCurrency")).toBeUndefined();
+    const button = state.buttons.find((b) => b.functionName === "acceptCurrency");
+    expect(button).toMatchObject({ args: [GBPT], label: t.closeRejectedCurrency });
   });
 
   it("proposes and removes currencies through the marketplace admin/governance forms", () => {

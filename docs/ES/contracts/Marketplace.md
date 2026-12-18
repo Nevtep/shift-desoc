@@ -107,7 +107,7 @@ Sin árbitro, una orden entregada no se puede reembolsar.
 La comunidad aprueba las monedas que acepta su tienda (por ejemplo una stablecoin, un activo envuelto o su propio token). Cada oferta tiene precio en exactamente una de ellas; la moneda por defecto es la moneda de inversión, que siempre se acepta.
 
 - `proposeCurrency(currency)` (restricted): si no se adeuda nada a ninguna cohorte, la moneda se acepta de inmediato. Mientras se adeude algo a alguna cohorte, abre en [InvestorApproval](InvestorApproval.md) una ventana de objeción de `CURRENCY_OBJECTION_WINDOW` (ParamController, 7 días por defecto, de 1 a 30 días) y emite `CurrencyProposed`.
-- `acceptCurrency(currency)` (cualquiera, al terminar la ventana): la acepta salvo que una mayoría de alguna cohorte adeudada haya objetado. El silencio aprueba. Emite `CurrencyAccepted`.
+- `acceptCurrency(currency)` (cualquiera, al terminar la ventana): la acepta salvo que una mayoría de alguna cohorte adeudada haya objetado. El silencio aprueba. Emite `CurrencyAccepted`; una moneda bloqueada se cierra como rechazada (`CurrencyRejected`) y necesita una nueva propuesta y una nueva ventana. Una moneda que ya está pendiente no puede proponerse de nuevo.
 - `removeCurrency(currency)` (restricted): deja de aceptar una moneda (nunca la moneda de inversión); las órdenes abiertas se siguen liquidando.
 - El RevenueRouter también debe admitir la moneda (`setSupportedToken`) antes de que se vendan ofertas en ella.
 

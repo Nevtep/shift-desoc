@@ -92,6 +92,7 @@ ponder.on("InvestmentCohortManager:RoundCreated", async ({ event, context }) => 
       releasedTotal: 0n,
       withdrawnTotal: 0n,
       refundOpen: false,
+      dueDateShift: 0n,
       createdAt: at(event),
       updatedAt: at(event),
     })
@@ -256,6 +257,27 @@ ponder.on("InvestmentCohortManager:MilestoneResolved", async ({ event, context }
   const resolved = await resolveOrAlert(context, event, CONTRACT);
   if (!resolved) return;
   await patchMilestone(context, event, resolved.communityId, () => ({ status: milestoneStatusLabel(Number(event.args.status)) }));
+});
+
+// Review time of a met milestone moves every later due date out; only milestones still to submit change.
+ponder.on("InvestmentCohortManager:DueDatesShifted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, CONTRACT);
+  if (!resolved) return;
+  const communityId = resolved.communityId;
+  const cohortId = Number(event.args.cohortId);
+  const total = BigInt(event.args.totalShift);
+  const round = await patch(context, investmentRounds, buildCohortId(communityId, cohortId), () => ({
+    dueDateShift: total,
+    updatedAt: at(event),
+  }));
+  if (!round) return;
+  const delta = total - BigInt(round.dueDateShift);
+  if (delta === 0n) return;
+  for (let k = 1; k < round.tranches; k += 1) {
+    await patch(context, roundMilestones, buildRoundMilestoneId(communityId, cohortId, k), (row) =>
+      row.status === "NONE" ? { dueDate: BigInt(row.dueDate) + delta, updatedAt: at(event) } : null
+    );
+  }
 });
 
 ponder.on("InvestmentCohortManager:RefundOpened", async ({ event, context }) => {

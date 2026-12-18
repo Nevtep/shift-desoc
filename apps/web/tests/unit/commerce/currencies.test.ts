@@ -44,5 +44,6 @@ describe("marketplace currencies (SHI-331)", () => {
     expect(currencyState(row({ blocked: true }), 1001)).toBe("blocked");
     expect(currencyState(row({ status: "accepted" }), 1001)).toBe("accepted");
     expect(currencyState(row({ status: "removed" }), 1001)).toBe("removed");
+    expect(currencyState(row({ status: "rejected" }), 1001)).toBe("rejected");
   });
 });

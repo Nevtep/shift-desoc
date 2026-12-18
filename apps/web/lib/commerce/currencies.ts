@@ -5,7 +5,7 @@ export type MarketplaceCurrencyDto = {
   id: string;
   communityId: number;
   currency: string;
-  status: "pending" | "accepted" | "removed";
+  status: "pending" | "accepted" | "removed" | "rejected";
   /** InvestorApproval objection key while pending. */
   objectionKey: string | null;
   /** Unix seconds the investor objection window ends. */
@@ -41,9 +41,12 @@ export function offerProjectOptions(projects: Array<{ projectId: string; cid: st
   return [{ value: "0", label: wholeLabel }, ...projects.map((p) => ({ value: p.projectId, label: `#${p.projectId} ${p.cid}` }))];
 }
 
-export type CurrencyState = "accepted" | "removed" | "objection-open" | "blocked" | "ready";
+export type CurrencyState = "accepted" | "removed" | "rejected" | "objection-open" | "blocked" | "ready";
 
-/** Where a currency stands; `ready` means anyone can call `Marketplace.acceptCurrency`. `now` in seconds. */
+/**
+ * Where a currency stands. `ready` and `blocked` both mean anyone can call `Marketplace.acceptCurrency`: it accepts a
+ * ready currency and closes a blocked one as rejected. `now` in seconds.
+ */
 export function currencyState(row: Pick<MarketplaceCurrencyDto, "status" | "objectionEndsAt" | "blocked">, now: number): CurrencyState {
   if (row.status !== "pending") return row.status;
   if (row.objectionEndsAt !== null && BigInt(now) <= BigInt(row.objectionEndsAt)) return "objection-open";
