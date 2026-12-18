@@ -481,6 +481,29 @@ contract PositionManagerTest is Test {
         assertEq(manager.activeHolders(ROLE_TYPE), 2);
     }
 
+    function testFullPositionTypeRejectsNewApplications() public {
+        vm.prank(governance);
+        manager.setPositionTypeCap(ROLE_TYPE, 1);
+        uint256 first = _apply(user);
+        uint256 second = _apply(makeAddr("second"));
+        vm.prank(governance);
+        uint256 tokenId = manager.approveApplication(first, "");
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Position type full"));
+        vm.prank(makeAddr("third"));
+        manager.applyForPosition(ROLE_TYPE, "");
+        assertEq(manager.nextAppId(), 3);
+
+        // an application filed before the type filled stays pending and can still be rejected
+        vm.prank(governance);
+        manager.rejectApplication(second, "");
+
+        // a freed slot opens applications again
+        vm.prank(governance);
+        manager.closePosition(tokenId, PositionManager.CloseOutcome.NEUTRAL, "");
+        assertEq(_apply(makeAddr("third")), 3);
+    }
+
     function testOnlyAuthorityChangesCapAndTypeMustExist() public {
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
         vm.prank(user);

@@ -238,8 +238,6 @@ The course verifier approves or rejects applications for its own course (`approv
 
 **Revocation**: Governance can revoke a credential (`revokeCredential`): the token stays soulbound but is closed (`endedAt` stamped) and the holder can apply again. This maintains the integrity of the credential system when fraud is discovered.
 
-> **Planned ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** credential validity periods and expiry, position terms and slot limits. None of these exist on-chain today: a credential or a position stays valid until it is revoked or closed.
-
 ```mermaid
 sequenceDiagram
     participant G as Authority (governance/admin)
@@ -669,11 +667,9 @@ Before anyone can apply for a position like "Community Moderator" or "Technical 
 
 **The Governance Proposal**: The position definition is submitted as a governance proposal through the standard flow: RequestHub discussion, DraftsManager formalization, ShiftGovernor voting, and Timelock execution of `definePositionType`.
 
-**Registration and Availability**: Once approved, the position type is stored in PositionManager and members can apply for it (`applyForPosition`). Multiple holders of the same position type can exist (e.g., several moderators); there is no slot limit on-chain.
+**Registration and Availability**: Once approved, the position type is stored in PositionManager and members can apply for it (`applyForPosition`). Multiple holders of the same position type can exist (e.g., several moderators). The community can cap them with `setPositionTypeCap`; a full type takes no new applications or assignments.
 
 **Position Instances vs Types**: Creating a position type doesn't fill the role. A position instance is the POSITION token minted when an application is approved, and it is registered in the RevenueRouter at the same moment.
-
-> **Planned ([SHI-307](https://linear.app/phantom-cortex/issue/SHI-307)):** position terms and slot limits.
 
 ```mermaid
 sequenceDiagram
