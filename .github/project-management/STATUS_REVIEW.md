@@ -35,7 +35,7 @@
 
 ## Notable gaps/risks to review
 - apps/marketing lacks README; confirm setup/testing expectations and Storybook usage before edits.
-- Verify coverage gate script (scripts/check-coverage.sh) still enforces ≥86% after any test changes.
+- Coverage gate (scripts/check-coverage.sh) reports measured numbers since SHI-340 (2026-12-18: 95.76% lines in total, ShiftGovernor 95.87%, lowest contract ParamController 89.78%). Earlier coverage figures (93.50% total, ShiftGovernor 92%) were a hardcoded estimate and are not evidence.
 - Confirm deployments/latest.json is kept current when running custom deploy flows.
 
 ## Pointers for further review

@@ -166,7 +166,7 @@ pnpm fmt
 
 - **`forge:build`** - Foundry build + ABI sync to indexer/web
 - **`hh:compile`** - Hardhat compile
-- **`forge:cov`** + **`cov:gate`** - coverage and gate enforcement
+- **`forge:cov`** + **`cov:gate`** - measured coverage (`lcov.info`) and gate enforcement (about 8 minutes each)
 
 ### 🗃️ **Legacy Scripts**
 

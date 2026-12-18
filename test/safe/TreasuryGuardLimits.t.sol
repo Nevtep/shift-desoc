@@ -159,7 +159,8 @@ contract TreasuryGuardLimitsTest is GuardBase {
     function testWindowBoundaryExactAndRollover() public {
         _setParam(guard.KEY_WINDOW_BPS(), 2_000);
         assertTrue(_pay(100 ether)); // window starts, cap 200 of 1000
-        uint256 start = block.timestamp;
+        // Not `block.timestamp`: the IR compiler may read it again after a warp.
+        uint256 start = vm.getBlockTimestamp();
         vm.warp(start + WINDOW - 1);
         assertTrue(_pay(100 ether)); // same window
         vm.expectPartialRevert(TreasuryPolicyGuard.WindowCapExceeded.selector);
