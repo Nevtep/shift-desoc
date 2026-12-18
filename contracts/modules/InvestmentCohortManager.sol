@@ -3,46 +3,79 @@ pragma solidity ^0.8.24;
 
 import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManaged.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ICommunityRegistry} from "./interfaces/ICommunityRegistry.sol";
+import {IArbitrableV2} from "./interfaces/IArbitrableV2.sol";
+import {IArbitratorV2} from "./interfaces/IArbitratorV2.sol";
 import {Errors} from "../libs/Errors.sol";
 import {CohortRegistry} from "./CohortRegistry.sol";
 import {ValuableActionRegistry} from "./ValuableActionRegistry.sol";
 import {ValuableActionSBT} from "./ValuableActionSBT.sol";
-import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /// @title InvestmentCohortManager
-/// @notice Coordinates cohort lifecycle and investor entry scoped to cohorts
-/// @dev Investor capital goes directly to the community treasury (Safe) in the same call that
-///      issues the investment SBT. There is no investor withdrawal and no guaranteed return:
-///      the investor only recovers a share of future sales (recovery target) through the router.
-contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable {
+/// @notice Raise rounds: open, invest, close, refund, milestones and tranche release. Does not split sales.
+/// @dev One round is one cohort, however many milestones it has. Money stays in escrow here until the round closes:
+///      the first tranche goes to the treasury at close and each met milestone releases the next one, which raises
+///      the share of sales the cohort collects. A direct investment is a round with a single tranche.
+///      Milestones: the community submits; with no majority objection within the window it is met. A majority of
+///      the cohort can object; the burden of proof is then on the objectors, who take it to an ERC-792 jury and pay
+///      for it. Ruling 2 rules for the investors; any other ruling, no request within ARBITRATION_TIMEOUT of the
+///      objection, or no ruling within ARBITRATION_TIMEOUT of the request counts for the community. A milestone not
+///      submitted by its due date, or ruled for the investors, lets every investor withdraw what was not released.
+contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable, IArbitrableV2 {
     using SafeERC20 for IERC20;
 
-    /*//////////////////////////////////////////////////////////////
-                                    EVENTS
-    //////////////////////////////////////////////////////////////*/
-    event CohortCreated(uint256 indexed cohortId, uint256 indexed communityId, bool active);
-    event CohortActivationUpdated(uint256 indexed cohortId, bool active);
-    event InvestmentIssued(
-        address indexed investor,
-        uint256 indexed tokenId,
-        uint256 indexed cohortId,
-        uint256 communityId,
-        uint128 weight
-    );
-    event InvestorEntered(
-        address indexed investor,
-        uint256 indexed cohortId,
-        uint256 indexed tokenId,
-        address treasury,
-        uint256 amount
-    );
+    uint256 internal constant BPS = 10_000;
+    uint256 public constant MAX_TRANCHES = 8;
+    /// @notice How long the objectors have to request the jury, and the jury to rule
+    uint64 public constant ARBITRATION_TIMEOUT = 30 days;
+    uint256 public constant RULING_FOR_INVESTORS = 2;
 
-    /*//////////////////////////////////////////////////////////////
-                                   STORAGE
-    //////////////////////////////////////////////////////////////*/
+    enum MilestoneStatus {
+        NONE,
+        SUBMITTED, // Objection window open
+        OBJECTED, // A cohort majority objected: the objectors may take it to the jury
+        DISPUTED, // At the jury
+        MET,
+        NOT_MET, // Ruled for the investors
+        LATE // Not submitted by its due date
+    }
+
+    struct RoundTerms {
+        uint256 projectId; // ProjectFactory project, 0 = the whole venture
+        uint16 shareBps; // Share of sales for a fully raised target
+        uint16 targetRoiBps; // Return target (>= 10000)
+        uint256 targetAmount;
+        uint256 minAmount;
+        uint64 deadline; // Target reached or deadline passed: anyone closes the round
+        uint64 objectionWindow; // Per milestone
+        bytes32 documentHash; // Plain-language investment terms
+        uint16[] trancheBps; // Sums to 10000; tranche 0 is released at close
+        uint64[] dueDates; // One per milestone (tranche k >= 1 at index k - 1)
+        bytes32[] milestoneHashes;
+    }
+
+    struct Round {
+        RoundTerms terms;
+        address arbitrator; // Captured at creation
+        bytes arbitratorExtraData;
+        uint8 released; // Tranches released so far
+        bool refundOpen;
+        uint256 releasedTotal;
+        uint256 withdrawnTotal;
+    }
+
+    struct Milestone {
+        MilestoneStatus status;
+        uint64 windowEnd;
+        uint64 since; // When objected, then when sent to the jury
+        bytes32 evidenceHash;
+        uint256 objectedWeight;
+        uint256 disputeId;
+    }
+
     CohortRegistry public immutable cohortRegistry;
     ValuableActionRegistry public immutable valuableActionRegistry;
     ValuableActionSBT public immutable sbt;
@@ -50,97 +83,46 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable {
     ICommunityRegistry public immutable communityRegistry;
     IERC20 public immutable investmentToken;
 
-    /*//////////////////////////////////////////////////////////////
-                         STAGED RELEASE (SHI-293)
-    //////////////////////////////////////////////////////////////*/
-    enum ValidationMode {
-        INVESTORS,
-        ATTESTOR,
-        BOTH
-    }
+    /// @notice Jury used by rounds created from now on (address(0) = rounds with milestones cannot be created)
+    address public arbitrator;
+    bytes public arbitratorExtraData;
 
-    enum MilestoneStatus {
-        NONE,
-        OPEN,
-        APPROVED,
-        FAILED
-    }
+    mapping(uint256 => Round) internal _rounds; // cohortId => round
+    mapping(uint256 => mapping(uint256 => Milestone)) internal _milestones; // cohortId => tranche k
+    mapping(uint256 => mapping(uint256 => mapping(address => bool))) public objected;
+    mapping(uint256 => mapping(address => bool)) public withdrawn;
+    mapping(uint256 => mapping(address => uint256[])) internal _tokensOf; // cohortId => investor => SBTs
+    mapping(address => mapping(uint256 => uint256)) internal _disputeCohort; // arbitrator => disputeId => cohortId
 
-    struct PlanTerms {
-        uint256[] cohortIds; // one pre-created, inactive, empty cohort per tranche
-        uint16[] trancheBps; // sums to 10000; index 0 is released when commitments close
-        bytes32[] milestoneHashes; // acceptance criteria for tranche k >= 1 (index k-1)
-        ValidationMode mode;
-        uint16 thresholdBps; // > 5000
-        uint64 voteWindow;
-        uint64 deadline; // after it governance may enable the refund
-        uint32 maxInvestors; // <= MAX_PLAN_INVESTORS
-        address attestor; // optional validator for ATTESTOR / BOTH
-        uint128 minCommit; // 0 = none
-        uint128 maxTotalCommit; // 0 = none
-    }
+    event ArbitratorUpdated(address indexed arbitrator, bytes extraData);
+    event RoundCreated(uint256 indexed cohortId, bytes32 termsHash, uint256 tranches, address arbitrator);
+    event Invested(uint256 indexed cohortId, address indexed investor, uint256 indexed tokenId, uint256 amount);
+    event TrancheReleased(uint256 indexed cohortId, uint256 indexed tranche, uint256 amount, address treasury);
+    event MilestoneSubmitted(uint256 indexed cohortId, uint256 indexed tranche, bytes32 evidenceHash, uint64 windowEnd);
+    event MilestoneObjected(uint256 indexed cohortId, uint256 indexed tranche, address indexed investor, uint256 weight);
+    event MilestoneDisputed(uint256 indexed cohortId, uint256 indexed tranche, uint256 disputeId);
+    event MilestoneResolved(uint256 indexed cohortId, uint256 indexed tranche, MilestoneStatus status);
+    event RefundOpened(uint256 indexed cohortId);
+    event Withdrawn(uint256 indexed cohortId, address indexed investor, uint256 amount);
 
-    struct Plan {
-        PlanTerms terms;
-        bytes32 termsHash;
-        bool closed;
-        bool refundEnabled;
-        uint8 released; // number of tranches released so far
-        uint128 totalCommit;
-        uint128 releasedTotal;
-        uint128 refundedTotal;
-        address[] investors;
-    }
+    error NoArbitrator();
+    error NotArbitrator(address caller);
+    error InvalidMilestoneStatus(MilestoneStatus status);
 
-    struct Milestone {
-        MilestoneStatus status;
-        uint64 windowEnd;
-        bytes32 evidenceHash;
-        uint128 forWeight;
-        uint128 againstWeight;
-        uint8 attestation; // 0 none, 1 ok, 2 rejected
-    }
-
-    uint256 public constant MAX_PLAN_INVESTORS = 20;
-
-    uint256 public nextPlanId = 1;
-    mapping(uint256 => Plan) internal _plans;
-    mapping(uint256 => uint256) public cohortPlan; // cohortId => planId (0 = ordinary cohort)
-    mapping(uint256 => mapping(address => uint128)) public committed; // planId => investor => amount
-    mapping(uint256 => mapping(address => uint128)) public releasedOf; // planId => investor => released share
-    mapping(uint256 => mapping(address => bool)) public refundClaimed;
-    mapping(uint256 => mapping(uint256 => Milestone)) internal _milestones; // planId => tranche k
-    mapping(uint256 => mapping(uint256 => mapping(address => bool))) public voted;
-
-    event PlanCreated(uint256 indexed planId, bytes32 termsHash, uint256 tranches, uint256[] cohortIds);
-    event Committed(uint256 indexed planId, address indexed investor, uint256 amount, uint256 totalCommit);
-    event CommitmentsClosed(uint256 indexed planId, uint256 totalCommit, uint256 investors);
-    event TrancheReleased(uint256 indexed planId, uint256 indexed tranche, uint256 total, address treasury);
-    event MilestoneSubmitted(uint256 indexed planId, uint256 indexed tranche, bytes32 evidenceHash, uint64 windowEnd);
-    event MilestoneVoted(uint256 indexed planId, uint256 indexed tranche, address indexed investor, bool support, uint256 weight);
-    event MilestoneAttested(uint256 indexed planId, uint256 indexed tranche, address indexed attestor, bool ok);
-    event MilestoneValidated(uint256 indexed planId, uint256 indexed tranche);
-    event MilestoneFailed(uint256 indexed planId, uint256 indexed tranche);
-    event RefundEnabled(uint256 indexed planId);
-    event RefundClaimed(uint256 indexed planId, address indexed investor, uint256 amount);
-
-    /*//////////////////////////////////////////////////////////////
-                                 CONSTRUCTOR
-    //////////////////////////////////////////////////////////////*/
-    constructor(address manager, address _cohortRegistry, address _valuableActionRegistry, address _sbt,
+    constructor(
+        address manager,
+        address _cohortRegistry,
+        address _valuableActionRegistry,
+        address _sbt,
         uint256 _communityId,
         address _communityRegistry,
         address _investmentToken
-    )
-        AccessManaged(manager)
-    {
-        if (manager == address(0)) revert Errors.ZeroAddress();
-        if (_cohortRegistry == address(0)) revert Errors.ZeroAddress();
-        if (_valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
-        if (_sbt == address(0)) revert Errors.ZeroAddress();
+    ) AccessManaged(manager) {
+        if (
+            manager == address(0) || _cohortRegistry == address(0) || _valuableActionRegistry == address(0)
+                || _sbt == address(0) || _communityRegistry == address(0) || _investmentToken == address(0)
+        ) revert Errors.ZeroAddress();
         if (_communityId == 0) revert Errors.InvalidInput("Invalid communityId");
-        if (_communityRegistry == address(0)) revert Errors.ZeroAddress();
-        if (_investmentToken == address(0)) revert Errors.ZeroAddress();
 
         cohortRegistry = CohortRegistry(_cohortRegistry);
         valuableActionRegistry = ValuableActionRegistry(_valuableActionRegistry);
@@ -150,344 +132,280 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable {
         investmentToken = IERC20(_investmentToken);
     }
 
-    /*//////////////////////////////////////////////////////////////
-                               COHORT LIFECYCLE
-    //////////////////////////////////////////////////////////////*/
-    function createCohort(
-        uint16 targetRoiBps,
-        uint32 priorityWeight,
-        bytes32 termsHash,
-        uint64 startAt,
-        uint64 endAt,
-        bool active
-    ) external restricted whenNotPaused returns (uint256 cohortId) {
-        cohortId = cohortRegistry.createCohort(targetRoiBps, priorityWeight, termsHash, startAt, endAt, active);
-        emit CohortCreated(cohortId, communityId, active);
-    }
-
-    function setCohortActive(uint256 cohortId, bool active) external restricted {
-        cohortRegistry.setCohortActive(cohortId, active);
-        emit CohortActivationUpdated(cohortId, active);
+    /// @notice Jury for rounds created from now on; open rounds keep the one they were created with
+    function setArbitrator(address newArbitrator, bytes calldata extraData) external restricted {
+        arbitrator = newArbitrator;
+        arbitratorExtraData = extraData;
+        emit ArbitratorUpdated(newArbitrator, extraData);
     }
 
     /*//////////////////////////////////////////////////////////////
-                               INVESTMENT ISSUANCE
+                                  ROUNDS
     //////////////////////////////////////////////////////////////*/
-    /// @notice Invest in a cohort: `amount` of the investment token goes straight to the treasury.
-    /// @dev The treasury address is read from the community registry (`treasuryVault`, a Safe).
-    ///      Capital is never held here and cannot be withdrawn by the investor afterwards.
-    /// @param acceptedTermsHash Must equal the cohort terms hash (the plain risk statement)
-    function invest(uint256 cohortId, uint256 amount, bytes32 acceptedTermsHash, bytes calldata metadata)
-        external
-        nonReentrant
-        whenNotPaused returns (uint256 tokenId)
-    {
-        if (amount == 0) revert Errors.InvalidInput("Zero amount");
-        if (amount > type(uint128).max) revert Errors.InvalidInput("Amount too large");
-        if (cohortPlan[cohortId] != 0) revert Errors.InvalidInput("Staged cohort");
-        CohortRegistry.Cohort memory cohort = cohortRegistry.getCohort(cohortId);
-        if (acceptedTermsHash != cohort.termsHash) revert Errors.InvalidInput("Terms mismatch");
-        _requireOpen(cohort);
-
-        address treasury = communityRegistry.getCommunityModules(communityId).treasuryVault;
-        if (treasury == address(0)) revert Errors.ZeroAddress();
-
-        investmentToken.safeTransferFrom(msg.sender, treasury, amount);
-        tokenId = _issue(msg.sender, cohort, amount, metadata);
-        emit InvestorEntered(msg.sender, cohortId, tokenId, treasury, amount);
-    }
-
-    function _requireOpen(CohortRegistry.Cohort memory cohort) internal view {
-        if (!cohort.active) revert Errors.InvalidInput("Cohort inactive");
-        if (cohort.endAt != 0 && block.timestamp > cohort.endAt) {
-            revert Errors.InvalidInput("Cohort expired");
+    /// @notice Open a round. A round with milestones needs a configured arbitrator.
+    function createRound(RoundTerms calldata t) external restricted whenNotPaused returns (uint256 cohortId) {
+        uint256 n = t.trancheBps.length;
+        if (n == 0 || n > MAX_TRANCHES) revert Errors.InvalidInput("Invalid tranche count");
+        if (t.dueDates.length != n - 1 || t.milestoneHashes.length != n - 1) revert Errors.InvalidInput("Length mismatch");
+        if (t.deadline <= block.timestamp) revert Errors.InvalidInput("Invalid deadline");
+        if (n > 1) {
+            if (arbitrator == address(0)) revert NoArbitrator();
+            if (t.objectionWindow == 0) revert Errors.InvalidInput("Zero objection window");
         }
-    }
-
-    /// @dev Single internal issuance path: SBT with weight == amount, then the registry record.
-    function _issue(address to, CohortRegistry.Cohort memory cohort, uint256 amount, bytes memory metadata)
-        internal
-        returns (uint256 tokenId)
-    {
-        tokenId = valuableActionRegistry.issueInvestment(to, cohort.id, uint128(amount), metadata);
-        cohortRegistry.addInvestment(cohort.id, to, amount, tokenId);
-        emit InvestmentIssued(to, tokenId, cohort.id, cohort.communityId, uint128(amount));
-    }
-
-    /*//////////////////////////////////////////////////////////////
-                         STAGED RELEASE: PLAN AND COMMIT
-    //////////////////////////////////////////////////////////////*/
-    /// @notice Create a staged-release plan. Plan cohorts must be pre-created, inactive and empty.
-    function createPlan(PlanTerms calldata t) external restricted returns (uint256 planId) {
-        uint256 n = t.cohortIds.length;
-        if (n < 2 || n > 8) revert Errors.InvalidInput("Invalid tranche count");
-        if (t.trancheBps.length != n || t.milestoneHashes.length != n - 1) revert Errors.InvalidInput("Length mismatch");
-        if (t.thresholdBps <= 5000 || t.thresholdBps > 10_000) revert Errors.InvalidInput("Invalid threshold");
-        if (t.voteWindow == 0 || t.deadline <= block.timestamp) revert Errors.InvalidInput("Invalid schedule");
-        if (t.minCommit == 0) revert Errors.InvalidInput("Min commit required");
-        if (t.maxInvestors == 0 || t.maxInvestors > MAX_PLAN_INVESTORS) revert Errors.InvalidInput("Invalid maxInvestors");
-        if (t.mode != ValidationMode.INVESTORS && t.attestor == address(0)) revert Errors.ZeroAddress();
-
-        planId = nextPlanId++;
         uint256 sum;
+        uint64 previous = t.deadline;
         for (uint256 i = 0; i < n; i++) {
             if (t.trancheBps[i] == 0) revert Errors.InvalidInput("Zero tranche");
             sum += t.trancheBps[i];
-            uint256 cid = t.cohortIds[i];
-            if (cohortPlan[cid] != 0) revert Errors.InvalidInput("Cohort already bound");
-            cohortPlan[cid] = planId; // bind now so a duplicate id inside this plan is rejected
-            CohortRegistry.Cohort memory c = cohortRegistry.getCohort(cid);
-            if (c.active || c.investedTotal != 0) revert Errors.InvalidInput("Cohort must be inactive and empty");
-            if (i > 0 && t.milestoneHashes[i - 1] == bytes32(0)) revert Errors.InvalidInput("Empty milestone");
+            if (i > 0) {
+                if (t.dueDates[i - 1] <= previous) revert Errors.InvalidInput("Due dates must increase");
+                if (t.milestoneHashes[i - 1] == bytes32(0)) revert Errors.InvalidInput("Empty milestone");
+                previous = t.dueDates[i - 1];
+            }
         }
-        if (sum != 10_000) revert Errors.InvalidInput("Tranches must sum to 10000");
+        if (sum != BPS) revert Errors.InvalidInput("Tranches must sum to 10000");
 
-        Plan storage p = _plans[planId];
-        p.terms = t;
-        p.termsHash = keccak256(abi.encode(t));
-        emit PlanCreated(planId, p.termsHash, n, t.cohortIds);
+        address arb = n > 1 ? arbitrator : address(0);
+        bytes memory extra = n > 1 ? arbitratorExtraData : bytes("");
+        bytes32 termsHash = keccak256(abi.encode(t, arb, extra));
+        cohortId =
+            cohortRegistry.createCohort(t.projectId, t.shareBps, t.targetRoiBps, t.targetAmount, t.minAmount, termsHash);
+
+        Round storage r = _rounds[cohortId];
+        r.terms = t;
+        r.arbitrator = arb;
+        r.arbitratorExtraData = extra;
+        emit RoundCreated(cohortId, termsHash, n, arb);
     }
 
-    /// @notice Commit capital into escrow (held here, not sent to the treasury, nothing minted yet).
-    function commit(uint256 planId, uint256 amount, bytes32 acceptedTermsHash) external nonReentrant whenNotPaused {
-        Plan storage p = _plans[planId];
-        if (p.termsHash == bytes32(0)) revert Errors.InvalidInput("Unknown plan");
-        if (p.closed) revert Errors.InvalidInput("Commitments closed");
-        if (p.refundEnabled) revert Errors.InvalidInput("Refund enabled");
-        if (acceptedTermsHash != p.termsHash) revert Errors.InvalidInput("Terms mismatch");
-        if (amount == 0) revert Errors.InvalidInput("Zero amount");
-        if (amount > type(uint128).max) revert Errors.InvalidInput("Amount too large");
-        uint128 prior = committed[planId][msg.sender];
-        if (prior == 0) {
-            if (p.investors.length >= p.terms.maxInvestors) revert Errors.InvalidInput("Too many investors");
-            p.investors.push(msg.sender);
+    /// @notice Invest into the round's escrow. The investment SBT is minted now; nothing reaches the community
+    ///         before the round closes.
+    /// @param acceptedTermsHash Must equal the cohort's terms hash
+    function invest(uint256 cohortId, uint256 amount, bytes32 acceptedTermsHash, bytes calldata metadata)
+        external
+        nonReentrant
+        whenNotPaused
+        returns (uint256 tokenId)
+    {
+        CohortRegistry.Cohort memory c = cohortRegistry.getCohort(cohortId);
+        if (c.manager != address(this)) revert Errors.InvalidInput("Not a round of this manager");
+        if (c.status != CohortRegistry.Status.OPEN || block.timestamp > _rounds[cohortId].terms.deadline) {
+            revert Errors.InvalidInput("Round not open");
         }
-        uint128 newTotal = p.totalCommit + uint128(amount);
-        if (prior + amount < p.terms.minCommit) revert Errors.InvalidInput("Below minimum");
-        if (p.terms.maxTotalCommit != 0 && newTotal > p.terms.maxTotalCommit) revert Errors.InvalidInput("Above maximum");
+        if (acceptedTermsHash != c.termsHash) revert Errors.InvalidInput("Terms mismatch");
+        if (amount == 0 || amount > type(uint128).max) revert Errors.InvalidInput("Invalid amount");
 
         investmentToken.safeTransferFrom(msg.sender, address(this), amount);
-        committed[planId][msg.sender] = prior + uint128(amount);
-        p.totalCommit = newTotal;
-        emit Committed(planId, msg.sender, amount, newTotal);
+        tokenId = valuableActionRegistry.issueInvestment(msg.sender, cohortId, uint128(amount), metadata);
+        cohortRegistry.addInvestment(cohortId, msg.sender, amount, tokenId);
+        _tokensOf[cohortId][msg.sender].push(tokenId);
+        emit Invested(cohortId, msg.sender, tokenId, amount);
     }
 
-    /// @notice End the commitment window and release tranche 0 to the treasury.
-    function closeCommitments(uint256 planId) external restricted nonReentrant whenNotPaused {
-        Plan storage p = _plans[planId];
-        if (p.termsHash == bytes32(0)) revert Errors.InvalidInput("Unknown plan");
-        if (p.closed) revert Errors.InvalidInput("Already closed");
-        if (p.refundEnabled) revert Errors.InvalidInput("Refund enabled");
-        if (p.investors.length == 0) revert Errors.InvalidInput("No commitments");
-        p.closed = true;
-        emit CommitmentsClosed(planId, p.totalCommit, p.investors.length);
-        _release(planId, p, 0);
+    /// @notice Anyone closes a round once its target is reached or its deadline passed. Below the minimum it fails.
+    function closeRound(uint256 cohortId) external nonReentrant whenNotPaused {
+        Round storage r = _round(cohortId);
+        CohortRegistry.Cohort memory c = cohortRegistry.getCohort(cohortId);
+        if (c.status != CohortRegistry.Status.OPEN) revert Errors.InvalidInput("Round not open");
+        if (c.raised < c.targetAmount && block.timestamp <= r.terms.deadline) revert Errors.InvalidInput("Round still open");
+        if (c.raised < c.minAmount) {
+            cohortRegistry.failRound(cohortId);
+            return;
+        }
+        cohortRegistry.closeRound(cohortId);
+        _releaseNext(cohortId, r, c.raised);
+    }
+
+    /// @notice Withdraw your money: all of it when the round failed, what was not released when refunds opened
+    function withdraw(uint256 cohortId) external nonReentrant whenNotPaused {
+        Round storage r = _round(cohortId);
+        if (withdrawn[cohortId][msg.sender]) revert Errors.InvalidInput("Already withdrawn");
+        CohortRegistry.Cohort memory c = cohortRegistry.getCohort(cohortId);
+        uint256 invested = cohortRegistry.investedBy(cohortId, msg.sender);
+        if (invested == 0) revert Errors.NotAuthorized(msg.sender);
+
+        uint256 amount;
+        if (c.status == CohortRegistry.Status.FAILED) {
+            amount = invested;
+            // A full refund ends the investment
+            uint256[] storage tokens = _tokensOf[cohortId][msg.sender];
+            for (uint256 i = 0; i < tokens.length; i++) {
+                sbt.setEndedAt(tokens[i], uint64(block.timestamp));
+            }
+        } else if (r.refundOpen) {
+            amount = (invested * (c.raised - r.releasedTotal)) / c.raised;
+        } else {
+            revert Errors.InvalidInput("Nothing to withdraw");
+        }
+        withdrawn[cohortId][msg.sender] = true;
+        r.withdrawnTotal += amount;
+        if (amount != 0) investmentToken.safeTransfer(msg.sender, amount);
+        emit Withdrawn(cohortId, msg.sender, amount);
     }
 
     /*//////////////////////////////////////////////////////////////
-                         STAGED RELEASE: MILESTONES
+                                MILESTONES
     //////////////////////////////////////////////////////////////*/
-    /// @notice Open the validation window for the next unreleased tranche.
-    function submitMilestone(uint256 planId, uint256 k, bytes32 evidenceHash) external restricted {
-        Plan storage p = _plans[planId];
-        if (!p.closed || p.refundEnabled) revert Errors.InvalidInput("Plan not active");
-        if (k == 0 || k != p.released) revert Errors.InvalidInput("Not the next tranche");
-        Milestone storage m = _milestones[planId][k];
-        if (m.status != MilestoneStatus.NONE) revert Errors.InvalidInput("Already submitted");
-        m.status = MilestoneStatus.OPEN;
+    /// @notice The community submits the next milestone before its due date
+    function submitMilestone(uint256 cohortId, bytes32 evidenceHash) external restricted whenNotPaused {
+        Round storage r = _round(cohortId);
+        uint256 k = _nextMilestone(r);
+        Milestone storage m = _milestones[cohortId][k];
+        if (m.status != MilestoneStatus.NONE) revert InvalidMilestoneStatus(m.status);
+        if (block.timestamp > r.terms.dueDates[k - 1]) revert Errors.InvalidInput("Due date passed");
+        m.status = MilestoneStatus.SUBMITTED;
         m.evidenceHash = evidenceHash;
-        m.windowEnd = uint64(block.timestamp) + p.terms.voteWindow;
-        emit MilestoneSubmitted(planId, k, evidenceHash, m.windowEnd);
+        m.windowEnd = uint64(block.timestamp) + r.terms.objectionWindow;
+        emit MilestoneSubmitted(cohortId, k, evidenceHash, m.windowEnd);
     }
 
-    /// @notice Committed investors vote with their commitment as weight (one vote each).
-    function voteMilestone(uint256 planId, uint256 k, bool support) external {
-        Plan storage p = _plans[planId];
-        Milestone storage m = _openMilestone(planId, k);
-        if (p.terms.mode == ValidationMode.ATTESTOR) revert Errors.InvalidInput("Investors do not vote");
-        uint128 w = committed[planId][msg.sender];
-        if (w == 0) revert Errors.NotAuthorized(msg.sender);
-        if (voted[planId][k][msg.sender]) revert Errors.InvalidInput("Already voted");
-        voted[planId][k][msg.sender] = true;
-        if (support) m.forWeight += w;
-        else m.againstWeight += w;
-        emit MilestoneVoted(planId, k, msg.sender, support, w);
-        _resolve(planId, p, k, m);
-    }
-
-    /// @notice The configured attestor approves or rejects the milestone.
-    function attest(uint256 planId, uint256 k, bool ok) external {
-        Plan storage p = _plans[planId];
-        Milestone storage m = _openMilestone(planId, k);
-        if (p.terms.mode == ValidationMode.INVESTORS || msg.sender != p.terms.attestor) {
-            revert Errors.NotAuthorized(msg.sender);
-        }
-        if (m.attestation != 0) revert Errors.InvalidInput("Already attested");
-        m.attestation = ok ? 1 : 2;
-        emit MilestoneAttested(planId, k, msg.sender, ok);
-        _resolve(planId, p, k, m);
-    }
-
-    /// @notice After the window ends anybody can close a milestone that did not reach approval.
-    function finalizeMilestone(uint256 planId, uint256 k) external {
-        Milestone storage m = _milestones[planId][k];
-        if (m.status != MilestoneStatus.OPEN) revert Errors.InvalidInput("Not open");
-        if (block.timestamp <= m.windowEnd) revert Errors.InvalidInput("Window open");
-        m.status = MilestoneStatus.FAILED;
-        emit MilestoneFailed(planId, k);
-    }
-
-    /// @notice Release an approved tranche to the treasury (anybody may call).
-    function releaseTranche(uint256 planId, uint256 k) external nonReentrant whenNotPaused {
-        Plan storage p = _plans[planId];
-        if (p.refundEnabled) revert Errors.InvalidInput("Refund enabled");
-        if (k == 0 || k != p.released) revert Errors.InvalidInput("Out of order");
-        if (_milestones[planId][k].status != MilestoneStatus.APPROVED) revert Errors.InvalidInput("Not approved");
-        _release(planId, p, k);
-    }
-
-    function _openMilestone(uint256 planId, uint256 k) internal view returns (Milestone storage m) {
-        m = _milestones[planId][k];
-        if (m.status != MilestoneStatus.OPEN) revert Errors.InvalidInput("Not open");
+    /// @notice An investor objects within the window, with what they invested as weight
+    function objectMilestone(uint256 cohortId) external {
+        Round storage r = _round(cohortId);
+        uint256 k = _nextMilestone(r);
+        Milestone storage m = _milestones[cohortId][k];
+        if (m.status != MilestoneStatus.SUBMITTED) revert InvalidMilestoneStatus(m.status);
         if (block.timestamp > m.windowEnd) revert Errors.InvalidInput("Window ended");
+        if (objected[cohortId][k][msg.sender]) revert Errors.InvalidInput("Already objected");
+        uint256 weight = cohortRegistry.investedBy(cohortId, msg.sender);
+        if (weight == 0) revert Errors.NotAuthorized(msg.sender);
+
+        objected[cohortId][k][msg.sender] = true;
+        m.objectedWeight += weight;
+        emit MilestoneObjected(cohortId, k, msg.sender, weight);
+        if (m.objectedWeight * 2 > cohortRegistry.getCohort(cohortId).raised) {
+            m.status = MilestoneStatus.OBJECTED;
+            m.since = uint64(block.timestamp);
+        }
     }
 
-    function _resolve(uint256 planId, Plan storage p, uint256 k, Milestone storage m) internal {
-        ValidationMode mode = p.terms.mode;
-        uint256 total = p.totalCommit;
-        uint256 th = p.terms.thresholdBps;
-        bool invPass = uint256(m.forWeight) * 10_000 >= th * total;
-        bool invFail = uint256(m.againstWeight) * 10_000 > (10_000 - th) * total;
-        bool attPass = m.attestation == 1;
-        bool attFail = m.attestation == 2;
+    /// @notice Native cost of the round's jury
+    function arbitrationCost(uint256 cohortId) public view returns (uint256) {
+        Round storage r = _rounds[cohortId];
+        if (r.arbitrator == address(0)) revert NoArbitrator();
+        return IArbitratorV2(r.arbitrator).arbitrationCost(r.arbitratorExtraData);
+    }
 
-        bool pass;
-        bool fail;
-        if (mode == ValidationMode.INVESTORS) {
-            pass = invPass;
-            fail = invFail;
-        } else if (mode == ValidationMode.ATTESTOR) {
-            pass = attPass;
-            fail = attFail;
+    /// @notice Take an objected milestone to the jury. The caller pays; any excess is returned.
+    function requestArbitration(uint256 cohortId) external payable nonReentrant {
+        Round storage r = _round(cohortId);
+        uint256 k = _nextMilestone(r);
+        Milestone storage m = _milestones[cohortId][k];
+        if (m.status != MilestoneStatus.OBJECTED) revert InvalidMilestoneStatus(m.status);
+        if (block.timestamp > m.since + ARBITRATION_TIMEOUT) revert Errors.InvalidInput("Too late to request");
+        uint256 cost = arbitrationCost(cohortId);
+        if (msg.value < cost) revert Errors.InsufficientBalance(msg.sender, cost, msg.value);
+
+        m.status = MilestoneStatus.DISPUTED;
+        m.since = uint64(block.timestamp);
+        address arb = r.arbitrator;
+        uint256 disputeId = IArbitratorV2(arb).createDispute{value: cost}(2, r.arbitratorExtraData);
+        m.disputeId = disputeId;
+        _disputeCohort[arb][disputeId] = cohortId;
+        emit DisputeRequest(IArbitratorV2(arb), disputeId, cohortId, 0, "");
+        emit MilestoneDisputed(cohortId, k, disputeId);
+
+        if (msg.value > cost) {
+            (bool ok,) = msg.sender.call{value: msg.value - cost}("");
+            if (!ok) revert Errors.InvalidInput("Refund failed");
+        }
+    }
+
+    /// @inheritdoc IArbitrableV2
+    function rule(uint256 disputeId, uint256 ruling) external override nonReentrant {
+        uint256 cohortId = _disputeCohort[msg.sender][disputeId];
+        if (cohortId == 0) revert NotArbitrator(msg.sender);
+        Round storage r = _rounds[cohortId];
+        uint256 k = r.released;
+        Milestone storage m = _milestones[cohortId][k];
+        if (m.status != MilestoneStatus.DISPUTED || m.disputeId != disputeId) revert InvalidMilestoneStatus(m.status);
+        emit Ruling(IArbitratorV2(msg.sender), disputeId, ruling);
+        if (ruling == RULING_FOR_INVESTORS) _resolve(cohortId, r, k, MilestoneStatus.NOT_MET);
+        else _resolve(cohortId, r, k, MilestoneStatus.MET);
+    }
+
+    /// @notice Anyone settles the next milestone once its time ran out
+    function finalizeMilestone(uint256 cohortId) external nonReentrant whenNotPaused {
+        Round storage r = _round(cohortId);
+        uint256 k = _nextMilestone(r);
+        Milestone storage m = _milestones[cohortId][k];
+        MilestoneStatus s = m.status;
+        if (s == MilestoneStatus.NONE && block.timestamp > r.terms.dueDates[k - 1]) {
+            _resolve(cohortId, r, k, MilestoneStatus.LATE);
+        } else if (
+            (s == MilestoneStatus.SUBMITTED && block.timestamp > m.windowEnd)
+                || ((s == MilestoneStatus.OBJECTED || s == MilestoneStatus.DISPUTED)
+                    && block.timestamp > m.since + ARBITRATION_TIMEOUT)
+        ) {
+            _resolve(cohortId, r, k, MilestoneStatus.MET);
         } else {
-            pass = invPass && attPass;
-            fail = invFail || attFail;
-        }
-        if (fail) {
-            m.status = MilestoneStatus.FAILED;
-            emit MilestoneFailed(planId, k);
-        } else if (pass) {
-            m.status = MilestoneStatus.APPROVED;
-            emit MilestoneValidated(planId, k);
+            revert InvalidMilestoneStatus(s);
         }
     }
 
-    /// @dev Moves tranche k to the treasury, activates its cohort and issues one SBT per investor.
-    ///      Non-final tranches release the sum of per-investor floors; the final tranche releases
-    ///      each investor's exact residue, so commitments are fully accounted for.
-    function _release(uint256 planId, Plan storage p, uint256 k) internal {
+    function _resolve(uint256 cohortId, Round storage r, uint256 k, MilestoneStatus outcome) internal {
+        _milestones[cohortId][k].status = outcome;
+        emit MilestoneResolved(cohortId, k, outcome);
+        if (outcome == MilestoneStatus.MET) {
+            _releaseNext(cohortId, r, cohortRegistry.getCohort(cohortId).raised);
+        } else {
+            r.refundOpen = true;
+            cohortRegistry.stopReleases(cohortId);
+            emit RefundOpened(cohortId);
+        }
+    }
+
+    /// @dev Sends the next tranche to the treasury; the last one takes the exact rest
+    function _releaseNext(uint256 cohortId, Round storage r, uint256 raised) internal {
+        uint256 k = r.released;
+        uint256 n = r.terms.trancheBps.length;
+        uint256 amount = k == n - 1 ? raised - r.releasedTotal : (raised * r.terms.trancheBps[k]) / BPS;
         address treasury = communityRegistry.getCommunityModules(communityId).treasuryVault;
         if (treasury == address(0)) revert Errors.ZeroAddress();
 
-        bool last = k == p.terms.trancheBps.length - 1;
-        uint256 n = p.investors.length;
-        uint256[] memory shares = new uint256[](n);
-        uint256 total;
-        for (uint256 i = 0; i < n; i++) {
-            address inv = p.investors[i];
-            uint128 c = committed[planId][inv];
-            uint256 share = last ? c - releasedOf[planId][inv] : (uint256(c) * p.terms.trancheBps[k]) / 10_000;
-            shares[i] = share;
-            total += share;
-            releasedOf[planId][inv] += uint128(share);
-        }
-        p.released = uint8(k + 1);
-        p.releasedTotal += uint128(total);
+        r.released = uint8(k + 1);
+        r.releasedTotal += amount;
+        cohortRegistry.release(cohortId, amount);
+        investmentToken.safeTransfer(treasury, amount);
+        emit TrancheReleased(cohortId, k, amount, treasury);
+    }
 
-        // Plan cohorts are exempt from MAX_INVESTOR_COHORTS_ACTIVE: a release must never be blocked.
-        cohortRegistry.activatePlanCohort(p.terms.cohortIds[k]);
-        CohortRegistry.Cohort memory cohort = cohortRegistry.getCohort(p.terms.cohortIds[k]);
-        for (uint256 i = 0; i < n; i++) {
-            if (shares[i] != 0) _issue(p.investors[i], cohort, shares[i], "");
-        }
+    function _round(uint256 cohortId) internal view returns (Round storage r) {
+        r = _rounds[cohortId];
+        if (r.terms.trancheBps.length == 0) revert Errors.InvalidInput("Unknown round");
+    }
 
-        if (total != 0) investmentToken.safeTransfer(treasury, total);
-        emit TrancheReleased(planId, k, total, treasury);
+    /// @dev The milestone that releases the next tranche, while releases go on
+    function _nextMilestone(Round storage r) internal view returns (uint256 k) {
+        k = r.released;
+        if (k == 0 || k >= r.terms.trancheBps.length || r.refundOpen) revert Errors.InvalidInput("No milestone pending");
     }
 
     /*//////////////////////////////////////////////////////////////
-                         STAGED RELEASE: REFUND
+                                   VIEWS
     //////////////////////////////////////////////////////////////*/
-    /// @notice Governance decision: allow investors to reclaim capital that was never released.
-    /// @dev Only after a failed milestone or the plan deadline. Released capital is never refundable.
-    function enableRefund(uint256 planId) external restricted {
-        Plan storage p = _plans[planId];
-        if (p.termsHash == bytes32(0)) revert Errors.InvalidInput("Unknown plan");
-        if (p.refundEnabled) revert Errors.InvalidInput("Already enabled");
-        bool failed = p.closed && p.released < p.terms.cohortIds.length
-            && _milestones[planId][p.released].status == MilestoneStatus.FAILED;
-        if (!failed && block.timestamp <= p.terms.deadline) revert Errors.InvalidInput("Refund not allowed");
-        p.refundEnabled = true;
-        emit RefundEnabled(planId);
-    }
-
-    /// @notice Reclaim the unreleased part of your commitment once governance enabled the refund.
-    function claimRefund(uint256 planId) external nonReentrant whenNotPaused {
-        Plan storage p = _plans[planId];
-        if (!p.refundEnabled) revert Errors.InvalidInput("Refund not enabled");
-        if (refundClaimed[planId][msg.sender]) revert Errors.InvalidInput("Already claimed");
-        uint256 amount = committed[planId][msg.sender] - releasedOf[planId][msg.sender];
-        if (amount == 0) revert Errors.InvalidInput("Nothing to refund");
-        refundClaimed[planId][msg.sender] = true;
-        p.refundedTotal += uint128(amount);
-        investmentToken.safeTransfer(msg.sender, amount);
-        emit RefundClaimed(planId, msg.sender, amount);
-    }
-
-    /*//////////////////////////////////////////////////////////////
-                                  VIEWS
-    //////////////////////////////////////////////////////////////*/
-    function isCohortActive(uint256 cohortId) external view returns (bool) {
-        return cohortRegistry.isCohortActive(cohortId);
-    }
-
-    function getCohortCommunity(uint256 cohortId) external view returns (uint256) {
-        return cohortRegistry.getCohortCommunity(cohortId);
-    }
-
-    function getInvestmentWeightByToken(uint256 tokenId) external view returns (uint256) {
-        return cohortRegistry.getInvestmentAmountByToken(tokenId);
-    }
-
-    function getInvestmentWeight(uint256 cohortId, address investor) external view returns (uint256) {
-        return cohortRegistry.getInvestmentAmount(cohortId, investor);
-    }
-
-    function getPlan(uint256 planId)
+    function getRound(uint256 cohortId)
         external
         view
-        returns (bytes32 termsHash, bool closed, bool refundEnabled, uint8 released, uint128 totalCommit, uint128 releasedTotal, uint128 refundedTotal)
+        returns (RoundTerms memory terms, address arb, uint8 released, bool refundOpen, uint256 releasedTotal, uint256 withdrawnTotal)
     {
-        Plan storage p = _plans[planId];
-        return (p.termsHash, p.closed, p.refundEnabled, p.released, p.totalCommit, p.releasedTotal, p.refundedTotal);
+        Round storage r = _rounds[cohortId];
+        return (r.terms, r.arbitrator, r.released, r.refundOpen, r.releasedTotal, r.withdrawnTotal);
     }
 
-    function getPlanTerms(uint256 planId) external view returns (PlanTerms memory) {
-        return _plans[planId].terms;
+    function getMilestone(uint256 cohortId, uint256 k) external view returns (Milestone memory) {
+        return _milestones[cohortId][k];
     }
 
-    function getPlanInvestors(uint256 planId) external view returns (address[] memory) {
-        return _plans[planId].investors;
+    function tokensOf(uint256 cohortId, address investor) external view returns (uint256[] memory) {
+        return _tokensOf[cohortId][investor];
     }
 
-    function getMilestone(uint256 planId, uint256 k) external view returns (Milestone memory) {
-        return _milestones[planId][k];
-    }
-
-    /// @notice Capital still held in escrow for a plan (unreleased and not yet refunded).
-    function escrowBalanceOf(uint256 planId) external view returns (uint256) {
-        Plan storage p = _plans[planId];
-        return uint256(p.totalCommit) - p.releasedTotal - p.refundedTotal;
+    /// @notice Money still held in escrow for a round
+    function escrowOf(uint256 cohortId) external view returns (uint256) {
+        Round storage r = _rounds[cohortId];
+        if (r.terms.trancheBps.length == 0) return 0;
+        return cohortRegistry.getCohort(cohortId).raised - r.releasedTotal - r.withdrawnTotal;
     }
 
     // ============ Circuit breaker (SHI-284) ============

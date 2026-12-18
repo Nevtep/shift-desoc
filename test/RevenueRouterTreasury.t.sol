@@ -13,15 +13,14 @@ contract RevenueRouterTreasuryTest is RouterFixture {
 
     function setUp() public {
         _deployFixture(6);
-        params.setRevenuePolicy(COMMUNITY_ID, 2000, 3000, 1, 0);
+        params.setRevenuePolicy(COMMUNITY_ID, 10_000, 6000); // positions take 60% of what investors leave
     }
 
     function _setup() internal returns (uint256 pos, uint256 inv) {
         pos = sbt.mintPosition(worker, COMMUNITY_ID, 100);
         router.registerPosition(pos);
-        uint256 c = _cohort(15_000, 1);
-        inv = _invest(c, investor, 1000e6);
-        _route(1000e6); // 200 treasury, 300 positions, 500 cohort
+        (, inv) = _collectingCohort(5000, 15_000, investor, 1000e6);
+        _route(1000e6); // 500 cohort, then 300 positions and 200 treasury
     }
 
     function testWithdrawMaxLeavesEveryEntitlementClaimable() public {

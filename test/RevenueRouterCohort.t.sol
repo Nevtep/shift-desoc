@@ -1,310 +1,196 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
-import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
-import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
-import {Errors} from "contracts/libs/Errors.sol";
+import {RouterFixture, MockERC20Dec} from "test/mocks/RouterFixture.sol";
+import {CohortRegistry} from "contracts/modules/CohortRegistry.sol";
 import {Roles} from "contracts/libs/Roles.sol";
-import {IValuableActionSBT} from "contracts/core/interfaces/IValuableActionSBT.sol";
-import {Types} from "contracts/libs/Types.sol";
 
-contract ERC20Simple {
-    string public name = "MockToken";
-    string public symbol = "MOCK";
-    uint8 public decimals = 18;
-    uint256 public totalSupply;
-    mapping(address => uint256) public balanceOf;
-    mapping(address => mapping(address => uint256)) public allowance;
+/// @notice SHI-333 S1, S4, S6, S25: investors are paid first in the investment currency, capped at what each
+///         cohort may be paid now; WORK_SHARE_BPS splits the rest between positions and the treasury.
+contract RevenueRouterCohortTest is RouterFixture {
+    address internal alice = address(0xA11CE);
+    address internal bob = address(0xB0B);
+    address internal worker = address(0x3011);
+    address internal worker2 = address(0x3012);
 
-    event Transfer(address indexed from, address indexed to, uint256 amount);
-    event Approval(address indexed owner, address indexed spender, uint256 amount);
-
-    function mint(address to, uint256 amount) external {
-        totalSupply += amount;
-        balanceOf[to] += amount;
-        emit Transfer(address(0), to, amount);
-    }
-
-    function transfer(address to, uint256 amount) external returns (bool) {
-        _transfer(msg.sender, to, amount);
-        return true;
-    }
-
-    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
-        allowance[from][msg.sender] -= amount;
-        _transfer(from, to, amount);
-        return true;
-    }
-
-    function approve(address spender, uint256 amount) external returns (bool) {
-        allowance[msg.sender][spender] = amount;
-        emit Approval(msg.sender, spender, amount);
-        return true;
-    }
-
-    function _transfer(address from, address to, uint256 amount) internal {
-        balanceOf[from] -= amount;
-        balanceOf[to] += amount;
-        emit Transfer(from, to, amount);
-    }
-}
-
-contract ParamControllerMock2 {
-    uint16 public minTreasuryBps;
-    uint16 public minPositionsBps;
-    uint8 public spilloverTarget;
-    uint16 public splitBps;
-
-    function setRevenuePolicy(uint256, uint16 _treasury, uint16 _positions, uint8 _target, uint16 _split) external {
-        minTreasuryBps = _treasury;
-        minPositionsBps = _positions;
-        spilloverTarget = _target;
-        splitBps = _split;
-    }
-
-    function getRevenuePolicy(uint256) external view returns (uint16, uint16, uint8, uint16) {
-        return (minTreasuryBps, minPositionsBps, spilloverTarget, splitBps);
-    }
-}
-
-contract CohortRegistryMock2 {
-    struct CohortData { uint256 communityId; uint256 investedTotal; bool active; }
-    struct Cohort {
-        uint256 id;
-        uint256 communityId;
-        uint16 targetRoiBps;
-        uint64 createdAt;
-        uint64 startAt;
-        uint64 endAt;
-        uint32 priorityWeight;
-        uint256 investedTotal;
-        uint256 recoveredTotal;
-        bool active;
-        bytes32 termsHash;
-    }
-    uint256[] public active;
-    mapping(uint256 => CohortData) public cohorts;
-    mapping(uint256 => uint256) public tokenWeight;
-
-    function setActive(uint256[] memory ids) external { active = ids; }
-    function setCohort(uint256 id, uint256 communityId, uint256 investedTotal, bool isActive) external {
-        cohorts[id] = CohortData(communityId, investedTotal, isActive);
-    }
-    function setInvestmentWeight(uint256 tokenId, uint256 weight) external { tokenWeight[tokenId] = weight; }
-
-    function getActiveCohorts() external view returns (uint256[] memory) { return active; }
-    function getCohort(uint256 cohortId) external view returns (Cohort memory c) {
-        CohortData memory data = cohorts[cohortId];
-        c.id = cohortId; c.communityId = data.communityId; c.investedTotal = data.investedTotal; c.active = data.active;
-    }
-    function isCohortActive(uint256 cohortId) external view returns (bool) { return cohorts[cohortId].active; }
-    function getCohortCommunity(uint256 cohortId) external view returns (uint256) { return cohorts[cohortId].communityId; }
-    function getInvestmentAmountByToken(uint256 tokenId) external view returns (uint256) { return tokenWeight[tokenId]; }
-    function getCohortWeight(uint256 cohortId) external view returns (uint256) {
-        if (!cohorts[cohortId].active) {
-            return 0;
-        }
-        return cohorts[cohortId].investedTotal;
-    }
-    function getCohortWeight(uint256 cohortId, bool) external view returns (uint256) {
-        return cohorts[cohortId].active ? cohorts[cohortId].investedTotal : 0;
-    }
-    function getUnrecoveredAmount(uint256 cohortId) external view returns (uint256) {
-        return cohorts[cohortId].active ? cohorts[cohortId].investedTotal : 0;
-    }
-    function markRecovered(uint256, uint256) external {}
-}
-
-contract SBTMock is IValuableActionSBT {
-    mapping(uint256 => TokenData) private data;
-    mapping(uint256 => address) private owners;
-    uint256 public nextId = 1;
-
-    function mintInvestment(address to, uint256 communityId, uint256 cohortId, uint128 weight) external returns (uint256 tokenId) {
-        tokenId = _mintInvestment(to, communityId, cohortId, weight);
-    }
-
-    function getTokenData(uint256 tokenId) external view returns (TokenData memory) { return data[tokenId]; }
-    function ownerOf(uint256 tokenId) external view returns (address) { return owners[tokenId]; }
-
-    // Unused interface
-    function mintEngagement(address, Types.EngagementSubtype, bytes32, bytes calldata) external pure returns (uint256) { revert("unused"); }
-    function mintPosition(address, bytes32, uint32, bytes calldata) external pure returns (uint256) { revert("unused"); }
-    function mintInvestment(address to, uint256 cohortId, uint128 weight, bytes calldata) external returns (uint256 tokenId) {
-        uint256 localCommunityId = 1;
-        tokenId = _mintInvestment(to, localCommunityId, cohortId, weight);
-    }
-    function mintRoleFromPosition(address, bytes32, uint32, uint64, uint64, uint8, bytes calldata) external pure returns (uint256) { revert("unused"); }
-    function setEndedAt(uint256, uint64) external pure { revert("unused"); }
-    function closePositionToken(uint256, uint8) external pure { revert("unused"); }
-
-    // Legacy helper kept for local tests that still pass explicit communityId.
-    function mintInvestment(address to, uint256 communityId, uint256 cohortId, uint128 weight, bytes calldata) external returns (uint256 tokenId) {
-        tokenId = _mintInvestment(to, communityId, cohortId, weight);
-    }
-
-    function _mintInvestment(address to, uint256 communityId, uint256 cohortId, uint128 weight) private returns (uint256 tokenId) {
-        tokenId = nextId++;
-        owners[tokenId] = to;
-        data[tokenId] = TokenData({
-            kind: TokenKind.INVESTMENT,
-            communityId: communityId,
-            actionTypeId: bytes32(0),
-            roleTypeId: bytes32(0),
-            cohortId: cohortId,
-            points: 0,
-            weight: weight,
-            issuedAt: 0,
-            endedAt: 0,
-            expiry: 0,
-            closeOutcome: 0,
-            verifier: address(0)
-        });
-    }
-}
-
-contract RevenueRouterCohortTest is Test {
-    RevenueRouter public router;
-    AccessManager public accessManager;
-    ParamControllerMock2 public paramController;
-    CohortRegistryMock2 public cohorts;
-    SBTMock public sbt;
-    ERC20Simple public token;
-
-    address public admin = address(this);
-    address public treasury = address(0xCAFE);
-    address public distributor = address(0xDD);
-    address public investor = address(0xAB);
-    address public investorB = address(0xAC);
-
-    uint256 public constant COMMUNITY_ID = 1;
+    event CohortsAllocated(uint256 indexed communityId, address indexed token, uint256 amount);
+    event PositionsAllocated(uint256 indexed communityId, address indexed token, uint256 amount, uint256 indexAfter);
+    event TreasuryAllocated(uint256 indexed communityId, address indexed token, uint256 amount);
+    event SuspendedShareToTreasury(uint256 indexed communityId, address indexed token, uint256 amount);
 
     function setUp() public {
-        paramController = new ParamControllerMock2();
-        cohorts = new CohortRegistryMock2();
-        sbt = new SBTMock();
-        token = new ERC20Simple();
-
-        accessManager = new AccessManager(admin);
-        router = new RevenueRouter(address(accessManager), address(paramController), address(cohorts), address(sbt), COMMUNITY_ID);
-
-        vm.startPrank(admin, admin);
-        bytes4[] memory adminSelectors = new bytes4[](4);
-        adminSelectors[0] = router.setCommunityTreasury.selector;
-        adminSelectors[1] = router.setSupportedToken.selector;
-        adminSelectors[2] = router.setParamController.selector;
-        adminSelectors[3] = router.setCohortRegistry.selector;
-        accessManager.setTargetFunctionRole(address(router), adminSelectors, accessManager.ADMIN_ROLE());
-
-        bytes4[] memory distributorSelectors = new bytes4[](1);
-        distributorSelectors[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
-        accessManager.setTargetFunctionRole(address(router), distributorSelectors, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
-
-        bytes4[] memory positionSelectors = new bytes4[](2);
-        positionSelectors[0] = router.registerPosition.selector;
-        positionSelectors[1] = router.unregisterPosition.selector;
-        accessManager.setTargetFunctionRole(address(router), positionSelectors, Roles.REVENUE_ROUTER_POSITION_MANAGER_ROLE);
-
-        accessManager.grantRole(accessManager.ADMIN_ROLE(), admin, 0);
-        accessManager.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, distributor, 0);
-        accessManager.grantRole(Roles.REVENUE_ROUTER_POSITION_MANAGER_ROLE, admin, 0);
-        vm.stopPrank();
-
-        router.setCommunityTreasury(treasury);
-        router.setSupportedToken(address(token), true);
+        _deployFixture(6);
+        params.setRevenuePolicy(COMMUNITY_ID, 5000, 5000);
     }
 
-    function testDistributeToCohortsProRata() public {
-        paramController.setRevenuePolicy(COMMUNITY_ID, 1000, 0, 1, 0); // 10% treasury, spill to treasury
-
-        cohorts.setActive(_arr(1, 2));
-        cohorts.setCohort(1, COMMUNITY_ID, 1000e18, true);
-        cohorts.setCohort(2, COMMUNITY_ID, 3000e18, true);
-
-        uint256 investment1 = sbt.mintInvestment(investor, COMMUNITY_ID, 1, 0);
-        uint256 investment2 = sbt.mintInvestment(investorB, COMMUNITY_ID, 2, 0);
-        cohorts.setInvestmentWeight(investment1, 1000e18);
-        cohorts.setInvestmentWeight(investment2, 3000e18);
-
-        token.mint(distributor, 1_000e18);
-            vm.startPrank(distributor, distributor);
-        token.approve(address(router), type(uint256).max);
-        router.routeRevenue(address(token), 1_000e18);
-        vm.stopPrank();
-
-        // Treasury gets min 10%
-        assertEq(router.treasuryAccrual(address(token)), 100e18);
-
-        // Remaining 900 split 1:3 -> 225 and 675 via indices
-        uint256 claimable1 = router.getClaimableInvestment(investment1, address(token));
-        uint256 claimable2 = router.getClaimableInvestment(investment2, address(token));
-
-        assertEq(claimable1, 225e18);
-        assertEq(claimable2, 675e18);
-
-        vm.prank(investor);
-        router.claimInvestment(investment1, address(token), investor);
-        vm.prank(investorB);
-        router.claimInvestment(investment2, address(token), investorB);
-
-        assertEq(token.balanceOf(investor), 225e18);
-        assertEq(token.balanceOf(investorB), 675e18);
+    function _recovered(uint256 id) internal view returns (uint256) {
+        return cohorts.getCohort(id).recovered;
     }
 
-    function testUnsupportedTokenReverts() public {
-        paramController.setRevenuePolicy(COMMUNITY_ID, 1000, 0, 1, 0);
-            vm.startPrank(distributor, distributor);
-        token.approve(address(router), type(uint256).max);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Unsupported token"));
-        router.routeRevenue(address(0xDEAD), 1);
-        vm.stopPrank();
+    function _position(address who, uint32 points) internal returns (uint256 id) {
+        id = sbt.mintPosition(who, COMMUNITY_ID, points);
+        router.registerPosition(id);
     }
 
-    function testInactiveCohortsDoNotReceiveRevenue() public {
-        paramController.setRevenuePolicy(COMMUNITY_ID, 0, 0, 1, 0);
-
-        cohorts.setActive(_arr(1, 2));
-        cohorts.setCohort(1, COMMUNITY_ID, 1_000e18, false); // inactive
-        cohorts.setCohort(2, COMMUNITY_ID, 2_000e18, false); // inactive
-
-        uint256 investment = sbt.mintInvestment(investor, COMMUNITY_ID, 1, 0);
-        cohorts.setInvestmentWeight(investment, 1_000e18);
-
-        token.mint(distributor, 500e18);
-        vm.startPrank(distributor, distributor);
-        token.approve(address(router), type(uint256).max);
-        router.routeRevenue(address(token), 500e18);
-        vm.stopPrank();
-
-        assertEq(router.treasuryAccrual(address(token)), 500e18);
-        assertEq(router.getClaimableInvestment(investment, address(token)), 0);
+    function testInvestmentCurrencyPaysTheCohortShareOfTheSale() public {
+        (uint256 id,) = _collectingCohort(2000, 15_000, alice, 1000e6);
+        vm.expectEmit(true, true, false, true, address(router));
+        emit CohortsAllocated(COMMUNITY_ID, address(token), 200e6);
+        _route(1000e6);
+        assertEq(_recovered(id), 200e6);
+        assertEq(router.cohortIndex(id, address(token)), (200e6 * 1e18) / 1000e6);
+        // No positions: the whole rest is the treasury's
+        assertEq(router.treasuryAccrual(address(token)), 800e6);
     }
 
-    function testClaimInvestmentRequiresOwner() public {
-        paramController.setRevenuePolicy(COMMUNITY_ID, 0, 0, 1, 0);
+    function testCohortPaymentIsCappedAtWhatItMayBePaidNow() public {
+        (uint256 id,) = _collectingCohort(2000, 15_000, alice, 1000e6);
+        _route(1000e6); // 200 paid, 1300 still payable
+        _route(10_000e6); // 20% would be 2000: capped at 1300
+        assertEq(_recovered(id), 1500e6);
+        assertEq(uint8(cohorts.getCohort(id).status), uint8(CohortRegistry.Status.ENDED));
+        assertEq(router.treasuryAccrual(address(token)), 800e6 + 8700e6);
 
-        cohorts.setActive(_arr(1, 1));
-        cohorts.setCohort(1, COMMUNITY_ID, 1_000e18, true);
-
-        uint256 investment = sbt.mintInvestment(investor, COMMUNITY_ID, 1, 0);
-        cohorts.setInvestmentWeight(investment, 1_000e18);
-
-        token.mint(distributor, 100e18);
-        vm.startPrank(distributor, distributor);
-        token.approve(address(router), type(uint256).max);
-        router.routeRevenue(address(token), 100e18);
-        vm.stopPrank();
-
-        address other = address(0xEEE);
-        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, other));
-        vm.prank(other);
-        router.claimInvestment(investment, address(token), other);
+        // A recovered cohort takes nothing more: its share goes back to work and treasury
+        _route(1000e6);
+        assertEq(_recovered(id), 1500e6);
+        assertEq(router.treasuryAccrual(address(token)), 9500e6 + 1000e6);
     }
 
-    function _arr(uint256 a, uint256 b) internal pure returns (uint256[] memory out) {
-        out = new uint256[](2);
-        out[0] = a;
-        out[1] = b;
+    function testACohortCollectsOnlyOnWhatWasReleased() public {
+        uint256 id = _cohort(0, 2000, 15_000, 1000e6);
+        _invest(id, alice, 1000e6);
+        _close(id, 0);
+        _route(1000e6);
+        assertEq(_recovered(id), 0, "nothing released, nothing collected");
+
+        cohorts.release(id, 500e6);
+        _route(1000e6);
+        assertEq(_recovered(id), 100e6, "half released, half the share");
+        _route(10_000e6);
+        assertEq(_recovered(id), 750e6, "capped at the return target on the released half");
+    }
+
+    function testAProjectSalePaysThatProjectsCohortsAndTheGeneralOnes() public {
+        (uint256 general,) = _collectingCohort(1000, 15_000, alice, 1000e6);
+        uint256 project = _cohort(7, 2000, 15_000, 1000e6);
+        _invest(project, bob, 1000e6);
+        _close(project, 1000e6);
+
+        _routeProject(1000e6, 7);
+        assertEq(_recovered(general), 100e6);
+        assertEq(_recovered(project), 200e6);
+
+        _route(1000e6); // untagged sale: project cohorts skipped
+        assertEq(_recovered(general), 200e6);
+        assertEq(_recovered(project), 200e6);
+
+        _routeProject(1000e6, 8); // another project's sale
+        assertEq(_recovered(general), 300e6);
+        assertEq(_recovered(project), 200e6);
+    }
+
+    function testOtherCurrenciesSkipCohorts() public {
+        (uint256 id,) = _collectingCohort(2000, 15_000, alice, 1000e6);
+        uint256 pos = _position(worker, 100);
+        MockERC20Dec eur = new MockERC20Dec(6);
+        router.setSupportedToken(address(eur), true);
+        eur.mint(distributor, 1000e6);
+        vm.startPrank(distributor);
+        eur.approve(address(router), type(uint256).max);
+        vm.expectEmit(true, true, false, true, address(router));
+        emit CohortsAllocated(COMMUNITY_ID, address(eur), 0);
+        router.routeRevenue(address(eur), 1000e6, 0);
+        vm.stopPrank();
+
+        assertEq(_recovered(id), 0);
+        assertEq(router.getClaimablePosition(pos, address(eur)) + router.treasuryAccrual(address(eur)), 1000e6);
+        assertEq(router.treasuryAccrual(address(eur)), 500e6);
+        assertEq(router.cohortIndex(id, address(eur)), 0);
+    }
+
+    function testTheRestIsSplitByTheWorkShare() public {
+        (uint256 id,) = _collectingCohort(2000, 15_000, alice, 1000e6);
+        uint256 pos = _position(worker, 100);
+        params.setRevenuePolicy(COMMUNITY_ID, 5000, 6000);
+        vm.expectEmit(true, true, false, true, address(router));
+        emit TreasuryAllocated(COMMUNITY_ID, address(token), 320e6);
+        _route(1000e6);
+        assertEq(_recovered(id), 200e6);
+        assertEq(router.getClaimablePosition(pos, address(token)), 480e6);
+        assertEq(router.treasuryAccrual(address(token)), 320e6);
+    }
+
+    function testWithNoPositionsTheWorkPartGoesToTheTreasury() public {
+        _collectingCohort(2000, 15_000, alice, 1000e6);
+        params.setRevenuePolicy(COMMUNITY_ID, 5000, 10_000);
+        _route(1000e6);
+        assertEq(router.treasuryAccrual(address(token)), 800e6);
+        assertEq(router.positionsIndex(address(token)), 0);
+    }
+
+    function testSuspendedPositionsShareStillGoesToTheTreasury() public {
+        _collectingCohort(2000, 15_000, alice, 1000e6);
+        uint256 a = _position(worker, 100);
+        uint256 b = _position(worker2, 100);
+        bytes4[] memory sel = new bytes4[](1);
+        sel[0] = router.suspendPosition.selector;
+        am.setTargetFunctionRole(address(router), sel, Roles.REVENUE_ROUTER_SANCTIONS_ROLE);
+        am.grantRole(Roles.REVENUE_ROUTER_SANCTIONS_ROLE, address(this), 0);
+        router.suspendPosition(b);
+
+        vm.expectEmit(true, true, false, true, address(router));
+        emit SuspendedShareToTreasury(COMMUNITY_ID, address(token), 200e6);
+        _route(1000e6); // 200 cohort, 400 work (200 of it suspended), 400 treasury
+        assertEq(router.getClaimablePosition(a, address(token)), 200e6);
+        assertEq(router.getClaimablePosition(b, address(token)), 0);
+        assertEq(router.treasuryAccrual(address(token)), 600e6);
+    }
+
+    function testInvestorsClaimProRataToTheirCommitment() public {
+        uint256 id = _cohort(0, 2000, 15_000, 1000e6);
+        uint256 ta = _invest(id, alice, 300e6);
+        uint256 tb = _invest(id, bob, 700e6);
+        _close(id, 1000e6);
+        _route(1000e6); // 200 to the cohort
+
+        assertEq(router.getClaimableInvestment(ta, address(token)), 60e6);
+        assertEq(router.getClaimableInvestment(tb, address(token)), 140e6);
+        vm.prank(alice);
+        router.claimInvestment(ta, address(token), alice);
+        vm.prank(bob);
+        router.claimInvestment(tb, address(token), bob);
+        assertEq(token.balanceOf(alice), 60e6);
+        assertEq(token.balanceOf(bob), 140e6);
+        assertEq(router.getClaimableInvestment(ta, address(token)), 0);
+    }
+
+    /// @dev Nothing is created: cohorts + positions + treasury never exceed the sale, and only index dust is lost
+    function testFuzzRoutingConservesTheSale(uint256 amount, uint16 work, uint32 p1, uint32 p2, uint16 releasePct)
+        public
+    {
+        amount = bound(amount, 1, 1e15);
+        work = uint16(bound(work, 0, 10_000));
+        p1 = uint32(bound(p1, 1, 1e6));
+        p2 = uint32(bound(p2, 1, 1e6));
+        releasePct = uint16(bound(releasePct, 0, 100));
+        params.setRevenuePolicy(COMMUNITY_ID, 5000, work);
+
+        (uint256 c1,) = _collectingCohort(1500, 12_000, alice, 777e6);
+        uint256 c2 = _cohort(3, 2500, 20_000, 1000e6);
+        _invest(c2, bob, 1000e6);
+        _close(c2, (1000e6 * uint256(releasePct)) / 100);
+        uint256 a = _position(worker, p1);
+        uint256 b = _position(worker2, p2);
+
+        _routeProject(amount, 3);
+
+        uint256 toCohorts = _recovered(c1) + _recovered(c2);
+        uint256 toPositions = router.getClaimablePosition(a, address(token)) + router.getClaimablePosition(b, address(token));
+        uint256 toTreasury = router.treasuryAccrual(address(token));
+        uint256 sum = toCohorts + toPositions + toTreasury;
+        assertLe(sum, amount, "never more than the sale");
+        assertLe(amount - sum, 2, "only index rounding dust, at most one unit per position");
+        assertEq(token.balanceOf(address(router)), amount);
     }
 }

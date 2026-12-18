@@ -93,7 +93,8 @@ abstract contract StoreFixture is StorefrontFixture {
             productId: productId,
             basePrice: PRICE,
             stock: stock,
-            cohortTag: 0,
+            projectId: 0,
+            currency: address(0),
             deliveryRole: DELIVERY_ROLE,
             metadataURI: "ipfs://offer"
         });

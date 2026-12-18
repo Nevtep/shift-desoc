@@ -8,6 +8,7 @@ import {CohortRegistry} from "contracts/modules/CohortRegistry.sol";
 import {InvestmentCohortManager} from "contracts/modules/InvestmentCohortManager.sol";
 import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
 import {TreasuryAdapter} from "contracts/modules/TreasuryAdapter.sol";
+import {InvestorApproval} from "contracts/modules/InvestorApproval.sol";
 import {Errors} from "contracts/libs/Errors.sol";
 
 contract EconomicLayerFactoryTest is Test {
@@ -33,7 +34,8 @@ contract EconomicLayerFactoryTest is Test {
             type(CohortRegistry).creationCode,
             type(InvestmentCohortManager).creationCode,
             type(RevenueRouter).creationCode,
-            type(TreasuryAdapter).creationCode
+            type(TreasuryAdapter).creationCode,
+            type(InvestorApproval).creationCode
         );
     }
 
@@ -48,5 +50,9 @@ contract EconomicLayerFactoryTest is Test {
         assertGt(d.investmentCohortManager.code.length, 0);
         assertGt(d.revenueRouter.code.length, 0);
         assertGt(d.treasuryAdapter.code.length, 0);
+        assertGt(d.investorApproval.code.length, 0);
+        assertEq(address(InvestorApproval(d.investorApproval).cohortRegistry()), d.cohortRegistry);
+        assertEq(RevenueRouter(d.revenueRouter).investmentToken(), address(0x1234));
+        assertEq(address(RevenueRouter(d.revenueRouter).cohortRegistry()), d.cohortRegistry);
     }
 }

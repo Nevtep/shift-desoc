@@ -1,26 +1,29 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {InvestmentCohortManager} from "contracts/modules/InvestmentCohortManager.sol";
 import {CohortRegistry} from "contracts/modules/CohortRegistry.sol";
+import {InvestorApproval} from "contracts/modules/InvestorApproval.sol";
 import {ValuableActionRegistry} from "contracts/modules/ValuableActionRegistry.sol";
 import {ValuableActionSBT} from "contracts/modules/ValuableActionSBT.sol";
 import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
 import {ICommunityRegistry} from "contracts/modules/interfaces/ICommunityRegistry.sol";
 import {MockCommunityRegistry} from "test/mocks/MockCommunityRegistry.sol";
+import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
 import {MockERC20Dec, MockPolicyParams} from "test/mocks/RouterFixture.sol";
-import {Errors} from "contracts/libs/Errors.sol";
+import {CohortWiring} from "test/mocks/CohortWiring.sol";
 import {Roles} from "contracts/libs/Roles.sol";
 
 /// Stand-in for a Gnosis Safe: a contract that can hold ERC20.
 contract SafeLike {}
 
-/// Shared stack for investor-entry and staged-release tests (real contracts, mock community registry).
-abstract contract CohortStack is Test {
+/// @dev Real rounds stack: CohortRegistry, InvestmentCohortManager, RevenueRouter, InvestorApproval, SBT and
+///      ValuableActionRegistry over a real AccessManager (the test contract is its admin) and a mock arbitrator.
+abstract contract CohortStack is CohortWiring {
     uint256 constant COMMUNITY_ID = 1;
-    bytes32 constant TERMS = keccak256("recovery target, not a guarantee");
+    bytes32 constant DOC = keccak256("revenue share until the return target, not a guarantee");
+    uint64 constant WINDOW = 7 days;
 
     AccessManager am;
     CohortRegistry cohortRegistry;
@@ -31,11 +34,12 @@ abstract contract CohortStack is Test {
     MockERC20Dec usdc;
     RevenueRouter router;
     MockPolicyParams params;
+    InvestorApproval approval;
+    MockArbitrator arbitrator;
 
     address safe;
     address investor = makeAddr("investor");
     address distributor = makeAddr("distributor");
-    uint256 cohortId;
 
     function _deployStack() internal {
         am = new AccessManager(address(this));
@@ -46,6 +50,8 @@ abstract contract CohortStack is Test {
         communityRegistry.setCommunityModules(COMMUNITY_ID, mods);
 
         usdc = new MockERC20Dec(6);
+        params = new MockPolicyParams();
+        params.setRevenuePolicy(COMMUNITY_ID, 5000, 5000);
         cohortRegistry = new CohortRegistry(address(am), COMMUNITY_ID);
         vaRegistry = new ValuableActionRegistry(address(am), address(communityRegistry), address(this), COMMUNITY_ID);
         sbt = new ValuableActionSBT(address(am), COMMUNITY_ID);
@@ -58,70 +64,103 @@ abstract contract CohortStack is Test {
             address(communityRegistry),
             address(usdc)
         );
-        params = new MockPolicyParams();
-        router = new RevenueRouter(address(am), address(params), address(cohortRegistry), address(sbt), COMMUNITY_ID);
+        router = new RevenueRouter(
+            address(am), address(params), address(cohortRegistry), address(sbt), COMMUNITY_ID, address(usdc)
+        );
+        approval = new InvestorApproval(address(am), address(cohortRegistry));
 
-        bytes4[] memory cAdmin = new bytes4[](4);
-        cAdmin[0] = cohortRegistry.createCohort.selector;
-        cAdmin[1] = cohortRegistry.setCohortActive.selector;
-        cAdmin[2] = cohortRegistry.setParamController.selector;
-        cAdmin[3] = cohortRegistry.activatePlanCohort.selector;
-        am.setTargetFunctionRole(address(cohortRegistry), cAdmin, am.ADMIN_ROLE());
-        am.grantRole(am.ADMIN_ROLE(), address(manager), 0);
-        bytes4[] memory rec = new bytes4[](1);
-        rec[0] = cohortRegistry.addInvestment.selector;
-        am.setTargetFunctionRole(address(cohortRegistry), rec, Roles.COHORT_INVESTMENT_RECORDER_ROLE);
-        am.grantRole(Roles.COHORT_INVESTMENT_RECORDER_ROLE, address(manager), 0);
-        bytes4[] memory rt = new bytes4[](1);
-        rt[0] = cohortRegistry.markRecovered.selector;
-        am.setTargetFunctionRole(address(cohortRegistry), rt, Roles.COHORT_REVENUE_ROUTER_ROLE);
-        am.grantRole(Roles.COHORT_REVENUE_ROUTER_ROLE, address(router), 0);
+        _wireCohortRegistry(am, cohortRegistry, address(manager), address(router));
+        cohortRegistry.setParamController(address(params));
+        cohortRegistry.setInvestorApproval(address(approval));
 
-        bytes4[] memory sbtSel = new bytes4[](1);
+        // SBT: the registry mints investments, the rounds manager ends them on a full refund
+        bytes4[] memory sbtSel = new bytes4[](2);
         sbtSel[0] = sbt.mintInvestment.selector;
+        sbtSel[1] = sbt.setEndedAt.selector;
         am.setTargetFunctionRole(address(sbt), sbtSel, Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE);
         am.grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, address(vaRegistry), 0);
-        bytes4[] memory regAdmin = new bytes4[](2);
-        regAdmin[0] = vaRegistry.setValuableActionSBT.selector;
-        regAdmin[1] = vaRegistry.setIssuanceModule.selector;
-        am.setTargetFunctionRole(address(vaRegistry), regAdmin, am.ADMIN_ROLE());
+        am.grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, address(manager), 0);
         vaRegistry.setValuableActionSBT(address(sbt));
+        bytes4[] memory issue = new bytes4[](1);
+        issue[0] = vaRegistry.issueInvestment.selector;
+        am.setTargetFunctionRole(address(vaRegistry), issue, Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE);
         am.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(manager), 0);
         vaRegistry.setIssuanceModule(address(manager), true);
 
-        bytes4[] memory mgrAdmin = new bytes4[](2);
-        mgrAdmin[0] = manager.createCohort.selector;
-        mgrAdmin[1] = manager.setCohortActive.selector;
-        am.setTargetFunctionRole(address(manager), mgrAdmin, am.ADMIN_ROLE());
-        bytes4[] memory staged = new bytes4[](4);
-        staged[0] = manager.createPlan.selector;
-        staged[1] = manager.closeCommitments.selector;
-        staged[2] = manager.submitMilestone.selector;
-        staged[3] = manager.enableRefund.selector;
-        am.setTargetFunctionRole(address(manager), staged, am.ADMIN_ROLE());
-        bytes4[] memory pub = new bytes4[](8);
-        pub[0] = manager.invest.selector;
-        pub[1] = manager.commit.selector;
-        pub[2] = manager.voteMilestone.selector;
-        pub[3] = manager.attest.selector;
-        pub[4] = manager.finalizeMilestone.selector;
-        pub[5] = manager.releaseTranche.selector;
-        pub[6] = manager.claimRefund.selector;
-        pub[7] = manager.invest.selector;
-        am.setTargetFunctionRole(address(manager), pub, am.PUBLIC_ROLE());
+        // InvestorApproval: the objection window is opened by the role holder (the Marketplace when deployed)
+        bytes4[] memory obj = new bytes4[](1);
+        obj[0] = approval.openObjection.selector;
+        am.setTargetFunctionRole(address(approval), obj, Roles.INVESTOR_APPROVAL_OBJECTION_ROLE);
 
-        bytes4[] memory rAdmin = new bytes4[](2);
-        rAdmin[0] = router.setCommunityTreasury.selector;
-        rAdmin[1] = router.setSupportedToken.selector;
-        am.setTargetFunctionRole(address(router), rAdmin, am.ADMIN_ROLE());
-        bytes4[] memory rDist = new bytes4[](2);
-        rDist[0] = bytes4(keccak256("routeRevenue(address,uint256)"));
-        rDist[1] = bytes4(keccak256("routeRevenue(address,uint256,uint256)"));
+        // Router
+        bytes4[] memory rDist = new bytes4[](1);
+        rDist[0] = router.routeRevenue.selector;
         am.setTargetFunctionRole(address(router), rDist, Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE);
         am.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, distributor, 0);
+        router.setCommunityTreasury(safe);
         router.setSupportedToken(address(usdc), true);
-        params.setRevenuePolicy(COMMUNITY_ID, 0, 0, 1, 0);
+        usdc.mint(distributor, type(uint128).max);
+        vm.prank(distributor);
+        usdc.approve(address(router), type(uint256).max);
 
-        cohortId = manager.createCohort(15_000, 1, TERMS, 0, 0, true);
+        arbitrator = new MockArbitrator();
+        manager.setArbitrator(address(arbitrator), "");
+    }
+
+    /// @dev Round terms with `tranches` (bps each), deadline in 10 days, one milestone due every 30 days after it
+    function _terms(uint256 projectId, uint16 shareBps, uint256 target, uint256 minAmount, uint16[] memory tranches)
+        internal
+        view
+        returns (InvestmentCohortManager.RoundTerms memory t)
+    {
+        uint256 n = tranches.length;
+        t.projectId = projectId;
+        t.shareBps = shareBps;
+        t.targetRoiBps = 15_000;
+        t.targetAmount = target;
+        t.minAmount = minAmount;
+        t.deadline = uint64(block.timestamp + 10 days);
+        t.objectionWindow = WINDOW;
+        t.documentHash = DOC;
+        t.trancheBps = tranches;
+        t.dueDates = new uint64[](n - 1);
+        t.milestoneHashes = new bytes32[](n - 1);
+        for (uint256 i = 0; i + 1 < n; i++) {
+            t.dueDates[i] = t.deadline + uint64(30 days * (i + 1));
+            t.milestoneHashes[i] = keccak256(abi.encode("milestone", i));
+        }
+    }
+
+    function _one() internal pure returns (uint16[] memory a) {
+        a = new uint16[](1);
+        a[0] = 10_000;
+    }
+
+    function _three() internal pure returns (uint16[] memory a) {
+        a = new uint16[](3);
+        a[0] = 5000;
+        a[1] = 3000;
+        a[2] = 2000;
+    }
+
+    function _round(uint256 projectId, uint16 shareBps, uint256 target, uint256 minAmount, uint16[] memory tranches)
+        internal
+        returns (uint256)
+    {
+        return manager.createRound(_terms(projectId, shareBps, target, minAmount, tranches));
+    }
+
+    function _invest(address who, uint256 cohortId, uint256 amount) internal returns (uint256 tokenId) {
+        usdc.mint(who, amount);
+        bytes32 h = cohortRegistry.getCohort(cohortId).termsHash;
+        vm.startPrank(who);
+        usdc.approve(address(manager), amount);
+        tokenId = manager.invest(cohortId, amount, h, "");
+        vm.stopPrank();
+    }
+
+    function _routeSale(uint256 amount, uint256 projectId) internal {
+        vm.prank(distributor);
+        router.routeRevenue(address(usdc), amount, projectId);
     }
 }

@@ -36,49 +36,57 @@ contract PauseCohortTreasuryTest is CohortStack {
         }
     }
 
-    function testManagerPausedBlocksCapitalEntryPointsButNotSafetyValves() public {
+    function testManagerPausedBlocksCapitalEntryPoints() public {
+        uint256 cohortId = _round(0, 1000, 1_000e6, 100e6, _three());
+        bytes32 h = cohortRegistry.getCohort(cohortId).termsHash;
+        InvestmentCohortManager.RoundTerms memory t = _terms(0, 1000, 1_000e6, 100e6, _three());
         manager.pause();
         vm.startPrank(investor);
         vm.expectRevert(Pausable.EnforcedPause.selector);
-        manager.invest(cohortId, 1e6, TERMS, "");
+        manager.invest(cohortId, 1e6, h, "");
         vm.expectRevert(Pausable.EnforcedPause.selector);
-        manager.commit(1, 1e6, TERMS);
+        manager.closeRound(cohortId);
         vm.expectRevert(Pausable.EnforcedPause.selector);
-        manager.releaseTranche(1, 1);
+        manager.withdraw(cohortId);
         vm.expectRevert(Pausable.EnforcedPause.selector);
-        manager.claimRefund(1);
+        manager.finalizeMilestone(cohortId);
         vm.stopPrank();
         vm.expectRevert(Pausable.EnforcedPause.selector);
-        manager.closeCommitments(1);
+        manager.createRound(t);
         vm.expectRevert(Pausable.EnforcedPause.selector);
-        manager.createCohort(15_000, 1, TERMS, 0, 0, true);
-
-        manager.setCohortActive(cohortId, false); // safety valve stays callable
-        assertFalse(manager.isCohortActive(cohortId));
+        manager.submitMilestone(cohortId, bytes32("e"));
 
         manager.unpause();
-        manager.setCohortActive(cohortId, true);
-        usdc.mint(investor, 1_000e6);
-        vm.startPrank(investor);
-        usdc.approve(address(manager), type(uint256).max);
-        manager.invest(cohortId, 1_000e6, TERMS, "");
-        vm.stopPrank();
-        assertEq(usdc.balanceOf(safe), 1_000e6);
+        _invest(investor, cohortId, 1_000e6);
+        assertEq(usdc.balanceOf(address(manager)), 1_000e6, "escrowed until close");
+        assertEq(usdc.balanceOf(safe), 0);
     }
 
-    function testRegistryPausedBlocksAccountingButNotDeactivation() public {
+    function testRegistryPausedBlocksAccountingButNotClosing() public {
+        uint256 cohortId = _round(0, 1000, 1_000e6, 100e6, _one());
+        _invest(investor, cohortId, 500e6);
+        bytes32 h = cohortRegistry.getCohort(cohortId).termsHash;
         am.grantRole(Roles.COHORT_REVENUE_ROUTER_ROLE, address(this), 0);
         am.grantRole(Roles.COHORT_INVESTMENT_RECORDER_ROLE, address(this), 0);
         cohortRegistry.pause();
         vm.expectRevert(Pausable.EnforcedPause.selector);
-        cohortRegistry.createCohort(15_000, 1, TERMS, 0, 0, true);
+        cohortRegistry.createCohort(0, 1000, 15_000, 1e6, 1, h);
         vm.expectRevert(Pausable.EnforcedPause.selector);
         cohortRegistry.markRecovered(cohortId, 1);
         vm.expectRevert(Pausable.EnforcedPause.selector);
         cohortRegistry.addInvestment(cohortId, investor, 1, 1);
+        usdc.mint(investor, 1e6);
+        vm.startPrank(investor);
+        usdc.approve(address(manager), 1e6);
+        vm.expectRevert(Pausable.EnforcedPause.selector);
+        manager.invest(cohortId, 1e6, h, "");
+        vm.stopPrank();
 
-        cohortRegistry.setCohortActive(cohortId, false); // safety valve
-        assertFalse(cohortRegistry.isCohortActive(cohortId));
+        // Closing the round is never stuck by the registry pause
+        vm.warp(block.timestamp + 11 days);
+        manager.closeRound(cohortId);
+        assertEq(uint8(cohortRegistry.getCohort(cohortId).status), uint8(CohortRegistry.Status.COLLECTING));
+        assertEq(usdc.balanceOf(safe), 500e6);
     }
 
     function testAdapterPausedStopsPayloadGenerationOnly() public {

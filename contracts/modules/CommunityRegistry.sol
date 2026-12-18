@@ -99,10 +99,8 @@ contract CommunityRegistry {
         uint256 debateWindow;
         uint256 voteWindow;
         uint256 executionDelay;
-        uint16 minTreasuryBps;
-        uint16 minPositionsBps;
-        uint8 spilloverTarget;
-        uint16 spilloverSplitBpsToTreasury;
+        uint16 investorShareCapBps;
+        uint16 workShareBps;
     }
 
 
@@ -289,10 +287,8 @@ contract CommunityRegistry {
                 debateWindow: bootstrapParams.debateWindow,
                 voteWindow: bootstrapParams.voteWindow,
                 executionDelay: bootstrapParams.executionDelay,
-                minTreasuryBps: bootstrapParams.minTreasuryBps,
-                minPositionsBps: bootstrapParams.minPositionsBps,
-                spilloverTarget: bootstrapParams.spilloverTarget,
-                spilloverSplitBpsToTreasury: bootstrapParams.spilloverSplitBpsToTreasury
+                investorShareCapBps: bootstrapParams.investorShareCapBps,
+                workShareBps: bootstrapParams.workShareBps
             })
         );
 
@@ -784,23 +780,18 @@ contract CommunityRegistry {
     
     /// @notice Get revenue policy parameters for a community
     /// @param communityId Community ID
-    /// @return minTreasuryBps Minimum treasury share in basis points
-    /// @return minPositionsBps Minimum positions share in basis points
-    /// @return spilloverTarget 0 = spillover to positions, 1 = spillover to treasury, 2 = split
-    /// @return spilloverSplitBpsToTreasury Treasury split when spilloverTarget = split (bps)
+    /// @return investorShareCapBps Maximum share of each sale committed to investors (bps)
+    /// @return workShareBps Part of the rest that goes to positions (bps); the treasury takes the remainder
     /// @return feeOnWithdraw Withdrawal fee in basis points
     /// @return backingAssets Array of backing asset addresses
     function getEconomicParameters(uint256 communityId) external view returns (
-        uint256 minTreasuryBps,
-        uint256 minPositionsBps,
-        uint8 spilloverTarget,
-        uint256 spilloverSplitBpsToTreasury,
+        uint256 investorShareCapBps,
+        uint256 workShareBps,
         uint256 feeOnWithdraw,
         address[] memory backingAssets
     ) {
         _requireValidCommunity(communityId);
-        (minTreasuryBps, minPositionsBps, spilloverTarget, spilloverSplitBpsToTreasury) = 
-            paramController.getRevenuePolicy(communityId);
+        (investorShareCapBps, workShareBps) = paramController.getRevenuePolicy(communityId);
         feeOnWithdraw = paramController.getUint256(communityId, paramController.FEE_ON_WITHDRAW());
         backingAssets = paramController.getAddressArray(communityId, paramController.BACKING_ASSETS());
     }

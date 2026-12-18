@@ -12,7 +12,7 @@ contract RevenueRouterPositionsTest is RouterFixture {
     function setUp() public {
         _deployFixture(18);
         // 100% of every sale to the positions pool.
-        params.setRevenuePolicy(COMMUNITY_ID, 0, 10_000, 1, 0);
+        params.setRevenuePolicy(COMMUNITY_ID, 10_000, 10_000);
     }
 
     function _claim(uint256 id, address who) internal returns (uint256 got) {
@@ -114,5 +114,17 @@ contract RevenueRouterPositionsTest is RouterFixture {
             uint256(first) + uint256(second),
             "never overpay"
         );
+    }
+
+    /// One position of 3 points and three sales of 1 unit: each index increment floors, and the accumulated index
+    /// lets the position claim 2 of the 3 units. The dust is never credited to the treasury as well.
+    function testIndexRoundingDustIsNeverOwedTwice() public {
+        uint256 a = sbt.mintPosition(alice, COMMUNITY_ID, 3);
+        router.registerPosition(a);
+        _route(1);
+        _route(1);
+        _route(1);
+        uint256 owed = router.treasuryAccrual(address(token)) + router.getClaimablePosition(a, address(token));
+        assertLe(owed, token.balanceOf(address(router)), "the router never owes more than it holds");
     }
 }

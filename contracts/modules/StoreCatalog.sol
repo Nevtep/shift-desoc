@@ -117,7 +117,8 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
             productId: p.productId,
             basePrice: p.basePrice,
             stock: p.stock,
-            cohortTag: p.cohortTag,
+            projectId: p.projectId,
+            currency: p.currency,
             deliveryRole: p.deliveryRole,
             metadataURI: p.metadataURI
         });
@@ -226,7 +227,7 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
 
     function _terms(Offer storage offer) internal view returns (OfferTerms memory) {
         return OfferTerms(
-            offer.stockType, offer.provider, offer.productId, offer.basePrice, offer.cohortTag, offer.deliveryRole
+            offer.stockType, offer.provider, offer.productId, offer.basePrice, offer.projectId, offer.currency, offer.deliveryRole
         );
     }
 

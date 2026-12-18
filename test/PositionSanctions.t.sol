@@ -53,11 +53,11 @@ contract PositionSanctionsTest is Test {
         registry.setTimelock(COMMUNITY_ID, address(this));
         params = new ParamController(address(this));
         params.setCommunityRegistry(address(registry));
-        params.setRevenuePolicy(COMMUNITY_ID, 0, 10_000, 1, 0); // every sale to positions
+        params.setRevenuePolicy(COMMUNITY_ID, 5000, 10_000); // no cohorts: every sale to positions
 
         sbt = new ValuableActionSBT(address(am), COMMUNITY_ID);
         CohortRegistry cohorts = new CohortRegistry(address(am), COMMUNITY_ID);
-        router = new RevenueRouter(address(am), address(params), address(cohorts), address(sbt), COMMUNITY_ID);
+        router = new RevenueRouter(address(am), address(params), address(cohorts), address(sbt), COMMUNITY_ID, address(usdc));
         permissions = new SBTPermissions(address(am), COMMUNITY_ID, address(sbt));
         sanctions = new PositionSanctions(address(am), COMMUNITY_ID, address(permissions), address(router));
 
@@ -169,15 +169,17 @@ contract PositionSanctionsTest is Test {
         assertEq(_claimable(aliceToken), 0);
         assertEq(_claimable(bobToken), SALE / 3);
         assertEq(_claimable(coordinatorToken), SALE / 3);
+        // Index rounding dust stays unallocated in the router
         assertEq(router.treasuryAccrual(address(usdc)), SALE / 3);
     }
 
-    function testSpilloverToPositionsAlsoSkipsTheSuspendedPosition() public {
-        params.setRevenuePolicy(COMMUNITY_ID, 0, 0, 0, 0); // everything arrives as spillover
+    function testAPartialWorkShareAlsoSkipsTheSuspendedPosition() public {
+        params.setRevenuePolicy(COMMUNITY_ID, 5000, 5000); // half of the sale to work, half to the treasury
         _suspend();
         _route();
-        assertEq(_claimable(bobToken), SALE / 3);
-        assertEq(router.treasuryAccrual(address(usdc)), SALE / 3);
+        assertApproxEqAbs(_claimable(bobToken), SALE / 2 / 3, 1);
+        assertEq(_claimable(aliceToken), 0);
+        assertApproxEqAbs(router.treasuryAccrual(address(usdc)), SALE / 2 + SALE / 2 / 3, 2);
     }
 
     function testRevenueEarnedBeforeTheSuspensionStaysClaimable() public {
@@ -201,6 +203,7 @@ contract PositionSanctionsTest is Test {
         _route(); // now split between the two that remain
         assertEq(_claim(aliceToken, alice), SALE / 3);
         assertEq(_claimable(bobToken), SALE / 3 * 2 + SALE / 2);
+        // Index rounding dust stays unallocated in the router
         assertEq(router.treasuryAccrual(address(usdc)), SALE / 3);
 
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Not suspended"));
@@ -216,6 +219,7 @@ contract PositionSanctionsTest is Test {
         vm.stopPrank();
     }
 
+    /// Index rounding dust stays unallocated in the router, so suspending and resuming never owes it twice.
     function testFuzzSuspendResumeNeverOverdrawsTheRouter(uint256 seed) public {
         am.grantRole(Roles.REVENUE_ROUTER_SANCTIONS_ROLE, address(this), 0);
         uint256[3] memory ids = [coordinatorToken, aliceToken, bobToken];
@@ -223,7 +227,7 @@ contract PositionSanctionsTest is Test {
             seed = uint256(keccak256(abi.encode(seed, step)));
             uint256 id = ids[(seed >> 8) % 3];
             if (seed % 3 == 0) {
-                router.routeRevenue(address(usdc), 1 + ((seed >> 16) % SALE));
+                router.routeRevenue(address(usdc), 1 + ((seed >> 16) % SALE), 0);
             } else if (router.positionSuspended(id)) {
                 router.resumePosition(id);
             } else {
@@ -241,7 +245,7 @@ contract PositionSanctionsTest is Test {
         router.suspendPosition(coordinatorToken);
         router.suspendPosition(aliceToken);
         router.suspendPosition(bobToken);
-        router.routeRevenue(address(usdc), 999e6);
+        router.routeRevenue(address(usdc), 999e6, 0);
 
         assertEq(router.treasuryAccrual(address(usdc)), 999e6);
         assertEq(_claimable(coordinatorToken) + _claimable(aliceToken) + _claimable(bobToken), 0);
@@ -253,7 +257,7 @@ contract PositionSanctionsTest is Test {
         router.setSupportedToken(address(other), true);
         other.mint(address(this), 999e18);
         other.approve(address(router), type(uint256).max);
-        router.routeRevenue(address(other), 999e18);
+        router.routeRevenue(address(other), 999e18, 0);
 
         sanctions.lift(aliceToken);
 
@@ -303,7 +307,7 @@ contract PositionSanctionsTest is Test {
     }
 
     function _route() internal {
-        router.routeRevenue(address(usdc), SALE);
+        router.routeRevenue(address(usdc), SALE, 0);
     }
 
     function _claimable(uint256 id) internal view returns (uint256) {

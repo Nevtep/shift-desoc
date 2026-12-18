@@ -5,7 +5,7 @@ import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManage
 import {Errors} from "../libs/Errors.sol";
 
 /// @title ProjectFactory
-/// @notice Visibility registry for community projects (investment opportunities linked to cohorts and
+/// @notice Visibility registry for community projects (investment opportunities that cohorts point to, and
 ///         valuable-action collections). No funding, no escrow: investing goes through cohorts.
 /// @dev Writes are `restricted` (AccessManager ADMIN: the admin in Admin-managed mode, the community
 ///      timelock in Governance-managed mode). The original five `Project` fields stay first so the leading
@@ -24,7 +24,6 @@ contract ProjectFactory is AccessManaged {
         address token1155;
         bool active;
         uint256 communityId;
-        uint256 cohortId;
         uint256 goal;
         ProjectStatus status;
     }
@@ -43,7 +42,6 @@ contract ProjectFactory is AccessManaged {
         uint256 indexed id,
         string cid,
         address token1155,
-        uint256 cohortId,
         uint256 goal,
         string[] links,
         ProjectStatus status
@@ -56,11 +54,10 @@ contract ProjectFactory is AccessManaged {
         communityId = _communityId;
     }
 
-    /// @notice Register a project. `cohortId == 0` means none; `token1155 == address(0)` means no collection.
+    /// @notice Register a project. Cohorts point to it by id; `token1155 == address(0)` means no collection.
     function create(
         string calldata cid,
         address token1155,
-        uint256 cohortId,
         uint256 goal,
         string[] calldata links,
         ProjectStatus initialStatus
@@ -77,14 +74,13 @@ contract ProjectFactory is AccessManaged {
             token1155: token1155,
             active: initialStatus == ProjectStatus.Active,
             communityId: communityId,
-            cohortId: cohortId,
             goal: goal,
             status: initialStatus
         });
         _setLinks(id, links);
 
         emit ProjectCreated(id, msg.sender, cid, token1155, communityId);
-        emit ProjectDetailsSet(id, cid, token1155, cohortId, goal, links, initialStatus);
+        emit ProjectDetailsSet(id, cid, token1155, goal, links, initialStatus);
     }
 
     /// @notice Update a Draft or Active project.
@@ -92,7 +88,6 @@ contract ProjectFactory is AccessManaged {
         uint256 id,
         string calldata cid,
         address token1155,
-        uint256 cohortId,
         uint256 goal,
         string[] calldata links
     ) external restricted {
@@ -104,11 +99,10 @@ contract ProjectFactory is AccessManaged {
 
         p.cid = cid;
         p.token1155 = token1155;
-        p.cohortId = cohortId;
         p.goal = goal;
         _setLinks(id, links);
 
-        emit ProjectDetailsSet(id, cid, token1155, cohortId, goal, links, p.status);
+        emit ProjectDetailsSet(id, cid, token1155, goal, links, p.status);
     }
 
     /// @notice Draft -> Active | Cancelled, Active -> Completed | Cancelled; Completed and Cancelled are terminal.

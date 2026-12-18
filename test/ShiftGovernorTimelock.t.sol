@@ -93,8 +93,8 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         membershipToken.delegate(voter);
         vm.roll(block.number + 1);
 
-        router = new RevenueRouter(address(accessManager), address(paramController), address(0xC0), address(0x5B7), communityId);
-        lockedRouter = new RevenueRouter(address(accessManager), address(paramController), address(0xC0), address(0x5B7), communityId);
+        router = new RevenueRouter(address(accessManager), address(paramController), address(0xC0), address(0x5B7), communityId, address(0x05DC));
+        lockedRouter = new RevenueRouter(address(accessManager), address(paramController), address(0xC0), address(0x5B7), communityId, address(0x05DC));
         bytes4[] memory selectors = new bytes4[](1);
         selectors[0] = RevenueRouter.setSupportedToken.selector;
         accessManager.setTargetFunctionRole(address(lockedRouter), selectors, CUSTOM_ROLE);
@@ -155,7 +155,7 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
     function _revenuePolicyCall(string memory description) internal view returns (Call memory) {
         return _call(
             address(paramController),
-            abi.encodeCall(ParamController.setRevenuePolicy, (communityId, 3000, 2000, 1, 500)),
+            abi.encodeCall(ParamController.setRevenuePolicy, (communityId, 3000, 2000)),
             description
         );
     }
@@ -189,21 +189,18 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         governor.execute(c.targets, c.values, c.calldatas, c.descriptionHash);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Executed));
 
-        (uint16 minTreasuryBps, uint16 minPositionsBps, uint8 spilloverTarget, uint16 spilloverSplit) =
-            paramController.getRevenuePolicy(communityId);
-        assertEq(minTreasuryBps, 3000);
-        assertEq(minPositionsBps, 2000);
-        assertEq(spilloverTarget, 1);
-        assertEq(spilloverSplit, 500);
+        (uint16 investorShareCapBps, uint16 workShareBps) = paramController.getRevenuePolicy(communityId);
+        assertEq(investorShareCapBps, 3000);
+        assertEq(workShareBps, 2000);
     }
 
     function testParamControllerRejectsGovernorAndDeployerCallingDirectly() public {
         vm.prank(address(governor));
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, address(governor)));
-        paramController.setRevenuePolicy(communityId, 3000, 2000, 1, 500);
+        paramController.setRevenuePolicy(communityId, 3000, 2000);
 
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, deployer));
-        paramController.setRevenuePolicy(communityId, 3000, 2000, 1, 500);
+        paramController.setRevenuePolicy(communityId, 3000, 2000);
     }
 
     // ------------------------------------------------- S5 AccessManaged restricted
@@ -331,8 +328,8 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
             )
         );
         governor.execute(c.targets, c.values, c.calldatas, c.descriptionHash);
-        (uint16 minTreasuryBps,,,) = paramController.getRevenuePolicy(communityId);
-        assertEq(minTreasuryBps, 0);
+        (uint16 investorShareCapBps,) = paramController.getRevenuePolicy(communityId);
+        assertEq(investorShareCapBps, 0);
     }
 
     function testNonCancellerCannotCancelTimelockOperation() public {
@@ -389,7 +386,7 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         _vote(id);
 
         bytes[] memory tampered = new bytes[](1);
-        tampered[0] = abi.encodeCall(ParamController.setRevenuePolicy, (communityId, 9000, 1000, 1, 500));
+        tampered[0] = abi.encodeCall(ParamController.setRevenuePolicy, (communityId, 9000, 1000));
         uint256 tamperedId = governor.hashProposal(c.targets, c.values, tampered, c.descriptionHash);
         vm.expectRevert(abi.encodeWithSelector(IGovernor.GovernorNonexistentProposal.selector, tamperedId));
         governor.queue(c.targets, c.values, tampered, c.descriptionHash);
@@ -428,8 +425,8 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
 
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, address(otherTimelock)));
         otherGovernor.execute(c.targets, c.values, c.calldatas, c.descriptionHash);
-        (uint16 minTreasuryBps,,,) = paramController.getRevenuePolicy(communityId);
-        assertEq(minTreasuryBps, 0);
+        (uint16 investorShareCapBps,) = paramController.getRevenuePolicy(communityId);
+        assertEq(investorShareCapBps, 0);
     }
 
     function testUnknownTargetSelectorFailsExecution() public {

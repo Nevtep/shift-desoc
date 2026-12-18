@@ -19,10 +19,8 @@ contract ParamController {
         uint256 debateWindow;
         uint256 voteWindow;
         uint256 executionDelay;
-        uint16 minTreasuryBps;
-        uint16 minPositionsBps;
-        uint8 spilloverTarget;
-        uint16 spilloverSplitBpsToTreasury;
+        uint16 investorShareCapBps;
+        uint16 workShareBps;
     }
 
     /// @notice Fee period structure for time-based fee changes
@@ -56,16 +54,17 @@ contract ParamController {
     
     
     /// @notice Parameter keys for economic system
-    bytes32 public constant MIN_TREASURY_BPS = keccak256("MIN_TREASURY_BPS");
-    bytes32 public constant MIN_POSITIONS_BPS = keccak256("MIN_POSITIONS_BPS");
-    bytes32 public constant SPILLOVER_TARGET = keccak256("SPILLOVER_TARGET");
-    bytes32 public constant SPILLOVER_SPLIT_BPS_TREASURY = keccak256("SPILLOVER_SPLIT_BPS_TREASURY");
+    /// @notice Maximum total share of each sale committed to investor cohorts (bps)
+    bytes32 public constant INVESTOR_SHARE_CAP_BPS = keccak256("INVESTOR_SHARE_CAP_BPS");
+    /// @notice Part of what investors do not take that goes to positions; the rest is the treasury's (bps)
+    bytes32 public constant WORK_SHARE_BPS = keccak256("WORK_SHARE_BPS");
+    /// @notice How long investors may object to a new Marketplace currency while a cohort is owed
+    bytes32 public constant CURRENCY_OBJECTION_WINDOW = keccak256("CURRENCY_OBJECTION_WINDOW");
     bytes32 public constant FEE_ON_WITHDRAW = keccak256("FEE_ON_WITHDRAW");
     bytes32 public constant BACKING_ASSETS = keccak256("BACKING_ASSETS");
     
     /// @notice Parameter keys for cohort system
     bytes32 public constant MAX_INVESTOR_COHORTS_ACTIVE = keccak256("MAX_INVESTOR_COHORTS_ACTIVE");
-    bytes32 public constant COHORT_PRIORITY_SCHEME = keccak256("COHORT_PRIORITY_SCHEME");
     
     /// @notice Parameter keys for verifier system
     /// @notice Membership token holdings cap keys (SHI-285)
@@ -377,93 +376,59 @@ contract ParamController {
         minMembers = uint32(uintParams[communityId][CAP_MIN_MEMBERS]);
     }
 
-    /// @notice Set revenue policy parameters for distribution
-    /// @param communityId Community identifier
-    /// @param minTreasuryBps Minimum share for treasury (bps)
-    /// @param minPositionsBps Minimum share for positions (bps)
-    /// @param spilloverTarget 0 = positions, 1 = treasury, 2 = split
-    /// @param spilloverSplitBpsToTreasury Treasury share when target = split (bps)
-    function setRevenuePolicy(
-        uint256 communityId,
-        uint16 minTreasuryBps,
-        uint16 minPositionsBps,
-        uint8 spilloverTarget,
-        uint16 spilloverSplitBpsToTreasury
-    ) external onlyAuthorized(communityId) {
-        if (minTreasuryBps + minPositionsBps > 10000) {
-            revert Errors.InvalidInput("Guarantees exceed 100%");
-        }
-        if (spilloverTarget > 2) {
-            revert Errors.InvalidInput("Invalid spillover target");
-        }
-        if (spilloverTarget == 2 && spilloverSplitBpsToTreasury > 10000) {
-            revert Errors.InvalidInput("Split bps > 100%");
-        }
-
-        uintParams[communityId][MIN_TREASURY_BPS] = minTreasuryBps;
-        uintParams[communityId][MIN_POSITIONS_BPS] = minPositionsBps;
-        uintParams[communityId][SPILLOVER_TARGET] = spilloverTarget;
-        uintParams[communityId][SPILLOVER_SPLIT_BPS_TREASURY] = spilloverSplitBpsToTreasury;
-
-        emit UintParamSet(communityId, MIN_TREASURY_BPS, minTreasuryBps);
-        emit UintParamSet(communityId, MIN_POSITIONS_BPS, minPositionsBps);
-        emit UintParamSet(communityId, SPILLOVER_TARGET, spilloverTarget);
-        emit UintParamSet(communityId, SPILLOVER_SPLIT_BPS_TREASURY, spilloverSplitBpsToTreasury);
+    /// @notice Set the investor cap and the work/treasury split of what investors do not take
+    /// @dev Lowering the cap never touches cohorts that already exist
+    function setRevenuePolicy(uint256 communityId, uint16 investorShareCapBps, uint16 workShareBps)
+        external
+        onlyAuthorized(communityId)
+    {
+        _setRevenuePolicy(communityId, investorShareCapBps, workShareBps);
     }
 
-    /// @notice Get revenue policy parameters
-    /// @param communityId Community identifier
-    /// @return minTreasuryBps Minimum treasury share (bps)
-    /// @return minPositionsBps Minimum positions share (bps)
-    /// @return spilloverTarget Spillover target (0=positions,1=treasury,2=split)
-    /// @return spilloverSplitBpsToTreasury Treasury share when split
-    function getRevenuePolicy(uint256 communityId) external view returns (
-        uint16 minTreasuryBps,
-        uint16 minPositionsBps,
-        uint8 spilloverTarget,
-        uint16 spilloverSplitBpsToTreasury
-    ) {
-        minTreasuryBps = uint16(uintParams[communityId][MIN_TREASURY_BPS]);
-        minPositionsBps = uint16(uintParams[communityId][MIN_POSITIONS_BPS]);
-        spilloverTarget = uint8(uintParams[communityId][SPILLOVER_TARGET]);
-        spilloverSplitBpsToTreasury = uint16(uintParams[communityId][SPILLOVER_SPLIT_BPS_TREASURY]);
+    /// @notice Investor cap and work share (bps)
+    function getRevenuePolicy(uint256 communityId)
+        external
+        view
+        returns (uint16 investorShareCapBps, uint16 workShareBps)
+    {
+        investorShareCapBps = uint16(uintParams[communityId][INVESTOR_SHARE_CAP_BPS]);
+        workShareBps = uint16(uintParams[communityId][WORK_SHARE_BPS]);
     }
-    
-    /// @notice Set cohort system parameters
-    /// @param communityId Community identifier
-    /// @param maxActiveCohortsLimit Maximum number of active investment cohorts
-    /// @param priorityScheme 0 = ProRataByUnrecovered, 1 = ProRataByUnrecoveredWeighted
-    function setCohortParams(
-        uint256 communityId,
-        uint256 maxActiveCohortsLimit,
-        uint8 priorityScheme
-    ) external onlyAuthorized(communityId) {
+
+    /// @notice How long investors may object to a new Marketplace currency (1 to 30 days)
+    function setCurrencyObjectionWindow(uint256 communityId, uint256 window) external onlyAuthorized(communityId) {
+        if (window < 1 days || window > 30 days) revert Errors.InvalidInput("Window out of range");
+        uintParams[communityId][CURRENCY_OBJECTION_WINDOW] = window;
+        emit UintParamSet(communityId, CURRENCY_OBJECTION_WINDOW, window);
+    }
+
+    /// @notice Set the maximum number of cohorts raising or collecting at the same time
+    function setCohortParams(uint256 communityId, uint256 maxActiveCohortsLimit) external onlyAuthorized(communityId) {
         if (maxActiveCohortsLimit == 0) {
             revert Errors.InvalidInput("Max cohorts must be greater than 0");
         }
-        if (priorityScheme > 1) {
-            revert Errors.InvalidInput("Priority scheme must be 0 or 1");
-        }
-        
         uintParams[communityId][MAX_INVESTOR_COHORTS_ACTIVE] = maxActiveCohortsLimit;
-        uintParams[communityId][COHORT_PRIORITY_SCHEME] = priorityScheme;
-        
         emit UintParamSet(communityId, MAX_INVESTOR_COHORTS_ACTIVE, maxActiveCohortsLimit);
-        emit UintParamSet(communityId, COHORT_PRIORITY_SCHEME, priorityScheme);
     }
-    
-    /// @notice Get cohort system parameters
-    /// @param communityId Community identifier
-    /// @return maxActiveCohorts Maximum number of active investment cohorts
-    /// @return priorityScheme 0 = ProRataByUnrecovered, 1 = ProRataByUnrecoveredWeighted
-    function getCohortParams(uint256 communityId) external view returns (
-        uint256 maxActiveCohorts,
-        uint8 priorityScheme
-    ) {
+
+    /// @notice Maximum number of cohorts raising or collecting at the same time (0 = no limit)
+    function getCohortParams(uint256 communityId) external view returns (uint256 maxActiveCohorts) {
         maxActiveCohorts = uintParams[communityId][MAX_INVESTOR_COHORTS_ACTIVE];
-        priorityScheme = uint8(uintParams[communityId][COHORT_PRIORITY_SCHEME]);
     }
-    
+
+    function _setRevenuePolicy(uint256 communityId, uint16 investorShareCapBps, uint16 workShareBps) internal {
+        if (investorShareCapBps > 10000 || workShareBps > 10000) revert Errors.InvalidInput("Bps > 100%");
+        uintParams[communityId][INVESTOR_SHARE_CAP_BPS] = investorShareCapBps;
+        uintParams[communityId][WORK_SHARE_BPS] = workShareBps;
+        emit UintParamSet(communityId, INVESTOR_SHARE_CAP_BPS, investorShareCapBps);
+        emit UintParamSet(communityId, WORK_SHARE_BPS, workShareBps);
+    }
+
+    function _setDefaultCurrencyWindow(uint256 communityId) internal {
+        uintParams[communityId][CURRENCY_OBJECTION_WINDOW] = 7 days;
+        emit UintParamSet(communityId, CURRENCY_OBJECTION_WINDOW, 7 days);
+    }
+
     /// @notice Initialize default parameters during community bootstrap (registry-only)
     /// @param communityId Community identifier
     /// @param deployerAdmin Expected community admin performing bootstrap
@@ -481,16 +446,9 @@ contract ParamController {
         emit UintParamSet(communityId, VOTE_WINDOW, 3 days);
         emit UintParamSet(communityId, EXECUTION_DELAY, 2 days);
 
-        // Default revenue policy (25% treasury, 25% positions, spillover to treasury)
-        uintParams[communityId][MIN_TREASURY_BPS] = 2500;
-        uintParams[communityId][MIN_POSITIONS_BPS] = 2500;
-        uintParams[communityId][SPILLOVER_TARGET] = 1; // treasury
-        uintParams[communityId][SPILLOVER_SPLIT_BPS_TREASURY] = 0;
-
-        emit UintParamSet(communityId, MIN_TREASURY_BPS, 2500);
-        emit UintParamSet(communityId, MIN_POSITIONS_BPS, 2500);
-        emit UintParamSet(communityId, SPILLOVER_TARGET, 1);
-        emit UintParamSet(communityId, SPILLOVER_SPLIT_BPS_TREASURY, 0);
+        // Default revenue policy: investors may take up to half of each sale; the rest is split 50/50
+        _setRevenuePolicy(communityId, 5000, 5000);
+        _setDefaultCurrencyWindow(communityId);
 
         // Default membership holdings cap (33.33% once at least 4 members hold tokens)
         uintParams[communityId][MAX_VOTING_SHARE_BPS] = 3333;
@@ -519,16 +477,6 @@ contract ParamController {
 
         if (config.verifierMin > config.verifierPanelSize) revert Errors.InvalidInput("Min cannot exceed panel size");
         if (config.verifierPanelSize == 0) revert Errors.InvalidInput("Panel size cannot be zero");
-        if (config.minTreasuryBps + config.minPositionsBps > 10000) {
-            revert Errors.InvalidInput("Guarantees exceed 100%");
-        }
-        if (config.spilloverTarget > 2) {
-            revert Errors.InvalidInput("Invalid spillover target");
-        }
-        if (config.spilloverTarget == 2 && config.spilloverSplitBpsToTreasury > 10000) {
-            revert Errors.InvalidInput("Split bps > 100%");
-        }
-
         uintParams[communityId][VERIFIER_PANEL_SIZE] = config.verifierPanelSize;
         uintParams[communityId][VERIFIER_MIN] = config.verifierMin;
         uintParams[communityId][MAX_PANELS_PER_EPOCH] = config.maxPanelsPerEpoch;
@@ -551,15 +499,8 @@ contract ParamController {
         emit UintParamSet(communityId, VOTE_WINDOW, config.voteWindow);
         emit UintParamSet(communityId, EXECUTION_DELAY, config.executionDelay);
 
-        uintParams[communityId][MIN_TREASURY_BPS] = config.minTreasuryBps;
-        uintParams[communityId][MIN_POSITIONS_BPS] = config.minPositionsBps;
-        uintParams[communityId][SPILLOVER_TARGET] = config.spilloverTarget;
-        uintParams[communityId][SPILLOVER_SPLIT_BPS_TREASURY] = config.spilloverSplitBpsToTreasury;
-
-        emit UintParamSet(communityId, MIN_TREASURY_BPS, config.minTreasuryBps);
-        emit UintParamSet(communityId, MIN_POSITIONS_BPS, config.minPositionsBps);
-        emit UintParamSet(communityId, SPILLOVER_TARGET, config.spilloverTarget);
-        emit UintParamSet(communityId, SPILLOVER_SPLIT_BPS_TREASURY, config.spilloverSplitBpsToTreasury);
+        _setRevenuePolicy(communityId, config.investorShareCapBps, config.workShareBps);
+        _setDefaultCurrencyWindow(communityId);
 
         // Default membership holdings cap (33.33% once at least 4 members hold tokens)
         uintParams[communityId][MAX_VOTING_SHARE_BPS] = 3333;

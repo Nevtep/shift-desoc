@@ -60,20 +60,18 @@ contract ParameterIntegrationTest is Test {
         assets[1] = address(0x5678);
         
         vm.startPrank(admin);
-        paramController.setRevenuePolicy(communityId, 6000, 2500, 0, 0); // 60% treasury min, 25% positions min, spillover to positions
+        paramController.setRevenuePolicy(communityId, 6000, 2500); // investors up to 60%, 25% of the rest to work
         
         paramController.setUint256(communityId, paramController.FEE_ON_WITHDRAW(), 100);
         
         paramController.setAddressArray(communityId, paramController.BACKING_ASSETS(), assets);
         vm.stopPrank();
         
-        (uint256 minTreasuryBps, uint256 minPositionsBps, uint8 spilloverTarget, uint256 splitBps, uint256 feeOnWithdraw, address[] memory backingAssets) = 
+        (uint256 investorShareCapBps, uint256 workShareBps, uint256 feeOnWithdraw, address[] memory backingAssets) =
             registry.getEconomicParameters(communityId);
-            
-        assertEq(minTreasuryBps, 6000); // 60% min treasury
-        assertEq(minPositionsBps, 2500); // 25% min positions
-        assertEq(spilloverTarget, 0); // spillover to positions
-        assertEq(splitBps, 0); // no split configured
+
+        assertEq(investorShareCapBps, 6000);
+        assertEq(workShareBps, 2500);
         assertEq(feeOnWithdraw, 100);
         assertEq(backingAssets.length, 2);
         assertEq(backingAssets[0], address(0x1234));
@@ -92,24 +90,32 @@ contract ParameterIntegrationTest is Test {
         vm.prank(user1);
         registry.setModuleAddress(communityId, keccak256("timelock"), admin);
         
-        // Guarantees cannot exceed 100%
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Guarantees exceed 100%"));
+        // The investor cap cannot exceed 100%
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Bps > 100%"));
         vm.prank(admin);
-        paramController.setRevenuePolicy(communityId, 5000, 6000, 0, 0); // 110%
-        
-        // Valid lower guarantees
-        vm.prank(admin);
-        paramController.setRevenuePolicy(communityId, 2000, 4000, 0, 0); // 20% treasury, 40% positions
-        
-        // Invalid spillover target
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Invalid spillover target"));
-        vm.prank(admin);
-        paramController.setRevenuePolicy(communityId, 4000, 3000, 3, 0); // Invalid target
+        paramController.setRevenuePolicy(communityId, 10_001, 5000);
 
-        // Invalid split percentage when using split target
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Split bps > 100%"));
+        // Neither can the work share
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Bps > 100%"));
         vm.prank(admin);
-        paramController.setRevenuePolicy(communityId, 4000, 3000, 2, 20000);
+        paramController.setRevenuePolicy(communityId, 5000, 10_001);
+
+        // Both bounds are inclusive
+        vm.prank(admin);
+        paramController.setRevenuePolicy(communityId, 10_000, 10_000);
+        (uint16 cap, uint16 work) = paramController.getRevenuePolicy(communityId);
+        assertEq(cap, 10_000);
+        assertEq(work, 10_000);
+
+        // Currency objection window: 1 to 30 days
+        vm.startPrank(admin);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Window out of range"));
+        paramController.setCurrencyObjectionWindow(communityId, 1 days - 1);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Window out of range"));
+        paramController.setCurrencyObjectionWindow(communityId, 30 days + 1);
+        paramController.setCurrencyObjectionWindow(communityId, 30 days);
+        vm.stopPrank();
+        assertEq(paramController.getUint256(communityId, paramController.CURRENCY_OBJECTION_WINDOW()), 30 days);
     }
     
     function testCrossParameterConsistency() public {

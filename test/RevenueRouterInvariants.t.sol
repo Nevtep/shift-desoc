@@ -22,19 +22,18 @@ contract RouterHandler is RouterFixture {
             posIds[i] = sbt.mintPosition(posOwners[i], COMMUNITY_ID, uint32(100 * (i + 1)));
             invOwners[i] = address(uint160(0xB00 + i));
         }
-        uint256 c1 = _cohort(15_000, 1);
-        uint256 c2 = _cohort(20_000, 4);
+        uint256 c1 = _cohort(0, 3000, 15_000, 1000e6);
+        uint256 c2 = _cohort(0, 2000, 20_000, 500e6);
         invIds[0] = _invest(c1, invOwners[0], 300e6);
         invIds[1] = _invest(c1, invOwners[1], 700e6);
         invIds[2] = _invest(c2, invOwners[2], 500e6);
+        _close(c1, 1000e6);
+        _close(c2, 500e6);
     }
 
-    function setPolicy(uint16 t, uint16 p, uint8 target, uint16 split) external {
-        t = uint16(bound(t, 0, 10_000));
-        p = uint16(bound(p, 0, 10_000 - t));
-        target = uint8(bound(target, 0, 2));
-        split = uint16(bound(split, 0, 10_000));
-        params.setRevenuePolicy(COMMUNITY_ID, t, p, target, split);
+    function setPolicy(uint16 work) external {
+        work = uint16(bound(work, 0, 10_000));
+        params.setRevenuePolicy(COMMUNITY_ID, 10_000, work);
     }
 
     function route(uint256 amount) external {
@@ -78,7 +77,7 @@ contract RouterHandler is RouterFixture {
     function lateInvest() external {
         uint256 id = sbt.mintInvestmentToken(address(0xC0), COMMUNITY_ID, 1);
         lateInvestAttempts++;
-        // allowed only while cohort 1 has recovered nothing
+        // never allowed once the round closed
         try cohorts.addInvestment(1, address(0xC0), 1e6, id) {
             lateIds.push(id);
         } catch {}
