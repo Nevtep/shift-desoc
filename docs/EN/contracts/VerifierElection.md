@@ -49,15 +49,13 @@ Sanctions are decided by governance on evidence. `Engagements.finalizeVerificati
 
 ### Election Lifecycle (SHI-225)
 
-`createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)` (restricted) opens an election and snapshots the membership token clock. Rules live in ParamController (`ELECTION_MAX_SEATS`, `ELECTION_MIN_WINDOW`, `ELECTION_MIN_CANDIDATE_VOTES`; `0` disables each rule).
+`createElection(seats, applyWindow, voteWindow, metadataCID)` (restricted) opens an election and snapshots the membership token clock. Rules live in ParamController (`ELECTION_MAX_SEATS`, `ELECTION_MIN_WINDOW`, `ELECTION_MIN_CANDIDATE_VOTES`; `0` disables each rule).
 
 - `applyAsCandidate(electionId, platformCID)`: inside the application window, once per address, not banned, and at least `ELECTION_MIN_CANDIDATE_VOTES` membership votes at the snapshot when that rule is set.
 - `vote(electionId, candidate)`: after applications close and before `voteEnd`; one vote per voter. The weight is the voter's **membership token votes** at the snapshot, so the election is token-weighted, not one member one vote, and members must delegate to count.
 - `finalize(electionId)`: anyone, after `voteEnd`. The top `seats` candidates by tally (banned and zero-vote candidates skipped) receive power `1` each through the same effect as `setVerifierSet`, **which replaces the whole roster**. With no eligible winner the roster is unchanged. Emits `ElectionFinalized`.
 
-`termDuration` is **informational**: it is stored and emitted (`ElectionFinalized` carries `termEnd`) but nothing expires a verifier's power at term end, and there are no enforced term limits or automatic re-elections. Replacing or removing verifiers is a governance action or a new election.
-
-> **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** enforced verifier term expiry and re-election are not implemented.
+Seats do not expire: replacing or removing verifiers is a governance action or a new election.
 
 Events: `ElectionCreated`, `CandidateApplied`, `ElectionVoteCast`, `ElectionFinalized`. Views: `getElection`, `getCandidates`, `tally`, `hasVoted`, `electionCount`. The constructor takes `(manager, vpt, communityId, paramController, communityRegistry)`; the membership token is read from the registry.
 

@@ -40,16 +40,12 @@ struct ValuableAction {
     string evidenceSpecCID;         // hash IPFS de los requisitos de evidencia (debe ser no vacío)
     string titleTemplate;           // plantilla para los títulos de los compromisos
     bytes32[] automationRules;      // ganchos de integración (almacenados)
-    uint64 activationDelay;         // reservado, no se aplica
-    uint64 deprecationWarning;      // reservado, no se aplica
 }
 ```
 
 No existen los campos `requiresGovernanceApproval` ni `founderVerified`: toda acción comienza pendiente y se activa únicamente mediante `activateFromGovernance` (la ruta de autoridad o la gobernanza).
 
 **Qué campos hacen algo hoy.** Engagements lee `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent` y `category`. `communityTokenReward` (el token de comunidad siempre está respaldado 1:1, por lo que no puede ser una recompensa), `investorSBTReward`, `verifierRewardWeight` y `slashVerifierBps` se almacenan pero no se consumen: el crédito del verificador proviene de la acción "verificar compromisos" (Engagements), y las sanciones son decisiones de gobernanza sin staking.
-
-> **Planificado ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** `activationDelay` y `deprecationWarning` se almacenan pero no se aplican; las salvaguardas de gobernanza sobre el momento de activación y la desactivación automática no están implementadas.
 
 ### Filosofía de diseño
 

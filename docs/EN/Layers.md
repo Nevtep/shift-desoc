@@ -273,7 +273,7 @@ struct ValuableAction {
 }
 ```
 
-Several fields are stored and emitted but no contract reads them: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (validated only as <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`, `activationDelay`, `deprecationWarning`. They have no on-chain effect today.
+Several fields are stored and emitted but no contract reads them: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (validated only as <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`. They have no on-chain effect today.
 
 A member proposes an action with `proposeValuableAction` (pending, capped per proposer, with expiry); governance activates it with `activateFromGovernance`. There is no per-action "no vote needed" path.
 

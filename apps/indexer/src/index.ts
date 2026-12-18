@@ -1471,7 +1471,6 @@ ponder.on("VerifierElection:ElectionCreated", async ({ event, context }) => {
     seats: Number(event.args.seats),
     applyEnd: BigInt(event.args.applyEnd),
     voteEnd: BigInt(event.args.voteEnd),
-    termDuration: BigInt(event.args.termDuration),
     snapshot: BigInt(event.args.snapshot),
     metadataCid: String(event.args.metadataCID),
     ...verifierMeta(event),
@@ -1510,7 +1509,6 @@ ponder.on("VerifierElection:ElectionFinalized", async ({ event, context }) => {
     communityId: resolved.communityId,
     electionId: BigInt(event.args.electionId),
     winners: [...(event.args.winners as readonly string[])],
-    termEnd: BigInt(event.args.termEnd),
     ...verifierMeta(event),
   });
 });

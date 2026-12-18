@@ -216,7 +216,6 @@ _Nuestra Innovación Democrática_: **VerifierPowerToken1155 (VPT): Verificació
 
 1. **Creación de la Elección**: La gobernanza de la comunidad crea elecciones de verificadores con parámetros específicos
    - Número de puestos de verificador disponibles
-   - Una duración de mandato prevista (hoy es informativa: se registra cuando se finaliza la elección, pero no se aplica)
    - Requisitos de calificación de los candidatos
 
 2. **Postulación de Candidatos**: Los miembros de la comunidad se postulan para ser verificadores mediante:
@@ -244,14 +243,12 @@ _Nuestra Innovación Democrática_: **VerifierPowerToken1155 (VPT): Verificació
    - Reemplazados cuando la gobernanza realiza una nueva elección o edita el roster
    - Responsabilizados mediante reportes transparentes
 
-   > **Planificado ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** mandatos aplicados y reelección automática, de modo que un puesto expire por sí mismo.
-
 **Beneficios Revolucionarios:**
 
 **🗳️ Democracia Real**: El mérito y la confianza de la comunidad importan más que la riqueza
 **🚫 Sin Barreras Financieras**: Las personas calificadas no quedan excluidas por no tener criptoactivos
 **📊 Rendición de Cuentas Transparente**: Todas las decisiones y el desempeño de los verificadores son rastreables públicamente
-**🔄 Renovación**: La gobernanza puede renovar el roster mediante nuevas elecciones en cualquier momento (los límites de mandato aplicados están planificados, SHI-306)
+**🔄 Renovación**: La gobernanza puede renovar el roster mediante nuevas elecciones en cualquier momento
 **⚖️ Justicia Local**: Las comunidades eligen verificadores que comprenden sus valores y su contexto
 **🛡️ Prevención del Fraude**: Múltiples verificadores elegidos más la supervisión de la comunidad previenen la manipulación
 
@@ -648,9 +645,6 @@ Los multiplicadores de bonificación por logro de hitos, contribución a la red 
 - **Invariante de reserva**: el token de la comunidad está respaldado 1:1, por lo que los canjes no pueden superar la reserva
 - **Interruptores de pausa**: cada módulo que maneja fondos puede ser pausado por la autoridad de la comunidad en una emergencia, y el guard de la tesorería tiene su propia pausa
 - **Guard de la tesorería**: el Safe solo ejecuta transacciones permitidas por la política estática de la comunidad
-- **Mandatos de los verificadores**: el mandato previsto de un verificador elegido es hoy meramente informativo; la gobernanza renueva la lista mediante elección o edición
-
-> **Planificado ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** mandatos de verificador aplicados y reelección (un puesto que vence por sí solo).
 
 **Postura de seguridad (despliegue en staging)**:
 
@@ -1352,7 +1346,7 @@ _Documentación técnica completa disponible en [Architecture.md](./Architecture
 
 #### **Seguridad Económica**
 
-- **Rendición de Cuentas Democrática**: Verificadores elegidos por la comunidad cuyos votos se registran públicamente; la gobernanza puede removerlos o vetarlos (los términos obligatorios están planificados, SHI-306)
+- **Rendición de Cuentas Democrática**: Verificadores elegidos por la comunidad cuyos votos se registran públicamente; la gobernanza puede removerlos o vetarlos
 - **Respaldo de Reservas**: El token de la comunidad siempre está respaldado 1:1 por USDC
 - **Sistemas de Apelación**: Múltiples capas de recurso para decisiones disputadas
 - **Supervisión de la Gobernanza**: Control comunitario sobre los parámetros críticos del sistema

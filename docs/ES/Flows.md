@@ -141,7 +141,7 @@ sequenceDiagram
 
 Los verificadores son los guardianes de calidad de una comunidad. A diferencia de los sistemas donde cualquiera puede hacer staking de tokens para convertirse en validador, Shift requiere que los verificadores sean electos por la comunidad. Esto asegura que el poder de verificación refleje la confianza de la comunidad, no solo recursos financieros.
 
-**Configurar una Elección**: El proceso comienza con una propuesta de gobernanza para crear o actualizar una elección. La propuesta llama a `createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)`: cuántos puestos, cuánto tiempo pueden postularse los candidatos, cuánto tiempo pueden votar los miembros, una duración de término prevista y un enlace a las reglas de la elección. Los límites de política (máximo de puestos, ventanas mínimas) provienen de ParamController. Una vez aprobada y ejecutada a través del Timelock, el contrato VerifierElection se abre a postulaciones.
+**Configurar una Elección**: El proceso comienza con una propuesta de gobernanza para crear o actualizar una elección. La propuesta llama a `createElection(seats, applyWindow, voteWindow, metadataCID)`: cuántos puestos, cuánto tiempo pueden postularse los candidatos, cuánto tiempo pueden votar los miembros y un enlace a las reglas de la elección. Los límites de política (máximo de puestos, ventanas mínimas) provienen de ParamController. Una vez aprobada y ejecutada a través del Timelock, el contrato VerifierElection se abre a postulaciones.
 
 **Postulación de Candidatos**: Durante el período de postulación, los miembros de la comunidad que quieren servir como verificadores presentan su candidatura. Típicamente incluyen sus calificaciones, contribuciones pasadas y plataforma—explicando cómo abordarían el rol de verificación. Esta información ayuda a los votantes a tomar decisiones informadas.
 
@@ -149,9 +149,7 @@ Los verificadores son los guardianes de calidad de una comunidad. A diferencia d
 
 **Finalización de Resultados y Otorgamiento de Poder**: Cuando concluye la votación, la elección se finaliza y se identifican los candidatos ganadores. Cualquiera puede entonces llamar a `finalize`, que acuña VerifierPowerTokens (VPT) a los ganadores con el mismo efecto que `setVerifierSet`. Estos tokens no son transferibles—representan un otorgamiento comunitario de confianza, no un activo negociable.
 
-**Responsabilidad Continua**: Los verificadores son llamados a servir en paneles de verificación según su saldo de VPT. La duración del término es hoy informativa: se emite cuando la elección se finaliza, pero nada vence un puesto automáticamente, por lo que la gobernanza renueva el roster ejecutando una nueva elección o editándolo (`addVerifier`, `removeVerifier`, `adjustVerifierPower`, `setVerifierSet`). Si un verificador viola los estándares de la comunidad, la gobernanza puede removerlo o vetarlo (`banVerifiers`), lo que quema su poder y bloquea nuevas asignaciones. No hay staking ni slashing automático.
-
-> **Planificado ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** términos de verificador aplicados, reelección y guardas de activación (un puesto que expira por sí solo).
+**Responsabilidad Continua**: Los verificadores son llamados a servir en paneles de verificación según su saldo de VPT. Un puesto dura hasta que la gobernanza lo cambia: la gobernanza renueva el roster ejecutando una nueva elección o editándolo (`addVerifier`, `removeVerifier`, `adjustVerifierPower`, `setVerifierSet`). Si un verificador viola los estándares de la comunidad, la gobernanza puede removerlo o vetarlo (`banVerifiers`), lo que quema su poder y bloquea nuevas asignaciones. No hay staking ni slashing automático.
 
 ```mermaid
 sequenceDiagram
@@ -164,7 +162,7 @@ sequenceDiagram
     participant VM as VerifierManager
 
     SG->>TL: queue(propuesta createElection)
-    TL->>VE: createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)
+    TL->>VE: createElection(seats, applyWindow, voteWindow, metadataCID)
     
     loop Período de Postulación
         C->>VE: applyAsCandidate(electionId, platformCID)

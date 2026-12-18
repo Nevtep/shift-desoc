@@ -65,7 +65,6 @@ contract VerifierElection is AccessManaged {
         uint8 seats;
         uint64 applyEnd;
         uint64 voteEnd;
-        uint64 termDuration;
         uint256 snapshot;
         bool finalized;
         string metadataCID;
@@ -86,7 +85,6 @@ contract VerifierElection is AccessManaged {
         uint8 seats,
         uint64 applyEnd,
         uint64 voteEnd,
-        uint64 termDuration,
         uint256 snapshot,
         string metadataCID
     );
@@ -241,13 +239,11 @@ contract VerifierElection is AccessManaged {
     /// @param seats Number of verifier seats
     /// @param applyWindow Seconds candidates can apply
     /// @param voteWindow Seconds members can vote after applications close
-    /// @param termDuration Intended verifier term in seconds (informational, emitted at finalize)
     /// @param metadataCID IPFS CID describing the election rules
     function createElection(
         uint8 seats,
         uint64 applyWindow,
         uint64 voteWindow,
-        uint64 termDuration,
         string calldata metadataCID
     ) external restricted returns (uint256 electionId) {
         if (seats == 0) revert Errors.InvalidInput("Seats required");
@@ -263,11 +259,10 @@ contract VerifierElection is AccessManaged {
         e.seats = seats;
         e.applyEnd = uint64(block.timestamp) + applyWindow;
         e.voteEnd = e.applyEnd + voteWindow;
-        e.termDuration = termDuration;
         e.snapshot = IElectionVotes(_membershipToken()).clock();
         e.metadataCID = metadataCID;
 
-        emit ElectionCreated(communityId, electionId, seats, e.applyEnd, e.voteEnd, termDuration, e.snapshot, metadataCID);
+        emit ElectionCreated(communityId, electionId, seats, e.applyEnd, e.voteEnd, e.snapshot, metadataCID);
     }
 
     /// @notice Candidate application during the application window
@@ -358,14 +353,13 @@ contract VerifierElection is AccessManaged {
         uint8 seats,
         uint64 applyEnd,
         uint64 voteEnd,
-        uint64 termDuration,
         uint256 snapshot,
         bool finalized,
         address[] memory winners,
         string memory metadataCID
     ) {
         Election storage e = _requireElection(electionId);
-        return (e.seats, e.applyEnd, e.voteEnd, e.termDuration, e.snapshot, e.finalized, _winners[electionId], e.metadataCID);
+        return (e.seats, e.applyEnd, e.voteEnd, e.snapshot, e.finalized, _winners[electionId], e.metadataCID);
     }
 
     function getCandidates(uint256 electionId) external view returns (address[] memory candidates, string[] memory platformCIDs) {

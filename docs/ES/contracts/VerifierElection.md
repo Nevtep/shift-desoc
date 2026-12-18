@@ -49,15 +49,13 @@ Las sanciones las decide la gobernanza con base en evidencia. `Engagements.final
 
 ### Ciclo de vida de la elección (SHI-225)
 
-`createElection(seats, applyWindow, voteWindow, termDuration, metadataCID)` (restricted) abre una elección y toma una instantánea del reloj del token de membresía. Las reglas residen en ParamController (`ELECTION_MAX_SEATS`, `ELECTION_MIN_WINDOW`, `ELECTION_MIN_CANDIDATE_VOTES`; `0` desactiva cada regla).
+`createElection(seats, applyWindow, voteWindow, metadataCID)` (restricted) abre una elección y toma una instantánea del reloj del token de membresía. Las reglas residen en ParamController (`ELECTION_MAX_SEATS`, `ELECTION_MIN_WINDOW`, `ELECTION_MIN_CANDIDATE_VOTES`; `0` desactiva cada regla).
 
 - `applyAsCandidate(electionId, platformCID)`: dentro de la ventana de postulación, una vez por dirección, sin bloqueo, y con al menos `ELECTION_MIN_CANDIDATE_VOTES` votos de membresía en la instantánea cuando esa regla está definida.
 - `vote(electionId, candidate)`: después de que cierran las postulaciones y antes de `voteEnd`; un voto por votante. El peso son los **votos del token de membresía** del votante en la instantánea, por lo que la elección está ponderada por tokens, no es un miembro un voto, y los miembros deben delegar para contar.
 - `finalize(electionId)`: cualquiera, después de `voteEnd`. Los primeros `seats` candidatos según el conteo (se omiten los bloqueados y los de cero votos) reciben poder `1` cada uno mediante el mismo efecto que `setVerifierSet`, **que reemplaza todo el padrón**. Sin ganadores elegibles, el padrón no cambia. Emite `ElectionFinalized`.
 
-`termDuration` es **informativo**: se almacena y se emite (`ElectionFinalized` incluye `termEnd`), pero nada hace expirar el poder de un verificador al final del período, y no hay límites de mandato obligatorios ni reelecciones automáticas. Reemplazar o eliminar verificadores es una acción de gobernanza o una nueva elección.
-
-> **Planificado ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** la expiración obligatoria del período de los verificadores y la reelección no están implementadas.
+Los puestos no vencen: reemplazar o eliminar verificadores es una acción de gobernanza o una nueva elección.
 
 Eventos: `ElectionCreated`, `CandidateApplied`, `ElectionVoteCast`, `ElectionFinalized`. Vistas: `getElection`, `getCandidates`, `tally`, `hasVoted`, `electionCount`. El constructor recibe `(manager, vpt, communityId, paramController, communityRegistry)`; el token de membresía se lee del registro.
 
