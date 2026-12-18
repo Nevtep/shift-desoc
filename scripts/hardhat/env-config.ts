@@ -15,6 +15,16 @@ function parseCsv(csv: string | undefined): string[] {
     .filter(Boolean);
 }
 
+/** Basis points 0-10000 (whole number); fails before any transaction instead of reverting on chain. */
+function parseBps(name: string, value: string | undefined, fallback: number): number {
+  if (value === undefined || value.trim() === "") return fallback;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 10000) {
+    throw new Error(`${name} must be a whole number of basis points between 0 and 10000 (got "${value}")`);
+  }
+  return parsed;
+}
+
 /**
  * The single place where deploy-community-stack, post-deploy-role-wiring and the rehearsal turn the environment into a
  * community config. VERIFY re-reads TREASURY_GUARDIANS / FOUNDER_ADDRESS from the same env, so every script must
@@ -34,6 +44,7 @@ export function communityConfigFromEnv(base: CommunityDeployConfig, env: Env = p
     treasuryStableToken: env.TREASURY_STABLE_TOKEN || base.treasuryStableToken,
     supportedTokens: supported.length ? supported : base.supportedTokens,
     commerceArbitrator: env.COMMERCE_ARBITRATOR || base.commerceArbitrator,
+    investmentArbitrator: env.INVESTMENT_ARBITRATOR || base.investmentArbitrator,
     initialMembershipTokens: parseInitialMembershipTokens(env.INITIAL_MEMBERSHIP_TOKENS),
     handoffToGovernance: parseHandoffFlag(env.HANDOFF_TO_GOVERNANCE),
     vptMetadataURI: env.VPT_METADATA_URI || base.vptMetadataURI,
@@ -47,10 +58,9 @@ export function communityConfigFromEnv(base: CommunityDeployConfig, env: Env = p
     useVPTWeighting: parseBool(env.USE_VPT_WEIGHTING, base.useVPTWeighting),
     maxWeightPerVerifier: Number(env.MAX_WEIGHT_PER_VERIFIER || base.maxWeightPerVerifier),
     cooldownAfterFraud: Number(env.COOLDOWN_AFTER_FRAUD || base.cooldownAfterFraud),
-    minTreasuryBps: Number(env.MIN_TREASURY_BPS || base.minTreasuryBps),
-    minPositionsBps: Number(env.MIN_POSITIONS_BPS || base.minPositionsBps),
-    spilloverTarget: Number(env.SPILLOVER_TARGET || base.spilloverTarget),
-    spilloverSplitBpsTreasury: Number(env.SPILLOVER_SPLIT_BPS_TREASURY || base.spilloverSplitBpsTreasury),
+    // SHI-333: investor cap and the work share of the rest (bps); defaults 5000 and 5000, governance can change them.
+    investorShareCapBps: parseBps("INVESTOR_SHARE_CAP_BPS", env.INVESTOR_SHARE_CAP_BPS, base.investorShareCapBps),
+    workShareBps: parseBps("WORK_SHARE_BPS", env.WORK_SHARE_BPS, base.workShareBps),
   };
 }
 

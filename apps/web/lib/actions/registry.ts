@@ -48,7 +48,7 @@ const TARGET_DEFINITIONS: Record<ActionTargetId, ActionTargetDefinition> = {
   projectFactory: {
     id: "projectFactory",
     label: "ProjectFactory",
-    description: "Create projects, update their cohort, goal and links, and move their status",
+    description: "Create projects, update their goal and links, and move their status",
     abi: projectFactoryArtifact.abi as Abi
   },
   treasuryVault: {

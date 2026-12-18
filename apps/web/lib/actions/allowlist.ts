@@ -143,9 +143,9 @@ const SUPPLEMENTAL_SIGNATURES: Partial<Record<AllowlistTargetId, readonly string
   // ProjectFactory writes are restricted (AccessManager default ADMIN_ROLE, not wired by the deploy flow), so the generated
   // profile does not carry them; the timelock can call them once it holds the admin role. setAuthority is excluded on purpose.
   projectFactory: [
-    "create(string,address,uint256,uint256,string[],uint8)",
+    "create(string,address,uint256,string[],uint8)",
     "setProjectStatus(uint256,uint8)",
-    "updateProject(uint256,string,address,uint256,uint256,string[])"
+    "updateProject(uint256,string,address,uint256,string[])"
   ],
   treasuryPolicyGuard: ["announceAdminOp(bytes32)", "cancelAdminOp(bytes32)", "unpause()"],
   treasuryVault: ["execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"]

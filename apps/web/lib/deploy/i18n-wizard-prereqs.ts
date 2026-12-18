@@ -7,6 +7,9 @@ const wizardPrereqs = {
     arbitratorHelp:
       "Contrato árbitro ERC-792 para disputas de órdenes. Déjalo vacío si no tienes uno: los compradores no podrán hacer reclamos, y se puede configurar más adelante.",
     arbitratorInvalid: "Ingresa la dirección 0x de un contrato árbitro, o deja el campo vacío.",
+    investmentArbitratorLabel: "Árbitro de hitos de inversión (opcional)",
+    investmentArbitratorHelp:
+      "Contrato árbitro ERC-792 que decide los hitos objetados de las rondas de inversión. Sin árbitro no se pueden crear rondas con hitos; se puede configurar más adelante.",
     zeroPowerWarning:
       "Esta comunidad tendrá poder de voto cero. Nunca podrá pasar a gobernanza hasta que un fundador reciba tokens.",
     zeroPowerAck: "Entiendo que la comunidad queda con poder de voto cero",
@@ -15,14 +18,24 @@ const wizardPrereqs = {
       setHousingStockProvider: "Conectar la vivienda a la tienda",
       setDisputeReceiver: "Conectar disputas con el Marketplace",
       setArbitrator: "Configurar el árbitro de comercio",
-      keepCredentialApprover: "Conservar el rol de aprobador de credenciales"
+      keepCredentialApprover: "Conservar el rol de aprobador de credenciales",
+      setCohortInvestorApproval: "Conectar las cohortes con la aprobación de inversores",
+      setCohortRevenueRouter: "Conectar las cohortes con el RevenueRouter",
+      setCohortManager: "Conectar las cohortes con el gestor de rondas",
+      setMarketplaceInvestorApproval: "Conectar el Marketplace con la aprobación de inversores",
+      setInvestmentArbitrator: "Configurar el árbitro de hitos de inversión"
     },
     plannedPurpose: {
       supportPaymentTokenRevenue: "Permite que las compras pagadas en USDC se repartan por el RevenueRouter.",
       setHousingStockProvider: "La vivienda descuenta y devuelve stock a través de la tienda de la comunidad.",
       setDisputeReceiver: "Las resoluciones y cancelaciones de disputas llegan al Marketplace.",
       setArbitrator: "Permite abrir disputas de órdenes con el árbitro que indicaste.",
-      keepCredentialApprover: "Deja el rol 16 en tu billetera admin para aprobar credenciales mientras la comunidad sea administrada por admin."
+      keepCredentialApprover: "Deja el rol 16 en tu billetera admin para aprobar credenciales mientras la comunidad sea administrada por admin.",
+      setCohortInvestorApproval: "Con inversores activos, cambiar el router o el gestor de rondas requiere su aprobación.",
+      setCohortRevenueRouter: "Solo el RevenueRouter de la comunidad paga a los inversores de cada cohorte.",
+      setCohortManager: "Solo el gestor de rondas abre, cierra y libera las rondas de inversión.",
+      setMarketplaceInvestorApproval: "Agregar una moneda o cambiar el router pasa por la objeción de los inversores.",
+      setInvestmentArbitrator: "Permite llevar a arbitraje la objeción de un hito de inversión."
     }
   },
   en: {
@@ -30,6 +43,9 @@ const wizardPrereqs = {
     arbitratorHelp:
       "ERC-792 arbitrator contract for order disputes. Leave it empty if you have none: buyers will not be able to make claims, and it can be set later.",
     arbitratorInvalid: "Enter the 0x address of an arbitrator contract, or leave the field empty.",
+    investmentArbitratorLabel: "Investment milestone arbitrator (optional)",
+    investmentArbitratorHelp:
+      "ERC-792 arbitrator contract that rules on objected milestones of investment rounds. Without one, rounds with milestones cannot be created; it can be set later.",
     zeroPowerWarning:
       "This community will have zero voting power. It can never be handed to governance until a founder receives tokens.",
     zeroPowerAck: "I understand the community will have zero voting power",
@@ -38,14 +54,24 @@ const wizardPrereqs = {
       setHousingStockProvider: "Connect housing to the store",
       setDisputeReceiver: "Connect disputes to the Marketplace",
       setArbitrator: "Set the commerce arbitrator",
-      keepCredentialApprover: "Keep the credential approver role"
+      keepCredentialApprover: "Keep the credential approver role",
+      setCohortInvestorApproval: "Connect cohorts to investor approval",
+      setCohortRevenueRouter: "Connect cohorts to the RevenueRouter",
+      setCohortManager: "Connect cohorts to the round manager",
+      setMarketplaceInvestorApproval: "Connect the Marketplace to investor approval",
+      setInvestmentArbitrator: "Set the investment milestone arbitrator"
     },
     plannedPurpose: {
       supportPaymentTokenRevenue: "Lets purchases paid in USDC be routed through the RevenueRouter.",
       setHousingStockProvider: "Housing takes and returns stock through the community store.",
       setDisputeReceiver: "Dispute rulings and cancellations reach the Marketplace.",
       setArbitrator: "Lets order disputes be opened with the arbitrator you gave.",
-      keepCredentialApprover: "Keeps role 16 on your admin wallet so you can approve credentials while the community is admin-managed."
+      keepCredentialApprover: "Keeps role 16 on your admin wallet so you can approve credentials while the community is admin-managed.",
+      setCohortInvestorApproval: "Once investors are in, changing the router or the round manager needs their approval.",
+      setCohortRevenueRouter: "Only the community RevenueRouter pays each cohort's investors.",
+      setCohortManager: "Only the round manager opens, closes and releases investment rounds.",
+      setMarketplaceInvestorApproval: "Adding a currency or changing the router goes through the investors' objection window.",
+      setInvestmentArbitrator: "Lets an objection to an investment milestone go to arbitration."
     }
   }
 } as const;

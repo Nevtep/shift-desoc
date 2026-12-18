@@ -29,6 +29,7 @@ const EXPECTED_CONTRACTS = [
   "CohortRegistry",
   "InvestmentCohortManager",
   "RevenueRouter",
+  "InvestorApproval",
   "StoreCatalog",
   "SBTPermissions",
   "PositionSanctions",

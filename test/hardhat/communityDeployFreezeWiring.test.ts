@@ -155,6 +155,69 @@ describe("Community deploy freeze wiring", function () {
     await expectVerifyError(communityId, addresses, deployer, /arbitrator differs/, deployer);
   });
 
+  it("wires the investor contracts (SHI-333): registry router, cohort manager and approval, Marketplace approval, role 22, 50/50 policy", async function () {
+    const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: 0n });
+    expect(addresses.investorApproval).to.match(/^0x[0-9a-fA-F]{40}$/);
+    await wireCommunityRoles(communityId, addresses, config);
+    const registry = await ethers.getContractAt("CohortRegistry", addresses.cohortRegistry);
+    expect(await registry.revenueRouter()).to.equal(addresses.revenueRouter);
+    expect(await registry.cohortManager()).to.equal(addresses.investmentCohortManager);
+    expect(await registry.investorApproval()).to.equal(addresses.investorApproval);
+    const marketplace = await ethers.getContractAt("Marketplace", addresses.marketplace);
+    expect(await marketplace.investorApproval()).to.equal(addresses.investorApproval);
+    expect(await marketplace.revenueRouter()).to.equal(addresses.revenueRouter);
+    const approval = await ethers.getContractAt("InvestorApproval", addresses.investorApproval);
+    expect(await approval.cohortRegistry()).to.equal(addresses.cohortRegistry);
+    const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+    const [objectionRole] = await accessManager.hasRole(Roles.INVESTOR_APPROVAL_OBJECTION_ROLE, addresses.marketplace);
+    expect(objectionRole).to.equal(true);
+    const selector = approval.interface.getFunction("openObjection")!.selector;
+    expect(await accessManager.getTargetFunctionRole(addresses.investorApproval, selector)).to.equal(
+      Roles.INVESTOR_APPROVAL_OBJECTION_ROLE,
+    );
+    const params = await ethers.getContractAt("ParamController", addresses.paramController);
+    const [cap, work] = await params.getRevenuePolicy(communityId);
+    expect([cap, work]).to.deep.equal([5000n, 5000n]);
+    const manager = await ethers.getContractAt("InvestmentCohortManager", addresses.investmentCohortManager);
+    expect(await manager.arbitrator()).to.equal(ethers.ZeroAddress);
+    expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("admin-managed");
+
+    // Re-running the wiring sends no investor setter twice (setInvestorApproval reverts "Already set" if it did)
+    expect(await wireCommunityRoles(communityId, addresses, config)).to.equal("admin-managed");
+
+    // VERIFY catches a registry router that is not the community router
+    await (await registry.setRevenueRouter(addresses.marketplace)).wait();
+    await expectVerifyError(communityId, addresses, deployer, /CohortRegistry revenue router is not the community RevenueRouter/);
+    await (await registry.setRevenueRouter(addresses.revenueRouter)).wait();
+    await (await accessManager.revokeRole(Roles.INVESTOR_APPROVAL_OBJECTION_ROLE, addresses.marketplace)).wait();
+    await expectVerifyError(communityId, addresses, deployer, /Marketplace missing INVESTOR_APPROVAL_OBJECTION_ROLE/);
+  });
+
+  it("writes the configured investor cap and work share at bootstrap", async function () {
+    const { communityId, addresses } = await deploy({ initialMembershipTokens: 0n, investorShareCapBps: 3000, workShareBps: 7000 });
+    const params = await ethers.getContractAt("ParamController", addresses.paramController);
+    const [cap, work] = await params.getRevenuePolicy(communityId);
+    expect([cap, work]).to.deep.equal([3000n, 7000n]);
+  });
+
+  it("sets the optional investment arbitrator only when one is configured", async function () {
+    const arbitrator = await deployStableToken((await ethers.getSigners())[0]); // any contract: the address is only stored
+    const { communityId, addresses, config, deployer } = await deploy({
+      initialMembershipTokens: 0n,
+      investmentArbitrator: arbitrator,
+    });
+    await wireCommunityRoles(communityId, addresses, config);
+    const manager = await ethers.getContractAt("InvestmentCohortManager", addresses.investmentCohortManager);
+    expect(await manager.arbitrator()).to.equal(arbitrator);
+    await verifyCommunityDeployment(communityId, addresses, deployer, undefined, undefined, arbitrator);
+    let error: unknown;
+    try {
+      await verifyCommunityDeployment(communityId, addresses, deployer, undefined, undefined, deployer);
+    } catch (e) {
+      error = e;
+    }
+    expect(String(error)).to.match(/InvestmentCohortManager arbitrator differs from INVESTMENT_ARBITRATOR/);
+  });
 
   // SHI-327 R-07: the admin wallet keeps CREDENTIAL_MANAGER_APPROVER_ROLE while the community is Admin-managed.
   const APPROVER_ROLE = 16n;

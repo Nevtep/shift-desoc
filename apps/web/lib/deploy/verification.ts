@@ -39,6 +39,13 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED: "RevenueRouter accepts USDC (purchases can be routed)",
   COMMERCE_DISPUTE_RECEIVER_SET: "CommerceDisputes receiver is the Marketplace",
   COMMERCE_ARBITRATOR_SET: "CommerceDisputes arbitrator is the configured one",
+  INVESTOR_REGISTRY_ROUTER: "CohortRegistry revenue router is the community RevenueRouter",
+  INVESTOR_REGISTRY_COHORT_MANAGER: "CohortRegistry cohort manager is the InvestmentCohortManager",
+  INVESTOR_REGISTRY_APPROVAL: "CohortRegistry investor approval is the deployed InvestorApproval",
+  INVESTOR_MARKETPLACE_APPROVAL: "Marketplace investor approval is the deployed InvestorApproval",
+  INVESTOR_MARKETPLACE_ROUTER: "Marketplace revenue router is the community RevenueRouter",
+  ROLE_INVESTOR_APPROVAL_OBJECTION: "Marketplace has INVESTOR_APPROVAL_OBJECTION_ROLE",
+  INVESTMENT_ARBITRATOR_SET: "InvestmentCohortManager arbitrator is the configured one",
   ADMIN_APPROVER_ROLE: "Admin wallet holds the credential approver role (16)",
   AUTHORITY_DEPLOYER_ADMIN: "Deployer wallet ADMIN_ROLE",
   AUTHORITY_TIMELOCK_ADMIN: "Timelock ADMIN_ROLE",
@@ -340,7 +347,18 @@ export function evaluateVerificationSnapshot(
         ] as const)
       : []),
     ["ROLE_STORE_CHECKOUT_CALLER", snapshot.roles.storeCheckoutCaller],
-    ["ROLE_POSITION_SANCTIONS", snapshot.roles.positionSanctionsRole]
+    ["ROLE_POSITION_SANCTIONS", snapshot.roles.positionSanctionsRole],
+    ...(snapshot.investors
+      ? ([
+          ["INVESTOR_REGISTRY_ROUTER", snapshot.investors.registryRouter],
+          ["INVESTOR_REGISTRY_COHORT_MANAGER", snapshot.investors.registryCohortManager],
+          ["INVESTOR_REGISTRY_APPROVAL", snapshot.investors.registryApproval],
+          ["INVESTOR_MARKETPLACE_APPROVAL", snapshot.investors.marketplaceApproval],
+          ["INVESTOR_MARKETPLACE_ROUTER", snapshot.investors.marketplaceRouter],
+          ["ROLE_INVESTOR_APPROVAL_OBJECTION", snapshot.investors.objectionRole],
+          ["INVESTMENT_ARBITRATOR_SET", snapshot.investors.arbitratorSet]
+        ] as const)
+      : [])
   ];
   const commerceChecks: VerificationCheckResult[] = commerceFacts.flatMap(([key, passed]) =>
     passed === undefined

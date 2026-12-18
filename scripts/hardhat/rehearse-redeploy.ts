@@ -246,6 +246,16 @@ async function assertInvariants(
   check("Store catalog active for the community", (await catalog.communityActive()) === true);
   check("Housing is a stock provider of the store", (await catalog.stockProviders(a.housingManager)) === true);
   check("RevenueRouter supports USDC", (await router.supportedTokens(await marketplace.usdc())) === true);
+  // SHI-333 investor wiring: the registry pays and records only through the exact router and cohort manager it stores.
+  check("CohortRegistry router == RevenueRouter", eq(await cohort.revenueRouter(), a.revenueRouter));
+  check("CohortRegistry cohort manager == InvestmentCohortManager", eq(await cohort.cohortManager(), a.investmentCohortManager));
+  check("CohortRegistry investor approval == InvestorApproval", eq(await cohort.investorApproval(), a.investorApproval));
+  check("Marketplace investor approval == InvestorApproval", eq(await marketplace.investorApproval(), a.investorApproval));
+  check("Marketplace router == RevenueRouter", eq(await marketplace.revenueRouter(), a.revenueRouter));
+  check(
+    "Marketplace holds INVESTOR_APPROVAL_OBJECTION_ROLE",
+    (await accessManager.hasRole(Roles.INVESTOR_APPROVAL_OBJECTION_ROLE, a.marketplace))[0] === true,
+  );
   const disputes = await ethers.getContractAt("CommerceDisputes", a.commerceDisputes);
   check("CommerceDisputes receiver == Marketplace", eq(await disputes.disputeReceiver(), a.marketplace));
   const guard = await ethers.getContractAt("TreasuryPolicyGuard", a.treasuryGuard!);

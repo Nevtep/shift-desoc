@@ -3,17 +3,19 @@
     {
       "contractName": "CohortRegistry",
       "selectors": [
+        "0x2c28d12c",
         "0x3f4ba83a",
-        "0x46a2ba22",
         "0x8456cb59",
-        "0x9cc70b8c",
-        "0xb807a2e6"
+        "0xb3b917d9",
+        "0xb807a2e6",
+        "0xbc34a1d9"
       ],
       "signatures": [
-        "createCohort(uint16,uint32,bytes32,uint64,uint64,bool)",
         "pause()",
-        "setCohortActive(uint256,bool)",
+        "setCohortManager(address)",
+        "setInvestorApproval(address)",
         "setParamController(address)",
+        "setRevenueRouter(address)",
         "unpause()"
       ],
       "targetKey": "cohortRegistry"
@@ -95,23 +97,17 @@
     {
       "contractName": "InvestmentCohortManager",
       "selectors": [
+        "0x0ea7c0ea",
         "0x3f4ba83a",
-        "0x46a2ba22",
-        "0x652f04d2",
-        "0x6736044d",
-        "0x8456cb59",
-        "0x9cc70b8c",
-        "0xbbe095a1",
-        "0xe552a529"
+        "0x4ea89859",
+        "0x78b69604",
+        "0x8456cb59"
       ],
       "signatures": [
-        "closeCommitments(uint256)",
-        "createCohort(uint16,uint32,bytes32,uint64,uint64,bool)",
-        "createPlan((uint256[],uint16[],bytes32[],uint8,uint16,uint64,uint64,uint32,address,uint128,uint128))",
-        "enableRefund(uint256)",
+        "createRound((uint256,uint16,uint16,uint256,uint256,uint64,uint64,bytes32,uint16[],uint64[],bytes32[]))",
         "pause()",
-        "setCohortActive(uint256,bool)",
-        "submitMilestone(uint256,uint256,bytes32)",
+        "setArbitrator(address,bytes)",
+        "submitMilestone(uint256,bytes32)",
         "unpause()"
       ],
       "targetKey": "investmentCohortManager"
@@ -119,12 +115,18 @@
     {
       "contractName": "Marketplace",
       "selectors": [
+        "0x2c28d12c",
         "0x3f4ba83a",
+        "0x6b880c26",
         "0x8456cb59",
-        "0xb3b917d9"
+        "0xb3b917d9",
+        "0xc5d3a107"
       ],
       "signatures": [
         "pause()",
+        "proposeCurrency(address)",
+        "removeCurrency(address)",
+        "setInvestorApproval(address)",
         "setRevenueRouter(address)",
         "unpause()"
       ],
@@ -167,14 +169,12 @@
       "selectors": [
         "0x3f4ba83a",
         "0x8456cb59",
-        "0xb3d31ea6",
         "0xb807a2e6",
         "0xe74abe39",
         "0xe7986466"
       ],
       "signatures": [
         "pause()",
-        "setCohortRegistry(address)",
         "setCommunityTreasury(address)",
         "setParamController(address)",
         "setSupportedToken(address,bool)",

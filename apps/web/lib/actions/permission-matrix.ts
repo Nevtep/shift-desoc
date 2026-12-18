@@ -104,6 +104,12 @@ const TARGETS: Record<string, PermissionMatrixContractTarget> = {
     contractName: "InvestmentCohortManager",
     abiFileName: "InvestmentCohortManager.json"
   },
+  investorApproval: {
+    targetVariable: "investorApproval",
+    targetKey: "investorApproval",
+    contractName: "InvestorApproval",
+    abiFileName: "InvestorApproval.json"
+  },
   credentialManager: {
     targetVariable: "credentialManager",
     targetKey: "credentialManager",

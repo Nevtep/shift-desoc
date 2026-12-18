@@ -52,6 +52,29 @@ describe("communityConfigFromEnv", () => {
   });
 });
 
+describe("communityConfigFromEnv revenue policy (SHI-333)", () => {
+  const base = defaultCommunityDeployConfig(A);
+
+  it("defaults to a 50% investor cap and a 50/50 work/treasury split", () => {
+    const config = communityConfigFromEnv(base, {});
+    expect(config.investorShareCapBps).to.equal(5000);
+    expect(config.workShareBps).to.equal(5000);
+    expect(config.investmentArbitrator).to.equal(undefined);
+  });
+
+  it("reads INVESTOR_SHARE_CAP_BPS, WORK_SHARE_BPS and INVESTMENT_ARBITRATOR", () => {
+    const config = communityConfigFromEnv(base, { INVESTOR_SHARE_CAP_BPS: "2500", WORK_SHARE_BPS: "0", INVESTMENT_ARBITRATOR: B });
+    expect(config.investorShareCapBps).to.equal(2500);
+    expect(config.workShareBps).to.equal(0);
+    expect(config.investmentArbitrator).to.equal(B);
+  });
+
+  it("rejects basis points outside 0-10000 before any transaction", () => {
+    expect(() => communityConfigFromEnv(base, { INVESTOR_SHARE_CAP_BPS: "10001" })).to.throw(/INVESTOR_SHARE_CAP_BPS must be a whole number/);
+    expect(() => communityConfigFromEnv(base, { WORK_SHARE_BPS: "12.5" })).to.throw(/WORK_SHARE_BPS must be a whole number/);
+  });
+});
+
 describe("stagedConfigFromEnv (deploy-hardhat-staged)", () => {
   const base = defaultCommunityDeployConfig(A);
 

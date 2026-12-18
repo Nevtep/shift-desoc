@@ -93,7 +93,11 @@ describe("planned transactions for steps 3 and 4", () => {
       "HousingManager.setCommunityTreasury",
       "RevenueRouter.setSupportedToken",
       "StoreCatalog.setStockProvider",
-      "CommerceDisputes.setDisputeReceiver"
+      "CommerceDisputes.setDisputeReceiver",
+      "CohortRegistry.setInvestorApproval",
+      "CohortRegistry.setRevenueRouter",
+      "CohortRegistry.setCohortManager",
+      "Marketplace.setInvestorApproval"
     ]);
   });
 
@@ -111,10 +115,24 @@ describe("planned transactions for steps 3 and 4", () => {
       "HousingManager.setCommunityTreasury",
       "RevenueRouter.setSupportedToken",
       "StoreCatalog.setStockProvider",
-      "CommerceDisputes.setDisputeReceiver"
+      "CommerceDisputes.setDisputeReceiver",
+      "CohortRegistry.setInvestorApproval",
+      "CohortRegistry.setRevenueRouter",
+      "CohortRegistry.setCohortManager",
+      "Marketplace.setInvestorApproval"
     ]);
     expect(getPlannedTransactions("PROVISION_TREASURY_SAFE", undefined, { eoaTreasury: true })).toEqual([]);
     expect(getPlannedTransactions("PROVISION_TREASURY_SAFE").map((tx) => tx.functionName)).toEqual(["createProxyWithNonce"]);
+  });
+
+  it("SHI-333: plans the investment arbitrator last, only when one is configured", () => {
+    const plan = (investmentArbitrator?: boolean) =>
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { eoaTreasury: true, investmentArbitrator }).map(
+        (tx) => `${tx.contract}.${tx.functionName}`,
+      );
+    expect(plan(true).at(-1)).toBe("InvestmentCohortManager.setArbitrator");
+    expect(plan(true)).toHaveLength(plan(false).length + 1);
+    expect(plan(false)).not.toContain("InvestmentCohortManager.setArbitrator");
   });
 
   it("SHI-236: plans one extra bootstrapMembership per additional founder, right after the first", () => {
@@ -132,7 +150,11 @@ describe("planned transactions for steps 3 and 4", () => {
       "setCommunityTreasury",
       "setSupportedToken",
       "setStockProvider",
-      "setDisputeReceiver"
+      "setDisputeReceiver",
+      "setInvestorApproval",
+      "setRevenueRouter",
+      "setCohortManager",
+      "setInvestorApproval"
     ]);
   });
 

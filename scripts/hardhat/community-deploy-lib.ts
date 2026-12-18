@@ -45,6 +45,8 @@ export type CommunityStackAddresses = SharedInfra & {
   investmentCohortManager: string;
   revenueRouter: string;
   treasuryAdapter: string;
+  /** SHI-333: investor approvals and currency objections (absent in stacks deployed before SHI-333). */
+  investorApproval: string;
   /** SHI-245: the treasury Safe, its TreasuryPolicyGuard and the SafeHandoffHelper (absent in legacy EOA mode). */
   treasurySafe?: string;
   treasuryGuard?: string;
@@ -86,6 +88,8 @@ export type CommunityDeployConfig = {
   supportedTokens: string[];
   /** SHI-295: optional ERC-792 arbitrator for commerce disputes. Unset = none (only the offer refund policy applies). */
   commerceArbitrator?: string;
+  /** SHI-333: optional ERC-792 arbitrator for investment milestone disputes. Unset = none (rounds with milestones cannot be created). */
+  investmentArbitrator?: string;
   /**
    * SHI-246: accounts granted TREASURY_GUARDIAN_ROLE (may pause treasury outflows, nothing else).
    * `undefined` = default to the founder; an empty list is valid (no guardian).
@@ -117,10 +121,10 @@ export type CommunityDeployConfig = {
   useVPTWeighting: boolean;
   maxWeightPerVerifier: number;
   cooldownAfterFraud: number;
-  minTreasuryBps: number;
-  minPositionsBps: number;
-  spilloverTarget: number;
-  spilloverSplitBpsTreasury: number;
+  /** SHI-333: maximum share of each sale committed to investors (bps). */
+  investorShareCapBps: number;
+  /** SHI-333: part of the rest after investors that goes to work positions (bps); the treasury takes the remainder. */
+  workShareBps: number;
   vptMetadataURI: string;
 };
 
@@ -388,10 +392,8 @@ export function defaultCommunityDeployConfig(founderAddress: string): CommunityD
     useVPTWeighting: true,
     maxWeightPerVerifier: 1000,
     cooldownAfterFraud: 86400,
-    minTreasuryBps: 1000,
-    minPositionsBps: 2000,
-    spilloverTarget: 1,
-    spilloverSplitBpsTreasury: 5000,
+    investorShareCapBps: 5000,
+    workShareBps: 5000,
     vptMetadataURI: "ipfs://shift/vpt",
   };
 }
@@ -756,12 +758,11 @@ export async function registerAndConfigureCommunity(
     txOverrides,
   )).wait();
   // SHI-283 removed the eligibility params (minSeniority/minSBTs); holding-cap params keep their on-chain defaults.
+  // SHI-333: investor cap and work/treasury split (defaults 50% and 50/50; governance can change them later).
   await (await paramController.setRevenuePolicy(
     communityId,
-    config.minTreasuryBps,
-    config.minPositionsBps,
-    config.spilloverTarget,
-    config.spilloverSplitBpsTreasury,
+    config.investorShareCapBps,
+    config.workShareBps,
     txOverrides,
   )).wait();
 
@@ -951,7 +952,10 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     await cohortRegistry.getAddress(),
     await valuableActionSBT.getAddress(),
     nextCommunityId,
+    requireAddress(config.treasuryStableToken, "treasuryStableToken"),
   );
+  // SHI-333: counts investor approvals (router/manager replacement) and currency objections; executes nothing.
+  const investorApproval = await deploy<any>("InvestorApproval", accessManagerAddress, await cohortRegistry.getAddress());
 
   const treasuryAdapter = await deploy<any>("TreasuryAdapter", accessManagerAddress, shared.communityRegistry, nextCommunityId);
 
@@ -1107,6 +1111,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     investmentCohortManager: await investmentCohortManager.getAddress(),
     revenueRouter: await revenueRouter.getAddress(),
     treasuryAdapter: await treasuryAdapter.getAddress(),
+    investorApproval: await investorApproval.getAddress(),
     ...(treasurySafe && safeInfra
       ? {
           treasurySafe,
@@ -1141,8 +1146,8 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
       votingDelay: config.votingDelay,
       votingPeriod: config.votingPeriod,
       executionDelay: config.executionDelay,
-      minTreasuryBps: config.minTreasuryBps,
-      minPositionsBps: config.minPositionsBps,
+      investorShareCapBps: config.investorShareCapBps,
+      workShareBps: config.workShareBps,
       supportedTokens: config.supportedTokens,
     },
     startBlock: currentBlock,
@@ -1234,6 +1239,8 @@ export async function wireCommunityRoles(
   await grantRole(Roles.REVENUE_ROUTER_SANCTIONS_ROLE, addresses.positionSanctions);
 
   await grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, addresses.marketplace);
+  // SHI-333: the Marketplace opens the investor objection window when it proposes a new currency
+  await grantRole(Roles.INVESTOR_APPROVAL_OBJECTION_ROLE, addresses.marketplace);
 
   // Freeze wiring: policy readers and the housing treasury are set once, while the deployer still holds ADMIN_ROLE.
   const cohortRegistry = await ethers.getContractAt("CohortRegistry", addresses.cohortRegistry, signer);
@@ -1300,6 +1307,7 @@ export async function wireCommunityRoles(
     }
     await (await commerceDisputes.setArbitrator(config.commerceArbitrator, "0x", txOverrides)).wait();
   }
+  await wireInvestorContracts(addresses, signer, txOverrides, config.investmentArbitrator);
 
   // Founder power is minted BEFORE any handoff so governance never takes over a community with zero votes.
   if (config.initialMembershipTokens > 0n) {
@@ -1320,6 +1328,86 @@ export async function wireCommunityRoles(
   }
 
   return authorityMode;
+}
+
+/** SHI-333: the registry, the Marketplace and the approval contract point at each other, and role 22 is held. */
+async function verifyInvestorWiring(
+  addresses: CommunityStackAddresses,
+  accessManager: any,
+  investmentArbitrator: string | undefined,
+): Promise<void> {
+  if (!addresses.investorApproval) throw new Error("Deployment record has no InvestorApproval (stack predates SHI-333)");
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const cohortRegistry = await ethers.getContractAt("CohortRegistry", addresses.cohortRegistry);
+  const marketplace = await ethers.getContractAt("Marketplace", addresses.marketplace);
+  if (!same(await cohortRegistry.revenueRouter(), addresses.revenueRouter)) {
+    throw new Error("CohortRegistry revenue router is not the community RevenueRouter");
+  }
+  if (!same(await cohortRegistry.cohortManager(), addresses.investmentCohortManager)) {
+    throw new Error("CohortRegistry cohort manager is not the InvestmentCohortManager");
+  }
+  if (!same(await cohortRegistry.investorApproval(), addresses.investorApproval)) {
+    throw new Error("CohortRegistry investor approval is not the deployed InvestorApproval");
+  }
+  if (!same(await marketplace.investorApproval(), addresses.investorApproval)) {
+    throw new Error("Marketplace investor approval is not the deployed InvestorApproval");
+  }
+  // A Marketplace router unknown to the registry makes investment-currency settlements revert.
+  if (!same(await marketplace.revenueRouter(), addresses.revenueRouter)) {
+    throw new Error("Marketplace revenue router is not the community RevenueRouter");
+  }
+  const [objectionRole] = await accessManager.hasRole(Roles.INVESTOR_APPROVAL_OBJECTION_ROLE, addresses.marketplace);
+  if (!objectionRole) throw new Error("Marketplace missing INVESTOR_APPROVAL_OBJECTION_ROLE");
+  if (investmentArbitrator) {
+    const manager = await ethers.getContractAt("InvestmentCohortManager", addresses.investmentCohortManager);
+    if (!same(await manager.arbitrator(), investmentArbitrator)) {
+      throw new Error("InvestmentCohortManager arbitrator differs from INVESTMENT_ARBITRATOR");
+    }
+  }
+}
+
+/**
+ * SHI-333 investor wiring. The registry accepts investments and payments only from the exact cohort manager and router it
+ * stores, and both the registry and the Marketplace ask the approval contract before replacing them. Safe to re-run:
+ * every value is read first and only a differing one is sent; the approval contract is set once (when still zero).
+ */
+async function wireInvestorContracts(
+  addresses: CommunityStackAddresses,
+  signer: any,
+  txOverrides: TxOverrides,
+  investmentArbitrator: string | undefined,
+): Promise<void> {
+  if (!addresses.investorApproval) {
+    throw new Error("InvestorApproval is not deployed for this community (stack predates SHI-333): redeploy the community.");
+  }
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const cohortRegistry = await ethers.getContractAt("CohortRegistry", addresses.cohortRegistry, signer);
+  const marketplace = await ethers.getContractAt("Marketplace", addresses.marketplace, signer);
+  if ((await cohortRegistry.investorApproval()) === ethers.ZeroAddress) {
+    await (await cohortRegistry.setInvestorApproval(addresses.investorApproval, txOverrides)).wait();
+  }
+  if (!same(await cohortRegistry.revenueRouter(), addresses.revenueRouter)) {
+    await (await cohortRegistry.setRevenueRouter(addresses.revenueRouter, txOverrides)).wait();
+  }
+  if (!same(await cohortRegistry.cohortManager(), addresses.investmentCohortManager)) {
+    await (await cohortRegistry.setCohortManager(addresses.investmentCohortManager, txOverrides)).wait();
+  }
+  if ((await marketplace.investorApproval()) === ethers.ZeroAddress) {
+    await (await marketplace.setInvestorApproval(addresses.investorApproval, txOverrides)).wait();
+  }
+  if (!same(await marketplace.revenueRouter(), addresses.revenueRouter)) {
+    await (await marketplace.setRevenueRouter(addresses.revenueRouter, txOverrides)).wait();
+  }
+  // Optional, like the commerce arbitrator: without one, rounds with milestones cannot be created.
+  if (investmentArbitrator) {
+    if ((await ethers.provider.getCode(investmentArbitrator)) === "0x") {
+      throw new Error(`Investment arbitrator ${investmentArbitrator} has no contract code`);
+    }
+    const manager = await ethers.getContractAt("InvestmentCohortManager", addresses.investmentCohortManager, signer);
+    if (!same(await manager.arbitrator(), investmentArbitrator)) {
+      await (await manager.setArbitrator(investmentArbitrator, "0x", txOverrides)).wait();
+    }
+  }
 }
 
 /**
@@ -1634,6 +1722,7 @@ export async function verifyCommunityDeployment(
   deployerAddress?: string,
   treasuryGuardians?: string[],
   commerceArbitrator: string | undefined = process.env.COMMERCE_ARBITRATOR || undefined,
+  investmentArbitrator: string | undefined = process.env.INVESTMENT_ARBITRATOR || undefined,
 ): Promise<AuthorityMode> {
   assertStrictStagingMode(networkName());
   const accessManager = await ethers.getContractAt("AccessManager", addresses.accessManager);
@@ -1777,6 +1866,7 @@ export async function verifyCommunityDeployment(
   if (commerceArbitrator && (await commerceDisputes.arbitrator()).toLowerCase() !== commerceArbitrator.toLowerCase()) {
     throw new Error("CommerceDisputes arbitrator differs from COMMERCE_ARBITRATOR");
   }
+  await verifyInvestorWiring(addresses, accessManager, investmentArbitrator);
 
   const deployer = deployerAddress ?? (await ethers.getSigners())[0].address;
 

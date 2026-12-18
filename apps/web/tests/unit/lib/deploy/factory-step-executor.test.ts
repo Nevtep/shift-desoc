@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { encodeAbiParameters, encodeEventTopics } from "viem";
+import { encodeAbiParameters, encodeEventTopics, toFunctionSelector } from "viem";
 
 import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
@@ -98,6 +98,7 @@ function makeSession() {
       credentialManager: "0x1000000000000000000000000000000000000028",
       cohortRegistry: "0x1000000000000000000000000000000000000029",
       investmentCohortManager: "0x1000000000000000000000000000000000000030",
+      investorApproval: "0x1000000000000000000000000000000000000037",
       treasuryAdapter: "0x1000000000000000000000000000000000000014",
       revenueRouter: "0x1000000000000000000000000000000000000016",
       commerceDisputes: "0x1000000000000000000000000000000000000031",
@@ -312,8 +313,9 @@ describe("factory-step-executor strict staging guards", () => {
 
     expect(result.communityId).toBe(1);
     // bootstrapCommunity, access wiring, membership, extension module, the three policy-reader/treasury wiring writes
-    // and the dispute receiver (this chain already reports the community token as routable)
-    expect(result.txHashes?.length ?? 0).toBe(8);
+    // the dispute receiver (this chain already reports the community token as routable) and the four SHI-333 investor
+    // wiring writes (registry approval, router and cohort manager, Marketplace approval)
+    expect(result.txHashes?.length ?? 0).toBe(12);
     expect(writeContractAsync).toHaveBeenCalled();
 
     const bootstrapCall = writeContractAsync.mock.calls.find(
@@ -1271,5 +1273,144 @@ describe("commerce wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-290/SHI-295)", ()
       [DISPUTES, "setArbitrator", ARBITRATOR, "0x"]
     ]);
     expect(await configure({ routable: true, provider: true, receiver: MARKETPLACE, arbitrator: ARBITRATOR }, ARBITRATOR)).toEqual([]);
+  });
+});
+
+describe("investor wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-333)", () => {
+  const COORDINATOR = "0x2000000000000000000000000000000000000002";
+  const ROUTER = "0x1000000000000000000000000000000000000016";
+  const MARKETPLACE = "0x1000000000000000000000000000000000000017";
+  const REGISTRY = "0x1000000000000000000000000000000000000029";
+  const MANAGER = "0x1000000000000000000000000000000000000030";
+  const APPROVAL = "0x1000000000000000000000000000000000000037";
+  const ARBITRATOR = "0x3000000000000000000000000000000000000009";
+  const ZERO = "0x0000000000000000000000000000000000000000";
+  const INVESTOR_WRITES = ["setInvestorApproval", "setRevenueRouter", "setCohortManager", "setArbitrator"];
+
+  type Chain = { registryApproval?: string; registryRouter?: string; registryManager?: string; marketApproval?: string; arbitrator?: string };
+
+  async function configure(chain: Chain, investmentArbitrator?: string) {
+    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = COORDINATOR;
+    const publicClient = {
+      getTransactionCount: vi.fn().mockResolvedValue(1n),
+      getBytecode: vi.fn().mockResolvedValue("0x1234"),
+      readContract: vi.fn(async ({ address, functionName }: { address: string; functionName: string }) => {
+        const at = address.toLowerCase();
+        if (functionName === "ADMIN_ROLE") return 0n;
+        if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
+        if (functionName === "hasRole") return [true, 0];
+        if (functionName === "disputeReceiver") return MARKETPLACE;
+        if (functionName === "investorApproval") {
+          return at === REGISTRY.toLowerCase() ? chain.registryApproval ?? ZERO : chain.marketApproval ?? ZERO;
+        }
+        if (functionName === "revenueRouter") return chain.registryRouter ?? ZERO;
+        if (functionName === "cohortManager") return chain.registryManager ?? ZERO;
+        if (functionName === "arbitrator") return at === MANAGER.toLowerCase() ? chain.arbitrator ?? ZERO : ZERO;
+        return true;
+      }),
+      simulateContract: vi.fn().mockResolvedValue({}),
+      estimateContractGas: vi.fn().mockResolvedValue(21000n),
+      waitForTransactionReceipt: vi.fn().mockResolvedValue(registrationReceipt(1n))
+    } as any;
+    const writeContractAsync = vi.fn().mockResolvedValue(`0x${"a".repeat(64)}`);
+    const executor = createFactoryDeployStepExecutor({
+      publicClient,
+      writeContractAsync,
+      deployContractAsync: vi.fn(),
+      connectedAddress: "0xabc1230000000000000000000000000000000000"
+    });
+    const context = makeContext();
+    if (investmentArbitrator !== undefined) context.config.investmentArbitrator = investmentArbitrator;
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", makeSession(), context);
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+    return writeContractAsync.mock.calls
+      .map(([call]: any[]) => call)
+      .filter((call) => INVESTOR_WRITES.includes(call.functionName))
+      .map((call) => [call.address, call.functionName, ...call.args]);
+  }
+
+  const WIRED: Chain = { registryApproval: APPROVAL, registryRouter: ROUTER, registryManager: MANAGER, marketApproval: APPROVAL };
+
+  it("points the registry at the router, the cohort manager and the approval contract, and the Marketplace at the approval contract", async () => {
+    expect(await configure({})).toEqual([
+      [REGISTRY, "setInvestorApproval", APPROVAL],
+      [REGISTRY, "setRevenueRouter", ROUTER],
+      [REGISTRY, "setCohortManager", MANAGER],
+      [MARKETPLACE, "setInvestorApproval", APPROVAL]
+    ]);
+  });
+
+  it("sends nothing that the chain already shows, and never sets an approval contract twice", async () => {
+    expect(await configure(WIRED)).toEqual([]);
+    // An approval contract already set (even another one) is left alone: the setter is one-shot on chain.
+    expect(await configure({ ...WIRED, registryApproval: ARBITRATOR, marketApproval: ARBITRATOR })).toEqual([]);
+  });
+
+  it("grants the Marketplace INVESTOR_APPROVAL_OBJECTION_ROLE (22) in the access bootstrap", async () => {
+    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = COORDINATOR;
+    const writeContractAsync = vi.fn().mockResolvedValue(`0x${"a".repeat(64)}`);
+    const executor = createFactoryDeployStepExecutor({
+      publicClient: {
+        getTransactionCount: vi.fn().mockResolvedValue(1n),
+        getBytecode: vi.fn().mockResolvedValue("0x1234"),
+        readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+          if (functionName === "ADMIN_ROLE") return 0n;
+          if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
+          if (functionName === "hasRole") return [true, 0];
+          return true;
+        }),
+        simulateContract: vi.fn().mockResolvedValue({}),
+        estimateContractGas: vi.fn().mockResolvedValue(21000n),
+        waitForTransactionReceipt: vi.fn().mockResolvedValue(registrationReceipt(1n))
+      } as any,
+      writeContractAsync,
+      deployContractAsync: vi.fn(),
+      connectedAddress: "0xabc1230000000000000000000000000000000000"
+    });
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", makeSession(), makeContext());
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+    const access = writeContractAsync.mock.calls.map(([call]: any[]) => call).find((call) => call.functionName === "bootstrapAccessAndRuntime");
+    const [, assignments, grants] = access.args;
+    expect(grants).toContainEqual({ role: 22, account: MARKETPLACE, executionDelay: 0 });
+    const approvalRows = assignments.filter((row: { target: string }) => row.target === APPROVAL);
+    expect(approvalRows).toEqual([{ target: APPROVAL, selectors: [toFunctionSelector("openObjection(bytes32,uint64)")], role: 22 }]);
+  });
+
+  it("sets the investment arbitrator only when one was configured", async () => {
+    expect(await configure(WIRED, ARBITRATOR)).toEqual([[MANAGER, "setArbitrator", ARBITRATOR, "0x"]]);
+    expect(await configure({ ...WIRED, arbitrator: ARBITRATOR }, ARBITRATOR)).toEqual([]);
+  });
+
+  it("bootstraps the community with the configured investor cap and work share, 50% and 50/50 by default", async () => {
+    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = COORDINATOR;
+    const run = async (overrides: Record<string, unknown>) => {
+      const writeContractAsync = vi.fn().mockResolvedValue(`0x${"a".repeat(64)}`);
+      const executor = createFactoryDeployStepExecutor({
+        publicClient: {
+          getTransactionCount: vi.fn().mockResolvedValue(1n),
+          getBytecode: vi.fn().mockResolvedValue("0x1234"),
+          readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+            if (functionName === "ADMIN_ROLE") return 0n;
+            if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
+            if (functionName === "hasRole") return [true, 0];
+            return true;
+          }),
+          simulateContract: vi.fn().mockResolvedValue({}),
+          estimateContractGas: vi.fn().mockResolvedValue(21000n),
+          waitForTransactionReceipt: vi.fn().mockResolvedValue(registrationReceipt(1n))
+        } as any,
+        writeContractAsync,
+        deployContractAsync: vi.fn(),
+        connectedAddress: "0xabc1230000000000000000000000000000000000"
+      });
+      const context = makeContext();
+      Object.assign(context.config, overrides);
+      await executor("CONFIGURE_ACCESS_PERMISSIONS", { ...makeSession(), communityId: undefined }, context);
+      const call = writeContractAsync.mock.calls.map(([c]: any[]) => c).find((c) => c.functionName === "bootstrapCommunity");
+      return call.args[4];
+    };
+    expect(await run({})).toMatchObject({ investorShareCapBps: 5000, workShareBps: 5000 });
+    expect(await run({ investorShareCapBps: 2500, workShareBps: 8000 })).toMatchObject({ investorShareCapBps: 2500, workShareBps: 8000 });
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
 });

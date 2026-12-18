@@ -7,7 +7,7 @@ import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "js
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
-import { ACCESS_MANAGED_AUTHORITY_ABI, COMMERCE_DISPUTES_ABI, COMMUNITY_REGISTRY_ABI, STORE_CATALOG_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI } from "./compiled-abis";
+import { ACCESS_MANAGED_AUTHORITY_ABI, COHORT_REGISTRY_ABI, COMMERCE_DISPUTES_ABI, INVESTMENT_COHORT_MANAGER_ABI, COMMUNITY_REGISTRY_ABI, STORE_CATALOG_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI } from "./compiled-abis";
 import { assertSafeConfig, loadSafeConstants } from "./safe-treasury";
 import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
 
@@ -17,6 +17,11 @@ const credentialManagerAbi = credentialManagerArtifact.abi as Abi;
 const verifierPowerTokenAbi = verifierPowerTokenArtifact.abi as Abi;
 const marketplaceAbi = marketplaceArtifact.abi as Abi;
 const revenueRouterAbi = revenueRouterArtifact.abi as Abi;
+
+/** The address when it is a non-zero 0x address, else undefined. */
+function nonZero(value: string | undefined): `0x${string}` | undefined {
+  return value && /^0x[a-fA-F0-9]{40}$/.test(value) && !/^0x0{40}$/.test(value) ? (value as `0x${string}`) : undefined;
+}
 
 const ROLES = {
   COHORT_REVENUE_ROUTER_ROLE: 1n,
@@ -30,6 +35,7 @@ const ROLES = {
   COMMERCE_DISPUTES_RESOLVER_ROLE: 20n,
   STORE_CHECKOUT_CALLER_ROLE: 19n,
   REVENUE_ROUTER_SANCTIONS_ROLE: 21n,
+  INVESTOR_APPROVAL_OBJECTION_ROLE: 22n,
   HOUSING_MARKETPLACE_CALLER_ROLE: 14n,
   VERIFIER_MANAGER_CALLER_ROLE: 15n,
   TREASURY_GUARDIAN_ROLE: 18n,
@@ -148,7 +154,7 @@ export async function readVerificationSnapshot(
    * What this run must prove. `eoaTreasury` is the explicit opt-out of the Safe flow; `guardians` are the accounts that
    * must hold TREASURY_GUARDIAN_ROLE (the wizard passes the ones it granted).
    */
-  expectations?: { eoaTreasury?: boolean; /** Mid-handoff: the Safe already belongs to this account (the timelock) while the wallet still holds ADMIN. */ safeOwner?: `0x${string}`; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}` }
+  expectations?: { eoaTreasury?: boolean; /** Mid-handoff: the Safe already belongs to this account (the timelock) while the wallet still holds ADMIN. */ safeOwner?: `0x${string}`; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}`; investmentArbitrator?: `0x${string}` }
 ): Promise<VerificationSnapshot> {
   const unreadable: NonNullable<VerificationSnapshot["unreadable"]> = [];
   const communityRegistry = getContractAddress("communityRegistry", chainId);
@@ -163,6 +169,7 @@ export async function readVerificationSnapshot(
     positionManager: `0x${string}`;
     credentialManager: `0x${string}`;
     investmentCohortManager: `0x${string}`;
+    cohortRegistry?: `0x${string}`;
     valuableActionRegistry: `0x${string}`;
     verifierPowerToken: `0x${string}`;
     revenueRouter: `0x${string}`;
@@ -606,6 +613,41 @@ export async function readVerificationSnapshot(
     ...(expectations?.arbitrator ? { arbitratorSet: await holds(disputesAt("arbitrator"), expectations.arbitrator) } : {})
   };
 
+  // SHI-333 investor wiring: read only when the run has a cohort registry; each fact fails closed.
+  const cohortRegistry = nonZero(modules.cohortRegistry) ?? nonZero(deploymentAddresses?.cohortRegistry);
+  let investors: VerificationSnapshot["investors"];
+  if (cohortRegistry) {
+    const registryAt = (functionName: string) => () =>
+      publicClient.readContract({ address: cohortRegistry, abi: COHORT_REGISTRY_ABI, functionName });
+    const marketplaceAt = (functionName: string) => () =>
+      publicClient.readContract({ address: marketplace, abi: marketplaceAbi, functionName });
+    // The deployed approval contract is the run's record; without one, the registry's must be set and shared.
+    const expectedApproval =
+      nonZero(deploymentAddresses?.investorApproval) ??
+      nonZero(String(await registryAt("investorApproval")().catch(() => ZERO_ADDRESS)));
+    investors = {
+      registryRouter: await holds(registryAt("revenueRouter"), revenueRouter),
+      registryCohortManager: await holds(registryAt("cohortManager"), investmentCohortManager),
+      registryApproval: await holds(registryAt("investorApproval"), expectedApproval),
+      marketplaceApproval: await holds(marketplaceAt("investorApproval"), expectedApproval),
+      marketplaceRouter: await holds(marketplaceAt("revenueRouter"), revenueRouter),
+      objectionRole: await roleHeld(ROLES.INVESTOR_APPROVAL_OBJECTION_ROLE, marketplace),
+      ...(expectations?.investmentArbitrator
+        ? {
+            arbitratorSet: await holds(
+              () =>
+                publicClient.readContract({
+                  address: investmentCohortManager,
+                  abi: INVESTMENT_COHORT_MANAGER_ABI,
+                  functionName: "arbitrator"
+                }),
+              expectations.investmentArbitrator
+            )
+          }
+        : {})
+    };
+  }
+
   // SHI-327: role 16 of the admin wallet (fails closed when unreadable).
   let adminApprover: VerificationSnapshot["adminApprover"];
   if (authorityProbe) {
@@ -672,6 +714,7 @@ export async function readVerificationSnapshot(
     },
     marketplaceActive: communityActive,
     commerce,
+    ...(investors ? { investors } : {}),
     ...(adminApprover ? { adminApprover } : {}),
     revenueTreasurySet: treasury.toLowerCase() !== "0x0000000000000000000000000000000000000000"
   };

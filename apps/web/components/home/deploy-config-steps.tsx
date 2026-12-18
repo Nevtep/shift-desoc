@@ -129,11 +129,14 @@ export function DeployConfigSteps({
   const prereqs = getWizardPrereqsI18n();
   const arbitrator = (value.commerceArbitrator ?? "").trim();
   const arbitratorInvalid = Boolean(arbitrator) && (!/^0x[a-fA-F0-9]{40}$/.test(arbitrator) || /^0x0{40}$/.test(arbitrator));
+  const investmentArbitrator = (value.investmentArbitrator ?? "").trim();
+  const investmentArbitratorInvalid =
+    Boolean(investmentArbitrator) && (!/^0x[a-fA-F0-9]{40}$/.test(investmentArbitrator) || /^0x0{40}$/.test(investmentArbitrator));
   const canGoNext = (() => {
     if (stepIndex === 0) return value.communityName.trim().length > 0;
     if (stepIndex === 1) return value.communityDescription.trim().length > 0;
     if (stepIndex === 2) return value.treasuryStableToken.trim().length > 0;
-    if (stepIndex === 3) return Boolean(value.authorityMode) && !arbitratorInvalid;
+    if (stepIndex === 3) return Boolean(value.authorityMode) && !arbitratorInvalid && !investmentArbitratorInvalid;
     if (stepIndex === 4) return founderErrors.length === 0;
     return false;
   })();
@@ -306,6 +309,20 @@ export function DeployConfigSteps({
             </label>
             <p className="text-xs text-muted-foreground">{prereqs.arbitratorHelp}</p>
             {arbitratorInvalid ? <p className="text-xs text-destructive">{prereqs.arbitratorInvalid}</p> : null}
+            <label className="block space-y-2">
+              <span className="text-sm font-medium">{prereqs.investmentArbitratorLabel}</span>
+              <input
+                id="investment-arbitrator"
+                type="text"
+                className="w-full rounded-xl border border-border bg-background px-4 py-3 font-mono text-xs focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
+                value={value.investmentArbitrator ?? ""}
+                onChange={(e) => updateField(value, onChange, "investmentArbitrator", e.target.value)}
+                placeholder="0x…"
+                aria-label={prereqs.investmentArbitratorLabel}
+              />
+            </label>
+            <p className="text-xs text-muted-foreground">{prereqs.investmentArbitratorHelp}</p>
+            {investmentArbitratorInvalid ? <p className="text-xs text-destructive">{prereqs.arbitratorInvalid}</p> : null}
           </div>
         )}
 

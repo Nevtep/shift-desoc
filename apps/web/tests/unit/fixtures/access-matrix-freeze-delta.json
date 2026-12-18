@@ -1,7 +1,6 @@
 {
  "added": [
   "verifierElection|createElection(uint8,uint64,uint64,string)|ADMIN",
-  "cohortRegistry|activatePlanCohort(uint256)|COHORT_INVESTMENT_RECORDER_ROLE",
   "cohortRegistry|pause()|ADMIN",
   "cohortRegistry|setParamController(address)|ADMIN",
   "cohortRegistry|unpause()|ADMIN",
@@ -19,11 +18,7 @@
   "housingManager|setCommunityTreasury(address)|ADMIN",
   "housingManager|unpause()|ADMIN",
   "housingManager|updateUnit(uint256,bool,uint256)|ADMIN",
-  "investmentCohortManager|closeCommitments(uint256)|ADMIN",
-  "investmentCohortManager|createPlan((uint256[],uint16[],bytes32[],uint8,uint16,uint64,uint64,uint32,address,uint128,uint128))|ADMIN",
-  "investmentCohortManager|enableRefund(uint256)|ADMIN",
   "investmentCohortManager|pause()|ADMIN",
-  "investmentCohortManager|submitMilestone(uint256,uint256,bytes32)|ADMIN",
   "investmentCohortManager|unpause()|ADMIN",
   "marketplace|holdOrder(uint256)|COMMERCE_DISPUTES_HOLDER_ROLE",
   "marketplace|onDisputeResolved(uint256,uint256)|COMMERCE_DISPUTES_RESOLVER_ROLE",
@@ -60,7 +55,22 @@
   "valuableActionRegistry|update(uint256,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[]))|ADMIN",
   "valuableActionSBT|mintInvestment(address,uint256,uint128,bytes)|VALUABLE_ACTION_SBT_MANAGER_ROLE",
   "verifierElection|addVerifier(address,uint256,string)|ADMIN",
-  "verifierElection|removeVerifier(address,string)|ADMIN"
+  "verifierElection|removeVerifier(address,string)|ADMIN",
+  "cohortRegistry|closeRound(uint256)|COHORT_INVESTMENT_RECORDER_ROLE",
+  "cohortRegistry|createCohort(uint256,uint16,uint16,uint256,uint256,bytes32)|COHORT_INVESTMENT_RECORDER_ROLE",
+  "cohortRegistry|failRound(uint256)|COHORT_INVESTMENT_RECORDER_ROLE",
+  "cohortRegistry|release(uint256,uint256)|COHORT_INVESTMENT_RECORDER_ROLE",
+  "cohortRegistry|setCohortManager(address)|ADMIN",
+  "cohortRegistry|setInvestorApproval(address)|ADMIN",
+  "cohortRegistry|setRevenueRouter(address)|ADMIN",
+  "cohortRegistry|stopReleases(uint256)|COHORT_INVESTMENT_RECORDER_ROLE",
+  "investmentCohortManager|createRound((uint256,uint16,uint16,uint256,uint256,uint64,uint64,bytes32,uint16[],uint64[],bytes32[]))|ADMIN",
+  "investmentCohortManager|setArbitrator(address,bytes)|ADMIN",
+  "investmentCohortManager|submitMilestone(uint256,bytes32)|ADMIN",
+  "investorApproval|openObjection(bytes32,uint64)|INVESTOR_APPROVAL_OBJECTION_ROLE",
+  "marketplace|proposeCurrency(address)|ADMIN",
+  "marketplace|removeCurrency(address)|ADMIN",
+  "marketplace|setInvestorApproval(address)|ADMIN"
  ],
  "removed": [
   "verifierElection|createElection(uint8,uint64,uint64,uint64,string)|ADMIN",
@@ -74,6 +84,12 @@
   "marketplace|setCommunityToken(address)|ADMIN",
   "valuableActionRegistry|issueInvestment(address,uint256,uint32,bytes)|VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   "valuableActionRegistry|update(uint256,(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[],uint64,uint64))|ADMIN",
-  "valuableActionSBT|mintInvestment(address,uint256,uint32,bytes)|VALUABLE_ACTION_SBT_MANAGER_ROLE"
+  "valuableActionSBT|mintInvestment(address,uint256,uint32,bytes)|VALUABLE_ACTION_SBT_MANAGER_ROLE",
+  "cohortRegistry|createCohort(uint16,uint32,bytes32,uint64,uint64,bool)|ADMIN",
+  "cohortRegistry|setCohortActive(uint256,bool)|ADMIN",
+  "investmentCohortManager|createCohort(uint16,uint32,bytes32,uint64,uint64,bool)|ADMIN",
+  "investmentCohortManager|setCohortActive(uint256,bool)|ADMIN",
+  "revenueRouter|routeRevenue(address,uint256)|REVENUE_ROUTER_DISTRIBUTOR_ROLE",
+  "revenueRouter|setCohortRegistry(address)|ADMIN"
  ]
 }

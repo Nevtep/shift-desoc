@@ -8,6 +8,7 @@ import projectFactoryArtifact from "../../abis/ProjectFactory.json" assert { typ
 import shiftGovernorArtifact from "../../abis/ShiftGovernor.json" assert { type: "json" };
 import communityRegistryArtifact from "../../abis/CommunityRegistry.json" assert { type: "json" };
 import housingManagerArtifact from "../../abis/HousingManager.json" assert { type: "json" };
+import investmentCohortManagerArtifact from "../../abis/InvestmentCohortManager.json" assert { type: "json" };
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
 import storeCatalogArtifact from "../../abis/StoreCatalog.json" assert { type: "json" };
 import membershipTokenArtifact from "../../abis/MembershipTokenERC20Votes.json" assert { type: "json" };
@@ -34,6 +35,7 @@ export const REVENUE_ROUTER_ABI = revenueRouterArtifact.abi as Abi;
 export const TREASURY_ADAPTER_ABI = treasuryAdapterArtifact.abi as Abi;
 export const COHORT_REGISTRY_ABI = cohortRegistryArtifact.abi as Abi;
 export const HOUSING_MANAGER_ABI = housingManagerArtifact.abi as Abi;
+export const INVESTMENT_COHORT_MANAGER_ABI = investmentCohortManagerArtifact.abi as Abi;
 export const TREASURY_POLICY_GUARD_ABI = treasuryPolicyGuardArtifact.abi as Abi;
 export const SAFE_HANDOFF_HELPER_ABI = safeHandoffHelperArtifact.abi as Abi;
 export const MARKETPLACE_ABI = marketplaceArtifact.abi as Abi;
@@ -55,6 +57,7 @@ export const COMPILED_ABIS = {
   TREASURY_ADAPTER_ABI,
   COHORT_REGISTRY_ABI,
   HOUSING_MANAGER_ABI,
+  INVESTMENT_COHORT_MANAGER_ABI,
   TREASURY_POLICY_GUARD_ABI,
   SAFE_HANDOFF_HELPER_ABI,
   MARKETPLACE_ABI,

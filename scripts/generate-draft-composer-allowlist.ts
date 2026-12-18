@@ -247,10 +247,13 @@ const SUPPLEMENTAL_TIMELOCK_SIGNATURES: Record<string, { contractName: string; s
   paramController: {
     contractName: "ParamController",
     signatures: [
-      "setCohortParams(uint256,uint256,uint8)",
+      "setCohortParams(uint256,uint256)",
+      // SHI-331: how long investors may object to a new Marketplace currency (1 to 30 days)
+      "setCurrencyObjectionWindow(uint256,uint256)",
       "setGovernanceParams(uint256,uint256,uint256,uint256)",
       "setHoldingCapParams(uint256,uint16,uint32)",
-      "setRevenuePolicy(uint256,uint16,uint16,uint8,uint16)",
+      // SHI-333: investor cap per sale and the work share of the rest
+      "setRevenuePolicy(uint256,uint16,uint16)",
       "setVerifierParams(uint256,uint256,uint256,uint256,bool,uint256,uint256)"
     ]
   }

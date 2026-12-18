@@ -29,6 +29,13 @@ const FRIENDLY_LABELS: Record<string, string> = {
   REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED: "Ingresos en USDC",
   COMMERCE_DISPUTE_RECEIVER_SET: "Disputas conectadas al marketplace",
   COMMERCE_ARBITRATOR_SET: "Árbitro de comercio configurado",
+  INVESTMENT_ARBITRATOR_SET: "Árbitro de hitos de inversión configurado",
+  INVESTOR_REGISTRY_ROUTER: "Cohortes cobran del revenue router de la comunidad",
+  INVESTOR_REGISTRY_COHORT_MANAGER: "Cohortes administradas por el gestor de rondas",
+  INVESTOR_REGISTRY_APPROVAL: "Aprobación de inversores conectada a las cohortes",
+  INVESTOR_MARKETPLACE_APPROVAL: "Aprobación de inversores conectada a la tienda",
+  INVESTOR_MARKETPLACE_ROUTER: "La tienda usa el revenue router de la comunidad",
+  ROLE_INVESTOR_APPROVAL_OBJECTION: "Rol de la tienda para abrir objeciones de moneda",
   ADMIN_APPROVER_ROLE: "Rol de aprobador en la wallet admin"
 };
 
@@ -54,7 +61,13 @@ const VERIFY_CHECK_KEYS = [
   "MARKETPLACE_PAYMENT_TOKEN_SET",
   "REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED",
   "COMMERCE_HOUSING_STOCK_PROVIDER",
-  "COMMERCE_DISPUTE_RECEIVER_SET"
+  "COMMERCE_DISPUTE_RECEIVER_SET",
+  "INVESTOR_REGISTRY_ROUTER",
+  "INVESTOR_REGISTRY_COHORT_MANAGER",
+  "INVESTOR_REGISTRY_APPROVAL",
+  "INVESTOR_MARKETPLACE_APPROVAL",
+  "INVESTOR_MARKETPLACE_ROUTER",
+  "ROLE_INVESTOR_APPROVAL_OBJECTION"
 ] as const;
 
 type Props = {

@@ -67,12 +67,8 @@ function buildConfig(founder: string): CommunityDeployConfig {
     useVPTWeighting: parseBool(process.env.USE_VPT_WEIGHTING, base.useVPTWeighting),
     maxWeightPerVerifier: Number(process.env.MAX_WEIGHT_PER_VERIFIER || base.maxWeightPerVerifier),
     cooldownAfterFraud: Number(process.env.COOLDOWN_AFTER_FRAUD || base.cooldownAfterFraud),
-    minTreasuryBps: Number(process.env.MIN_TREASURY_BPS || base.minTreasuryBps),
-    minPositionsBps: Number(process.env.MIN_POSITIONS_BPS || base.minPositionsBps),
-    spilloverTarget: Number(process.env.SPILLOVER_TARGET || base.spilloverTarget),
-    spilloverSplitBpsTreasury: Number(
-      process.env.SPILLOVER_SPLIT_BPS_TREASURY || base.spilloverSplitBpsTreasury,
-    ),
+    investorShareCapBps: Number(process.env.INVESTOR_SHARE_CAP_BPS || base.investorShareCapBps),
+    workShareBps: Number(process.env.WORK_SHARE_BPS || base.workShareBps),
     vptMetadataURI: process.env.VPT_METADATA_URI || base.vptMetadataURI,
   };
 }
@@ -261,6 +257,7 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     await getCreationCode("InvestmentCohortManager"),
     await getCreationCode("RevenueRouter"),
     await getCreationCode("TreasuryAdapter"),
+    await getCreationCode("InvestorApproval"),
   ];
 
   const economicTx = await economicFactory.deployLayer(
@@ -276,6 +273,7 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     economicCreationCodes[1],
     economicCreationCodes[2],
     economicCreationCodes[3],
+    economicCreationCodes[4],
     txOverrides,
   );
   const economicReceipt = await economicTx.wait();
@@ -380,10 +378,8 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
   )).wait().then((r: any) => addGas(deployGasByContract, "setGovernanceParams", r.gasUsed));
   await (await paramController.setRevenuePolicy(
     communityId,
-    config.minTreasuryBps,
-    config.minPositionsBps,
-    config.spilloverTarget,
-    config.spilloverSplitBpsTreasury,
+    config.investorShareCapBps,
+    config.workShareBps,
     txOverrides,
   )).wait().then((r: any) => addGas(deployGasByContract, "setRevenuePolicy", r.gasUsed));
 

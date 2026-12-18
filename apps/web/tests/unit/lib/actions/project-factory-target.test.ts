@@ -18,9 +18,9 @@ describe("ProjectFactory as a proposal-composer target (SHI-287)", () => {
   it("allowlists the three restricted writes with the extended struct, sorted", () => {
     const sigs = getAllowlistedSignatures("projectFactory");
     expect(sigs).toEqual([
-      "create(string,address,uint256,uint256,string[],uint8)",
+      "create(string,address,uint256,string[],uint8)",
       "setProjectStatus(uint256,uint8)",
-      "updateProject(uint256,string,address,uint256,uint256,string[])"
+      "updateProject(uint256,string,address,uint256,string[])"
     ]);
   });
 
