@@ -386,6 +386,7 @@ async function main() {
       accessManagerAddress,
       shared.paramController,
       shared.communityRegistry,
+      verification.valuableActionRegistry,
       verification.valuableActionSBT,
       config.treasuryStableToken,
       config.treasuryVault,
@@ -431,17 +432,20 @@ async function main() {
   const coordinationCreationCodes = [
     await getCreationCode("RequestHub"),
     await getCreationCode("DraftsManager"),
+    await getCreationCode("MembershipInvites"),
   ];
 
   await sendTxWithProgress("CoordinationLayerFactory.deployLayer", () =>
     coordinationFactory.deployLayer(
       nextCommunityId,
       shared.communityRegistry,
-      verification.valuableActionRegistry,
       governance.governor,
       accessManagerAddress,
+      verification.credentialManager,
+      shared.paramController,
       coordinationCreationCodes[0],
       coordinationCreationCodes[1],
+      coordinationCreationCodes[2],
       txOverrides,
     )
   );

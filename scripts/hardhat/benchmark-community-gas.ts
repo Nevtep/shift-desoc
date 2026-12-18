@@ -268,6 +268,7 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     accessManagerAddress,
     shared.paramController,
     shared.communityRegistry,
+    verification.valuableActionRegistry,
     verification.valuableActionSBT,
     config.treasuryStableToken,
     config.treasuryVault,
@@ -314,16 +315,19 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
   const coordinationCreationCodes = [
     await getCreationCode("RequestHub"),
     await getCreationCode("DraftsManager"),
+    await getCreationCode("MembershipInvites"),
   ];
 
   const coordinationTx = await coordinationFactory.deployLayer(
     nextCommunityId,
     shared.communityRegistry,
-    verification.valuableActionRegistry,
     governance.governor,
     accessManagerAddress,
+    verification.credentialManager,
+    shared.paramController,
     coordinationCreationCodes[0],
     coordinationCreationCodes[1],
+    coordinationCreationCodes[2],
     txOverrides,
   );
   const coordinationReceipt = await coordinationTx.wait();
