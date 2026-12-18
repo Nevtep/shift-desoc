@@ -247,7 +247,7 @@ if (multiChoice) {
 
 - **Búsqueda de módulos**: resuelve RequestHub y el timelock de la comunidad mediante `getCommunityModules`
 - **Configuración**: `reviewPeriod`, `minReviewsForEscalation` y `supportThresholdBps` se almacenan en DraftsManager (no en ParamController) y se cambian mediante `updateConfiguration`, restringido por AccessManager
-- **Una comunidad por despliegue**: `communityId` es inmutable; no existe un flujo entre comunidades ni de alianzas
+- **Una comunidad por despliegue**: `communityId` es inmutable; no existe un flujo entre comunidades
 
 **Validación**: La existencia de la comunidad y la configuración de RequestHub se hacen cumplir mediante `CommunityRegistry.getCommunityModules(communityId)`, y la vinculación opcional de la solicitud se valida mediante `RequestHub.getRequest`.
 

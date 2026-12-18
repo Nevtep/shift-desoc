@@ -2,7 +2,7 @@
 
 ## 🎯 Purpose & Role
 
-The **CommunityRegistry** is the on-chain directory of communities in the Shift DeSoc ecosystem. For each community it stores metadata, the full inventory of module addresses, the community's admin set, scoped moderator/curator roles and cross-community links (parent and alliances). Modules, the Manager and the indexer resolve a community's contracts through it.
+The **CommunityRegistry** is the on-chain directory of communities in the Shift DeSoc ecosystem. For each community it stores metadata, the full inventory of module addresses, the community's admin set, scoped moderator/curator roles and the link to a parent community. Modules, the Manager and the indexer resolve a community's contracts through it.
 
 It stores **registry metadata only**. It does not hold funds, run votes, or contain the community's policy values: governance and economic parameters live in [ParamController](./ParamController.md), and the registry only exposes pass-through views of them.
 
@@ -48,7 +48,6 @@ struct Community {
 
     // Cross-community links
     uint256 parentCommunityId;   // 0 for a root community
-    uint256[] allyCommunityIds;
 }
 ```
 
@@ -134,14 +133,14 @@ function hasRole(uint256 communityId, address user, bytes32 role) external view 
 
 Only `MODERATOR_ROLE` and `CURATOR_ROLE` can be granted here (moderation in [RequestHub](./RequestHub.md) and curation); any other role reverts. Community admin is tracked separately in `communityAdmins`.
 
-### Status and alliances
+### Status and parent approval
 
 ```solidity
 function setCommunityStatus(uint256 communityId, bool active) external      // community admin
-function formAlliance(uint256 communityId1, uint256 communityId2) external  // admin of communityId1
+function setParentApproval(uint256 communityId, bool approved) external     // admin of the parent community
 ```
 
-`formAlliance` appends each community to the other's `allyCommunityIds` and emits `CommunityAllianceFormed`. Alliances are stored as metadata only: nothing in the protocol grants allies reduced fees, shared verification pools or other benefits.
+Communities are grouped only through `parentCommunityId`. `setParentApproval` records whether the parent accepts the child (`parentApproved`) and emits `CommunityParentApprovalSet`; a parent change clears it. The link and its approval are registry metadata: no other contract reads them.
 
 ### Views
 
@@ -198,11 +197,12 @@ uint256 communityId = registry.registerCommunity(
 // or use bootstrapCommunity, which configures ParamController in the same transaction.
 ```
 
-### Federation metadata
+### Grouping under a parent
 
 ```solidity
 uint256 childId = registry.registerCommunity("Developer Chapter", "Subcommunity", "ipfs://QmChild...", parentId);
-registry.formAlliance(childId, anotherCommunityId);  // stored as metadata
+// Called by an admin of the parent community
+registry.setParentApproval(childId, true);
 ```
 
 ### Handoff to governance
@@ -214,7 +214,7 @@ registry.transferCommunityAdmin(communityId, timelock);
 
 ## 🚀 Planned
 
-> **Planned ([SHI-308](https://linear.app/phantom-cortex/issue/SHI-308)):** federation and alliance benefits (inherited policies, binding parent constraints, reduced fees between allies, shared verification pools or treasuries) are not implemented. Today the parent link and the ally list are metadata only. Community templates and transitions are planned under the same issue.
+> **Planned:** community templates and transitions are not implemented.
 
 ---
 
