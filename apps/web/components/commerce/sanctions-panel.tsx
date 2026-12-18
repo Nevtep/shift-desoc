@@ -38,6 +38,7 @@ export function SanctionsPanel({ communityId }: { communityId: number }) {
           accessManager={accessManager}
           abi={SANCTIONS_ABI}
           functionName="sanction"
+          callerTokenField="tokenId"
           labels={storeFormLabels(t.sanction)}
           fields={[
             { name: "positionTokenId", label: t.positionTokenId, kind: "uint" },

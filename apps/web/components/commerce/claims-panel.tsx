@@ -43,10 +43,10 @@ function ClaimCard({ communityId, claim, role, target, accessManager, onDone }: 
 
       {role === "community" && claim.status === "open" ? (
         <div className="space-y-2">
-          <ModuleCallForm {...common} functionName="acceptClaim" labels={storeFormLabels(t.acceptClaim)} fields={[position]} buildArgs={(v) => [orderId, v.positionTokenId]} summary={() => `${t.acceptClaim}: #${claim.orderId}`} />
+          <ModuleCallForm {...common} functionName="acceptClaim" callerTokenField="positionTokenId" labels={storeFormLabels(t.acceptClaim)} fields={[position]} buildArgs={(v) => [orderId, v.positionTokenId]} summary={() => `${t.acceptClaim}: #${claim.orderId}`} />
           <ModuleCallForm
             {...common}
-            functionName="offerClaim"
+            functionName="offerClaim" callerTokenField="positionTokenId"
             labels={storeFormLabels(t.counterOffer)}
             fields={[{ name: "offer", label: t.offerAmount, kind: "uint" }, position]}
             buildArgs={(v) => [orderId, v.offer, v.positionTokenId]}
@@ -54,7 +54,7 @@ function ClaimCard({ communityId, claim, role, target, accessManager, onDone }: 
           />
           <ModuleCallForm
             {...common}
-            functionName="sendClaimToJury"
+            functionName="sendClaimToJury" callerTokenField="positionTokenId"
             labels={storeFormLabels(t.sendToJury)}
             fields={[{ name: "evidenceURI", label: t.claimEvidence, kind: "text" }, position]}
             buildArgs={(v) => [orderId, String(v.evidenceURI ?? ""), v.positionTokenId]}
@@ -70,6 +70,7 @@ function ClaimCard({ communityId, claim, role, target, accessManager, onDone }: 
             {...common}
             unrestricted
             functionName="rejectClaimOffer"
+            valueFrom="arbitrationCost"
             labels={storeFormLabels(t.rejectOffer)}
             fields={[{ name: "evidenceURI", label: t.claimEvidence, kind: "text" }]}
             buildArgs={(v) => [orderId, String(v.evidenceURI ?? "")]}
