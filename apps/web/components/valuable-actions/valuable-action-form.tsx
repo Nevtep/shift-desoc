@@ -23,7 +23,6 @@ export type ValuableActionFormValue = {
   panelSize: number;
   verifyWindow: number;
   cooldownPeriod: number;
-  revocable: boolean;
   proposalThreshold: string;
 };
 
@@ -74,7 +73,6 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
   const [panelSize, setPanelSize] = useState(initialValue?.panelSize ?? 5);
   const [verifyWindow, setVerifyWindow] = useState(initialValue?.verifyWindow ?? 604800);
   const [cooldownPeriod, setCooldownPeriod] = useState(initialValue?.cooldownPeriod ?? 86400);
-  const [revocable, setRevocable] = useState(initialValue?.revocable ?? true);
   const [proposalThreshold, setProposalThreshold] = useState(initialValue?.proposalThreshold ?? "0");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -98,7 +96,6 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
       panelSize,
       verifyWindow,
       cooldownPeriod,
-      revocable,
       proposalThreshold,
     }),
     [
@@ -117,7 +114,6 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
       panelSize,
       verifyWindow,
       cooldownPeriod,
-      revocable,
       proposalThreshold,
     ]
   );
@@ -308,10 +304,6 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
           <label className="block text-sm">
             <span className="mb-1 block">{t.proposalThreshold}</span>
             <Input className="input" value={proposalThreshold} onChange={(e) => setProposalThreshold(e.target.value)} />
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={revocable} onChange={(e) => setRevocable(e.target.checked)} />
-            <span>{t.revocableByGovernance}</span>
           </label>
         </div>
       ) : null}

@@ -42,7 +42,6 @@ import {
   projectAppealResolved,
   projectAppealSubmitted,
   projectEngagementResolved,
-  projectEngagementRevoked,
   projectEngagementSubmitted,
 } from "./engagements/projection";
 import {
@@ -676,7 +675,7 @@ ponder.post("/communities/:communityId/valuable-actions/boundary-check", async (
 const requestStatuses = ["OPEN_DEBATE", "FROZEN", "ARCHIVED"] as const;
 const draftStatuses = ["DRAFTING", "REVIEW", "FINALIZED", "ESCALATED", "WON", "LOST"] as const;
 const reviewTypes = ["SUPPORT", "OPPOSE", "NEUTRAL", "REQUEST_CHANGES"] as const;
-const engagementStatuses = ["PENDING", "APPROVED", "REJECTED", "REVOKED"] as const;
+const engagementStatuses = ["PENDING", "APPROVED", "REJECTED"] as const;
 
 const toDate = (timestamp: bigint) => new Date(Number(timestamp) * 1000);
 const toNumberOrNull = (value: string | null | undefined) => {
@@ -1598,20 +1597,6 @@ ponder.on("Engagements:EngagementResolved", async ({ event, context }) => {
     subjectId: Number(event.args.engagementId),
     final: Number(event.args.status) === 2 ? "REJECTED" : "APPROVED",
     at: toDate(event.block.timestamp),
-  });
-});
-
-ponder.on("Engagements:EngagementRevoked", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "Engagements");
-  if (!resolved) return;
-
-  const meta = getEventMeta(event);
-  await projectEngagementRevoked(context.db, {
-    communityId: resolved.communityId,
-    engagementId: Number(event.args.engagementId),
-    revoker: event.args.revoker,
-    resolvedAt: toDate(event.block.timestamp),
-    evidence: { eventName: "EngagementRevoked", txHash: meta.txHash, blockNumber: meta.blockNumber },
   });
 });
 

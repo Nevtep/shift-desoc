@@ -1,5 +1,5 @@
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
-const STATUSES = new Set(["PENDING", "APPROVED", "REJECTED", "REVOKED"]);
+const STATUSES = new Set(["PENDING", "APPROVED", "REJECTED"]);
 
 export type PersonFilterResult =
   | { ok: true; participant?: string; juror?: string; pendingReview: boolean; status?: string }

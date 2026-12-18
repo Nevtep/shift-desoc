@@ -56,12 +56,6 @@ export function EngagementLifecycle({
         ) : (
           <p>{t.noEvent}</p>
         )}
-        {status === "REVOKED" ? (
-          <p>
-            {t.revokedBy} <span className="font-medium text-foreground">{engagement.revokedBy ?? t.unknownRevoker}</span>
-            {t.revokedSuffix}
-          </p>
-        ) : null}
         {status === "APPROVED" ? <EngagementSbtRecord engagement={engagement} /> : null}
       </div>
       <EngagementAppeals engagement={engagement} appeals={appeals} />

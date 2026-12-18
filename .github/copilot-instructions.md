@@ -310,7 +310,7 @@ Shift implements a comprehensive **Community Coordination → Work Verification 
 - **VerifierElection**: Governance-controlled verifier set management with power token distribution and slashing capabilities
 - **VerifierManager**: M-of-N juror selection from active verifier sets with configurable weighting and fraud reporting
 - **Engagements**: Work submission and verification workflow with evidence validation and appeals process
-- **ValuableActionSBT** (formerly WorkerSBT): Soulbound tokens minted on approved engagements with WorkerPoints EMA tracking and governance revocation
+- **ValuableActionSBT** (formerly WorkerSBT): Soulbound tokens minted on approved engagements with WorkerPoints EMA tracking
 
 ### Token Economy & Revenue Distribution
 
@@ -664,7 +664,6 @@ struct ValuableAction {
     // Quality Control
     uint32 cooldownPeriod;         // Minimum time between engagements of this type
     uint32 maxConcurrent;          // Maximum active engagements per person
-    bool revocable;                // Can community governance revoke this SBT
     uint32 evidenceTypes;          // Bitmask of required evidence formats
 
     // Governance Requirements

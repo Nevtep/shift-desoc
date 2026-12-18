@@ -22,7 +22,7 @@ describe("valuable action form preview", () => {
       panelSize: 1,
       verifyWindow: 1,
       cooldownPeriod: 1,
-      revocable: true,
+
       proposalThreshold: "0",
     });
 
@@ -48,7 +48,7 @@ describe("valuable action form preview", () => {
           panelSize: 5,
           verifyWindow: 3600,
           cooldownPeriod: 600,
-          revocable: true,
+
           proposalThreshold: "0",
         }}
       />

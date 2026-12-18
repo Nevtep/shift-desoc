@@ -498,7 +498,6 @@ export type EngagementNode = {
   // Lifecycle evidence (SHI-19); null/absent until the indexer projects the related event.
   approvalsCount?: number | null;
   rejectionsCount?: number | null;
-  revokedBy?: string | null;
   resolvedTxHash?: string | null;
   lastEventName?: string | null;
   lastEventTxHash?: string | null;
@@ -538,7 +537,6 @@ export const EngagementQuery = /* GraphQL */ `
       resolvedAt
       approvalsCount
       rejectionsCount
-      revokedBy
       resolvedTxHash
       lastEventName
       lastEventTxHash

@@ -268,7 +268,6 @@ struct ValuableAction {
     uint32 verifyWindow;            // Time limit for verification
     uint32 cooldownPeriod;          // Time between engagements (must be > 0)
     uint32 maxConcurrent;
-    bool revocable;                 // Can governance revoke
     string evidenceSpecCID;         // IPFS evidence requirements (must be non-empty)
     // ... plus stored-but-inert fields, see below
 }

@@ -61,17 +61,18 @@ export type DrawJuryError = {
 
 export function formatDrawJuryError(err: unknown): DrawJuryError {
   const raw = formatResolveExpiredError(err);
+  const hay = `${raw} ${err instanceof Error ? err.message : ""}`;
   if (/cancelled in the wallet/i.test(raw)) return { kind: "cancelled", message: raw };
-  if (/seed block not reached/i.test(raw)) {
+  if (/seed.?block.?not.?reached/i.test(hay)) {
     return { kind: "seed-not-reached", message: "The seed block has not been reached yet. Try again in a few blocks." };
   }
-  if (/insufficient jurors selected/i.test(raw)) {
+  if (/insufficient.?(jurors|verifiers)/i.test(hay)) {
     return { kind: "insufficient-jurors", message: "Not enough eligible verifiers: add verifiers first." };
   }
-  if (/jurors already assigned/i.test(raw)) {
+  if (/jurors.?already.?assigned/i.test(hay)) {
     return { kind: "already-drawn", message: "The jury has already been drawn for this engagement." };
   }
-  if (/engagement not pending/i.test(raw)) {
+  if (/no longer pending|engagement.?not.?pending/i.test(hay)) {
     return { kind: "not-pending", message: "This engagement is no longer pending." };
   }
   return { kind: "other", message: raw };

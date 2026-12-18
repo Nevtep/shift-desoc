@@ -34,7 +34,6 @@ struct ValuableAction {
     uint32 slashVerifierBps;        // almacenado pero no consumido (validado <= 10000)
     uint32 cooldownPeriod;          // tiempo mínimo entre compromisos aprobados (debe ser > 0)
     uint32 maxConcurrent;           // máximo de compromisos pendientes por persona
-    bool revocable;                 // si la gobernanza puede revocar el compromiso resultante
     uint32 evidenceTypes;           // máscara de bits de los formatos de evidencia requeridos
     uint256 proposalThreshold;      // almacenado, no se aplica aquí (las propuestas de miembros verifican la membresía)
     address proposer;               // quién lo propuso
@@ -48,7 +47,7 @@ struct ValuableAction {
 
 No existen los campos `requiresGovernanceApproval` ni `founderVerified`: toda acción comienza pendiente y se activa únicamente mediante `activateFromGovernance` (la ruta de autoridad o la gobernanza).
 
-**Qué campos hacen algo hoy.** Engagements lee `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent`, `revocable` y `category`. `communityTokenReward` (el token de comunidad siempre está respaldado 1:1, por lo que no puede ser una recompensa), `investorSBTReward`, `verifierRewardWeight` y `slashVerifierBps` se almacenan pero no se consumen: el crédito del verificador proviene de la acción "verificar compromisos" (Engagements), y las sanciones son decisiones de gobernanza sin staking.
+**Qué campos hacen algo hoy.** Engagements lee `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent` y `category`. `communityTokenReward` (el token de comunidad siempre está respaldado 1:1, por lo que no puede ser una recompensa), `investorSBTReward`, `verifierRewardWeight` y `slashVerifierBps` se almacenan pero no se consumen: el crédito del verificador proviene de la acción "verificar compromisos" (Engagements), y las sanciones son decisiones de gobernanza sin staking.
 
 > **Planificado ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** `activationDelay` y `deprecationWarning` se almacenan pero no se aplican; las salvaguardas de gobernanza sobre el momento de activación y la desactivación automática no están implementadas.
 
@@ -256,13 +255,13 @@ Getters esenciales para la integración con el frontend:
 ### Conjuntos de parámetros de ejemplo (solo ilustrativos, no son recomendaciones)
 
 ```solidity
-// Contribución de código: panel 3-de-5, ventana de 3 días, enfriamiento diario, revocable
+// Contribución de código: panel 3-de-5, ventana de 3 días, enfriamiento diario
 membershipTokenReward: 2000, jurorsMin: 3, panelSize: 5, verifyWindow: 259200,
-cooldownPeriod: 86400, maxConcurrent: 2, revocable: true, evidenceSpecCID: "Qm..."
+cooldownPeriod: 86400, maxConcurrent: 2, evidenceSpecCID: "Qm..."
 
 // Moderación: panel 2-de-3, ventana de 24 horas, decisiones finales
 membershipTokenReward: 300, jurorsMin: 2, panelSize: 3, verifyWindow: 86400,
-cooldownPeriod: 3600, maxConcurrent: 5, revocable: false, evidenceSpecCID: "Qm..."
+cooldownPeriod: 3600, maxConcurrent: 5, evidenceSpecCID: "Qm..."
 ```
 
 Todos los demás campos se establecen como en la estructura anterior; `communityTokenReward`, `investorSBTReward`, `verifierRewardWeight` y `slashVerifierBps` pueden ser 0 porque nada los consume.

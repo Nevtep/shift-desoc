@@ -448,7 +448,7 @@ const dictionaries = {
       valuableAction: "Acción valiosa",
       submitted: "Enviado",
       viewDetails: "Ver detalle",
-      statusLabels: { PENDING: "Pendiente", APPROVED: "Aprobado", REJECTED: "Rechazado", REVOKED: "Revocado" },
+      statusLabels: { PENDING: "Pendiente", APPROVED: "Aprobado", REJECTED: "Rechazado" },
       readiness: {
         label: "Preparación del indexador",
         status: { healthy: "al día", lagging: "atrasado", unavailable: "no disponible" },
@@ -1301,7 +1301,7 @@ const dictionaries = {
       valuableAction: "Valuable Action",
       submitted: "Submitted",
       viewDetails: "View details",
-      statusLabels: { PENDING: "Pending", APPROVED: "Approved", REJECTED: "Rejected", REVOKED: "Revoked" },
+      statusLabels: { PENDING: "Pending", APPROVED: "Approved", REJECTED: "Rejected" },
       readiness: {
         label: "Indexer readiness",
         status: { healthy: "healthy", lagging: "lagging", unavailable: "unavailable" },

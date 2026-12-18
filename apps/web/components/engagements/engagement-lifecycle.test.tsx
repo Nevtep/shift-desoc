@@ -9,7 +9,11 @@ import { fixtures } from "../../tests/unit/mocks/fixtures";
 import { buildMockedHooks } from "../../tests/unit/mocks/wagmiMock";
 import { mockWagmiHooks, renderWithProviders } from "../../tests/unit/utils";
 
-const w = vi.hoisted(() => ({ write: vi.fn(), simulate: vi.fn() }));
+// The public client must keep its identity across renders, as wagmi's does: hooks use it as an effect dependency.
+const w = vi.hoisted(() => {
+  const simulate = vi.fn();
+  return { write: vi.fn(), simulate, publicClient: { simulateContract: simulate } };
+});
 
 vi.mock("wagmi", async () => {
   const actual = await vi.importActual<typeof import("wagmi")>("wagmi");
@@ -18,7 +22,7 @@ vi.mock("wagmi", async () => {
     useAccount: () => buildMockedHooks().account,
     useChainId: () => buildMockedHooks().chainId,
     useWriteContract: () => ({ writeContractAsync: w.write, isPending: false, error: null }),
-    usePublicClient: () => ({ simulateContract: w.simulate })
+    usePublicClient: () => w.publicClient
   };
 });
 
@@ -84,24 +88,6 @@ describe("EngagementDetail lifecycle evidence", () => {
 
     expect(await screen.findByText(/No SBT record indexed for this engagement/i)).toBeInTheDocument();
     expect(screen.queryByText(/SBT minted/i)).not.toBeInTheDocument();
-  });
-
-  it("shows REVOKED with the revoker and tx evidence, and no revoke button", async () => {
-    mockWagmiHooks({ connected: true });
-    serve({
-      status: "REVOKED",
-      revokedBy: "0xGOVERNANCE0000000000000000000000000000",
-      lastEventName: "EngagementRevoked",
-      lastEventTxHash: "0xrevoketx",
-      lastEventBlock: "2000",
-      resolvedAt: "2024-04-03T00:00:00.000Z"
-    });
-    renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
-
-    expect(await screen.findByText("0xGOVERNANCE0000000000000000000000000000")).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /0xrevoketx/i }).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: /revoke/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /governance/i })).toBeInTheDocument();
   });
 });
 

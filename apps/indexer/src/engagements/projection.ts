@@ -3,8 +3,8 @@ import { eq } from "@ponder/core";
 import { engagementAppeals, engagements } from "../../ponder.schema";
 import { findRow } from "../store/find-row";
 
-// Indexer vocabulary; index matches Types.EngagementStatus (Pending, Approved, Rejected, Revoked).
-export const engagementStatuses = ["PENDING", "APPROVED", "REJECTED", "REVOKED"] as const;
+// Indexer vocabulary; index matches Types.EngagementStatus (Pending, Approved, Rejected).
+export const engagementStatuses = ["PENDING", "APPROVED", "REJECTED"] as const;
 
 export type EventEvidence = {
   eventName: string;
@@ -46,7 +46,6 @@ export async function projectEngagementSubmitted(db: Db, input: SubmittedInput) 
     resolvedAt: null,
     approvalsCount: null,
     rejectionsCount: null,
-    revokedBy: null,
     resolvedTxHash: null,
     ...evidenceColumns(input.evidence),
   };
@@ -79,25 +78,6 @@ export async function projectEngagementResolved(db: Db, input: ResolvedInput) {
       approvalsCount: input.finalApprovals,
       rejectionsCount: input.finalRejections,
       resolvedTxHash: input.evidence.txHash,
-      ...evidenceColumns(input.evidence),
-    });
-}
-
-export type RevokedInput = {
-  communityId: number;
-  engagementId: number;
-  revoker: string;
-  resolvedAt: Date;
-  evidence: EventEvidence;
-};
-
-export async function projectEngagementRevoked(db: Db, input: RevokedInput) {
-  await db
-    .update(engagements, { id: buildEngagementProjectionId(input.communityId, input.engagementId) })
-    .set({
-      status: engagementStatuses[3],
-      resolvedAt: input.resolvedAt,
-      revokedBy: input.revoker,
       ...evidenceColumns(input.evidence),
     });
 }

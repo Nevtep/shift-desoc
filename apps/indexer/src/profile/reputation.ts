@@ -23,7 +23,6 @@ export function buildWalletReputationResponse(address: string, rows: WalletReput
       sbts: here(rows.sbts),
       credentials: here(rows.credentials),
       positions: here(rows.positions),
-      revoked: rows.revoked,
     });
     const scored = rows.verifierReputation.find((r) => r.communityId === communityId);
     const isVerifier = scored !== undefined || here(rows.roster).length > 0;

@@ -21,7 +21,6 @@ import {
 } from "../../lib/engagements/chain-state";
 import { evaluateVoteEligibility, VOTE_BLOCK_MESSAGES } from "../../lib/engagements/vote-eligibility";
 import { EngagementLifecycle } from "./engagement-lifecycle";
-import { EngagementRevokeContainer } from "./engagement-revoke";
 import { EngagementDrawJury } from "./engagement-draw-jury";
 import { EngagementResolveExpired } from "./engagement-resolve-expired";
 import { EngagementReadinessBanner } from "./engagement-readiness-banner";
@@ -156,7 +155,6 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
 
       <EngagementLifecycle engagement={engagement} appeals={data?.appeals?.items ?? []} />
 
-      <EngagementRevokeContainer communityId={engagement.communityId} engagementId={engagement.engagementId} status={engagement.status} />
 
       <EngagementDrawJury
         communityId={engagement.communityId}

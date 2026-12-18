@@ -54,7 +54,7 @@ Todas las funciones que cambian el estado son `restricted` a través del AccessM
 | `mintPosition(to, positionTypeId, points, metadata)` | Acuñar un token POSITION |
 | `mintRoleFromPosition(to, roleTypeId, points, issuedAt, endedAt, closeOutcome, metadata)` | Acuñar el registro ROLE derivado de una posición cerrada |
 | `mintInvestment(to, cohortId, weight, metadata)` | Acuñar un token INVESTMENT (usa una acuñación simple para que un inversor contrato que revierta no pueda bloquear un tramo de liberación escalonada) |
-| `setEndedAt(tokenId, endedAt)` | Registrar la hora de fin (revocación de credenciales y engagements) |
+| `setEndedAt(tokenId, endedAt)` | Registrar la hora de fin (revocación de credenciales) |
 | `closePositionToken(tokenId, outcome)` | Cerrar un token POSITION con un resultado |
 | `updateTokenURI(tokenId, newURI)` | Actualizar la URI de metadatos |
 
@@ -64,7 +64,7 @@ Cada acuñación emite `TokenIssued(tokenId, kind, communityId, subject)`. Los d
 
 - **Soulbound**: sin transferencias ni aprobaciones, nunca.
 - **Única puerta de emisión**: solo el registro (a través del rol del AccessManager) puede acuñar tokens, y el interruptor `issuancePaused` del registro detiene la emisión controlada por el registro, incluidos los engagements verificados.
-- **La revocación es un cierre**: revocar una credencial o un engagement establece `endedAt`; el token se conserva como historial y los consumidores leen `endedAt` para saber que ya no cuenta. La gobernanza no elimina tokens.
+- **La revocación es un cierre**: revocar una credencial establece `endedAt`; el token se conserva como historial y los consumidores leen `endedAt` para saber que ya no cuenta. La gobernanza no elimina tokens.
 - **Sin poder en el SBT**: la membresía de la comunidad es la credencial de Miembro de la Comunidad (CredentialManager), que por sí misma no otorga poder de voto. El peso de gobernanza proviene de MembershipToken, no de los SBT. Un SBT INVESTMENT no acuña tokens de membresía por defecto.
 
 ## 🔗 Puntos de integración

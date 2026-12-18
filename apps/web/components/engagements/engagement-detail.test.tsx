@@ -162,8 +162,7 @@ describe("EngagementDetail", () => {
 
     it.each([
       ["APPROVED", "Approved"],
-      ["REJECTED", "Rejected"],
-      ["REVOKED", "Revoked"]
+      ["REJECTED", "Rejected"]
     ])("disables verification and labels %s", async (status, label) => {
       mockWagmiHooks({ connected: true, address: juror });
       useStatus(status);

@@ -5,7 +5,6 @@ import {
   projectAppealResolved,
   projectAppealSubmitted,
   projectEngagementResolved,
-  projectEngagementRevoked,
   projectEngagementSubmitted,
 } from "../../src/engagements/projection";
 
@@ -64,7 +63,7 @@ const submit = (db: any, engagementId = 7) =>
   });
 
 describe("engagement lifecycle projection", () => {
-  it("submit -> resolve(approved) -> revoke stores tallies, status and event evidence", async () => {
+  it("submit -> resolve(approved) stores tallies, status and event evidence", async () => {
     const db = createDb();
     await submit(db);
     await projectEngagementResolved(db, {
@@ -73,15 +72,7 @@ describe("engagement lifecycle projection", () => {
     });
     expect(db.tables.get(engagements).get("3:7")).toMatchObject({
       status: "APPROVED", approvalsCount: 2, rejectionsCount: 1, resolvedAt: T1,
-      lastEventName: "EngagementResolved", lastEventTxHash: "0xtx2", lastEventBlock: 20n, revokedBy: null,
-    });
-
-    await projectEngagementRevoked(db, {
-      communityId: 3, engagementId: 7, revoker: "0xgov", resolvedAt: T1, evidence: ev("EngagementRevoked", "0xtx3", 30n),
-    });
-    expect(db.tables.get(engagements).get("3:7")).toMatchObject({
-      status: "REVOKED", revokedBy: "0xgov", approvalsCount: 2,
-      lastEventName: "EngagementRevoked", lastEventTxHash: "0xtx3", lastEventBlock: 30n,
+      lastEventName: "EngagementResolved", lastEventTxHash: "0xtx2", lastEventBlock: 20n,
     });
   });
 

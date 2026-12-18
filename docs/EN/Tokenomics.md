@@ -152,7 +152,7 @@ enum TokenKind {
 |----------|-------|
 | Standard | ERC-721 (transfers and approvals disabled) |
 | Transferable | No (soulbound) |
-| Closing | An SBT is closed by stamping `endedAt` (position closure, engagement revocation); it is not burned |
+| Closing | An SBT is closed by stamping `endedAt` (position closure, credential revocation); it is not burned |
 | Data | `kind`, `communityId`, `points` (WORK/POSITION), `weight` (INVESTMENT), `cohortId`, `issuedAt`, `endedAt`, `closeOutcome`, `verifier` |
 
 ### Issuance Paths
@@ -174,7 +174,7 @@ enum TokenKind {
 ### Access Control
 
 - **Minting**: only authorized module contracts through the ValuableActionRegistry (Engagements, CredentialManager, PositionManager, InvestmentCohortManager).
-- **Revocation**: approved engagements of revocable action types can be revoked by governance (the SBT is closed, membership tokens already minted are not clawed back automatically). Credentials can be revoked by governance.
+- **Revocation**: Credentials can be revoked by governance.
 - **Metadata updates**: manager contracts only.
 
 ---

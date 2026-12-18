@@ -63,12 +63,10 @@
     {
       "contractName": "Engagements",
       "selectors": [
-        "0x20c5429b",
         "0x2a2d190d",
         "0xe692c49f"
       ],
       "signatures": [
-        "revoke(uint256)",
         "setVerificationAction(uint256)",
         "updateContracts(address,address)"
       ],
@@ -257,28 +255,28 @@
       "selectors": [
         "0x14f1d4f1",
         "0x408a6802",
+        "0x57ee5fb3",
+        "0x707089c9",
         "0x7d0df1be",
         "0x916b9bef",
         "0xc6ffb6cb",
         "0xcd316268",
         "0xe08d5b8a",
         "0xef4ec047",
-        "0xf846c2a1",
-        "0xf9b66028",
         "0xff012a43"
       ],
       "signatures": [
         "activateFromGovernance(uint256,bytes32)",
         "addFounder(address)",
         "deactivate(uint256)",
-        "proposeValuableActionByAuthority((uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[]),bytes32)",
+        "proposeValuableActionByAuthority((uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[]),bytes32)",
         "rejectPendingValuableAction(uint256)",
         "setCommunityIssuanceModule(address,bool)",
         "setCommunityNarrowing(bool)",
         "setIssuanceModule(address,bool)",
         "setIssuancePaused(bool)",
         "setValuableActionSBT(address)",
-        "update(uint256,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[]))"
+        "update(uint256,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[]))"
       ],
       "targetKey": "valuableActionRegistry"
     },

@@ -50,7 +50,6 @@ enum EngagementStatus {
     Pending,     // Submitted, awaiting verification
     Approved,    // Verified and accepted
     Rejected,    // Verified and denied
-    Revoked      // Governance override (for revocable types)
 }
 ```
 
@@ -70,25 +69,25 @@ The submitter is stored as `participant`.
 
    ```solidity
    // Ensure evidence is provided
-   if (bytes(evidenceCID).length == 0) revert InvalidInput("Evidence CID cannot be empty");
+   if (bytes(evidenceCID).length == 0) revert EmptyEvidence();
 
    // Check action type exists, is active and belongs to this community
    Types.ValuableAction memory action = actionRegistry.getValuableAction(typeId);
    if (!actionRegistry.isValuableActionActive(typeId)) {
-       revert InvalidInput("Action type is not active");
+       revert ActionNotActive();
    }
    if (actionRegistry.communityByActionId(typeId) != communityId) {
-       revert InvalidInput("Action type community mismatch");
+       revert ActionCommunityMismatch();
    }
 
    // Check the participant isn't in cooldown (set after an approval only)
    uint64 nextAllowed = participantCooldowns[msg.sender][typeId];
-   if (block.timestamp < nextAllowed) revert InvalidInput("Participant is in cooldown period");
+   if (block.timestamp < nextAllowed) revert CooldownActive();
 
    // Check max concurrent engagements for this action type
    uint256 currentConcurrent = activeEngagementCounts[msg.sender][typeId];
    if (currentConcurrent >= action.maxConcurrent) {
-       revert InvalidInput("Too many concurrent engagements for this action type");
+       revert TooManyConcurrent();
    }
    ```
 
@@ -158,7 +157,7 @@ if (engagement.approvalsCount >= requiredApprovals) {
    engagementSbtId[engagementId] = actionRegistry.issueVerifiedEngagement(participant, subtype, bytes32(typeId), metadata);
    ```
 
-3. **Cleanup**: remove from the pending list, release the participant's concurrent counter, emit `EngagementResolved`.
+3. **Cleanup**: release the participant's concurrent counter, emit `EngagementResolved`.
 
 Rejection triggers no cooldown. The registry's pause switch (`issuancePaused`) covers verified engagements too, because the mint goes through `issueVerifiedEngagement`.
 
@@ -192,7 +191,7 @@ mapping(address => mapping(uint256 => uint64)) public participantCooldowns;
 
 ```solidity
 if (block.timestamp > engagement.verifyDeadline)
-    revert InvalidInput("Verification deadline passed");
+    revert VerificationDeadlinePassed();
 ```
 
 **Purpose**: Prevents stale engagements from accumulating and ensures timely resolution.
@@ -201,15 +200,12 @@ if (block.timestamp > engagement.verifyDeadline)
 
 - **Juror Verification**: Only assigned jurors can vote on specific engagements
 - **Participant Authentication**: Only the engagement submitter can appeal
-- **Governance Override**: Restricted `revoke` (AccessManager `ADMIN`) for approved engagements of revocable action types
 
 ## 📊 Data Architecture & Storage
 
 ### Efficient Indexing
 
 ```solidity
-mapping(uint256 => uint256[]) public engagementsByParticipant; // keyed by uint256(uint160(participant))
-mapping(uint256 => uint256[]) public pendingEngagements;       // typeId => pending ids
 ```
 
 ### Event-Driven Architecture
@@ -238,7 +234,7 @@ There is no performance-update callback. Whether selection is weighted is decide
 
 ### ValuableActionRegistry Integration
 
-- Fetches verification parameters (`panelSize`, `jurorsMin`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent`, `revocable`); `evidenceSpecCID` is not read on-chain
+- Fetches verification parameters (`panelSize`, `jurorsMin`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent`); `evidenceSpecCID` is not read on-chain
 - Validates action type is active and properly configured
 - Retrieves reward parameters (`membershipTokenReward`; the `communityTokenReward` field is stored but not consumed here)
 - Issues Engagement SBTs via `issueVerifiedEngagement()` (the Engagements-only path)
@@ -279,7 +275,6 @@ See "Verification credits and sanctions": a juror whose vote matches the final o
 All restricted functions are gated by the AccessManager (`ADMIN`, i.e. governance):
 
 - `updateContracts(verifierManager, valuableActionSBT)` (zero address keeps the current value; `actionRegistry` and `communityId` are immutable)
-- `revoke(engagementId)` for approved engagements of revocable action types
 - `setVerificationAction(actionId)` to designate the ValuableAction that credits verifiers (0 disables)
 
 There are no "emergency parameter adjustments" in this contract; verification parameters live in each ValuableAction and in ParamController.
@@ -290,7 +285,7 @@ The Engagements contract represents the operational core of Shift DeSoc's one-sh
 
 ## Appeal resolution (SHI-131)
 
-- **Who/when**: only the participant, once per engagement, for a `Rejected` engagement (including one rejected by `resolveExpired`), within `APPEAL_WINDOW` (7 days from `resolvedAt`). Revoked/Approved/Pending engagements are not appealable.
+- **Who/when**: only the participant, once per engagement, for a `Rejected` engagement (including one rejected by `resolveExpired`), within `APPEAL_WINDOW` (7 days from `resolvedAt`). Approved/Pending engagements are not appealable.
 - **Panel**: `submitAppeal` commits a seed block like the original jury (SHI-190); the permissionless `selectAppealJurors(appealId)` draws a **fresh panel** of the action's `panelSize` through `VerifierManager.selectJurorsExcluding`, excluding the participant and every original juror (stored under `2^128 + appealId` so it never collides with engagement ids). Quorum is the action's `jurorsMin`; the voting window is the action's `verifyWindow`, starting at the draw. Emits `AppealJurorsAssigned`.
 - **Votes**: `voteAppeal(appealId, approve)` (assigned appeal jurors only, one vote each, `AppealVoted`). `jurorsMin` approvals resolve the appeal as `Approved`; `panel - jurorsMin + 1` rejections resolve it as `Rejected`. `resolveExpiredAppeal` closes an appeal past its deadline as `Rejected`.
 - **Outcome**: a win moves the engagement `Rejected -> Approved` with the same effects as a normal approval (membership reward, cooldown, typed SBT; shared `_applyApprovalEffects`), emits `EngagementResolved(Approved)` then `AppealResolved(appealId, Approved)`. A loss is final (`AppealResolved(.., Rejected)`). Double resolution reverts.
@@ -304,14 +299,10 @@ The Engagements contract represents the operational core of Shift DeSoc's one-sh
 - **Partial approvals at expiry** are reflected in the record (`approvalsCount`/`rejectionsCount` in `EngagementResolved`) but not in the outcome: without quorum the engagement is `Rejected` and the participant may appeal (SHI-131).
 - **`assignJurors` removed**: it had no caller and a replaced panel smaller than `jurorsMin` would underflow `verify`. The panel is only set by `selectJurors`, which enforces `jurorsMin`.
 
-## Revocation side effects (SHI-54)
+## Outcomes are final
 
-`revoke(engagementId)` (restricted to AccessManager `ADMIN`, i.e. governance) has explicit behavior:
+An engagement is verified or rejected; an approval cannot be revoked. Positions are closed and credentials revoked through their own modules.
 
-- Only an `Approved`, resolved engagement of a `revocable` action type can be revoked (otherwise it reverts; it no longer silently does nothing). Revocation is terminal.
-- Status becomes `Revoked`; the typed engagement SBT stays soulbound but is **closed** (`setEndedAt`) so consumers can tell it no longer counts. If closing fails the revocation still succeeds and `EngagementRevocationEffects.sbtClosed` is false.
-- The cooldown set at approval is **kept** (a revoked engagement cannot be farmed again immediately); active-engagement counters were released at approval and are untouched.
-- Membership tokens already minted are **not** clawed back automatically (they may be delegated or spent). `EngagementRevocationEffects(engagementId, participant, sbtTokenId, sbtClosed, membershipRewardIssued)` reports the amount so governance can decide a separate `MembershipToken.emergencyBurn`.
 - `engagementSbtId(engagementId)` exposes the SBT minted at approval.
 
 ## Verification credits and sanctions (SHI-297, SHI-298)

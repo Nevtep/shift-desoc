@@ -110,7 +110,6 @@ Latest tactical delta (2026-04-10):
 
 5. Contract-level TODOs can propagate false completeness assumptions.
 - `contracts/modules/CommerceDisputes.sol` no longer carries the admin-only juror TODO: commerce disputes use the optional arbitrator hook (decision S12); the juror path is intentionally not built.
-- `contracts/modules/Engagements.sol` includes TODO around revocation side effects.
 
 ---
 
@@ -160,7 +159,6 @@ Latest tactical delta (2026-04-10):
 ### P3 (tech debt and risk cleanup)
 
 1. Resolve contract TODOs with tests.
-- Engagement revoke side-effect completeness.
 
 2. Extend capability metadata beyond marketplace and housing placeholder surfaces.
 - Reuse explicit capability metadata for remaining placeholder modules so unsupported routes render honest "not available on this deployment" states from config, not static copy.

@@ -34,7 +34,6 @@ struct ValuableAction {
     uint32 slashVerifierBps;        // stored but not consumed (validated <= 10000)
     uint32 cooldownPeriod;          // minimum time between approved engagements (must be > 0)
     uint32 maxConcurrent;           // maximum pending engagements per person
-    bool revocable;                 // can governance revoke the resulting engagement
     uint32 evidenceTypes;           // bitmask of required evidence formats
     uint256 proposalThreshold;      // stored, not enforced here (member proposals check membership)
     address proposer;               // who proposed it
@@ -48,7 +47,7 @@ struct ValuableAction {
 
 There are no `requiresGovernanceApproval` or `founderVerified` fields: every action starts pending and becomes active only through `activateFromGovernance` (the authority path or governance).
 
-**Which fields do something today.** Engagements reads `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent`, `revocable` and `category`. `communityTokenReward` (the community token is always 1:1 backed, so it cannot be a reward), `investorSBTReward`, `verifierRewardWeight` and `slashVerifierBps` are stored but not consumed: verifier credit comes from the "verify engagements" action (Engagements), and sanctions are governance decisions without staking.
+**Which fields do something today.** Engagements reads `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent` and `category`. `communityTokenReward` (the community token is always 1:1 backed, so it cannot be a reward), `investorSBTReward`, `verifierRewardWeight` and `slashVerifierBps` are stored but not consumed: verifier credit comes from the "verify engagements" action (Engagements), and sanctions are governance decisions without staking.
 
 > **Planned ([SHI-306](https://linear.app/phantom-cortex/issue/SHI-306)):** `activationDelay` and `deprecationWarning` are stored but not enforced; governance guards on activation timing and auto-deprecation are not implemented.
 
@@ -256,13 +255,13 @@ Essential getters for frontend integration:
 ### Example parameter sets (illustrative only, not recommendations)
 
 ```solidity
-// Code contribution: 3-of-5 panel, 3-day window, daily cooldown, revocable
+// Code contribution: 3-of-5 panel, 3-day window, daily cooldown
 membershipTokenReward: 2000, jurorsMin: 3, panelSize: 5, verifyWindow: 259200,
-cooldownPeriod: 86400, maxConcurrent: 2, revocable: true, evidenceSpecCID: "Qm..."
+cooldownPeriod: 86400, maxConcurrent: 2, evidenceSpecCID: "Qm..."
 
 // Moderation: 2-of-3 panel, 24-hour window, final decisions
 membershipTokenReward: 300, jurorsMin: 2, panelSize: 3, verifyWindow: 86400,
-cooldownPeriod: 3600, maxConcurrent: 5, revocable: false, evidenceSpecCID: "Qm..."
+cooldownPeriod: 3600, maxConcurrent: 5, evidenceSpecCID: "Qm..."
 ```
 
 All other fields are set as in the struct above; `communityTokenReward`, `investorSBTReward`, `verifierRewardWeight` and `slashVerifierBps` can be 0 because nothing consumes them.
