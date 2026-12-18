@@ -101,15 +101,11 @@ contract PauseCommerceTest is StorefrontFixture {
 
     function testMarketplacePausedBlocksFundEntryPointsAndKeepsDisputeOpening() public {
         uint256 orderId = _fulfilledOrder();
-        catalog.setRefundPolicy(genericOffer, 5000);
-        uint256 policyOrder = _fulfilledOrder(); // snapshot has 50%
 
         marketplace.pause();
         vm.startPrank(buyer);
         vm.expectRevert(Pausable.EnforcedPause.selector);
         marketplace.purchase(genericOffer, "", type(uint256).max);
-        vm.expectRevert(Pausable.EnforcedPause.selector);
-        marketplace.claimPolicyRefund(policyOrder);
         vm.stopPrank();
         catalog.pause(); // the catalog has its own breaker for new offers
         vm.expectRevert(Pausable.EnforcedPause.selector);

@@ -283,7 +283,7 @@ _Our Democratic Innovation_: **VerifierPowerToken1155 (VPT) - Community-Elected 
 - **Evidence-Based Management**: See exactly who contributed what, verified by peer consensus
 - **Democratic but Efficient Governance**: Multi-choice voting that captures community will without endless debates
 - **Transparent Resource Allocation**: Community sees exactly how funds and resources are distributed
-- **Conflict Resolution**: Rejected work can be appealed to a fresh panel of verifiers; disputes about purchases follow the offer's refund policy, and a community can optionally plug in an external arbitrator (the hook follows the ERC-792 standard, no provider is built in)
+- **Conflict Resolution**: Rejected work can be appealed to a fresh panel of verifiers; disputes about purchases go to claims, which exist when a community plugs in an external arbitrator (the hook follows the ERC-792 standard, no provider is built in)
 
 **Example**: David manages a creator collective. Instead of guessing who deserves project funding, he can see verified contribution histories and let the community vote on funding allocation with full transparency.
 
@@ -871,7 +871,7 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 
 - **Community Storefront**: The Marketplace is the community's own storefront. Offers are created by governance or the admin, there are no outside sellers and no commission, and every sale goes to the community's revenue waterfall
 - **Community Currency Integration**: The community token is the only payment token and is always backed 1:1 by USDC; outsiders can buy USDC-to-token and pay in one transaction
-- **Refund Policy and Optional Arbitration**: Each offer has a refund policy; a community can plug in an external arbitrator, otherwise the policy is the only remedy
+- **Claims and Optional Arbitration**: A community can plug in an external arbitrator; without one there are no claims, and buyers are told before they buy
 - **Quality Reputation**: Contributors build long-term reputation for excellence and reliability through verified work
 
 **Real Example**: Community network trades locally-grown food, artisan goods, and renewable energy. Quality verified by community peers, payments in local community tokens, reputation builds across network.
@@ -897,7 +897,7 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 
 - **Community-Owned Housing**: Units are created by governance and owned by the community, so housing income flows to the community
 - **Work-Integrated Living**: Housing costs can be offset by community contributions rather than external employment
-- **Reserved Through the Marketplace**: Stays are booked through a housing offer and paid in community tokens; the guest can cancel before check-in under the community's refund policy
+- **Reserved Through the Marketplace**: Stays are booked through a housing offer and paid in community tokens; the guest can cancel before check-in under the community's cancellation rules
 - **Investing in a House**: Raising capital for a house goes through the same cohort flow as any project, with recovery from the community's revenue
 - **Visitor Revenue**: Excess capacity rented to generate community income through the storefront
 - **Possible future partnerships**: Property tokenization and title services could be explored, but fractional ownership or timeshare is not supported by the contracts today (each unit is a single token owned by the community)

@@ -218,6 +218,8 @@ Run these after 2.1.5 and before 2.1.6, with the community still Admin-managed. 
 
 The Marketplace is the community's own storefront: offers are created by the admin (Admin-managed) or by a governance proposal, there are no third-party sellers and no seller commission, and every sale goes entirely through the RevenueRouter waterfall. The payment token is always the community token.
 
+> The policy refund (`setRefundPolicy`, `claimPolicyRefund`) was removed: skip those parts of the 2.5 steps.
+
 | Step | Surface | Action | Pass |
 |---|---|---|---|
 | 2.5.1 | `/communities/[communityId]/commerce/marketplace/admin` | Configure the marketplace (token, router, disputes); admin creates an offer (`createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)`; the `operator` only fulfills orders and is never a payee) and sets the refund policy (`setRefundPolicy`: refund share in bps, who pays the arbitration fee) | config matches chain; a non-admin `createOffer` reverts. The Manager offer form follows the storefront model (operator, community token, refund policy) |

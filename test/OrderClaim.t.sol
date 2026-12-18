@@ -223,12 +223,6 @@ contract OrderClaimTest is StoreFixture {
         assertFalse(store.canSettle(orderId));
     }
 
-    function testAReservationOfferRefusesARefundPolicy() public {
-        (, uint256 id) = _housingOffer();
-        vm.expectRevert(abi.encodeWithSelector(StoreCatalog.NoRefundPolicyForReservations.selector, id));
-        catalog.setRefundPolicy(id, 1);
-        catalog.setRefundPolicy(id, 0);
-    }
 
     function testALateDepartureMarkStillLetsTheStaySettle() public {
         (, uint256 id) = _housingOffer();
@@ -238,53 +232,8 @@ contract OrderClaimTest is StoreFixture {
         assertTrue(store.canSettle(orderId));
     }
 
-    function testAStayThatWasUsedHasNoSelfServiceRefund() public {
-        (, uint256 id) = _housingOffer();
-        uint64 checkIn = uint64(block.timestamp + 10 days);
-        uint256 marked = _book(id, checkIn, 2);
-        uint256 unmarked = _book(id, checkIn + 5 days, 2);
 
-        vm.warp(checkIn);
-        _deliver(marked);
-        vm.prank(buyer);
-        vm.expectRevert(Marketplace.NoRefundPolicy.selector);
-        store.claimPolicyRefund(marked);
 
-        vm.warp(store.getOrder(unmarked).endsAt + 1);
-        vm.prank(buyer);
-        vm.expectRevert();
-        store.claimPolicyRefund(unmarked);
-
-        vm.warp(store.getOrder(unmarked).endsAt + 3 days + 1);
-        store.settleOrder(unmarked);
-        assertEq(uint8(_status(unmarked)), uint8(Marketplace.OrderStatus.SETTLED));
-    }
-
-    function testPolicyRefundKeepsItsThreeDaysUnderAShorterClaimWindow() public {
-        params.setUint256(COMMUNITY_ID, CLAIM_WINDOW, 1 days);
-        catalog.setRefundPolicy(offerId, 4000);
-        uint256 orderId = _delivered();
-        _later(3 days);
-        assertFalse(store.canClaim(orderId));
-        assertFalse(store.canSettle(orderId));
-        vm.expectRevert(Marketplace.ClaimWindowActive.selector);
-        store.settleOrder(orderId);
-
-        vm.prank(buyer);
-        store.claimPolicyRefund(orderId);
-        _assertPaid(orderId, (PRICE * 4000) / 10_000, Marketplace.OrderStatus.CANCELLED);
-    }
-
-    function testPolicyRefundDoesNotFollowALongerClaimWindow() public {
-        params.setUint256(COMMUNITY_ID, CLAIM_WINDOW, 5 days);
-        catalog.setRefundPolicy(offerId, 4000);
-        uint256 orderId = _delivered();
-        _later(3 days + 1);
-        vm.prank(buyer);
-        vm.expectRevert(Marketplace.ClaimWindowClosed.selector);
-        store.claimPolicyRefund(orderId);
-        assertTrue(store.canClaim(orderId));
-    }
 
     function testProviderClaimWindowToTheSecond() public {
         uint64 checkIn = uint64(block.timestamp + 10 days);
@@ -609,15 +558,11 @@ contract OrderClaimTest is StoreFixture {
         disputes.claimOrder(orderId, CLAIM, "ipfs://late");
     }
 
-    function testAClaimBlocksSettlementAndThePolicyRefund() public {
-        catalog.setRefundPolicy(offerId, 4000);
+    function testAClaimBlocksSettlement() public {
         uint256 orderId = _claimed();
         _later(3 days + 1);
         _expectStatus(Marketplace.OrderStatus.DISPUTED, Marketplace.OrderStatus.FULFILLED);
         store.settleOrder(orderId);
-        vm.prank(buyer);
-        _expectStatus(Marketplace.OrderStatus.DISPUTED, Marketplace.OrderStatus.FULFILLED);
-        store.claimPolicyRefund(orderId);
     }
 
     function testOneUnitClaimClosesCleanly() public {

@@ -337,7 +337,7 @@ sequenceDiagram
 
 ## La Tienda de la Comunidad: Compra, Entrega y Reclamos
 
-La tienda es propia de la comunidad: la comunidad decide qué ofrece, no hay vendedores externos, ni comisión de vendedor, ni comisión de plataforma. Toda oferta se paga en USDC y todo pago queda retenido en custodia por el Marketplace hasta que el pedido se entrega y pasa su ventana de reclamo. El StoreCatalog guarda lo que se vende (ofertas, precios, políticas de reembolso, stock); el Marketplace guarda el dinero y los pedidos; CommerceDisputes guarda los reclamos. Las reglas están on-chain y se aplican automáticamente.
+La tienda es propia de la comunidad: la comunidad decide qué ofrece, no hay vendedores externos, ni comisión de vendedor, ni comisión de plataforma. Toda oferta se paga en USDC y todo pago queda retenido en custodia por el Marketplace hasta que el pedido se entrega y pasa su ventana de reclamo. El StoreCatalog guarda lo que se vende (ofertas, precios, stock); el Marketplace guarda el dinero y los pedidos; CommerceDisputes guarda los reclamos. Las reglas están on-chain y se aplican automáticamente.
 
 **Compra**: El comprador aprueba USDC para el Marketplace y llama a `purchase(offerId, params, maxPrice)`. El Marketplace toma una unidad del catálogo, trae el precio a custodia y crea el pedido; `maxPrice` protege al comprador de un cambio de precio entre la lectura y el envío. Las ofertas con stock contado se agotan; los servicios tienen stock ilimitado; las ofertas respaldadas por un proveedor de stock (alojamiento) le piden disponibilidad y precio al proveedor.
 
@@ -347,9 +347,9 @@ La tienda es propia de la comunidad: la comunidad decide qué ofrece, no hay ven
 
 **Liquidación**: Cuando la ventana de reclamo pasa sin reclamo, cualquiera puede llamar a `settleOrder`; no hay keeper, por lo que alguien debe enviar la llamada. La liquidación encamina el 100% del pedido al RevenueRouter: trabajadores (por puntos de posición), tesorería e inversores (por cohorte). A nadie se le paga directamente.
 
-**Política de reembolso**: Cada oferta tiene una política de reembolso fijada por la autoridad: `refundBps` es la parte del pedido que el comprador puede recuperar con `claimPolicyRefund` dentro de los 3 días posteriores a la entrega, sin ningún reclamo; el resto se encamina al RevenueRouter. Un reembolso total devuelve la unidad al stock; uno parcial la deja vendida. Las reservas (vivienda) no admiten política de reembolso: antes de la fecha de inicio el huésped cancela; después solo queda un reclamo.
+**Devoluciones**: el comprador no puede recuperar dinero por su cuenta una vez entregado el pedido. Antes de la entrega puede cancelar (si pasó el plazo de entrega, o según las reglas de la reserva); después solo queda un reclamo, que la comunidad responde y puede llegar al jurado. Sin árbitro configurado no hay reclamos, y la tienda lo avisa antes de la compra.
 
-**Reclamos**: Si la política no alcanza, el comprador reclama un monto con evidencia (`claimOrder(orderId, amount, evidenceURI)`) dentro de la ventana de reclamo. Esto requiere un árbitro externo conectado por la gobernanza (`setArbitrator`); sin uno no se puede reclamar ningún pedido y la política de reembolso es el único remedio (una reserva no tiene ninguno después de su fecha de inicio). Mientras está reclamado, el Marketplace retiene el pedido y paga lo que CommerceDisputes decida. La comunidad responde a través de un titular de la posición que la gobernanza eligió en SBTPermissions (o la autoridad): acepta el reclamo (`acceptClaim`), ofrece un monto menor (`offerClaim`) o manda el reclamo al jurado con evidencia (`sendClaimToJury`, y la comunidad paga el arbitraje). El comprador entonces acepta la oferta (`acceptClaimOffer`) o la manda al jurado (`rejectClaimOffer`, y el comprador paga el arbitraje). Una comunidad que calla pasado su plazo paga el reclamo; un comprador que calla acepta la oferta; cualquiera cierra el reclamo vencido con `closeExpiredClaim`. Los plazos son de 3 días por defecto y son ajustes de gobernanza en ParamController. El jurado solo elige uno de los dos montos (el reclamo, o la oferta de la comunidad, cero si no hubo) y nunca otro; si se niega a fallar, el resultado es el que habría dado el silencio. Los jurados de la comunidad nunca juzgan un reclamo comercial, porque la comunidad es la vendedora. Una salida de emergencia de gobernanza puede finalizar una disputa luego de que el árbitro tuvo 30 días para fallar, o cancelarla y reabrir el reclamo.
+**Reclamos**: El comprador reclama un monto con evidencia (`claimOrder(orderId, amount, evidenceURI)`) dentro de la ventana de reclamo. Esto requiere un árbitro externo conectado por la gobernanza (`setArbitrator`); sin uno no se puede reclamar ningún pedido y la tienda lo avisa antes de la compra. Mientras está reclamado, el Marketplace retiene el pedido y paga lo que CommerceDisputes decida. La comunidad responde a través de un titular de la posición que la gobernanza eligió en SBTPermissions (o la autoridad): acepta el reclamo (`acceptClaim`), ofrece un monto menor (`offerClaim`) o manda el reclamo al jurado con evidencia (`sendClaimToJury`, y la comunidad paga el arbitraje). El comprador entonces acepta la oferta (`acceptClaimOffer`) o la manda al jurado (`rejectClaimOffer`, y el comprador paga el arbitraje). Una comunidad que calla pasado su plazo paga el reclamo; un comprador que calla acepta la oferta; cualquiera cierra el reclamo vencido con `closeExpiredClaim`. Los plazos son de 3 días por defecto y son ajustes de gobernanza en ParamController. El jurado solo elige uno de los dos montos (el reclamo, o la oferta de la comunidad, cero si no hubo) y nunca otro; si se niega a fallar, el resultado es el que habría dado el silencio. Los jurados de la comunidad nunca juzgan un reclamo comercial, porque la comunidad es la vendedora. Una salida de emergencia de gobernanza puede finalizar una disputa luego de que el árbitro tuvo 30 días para fallar, o cancelarla y reabrir el reclamo.
 
 ```mermaid
 sequenceDiagram
@@ -377,10 +377,6 @@ sequenceDiagram
     alt Sin reclamo, la ventana pasa
         B->>M: settleOrder(orderId) (cualquiera puede llamar)
         M->>RR: routeRevenue(token, amount, cohortTag)
-    else El comprador toma la política de reembolso
-        B->>M: claimPolicyRefund(orderId)
-        M->>B: reembolso (parte refundBps)
-        M->>RR: routeRevenue(resto)
     else Reclamo
         B->>CD: claimOrder(orderId, amount, evidenceURI)
         CD->>M: holdOrder(orderId)
@@ -773,7 +769,7 @@ La tienda la operan miembros, no una empresa. Dos tipos de posición hacen el tr
 - Cambiar su precio o darla de baja (`updateOffer(offerId, active, basePrice, positionTokenId)`).
 - Agregar o quitar unidades (`addStock`, `removeStock`) en ofertas contadas.
 
-Solo la autoridad fija la política de reembolso de la oferta (`setRefundPolicy(offerId, refundBps)`), la lista de proveedores de stock permitidos (`setStockProvider`) y la apertura y el cierre de toda la tienda (`setCommunityActive`, o `pause`).
+Solo la autoridad fija la lista de proveedores de stock permitidos (`setStockProvider`) y la apertura y el cierre de toda la tienda (`setCommunityActive`, o `pause`).
 
 **Tendero: las entregas**: El tendero sigue los pedidos de las ofertas que su posición entrega y llama a `markOrderDelivered(orderId, positionTokenId)` cuando el bien o servicio fue entregado. Debe hacerlo antes de que termine el plazo de entrega; después, el comprador puede cancelar y recuperar el pago. El pedido registra quién lo entregó.
 
@@ -792,7 +788,6 @@ sequenceDiagram
 
     G->>SC: setStockProvider(provider, true) (solo para ofertas de proveedor)
     SM->>SC: createOffer(params, positionTokenId)
-    G->>SC: setRefundPolicy(offerId, refundBps)
     Note over SC: La oferta ya está publicada
 
     opt Actualizar, reponer o dar de baja

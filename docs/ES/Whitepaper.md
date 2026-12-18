@@ -283,7 +283,7 @@ _Nuestra Innovación Democrática_: **VerifierPowerToken1155 (VPT): Verificació
 - **Gestión Basada en Evidencia**: Ve exactamente quién contribuyó con qué, verificado por consenso entre pares
 - **Gobernanza Democrática pero Eficiente**: Votación multi-opción que captura la voluntad de la comunidad sin debates interminables
 - **Asignación Transparente de Recursos**: La comunidad ve exactamente cómo se distribuyen los fondos y los recursos
-- **Resolución de Conflictos**: El trabajo rechazado puede apelarse ante un nuevo panel de verificadores; las disputas sobre compras siguen la política de reembolso de la oferta, y una comunidad puede conectar opcionalmente a un árbitro externo (el hook sigue el estándar ERC-792, sin ningún proveedor integrado)
+- **Resolución de Conflictos**: El trabajo rechazado puede apelarse ante un nuevo panel de verificadores; las disputas sobre compras van por reclamos, que existen cuando una comunidad conecta a un árbitro externo (el hook sigue el estándar ERC-792, sin ningún proveedor integrado)
 
 **Ejemplo**: David gestiona un colectivo de creadores. En lugar de adivinar quién merece financiamiento para un proyecto, puede ver los historiales de contribuciones verificadas y dejar que la comunidad vote la asignación de fondos con total transparencia.
 
@@ -870,7 +870,7 @@ Inspirándonos en el Proyecto Venus de Jacque Fresco y en los movimientos cooper
 
 - **Tienda Comunitaria**: El Marketplace es la tienda propia de la comunidad. Las ofertas las crea la gobernanza o el admin, no hay vendedores externos ni comisión, y cada venta va a la cascada de ingresos de la comunidad
 - **Integración de Moneda Comunitaria**: El token de la comunidad es el único token de pago y siempre está respaldado 1:1 por USDC; personas externas pueden comprar USDC-a-token y pagar en una sola transacción
-- **Política de Reembolso y Arbitraje Opcional**: Cada oferta tiene una política de reembolso; una comunidad puede conectar un árbitro externo y, de lo contrario, la política es el único recurso
+- **Reclamos y Arbitraje Opcional**: Una comunidad puede conectar un árbitro externo; sin él no hay reclamos, y se avisa a los compradores antes de que compren
 - **Reputación de Calidad**: Quienes contribuyen construyen una reputación duradera de excelencia y confiabilidad mediante el trabajo verificado
 
 **Ejemplo Real**: Una red de comunidades intercambia alimentos de cultivo local, bienes artesanales y energía renovable. La calidad es verificada por pares de la comunidad, los pagos se hacen en tokens comunitarios locales y la reputación se construye en toda la red.
@@ -896,7 +896,7 @@ Inspirándonos en el Proyecto Venus de Jacque Fresco y en los movimientos cooper
 
 - **Vivienda de Propiedad Comunitaria**: Las unidades son creadas por la gobernanza y pertenecen a la comunidad, por lo que los ingresos de la vivienda fluyen hacia la comunidad
 - **Vida Integrada con el Trabajo**: Los costos de vivienda pueden compensarse con contribuciones a la comunidad en lugar de empleo externo
-- **Reserva a Través del Marketplace**: Las estadías se reservan mediante una oferta de vivienda y se pagan en tokens de la comunidad; el huésped puede cancelar antes del check-in conforme a la política de reembolso de la comunidad
+- **Reserva a Través del Marketplace**: Las estadías se reservan mediante una oferta de vivienda y se pagan en tokens de la comunidad; el huésped puede cancelar antes del check-in conforme a las reglas de cancelación de la comunidad
 - **Invertir en una Casa**: Reunir capital para una casa sigue el mismo flujo de cohortes que cualquier proyecto, con recuperación a partir de los ingresos de la comunidad
 - **Ingresos por Visitantes**: La capacidad excedente se alquila para generar ingresos para la comunidad a través de la tienda
 - **Posibles alianzas futuras**: Podrían explorarse la tokenización de propiedades y los servicios de títulos, pero los contratos hoy no admiten la propiedad fraccionada ni el tiempo compartido (cada unidad es un único token propiedad de la comunidad)

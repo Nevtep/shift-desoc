@@ -189,11 +189,10 @@ El paso de cableado abre la tienda (`StoreCatalog.setCommunityActive(true)`). Es
 1. **Oferta.** Abrí `/communities/<id>/commerce/marketplace/admin` como admin y creá una oferta: tipo de stock `0` (contado), precio base `1000000` (1 USDC, 6 decimales), stock `3`, rol cero como rol de entrega y id de token de posición `0` (actuando como autoridad). La oferta aparece en `/communities/<id>/commerce/marketplace` cuando el indexer se pone al día.
 2. **Compra.** Desde una segunda wallet con USDC de Base Sepolia, presioná Aprobar USDC y luego Comprar. El pedido queda En custodia y el stock de la oferta baja a `2`.
 3. **Entrega.** En la página de administración, marcá el pedido como entregado (id de token de posición `0`). El pedido pasa a Entregado y empieza la ventana de reclamo (3 días por defecto).
-4. **Política de reembolso.** Como autoridad, fijá una política de reembolso del 50% en la oferta (`setRefundPolicy`, `5000` bps); el comprador la toma con Cobrar reembolso de la política en un pedido nuevo. Un reembolso parcial deja la unidad vendida; una cancelación antes de la entrega la devuelve al stock.
-5. **Cancelar sin entrega.** Comprá una vez más y no entregues; pasado el plazo de entrega (14 días por defecto, `STORE_DELIVERY_PERIOD` en ParamController) aparece el botón Cancelar del comprador y devuelve el pago completo.
-6. **Liquidación.** Cuando termina la ventana de reclamo, liquidá el pedido desde cualquier wallet; el USDC llega al RevenueRouter. Para probar más rápido, la gobernanza puede fijar `STORE_CLAIM_WINDOW` en hasta 1 día.
-7. **Reclamos (solo con árbitro).** Sin `CommerceDisputes.setArbitrator` el comprador no puede reclamar y la política de reembolso es el único remedio. Si hay un árbitro configurado, reclamá desde la wallet compradora, respondé desde la del admin (aceptar, contraoferta o mandar al jurado) y revisá el estado final del pedido.
-8. **Sanciones.** En `/communities/<id>/commerce/sanctions`, sancioná un token de posición de prueba y levantá la sanción. Mientras está suspendida, su parte de ingresos va a la tesorería.
+4. **Cancelar sin entrega.** Comprá una vez más y no entregues; pasado el plazo de entrega (14 días por defecto, `STORE_DELIVERY_PERIOD` en ParamController) aparece el botón Cancelar del comprador y devuelve el pago completo.
+5. **Liquidación.** Cuando termina la ventana de reclamo, liquidá el pedido desde cualquier wallet; el USDC llega al RevenueRouter. Para probar más rápido, la gobernanza puede fijar `STORE_CLAIM_WINDOW` en hasta 1 día.
+6. **Reclamos (solo con árbitro).** Sin `CommerceDisputes.setArbitrator` el comprador no puede reclamar y la oferta lo avisa antes de comprar. Si hay un árbitro configurado, reclamá desde la wallet compradora, respondé desde la del admin (aceptar, contraoferta o mandar al jurado) y revisá el estado final del pedido.
+7. **Sanciones.** En `/communities/<id>/commerce/sanctions`, sancioná un token de posición de prueba y levantá la sanción. Mientras está suspendida, su parte de ingresos va a la tesorería.
 
 Esperado: cada paso muestra su estado en la lista de transacciones y ninguno toca fondos que no sean los del pedido de prueba.
 

@@ -337,7 +337,7 @@ sequenceDiagram
 
 ## The Community Store: Buying, Delivery and Claims
 
-The store is the community's own: the community decides what it offers, there are no outside sellers, no seller commission and no platform fee. Every offer is paid in USDC and every payment is held in escrow by the Marketplace until the order is delivered and its claim window has passed. The StoreCatalog holds what is sold (offers, prices, refund policies, stock); the Marketplace holds the money and the orders; CommerceDisputes holds claims. Rules are on-chain and enforced automatically.
+The store is the community's own: the community decides what it offers, there are no outside sellers, no seller commission and no platform fee. Every offer is paid in USDC and every payment is held in escrow by the Marketplace until the order is delivered and its claim window has passed. The StoreCatalog holds what is sold (offers, prices, stock); the Marketplace holds the money and the orders; CommerceDisputes holds claims. Rules are on-chain and enforced automatically.
 
 **Buying**: The buyer approves USDC for the Marketplace and calls `purchase(offerId, params, maxPrice)`. The Marketplace takes one unit from the catalog, pulls the price into escrow and creates the order; `maxPrice` protects the buyer from a price change between reading and sending. Offers with counted stock sell out; services have unlimited stock; offers backed by a stock provider (housing) ask the provider for availability and price.
 
@@ -347,9 +347,9 @@ The store is the community's own: the community decides what it offers, there ar
 
 **Settlement**: When the claim window passes with no claim, anyone can call `settleOrder`; there is no keeper, so someone has to send the call. Settlement routes 100% of the order to the RevenueRouter: workers (by position points), treasury and investors (by cohort). No one is paid directly.
 
-**Refund policy**: Each offer has a refund policy set by the authority: `refundBps` is the share of the order the buyer may take back with `claimPolicyRefund` within 3 days of delivery, without any claim; the remainder is routed to the RevenueRouter. Reservations (housing) take no refund policy: before the start date the guest cancels, afterwards only a claim. A full refund returns the unit to stock; a partial refund leaves it sold.
+**Refunds**: a buyer cannot take money back alone once the order is delivered. Before delivery they can cancel (after the delivery period, or under the reservation rules); afterwards only a claim remains, which the community answers and which can reach the jury. With no arbitrator configured there are no claims, and the store says so before the purchase.
 
-**Claims**: If the policy is not enough, the buyer claims an amount with evidence (`claimOrder(orderId, amount, evidenceURI)`) inside the claim window. This needs an external arbitrator plugged in by governance (`setArbitrator`); without one no order can be claimed and the refund policy is the only remedy (a reservation then has none after its start date). While claimed, the Marketplace holds the order and pays what CommerceDisputes decides. The community answers through a holder of the position governance chose in SBTPermissions (or the authority): it accepts the claim (`acceptClaim`), offers a smaller amount (`offerClaim`) or sends the claim to the jury with evidence (`sendClaimToJury`, and the community pays the arbitration). The buyer then accepts the offer (`acceptClaimOffer`) or sends it to the jury (`rejectClaimOffer`, and the buyer pays the arbitration). A community that stays silent past its deadline pays the claim; a buyer that stays silent takes the offer; anyone closes the expired claim with `closeExpiredClaim`. The deadlines are 3 days by default and are governance settings in ParamController. The jury only picks one of the two amounts (the claim, or the community's offer, zero without one) and never another; if it refuses to rule, the outcome is what silence would have been. Community jurors never judge a commerce claim, because the community is the seller. A governance escape hatch can finalize a dispute after the arbitrator had 30 days to rule, or cancel it and reopen the claim.
+**Claims**: The buyer claims an amount with evidence (`claimOrder(orderId, amount, evidenceURI)`) inside the claim window. This needs an external arbitrator plugged in by governance (`setArbitrator`); without one no order can be claimed and the store says so before the purchase. While claimed, the Marketplace holds the order and pays what CommerceDisputes decides. The community answers through a holder of the position governance chose in SBTPermissions (or the authority): it accepts the claim (`acceptClaim`), offers a smaller amount (`offerClaim`) or sends the claim to the jury with evidence (`sendClaimToJury`, and the community pays the arbitration). The buyer then accepts the offer (`acceptClaimOffer`) or sends it to the jury (`rejectClaimOffer`, and the buyer pays the arbitration). A community that stays silent past its deadline pays the claim; a buyer that stays silent takes the offer; anyone closes the expired claim with `closeExpiredClaim`. The deadlines are 3 days by default and are governance settings in ParamController. The jury only picks one of the two amounts (the claim, or the community's offer, zero without one) and never another; if it refuses to rule, the outcome is what silence would have been. Community jurors never judge a commerce claim, because the community is the seller. A governance escape hatch can finalize a dispute after the arbitrator had 30 days to rule, or cancel it and reopen the claim.
 
 ```mermaid
 sequenceDiagram
@@ -377,10 +377,6 @@ sequenceDiagram
     alt No claim, window passes
         B->>M: settleOrder(orderId) (anyone may call)
         M->>RR: routeRevenue(token, amount, cohortTag)
-    else Buyer takes the refund policy
-        B->>M: claimPolicyRefund(orderId)
-        M->>B: refund (refundBps share)
-        M->>RR: routeRevenue(remainder)
     else Claim
         B->>CD: claimOrder(orderId, amount, evidenceURI)
         CD->>M: holdOrder(orderId)
@@ -773,7 +769,7 @@ The store is run by members, not by a company. Two position types do the daily w
 - Change its price or take it down (`updateOffer(offerId, active, basePrice, positionTokenId)`).
 - Add or remove units (`addStock`, `removeStock`) for counted offers.
 
-Only the authority sets the offer's refund policy (`setRefundPolicy(offerId, refundBps)`), the list of allowed stock providers (`setStockProvider`) and the opening and closing of the whole store (`setCommunityActive`, or `pause`).
+Only the authority sets the list of allowed stock providers (`setStockProvider`) and the opening and closing of the whole store (`setCommunityActive`, or `pause`).
 
 **Shopkeeper: deliveries**: The shopkeeper watches the orders of the offers their position delivers and calls `markOrderDelivered(orderId, positionTokenId)` once the goods or service are delivered. This must happen before the delivery period ends; after it the buyer may cancel and recover the payment. The order records who delivered it.
 
@@ -792,7 +788,6 @@ sequenceDiagram
 
     G->>SC: setStockProvider(provider, true) (only for provider offers)
     SM->>SC: createOffer(params, positionTokenId)
-    G->>SC: setRefundPolicy(offerId, refundBps)
     Note over SC: Offer now live
 
     opt Update, restock or take down

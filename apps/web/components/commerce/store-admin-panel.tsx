@@ -90,14 +90,6 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
         />
         <ModuleCallForm
           {...catalogForm}
-          functionName="setRefundPolicy"
-          labels={storeFormLabels(t.setRefundPolicy)}
-          fields={[{ name: "offerId", label: t.offerId, kind: "uint" }, { name: "refundBps", label: t.refundBps, kind: "number", defaultValue: "0" }]}
-          buildArgs={(v) => [v.offerId, v.refundBps]}
-          summary={(v) => `${t.setRefundPolicy}: #${String(v.offerId)}`}
-        />
-        <ModuleCallForm
-          {...catalogForm}
           functionName="setCommunityActive"
           labels={storeFormLabels(t.storeOpen)}
           fields={[{ name: "active", label: t.storeActive, kind: "bool", defaultValue: "true" }]}

@@ -153,7 +153,6 @@
       "signatures": [
         "pause()",
         "setCommunityActive(bool)",
-        "setRefundPolicy(uint256,uint16)",
         "setStockProvider(address,bool)",
         "unpause()"
       ],

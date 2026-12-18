@@ -220,6 +220,8 @@ Correr estos pasos después de 2.1.5 y antes de 2.1.6, con la comunidad todavía
 
 El Marketplace es el storefront propio de la comunidad: las ofertas las crea el admin (administrada por admin) o una propuesta de gobernanza, no hay vendedores de terceros ni comisión de vendedor, y toda venta pasa íntegra por la cascada del RevenueRouter. El token de pago es siempre el token de la comunidad.
 
+> El reembolso por política (`setRefundPolicy`, `claimPolicyRefund`) se eliminó: omití esas partes de los pasos 2.5.
+
 | Paso | Superficie | Acción | Aprobado |
 |---|---|---|---|
 | 2.5.1 | `/communities/[communityId]/commerce/marketplace/admin` | Configurar el marketplace (token, router, disputas); el admin crea una oferta (`createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)`; el `operator` solo cumple órdenes y nunca es beneficiario de pagos) y define la política de reembolso (`setRefundPolicy`: porcentaje de reembolso en bps, quién paga la tarifa de arbitraje) | la configuración coincide con la cadena; un `createOffer` de un no admin revierte. El formulario de ofertas del Manager sigue el modelo storefront (operador, token de la comunidad, política de reembolso) |

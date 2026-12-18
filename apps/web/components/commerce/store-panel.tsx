@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { Abi } from "viem";
-import { useAccount, useChainId } from "wagmi";
+import { useAccount, useChainId, useReadContract } from "wagmi";
 
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
 import commerceDisputesArtifact from "../../abis/CommerceDisputes.json" assert { type: "json" };
@@ -20,6 +20,18 @@ import { storeFormLabels } from "./store-form-labels";
 const MARKET_ABI = marketplaceArtifact.abi as Abi;
 const DISPUTES_ABI = commerceDisputesArtifact.abi as Abi;
 const PROVIDER_STOCK = 2;
+const NO_ADDRESS = /^0x0{40}$/;
+
+/** Claims need an arbitrator: without one `claimOrder` reverts `NoArbitrator`. */
+function useNoAppeals(disputes: string | undefined): boolean {
+  const { data } = useReadContract({
+    address: disputes as `0x${string}` | undefined,
+    abi: DISPUTES_ABI,
+    functionName: "arbitrator",
+    query: { enabled: Boolean(disputes) },
+  });
+  return typeof data === "string" && NO_ADDRESS.test(data);
+}
 
 function statusText(t: ReturnType<typeof getStoreI18n>, status: ReturnType<typeof usePurchase>["status"]): string | null {
   if (status.kind === "idle") return null;
@@ -46,7 +58,7 @@ function blockedText(t: ReturnType<typeof getStoreI18n>, blocked: ReturnType<typ
   }
 }
 
-function OfferCard({ communityId, offer }: { communityId: number; offer: StoreOfferDto }) {
+function OfferCard({ communityId, offer, noAppeals }: { communityId: number; offer: StoreOfferDto; noAppeals: boolean }) {
   const t = getStoreI18n();
   const isProvider = offer.stockType === PROVIDER_STOCK;
   const [checkIn, setCheckIn] = useState("");
@@ -75,7 +87,6 @@ function OfferCard({ communityId, offer }: { communityId: number; offer: StoreOf
       </p>
       <p>
         {t.stock}: {stock.kind === "counted" ? `${stock.units ?? 0} ${t.units}` : stock.kind === "unlimited" ? t.unlimited : t.provider}
-        {offer.refundBps ? ` · ${t.refundPolicy}: ${offer.refundBps / 100}%` : ""}
         {offer.active ? "" : ` · ${t.inactive}`}
       </p>
       {isProvider ? (
@@ -91,6 +102,7 @@ function OfferCard({ communityId, offer }: { communityId: number; offer: StoreOf
         </div>
       ) : null}
       {isProvider && params === null ? <p>{t.datesInvalid}</p> : null}
+      {noAppeals ? <p>{t.noAppeals}</p> : null}
       {blocked ? <p>{blocked}</p> : null}
       {purchase.plan.needsApproval && !purchase.plan.blocked ? <p>{t.approveHint}</p> : null}
       <div className="flex gap-2">
@@ -108,7 +120,7 @@ function OfferCard({ communityId, offer }: { communityId: number; offer: StoreOf
   );
 }
 
-function OrderRow({ communityId, order, market, disputes, accessManager, onDone }: { communityId: number; order: StoreOrderDto; market: string; disputes?: string; accessManager?: string; onDone: () => void }) {
+function OrderRow({ communityId, order, market, disputes, noAppeals, accessManager, onDone }: { communityId: number; order: StoreOrderDto; market: string; disputes?: string; noAppeals: boolean; accessManager?: string; onDone: () => void }) {
   const t = getStoreI18n();
   const now = Math.floor(Date.now() / 1000);
   return (
@@ -153,23 +165,7 @@ function OrderRow({ communityId, order, market, disputes, accessManager, onDone 
           onSuccess={onDone}
         />
       ) : null}
-      {order.status === "fulfilled" ? (
-        <ModuleCallForm
-          communityId={communityId}
-          targetId="marketplace"
-          target={market}
-          accessManager={accessManager}
-          abi={MARKET_ABI}
-          functionName="claimPolicyRefund"
-          unrestricted
-          labels={storeFormLabels(t.claimPolicyRefund)}
-          fields={[]}
-          buildArgs={() => [BigInt(order.orderId)]}
-          summary={() => `${t.claimPolicyRefund}: #${order.orderId}`}
-          onSuccess={onDone}
-        />
-      ) : null}
-      {canOpenClaim(order) && disputes ? (
+      {canOpenClaim(order) && disputes && !noAppeals ? (
         <ModuleCallForm
           communityId={communityId}
           targetId="commerceDisputes"
@@ -199,6 +195,7 @@ export function StorePanel({ communityId }: { communityId: number }) {
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const offers = useStoreOffers(communityId);
   const orders = useStoreOrders(communityId, address);
+  const noAppeals = useNoAppeals(modules?.commerceDisputes as string | undefined);
 
   if (modules && !modules.storeCatalog) return <p>{t.notDeployed}</p>;
 
@@ -211,7 +208,7 @@ export function StorePanel({ communityId }: { communityId: number }) {
         {offers.data && offers.data.offers.length === 0 ? <p>{t.noOffers}</p> : null}
         <div className="grid gap-3 md:grid-cols-2">
           {offers.data?.offers.map((offer) => (
-            <OfferCard key={offer.id} communityId={communityId} offer={offer} />
+            <OfferCard key={offer.id} communityId={communityId} offer={offer} noAppeals={noAppeals} />
           ))}
         </div>
       </section>
@@ -228,6 +225,7 @@ export function StorePanel({ communityId }: { communityId: number }) {
                   order={order}
                   market={modules.marketplace as string}
                   disputes={modules.commerceDisputes as string | undefined}
+                  noAppeals={noAppeals}
                   accessManager={modules.accessManager as string | undefined}
                   onDone={() => void orders.refetch()}
                 />

@@ -197,7 +197,6 @@
     {
       "contractName": "StoreCatalog",
       "selectors": [
-        "0x367ba4ae",
         "0x3f4ba83a",
         "0x8456cb59",
         "0xedcbb1aa",
@@ -206,7 +205,6 @@
       "signatures": [
         "pause()",
         "setCommunityActive(bool)",
-        "setRefundPolicy(uint256,uint16)",
         "setStockProvider(address,bool)",
         "unpause()"
       ],

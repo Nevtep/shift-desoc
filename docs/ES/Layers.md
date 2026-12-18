@@ -500,7 +500,7 @@ function enableRefund(planId) / claimRefund(planId)
 
 | Contrato | Rol |
 |----------|-----|
-| **StoreCatalog** | Lo que vende la comunidad: ofertas, precios, políticas de reembolso, stock y proveedores de stock permitidos (no guarda dinero) |
+| **StoreCatalog** | Lo que vende la comunidad: ofertas, precios, stock y proveedores de stock permitidos (no guarda dinero) |
 | **Marketplace** | Checkout con custodia: compra, entrega, cancelación, liquidación y la ventana de reclamo |
 | **CommerceDisputes** | Reclamos y disputas de pedidos, con un árbitro externo opcional (compatible con ERC-792 / `IArbitrableV2`) |
 | **HousingManager** | Unidades de vivienda de propiedad comunitaria y reservas, un proveedor de stock detrás del mismo checkout |
@@ -519,7 +519,6 @@ Guarda las ofertas de una comunidad. La gestión diaria les corresponde a los ti
 function createOffer(OfferParams p, uint256 positionTokenId) → offerId          // posición de gestor de la tienda o autoridad
 function updateOffer(offerId, active, basePrice, positionTokenId)               // posición de gestor de la tienda o autoridad
 function addStock(offerId, units, positionTokenId) / removeStock(...)           // posición de gestor de la tienda o autoridad, ofertas contadas
-function setRefundPolicy(offerId, refundBps)                                    // restringida
 function setStockProvider(provider, allowed)                                    // restringida
 function setCommunityActive(bool) / pause() / unpause()                         // restringida
 function takeUnit(offerId) / restoreUnit(offerId)                               // restringida: otorgada al Marketplace
@@ -534,7 +533,7 @@ Checkout de todas las ofertas de la tienda. Un solo token de pago: USDC (`usdc()
 2. En las ofertas de proveedor (alojamiento), el `consume` del proveedor crea la reserva.
 3. Un titular de la posición de entrega de la oferta marca el pedido como entregado (`markOrderDelivered`), lo que registra quién entregó e inicia la ventana de reclamo (3 días por defecto).
 4. Si nadie entrega dentro del plazo de entrega (14 días por defecto), el comprador cancela y recupera todo (`cancelUndeliveredOrder`).
-5. Durante la ventana el comprador puede tomar la política de reembolso de la oferta (`claimPolicyRefund`) o reclamar ante el jurado (CommerceDisputes).
+5. Durante la ventana el comprador puede reclamar (CommerceDisputes), si la comunidad tiene árbitro configurado.
 6. Pasadas las ventanas cualquiera puede liquidar (`settleOrder`); el monto se enruta por el RevenueRouter.
 
 **Funciones Clave**:
@@ -543,7 +542,6 @@ function purchase(offerId, params, maxPrice) → orderId
 function markOrderDelivered(orderId, positionTokenId)       // posición de entrega (SBTPermissions) o autoridad
 function cancelUndeliveredOrder(orderId)                    // comprador, tras el plazo de entrega
 function settleOrder(orderId)                               // sin permisos, tras las ventanas
-function claimPolicyRefund(orderId)                         // comprador
 function holdOrder(orderId) / onDisputeResolved(orderId, refundAmount)   // restringidas: otorgadas a CommerceDisputes
 ```
 
@@ -551,7 +549,7 @@ function holdOrder(orderId) / onDisputeResolved(orderId, refundAmount)   // rest
 
 ### CommerceDisputes
 
-Reclamos y disputas de pedidos, separados de la verificación de trabajo. Las disputas comerciales no las juzgan jurados de la comunidad (la comunidad es la vendedora). La gobernanza puede conectar un árbitro externo que implemente la interfaz estilo ERC-792 (`IArbitratorV2`/`IArbitrableV2`, con evidencia ERC-1497); no se incluye ni se recomienda ningún proveedor, y en Base hace falta un gateway o proxy que implemente la interfaz. Sin árbitro no se puede reclamar ningún pedido y la política de reembolso es el único remedio.
+Reclamos y disputas de pedidos, separados de la verificación de trabajo. Las disputas comerciales no las juzgan jurados de la comunidad (la comunidad es la vendedora). La gobernanza puede conectar un árbitro externo que implemente la interfaz estilo ERC-792 (`IArbitratorV2`/`IArbitrableV2`, con evidencia ERC-1497); no se incluye ni se recomienda ningún proveedor, y en Base hace falta un gateway o proxy que implemente la interfaz. Sin árbitro no se puede reclamar ningún pedido y la tienda lo avisa antes de la compra.
 
 **Flujo del reclamo**: el comprador reclama un monto con evidencia. La comunidad, a través de un titular de la posición que la gobernanza eligió en SBTPermissions (o la autoridad), acepta, ofrece un monto menor o manda el reclamo al jurado. El comprador acepta la oferta o la manda al jurado. Una comunidad que calla paga el reclamo y un comprador que calla acepta la oferta. Quien rechaza el acuerdo paga el arbitraje: el comprador que rechaza una oferta, la comunidad que manda el reclamo. Los plazos de respuesta son de 3 días por defecto y son ajustes de gobernanza (entre 1 y 30 días).
 

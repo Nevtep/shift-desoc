@@ -59,7 +59,6 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
     // Review item 3: at exactly fulfilledAt + 3 days only the buyer remedies are open, never settlement
     function testWindowsAreDisjointAtTheBoundary() public {
         uint256 id = _offer(PRICE);
-        catalog.setRefundPolicy(id, 5000);
         uint256 orderId = _fulfilled(id);
         vm.warp(block.timestamp + 3 days);
 
@@ -68,59 +67,11 @@ contract MarketplaceReviewFixesTest is StorefrontFixture {
         vm.expectRevert(Marketplace.ClaimWindowActive.selector);
         marketplace.settleOrder(orderId);
 
-        vm.prank(buyer);
-        marketplace.claimPolicyRefund(orderId); // still open at the boundary
     }
 
-    // Review item 6: a 100% policy refund is a REFUNDED order with OrderRefunded, like a dispute refund
-    function testFullPolicyRefundIsMarkedRefunded() public {
-        uint256 id = _offer(PRICE);
-        catalog.setRefundPolicy(id, 10_000);
-        uint256 orderId = _fulfilled(id);
-        uint256 before = token.balanceOf(buyer);
 
-        vm.expectEmit(true, false, false, true);
-        emit OrderRefunded(orderId, PRICE);
-        vm.prank(buyer);
-        marketplace.claimPolicyRefund(orderId);
 
-        assertEq(token.balanceOf(buyer), before + PRICE);
-        assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.REFUNDED));
-    }
 
-    // Partial policy refund keeps its CANCELLED status
-    function testPartialPolicyRefundStaysCancelled() public {
-        uint256 id = _offer(PRICE);
-        catalog.setRefundPolicy(id, 2500);
-        uint256 orderId = _fulfilled(id);
-        vm.prank(buyer);
-        marketplace.claimPolicyRefund(orderId);
-        assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.CANCELLED));
-    }
-
-    // Copilot item 2: the policy is snapshotted per order at creation
-    function testPolicyChangeDoesNotAffectExistingOrders() public {
-        uint256 id = _offer(PRICE);
-        catalog.setRefundPolicy(id, 5000);
-        uint256 orderId = _fulfilled(id);
-
-        catalog.setRefundPolicy(id, 0); // governance tightens later
-
-        uint256 before = token.balanceOf(buyer);
-        vm.prank(buyer);
-        marketplace.claimPolicyRefund(orderId);
-        assertEq(token.balanceOf(buyer), before + PRICE / 2);
-    }
-
-    function testPolicyAddedLaterDoesNotApplyToOldOrders() public {
-        uint256 id = _offer(PRICE);
-        uint256 orderId = _fulfilled(id); // no policy at purchase time
-        catalog.setRefundPolicy(id, 10_000);
-
-        vm.prank(buyer);
-        vm.expectRevert(Marketplace.NoRefundPolicy.selector);
-        marketplace.claimPolicyRefund(orderId);
-    }
 
     // Copilot item 4: ERC-1497 `Dispute` event links arbitrator dispute id, template and evidence group
     function testOpenDisputeEmitsErc1497DisputeEvent() public {

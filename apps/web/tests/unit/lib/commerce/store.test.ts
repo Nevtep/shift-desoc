@@ -13,7 +13,6 @@ const offer = (over: Partial<StoreOfferDto> = {}): StoreOfferDto => ({
   active: true,
   basePrice: "5000000",
   stock: "3",
-  refundBps: null,
   createdAtBlock: "1",
   ...over,
 });

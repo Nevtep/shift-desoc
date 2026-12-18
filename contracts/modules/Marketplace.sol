@@ -47,8 +47,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     /// @dev ParamController key: seconds to claim an order (0 = default)
     bytes32 internal constant STORE_CLAIM_WINDOW = keccak256("STORE_CLAIM_WINDOW");
     uint256 internal constant DEFAULT_CLAIM_PERIOD = 3 days;
-    /// @dev The self-service refund policy has its own window from delivery, whatever the claim window is
-    uint256 internal constant POLICY_REFUND_WINDOW = 3 days;
 
     // ============ Types ============
 
@@ -92,9 +90,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     mapping(uint256 => Order) internal _orders;
     uint256 public nextOrderId = 1;
 
-    /// @dev Policy captured when the order is created; later offer policy changes never alter paid orders
-    mapping(uint256 => uint16) public orderPolicies;
-
     // Provider resource lookup: provider => resourceId => orderId (used by provider-initiated calls)
     mapping(address => mapping(uint256 => uint256)) public productResourceOrder;
 
@@ -127,7 +122,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     error InvalidStatus(OrderStatus current, OrderStatus required);
     error RoutingUnavailable();
     error PriceAboveMax(uint256 price, uint256 maxPrice);
-    error NoRefundPolicy();
     error OnlyBuyer();
     error DeliveryPeriodActive();
     error DeliveryPeriodExpired();
@@ -194,8 +188,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         whenNotPaused
         returns (uint256 orderId)
     {
-        (IStoreCatalog.OfferTerms memory terms, uint16 refundBps) =
-            catalog.takeUnit(offerId);
+        IStoreCatalog.OfferTerms memory terms = catalog.takeUnit(offerId);
         // Fail closed: never create escrow that cannot be routed to the waterfall later
         if (address(revenueRouter) == address(0) || !revenueRouter.supportedTokens(usdc)) {
             revert RoutingUnavailable();
@@ -207,7 +200,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         IERC20(usdc).safeTransferFrom(msg.sender, address(this), price);
 
         orderId = _createOrder(offerId, terms, msg.sender, price, params);
-        orderPolicies[orderId] = refundBps;
     }
 
     /// @dev Provider `consume` (if any) and order record; payment and stock are already taken
@@ -310,33 +302,15 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     }
 
     /**
-     * @notice Settle an order nobody claimed once its claim window, and any policy refund window, have passed
+     * @notice Settle an order nobody claimed once its claim window has passed
      * @dev Permissionless; funds go only through the RevenueRouter. Provider orders settle even if never delivered
      */
     function settleOrder(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
         Order storage order = _orders[orderId];
         if (!_isClaimableStatus(order)) revert InvalidStatus(order.status, OrderStatus.FULFILLED);
-        if (!_windowsClosed(orderId, order)) revert ClaimWindowActive();
+        if (!_windowsClosed(order)) revert ClaimWindowActive();
 
         _close(orderId, order, OrderStatus.SETTLED, 0, 0, true);
-    }
-
-    /**
-     * @notice Buyer takes the offer's refund policy remedy without any claim
-     * @dev Buyer only, FULFILLED order within 3 days of delivery. Refunds
-     *      `amount * refundBps / 10000` and routes the remainder 100% to the RevenueRouter.
-     */
-    function claimPolicyRefund(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
-        Order storage order = _orders[orderId];
-        _requireBuyer(order);
-        _requireStatus(order, OrderStatus.FULFILLED);
-        if (block.timestamp > _policyEnd(order)) revert ClaimWindowClosed();
-
-        uint16 refundBps = orderPolicies[orderId];
-        if (refundBps == 0) revert NoRefundPolicy();
-
-        OrderStatus status = refundBps == BPS_DENOMINATOR ? OrderStatus.REFUNDED : OrderStatus.CANCELLED;
-        _close(orderId, order, status, refundBps, (order.amount * refundBps) / BPS_DENOMINATOR, true);
     }
 
     /**
@@ -514,14 +488,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     }
 
     /// @dev Nothing is left for the buyer to do. Only meaningful for a claimable status
-    function _windowsClosed(uint256 orderId, Order storage order) internal view returns (bool) {
-        if (block.timestamp <= _claimEnd(order)) return false;
-        return orderPolicies[orderId] == 0 || block.timestamp > _policyEnd(order);
-    }
-
-    /// @dev Last second of the self-service refund. Only delivered orders without a reservation carry a policy
-    function _policyEnd(Order storage order) internal view returns (uint256) {
-        return order.fulfilledAt + POLICY_REFUND_WINDOW;
+    function _windowsClosed(Order storage order) internal view returns (bool) {
+        return block.timestamp > _claimEnd(order);
     }
 
     function _inClaimWindow(Order storage order) internal view returns (bool) {
@@ -542,7 +510,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
 
     function canSettle(uint256 orderId) external view returns (bool) {
         Order storage order = _orders[orderId];
-        return _isClaimableStatus(order) && _windowsClosed(orderId, order);
+        return _isClaimableStatus(order) && _windowsClosed(order);
     }
 
     // ============ Circuit breaker (SHI-284) ============
