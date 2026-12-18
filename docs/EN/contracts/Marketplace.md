@@ -20,12 +20,6 @@ enum OrderStatus { NONE, ESCROWED, FULFILLED, DISPUTED, SETTLED, REFUNDED, CANCE
 
 enum FeePayer { BUYER, COMMUNITY, SPLIT }   // who funds the native arbitration fee
 
-struct RefundPolicy {
-    uint16 refundBps;          // 0 = no policy remedy
-    FeePayer feePayer;
-    uint16 buyerFeeShareBps;   // buyer share of the fee when feePayer == SPLIT
-}
-
 struct Offer {
     uint256 offerId;
     uint256 communityId;
@@ -53,7 +47,7 @@ struct Order {
 }
 ```
 
-`DISPUTE_WINDOW` is 3 days. The refund policy of an offer is copied into `orderPolicies[orderId]` when the order is created, so later policy changes never alter paid orders.
+`DISPUTE_WINDOW` is 3 days.
 
 ## ⚙️ Key Functions
 
@@ -63,7 +57,6 @@ struct Order {
 | --- | --- |
 | `createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)` | Requires the community to be active (`CommunityNotActive`), a non-zero `operator`, `productContract != 0` for `HOUSING` and `== 0` for `GENERIC`. Not callable while paused. |
 | `updateOffer(offerId, active, basePrice)` | Takes an offer down (`active = false`) or re-prices it (`basePrice = 0` keeps the current price). The operator cannot call it. There are no categories. |
-| `setRefundPolicy(offerId, refundBps, feePayer, buyerFeeShareBps)` | Per-offer remedy; both bps values must be at most 10000. |
 | `setCommunityActive`, `setCommunityToken`, `setCommerceDisputes`, `setRevenueRouter` | Module wiring. |
 | `pause()` / `unpause()` | Circuit breaker, see below. |
 
@@ -82,9 +75,8 @@ For `HOUSING` offers the price comes from `HousingManager.quote` (unit price per
 - `settleOrder(orderId)`: **permissionless** once `fulfilledAt + 3 days` has passed (`DisputeWindowActive` before). The whole amount is routed to the RevenueRouter (`OrderSettled`) and the product module is notified (`OUTCOME_PAID`). There is no automatic keeper: someone must call it. A UI, a script or any wallet can.
 - There is no timeout path for an order that is never fulfilled: if the operator or the guest never completes the step, the escrow stays until a fulfil call happens.
 
-### Refund policy and cancellation
+### Cancellation
 
-- `claimPolicyRefund(orderId)`: the buyer, on a `FULFILLED` order inside the dispute window with no open dispute, takes the offer's policy remedy without a dispute. `amount * refundBps / 10000` returns to the buyer and the remainder is routed to the RevenueRouter. A full refund ends in `REFUNDED`, a partial one in `CANCELLED` (`OrderCancelled`). It reverts `NoRefundPolicy` when `refundBps` is 0.
 - `cancelFromProduct(resourceId, refundBps)`: only the offer's own product module (HousingManager on guest cancellation). Moves an `ESCROWED` order to `CANCELLED`, returns `refundBps` of the escrow to the buyer and routes the rest to the RevenueRouter; emits `OrderCancelled(orderId, refundAmount, sellerAmount, paymentToken)` (the third field is named `sellerAmount` in the ABI; it is the share routed to the RevenueRouter, not a payment to the operator). A generic order has no buyer-initiated cancel before fulfilment.
 
 ### Disputes
@@ -98,11 +90,10 @@ A dispute needs an **optional external arbitrator** plugged into [CommerceDisput
 | --- | --- | --- |
 | `1` | REFUND_BUYER | Full escrow returns to the buyer, order `REFUNDED` (`OrderRefunded`). |
 | `2` | PAY_SELLER (the community) | Whole amount routed to the RevenueRouter, order `SETTLED` (`OrderSettled`). |
-| `3` | POLICY (the arbitrator refused to rule) | The order policy applies: `refundBps` to the buyer, the rest routed; with 0 bps the community is paid. |
 
 - `onDisputeCancelled(disputeId)` (only CommerceDisputes): when governance cancels a dispute the order returns to `FULFILLED` with a fresh dispute window, so it can be settled or disputed once more.
 
-Without an arbitrator the refund policy is the only remedy.
+Without an arbitrator a delivered order cannot be refunded.
 
 ### Views
 
@@ -111,9 +102,9 @@ Without an arbitrator the refund policy is the only remedy.
 ## 🛡️ Security Features
 
 - **Fail-closed routing**: purchases revert unless the RevenueRouter supports the community token.
-- **No seller payee**: no code path transfers sale proceeds to the operator; settlement, policy remainders and cancellations go through `RevenueRouter.routeRevenue(token, amount, cohortTag)`.
+- **No seller payee**: no code path transfers sale proceeds to the operator; settlement, cancellations go through `RevenueRouter.routeRevenue(token, amount, cohortTag)`.
 - **Reentrancy guards** on purchase, settlement, refunds and dispute callbacks; callbacks only from the configured CommerceDisputes address; product callbacks only from the offer's product module.
-- **Pause (SHI-284)**: `pause()` blocks `createOffer`, `purchase`, `purchaseWithBacking`, `settleOrder`, `claimPolicyRefund`, `cancelFromProduct` and `onDisputeResolved`. `markOrderFulfilled`, `fulfillFromProduct`, `openOrderDispute`, `onDisputeCancelled` and the admin setters stay available. `pause` and `unpause` are `restricted` (ADMIN: governance, or the admin in Admin-managed mode).
+- **Pause (SHI-284)**: `pause()` blocks `createOffer`, `purchase`, `purchaseWithBacking`, `settleOrder`, `cancelFromProduct` and `onDisputeResolved`. `markOrderFulfilled`, `fulfillFromProduct`, `openOrderDispute`, `onDisputeCancelled` and the admin setters stay available. `pause` and `unpause` are `restricted` (ADMIN: governance, or the admin in Admin-managed mode).
 
 ## 🔗 Integration Points
 
@@ -126,8 +117,8 @@ Without an arbitrator the refund policy is the only remedy.
 
 > **Deploy wizard:** the Manager deploy wizard calls `setDisputeReceiver(marketplace)` on `CommerceDisputes` when the receiver is not already the Marketplace, and sets an arbitrator only when the admin supplies one (`apps/web/lib/deploy/factory-step-executor.ts`).
 
-> **Manager:** the commerce panels use the storefront model: operator field, community-token payment, refund policy and one-transaction mint-and-pay checkout (`purchaseWithBacking`, one USDC approval when short).
+> **Manager:** the commerce panels use the storefront model: operator field, community-token payment and one-transaction mint-and-pay checkout (`purchaseWithBacking`, one USDC approval when short).
 
 ## 📡 Events
 
-`OfferCreated`, `OfferUpdated`, `RefundPolicyUpdated`, `OrderCreated`, `OrderBackingMinted`, `OrderFulfilled`, `OrderDisputeOpened`, `OrderDisputeCancelled`, `OrderDisputeResolved`, `OrderSettled`, `OrderRefunded`, `OrderCancelled`.
+`OfferCreated`, `OfferUpdated`, `OrderCreated`, `OrderBackingMinted`, `OrderFulfilled`, `OrderDisputeOpened`, `OrderDisputeCancelled`, `OrderDisputeResolved`, `OrderSettled`, `OrderRefunded`, `OrderCancelled`.

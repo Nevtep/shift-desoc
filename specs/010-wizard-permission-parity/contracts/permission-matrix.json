@@ -785,17 +785,6 @@
       "contractName": "StoreCatalog",
       "roleName": "ADMIN_ROLE",
       "roleValue": "adminRole",
-      "selector": "0x367ba4ae",
-      "signature": "setRefundPolicy(uint256,uint16)",
-      "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 24,
-      "targetKey": "storeCatalog",
-      "targetVariable": "storeCatalog"
-    },
-    {
-      "contractName": "StoreCatalog",
-      "roleName": "ADMIN_ROLE",
-      "roleValue": "adminRole",
       "selector": "0x3f4ba83a",
       "signature": "unpause()",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",

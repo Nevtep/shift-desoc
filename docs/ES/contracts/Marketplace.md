@@ -20,12 +20,6 @@ enum OrderStatus { NONE, ESCROWED, FULFILLED, DISPUTED, SETTLED, REFUNDED, CANCE
 
 enum FeePayer { BUYER, COMMUNITY, SPLIT }   // quién financia la tarifa nativa de arbitraje
 
-struct RefundPolicy {
-    uint16 refundBps;          // 0 = sin remedio de política
-    FeePayer feePayer;
-    uint16 buyerFeeShareBps;   // parte de la tarifa a cargo del comprador cuando feePayer == SPLIT
-}
-
 struct Offer {
     uint256 offerId;
     uint256 communityId;
@@ -53,7 +47,7 @@ struct Order {
 }
 ```
 
-`DISPUTE_WINDOW` es de 3 días. La política de reembolso de una oferta se copia a `orderPolicies[orderId]` al crear la orden, por lo que los cambios posteriores de política nunca alteran órdenes ya pagadas.
+`DISPUTE_WINDOW` es de 3 días.
 
 ## ⚙️ Funciones Clave
 
@@ -63,7 +57,6 @@ struct Order {
 | --- | --- |
 | `createOffer(kind, productContract, productId, basePrice, cohortTag, operator, metadataURI)` | Requiere que la comunidad esté activa (`CommunityNotActive`), un `operator` distinto de cero, `productContract != 0` para `HOUSING` y `== 0` para `GENERIC`. No se puede llamar en pausa. |
 | `updateOffer(offerId, active, basePrice)` | Retira una oferta (`active = false`) o cambia su precio (`basePrice = 0` conserva el precio actual). El operador no puede llamarla. No hay categorías. |
-| `setRefundPolicy(offerId, refundBps, feePayer, buyerFeeShareBps)` | Remedio por oferta; ambos valores en bps deben ser como máximo 10000. |
 | `setCommunityActive`, `setCommunityToken`, `setCommerceDisputes`, `setRevenueRouter` | Cableado del módulo. |
 | `pause()` / `unpause()` | Interruptor de emergencia, ver abajo. |
 
@@ -82,9 +75,8 @@ Para ofertas `HOUSING` el precio viene de `HousingManager.quote` (precio por noc
 - `settleOrder(orderId)`: **sin permisos** una vez pasado `fulfilledAt + 3 days` (`DisputeWindowActive` antes). El monto completo se enruta al RevenueRouter (`OrderSettled`) y se notifica al módulo de producto (`OUTCOME_PAID`). No hay un keeper automático: alguien debe llamarla. Puede hacerlo una interfaz, un script o cualquier wallet.
 - No hay una vía de vencimiento para una orden que nunca se cumple: si el operador o el huésped no completa el paso, el escrow permanece hasta que ocurra una llamada de cumplimiento.
 
-### Política de reembolso y cancelación
+### Cancelación
 
-- `claimPolicyRefund(orderId)`: el comprador, sobre una orden `FULFILLED` dentro de la ventana de disputa y sin disputa abierta, toma el remedio de la política de la oferta sin disputa. `amount * refundBps / 10000` vuelve al comprador y el resto se enruta al RevenueRouter. Un reembolso total termina en `REFUNDED`, uno parcial en `CANCELLED` (`OrderCancelled`). Revierte `NoRefundPolicy` cuando `refundBps` es 0.
 - `cancelFromProduct(resourceId, refundBps)`: solo el módulo de producto de la propia oferta (HousingManager al cancelar el huésped). Pasa una orden `ESCROWED` a `CANCELLED`, devuelve `refundBps` del escrow al comprador y enruta el resto al RevenueRouter; emite `OrderCancelled(orderId, refundAmount, sellerAmount, paymentToken)` (el tercer campo se llama `sellerAmount` en el ABI; es la parte enrutada al RevenueRouter, no un pago al operador). Una orden genérica no tiene cancelación iniciada por el comprador antes del cumplimiento.
 
 ### Disputas
@@ -98,11 +90,10 @@ Una disputa necesita un **árbitro externo opcional** conectado a [CommerceDispu
 | --- | --- | --- |
 | `1` | REFUND_BUYER | El escrow completo vuelve al comprador, orden `REFUNDED` (`OrderRefunded`). |
 | `2` | PAY_SELLER (la comunidad) | El monto completo se enruta al RevenueRouter, orden `SETTLED` (`OrderSettled`). |
-| `3` | POLICY (el árbitro se negó a fallar) | Se aplica la política de la orden: `refundBps` al comprador, el resto enrutado; con 0 bps cobra la comunidad. |
 
 - `onDisputeCancelled(disputeId)` (solo CommerceDisputes): cuando la gobernanza cancela una disputa, la orden vuelve a `FULFILLED` con una ventana de disputa nueva, de modo que pueda liquidarse o disputarse una vez más.
 
-Sin árbitro, la política de reembolso es el único remedio.
+Sin árbitro, una orden entregada no se puede reembolsar.
 
 ### Vistas
 
@@ -111,9 +102,9 @@ Sin árbitro, la política de reembolso es el único remedio.
 ## 🛡️ Características de Seguridad
 
 - **Enrutamiento con cierre seguro**: las compras revierten salvo que el RevenueRouter admita el token comunitario.
-- **Sin vendedor que cobre**: ninguna ruta de código transfiere lo recaudado al operador; la liquidación, los remanentes de política y las cancelaciones pasan por `RevenueRouter.routeRevenue(token, amount, cohortTag)`.
+- **Sin vendedor que cobre**: ninguna ruta de código transfiere lo recaudado al operador; la liquidación, las cancelaciones pasan por `RevenueRouter.routeRevenue(token, amount, cohortTag)`.
 - **Guardas de reentrada** en compra, liquidación, reembolsos y callbacks de disputa; los callbacks solo vienen de la dirección configurada de CommerceDisputes; los callbacks de producto solo del módulo de producto de la oferta.
-- **Pausa (SHI-284)**: `pause()` bloquea `createOffer`, `purchase`, `purchaseWithBacking`, `settleOrder`, `claimPolicyRefund`, `cancelFromProduct` y `onDisputeResolved`. `markOrderFulfilled`, `fulfillFromProduct`, `openOrderDispute`, `onDisputeCancelled` y los setters de administración siguen disponibles. `pause` y `unpause` son `restricted` (ADMIN: gobernanza, o el admin en modo Admin-managed).
+- **Pausa (SHI-284)**: `pause()` bloquea `createOffer`, `purchase`, `purchaseWithBacking`, `settleOrder`, `cancelFromProduct` y `onDisputeResolved`. `markOrderFulfilled`, `fulfillFromProduct`, `openOrderDispute`, `onDisputeCancelled` y los setters de administración siguen disponibles. `pause` y `unpause` son `restricted` (ADMIN: gobernanza, o el admin en modo Admin-managed).
 
 ## 🔗 Puntos de Integración
 
@@ -126,8 +117,8 @@ Sin árbitro, la política de reembolso es el único remedio.
 
 > **Wizard de despliegue:** el wizard de despliegue del Manager llama a `setDisputeReceiver(marketplace)` en `CommerceDisputes` cuando el receptor aún no es el Marketplace, y fija un árbitro solo si el admin lo indica (`apps/web/lib/deploy/factory-step-executor.ts`).
 
-> **Manager:** los paneles de comercio usan el modelo de storefront: campo operador, pago en token de la comunidad, política de reembolso y checkout de acuñar y pagar en una sola transacción (`purchaseWithBacking`, una aprobación de USDC si hace falta).
+> **Manager:** los paneles de comercio usan el modelo de storefront: campo operador, pago en token de la comunidad y checkout de acuñar y pagar en una sola transacción (`purchaseWithBacking`, una aprobación de USDC si hace falta).
 
 ## 📡 Eventos
 
-`OfferCreated`, `OfferUpdated`, `RefundPolicyUpdated`, `OrderCreated`, `OrderBackingMinted`, `OrderFulfilled`, `OrderDisputeOpened`, `OrderDisputeCancelled`, `OrderDisputeResolved`, `OrderSettled`, `OrderRefunded`, `OrderCancelled`.
+`OfferCreated`, `OfferUpdated`, `OrderCreated`, `OrderBackingMinted`, `OrderFulfilled`, `OrderDisputeOpened`, `OrderDisputeCancelled`, `OrderDisputeResolved`, `OrderSettled`, `OrderRefunded`, `OrderCancelled`.

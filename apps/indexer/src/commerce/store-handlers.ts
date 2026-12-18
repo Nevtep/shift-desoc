@@ -47,15 +47,6 @@ ponder.on("StoreCatalog:StockUpdated", async ({ event, context }) => {
   });
 });
 
-ponder.on("StoreCatalog:RefundPolicyUpdated", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "StoreCatalog");
-  if (!resolved) return;
-  await context.db.update(storeOffers, { id: offerKey(resolved.communityId, BigInt(event.args.offerId)) }).set({
-    refundBps: Number(event.args.refundBps),
-    updatedAt: toDate(BigInt(event.block.timestamp)),
-  });
-});
-
 ponder.get("/communities/:communityId/store/offers", async (c) => {
   const communityId = parseCommunityId(c.req.param("communityId"));
   if (!communityId) return c.json({ error: "invalid community id" }, 400);

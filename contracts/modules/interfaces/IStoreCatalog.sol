@@ -51,7 +51,7 @@ interface IStoreCatalog is ISBTPermissioned {
     function offerTerms(uint256 offerId) external view returns (OfferTerms memory);
 
     /// @notice Take one unit of an offer (restricted: the checkout and installed modules that take stock)
-    function takeUnit(uint256 offerId) external returns (OfferTerms memory terms, uint16 refundBps);
+    function takeUnit(uint256 offerId) external returns (OfferTerms memory terms);
 
     /// @notice Return a taken unit (same callers)
     function restoreUnit(uint256 offerId) external;

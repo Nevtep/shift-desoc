@@ -433,6 +433,35 @@ contract MarketplaceHousingTest is StorefrontFixture {
         assertEq(refundBps, 0); // 0%
     }
 
+    function test_RevertWhen_DeliveryIsMarkedBeforeTheStayStarts() public {
+        uint64 checkIn = uint64(block.timestamp + 30 days);
+        vm.prank(guest1);
+        uint256 orderId = marketplace.purchase(offerId, abi.encode(checkIn, checkIn + 3 days), type(uint256).max);
+
+        vm.warp(checkIn - 1);
+        vm.expectRevert(Marketplace.DeliveryNotStarted.selector);
+        marketplace.markOrderDelivered(orderId, 0);
+        assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.ESCROWED));
+
+        vm.warp(checkIn);
+        marketplace.markOrderDelivered(orderId, 0);
+        assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.FULFILLED));
+    }
+
+    function test_GuestKeepsCancellationAfterAnEarlyDeliveryAttempt() public {
+        uint64 checkIn = uint64(block.timestamp + 30 days);
+        vm.prank(guest1);
+        uint256 orderId = marketplace.purchase(offerId, abi.encode(checkIn, checkIn + 3 days), type(uint256).max);
+        uint256 reservationId = marketplace.getOrder(orderId).resourceId;
+
+        vm.expectRevert(Marketplace.DeliveryNotStarted.selector);
+        marketplace.markOrderDelivered(orderId, 0);
+
+        vm.prank(guest1);
+        housing.cancelReservation(reservationId);
+        assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.CANCELLED));
+    }
+
     // ============ Dispute Integration Tests ============
 
     function test_DisputeFreesReservationDates() public {

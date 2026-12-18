@@ -15,7 +15,6 @@ export type StoreOfferDto = {
   active: boolean;
   basePrice: string | null;
   stock: string | null;
-  refundBps: number | null;
   createdAtBlock: string;
 };
 

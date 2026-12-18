@@ -6,10 +6,10 @@
 
 Commerce disputes are **not judged by community jurors**: the community is the seller, so it cannot also be the judge. The contract offers two layers instead:
 
-1. **Refund policy (always available)**: each Marketplace offer carries a refund policy (`refundBps`, fee payer). The buyer can take it directly with `Marketplace.claimPolicyRefund`, and it is the fallback when an arbitrator refuses to rule. See [Marketplace](Marketplace.md).
+1. **Cancellation before delivery**: the only refund a buyer takes alone. After delivery there is only the claim, which needs a configured arbitrator. See [Marketplace](Marketplace.md).
 2. **Optional external arbitrator**: governance (or the admin in Admin-managed mode) plugs an arbitrator that implements the ERC-792 style `IArbitratorV2` interface with `setArbitrator`. Rulings come back through the `IArbitrableV2.rule` callback and evidence uses ERC-1497 events. **No provider is hardcoded**, integrated or recommended in the contract. Appeal rounds, if any, live inside the external court; Shift builds none.
 
-Without an arbitrator, no dispute can be opened and the refund policy is the only remedy.
+Without an arbitrator, no dispute can be opened and a buyer has no remedy after delivery; the store says so before the purchase.
 
 Status: implemented (code: `contracts/modules/CommerceDisputes.sol`). The internal jury (`setJuryConfig`, `requestJury`, `drawJury`, `castVote`) was removed.
 
@@ -68,7 +68,6 @@ The arbitrator calls `rule(arbitratorDisputeId, ruling)` (the `IArbitrableV2` ca
 | --- | --- | --- |
 | `1` | `REFUND_BUYER` (receiver code `1`) | Full escrow back to the buyer. |
 | `2` | `PAY_SELLER` (receiver code `2`) | Whole amount routed to the RevenueRouter: the community is paid, not an individual seller. |
-| `0` or anything else | `POLICY` (receiver code `3`) | The offer refund policy applies (`refundBps` to the buyer, the rest routed). |
 
 Each resolution sets the dispute `RESOLVED`, emits `DisputeResolved`, and calls `IDisputeReceiver.onDisputeResolved(disputeId, code)`. Receivers must implement both callbacks of `IDisputeReceiver`: `onDisputeResolved` and `onDisputeCancelled`. A dispute cannot be resolved while no receiver is set (`NoReceiver`).
 
@@ -103,7 +102,7 @@ Each resolution sets the dispute `RESOLVED`, emits `DisputeResolved`, and calls 
 - **Roles**: the Marketplace holds `COMMERCE_DISPUTES_CALLER_ROLE`; every other function above is ADMIN (see [Access Role Matrix](../guides/Access-Role-Matrix.md)).
 - **Deploy**: `scripts/hardhat/community-deploy-lib.ts` calls `setDisputeReceiver(marketplace)`. No deploy path sets an arbitrator: governance chooses one with `setArbitrator`.
 
-> **Deploy wizard:** the Manager deploy wizard calls `setDisputeReceiver(marketplace)` when needed, and `setArbitrator` only when the admin provides an arbitrator; with no arbitrator the refund policy is the only remedy.
+> **Deploy wizard:** the Manager deploy wizard calls `setDisputeReceiver(marketplace)` when needed, and `setArbitrator` only when the admin provides an arbitrator; with no arbitrator there are no claims.
 
 > **Indexer:** the indexer projects `DisputeOpened`, `DisputeRequest`, `Ruling`, `Evidence`, `MetaEvidence`, `DisputeResolved` and `DisputeCancelled`; the removed jury events are not projected. `ArbitratorUpdated` is not projected (the current arbitrator is readable on chain).
 
@@ -126,6 +125,6 @@ await marketplace.openOrderDispute(orderId, "ipfs://<evidence>", { value: fee })
 
 ## 🔍 Business Value
 
-- **Buyers** keep a remedy even when no court is configured (the refund policy), and get an independent ruling when one is.
+- **Buyers** get an independent ruling when a court is configured; without one they can only cancel before delivery, and are told so before buying.
 - **The community** is protected from judging its own case and keeps a bounded governance fallback (timeout finalization, cancellation).
 - **Neutrality**: the hook follows the market standard instead of a custom interface, so a community can change arbitrator without a contract change.

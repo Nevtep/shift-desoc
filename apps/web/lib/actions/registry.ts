@@ -120,7 +120,7 @@ const TARGET_DEFINITIONS: Record<ActionTargetId, ActionTargetDefinition> = {
   storeCatalog: {
     id: "storeCatalog",
     label: "StoreCatalog",
-    description: "The community store: offers, stock providers and refund policy",
+    description: "The community store: offers and stock providers",
     abi: storeCatalogArtifact.abi as Abi
   },
   sbtPermissions: {

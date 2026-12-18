@@ -24,7 +24,7 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
  *      Commerce disputes are NOT judged by community jurors: the community is the seller (judge and party).
  *      Instead an optional external arbitrator (ERC-792 / ERC-1497, `IArbitrableV2` shape) is plugged in by
  *      governance with `setArbitrator`; no provider is hardcoded. Without an arbitrator no order can be claimed and
- *      the per-offer refund policy of the store is the only remedy.
+ *      a buyer has no remedy after delivery, and the store says so before the purchase.
  *
  * Rulings: 1 = buyer (the claimed amount), 2 = community (its offer, 0 without one), 0 or anything else = refused,
  * which leaves what silence would have: the side that went to the jury did not get its way.
