@@ -6,6 +6,7 @@ import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-utils";
 import { deriveEngagementReadiness, fetchChainHeadBlock, fetchIndexedBlock } from "../engagements/readiness";
 import {
+  projectPositionAppointed,
   projectPositionApplied,
   projectPositionApplicationClosed,
   projectPositionAssigned,
@@ -51,6 +52,18 @@ ponder.on("PositionManager:PositionAssigned", async ({ event, context }) => {
     communityId: resolved.communityId,
     appId: BigInt(event.args.appId),
     applicant: String(event.args.applicant),
+    positionTokenId: BigInt(event.args.positionTokenId),
+    ...meta(event),
+  });
+});
+
+ponder.on("PositionManager:PositionAppointed", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "PositionManager");
+  if (!resolved) return;
+  await projectPositionAppointed(context.db, {
+    communityId: resolved.communityId,
+    holder: String(event.args.holder),
+    roleTypeId: String(event.args.roleTypeId),
     positionTokenId: BigInt(event.args.positionTokenId),
     ...meta(event),
   });

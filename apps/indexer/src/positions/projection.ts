@@ -85,6 +85,32 @@ export async function projectPositionAssigned(
     .onConflictDoNothing();
 }
 
+/** `appoint` assigns without an application: `appId` 0, which the contract never issues. */
+export async function projectPositionAppointed(
+  db: Db,
+  input: { communityId: number; holder: string; roleTypeId: string; positionTokenId: bigint } & PositionMeta
+) {
+  await db
+    .insert(positions)
+    .values({
+      id: buildPositionKey(input.communityId, input.positionTokenId),
+      communityId: input.communityId,
+      positionTokenId: input.positionTokenId,
+      appId: 0n,
+      holder: input.holder.toLowerCase(),
+      roleTypeId: input.roleTypeId.toLowerCase(),
+      status: "assigned",
+      outcome: null,
+      roleTokenId: null,
+      assignedAt: input.occurredAt,
+      assignedTxHash: input.txHash,
+      closedAt: null,
+      closedTxHash: null,
+      updatedAtBlock: input.blockNumber,
+    })
+    .onConflictDoNothing();
+}
+
 export async function projectPositionClosed(
   db: Db,
   input: { communityId: number; positionTokenId: bigint; outcome: number; endedAt: bigint; roleTokenId: bigint } & PositionMeta
