@@ -10,7 +10,7 @@ import {Errors} from "../libs/Errors.sol";
 
 /**
  * @title StoreCatalog
- * @notice What the community store sells: offers, prices, refund policies, stock
+ * @notice What the community store sells: offers, prices, stock
  * @dev Holds no money. Offers are managed by holders of the store manager position type (AccessManager authority
  *      as fallback). Taking and restoring units is `restricted`: the AccessManager grants it to the checkout.
  */
@@ -23,9 +23,6 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
 
     mapping(uint256 => Offer) internal _offers;
     uint256 public nextOfferId = 1;
-
-    /// @notice Per offer: share of an order the buyer may take back without a claim (0 = none)
-    mapping(uint256 => uint16) public refundPolicies;
 
     /// @notice Stock providers offers may declare
     mapping(address => bool) public stockProviders;
@@ -44,8 +41,6 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
     event OfferUpdated(uint256 indexed offerId, bool active, uint256 basePrice);
 
     event StockUpdated(uint256 indexed offerId, uint256 stock);
-
-    event RefundPolicyUpdated(uint256 indexed offerId, uint16 refundBps);
 
     event StockProviderSet(address indexed provider, bool allowed);
 
@@ -171,23 +166,13 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
         _emitStock(offerId);
     }
 
-    /**
-     * @notice Set the refund policy of an offer (governance/admin)
-     * @param refundBps Share of the order refunded to the buyer as policy remedy (0 = none)
-     */
-    function setRefundPolicy(uint256 offerId, uint16 refundBps) external restricted offerExists(offerId) {
-        if (refundBps > BPS_DENOMINATOR) revert Errors.InvalidInput("refundBps above 100%");
-        refundPolicies[offerId] = refundBps;
-        emit RefundPolicyUpdated(offerId, refundBps);
-    }
-
     // ============ Checkout (restricted: the Marketplace and installed modules that take stock) ============
 
     function takeUnit(uint256 offerId)
         external
         restricted
         offerExists(offerId)
-        returns (OfferTerms memory terms, uint16 refundBps)
+        returns (OfferTerms memory terms)
     {
         Offer storage offer = _offers[offerId];
         if (!_communityActive) revert CommunityNotActive(communityId);
@@ -201,7 +186,7 @@ contract StoreCatalog is IStoreCatalog, SBTPermissioned, Pausable {
             _emitStock(offerId);
         }
 
-        return (_terms(offer), refundPolicies[offerId]);
+        return _terms(offer);
     }
 
     function restoreUnit(uint256 offerId) external restricted {

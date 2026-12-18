@@ -42,7 +42,6 @@
   "storeCatalog|pause()|ADMIN",
   "storeCatalog|restoreUnit(uint256)|STORE_CHECKOUT_CALLER_ROLE",
   "storeCatalog|setCommunityActive(bool)|ADMIN",
-  "storeCatalog|setRefundPolicy(uint256,uint16)|ADMIN",
   "storeCatalog|setStockProvider(address,bool)|ADMIN",
   "storeCatalog|takeUnit(uint256)|STORE_CHECKOUT_CALLER_ROLE",
   "storeCatalog|unpause()|ADMIN",

@@ -344,7 +344,7 @@ Shift no tiene un contrato de períodos salariales, ni un `CommunityVault`, ni u
 
 | Módulo | Responsabilidad | Guarda dinero |
 |---|---|---|
-| StoreCatalog | Ofertas, precios, políticas de reembolso, stock y proveedores de stock permitidos. `takeUnit` y `restoreUnit` están restringidas al Marketplace. | No |
+| StoreCatalog | Ofertas, precios, stock y proveedores de stock permitidos. `takeUnit` y `restoreUnit` están restringidas al Marketplace. | No |
 | Marketplace | Checkout: compra, custodia, entrega, cancelación, liquidación y la ventana de reclamo. Encamina el dinero liquidado al RevenueRouter. | Solo la custodia |
 | CommerceDisputes | Reclamos y disputas de pedidos. Retiene un pedido reclamado en el Marketplace (`holdOrder`) y le dice qué reembolsar (`onDisputeResolved`). | No |
 | HousingManager | Un proveedor de stock: unidades, disponibilidad y precios de alojamiento detrás del mismo checkout. | No |
@@ -355,7 +355,6 @@ Shift no tiene un contrato de períodos salariales, ni un `CommunityVault`, ni u
 function purchase(uint256 offerId, bytes calldata params, uint256 maxPrice) external returns (uint256 orderId);
 function markOrderDelivered(uint256 orderId, uint256 positionTokenId) external;      // posición de entrega (SBTPermissions) o autoridad
 function cancelUndeliveredOrder(uint256 orderId) external;                           // comprador, tras el plazo de entrega
-function claimPolicyRefund(uint256 orderId) external;                                // comprador, política de reembolso
 function settleOrder(uint256 orderId) external;                                      // cualquiera, tras las ventanas
 ```
 
@@ -835,7 +834,7 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 > **Visión futura.** Lo que sigue describe direcciones posibles, no contratos desplegados. Ninguna integración externa (identidad, arbitraje, protocolos DeFi, tokenización de activos, puentes) forma parte de los contratos actuales, y ningún flujo de rendimiento o retorno está implementado ni garantizado.
 
 - **Coordinación entre comunidades**: ver la sección de arquitectura multi-comunidad más arriba; cada comunidad mantiene su propia suite, y las vistas compartidas serían de solo lectura (implementado como la vista de perfil público).
-- **Arbitraje de disputas comerciales**: `CommerceDisputes` implementa la interfaz ERC-792 (`IArbitrableV2`) con el hook de evidencia ERC-1497. La comunidad configura la dirección de un árbitro externo (`setArbitrator(address, extraData)`) de forma neutral respecto del proveedor; no hay un jurado comercial interno. Sin árbitro no se puede reclamar ningún pedido y la política de reembolso de la oferta es el único remedio. Si el árbitro no resuelve en 30 días, la gobernanza puede finalizar la disputa. Ver [CommerceDisputes](./contracts/CommerceDisputes.md).
+- **Arbitraje de disputas comerciales**: `CommerceDisputes` implementa la interfaz ERC-792 (`IArbitrableV2`) con el hook de evidencia ERC-1497. La comunidad configura la dirección de un árbitro externo (`setArbitrator(address, extraData)`) de forma neutral respecto del proveedor; no hay un jurado comercial interno. Sin árbitro no se puede reclamar ningún pedido y la tienda lo avisa antes de la compra. Si el árbitro no resuelve en 30 días, la gobernanza puede finalizar la disputa. Ver [CommerceDisputes](./contracts/CommerceDisputes.md).
 - **Identidad y resistencia Sybil**: la compuerta actual es la credencial de Miembro de la Comunidad (`CredentialManager` y `MembershipInvites`). Cualquier prueba de humanidad externa sería una integración futura.
 - **Tesorería**: la tesorería es un Safe; cualquier interacción con protocolos externos requiere una propuesta de gobernanza y debe cumplir las listas permitidas de `TreasuryAdapter` / `TreasuryPolicyGuard`. Ver [Safe Treasury](./guides/Safe-Treasury.md).
 
@@ -1010,7 +1009,7 @@ event EngagementVerified(uint256 indexed engagementId, address indexed verifier,
 - ✅ Cascada basada en pull del RevenueRouter (base de tesorería, posiciones de trabajadores, cohortes de inversores, excedente)
 - ✅ CohortRegistry e InvestmentCohortManager (entrada directa y planes de liberación por etapas)
 - ✅ Vía de tesorería Safe: TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper
-- ✅ Tienda comunitaria: StoreCatalog, Marketplace, CommerceDisputes (reclamos, política de reembolso, árbitro opcional), HousingManager, SBTPermissions, PositionSanctions, registro ProjectFactory
+- ✅ Tienda comunitaria: StoreCatalog, Marketplace, CommerceDisputes (reclamos, árbitro opcional), HousingManager, SBTPermissions, PositionSanctions, registro ProjectFactory
 - ✅ Tope de tenencia del MembershipToken (33% por defecto) y quórum de 51%
 
 **Enfoque de Arquitectura:**

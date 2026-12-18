@@ -88,10 +88,6 @@ contract StoreHandler is CommonBase, StdCheats, StdUtils {
         try store.settleOrder(_pick(i)) {} catch {}
     }
 
-    function policyRefund(uint256 i) external {
-        vm.prank(buyer);
-        try store.claimPolicyRefund(_pick(i)) {} catch {}
-    }
 
     function cancel(uint256 i) external {
         vm.prank(buyer);
@@ -174,7 +170,6 @@ contract StoreInvariantsTest is StoreFixture {
     function setUp() public override {
         super.setUp();
         offerId = _counted(INITIAL);
-        catalog.setRefundPolicy(offerId, 4000);
         handler = new StoreHandler(
             store,
             disputes,

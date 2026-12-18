@@ -56,7 +56,8 @@ Set these in your shell or in the untracked `.env` the deploy scripts load. Do n
 | `INITIAL_MEMBERSHIP_TOKENS` | stack, wiring | Wei amount minted to the founder. `> 0` selects **governance-managed** (handoff to the Timelock); `0` leaves the community admin-managed. |
 | `HANDOFF_TO_GOVERNANCE` | stack, wiring | Optional `true`/`false`. `true` requires `INITIAL_MEMBERSHIP_TOKENS > 0`. |
 | `COMMUNITY_NAME`, `COMMUNITY_DESCRIPTION`, `COMMUNITY_METADATA_URI` | stack, wiring | Community identity. |
-| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, wiring | The store's payment token (Base Sepolia USDC; it is the token every Marketplace order is paid in) and the accepted tokens. |
+| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, wiring | The store's payment token (Base Sepolia USDC; it is the token every Marketplace order is paid in) and the accepted tokens. **Set `TREASURY_STABLE_TOKEN`:** unset, it defaults to the deployer wallet address, the Marketplace keeps it forever and VERIFY still passes. |
+| `COMMERCE_ARBITRATOR` | wiring, verify | ERC-792 arbitrator contract for store claims. Unset, no order can be claimed, and after the handoff only a governance proposal can set it. |
 | `VOTING_DELAY`, `VOTING_PERIOD`, `EXECUTION_DELAY`, `PROPOSAL_THRESHOLD` | stack, wiring | Governance timing and threshold. |
 | `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN`, `MAX_PANELS_PER_EPOCH`, `USE_VPT_WEIGHTING`, `MAX_WEIGHT_PER_VERIFIER`, `COOLDOWN_AFTER_FRAUD`, `VPT_METADATA_URI` | stack, wiring | Verification parameters. |
 | `MIN_TREASURY_BPS`, `MIN_POSITIONS_BPS`, `SPILLOVER_TARGET`, `SPILLOVER_SPLIT_BPS_TREASURY` | stack, wiring | Revenue policy. |
@@ -71,6 +72,7 @@ export TREASURY_GUARDIANS=<founder wallet address>[,<second guardian address>]  
 export INITIAL_MEMBERSHIP_TOKENS=<founder token amount in wei>                   # > 0 => governance-managed; unset or 0 ends admin-managed
 export TREASURY_STABLE_TOKEN=<Base Sepolia USDC address>
 export SUPPORTED_TOKENS=<Base Sepolia USDC address>
+export COMMERCE_ARBITRATOR=<arbitrator contract address>   # leave unset to deploy without claims
 unset SHIFT_ENABLE_LEGACY_DEPLOY SHIFT_ENABLE_BACKFILL SHIFT_ENABLE_MIXED_MODE    # any of these makes every deploy step throw
 ```
 
@@ -101,15 +103,23 @@ Writes `deployments/base_sepolia.json` and `deployments/latest.json` (`addresses
 
 Write the value of `START_BLOCK` down now. Step 3.2 overwrites `startBlock` in the record with the block at the **end** of the community deploy, which is later than the registry events the indexer must see.
 
-**3.2 Community stack with Safe, guard and helper** (62 transactions, about 69.5M gas)
+**3.2 Community stack with Safe, guard and helper** (62 transactions, about 69.6M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
 ```
 
-In order: `AccessManager`, the Safe (`SafeProxyFactory.createProxyWithNonce`, deterministic per community id, owner = deployer, threshold 1, canonical singleton and fallback handler), the community contracts, `SafeHandoffHelper`, `TreasuryPolicyGuard` (pins the helper code hash), the guard installed on the Safe (module guard first, then transaction guard, through `execTransaction`), `TreasuryAdapter.setGuard`, then the remaining modules, `registerCommunity` and the 25 `setModuleAddress` calls. Prints `✅ Community stack deployed (communityId=N)` and the authority mode it will reach.
+In order: `AccessManager`, the Safe (`SafeProxyFactory.createProxyWithNonce`, deterministic per community id, owner = deployer, threshold 1, canonical singleton and fallback handler), the community contracts, `SafeHandoffHelper`, `TreasuryPolicyGuard` (pins the helper code hash), the guard installed on the Safe (module guard first, then transaction guard, through `execTransaction`), `TreasuryAdapter.setGuard`, then the remaining modules, `registerCommunity` and the 27 `setModuleAddress` calls. Prints `✅ Community stack deployed (communityId=N)` and the authority mode it will reach.
 
 Writes the full record (`communityId`, every module address, plus `treasurySafe`, `treasuryGuard`, `safeHandoffHelper`, `safeSingleton`, `safeFallbackHandler`, `safeProxyFactory`, `safeCodeHashes`, `configuration`).
+
+Check the payment token before going on; it cannot be changed later:
+
+```bash
+cast call "$(jq -r .addresses.marketplace deployments/base_sepolia.json)" "usdc()(address)" --rpc-url $RPC_BASE_SEPOLIA
+```
+
+It must print the Base Sepolia USDC address.
 
 **3.3 Role wiring and governance handoff** (96 transactions, about 7.3M gas)
 
@@ -140,7 +150,7 @@ Addresses are public chain data; no key or RPC URL is in these files. `deploymen
 
 ## 5. Indexer and Manager
 
-**Indexer (Railway service variables, names only):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (new `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (the `START_BLOCK` from step 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, and the optional tuning variables `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`.
+**Indexer (Railway service variables, names only):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (new `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (the `START_BLOCK` from step 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, `TREASURY_TRACKED_TOKENS` (the Base Sepolia USDC address; without it direct USDC transfers to the Safe are not recorded), and the optional tuning variables `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`.
 
 1. Set the three registry variables, then redeploy the service.
 2. On start, `apps/indexer/scripts/prepare-start.js` compares `COMMUNITY_REGISTRY_START_BLOCK` with the value stored in the database. If it changed it clears the Ponder app metadata so indexing restarts from the new block; the old community's rows are not deleted, but they belong to an unreachable registry. For a clean read model, point `DATABASE_URL` at an empty database instead.
@@ -178,22 +188,27 @@ DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=${FOUNDER_ADDRESS:-$DEPLOYER
 | Treasury consumers | `RevenueRouter.communityTreasuries()`, `HousingManager.communityTreasury()`, `getCommunityModules(cid).treasuryVault` | all `<Safe>` |
 | Pause switches | `paused()(bool)` on each of cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, storeCatalog, revenueRouter, treasuryAdapter; `pausedUntil()(uint256)` on the guard | `false`; `0` |
 
-`verify-community-deployment.ts` enforces most of these, plus the access-matrix rows, the guard and helper code hashes and the member-course verifier rotation. It does not check the pause switches, the `HousingManager` treasury or that no address outside the expected guardians holds the role (so not the deployer row when it expects `false`), so run those `cast` commands yourself. The others are an independent read of the chain for the run log.
+`verify-community-deployment.ts` enforces most of these, plus the guard and helper code hashes and the member-course verifier rotation. It does not check the pause switches, the `HousingManager` treasury or that no address outside the expected guardians holds the role (so not the deployer row when it expects `false`), so run those `cast` commands yourself. It does not check the access-matrix selector rows or the MembershipToken minter role (`11`) either, and a missing minter role makes position grants skip silently: for Engagements and PositionManager run `cast call $AM "hasRole(uint64,address)(bool,uint32)" 11 <module address> --rpc-url $RPC` (expected `true, 0`), and check the selector rows of a governance-managed community with the command below (`"ok": true`). The others are an independent read of the chain for the run log.
 
-Then run the Base Sepolia admin validation in [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md).
+```bash
+pnpm --filter @shift/web verify:access-wiring --rpcUrl $RPC --chain base_sepolia $(jq -r '.addresses | to_entries[] | "--\(.key) \(.value)"' $D)
+```
+
+Then run the Base Sepolia admin validation in [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md). Parts of that runbook still describe the removed community token; skip those steps.
 
 ## 6b. Store smoke test (after VERIFY)
 
 The store is opened by the wiring step (`StoreCatalog.setCommunityActive(true)`). This checks the buying, delivery and claim paths end to end with a small test offer. Run it from the Manager; every write simulates first and tells you whether your wallet can do it directly or needs a proposal.
 
+In a **governance-managed** community no wallet is "the admin": the steps done "as the admin" below go through a proposal, or through a holder of a position that governance has allowed. The Manager does not yet let you propose `createOffer`, so this test is run most easily on an admin-managed community.
+
 1. **Offer.** Open `/communities/<id>/commerce/marketplace/admin` as the admin and create an offer: stock type `0` (counted), base price `1000000` (1 USDC, 6 decimals), stock `3`, the zero role as delivery role, and position token id `0` (acting as the authority). The offer appears in `/communities/<id>/commerce/marketplace` once the indexer catches up.
 2. **Purchase.** From a second wallet holding Base Sepolia USDC, press Approve USDC and then Buy. The order shows as In escrow and the offer's stock drops to `2`.
 3. **Delivery.** In the admin page, mark the order delivered (position token id `0`). The order becomes Delivered and the claim window starts (3 days by default).
-4. **Refund policy.** As the authority set a 50% refund policy on the offer (`setRefundPolicy`, `5000` bps); the buyer takes it with Collect the policy refund on a new order. A partial refund keeps the unit sold; a cancellation before delivery restores it.
-5. **Cancel undelivered.** Buy once more and do not deliver; after the delivery period (14 days by default, `STORE_DELIVERY_PERIOD` in ParamController) the buyer's Cancel button appears and returns the full payment.
-6. **Settlement.** When the claim window ends, Settle the order from any wallet; the USDC reaches the RevenueRouter. To test faster, a governance setting of `STORE_CLAIM_WINDOW` as low as 1 day is allowed.
-7. **Claims (only with an arbitrator).** Without `CommerceDisputes.setArbitrator` the buyer cannot claim and the policy refund is the only remedy. If an arbitrator is configured, claim from the buyer wallet, answer from the admin wallet (accept, counteroffer or send to the jury) and check the order's final state.
-8. **Sanctions.** In `/communities/<id>/commerce/sanctions`, sanction a test position token and lift it again. While it is suspended its revenue share goes to the treasury.
+4. **Cancel undelivered.** Buy once more and do not deliver; after the delivery period (14 days by default, `STORE_DELIVERY_PERIOD` in ParamController) the buyer's Cancel button appears and returns the full payment.
+5. **Settlement.** When the claim window ends, Settle the order from any wallet; the USDC reaches the RevenueRouter. To test faster, a governance setting of `STORE_CLAIM_WINDOW` as low as 1 day is allowed.
+6. **Claims (only with an arbitrator).** Without `CommerceDisputes.setArbitrator` the buyer cannot claim and the offer says so before the purchase. If an arbitrator is configured, claim from the buyer wallet, answer from the admin wallet (accept, counteroffer or send to the jury) and check the order's final state.
+7. **Sanctions.** In `/communities/<id>/commerce/sanctions`, sanction a test position token and lift it again. While it is suspended its revenue share goes to the treasury.
 
 Expected: every step shows its status in the transaction list and none of them touches funds other than the test order.
 
@@ -203,17 +218,17 @@ Gas units from the local rehearsal (execution gas; the Safe contracts are canoni
 
 | Phase | Script | Transactions | Gas |
 | --- | --- | ---: | ---: |
-| Shared infra | `deploy-shared-infra.ts` | 9 | 13,674,418 |
-| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69,516,324 |
-| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 96 | 7,311,702 |
+| Shared infra | `deploy-shared-infra.ts` | 9 | 13,671,824 |
+| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69,611,495 |
+| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 97 | 7,365,649 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **167** | **90,502,444** |
+| **Total** | | **168** | **90,648,968** |
 
-A second community on the same shared infra costs steps 3.2 and 3.3 only: about 76.8M gas (about 76.4M if the helper is reused).
+A second community on the same shared infra costs steps 3.2 and 3.3 only: about 77.0M gas (about 76.6M if the helper is reused).
 
 Largest deployments: CommunityRegistry 5.82M, Engagements 5.10M, ShiftGovernor 4.82M, InvestmentCohortManager 4.14M, ValuableActionRegistry 3.97M, DraftsManager 3.56M, VerifierElection 3.46M, TreasuryPolicyGuard 3.31M, HousingManager 3.20M, RevenueRouter 3.03M. Safe provisioning is cheap: proxy creation 0.25M, guard installation 0.18M, handoff 0.27M.
 
-Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 90.5M gas is about 0.0091 ETH; at 0.01 gwei about 0.0009 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
+Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 90.6M gas is about 0.0091 ETH; at 0.01 gwei about 0.0009 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
 
 ## 8. If a step fails
 

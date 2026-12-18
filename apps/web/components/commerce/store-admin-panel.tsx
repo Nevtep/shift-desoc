@@ -17,7 +17,7 @@ const CATALOG_ABI = storeCatalogArtifact.abi as Abi;
 const MARKET_ABI = marketplaceArtifact.abi as Abi;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
-/** Store manager: the catalog (offers, stock, refund policy, open/close), deliveries and the community side of claims. */
+/** Store manager: the catalog (offers, stock, open/close), deliveries and the community side of claims. */
 export function StoreAdminPanel({ communityId }: { communityId: number }) {
   const t = getStoreI18n();
   const chainId = useChainId();
@@ -87,14 +87,6 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
           fields={[{ name: "offerId", label: t.offerId, kind: "uint" }, { name: "units", label: t.stockUnits, kind: "uint" }, position]}
           buildArgs={(v) => [v.offerId, v.units, v.positionTokenId]}
           summary={(v) => `${t.removeStock}: #${String(v.offerId)} -${String(v.units)}`}
-        />
-        <ModuleCallForm
-          {...catalogForm}
-          functionName="setRefundPolicy"
-          labels={storeFormLabels(t.setRefundPolicy)}
-          fields={[{ name: "offerId", label: t.offerId, kind: "uint" }, { name: "refundBps", label: t.refundBps, kind: "number", defaultValue: "0" }]}
-          buildArgs={(v) => [v.offerId, v.refundBps]}
-          summary={(v) => `${t.setRefundPolicy}: #${String(v.offerId)}`}
         />
         <ModuleCallForm
           {...catalogForm}

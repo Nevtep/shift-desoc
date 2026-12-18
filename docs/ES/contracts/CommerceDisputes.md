@@ -6,10 +6,10 @@
 
 Las disputas de comercio **no las juzgan jurados de la comunidad**: la comunidad es la vendedora, por lo que no puede ser también la jueza. El contrato ofrece en cambio dos capas:
 
-1. **Política de reembolso (siempre disponible)**: cada oferta del Marketplace lleva una política de reembolso (`refundBps`, quién paga la tarifa). El comprador puede tomarla directamente con `Marketplace.claimPolicyRefund`, y es el respaldo cuando un árbitro se niega a fallar. Ver [Marketplace](Marketplace.md).
+1. **Cancelación antes de la entrega**: es la única devolución que el comprador toma por su cuenta. Después de la entrega solo existe el reclamo, y requiere un árbitro configurado. Ver [Marketplace](Marketplace.md).
 2. **Árbitro externo opcional**: la gobernanza (o el admin en modo Admin-managed) conecta con `setArbitrator` un árbitro que implemente la interfaz `IArbitratorV2` al estilo ERC-792. Los fallos regresan mediante el callback `IArbitrableV2.rule` y la evidencia usa eventos ERC-1497. **Ningún proveedor está fijado**, integrado ni recomendado en el contrato. Las rondas de apelación, si las hay, viven dentro del tribunal externo; Shift no construye ninguna.
 
-Sin árbitro no se puede abrir ninguna disputa y la política de reembolso es el único remedio.
+Sin árbitro no se puede abrir ninguna disputa y el comprador no tiene remedio después de la entrega; la tienda lo avisa antes de la compra.
 
 Estado: implementado (código: `contracts/modules/CommerceDisputes.sol`). El jurado interno (`setJuryConfig`, `requestJury`, `drawJury`, `castVote`) fue eliminado.
 
@@ -18,7 +18,7 @@ Estado: implementado (código: `contracts/modules/CommerceDisputes.sol`). El jur
 ```solidity
 enum DisputeType { MARKETPLACE_ORDER, HOUSING_RESERVATION }
 
-enum DisputeOutcome { NONE, REFUND_BUYER, PAY_SELLER, POLICY }
+enum DisputeOutcome { NONE, REFUND_BUYER, PAY_SELLER, REFUSED }
 
 enum DisputeStatus { OPEN, RESOLVED, CANCELLED }
 
@@ -68,7 +68,7 @@ El árbitro llama a `rule(arbitratorDisputeId, ruling)` (el callback de `IArbitr
 | --- | --- | --- |
 | `1` | `REFUND_BUYER` (código al receptor `1`) | Escrow completo de vuelta al comprador. |
 | `2` | `PAY_SELLER` (código al receptor `2`) | Monto completo enrutado al RevenueRouter: cobra la comunidad, no un vendedor individual. |
-| `0` u otro valor | `POLICY` (código al receptor `3`) | Se aplica la política de reembolso de la oferta (`refundBps` al comprador, el resto enrutado). |
+| `0` u otro | `REFUSED` (el jurado no quiso fallar) | El comprador recibe la oferta de la comunidad si la hubo; si no, el monto reclamado. |
 
 Cada resolución deja la disputa en `RESOLVED`, emite `DisputeResolved` y llama a `IDisputeReceiver.onDisputeResolved(disputeId, code)`. Los receptores deben implementar ambos callbacks de `IDisputeReceiver`: `onDisputeResolved` y `onDisputeCancelled`. Una disputa no puede resolverse mientras no haya receptor (`NoReceiver`).
 
@@ -103,7 +103,7 @@ Cada resolución deja la disputa en `RESOLVED`, emite `DisputeResolved` y llama 
 - **Roles**: el Marketplace tiene `COMMERCE_DISPUTES_CALLER_ROLE`; todas las demás funciones indicadas son ADMIN (ver [Matriz función-rol de acceso](../guides/Access-Role-Matrix.md)).
 - **Despliegue**: `scripts/hardhat/community-deploy-lib.ts` llama a `setDisputeReceiver(marketplace)`. Ninguna vía de despliegue fija un árbitro: la gobernanza elige uno con `setArbitrator`.
 
-> **Wizard de despliegue:** el wizard de despliegue del Manager llama a `setDisputeReceiver(marketplace)` cuando hace falta y a `setArbitrator` solo si el admin indica un árbitro; sin árbitro, la política de reembolso es el único remedio.
+> **Wizard de despliegue:** el wizard de despliegue del Manager llama a `setDisputeReceiver(marketplace)` cuando hace falta y a `setArbitrator` solo si el admin indica un árbitro; sin árbitro no hay reclamos.
 
 > **Indexador:** el indexador proyecta `DisputeOpened`, `DisputeRequest`, `Ruling`, `Evidence`, `MetaEvidence`, `DisputeResolved` y `DisputeCancelled`; los eventos de jurado eliminados no se proyectan. `ArbitratorUpdated` no se proyecta (el árbitro actual se lee on-chain).
 
@@ -126,6 +126,6 @@ await marketplace.openOrderDispute(orderId, "ipfs://<evidence>", { value: fee })
 
 ## 🔍 Valor de Negocio
 
-- **Los compradores** conservan un remedio incluso sin tribunal configurado (la política de reembolso) y obtienen un fallo independiente cuando lo hay.
+- **Los compradores** obtienen un fallo independiente cuando hay un tribunal configurado; sin él solo pueden cancelar antes de la entrega, y se les avisa antes de comprar.
 - **La comunidad** queda protegida de juzgar su propio caso y mantiene un respaldo de gobernanza acotado (finalización por vencimiento, cancelación).
 - **Neutralidad**: el gancho sigue el estándar de mercado en lugar de una interfaz propia, de modo que una comunidad puede cambiar de árbitro sin modificar el contrato.

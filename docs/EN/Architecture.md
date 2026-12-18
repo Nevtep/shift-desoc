@@ -342,7 +342,7 @@ Shift has no salary-period contract, no `CommunityVault` and no community curren
 
 | Module | Responsibility | Holds money |
 |---|---|---|
-| StoreCatalog | Offers, prices, refund policies, stock and the allowed stock providers. `takeUnit` and `restoreUnit` are restricted to the Marketplace. | No |
+| StoreCatalog | Offers, prices, stock and the allowed stock providers. `takeUnit` and `restoreUnit` are restricted to the Marketplace. | No |
 | Marketplace | Checkout: purchase, escrow, delivery, cancellation, settlement and the claim window. Routes settled money to the RevenueRouter. | Escrow only |
 | CommerceDisputes | Claims and disputes of orders. Holds a claimed order in the Marketplace (`holdOrder`) and tells it what to refund (`onDisputeResolved`). | No |
 | HousingManager | A stock provider: units, availability and housing prices behind the same checkout. | No |
@@ -353,7 +353,6 @@ Shift has no salary-period contract, no `CommunityVault` and no community curren
 function purchase(uint256 offerId, bytes calldata params, uint256 maxPrice) external returns (uint256 orderId);
 function markOrderDelivered(uint256 orderId, uint256 positionTokenId) external;      // delivery position (SBTPermissions) or authority
 function cancelUndeliveredOrder(uint256 orderId) external;                           // buyer, after the delivery period
-function claimPolicyRefund(uint256 orderId) external;                                // buyer, refund policy
 function settleOrder(uint256 orderId) external;                                      // anyone, after the windows
 ```
 
@@ -818,7 +817,7 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 > **Concept, not implemented.** What follows describes possible directions, not deployed contracts. No external integration (identity, arbitration, DeFi protocols, asset tokenization, bridges) is part of the current contracts, and no yield or return flow is implemented or guaranteed. The store is paid in plain USDC and the treasury is a Safe, so no yield-bearing treasury adapter exists in the protocol.
 
 - **Cross-community coordination**: see the multi-community architecture section above; each community keeps its own suite and shared views would be read-only (implemented as the public profile view).
-- **Commerce dispute arbitration**: `CommerceDisputes` implements the ERC-792 (`IArbitrableV2`) interface with the ERC-1497 evidence hook. The community configures an external arbitrator address (`setArbitrator(address, extraData)`) in a provider-neutral way; there is no internal commerce jury. Without an arbitrator no order can be claimed and the offer's refund policy is the only remedy. If the arbitrator does not rule within 30 days, governance can finalize the dispute. See [CommerceDisputes](./contracts/CommerceDisputes.md).
+- **Commerce dispute arbitration**: `CommerceDisputes` implements the ERC-792 (`IArbitrableV2`) interface with the ERC-1497 evidence hook. The community configures an external arbitrator address (`setArbitrator(address, extraData)`) in a provider-neutral way; there is no internal commerce jury. Without an arbitrator no order can be claimed and the store says so before the purchase. If the arbitrator does not rule within 30 days, governance can finalize the dispute. See [CommerceDisputes](./contracts/CommerceDisputes.md).
 - **Identity and Sybil resistance**: the current gate is the Community Member credential (`CredentialManager` and `MembershipInvites`). Any external proof of humanity would be a future integration.
 - **Treasury**: the treasury is a Safe; any interaction with external protocols requires a governance proposal and must satisfy the `TreasuryAdapter` / `TreasuryPolicyGuard` allowlists. See [Safe Treasury](./guides/Safe-Treasury.md).
 - **Roadmap items**: multi-network deployment, federated governance and AI-assisted features are directions, not commitments, and carry no dates here.
@@ -931,7 +930,7 @@ Governance timing, revenue policy and eligibility settings live in ParamControll
 - ✅ RevenueRouter pull-based waterfall (treasury base, worker positions, investor cohorts, spillover)
 - ✅ CohortRegistry and InvestmentCohortManager (direct entry and staged-release plans)
 - ✅ Safe treasury path: TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper
-- ✅ Community store: StoreCatalog, Marketplace, CommerceDisputes (claims, refund policy, optional arbitrator), HousingManager, SBTPermissions, PositionSanctions, ProjectFactory registry
+- ✅ Community store: StoreCatalog, Marketplace, CommerceDisputes (claims, optional arbitrator), HousingManager, SBTPermissions, PositionSanctions, ProjectFactory registry
 - ✅ MembershipToken holdings cap (33% by default) and a 51% quorum
 
 **Architecture Focus:**

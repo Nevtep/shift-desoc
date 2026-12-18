@@ -35,15 +35,6 @@ contract StoreTest is StoreFixture {
         assertEq(_stock(id), 0);
     }
 
-    function testAFullPolicyRefundReturnsTheUnit() public {
-        uint256 id = _counted(2);
-        catalog.setRefundPolicy(id, 10_000);
-        uint256 orderId = _buy(id);
-        _deliver(orderId);
-        vm.prank(buyer);
-        store.claimPolicyRefund(orderId);
-        assertEq(_stock(id), 2);
-    }
 
     function testSettlementKeepsTheUnitSold() public {
         uint256 id = _counted(2);
@@ -69,19 +60,6 @@ contract StoreTest is StoreFixture {
         assertEq(store.getOrder(orderId).refundedBps, 10_000);
     }
 
-    function testPartialPolicyRefundKeepsTheUnitSold() public {
-        uint256 id = _counted(1);
-        catalog.setRefundPolicy(id, 4000);
-        uint256 orderId = _buy(id);
-        _deliver(orderId);
-        vm.prank(buyer);
-        store.claimPolicyRefund(orderId);
-
-        assertEq(uint8(_status(orderId)), uint8(Marketplace.OrderStatus.CANCELLED));
-        assertEq(_stock(id), 0); // the buyer keeps what was delivered
-        assertEq(router.treasuryAccrual(address(usdc)), PRICE - (PRICE * 4000) / 10_000);
-        assertEq(usdc.balanceOf(address(store)), 0);
-    }
 
     function testStockIsAdjustedByDeltaAndOnlyOnCountedOffers() public {
         uint256 id = _counted(1);
@@ -167,12 +145,6 @@ contract StoreTest is StoreFixture {
         _expectUnauthorized(storeKeeper, keeperToken, id);
     }
 
-    function testRefundPolicyStaysWithTheAuthority() public {
-        uint256 id = _counted(1);
-        vm.prank(storeKeeper);
-        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, storeKeeper));
-        catalog.setRefundPolicy(id, 1);
-    }
 
     function testOnlyAuthorityDesignatesRolesAndProviders() public {
         vm.startPrank(storeKeeper);

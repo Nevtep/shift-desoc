@@ -556,8 +556,6 @@ export const storeOffers = schema.table("store_offers", (t) => ({
   basePrice: t.bigint(),
   /** Last `StockUpdated`; null until the catalog reports it. */
   stock: t.bigint(),
-  /** Refund policy in bps set by `RefundPolicyUpdated`; null until one is set. */
-  refundBps: t.integer(),
   createdAtBlock: t.bigint().notNull(),
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));

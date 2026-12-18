@@ -66,7 +66,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 
 #### Layer 5: Community Modules (3 contracts)
 - [Marketplace.md](./contracts/Marketplace.md) — Community storefront (offers created by governance/admin, no sellers or fees)
-- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Refund policy and optional external ERC-792 arbitrator hook
+- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Claims and the optional external ERC-792 arbitrator hook
 - [HousingManager.md](./contracts/HousingManager.md) — Co-housing coordination
 
 ### Guides
