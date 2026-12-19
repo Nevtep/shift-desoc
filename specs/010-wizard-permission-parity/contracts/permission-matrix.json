@@ -150,7 +150,7 @@
       "selector": "0x07b18bde",
       "signature": "withdrawNative(address,uint256)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 32,
+      "sourceLine": 33,
       "targetKey": "commerceDisputes",
       "targetVariable": "commerceDisputes"
     },
@@ -161,7 +161,7 @@
       "selector": "0x0ea7c0ea",
       "signature": "setArbitrator(address,bytes)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 32,
+      "sourceLine": 33,
       "targetKey": "commerceDisputes",
       "targetVariable": "commerceDisputes"
     },
@@ -172,7 +172,7 @@
       "selector": "0x1e766428",
       "signature": "submitCommunityEvidence(uint256,string)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 32,
+      "sourceLine": 33,
       "targetKey": "commerceDisputes",
       "targetVariable": "commerceDisputes"
     },
@@ -183,7 +183,7 @@
       "selector": "0x2a1814d5",
       "signature": "setDisputeTemplate(uint256,string)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 32,
+      "sourceLine": 33,
       "targetKey": "commerceDisputes",
       "targetVariable": "commerceDisputes"
     },
@@ -194,7 +194,7 @@
       "selector": "0x3f4ba83a",
       "signature": "unpause()",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 32,
+      "sourceLine": 33,
       "targetKey": "commerceDisputes",
       "targetVariable": "commerceDisputes"
     },
@@ -205,7 +205,7 @@
       "selector": "0x8456cb59",
       "signature": "pause()",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 32,
+      "sourceLine": 33,
       "targetKey": "commerceDisputes",
       "targetVariable": "commerceDisputes"
     },
@@ -216,7 +216,7 @@
       "selector": "0xcab5a035",
       "signature": "setDisputeReceiver(address)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 32,
+      "sourceLine": 33,
       "targetKey": "commerceDisputes",
       "targetVariable": "commerceDisputes"
     },
@@ -227,7 +227,7 @@
       "selector": "0xd9e786ab",
       "signature": "finalizeDispute(uint256,uint8)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 32,
+      "sourceLine": 33,
       "targetKey": "commerceDisputes",
       "targetVariable": "commerceDisputes"
     },
@@ -238,7 +238,7 @@
       "selector": "0xdf02935c",
       "signature": "cancelDispute(uint256)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 32,
+      "sourceLine": 33,
       "targetKey": "commerceDisputes",
       "targetVariable": "commerceDisputes"
     },
@@ -337,7 +337,7 @@
       "selector": "0x3f4ba83a",
       "signature": "unpause()",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 33,
+      "sourceLine": 34,
       "targetKey": "housingManager",
       "targetVariable": "housingManager"
     },
@@ -348,7 +348,7 @@
       "selector": "0x603ccab6",
       "signature": "createUnit(string,uint256,uint256,uint256)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 33,
+      "sourceLine": 34,
       "targetKey": "housingManager",
       "targetVariable": "housingManager"
     },
@@ -359,7 +359,7 @@
       "selector": "0x8456cb59",
       "signature": "pause()",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 33,
+      "sourceLine": 34,
       "targetKey": "housingManager",
       "targetVariable": "housingManager"
     },
@@ -370,7 +370,7 @@
       "selector": "0xb807a2e6",
       "signature": "setParamController(address)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 33,
+      "sourceLine": 34,
       "targetKey": "housingManager",
       "targetVariable": "housingManager"
     },
@@ -381,7 +381,7 @@
       "selector": "0xc1c5613a",
       "signature": "onOrderSettled(uint256,uint256,uint8)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 34,
+      "sourceLine": 35,
       "targetKey": "housingManager",
       "targetVariable": "housingManager"
     },
@@ -392,7 +392,7 @@
       "selector": "0xdef98729",
       "signature": "consume(uint256,address,bytes,uint256,uint256)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 34,
+      "sourceLine": 35,
       "targetKey": "housingManager",
       "targetVariable": "housingManager"
     },
@@ -403,7 +403,7 @@
       "selector": "0xe74abe39",
       "signature": "setCommunityTreasury(address)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 33,
+      "sourceLine": 34,
       "targetKey": "housingManager",
       "targetVariable": "housingManager"
     },
@@ -414,7 +414,7 @@
       "selector": "0xf8ea88e7",
       "signature": "updateUnit(uint256,bool,uint256)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 33,
+      "sourceLine": 34,
       "targetKey": "housingManager",
       "targetVariable": "housingManager"
     },
@@ -975,7 +975,7 @@
       "selector": "0x3f4ba83a",
       "signature": "unpause()",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 35,
+      "sourceLine": 36,
       "targetKey": "treasuryGuard",
       "targetVariable": "treasuryGuard"
     },
@@ -986,7 +986,7 @@
       "selector": "0x63ad3e40",
       "signature": "bindTimelock(address)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 35,
+      "sourceLine": 36,
       "targetKey": "treasuryGuard",
       "targetVariable": "treasuryGuard"
     },
@@ -997,7 +997,7 @@
       "selector": "0x8bebb312",
       "signature": "cancelAdminOp(bytes32)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 35,
+      "sourceLine": 36,
       "targetKey": "treasuryGuard",
       "targetVariable": "treasuryGuard"
     },
@@ -1008,7 +1008,7 @@
       "selector": "0x945aed6f",
       "signature": "announceAdminOp(bytes32)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 35,
+      "sourceLine": 36,
       "targetKey": "treasuryGuard",
       "targetVariable": "treasuryGuard"
     },
@@ -1019,7 +1019,7 @@
       "selector": "0xb1b62825",
       "signature": "setAllowedModule(address,bool)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 35,
+      "sourceLine": 36,
       "targetKey": "treasuryGuard",
       "targetVariable": "treasuryGuard"
     },
@@ -1228,7 +1228,7 @@
       "selector": "0x18e97fd1",
       "signature": "updateTokenURI(uint256,string)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 31,
+      "sourceLine": 32,
       "targetKey": "valuableActionSBT",
       "targetVariable": "valuableActionSBT"
     },
@@ -1239,7 +1239,7 @@
       "selector": "0x34481d75",
       "signature": "setEndedAt(uint256,uint64)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 31,
+      "sourceLine": 32,
       "targetKey": "valuableActionSBT",
       "targetVariable": "valuableActionSBT"
     },
@@ -1250,7 +1250,7 @@
       "selector": "0x56ea547f",
       "signature": "mintEngagement(address,uint8,bytes32,bytes)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 31,
+      "sourceLine": 32,
       "targetKey": "valuableActionSBT",
       "targetVariable": "valuableActionSBT"
     },
@@ -1261,7 +1261,7 @@
       "selector": "0x6a4bff23",
       "signature": "mintPosition(address,bytes32,uint32,bytes)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 31,
+      "sourceLine": 32,
       "targetKey": "valuableActionSBT",
       "targetVariable": "valuableActionSBT"
     },
@@ -1272,7 +1272,7 @@
       "selector": "0x8045303d",
       "signature": "closePositionToken(uint256,uint8)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 31,
+      "sourceLine": 32,
       "targetKey": "valuableActionSBT",
       "targetVariable": "valuableActionSBT"
     },
@@ -1282,6 +1282,17 @@
       "roleValue": "ROLES.VALUABLE_ACTION_SBT_MANAGER_ROLE",
       "selector": "0xac701fb8",
       "signature": "mintRoleFromPosition(address,bytes32,uint32,uint64,uint64,uint8,bytes)",
+      "sourceFile": "apps/web/lib/deploy/access-matrix.json",
+      "sourceLine": 32,
+      "targetKey": "valuableActionSBT",
+      "targetVariable": "valuableActionSBT"
+    },
+    {
+      "contractName": "ValuableActionSBT",
+      "roleName": "ADMIN_ROLE",
+      "roleValue": "adminRole",
+      "selector": "0xbff6ee20",
+      "signature": "removeAddon(address)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
       "sourceLine": 31,
       "targetKey": "valuableActionSBT",
@@ -1294,7 +1305,7 @@
       "selector": "0xd3e1fc67",
       "signature": "mintInvestment(address,uint256,uint128,bytes)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 31,
+      "sourceLine": 32,
       "targetKey": "valuableActionSBT",
       "targetVariable": "valuableActionSBT"
     },

@@ -23,12 +23,15 @@
     "treasuryAdapter": [],
     "treasuryGuard": [],
     "valuableActionRegistry": [],
+    "valuableActionSBT": [
+      "safeTransferFrom"
+    ],
     "verifierElection": [],
     "verifierPowerToken": []
   },
-  "profileHash": "39fd4f41f555703615bc23c3c1f5983449f1bf62f790a717863a0d7301093d44",
+  "profileHash": "afa433b3221ec35eefefe5b64518e7e65444e9c8433118d7d9fbaf31265b2b32",
   "profileId": "base-sepolia-v1",
-  "signatureCount": 101,
+  "signatureCount": 102,
   "skippedTargets": [],
-  "targetCount": 19
+  "targetCount": 20
 }

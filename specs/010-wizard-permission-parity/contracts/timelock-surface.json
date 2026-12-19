@@ -281,6 +281,16 @@
       "targetKey": "valuableActionRegistry"
     },
     {
+      "contractName": "ValuableActionSBT",
+      "selectors": [
+        "0xbff6ee20"
+      ],
+      "signatures": [
+        "removeAddon(address)"
+      ],
+      "targetKey": "valuableActionSBT"
+    },
+    {
       "contractName": "VerifierElection",
       "selectors": [
         "0x126d612e",

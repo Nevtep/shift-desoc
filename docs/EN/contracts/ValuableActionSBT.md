@@ -58,6 +58,27 @@ All state-changing functions are `restricted` through the community AccessManage
 
 Every mint emits `TokenIssued(tokenId, kind, communityId, subject)`. Zero address recipients and empty type ids revert.
 
+## 🧩 Add-ons
+
+A community can register its own contracts to be told when an SBT is issued or ended, without changing the protocol. The connector is `SBTAddons`, part of this contract because every SBT of the community is issued here.
+
+| Function | Who | Purpose |
+|----------|-----|---------|
+| `addAddon(addon)` | AccessManager `ADMIN_ROLE` (the admin while staging, the timelock after the handoff) | Register a contract that declares `IShiftAddon` through ERC-165; at most `MAX_ADDONS` (4) |
+| `removeAddon(addon)` | Same | Stop telling it |
+| `addons()` | Anyone | List the registered add-ons |
+
+An add-on implements `IShiftAddon`:
+
+- `onTokenIssued(tokenId, subject)`: after an SBT of any kind was issued.
+- `onTokenEnded(tokenId, subject)`: the first time an SBT ends (credential revoked, position closed, investment fully refunded).
+
+The notice carries only the token id and its holder; the add-on reads the rest from `getTokenData`. An add-on must check that the caller is the community's ValuableActionSBT.
+
+**An add-on can never stop an SBT.** Each notice gets at most `ADDON_GAS` (200,000). If the add-on reverts or runs out of gas, the SBT is issued or ended anyway and `AddonCallFailed(addon, tokenId, notice)` is emitted; the notice is not sent again. A transaction sent without the gas the add-ons are entitled to reverts with `NotEnoughGasForAddons`, so a caller cannot make an add-on miss a notice by sending little gas.
+
+**An add-on has no permission in the core by being registered.** If it needs to call a core contract, governance grants it a role in the AccessManager like any other caller. Review its code before adding it: it runs inside the community's transactions.
+
 ## 🛡️ Security Features
 
 - **Soulbound**: no transfers or approvals, ever.

@@ -1,0 +1,53 @@
+# SHI-329: generic add-on connector on ValuableActionSBT
+
+Objective: a community registers its own add-on contracts and they are told when an SBT is issued or ended, with no product rule in the core.
+Branch: `feat/SHI-329/sbt-addons` from `ia/develop`. One PR. Runners: `forge test`, `forge build --sizes`, `pnpm hh:test`, `pnpm --filter @shift/indexer run test:unit`, `check:events`, `pnpm --filter @shift/web test:unit`.
+Source of truth: Linear SHI-329 and the owner's design talk of 2026-12-17 (quoted in the Log). Out of scope: any concrete add-on (SHI-330 is the community token).
+
+## Specs
+
+- S1 The connector lives in `ValuableActionSBT`, where engagements, positions, credentials, roles and investments issue their SBTs, so it is written once and serves all of them.
+- S2 A community can register several add-ons, at most `MAX_ADDONS` (4, assumption). Only governance (or the admin while admin-managed) adds or removes them.
+- S3 Two notices: issued (after the SBT and its data are stored) and ended (the first time an SBT gets an end date: credential revoked, position closed, investment refunded in full). Each carries the token id and its holder; the add-on reads the rest from the SBT. Rejected engagements issue no SBT and give no notice.
+- S4 An add-on that reverts, runs out of gas or returns a huge payload never stops the issuance or the ending. It leaves an `AddonCallFailed` event and the next add-ons are still called.
+- S5 Each call gets a fixed gas budget, `ADDON_GAS` (200,000, assumption). A transaction that cannot give an add-on that budget reverts, so whoever sends it cannot silence an add-on by sending little gas.
+- S6 Only a contract that declares the interface (ERC-165) can be added; no duplicates.
+- S7 No add-ons registered: issuance and ending behave as before.
+- S8 The indexer records the add-ons and their failed calls; the Manager lists them and adds or removes one, directly or through a proposal.
+- S9 Code and docs never name a particular product.
+
+## Notices considered
+
+| Moment | Notice | Reason |
+|---|---|---|
+| SBT issued (any kind, reviewer credit included) | issued | the reward case |
+| Credential revoked, position closed, full refund of an investment | ended | the add-on may stop or undo its part |
+| Engagement submitted or rejected | none | no SBT exists |
+| Token URI updated | none | changes no right |
+
+## Known limits
+
+- Add-ons run inside the issuing transaction. They are contracts approved by governance, not sandboxed code: each is reviewed before it is added.
+- A new add-on is not told about SBTs issued before, and may be told that one of those ended.
+- A failed notice is not retried. The event lets the community repair it with the add-on's own functions.
+- Worst case adds `MAX_ADDONS * ADDON_GAS` per SBT. A failed round ends every SBT an investor holds in it, so the test covers an investor with several investments.
+
+## Tasks
+
+| ID | Specs | Work | Route | Status |
+|---|---|---|---|---|
+| T1 | S1-S7 | `IShiftAddon`, `SBTAddons`, hooks in `ValuableActionSBT`, tests | inline | done, see L4 |
+| T2 | S2 S8 | Access matrix, allowlist, ABIs, bundles | inline | done, see L4 |
+| T3 | S8 | Indexer table, handlers, endpoint | inline | done, see L4 |
+| T4 | S8 | Manager panel | inline | done, see L4 |
+| T5 | S9 | Docs EN/ES, runbook, sizes, independent verifier, audit | verifier and audit independent | pending |
+
+Risk: items 1, 2 and 3 (authority, new contract interface, the issuing path of every SBT). Independent verifier required.
+
+## Log
+
+- L1 2026-12-17, owner, verbatim: "la definición de lo que hace falta es algo un poco más general, ¿sí? Que es como la infraestructura de add-ons. Es decir, que un engagement no necesariamente tenga un único contrato que llama, sino que pueda tener una serie de contratos a los que llama, ¿no? [...] el core se mantiene genérico [...] No tendría que avisar solamente se aprobó esta acción, sino también se revocó, ¿no? [...] Habría que analizar bien cuáles son los avisos que da engagements a sus add-ons. [...] En el desarrollo y la implementación no va a decir nada [product names omitted here, as asked]. [...] haría una interfaz buena y robusta y segura de engagements que permita a la comunidad registrar add-ons [...] Y vale la pena pensar si esto de los conectores de engagements no tendría que también funcionar para credenciales, posiciones y los otros tokens."
+- L2 2026-12-17: proposal to place it in `ValuableActionSBT` with two notices, a maximum, bounded gas and a failure event. Owner: "Perfecto, muy bien… Un lugar donde se centraliza todo… esto es la forma de trabajar correcta."
+- L3 2026-12-18: owner approved building it before the final redeploy ("Sí, avanzá"). Engagement revocation no longer exists (removed on 2026-12-17), so "ended" covers credentials, positions and investments.
+- L4 2026-12-18: T1-T4 written. `test/SBTAddons.t.sol` 10 passed, `test/ValuableActionSBT.t.sol` 15 passed, indexer add-on tests 4 passed (3 RED before the table existed), Manager settings tests 8 passed. Fifteen endings in one transaction with four add-ons that burn their whole budget stay under 2^24 gas.
+- L5 2026-12-18: full run: `forge test` 1146 passed, `hh:test` 54 passed, indexer unit 194 passed, `check:events` ok, web `tsc` at its 23 known errors. Web unit 1977 passed and 2 failed: both were access-matrix checks that did not know inherited functions; they now read the abstract bases too (60 passed; removing a matrix row makes 5 fail). `ValuableActionSBT` 10,921 bytes.

@@ -5,13 +5,14 @@ import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import {ERC721URIStorage} from "@openzeppelin/contracts/token/ERC721/extensions/ERC721URIStorage.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManaged.sol";
+import {SBTAddons} from "./SBTAddons.sol";
 import {Errors} from "../libs/Errors.sol";
 import {Types} from "../libs/Types.sol";
 import {Roles} from "../libs/Roles.sol";
 
 /// @title ValuableActionSBT
 /// @notice Single typed soulbound SBT for work, role, credential, position, and investment records
-contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
+contract ValuableActionSBT is ERC721URIStorage, SBTAddons {
     /*//////////////////////////////////////////////////////////////
                                  ERRORS
     //////////////////////////////////////////////////////////////*/
@@ -210,7 +211,9 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
             if (endedAt == 0) activePositions[data.roleTypeId]++;
             else activePositions[data.roleTypeId]--;
         }
+        bool ends = data.endedAt == 0 && endedAt != 0;
         data.endedAt = endedAt;
+        if (ends) _notifyEnded(tokenId, _ownerOf(tokenId));
     }
 
     /// @notice Close a position token by stamping end time and outcome
@@ -223,6 +226,7 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
         data.endedAt = uint64(block.timestamp);
         data.closeOutcome = outcome;
         activePositions[data.roleTypeId]--;
+        _notifyEnded(tokenId, _ownerOf(tokenId));
     }
 
     /// @notice Update metadata URI (optional)
@@ -244,6 +248,7 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
         _tokenData[tokenId] = data;
         _tokenRawMetadata[tokenId] = metadata;
         emit TokenIssued(tokenId, data.kind, data.communityId, to);
+        _notifyIssued(tokenId, to);
     }
 
     function _mapSubtypeToKind(Types.EngagementSubtype subtype) internal pure returns (TokenKind) {

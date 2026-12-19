@@ -58,6 +58,27 @@ Todas las funciones que cambian el estado son `restricted` a través del AccessM
 
 Cada acuñación emite `TokenIssued(tokenId, kind, communityId, subject)`. Los destinatarios con dirección cero y los ids de tipo vacíos revierten.
 
+## 🧩 Add-ons
+
+Una comunidad puede registrar contratos propios para que reciban un aviso cuando se emite o termina un SBT, sin cambiar el protocolo. El conector es `SBTAddons`, parte de este contrato porque todos los SBT de la comunidad se emiten aquí.
+
+| Función | Quién | Propósito |
+|---------|-------|-----------|
+| `addAddon(addon)` | `ADMIN_ROLE` del AccessManager (el administrador durante la puesta en marcha, el timelock después del traspaso) | Registrar un contrato que declara `IShiftAddon` mediante ERC-165; como máximo `MAX_ADDONS` (4) |
+| `removeAddon(addon)` | El mismo | Dejar de avisarle |
+| `addons()` | Cualquiera | Listar los add-ons registrados |
+
+Un add-on implementa `IShiftAddon`:
+
+- `onTokenIssued(tokenId, subject)`: después de emitir un SBT de cualquier tipo.
+- `onTokenEnded(tokenId, subject)`: la primera vez que un SBT termina (credencial revocada, posición cerrada, inversión reembolsada por completo).
+
+El aviso lleva solo el id del token y su titular; el add-on lee el resto de `getTokenData`. Un add-on debe comprobar que quien lo llama es el ValuableActionSBT de la comunidad.
+
+**Un add-on nunca puede frenar un SBT.** Cada aviso recibe como máximo `ADDON_GAS` (200.000). Si el add-on revierte o se queda sin gas, el SBT se emite o termina igual y se emite `AddonCallFailed(addon, tokenId, notice)`; el aviso no se repite. Una transacción enviada sin el gas que corresponde a los add-ons revierte con `NotEnoughGasForAddons`, de modo que nadie puede hacer que un add-on pierda un aviso enviando poco gas.
+
+**Un add-on no tiene permisos en el core por estar registrado.** Si necesita llamar a un contrato del core, la gobernanza le otorga un rol en el AccessManager como a cualquier otro. Revise su código antes de agregarlo: corre dentro de las transacciones de la comunidad.
+
 ## 🛡️ Características de seguridad
 
 - **Soulbound**: sin transferencias ni aprobaciones, nunca.
