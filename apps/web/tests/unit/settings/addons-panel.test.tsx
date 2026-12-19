@@ -6,9 +6,12 @@ const ONE = "0x00000000000000000000000000000000000000a1";
 const GONE = "0x00000000000000000000000000000000000000a2";
 
 type Form = { functionName: string; targetId?: string; target?: string; unrestricted?: boolean; fields: Array<{ name: string; options?: Array<{ value: string }> }>; buildArgs: (v: Record<string, unknown>) => unknown[] };
-const state = vi.hoisted(() => ({ forms: [] as Form[], query: {} as Record<string, unknown>, sbt: undefined as string | undefined }));
+const state = vi.hoisted(() => ({ forms: [] as Form[], query: {} as Record<string, unknown>, chain: {} as Record<string, unknown>, sbt: undefined as string | undefined }));
 
-vi.mock("wagmi", () => ({ useChainId: () => 84532 }));
+vi.mock("wagmi", () => ({
+  useChainId: () => 84532,
+  useReadContract: () => ({ refetch: vi.fn(), isLoading: false, isError: false, data: undefined, ...state.chain }),
+}));
 vi.mock("../../../hooks/useCommunityModules", () => ({ useCommunityModules: () => ({ modules: { valuableActionSBT: state.sbt, accessManager: "0xam" } }) }));
 vi.mock("../../../hooks/useAddons", () => ({ useAddons: () => ({ refetch: vi.fn(), isLoading: false, isError: false, data: null, ...state.query }) }));
 vi.mock("../../../components/admin/module-call-form", () => ({
@@ -30,6 +33,7 @@ const addon = (address: string, active: boolean, failedCalls = 0) => ({
 beforeEach(() => {
   state.forms = [];
   state.sbt = SBT;
+  state.chain = { data: [ONE] };
   state.query = { data: { communityId: 1, items: [addon(ONE, true, 2), addon(GONE, false)] } };
 });
 
@@ -54,13 +58,21 @@ describe("AddonsPanel (SHI-329)", () => {
     expect(remove.fields[0]!.options!.map((o) => o.value)).toEqual([ONE]);
   });
 
+  it("lists and removes what the contract says while the indexer is down", () => {
+    state.query = { isError: true };
+    render(<AddonsPanel communityId={1} />);
+    expect(screen.getByRole("alert").textContent).toBe(t.historyError);
+    expect(screen.getByTestId(`addon-${ONE}`)).toBeInTheDocument();
+    expect(screen.getByTestId("form-removeAddon")).toBeInTheDocument();
+  });
+
   it("shows no remove form without add-ons, and says when the list cannot be read", () => {
-    state.query = { data: { communityId: 1, items: [] } };
+    state.chain = { data: [] };
     const { unmount } = render(<AddonsPanel communityId={1} />);
     expect(screen.getByText(t.empty)).toBeInTheDocument();
     expect(screen.queryByTestId("form-removeAddon")).toBeNull();
     unmount();
-    state.query = { isError: true };
+    state.chain = { isError: true };
     render(<AddonsPanel communityId={1} />);
     expect(screen.getByRole("alert").textContent).toBe(t.readError);
     expect(screen.queryByText(t.empty)).toBeNull();

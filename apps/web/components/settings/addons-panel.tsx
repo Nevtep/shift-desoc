@@ -1,7 +1,7 @@
 "use client";
 
 import type { Abi } from "viem";
-import { useChainId } from "wagmi";
+import { useChainId, useReadContract } from "wagmi";
 
 import sbtArtifact from "../../abis/ValuableActionSBT.json" assert { type: "json" };
 import { useAddons } from "../../hooks/useAddons";
@@ -18,50 +18,62 @@ export function AddonsPanel({ communityId }: { communityId: number }) {
   const settings = getSettingsI18n();
   const chainId = useChainId();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
-  const addons = useAddons(communityId);
-  const active = addons.data?.items.filter((a) => a.active) ?? [];
-  const sbt = modules?.valuableActionSBT as string | undefined;
-  if (modules && !sbt) return null;
+  const sbt = modules?.valuableActionSBT;
+  // The contract says who is registered, so a bad add-on can be removed while the indexer is down
+  const registered = useReadContract({ address: sbt, abi: SBT_ABI, functionName: "addons", query: { enabled: Boolean(sbt) } });
+  const history = useAddons(communityId);
+  const active = (registered.data as readonly string[] | undefined)?.map((a) => a.toLowerCase());
+  if (!modules) return <p>{t.loading}</p>;
+  if (!sbt) return null;
 
   const form = (functionName: "addAddon" | "removeAddon", title: string) => ({
     communityId,
     targetId: "valuableActionSBT" as const,
     target: sbt,
-    accessManager: modules?.accessManager as string | undefined,
+    accessManager: modules.accessManager,
     abi: SBT_ABI,
     functionName,
     waitForReceipt: true,
     buildArgs: (v: Record<string, unknown>) => [v.addon],
     summary: (v: Record<string, unknown>) => `${title}: ${String(v.addon)}`,
     labels: { ...settings, moduleMissing: t.readError, title } satisfies ModuleCallFormLabels,
-    onSuccess: () => void addons.refetch(),
+    onSuccess: () => {
+      void registered.refetch();
+      void history.refetch();
+    },
   });
 
   return (
     <section className="space-y-3" data-testid="settings-addons">
       <h2 className="text-lg font-semibold">{t.title}</h2>
       <p className="text-sm text-muted-foreground">{t.subtitle}</p>
-      {addons.isLoading ? <p>{t.loading}</p> : null}
-      {addons.isError ? <p role="alert">{t.readError}</p> : null}
-      {addons.data && active.length === 0 ? <p>{t.empty}</p> : null}
+      {registered.isLoading ? <p>{t.loading}</p> : null}
+      {registered.isError ? <p role="alert">{t.readError}</p> : null}
+      {history.isError ? <p role="alert">{t.historyError}</p> : null}
+      {active?.length === 0 ? <p>{t.empty}</p> : null}
       <ul className="space-y-2">
-        {active.map((a) => (
-          <li key={a.id} className="card-tight text-sm" data-testid={`addon-${a.addon}`}>
-            <p className="break-all font-mono">{a.addon}</p>
-            <p>
-              {t.failedCalls}: {a.failedCalls}
-              {a.lastFailedTokenId !== null ? ` · ${t.lastFailure} #${a.lastFailedTokenId}` : ""}
-              {a.lastFailedAt !== null ? ` (${new Date(a.lastFailedAt).toLocaleString()})` : ""}
-            </p>
-          </li>
-        ))}
+        {active?.map((address) => {
+          const record = history.data?.items.find((a) => a.addon === address);
+          return (
+            <li key={address} className="card-tight text-sm" data-testid={`addon-${address}`}>
+              <p className="break-all font-mono">{address}</p>
+              {record ? (
+                <p>
+                  {t.failedCalls}: {record.failedCalls}
+                  {record.lastFailedTokenId !== null ? ` · ${t.lastFailure} #${record.lastFailedTokenId}` : ""}
+                  {record.lastFailedAt !== null ? ` (${new Date(record.lastFailedAt).toLocaleString()})` : ""}
+                </p>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
       <ModuleCallForm {...form("addAddon", t.add)} fields={[{ name: "addon", label: t.address, kind: "address" }]} />
-      {active.length > 0 ? (
+      {active?.length ? (
         <ModuleCallForm
           {...form("removeAddon", t.remove)}
-          key={active.map((a) => a.addon).join()}
-          fields={[{ name: "addon", label: t.address, kind: "address", defaultValue: active[0]!.addon, options: active.map((a) => ({ value: a.addon, label: a.addon })) }]}
+          key={active.join()}
+          fields={[{ name: "addon", label: t.address, kind: "address", defaultValue: active[0], options: active.map((a) => ({ value: a, label: a })) }]}
         />
       ) : null}
     </section>

@@ -30,7 +30,7 @@ Source of truth: Linear SHI-329 and the owner's design talk of 2026-12-17 (quote
 - Add-ons run inside the issuing transaction. They are contracts approved by governance, not sandboxed code: each is reviewed before it is added.
 - A new add-on is not told about SBTs issued before, and may be told that one of those ended.
 - A failed notice is not retried. The event lets the community repair it with the add-on's own functions.
-- Worst case adds `MAX_ADDONS * ADDON_GAS` per SBT. A failed round ends every SBT an investor holds in it, so the test covers an investor with several investments.
+- Worst case adds `MAX_ADDONS * ADDON_GAS` per SBT. A failed round ends every SBT an investor holds in it, so one transaction has a limit: with four add-ons that burn all their gas, 19 investments fit and 20 do not. Removing the add-ons unblocks it.
 
 ## Tasks
 
@@ -51,3 +51,4 @@ Risk: items 1, 2 and 3 (authority, new contract interface, the issuing path of e
 - L3 2026-12-18: owner approved building it before the final redeploy ("Sí, avanzá"). Engagement revocation no longer exists (removed on 2026-12-17), so "ended" covers credentials, positions and investments.
 - L4 2026-12-18: T1-T4 written. `test/SBTAddons.t.sol` 10 passed, `test/ValuableActionSBT.t.sol` 15 passed, indexer add-on tests 4 passed (3 RED before the table existed), Manager settings tests 8 passed. Fifteen endings in one transaction with four add-ons that burn their whole budget stay under 2^24 gas.
 - L5 2026-12-18: full run: `forge test` 1146 passed, `hh:test` 54 passed, indexer unit 194 passed, `check:events` ok, web `tsc` at its 23 known errors. Web unit 1977 passed and 2 failed: both were access-matrix checks that did not know inherited functions; they now read the abstract bases too (60 passed; removing a matrix row makes 5 fail). `ValuableActionSBT` 10,921 bytes.
+- L6 2026-12-18: the independent verifier found the contract sound (no loss of funds, double payment or double mint) and one blocker: the committed allowlist, its meta file and two specs/010 files lacked `addAddon`. Cause: the mutation check of L5 ran with the row removed, and `allowlist-generator-determinism.test.ts` rewrites those files. Regenerated. Also fixed: the panel reads the registered add-ons from the contract, the docs state the gas limit and what an add-on may rely on, and the runbook row has its missing column.

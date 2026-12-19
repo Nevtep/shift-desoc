@@ -1223,6 +1223,17 @@
     },
     {
       "contractName": "ValuableActionSBT",
+      "roleName": "ADMIN_ROLE",
+      "roleValue": "adminRole",
+      "selector": "0x1373b2c4",
+      "signature": "addAddon(address)",
+      "sourceFile": "apps/web/lib/deploy/access-matrix.json",
+      "sourceLine": 31,
+      "targetKey": "valuableActionSBT",
+      "targetVariable": "valuableActionSBT"
+    },
+    {
+      "contractName": "ValuableActionSBT",
       "roleName": "ROLES.VALUABLE_ACTION_SBT_MANAGER_ROLE",
       "roleValue": "ROLES.VALUABLE_ACTION_SBT_MANAGER_ROLE",
       "selector": "0x18e97fd1",

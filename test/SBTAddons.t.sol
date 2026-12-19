@@ -296,7 +296,7 @@ contract SBTAddonsTest is Test {
         assertLt(before - gasleft(), sbt.MAX_ADDONS() * sbt.ADDON_GAS() + 400_000);
     }
 
-    /// @dev A failed round ends every SBT an investor holds in it, in one withdrawal. Base caps a transaction at 2^24 gas
+    /// @dev A failed round ends every SBT an investor holds in it, in one withdrawal. EIP-7825 caps a transaction at 2^24 gas
     function testFifteenEndingsWithTheWorstAddonsFitInOneTransaction() public {
         uint256[] memory tokens = new uint256[](15);
         vm.startPrank(manager);

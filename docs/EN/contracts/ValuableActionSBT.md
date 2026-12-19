@@ -75,7 +75,11 @@ An add-on implements `IShiftAddon`:
 
 The notice carries only the token id and its holder; the add-on reads the rest from `getTokenData`. An add-on must check that the caller is the community's ValuableActionSBT.
 
-**An add-on can never stop an SBT.** Each notice gets at most `ADDON_GAS` (200,000). If the add-on reverts or runs out of gas, the SBT is issued or ended anyway and `AddonCallFailed(addon, tokenId, notice)` is emitted; the notice is not sent again. A transaction sent without the gas the add-ons are entitled to reverts with `NotEnoughGasForAddons`, so a caller cannot make an add-on miss a notice by sending little gas.
+**A failing add-on does not stop an SBT.** Each notice gets at most `ADDON_GAS` (200,000). If the add-on reverts or runs out of gas, the SBT is issued or ended anyway and `AddonCallFailed(addon, tokenId, notice)` is emitted; the notice is not sent again. A transaction sent without the gas the add-ons are entitled to reverts with `NotEnoughGasForAddons`, so a caller cannot make an add-on miss a notice by sending little gas.
+
+The limit is one transaction that ends many SBTs: withdrawing from a failed round ends every investment the investor holds in it. With four add-ons that burn all their gas, 19 investments fit under the 2^24 gas cap of EIP-7825 and 20 do not. Nothing is lost: removing the failing add-ons lets the withdrawal pass.
+
+During a notice only `getTokenData` is reliable: the module that issued or ended the SBT may not have finished updating its own records. An add-on cannot issue or end another SBT from inside a notice, because the gas it gets is not enough; it must do it in a separate transaction.
 
 **An add-on has no permission in the core by being registered.** If it needs to call a core contract, governance grants it a role in the AccessManager like any other caller. Review its code before adding it: it runs inside the community's transactions.
 

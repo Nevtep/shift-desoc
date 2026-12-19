@@ -75,7 +75,11 @@ Un add-on implementa `IShiftAddon`:
 
 El aviso lleva solo el id del token y su titular; el add-on lee el resto de `getTokenData`. Un add-on debe comprobar que quien lo llama es el ValuableActionSBT de la comunidad.
 
-**Un add-on nunca puede frenar un SBT.** Cada aviso recibe como máximo `ADDON_GAS` (200.000). Si el add-on revierte o se queda sin gas, el SBT se emite o termina igual y se emite `AddonCallFailed(addon, tokenId, notice)`; el aviso no se repite. Una transacción enviada sin el gas que corresponde a los add-ons revierte con `NotEnoughGasForAddons`, de modo que nadie puede hacer que un add-on pierda un aviso enviando poco gas.
+**Un add-on que falla no frena un SBT.** Cada aviso recibe como máximo `ADDON_GAS` (200.000). Si el add-on revierte o se queda sin gas, el SBT se emite o termina igual y se emite `AddonCallFailed(addon, tokenId, notice)`; el aviso no se repite. Una transacción enviada sin el gas que corresponde a los add-ons revierte con `NotEnoughGasForAddons`, de modo que nadie puede hacer que un add-on pierda un aviso enviando poco gas.
+
+El límite es una transacción que termina muchos SBT: retirar de una ronda fallida termina todas las inversiones que el inversor tiene en ella. Con cuatro add-ons que gastan todo su gas, 19 inversiones entran en el tope de 2^24 de gas de EIP-7825 y 20 no. No se pierde nada: al quitar los add-ons que fallan, el retiro pasa.
+
+Durante un aviso solo `getTokenData` es confiable: el módulo que emitió o terminó el SBT puede no haber terminado de actualizar sus propios registros. Un add-on no puede emitir ni terminar otro SBT dentro de un aviso, porque el gas que recibe no alcanza; debe hacerlo en otra transacción.
 
 **Un add-on no tiene permisos en el core por estar registrado.** Si necesita llamar a un contrato del core, la gobernanza le otorga un rol en el AccessManager como a cualquier otro. Revise su código antes de agregarlo: corre dentro de las transacciones de la comunidad.
 

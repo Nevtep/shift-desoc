@@ -203,6 +203,7 @@
     {
       "contractName": "ValuableActionSBT",
       "signatures": [
+        "addAddon(address)",
         "removeAddon(address)"
       ],
       "targetId": "valuableActionSBT"
