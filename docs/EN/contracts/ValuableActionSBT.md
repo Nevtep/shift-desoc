@@ -55,8 +55,35 @@ All state-changing functions are `restricted` through the community AccessManage
 | `setEndedAt(tokenId, endedAt)` | Stamp the end time (credential revocation) |
 | `closePositionToken(tokenId, outcome)` | Close a POSITION token with an outcome |
 | `updateTokenURI(tokenId, newURI)` | Update the metadata URI |
+| `addAddOn(addOn)` / `removeAddOn(addOn)` | Register or remove an add-on (governance only, see Add-ons) |
 
-Every mint emits `TokenIssued(tokenId, kind, communityId, subject)`. Zero address recipients and empty type ids revert.
+Every mint emits `TokenIssued(tokenId, kind, communityId, subject)` and then notifies the registered add-ons. Zero address recipients and empty type ids revert.
+
+## 🔌 Add-ons
+
+A community can register its own **add-on** contracts on its SBT. An add-on is told when an SBT is issued and when one ends; the SBT carries no product rule. The connector is written once, in the SBT, and serves every token kind (work, role, credential, position, investment).
+
+```solidity
+interface IValuableActionAddOn is IERC165 {
+    function onSbtIssued(uint256 tokenId, TokenData calldata data, address subject, bytes calldata metadata) external;
+    function onSbtEnded(uint256 tokenId, TokenData calldata data, address subject) external;
+}
+```
+
+| Item | Behavior |
+|------|----------|
+| Registration | `addAddOn(address)` / `removeAddOn(address)`, governance only (`ADMIN` in the access matrix: the community timelock once governance-managed, the deployer while admin-managed). No SBT manager role can register an add-on |
+| Validation | Zero address, duplicates, a non-contract or a contract that does not report `IValuableActionAddOn` through ERC-165 revert; removing an unknown add-on reverts. Removal never calls the add-on |
+| Bounds | At most `MAX_ADD_ONS` = 8 add-ons; each notice gets `ADD_ON_GAS` = 150,000 gas and no return data is copied |
+| Issued notice | After the token state is written and `TokenIssued` is emitted, for every mint (`mintEngagement`, `mintPosition`, `mintRoleFromPosition`, `mintInvestment`), once per add-on in registration order. `metadata` is the raw metadata passed at mint, so an add-on can tell, for example, a reviewer credit from an authored engagement |
+| Ended notice | When `endedAt` moves from 0 to a timestamp through `setEndedAt` or `closePositionToken`. Reopening (`setEndedAt(id, 0)`), changing the end time of an already ended token, and a ROLE record minted already ended are not endings |
+| Failures | An add-on that reverts, runs out of gas or returns oversized data never blocks or reverts the mint or the ending, and never affects other add-ons: the SBT emits `AddOnFailed(addOn, tokenId, ended)`. If the caller supplied too little gas for a full notice, the notice is skipped with the same event |
+| Authority | Add-ons hold no SBT role, so an add-on that tries to call a restricted SBT function reverts and is reported as `AddOnFailed` |
+| Views | `getAddOns()`, `addOnCount()`, `isAddOn(address)` |
+
+Events: `AddOnAdded(addOn)`, `AddOnRemoved(addOn)`, `AddOnFailed(addOn, tokenId, ended)`. Rejected engagements mint nothing, so they notify nothing. An add-on filters what it cares about from `data` (kind, `actionTypeId`, `roleTypeId`, ...); there is no per-action configuration.
+
+The indexer projects the three events into `sbt_add_ons` and `sbt_add_on_failures` (`GET /communities/:communityId/sbt-add-ons`, `/sbt-add-on-failures`), and the Manager lists them in community settings, where an admin registers or removes an add-on (a governance proposal draft when only the timelock can).
 
 ## 🛡️ Security Features
 
@@ -81,6 +108,15 @@ Cross-community reputation is readable today because every community's SBT is pu
 > **Cross-community profile:** the indexer and the Manager aggregate a wallet's SBT, WORK and verifier reputation across communities (`GET /wallets/:address/reputation`, `/profile/[address]`). It is a read model, not a protocol change.
 
 > **Planned ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** cumulative engagement-worker reputation per community (WORK points) is specified but not implemented; today WORK tokens carry `points = 0`.
+
+## QA: how to test (Base Sepolia)
+
+1. As the community ADMIN, open community settings > SBT add-ons and register a test add-on that counts notices. It appears as Active.
+2. Approve an engagement: the add-on sees an `issued` notice for the WORK token, and the reviewer credit claim also arrives as `issued`.
+3. Revoke a credential (or withdraw from a FAILED investment round): the add-on sees an `ended` notice.
+4. Register an add-on that always reverts: steps 2 and 3 still succeed and the failure appears under "Notices that failed" in the Manager.
+5. As a non-admin account, try to register an add-on: it is refused with a readable message.
+6. Register add-ons until there are 8, then try a 9th: it is refused with a readable message.
 
 ---
 
