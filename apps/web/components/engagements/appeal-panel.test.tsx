@@ -168,6 +168,53 @@ describe("AppealPanel", () => {
     });
   });
 
+  describe("no panel once the 7 days have passed", () => {
+    const DAY = 86_400_000;
+    const closeButton = { name: /Close appeal without a panel/i };
+    const createdAgo = (ms: number) => chainAppeal({ createdAt: new Date(Date.now() - ms) });
+
+    it("offers closing it, says the rejection stands, and still offers the draw", async () => {
+      h.chain.current = createdAgo(7 * DAY + 60_000);
+      renderPanel();
+      expect(await screen.findByRole("button", closeButton)).toBeEnabled();
+      expect(screen.getByText(/closing it keeps the rejection/i)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Draw appeal panel/i })).toBeEnabled();
+    });
+
+    it("shows from when it can be closed before that, without offering it", async () => {
+      h.chain.current = createdAgo(7 * DAY - 60_000);
+      renderPanel();
+      const from = new Date(h.chain.current.createdAt.getTime() + 7 * DAY + 1000).toLocaleString();
+      expect(await screen.findByText(new RegExp(`can be closed from`, "i"))).toHaveTextContent(from);
+      expect(screen.queryByRole("button", closeButton)).not.toBeInTheDocument();
+    });
+
+    it("simulates resolveExpiredAppeal, sends it and confirms", async () => {
+      h.chain.current = createdAgo(8 * DAY);
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", closeButton));
+      await waitFor(() => expect(h.write).toHaveBeenCalledTimes(1));
+      expect(h.simulate.mock.calls[0][0]).toMatchObject({ functionName: "resolveExpiredAppeal", args: [3n] });
+      expect(await screen.findByText(/Appeal resolved/i)).toBeInTheDocument();
+    });
+
+    it("explains the revert when chain time has not reached the 7 days", async () => {
+      h.chain.current = createdAgo(7 * DAY + 2_000);
+      h.simulate.mockRejectedValue(new Error("reverted. Error: AppealPanelNotDrawn()"));
+      renderPanel();
+      await userEvent.click(await screen.findByRole("button", closeButton));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/7 days have not passed on-chain yet/i);
+      expect(h.write).not.toHaveBeenCalled();
+    });
+
+    it("asks for a wallet when disconnected", async () => {
+      mockWagmiHooks({ connected: false });
+      h.chain.current = createdAgo(8 * DAY);
+      renderPanel();
+      expect(await screen.findByRole("button", closeButton)).toBeDisabled();
+    });
+  });
+
   describe("panel drawn, voting open", () => {
     beforeEach(() => {
       h.chain.current = chainAppeal({ jurors: [WALLET, OTHER, THIRD], deadline: future() });

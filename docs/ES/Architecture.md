@@ -878,7 +878,7 @@ function verify(uint256 engagementId, bool approve) external;          // solo j
 function resolveExpired(uint256 engagementId) external;
 function submitAppeal(uint256 engagementId, string calldata reason) external returns (uint256 appealId);
 function voteAppeal(uint256 appealId, bool approve) external;
-function resolveExpiredAppeal(uint256 appealId) external;
+function resolveExpiredAppeal(uint256 appealId) external;             // cualquiera: vencido su plazo, o 7 días después del envío si no se sorteó un panel
 ```
 
 #### **Sistema de Verificación Elegido por Gobernanza**

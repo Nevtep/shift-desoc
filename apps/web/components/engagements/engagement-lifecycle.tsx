@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
+import { useMissingAppealVerifiers } from "../../hooks/useEngagementChainState";
 import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
 import { formatAppealError } from "../../lib/engagements/appeal";
 import { txExplorerUrl } from "../../lib/engagements/explorer";
@@ -140,6 +141,7 @@ function AppealForm({ engagement }: { engagement: EngagementNode }) {
   const publicClient = usePublicClient();
   const { writeContractAsync, isPending } = useWriteContract();
   const { modules } = useCommunityModules({ communityId: engagement.communityId, chainId, enabled: true });
+  const missingVerifiers = useMissingAppealVerifiers(engagement);
   const [reason, setReason] = useState("");
   const [txHash, setTxHash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -179,6 +181,11 @@ function AppealForm({ engagement }: { engagement: EngagementNode }) {
           className="min-h-[80px] rounded border border-border bg-background px-3 py-2"
         />
       </label>
+      {missingVerifiers ? (
+        <p role="note" className="text-xs text-amber-600">
+          {t.appealMissingVerifiers(missingVerifiers)}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={!reason.trim() || isPending}>
           {isPending ? shared.submitting : t.submitAppeal}

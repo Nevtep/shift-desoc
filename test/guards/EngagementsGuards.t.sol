@@ -239,9 +239,9 @@ contract EngagementsGuardsTest is Test {
         engagements.voteAppeal(appealId, true);
     }
 
-    function testAppealWithoutAPanelCannotExpire() public {
+    function testAppealWithoutAPanelCannotExpireWithinTheWindow() public {
         uint256 appealId = _appealed();
-        vm.warp(vm.getBlockTimestamp() + 365 days);
+        vm.warp(vm.getBlockTimestamp() + engagements.APPEAL_WINDOW());
         vm.expectRevert(Engagements.AppealPanelNotDrawn.selector);
         engagements.resolveExpiredAppeal(appealId);
     }

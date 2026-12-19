@@ -289,7 +289,8 @@ One-shot work verification with M-of-N juror voting.
 - `verify(engagementId, approve)` — Juror voting
 - `resolveExpired(engagementId)` — Terminal resolution when the verify window passes
 - `submitAppeal(engagementId, reason)` → appealId — Worker appeal
-- `voteAppeal(appealId, approve)` / `resolveExpiredAppeal(appealId)` — Appeal jurors (engagement juries and appeals are the only community jury; commerce disputes do not use community jurors, see Layer 5)
+- `resolveExpiredAppeal(appealId)`: anyone closes an appeal past its voting deadline, or one whose panel was not drawn within 7 days of being submitted; the rejection stands
+- `voteAppeal(appealId, approve)` — Appeal jurors (engagement juries and appeals are the only community jury; commerce disputes do not use community jurors, see Layer 5)
 
 **Privacy Model**: Dual-layer (public aggregates + internal individual votes)
 

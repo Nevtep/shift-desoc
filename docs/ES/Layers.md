@@ -289,7 +289,8 @@ Verificación de compromisos de trabajo únicos con votación de jurados M-de-N.
 - `verify(engagementId, approve)` — Votación de jurados
 - `resolveExpired(engagementId)` — Resolución terminal cuando vence la ventana de verificación
 - `submitAppeal(engagementId, reason)` → appealId — Apelación del trabajador
-- `voteAppeal(appealId, approve)` / `resolveExpiredAppeal(appealId)` — Jurados de apelación (los jurados de compromisos y las apelaciones son el único jurado comunitario; las disputas comerciales no usan jurados comunitarios, ver Capa 5)
+- `resolveExpiredAppeal(appealId)`: cualquiera cierra una apelación que superó su plazo de votación, o una cuyo panel no se sorteó dentro de los 7 días posteriores a su envío; el rechazo se mantiene
+- `voteAppeal(appealId, approve)` — Jurados de apelación (los jurados de compromisos y las apelaciones son el único jurado comunitario; las disputas comerciales no usan jurados comunitarios, ver Capa 5)
 
 **Modelo de Privacidad**: Doble capa (agregados públicos + votos individuales internos)
 

@@ -88,7 +88,8 @@ contract Engagements is AccessManaged {
     struct PendingReport { uint256 engagementId; address[] offenders; }
     mapping(uint256 => PendingReport) internal pendingReports;
 
-    /// @notice Window after a rejection during which the participant may appeal (SHI-131)
+    /// @notice Window after a rejection during which the participant may appeal (SHI-131), and time an appeal
+    ///         waits for its panel to be drawn before anyone can close it (SHI-346)
     uint64 public constant APPEAL_WINDOW = 7 days;
     /// @dev Appeal panels are tracked in VerifierManager under APPEAL_SELECTION_BASE + appealId so they never
     ///      collide with engagement ids
@@ -541,12 +542,17 @@ contract Engagements is AccessManaged {
     }
 
     /// @notice Close an appeal whose voting deadline passed without quorum; the rejection stands (final)
+    /// @dev Permissionless. An appeal whose panel was never drawn can be closed once APPEAL_WINDOW has passed since
+    ///      it was submitted, so a community without enough verifiers does not keep the outcome open forever.
     function resolveExpiredAppeal(uint256 appealId) external {
         if (appealId == 0 || appealId > lastAppealId) revert AppealNotFound();
         Appeal storage appeal = appeals[appealId];
         if (appeal.resolved) revert AppealAlreadyResolved();
-        if (appeal.jurors.length == 0) revert AppealPanelNotDrawn();
-        if (block.timestamp <= appeal.deadline) revert AppealDeadlineNotReached();
+        if (appeal.jurors.length == 0) {
+            if (block.timestamp <= uint256(appeal.createdAt) + APPEAL_WINDOW) revert AppealPanelNotDrawn();
+        } else if (block.timestamp <= appeal.deadline) {
+            revert AppealDeadlineNotReached();
+        }
         _resolveAppeal(appealId, Types.EngagementStatus.Rejected);
     }
 

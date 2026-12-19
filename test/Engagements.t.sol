@@ -1765,6 +1765,137 @@ contract EngagementsTest is Test {
     }
 
     /*//////////////////////////////////////////////////////////////
+               SHI-346: APPEALS WHOSE JURY WAS NEVER DRAWN
+    //////////////////////////////////////////////////////////////*/
+
+    function _undrawnAppeal() internal returns (uint256 id, uint256 appealId, uint256 closableAfter) {
+        id = _rejectedEngagement();
+        vm.prank(worker1);
+        appealId = engagements.submitAppeal(id, "wrongly rejected");
+        (, , , , uint64 createdAt, , , , , ) = engagements.getAppeal(appealId);
+        closableAfter = uint256(createdAt) + engagements.APPEAL_WINDOW();
+    }
+
+    function testUndrawnAppealStaysOpenUntilTheWindowHasPassed() public {
+        (uint256 id, uint256 appealId, uint256 closableAfter) = _undrawnAppeal();
+
+        vm.expectRevert(Engagements.AppealPanelNotDrawn.selector);
+        engagements.resolveExpiredAppeal(appealId);
+
+        vm.warp(closableAfter);
+        vm.expectRevert(Engagements.AppealPanelNotDrawn.selector);
+        engagements.resolveExpiredAppeal(appealId);
+        assertFalse(engagements.isFinal(id));
+
+        vm.warp(closableAfter + 1);
+        engagements.resolveExpiredAppeal(appealId);
+        _assertAppealStatus(appealId, Types.EngagementStatus.Rejected);
+    }
+
+    function testAnyoneClosesAnUndrawnAppealAndTheRejectionStands() public {
+        (uint256 id, uint256 appealId, uint256 closableAfter) = _undrawnAppeal();
+        uint256 balBefore = membershipToken.balanceOf(worker1);
+        vm.warp(closableAfter + 1);
+
+        vm.expectEmit(address(engagements));
+        emit AppealResolved(appealId, Types.EngagementStatus.Rejected);
+        vm.prank(makeAddr("passer-by"));
+        engagements.resolveExpiredAppeal(appealId);
+
+        (, , , , , , address[] memory panel, , , bool resolved) = engagements.getAppeal(appealId);
+        assertTrue(resolved);
+        assertEq(panel.length, 0);
+        _assertEngagementStatus(id, Types.EngagementStatus.Rejected);
+        assertEq(membershipToken.balanceOf(worker1), balBefore, "no reward");
+        assertTrue(engagements.isFinal(id));
+
+        vm.expectRevert(Engagements.AppealAlreadyResolved.selector);
+        engagements.resolveExpiredAppeal(appealId);
+        vm.prank(worker1);
+        vm.expectRevert(Engagements.AlreadyAppealed.selector);
+        engagements.submitAppeal(id, "second try");
+    }
+
+    function testAppealPanelCanStillBeDrawnAfterTheWindow() public {
+        (, uint256 appealId, uint256 closableAfter) = _undrawnAppeal();
+        vm.warp(closableAfter + 1);
+        vm.roll(vm.getBlockNumber() + 3);
+        engagements.selectAppealJurors(appealId);
+
+        (, , , , , uint64 deadline, address[] memory panel, , , ) = engagements.getAppeal(appealId);
+        assertEq(panel.length, 3);
+
+        // A drawn appeal follows its own deadline, however old the appeal is.
+        vm.warp(deadline);
+        vm.expectRevert(Engagements.AppealDeadlineNotReached.selector);
+        engagements.resolveExpiredAppeal(appealId);
+        vm.warp(uint256(deadline) + 1);
+        engagements.resolveExpiredAppeal(appealId);
+        _assertAppealStatus(appealId, Types.EngagementStatus.Rejected);
+    }
+
+    function testNoPanelIsDrawnForAClosedAppeal() public {
+        (, uint256 appealId, uint256 closableAfter) = _undrawnAppeal();
+        vm.warp(closableAfter + 1);
+        vm.roll(vm.getBlockNumber() + 3);
+        engagements.resolveExpiredAppeal(appealId);
+
+        vm.expectRevert(Engagements.AppealAlreadyResolved.selector);
+        engagements.selectAppealJurors(appealId);
+    }
+
+    function testClosingAnUndrawnAppealSettlesTheOriginalJury() public {
+        _enableVerificationAction();
+        (uint256 id, uint256 appealId, uint256 closableAfter) = _undrawnAppeal();
+        address[] memory jurors = engagements.getEngagementJurors(id);
+
+        vm.expectRevert(Engagements.OutcomeNotFinal.selector);
+        vm.prank(jurors[0]);
+        engagements.claimVerificationCredit(id);
+        vm.expectRevert(Engagements.OutcomeNotFinal.selector);
+        engagements.finalizeVerification(id);
+
+        vm.warp(closableAfter + 1);
+        engagements.resolveExpiredAppeal(appealId);
+
+        vm.prank(jurors[0]);
+        engagements.claimVerificationCredit(id);
+        assertTrue(engagements.verificationClaimed(id, jurors[0]));
+
+        vm.recordLogs();
+        engagements.finalizeVerification(id);
+        assertEq(_countFraudLogs(vm.getRecordedLogs()), 0, "no appeal jurors to report");
+        assertTrue(engagements.verificationFinalized(id));
+    }
+
+    function testClosingAnUndrawnAppealDoesNotMakeAnExpiryAQuorumRejection() public {
+        (uint256 id, address approver) = _expiredWithOneApproval();
+        vm.prank(worker1);
+        uint256 appealId = engagements.submitAppeal(id, "nobody else voted");
+        vm.warp(vm.getBlockTimestamp() + engagements.APPEAL_WINDOW() + 1);
+        engagements.resolveExpiredAppeal(appealId);
+
+        engagements.finalizeVerification(id);
+        assertEq(engagements.incorrectVoteCount(approver), 0, "no quorum, no offence");
+    }
+
+    function testUndrawnAppealOfAnUndrawnEngagementCloses() public {
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        vm.warp(vm.getBlockTimestamp() + 30 days);
+        engagements.resolveExpired(id);
+        vm.prank(worker1);
+        uint256 appealId = engagements.submitAppeal(id, "no jury was ever drawn");
+        vm.warp(vm.getBlockTimestamp() + engagements.APPEAL_WINDOW() + 1);
+        engagements.resolveExpiredAppeal(appealId);
+
+        assertTrue(engagements.isFinal(id));
+        engagements.finalizeVerification(id);
+        assertTrue(engagements.verificationFinalized(id));
+        _assertEngagementStatus(id, Types.EngagementStatus.Rejected);
+    }
+
+    /*//////////////////////////////////////////////////////////////
                   TIMEOUT / NON-PARTICIPATION (SHI-133)
     //////////////////////////////////////////////////////////////*/
 

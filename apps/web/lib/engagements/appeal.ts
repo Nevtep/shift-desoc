@@ -12,6 +12,21 @@ export function canSubmitAppeal(params: {
   return params.participant.toLowerCase() === params.account.toLowerCase();
 }
 
+/**
+ * How many verifiers are missing to draw an appeal panel, 0 when there are enough. The contract draws
+ * `panelSize` jurors among the eligible verifiers, leaving out the participant and the original jurors.
+ */
+export function missingAppealVerifiers(params: {
+  eligible: readonly string[];
+  originalJurors: readonly string[];
+  participant: string;
+  panelSize: number;
+}): number {
+  const excluded = new Set([...params.originalJurors, params.participant].map((a) => a.toLowerCase()));
+  const available = params.eligible.filter((a) => !excluded.has(a.toLowerCase())).length;
+  return Math.max(0, params.panelSize - available);
+}
+
 const APPEAL_REVERTS: Array<[RegExp, string]> = [
   [/only participant|NotAuthorized/i, "Only the participant of this engagement can appeal."],
   [/not.?rejected|must be rejected/i, "Only a rejected engagement can be appealed."],

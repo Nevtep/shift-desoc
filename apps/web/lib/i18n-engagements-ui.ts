@@ -77,7 +77,9 @@ const engagementsUi = {
       appealN: (id: string | number, status: string) => `Apelación ${id} — ${status}`,
       noAppeals: "No se enviaron apelaciones.",
       appealHint:
-        "Una apelación queda pendiente hasta que un nuevo panel de jurados la resuelva. El contrato decide si se acepta (una por engagement rechazado, dentro de su ventana).",
+        "Una apelación queda pendiente hasta que un nuevo panel de jurados la resuelva. El contrato decide si se acepta (una por engagement rechazado, dentro de su ventana). Si no se sortea un panel, la apelación se puede cerrar después de 7 días y el rechazo se mantiene.",
+      appealMissingVerifiers: (n: number) =>
+        `No hay suficientes verificadores para un panel de apelación: ${n === 1 ? "falta 1" : `faltan ${n}`}, sin contarte a vos ni al jurado original. Podés apelar igual, porque se pueden agregar verificadores a tiempo. Si no se sortea un panel, la apelación se puede cerrar después de 7 días y el rechazo se mantiene.`,
       repeatAppeal: (n: number) => `Ya existen ${n} apelación(es) para este engagement; el contrato rechaza una apelación repetida.`,
       appealReason: "Motivo de la apelación",
       submitAppeal: "Enviar apelación",
@@ -175,6 +177,11 @@ const engagementsUi = {
       resolveDescription:
         "El plazo de la apelación venció sin resolverse. Cualquier persona puede cerrarla; una apelación vencida se rechaza.",
       resolve: "Resolver apelación vencida",
+      closeWithoutPanel: "Cerrar apelación sin panel",
+      closeWithoutPanelDescription:
+        "Pasaron 7 días sin que se sorteara un panel. Cualquier persona puede cerrar la apelación: cerrarla mantiene el rechazo y es definitivo. Mientras siga abierta, todavía se puede sortear el panel.",
+      closableFrom: (when: string) =>
+        `Si no se sortea un panel, la apelación se puede cerrar desde el ${when}; cerrarla mantiene el rechazo.`,
       resolving: "Resolviendo...",
       resolved: "Apelación resuelta.",
       outcomeApproved: "Apelación aprobada: engagement aprobado",
@@ -186,7 +193,7 @@ const engagementsUi = {
         alreadyVoted: "Ya votaste en esta apelación.",
         deadlineNotReached: "El plazo de la apelación todavía no venció.",
         deadlinePassed: "El plazo de la apelación venció; la votación está cerrada.",
-        notDrawn: "El panel de la apelación todavía no se sorteó.",
+        notDrawn: "El panel no se sorteó y todavía no pasaron los 7 días on-chain, así que la apelación no se puede cerrar.",
         alreadyResolved: "Esta apelación ya está resuelta.",
         invalidAppeal: "Esta apelación no existe on-chain.",
         seedNotReached: "El bloque semilla todavía no se alcanzó. Intentá de nuevo en unos bloques.",
@@ -453,7 +460,9 @@ const engagementsUi = {
       appealN: (id: string | number, status: string) => `Appeal ${id} — ${status}`,
       noAppeals: "No appeals submitted.",
       appealHint:
-        "An appeal stays pending until a fresh panel of jurors resolves it. The contract decides whether an appeal is accepted (one per rejected engagement, within its window).",
+        "An appeal stays pending until a fresh panel of jurors resolves it. The contract decides whether an appeal is accepted (one per rejected engagement, within its window). If no panel is drawn, the appeal can be closed after 7 days and the rejection stands.",
+      appealMissingVerifiers: (n: number) =>
+        `There are not enough verifiers for an appeal panel: ${n === 1 ? "1 is missing" : `${n} are missing`}, not counting you or the original jury. You can still appeal, because verifiers can be added in time. If no panel is drawn, the appeal can be closed after 7 days and the rejection stands.`,
       repeatAppeal: (n: number) => `${n} appeal(s) already exist for this engagement; the contract rejects a repeated appeal.`,
       appealReason: "Appeal reason",
       submitAppeal: "Submit appeal",
@@ -551,6 +560,11 @@ const engagementsUi = {
       resolveDescription:
         "The appeal deadline passed without a resolution. Anyone can close it; an expired appeal is rejected.",
       resolve: "Resolve expired appeal",
+      closeWithoutPanel: "Close appeal without a panel",
+      closeWithoutPanelDescription:
+        "7 days passed without a panel being drawn. Anyone can close the appeal: closing it keeps the rejection and is final. While it is open, the panel can still be drawn.",
+      closableFrom: (when: string) =>
+        `If no panel is drawn, the appeal can be closed from ${when}; closing it keeps the rejection.`,
       resolving: "Resolving...",
       resolved: "Appeal resolved.",
       outcomeApproved: "Appeal approved: engagement approved",
@@ -562,7 +576,7 @@ const engagementsUi = {
         alreadyVoted: "You have already voted on this appeal.",
         deadlineNotReached: "The appeal deadline has not passed yet.",
         deadlinePassed: "The appeal deadline passed; voting is closed.",
-        notDrawn: "The appeal panel has not been drawn yet.",
+        notDrawn: "No panel was drawn and the 7 days have not passed on-chain yet, so the appeal cannot be closed.",
         alreadyResolved: "This appeal is already resolved.",
         invalidAppeal: "This appeal does not exist on-chain.",
         seedNotReached: "The seed block has not been reached yet. Try again in a few blocks.",

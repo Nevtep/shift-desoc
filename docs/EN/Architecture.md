@@ -1002,7 +1002,7 @@ function verify(uint256 engagementId, bool approve) external;          // assign
 function resolveExpired(uint256 engagementId) external;
 function submitAppeal(uint256 engagementId, string calldata reason) external returns (uint256 appealId);
 function voteAppeal(uint256 appealId, bool approve) external;
-function resolveExpiredAppeal(uint256 appealId) external;
+function resolveExpiredAppeal(uint256 appealId) external;             // anyone: past its deadline, or 7 days after submission if no panel was drawn
 ```
 
 #### **Governance-Elected Verification System**

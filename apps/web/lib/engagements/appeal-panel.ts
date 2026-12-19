@@ -102,6 +102,15 @@ export function evaluateAppealPhase(params: {
   return deadline > 0 && nowMs > deadline ? { phase: "expired" } : { phase: "voting" };
 }
 
+/** `Engagements.APPEAL_WINDOW`: an appeal whose panel was never drawn can be closed once it has passed. */
+const APPEAL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The contract needs `block.timestamp > createdAt + APPEAL_WINDOW`, so `from` is the first second it accepts. */
+export function closeWithoutPanelState(createdAt: Date, nowMs: number): { closable: boolean; from: Date } {
+  const from = new Date(createdAt.getTime() + APPEAL_WINDOW_MS + 1000);
+  return { closable: nowMs >= from.getTime(), from };
+}
+
 export type AppealActionErrorKind =
   | "not-assigned"
   | "already-voted"

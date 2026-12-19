@@ -10,6 +10,7 @@ import { useAppealChainState } from "../../hooks/useEngagementChainState";
 import {
   appealDetailPath,
   classifyAppealActionError,
+  closeWithoutPanelState,
   didDrawAppealPanel,
   evaluateAppealPhase,
   mergeAppealPanel,
@@ -32,7 +33,8 @@ type Notice = { kind: "ok" | "info"; text: string; txHash?: string };
 
 /**
  * Appeal panel lifecycle (SHI-309): draw the panel (`selectAppealJurors`), assigned jurors vote
- * (`voteAppeal`), anyone resolves an expired appeal (`resolveExpiredAppeal`). Deadline, jurors and seed
+ * (`voteAppeal`), anyone resolves an expired appeal or closes one whose panel was not drawn within 7 days
+ * (`resolveExpiredAppeal`). Deadline, jurors and seed
  * come from the chain (`getAppeal` + the public `appeals` getter); the indexer only supplies recorded
  * votes. Every write is simulated first. None of these calls needs authority, so no proposal path.
  */
@@ -70,6 +72,9 @@ export function AppealPanel({ communityId, appeal }: Props) {
     nowMs: Date.now(),
     currentBlock
   });
+
+  const closeWithoutPanel =
+    phase.phase === "needs-draw" && chain ? closeWithoutPanelState(chain.createdAt, Date.now()) : null;
 
   const panel = mergeAppealPanel(chain?.jurors ?? null, parsed?.jurors ?? []);
   const isConnected = accountStatus === "connected";
@@ -194,6 +199,20 @@ export function AppealPanel({ communityId, appeal }: Props) {
               </span>
             ) : null}
           </div>
+          {closeWithoutPanel?.closable ? (
+            <>
+              <p className="text-xs text-muted-foreground">{t.closeWithoutPanelDescription}</p>
+              <Button
+                type="button"
+                disabled={!isConnected || busy !== null}
+                onClick={() => void run("resolve", "resolveExpiredAppeal", [BigInt(appeal.appealId)])}
+              >
+                {busy === "resolve" ? t.resolving : t.closeWithoutPanel}
+              </Button>
+            </>
+          ) : closeWithoutPanel ? (
+            <p className="text-xs text-muted-foreground">{t.closableFrom(closeWithoutPanel.from.toLocaleString())}</p>
+          ) : null}
         </div>
       ) : null}
 

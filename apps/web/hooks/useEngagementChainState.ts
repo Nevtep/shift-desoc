@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { useBlockNumber, useChainId, useReadContract } from "wagmi";
 
+import { missingAppealVerifiers } from "../lib/engagements/appeal";
 import { parseChainAppeal, parseChainEngagement, type ChainAppeal, type ChainEngagement } from "../lib/engagements/chain-state";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "./useCommunityModules";
 
@@ -53,6 +54,55 @@ export function useJurySeedState({ communityId, engagementId, enabled }: Params)
     isError: seed.isError || block.isError,
     refetch: seed.refetch
   };
+}
+
+/**
+ * Verifiers missing to draw an appeal panel for this engagement, read from the chain. Null while a read
+ * is loading or after one fails: an unread fact must not become a claim.
+ */
+export function useMissingAppealVerifiers({
+  communityId,
+  engagementId,
+  valuableActionId,
+  participant
+}: {
+  communityId: number;
+  engagementId: number;
+  valuableActionId: number;
+  participant: string;
+}): number | null {
+  const chainId = useChainId();
+  const { modules } = useCommunityModules({ communityId, chainId, enabled: true });
+
+  const eligible = useReadContract({
+    address: modules?.verifierElection,
+    abi: COMMUNITY_MODULE_ABIS.verifierElection,
+    functionName: "getEligibleVerifiers",
+    query: { enabled: Boolean(modules?.verifierElection) }
+  });
+  const jurors = useReadContract({
+    address: modules?.engagementsManager,
+    abi: COMMUNITY_MODULE_ABIS.engagements,
+    functionName: "getEngagementJurors",
+    args: [BigInt(engagementId)],
+    query: { enabled: Boolean(modules?.engagementsManager) }
+  });
+  const action = useReadContract({
+    address: modules?.valuableActionRegistry,
+    abi: COMMUNITY_MODULE_ABIS.valuableActionRegistry,
+    functionName: "getValuableAction",
+    args: [BigInt(valuableActionId)],
+    query: { enabled: Boolean(modules?.valuableActionRegistry) }
+  });
+
+  if (!eligible.isSuccess || !jurors.isSuccess || !action.isSuccess) return null;
+  const [verifiers] = eligible.data as [string[], bigint[]];
+  return missingAppealVerifiers({
+    eligible: verifiers,
+    originalJurors: jurors.data as string[],
+    participant,
+    panelSize: Number((action.data as { panelSize: number | bigint }).panelSize)
+  });
 }
 
 /** `getAppeal(id)` (deadline, jurors) joined with the public `appeals(id)` getter (seedBlock), plus the live block number. */
