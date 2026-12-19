@@ -74,6 +74,18 @@ describe("guided-templates", () => {
     expect(encoded).toMatchSnapshot();
   });
 
+  it("refuses a verifier set that repeats an address, ignoring letter case (SHI-345)", () => {
+    const template = listGuidedTemplates().find((entry) => entry.id === "ve.setVerifierSet")!;
+    const lower = "0x00000000000000000000000000000000000010ab";
+    const upper = "0x00000000000000000000000000000000000010AB";
+    const other = "0x0000000000000000000000000000000000001011";
+    const encode = (verifiers: string) =>
+      encodeGuidedTemplateCalldata(template, { verifiers, powers: "1,2,3", reason: "roster" });
+
+    expect(() => encode(`${lower},${other},${lower}`)).toThrow("Verifier addresses must not repeat");
+    expect(() => encode(`${lower},${upper},${other}`)).toThrow("Verifier addresses must not repeat");
+  });
+
   it("excludes non-governance templates from guided catalog", () => {
     const templateIds = listGuidedTemplates().map((template) => template.id);
     expect(templateIds).not.toContain("requestStatus");

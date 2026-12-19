@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getI18n } from "../../lib/i18n";
@@ -47,6 +47,9 @@ export type VerifierAdminPanelProps = {
 
 type Feedback = { kind: "sending" } | { kind: "proposal"; href: string } | { kind: "confirmed"; txHash: string } | { kind: "error"; message: string } | null;
 
+/** `seenTx` is the roster's last event for the address when it was added; undefined when it had none. */
+type PendingAddition = { address: string; power: bigint; seenTx: string | undefined };
+
 const parsePower = (value: string): bigint | null => (/^\d+$/.test(value.trim()) ? BigInt(value.trim()) : null);
 
 export function VerifierAdminPanel({ roster, requiredVerifiers, authority, chainId, execute, proposal }: VerifierAdminPanelProps) {
@@ -60,13 +63,23 @@ export function VerifierAdminPanel({ roster, requiredVerifiers, authority, chain
 
   const [powerInputs, setPowerInputs] = useState<Record<string, string>>({});
   const [removed, setRemoved] = useState<Set<string>>(new Set());
-  const [added, setAdded] = useState<Array<{ address: string; power: bigint }>>([]);
+  const [added, setAdded] = useState<PendingAddition[]>([]);
   const [pasteText, setPasteText] = useState("");
   const [defaultPower, setDefaultPower] = useState("100");
   const [entries, setEntries] = useState<AddressEntry[]>([]);
   const [confirmRemoval, setConfirmRemoval] = useState(false);
 
   const current = useMemo(() => active.map((r) => ({ address: r.verifier.toLowerCase(), power: BigInt(r.power) })), [active]);
+  const lastEventTx = useMemo(() => new Map(roster.map((r) => [r.verifier.toLowerCase(), r.lastEventTxHash])), [roster]);
+  // The pending edits survive a confirmed transaction: until the roster refreshes, dropping them would
+  // leave a just-added verifier out of the next full-set call. Once the roster shows an edit, forget it.
+  // A newer event for an added address also counts: it may have joined and been revoked between refreshes.
+  useEffect(() => {
+    const listed = new Set(current.map((r) => r.address));
+    const isPending = (r: PendingAddition) => !listed.has(r.address) && lastEventTx.get(r.address) === r.seenTx;
+    setAdded((prev) => (prev.every(isPending) ? prev : prev.filter(isPending)));
+    setRemoved((prev) => ([...prev].some((a) => !listed.has(a)) ? new Set([...prev].filter((a) => listed.has(a))) : prev));
+  }, [current, lastEventTx]);
   const desired = useMemo(
     () => [...current.filter((r) => !removed.has(r.address)), ...added],
     [current, removed, added]
@@ -120,7 +133,7 @@ export function VerifierAdminPanel({ roster, requiredVerifiers, authority, chain
     setEntries(parsed.entries);
     const power = parsePower(defaultPower);
     if (power === null || power <= 0n) return;
-    setAdded((prev) => [...prev, ...parsed.okAddresses.map((address) => ({ address, power }))]);
+    setAdded((prev) => [...prev, ...parsed.okAddresses.map((address) => ({ address, power, seenTx: lastEventTx.get(address.toLowerCase()) }))]);
     setPasteText("");
   };
 

@@ -11,8 +11,8 @@ import {Errors} from "contracts/libs/Errors.sol";
 
 /// @notice Failure paths shared by the five layer factories: missing inputs and a module that fails to deploy
 contract LayerFactoriesGuardsTest is Test {
-    /// @dev Creation code of a module whose constructor does nothing (STOP) or always reverts
-    bytes internal constant DEPLOYS = hex"00";
+    /// @dev Creation code of a module that deploys one byte of code, or whose constructor always reverts
+    bytes internal constant DEPLOYS = hex"60015ff3";
     bytes internal constant FAILS = hex"60006000fd";
 
     address internal constant SET = address(0xD00D);

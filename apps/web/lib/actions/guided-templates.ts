@@ -452,6 +452,9 @@ export function encodeGuidedTemplateCalldata(template: GuidedTemplateDefinition,
     if (powers.some((power) => power <= 0n)) {
       throw new Error("Verifier powers must be greater than 0");
     }
+    if (new Set(verifiers.map((address) => address.toLowerCase())).size !== verifiers.length) {
+      throw new Error("Verifier addresses must not repeat");
+    }
   }
 
   if (template.id === "ve.banVerifiers") {

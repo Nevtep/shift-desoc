@@ -66,6 +66,9 @@ describe("initialization plan", () => {
     expect(validateDeploymentConfig(config({ initialMembersCsv: `${A},${A}` })).errors).toContain(
       "Initial members and verifiers must not repeat an address."
     );
+    expect(validateDeploymentConfig(config({ initialVerifiersCsv: `${A},${A}` })).errors).toContain(
+      "Initial members and verifiers must not repeat an address."
+    );
     expect(validateDeploymentConfig(config({ initialVerifiersCsv: "0xabc" })).errors).toContain(
       "Initial verifiers must be comma-separated 0x addresses."
     );

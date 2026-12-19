@@ -158,6 +158,45 @@ contract VerifierElectionTest is Test {
         verifierElection.setVerifierSet( verifiers, weights, REASON_CID);
     }
     
+    /// @dev SHI-345: a repeated address must be refused wherever it sits, with equal or different weights
+    function testSetVerifierSetRejectsARepeatedVerifier() public {
+        address[] memory current = new address[](1);
+        current[0] = verifier3;
+        uint256[] memory currentWeights = new uint256[](1);
+        currentWeights[0] = 50;
+        vm.prank(timelock);
+        verifierElection.setVerifierSet(current, currentWeights, REASON_CID);
+
+        _expectDuplicateRejected(verifier1, verifier1, verifier2, 100, 100);
+        _expectDuplicateRejected(verifier1, verifier2, verifier1, 100, 200);
+        _expectDuplicateRejected(verifier2, verifier3, verifier3, 50, 50);
+
+        (address[] memory roster, uint256[] memory powers, uint256 totalPower,,) = verifierElection.getVerifierSet();
+        assertEq(roster.length, 1);
+        assertEq(roster[0], verifier3);
+        assertEq(powers[0], 50);
+        assertEq(totalPower, 50);
+        assertEq(vpt.balanceOf(verifier1, COMMUNITY_ID_1), 0);
+        assertEq(vpt.balanceOf(verifier2, COMMUNITY_ID_1), 0);
+    }
+
+    function _expectDuplicateRejected(address a, address b, address c, uint256 firstWeight, uint256 lastWeight)
+        internal
+    {
+        address[] memory verifiers = new address[](3);
+        verifiers[0] = a;
+        verifiers[1] = b;
+        verifiers[2] = c;
+        uint256[] memory weights = new uint256[](3);
+        weights[0] = firstWeight;
+        weights[1] = firstWeight;
+        weights[2] = lastWeight;
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Duplicate verifier"));
+        vm.prank(timelock);
+        verifierElection.setVerifierSet(verifiers, weights, REASON_CID);
+    }
+
     function testSetVerifierSetZeroPowerReverts() public {
         address[] memory verifiers = new address[](2);
         verifiers[0] = verifier1;

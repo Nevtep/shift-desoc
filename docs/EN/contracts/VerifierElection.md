@@ -33,7 +33,7 @@ All management functions are `restricted` by the community AccessManager, and th
 
 | Function | What it does |
 |----------|--------------|
-| `setVerifierSet(address[] addrs, uint256[] weights, string reasonCID)` | Replaces the whole roster: mints or burns to match the target weights and burns every token-roster member not in the new set. Rejects an empty set, zero weights, and banned addresses. |
+| `setVerifierSet(address[] addrs, uint256[] weights, string reasonCID)` | Replaces the whole roster: mints or burns to match the target weights and burns every token-roster member not in the new set. Rejects an empty set, zero weights, repeated addresses, and banned addresses. |
 | `addVerifier(address verifier, uint256 power, string reasonCID)` | Adds ONE verifier without touching the rest of the roster. Reverts if the address already has power, has zero power, or is banned. Emits `VerifierAdded`. |
 | `removeVerifier(address verifier, string reasonCID)` | Removes ONE verifier by burning their whole power; does not ban. Reverts if the address is not a verifier. Emits `VerifierRemoved`. |
 | `adjustVerifierPower(address verifier, uint256 newPower, string reasonCID)` | Mints or burns to reach `newPower` for one verifier (0 removes). Not allowed for banned addresses. Emits `VerifierPowerAdjusted`. |

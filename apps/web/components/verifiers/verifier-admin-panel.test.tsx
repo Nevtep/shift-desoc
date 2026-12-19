@@ -193,3 +193,88 @@ describe("VerifierAdminPanel governance-managed mode", () => {
     expect(await screen.findByText(/could not be prepared/i)).toBeInTheDocument();
   });
 });
+
+describe("VerifierAdminPanel successive set changes", () => {
+  const E = "0x" + "e".repeat(40);
+
+  function mount() {
+    const execute = vi.fn().mockResolvedValue({ txHash: "0xabc" });
+    const panel = (roster: VerifierRosterItem[]) => (
+      <VerifierAdminPanel roster={roster} requiredVerifiers={1} authority={allowed} chainId={84532} execute={execute} />
+    );
+    const { rerender } = render(panel([item(A, "100", "ACTIVE")]));
+    return { execute, refreshRoster: (roster: VerifierRosterItem[]) => rerender(panel(roster)) };
+  }
+
+  function addToSet(address: string) {
+    fireEvent.change(screen.getByLabelText("Addresses"), { target: { value: address } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to set" }));
+  }
+
+  async function apply(execute: ReturnType<typeof vi.fn>, calls: number) {
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "r" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
+    await waitFor(() => expect(execute).toHaveBeenCalledTimes(calls));
+    await screen.findByText(/Transaction confirmed/);
+    return execute.mock.calls[calls - 1][0].args[0];
+  }
+
+  it("does not repeat a verifier the refreshed roster already lists", async () => {
+    const { execute, refreshRoster } = mount();
+    addToSet(D);
+    expect(await apply(execute, 1)).toEqual([A, D]);
+    refreshRoster([item(A, "100", "ACTIVE"), item(D, "100", "ACTIVE")]);
+    addToSet(E);
+    expect(await apply(execute, 2)).toEqual([A, D, E]);
+  });
+
+  it("keeps a confirmed verifier in the next change while the roster has not refreshed", async () => {
+    const { execute } = mount();
+    addToSet(D);
+    await apply(execute, 1);
+    addToSet(E);
+    expect(await apply(execute, 2)).toEqual([A, D, E]);
+  });
+
+  it("does not add back a verifier that was revoked after joining", async () => {
+    const { execute, refreshRoster } = mount();
+    addToSet(D);
+    await apply(execute, 1);
+    refreshRoster([item(A, "100", "ACTIVE"), item(D, "100", "ACTIVE")]);
+    refreshRoster([item(A, "100", "ACTIVE")]);
+    addToSet(E);
+    expect(await apply(execute, 2)).toEqual([A, E]);
+  });
+
+  it("does not add back a verifier revoked before the roster ever showed it as active", async () => {
+    const { execute, refreshRoster } = mount();
+    addToSet(D);
+    await apply(execute, 1);
+    refreshRoster([item(A, "100", "ACTIVE"), { ...item(D, "0", "NOT_ELIGIBLE"), lastEventTxHash: "0x2" }]);
+    addToSet(E);
+    expect(await apply(execute, 2)).toEqual([A, E]);
+  });
+
+  it("can add a verifier the roster lists as not eligible from an older event", async () => {
+    const { execute, refreshRoster } = mount();
+    const roster = () => [item(A, "100", "ACTIVE"), item(D, "0", "NOT_ELIGIBLE")];
+    refreshRoster(roster());
+    addToSet(D);
+    refreshRoster(roster());
+    expect(await apply(execute, 1)).toEqual([A, D]);
+  });
+
+  it("keeps a verifier that was removed and then added again", async () => {
+    const { execute, refreshRoster } = mount();
+    refreshRoster([item(A, "100", "ACTIVE"), item(D, "100", "ACTIVE")]);
+    fireEvent.click(within(screen.getByTestId(`verifier-row-${D}`)).getByRole("button", { name: "Remove from set" }));
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(await apply(execute, 1)).toEqual([A]);
+    refreshRoster([item(A, "100", "ACTIVE")]);
+    addToSet(D);
+    expect(await apply(execute, 2)).toEqual([A, D]);
+    refreshRoster([item(A, "100", "ACTIVE"), item(D, "100", "ACTIVE")]);
+    addToSet(E);
+    expect(await apply(execute, 3)).toEqual([A, D, E]);
+  });
+});
