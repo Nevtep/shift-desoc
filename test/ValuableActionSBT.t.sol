@@ -496,6 +496,23 @@ contract ValuableActionSBTTest is Test {
         assertEq(valuableActionSBT.ownerOf(2), alice);
     }
 
+    function testAddOnWithoutCodeNeverBlocksMintOrEnding() public {
+        CountingAddOn gone = new CountingAddOn();
+        _register(address(gone));
+        vm.etch(address(gone), "");
+
+        vm.expectEmit(true, true, false, true, address(valuableActionSBT));
+        emit AddOnFailed(address(gone), 1, false);
+        uint256 id = _mintPositionToken();
+        assertEq(valuableActionSBT.ownerOf(id), alice);
+
+        vm.expectEmit(true, true, false, true, address(valuableActionSBT));
+        emit AddOnFailed(address(gone), id, true);
+        vm.prank(manager);
+        valuableActionSBT.closePositionToken(id, 1);
+        assertGt(valuableActionSBT.getTokenData(id).endedAt, 0);
+    }
+
     function testReturnBombAddOnDoesNotBlock() public {
         ReturnBombAddOn bad = new ReturnBombAddOn();
         _register(address(bad));

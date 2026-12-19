@@ -297,37 +297,37 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
     function _notifyIssued(uint256 tokenId, TokenData memory data, address subject, bytes calldata metadata)
         internal
     {
+        if (_addOns.length == 0) return;
+        bytes memory payload = abi.encodeCall(
+            IValuableActionAddOn.onSbtIssued, (tokenId, _toInterfaceData(data), subject, metadata)
+        );
+        _notifyAll(payload, tokenId, false);
+    }
+
+    function _notifyEnded(uint256 tokenId) internal {
+        if (_addOns.length == 0) return;
+        bytes memory payload = abi.encodeCall(
+            IValuableActionAddOn.onSbtEnded, (tokenId, _toInterfaceData(_tokenData[tokenId]), _ownerOf(tokenId))
+        );
+        _notifyAll(payload, tokenId, true);
+    }
+
+    function _notifyAll(bytes memory payload, uint256 tokenId, bool ended) private {
         uint256 n = _addOns.length;
-        if (n == 0) return;
-        IValuableActionSBT.TokenData memory out = _toInterfaceData(data);
         for (uint256 i; i < n; i++) {
             address addOn = _addOns[i];
-            if (gasleft() < ADD_ON_GAS * 64 / 63 + ADD_ON_GAS_MARGIN) {
-                emit AddOnFailed(addOn, tokenId, false);
-                continue;
-            }
-            try IValuableActionAddOn(addOn).onSbtIssued{gas: ADD_ON_GAS}(tokenId, out, subject, metadata) {}
-            catch {
-                emit AddOnFailed(addOn, tokenId, false);
+            if (gasleft() < ADD_ON_GAS * 64 / 63 + ADD_ON_GAS_MARGIN || !_callAddOn(addOn, payload)) {
+                emit AddOnFailed(addOn, tokenId, ended);
             }
         }
     }
 
-    function _notifyEnded(uint256 tokenId) internal {
-        uint256 n = _addOns.length;
-        if (n == 0) return;
-        IValuableActionSBT.TokenData memory out = _toInterfaceData(_tokenData[tokenId]);
-        address subject = _ownerOf(tokenId);
-        for (uint256 i; i < n; i++) {
-            address addOn = _addOns[i];
-            if (gasleft() < ADD_ON_GAS * 64 / 63 + ADD_ON_GAS_MARGIN) {
-                emit AddOnFailed(addOn, tokenId, true);
-                continue;
-            }
-            try IValuableActionAddOn(addOn).onSbtEnded{gas: ADD_ON_GAS}(tokenId, out, subject) {}
-            catch {
-                emit AddOnFailed(addOn, tokenId, true);
-            }
+    /// @dev Low-level so a code-less address cannot revert the caller and no returndata is ever copied
+    function _callAddOn(address addOn, bytes memory payload) private returns (bool ok) {
+        if (addOn.code.length == 0) return false;
+        uint256 gasStipend = ADD_ON_GAS;
+        assembly ("memory-safe") {
+            ok := call(gasStipend, addOn, 0, add(payload, 0x20), mload(payload), 0, 0)
         }
     }
 

@@ -81,7 +81,7 @@ interface IValuableActionAddOn is IERC165 {
 | Authority | Add-ons hold no SBT role, so an add-on that tries to call a restricted SBT function reverts and is reported as `AddOnFailed` |
 | Views | `getAddOns()`, `addOnCount()`, `isAddOn(address)` |
 
-Events: `AddOnAdded(addOn)`, `AddOnRemoved(addOn)`, `AddOnFailed(addOn, tokenId, ended)`. Rejected engagements mint nothing, so they notify nothing. An add-on filters what it cares about from `data` (kind, `actionTypeId`, `roleTypeId`, ...); there is no per-action configuration.
+Events: `AddOnAdded(addOn)`, `AddOnRemoved(addOn)`, `AddOnFailed(addOn, tokenId, ended)`. Rejected engagements mint nothing, so they notify nothing. Notices are best effort: whoever sends the transaction controls its gas, so a notice can be skipped (it is then reported with `AddOnFailed`), and an add-on whose address no longer holds code is reported the same way. An add-on must not be the only source of truth for what it tracks; it can always be reconciled from `TokenIssued` and `getTokenData`. An add-on filters what it cares about from `data` (kind, `actionTypeId`, `roleTypeId`, ...); there is no per-action configuration.
 
 The indexer projects the three events into `sbt_add_ons` and `sbt_add_on_failures` (`GET /communities/:communityId/sbt-add-ons`, `/sbt-add-on-failures`), and the Manager lists them in community settings, where an admin registers or removes an add-on (a governance proposal draft when only the timelock can).
 

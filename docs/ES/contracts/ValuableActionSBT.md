@@ -81,7 +81,7 @@ interface IValuableActionAddOn is IERC165 {
 | Autoridad | Los complementos no tienen ningún rol en el SBT, así que si intentan llamar a una función restringida revierten y se reportan como `AddOnFailed` |
 | Vistas | `getAddOns()`, `addOnCount()`, `isAddOn(address)` |
 
-Eventos: `AddOnAdded(addOn)`, `AddOnRemoved(addOn)`, `AddOnFailed(addOn, tokenId, ended)`. Los engagements rechazados no acuñan nada, por lo que no avisan a nadie. Cada complemento filtra lo que le interesa a partir de `data` (tipo, `actionTypeId`, `roleTypeId`, ...); no hay configuración por acción.
+Eventos: `AddOnAdded(addOn)`, `AddOnRemoved(addOn)`, `AddOnFailed(addOn, tokenId, ended)`. Los engagements rechazados no acuñan nada, por lo que no avisan a nadie. Los avisos son de mejor esfuerzo: quien envía la transacción controla su gas, así que un aviso puede omitirse (se reporta con `AddOnFailed`), y un complemento cuya dirección ya no tiene código se reporta igual. Un complemento no debe ser la única fuente de verdad de lo que registra; siempre puede reconciliarse con `TokenIssued` y `getTokenData`. Cada complemento filtra lo que le interesa a partir de `data` (tipo, `actionTypeId`, `roleTypeId`, ...); no hay configuración por acción.
 
 El indexador proyecta los tres eventos en `sbt_add_ons` y `sbt_add_on_failures` (`GET /communities/:communityId/sbt-add-ons`, `/sbt-add-on-failures`), y el Manager los lista en los ajustes de la comunidad, donde un administrador registra o quita un complemento (un borrador de propuesta de gobernanza cuando solo el timelock puede).
 
