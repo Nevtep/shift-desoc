@@ -23,7 +23,8 @@ describe("timelock-surface", () => {
     expect(surface.contracts.find((entry) => entry.targetKey === "treasuryAdapter")?.signatures).toContain(
       "setCapBps(address,uint16)"
     );
-    expect(surface.contracts.some((entry) => entry.targetKey === "valuableActionSBT")).toBe(false);
+    // Issuing and ending SBTs belongs to the modules; governance only chooses the add-ons
+    expect(surface.contracts.find((entry) => entry.targetKey === "valuableActionSBT")?.signatures).toEqual(["addAddon(address)", "removeAddon(address)"]);
   });
 
   it("returns empty surface when handoff verification fails", () => {
