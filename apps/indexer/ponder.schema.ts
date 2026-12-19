@@ -1149,3 +1149,27 @@ export const schemaTables = {
 };
 
 export default schemaTables;
+
+/** Add-ons registered on a community's ValuableActionSBT (SHI-329): one row per (community, add-on address). */
+export const sbtAddOns = schema.table("sbt_add_ons", (t) => ({
+  id: t.text().primaryKey(), // communityId:addOn (lowercase)
+  communityId: t.integer().notNull(),
+  addOn: t.text().notNull(),
+  active: t.boolean().notNull(),
+  addedAt: t.timestamp({ withTimezone: true }).notNull(),
+  removedAt: t.timestamp({ withTimezone: true }),
+  updatedAtBlock: t.bigint().notNull(),
+  lastEventTxHash: t.text().notNull(),
+}));
+
+/** Add-on notices the SBT could not deliver (revert, out of gas, or skipped for lack of caller gas). */
+export const sbtAddOnFailures = schema.table("sbt_add_on_failures", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  addOn: t.text().notNull(),
+  tokenId: t.integer().notNull(),
+  ended: t.boolean().notNull(), // false = issuance notice, true = ending notice
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  occurredAt: t.timestamp({ withTimezone: true }).notNull(),
+}));

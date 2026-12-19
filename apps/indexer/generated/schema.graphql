@@ -173,6 +173,10 @@ type Query {
   voteDelegationss(where: voteDelegationsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): voteDelegationsPage!
   delegateVotes(id: String!): delegateVotes
   delegateVotess(where: delegateVotesFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): delegateVotesPage!
+  sbtAddOns(id: String!): sbtAddOns
+  sbtAddOnss(where: sbtAddOnsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): sbtAddOnsPage!
+  sbtAddOnFailures(id: String!): sbtAddOnFailures
+  sbtAddOnFailuress(where: sbtAddOnFailuresFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): sbtAddOnFailuresPage!
   _meta: Meta
 }
 
@@ -8673,4 +8677,186 @@ input delegateVotesFilter {
   updatedAt_ends_with: String
   updatedAt_not_starts_with: String
   updatedAt_not_ends_with: String
+}
+
+type sbtAddOns {
+  id: String!
+  communityId: Int!
+  addOn: String!
+  active: Boolean!
+  addedAt: String!
+  removedAt: String
+  updatedAtBlock: BigInt!
+  lastEventTxHash: String!
+}
+
+type sbtAddOnsPage {
+  items: [sbtAddOns!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input sbtAddOnsFilter {
+  AND: [sbtAddOnsFilter]
+  OR: [sbtAddOnsFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  addOn: String
+  addOn_not: String
+  addOn_in: [String]
+  addOn_not_in: [String]
+  addOn_contains: String
+  addOn_not_contains: String
+  addOn_starts_with: String
+  addOn_ends_with: String
+  addOn_not_starts_with: String
+  addOn_not_ends_with: String
+  active: Boolean
+  active_not: Boolean
+  active_in: [Boolean]
+  active_not_in: [Boolean]
+  addedAt: String
+  addedAt_not: String
+  addedAt_in: [String]
+  addedAt_not_in: [String]
+  addedAt_contains: String
+  addedAt_not_contains: String
+  addedAt_starts_with: String
+  addedAt_ends_with: String
+  addedAt_not_starts_with: String
+  addedAt_not_ends_with: String
+  removedAt: String
+  removedAt_not: String
+  removedAt_in: [String]
+  removedAt_not_in: [String]
+  removedAt_contains: String
+  removedAt_not_contains: String
+  removedAt_starts_with: String
+  removedAt_ends_with: String
+  removedAt_not_starts_with: String
+  removedAt_not_ends_with: String
+  updatedAtBlock: BigInt
+  updatedAtBlock_not: BigInt
+  updatedAtBlock_in: [BigInt]
+  updatedAtBlock_not_in: [BigInt]
+  updatedAtBlock_gt: BigInt
+  updatedAtBlock_lt: BigInt
+  updatedAtBlock_gte: BigInt
+  updatedAtBlock_lte: BigInt
+  lastEventTxHash: String
+  lastEventTxHash_not: String
+  lastEventTxHash_in: [String]
+  lastEventTxHash_not_in: [String]
+  lastEventTxHash_contains: String
+  lastEventTxHash_not_contains: String
+  lastEventTxHash_starts_with: String
+  lastEventTxHash_ends_with: String
+  lastEventTxHash_not_starts_with: String
+  lastEventTxHash_not_ends_with: String
+}
+
+type sbtAddOnFailures {
+  id: String!
+  communityId: Int!
+  addOn: String!
+  tokenId: Int!
+  ended: Boolean!
+  txHash: String!
+  blockNumber: BigInt!
+  occurredAt: String!
+}
+
+type sbtAddOnFailuresPage {
+  items: [sbtAddOnFailures!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input sbtAddOnFailuresFilter {
+  AND: [sbtAddOnFailuresFilter]
+  OR: [sbtAddOnFailuresFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  addOn: String
+  addOn_not: String
+  addOn_in: [String]
+  addOn_not_in: [String]
+  addOn_contains: String
+  addOn_not_contains: String
+  addOn_starts_with: String
+  addOn_ends_with: String
+  addOn_not_starts_with: String
+  addOn_not_ends_with: String
+  tokenId: Int
+  tokenId_not: Int
+  tokenId_in: [Int]
+  tokenId_not_in: [Int]
+  tokenId_gt: Int
+  tokenId_lt: Int
+  tokenId_gte: Int
+  tokenId_lte: Int
+  ended: Boolean
+  ended_not: Boolean
+  ended_in: [Boolean]
+  ended_not_in: [Boolean]
+  txHash: String
+  txHash_not: String
+  txHash_in: [String]
+  txHash_not_in: [String]
+  txHash_contains: String
+  txHash_not_contains: String
+  txHash_starts_with: String
+  txHash_ends_with: String
+  txHash_not_starts_with: String
+  txHash_not_ends_with: String
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_in: [BigInt]
+  blockNumber_not_in: [BigInt]
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  occurredAt: String
+  occurredAt_not: String
+  occurredAt_in: [String]
+  occurredAt_not_in: [String]
+  occurredAt_contains: String
+  occurredAt_not_contains: String
+  occurredAt_starts_with: String
+  occurredAt_ends_with: String
+  occurredAt_not_starts_with: String
+  occurredAt_not_ends_with: String
 }
