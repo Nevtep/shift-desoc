@@ -252,7 +252,6 @@ const engagementsUi = {
         verifyWindow: "Ventana de verificación",
         cooldown: "Período de espera",
         membershipReward: "Recompensa de membresía",
-        communityReward: "Recompensa de la comunidad",
         yes: "sí",
         no: "no",
         proposalThreshold: "Umbral de propuesta"
@@ -309,7 +308,6 @@ const engagementsUi = {
         policyMultisig: "Confirmación multisig",
         policyNone: "Sin política de verificadores",
         membershipReward: "Recompensa de membresía",
-        communityReward: "Recompensa de la comunidad",
         panelSize: "Tamaño del panel (N) *",
         panelSizeHint: "Cuántos verificadores participan.",
         minApprovals: "Aprobaciones mínimas (M) *",
@@ -630,7 +628,6 @@ const engagementsUi = {
         verifyWindow: "Verify window",
         cooldown: "Cooldown",
         membershipReward: "Membership reward",
-        communityReward: "Community reward",
         yes: "yes",
         no: "no",
         proposalThreshold: "Proposal threshold"
@@ -687,7 +684,6 @@ const engagementsUi = {
         policyMultisig: "Multisig confirmation",
         policyNone: "No verifier policy",
         membershipReward: "Membership Token Reward",
-        communityReward: "Community Token Reward",
         panelSize: "Panel Size (N) *",
         panelSizeHint: "How many verifiers take part.",
         minApprovals: "Minimum Approvals (M) *",

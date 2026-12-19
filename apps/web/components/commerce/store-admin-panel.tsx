@@ -9,7 +9,7 @@ import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { useProjects } from "../../hooks/useProjects";
 import { useMarketplaceCurrencies, useStoreOffers, useStoreOrders } from "../../hooks/useStore";
 import { currencyState, isInvestmentCurrency, offerCurrencyOptions, offerProjectOptions } from "../../lib/commerce/currencies";
-import { formatPrice, stockTypeName, ZERO_ROLE } from "../../lib/commerce/store";
+import { canCancelUndelivered, formatPrice, stockTypeName, ZERO_ROLE } from "../../lib/commerce/store";
 import { getStoreI18n } from "../../lib/i18n-commerce-store";
 import { DirectActionButton } from "../admin/direct-action-button";
 import { ModuleCallForm } from "../admin/module-call-form";
@@ -31,6 +31,8 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
   const currencies = useMarketplaceCurrencies(communityId);
   const projects = useProjects(communityId);
   const now = Math.floor(Date.now() / 1000);
+  const overdue = orders.data?.overdue ?? [];
+  const listedOrders = [...overdue, ...(orders.data?.orders ?? []).filter((o) => !overdue.some((x) => x.id === o.id))];
   const catalog = modules?.storeCatalog as string | undefined;
   const market = modules?.marketplace as string | undefined;
   const accessManager = modules?.accessManager as string | undefined;
@@ -198,9 +200,20 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
           />
         ) : null}
         <ul className="space-y-1 text-sm">
-          {orders.data?.orders.map((o) => (
+          {listedOrders.map((o) => (
             <li key={o.id}>
               {t.order} #{o.orderId} · offer #{o.offerId} · {o.amount} · {t.orderStatus[o.status]}
+              {market && canCancelUndelivered(o, now) ? (
+                <DirectActionButton
+                  communityId={communityId}
+                  target={market}
+                  abi={MARKET_ABI}
+                  functionName="cancelUndeliveredOrder"
+                  args={[BigInt(o.orderId)]}
+                  label={t.refundUndelivered}
+                  onDone={() => void orders.refetch()}
+                />
+              ) : null}
             </li>
           ))}
         </ul>

@@ -318,7 +318,7 @@ The store is the community's own: the community decides what it offers, there ar
 
 **Delivery by the shopkeeper**: Each offer names the position type that delivers it. Any current holder of that position (the shopkeeper) calls `markOrderDelivered(orderId, positionTokenId)`; there is no per-offer operator wallet. The Marketplace records who delivered, which starts the claim window (3 days by default). The AccessManager authority can always deliver as a fallback. A reservation (housing) cannot be marked delivered before its start date, so the buyer keeps the cancellation until then.
 
-**If nobody delivers**: The community has a delivery period (14 days by default, configurable in ParamController). When it ends with the order still undelivered, the buyer calls `cancelUndeliveredOrder` and recovers the full payment, and the unit returns to stock. Housing keeps its own cancellation rules.
+**If nobody delivers**: The community has a delivery period (14 days by default, configurable in ParamController). When it ends with the order still undelivered, anyone can call `cancelUndeliveredOrder`: the full payment goes back to the buyer, never to the caller, and the unit returns to stock. The buyer does it from My orders and the community from the store manager. Housing keeps its own cancellation rules.
 
 **Settlement**: When the claim window passes with no claim, anyone can call `settleOrder`; there is no keeper, so someone has to send the call. Settlement routes 100% of the order to the RevenueRouter: workers (by position points), treasury and investors (by cohort). No one is paid directly.
 
@@ -344,6 +344,7 @@ sequenceDiagram
         S->>M: markOrderDelivered(orderId, positionTokenId)
         Note over M: Claim window (3 days by default)
     else Not delivered in the delivery period
+        Note over B,M: anyone can call, the buyer is paid
         B->>M: cancelUndeliveredOrder(orderId)
         M->>B: full refund
         M->>SC: restoreUnit(offerId)
@@ -745,7 +746,7 @@ The store is run by members, not by a company. Two position types do the daily w
 
 Only the authority sets the list of allowed stock providers (`setStockProvider`) and the opening and closing of the whole store (`setCommunityActive`, or `pause`).
 
-**Shopkeeper: deliveries**: The shopkeeper watches the orders of the offers their position delivers and calls `markOrderDelivered(orderId, positionTokenId)` once the goods or service are delivered. This must happen before the delivery period ends; after it the buyer may cancel and recover the payment. The order records who delivered it.
+**Shopkeeper: deliveries**: The shopkeeper watches the orders of the offers their position delivers and calls `markOrderDelivered(orderId, positionTokenId)` once the goods or service are delivered. This must happen before the delivery period ends; after it anyone can trigger the refund, which always goes to the buyer. The order records who delivered it.
 
 **Claims desk**: Governance picks, in SBTPermissions, the position whose holders answer claims, and its holders answer them: accept, offer a smaller amount, or send the claim to the jury (see the store flow above). Sanctions, when needed, are separate (see Position Sanctions below).
 

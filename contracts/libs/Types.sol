@@ -29,7 +29,6 @@ library Types {
     
     struct ValuableAction {
         uint32 membershipTokenReward;   // MembershipToken amount minted on completion
-        uint32 investorSBTReward;      // InvestorSBT minting for investment-type actions
 
         // Action classification
         ActionCategory category;        // High-level action category

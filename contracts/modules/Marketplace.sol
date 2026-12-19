@@ -25,7 +25,7 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
  * Key Features:
  * - Units are taken from and returned to the catalog; money is held only here
  * - Orders are delivered by holders of the offer's delivery position type, or whoever the AccessManager allows
- * - The buyer cancels if delivery does not happen in the community period
+ * - Anyone can return the payment to the buyer if delivery does not happen in the community period
  * - Says until when a paid order can be claimed: 3 days from delivery by default, or from the start of a provider
  *   resource until that long after its end. The disputes module holds a claimed order and says what to refund
  * - Revenue routing through the cohort system via RevenueRouter
@@ -74,7 +74,7 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         uint16 refundedBps; // Share returned to the buyer once closed
         uint64 fulfilledAt; // When marked delivered (0 if never)
         address deliveredBy; // Who marked it (0 when the stock provider did)
-        uint64 deliverBy; // Buyer may cancel after this (0 = the stock provider owns cancellation)
+        uint64 deliverBy; // Anyone may refund the buyer after this (0 = the stock provider owns cancellation)
         uint256 amount; // Payment in escrow, in `currency`
         uint256 resourceId; // Provider resource (e.g. reservationId for housing)
         address heldBy; // Disputes module that held the order (0 = never claimed)
@@ -141,7 +141,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     error InvalidStatus(OrderStatus current, OrderStatus required);
     error RoutingUnavailable();
     error PriceAboveMax(uint256 price, uint256 maxPrice);
-    error OnlyBuyer();
     error DeliveryPeriodActive();
     error DeliveryPeriodExpired();
     error DeliveryNotStarted();
@@ -364,8 +363,8 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
 
     /**
      * @notice A holder of the offer's delivery position marks the order delivered
-     * @dev Starts the claim window (provider orders keep the one their dates set). Refused once the buyer may
-     *      already cancel for non-delivery, and before a provider order's start date, so the buyer keeps the
+     * @dev Starts the claim window (provider orders keep the one their dates set). Refused once the order can
+     *      already be refunded for non-delivery, and before a provider order's start date, so the buyer keeps the
      *      provider's cancellation until then
      */
     function markOrderDelivered(uint256 orderId, uint256 positionTokenId) external orderExists(orderId) {
@@ -380,10 +379,10 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         _markFulfilled(orderId, order);
     }
 
-    /// @notice Buyer recovers the full payment of an order not marked delivered within the community period
+    /// @notice Return the full payment of an order not marked delivered within the community period
+    /// @dev Permissionless, so an absent buyer does not leave the payment in escrow; it only ever goes to the buyer
     function cancelUndeliveredOrder(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
         Order storage order = _orders[orderId];
-        _requireBuyer(order);
         _requireStatus(order, OrderStatus.ESCROWED);
         if (order.deliverBy == 0) revert NotCancellable();
         if (block.timestamp <= order.deliverBy) revert DeliveryPeriodActive();
@@ -503,10 +502,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
 
     function _requireOrder(uint256 orderId) internal view {
         if (_orders[orderId].orderId == 0) revert OrderNotFound(orderId);
-    }
-
-    function _requireBuyer(Order storage order) internal view {
-        if (msg.sender != order.buyer) revert OnlyBuyer();
     }
 
     function _requireStatus(Order storage order, OrderStatus required) internal view {

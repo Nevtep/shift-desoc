@@ -14,8 +14,6 @@ export const MAX_MEMBERSHIP_SUPPLY_TOKENS = 100_000_000n;
  */
 export const STARTER_VALUABLE_ACTION = {
   membershipTokenReward: 10,
-  communityTokenReward: 0,
-  investorSBTReward: 0,
   category: 0, // ENGAGEMENT_ONE_SHOT
   roleTypeId: `0x${"0".repeat(64)}` as `0x${string}`,
   positionPoints: 0,

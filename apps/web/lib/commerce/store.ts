@@ -53,6 +53,8 @@ export type StoreOrdersResponse = {
     openEscrow: string;
   };
   orders: StoreOrderDto[];
+  /** Every undelivered order past its delivery deadline, whatever the page. */
+  overdue: StoreOrderDto[];
 };
 
 export type ClaimStatus = "open" | "offered" | "at_jury" | "closed";
@@ -125,7 +127,8 @@ export function isPurchasable(offer: StoreOfferDto): boolean {
 }
 
 /**
- * The buyer may cancel an undelivered order once `deliverBy` has passed (0 = the stock provider owns cancellation).
+ * Anyone may cancel an undelivered order once `deliverBy` has passed, and the buyer is refunded in full
+ * (0 = the stock provider owns cancellation).
  * `now` is in seconds.
  */
 export function canCancelUndelivered(order: Pick<StoreOrderDto, "status" | "deliverBy">, now: number): boolean {

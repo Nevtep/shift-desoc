@@ -339,7 +339,6 @@ contract EngagementsTest is Test {
         // Create test ValuableActions
         Types.ValuableAction memory action1 = Types.ValuableAction({
             membershipTokenReward: 100,
-            investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
             positionPoints: 0,
@@ -365,7 +364,6 @@ contract EngagementsTest is Test {
 
         Types.ValuableAction memory action2 = Types.ValuableAction({
             membershipTokenReward: 200,
-            investorSBTReward: 10,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
             positionPoints: 0,
@@ -578,7 +576,6 @@ contract EngagementsTest is Test {
         // Selection is deferred: submit succeeds, selectJurors reverts while the pool is too small
         Types.ValuableAction memory action = Types.ValuableAction({
             membershipTokenReward: 50,
-            investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
             positionPoints: 0,
@@ -630,7 +627,6 @@ contract EngagementsTest is Test {
     function testMaxConcurrentReleasedAfterResolution() public {
         Types.ValuableAction memory action = Types.ValuableAction({
             membershipTokenReward: 50,
-            investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
             positionPoints: 0,
@@ -802,7 +798,6 @@ contract EngagementsTest is Test {
     function testVerifyUsesConfiguredJurorsMin() public {
         Types.ValuableAction memory action = Types.ValuableAction({
             membershipTokenReward: 50,
-            investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
             positionPoints: 0,
@@ -958,7 +953,6 @@ contract EngagementsTest is Test {
     function testSubmitGasTrendBoundedWithGrowingHistory() public {
         Types.ValuableAction memory action = Types.ValuableAction({
             membershipTokenReward: 50,
-            investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
             positionPoints: 0,

@@ -226,7 +226,7 @@ struct ValuableAction {
 }
 ```
 
-**Stored but not enforced today.** These fields are validated or stored and emitted in events, but no contract reads them, so they have no on-chain effect: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (only checked to be <= 10000), `evidenceTypes`, `proposalThreshold` and `automationRules`.
+**Stored but not enforced today.** These fields are validated or stored and emitted in events, but no contract reads them, so they have no on-chain effect: `verifierRewardWeight`, `slashVerifierBps` (only checked to be <= 10000), `evidenceTypes`, `proposalThreshold` and `automationRules`.
 
 > **Verifier incentives (implemented):** governance can designate a "verify engagements" valuable action that jurors who matched the final outcome claim (`claimVerificationCredit`); sanction without staking is `removeVerifier` or `banVerifiers` by governance, and `finalizeVerification` reports jurors whose vote differed from the final outcome (informational, no automatic slash). Cumulative verifier accuracy is computed by the indexer and shown in the Manager.
 
@@ -355,7 +355,7 @@ Shift has no salary-period contract, no `CommunityVault` and no community curren
 // contracts/modules/Marketplace.sol (abridged)
 function purchase(uint256 offerId, bytes calldata params, uint256 maxPrice) external returns (uint256 orderId);
 function markOrderDelivered(uint256 orderId, uint256 positionTokenId) external;      // delivery position (SBTPermissions) or authority
-function cancelUndeliveredOrder(uint256 orderId) external;                           // buyer, after the delivery period
+function cancelUndeliveredOrder(uint256 orderId) external;                           // anyone, after the delivery period; pays the buyer
 function settleOrder(uint256 orderId) external;                                      // anyone, after the windows
 ```
 

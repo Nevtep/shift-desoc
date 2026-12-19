@@ -1047,6 +1047,17 @@
     },
     {
       "contractName": "ValuableActionRegistry",
+      "roleName": "ADMIN_ROLE",
+      "roleValue": "adminRole",
+      "selector": "0x29f5382d",
+      "signature": "update(uint256,(uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[]))",
+      "sourceFile": "apps/web/lib/deploy/access-matrix.json",
+      "sourceLine": 1,
+      "targetKey": "valuableActionRegistry",
+      "targetVariable": "valuableActionRegistry"
+    },
+    {
+      "contractName": "ValuableActionRegistry",
       "roleName": "ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
       "roleValue": "ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
       "selector": "0x2f1ec91c",
@@ -1102,34 +1113,23 @@
     },
     {
       "contractName": "ValuableActionRegistry",
-      "roleName": "ADMIN_ROLE",
-      "roleValue": "adminRole",
-      "selector": "0x57ee5fb3",
-      "signature": "proposeValuableActionByAuthority((uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[]),bytes32)",
-      "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 1,
-      "targetKey": "valuableActionRegistry",
-      "targetVariable": "valuableActionRegistry"
-    },
-    {
-      "contractName": "ValuableActionRegistry",
-      "roleName": "ADMIN_ROLE",
-      "roleValue": "adminRole",
-      "selector": "0x707089c9",
-      "signature": "update(uint256,(uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[]))",
-      "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 1,
-      "targetKey": "valuableActionRegistry",
-      "targetVariable": "valuableActionRegistry"
-    },
-    {
-      "contractName": "ValuableActionRegistry",
       "roleName": "ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
       "roleValue": "ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
       "selector": "0x71304940",
       "signature": "issueEngagement(address,uint8,bytes32,bytes)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
       "sourceLine": 3,
+      "targetKey": "valuableActionRegistry",
+      "targetVariable": "valuableActionRegistry"
+    },
+    {
+      "contractName": "ValuableActionRegistry",
+      "roleName": "ADMIN_ROLE",
+      "roleValue": "adminRole",
+      "selector": "0x78b38aeb",
+      "signature": "proposeValuableActionByAuthority((uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[]),bytes32)",
+      "sourceFile": "apps/web/lib/deploy/access-matrix.json",
+      "sourceLine": 1,
       "targetKey": "valuableActionRegistry",
       "targetVariable": "valuableActionRegistry"
     },

@@ -8,6 +8,8 @@ const ZERO = "0x0000000000000000000000000000000000000000";
 
 const state = vi.hoisted(() => ({
   currencies: null as unknown,
+  orders: [] as unknown[],
+  overdue: [] as unknown[],
   forms: [] as Array<{ functionName: string; targetId?: string; fields: Array<{ name: string; options?: unknown[] }>; buildArgs: (v: Record<string, unknown>) => unknown[] }>,
   buttons: [] as Array<{ functionName: string; args: readonly unknown[]; label: string }>,
 }));
@@ -18,7 +20,7 @@ vi.mock("../../../hooks/useCommunityModules", () => ({
 }));
 vi.mock("../../../hooks/useStore", () => ({
   useStoreOffers: () => ({ data: { offers: [] }, refetch: vi.fn() }),
-  useStoreOrders: () => ({ data: { orders: [] }, refetch: vi.fn() }),
+  useStoreOrders: () => ({ data: { orders: state.orders, overdue: state.overdue }, refetch: vi.fn() }),
   useMarketplaceCurrencies: () => ({ data: state.currencies, refetch: vi.fn() }),
 }));
 vi.mock("../../../hooks/useProjects", () => ({ useProjects: () => ({ data: { projects: [{ projectId: "4", cid: "ipfs://hens" }] } }) }));
@@ -46,6 +48,8 @@ const form = (name: string) => state.forms.find((f) => f.functionName === name)!
 beforeEach(() => {
   state.forms = [];
   state.buttons = [];
+  state.orders = [];
+  state.overdue = [];
   state.currencies = {
     communityId: 1,
     investmentCurrency: USDC,
@@ -55,6 +59,30 @@ beforeEach(() => {
       { id: "b", communityId: 1, currency: GBPT, status: "pending", objectionKey: "0xk", objectionEndsAt: String(now - 10), updatedAt: "", blocked: false },
     ],
   };
+});
+
+describe("StoreAdminPanel refunds (SHI-336)", () => {
+  it("offers the buyer refund only on orders past their delivery deadline", () => {
+    const order = (orderId: string, status: string, deliverBy: string) => ({ id: orderId, orderId, offerId: "1", amount: "5", status, deliverBy });
+    state.orders = [
+      order("7", "escrowed", String(now - 100)),
+      order("8", "escrowed", String(now + 1000)),
+      order("9", "escrowed", "0"),
+      order("10", "fulfilled", String(now - 100)),
+    ];
+    render(<StoreAdminPanel communityId={1} />);
+    const refunds = state.buttons.filter((b) => b.functionName === "cancelUndeliveredOrder");
+    expect(refunds).toHaveLength(1);
+    expect(refunds[0]).toMatchObject({ args: [7n], label: t.refundUndelivered });
+  });
+
+  it("lists overdue orders that are outside the page, each order once", () => {
+    const order = (orderId: string) => ({ id: orderId, orderId, offerId: "1", amount: "5", status: "escrowed", deliverBy: String(now - 100) });
+    state.orders = [order("90")];
+    state.overdue = [order("90"), order("2")];
+    render(<StoreAdminPanel communityId={1} />);
+    expect(state.buttons.filter((b) => b.functionName === "cancelUndeliveredOrder").map((b) => b.args)).toEqual([[90n], [2n]]);
+  });
 });
 
 describe("StoreAdminPanel (SHI-331)", () => {

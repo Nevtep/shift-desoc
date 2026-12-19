@@ -260,7 +260,7 @@ contract OrderClaimTest is StoreFixture {
     function testOnlyTheBuyerClaims() public {
         uint256 orderId = _delivered();
         vm.prank(random);
-        vm.expectRevert(Marketplace.OnlyBuyer.selector);
+        vm.expectRevert(CommerceDisputes.OnlyBuyer.selector);
         disputes.claimOrder(orderId, CLAIM, "ipfs://claim");
     }
 
@@ -320,7 +320,7 @@ contract OrderClaimTest is StoreFixture {
     function testBuyerAcceptsTheOffer() public {
         uint256 orderId = _offered();
         vm.prank(random);
-        vm.expectRevert(Marketplace.OnlyBuyer.selector);
+        vm.expectRevert(CommerceDisputes.OnlyBuyer.selector);
         disputes.acceptClaimOffer(orderId);
         vm.prank(buyer);
         disputes.acceptClaimOffer(orderId);

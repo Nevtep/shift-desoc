@@ -20,8 +20,6 @@ The ValuableActionRegistry acts as a **democratic work definition system** that 
 ```solidity
 struct ValuableAction {
     uint32 membershipTokenReward;   // MembershipToken amount minted on completion (must be > 0)
-    uint32 communityTokenReward;    // stored but not consumed (see note)
-    uint32 investorSBTReward;       // stored but not consumed
     ActionCategory category;        // ENGAGEMENT_ONE_SHOT, POSITION_ASSIGNMENT, INVESTMENT, CREDENTIAL
     bytes32 roleTypeId;             // default role/position type (POSITION_ASSIGNMENT)
     uint32 positionPoints;          // default points for position assignments
@@ -45,7 +43,7 @@ struct ValuableAction {
 
 There are no `requiresGovernanceApproval` or `founderVerified` fields: every action starts pending and becomes active only through `activateFromGovernance` (the authority path or governance).
 
-**Which fields do something today.** Engagements reads `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent` and `category`. `communityTokenReward` (the community token is always 1:1 backed, so it cannot be a reward), `investorSBTReward`, `verifierRewardWeight` and `slashVerifierBps` are stored but not consumed: verifier credit comes from the "verify engagements" action (Engagements), and sanctions are governance decisions without staking.
+**Which fields do something today.** Engagements reads `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent` and `category`. `verifierRewardWeight` and `slashVerifierBps` are stored but not consumed: verifier credit comes from the "verify engagements" action (Engagements), and sanctions are governance decisions without staking.
 
 ### Design Philosophy
 
@@ -260,7 +258,7 @@ membershipTokenReward: 300, jurorsMin: 2, panelSize: 3, verifyWindow: 86400,
 cooldownPeriod: 3600, maxConcurrent: 5, evidenceSpecCID: "Qm..."
 ```
 
-All other fields are set as in the struct above; `communityTokenReward`, `investorSBTReward`, `verifierRewardWeight` and `slashVerifierBps` can be 0 because nothing consumes them.
+All other fields are set as in the struct above; `verifierRewardWeight` and `slashVerifierBps` can be 0 because nothing consumes them.
 
 ## 🔍 Frontend Integration
 

@@ -52,13 +52,11 @@ export type ValuableActionMutationPayload = {
   category?: ValuableActionCategory;
   verifierPolicy?: VerifierPolicy;
   membershipTokenReward?: number;
-  communityTokenReward?: number;
   jurorsMin?: number;
   panelSize?: number;
   verifyWindow?: number;
   cooldownPeriod?: number;
   proposalThreshold?: string;
-  investorSBTReward?: number;
   roleTypeId?: string;
   positionPoints?: number;
   metadataSchemaId?: string;
@@ -75,8 +73,6 @@ export type ValuableActionMutationPayload = {
 
 export type ValuableActionContractPayload = {
   membershipTokenReward: number;
-  communityTokenReward: number;
-  investorSBTReward: number;
   category: number;
   roleTypeId: `0x${string}`;
   positionPoints: number;
@@ -130,8 +126,6 @@ export function buildValuableActionContractPayload(payload: ValuableActionMutati
 
   return {
     membershipTokenReward: clampUnsigned(payload.membershipTokenReward ?? 0, 2 ** 32 - 1),
-    communityTokenReward: clampUnsigned(payload.communityTokenReward ?? 0, 2 ** 32 - 1),
-    investorSBTReward: clampUnsigned(payload.investorSBTReward ?? 0, 2 ** 32 - 1),
     category: CATEGORY_TO_SOLIDITY[category],
     roleTypeId: toBytes32Hex(payload.roleTypeId ?? ""),
     positionPoints: clampUnsigned(payload.positionPoints ?? 0, 2 ** 32 - 1),

@@ -20,8 +20,6 @@ El ValuableActionRegistry actúa como un **sistema democrático de definición d
 ```solidity
 struct ValuableAction {
     uint32 membershipTokenReward;   // Monto de MembershipToken acuñado al completar (debe ser > 0)
-    uint32 communityTokenReward;    // almacenado pero no consumido (ver nota)
-    uint32 investorSBTReward;       // almacenado pero no consumido
     ActionCategory category;        // ENGAGEMENT_ONE_SHOT, POSITION_ASSIGNMENT, INVESTMENT, CREDENTIAL
     bytes32 roleTypeId;             // tipo de rol/posición por defecto (POSITION_ASSIGNMENT)
     uint32 positionPoints;          // puntos por defecto para asignaciones de posición
@@ -45,7 +43,7 @@ struct ValuableAction {
 
 No existen los campos `requiresGovernanceApproval` ni `founderVerified`: toda acción comienza pendiente y se activa únicamente mediante `activateFromGovernance` (la ruta de autoridad o la gobernanza).
 
-**Qué campos hacen algo hoy.** Engagements lee `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent` y `category`. `communityTokenReward` (el token de comunidad siempre está respaldado 1:1, por lo que no puede ser una recompensa), `investorSBTReward`, `verifierRewardWeight` y `slashVerifierBps` se almacenan pero no se consumen: el crédito del verificador proviene de la acción "verificar compromisos" (Engagements), y las sanciones son decisiones de gobernanza sin staking.
+**Qué campos hacen algo hoy.** Engagements lee `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent` y `category`. `verifierRewardWeight` y `slashVerifierBps` se almacenan pero no se consumen: el crédito del verificador proviene de la acción "verificar compromisos" (Engagements), y las sanciones son decisiones de gobernanza sin staking.
 
 ### Filosofía de diseño
 
@@ -260,7 +258,7 @@ membershipTokenReward: 300, jurorsMin: 2, panelSize: 3, verifyWindow: 86400,
 cooldownPeriod: 3600, maxConcurrent: 5, evidenceSpecCID: "Qm..."
 ```
 
-Todos los demás campos se establecen como en la estructura anterior; `communityTokenReward`, `investorSBTReward`, `verifierRewardWeight` y `slashVerifierBps` pueden ser 0 porque nada los consume.
+Todos los demás campos se establecen como en la estructura anterior; `verifierRewardWeight` y `slashVerifierBps` pueden ser 0 porque nada los consume.
 
 ## 🔍 Integración con el frontend
 

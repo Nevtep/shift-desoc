@@ -323,7 +323,6 @@ export function ValuableActionAdminPanel({
             category: payload.category,
             verifierPolicy: payload.verifierPolicy,
             membershipTokenReward: payload.membershipTokenReward,
-            communityTokenReward: payload.communityTokenReward,
             jurorsMin: payload.jurorsMin,
             panelSize: payload.panelSize,
             verifyWindow: payload.verifyWindow,

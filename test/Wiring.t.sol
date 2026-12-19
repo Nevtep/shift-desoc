@@ -252,7 +252,6 @@ contract WiringTest is CohortWiring {
         // Valuable action for RequestHub one-shot
         Types.ValuableAction memory action = Types.ValuableAction({
             membershipTokenReward: 1,
-            investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
             positionPoints: 0,

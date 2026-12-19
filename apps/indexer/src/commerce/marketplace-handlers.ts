@@ -192,5 +192,8 @@ ponder.get("/communities/:communityId/marketplace/orders", async (c) => {
   const all = await c.db.select().from(marketplaceOrders).where(eq(marketplaceOrders.communityId, communityId)).orderBy(desc(marketplaceOrders.createdAt));
   const mine = account ? all.filter((o) => o.buyer === account) : all;
   const summary = summarizeOrders(all.map((o) => ({ status: o.status as OrderStatus, amount: o.amount, refundAmount: o.refundAmount, routedAmount: o.routedAmount })));
-  return c.json(serialize({ communityId, summary, orders: mine.slice(offset, offset + limit) }));
+  // Refundable orders are old by nature, so they are listed whole and not only when they fall in the page
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  const overdue = mine.filter((o) => o.status === "escrowed" && o.deliverBy !== null && o.deliverBy > 0n && o.deliverBy < now);
+  return c.json(serialize({ communityId, summary, orders: mine.slice(offset, offset + limit), overdue }));
 });
