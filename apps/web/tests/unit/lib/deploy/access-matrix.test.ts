@@ -34,8 +34,13 @@ const SHI_238_ADDED = [
   `valuableActionRegistry|proposeValuableActionByAuthority(${VA_PARAMS_NOW},bytes32)|ADMIN`,
   "valuableActionRegistry|rejectPendingValuableAction(uint256)|ADMIN"
 ];
+// SHI-329: add-on registration on the SBT is governance-only (ADMIN), never a manager role.
+const SHI_329_ADDED = [
+  "valuableActionSBT|addAddOn(address)|ADMIN",
+  "valuableActionSBT|removeAddOn(address)|ADMIN"
+];
 const withShi238 = (rows: string[]) =>
-  new Set([...rows.filter((r) => r !== SHI_238_REMOVED && !FREEZE_REMOVED.has(r)), ...SHI_238_ADDED, ...freezeDelta.added]);
+  new Set([...rows.filter((r) => r !== SHI_238_REMOVED && !FREEZE_REMOVED.has(r)), ...SHI_238_ADDED, ...SHI_329_ADDED, ...freezeDelta.added]);
 
 const rowKey = (r: { targetKey: string; signature: string; role: string }) => `${r.targetKey}|${r.signature}|${r.role}`;
 const matrixSet = () => new Set(accessMatrixRows().map(rowKey));

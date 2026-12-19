@@ -23,7 +23,11 @@ describe("timelock-surface", () => {
     expect(surface.contracts.find((entry) => entry.targetKey === "treasuryAdapter")?.signatures).toContain(
       "setCapBps(address,uint16)"
     );
-    expect(surface.contracts.some((entry) => entry.targetKey === "valuableActionSBT")).toBe(false);
+    // SHI-329: only add-on registration is governance-reachable on the SBT; its manager-role mint/end functions are not
+    expect(surface.contracts.find((entry) => entry.targetKey === "valuableActionSBT")?.signatures).toEqual([
+      "addAddOn(address)",
+      "removeAddOn(address)"
+    ]);
   });
 
   it("returns empty surface when handoff verification fails", () => {

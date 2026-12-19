@@ -201,6 +201,14 @@
       "targetId": "valuableActionRegistry"
     },
     {
+      "contractName": "ValuableActionSBT",
+      "signatures": [
+        "addAddOn(address)",
+        "removeAddOn(address)"
+      ],
+      "targetId": "valuableActionSBT"
+    },
+    {
       "contractName": "VerifierElection",
       "signatures": [
         "addVerifier(address,uint256,string)",

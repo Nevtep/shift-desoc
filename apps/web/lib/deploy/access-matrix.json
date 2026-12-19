@@ -355,6 +355,15 @@
       ]
     },
     {
+      "target": "valuableActionSBT",
+      "contract": "ValuableActionSBT",
+      "role": "ADMIN",
+      "signatures": [
+        "addAddOn(address)",
+        "removeAddOn(address)"
+      ]
+    },
+    {
       "target": "commerceDisputes",
       "contract": "CommerceDisputes",
       "role": "ADMIN",
