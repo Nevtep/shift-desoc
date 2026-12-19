@@ -58,6 +58,33 @@ All state-changing functions are `restricted` through the community AccessManage
 
 Every mint emits `TokenIssued(tokenId, kind, communityId, subject)`. Zero address recipients and empty type ids revert.
 
+## 🧩 Add-ons
+
+A community can register its own contracts to be told when an SBT is issued or ended, without changing the protocol. The connector is `SBTAddons`, part of this contract because every SBT of the community is issued here.
+
+| Function | Who | Purpose |
+|----------|-----|---------|
+| `addAddon(addon)` | AccessManager `ADMIN_ROLE` (the admin while staging, the timelock after the handoff) | Register a contract that declares `IShiftAddon` through ERC-165; at most `MAX_ADDONS` (4) |
+| `removeAddon(addon)` | Same | Stop telling it |
+| `addons()` | Anyone | List the registered add-ons |
+
+An add-on implements `IShiftAddon`:
+
+- `onTokenIssued(tokenId, subject)`: after an SBT of any kind was issued.
+- `onTokenEnded(tokenId, subject)`: an SBT without an end date gets one (credential revoked, position closed, investment fully refunded).
+
+One action can give two notices: closing a position with a successful outcome ends the position and issues a role record that is already ended. An add-on that rewards issuance must check the kind and `endedAt`, or it pays for both. If an end date is ever cleared and set again, the SBT ends twice; no module does this today.
+
+The notice carries only the token id and its holder; the add-on reads the rest from `getTokenData`. It cannot tell from inside the notice which engagement the SBT came from (`Engagements.engagementSbtId` is written right after), nor tell a reviewer credit from ordinary work submitted for the same action. An add-on must check that the caller is the community's ValuableActionSBT.
+
+**A failing add-on does not stop an SBT.** Each notice gets at most `ADDON_GAS` (200,000). If the add-on reverts, runs out of gas or no longer has code, the SBT is issued or ended anyway and `AddonCallFailed(addon, tokenId, notice)` is emitted; the notice is not sent again. The Manager lists the latest 50 failed notices in the community settings, and the indexer pages through all of them (`/communities/:communityId/addon-failures`), so the community can repair it with the add-on's own functions. A transaction sent without the gas the add-ons are entitled to reverts with `NotEnoughGasForAddons`, so a caller cannot make an add-on miss a notice by sending little gas.
+
+The limit is one transaction that ends many SBTs: withdrawing from a failed round ends every investment the investor holds in it. With four add-ons that burn all their gas, 19 investments fit under the 2^24 gas cap of EIP-7825 and 20 do not. Nothing is lost: removing the failing add-ons lets the withdrawal pass.
+
+During a notice only `getTokenData` is reliable: the module that issued or ended the SBT may not have finished updating its own records. An add-on cannot issue or end another SBT from inside a notice, because the gas it gets is not enough; it must do it in a separate transaction.
+
+**An add-on has no permission in the core by being registered.** If it needs to call a core contract, governance grants it a role in the AccessManager like any other caller. Review its code before adding it: it runs inside the community's transactions.
+
 ## 🛡️ Security Features
 
 - **Soulbound**: no transfers or approvals, ever.

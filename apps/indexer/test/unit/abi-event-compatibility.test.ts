@@ -40,7 +40,7 @@ test("abi-event-compatibility: ensures handler-referenced events exist in config
       Engagements: ["EngagementSubmitted", "JurorsAssigned", "EngagementVerified", "EngagementResolved", "AppealSubmitted", "AppealResolved", "AppealJurorsAssigned", "AppealVoted", "JurySeedCommitted", "JurorsNonParticipation"],
       VerifierManager: ["JurorsSelected", "FraudReported"],
       VerifierElection: ["ElectionCreated", "CandidateApplied", "ElectionVoteCast", "ElectionFinalized", "VerifierSetUpdated"],
-      ValuableActionSBT: ["TokenIssued"],
+      ValuableActionSBT: ["TokenIssued", "AddonAdded", "AddonRemoved", "AddonCallFailed"],
       ValuableActionRegistry: [
         "ValuableActionCreated",
         "ValuableActionUpdated",

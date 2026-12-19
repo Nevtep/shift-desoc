@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -45,6 +45,13 @@ const HARDHAT_ONLY_ADDED = [
   "housingManager|setParamController(address)|ADMIN",
   "verifierManager|selectJurorsExcluding(uint256,uint256,uint256,bool,address[])|VERIFIER_MANAGER_CALLER_ROLE"
 ];
+
+/** Abstract contracts of `contracts/modules` that a contract inherits. */
+const abstractBases = (src: string): string[] =>
+  (/\bcontract\s+\w+\s+is\s+([^{]+)\{/.exec(src)?.[1] ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => /^\w+$/.test(name) && existsSync(path.join(ROOT, `contracts/modules/${name}.sol`)) && read(`contracts/modules/${name}.sol`).includes(`abstract contract ${name}`));
 
 describe("access matrix registry", () => {
   it("keeps the wizard executor's effective matrix and only adds the Hardhat-only selectors", () => {
@@ -100,7 +107,8 @@ describe("access matrix registry", () => {
     const missing: string[] = [];
     for (const [contract, target] of contracts) {
       const dir = ["MembershipTokenERC20Votes", "VerifierPowerToken1155"].includes(contract) ? "tokens" : "modules";
-      const src = read(`contracts/${dir}/${contract}.sol`);
+      const own = read(`contracts/${dir}/${contract}.sol`);
+      const src = [own, ...abstractBases(own).map((base) => read(`contracts/modules/${base}.sol`))].join("\n");
       const restricted = new Set(
         [...src.matchAll(/function\s+(\w+)\s*\(([^)]*(?:\([^)]*\)[^)]*)*)\)([^{;]*)[{;]/g)]
           .filter((m) => /\brestricted\b/.test(m[3]))
@@ -165,6 +173,10 @@ describe("access matrix registry", () => {
 
   it("every contract using the restricted modifier is a registry module or unwired", () => {
     const known = new Set([...ACCESS_MATRIX.entries.map((e) => e.contract), ...ACCESS_MATRIX.unwired.map((u) => u.contract)]);
+    // The restricted functions of an abstract base are checked through the module that inherits it
+    for (const e of ACCESS_MATRIX.entries.filter((e) => existsSync(path.join(ROOT, `contracts/modules/${e.contract}.sol`)))) {
+      for (const base of abstractBases(read(`contracts/modules/${e.contract}.sol`))) known.add(base);
+    }
     const found: string[] = [];
     const walk = (dir: string) => {
       for (const d of readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {

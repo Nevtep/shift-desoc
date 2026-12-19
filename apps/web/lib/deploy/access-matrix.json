@@ -343,6 +343,15 @@
     {
       "target": "valuableActionSBT",
       "contract": "ValuableActionSBT",
+      "role": "ADMIN",
+      "signatures": [
+        "addAddon(address)",
+        "removeAddon(address)"
+      ]
+    },
+    {
+      "target": "valuableActionSBT",
+      "contract": "ValuableActionSBT",
       "role": "VALUABLE_ACTION_SBT_MANAGER_ROLE",
       "signatures": [
         "mintEngagement(address,uint8,bytes32,bytes)",
