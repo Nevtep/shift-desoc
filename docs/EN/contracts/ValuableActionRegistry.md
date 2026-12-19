@@ -100,6 +100,7 @@ Read the derived ref back with `pendingValuableActions(id)` and pass it to `acti
 - Restricted through the AccessManager (`ADMIN`, i.e. governance); the registry's `isModerator` flag is recorded but not used as an authorization check
 - Validates all parameters before applying changes
 - Only active actions can be updated
+- `jurorsMin`, `panelSize` and `verifyWindow` apply to juries drawn after the update; a jury already drawn keeps its own quorum and deadline (SHI-343)
 
 ### State Management
 

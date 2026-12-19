@@ -118,10 +118,10 @@ The submitter is stored as `participant`.
 
 **Purpose**: Assigned jurors evaluate evidence and cast their votes.
 
-**Rules**: only an assigned juror (never the participant), once each, before `verifyDeadline`, and only while the engagement is unresolved. The quorum comes from the action: `jurorsMin` approvals approve it; `panelSize - jurorsMin + 1` rejections reject it.
+**Rules**: only an assigned juror (never the participant), once each, before `verifyDeadline`, and only while the engagement is unresolved. The quorum is the action's `jurorsMin` when the panel was drawn, stored as `approvalsRequired`; a later update of the action only applies to panels drawn after it (SHI-343). `approvalsRequired` approvals approve it; `jurors.length - approvalsRequired + 1` rejections reject it.
 
 ```solidity
-uint32 requiredApprovals = action.jurorsMin;
+uint32 requiredApprovals = engagement.approvalsRequired;
 uint32 requiredRejections = uint32(engagement.jurors.length) - requiredApprovals + 1;
 if (engagement.approvalsCount >= requiredApprovals) {
     _resolveEngagement(engagementId, Types.EngagementStatus.Approved);
@@ -286,8 +286,8 @@ The Engagements contract represents the operational core of Shift DeSoc's one-sh
 ## Appeal resolution (SHI-131)
 
 - **Who/when**: only the participant, once per engagement, for a `Rejected` engagement (including one rejected by `resolveExpired`), within `APPEAL_WINDOW` (7 days from `resolvedAt`). Approved/Pending engagements are not appealable.
-- **Panel**: `submitAppeal` commits a seed block like the original jury (SHI-190); the permissionless `selectAppealJurors(appealId)` draws a **fresh panel** of the action's `panelSize` through `VerifierManager.selectJurorsExcluding`, excluding the participant and every original juror (stored under `2^128 + appealId` so it never collides with engagement ids). Quorum is the action's `jurorsMin`; the voting window is the action's `verifyWindow`, starting at the draw. Emits `AppealJurorsAssigned`.
-- **Votes**: `voteAppeal(appealId, approve)` (assigned appeal jurors only, one vote each, `AppealVoted`). `jurorsMin` approvals resolve the appeal as `Approved`; `panel - jurorsMin + 1` rejections resolve it as `Rejected`. `resolveExpiredAppeal` closes an appeal past its deadline as `Rejected`.
+- **Panel**: `submitAppeal` commits a seed block like the original jury (SHI-190); the permissionless `selectAppealJurors(appealId)` draws a **fresh panel** of the action's `panelSize` through `VerifierManager.selectJurorsExcluding`, excluding the participant and every original juror (stored under `2^128 + appealId` so it never collides with engagement ids). Quorum is the action's `jurorsMin` at the draw, stored in the appeal as `approvalsRequired`; the voting window is the action's `verifyWindow`, starting at the draw. Emits `AppealJurorsAssigned`.
+- **Votes**: `voteAppeal(appealId, approve)` (assigned appeal jurors only, one vote each, `AppealVoted`). `approvalsRequired` approvals resolve the appeal as `Approved`; `panel - approvalsRequired + 1` rejections resolve it as `Rejected`. `resolveExpiredAppeal` closes an appeal past its deadline as `Rejected`.
 - **Outcome**: a win moves the engagement `Rejected -> Approved` with the same effects as a normal approval (membership reward, cooldown, typed SBT; shared `_applyApprovalEffects`), emits `EngagementResolved(Approved)` then `AppealResolved(appealId, Approved)`. A loss is final (`AppealResolved(.., Rejected)`). Double resolution reverts.
 - **Original jurors**: the incorrect-vote report is no longer made at first resolution. It happens in `finalizeVerification` once the outcome is final, so jurors who were right after an overturned verdict are never reported (see below).
 - **Wiring**: `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` must be granted to `VERIFIER_MANAGER_CALLER_ROLE`; it is listed in `apps/web/lib/deploy/access-matrix.json`, which the deploy scripts and the wizard consume.

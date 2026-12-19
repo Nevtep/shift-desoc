@@ -48,7 +48,7 @@ Además: `unitOccupied[unitId][day]` (ocupación por día, evita la doble reserv
 ### Unidades (restringidas: gobernanza, o el admin en modo Admin-managed)
 
 - `setCommunityTreasury(treasury)`: fija el propietario de cada token de unidad. No puede cambiar una vez que existe una unidad (`UnitsExist`). El despliegue la cablea a la misma tesorería que el RevenueRouter.
-- `createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)`: acuña exactamente un ERC-1155 por unidad a `communityTreasury` (`TreasuryNotSet` si no está fijada). No hay argumento `unitOwner`.
+- `createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)`: acuña exactamente un ERC-1155 por unidad a `communityTreasury` (`TreasuryNotSet` si no está fijada). No hay argumento `unitOwner`. `cancellationPolicyBps` es el reembolso propio de la unidad (0 = tramos por defecto) y no puede superar 10.000, es decir, 100% (SHI-344).
 - `updateUnit(unitId, active, basePrice)`: activa o desactiva la disponibilidad o cambia el precio (`basePrice = 0` conserva el precio).
 - `setParamController(paramController)`: fuente de política para el reembolso por cancelación (ver abajo).
 

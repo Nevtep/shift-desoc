@@ -27,6 +27,7 @@ contract Engagements is AccessManaged {
         uint32 approvalsCount;      // Number of approvals received
         uint32 rejectionsCount;     // Number of rejections received
         bool resolved;              // Whether engagement has been resolved
+        uint32 approvalsRequired;   // Quorum this panel was drawn with; later action updates do not change it
     }
 
     /// @notice Appeal tracking for rejected engagements
@@ -44,6 +45,7 @@ contract Engagements is AccessManaged {
         mapping(address => bool) hasVoted; // Whether an appeal juror has voted
         uint64 seedBlock;          // Block whose hash seeds the appeal panel draw
         uint64 deadline;           // Appeal voting deadline (set when the panel is drawn)
+        uint32 approvalsRequired;  // Quorum this panel was drawn with; later action updates do not change it
     }
 
     /// @notice Core contracts
@@ -294,6 +296,7 @@ contract Engagements is AccessManaged {
         }
 
         engagement.jurors = selectedJurors;
+        engagement.approvalsRequired = action.jurorsMin;
         // The verification window starts when the jury exists, not while it was waiting for its seed.
         engagement.verifyDeadline = uint64(block.timestamp + action.verifyWindow);
         emit JurorsAssigned(engagementId, selectedJurors);
@@ -322,9 +325,8 @@ contract Engagements is AccessManaged {
 
         emit EngagementVerified(engagementId, msg.sender, approve);
 
-        // Check if we have enough votes to resolve using action-configured jurorsMin
-        Types.ValuableAction memory action = actionRegistry.getValuableAction(engagement.typeId);
-        uint32 requiredApprovals = action.jurorsMin;
+        // Check if we have enough votes to resolve with the quorum this panel was drawn with
+        uint32 requiredApprovals = engagement.approvalsRequired;
         uint32 requiredRejections = uint32(engagement.jurors.length) - requiredApprovals + 1;
 
         if (engagement.approvalsCount >= requiredApprovals) {
@@ -408,6 +410,7 @@ contract Engagements is AccessManaged {
         if (selected.length < action.jurorsMin) revert InsufficientJurors();
 
         appeal.jurors = selected;
+        appeal.approvalsRequired = action.jurorsMin;
         appeal.deadline = uint64(block.timestamp + action.verifyWindow);
         emit AppealJurorsAssigned(appealId, appeal.engagementId, selected);
     }
@@ -435,7 +438,7 @@ contract Engagements is AccessManaged {
         else appeal.rejectionsCount++;
         emit AppealVoted(appealId, msg.sender, approve);
 
-        uint32 required = actionRegistry.getValuableAction(engagements[appeal.engagementId].typeId).jurorsMin;
+        uint32 required = appeal.approvalsRequired;
         uint32 requiredRejections = uint32(appeal.jurors.length) - required + 1;
         if (appeal.approvalsCount >= required) {
             _resolveAppeal(appealId, Types.EngagementStatus.Approved);
@@ -735,14 +738,16 @@ contract Engagements is AccessManaged {
     }
 
     /// @dev True when the first panel or the appeal panel rejected by reaching the rejection quorum.
+    ///      A panel never drawn has no jurors, votes or quorum, so it never counts as a rejection.
     function _rejectedByQuorum(uint256 engagementId) internal view returns (bool) {
         Engagement storage engagement = engagements[engagementId];
-        uint32 required = actionRegistry.getValuableAction(engagement.typeId).jurorsMin;
-        if (engagement.rejectionsCount >= uint32(engagement.jurors.length) - required + 1) return true;
+        if (engagement.rejectionsCount >= uint32(engagement.jurors.length) - engagement.approvalsRequired + 1) {
+            return true;
+        }
         uint256 appealId = appealOf[engagementId];
         if (appealId == 0) return false;
         Appeal storage appeal = appeals[appealId];
-        return appeal.rejectionsCount >= uint32(appeal.jurors.length) - required + 1;
+        return appeal.rejectionsCount >= uint32(appeal.jurors.length) - appeal.approvalsRequired + 1;
     }
 
     /// @notice Retry a reportFraud call that failed during finalizeVerification (permissionless, no recount)
