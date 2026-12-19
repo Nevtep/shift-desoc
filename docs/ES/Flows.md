@@ -746,7 +746,7 @@ La tienda la operan miembros, no una empresa. Dos tipos de posición hacen el tr
 
 Solo la autoridad fija la lista de proveedores de stock permitidos (`setStockProvider`) y la apertura y el cierre de toda la tienda (`setCommunityActive`, o `pause`).
 
-**Tendero: las entregas**: El tendero sigue los pedidos de las ofertas que su posición entrega y llama a `markOrderDelivered(orderId, positionTokenId)` cuando el bien o servicio fue entregado. Debe hacerlo antes de que termine el plazo de entrega; después, el comprador puede cancelar y recuperar el pago. El pedido registra quién lo entregó.
+**Tendero: las entregas**: El tendero sigue los pedidos de las ofertas que su posición entrega y llama a `markOrderDelivered(orderId, positionTokenId)` cuando el bien o servicio fue entregado. Debe hacerlo antes de que termine el plazo de entrega; después, cualquiera puede ejecutar el reembolso, que siempre va al comprador. El pedido registra quién lo entregó.
 
 **Mesa de reclamos**: La gobernanza elige, en SBTPermissions, la posición cuyos titulares responden los reclamos, y sus titulares los responden: aceptar, ofrecer un monto menor o mandar el reclamo al jurado (ver el flujo de la tienda arriba). Las sanciones, cuando hacen falta, son aparte (ver Sanciones de Posición más abajo).
 

@@ -9,6 +9,7 @@ const ZERO = "0x0000000000000000000000000000000000000000";
 const state = vi.hoisted(() => ({
   currencies: null as unknown,
   orders: [] as unknown[],
+  overdue: [] as unknown[],
   forms: [] as Array<{ functionName: string; targetId?: string; fields: Array<{ name: string; options?: unknown[] }>; buildArgs: (v: Record<string, unknown>) => unknown[] }>,
   buttons: [] as Array<{ functionName: string; args: readonly unknown[]; label: string }>,
 }));
@@ -19,7 +20,7 @@ vi.mock("../../../hooks/useCommunityModules", () => ({
 }));
 vi.mock("../../../hooks/useStore", () => ({
   useStoreOffers: () => ({ data: { offers: [] }, refetch: vi.fn() }),
-  useStoreOrders: () => ({ data: { orders: state.orders }, refetch: vi.fn() }),
+  useStoreOrders: () => ({ data: { orders: state.orders, overdue: state.overdue }, refetch: vi.fn() }),
   useMarketplaceCurrencies: () => ({ data: state.currencies, refetch: vi.fn() }),
 }));
 vi.mock("../../../hooks/useProjects", () => ({ useProjects: () => ({ data: { projects: [{ projectId: "4", cid: "ipfs://hens" }] } }) }));
@@ -48,6 +49,7 @@ beforeEach(() => {
   state.forms = [];
   state.buttons = [];
   state.orders = [];
+  state.overdue = [];
   state.currencies = {
     communityId: 1,
     investmentCurrency: USDC,
@@ -72,6 +74,14 @@ describe("StoreAdminPanel refunds (SHI-336)", () => {
     const refunds = state.buttons.filter((b) => b.functionName === "cancelUndeliveredOrder");
     expect(refunds).toHaveLength(1);
     expect(refunds[0]).toMatchObject({ args: [7n], label: t.refundUndelivered });
+  });
+
+  it("lists overdue orders that are outside the page, each order once", () => {
+    const order = (orderId: string) => ({ id: orderId, orderId, offerId: "1", amount: "5", status: "escrowed", deliverBy: String(now - 100) });
+    state.orders = [order("90")];
+    state.overdue = [order("90"), order("2")];
+    render(<StoreAdminPanel communityId={1} />);
+    expect(state.buttons.filter((b) => b.functionName === "cancelUndeliveredOrder").map((b) => b.args)).toEqual([[90n], [2n]]);
   });
 });
 

@@ -31,6 +31,8 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
   const currencies = useMarketplaceCurrencies(communityId);
   const projects = useProjects(communityId);
   const now = Math.floor(Date.now() / 1000);
+  const overdue = orders.data?.overdue ?? [];
+  const listedOrders = [...overdue, ...(orders.data?.orders ?? []).filter((o) => !overdue.some((x) => x.id === o.id))];
   const catalog = modules?.storeCatalog as string | undefined;
   const market = modules?.marketplace as string | undefined;
   const accessManager = modules?.accessManager as string | undefined;
@@ -198,7 +200,7 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
           />
         ) : null}
         <ul className="space-y-1 text-sm">
-          {orders.data?.orders.map((o) => (
+          {listedOrders.map((o) => (
             <li key={o.id}>
               {t.order} #{o.orderId} · offer #{o.offerId} · {o.amount} · {t.orderStatus[o.status]}
               {market && canCancelUndelivered(o, now) ? (

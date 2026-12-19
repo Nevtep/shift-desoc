@@ -680,7 +680,7 @@ export const marketplaceOrders = schema.table("marketplace_orders", (t) => ({
   currency: t.text().notNull(),
   /** escrowed | fulfilled | disputed | settled | refunded | cancelled (`disputed` = held for a claim). */
   status: t.text().notNull(),
-  /** The buyer may cancel an undelivered order after this timestamp (0 = the stock provider owns cancellation). */
+  /** Anyone may refund an undelivered order to its buyer after this timestamp (0 = the stock provider owns cancellation). */
   deliverBy: t.bigint(),
   deliveredBy: t.text(),
   /** Set when the order closed partially or fully refunded: the part returned to the buyer / routed to the community. */

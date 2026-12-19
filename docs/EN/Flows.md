@@ -746,7 +746,7 @@ The store is run by members, not by a company. Two position types do the daily w
 
 Only the authority sets the list of allowed stock providers (`setStockProvider`) and the opening and closing of the whole store (`setCommunityActive`, or `pause`).
 
-**Shopkeeper: deliveries**: The shopkeeper watches the orders of the offers their position delivers and calls `markOrderDelivered(orderId, positionTokenId)` once the goods or service are delivered. This must happen before the delivery period ends; after it the buyer may cancel and recover the payment. The order records who delivered it.
+**Shopkeeper: deliveries**: The shopkeeper watches the orders of the offers their position delivers and calls `markOrderDelivered(orderId, positionTokenId)` once the goods or service are delivered. This must happen before the delivery period ends; after it anyone can trigger the refund, which always goes to the buyer. The order records who delivered it.
 
 **Claims desk**: Governance picks, in SBTPermissions, the position whose holders answer claims, and its holders answer them: accept, offer a smaller amount, or send the claim to the jury (see the store flow above). Sanctions, when needed, are separate (see Position Sanctions below).
 

@@ -53,6 +53,8 @@ export type StoreOrdersResponse = {
     openEscrow: string;
   };
   orders: StoreOrderDto[];
+  /** Every undelivered order past its delivery deadline, whatever the page. */
+  overdue: StoreOrderDto[];
 };
 
 export type ClaimStatus = "open" | "offered" | "at_jury" | "closed";

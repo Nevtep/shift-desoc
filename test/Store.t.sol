@@ -337,6 +337,9 @@ contract StoreTest is StoreFixture {
         vm.prank(buyer);
         vm.expectRevert(Marketplace.NotCancellable.selector);
         store.cancelUndeliveredOrder(orderId);
+        vm.prank(makeAddr("anyone"));
+        vm.expectRevert(Marketplace.NotCancellable.selector);
+        store.cancelUndeliveredOrder(orderId);
     }
 
     function testCheckOutDisputeHasTheCommunityAsRespondent() public {
