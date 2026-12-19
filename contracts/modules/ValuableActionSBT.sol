@@ -8,6 +8,9 @@ import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManage
 import {Errors} from "../libs/Errors.sol";
 import {Types} from "../libs/Types.sol";
 import {Roles} from "../libs/Roles.sol";
+import {IERC165} from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
+import {IValuableActionAddOn} from "../core/interfaces/IValuableActionAddOn.sol";
+import {IValuableActionSBT} from "../core/interfaces/IValuableActionSBT.sol";
 
 /// @title ValuableActionSBT
 /// @notice Single typed soulbound SBT for work, role, credential, position, and investment records
@@ -22,7 +25,10 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
                                  EVENTS
     //////////////////////////////////////////////////////////////*/
     event TokenIssued(uint256 indexed tokenId, TokenKind kind, uint256 indexed communityId, address indexed subject);
-
+    event AddOnAdded(address indexed addOn);
+    event AddOnRemoved(address indexed addOn);
+    /// @notice An add-on notice failed (revert, out of gas, refused) or was skipped for lack of caller gas
+    event AddOnFailed(address indexed addOn, uint256 indexed tokenId, bool ended);
 
     /*//////////////////////////////////////////////////////////////
                                  TYPES
@@ -53,12 +59,21 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
     /*//////////////////////////////////////////////////////////////
                                  STORAGE
     //////////////////////////////////////////////////////////////*/
+    /// @notice Maximum add-ons a community can register; bounds the notice loop
+    uint256 public constant MAX_ADD_ONS = 8;
+    /// @notice Gas given to each add-on notice
+    uint256 public constant ADD_ON_GAS = 150_000;
+    /// @dev Gas kept back after the stipend (EIP-150 63/64 rule plus event and loop overhead)
+    uint256 private constant ADD_ON_GAS_MARGIN = 20_000;
+
     uint256 public nextTokenId = 1;
     uint256 public immutable communityId;
     /// @notice Position tokens not yet ended per position type, whatever path issued or ended them
     mapping(bytes32 => uint32) public activePositions;
     mapping(uint256 => TokenData) private _tokenData;
     mapping(uint256 => bytes) private _tokenRawMetadata;
+    address[] private _addOns;
+    mapping(address => bool) public isAddOn;
 
     /*//////////////////////////////////////////////////////////////
                                CONSTRUCTOR
@@ -210,7 +225,9 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
             if (endedAt == 0) activePositions[data.roleTypeId]++;
             else activePositions[data.roleTypeId]--;
         }
+        bool ending = data.endedAt == 0 && endedAt != 0;
         data.endedAt = endedAt;
+        if (ending) _notifyEnded(tokenId);
     }
 
     /// @notice Close a position token by stamping end time and outcome
@@ -223,6 +240,35 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
         data.endedAt = uint64(block.timestamp);
         data.closeOutcome = outcome;
         activePositions[data.roleTypeId]--;
+        _notifyEnded(tokenId);
+    }
+
+    /// @notice Register an add-on that is notified of every issuance and ending
+    function addAddOn(address addOn) external restricted {
+        if (addOn == address(0)) revert Errors.ZeroAddress();
+        if (isAddOn[addOn]) revert Errors.InvalidInput("Add-on already registered");
+        if (_addOns.length >= MAX_ADD_ONS) revert Errors.InvalidInput("Too many add-ons");
+        if (!IERC165(addOn).supportsInterface(type(IValuableActionAddOn).interfaceId)) {
+            revert Errors.InvalidInput("Not an add-on");
+        }
+        isAddOn[addOn] = true;
+        _addOns.push(addOn);
+        emit AddOnAdded(addOn);
+    }
+
+    /// @notice Unregister an add-on (does not call it)
+    function removeAddOn(address addOn) external restricted {
+        if (!isAddOn[addOn]) revert Errors.InvalidInput("Unknown add-on");
+        isAddOn[addOn] = false;
+        uint256 last = _addOns.length - 1;
+        for (uint256 i; i <= last; i++) {
+            if (_addOns[i] == addOn) {
+                _addOns[i] = _addOns[last];
+                break;
+            }
+        }
+        _addOns.pop();
+        emit AddOnRemoved(addOn);
     }
 
     /// @notice Update metadata URI (optional)
@@ -244,6 +290,62 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
         _tokenData[tokenId] = data;
         _tokenRawMetadata[tokenId] = metadata;
         emit TokenIssued(tokenId, data.kind, data.communityId, to);
+        _notifyIssued(tokenId, data, to, metadata);
+    }
+
+    /// @dev Add-ons run last, with bounded gas and no returndata copied; a failure never blocks the caller
+    function _notifyIssued(uint256 tokenId, TokenData memory data, address subject, bytes calldata metadata)
+        internal
+    {
+        uint256 n = _addOns.length;
+        if (n == 0) return;
+        IValuableActionSBT.TokenData memory out = _toInterfaceData(data);
+        for (uint256 i; i < n; i++) {
+            address addOn = _addOns[i];
+            if (gasleft() < ADD_ON_GAS * 64 / 63 + ADD_ON_GAS_MARGIN) {
+                emit AddOnFailed(addOn, tokenId, false);
+                continue;
+            }
+            try IValuableActionAddOn(addOn).onSbtIssued{gas: ADD_ON_GAS}(tokenId, out, subject, metadata) {}
+            catch {
+                emit AddOnFailed(addOn, tokenId, false);
+            }
+        }
+    }
+
+    function _notifyEnded(uint256 tokenId) internal {
+        uint256 n = _addOns.length;
+        if (n == 0) return;
+        IValuableActionSBT.TokenData memory out = _toInterfaceData(_tokenData[tokenId]);
+        address subject = _ownerOf(tokenId);
+        for (uint256 i; i < n; i++) {
+            address addOn = _addOns[i];
+            if (gasleft() < ADD_ON_GAS * 64 / 63 + ADD_ON_GAS_MARGIN) {
+                emit AddOnFailed(addOn, tokenId, true);
+                continue;
+            }
+            try IValuableActionAddOn(addOn).onSbtEnded{gas: ADD_ON_GAS}(tokenId, out, subject) {}
+            catch {
+                emit AddOnFailed(addOn, tokenId, true);
+            }
+        }
+    }
+
+    function _toInterfaceData(TokenData memory d) private pure returns (IValuableActionSBT.TokenData memory) {
+        return IValuableActionSBT.TokenData({
+            kind: IValuableActionSBT.TokenKind(uint8(d.kind)),
+            communityId: d.communityId,
+            actionTypeId: d.actionTypeId,
+            roleTypeId: d.roleTypeId,
+            cohortId: d.cohortId,
+            points: d.points,
+            weight: d.weight,
+            issuedAt: d.issuedAt,
+            endedAt: d.endedAt,
+            expiry: d.expiry,
+            closeOutcome: d.closeOutcome,
+            verifier: d.verifier
+        });
     }
 
     function _mapSubtypeToKind(Types.EngagementSubtype subtype) internal pure returns (TokenKind) {
@@ -275,6 +377,14 @@ contract ValuableActionSBT is ERC721URIStorage, AccessManaged {
     function getTokenData(uint256 tokenId) external view returns (TokenData memory) {
         if (_ownerOf(tokenId) == address(0)) revert TokenNotExists(tokenId);
         return _tokenData[tokenId];
+    }
+
+    function getAddOns() external view returns (address[] memory) {
+        return _addOns;
+    }
+
+    function addOnCount() external view returns (uint256) {
+        return _addOns.length;
     }
 
     function supportsInterface(bytes4 interfaceId) public view override(ERC721URIStorage) returns (bool) {
