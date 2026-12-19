@@ -2,7 +2,7 @@
 // Run: pnpm cov:gate:test
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -11,9 +11,27 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const GATE = join(ROOT, "scripts/check-coverage.sh");
 
-const row = (file, lines) => `| ${file} | ${lines} | 90.00% (9/10) | 80.00% (8/10) | 100.00% (5/5) |`;
+const row = (file, lines, branches = "90.00% (9/10)") =>
+  `| ${file} | ${lines} | 90.00% (9/10) | ${branches} | 100.00% (5/5) |`;
 const report = (...rows) =>
   ["| File | % Lines | % Statements | % Branches | % Funcs |", "|---|---|---|---|---|", ...rows].join("\n");
+
+/** Contracts that define functions: each one must be measured. */
+const CONTRACTS = readdirSync(join(ROOT, "contracts"), { recursive: true })
+  .map((path) => `contracts/${path}`)
+  .filter((path) => path.endsWith(".sol"))
+  .filter((path) => {
+    const source = readFileSync(join(ROOT, path), "utf8");
+    return /^(abstract )?contract /m.test(source) && /^ {4}function /m.test(source);
+  });
+
+/** A report where every contract passes, except for the rows replaced (or removed with `null`) in `changes`. */
+const fullReport = (changes = {}) =>
+  report(
+    ...CONTRACTS.map((path) => (path in changes ? changes[path] : row(path, "95.00% (95/100)"))).filter(Boolean),
+    row("Total", "95.00% (950/1000)"),
+  );
+const ROUTER = "contracts/modules/RevenueRouter.sol";
 
 /** Runs `script` with a `forge` stub that prints `output` (also into `file`, if given) and exits with `code`. */
 function runGate(output, code = 0, script = GATE, file = "/dev/null") {
@@ -52,40 +70,61 @@ test("fails when forge succeeds without printing a coverage table", () => {
   assert.doesNotMatch(output, /PASSED/);
 });
 
-test("passes and prints the measured figure of every contract", () => {
-  const { status, output } = runGate(
-    report(
-      row("contracts/core/ShiftGovernor.sol", "86.00% (86/100)"),
-      row("contracts/modules/Engagements.sol", "71.50% (143/200)"),
-      row("Total", "76.33% (229/300)"),
-    ),
-  );
+test("passes and prints the measured figures when every contract meets both minimums", () => {
+  const { status, output } = runGate(fullReport({ [ROUTER]: row(ROUTER, "86.00% (86/100)", "95.00% (95/100)") }));
   assert.equal(status, 0, output);
-  assert.match(output, /ShiftGovernor\.sol.*86\.00% \(86\/100\)/);
-  assert.match(output, /Engagements\.sol.*71\.50% \(143\/200\)/);
-  assert.match(output, /Total.*76\.33% \(229\/300\)/);
+  assert.match(output, /RevenueRouter\.sol.*86\.00% \(86\/100\).*95\.00% \(95\/100\)/);
+  assert.match(output, /Total.*95\.00% \(950\/1000\)/);
   assert.match(output, /PASSED/);
 });
 
-test("fails when a gated contract is below the threshold", () => {
-  const { status, output } = runGate(
-    report(row("contracts/core/ShiftGovernor.sol", "85.99% (8599/10000)"), row("Total", "85.99% (8599/10000)")),
-  );
+test("fails when any contract is below the line minimum", () => {
+  const { status, output } = runGate(fullReport({ [ROUTER]: row(ROUTER, "85.99% (8599/10000)") }));
   assert.notEqual(status, 0);
-  assert.match(output, /ShiftGovernor: 85\.99%/);
+  assert.match(output, /RevenueRouter\.sol: 85\.99% of lines/);
   assert.doesNotMatch(output, /PASSED/);
 });
 
-test("fails when a gated contract is missing from the report", () => {
+test("fails when any contract is below the branch minimum", () => {
+  const { status, output } = runGate(fullReport({ [ROUTER]: row(ROUTER, "95.00% (95/100)", "94.00% (94/100)") }));
+  assert.notEqual(status, 0);
+  assert.match(output, /RevenueRouter\.sol: 94\.00% of branches/);
+  assert.doesNotMatch(output, /PASSED/);
+});
+
+test("lets a small contract leave two branches uncovered, but not three", () => {
+  // Some guards cannot be reached, and in a small contract one of them is a large percentage
+  assert.equal(runGate(fullReport({ [ROUTER]: row(ROUTER, "95.00% (95/100)", "77.78% (7/9)") })).status, 0);
+  const { status, output } = runGate(fullReport({ [ROUTER]: row(ROUTER, "95.00% (95/100)", "66.67% (6/9)") }));
+  assert.notEqual(status, 0);
+  assert.match(output, /RevenueRouter\.sol: 66\.67% of branches/);
+});
+
+test("names every contract that is below a minimum", () => {
+  const governor = "contracts/core/ShiftGovernor.sol";
   const { status, output } = runGate(
-    report(row("contracts/modules/Engagements.sol", "99.00% (99/100)"), row("Total", "99.00% (99/100)")),
+    fullReport({ [ROUTER]: row(ROUTER, "50.00% (5/10)"), [governor]: row(governor, "95.00% (95/100)", "10.00% (1/10)") }),
   );
   assert.notEqual(status, 0);
-  assert.match(output, /ShiftGovernor: not found/);
+  assert.match(output, /RevenueRouter\.sol: 50\.00% of lines/);
+  assert.match(output, /ShiftGovernor\.sol: 10\.00% of branches/);
+});
+
+test("accepts a contract without branches, but not one without measured lines", () => {
+  assert.equal(runGate(fullReport({ [ROUTER]: row(ROUTER, "95.00% (95/100)", "100.00% (0/0)") })).status, 0);
+  const { status, output } = runGate(fullReport({ [ROUTER]: row(ROUTER, "100.00% (0/0)") }));
+  assert.notEqual(status, 0);
+  assert.match(output, /RevenueRouter\.sol: no lines were measured/);
+});
+
+test("fails when a contract is missing from the report", () => {
+  const { status, output } = runGate(fullReport({ [ROUTER]: null }));
+  assert.notEqual(status, 0);
+  assert.match(output, /RevenueRouter\.sol: not in the coverage report/);
 });
 
 test("measures once, on a patched copy of the project, without the optimizer", () => {
-  const { calls } = runGate(report(row("contracts/core/ShiftGovernor.sol", "90.00% (9/10)")));
+  const { calls } = runGate(fullReport());
   assert.equal(calls.length, 1);
   assert.match(calls[0], /^coverage --ir-minimum .*--report summary/);
   assert.doesNotMatch(calls[0], new RegExp(`cwd=${ROOT}$`));
@@ -99,11 +138,7 @@ test("fails without running forge when the coverage patch no longer matches the 
     }
     const governor = join(root, "contracts/core/ShiftGovernor.sol");
     writeFileSync(governor, readFileSync(governor, "utf8").replaceAll("calldata targets", "calldata targetLists"));
-    const { status, output, calls } = runGate(
-      report(row("contracts/core/ShiftGovernor.sol", "99.00% (99/100)")),
-      0,
-      join(root, "scripts/check-coverage.sh"),
-    );
+    const { status, output, calls } = runGate(fullReport(), 0, join(root, "scripts/check-coverage.sh"));
     assert.notEqual(status, 0);
     assert.match(output, /no longer matches the contracts/);
     assert.deepEqual(calls, []);

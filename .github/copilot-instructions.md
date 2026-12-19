@@ -168,7 +168,7 @@ Any changes must keep:
 - Foundry is primary for testing:
   - pnpm forge:test
   - pnpm forge:cov
-  - pnpm cov:gate  (local/full validation coverage gate; threshold currently ≥86%)
+  - pnpm cov:gate  (local/full validation coverage gate; every contract ≥86% of lines and ≥95% of branches or at most 2 uncovered)
 - Hardhat is used for deployment/ops:
   - pnpm hh:compile
   - deploy scripts under scripts/
@@ -241,7 +241,7 @@ If you spot a bug outside scope:
 
 ## 8) Known Risk Areas / “Be Extra Careful”
 - apps/marketing lacks strong onboarding signals — don’t refactor without verifying expectations.
-- Coverage gate enforcement (≥86%) must remain intact.
+- Coverage gate enforcement (every contract: ≥86% of lines, ≥95% of branches or at most 2 uncovered) must remain intact.
 - Deployments JSON must stay current; scripts expect it.
 
 ---
@@ -352,7 +352,7 @@ pnpm -C packages/hardhat hardhat run scripts/deploy.ts --network base_sepolia
 - **Unit tests**: Individual contract functionality in `packages/foundry/test/`
 - **Integration tests**: Cross-contract interactions
 - **Fuzz tests**: Edge cases and input validation
-- **Coverage target**: ≥86% for local/full validation via `scripts/check-coverage.sh`
+- **Coverage target**: every contract ≥86% of lines and ≥95% of branches (or at most 2 uncovered) for local/full validation via `scripts/check-coverage.sh`
 
 ### Network Deployment Priority
 
