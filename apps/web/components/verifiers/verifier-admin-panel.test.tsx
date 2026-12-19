@@ -246,6 +246,24 @@ describe("VerifierAdminPanel successive set changes", () => {
     expect(await apply(execute, 2)).toEqual([A, E]);
   });
 
+  it("does not add back a verifier revoked before the roster ever showed it as active", async () => {
+    const { execute, refreshRoster } = mount();
+    addToSet(D);
+    await apply(execute, 1);
+    refreshRoster([item(A, "100", "ACTIVE"), { ...item(D, "0", "NOT_ELIGIBLE"), lastEventTxHash: "0x2" }]);
+    addToSet(E);
+    expect(await apply(execute, 2)).toEqual([A, E]);
+  });
+
+  it("can add a verifier the roster lists as not eligible from an older event", async () => {
+    const { execute, refreshRoster } = mount();
+    const roster = () => [item(A, "100", "ACTIVE"), item(D, "0", "NOT_ELIGIBLE")];
+    refreshRoster(roster());
+    addToSet(D);
+    refreshRoster(roster());
+    expect(await apply(execute, 1)).toEqual([A, D]);
+  });
+
   it("keeps a verifier that was removed and then added again", async () => {
     const { execute, refreshRoster } = mount();
     refreshRoster([item(A, "100", "ACTIVE"), item(D, "100", "ACTIVE")]);
