@@ -19,7 +19,6 @@ describe("verification parity", () => {
         cohortRevenueRouter: true,
         housingMarketplaceCaller: true,
         cohortInvestmentRecorder: true,
-        vaIssuerRequestHub: true,
         vaIssuerPositionManager: true,
         vaIssuerInvestmentCohortManager: true,
         vaIssuerCredentialManager: true,
@@ -30,7 +29,7 @@ describe("verification parity", () => {
       revenueTreasurySet: true
     });
 
-    expect(checks).toHaveLength(17);
+    expect(checks).toHaveLength(16);
     expect(allVerificationChecksPassed(checks)).toBe(true);
   });
 
@@ -47,7 +46,6 @@ describe("verification parity", () => {
         cohortRevenueRouter: false,
         housingMarketplaceCaller: false,
         cohortInvestmentRecorder: false,
-        vaIssuerRequestHub: false,
         vaIssuerPositionManager: false,
         vaIssuerInvestmentCohortManager: false,
         vaIssuerCredentialManager: false,
@@ -75,7 +73,6 @@ describe("verification parity", () => {
         cohortRevenueRouter: true,
         housingMarketplaceCaller: true,
         cohortInvestmentRecorder: true,
-        vaIssuerRequestHub: true,
         vaIssuerPositionManager: true,
         vaIssuerInvestmentCohortManager: true,
         vaIssuerCredentialManager: true,
@@ -83,13 +80,15 @@ describe("verification parity", () => {
         vaSbtManagerRegistry: true
       },
       marketplaceActive: true,
-      revenueTreasurySet: true
+      revenueTreasurySet: true,
+      membershipTokenSupply: 10n ** 18n,
+      adminApprover: { held: true, accessManager: "0x1000000000000000000000000000000000000003", account: "0xabc1230000000000000000000000000000000000" }
     };
     const pick = (checks: ReturnType<typeof evaluateVerificationSnapshot>) =>
       Object.fromEntries(checks.filter((c) => c.key.startsWith("AUTHORITY_")).map((c) => [c.key, c]));
 
-    it("keeps the 17 legacy checks and adds none without a mode", () => {
-      expect(evaluateVerificationSnapshot(base)).toHaveLength(17);
+    it("keeps the 16 legacy checks and adds none without a mode", () => {
+      expect(evaluateVerificationSnapshot(base)).toHaveLength(16);
     });
 
     it("admin_managed passes when deployer holds ADMIN and timelock/coordinator do not", () => {
@@ -105,9 +104,81 @@ describe("verification parity", () => {
       expect(allVerificationChecksPassed(checks)).toBe(true);
     });
 
-    it("governance_managed passes when timelock holds ADMIN and deployer/coordinator do not", () => {
+    const governorReady = {
+      governorProposer: true,
+      governorExecutor: true,
+      governorCanceller: true,
+      deployerTimelockAdmin: false
+    };
+
+    it("SHI-179: governance_managed fails closed when the Governor timelock roles were not read", () => {
       const checks = evaluateVerificationSnapshot(
         { ...base, authority: { deployer: false, timelock: true, bootstrapCoordinator: false } },
+        "governance_managed"
+      );
+      expect(checks.filter((c) => c.key.startsWith("TIMELOCK_")).every((c) => !c.passed)).toBe(true);
+      expect(allVerificationChecksPassed(checks)).toBe(false);
+    });
+
+    it("SHI-179: a missing Governor role or a lingering deployer timelock admin fails governance_managed", () => {
+      for (const timelockRoles of [
+        { ...governorReady, governorProposer: false },
+        { ...governorReady, governorExecutor: false },
+        { ...governorReady, governorCanceller: false },
+        { ...governorReady, deployerTimelockAdmin: true }
+      ]) {
+        const checks = evaluateVerificationSnapshot(
+          { ...base, authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles } },
+          "governance_managed"
+        );
+        expect(allVerificationChecksPassed(checks)).toBe(false);
+      }
+    });
+
+    it("a lingering deployer MEMBERSHIP_TOKEN_MINTER_ROLE fails governance_managed; unread or absent is not checked", () => {
+      const run = (deployerMinter?: boolean) =>
+        evaluateVerificationSnapshot(
+          { ...base, authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: governorReady, ...(deployerMinter === undefined ? {} : { deployerMinter }) } },
+          "governance_managed"
+        );
+      expect(run(true).find((c) => c.key === "AUTHORITY_DEPLOYER_MINTER")?.passed).toBe(false);
+      expect(run(false).find((c) => c.key === "AUTHORITY_DEPLOYER_MINTER")?.passed).toBe(true);
+      expect(run(undefined).some((c) => c.key === "AUTHORITY_DEPLOYER_MINTER")).toBe(false);
+    });
+
+    it("a lingering or pending deployer approver role (16) fails governance_managed; absent probe is not checked", () => {
+      const run = (deployerApprover?: boolean) =>
+        evaluateVerificationSnapshot(
+          { ...base, authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: governorReady, ...(deployerApprover === undefined ? {} : { deployerApprover }) } },
+          "governance_managed"
+        );
+      expect(run(true).find((c) => c.key === "AUTHORITY_DEPLOYER_APPROVER")?.passed).toBe(false);
+      expect(run(false).find((c) => c.key === "AUTHORITY_DEPLOYER_APPROVER")?.passed).toBe(true);
+      expect(run(undefined).some((c) => c.key === "AUTHORITY_DEPLOYER_APPROVER")).toBe(false);
+    });
+
+    it("a pending (delayed, not yet active) deployer ADMIN grant fails governance_managed; absent probe is not checked", () => {
+      const run = (deployerAdminGrant?: boolean) =>
+        evaluateVerificationSnapshot(
+          { ...base, authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: governorReady, ...(deployerAdminGrant === undefined ? {} : { deployerAdminGrant }) } },
+          "governance_managed"
+        );
+      expect(run(true).find((c) => c.key === "AUTHORITY_DEPLOYER_ADMIN")?.passed).toBe(false);
+      expect(run(false).find((c) => c.key === "AUTHORITY_DEPLOYER_ADMIN")?.passed).toBe(true);
+      expect(run(undefined).find((c) => c.key === "AUTHORITY_DEPLOYER_ADMIN")?.passed).toBe(true);
+    });
+
+    it("SHI-179: admin_managed does not require timelock roles", () => {
+      const checks = evaluateVerificationSnapshot(
+        { ...base, authority: { deployer: true, timelock: false, bootstrapCoordinator: false } },
+        "admin_managed"
+      );
+      expect(checks.some((c) => c.key.startsWith("TIMELOCK_"))).toBe(false);
+    });
+
+    it("governance_managed passes when timelock holds ADMIN and deployer/coordinator do not", () => {
+      const checks = evaluateVerificationSnapshot(
+        { ...base, authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: governorReady }, registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: false, adminCount: 1 } },
         "governance_managed"
       );
       const a = pick(checks);
@@ -128,12 +199,38 @@ describe("verification parity", () => {
       expect(allVerificationChecksPassed(checks)).toBe(false);
     });
 
+    it("SHI-231: governance_managed requires governance power to exist (MembershipToken totalSupply > 0)", () => {
+      const authority = { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: governorReady };
+      const pickPower = (supply: bigint | undefined) =>
+        evaluateVerificationSnapshot({ ...base, authority, membershipTokenSupply: supply, registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: false, adminCount: 1 } }, "governance_managed");
+
+      const minted = pickPower(10n ** 20n);
+      expect(minted.find((c) => c.key === "FOUNDER_VOTING_POWER")?.passed).toBe(true);
+      expect(allVerificationChecksPassed(minted)).toBe(true);
+
+      for (const supply of [0n, undefined]) {
+        const checks = pickPower(supply);
+        const check = checks.find((c) => c.key === "FOUNDER_VOTING_POWER");
+        expect(check?.passed).toBe(false);
+        expect(check?.failureReason).toMatch(/total supply|could not be read/i);
+        expect(allVerificationChecksPassed(checks)).toBe(false);
+      }
+    });
+
+    it("SHI-231: admin_managed does not require founder voting power", () => {
+      const checks = evaluateVerificationSnapshot(
+        { ...base, authority: { deployer: true, timelock: false, bootstrapCoordinator: false }, membershipTokenSupply: 0n },
+        "admin_managed"
+      );
+      expect(checks.some((c) => c.key === "FOUNDER_VOTING_POWER")).toBe(false);
+    });
+
     it("a lingering bootstrap coordinator ADMIN fails either mode", () => {
       for (const mode of ["admin_managed", "governance_managed"] as const) {
         const authority =
           mode === "admin_managed"
             ? { deployer: true, timelock: false, bootstrapCoordinator: true }
-            : { deployer: false, timelock: true, bootstrapCoordinator: true };
+            : { deployer: false, timelock: true, bootstrapCoordinator: true, timelockRoles: governorReady };
         const checks = evaluateVerificationSnapshot({ ...base, authority }, mode);
         expect(pick(checks).AUTHORITY_BOOTSTRAP_ADMIN.passed).toBe(false);
         expect(allVerificationChecksPassed(checks)).toBe(false);
@@ -154,5 +251,271 @@ describe("verification parity", () => {
       expect(Object.values(pick(checks)).every((c) => !c.passed)).toBe(true);
       expect(allVerificationChecksPassed(checks)).toBe(false);
     });
+  });
+});
+
+describe("SHI-236 member checks", () => {
+  const base = {
+    communityId: 1,
+    modules: { valuableActionRegistryMatches: true },
+    vptInitialized: true,
+    roles: {
+      rrPositionManager: true,
+      verifierManagerCallerEngagements: true,
+      rrDistributor: true,
+      commerceDisputesCaller: true,
+      cohortRevenueRouter: true,
+      housingMarketplaceCaller: true,
+      cohortInvestmentRecorder: true,
+      vaIssuerPositionManager: true,
+      vaIssuerInvestmentCohortManager: true,
+      vaIssuerCredentialManager: true,
+      membershipMinterEngagements: true,
+      vaSbtManagerRegistry: true
+    },
+    marketplaceActive: true,
+    revenueTreasurySet: true
+  };
+
+  it("passes when the member type is defined and the deployer is a member", () => {
+    const checks = evaluateVerificationSnapshot({ ...base, membership: { typeDefined: true, deployerIsMember: true } });
+    expect(checks.filter((c) => c.key.startsWith("MEMBER_"))).toHaveLength(2);
+    expect(allVerificationChecksPassed(checks)).toBe(true);
+  });
+
+  it("fails with a clear reason when the type is missing or the deployer is not a member", () => {
+    const checks = evaluateVerificationSnapshot({ ...base, membership: { typeDefined: false, deployerIsMember: false } });
+    expect(allVerificationChecksPassed(checks)).toBe(false);
+    expect(checks.find((c) => c.key === "MEMBER_CREDENTIAL_TYPE_DEFINED")?.failureReason).toMatch(/community-member/);
+    expect(checks.find((c) => c.key === "MEMBER_DEPLOYER_IS_MEMBER")?.failureReason).toMatch(/not a community member/i);
+  });
+});
+
+describe("verification of the freeze wiring (Safe treasury, registry admin, Engagements issuer role)", () => {
+  const base = {
+    communityId: 1,
+    modules: { valuableActionRegistryMatches: true },
+    vptInitialized: true,
+    roles: {
+      rrPositionManager: true,
+      verifierManagerCallerEngagements: true,
+      rrDistributor: true,
+      commerceDisputesCaller: true,
+      cohortRevenueRouter: true,
+      housingMarketplaceCaller: true,
+      cohortInvestmentRecorder: true,
+      vaIssuerPositionManager: true,
+      vaIssuerInvestmentCohortManager: true,
+      vaIssuerCredentialManager: true,
+      membershipMinterEngagements: true,
+      vaSbtManagerRegistry: true,
+    },
+    marketplaceActive: true,
+    revenueTreasurySet: true,
+  };
+  const find = (checks: ReturnType<typeof evaluateVerificationSnapshot>, key: string) => checks.find((c) => c.key === key);
+  const goodTreasury = {
+    safeConfig: { ok: true },
+    guardInstalled: true,
+    adapterGuardSet: true,
+    consumersAreSafe: { registryVault: true, revenueRouter: true },
+    guardBoundToTimelock: true,
+    guardPinsHelper: true,
+    missingGuardians: [] as string[],
+  };
+
+  it("adds nothing when the snapshot carries none of the new facts (legacy run)", () => {
+    expect(evaluateVerificationSnapshot(base)).toHaveLength(16);
+  });
+
+  it("fails the Safe checks with the reason the on-chain read gave", () => {
+    const checks = evaluateVerificationSnapshot({
+      ...base,
+      treasury: { ...goodTreasury, safeConfig: { ok: false, reason: "Safe owners mismatch: 0xabc" }, guardInstalled: false, adapterGuardSet: false },
+    });
+    expect(find(checks, "TREASURY_SAFE_CONFIG")).toMatchObject({ passed: false, failureReason: expect.stringContaining("Safe owners mismatch") });
+    expect(find(checks, "TREASURY_GUARD_INSTALLED")?.passed).toBe(false);
+    expect(find(checks, "TREASURY_ADAPTER_GUARD")?.passed).toBe(false);
+    expect(allVerificationChecksPassed(checks)).toBe(false);
+  });
+
+  it("passes the Safe checks when owners, guards and the adapter agree", () => {
+    const checks = evaluateVerificationSnapshot({ ...base, treasury: goodTreasury });
+    for (const key of ["TREASURY_SAFE_CONFIG", "TREASURY_GUARD_INSTALLED", "TREASURY_ADAPTER_GUARD"]) expect(find(checks, key)?.passed).toBe(true);
+  });
+
+  it("requires Engagements to hold the registry issuer role when the snapshot reports it", () => {
+    const missing = evaluateVerificationSnapshot({ ...base, roles: { ...base.roles, vaIssuerEngagements: false } });
+    expect(find(missing, "ROLE_VA_ISSUER_ENGAGEMENTS")).toMatchObject({ passed: false });
+    const ok = evaluateVerificationSnapshot({ ...base, roles: { ...base.roles, vaIssuerEngagements: true } });
+    expect(find(ok, "ROLE_VA_ISSUER_ENGAGEMENTS")?.passed).toBe(true);
+  });
+
+  it("governance-managed: the registry admin set must be exactly the timelock", () => {
+    const authority = { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: { governorProposer: true, governorExecutor: true, governorCanceller: true, deployerTimelockAdmin: false } };
+    const good = evaluateVerificationSnapshot({ ...base, authority, membershipTokenSupply: 1n, registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: false, adminCount: 1 } }, "governance_managed");
+    expect(find(good, "REGISTRY_ADMIN_TIMELOCK")?.passed).toBe(true);
+    const bad = evaluateVerificationSnapshot({ ...base, authority, membershipTokenSupply: 1n, registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: true, adminCount: 2 } }, "governance_managed");
+    expect(find(bad, "REGISTRY_ADMIN_TIMELOCK")).toMatchObject({ passed: false });
+  });
+
+  it("admin-managed: the registry admin check is not applied", () => {
+    const checks = evaluateVerificationSnapshot({ ...base, registryAdmin: { timelockIsAdmin: false, deployerIsAdmin: true, adminCount: 1 } }, "admin_managed");
+    expect(find(checks, "REGISTRY_ADMIN_TIMELOCK")).toBeUndefined();
+  });
+
+  describe("fail closed (a check that could not run is a failing check)", () => {
+    it("a Safe-flow run whose snapshot has no treasury facts fails every treasury check", () => {
+      const checks = evaluateVerificationSnapshot({ ...base, treasuryExpected: true });
+      for (const key of [
+        "TREASURY_SAFE_CONFIG",
+        "TREASURY_GUARD_INSTALLED",
+        "TREASURY_ADAPTER_GUARD",
+        "TREASURY_CONSUMERS_SAFE",
+        "TREASURY_GUARD_TIMELOCK",
+        "TREASURY_GUARD_HELPER_PINNED",
+        "TREASURY_GUARDIANS",
+      ]) {
+        expect(find(checks, key), key).toMatchObject({ passed: false });
+      }
+      expect(allVerificationChecksPassed(checks)).toBe(false);
+    });
+
+    it("an EOA-treasury run (treasuryExpected false) is not asked for Safe facts", () => {
+      const checks = evaluateVerificationSnapshot({ ...base, treasuryExpected: false });
+      expect(find(checks, "TREASURY_SAFE_CONFIG")).toBeUndefined();
+    });
+
+    it("governance-managed fails when the registry admin set could not be read", () => {
+      const authority = { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: { governorProposer: true, governorExecutor: true, governorCanceller: true, deployerTimelockAdmin: false } };
+      const checks = evaluateVerificationSnapshot({ ...base, authority, membershipTokenSupply: 1n }, "governance_managed");
+      expect(find(checks, "REGISTRY_ADMIN_TIMELOCK")).toMatchObject({ passed: false, failureReason: expect.stringContaining("could not be read") });
+    });
+
+    it("fails the Engagements issuer check when the role read errored", () => {
+      const checks = evaluateVerificationSnapshot({ ...base, unreadable: ["vaIssuerEngagements"] });
+      expect(find(checks, "ROLE_VA_ISSUER_ENGAGEMENTS")).toMatchObject({ passed: false, failureReason: expect.stringContaining("could not be read") });
+    });
+  });
+
+  describe("parity with the Hardhat VERIFY", () => {
+    it("passes when every consumer is the Safe, the guard is bound and pinned, and the guardians hold the role", () => {
+      const checks = evaluateVerificationSnapshot({ ...base, treasuryExpected: true, treasury: goodTreasury });
+      for (const key of ["TREASURY_CONSUMERS_SAFE", "TREASURY_GUARD_TIMELOCK", "TREASURY_GUARD_HELPER_PINNED", "TREASURY_GUARDIANS"]) {
+        expect(find(checks, key)?.passed, key).toBe(true);
+      }
+    });
+
+    it("names the consumer that does not point at the Safe", () => {
+      const checks = evaluateVerificationSnapshot({
+        ...base,
+        treasuryExpected: true,
+        treasury: { ...goodTreasury, consumersAreSafe: { registryVault: true, revenueRouter: false } },
+      });
+      expect(find(checks, "TREASURY_CONSUMERS_SAFE")).toMatchObject({
+        passed: false,
+        failureReason: expect.stringMatching(/RevenueRouter/),
+      });
+    });
+
+    it("fails when the guard is not bound to the timelock or pins another helper", () => {
+      const checks = evaluateVerificationSnapshot({
+        ...base,
+        treasuryExpected: true,
+        treasury: { ...goodTreasury, guardBoundToTimelock: false, guardPinsHelper: false },
+      });
+      expect(find(checks, "TREASURY_GUARD_TIMELOCK")?.passed).toBe(false);
+      expect(find(checks, "TREASURY_GUARD_HELPER_PINNED")?.passed).toBe(false);
+    });
+
+    it("lists the guardians that lack TREASURY_GUARDIAN_ROLE", () => {
+      const checks = evaluateVerificationSnapshot({
+        ...base,
+        treasuryExpected: true,
+        treasury: { ...goodTreasury, missingGuardians: ["0xabc"] },
+      });
+      expect(find(checks, "TREASURY_GUARDIANS")).toMatchObject({ passed: false, failureReason: expect.stringContaining("0xabc") });
+    });
+
+    it("fails a guarded treasury that has no guardian at all", () => {
+      const checks = evaluateVerificationSnapshot({
+        ...base,
+        treasuryExpected: true,
+        treasury: { ...goodTreasury, missingGuardians: [], noGuardians: true },
+      });
+      expect(find(checks, "TREASURY_GUARDIANS")).toMatchObject({ passed: false, failureReason: expect.stringContaining("No treasury guardian") });
+    });
+  });
+});
+
+describe("commerce wiring checks", () => {
+  const snapshot = {
+    communityId: 1,
+    modules: { valuableActionRegistryMatches: true },
+    vptInitialized: true,
+    roles: {} as never,
+    marketplaceActive: true,
+    revenueTreasurySet: true
+  };
+  const keys = ["MARKETPLACE_PAYMENT_TOKEN_SET", "REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED", "COMMERCE_DISPUTE_RECEIVER_SET"];
+  const commerceOf = (checks: ReturnType<typeof evaluateVerificationSnapshot>) =>
+    checks.filter((c) => [...keys, "COMMERCE_ARBITRATOR_SET"].includes(c.key));
+
+  it("fails each unwired fact with a reason", () => {
+    const checks = commerceOf(
+      evaluateVerificationSnapshot({
+        ...snapshot,
+        commerce: { paymentTokenSet: false, paymentTokenRoutable: false, disputeReceiverSet: false }
+      })
+    );
+    expect(checks.map((c) => c.key)).toEqual(keys);
+    expect(checks.every((c) => !c.passed && Boolean(c.failureReason))).toBe(true);
+  });
+
+  it("checks the arbitrator only when one was configured", () => {
+    const commerce = { paymentTokenSet: true, paymentTokenRoutable: true, disputeReceiverSet: true };
+    expect(commerceOf(evaluateVerificationSnapshot({ ...snapshot, commerce })).map((c) => c.key)).toEqual(keys);
+    expect(
+      commerceOf(evaluateVerificationSnapshot({ ...snapshot, commerce: { ...commerce, arbitratorSet: false } })).at(-1)
+    ).toMatchObject({ key: "COMMERCE_ARBITRATOR_SET", passed: false });
+  });
+});
+
+describe("admin-managed approver role check (SHI-327)", () => {
+  const snapshot = {
+    communityId: 1,
+    modules: { valuableActionRegistryMatches: true },
+    vptInitialized: true,
+    roles: {} as never,
+    marketplaceActive: true,
+    revenueTreasurySet: true,
+    adminApprover: {
+      held: false,
+      accessManager: "0x1000000000000000000000000000000000000003",
+      account: "0xabc1230000000000000000000000000000000000"
+    }
+  };
+  const approver = (mode: "admin_managed" | "governance_managed") =>
+    evaluateVerificationSnapshot(snapshot, mode).find((c) => c.key === "ADMIN_APPROVER_ROLE");
+
+  it("fails in admin-managed with the exact grantRole command", () => {
+    expect(approver("admin_managed")).toMatchObject({ passed: false });
+    expect(approver("admin_managed")?.failureReason).toContain(
+      `cast send ${snapshot.adminApprover.accessManager} "grantRole(uint64,address,uint32)" 16 ${snapshot.adminApprover.account} 0`
+    );
+  });
+
+  it("is not checked in governance-managed mode", () => {
+    expect(approver("governance_managed")).toBeUndefined();
+  });
+});
+
+describe("admin approver fact absent (SHI-327)", () => {
+  it("fails the required check instead of skipping it", () => {
+    const check = evaluateVerificationSnapshot(
+      { communityId: 1, modules: { valuableActionRegistryMatches: true }, vptInitialized: true, roles: {} as never, marketplaceActive: true, revenueTreasurySet: true },
+      "admin_managed"
+    ).find((c) => c.key === "ADMIN_APPROVER_ROLE");
+    expect(check).toMatchObject({ passed: false, failureReason: "Role 16 of the admin wallet was not read from the chain" });
   });
 });

@@ -1,0 +1,75 @@
+Coverage-only changes, applied by scripts/forge-coverage.sh to a temporary copy of the contracts.
+Never apply this to the repository: deployed bytecode comes from the unpatched sources.
+
+Coverage must be measured without the optimizer (its inliner makes executed lines look unexecuted),
+and solc 0.8.24 then fails with "stack too deep" in these four contracts:
+- ShiftGovernor, CommerceLayerFactory, EconomicLayerFactory: a dynamic calldata parameter takes two
+  stack slots and a memory one takes one. The ABI and the logic do not change.
+- ValuableActionRegistry: the generated getter returns 18 values. It has no source lines of its own
+  and no Solidity test calls it (use getValuableAction).
+Line numbers stay the same, so the report matches the repository sources.
+
+--- a/contracts/core/ShiftGovernor.sol
++++ b/contracts/core/ShiftGovernor.sol
+@@ -166,6 +166,6 @@
+     function proposeMultiChoice(
+-        address[][] calldata targets,
+-        uint256[][] calldata values,
+-        bytes[][] calldata calldatas,
+-        string calldata description
++        address[][] memory targets,
++        uint256[][] memory values,
++        bytes[][] memory calldatas,
++        string memory description
+     ) external returns (uint256 proposalId) {
+--- a/contracts/modules/ValuableActionRegistry.sol
++++ b/contracts/modules/ValuableActionRegistry.sol
+@@ -59,3 +59,3 @@
+     /// @notice Mapping from valuable action ID to configuration
+-    mapping(uint256 => Types.ValuableAction) public valuableActionsById;
++    mapping(uint256 => Types.ValuableAction) internal valuableActionsById;
+ 
+--- a/contracts/modules/factories/CommerceLayerFactory.sol
++++ b/contracts/modules/factories/CommerceLayerFactory.sol
+@@ -37,9 +37,9 @@
+         address paramController,
+-        bytes calldata commerceDisputesCreationCode,
+-        bytes calldata marketplaceCreationCode,
+-        bytes calldata housingManagerCreationCode,
+-        bytes calldata projectFactoryCreationCode,
+-        bytes calldata storeCatalogCreationCode,
+-        bytes calldata sbtPermissionsCreationCode,
+-        bytes calldata positionSanctionsCreationCode
++        bytes memory commerceDisputesCreationCode,
++        bytes memory marketplaceCreationCode,
++        bytes memory housingManagerCreationCode,
++        bytes memory projectFactoryCreationCode,
++        bytes memory storeCatalogCreationCode,
++        bytes memory sbtPermissionsCreationCode,
++        bytes memory positionSanctionsCreationCode
+     ) external returns (Deployment memory deployment) {
+@@ -101,3 +101,3 @@
+ 
+-    function _deployWithArgs(bytes calldata creationCode, bytes memory encodedArgs) internal returns (address deployed) {
++    function _deployWithArgs(bytes memory creationCode, bytes memory encodedArgs) internal returns (address deployed) {
+         bytes memory initCode = abi.encodePacked(creationCode, encodedArgs);
+--- a/contracts/modules/factories/EconomicLayerFactory.sol
++++ b/contracts/modules/factories/EconomicLayerFactory.sol
+@@ -35,7 +35,7 @@
+         address treasuryVault,
+-        bytes calldata cohortRegistryCreationCode,
+-        bytes calldata investmentCohortManagerCreationCode,
+-        bytes calldata revenueRouterCreationCode,
+-        bytes calldata treasuryAdapterCreationCode,
+-        bytes calldata investorApprovalCreationCode
++        bytes memory cohortRegistryCreationCode,
++        bytes memory investmentCohortManagerCreationCode,
++        bytes memory revenueRouterCreationCode,
++        bytes memory treasuryAdapterCreationCode,
++        bytes memory investorApprovalCreationCode
+     ) external returns (Deployment memory deployment) {
+@@ -94,3 +94,3 @@
+ 
+-    function _deployWithArgs(bytes calldata creationCode, bytes memory encodedArgs) internal returns (address deployed) {
++    function _deployWithArgs(bytes memory creationCode, bytes memory encodedArgs) internal returns (address deployed) {
+         bytes memory initCode = abi.encodePacked(creationCode, encodedArgs);

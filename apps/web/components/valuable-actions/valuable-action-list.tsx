@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import type { ValuableActionDto } from "../../lib/graphql/queries";
 import { buildValuableActionProposalHref } from "../../lib/valuable-actions/governance";
+import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 
 type Props = {
   communityId: number;
@@ -13,16 +14,15 @@ type Props = {
 };
 
 export function ValuableActionList({ communityId, actions, readinessStatus, onSelect }: Props) {
+  const va = getEngagementsUiI18n().valuableActions;
+  const t = va.list;
   if (actions.length === 0) {
     return (
       <section className="space-y-3" aria-label="valuable-action-list-empty">
-        <p className="text-sm text-muted-foreground">No valuable actions found for this community yet.</p>
-        <Link
-          className="btn-primary"
-          href={buildValuableActionProposalHref({ communityId, operation: "create" })}
-        >
-          Create Valuable Action Proposal
-        </Link>
+        <p className="text-sm text-muted-foreground">{t.empty}</p>
+        <a className="btn-primary" href="#propose-valuable-action">
+          {t.createProposalFull}
+        </a>
       </section>
     );
   }
@@ -30,20 +30,17 @@ export function ValuableActionList({ communityId, actions, readinessStatus, onSe
   return (
     <section className="space-y-3" aria-label="valuable-action-list">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs uppercase tracking-wide text-muted-foreground">Readiness: {readinessStatus}</p>
-        <Link
-          className="btn-primary-sm"
-          href={buildValuableActionProposalHref({ communityId, operation: "create" })}
-        >
-          Create Proposal
-        </Link>
+        <p className="text-xs uppercase tracking-wide text-muted-foreground">{t.readiness}: {readinessStatus}</p>
+        <a className="btn-primary-sm" href="#propose-valuable-action">
+          {t.createProposal}
+        </a>
       </div>
       <ul className="space-y-2">
         {actions.map((action) => (
           <li key={action.id} className="card flex items-center justify-between gap-3 p-3">
             <div>
               <p className="font-medium">{action.title}</p>
-              <p className="text-xs text-muted-foreground">Action #{action.actionId}</p>
+              <p className="text-xs text-muted-foreground">{va.actionN(action.actionId)}</p>
               <Link
                 className="mt-1 inline-flex text-xs text-primary underline"
                 href={buildValuableActionProposalHref({
@@ -53,16 +50,16 @@ export function ValuableActionList({ communityId, actions, readinessStatus, onSe
                   nextActive: !action.isActive,
                 })}
               >
-                {action.isActive ? "Propose deactivation" : "Propose activation"}
+                {action.isActive ? va.proposeDeactivation : va.proposeActivation}
               </Link>
             </div>
             <button
               type="button"
               className="btn-outline"
               onClick={() => onSelect?.(action.actionId)}
-              aria-label={`Open valuable action ${action.actionId}`}
+              aria-label={t.openAction(action.actionId)}
             >
-              {action.isActive ? "Active" : "Inactive"}
+              {action.isActive ? va.active : va.inactive}
             </button>
           </li>
         ))}

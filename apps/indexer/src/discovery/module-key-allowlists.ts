@@ -6,7 +6,6 @@ export const contractModuleKeyAllowlists: Record<string, readonly ModuleKey[]> =
   RequestHub: [moduleKeys.REQUEST_HUB],
   DraftsManager: [moduleKeys.DRAFTS_MANAGER],
   ShiftGovernor: [moduleKeys.SHIFT_GOVERNOR],
-  CountingMultiChoice: [moduleKeys.COUNTING_MULTI_CHOICE],
   Engagements: [moduleKeys.ENGAGEMENTS],
   VerifierPowerToken1155: [moduleKeys.VERIFIER_POWER_TOKEN],
   VerifierElection: [moduleKeys.VERIFIER_ELECTION],
@@ -17,6 +16,8 @@ export const contractModuleKeyAllowlists: Record<string, readonly ModuleKey[]> =
   ParamController: [moduleKeys.PARAM_CONTROLLER],
   TreasuryVault: [moduleKeys.TREASURY_VAULT],
   TreasuryAdapter: [moduleKeys.TREASURY_ADAPTER],
+  // The community treasury Safe is registered under the treasuryVault key (SHI-245); same mapping as TreasuryVault.
+  Safe: [moduleKeys.TREASURY_VAULT],
   CohortRegistry: [moduleKeys.COHORT_REGISTRY],
   InvestmentCohortManager: [moduleKeys.INVESTMENT_COHORT_MANAGER],
   PositionManager: [moduleKeys.POSITION_MANAGER],
@@ -25,6 +26,10 @@ export const contractModuleKeyAllowlists: Record<string, readonly ModuleKey[]> =
   HousingManager: [moduleKeys.HOUSING_MANAGER],
   CommerceDisputes: [moduleKeys.COMMERCE_DISPUTES],
   ProjectFactory: [moduleKeys.PROJECT_FACTORY],
+  MembershipInvites: [moduleKeys.MEMBERSHIP_INVITES],
+  StoreCatalog: [moduleKeys.STORE_CATALOG],
+  SBTPermissions: [moduleKeys.SBT_PERMISSIONS],
+  PositionSanctions: [moduleKeys.POSITION_SANCTIONS],
 };
 
 export const isAllowedModuleKey = (contractName: string, moduleKey: string) => {

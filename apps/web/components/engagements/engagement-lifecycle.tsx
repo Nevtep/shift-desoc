@@ -2,10 +2,11 @@
 
 import { formatDistanceToNow } from "date-fns";
 import { useState } from "react";
-import { useAccount, useChainId, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
 import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
+import { formatAppealError } from "../../lib/engagements/appeal";
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { normalizeEngagementStatus } from "../../lib/engagements/engagement-status";
 import {
@@ -14,6 +15,9 @@ import {
   type EngagementNode,
   type EngagementSbtsQueryResult
 } from "../../lib/graphql/queries";
+import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
+import { AppealPanel } from "./appeal-panel";
+import { Button } from "../ui/button";
 
 function TxLink({ txHash }: { txHash: string }) {
   const chainId = useChainId();
@@ -31,33 +35,27 @@ export function EngagementLifecycle({
   engagement: EngagementNode;
   appeals: EngagementAppeal[];
 }) {
+  const t = getEngagementsUiI18n().lifecycle;
   const status = normalizeEngagementStatus(engagement.status);
   const hasTallies = engagement.approvalsCount != null && engagement.rejectionsCount != null;
 
   return (
     <section className="space-y-3" aria-label="engagement-lifecycle">
-      <h2 className="text-lg font-medium">Lifecycle evidence</h2>
+      <h2 className="text-lg font-medium">{t.title}</h2>
       <div className="card space-y-2 text-sm text-muted-foreground">
         {hasTallies ? (
           <p>
-            Final vote: {engagement.approvalsCount} {engagement.approvalsCount === 1 ? "approval" : "approvals"} /{" "}
-            {engagement.rejectionsCount} {engagement.rejectionsCount === 1 ? "rejection" : "rejections"}
+            {t.finalVote(engagement.approvalsCount as number, engagement.rejectionsCount as number)}
           </p>
         ) : null}
         {engagement.lastEventName && engagement.lastEventTxHash ? (
           <p>
-            Last on-chain event: <span className="font-medium text-foreground">{engagement.lastEventName}</span>
-            {engagement.lastEventBlock ? ` (block ${engagement.lastEventBlock})` : ""} — <TxLink txHash={engagement.lastEventTxHash} />
+            {t.lastEvent}: <span className="font-medium text-foreground">{engagement.lastEventName}</span>
+            {engagement.lastEventBlock ? t.block(engagement.lastEventBlock) : ""} — <TxLink txHash={engagement.lastEventTxHash} />
           </p>
         ) : (
-          <p>No on-chain lifecycle event has been indexed for this engagement yet.</p>
+          <p>{t.noEvent}</p>
         )}
-        {status === "REVOKED" ? (
-          <p>
-            Revoked by <span className="font-medium text-foreground">{engagement.revokedBy ?? "unknown"}</span>. Revocation
-            is governance-only; use the community governance proposals below to act on it.
-          </p>
-        ) : null}
         {status === "APPROVED" ? <EngagementSbtRecord engagement={engagement} /> : null}
       </div>
       <EngagementAppeals engagement={engagement} appeals={appeals} />
@@ -66,6 +64,7 @@ export function EngagementLifecycle({
 }
 
 function EngagementSbtRecord({ engagement }: { engagement: EngagementNode }) {
+  const t = getEngagementsUiI18n().lifecycle;
   const enabled = Boolean(engagement.resolvedTxHash);
   const { data, isLoading } = useGraphQLQuery<
     EngagementSbtsQueryResult,
@@ -78,17 +77,18 @@ function EngagementSbtRecord({ engagement }: { engagement: EngagementNode }) {
       : undefined,
     { enabled }
   );
-  if (isLoading) return <p>Checking SBT record…</p>;
+  if (isLoading) return <p>{t.checkingSbt}</p>;
   const sbt = data?.sbts.items[0];
-  if (!sbt) return <p>No SBT record indexed for this engagement.</p>;
+  if (!sbt) return <p>{t.noSbt}</p>;
   return (
     <p>
-      SBT minted: token #{sbt.tokenId} ({sbt.kind}) — <TxLink txHash={sbt.txHash} />
+      {t.sbtMinted(sbt.tokenId, sbt.kind)} — <TxLink txHash={sbt.txHash} />
     </p>
   );
 }
 
 function EngagementAppeals({ engagement, appeals }: { engagement: EngagementNode; appeals: EngagementAppeal[] }) {
+  const t = getEngagementsUiI18n().lifecycle;
   const { address, status: walletStatus } = useAccount();
   const status = normalizeEngagementStatus(engagement.status);
   const isParticipant =
@@ -100,35 +100,44 @@ function EngagementAppeals({ engagement, appeals }: { engagement: EngagementNode
 
   return (
     <div className="card space-y-3">
-      <h3 className="text-base font-semibold">Appeals</h3>
+      <h3 className="text-base font-semibold">{t.appeals}</h3>
       {appeals.length ? (
         <ul className="space-y-2 text-sm">
           {appeals.map((appeal) => (
             <li key={appeal.id} className="card-tight">
               <p className="font-medium">
-                Appeal {appeal.appealId} — {appeal.status}
+                {t.appealN(appeal.appealId, appeal.status)}
               </p>
               <p className="mt-1 text-muted-foreground">{appeal.reason}</p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {formatDistanceToNow(new Date(appeal.submittedAt), { addSuffix: true })} — <TxLink txHash={appeal.txHash} />
               </p>
+              <AppealPanel communityId={engagement.communityId} appeal={{ appealId: appeal.appealId, status: appeal.status }} />
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">No appeals submitted.</p>
+        <p className="text-sm text-muted-foreground">{t.noAppeals}</p>
       )}
       <p className="text-xs text-muted-foreground">
-        Appeal resolution is not available on-chain yet: the contract has no function to resolve an appeal, so appeals
-        stay pending.
+        {t.appealHint}
       </p>
+      {canAppeal && appeals.length > 0 ? (
+        <p role="note" className="text-xs text-amber-600">
+          {t.repeatAppeal(appeals.length)}
+        </p>
+      ) : null}
       {canAppeal ? <AppealForm engagement={engagement} /> : null}
     </div>
   );
 }
 
 function AppealForm({ engagement }: { engagement: EngagementNode }) {
+  const t = getEngagementsUiI18n().lifecycle;
+  const shared = getEngagementsUiI18n().shared;
   const chainId = useChainId();
+  const { address } = useAccount();
+  const publicClient = usePublicClient();
   const { writeContractAsync, isPending } = useWriteContract();
   const { modules } = useCommunityModules({ communityId: engagement.communityId, chainId, enabled: true });
   const [reason, setReason] = useState("");
@@ -139,28 +148,31 @@ function AppealForm({ engagement }: { engagement: EngagementNode }) {
     event.preventDefault();
     setError(null);
     if (!modules?.engagementsManager) {
-      setError("Engagements module is not registered for this community.");
+      setError(shared.engagementsModuleMissing);
       return;
     }
+    const request = {
+      address: modules.engagementsManager,
+      abi: COMMUNITY_MODULE_ABIS.engagements,
+      functionName: "submitAppeal",
+      args: [BigInt(engagement.engagementId), reason.trim()]
+    } as const;
     try {
-      const hash = await writeContractAsync({
-        address: modules.engagementsManager,
-        abi: COMMUNITY_MODULE_ABIS.engagements,
-        functionName: "submitAppeal",
-        args: [BigInt(engagement.engagementId), reason.trim()]
-      });
+      // Simulate first so a known revert is shown as a reason and never sent.
+      if (publicClient && address) await publicClient.simulateContract({ ...request, account: address });
+      const hash = await writeContractAsync(request);
       setTxHash(hash);
       setReason("");
     } catch (err) {
       console.error(err);
-      setError((err instanceof Error ? err.message : String(err)).replace(/execution reverted: ?/i, ""));
+      setError(formatAppealError(err));
     }
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-2">
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-muted-foreground">Appeal reason</span>
+        <span className="text-muted-foreground">{t.appealReason}</span>
         <textarea
           value={reason}
           onChange={(e) => setReason(e.target.value)}
@@ -168,12 +180,12 @@ function AppealForm({ engagement }: { engagement: EngagementNode }) {
         />
       </label>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn-primary" disabled={!reason.trim() || isPending}>
-          {isPending ? "Submitting..." : "Submit appeal"}
-        </button>
+        <Button type="submit" disabled={!reason.trim() || isPending}>
+          {isPending ? shared.submitting : t.submitAppeal}
+        </Button>
         {txHash ? (
           <span className="text-xs text-emerald-600">
-            Appeal submitted ({txHash}). It will show above once the indexer catches up.
+            {t.appealSubmitted(txHash)}
           </span>
         ) : null}
         {error ? <span role="alert" className="text-xs text-destructive">{error}</span> : null}

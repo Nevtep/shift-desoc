@@ -49,9 +49,6 @@ export type AbiFunctionLookup = {
   selectorBySignature: Map<string, string>;
 };
 
-const ASSIGNMENT_START = "const selectorRoleAssignments = [";
-const ASSIGNMENT_END = "] as const;";
-
 const TARGETS: Record<string, PermissionMatrixContractTarget> = {
   valuableActionRegistry: {
     targetVariable: "valuableActionRegistry",
@@ -107,6 +104,12 @@ const TARGETS: Record<string, PermissionMatrixContractTarget> = {
     contractName: "InvestmentCohortManager",
     abiFileName: "InvestmentCohortManager.json"
   },
+  investorApproval: {
+    targetVariable: "investorApproval",
+    targetKey: "investorApproval",
+    contractName: "InvestorApproval",
+    abiFileName: "InvestorApproval.json"
+  },
   credentialManager: {
     targetVariable: "credentialManager",
     targetKey: "credentialManager",
@@ -118,6 +121,13 @@ const TARGETS: Record<string, PermissionMatrixContractTarget> = {
     targetKey: "treasuryAdapter",
     contractName: "TreasuryAdapter",
     abiFileName: "TreasuryAdapter.json"
+  },
+  // SHI-244: the per-community TreasuryPolicyGuard (Safe flow) is an AccessManaged target like the others.
+  treasuryGuard: {
+    targetVariable: "treasuryGuard",
+    targetKey: "treasuryGuard",
+    contractName: "TreasuryPolicyGuard",
+    abiFileName: "TreasuryPolicyGuard.json"
   },
   marketplace: {
     targetVariable: "marketplace",
@@ -142,6 +152,24 @@ const TARGETS: Record<string, PermissionMatrixContractTarget> = {
     targetKey: "commerceDisputes",
     contractName: "CommerceDisputes",
     abiFileName: "CommerceDisputes.json"
+  },
+  storeCatalog: {
+    targetVariable: "storeCatalog",
+    targetKey: "storeCatalog",
+    contractName: "StoreCatalog",
+    abiFileName: "StoreCatalog.json"
+  },
+  sbtPermissions: {
+    targetVariable: "sbtPermissions",
+    targetKey: "sbtPermissions",
+    contractName: "SBTPermissions",
+    abiFileName: "SBTPermissions.json"
+  },
+  positionSanctions: {
+    targetVariable: "positionSanctions",
+    targetKey: "positionSanctions",
+    contractName: "PositionSanctions",
+    abiFileName: "PositionSanctions.json"
   },
   housingManager: {
     targetVariable: "housingManager",
@@ -170,52 +198,19 @@ export function selectorFromSignature(signature: string): string {
   return `${keccak256(toBytes(normalized)).slice(0, 10)}`;
 }
 
-function lineNumberAtIndex(input: string, index: number): number {
-  let line = 1;
-  for (let i = 0; i < index; i += 1) {
-    if (input.charCodeAt(i) === 10) line += 1;
-  }
-  return line;
-}
+/** Registry file the permission matrix is derived from (SHI-233); replaces parsing the wizard source. */
+export const ACCESS_MATRIX_SOURCE_FILE = "apps/web/lib/deploy/access-matrix.json";
 
-function collectSignatures(rawBlock: string): string[] {
-  const signatures: string[] = [];
-  const regex = /"([^"]+)"/g;
-  let match = regex.exec(rawBlock);
-  while (match) {
-    signatures.push(canonicalizeSignature(match[1]));
-    match = regex.exec(rawBlock);
-  }
-  return signatures;
-}
-
-export function extractSelectorRoleAssignments(source: string): ParsedSelectorRoleAssignment[] {
-  const start = source.indexOf(ASSIGNMENT_START);
-  if (start < 0) throw new Error("selectorRoleAssignments block not found");
-
-  const end = source.indexOf(ASSIGNMENT_END, start);
-  if (end < 0) throw new Error("selectorRoleAssignments terminator not found");
-
-  const block = source.slice(start, end);
-  const assignments: ParsedSelectorRoleAssignment[] = [];
-  const objectRegex = /\{\s*target:\s*([^,]+),\s*role:\s*([^,]+),\s*signatures:\s*\[([\s\S]*?)\]\s*\}/g;
-
-  let match = objectRegex.exec(block);
-  while (match) {
-    assignments.push({
-      targetVariable: match[1].trim(),
-      roleExpression: match[2].trim(),
-      signatures: collectSignatures(match[3]),
-      sourceLine: lineNumberAtIndex(source, start + match.index)
-    });
-    match = objectRegex.exec(block);
-  }
-
-  if (assignments.length === 0) {
-    throw new Error("No selectorRoleAssignments entries parsed");
-  }
-
-  return assignments;
+/** Assignments straight from the canonical access matrix registry; `sourceLine` is the 1-based entry index. */
+export function accessMatrixAssignments(
+  entries: ReadonlyArray<{ target: string; role: string; signatures: readonly string[] }>
+): ParsedSelectorRoleAssignment[] {
+  return entries.map((entry, index) => ({
+    targetVariable: entry.target,
+    roleExpression: entry.role === "ADMIN" ? "adminRole" : entry.role === "VPT_ELECTION_POWER_ROLE" ? entry.role : `ROLES.${entry.role}`,
+    signatures: entry.signatures.map(canonicalizeSignature),
+    sourceLine: index + 1
+  }));
 }
 
 function resolveRoleName(roleExpression: string): RoleName {
@@ -236,12 +231,11 @@ function sortEntries(entries: PermissionMatrixEntry[]): PermissionMatrixEntry[] 
 }
 
 export function buildPermissionMatrix(
-  source: string,
+  assignments: ParsedSelectorRoleAssignment[],
   sourceFile: string,
   customTargets?: Record<string, PermissionMatrixContractTarget>
 ): PermissionMatrixBuildResult {
   const targets = customTargets ?? TARGETS;
-  const assignments = extractSelectorRoleAssignments(source);
   const unknownTargets = new Set<string>();
   const rows: PermissionMatrixEntry[] = [];
 

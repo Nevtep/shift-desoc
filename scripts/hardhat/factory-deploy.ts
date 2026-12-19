@@ -4,6 +4,10 @@ import {
   CommunityDeployConfig,
   CommunityStackAddresses,
   defaultCommunityDeployConfig,
+  parseHandoffFlag,
+  parseInitialMembershipTokens,
+  resolveAuthorityMode,
+  adminManagedHandoffInstructions,
   deploySharedInfraIfMissing,
   loadDeploymentFile,
   registerAndConfigureCommunity,
@@ -262,7 +266,8 @@ async function main() {
     supportedTokens: parseAddresses(process.env.SUPPORTED_TOKENS).length
       ? parseAddresses(process.env.SUPPORTED_TOKENS)
       : base.supportedTokens,
-    initialMembershipTokens: BigInt(process.env.INITIAL_MEMBERSHIP_TOKENS || "0"),
+    initialMembershipTokens: parseInitialMembershipTokens(process.env.INITIAL_MEMBERSHIP_TOKENS),
+    handoffToGovernance: parseHandoffFlag(process.env.HANDOFF_TO_GOVERNANCE),
     proposalThreshold: BigInt(process.env.PROPOSAL_THRESHOLD || "0"),
     votingDelay: Number(process.env.VOTING_DELAY || base.votingDelay),
     votingPeriod: Number(process.env.VOTING_PERIOD || base.votingPeriod),
@@ -273,14 +278,16 @@ async function main() {
     useVPTWeighting: parseBool(process.env.USE_VPT_WEIGHTING, base.useVPTWeighting),
     maxWeightPerVerifier: Number(process.env.MAX_WEIGHT_PER_VERIFIER || base.maxWeightPerVerifier),
     cooldownAfterFraud: Number(process.env.COOLDOWN_AFTER_FRAUD || base.cooldownAfterFraud),
-    minTreasuryBps: Number(process.env.MIN_TREASURY_BPS || base.minTreasuryBps),
-    minPositionsBps: Number(process.env.MIN_POSITIONS_BPS || base.minPositionsBps),
-    spilloverTarget: Number(process.env.SPILLOVER_TARGET || base.spilloverTarget),
-    spilloverSplitBpsTreasury: Number(
-      process.env.SPILLOVER_SPLIT_BPS_TREASURY || base.spilloverSplitBpsTreasury,
-    ),
+    // SHI-333: investor cap and work share of the rest (bps), defaults 5000 / 5000
+    investorShareCapBps: Number(process.env.INVESTOR_SHARE_CAP_BPS || base.investorShareCapBps),
+    workShareBps: Number(process.env.WORK_SHARE_BPS || base.workShareBps),
+    investmentArbitrator: process.env.INVESTMENT_ARBITRATOR || base.investmentArbitrator,
     vptMetadataURI: process.env.VPT_METADATA_URI || base.vptMetadataURI,
   };
+
+  // Fail early (before any gas is spent) when a governance handoff is requested without founder power.
+  const authorityMode = resolveAuthorityMode(config);
+  console.log(`[deploy] authority mode after wiring: ${authorityMode}`);
 
   const shared = await deploySharedInfraIfMissing();
   const communityRegistry = await ethers.getContractAt("CommunityRegistry", shared.communityRegistry);
@@ -302,7 +309,6 @@ async function main() {
     await getCreationCode("MembershipTokenERC20Votes"),
     await getCreationCode("ShiftTimelockController"),
     await getCreationCode("ShiftGovernor"),
-    await getCreationCode("CountingMultiChoice"),
   ];
 
   await sendTxWithProgress("GovernanceLayerFactory.deployLayer", () =>
@@ -332,19 +338,30 @@ async function main() {
     await getCreationCode("CredentialManager"),
   ];
 
-  await sendTxWithProgress("VerificationLayerFactory.deployLayer", () =>
-    verificationFactory.deployLayer(
+  const coreArgs = [
+    nextCommunityId,
+    accessManagerAddress,
+    shared.communityRegistry,
+    governance.timelock,
+    shared.paramController,
+    config.vptMetadataURI,
+    verificationCreationCodes[0],
+    verificationCreationCodes[1],
+    verificationCreationCodes[2],
+    verificationCreationCodes[3],
+  ] as const;
+  // The layer deploys in two transactions to stay under the EIP-7825 gas cap (SHI-150).
+  // A static call in the same state yields the same CREATE addresses the real call will produce.
+  const verificationCore = await verificationFactory.deployCore.staticCall(...coreArgs);
+  await sendTxWithProgress("VerificationLayerFactory.deployCore", () =>
+    verificationFactory.deployCore(...coreArgs, txOverrides)
+  );
+  await sendTxWithProgress("VerificationLayerFactory.deployOperations", () =>
+    verificationFactory.deployOperations(
       nextCommunityId,
       accessManagerAddress,
-      shared.communityRegistry,
-      governance.timelock,
-      shared.paramController,
       governance.membershipToken,
-      config.vptMetadataURI,
-      verificationCreationCodes[0],
-      verificationCreationCodes[1],
-      verificationCreationCodes[2],
-      verificationCreationCodes[3],
+      verificationCore,
       verificationCreationCodes[4],
       verificationCreationCodes[5],
       verificationCreationCodes[6],
@@ -358,14 +375,13 @@ async function main() {
     await getCreationCode("CohortRegistry"),
     await getCreationCode("InvestmentCohortManager"),
     await getCreationCode("RevenueRouter"),
-    await getCreationCode("CommunityToken"),
     await getCreationCode("TreasuryAdapter"),
+    await getCreationCode("InvestorApproval"),
   ];
 
   await sendTxWithProgress("EconomicLayerFactory.deployLayer", () =>
     economicFactory.deployLayer(
       nextCommunityId,
-      config.communityName,
       accessManagerAddress,
       shared.paramController,
       shared.communityRegistry,
@@ -388,6 +404,9 @@ async function main() {
     await getCreationCode("Marketplace"),
     await getCreationCode("HousingManager"),
     await getCreationCode("ProjectFactory"),
+    await getCreationCode("StoreCatalog"),
+    await getCreationCode("SBTPermissions"),
+    await getCreationCode("PositionSanctions"),
   ];
 
   await sendTxWithProgress("CommerceLayerFactory.deployLayer", () =>
@@ -396,10 +415,15 @@ async function main() {
       accessManagerAddress,
       config.treasuryStableToken,
       economic.revenueRouter,
+      verification.valuableActionSBT,
+      shared.paramController,
       commerceCreationCodes[0],
       commerceCreationCodes[1],
       commerceCreationCodes[2],
       commerceCreationCodes[3],
+      commerceCreationCodes[4],
+      commerceCreationCodes[5],
+      commerceCreationCodes[6],
       txOverrides,
     )
   );
@@ -408,17 +432,20 @@ async function main() {
   const coordinationCreationCodes = [
     await getCreationCode("RequestHub"),
     await getCreationCode("DraftsManager"),
+    await getCreationCode("MembershipInvites"),
   ];
 
   await sendTxWithProgress("CoordinationLayerFactory.deployLayer", () =>
     coordinationFactory.deployLayer(
       nextCommunityId,
       shared.communityRegistry,
-      verification.valuableActionRegistry,
       governance.governor,
       accessManagerAddress,
+      verification.credentialManager,
+      shared.paramController,
       coordinationCreationCodes[0],
       coordinationCreationCodes[1],
+      coordinationCreationCodes[2],
       txOverrides,
     )
   );
@@ -437,7 +464,6 @@ async function main() {
     valuableActionSBT: verification.valuableActionSBT,
     treasuryVault: config.treasuryVault,
     treasuryAdapter: economic.treasuryAdapter,
-    communityToken: economic.communityToken,
     paramController: shared.paramController,
   };
 
@@ -468,8 +494,8 @@ async function main() {
     cohortRegistry: economic.cohortRegistry,
     investmentCohortManager: economic.investmentCohortManager,
     revenueRouter: economic.revenueRouter,
-    communityToken: economic.communityToken,
     treasuryAdapter: economic.treasuryAdapter,
+    investorApproval: economic.investorApproval,
     requestHub: coordination.requestHub,
     draftsManager: coordination.draftsManager,
     commerceDisputes: commerce.commerceDisputes,
@@ -495,8 +521,8 @@ async function main() {
       votingDelay: config.votingDelay,
       votingPeriod: config.votingPeriod,
       executionDelay: config.executionDelay,
-      minTreasuryBps: config.minTreasuryBps,
-      minPositionsBps: config.minPositionsBps,
+      investorShareCapBps: config.investorShareCapBps,
+      workShareBps: config.workShareBps,
       supportedTokens: config.supportedTokens,
       deploymentMode: "layer-factories",
     },

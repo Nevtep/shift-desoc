@@ -24,10 +24,12 @@ interface ICommunityRegistry {
         address revenueRouter;
         address treasuryVault;
         address treasuryAdapter;
-        address communityToken;
         address paramController;
         address commerceDisputes;
         address marketplace;
+        address storeCatalog;
+        address sbtPermissions;
+        address positionSanctions;
         address housingManager;
         address projectFactory;
     }

@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { getAbiItem, toFunctionSelector, type Hex } from "viem";
+import { useMemo } from "react";
+import { getAbiItem, toFunctionSelector, type Abi, type Hex } from "viem";
 
 import { CONTRACTS } from "../lib/contracts";
-import { SHIFT_ACCESS_MANAGER_ABI } from "../lib/deploy/compiled-abis";
+import type { CanCallReader } from "../lib/admin/can-call";
+import { mapCanCallToDirectAuthority, type CanCallStatus } from "../lib/admin/write-surface";
+import { useModuleCallAuthority } from "./useModuleCallAuthority";
 import type { ValuableActionAuthorityMode } from "../lib/community-overview/types";
 
 export type ValuableActionOperation = "create" | "edit" | "activate" | "deactivate";
@@ -106,33 +108,10 @@ export function resolveValuableActionOperationSelector(operation: ValuableAction
   }
 }
 
-export type ValuableActionDirectAuthorityStatus = "unknown" | "verified" | "delayed" | "unauthorized" | "unavailable";
+export type ValuableActionDirectAuthorityStatus = CanCallStatus;
 
-/**
- * Fail-closed mapping from an AccessManager `canCall` result to a direct-write
- * authority status. Only an immediate grant counts as verified. A grant with a
- * non-zero execution delay is reported as `delayed` (truthful wording, still
- * fail-closed for direct writes); unreadable results are `unavailable`.
- */
-export function mapCanCallToDirectAuthority(result: unknown): ValuableActionDirectAuthorityStatus {
-  if (!Array.isArray(result) || result.length < 2) return "unavailable";
-  const [immediate, delay] = result as [unknown, unknown];
-  const isZeroDelay = delay === 0 || delay === 0n;
-  if (immediate === true && isZeroDelay) return "verified";
-  if (immediate !== true && immediate !== false) return "unavailable";
-  if (!isZeroDelay && (typeof delay === "number" || typeof delay === "bigint")) return "delayed";
-  return "unauthorized";
-}
-
-type MinimalPublicClient = {
-  // Method syntax keeps this assignable from viem's generic PublicClient.
-  readContract(args: {
-    address: `0x${string}`;
-    abi: readonly unknown[];
-    functionName: string;
-    args: readonly unknown[];
-  }): Promise<unknown>;
-};
+/** Re-exported: the fail-closed `canCall` mapping lives in lib/admin/write-surface (single implementation). */
+export { mapCanCallToDirectAuthority };
 
 export type ValuableActionDirectWriteAuthority = {
   status: ValuableActionDirectAuthorityStatus;
@@ -141,71 +120,24 @@ export type ValuableActionDirectWriteAuthority = {
 };
 
 /**
- * Resolves whether the connected wallet can really execute the given
- * Valuable Action operation directly, by asking the community AccessManager
- * (`canCall`) about the canonical registry selector. Fails closed on any
- * missing wiring or read error so governance prefill stays the fallback path.
+ * @deprecated Thin adapter over `useModuleCallAuthority` (the only wallet `canCall` hook); new Manager
+ * writes use `useWriteSurface`. Fails closed on any missing wiring or read error.
  */
 export function useValuableActionDirectWriteAuthority(input: {
   operation: ValuableActionOperation;
   walletAddress?: string;
   registryAddress?: string;
   accessManagerAddress?: string;
-  publicClient?: MinimalPublicClient | null;
+  publicClient?: CanCallReader | null;
   enabled?: boolean;
 }): ValuableActionDirectWriteAuthority {
-  const { operation, walletAddress, registryAddress, accessManagerAddress, publicClient, enabled = true } = input;
-  const [status, setStatus] = useState<ValuableActionDirectAuthorityStatus>("unknown");
-  const [isChecking, setIsChecking] = useState(false);
-
-  const selector = useMemo(() => resolveValuableActionOperationSelector(operation), [operation]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    if (!enabled) {
-      setStatus("unknown");
-      setIsChecking(false);
-      return;
-    }
-
-    if (!walletAddress || !registryAddress || !accessManagerAddress || !publicClient || !selector) {
-      setStatus("unavailable");
-      setIsChecking(false);
-      return;
-    }
-
-    setIsChecking(true);
-    setStatus("unknown");
-
-    publicClient
-      .readContract({
-        address: accessManagerAddress as `0x${string}`,
-        abi: SHIFT_ACCESS_MANAGER_ABI,
-        functionName: "canCall",
-        args: [walletAddress, registryAddress, selector],
-      })
-      .then((result) => {
-        if (cancelled) return;
-        setStatus(mapCanCallToDirectAuthority(result));
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setStatus("unavailable");
-      })
-      .finally(() => {
-        if (cancelled) return;
-        setIsChecking(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, walletAddress, registryAddress, accessManagerAddress, publicClient, selector]);
-
-  return {
-    status,
-    hasDirectWrite: status === "verified",
-    isChecking,
-  };
+  return useModuleCallAuthority({
+    walletAddress: input.walletAddress,
+    target: input.registryAddress,
+    accessManager: input.accessManagerAddress,
+    abi: CONTRACTS.valuableActionRegistry.abi as Abi,
+    functionName: VALUABLE_ACTION_OPERATION_FUNCTION[input.operation],
+    publicClient: input.publicClient,
+    enabled: input.enabled,
+  });
 }

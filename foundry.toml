@@ -6,6 +6,11 @@ solc_version = "0.8.24"
 optimizer = true
 optimizer_runs = 1000
 via_ir = true
+fs_permissions = [
+  { access = "read", path = "./config" },
+  { access = "read", path = "./node_modules" },
+  { access = "read", path = "./out" },
+]
 
 [fmt]
 line_length = 100

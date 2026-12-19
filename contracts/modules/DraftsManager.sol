@@ -73,6 +73,8 @@ contract DraftsManager is AccessManaged {
         uint256 proposalId;           // Link to governance proposal
         ReviewState reviews;          // Community feedback
         mapping(address => bool) isContributor;  // Quick lookup
+        ActionBundle[] options;        // Multi-choice drafts: one complete action bundle per option
+        bytes32 optionsHash;           // keccak256(abi.encode(targets[][], values[][], calldatas[][])), 0 if binary
     }
 
     /* ======== STATE VARIABLES ======== */
@@ -80,6 +82,7 @@ contract DraftsManager is AccessManaged {
     address public immutable communityRegistry;
     uint256 public immutable communityId;
     address public governor;
+    uint256 public constant MAX_OPTIONS = 10;
     
     // Draft storage
     Draft[] internal _drafts;
@@ -265,6 +268,77 @@ contract DraftsManager is AccessManaged {
         ActionBundle calldata actions,
         string calldata versionCID
     ) external returns (uint256 draftId) {
+        bytes32 actionsHash = _validateAndHashActions(actions);
+
+        Draft storage draft;
+        (draftId, draft) = _openDraft(requestId, versionCID);
+        draft.actions = actions;
+        draft.actions.actionsHash = actionsHash;
+
+        emit DraftCreated(draftId, communityId, requestId, msg.sender, actionsHash, versionCID);
+    }
+
+    /**
+     * @notice Create a multi-choice draft: one complete action bundle per option.
+     * @dev Options are immutable commitments; escalation forwards them as nested arrays to
+     *      `ShiftGovernor.proposeMultiChoice`. The emitted `actionsHash` is the options commitment.
+     * @param requestId Optional source request (0 if none)
+     * @param options Ordered action bundles, 2 to 10 options
+     * @param versionCID Initial IPFS content
+     */
+    function createMultiChoiceDraft(
+        uint256 requestId,
+        ActionBundle[] calldata options,
+        string calldata versionCID
+    ) external returns (uint256 draftId) {
+        uint256 n = options.length;
+        if (n < 2 || n > MAX_OPTIONS) {
+            revert Errors.InvalidInput("Multi-choice requires 2 to 10 options");
+        }
+        address[][] memory targets = new address[][](n);
+        uint256[][] memory values = new uint256[][](n);
+        bytes[][] memory calldatas = new bytes[][](n);
+        for (uint256 i = 0; i < n; i++) {
+            uint256 len = options[i].targets.length;
+            if (len == 0 || options[i].values.length != len || options[i].calldatas.length != len) {
+                revert Errors.InvalidInput("Invalid option bundle");
+            }
+            targets[i] = options[i].targets;
+            values[i] = options[i].values;
+            calldatas[i] = options[i].calldatas;
+        }
+        bytes32 optionsHash = keccak256(abi.encode(targets, values, calldatas));
+
+        Draft storage draft;
+        (draftId, draft) = _openDraft(requestId, versionCID);
+        for (uint256 i = 0; i < n; i++) {
+            draft.options.push(options[i]);
+            draft.options[i].actionsHash = keccak256(abi.encode(options[i].targets, options[i].values, options[i].calldatas));
+        }
+        draft.optionsHash = optionsHash;
+
+        emit DraftCreated(draftId, communityId, requestId, msg.sender, optionsHash, versionCID);
+    }
+
+    /// @notice Number of options of a multi-choice draft (0 for a binary draft).
+    function getOptionsCount(uint256 draftId) external view draftExists(draftId) returns (uint256) {
+        return _drafts[draftId].options.length;
+    }
+
+    /// @notice One option bundle of a multi-choice draft.
+    function getOption(uint256 draftId, uint256 option) external view draftExists(draftId) returns (ActionBundle memory) {
+        return _drafts[draftId].options[option];
+    }
+
+    /// @notice Commitment to every option bundle of a multi-choice draft (0 for a binary draft).
+    function getOptionsHash(uint256 draftId) external view draftExists(draftId) returns (bytes32) {
+        return _drafts[draftId].optionsHash;
+    }
+
+    function _openDraft(uint256 requestId, string calldata versionCID)
+        internal
+        returns (uint256 draftId, Draft storage draft)
+    {
         if (bytes(versionCID).length == 0) {
             revert Errors.InvalidInput("Version CID cannot be empty");
         }
@@ -277,31 +351,20 @@ contract DraftsManager is AccessManaged {
             }
         }
 
-        bytes32 actionsHash = _validateAndHashActions(actions);
-
         draftId = _drafts.length;
-        
-        // Initialize draft
-        Draft storage draft = _drafts.push();
+        draft = _drafts.push();
         draft.communityId = communityId;
         draft.requestId = requestId;
         draft.author = msg.sender;
-        draft.actions = actions;
-        draft.actions.actionsHash = actionsHash;
         draft.status = DraftStatus.DRAFTING;
         draft.createdAt = uint64(block.timestamp);
-        
-        // Add initial version
         draft.versionCIDs.push(versionCID);
-        
-        // Update local and query mappings
+
         localDrafts.push(draftId);
         if (requestId > 0) {
             requestDrafts[requestId].push(draftId);
         }
         authorDrafts[msg.sender].push(draftId);
-
-        emit DraftCreated(draftId, communityId, requestId, msg.sender, actionsHash, versionCID);
     }
 
     /**
@@ -517,15 +580,13 @@ contract DraftsManager is AccessManaged {
     /**
      * @notice Escalate finalized draft to governance proposal
      * @param draftId The draft to escalate
-     * @param multiChoice Whether to create multi-choice proposal
-     * @param numOptions Number of options (for multi-choice)
+     * @param multiChoice True for a draft created with `createMultiChoiceDraft`
      * @param description Proposal description
      * @return proposalId The created proposal ID
      */
     function escalateToProposal(
         uint256 draftId,
         bool multiChoice,
-        uint8 numOptions,
         string calldata description
     ) 
         external 
@@ -535,19 +596,22 @@ contract DraftsManager is AccessManaged {
         returns (uint256 proposalId) 
     {
         Draft storage draft = _drafts[draftId];
+        uint256 n = draft.options.length;
+        // A draft is either binary or multi-choice; never reinterpret one as the other.
+        if (multiChoice != (n > 0)) {
+            revert Errors.InvalidInput("Draft kind does not match proposal type");
+        }
 
-        // Create proposal through governor
         if (multiChoice) {
-            if (numOptions < 2) {
-                revert Errors.InvalidInput("Multi-choice requires at least 2 options");
+            address[][] memory targets = new address[][](n);
+            uint256[][] memory values = new uint256[][](n);
+            bytes[][] memory calldatas = new bytes[][](n);
+            for (uint256 i = 0; i < n; i++) {
+                targets[i] = draft.options[i].targets;
+                values[i] = draft.options[i].values;
+                calldatas[i] = draft.options[i].calldatas;
             }
-            proposalId = IGovernorLike(governor).proposeMultiChoice(
-                draft.actions.targets,
-                draft.actions.values,
-                draft.actions.calldatas,
-                description,
-                numOptions
-            );
+            proposalId = IGovernorLike(governor).proposeMultiChoice(targets, values, calldatas, description);
         } else {
             proposalId = IGovernorLike(governor).propose(
                 draft.actions.targets,
@@ -560,7 +624,7 @@ contract DraftsManager is AccessManaged {
         draft.status = DraftStatus.ESCALATED;
         draft.proposalId = proposalId;
 
-        emit ProposalEscalated(draftId, proposalId, multiChoice, numOptions);
+        emit ProposalEscalated(draftId, proposalId, multiChoice, uint8(n));
     }
 
     /**

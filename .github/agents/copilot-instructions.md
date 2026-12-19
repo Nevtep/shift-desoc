@@ -667,8 +667,6 @@ function castVoteMulti(
 struct ValuableAction {
     // Economic Parameters
     uint32 membershipTokenReward;   // MembershipToken amount minted on completion
-    uint32 communityTokenReward;    // CommunityToken amount earned for period salary calculation
-    uint32 investorSBTReward;      // InvestorSBT minting for investment-type actions
 
     // Verification Parameters
     uint32 jurorsMin;              // M (minimum approvals needed)

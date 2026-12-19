@@ -10,6 +10,7 @@ import Link from "next/link";
 import {
   createDefaultDeploymentConfig,
   validateDeploymentConfig,
+  validateFounderSetup,
   type CommunityDeploymentConfig
 } from "../../lib/deploy/config";
 import { useDeployResume } from "../../hooks/useDeployResume";
@@ -17,10 +18,13 @@ import { useDeployWizard, type UseDeployWizardOptions } from "../../hooks/useDep
 import { useMyDeployedCommunities } from "../../hooks/useMyDeployedCommunities";
 import { WalletConnect } from "../wallet/wallet-connect";
 import { deployDebugLog } from "../../lib/deploy/debug-log";
+import { describeDeployError } from "../../lib/deploy/describe-deploy-error";
 import { DeployConfigSteps } from "./deploy-config-steps";
 import { DeployStepList } from "./deploy-step-list";
 import { DeployVerificationResults } from "./deploy-verification-results";
 import { OnboardingConnectStep } from "./onboarding-connect-step";
+import { countFounderAdmissions, hasInitialization } from "../../lib/deploy/initialization";
+import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getI18n } from "../../lib/i18n";
 
 type Props = {
@@ -28,18 +32,6 @@ type Props = {
 };
 
 const FORM_DRAFT_STORAGE_KEY = "shift.manager.deploy.formDraft.v1";
-
-function getTxExplorerUrl(chainId: number, txHash: `0x${string}`): string {
-  const base =
-    chainId === 84532
-      ? "https://sepolia.basescan.org"
-      : chainId === 8453
-        ? "https://basescan.org"
-        : chainId === 11155111
-          ? "https://sepolia.etherscan.io"
-          : "https://etherscan.io";
-  return `${base}/tx/${txHash}`;
-}
 
 function loadDraft(address?: `0x${string}`, chainId?: number): CommunityDeploymentConfig | null {
   if (!address || !chainId || typeof window === "undefined") return null;
@@ -90,6 +82,7 @@ export function DeployWizard({ options }: Props) {
   const { hasCommunities, isLoading: isLoadingMyCommunities, refetch: refetchMyCommunities } = useMyDeployedCommunities();
   const [config, setConfig] = useState<CommunityDeploymentConfig>(() => createDefaultDeploymentConfig());
   const [isResuming, setIsResuming] = useState(false);
+  const [resumeBlocked, setResumeBlocked] = useState(false);
   const [completedDismissed, setCompletedDismissed] = useState(false);
   const [wizardExpanded, setWizardExpanded] = useState(false);
   const [wizardClosed, setWizardClosed] = useState(false);
@@ -129,6 +122,18 @@ export function DeployWizard({ options }: Props) {
   useEffect(() => {
     if (isCompleted) void refetchMyCommunities();
   }, [isCompleted, refetchMyCommunities]);
+
+  // SHI-247 S8 / SHI-303: Safe facts for the PROVISION_TREASURY_SAFE panel; an accepted EOA treasury is labeled staging-only.
+  const safeTreasury = useMemo(() => {
+    const cfg = session?.deploymentConfig ?? config;
+    const eoa = cfg.allowEoaTreasury && cfg.treasuryVault.trim() ? cfg.treasuryVault.trim() : null;
+    return {
+      chainId: session?.chainId ?? chainId,
+      safe: session?.deploymentAddresses?.treasurySafe,
+      guard: session?.deploymentAddresses?.treasuryGuard,
+      eoaTreasury: eoa
+    };
+  }, [chainId, config, session]);
 
   const configValidation = useMemo(() => validateDeploymentConfig(config), [config]);
   const canStart = useMemo(
@@ -181,6 +186,7 @@ export function DeployWizard({ options }: Props) {
 
       // Resume should continue execution from the first incomplete step.
       const validation = validateDeploymentConfig(resumeConfig);
+      setResumeBlocked(resumed.status !== "completed" && validateFounderSetup(resumeConfig).length > 0);
       if (resumed.status !== "completed" && validation.isValid) {
         deployDebugLog("[DeployWizard]", "Starting run() from resumed session", {
           resumedSessionId: resumed.sessionId,
@@ -349,8 +355,31 @@ export function DeployWizard({ options }: Props) {
                     </button>
                   </div>
                 ) : null}
-                {error ? <p className="text-sm text-destructive">{error}</p> : null}
-                {resumeError ? <p className="text-sm text-destructive">{resumeError}</p> : null}
+                {resumeBlocked ? (
+                  <p role="alert" className="text-sm text-destructive">{t.resumeBlockedConfig}</p>
+                ) : null}
+                {[error, resumeError].map((raw, index) => {
+                  if (!raw) return null;
+                  const described = describeDeployError(raw);
+                  return (
+                    <div key={index} className="space-y-2 text-sm text-destructive">
+                      <p>{t.errors[described.key]}</p>
+                      {described.detail ? (
+                        <details className="text-xs text-muted-foreground">
+                          <summary className="cursor-pointer">{t.errors.details}</summary>
+                          <p className="mt-1 break-words">{described.detail}</p>
+                          <button
+                            type="button"
+                            className="mt-1 underline"
+                            onClick={() => void navigator.clipboard?.writeText(described.detail)}
+                          >
+                            {t.errors.copy}
+                          </button>
+                        </details>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="mt-8 flex w-full flex-col items-center gap-8">
@@ -364,9 +393,11 @@ export function DeployWizard({ options }: Props) {
                   }
                 />
                 <DeployStepList
+                  hasInitialization={hasInitialization(session?.deploymentConfig)} hasArbitrator={Boolean(session?.deploymentConfig?.commerceArbitrator?.trim())} hasInvestmentArbitrator={Boolean(session?.deploymentConfig?.investmentArbitrator?.trim())} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)}
                   steps={session?.steps ?? []}
                   authorityMode={session?.deploymentConfig?.authorityMode}
-                  txUrl={(hash) => getTxExplorerUrl(chainId, hash)}
+                  safeTreasury={safeTreasury}
+                  txUrl={(hash) => txExplorerUrl(chainId, hash)}
                 />
                 <button
                   type="button"
@@ -408,7 +439,7 @@ export function DeployWizard({ options }: Props) {
                   ) : null}
                 </div>
               </div>
-              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} />
+              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} hasArbitrator={Boolean(session?.deploymentConfig?.commerceArbitrator?.trim())} hasInvestmentArbitrator={Boolean(session?.deploymentConfig?.investmentArbitrator?.trim())} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)} />
             </div>
           ) : (
             <>
@@ -427,8 +458,31 @@ export function DeployWizard({ options }: Props) {
                     </button>
                   </div>
                 ) : null}
-                {error ? <p className="text-sm text-destructive">{error}</p> : null}
-                {resumeError ? <p className="text-sm text-destructive">{resumeError}</p> : null}
+                {resumeBlocked ? (
+                  <p role="alert" className="text-sm text-destructive">{t.resumeBlockedConfig}</p>
+                ) : null}
+                {[error, resumeError].map((raw, index) => {
+                  if (!raw) return null;
+                  const described = describeDeployError(raw);
+                  return (
+                    <div key={index} className="space-y-2 text-sm text-destructive">
+                      <p>{t.errors[described.key]}</p>
+                      {described.detail ? (
+                        <details className="text-xs text-muted-foreground">
+                          <summary className="cursor-pointer">{t.errors.details}</summary>
+                          <p className="mt-1 break-words">{described.detail}</p>
+                          <button
+                            type="button"
+                            className="mt-1 underline"
+                            onClick={() => void navigator.clipboard?.writeText(described.detail)}
+                          >
+                            {t.errors.copy}
+                          </button>
+                        </details>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
               <DeployConfigSteps
                 key={`${chainId}:${address?.toLowerCase() ?? ""}`}
@@ -447,7 +501,7 @@ export function DeployWizard({ options }: Props) {
                   setWizardExpanded(false);
                 }}
               />
-              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} />
+              <DeployStepList safeTreasury={safeTreasury} steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} hasArbitrator={Boolean(session?.deploymentConfig?.commerceArbitrator?.trim())} hasInvestmentArbitrator={Boolean(session?.deploymentConfig?.investmentArbitrator?.trim())} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)} />
             </>
           )}
           {!isDeploying && !isCompleted && verificationResults.length > 0 ? (

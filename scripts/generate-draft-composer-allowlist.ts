@@ -66,6 +66,7 @@ const ROOT = process.cwd();
 const FEATURE_DIR = path.join(ROOT, "specs/010-wizard-permission-parity");
 const CONTRACTS_DIR = path.join(FEATURE_DIR, "contracts");
 const SOURCE_FILE = path.join(ROOT, "apps/web/lib/deploy/factory-step-executor.ts");
+const ACCESS_MATRIX_FILE = path.join(ROOT, "apps/web/lib/deploy/access-matrix.json");
 const ABI_DIR = path.join(ROOT, "apps/web/abis");
 const OUTPUT_DIR = path.join(ROOT, "apps/web/lib/actions/allowlists");
 
@@ -225,8 +226,53 @@ function sortUnique(values: string[]): string[] {
   return [...new Set(values)].sort((a, b) => a.localeCompare(b));
 }
 
+/**
+ * Setters the Timelock may call on shared policy contracts even though the deploy wiring never assigns them
+ * to ADMIN_ROLE (ParamController authorizes the community timelock through `onlyAuthorized`, SHI-102).
+ * Only validated group setters are listed; the raw key/value setters would bypass their invariants.
+ */
+const SUPPLEMENTAL_TIMELOCK_SIGNATURES: Record<string, { contractName: string; signatures: string[] }> = {
+  // Post-creation registry changes: metadata/parent are timelock-only, status and community roles are
+  // community-admin calls that the timelock can make once it is an admin (SHI-215, SHI-212 fallback).
+  communityRegistry: {
+    contractName: "CommunityRegistry",
+    signatures: [
+      "grantCommunityRole(uint256,address,bytes32)",
+      "revokeCommunityRole(uint256,address,bytes32)",
+      "setCommunityStatus(uint256,bool)",
+      "updateCommunityMetadataURI(uint256,string)",
+      "updateParentCommunity(uint256,uint256)"
+    ]
+  },
+  paramController: {
+    contractName: "ParamController",
+    signatures: [
+      "setCohortParams(uint256,uint256)",
+      // SHI-331: how long investors may object to a new Marketplace currency (1 to 30 days)
+      "setCurrencyObjectionWindow(uint256,uint256)",
+      "setGovernanceParams(uint256,uint256,uint256,uint256)",
+      "setHoldingCapParams(uint256,uint16,uint32)",
+      // SHI-333: investor cap per sale and the work share of the rest
+      "setRevenuePolicy(uint256,uint16,uint16)",
+      "setVerifierParams(uint256,uint256,uint256,uint256,bool,uint256,uint256)"
+    ]
+  }
+};
+
+function withSupplementalSignatures(
+  contracts: Array<{ contractName: string; targetKey: string; signatures: string[] }>
+): Array<{ contractName: string; targetKey: string; signatures: string[] }> {
+  const merged = contracts.map((contract) => ({ ...contract, signatures: [...contract.signatures] }));
+  for (const [targetKey, extra] of Object.entries(SUPPLEMENTAL_TIMELOCK_SIGNATURES)) {
+    const existing = merged.find((contract) => contract.targetKey === targetKey);
+    if (existing) existing.signatures.push(...extra.signatures);
+    else merged.push({ contractName: extra.contractName, targetKey, signatures: [...extra.signatures] });
+  }
+  return merged;
+}
+
 function buildProfileFromSurface(contracts: Array<{ contractName: string; targetKey: string; signatures: string[] }>): TimelockAllowlistProfile {
-  const targets = contracts
+  const targets = withSupplementalSignatures(contracts)
     .map((contract) => ({
       targetId: contract.targetKey,
       contractName: contract.contractName,
@@ -237,7 +283,7 @@ function buildProfileFromSurface(contracts: Array<{ contractName: string; target
   return {
     profileId: "base-sepolia-v1",
     source: {
-      wiringFile: "apps/web/lib/deploy/factory-step-executor.ts",
+      wiringFile: "apps/web/lib/deploy/access-matrix.json",
       selectionRule: "ADMIN_ROLE signatures with verified Timelock handoff",
       generatedAt: "1970-01-01T00:00:00.000Z",
       generatorVersion: "2"
@@ -260,11 +306,8 @@ function extractOverloadNames(abiArtifact: unknown): string[] {
     .sort((a, b) => a.localeCompare(b));
 }
 
-function countIgnoredNonAdminAssignments(
-  source: string,
-  extractor: (sourceText: string) => Array<{ roleExpression: string }>
-): number {
-  return extractor(source).filter((assignment) => assignment.roleExpression !== "adminRole").length;
+function countIgnoredNonAdminAssignments(assignments: Array<{ roleExpression: string }>): number {
+  return assignments.filter((assignment) => assignment.roleExpression !== "adminRole").length;
 }
 
 function buildFailureArtifact(failures: PermissionMatrixFailure[]): { version: string; failures: PermissionMatrixFailure[] } {
@@ -290,9 +333,12 @@ async function main() {
   );
 
   const sourceRaw = await readFile(SOURCE_FILE, "utf8");
+  const assignments = permissionMatrixModule.accessMatrixAssignments(
+    ((await loadJson(ACCESS_MATRIX_FILE)) as { entries: Array<{ target: string; role: string; signatures: string[] }> }).entries
+  ) as Array<{ roleExpression: string }>;
   const matrix = permissionMatrixModule.buildPermissionMatrix(
-    sourceRaw,
-    "apps/web/lib/deploy/factory-step-executor.ts"
+    assignments,
+    permissionMatrixModule.ACCESS_MATRIX_SOURCE_FILE
   ) as {
     entries: PermissionMatrixEntry[];
     collisions: PermissionMatrixFailure[];
@@ -363,10 +409,7 @@ async function main() {
     profileHash,
     targetCount: profile.targets.length,
     signatureCount,
-    ignoredNonAdminAssignments: countIgnoredNonAdminAssignments(
-      sourceRaw,
-      permissionMatrixModule.extractSelectorRoleAssignments as (sourceText: string) => Array<{ roleExpression: string }>
-    ),
+    ignoredNonAdminAssignments: countIgnoredNonAdminAssignments(assignments),
     skippedTargets: matrix.unknownTargets,
     overloadNames,
     abiValidationFailures: flattenFailureMessages(failures)

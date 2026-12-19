@@ -1,5 +1,6 @@
 "use client";
 
+import { getEnabledChainIds } from "../lib/chains/registry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAccount, useChainId, useWalletClient, useWriteContract } from "wagmi";
 
@@ -48,15 +49,18 @@ import {
   transitionStep,
   WIZARD_STEP_ORDER
 } from "../lib/deploy/wizard-machine";
+import { verificationExpectations } from "../lib/deploy/initialization";
 import { allVerificationChecksPassed, evaluateVerificationSnapshot } from "../lib/deploy/verification";
 
 type AuthorityProbe = Parameters<typeof readVerificationSnapshotFromChain>[4];
+type VerificationExpectations = Parameters<typeof readVerificationSnapshotFromChain>[5];
 
 export type VerificationSnapshotReader = (
   communityId: number,
   chainId: number,
   deploymentAddresses?: DeploymentWizardSession["deploymentAddresses"],
-  authorityProbe?: AuthorityProbe
+  authorityProbe?: AuthorityProbe,
+  expectations?: VerificationExpectations
 ) => Promise<VerificationSnapshot>;
 
 export type UseDeployWizardOptions = {
@@ -68,7 +72,6 @@ export type UseDeployWizardOptions = {
   designMode?: boolean;
 };
 
-const DEFAULT_SUPPORTED_CHAIN_IDS = [84532];
 const DEPLOY_LOG_PREFIX = "[DeployWizard]";
 
 function isSessionCompatibleWithCurrentWizard(session: DeploymentWizardSession): boolean {
@@ -83,7 +86,8 @@ function log(message: string, meta?: unknown): void {
 }
 
 export function useDeployWizard(options: UseDeployWizardOptions = {}) {
-  const supportedChainIds = options.supportedChainIds ?? DEFAULT_SUPPORTED_CHAIN_IDS;
+  // getEnabledChainIds() builds a new array on every call; memoize so runPreflight keeps a stable identity.
+  const supportedChainIds = useMemo(() => options.supportedChainIds ?? getEnabledChainIds(), [options.supportedChainIds]);
   const estimateInput = options.estimateInput;
   const designMode = options.designMode ?? false;
   const { status, address, chainId: walletChainId } = useAccount();
@@ -210,20 +214,23 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
             communityId: number,
             currentChainId: number,
             deploymentAddresses?: DeploymentWizardSession["deploymentAddresses"],
-            probe?: AuthorityProbe
+            probe?: AuthorityProbe,
+            expectations?: VerificationExpectations
           ) =>
               readVerificationSnapshotFromChain(
                 publicClient!,
                 currentChainId,
                 communityId,
                 deploymentAddresses,
-                probe
+                probe,
+                expectations
               ));
       const snapshot = await reader(
         activeSession.communityId,
         chainId,
         activeSession.deploymentAddresses,
-        authorityProbe
+        authorityProbe,
+        verificationExpectations(activeSession.deploymentConfig, activeSession.deployerAddress)
       );
       const results = evaluateVerificationSnapshot(snapshot, authorityMode);
       setVerificationResults(results);
@@ -429,9 +436,10 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
         }
 
         if (result.deploymentAddresses) {
+          // Merge, never replace: earlier steps (Safe, helper, guard) published addresses this result does not carry.
           active = {
             ...active,
-            deploymentAddresses: result.deploymentAddresses
+            deploymentAddresses: { ...(active.deploymentAddresses ?? {}), ...result.deploymentAddresses }
           };
         }
 

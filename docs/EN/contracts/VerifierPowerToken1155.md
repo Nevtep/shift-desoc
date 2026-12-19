@@ -2,377 +2,83 @@
 
 ## 🎯 Purpose & Role
 
-The VerifierPowerToken1155 contract implements **per-community verifier power tokens** using the ERC-1155 standard with exclusive timelock governance control. It provides the foundational token layer for Shift DeSoc's Verifier Power System (VPS), ensuring verifier authority is democratically granted and cannot be self-acquired or traded.
+The VerifierPowerToken1155 contract holds **per-community verifier power** as an ERC-1155 token. Verifier power marks who can be drawn into **engagement juries and appeal panels** and how much weight they carry when the community uses weighted selection. It cannot be bought, self-acquired or traded: it is minted and burned only by the authorized election module, and moved only by a restricted administrative transfer.
+
+One token instance serves one community. `communityId` is an immutable set at deployment and is also the ERC-1155 token id, so there is no per-call `communityId` argument.
 
 ## 🏗️ Core Architecture
 
-### ERC-1155 Token Design
+### Token Design
 
 ```solidity
-// Token ID = Community ID mapping
-// Each community gets its own verifier power token type
-// Token balance = verifier power amount for that community
-
-contract VerifierPowerToken1155 is ERC1155, AccessControl {
-    bytes32 public constant TIMELOCK_ROLE = keccak256("TIMELOCK_ROLE");
-    
-    mapping(uint256 => uint256) public totalSupply;              // Community total power
-    mapping(uint256 => bool) public communityInitialized;       // Community setup status
+contract VerifierPowerToken1155 is ERC1155, AccessManaged {
+    uint256 public immutable communityId;   // also the only token id
+    // balance of (account, communityId) = verifier power of that account
 }
 ```
+
+Authority comes from the community AccessManager (`restricted`), not from in-contract roles. The matrix in `apps/web/lib/deploy/access-matrix.json` maps:
+
+| Selector | Role | Holder |
+|----------|------|--------|
+| `mint`, `burn`, `batchMint`, `batchBurn` | `VPT_ELECTION_POWER_ROLE` (1001) | VerifierElection only |
+| `initializeCommunity`, `adminTransfer`, `setURI` | `ADMIN` | Governance (or the deployer admin before handoff) |
+
+Because VerifierElection is the only holder of the mint role, verifier power is created only through VerifierElection (`setVerifierSet`, `addVerifier`, `adjustVerifierPower`, or `finalize` after an election). There is no all-members mode and no default roster.
 
 ### Non-Transferable Power Model
 
-**Design Philosophy**: Verifier power represents community trust and governance authority, not tradeable economic value. Only timelock governance can mint, burn, or transfer verifier power tokens.
+`safeTransferFrom` and `safeBatchTransferFrom` always revert (`TransfersDisabled`). Only the restricted `adminTransfer(from, to, amount, reasonCID)` can move power, for example to recover a lost wallet; it emits both `VerifierRevoked` and `VerifierGranted`.
 
 ## ⚙️ Key Functions & Logic
 
-### Community Initialization
+- `initializeCommunity(string metadataURI)` (restricted): one-time setup; minting reverts with `CommunityNotInitialized` until it runs. Emits `CommunityInitialized`.
+- `mint(address to, uint256 amount, string reasonCID)` / `batchMint(...)` (restricted): grant power; zero amount or zero address reverts. Emits `VerifierGranted`.
+- `burn(address from, uint256 amount, string reasonCID)` / `batchBurn(...)` (restricted): revoke power; reverts with `InsufficientBalance` if the holder has less. Emits `VerifierRevoked`.
+- `adminTransfer(from, to, amount, reasonCID)` (restricted): the only way to move power.
+- `setURI(string)` (restricted): metadata base URI.
 
-```solidity
-function initializeCommunity(
-    uint256 communityId, 
-    string calldata metadataURI
-) external onlyRole(TIMELOCK_ROLE)
-```
+`reasonCID` is an IPFS pointer to the rationale for every grant or revocation.
 
-**Setup Process**:
-1. **First-Time Setup**: Prevents double initialization of community verifier systems
-2. **Metadata Storage**: Links IPFS metadata containing community verifier policies
-3. **State Preparation**: Enables minting operations for the new community
-4. **Event Emission**: Records community activation for indexing and governance tracking
+### Views
 
-### Verifier Power Granting
-
-```solidity
-function mint(
-    address to, 
-    uint256 communityId, 
-    uint256 amount, 
-    string calldata reasonCID
-) external onlyRole(TIMELOCK_ROLE)
-```
-
-**Governance-Controlled Minting**:
-- **Authorization Check**: Only timelock can execute (requires governance approval)
-- **Community Validation**: Ensures community is initialized before power distribution
-- **Reason Requirement**: All power grants must include IPFS justification hash
-- **Supply Tracking**: Updates total community power for analytics and limits
-
-**Batch Operations**:
-```solidity
-function batchMint(
-    address[] calldata to,
-    uint256 communityId,
-    uint256[] calldata amounts,
-    string calldata reasonCID
-) external onlyRole(TIMELOCK_ROLE)
-```
-
-### Verifier Power Revocation
-
-```solidity
-function burn(
-    address from, 
-    uint256 communityId, 
-    uint256 amount,
-    string calldata reasonCID
-) external onlyRole(TIMELOCK_ROLE)
-```
-
-**Democratic Power Removal**:
-1. **Balance Validation**: Ensures sufficient power exists before burning
-2. **Governance Requirement**: Only community governance can revoke verifier power
-3. **Transparency**: All revocations must include public reasoning on IPFS
-4. **Supply Adjustment**: Decreases total community power accordingly
-
-**Disciplinary Applications**:
-- **Performance Issues**: Remove power from consistently inaccurate verifiers
-- **Policy Violations**: Revoke power for violating community verification standards
-- **Inactive Verifiers**: Reclaim power from non-participating community members
-
-## 🛡️ Security Features
-
-### Transfer Prevention System
-
-```solidity
-function safeTransferFrom() public virtual override {
-    revert TransfersDisabled();
-}
-
-function safeBatchTransferFrom() public virtual override {
-    revert TransfersDisabled();
-}
-```
-
-**Anti-Trading Enforcement**:
-- **Complete Transfer Block**: No marketplace trading of verifier power
-- **Social Capital Protection**: Prevents commodification of community trust
-- **Governance Integrity**: Ensures power distribution reflects community decisions
-
-### Administrative Transfer (Governance Only)
-
-```solidity
-function adminTransfer(
-    address from,
-    address to,
-    uint256 communityId,
-    uint256 amount,
-    string calldata reasonCID
-) external onlyRole(TIMELOCK_ROLE)
-```
-
-**Legitimate Transfer Use Cases**:
-- **Governance Restructuring**: Move power between addresses during community governance changes
-- **Account Migration**: Help community members migrate to new addresses
-- **Disciplinary Actions**: Transfer power as part of dispute resolution processes
-
-### Role-Based Access Control
-
-| Role | Permissions | Security Model |
-|------|-------------|----------------|
-| **TIMELOCK_ROLE** | All token operations | Community governance only |
-| **DEFAULT_ADMIN_ROLE** | Role management | Revoked from deployer |
-| **Public** | View functions only | Read-only access |
+- `hasVerifierPower(account)`: `balanceOf(account, communityId) > 0`
+- `totalSupply()`: total power of this community
+- `communityInitialized()`
+- `getCommunityVerifiers(startIndex, maxResults)`: paginated slice of the active roster (`verifiers`, `powers`, `hasMore`); order is not stable across removals (swap-and-pop)
+- `getCommunityStats()`: `(totalVerifiers, totalPower, averagePower)` over the active roster
 
 ## 🔗 Integration Points
 
 ### Canonical Verifier Roster (SHI-135)
 
-The token's active roster (`getCommunityVerifiers`, `getCommunityStats`) is the single canonical verifier roster. `VerifierElection`
-derives eligibility, `getVerifierSet()` and stats from it. A direct `mint`/`batchMint` or the destination of `adminTransfer` makes the
-address eligible for juror selection immediately; a banned address stays excluded because `VerifierElection` still filters bans.
-Direct token calls emit only `VerifierGranted`/`VerifierRevoked`, not `VerifierElection` events.
+The token's active roster (`getCommunityVerifiers`, `getCommunityStats`) is the single canonical verifier roster. VerifierElection derives eligibility, `getVerifierSet()` and stats from it, and VerifierManager draws jurors from VerifierElection's eligible list. A direct mint or the destination of `adminTransfer` makes the address eligible for selection immediately; a banned address stays excluded because VerifierElection still filters bans. Direct token calls emit only `VerifierGranted`/`VerifierRevoked`, not VerifierElection events.
 
-### VerifierElection Synchronization
+### Engagements
 
-```solidity
-// VerifierElection calls VPT functions to maintain power distribution
-interface IVPT1155 {
-    function mint(address to, uint256 id, uint256 amount, string calldata reasonCID) external;
-    function burn(address from, uint256 id, uint256 amount, string calldata reasonCID) external;
-}
-
-// Synchronized operations ensure consistency
-function updateVerifierPower(address verifier, uint256 newPower) {
-    // VerifierElection computes power delta and calls mint/burn accordingly
-    if (newPower > currentPower) {
-        vpt.mint(verifier, communityId, newPower - currentPower, reasonCID);
-    }
-}
-```
-
-### VerifierManager Selection Integration
-
-```solidity
-function hasVerifierPower(address account) external view returns (bool) {
-    return balanceOf(account, communityId) > 0;
-}
-
-function getCommunityVerifiers(
-    uint256 startIndex,
-    uint256 maxResults
-) external view returns (
-    address[] memory verifiers,
-    uint256[] memory powers,
-    bool hasMore
-) {
-    // Returns a paginated slice of the active verifier roster for this token's immutable community. Order is not stable across removals (swap-and-pop).
-}
-```
-
-### Engagements Contract Authorization
-
-```solidity
-// Engagements contract checks verifier authorization via VPT balance
-function verifyEngagementVPS(uint256 engagementId, bool approved) external {
-    uint256 communityId = _getEngagementCommunity(engagementId);
-    require(vpt.balanceOf(msg.sender, communityId) > 0, "No verifier power");
-    // Process verification with governance-granted authority
-}
-```
+Engagements does not read the token directly: it asks VerifierManager for a jury, and VerifierManager reads the eligible roster from VerifierElection. A juror must be on the draw to vote; there is no separate balance check inside `Engagements.verify`.
 
 ## 📊 Economic Model
 
-### Non-Economic Value System
+Verifier power is **not an economic asset**. Holding it pays nothing by itself and it cannot be staked, bonded or sold. Rewards and sanctions are separate:
 
-**VPS Token Characteristics**:
+- **Reward**: governance can designate a ValuableAction as "verify engagements"; jurors who matched the final outcome claim a verification credit (see Engagements). Paying verifiers money is done through a POSITION in PositionManager. The community token is never a reward.
+- **Sanction without staking**: governance removes the power (`removeVerifier`) or bans the address (`banVerifiers`) in VerifierElection.
 
-| Aspect | Traditional Token | VPT Token |
-|--------|------------------|-----------|
-| **Acquisition** | Purchase/mining | Governance grant |
-| **Transfer** | Free trading | Governance only |
-| **Value Source** | Market price | Community trust |
-| **Loss Mechanism** | Sale/burn | Governance revocation |
-
-### Community-Controlled Distribution
-
-**Power Allocation Patterns**:
-
-```solidity
-// Example community verifier power distributions
-
-// Equal Democracy (all verifiers equal power)
-batchMint([alice, bob, charlie], communityId, [100, 100, 100], "equal-democracy");
-
-// Merit-Based (power reflects contribution)
-batchMint([senior, junior, newbie], communityId, [200, 100, 50], "merit-based");
-
-// Specialized Roles (different verification domains)
-batchMint([techReviewer, contentMod, qualityAssurance], communityId, [150, 100, 175], "specialized-roles");
-```
-
-### Dynamic Power Management
-
-**Responsive Community Governance**:
-- **Performance Rewards**: Increase power for consistently accurate verifiers
-- **Quality Management**: Decrease power for declining verification accuracy
-- **Participation Incentives**: Grant additional power for active community involvement
-- **Disciplinary Actions**: Remove power for policy violations or harmful behavior
+> **Verifier accuracy reputation:** computed by the indexer from votes against final outcomes and shown in the Manager; it is not stored on-chain.
 
 ## 🎛️ Configuration Examples
 
-### New Community Bootstrap
-
 ```solidity
-// 1. Initialize community verifier system
-initializeCommunity(communityId, "QmVerifierPolicy123...");
+// Bootstrap (admin, once)
+vpt.initializeCommunity("QmVerifierPolicy...");
 
-// 2. Grant founding verifier set
-address[] memory founders = [founder1, founder2, founder3];
-uint256[] memory powers = [100, 100, 100];
-batchMint(founders, communityId, powers, "QmFoundingSet456...");
+// Roster changes go through VerifierElection, never through the token directly:
+verifierElection.setVerifierSet(founders, powers, "QmFoundingSet...");
+verifierElection.addVerifier(newVerifier, 1, "QmAdmission...");
+verifierElection.removeVerifier(verifier, "QmRemoval...");
 ```
-
-### Established Community Management
-
-```solidity
-// Add new verifiers after community growth
-mint(qualifiedCandidate, communityId, 75, "QmNewVerifier789...");
-
-// Adjust existing verifier power based on performance
-burn(underperformingVerifier, communityId, 25, "QmPerformanceAdjustment...");
-mint(underperformingVerifier, communityId, 50, "QmAdjustedPower..."); // Net decrease from 100 to 75
-```
-
-### Disciplinary Actions
-
-```solidity
-// Complete power revocation for policy violations
-uint256 revokedPower = balanceOf(violatingVerifier, communityId);
-burn(violatingVerifier, communityId, revokedPower, "QmDisciplinaryAction...");
-
-// Transfer power during dispute resolution
-adminTransfer(disputedVerifier, temporaryHolder, communityId, 100, "QmDisputeResolution...");
-```
-
-## 🚀 Advanced Features
-
-### Community Analytics and Insights
-
-```solidity
-function getCommunityStats() external view returns (
-    uint256 totalActiveVerifiers,
-    uint256 totalPowerDistributed,
-    uint256 averagePowerPerVerifier
-) {
-    // Counts only active verifiers in the bound community roster. This token instance is community-scoped (immutable communityId), so mint/burn/adminTransfer do not take a communityId parameter.
-}
-```
-
-### Verifier Status Queries
-
-```solidity
-function getVerifierPowerDetails(address verifier, uint256 communityId) external view returns (
-    uint256 currentPower,           // Current verifier power balance
-    bool hasAnyPower,              // Quick authorization check
-    uint256 communityTotalPower,   // Context for relative influence
-    uint256 relativeInfluence     // Percentage of community power (basis points)
-) {
-    // Comprehensive verifier status for UI and governance analysis
-}
-```
-
-### Multi-Community Verifier Tracking
-
-```solidity
-function getVerifierCommunities(address verifier) external view returns (
-    uint256[] memory communityIds,     // Communities where verifier has power
-    uint256[] memory powerAmounts,     // Power amount in each community
-    uint256 totalCommunities          // Number of communities with verifier power
-) {
-    // Cross-community verifier influence analysis
-}
-```
-
-## Implementation Notes
-
-### Gas Optimization Strategies
-
-**Efficient Batch Operations**:
-```solidity
-// Batch minting minimizes transaction costs
-function batchMint() uses single loop with:
-- Pre-calculated total amount
-- Single totalSupply update
-- Individual mint operations
-- Consolidated event emissions
-```
-
-**Storage Pattern Optimization**:
-```solidity
-// Minimize storage reads/writes
-uint256 currentTotal = totalSupply[communityId];  // Single SLOAD
-currentTotal += totalAmount;                      // Memory operation
-totalSupply[communityId] = currentTotal;         // Single SSTORE
-```
-
-### Security Implementation Details
-
-**Role Security Model**:
-```solidity
-constructor(address timelock) {
-    _grantRole(DEFAULT_ADMIN_ROLE, timelock);     // Governance control
-    _grantRole(TIMELOCK_ROLE, timelock);          // Operational control
-    _revokeRole(DEFAULT_ADMIN_ROLE, msg.sender);  // Remove deployer privileges
-}
-```
-
-**Input Validation Patterns**:
-```solidity
-// Comprehensive validation on all operations
-if (to == address(0)) revert Errors.ZeroAddress();
-if (amount == 0) revert InvalidAmount(amount);
-if (!communityInitialized[communityId]) revert CommunityNotInitialized(communityId);
-```
-
-### Integration Requirements
-
-**Required Dependencies**:
-- **OpenZeppelin ERC1155**: Token standard implementation
-- **OpenZeppelin AccessControl**: Role-based permission system
-- **Timelock Controller**: Governance delay and execution control
-
-**Integration Contracts**:
-- **VerifierElection**: Power distribution management and synchronization
-- **VerifierManager**: Authorization checks for juror selection
-- **Engagements Contract**: Verifier power validation for engagements processing
-
-### Deployment Considerations
-
-**Initialization Sequence**:
-1. Deploy VerifierPowerToken1155 with timelock address
-2. Verify timelock has TIMELOCK_ROLE
-3. Initialize communities via governance proposals
-4. Set up VerifierElection with VPT address
-5. Configure VerifierManager to read VPT balances
-
-**Governance Integration**:
-- Ensure timelock contract has appropriate delay settings
-- Configure governance proposals for verifier power changes
-- Establish IPFS infrastructure for reasoning documentation
-- Set up monitoring for verifier power distribution analytics
 
 ---
 
-The VerifierPowerToken1155 contract provides the **democratic foundation** for verifier authority in Shift DeSoc, ensuring that verification power stems from community trust rather than economic capacity, enabling equitable and accountable work verification systems.
+VerifierPowerToken1155 is the community's verifier register: transparent, non-transferable, and changed only by the election module under governance control.

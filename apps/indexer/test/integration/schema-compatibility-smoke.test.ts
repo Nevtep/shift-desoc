@@ -15,3 +15,46 @@ test("schema-compatibility-smoke: keeps generated GraphQL schema and core query 
     expect(schema.includes("requests")).toBe(true);
     expect(schema.includes("proposals")).toBe(true);
 });
+
+test("schema-compatibility-smoke: exposes the tables of the merged contract areas (A1, A2, A3, Safe treasury)", () => {
+  const schema = fs.readFileSync(path.join(process.cwd(), "generated", "schema.graphql"), "utf8");
+  for (const type of [
+    // A1
+    "disputeEvidence",
+    "disputeArbitrations",
+    // A2 (SHI-333 rounds, SHI-331 currencies)
+    "cohorts",
+    "cohortInvestments",
+    "cohortInvestors",
+    "investmentRounds",
+    "roundMilestones",
+    "milestoneObjections",
+    "roundDisputes",
+    "cohortConfig",
+    "investorApprovals",
+    "investorObjectionWindows",
+    "investorObjections",
+    "marketplaceCurrencies",
+    "marketplaceConfig",
+    // A3
+    "communityAdmins",
+    "modulePauseState",
+    "engagementVerificationEvents",
+    // Safe treasury (SHI-247 S3)
+    "treasurySafe",
+    "treasurySafeAddresses",
+    "treasuryPolicyEvents",
+    "treasurySpends",
+    "treasuryInflows",
+    "treasuryAdminOps",
+    "treasuryPauses",
+  ]) {
+    expect(schema, `${type} is missing from generated/schema.graphql`).toContain(`type ${type} {`);
+  }
+  // Limits are optional: a spend row may carry no window cap.
+  expect(schema).toMatch(/type treasurySpends \{[^}]*windowCap: BigInt\n/);
+  // Removed tables stay removed.
+  for (const removed of ["treasuryTxBuilds", "investorEntries", "capitalPlans", "capitalCommitments", "capitalMilestones"]) {
+    expect(schema).not.toContain(`type ${removed} {`);
+  }
+});

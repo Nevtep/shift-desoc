@@ -1,0 +1,262 @@
+# Base Sepolia Admin Tool — Runbook de validación de punta a punta
+
+Propósito: un procedimiento manual de staging que demuestra que una comunidad puede ir del despliegue a la operación gobernada en Base Sepolia, y que ejercita las capacidades descritas en `docs/EN`. Cada paso nombra la superficie, la evidencia on-chain a recolectar y el criterio de aprobación.
+
+Estado de este documento: escrito contra los contratos de `ia/develop` ya integrados (A1 token y storefront, A2 ingresos e inversores, A3 autoridad y gobernanza, tesorería Safe, cableado del freeze gate). **Este runbook no se ejecutó contra el despliegue final.** Se corre UNA sola vez, después del redeploy final de los contratos, de las actualizaciones del Manager y del indexer, del hook de disputas y de la tesorería Safe. Hasta entonces, cada resultado de abajo es una expectativa, no un registro.
+
+Etiquetas usadas en las tablas de pasos:
+
+| Etiqueta | Significado |
+|---|---|
+| `[Gov-only]` | Solo es posible en modo gobernada. En un despliegue del wizard el Governor no puede encolar ni ejecutar mientras la comunidad está administrada por admin (los roles del timelock se otorgan recién en la finalización de gobernanza); es por diseño (ciclo de autoridad por etapas). Correr estos pasos después de 2.1.6. |
+| `[Planned (SHI-xxx)]` | El comportamiento del contrato ya está integrado, pero la superficie del Manager o del wizard no (o todavía no está verificada). Ejercitar el paso con `cast` contra el contrato desplegado, o registrarlo como no probable desde el Manager. Nunca marcar un paso así como aprobado desde la UI. |
+
+## 0. Precondiciones
+
+El redespliegue en sí (comandos, nombres de variables, gas y reversión) está en [Lista de verificación del redespliegue en Base Sepolia](Base-Sepolia-Redeploy-Checklist.md); ejecútala primero.
+
+| Ítem | Cómo confirmarlo |
+|---|---|
+| Contratos desplegados una sola vez en Base Sepolia desde el `ia/develop` final | `deployments/base_sepolia.json` lista la infraestructura compartida y las factories; el hash del commit queda en el registro de la corrida |
+| Los artefactos del wizard coinciden con los contratos | `pnpm hh:compile && node scripts/copy-web-deploy-artifacts.js` no produjo diferencias en `ia/develop` |
+| Las ABIs coinciden | `pnpm forge:build` no produjo diferencias en las carpetas de ABIs de `apps/web` / `apps/indexer` |
+| Indexer corriendo contra el nuevo despliegue | `GET /health` está listo y `GET /communities` responde; el bloque inicial es el bloque del redeploy (mantener bajo el uso de RPC) |
+| El Manager apunta al indexer | `NEXT_PUBLIC_RPC_BASE_SEPOLIA` y la URL del indexer están definidos en el entorno web |
+| Tesorería | La tesorería de la comunidad es un Safe aprovisionado por el wizard (ver [Tesorería con Safe](Safe-Treasury.md)). Una tesorería EOA del deployer se permite solo como opt-in explícito de staging y el registro debe decir entonces "solo staging, no lanzable" |
+| Wallets de prueba | A: deployer/admin, B: miembro/comprador/huésped/inversor, C: segundo miembro, D: operador de órdenes, E-G: verificadores. Fondeadas con ETH de Base Sepolia **y USDC** como indica la sección 0.1. Las claves quedan en un almacén local de secretos y nunca se escriben en el registro de la corrida |
+
+### 0.1 Wallets, tokens y faucets
+
+El ETH solo paga gas. Todo paso que mueve valor necesita además un token. El runbook usa USDC de Base Sepolia (6 decimales, `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, la misma dirección que `supportedTokens` en `deployments/base_sepolia.json` y el registro de cadenas del Manager) como activo de respaldo e inversión.
+
+El token de la comunidad está **siempre respaldado 1:1 por USDC** y es solo-reserva: el contrato tiene al menos tanto USDC como el `totalSupply` del token. Nunca se obtiene de un faucet. Las wallets lo consiguen aprobando USDC y llamando `CommunityToken.mint(usdcAmount)`, o de forma atómica al comprar una oferta con `Marketplace.purchaseWithBacking`. La gobernanza puede acuñar a una wallet con `mintTo`, pero quien llama financia esa acuñación con el mismo depósito de USDC. No existe modo sin respaldo ni excedente para depositar o retirar. El token de membresía (poder de voto) se acuña en el bootstrap o con el rol de minter.
+
+| Wallet | Rol en la corrida | ETH (gas) | USDC |
+|---|---|---|---|
+| A | Deployer y admin; proponente y votante; dueña del Safe de staging hasta el traspaso | Más alto: todo el despliegue, el traspaso y las transacciones de admin | Sí: fondea el Safe y las compras de prueba de las ofertas si hace falta |
+| B | Primer miembro, votante, trabajador de engagements, comprador, inversor y huésped de housing | Sí | Sí: acuña tokens de la comunidad, compra ofertas y housing, invierte en una cohorte |
+| C | Segundo miembro y votante | Sí | No |
+| D | Operador de órdenes (cumple órdenes; nunca es beneficiario de pagos) | Sí | No |
+| E, F, G | Tres verificadores (2.3.2); E y F también son candidatos de la elección (2.3.8) | Sí (cada voto de jurado y de elección es una transacción) | No |
+
+Saldos iniciales sugeridos (estimaciones, no medidos: ajustar tras la primera corrida y anotar el consumo real en el registro): A 0.05 ETH y 10 USDC; B 0.02 ETH y 25 USDC; C, D, E, F, G 0.01 ETH cada una. Los montos de ofertas, housing e inversión del escenario deben ser pequeños (1 a 5 USDC) para que una sola ronda de fondeo alcance para varias corridas.
+
+Fondos necesarios por paso (todo lo que no figura necesita solo ETH):
+
+| Paso | Quién | Token necesario |
+|---|---|---|
+| 2.4.1 | B | USDC: `approve` y luego `CommunityToken.mint`; el rescate devuelve USDC menos la comisión de rescate |
+| 2.4.2 | B | Moneda de inversión para la inversión (`approve`, luego `invest`); queda en el escrow de la ronda hasta que la ronda cierra |
+| 2.4.3, 2.5.2, 2.5.3 | B | USDC (con `purchaseWithBacking`) o tokens de la comunidad que ya tenga (con `purchase`). Cada orden necesita sus propios fondos; un reembolso devuelve tokens de la comunidad |
+| 2.5.4 | B | USDC o tokens de la comunidad para noches por precio de la unidad: las reservas de housing son órdenes del Marketplace |
+| 2.5.3 | detalle de oferta/orden | Segunda orden. Sin árbitro: comprobá que la tienda avise antes de comprar y no ofrezca reclamo. Con un árbitro de prueba: seguí los pasos de reclamo del checklist de redeploy §6b | sin árbitro no se puede reclamar ninguna orden |
+
+Cómo conseguir los fondos:
+
+1. Pedir ETH y USDC a un faucet de Base Sepolia para una wallet central. El faucet de Coinbase Developer Platform ofrece ETH y USDC en Base Sepolia; el faucet de Circle ofrece USDC (elegir Base Sepolia). Los faucets limitan los reclamos por dirección y por período, por eso es más fácil fondear una wallet central y transferir al resto que reclamar para cada wallet.
+2. Transferir ETH y USDC desde la central a A-G con los montos de arriba.
+3. Verificar antes de empezar: `cast balance <dirección> --rpc-url $RPC_BASE_SEPOLIA` y `cast call 0x036CbD53842c5426634e7929541eC2318f3dCF7e "balanceOf(address)(uint256)" <dirección> --rpc-url $RPC_BASE_SEPOLIA`. Registrar los saldos antes y después de la corrida; nunca registrar claves.
+
+La automatización del fondeo tiene seguimiento en SHI-278.
+
+Cableado del lado de los contratos que debe cumplirse después del redeploy (confirmar con los chequeos de la sección 1 y con `cast call`):
+
+1. `Marketplace`: `communityTokens()` es el token de la comunidad, `communityActive()` es true, `RevenueRouter.supportedTokens(<token de la comunidad>)` es true (si no, las compras fallan cerrado con `RoutingUnavailable`), y el Marketplace tiene el rol de distribuidor de ingresos (rol 6) que el RevenueRouter exige para enrutar ingresos. Ninguna wallet tiene ese rol.
+2. `CommerceDisputes`: `disputeReceiver` es el Marketplace, y el Marketplace tiene el rol de llamador de disputas (rol 13). El árbitro es **opcional**: sin árbitro (`arbitrator() == address(0)`) solo rige la política de reembolso de la oferta y `openOrderDispute` revierte con `NoArbitrator`. No hay jurado de comercio.
+3. `HousingManager`: `communityTreasury` está definido (la comunidad es dueña de todas las unidades) y el Marketplace tiene el rol de llamador de housing (rol 14).
+4. `VerifierManager.selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` puede ser llamado por Engagements (rol de llamador 15), y `VerifierElection.createElection` tiene el mismo rol que `setVerifierSet`.
+5. Tesorería: el guard (`TreasuryPolicyGuard`) está instalado en el Safe, `TreasuryAdapter.guard()` está definido, el token de la comunidad y USDC son tokens permitidos, `CommunityToken.redeem` es una llamada registrada, y el Safe puede llamar a `RevenueRouter.withdrawTreasury`.
+6. El rol 16 (`CREDENTIAL_MANAGER_APPROVER_ROLE`) lo tiene la wallet A antes del paso 2.3.9 (ver 2.1.5b).
+
+### 0.2 Cablear una comunidad desplegada antes de este arreglo
+
+El wizard y los scripts ahora envían y verifican los puntos 1 y 2 de arriba. A una comunidad desplegada antes (por ejemplo la comunidad id 1 en Base Sepolia) le puede faltar el token de la comunidad en el RevenueRouter (toda compra revierte con `RoutingUnavailable`) y, si la desplegó el wizard, el receptor de disputas (finalizar y cancelar disputas revierte con `NoReceiver`). Primero leer, después enviar solo lo que falte.
+
+```bash
+RPC=$RPC_BASE_SEPOLIA
+REGISTRY=<communityRegistry de deployments/base_sepolia.json>
+cast call $REGISTRY "getCommunityModules(uint256)((address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address))" 1 --rpc-url $RPC
+# orden de la salida (desde 1): 1 AccessManager, 18 RevenueRouter, 21 CommunityToken, 23 CommerceDisputes, 24 Marketplace
+# completa con la salida de arriba
+ACCESS_MANAGER=<1> ROUTER=<18> TOKEN=<21> DISPUTES=<23> MARKETPLACE=<24>
+cast call $ROUTER "supportedTokens(address)(bool)" $TOKEN --rpc-url $RPC            # debe ser true
+cast call $DISPUTES "disputeReceiver()(address)" --rpc-url $RPC                      # debe ser el Marketplace
+cast call $MARKETPLACE "communityActive()(bool)" --rpc-url $RPC                      # debe ser true
+cast call $MARKETPLACE "communityTokens()(address)" --rpc-url $RPC                   # debe ser $TOKEN
+cast call $DISPUTES "arbitrator()(address)" --rpc-url $RPC                           # cero = sin árbitro (válido)
+cast call $ACCESS_MANAGER "hasRole(uint64,address)(bool,uint32)" 16 <wallet admin> --rpc-url $RPC   # administrada por admin: true 0
+```
+
+Comunidad administrada por admin: firmar con la wallet admin (`--account <nombre del keystore>`, `--ledger` o `--interactive`; nunca pongas una clave privada en la línea de comandos).
+
+| Falta | Pantalla del Manager | `cast` |
+|---|---|---|
+| Token de la comunidad no soportado | `/communities/1/economy/revenue`, formulario `setSupportedToken`: el token de la comunidad, `true` | `cast send $ROUTER "setSupportedToken(address,bool)" $TOKEN true --rpc-url $RPC --account <nombre>` |
+| Receptor de disputas | no hay | `cast send $DISPUTES "setDisputeReceiver(address)" $MARKETPLACE --rpc-url $RPC --account <nombre>` |
+| Marketplace inactivo o con otro token | `/communities/1/commerce/marketplace/admin`, `setCommunityActive` / `setCommunityToken` | `cast send $MARKETPLACE "setCommunityActive(bool)" true ...`, `cast send $MARKETPLACE "setCommunityToken(address)" $TOKEN ...` |
+| Falta el rol 16 en la wallet admin (solo administrada por admin) | `/communities/1/governance/roles` | `cast send $ACCESS_MANAGER "grantRole(uint64,address,uint32)" 16 <wallet admin> 0 --rpc-url $RPC --account <nombre>` |
+| Árbitro (opcional, solo si tienes uno) | no hay | `cast send $DISPUTES "setArbitrator(address,bytes)" <árbitro> 0x --rpc-url $RPC --account <nombre>` |
+
+Comunidad gobernada: ninguna wallet puede enviar esto; pon las mismas llamadas (destinos y calldata con `cast calldata`) en una propuesta de gobernanza.
+
+Corre esta sección antes de cualquier traspaso a gobernanza: `handoff-community-governance.ts` traspasa primero y verifica después, así que un faltante requeriría entonces una propuesta de gobernanza.
+
+## 1. Chequeos por script (correr primero, todos deben pasar)
+
+```bash
+forge test
+pnpm --filter @shift/web test:unit
+pnpm --filter @shift/indexer run test:unit
+pnpm --filter @shift/indexer run check:events
+pnpm --filter @shift/indexer run check:compat
+pnpm deploy:verify-community        # scripts/hardhat/verify-community-deployment.ts
+npx tsx scripts/verify-handoff-admin-role.ts   # después del paso de traspaso a gobernanza
+node apps/web/scripts/verify-access-wiring.mjs
+```
+
+Aprobado: todos los comandos terminan con código 0. Registrar los códigos de salida y el hash del commit.
+
+## 2. Escenario
+
+Cada fila: superficie (ruta del Manager) | acción | evidencia | criterio de aprobación. Las rutas están bajo `/communities/[communityId]/...`.
+
+### 2.0 Despliegue con los scripts (administrada por admin vs gobernada)
+
+Todos los scripts de despliegue (`deploy-community-stack.ts`, `post-deploy-role-wiring.ts`, `factory-deploy.ts`, `deploy-hardhat-staged.ts`, `benchmark-community-gas.ts`) comparten una regla, determinada por `INITIAL_MEMBERSHIP_TOKENS` (monto en wei) y el opcional `HANDOFF_TO_GOVERNANCE`:
+
+| `INITIAL_MEMBERSHIP_TOKENS` | Resultado tras `post-deploy-role-wiring.ts` |
+|---|---|
+| sin definir o `0` | **Administrada por admin**: el deployer conserva `ADMIN_ROLE` del AccessManager y `DEFAULT_ADMIN_ROLE` del timelock; sin traspaso; el script imprime cómo traspasar después |
+| `> 0` | Primero se acuña al fundador (`FOUNDER_ADDRESS`, por defecto el deployer) y luego la comunidad pasa a **gobernada** |
+| `0` + `HANDOFF_TO_GOVERNANCE=true` | Falla temprano con un error claro (un traspaso con poder de voto cero dejaría a nadie capaz de gobernar) |
+
+Desplegar en modo administrada por admin (el deployer conserva el admin; recomendado para validar antes de traspasar):
+
+```bash
+npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
+npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
+npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_sepolia   # informa "admin-managed"
+```
+
+Desplegar directamente en modo gobernada (fundador acuñado antes del traspaso):
+
+```bash
+INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
+INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
+npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_sepolia   # informa "governance-managed"
+```
+
+Traspasar más tarde una comunidad administrada por admin (acuña primero el poder del fundador; se niega mientras `totalSupply` sea 0). Este script es la transición admin → gobernanza; un botón del Manager para esto es `[Planned]` ([SHI-304](https://linear.app/phantom-cortex/issue/SHI-304)):
+
+```bash
+INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/handoff-community-governance.ts --network base_sepolia
+```
+
+El Manager tiene la misma transición en `/communities/<id>/governance/handoff` ("Mover a gobernanza": precondiciones, confirmación escrita `MOVE TO GOVERNANCE`, una transacción de wallet por paso y verificación final en modo gobernada). Las operaciones demoradas del AccessManager (programar, ejecutar, cancelar) están en `/communities/<id>/governance/delayed-operations`.
+
+`verify-community-deployment.ts` acepta ambas fases y rechaza estados ambiguos (que el deployer y el timelock tengan admin a la vez o ninguno, o una comunidad gobernada con supply cero).
+
+Una comunidad administrada por admin sin tokens de membresía iniciales tiene **poder de voto cero** y nunca podrá pasar a gobernanza hasta que un fundador reciba tokens. El wizard advierte ese caso en los pasos de fundadores y de revisión, y mantiene "Crear comunidad" deshabilitado hasta que se reconoce la advertencia. Los scripts solo imprimen las instrucciones de traspaso, así que verificar a mano después de un despliegue por script (2.2.2).
+
+### 2.1 Despliegue y traspaso (administrada por admin → gobernada)
+
+| Paso | Superficie | Acción | Evidencia | Aprobado |
+|---|---|---|---|---|
+| 2.1.1 | wizard de despliegue en `/` | Crear una comunidad con autoridad administrada por admin y tesorería Safe; completar todas las transacciones planificadas (incluida `PROVISION_TREASURY_SAFE`) | hashes de tx, `CommunityRegistered` | el wizard llega a listo; `verify-community-deployment` pasa; la dirección de tesorería en el registro es el Safe |
+| 2.1.2 | `/communities/[communityId]` resumen | Leer el panel de preparación de autoridad | captura | todos los chequeos en verde, ninguno `unknown` |
+| 2.1.3 | `/communities/[communityId]/settings` | Editar el metadata URI | `CommunityMetadataURIUpdated` | On-chain, `CommunityRegistry.updateCommunityMetadataURI` solo acepta al timelock de la comunidad cuando hay un timelock registrado, así que una escritura de la wallet admin revierte con `NotAuthorized`. Aprobado: el cambio solo se aplica mediante una propuesta (ejecución `[Gov-only]`, paso 2.2.4). Que el Manager reetiquete la acción a la vía de propuesta, o la deshabilite con un motivo, es `[Planned]` ([SHI-301](https://linear.app/phantom-cortex/issue/SHI-301)): hasta entonces se registra lo que hace la pantalla y se confía en la cadena |
+| 2.1.3b | `/communities/[communityId]/settings`, "Add-ons" | Desplegar `RecordingAddon` y `RevertingAddon` de `test/SBTAddons.t.sol` con `forge create` y agregar los dos. Aprobar un engagement, y después emitir y revocar una credencial. Quitar los dos add-ons | `AddonAdded`, `TokenIssued`, `AddonCallFailed`, `AddonRemoved` | los dos add-ons figuran en la lista; los SBT se emiten y la credencial se revoca; `issued()` de `RecordingAddon` sube con cada SBT y `ended()` con la revocación; el panel lista los avisos fallidos de `RevertingAddon`, de emisión y de fin, con su SBT |
+| 2.1.4 | `/communities/[communityId]/governance/roles` | Otorgar moderador a la wallet B y luego revocarlo | eventos de rol | B puede moderar y luego no |
+| 2.1.5 | `/communities/[communityId]/parameters` | Intentar cambiar un parámetro directamente | reversión o estado deshabilitado | Las escrituras de `ParamController` también son exclusivas del timelock cuando hay uno registrado: la escritura directa revierte y el valor no cambia (`cast call`). El Manager debe mostrar la vía de propuesta o un estado deshabilitado con motivo `[Planned]` ([SHI-301](https://linear.app/phantom-cortex/issue/SHI-301)); el cambio real se hace en 2.2.3-2.2.4 |
+| 2.1.6 | script de traspaso (sección 2.0) | Correr la transición admin → gobernanza (`handoff-community-governance.ts`) | permisos del timelock, `renounceRole` del deployer, admin del registro traspasado al timelock | `verify-community-deployment` informa "governance-managed"; chequeo del ex admin en verde. La vía de finalización del wizard para despliegues gobernados produce el mismo estado |
+| 2.1.7 | `/communities/[communityId]/parameters` | Después del traspaso, intentar una escritura directa | vía de propuesta | La escritura ya no está disponible como transacción directa: el Manager muestra la vía de propuesta (o un estado deshabilitado con el motivo "gobernada por votos"). Nunca envía una transacción directa que revierta. Contrastar la pantalla observada con `[Planned]` ([SHI-301](https://linear.app/phantom-cortex/issue/SHI-301)) si todavía reetiqueta y guarda un borrador |
+
+#### Variante administrada por admin (pasos 2.1.5a-2.1.5c)
+
+Correr estos pasos después de 2.1.5 y antes de 2.1.6, con la comunidad todavía administrada por admin. Cubren lo que una wallet admin puede hacer directamente. Todo lo que necesite al Governor o al timelock es `[Gov-only]` y espera a 2.1.6.
+
+| Paso | Superficie | Acción | Evidencia | Aprobado |
+|---|---|---|---|---|
+| 2.1.5a | salida del script | Correr `verify-community-deployment.ts` | salida de consola | informa "admin-managed"; A tiene `ADMIN_ROLE`; A también tiene `DEFAULT_ADMIN_ROLE` del timelock |
+| 2.1.5b | `cast` (AccessManager) | Verificar que A tiene el rol 16: `cast call <accessManager> "hasRole(uint64,address)(bool,uint32)" 16 <A>` | solo lectura | devuelve `true 0`. La finalización del wizard y los scripts dejan el rol 16 en la wallet admin en modo administrada por admin, y `verify-community-deployment` falla con el comando `grantRole` exacto si falta. El traspaso a gobernanza por script lo revoca. La aprobación de posiciones necesita `ADMIN`, no el rol 16 |
+| 2.1.5c | llamadas de módulo solo admin | Confirmar que las funciones invocables por admin funcionan directamente: por ejemplo `Marketplace.createOffer` (2.5.1) y `HousingManager.createUnit` (2.5.4) | hashes de tx | las llamadas tienen éxito desde A, que tiene `ADMIN` |
+
+### 2.2 Membresía y gobernanza
+
+| Paso | Superficie | Acción | Aprobado |
+|---|---|---|---|
+| 2.2.1 | `/communities/[communityId]/members/invitations`, `/communities/[communityId]/join` | Invitar a la wallet B; B acepta | B figura como miembro, credencial de miembro de la comunidad vigente |
+| 2.2.2 | `/communities/[communityId]/governance/voting-power` | Confirmar que al fundador (A) se le acuñaron tokens de membresía iniciales y luego B se autodelega | el `totalSupply` del token de membresía es mayor que 0 y el poder de voto iguala el balance. Una comunidad desplegada administrada por admin sin fundadores ni monto falla aquí (el wizard lo advirtió y el admin lo reconoció): redesplegar o acuñar a un fundador antes de seguir |
+| 2.2.3 | `/communities/[communityId]/governance/proposals/new` | Crear una propuesta de cambio de parámetro desde la superficie Parámetros | el calldata se decodifica en el detalle |
+| 2.2.4 `[Gov-only]` | detalle de la propuesta | Votar (A, B), encolar, ejecutar | la propuesta llega a Executed; el valor del parámetro cambió on-chain. El quórum es 51% del supply total de voto, contado por participación (A favor más Abstención), y A favor debe superar a En contra |
+| 2.2.5 `[Gov-only]` | proposals/new | Crear una propuesta de opción múltiple | sobre `proposeMultiChoice` guardado; votar con `castVoteMultiChoice` |
+| 2.2.6 | solicitudes y borradores de coordinación | Crear una solicitud con un comentario; crear un borrador, revisarlo, escalarlo | eventos visibles; la escalada produce un borrador de propuesta |
+
+### 2.3 Verificación y reputación
+
+| Paso | Superficie | Acción | Aprobado |
+|---|---|---|---|
+| 2.3.1 | `/community/[id]/valuable-actions` | Crear una acción valiosa y luego **activarla**: una acción creada por un miembro queda pendiente hasta que `activateFromGovernance` (admin o gobernanza con la referencia de propuesta) la activa, y una acción pendiente vencida no puede activarse | entrada de `ValuableActionRegistry` legible; `isActive(id)` es true después de la activación |
+| 2.3.2 | `/communities/[communityId]/verifiers` | Agregar tres verificadores con poder 100 (diff mostrado antes de firmar) | el roster iguala `balanceOf` en el VPT |
+| 2.3.3 | `/engagements` | B envía un engagement; cuando el bloque semilla ya fue minado, cualquiera sortea el jurado con `Engagements.selectJurors(engagementId)` (la página del engagement en el Manager tiene un botón "Sortear jurado"; `cast send` también sirve) | el panel coincide con `JurorsSelected`; el sorteo es sin permisos y el remitente no puede orientarlo; el panel de jurado y las secciones de fraude se muestran |
+| 2.3.4 | detalle del engagement | Los jurados votan; el engagement se resuelve; B recibe la recompensa de membresía y el SBT WORK | `/profile` y la ruta de SBT del miembro listan el token |
+| 2.3.5 | detalle del engagement | Rechazar un engagement, apelar con un motivo, sortear el jurado de apelación con `Engagements.selectAppealJurors(appealId)`, los jurados de apelación votan con `voteAppeal` | se emite `AppealResolved`; el resultado sigue. El panel de apelación del Manager cubre el sorteo y los votos de apelación; usar `cast` para cualquier llamada que el panel no muestre |
+| 2.3.6 | detalle del engagement | Dejar vencer una ventana con votos parciales | los que no votaron quedan registrados (`JurorsNonParticipation`) |
+| 2.3.8 | `/communities/[communityId]/verification/elections` | Abrir una elección, dos candidatos se postulan, los miembros votan, finalizar | los ganadores pasan a ser el roster (ciclo SHI-225) |
+| 2.3.9 | `/communities/[communityId]/credentials`, `/communities/[communityId]/positions` | Credenciales: definir un curso cuyo verificador es la wallet E, B aplica, E aprueba su propio curso (`approveApplication`); una wallet que no es el verificador del curso ni tiene el rol 16 no puede aprobar; rechazar con un motivo y volver a aplicar. Posiciones: B aplica, A aprueba (requiere `ADMIN`, no el rol 16), cerrar la posición como SUCCESS | registros SBT de CREDENTIAL, POSITION y ROLE visibles. El aprobador general (rol 16, que tiene A, ver 2.1.5b) es el respaldo para cualquier curso |
+
+### 2.4 Economía
+
+| Paso | Superficie | Acción | Aprobado |
+|---|---|---|---|
+| 2.4.1 | `/communities/[communityId]/economy/token` | B aprueba USDC y acuña tokens de la comunidad 1:1, luego rescata una parte; el admin ve la reserva | los balances igualan `cast call`; `USDC.balanceOf(token) >= totalSupply` antes y después; el rescate paga USDC menos la comisión de rescate (leída de ParamController) y envía la comisión a la tesorería; no existe excedente ni `depositToTreasury` o `withdrawFromTreasury`. Pausar el token (2.5.6) y confirmar que ambas acciones quedan deshabilitadas con el motivo |
+| 2.4.2 | `/communities/[communityId]/economy/cohorts`, `/communities/[communityId]/economy/investments` | Abrir una ronda con `createRound` (participación, meta de retorno, monto objetivo, mínimo, plazo, hash de términos con la declaración de riesgo en lenguaje claro; un solo tramo no necesita árbitro, los hitos necesitan `INVESTMENT_ARBITRATOR`); B aprueba la moneda de inversión y llama a `InvestmentCohortManager.invest(cohortId, amount, termsHash, metadata)`; cualquiera llama a `closeRound` una vez alcanzado el monto objetivo o vencido el plazo | `Invested`: el dinero queda en el escrow del manager (`escrowOf`) y el SBT de INVERSIÓN registra un peso igual al monto. Al cierre, `RoundClosed` y `TrancheReleased`: el tramo 0 llega al Safe de la comunidad (el `treasuryVault` del registro) y la cohorte queda `COLLECTING`. Por debajo del mínimo, `RoundFailed` y B retira todo con `withdraw` (el SBT queda marcado como terminado). Variante con hitos: `submitMilestone`, y luego o bien no hay objeción mayoritaria (`finalizeMilestone` al terminar la ventana libera el siguiente tramo) o bien una mayoría llama a `objectMilestone` y `requestArbitration` ante el árbitro configurado (el fallo 2 abre los reembolsos). El Manager todavía no tiene superficie para rondas, hitos ni objeciones, así que usar `cast` |
+| 2.4.3 | `/communities/[communityId]/commerce/marketplace`, luego `/communities/[communityId]/economy/revenue` | Comprar una oferta en la moneda de inversión y otra en una segunda moneda aceptada (2.5.2) y liquidar ambas; luego una wallet con derecho reclama con `claimPosition` o `claimInvestment` | la venta en la moneda de inversión pagó primero a la cohorte que cobra (`CohortsAllocated`) y repartió el resto según `WORK_SHARE_BPS` entre posiciones y tesorería; la venta en la otra moneda no pagó a ninguna cohorte; el monto reclamable queda en cero tras el reclamo; basado en pull, sin distribución push. Los ingresos nunca se enrutan a mano: la función de enrutamiento del router está restringida al rol del Marketplace y ninguna wallet puede llamarla |
+| 2.4.4 | `/communities/[communityId]/economy/treasury` | Previsualizar un payload listo para Safe para un destino permitido y uno no permitido | el permitido muestra el payload (`buildERC20TransferTx`); el no permitido muestra el error de validación de `validateSpend`; no se ejecuta nada |
+| 2.4.5 | `/communities/[communityId]/economy/treasury` y el Safe | El Safe rescata los tokens de la comunidad que recibió: `RevenueRouter.withdrawTreasury(token, amount, safe)` y luego `CommunityToken.redeem(amount)`; después un gasto de USDC a un destino permitido | En el estado de staging administrado por admin firma la transacción del Safe el único dueño (A) (`buildSafeExecTxFor`); en modo gobernada es una propuesta de gasto de gobernanza ejecutada por el Timelock y el Safe (`buildSafeExecTx`). El constructor de gasto del Manager crea la propuesta de gasto; usar `cast` y los constructores de payload para los pasos del lado del Safe. Los límites de gasto son opcionales y vienen **APAGADOS**, así que no hace falta ningún override de ventana; las listas permitidas (tokens, destinos, llamadas registradas) siempre aplican. Si la tesorería es una EOA del deployer, registrar "solo staging, no lanzable" |
+| 2.4.6 | `/communities/[communityId]/projects` | Crear un shell de proyecto | `ProjectCreated` listado |
+
+### 2.5 Comercio
+
+El Marketplace es el storefront propio de la comunidad: las ofertas las crea el admin (administrada por admin) o una propuesta de gobernanza, no hay vendedores de terceros ni comisión de vendedor, y toda venta pasa íntegra por el RevenueRouter. Las ofertas se pagan en una moneda aceptada: la moneda de inversión u otra que la comunidad agregó.
+
+| Paso | Superficie | Acción | Aprobado |
+|---|---|---|---|
+| 2.5.1 | `/communities/[communityId]/commerce/marketplace/admin` | Configurar el marketplace (token, router, disputas); el admin crea una oferta con su `projectId` (0 = ninguno) y su `currency` (0 = la moneda de inversión); una segunda moneda se agrega con `Marketplace.proposeCurrency` (se acepta de inmediato mientras no se adeude nada a ninguna cohorte; si no, tras la ventana de objeción de los inversores con `acceptCurrency`) y el RevenueRouter debe admitirla | la configuración coincide con la cadena; un `createOffer` de un no admin revierte. El formulario de ofertas del Manager sigue el modelo storefront (operador, token de la comunidad) |
+| 2.5.2 | `/communities/[communityId]/commerce/marketplace` | B compra con tokens de la comunidad: `purchase` (aprobar antes el token de la comunidad) o, de forma atómica desde USDC, `purchaseWithBacking(offerId, params, maxBackingAmount)` (aprobar USDC al Marketplace una vez; acuña tokens de la comunidad 1:1 hacia el escrow). D (el operador) llama `markOrderFulfilled`; pasada la ventana de disputa de 3 días, **cualquiera** llama `settleOrder` | `OrderCreated`, `OrderFulfilled`, `OrderSettled`; el monto completo se enruta por el RevenueRouter. `purchaseWithBacking` y la liquidación sin permisos están disponibles en el panel de marketplace del Manager. Volver a verificar el invariante de reserva tras la compra |
+| 2.5.3 | detalle de oferta/orden | Segunda orden. Sin árbitro: comprobá que la tienda avise antes de comprar y no ofrezca reclamo. Con un árbitro de prueba: seguí los pasos de reclamo del checklist de redeploy §6b | sin árbitro no se puede reclamar ninguna orden |
+| 2.5.4 | `/communities/[communityId]/commerce/housing/admin`, `/housing/reservations` | La gobernanza o el admin crea una unidad con `createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)` (dueña: la comunidad; los anfitriones no pueden crear unidades), luego una oferta HOUSING (`kind` HOUSING, `productContract` = HousingManager, `productId` = id de la unidad). B reserva por el Marketplace con params `abi.encode(checkInTime, checkOutTime)`; check-in y check-out; liquidar tras la ventana | `UnitCreated`, `OrderCreated`, `ReservationCreated`, `CheckedIn`, `CheckedOut`, liquidación por el router; se muestra la vista previa de la política de reembolso. Housing no mueve stablecoin directamente y no existe el stake en una unidad. Los formularios de housing del Manager usan el modelo storefront |
+| 2.5.5 | página de la reserva | El huésped cancela antes del check-in bajo la política de la unidad (`HousingManager.cancelReservation`) | `ReservationCancelled` y el reembolso en tokens de la comunidad. La cancelación on-chain es SHI-226; el panel de housing del Manager tiene un botón de cancelar |
+| 2.5.6 | `cast` o Manager | Pausar y reanudar un módulo que maneja fondos (Marketplace, CommerceDisputes, HousingManager, CommunityToken, RevenueRouter, InvestmentCohortManager, CohortRegistry o TreasuryAdapter) con `pause()` / `unpause()` desde el admin (una propuesta en modo gobernada) | Mientras está pausado, las compras, la liquidación, el mint y el rescate revierten; al reanudar se restablecen. El interruptor del contrato es SHI-284; el Manager expone la pausa solo en algunos paneles de módulos (por ejemplo el del token de la comunidad); usar `cast` para los demás. El Safe de la tesorería se pausa por su guard, no por este interruptor ([Runbook de emergencia de tesorería](Treasury-Emergency-Runbook.md)) |
+| 2.5.7 | token de membresía | Tope de votos: con al menos 4 tenedores (el umbral de bootstrap, por defecto) intentar acuñar o transferir de modo que un tenedor supere el 33.33% del supply | el mint o la transferencia revierte con `HoldingCapExceeded`; el poder de voto delegado no tiene tope. Por debajo del umbral de miembros el tope no aplica. Acuñar con `MembershipTokenERC20Votes.mint` (rol minter) y transferir con una transferencia ERC-20 normal |
+
+## 3. Chequeos transversales
+
+| Chequeo | Cómo | Aprobado |
+|---|---|---|
+| Retraso del indexer | Detener el indexer, recargar cualquier página | los valores respaldados por la cadena siguen mostrándose; los campos que dependen de la proyección muestran `unavailable`, nada se fabrica |
+| Idioma | Cambiar EN/ES en cada ruta de arriba | sin textos sin traducir; test de paridad de `i18n` en verde |
+| Móvil | Viewport de 375 px en los formularios de 2.2–2.5 | sin scroll horizontal; controles alcanzables |
+| Accesibilidad | Pasada solo con teclado en un formulario por sección | etiquetas, roles de error y orden de foco correctos |
+| No admin | Conectar una wallet sin roles en las pantallas de admin | toda acción deshabilitada con el motivo, ninguna habilitada |
+
+## 4. Evidencia a recolectar por corrida
+
+* Hash del commit de `ia/develop`, bloque de despliegue, direcciones de factories (de `deployments/base_sepolia.json`).
+* Códigos de salida de cada comando de la sección 1.
+* Hash de transacción por paso del escenario y el evento correspondiente.
+* Saldos (ETH y USDC) de cada wallet y del Safe antes y después de la corrida; el chequeo de reserva `USDC.balanceOf(token) >= totalSupply`.
+* Una captura por superficie de las secciones 2.1–2.5 (antes y después).
+* La lista de pasos que fallaron, cada uno con un issue de Linear, y la lista de pasos `[Planned]` ejercitados con `cast` en lugar del Manager.
+
+## 5. Brechas conocidas (con seguimiento)
+
+* Los puntos WORK no se muestran: `ValuableActionSBT.mintEngagement` acuña con cero puntos y el registro no tiene campo de puntos WORK (SHI-279).
+* Las pantallas de comercio e inversores del Manager siguen el modelo storefront; aún no hay pantallas del Manager para rondas, hitos, objeciones, aprobaciones de inversores ni monedas (usar `cast`).
+* Todavía no hay superficie del Manager para: la pausa de todos los módulos que manejan fondos, las rondas, los hitos y las monedas, el botón de traspaso admin → gobernanza ([SHI-304](https://linear.app/phantom-cortex/issue/SHI-304)), la vía de propuesta para escrituras de metadatos y parámetros ([SHI-301](https://linear.app/phantom-cortex/issue/SHI-301)).
+* No hay pantalla del Manager para `setDisputeReceiver` ni para ninguno de los `setArbitrator` (disputas comerciales, hitos de inversión) después del despliegue (usar `cast` o una propuesta).
+* La ejecución real en Base Sepolia de este runbook la corre un operador: necesita wallets de prueba fondeadas y gasta gas, por lo que no forma parte del CI.
+
+## 6. Veredicto
+
+El objetivo de entrega de la Admin Tool se aprueba cuando las secciones 1 a 3 pasan con evidencia adjunta, cada paso `[Planned]` se ejercitó con `cast` o se registró como no probable, y la sección 5 no contiene brechas nuevas.

@@ -8,6 +8,8 @@ const bundleDir = path.join(webRoot, "lib/deploy/bundled-contracts");
 const executorPath = path.join(webRoot, "lib/deploy/factory-step-executor.ts");
 
 const EXPECTED_CONTRACTS = [
+  "SafeHandoffHelper",
+  "TreasuryPolicyGuard",
   "GovernanceLayerFactory",
   "VerificationLayerFactory",
   "EconomicLayerFactory",
@@ -16,7 +18,6 @@ const EXPECTED_CONTRACTS = [
   "MembershipTokenERC20Votes",
   "ShiftTimelockController",
   "ShiftGovernor",
-  "CountingMultiChoice",
   "VerifierPowerToken1155",
   "VerifierElection",
   "VerifierManager",
@@ -28,7 +29,10 @@ const EXPECTED_CONTRACTS = [
   "CohortRegistry",
   "InvestmentCohortManager",
   "RevenueRouter",
-  "CommunityToken",
+  "InvestorApproval",
+  "StoreCatalog",
+  "SBTPermissions",
+  "PositionSanctions",
   "TreasuryAdapter",
   "CommerceDisputes",
   "Marketplace",
@@ -36,6 +40,7 @@ const EXPECTED_CONTRACTS = [
   "ProjectFactory",
   "RequestHub",
   "DraftsManager",
+  "MembershipInvites",
   "ShiftAccessManager",
 ];
 

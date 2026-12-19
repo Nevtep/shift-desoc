@@ -1,475 +1,119 @@
-# Contrato InvestmentCohortManager (Gestor de Cohortes de Inversión)
+# Contrato InvestmentCohortManager
 
-> **Coordinación del ciclo de vida de cohortes y emisión de SBT de inversión**
+El InvestmentCohortManager gestiona las **rondas de inversión** de una comunidad: abrir, invertir, cerrar, reembolsar, hitos y liberación de tramos. Una ronda es una cohorte, tenga los hitos que tenga. Los datos de la cohorte viven en [CohortRegistry](CohortRegistry.md); la acuñación del SBT pasa por ValuableActionRegistry. El manager no reparte ventas: eso lo hace el [RevenueRouter](RevenueRouter.md).
 
-El contrato InvestmentCohortManager maneja la creación de cohortes de inversión, registro de inversores y emisión de SBTs de tipo INVESTMENT.
+## Propósito y función
 
----
+- La gobernanza (o el admin en modo Admin-managed) abre una ronda con sus términos.
+- Los inversores depositan dinero en el **escrow** de la ronda, dentro de este contrato. Ningún dinero llega a la comunidad antes de que la ronda cierre.
+- La ronda cierra al alcanzar su meta o al vencer su plazo, lo que ocurra primero. Cualquiera puede cerrarla.
+- Con un solo tramo (una inversión directa) todo se libera al cierre. Con varios tramos, el tramo 0 se libera al cierre y cada hito cumplido libera el siguiente.
+- Los hitos los juzga un jurado ERC-792 cuando una mayoría de la cohorte objeta.
 
-## Resumen
+Los inversores financian a la comunidad y recuperan una participación fija de las ventas futuras hasta alcanzar una **meta de retorno**, nunca una garantía. El dinero liberado a la comunidad no puede recuperarse; los inversores solo retiran dinero que sigue en escrow (una ronda fracasada, un hito resuelto a favor de los inversores o un hito no presentado a su fecha límite). Todo el monto puede perderse.
 
-| Propiedad | Valor |
-|-----------|-------|
-| **Capa** | Económica (Capa 4) |
-| **Tipo** | Contrato Gestor |
-| **Hereda** | AccessControlUpgradeable |
-| **Dependencias** | ValuableActionRegistry, CohortRegistry, CommunityToken |
-| **SBT Emitido** | INVESTMENT |
-
----
-
-## Propósito
-
-InvestmentCohortManager coordina el sistema de inversión comunitaria:
-
-1. Gobernanza crea cohortes con ROI objetivo inmutable
-2. Inversores contribuyen capital a cohortes activas
-3. Sistema acuña SBT INVESTMENT registrando participación
-4. CohortRegistry rastrea progreso hacia ROI objetivo
-5. RevenueRouter distribuye ingresos a inversores proporcionalmente
-
----
-
-## Arquitectura
-
-### Diagrama de Componentes
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                    InvestmentCohortManager                           │
-├─────────────────────────────────────────────────────────────────────┤
-│  Estado:                                                            │
-│  • cohorts: delegado a CohortRegistry                               │
-│  • investments: mapping(tokenId → InvestmentData)                   │
-│  • investorCohorts: mapping(investor → mapping(cohortId → tokenId)) │
-├─────────────────────────────────────────────────────────────────────┤
-│  Funciones Públicas:                                                │
-│  • createCohort(...) → cohortId                                     │
-│  • setCohortActive(cohortId, active)                                │
-│  • issueInvestment(to, cohortId, amount, weight, metadata) → tokenId│
-│  • getInvestorInfo(cohortId, investor) → InvestmentData             │
-├─────────────────────────────────────────────────────────────────────┤
-│  Dependencias:                                                      │
-│  • ValuableActionRegistry: emisión de SBT INVESTMENT               │
-│  • CohortRegistry: almacenamiento de cohortes                       │
-│  • CommunityToken: recepción de capital                             │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-### Estructuras de Datos
+## Arquitectura central
 
 ```solidity
-// Delegado a CohortRegistry
-struct Cohort {
-    uint256 id;
-    uint256 communityId;
-    uint16 targetRoiBps;      // ej: 15000 = 150% (INMUTABLE)
-    uint32 priorityWeight;    // Prioridad en distribución (1-1000)
-    uint256 investedTotal;    // Capital total invertido
-    uint256 recoveredTotal;   // Ingresos distribuidos hasta ahora
-    bool active;              // Auto-desactiva al alcanzar ROI
-    bytes32 termsHash;        // Hash de términos inmutables
-    uint64 startAt;           // Inicio de período de inversión
-    uint64 endAt;             // Fin de período de inversión
-}
+CohortRegistry          public immutable cohortRegistry;
+ValuableActionRegistry  public immutable valuableActionRegistry;
+ValuableActionSBT       public immutable sbt;
+uint256                 public immutable communityId;
+ICommunityRegistry      public immutable communityRegistry;   // fuente de la tesorería (treasuryVault)
+IERC20                  public immutable investmentToken;     // la moneda de inversión
 
-// Gestionado por InvestmentCohortManager
-struct InvestmentData {
-    uint256 tokenId;          // SBT INVESTMENT
-    uint256 cohortId;
-    address investor;
-    uint256 invested;         // Capital contribuido
-    uint256 weight;           // Peso en distribución (puede diferir de invested)
-    uint256 recovered;        // Ingresos recibidos hasta ahora
-    uint64 investedAt;
-}
+uint256 public constant MAX_TRANCHES = 8;
+uint64  public constant ARBITRATION_TIMEOUT = 30 days;
+uint256 public constant RULING_FOR_INVESTORS = 2;
+
+address public arbitrator;        // jurado para las rondas que se creen desde ahora
+bytes   public arbitratorExtraData;
 ```
 
----
-
-## Flujos de Trabajo
-
-### Flujo 1: Creación de Cohorte
+### Términos de la ronda
 
 ```solidity
-function createCohort(
-    uint256 communityId,
-    uint16 targetRoiBps,
-    uint32 priorityWeight,
-    bytes32 termsHash,
-    uint64 startAt,
-    uint64 endAt,
-    bool active
-) external onlyGovernance returns (uint256 cohortId) {
-    // 1. Validar parámetros
-    require(targetRoiBps > 0, "ROI must be positive");
-    require(targetRoiBps <= 50000, "ROI too high"); // Máx 500%
-    require(priorityWeight > 0 && priorityWeight <= 1000, "Invalid weight");
-    require(endAt > startAt || endAt == 0, "Invalid period");
-    
-    // 2. Crear en CohortRegistry
-    cohortId = cohortRegistry.createCohort(
-        communityId,
-        targetRoiBps,
-        priorityWeight,
-        termsHash,
-        startAt,
-        endAt,
-        active
-    );
-    
-    emit CohortCreated(cohortId, communityId, targetRoiBps, priorityWeight, termsHash);
+struct RoundTerms {
+    uint256 projectId;        // proyecto de ProjectFactory, 0 = todo el emprendimiento
+    uint16  shareBps;         // participación en ventas para la meta completa
+    uint16  targetRoiBps;     // meta de retorno (>= 10000)
+    uint256 targetAmount;
+    uint256 minAmount;
+    uint64  deadline;         // meta alcanzada o plazo vencido: cualquiera cierra la ronda
+    uint64  objectionWindow;  // por hito
+    bytes32 documentHash;     // términos de inversión en lenguaje claro
+    uint16[] trancheBps;      // suman 10000; el tramo 0 se libera al cierre
+    uint64[] dueDates;        // una por hito, crecientes, posteriores al plazo
+    bytes32[] milestoneHashes;
 }
 ```
 
-**Inmutabilidad del ROI**: Una vez creada la cohorte, `targetRoiBps` NUNCA puede cambiar.
+El `termsHash` de la cohorte es `keccak256(abi.encode(terms, arbitrator, arbitratorExtraData))`: los inversores aceptan los términos exactos y el jurado exacto.
 
-### Flujo 2: Emisión de Inversión
+## Funciones clave y lógica
 
-```solidity
-function issueInvestment(
-    address to,
-    uint256 cohortId,
-    uint256 amount,
-    uint256 weight,
-    string calldata metadata
-) external onlyGovernanceOrTreasury returns (uint256 tokenId) {
-    Cohort memory cohort = cohortRegistry.getCohort(cohortId);
-    
-    // 1. Validar cohorte existe y está activa
-    require(cohort.id != 0, "Cohort not found");
-    require(cohort.active, "Cohort not active");
-    
-    // 2. Validar período de inversión
-    require(
-        block.timestamp >= cohort.startAt,
-        "Investment period not started"
-    );
-    require(
-        cohort.endAt == 0 || block.timestamp <= cohort.endAt,
-        "Investment period ended"
-    );
-    
-    // 3. Validar inversor no tiene inversión previa en esta cohorte
-    require(
-        investorCohorts[to][cohortId] == 0,
-        "Already invested in cohort"
-    );
-    
-    // 4. Recibir capital (si amount > 0)
-    if (amount > 0) {
-        communityToken.transferFrom(msg.sender, address(this), amount);
-    }
-    
-    // 5. Acuñar SBT INVESTMENT via ValuableActionRegistry
-    tokenId = registry.issueInvestment(
-        cohort.communityId,
-        to,
-        cohortId,
-        weight,
-        metadata
-    );
-    
-    // 6. Registrar datos de inversión
-    investments[tokenId] = InvestmentData({
-        tokenId: tokenId,
-        cohortId: cohortId,
-        investor: to,
-        invested: amount,
-        weight: weight,
-        recovered: 0,
-        investedAt: uint64(block.timestamp)
-    });
-    
-    // 7. Registrar mapping de inversor
-    investorCohorts[to][cohortId] = tokenId;
-    
-    // 8. Actualizar totales en CohortRegistry
-    cohortRegistry.addInvestment(cohortId, to, amount, tokenId);
-    
-    emit InvestmentIssued(tokenId, to, cohortId, amount, weight);
-}
-```
+| Función | Quién | Propósito |
+| --- | --- | --- |
+| `setArbitrator(arbitrator, extraData)` | ADMIN (Timelock en modo gobernanza) | Jurado para las rondas que se creen desde ahora. Las rondas abiertas conservan el jurado con el que se crearon. |
+| `createRound(terms)` | ADMIN; `whenNotPaused` | Valida los términos (1 a 8 tramos, suma 10000, fechas límite crecientes, hitos no vacíos y un mínimo suficiente para que cada tramo salvo el último libere más que cero; si no, `Minimum too small for tranches`) y crea la cohorte, que reserva toda su participación contra el tope de la comunidad. **Una ronda con hitos revierte con `NoArbitrator` mientras no haya árbitro configurado.** |
+| `invest(cohortId, amount, acceptedTermsHash, metadata)` | Cualquiera; `whenNotPaused` | Mueve `amount` al escrow, acuña ya el SBT de INVERSIÓN y registra la inversión. Revierte después del plazo, por encima de la meta o con `Terms mismatch`. |
+| `closeRound(cohortId)` | Cualquiera, con la meta alcanzada o el plazo vencido | Por debajo del mínimo la ronda **fracasa**; si no, cierra y libera el tramo 0 a la tesorería. |
+| `withdraw(cohortId)` | Cada inversor, una vez | Ronda fracasada: toda la inversión, y el SBT de inversión queda marcado como terminado. Reembolso abierto: su parte de lo no liberado; un reembolso parcial mantiene el SBT cobrando sobre la parte liberada. |
+| `submitMilestone(cohortId, evidenceHash)` | ADMIN | La comunidad presenta el siguiente hito antes de su fecha límite y abre la ventana de objeción. |
+| `objectMilestone(cohortId)` | Inversores de la cohorte, dentro de la ventana | Peso = lo que invirtió. Una mayoría de lo recaudado por la ronda pasa el hito a OBJECTED. |
+| `requestArbitration(cohortId)` | Cualquiera, con pago, dentro de `ARBITRATION_TIMEOUT` desde la objeción | Abre una disputa ERC-792 con dos opciones. Quien llama paga `arbitrationCost`; el excedente se devuelve. |
+| `rule(disputeId, ruling)` | El árbitro de la ronda | El fallo `2` favorece a los inversores; cualquier otro fallo cuenta a favor de la comunidad. |
+| `finalizeMilestone(cohortId)` | Cualquiera | Resuelve un hito cuyo tiempo se agotó (abajo). |
+| `pause()` / `unpause()` | ADMIN | Interruptor de emergencia. |
 
-### Flujo 3: Activación/Desactivación de Cohorte
+Vistas: `getRound`, `getMilestone(cohortId, k)`, `tokensOf(cohortId, investor)`, `escrowOf(cohortId)`, `arbitrationCost(cohortId)`.
 
-```solidity
-function setCohortActive(
-    uint256 cohortId,
-    bool active
-) external onlyGovernance {
-    Cohort memory cohort = cohortRegistry.getCohort(cohortId);
-    require(cohort.id != 0, "Cohort not found");
-    
-    // No permitir reactivar cohorte que alcanzó ROI
-    if (active) {
-        require(
-            !_hasReachedTarget(cohortId),
-            "Cohort completed ROI target"
-        );
-    }
-    
-    cohortRegistry.setCohortActive(cohortId, active);
-    
-    emit CohortStatusChanged(cohortId, active);
-}
+Eventos: `ArbitratorUpdated`, `RoundCreated`, `Invested`, `TrancheReleased`, `MilestoneSubmitted`, `MilestoneObjected`, `MilestoneDisputed`, `MilestoneResolved`, `RefundOpened`, `Withdrawn`, más `DisputeRequest` y `Ruling` de ERC-792.
 
-function _hasReachedTarget(uint256 cohortId) internal view returns (bool) {
-    Cohort memory cohort = cohortRegistry.getCohort(cohortId);
-    uint256 targetAmount = (cohort.investedTotal * cohort.targetRoiBps) / 10000;
-    return cohort.recoveredTotal >= targetAmount;
-}
-```
+### Resultados de un hito
 
----
+| Situación | Resultado |
+| --- | --- |
+| Presentado, sin objeción mayoritaria al cerrar la ventana | **Cumplido**: se libera el siguiente tramo. |
+| Objetado, nadie solicita el jurado dentro de los 30 días desde la objeción | **Cumplido**: la carga de la prueba es de quienes objetan. |
+| En el jurado, fallo 1 o cualquier fallo distinto de 2 | **Cumplido**. |
+| En el jurado, sin fallo dentro de los 30 días desde la solicitud | **Cumplido**. Un fallo que llega después no lo cambia, aunque nadie haya llamado todavía a `finalizeMilestone`. |
+| En el jurado, fallo 2 | **No cumplido**: se abren los reembolsos; cada inversor retira su parte de lo no liberado. |
+| No presentado a su fecha límite | **Atrasado**: se abren los reembolsos, sin permiso de nadie. |
 
-## Integración con CohortRegistry
+Un hito presentado a tiempo sigue el camino normal aunque su fecha límite venza mientras está objetado o en el jurado. El siguiente hito no puede presentarse mientras otro está en revisión, así que, cuando un hito se cumple, todas las fechas límite posteriores se corren lo que ese hito estuvo en revisión, desde la presentación hasta la resolución (`dueDateShift`, `dueDate(cohortId, k)`, evento `DueDatesShifted`). Los inversores no pueden salir solo objetando, y la comunidad no puede quedarse con dinero de un hito resuelto como no cumplido. Cuando se abren los reembolsos, la cohorte deja de contar lo no liberado: su participación reservada, su meta de retorno y lo que cobra se calculan sobre lo liberado.
 
-### Delegación de Estado
+### El jurado
 
-```solidity
-// InvestmentCohortManager delega almacenamiento de cohortes
-interface ICohortRegistry {
-    function createCohort(...) external returns (uint256);
-    function getCohort(uint256 cohortId) external view returns (Cohort memory);
-    function addInvestment(uint256 cohortId, address investor, uint256 amount, uint256 tokenId) external;
-    function markRecovered(uint256 cohortId, uint256 amount) external;
-    function setCohortActive(uint256 cohortId, bool active) external;
-    function getActiveCohorts(uint256 communityId) external view returns (Cohort[] memory);
-}
-```
+Las disputas de inversión usan la misma interfaz ERC-792 (`IArbitratorV2`) y el mismo tipo de dirección de árbitro configurable que CommerceDisputes. Al jurado se le hace una pregunta con dos respuestas: liberar los fondos a la comunidad (1) o fallar a favor de los inversores (2). Los costos de arbitraje y de apelación los paga quien los solicita.
 
-### Tracking de Recuperación
+> **Estado del árbitro:** Kleros Court V2 es el jurado previsto, pero todavía no tiene un gateway publicado en Base ni en Base Sepolia. Hasta que esté disponible, la dirección del árbitro contiene el contrato que configure la comunidad (`INVESTMENT_ARBITRATOR` en el despliegue, `setArbitrator` después), y ese contrato debe presentarse a los inversores como **un árbitro que no es un jurado externo**.
 
-```solidity
-// Llamado por RevenueRouter al distribuir a inversores
-function markRecovered(uint256 cohortId, uint256 amount) external onlyRevenueRouter {
-    cohortRegistry.markRecovered(cohortId, amount);
-    
-    // Verificar si se alcanzó ROI objetivo
-    if (_hasReachedTarget(cohortId)) {
-        cohortRegistry.setCohortActive(cohortId, false);
-        emit CohortCompleted(cohortId);
-    }
-}
-```
+## Pausa (SHI-284)
 
----
+`pause()`/`unpause()` (restringidas, ADMIN por defecto) detienen `createRound`, `invest`, `closeRound`, `withdraw`, `submitMilestone` y `finalizeMilestone`. Las objeciones, las solicitudes de jurado y los fallos siguen disponibles. Pausar no mueve fondos ni extiende plazos ni ventanas.
 
-## Integración con RevenueRouter
+## Puntos de integración
 
-### Distribución a Inversores
+- **CohortRegistry:** crea, cierra, hace fracasar, libera y detiene la cohorte; este manager es la única dirección que el registro acepta para esas escrituras, y cada cohorte termina con el manager que la creó.
+- **ValuableActionRegistry / ValuableActionSBT:** emiten el SBT de INVERSIÓN al invertir (`weight` = monto invertido). El SBT es el comprobante de reclamo para `RevenueRouter.claimInvestment`; lleva peso de ingresos, no peso de gobernanza.
+- **CommunityRegistry:** `treasuryVault` recibe los tramos liberados.
+- **Árbitro (ERC-792):** juzga los hitos objetados.
+- **RevenueRouter:** paga a las cohortes que cobran en la moneda de inversión; ver [RevenueRouter](RevenueRouter.md).
+- **InvestorApproval:** reemplazar este manager mientras se adeuda dinero a inversores requiere su aprobación; ver [InvestorApproval](InvestorApproval.md).
 
-```solidity
-// En RevenueRouter._distributeToCohorts()
-function _distributeToCohorts(uint256 communityId, address token, uint256 amount) internal {
-    Cohort[] memory activeCohorts = cohortRegistry.getActiveCohorts(communityId);
-    if (activeCohorts.length == 0) return;
-    
-    uint256 totalWeight = _sumWeights(activeCohorts);
-    
-    for (uint i = 0; i < activeCohorts.length; i++) {
-        // Distribución proporcional al peso de prioridad
-        uint256 cohortShare = (amount * activeCohorts[i].priorityWeight) / totalWeight;
-        _distributeToInvestors(activeCohorts[i].id, token, cohortShare);
-        
-        // Marcar como recuperado
-        investmentCohortManager.markRecovered(activeCohorts[i].id, cohortShare);
-    }
-}
-
-function _distributeToInvestors(uint256 cohortId, address token, uint256 amount) internal {
-    InvestmentData[] memory investors = getCohortsInvestors(cohortId);
-    uint256 totalInvestorWeight = _sumInvestorWeights(investors);
-    
-    for (uint i = 0; i < investors.length; i++) {
-        uint256 investorShare = (amount * investors[i].weight) / totalInvestorWeight;
-        _transfer(token, investors[i].investor, investorShare);
-        
-        // Actualizar recovered del inversor
-        investments[investors[i].tokenId].recovered += investorShare;
-    }
-}
-```
-
----
-
-## Eventos
-
-```solidity
-event CohortCreated(
-    uint256 indexed cohortId,
-    uint256 indexed communityId,
-    uint16 targetRoiBps,
-    uint32 priorityWeight,
-    bytes32 termsHash
-);
-
-event CohortStatusChanged(
-    uint256 indexed cohortId,
-    bool active
-);
-
-event CohortCompleted(
-    uint256 indexed cohortId
-);
-
-event InvestmentIssued(
-    uint256 indexed tokenId,
-    address indexed investor,
-    uint256 indexed cohortId,
-    uint256 amount,
-    uint256 weight
-);
-
-event InvestmentRecovered(
-    uint256 indexed tokenId,
-    address indexed investor,
-    uint256 amount,
-    uint256 totalRecovered
-);
-```
-
----
-
-## Consultas
-
-```solidity
-// Obtener cohorte
-function getCohort(uint256 cohortId) external view returns (Cohort memory) {
-    return cohortRegistry.getCohort(cohortId);
-}
-
-// Obtener inversión por token
-function getInvestment(uint256 tokenId) external view returns (InvestmentData memory) {
-    return investments[tokenId];
-}
-
-// Obtener inversión de un inversor en una cohorte
-function getInvestorInfo(
-    uint256 cohortId,
-    address investor
-) external view returns (InvestmentData memory) {
-    uint256 tokenId = investorCohorts[investor][cohortId];
-    if (tokenId == 0) return InvestmentData(0, 0, address(0), 0, 0, 0, 0);
-    return investments[tokenId];
-}
-
-// Verificar si inversor está en cohorte
-function isInvestor(uint256 cohortId, address investor) external view returns (bool) {
-    return investorCohorts[investor][cohortId] != 0;
-}
-
-// Listar cohortes activas de comunidad
-function getActiveCohorts(uint256 communityId) external view returns (Cohort[] memory) {
-    return cohortRegistry.getActiveCohorts(communityId);
-}
-
-// Progreso de ROI de cohorte
-function getCohortProgress(uint256 cohortId) external view returns (
-    uint256 invested,
-    uint256 recovered,
-    uint256 targetAmount,
-    uint16 progressBps
-) {
-    Cohort memory cohort = cohortRegistry.getCohort(cohortId);
-    invested = cohort.investedTotal;
-    recovered = cohort.recoveredTotal;
-    targetAmount = (invested * cohort.targetRoiBps) / 10000;
-    
-    if (targetAmount > 0) {
-        progressBps = uint16((recovered * 10000) / targetAmount);
-    }
-}
-```
-
----
-
-## Control de Acceso
-
-| Rol | Permisos |
-|-----|----------|
-| `GOVERNANCE` | Crear cohortes, activar/desactivar, emitir inversiones |
-| `TREASURY_ROLE` | Emitir inversiones (cuando recibe capital) |
-| `REVENUE_ROUTER` | Marcar recuperación de ingresos |
-
----
-
-## Ejemplo de Ciclo de Vida
+## Flujo de inversión
 
 ```
-1. Gobernanza crea Cohorte
-   └─→ createCohort(communityId=1, targetRoiBps=15000, weight=100, ...)
-   └─→ cohortId = 1
-
-2. Período de inversión abierto
-   └─→ Inversor A: issueInvestment(A, 1, 10000, 100, ...) → tokenId=1
-   └─→ Inversor B: issueInvestment(B, 1, 5000, 50, ...) → tokenId=2
-   └─→ investedTotal = 15000
-
-3. Target ROI
-   └─→ 15000 * 150% = 22500 USDC objetivo
-
-4. Ingresos generados (mensuales)
-   └─→ Mes 1: RevenueRouter distribuye 3000 a cohorte
-       └─→ A recibe: 3000 * 100/150 = 2000
-       └─→ B recibe: 3000 * 50/150 = 1000
-       └─→ recoveredTotal = 3000
-
-5. Progreso continúa...
-   └─→ Mes 6: recoveredTotal = 18000
-   └─→ Mes 8: recoveredTotal = 22500 (objetivo alcanzado!)
-
-6. Auto-completación
-   └─→ setCohortActive(1, false) automático
-   └─→ Futuros ingresos van a otras cohortes/excedente
-
-7. SBTs INVESTMENT permanecen
-   └─→ Historial verificable de participación
-```
-
----
-
-## Seguridad
-
-### Protecciones
-
-| Vector | Mitigación |
-|--------|------------|
-| Cambio de ROI | targetRoiBps inmutable post-creación |
-| Inversión duplicada | Una por inversor por cohorte |
-| Reactivación inválida | Cohorte completada no puede reactivarse |
-| Distribución incorrecta | Solo RevenueRouter puede marcar recuperación |
-
-### Invariantes
-
-1. ROI objetivo NUNCA puede cambiar después de creación
-2. Un inversor solo puede tener una inversión por cohorte
-3. Cohortes que alcanzaron ROI no pueden reactivarse
-4. Solo RevenueRouter actualiza recovered
-5. SBT INVESTMENT permanece aunque cohorte complete
-
----
-
-## Diferencias con Otros Gestores
-
-| Aspecto | InvestmentCohortManager | PositionManager | Engagements |
-|---------|-------------------------|-----------------|-------------|
-| SBT | INVESTMENT | POSITION → ROLE | WORK |
-| Verificación | Gobernanza | Un verificador | Panel M-de-N |
-| Ingresos | Participación ROI-limitada | Participación continua | Pago único |
-| Finalización | Auto al ROI objetivo | Cierre explícito | Automática |
-| Capital | Requiere inversión | Sin capital | Sin capital |
-
----
-
-## Integración
-
-```
-InvestmentCohortManager
-    ├── CohortRegistry (almacenamiento cohortes)
-    ├── ValuableActionRegistry (emisión SBT)
-    │   └── ValuableActionSBT (almacenamiento)
-    ├── CommunityToken (recepción capital)
-    └── RevenueRouter (notificación recuperación)
+1. Abrir ronda       createRound(terms) -> CohortRegistry.createCohort (participación reservada contra el tope)
+2. Invertir          invest -> escrow -> SBT de INVERSIÓN acuñado -> registro
+3. Cerrar            closeRound (cualquiera, con la meta o el plazo)
+                     por debajo del mínimo: la ronda fracasa -> withdraw de todo (SBT terminado)
+                     si no: tramo 0 a la tesorería -> la cohorte cobra sobre él
+4. Hitos             submitMilestone -> ventana de objeción -> cumplido (siguiente tramo, sube la participación cobrada)
+                     u objeción mayoritaria -> requestArbitration -> rule
+                     o no cumplido / atrasado -> reembolso abierto -> withdraw de lo no liberado
+5. Ingresos          venta del Marketplace en la moneda de inversión -> RevenueRouter.routeRevenue(token, amount, projectId)
+                     -> índice de la cohorte -> el inversor llama a claimInvestment
+6. Finalización      la cohorte recupera su meta sobre todo lo liberado -> ENDED
 ```

@@ -34,13 +34,14 @@ Hardhat implementations:
 - `scripts/verify-base-sepolia.ts` — quick contract/module integration verification for Base Sepolia.
 
 ### Build & Tooling
-- `scripts/check-coverage.sh` — coverage gate check.
+- `scripts/check-coverage.sh` (`pnpm cov:gate`) — prints measured line coverage per contract and fails below 86% on gated contracts, or when coverage cannot be computed. Takes about 8 minutes. Its tests: `pnpm cov:gate:test`.
+- `scripts/forge-coverage.sh` (`pnpm forge:cov`) — runs `forge coverage` on a temporary copy patched with `scripts/coverage-stack-depth.patch`. Plain `forge coverage` fails with "stack too deep"; the patch header explains why. If a contract change breaks the patch, the script fails and the patch must be updated.
 - `scripts/copy-ponder-abis.js` — sync ABIs to indexer.
 - `scripts/copy-web-abis.js` — sync ABIs to web app.
 - `scripts/generate-wallets.sh` — local wallet generation helper.
 
 ### Web Deploy Wiring Verification
-- `apps/web/scripts/verify-access-wiring.mjs` — verifies AccessManager selector-role mappings and Timelock role viability from explicit wizard/session addresses (no community deployments JSON read required).
+- `apps/web/scripts/verify-access-wiring.mjs` — verifies AccessManager selector-role mappings (read from `apps/web/lib/deploy/access-matrix.json`, the single source) and Timelock role viability from explicit wizard/session addresses (no community deployments JSON read required).
 
 Example:
 

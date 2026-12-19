@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+
+import { getTargetAbi, getTargetDefinition, listActionTargetIds } from "../../../../lib/actions/registry";
+import { resolveFunctionSelector } from "../../../../lib/admin/module-call";
+import { buildTargetAvailability, resolveTargetAddress } from "../../../../lib/actions/target-resolution";
+
+const AM = "0x00000000000000000000000000000000000000a2";
+const SC = "0x00000000000000000000000000000000000000c1";
+
+describe("store, permission, sanction and accessManager proposal targets", () => {
+  it("registers the targets with their compiled ABIs", () => {
+    expect(listActionTargetIds()).toEqual(expect.arrayContaining(["storeCatalog", "sbtPermissions", "positionSanctions", "accessManager"]));
+    expect(getTargetDefinition("storeCatalog").label).toBe("StoreCatalog");
+    expect(getTargetDefinition("accessManager").label).toBe("ShiftAccessManager");
+    expect(resolveFunctionSelector(getTargetAbi("storeCatalog"), "pause")).toMatch(/^0x[0-9a-f]{8}$/);
+    expect(resolveFunctionSelector(getTargetAbi("positionSanctions"), "lift")).toMatch(/^0x[0-9a-f]{8}$/);
+    expect(resolveFunctionSelector(getTargetAbi("accessManager"), "grantRole")).toMatch(/^0x[0-9a-f]{8}$/);
+  });
+
+  it("resolves their addresses from the community module map", () => {
+    expect(resolveTargetAddress("storeCatalog", 84532, { storeCatalog: SC })).toBe(SC);
+    expect(resolveTargetAddress("accessManager", 84532, { accessManager: AM })).toBe(AM);
+    expect(resolveTargetAddress("storeCatalog", 84532, {})).toBeNull();
+  });
+
+  it("keeps them visible but disabled until the allowlist has signatures", () => {
+    const availability = buildTargetAvailability(["accessManager"], 84532, { accessManager: AM }, () => []);
+    expect(availability[0]?.enabled).toBe(false);
+    expect(availability[0]?.disabledReason).toBe("No timelock-allowlisted functions available");
+  });
+});

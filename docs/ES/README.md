@@ -7,10 +7,10 @@
 | Documento | Propósito |
 |-----------|-----------|
 | [**Whitepaper**](./Whitepaper.md) | Visión, modelo de negocio y caso de inversión |
-| [**Arquitectura**](./Architecture.md) | Diseño del sistema y relaciones entre 24 contratos |
+| [**Arquitectura**](./Architecture.md) | Diseño del sistema y relaciones entre los contratos |
 | [**Capas**](./Layers.md) | Referencia unificada de arquitectura de 5 capas |
 | [**Tokenomics**](./Tokenomics.md) | Economía de tokens, distribución de ingresos y cohortes |
-| [**Contratos**](./contracts/) | Documentación individual de contratos (24 contratos) |
+| [**Contratos**](./contracts/) | Documentación individual de contratos (páginas por contrato) |
 | [**Guías**](./guides/) | Guías operativas para gestión de comunidades |
 
 ---
@@ -24,9 +24,15 @@
 | [Whitepaper.md](./Whitepaper.md) | Visión ejecutiva, modelo de negocio, oportunidad de mercado, caso de inversión |
 | [Architecture.md](./Architecture.md) | Diseño del sistema, arquitectura de 5 capas, relaciones entre componentes, modelo de seguridad |
 | [Layers.md](./Layers.md) | Referencia unificada de capas: coordinación, gobernanza, verificación, económica, comercio |
-| [Tokenomics.md](./Tokenomics.md) | MembershipToken, CommunityToken, ValuableActionSBT (5 tipos), cascada de ingresos, cohortes |
+| [Tokenomics.md](./Tokenomics.md) | MembershipToken, CommunityToken, ValuableActionSBT (5 tipos), orden de los ingresos, cohortes de inversión |
 
-### Documentación de Contratos (24 Contratos)
+### Add-ons (fuera del Core)
+
+| Documento | Descripción |
+|-----------|-------------|
+| [addons/Ration.md](./addons/Ration.md) | Créditos de ración: un módulo a medida que una comunidad puede construir sobre la tienda |
+
+### Documentación de Contratos (páginas por contrato)
 
 #### Capa 1: Coordinación Comunitaria (4 contratos)
 - [CommunityRegistry.md](./contracts/CommunityRegistry.md) — Metadatos de comunidad y coordinación de módulos
@@ -36,7 +42,6 @@
 
 #### Capa 2: Gobernanza Democrática (4 contratos)
 - [ShiftGovernor.md](./contracts/ShiftGovernor.md) — Motor de gobernanza multi-opción
-- [CountingMultiChoice.md](./contracts/CountingMultiChoice.md) — Mecanismo de votación ponderada
 - [MembershipTokenERC20Votes.md](./contracts/MembershipTokenERC20Votes.md) — Tokens de gobernanza basados en mérito
 - TimelockController (OpenZeppelin) — Retrasos de ejecución y protección
 
@@ -47,19 +52,20 @@
 - [VerifierElection.md](./contracts/VerifierElection.md) — Gobernanza y elecciones de verificadores
 - [VerifierManager.md](./contracts/VerifierManager.md) — Selección de jurados M-de-N
 - [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — Tokens Soulbound multi-tipo (5 tipos)
-- [CredentialManager.md](./contracts/CredentialManager.md) — Emisión de certificaciones de cursos
+- [CredentialManager.md](./contracts/CredentialManager.md) — Emisión de certificaciones
 - [PositionManager.md](./contracts/PositionManager.md) — Ciclo de vida de posiciones
-- [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Coordinación de cohortes de inversión
+- [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Rondas de inversión: escrow, hitos y jurado
+- [InvestorApproval.md](./contracts/InvestorApproval.md) — Consentimiento de los inversores para reemplazar los contratos que les pagan
 
 #### Capa 4: Motor Económico (4 contratos)
 - [CommunityToken.md](./contracts/CommunityToken.md) — Moneda comunitaria respaldada 1:1 con USDC
 - [CohortRegistry.md](./contracts/CohortRegistry.md) — Almacenamiento y seguimiento de cohortes de inversión
-- [RevenueRouter.md](./contracts/RevenueRouter.md) — Cascada de distribución de ingresos automatizada
-- [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Controles de gasto de tesorería
+- [RevenueRouter.md](./contracts/RevenueRouter.md) — Contabilidad de ingresos basada en reclamos (primero las cohortes de inversión, luego posiciones y tesorería)
+- [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Política estática de gasto y constructor de payloads listos para Safe para la tesorería Safe
 
 #### Capa 5: Módulos Comunitarios (3 contratos)
-- [Marketplace.md](./contracts/Marketplace.md) — Mercado de servicios descentralizado
-- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Resolución de disputas comerciales
+- [Marketplace.md](./contracts/Marketplace.md) — Tienda de la comunidad (ofertas creadas por gobernanza o admin, sin vendedores ni comisiones)
+- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Reclamos y gancho opcional de árbitro externo ERC-792
 - [HousingManager.md](./contracts/HousingManager.md) — Coordinación de co-vivienda
 
 ### Guías
@@ -80,7 +86,6 @@
 
 ### Implementando Gobernanza
 1. [ShiftGovernor.md](./contracts/ShiftGovernor.md) — Motor de gobernanza principal
-2. [CountingMultiChoice.md](./contracts/CountingMultiChoice.md) — Mecanismo de votación
 3. [MembershipTokenERC20Votes.md](./contracts/MembershipTokenERC20Votes.md) — Tokens de gobernanza
 
 ### Construyendo Verificación de Trabajo
@@ -90,34 +95,34 @@
 4. [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — Emisión de SBT (5 tipos)
 
 ### Gestionando Certificaciones y Posiciones
-1. [CredentialManager.md](./contracts/CredentialManager.md) — Flujo de certificaciones de cursos
+1. [CredentialManager.md](./contracts/CredentialManager.md) — Flujo de certificaciones
 2. [PositionManager.md](./contracts/PositionManager.md) — Ciclo de vida de posiciones
 3. [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Coordinación de inversiones
 
 ### Configurando Distribución de Ingresos
-1. [Tokenomics.md](./Tokenomics.md) — Explicación de cascada de ingresos
+1. [Tokenomics.md](./Tokenomics.md) — Explicación del orden de los ingresos
 2. [RevenueRouter.md](./contracts/RevenueRouter.md) — Implementación de distribución
 3. [CohortRegistry.md](./contracts/CohortRegistry.md) — Seguimiento de cohortes
 
 ---
 
-## 📊 Estado Actual (Enero 2026)
+## 📊 Estado Actual (Diciembre 2026)
 
 **🚧 Beta Temprana (Base Sepolia Testnet)**
-- 24 contratos desplegados en Base Sepolia (testnet) con Community ID 1 operacional
+- Suite de contratos desplegada en Base Sepolia (testnet) para staging (29 contratos, sin librerías ni interfaces)
 - Sistema de despliegue vía API (~$0.19 por comunidad en testnet)
-- Cobertura completa de documentación EN/ES (Arquitectura, Capas, Tokenomics, 24 contratos)
+- Documentación EN/ES (Arquitectura, Capas, Tokenomics, páginas por contrato)
 - Preparación para mainnet: en progreso; sin despliegue en mainnet aún
 
-### Suite de Contratos (24 contratos)
+### Suite de Contratos (29 contratos)
 
 | Capa | Contratos |
 |------|-----------|
-| **Coordinación** | CommunityRegistry, RequestHub, DraftsManager, ParamController |
-| **Gobernanza** | ShiftGovernor, CountingMultiChoice, MembershipTokenERC20Votes, TimelockController |
-| **Verificación** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, PositionManager, InvestmentCohortManager |
-| **Económica** | CommunityToken, CohortRegistry, RevenueRouter, TreasuryAdapter |
-| **Comercio** | Marketplace, CommerceDisputes, HousingManager |
+| **Infraestructura core** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager |
+| **Gobernanza** | ShiftGovernor (multi-opción nativa), MembershipTokenERC20Votes, TimelockController |
+| **Verificación y reputación** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
+| **Económica** | CommunityToken, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
+| **Comercio y coordinación** | RequestHub, DraftsManager, Marketplace, CommerceDisputes, HousingManager, ProjectFactory |
 
 ### Tipos de SBT (vía ValuableActionSBT)
 
@@ -125,7 +130,7 @@
 |------|-------------|-----------|
 | WORK | Engagements | Compromisos de trabajo completados |
 | ROLE | PositionManager | Posiciones completadas exitosamente |
-| CREDENTIAL | CredentialManager | Certificaciones de cursos/formación |
+| CREDENTIAL | CredentialManager | Certificaciones y formación |
 | POSITION | PositionManager | Roles activos en curso |
 | INVESTMENT | InvestmentCohortManager | Participación en inversiones |
 
@@ -137,7 +142,7 @@
 - **Elecciones democráticas de verificadores** aseguran responsabilidad comunitaria
 - **Verificación M-de-N** para validación de trabajo
 - **Mecanismos de apelación** para decisiones disputadas
-- **Protecciones de TreasuryAdapter** (1 gasto/semana, límite 10%, lista de stablecoins)
+- **Safe de tesorería + TreasuryPolicyGuard** (tokens, destinos y llamadas permitidos; límites de gasto opcionales, desactivados por defecto; ver [Safe-Treasury](./guides/Safe-Treasury.md))
 
 ## 📈 Pruebas y Cobertura
 

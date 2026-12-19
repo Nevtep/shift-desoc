@@ -461,7 +461,6 @@ describe("E2E Tests - Base Sepolia Deployed Contracts", function () {
         1, // maxConcurrent
         10, // verifierRewardWeight
         500, // slashVerifierBps: 5%
-        true, // revocable
         0x01, // evidenceTypes
         "Pull request URL and detailed review comments",
       );

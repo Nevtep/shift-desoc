@@ -89,4 +89,99 @@ describe("readVerificationSnapshot registry module checks", () => {
     expect(snapshot.vptInitialized).toBe(true);
     expect(snapshot.marketplaceActive).toBe(true);
   });
+
+  it("SHI-236: reads the member type and the deployer membership when the deployer is probed", async () => {
+    const deployer = addr(0xd1);
+    const publicClient = {
+      readContract: vi.fn(async ({ functionName, args }: any) => {
+        if (functionName === "getCommunityModules") return FULL_MODULES;
+        if (functionName === "authority") return ACCESS_MANAGER;
+        if (functionName === "hasRole") return [false, 0];
+        if (functionName === "communityInitialized" || functionName === "communityActive") return true;
+        if (functionName === "communityTreasuries") return addr(0x99);
+        if (functionName === "MEMBER_COURSE") return "0x".padEnd(66, "0");
+        if (functionName === "getCourse") return { verifier: deployer, active: true, exists: true };
+        if (functionName === "isMember") return args[0] === deployer;
+        throw new Error(`unexpected ${functionName}`);
+      })
+    } as any;
+
+    const snapshot = await readVerificationSnapshot(publicClient, 84532, 11, { timelock: addr(0x66) } as any, {
+      deployer,
+      timelock: addr(0x66)
+    });
+
+    expect(snapshot.membership).toEqual({ typeDefined: true, deployerIsMember: true });
+  });
+});
+
+
+describe("readVerificationSnapshot commerce wiring", () => {
+  const TOKEN = addr(0x21);
+  const DISPUTES = addr(0x22);
+  const ARBITRATOR = addr(0x23);
+  const modules = { ...FULL_MODULES, commerceDisputes: DISPUTES, storeCatalog: addr(0x24), housingManager: addr(0x25) };
+
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const reader = (wired: boolean) => {
+    const base = client(modules);
+    const fallback = base.readContract.getMockImplementation()!;
+    base.readContract.mockImplementation(async (call: any) => {
+      if (call.functionName === "usdc") return TOKEN;
+      if (call.functionName === "stockProviders") return wired;
+      if (call.functionName === "supportedTokens") return wired && call.args[0] === TOKEN;
+      if (call.functionName === "disputeReceiver") return wired ? modules.marketplace : ZERO;
+      if (call.functionName === "arbitrator") return wired ? ARBITRATOR : ZERO;
+      return fallback(call);
+    });
+    return base;
+  };
+
+  it.each([true, false])("reports the wiring read from chain (wired: %s)", async (wired) => {
+    const snapshot = await readVerificationSnapshot(reader(wired), 84532, 1, undefined, undefined, { arbitrator: ARBITRATOR });
+    expect(snapshot.commerce).toEqual({
+      paymentTokenSet: true,
+      paymentTokenRoutable: wired,
+      housingStockProvider: wired,
+      disputeReceiverSet: wired,
+      arbitratorSet: wired
+    });
+  });
+});
+
+describe("readVerificationSnapshot admin approver role (SHI-327)", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([true, false])("reports whether the deployer holds role 16 (held: %s)", async (held) => {
+    const DEPLOYER = addr(0x42);
+    const publicClient = client(FULL_MODULES);
+    const fallback = publicClient.readContract.getMockImplementation()!;
+    publicClient.readContract.mockImplementation(async (call: any) => {
+      if (call.functionName === "hasRole") return [call.args[0] === 16n ? held : true, 0];
+      if (call.functionName === "DEFAULT_ADMIN_ROLE") return `0x${"00".repeat(32)}`;
+      try {
+        return await fallback(call);
+      } catch {
+        return false;
+      }
+    });
+
+    const snapshot = await readVerificationSnapshot(publicClient, 84532, 1, undefined, {
+      deployer: DEPLOYER,
+      timelock: addr(0x43)
+    });
+
+    expect(snapshot.adminApprover).toEqual({ held, accessManager: ACCESS_MANAGER, account: DEPLOYER });
+  });
 });

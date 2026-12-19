@@ -2,462 +2,137 @@
 
 ## 🎯 Propósito y Función
 
-El contrato Marketplace está diseñado para facilitar **comercio descentralizado dentro de las comunidades Shift DeSoc**, permitiendo a los miembros comprar y vender bienes y servicios usando tokens comunitarios mientras genera ingresos para la tesorería comunitaria a través de tarifas de transacción.
+El Marketplace es la **tienda propia de la comunidad**, no un mercado abierto de terceros. Se despliega un Marketplace por comunidad (constructor `(manager, commerceDisputes, revenueRouter, communityId)`, `communityId` es inmutable).
 
-**⚠️ ESTADO ACTUAL: IMPLEMENTACIÓN STUB**
+- **Las ofertas las crea la comunidad**: `createOffer` es `restricted`, así que es una propuesta de gobernanza en modo Governance-managed o una llamada directa del admin en modo Admin-managed. No hay vendedores externos ni comisión de vendedor.
+- **Monedas aceptadas**: cada oferta tiene precio en una moneda que acepta la comunidad. La moneda por defecto es la **moneda de inversión** de la comunidad (el único token en que invierten las cohortes, fijado en el despliegue). El mismo producto puede ofrecerse en varias monedas. Las cohortes de inversores cobran solo de las ventas en la moneda de inversión; no hay swap. Las ofertas de vivienda usan siempre la moneda de inversión, porque el módulo de vivienda cotiza sus precios en ella. Ver [Monedas](#monedas).
+- **Cada venta va completa al RevenueRouter** (primero los inversionistas, luego trabajadores y tesorería; ver [RevenueRouter](RevenueRouter.md)). El campo `seller` de la oferta es un **operador**: la dirección que marca una orden como cumplida. El operador nunca cobra.
+- **El escrow vive en el Marketplace**: el pago se retiene hasta que la orden se liquida, se reembolsa o se cancela.
 
-Este contrato es actualmente un marcador de posición mínimo con emisión básica de eventos, planificado para implementación completa en la Fase 2 de la hoja de ruta de desarrollo.
+Estado: implementado (código: `contracts/modules/Marketplace.sol`).
 
-## 🏗️ Arquitectura Planificada
-
-### Estructura de Gestión de Productos
+## 🏗️ Estructuras de Datos
 
 ```solidity
-// Estructura de implementación planificada
-contract Marketplace {
-    struct Product {
-        uint256 skuId;               // Identificador único de producto
-        address seller;              // Vendedor del producto
-        address tokenContract;       // Token ERC1155/ERC721 para producto
-        uint256 tokenId;            // ID específico del token
-        uint256 price;              // Precio en tokens comunitarios
-        uint256 priceStable;        // Precio alternativo en USDC
-        uint256 quantity;           // Cantidad disponible
-        string metadataURI;         // Metadatos del producto (IPFS)
-        bool acceptsStable;         // Si acepta pagos USDC
-        bool active;                // Disponibilidad del producto
-        uint256 createdAt;          // Timestamp de listado
-    }
+enum OfferKind { GENERIC, HOUSING }
 
-    struct Purchase {
-        uint256 purchaseId;         // Identificador único de compra
-        uint256 skuId;             // Producto comprado
-        address buyer;             // Dirección del comprador
-        uint256 quantity;          // Cantidad comprada
-        uint256 totalPaid;         // Cantidad total pagada
-        address paymentToken;      // Token usado para el pago
-        uint256 timestamp;         // Timestamp de compra
-        PurchaseStatus status;     // Estado actual
-    }
+enum OrderStatus { NONE, ESCROWED, FULFILLED, DISPUTED, SETTLED, REFUNDED, CANCELLED }
 
-    enum PurchaseStatus {
-        PENDING,
-        CONFIRMED,
-        SHIPPED,
-        DELIVERED,
-        DISPUTED,
-        REFUNDED
-    }
+enum FeePayer { BUYER, COMMUNITY, SPLIT }   // quién financia la tarifa nativa de arbitraje
+
+struct Offer {
+    uint256 offerId;
+    uint256 communityId;
+    address seller;            // OPERADOR: cumple órdenes, nunca cobra
+    OfferKind kind;
+    address productContract;   // adaptador ModuleProduct (0 para GENERIC), p. ej. HousingManager
+    uint256 productId;         // id propio del módulo (unitId para HOUSING)
+    uint256 basePrice;         // unidades de la moneda de la oferta
+    bool active;
+    uint256 projectId;         // proyecto de ProjectFactory (0 = ninguno): sus ventas pagan también a las cohortes de ese proyecto
+    address currency;          // moneda aceptada (0 = la moneda de inversión)
+    string metadataURI;
+}
+
+struct Order {
+    uint256 orderId;
+    uint256 offerId;
+    address buyer;
+    address currency;          // tomada de la oferta al crear la orden
+    uint256 amount;            // monto en escrow
+    OrderStatus status;
+    uint64 createdAt;
+    uint64 fulfilledAt;        // 0 hasta que se cumple
+    uint256 resourceId;        // recurso del módulo (reservationId para HOUSING)
+    uint256 disputeId;         // id en CommerceDisputes, 0 si no hay
 }
 ```
 
-### Estructura de Ingresos y Tarifas
-
-```solidity
-// Planificado: Recaudación y distribución de tarifas comunitarias
-struct MarketplaceFees {
-    uint256 transactionFeeBps;     // Porcentaje de tarifa en puntos base
-    uint256 listingFeeBps;         // Tarifa para listar productos
-    uint256 disputeFeeBps;         // Tarifa para procesar disputas
-    address feeRecipient;          // Destinatario de las tarifas (tesorería comunitaria)
-}
-
-struct RevenueDistribution {
-    uint256 toSellers;             // Porcentaje para vendedores
-    uint256 toCommunity;          // Porcentaje para tesorería comunitaria
-    uint256 toWorkers;            // Porcentaje para trabajadores (moderación)
-    uint256 toStaking;            // Porcentaje para recompensas de staking
-}
-```
-
-## ⚙️ Implementación Actual
-
-```solidity
-contract Marketplace {
-    event ProductListed(
-        uint256 indexed skuId,
-        address indexed seller,
-        uint256 price,
-        string metadata
-    );
-
-    event ProductPurchased(
-        uint256 indexed purchaseId,
-        uint256 indexed skuId,
-        address indexed buyer,
-        uint256 totalPaid
-    );
-
-    error NotImplemented();
-
-    // Funciones principales revierten con error de no implementado
-    function listProduct(
-        address, uint256, uint256, uint256, string calldata, bool
-    ) external pure returns (uint256) {
-        revert NotImplemented();
-    }
-
-    function purchaseProduct(uint256, uint256, address) external pure returns (uint256) {
-        revert NotImplemented();
-    }
-}
-```
-
-**Funcionalidad Actual**:
-
-- ✅ Eventos básicos definidos para integración futura
-- ❌ Funciones principales revierten con `NotImplemented()`
-- ❌ No se soportan transacciones de marketplace
-- ❌ Marcador de posición para implementación futura
-
-## 🛡️ Características de Seguridad Planificadas
-
-### Verificación de Productos
-
-- Validación de propiedad de tokens antes del listado
-- Verificación de metadatos de productos (anti-spam)
-- Moderación comunitaria para productos disputados
-
-### Procesamiento de Pagos
-
-- Integración segura con CommunityToken y USDC
-- Protección de escrow para transacciones de alto valor
-- Gestión automática de reembolsos para disputas
-
-### Control de Calidad
-
-- Sistema de reputación para vendedores
-- Revisiones y calificaciones de compradores
-- Moderación basada en WorkerSBT para resolver disputas
-
-## 🏪 Casos de Uso Planificados
-
-### Marketplace de Servicios Digitales
-
-```solidity
-// Desarrolladores vendiendo servicios de codificación
-Product memory devService = Product({
-    skuId: 1,
-    seller: developerAddress,
-    tokenContract: serviceNFTContract,
-    tokenId: 123,
-    price: 1000e18,              // 1000 tokens comunitarios
-    priceStable: 500e6,          // $500 USDC alternativo
-    quantity: 1,                 // Servicio único
-    metadataURI: "ipfs://QmDevService...",
-    acceptsStable: true,         // Acepta ambos tipos de pago
-    active: true,
-    createdAt: block.timestamp
-});
-
-// Diseñadores vendiendo activos creativos
-Product memory designAsset = Product({
-    skuId: 2,
-    seller: designerAddress,
-    tokenContract: artNFTContract,
-    tokenId: 456,
-    price: 200e18,               // 200 tokens comunitarios
-    priceStable: 100e6,          // $100 USDC
-    quantity: 10,                // Licencias múltiples disponibles
-    metadataURI: "ipfs://QmDesignAsset...",
-    acceptsStable: true,
-    active: true,
-    createdAt: block.timestamp
-});
-```
-
-### Marketplace de Productos Físicos
-
-```solidity
-// Artesanos vendiendo productos hechos a mano
-Product memory handmadeGoods = Product({
-    skuId: 3,
-    seller: artisanAddress,
-    tokenContract: physicalGoodsContract,
-    tokenId: 789,
-    price: 50e18,                // 50 tokens comunitarios
-    priceStable: 25e6,           // $25 USDC
-    quantity: 5,                 // Stock limitado
-    metadataURI: "ipfs://QmHandmade...",
-    acceptsStable: true,
-    active: true,
-    createdAt: block.timestamp
-});
-```
-
-### Marketplace de Recursos Educativos
-
-```solidity
-// Educadores vendiendo cursos y materiales
-Product memory eduCourse = Product({
-    skuId: 4,
-    seller: educatorAddress,
-    tokenContract: courseNFTContract,
-    tokenId: 101,
-    price: 300e18,               // 300 tokens comunitarios
-    priceStable: 150e6,          // $150 USDC
-    quantity: 100,               // Acceso múltiple al curso
-    metadataURI: "ipfs://QmEducourse...",
-    acceptsStable: true,
-    active: true,
-    createdAt: block.timestamp
-});
-```
-
-## 💰 Modelo Económico Planificado
-
-### Estructura de Tarifas Escalonadas
-
-```solidity
-// Tarifas basadas en volumen de ventas del vendedor
-function calculateTransactionFee(
-    address seller,
-    uint256 transactionAmount
-) external view returns (uint256 feeAmount) {
-
-    uint256 sellerVolume = getSellerMonthlyVolume(seller);
-    uint256 feeBps;
-
-    if (sellerVolume < 1000e18) {
-        feeBps = 500;       // 5% para vendedores nuevos
-    } else if (sellerVolume < 10000e18) {
-        feeBps = 300;       // 3% para vendedores establecidos
-    } else {
-        feeBps = 150;       // 1.5% para vendedores de alto volumen
-    }
-
-    feeAmount = (transactionAmount * feeBps) / 10000;
-}
-```
-
-### Distribución de Ingresos
-
-```solidity
-// Ingresos del marketplace se integran con RevenueRouter
-function distributeMarketplaceRevenue(uint256 totalFees) external {
-    // 30% para trabajadores (moderación y soporte)
-    uint256 workersShare = (totalFees * 3000) / 10000;
-
-    // 50% para tesorería comunitaria
-    uint256 treasuryShare = (totalFees * 5000) / 10000;
-
-    // 20% para inversionistas
-    uint256 investorsShare = (totalFees * 2000) / 10000;
-
-    revenueRouter.distributeRevenue(totalFees);
-}
-```
-
-### Incentivos de Reputación
-
-```solidity
-// Descuentos de tarifas basados en reputación de WorkerSBT
-function getSellerFeeDiscount(address seller) external view returns (uint256) {
-    uint256 workerPoints = workerSBT.getWorkerPoints(seller);
-
-    // Hasta 50% de descuento en tarifas para contribuyentes activos
-    uint256 discountBps = Math.min(workerPoints / 10, 5000);
-    return discountBps;
-}
-```
-
-## 🔄 Integración Futura Planificada
-
-### Con WorkerSBT
-
-```solidity
-// Moderación de marketplace basada en WorkerSBT
-function reportProduct(
-    uint256 skuId,
-    string calldata reason
-) external {
-    require(workerSBT.balanceOf(msg.sender) > 0, "Requiere WorkerSBT para reportar");
-
-    productReports[skuId].push(ProductReport({
-        reporter: msg.sender,
-        reason: reason,
-        timestamp: block.timestamp,
-        workerPoints: workerSBT.getWorkerPoints(msg.sender)
-    }));
-
-    // Auto-suspender productos con múltiples reportes de trabajadores de alta reputación
-    if (_shouldAutoSuspend(skuId)) {
-        products[skuId].active = false;
-        emit ProductSuspended(skuId, "Multiple reports from high-reputation workers");
-    }
-}
-```
-
-### Con CommunityToken
-
-```solidity
-// Pagos en tokens comunitarios respaldados por USDC
-function processCommunityTokenPayment(
-    uint256 purchaseId,
-    uint256 amount
-) external {
-    require(communityToken.balanceOf(msg.sender) >= amount, "Saldo insuficiente");
-
-    Purchase storage purchase = purchases[purchaseId];
-    Product storage product = products[purchase.skuId];
-
-    // Transferir pago (menos tarifa) al vendedor
-    uint256 fee = calculateTransactionFee(product.seller, amount);
-    uint256 sellerAmount = amount - fee;
-
-    communityToken.transferFrom(msg.sender, product.seller, sellerAmount);
-    communityToken.transferFrom(msg.sender, address(this), fee);
-
-    purchase.status = PurchaseStatus.CONFIRMED;
-
-    emit PaymentProcessed(purchaseId, amount, fee);
-}
-```
-
-### Con Sistema de Compromisos (Engagements)
-
-```solidity
-// Crear ValuableActions para ventas exitosas
-function rewardSuccessfulSales(address seller, uint256 saleAmount) external {
-    // Los vendedores exitosos pueden ganar WorkerPoints por actividad de marketplace
-    if (saleAmount > 100e18) { // Ventas de $100+
-        engagements.submitEngagement(
-            seller,
-            marketplaceSalesActionId,
-            abi.encode(saleAmount, block.timestamp),
-            "Venta exitosa de marketplace"
-        );
-    }
-}
-```
-
-## 🔍 Sistema de Reputación Planificado
-
-### Calificaciones de Vendedor
-
-```solidity
-struct SellerRating {
-    uint256 totalSales;
-    uint256 successfulDeliveries;
-    uint256 averageRating;        // 1-5 estrellas (escalado por 1000)
-    uint256 totalReviews;
-    uint256 disputeRate;          // Porcentaje de ventas disputadas
-    bool verifiedSeller;          // Estado de vendedor verificado
-}
-
-mapping(address => SellerRating) public sellerRatings;
-```
-
-### Sistema de Revisiones
-
-```solidity
-struct ProductReview {
-    address reviewer;
-    uint256 rating;               // 1-5 estrellas
-    string reviewText;
-    uint256 timestamp;
-    bool verifiedPurchase;        // Si el revisor realmente compró el producto
-}
-
-mapping(uint256 => ProductReview[]) public productReviews;
-```
-
-## 📊 Análisis y Métricas Planificadas
-
-### Análisis de Marketplace
-
-```solidity
-function getMarketplaceMetrics() external view returns (
-    uint256 totalProducts,
-    uint256 totalSales,
-    uint256 totalRevenue,
-    uint256 averageTransactionSize,
-    uint256 activeVendors
-) {
-    // Análisis integral de rendimiento de marketplace
-}
-```
-
-### Análisis de Vendedores
-
-```solidity
-function getSellerAnalytics(address seller) external view returns (
-    uint256 totalListings,
-    uint256 successRate,
-    uint256 averageDeliveryTime,
-    uint256 customerSatisfaction,
-    uint256 revenueGenerated
-) {
-    // Métricas detalladas del rendimiento del vendedor
-}
-```
-
-## 🔧 Características Avanzadas Planificadas
-
-### Sistema de Escrow Automático
-
-```solidity
-// Escrow automático para transacciones de alto valor
-function createEscrowPurchase(
-    uint256 skuId,
-    uint256 quantity
-) external payable returns (uint256 escrowId) {
-
-    uint256 totalAmount = calculateTotalPrice(skuId, quantity);
-    require(msg.value >= totalAmount, "Pago insuficiente");
-
-    // Mantener fondos en escrow hasta confirmación de entrega
-    escrowHoldings[escrowId] = EscrowHolding({
-        buyer: msg.sender,
-        seller: products[skuId].seller,
-        amount: totalAmount,
-        releaseTime: block.timestamp + 30 days, // Auto-release después de 30 días
-        status: EscrowStatus.ACTIVE
-    });
-}
-```
-
-### Integración con Oráculos
-
-```solidity
-// Precios dinámicos basados en oráculos externos para productos físicos
-function updateProductPricing(uint256 skuId) external {
-    Product storage product = products[skuId];
-
-    // Obtener precio actualizado de commodities/materials
-    uint256 marketPrice = priceOracle.getPrice(product.category);
-
-    // Ajustar precio del producto basado en condiciones del mercado
-    product.price = (product.baseCost * marketPrice) / baseMarketPrice;
-
-    emit ProductPriceUpdated(skuId, product.price);
-}
-```
-
-## 📋 Hoja de Ruta de Implementación
-
-### Fase 1 (Actual)
-
-- ✅ Contrato stub con eventos básicos
-- ✅ Interfaces de marketplace definidas
-- ⏳ Integración con tokens comunitarios pendiente
-
-### Fase 2 (Planificada)
-
-- 🔄 Sistema básico de listado y compra
-- 🔄 Integración con CommunityToken para pagos
-- 🔄 Sistema de tarifas y distribución de ingresos
-- 🔄 Moderación básica con WorkerSBT
-
-### Fase 3 (Futura)
-
-- 🔄 Sistema avanzado de reputación y revisiones
-- 🔄 Escrow automático y resolución de disputas
-- 🔄 Integración con plataformas externas (Shopify, etc.)
-- 🔄 Análisis predictivo y recomendaciones
-
-**Estado de Desarrollo**: Marketplace está en fase conceptual con stub básico. La implementación completa será desarrollada después de completar la infraestructura de tokens y gobernanza.
-
----
-
-_Esta documentación describe la visión futura para un marketplace descentralizado que genere ingresos comunitarios mientras facilite el comercio de bienes y servicios dentro del ecosistema Shift DeSoc._
+`DISPUTE_WINDOW` es de 3 días.
+
+## ⚙️ Funciones Clave
+
+### Ofertas (restringidas: gobernanza, o el admin en modo Admin-managed)
+
+| Función | Notas |
+| --- | --- |
+| `createOffer(kind, productContract, productId, basePrice, projectId, currency, operator, metadataURI)` | Requiere que la comunidad esté activa (`CommunityNotActive`), un `operator` distinto de cero, `productContract != 0` para `HOUSING` y `== 0` para `GENERIC`. No se puede llamar en pausa. |
+| `updateOffer(offerId, active, basePrice)` | Retira una oferta (`active = false`) o cambia su precio (`basePrice = 0` conserva el precio actual). El operador no puede llamarla. No hay categorías. |
+| `setCommunityActive`, `setCommerceDisputes` | Cableado del módulo. |
+| `setRevenueRouter(router)` | El Marketplace guarda su propia dirección de router. Una vez fijada, cambiarla consulta a [InvestorApproval](InvestorApproval.md): mientras se adeude algo a alguna cohorte, cada cohorte adeudada debe aprobar esa dirección exacta (si no, `InvestorApprovalRequired`). |
+| `setInvestorApproval(address)` | Se fija una vez, en el despliegue. |
+| `proposeCurrency`, `removeCurrency` | Monedas aceptadas, ver [Monedas](#monedas). |
+| `pause()` / `unpause()` | Interruptor de emergencia, ver abajo. |
+
+Para ofertas `HOUSING` el precio viene de `HousingManager.quote` (precio por noche de la unidad por noches); `basePrice` se ignora. Un precio cero se rechaza.
+
+### Compra (abierta a cualquier wallet)
+
+- `purchase(offerId, params, maxPrice)`: toma el precio exacto, en la moneda de la oferta, hacia el escrow y crea la orden (`ESCROWED`). `maxPrice` es una protección de deslizamiento (`PriceAboveMax`). Para `HOUSING`, `params` es `abi.encode(uint64 checkIn, uint64 checkOut)` y el Marketplace llama a `HousingManager.consume`.
+- Revierte cuando la comunidad está inactiva, la oferta no está activa, la moneda de la oferta no está aceptada (`CurrencyNotAccepted`) o el RevenueRouter no la admite (`RoutingUnavailable`): nunca se crea un escrow que luego no pueda enrutarse. Los reembolsos se pagan en la moneda de la orden.
+
+### Cumplimiento y liquidación
+
+- `markOrderFulfilled(orderId)`: solo el operador de la oferta, `ESCROWED -> FULFILLED`, inicia la ventana de disputa.
+- `fulfillFromProduct(resourceId)`: solo el módulo de producto de la propia oferta, para su propio recurso (HousingManager lo llama en el check-out del huésped). Misma transición.
+- `settleOrder(orderId)`: **sin permisos** una vez pasado `fulfilledAt + 3 days` (`DisputeWindowActive` antes). El monto completo se enruta al RevenueRouter (`OrderSettled`) y se notifica al módulo de producto (`OUTCOME_PAID`). No hay un keeper automático: alguien debe llamarla. Puede hacerlo una interfaz, un script o cualquier wallet.
+- No hay una vía de vencimiento para una orden que nunca se cumple: si el operador o el huésped no completa el paso, el escrow permanece hasta que ocurra una llamada de cumplimiento.
+
+### Cancelación
+
+- `cancelFromProduct(resourceId, refundBps)`: solo el módulo de producto de la propia oferta (HousingManager al cancelar el huésped). Pasa una orden `ESCROWED` a `CANCELLED`, devuelve `refundBps` del escrow al comprador y enruta el resto al RevenueRouter; emite `OrderCancelled(orderId, refundAmount, sellerAmount, paymentToken)` (el tercer campo se llama `sellerAmount` en el ABI; es la parte enrutada al RevenueRouter, no un pago al operador). Una orden genérica no tiene cancelación iniciada por el comprador antes del cumplimiento.
+
+### Disputas
+
+Una disputa necesita un **árbitro externo opcional** conectado a [CommerceDisputes](CommerceDisputes.md). Las disputas de comercio nunca las juzgan jurados de la comunidad, porque la comunidad es la vendedora.
+
+- `openOrderDispute(orderId, evidenceURI)` (payable): solo el comprador, orden `FULFILLED` dentro de la ventana, una disputa por orden. Revierte `NoArbitrator` si no hay árbitro. La tarifa nativa de arbitraje se financia según la política de la orden (`BUYER` paga todo, `COMMUNITY` paga desde el saldo de CommerceDisputes, `SPLIT` cobra la parte del comprador); `FeeUnderpaid` si el comprador envía de menos, y el exceso se devuelve.
+- `onDisputeResolved(disputeId, outcome)` (solo CommerceDisputes) aplica el resultado:
+
+| Resultado | Significado | Efecto |
+| --- | --- | --- |
+| `1` | REFUND_BUYER | El escrow completo vuelve al comprador, orden `REFUNDED` (`OrderRefunded`). |
+| `2` | PAY_SELLER (la comunidad) | El monto completo se enruta al RevenueRouter, orden `SETTLED` (`OrderSettled`). |
+
+- `onDisputeCancelled(disputeId)` (solo CommerceDisputes): cuando la gobernanza cancela una disputa, la orden vuelve a `FULFILLED` con una ventana de disputa nueva, de modo que pueda liquidarse o disputarse una vez más.
+
+Sin árbitro, una orden entregada no se puede reembolsar.
+
+### Vistas
+
+`getOffer`, `getOrder`, `canOpenDispute`, `canSettle`, `communityActive`, `acceptedCurrency`, `pendingCurrency`.
+
+## Monedas
+
+La comunidad aprueba las monedas que acepta su tienda (por ejemplo una stablecoin, un activo envuelto o su propio token). Cada oferta tiene precio en exactamente una de ellas; la moneda por defecto es la moneda de inversión, que siempre se acepta.
+
+- `proposeCurrency(currency)` (restricted): si no se adeuda nada a ninguna cohorte, la moneda se acepta de inmediato. Mientras se adeude algo a alguna cohorte, abre en [InvestorApproval](InvestorApproval.md) una ventana de objeción de `CURRENCY_OBJECTION_WINDOW` (ParamController, 7 días por defecto, de 1 a 30 días) y emite `CurrencyProposed`.
+- `acceptCurrency(currency)` (cualquiera, al terminar la ventana): la acepta salvo que una mayoría de alguna cohorte adeudada haya objetado. El silencio aprueba. Emite `CurrencyAccepted`; una moneda bloqueada se cierra como rechazada (`CurrencyRejected`) y necesita una nueva propuesta y una nueva ventana. Una moneda que ya está pendiente no puede proponerse de nuevo.
+- `removeCurrency(currency)` (restricted): deja de aceptar una moneda (nunca la moneda de inversión); las órdenes abiertas se siguen liquidando.
+- El RevenueRouter también debe admitir la moneda (`setSupportedToken`) antes de que se vendan ofertas en ella.
+
+Las cohortes de inversores cobran solo de las ventas en la moneda de inversión. Las ventas en otras monedas van a trabajadores y tesorería. Los términos de inversión deben indicar que una comunidad podría mover sus ventas a otra moneda y reducir lo que recuperan los inversores.
+
+## 🛡️ Características de Seguridad
+
+- **Enrutamiento con cierre seguro**: las compras revierten salvo que la moneda de la oferta esté aceptada (`CurrencyNotAccepted`) y el RevenueRouter la admita (`RoutingUnavailable`).
+- **Sin vendedor que cobre**: ninguna ruta de código transfiere lo recaudado al operador; la liquidación, las cancelaciones pasan por `RevenueRouter.routeRevenue(currency, amount, projectId)`.
+- **Guardas de reentrada** en compra, liquidación, reembolsos y callbacks de disputa; los callbacks solo vienen de la dirección configurada de CommerceDisputes; los callbacks de producto solo del módulo de producto de la oferta.
+- **Pausa (SHI-284)**: `pause()` bloquea `createOffer`, `purchase`, `settleOrder`, `cancelFromProduct` y `onDisputeResolved`. `markOrderFulfilled`, `fulfillFromProduct`, `openOrderDispute`, `onDisputeCancelled` y los setters de administración siguen disponibles. `pause` y `unpause` son `restricted` (ADMIN: gobernanza, o el admin en modo Admin-managed).
+
+## 🔗 Puntos de Integración
+
+- **RevenueRouter**: recibe cada venta en la moneda de la orden; el `projectId` de la oferta se transmite para que la venta pague también a las cohortes de ese proyecto (0 = solo cohortes generales).
+- **InvestorApproval**: aprueba los reemplazos del router y cuenta las objeciones a nuevas monedas.
+- **CommerceDisputes**: creación de disputas y callbacks de resolución.
+- **HousingManager**: implementa `IModuleProduct` (`quote`, `consume`, `onOrderSettled`). Ver [HousingManager](HousingManager.md).
+- **Roles de AccessManager**: el Marketplace tiene `COMMERCE_DISPUTES_CALLER_ROLE` (para abrir disputas) y `HOUSING_MARKETPLACE_CALLER_ROLE` (para llamar los callbacks de housing). Los setters restringidos y las funciones de ofertas son ADMIN (ver [Matriz función-rol de acceso](../guides/Access-Role-Matrix.md)).
+- **Despliegue**: `BootstrapCoordinator` activa el Marketplace. El despliegue fija una vez la dirección de InvestorApproval y otorga al Marketplace `INVESTOR_APPROVAL_OBJECTION_ROLE` (22). `scripts/hardhat/community-deploy-lib.ts` además cablea `CommerceDisputes.setDisputeReceiver(marketplace)`.
+
+> **Wizard de despliegue:** el wizard de despliegue del Manager llama a `setDisputeReceiver(marketplace)` en `CommerceDisputes` cuando el receptor aún no es el Marketplace, y fija un árbitro solo si el admin lo indica (`apps/web/lib/deploy/factory-step-executor.ts`).
+
+> **Manager:** los paneles de comercio usan el modelo de storefront: campo operador y pago en la moneda de la oferta.
+
+## 📡 Eventos
+
+`OfferCreated`, `OfferUpdated`, `OrderCreated`, `CurrencyProposed`, `CurrencyAccepted`, `CurrencyRemoved`, `RevenueRouterUpdated`, `InvestorApprovalSet`, `OrderFulfilled`, `OrderDisputeOpened`, `OrderDisputeCancelled`, `OrderDisputeResolved`, `OrderSettled`, `OrderRefunded`, `OrderCancelled`.

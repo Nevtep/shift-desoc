@@ -18,8 +18,7 @@ describe("EngagementList", () => {
   it.each([
     ["PENDING", "Pending"],
     ["APPROVED", "Approved"],
-    ["REJECTED", "Rejected"],
-    ["REVOKED", "Revoked"]
+    ["REJECTED", "Rejected"]
   ])("labels %s from the indexer vocabulary", async (status, label) => {
     server.use(
       graphql.query("Engagements", () =>

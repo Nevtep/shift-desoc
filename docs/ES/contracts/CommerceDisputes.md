@@ -2,397 +2,130 @@
 
 ## 🎯 Propósito y Función
 
-El contrato **CommerceDisputes** proporciona un sistema dedicado de resolución de disputas para transacciones comerciales dentro del ecosistema Shift DeSoc, manejando específicamente disputas de los módulos Marketplace y HousingManager. A diferencia del contrato Compromisos (que maneja verificación de trabajo), CommerceDisputes se enfoca en disputas de transacciones comprador-vendedor con resolución de escrow.
+**CommerceDisputes** gestiona las disputas entre un comprador y la comunidad sobre una orden del Marketplace (las reservas de housing también son órdenes del Marketplace). Se despliega una vez por comunidad (constructor `(manager, communityId)`, `communityId` es inmutable) y es independiente de [Engagements](Engagements.md), que verifica el trabajo.
 
-**Separación Clave de Responsabilidades:**
-- **Contrato Compromisos**: Verificación de trabajo y completación de ValuableAction
-- **CommerceDisputes**: Resolución de disputas de transacciones comerciales (órdenes, reservaciones)
+Las disputas de comercio **no las juzgan jurados de la comunidad**: la comunidad es la vendedora, por lo que no puede ser también la jueza. El contrato ofrece en cambio dos capas:
 
-Esta separación asegura que la resolución de disputas comerciales no interfiera con el sistema de verificación de trabajo y permite flujos de trabajo especializados apropiados para cada dominio.
+1. **Cancelación antes de la entrega**: es la única devolución que el comprador toma por su cuenta. Después de la entrega solo existe el reclamo, y requiere un árbitro configurado. Ver [Marketplace](Marketplace.md).
+2. **Árbitro externo opcional**: la gobernanza (o el admin en modo Admin-managed) conecta con `setArbitrator` un árbitro que implemente la interfaz `IArbitratorV2` al estilo ERC-792. Los fallos regresan mediante el callback `IArbitrableV2.rule` y la evidencia usa eventos ERC-1497. **Ningún proveedor está fijado**, integrado ni recomendado en el contrato. Las rondas de apelación, si las hay, viven dentro del tribunal externo; Shift no construye ninguna.
 
-## 🏗️ Arquitectura Central
+Sin árbitro no se puede abrir ninguna disputa y el comprador no tiene remedio después de la entrega; la tienda lo avisa antes de la compra.
 
-### Estructuras de Datos
+Estado: implementado (código: `contracts/modules/CommerceDisputes.sol`). El jurado interno (`setJuryConfig`, `requestJury`, `drawJury`, `castVote`) fue eliminado.
+
+## 🏗️ Estructuras de Datos
 
 ```solidity
-enum DisputeType {
-    MARKETPLACE_ORDER,      // Disputa sobre orden de servicio en marketplace
-    HOUSING_RESERVATION     // Disputa sobre reservación de vivienda
-}
+enum DisputeType { MARKETPLACE_ORDER, HOUSING_RESERVATION }
 
-enum DisputeOutcome {
-    NONE,                   // Aún no decidido
-    REFUND_BUYER,          // Reembolso completo al comprador
-    PAY_SELLER             // Pago completo al vendedor
-}
+enum DisputeOutcome { NONE, REFUND_BUYER, PAY_SELLER, REFUSED }
 
-enum DisputeStatus {
-    OPEN,                   // Esperando resolución
-    RESOLVED,              // Resultado decidido y ejecutado
-    CANCELLED              // Disputa cancelada (raro)
-}
+enum DisputeStatus { OPEN, RESOLVED, CANCELLED }
 
-struct Dispute {
+struct DisputeRecord {
     uint256 disputeId;
-    uint256 communityId;
     DisputeType disputeType;
-    uint256 relatedId;      // orderId o reservationId
+    uint256 relatedId;          // orderId para MARKETPLACE_ORDER
     address buyer;
-    address seller;
-    uint256 amount;         // Cantidad en escrow
-    string evidenceURI;     // Referencia de evidencia IPFS
+    address seller;             // el operador de la oferta
+    uint256 amount;             // monto en escrow en disputa
+    string evidenceURI;
     DisputeOutcome outcome;
     DisputeStatus status;
     uint64 createdAt;
     uint64 resolvedAt;
+    address arbitrator;         // árbitro usado PARA ESTA disputa
+    uint256 arbitratorDisputeId;
 }
 ```
 
-### Gestión de Estado
+Otro estado: `disputeReceiver` (el Marketplace), `arbitrator` y `arbitratorExtraData`, `disputeTemplateId` / `disputeTemplateUri`, `activeDisputeFor[type][relatedId]` (una disputa abierta por recurso), `ARBITRATION_TIMEOUT = 30 days`.
 
-```solidity
-// Almacenamiento de disputas
-mapping(uint256 => Dispute) public disputes;
-uint256 public nextDisputeId;
+Hoy solo el Marketplace abre disputas (tiene el rol de llamador); `HousingManager` no es receptor de disputas. Una reserva de housing se disputa mediante su orden del Marketplace.
 
-// Control de acceso
-address public owner;
-address public disputeReceiver;                      // Marketplace o contrato receptor
+## ⚙️ Funciones Clave
 
-// Prevenir disputas duplicadas
-mapping(DisputeType => mapping(uint256 => uint256)) public activeDisputeFor;
-```
-
-## ⚙️ Funciones Clave y Lógica
-
-### Apertura de Disputas
+### Abrir una disputa
 
 ```solidity
 function openDispute(
-    uint256 communityId,
     DisputeType disputeType,
     uint256 relatedId,
     address buyer,
     address seller,
     uint256 amount,
     string calldata evidenceURI
-) external restricted returns (uint256 disputeId)
+) external payable restricted nonReentrant returns (uint256 disputeId)
 ```
 
-**Proceso:**
-1. AccessManager aplica el rol de llamador (Marketplace, HousingManager)
-2. Verificar que no existe disputa duplicada para este recurso
-3. Crear nueva disputa con estado OPEN
-4. Rastrear como disputa activa para el recurso
-5. Emitir evento `DisputeOpened`
+**No hay argumento `communityId`**: el contrato está acotado a su propia comunidad. Solo la cuenta con `COMMERCE_DISPUTES_CALLER_ROLE` (el Marketplace) puede llamarla; los compradores usan `Marketplace.openOrderDispute`. La función revierte `NoArbitrator` sin árbitro y `DisputeAlreadyExists` para un recurso que ya tiene una disputa abierta. Crea la disputa en el árbitro (`createDispute(2, extraData)`, dos opciones), emite `DisputeOpened`, `DisputeRequest`, `Dispute` y la primera `Evidence`, paga la tarifa de arbitraje primero con `msg.value` y luego con el saldo nativo del contrato, y devuelve al comprador cualquier exceso.
 
-**Ejemplo de Uso (Marketplace):**
-```solidity
-// Comprador abre disputa sobre orden
-uint256 disputeId = commerceDisputes.openDispute(
-    communityId,
-    DisputeType.MARKETPLACE_ORDER,
-    orderId,
-    buyer,
-    seller,
-    orderAmount,
-    evidenceIPFSHash
-);
-```
+### Fallos
 
-### Resolución de Disputas
+El árbitro llama a `rule(arbitratorDisputeId, ruling)` (el callback de `IArbitrableV2`; solo el árbitro con el que se creó la disputa, de lo contrario `NotArbitrator` / `DisputeNotFound`). Nunca revierte por un fallo fuera de rango:
 
-```solidity
-function finalizeDispute(
-    uint256 disputeId,
-    DisputeOutcome outcome
-) external onlyOwner
-```
+| Fallo | Resultado | Efecto en el Marketplace |
+| --- | --- | --- |
+| `1` | `REFUND_BUYER` (código al receptor `1`) | Escrow completo de vuelta al comprador. |
+| `2` | `PAY_SELLER` (código al receptor `2`) | Monto completo enrutado al RevenueRouter: cobra la comunidad, no un vendedor individual. |
+| `0` u otro | `REFUSED` (el jurado no quiso fallar) | El comprador recibe la oferta de la comunidad si la hubo; si no, el monto reclamado. |
 
-**Implementación MVP:**
-- Resolución solo por admin (owner decide resultado)
-- Resultados binarios: REFUND_BUYER o PAY_SELLER
-- Callbacks a contrato receptor para ejecutar decisión económica
+Cada resolución deja la disputa en `RESOLVED`, emite `DisputeResolved` y llama a `IDisputeReceiver.onDisputeResolved(disputeId, code)`. Los receptores deben implementar ambos callbacks de `IDisputeReceiver`: `onDisputeResolved` y `onDisputeCancelled`. Una disputa no puede resolverse mientras no haya receptor (`NoReceiver`).
 
-**Mejora Futura:**
-Integración con VerifierManager para resolución basada en jurados:
-```solidity
-// FUTURO: Resolución basada en verificadores
-function submitDisputeVote(uint256 disputeId, DisputeOutcome vote) external onlyVerifier
-function tallyDisputeVotes(uint256 disputeId) internal returns (DisputeOutcome)
-```
+### Salidas de emergencia de gobernanza (restringidas)
 
-### Callbacks de Disputas
+- `finalizeDispute(disputeId, outcome)`: solo después de `ARBITRATION_TIMEOUT` (30 días desde la creación) para no adelantarse al árbitro (`ArbitrationInProgress` antes). `outcome` no puede ser `NONE`.
+- `cancelDispute(disputeId)`: cancela una disputa abierta y llama a `onDisputeCancelled`; el Marketplace devuelve la orden a `FULFILLED` con una ventana de disputa nueva.
 
-El contrato usa la interfaz `IDisputeReceiver` para notificar a los módulos de la resolución:
+### Evidencia (ERC-1497)
 
-```solidity
-interface IDisputeReceiver {
-    function onDisputeResolved(uint256 disputeId, uint8 outcome) external;
-}
-```
+- `submitEvidence(disputeId, evidenceURI)`: el comprador o el operador, mientras la disputa está abierta.
+- `submitCommunityEvidence(disputeId, evidenceURI)` (restringida): gobernanza/admin en nombre de la comunidad.
+- `setDisputeTemplate(templateId, templateUri)` (restringida): plantilla usada en `DisputeRequest` y `MetaEvidence`.
 
-**Flujo de Trabajo:**
-1. CommerceDisputes resuelve disputa con resultado
-2. Llama `disputeReceiver.onDisputeResolved(disputeId, outcome)`
-3. Receptor (Marketplace) ejecuta acción económica:
-   - `REFUND_BUYER`: Devolver fondos en escrow al comprador
-   - `PAY_SELLER`: Liberar pago al vendedor vía RevenueRouter
+### Configuración y fondeo (restringidas)
+
+- `setDisputeReceiver(receiver)`: debe ser el Marketplace.
+- `setArbitrator(arbitrator, extraData)`: `address(0)` desactiva el gancho. Las disputas ya abiertas conservan el árbitro con el que se crearon. `extraData` es propio del árbitro.
+- `arbitrationCost()`: vista, costo nativo en el árbitro actual (revierte `NoArbitrator` si no hay).
+- `fundArbitration()` y la función `receive` recargan el saldo nativo que paga la tarifa de arbitraje cuando la política de la oferta dice `COMMUNITY` o `SPLIT`. `withdrawNative(to, amount)` (restringida) retira saldo que no se necesita.
 
 ## 🛡️ Características de Seguridad
 
-### Control de Acceso
+- `openDispute` está protegida por rol; `rule` solo se acepta del árbitro propio de la disputa.
+- **Pausa (SHI-284)**: `pause()` bloquea `rule`, `finalizeDispute` y `cancelDispute`, así que no se aplica ningún resultado en pausa (una llamada `rule` hecha durante una pausa revierte, por lo que si el fallo se entrega de nuevo tras `unpause()` y cómo, depende del árbitro). Abrir disputas y enviar evidencia no se pausan. `pause` y `unpause` son `restricted` (ADMIN). La pausa del Marketplace también bloquea `onDisputeResolved`.
+- Los fondos nunca quedan aquí: el escrow permanece en el Marketplace hasta que se aplica un resultado.
+- La contabilidad de tarifas solo toca moneda nativa; el contrato nunca retiene los fondos de la orden del comprador.
 
-```solidity
-modifier onlyOwner() {
-    if (msg.sender != owner) revert UnauthorizedCaller();
-    _;
-}
+## 🔗 Integración y Despliegue
 
-modifier onlyAuthorized() {
-    if (!authorizedCallers[msg.sender]) revert UnauthorizedCaller();
-    _;
-}
-```
+- **Marketplace**: único que abre disputas y receptor de disputas.
+- **Roles**: el Marketplace tiene `COMMERCE_DISPUTES_CALLER_ROLE`; todas las demás funciones indicadas son ADMIN (ver [Matriz función-rol de acceso](../guides/Access-Role-Matrix.md)).
+- **Despliegue**: `scripts/hardhat/community-deploy-lib.ts` llama a `setDisputeReceiver(marketplace)`. Ninguna vía de despliegue fija un árbitro: la gobernanza elige uno con `setArbitrator`.
 
-**Modelo de Seguridad de Tres Niveles:**
-1. **Owner**: Puede finalizar disputas, gestionar llamadores autorizados, establecer receptor
-2. **Llamadores Autorizados**: Módulos (Marketplace, HousingManager) pueden abrir disputas
-3. **Contrato Receptor**: Ejecuta resultados económicos vía callback
+> **Wizard de despliegue:** el wizard de despliegue del Manager llama a `setDisputeReceiver(marketplace)` cuando hace falta y a `setArbitrator` solo si el admin indica un árbitro; sin árbitro no hay reclamos.
 
-### Prevención de Duplicados
+> **Indexador:** el indexador proyecta `DisputeOpened`, `DisputeRequest`, `Ruling`, `Evidence`, `MetaEvidence`, `DisputeResolved` y `DisputeCancelled`; los eventos de jurado eliminados no se proyectan. `ArbitratorUpdated` no se proyecta (el árbitro actual se lee on-chain).
 
-```solidity
-// Previene múltiples disputas para el mismo recurso
-uint256 existing = activeDisputeFor[disputeType][relatedId];
-if (existing != 0 && disputes[existing].status == DisputeStatus.OPEN) {
-    revert DisputeAlreadyExists(existing);
-}
-```
-
-**Justificación:** Solo una disputa activa por orden/reservación a la vez para prevenir confusión y doble procesamiento.
-
-### Inmutabilidad de Evidencia
-
-- URI de evidencia almacenada on-chain (hash IPFS)
-- No puede ser modificada después de la creación de disputa
-- Asegura resolución transparente basada en evidencia original
-
-## 🔗 Puntos de Integración
-
-### Integración con Marketplace
-
-```solidity
-contract Marketplace is IDisputeReceiver {
-    CommerceDisputes public disputes;
-    
-    // Abrir disputa cuando comprador se queja
-    function openOrderDispute(uint256 orderId, string calldata evidenceURI) external {
-        Order memory order = orders[orderId];
-        require(msg.sender == order.buyer, "Solo comprador puede disputar");
-        
-        disputes.openDispute(
-            order.communityId,
-            DisputeType.MARKETPLACE_ORDER,
-            orderId,
-            order.buyer,
-            order.seller,
-            order.price,
-            evidenceURI
-        );
-    }
-    
-    // Callback desde CommerceDisputes
-    function onDisputeResolved(uint256 disputeId, uint8 outcome) external override {
-        require(msg.sender == address(disputes), "Solo contrato disputes");
-        
-        Dispute memory dispute = disputes.getDispute(disputeId);
-        Order storage order = orders[dispute.relatedId];
-        
-        if (outcome == 1) { // REFUND_BUYER
-            // Devolver fondos en escrow al comprador
-            communityToken.transfer(dispute.buyer, dispute.amount);
-        } else if (outcome == 2) { // PAY_SELLER
-            // Liberar pago al vendedor vía RevenueRouter
-            revenueRouter.distributeSaleRevenue(dispute.amount, dispute.seller);
-        }
-        
-        order.status = OrderStatus.DISPUTED_RESOLVED;
-    }
-}
-```
-
-### Integración con HousingManager
-
-```solidity
-contract HousingManager is IDisputeReceiver {
-    // Patrón similar para disputas de reservaciones de vivienda
-    function openReservationDispute(uint256 reservationId, string calldata evidenceURI) external {
-        // Abrir disputa para reservación de vivienda
-    }
-    
-    function onDisputeResolved(uint256 disputeId, uint8 outcome) external override {
-        // Manejar resolución de disputa de vivienda
-    }
-}
-```
-
-## 📊 Modelo Económico
-
-### Flujo de Escrow
-
-```
-Compra del Comprador → Escrow Retenido → Disputa Abierta
-                                              ↓
-                                Decisión de Resolución Admin
-                                              ↓
-                          ┌───────────────────┴───────────────────┐
-                          ↓                                       ↓
-                    REFUND_BUYER                            PAY_SELLER
-                          ↓                                       ↓
-                Fondos → Comprador                      Fondos → RevenueRouter
-                                                                  ↓
-                                                    Distribuido según revenueSplit
-```
-
-**Nota de Seguridad:** Los fondos permanecen en escrow (retenidos por Marketplace/HousingManager) hasta la resolución de disputa, previniendo retiros fraudulentos durante el período de disputa.
-
-## 🎛️ Ejemplos de Configuración
-
-### Configuración Inicial
+## 🎛️ Ejemplo de Configuración
 
 ```typescript
-// Desplegar CommerceDisputes
-const disputes = await CommerceDisputes.deploy(governanceAddress);
+// La gobernanza o el admin cablea el módulo (funciones restringidas)
+await commerceDisputes.setDisputeReceiver(marketplaceAddress);
 
-// Autorizar Marketplace para abrir disputas
-// AccessManager
-bytes4[] memory disputeCaller = new bytes4[](1);
-disputeCaller[0] = disputes.openDispute.selector;
-accessManager.setTargetFunctionRole(address(disputes), disputeCaller, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
-accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, marketplaceAddress, 0);
-accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, housingManagerAddress, 0);
+// Opcional: conectar un árbitro al estilo ERC-792
+await commerceDisputes.setDisputeTemplate(templateId, "ipfs://<dispute-template>");
+await commerceDisputes.setArbitrator(arbitratorAddress, extraData);
 
-// Establecer Marketplace como receptor de disputas
-await disputes.setDisputeReceiver(marketplaceAddress);
-```
+// Opcional: fondear la tarifa de arbitraje para ofertas cuya política dice COMMUNITY o SPLIT
+await commerceDisputes.fundArbitration({ value: parseEther("0.05") });
 
-### Flujo de Trabajo de Resolución de Disputas
-
-```typescript
-// 1. Comprador abre disputa a través de UI de Marketplace
-await marketplace.openOrderDispute(orderId, evidenceIPFSHash);
-
-// 2. Admin revisa evidencia off-chain
-const dispute = await disputes.getDispute(disputeId);
-const evidence = await ipfs.cat(dispute.evidenceURI);
-
-// 3. Admin decide resultado
-if (evidenceSupportsRefund) {
-    await disputes.finalizeDispute(disputeId, DisputeOutcome.REFUND_BUYER);
-} else {
-    await disputes.finalizeDispute(disputeId, DisputeOutcome.PAY_SELLER);
-}
-
-// 4. Marketplace ejecuta resultado automáticamente vía callback
-```
-
-## 🚀 Características Avanzadas
-
-### Mejoras Futuras (Post-MVP)
-
-#### Resolución Basada en Verificadores
-
-```solidity
-// FUTURO: Resolución democrática de disputas
-struct DisputeVoting {
-    mapping(address => DisputeOutcome) votes;
-    uint256 refundVotes;
-    uint256 paySellerVotes;
-    uint64 votingDeadline;
-}
-
-function submitDisputeVote(uint256 disputeId, DisputeOutcome vote) external onlyVerifier {
-    // Verificadores votan sobre resultado
-    // Integración con VerifierManager para resolución M-de-N
-}
-```
-
-#### Resultados Parciales
-
-```solidity
-enum DisputeOutcome {
-    NONE,
-    REFUND_BUYER,
-    PAY_SELLER,
-    SPLIT_50_50,           // 50% reembolso, 50% al vendedor
-    SPLIT_CUSTOM           // División de porcentaje personalizado
-}
-
-struct CustomSplit {
-    uint256 buyerPercentage;  // Puntos base
-    uint256 sellerPercentage; // Puntos base
-}
-```
-
-#### Mecanismo de Apelación
-
-```solidity
-function appealDispute(uint256 disputeId, string calldata appealEvidenceURI) external payable {
-    // Apelar a autoridad superior (gobernanza)
-    // Requiere tarifa de apelación (previene spam)
-}
-```
-
-#### Auto-Resolución Basada en Tiempo
-
-```solidity
-function autoResolveExpiredDispute(uint256 disputeId) external {
-    // Si el vendedor no responde dentro de X días, auto-reembolsar al comprador
-    // Previene bloqueo indefinido de escrow
-}
+// Lado del comprador (mediante el Marketplace, payable con la parte de tarifa del comprador)
+await marketplace.openOrderDispute(orderId, "ipfs://<evidence>", { value: fee });
 ```
 
 ## 🔍 Valor de Negocio
 
-### Para Compradores
-
-- **Protección**: El escrow asegura que los fondos no se liberen hasta que el servicio sea entregado
-- **Resolución Justa**: Proceso de disputa independiente para transacciones insatisfactorias
-- **Basado en Evidencia**: La evidencia IPFS asegura toma de decisiones transparente
-
-### Para Vendedores
-
-- **Garantía de Pago**: La entrega legítima de servicio asegura liberación de pago
-- **Protección de Reputación**: Disputas falsas pueden ser defendidas con evidencia
-- **Resolución Rápida**: Proceso de disputa claro previene demoras en pagos
-
-### Para Comunidades
-
-- **Infraestructura de Confianza**: Habilita comercio sin intermediarios centralizados
-- **Seguridad Económica**: Protege tesorería comunitaria del fraude
-- **Integración de Gobernanza**: Futura resolución basada en verificadores alinea con valores DAO
-
-### Ventajas Competitivas
-
-**vs Servicios de Escrow Tradicionales:**
-- Descentralizado (sin tarifas de intermediario)
-- Rastro de evidencia transparente
-- Integración de gobernanza comunitaria
-- Resultados programables
-
-**vs Otros Marketplaces Web3:**
-- Integrado con sistema de verificación de trabajo
-- Manejo de disputas específico por comunidad
-- Opciones de resultado flexibles (futuro)
-- Camino de resolución democrática (futuro)
-
-## 📝 Resumen
-
-CommerceDisputes proporciona **infraestructura esencial para comercio confiable** dentro de las comunidades Shift DeSoc. Al separar disputas comerciales de verificación de trabajo, el sistema mantiene claridad mientras habilita mejoras futuras como resolución basada en verificadores, resultados parciales y apelaciones de gobernanza.
-
-**Estado Actual:** MVP con resolución de admin
-**Siguiente Fase:** Integración de verificadores para resolución democrática de disputas
-**Visión a Largo Plazo:** Resolución de disputas completamente autónoma con revisión de evidencia asistida por IA y supervisión de gobernanza
-
-Este contrato demuestra cómo la **tecnología blockchain habilita comercio sin confianza** reemplazando servicios de escrow centralizados con mecanismos de resolución de disputas transparentes y programables que se alinean con los valores comunitarios.
+- **Los compradores** obtienen un fallo independiente cuando hay un tribunal configurado; sin él solo pueden cancelar antes de la entrega, y se les avisa antes de comprar.
+- **La comunidad** queda protegida de juzgar su propio caso y mantiene un respaldo de gobernanza acotado (finalización por vencimiento, cancelación).
+- **Neutralidad**: el gancho sigue el estándar de mercado en lugar de una interfaz propia, de modo que una comunidad puede cambiar de árbitro sin modificar el contrato.

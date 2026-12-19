@@ -90,15 +90,19 @@ export async function mockReadVerificationSnapshot(
       cohortRevenueRouter: true,
       housingMarketplaceCaller: true,
       cohortInvestmentRecorder: true,
-      vaIssuerRequestHub: true,
       vaIssuerPositionManager: true,
       vaIssuerInvestmentCohortManager: true,
       vaIssuerCredentialManager: true,
       membershipMinterEngagements: true,
-      vaSbtManagerRegistry: true
+      vaSbtManagerRegistry: true,
+      storeCheckoutCaller: true,
+      positionSanctionsRole: true
     },
     marketplaceActive: true,
-    revenueTreasurySet: true
+    revenueTreasurySet: true,
+    commerce: { paymentTokenSet: true, paymentTokenRoutable: true, housingStockProvider: true, disputeReceiverSet: true },
+    adminApprover: { held: true, accessManager: "0x0000000000000000000000000000000000000000", account: "0x0000000000000000000000000000000000000000" },
+    membershipTokenSupply: 10n ** 18n
   };
 }
 
@@ -106,5 +110,15 @@ export async function mockReadVerificationSnapshot(
 export function mockAuthorityHolders(mode: AuthorityMode): AuthorityAdminHolders {
   return mode === "admin_managed"
     ? { deployer: true, timelock: false, bootstrapCoordinator: false }
-    : { deployer: false, timelock: true, bootstrapCoordinator: false };
+    : {
+        deployer: false,
+        timelock: true,
+        bootstrapCoordinator: false,
+        timelockRoles: {
+          governorProposer: true,
+          governorExecutor: true,
+          governorCanceller: true,
+          deployerTimelockAdmin: false
+        }
+      };
 }

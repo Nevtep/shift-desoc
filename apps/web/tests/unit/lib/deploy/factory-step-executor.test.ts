@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { encodeAbiParameters, encodeEventTopics } from "viem";
+import { encodeAbiParameters, encodeEventTopics, toFunctionSelector } from "viem";
 
 import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
+import { getPlannedTransactions } from "../../../../lib/deploy/wizard-machine";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
 function expectedModules(): Record<string, string> {
@@ -28,11 +29,14 @@ function expectedModules(): Record<string, string> {
     revenueRouter: a.revenueRouter,
     treasuryVault: makeContext().config.treasuryVault,
     treasuryAdapter: a.treasuryAdapter,
-    communityToken: a.communityToken,
     paramController: a.paramController,
     commerceDisputes: a.commerceDisputes,
     marketplace: a.marketplace,
     housingManager: a.housingManager,
+    projectFactory: a.projectFactory,
+    storeCatalog: a.storeCatalog,
+    sbtPermissions: a.sbtPermissions,
+    positionSanctions: a.positionSanctions,
   };
 }
 
@@ -83,6 +87,7 @@ function makeSession() {
       timelock: "0x1000000000000000000000000000000000000005",
       requestHub: "0x1000000000000000000000000000000000000006",
       draftsManager: "0x1000000000000000000000000000000000000007",
+      membershipInvites: "0x1000000000000000000000000000000000000031",
       engagements: "0x1000000000000000000000000000000000000008",
       valuableActionRegistry: "0x1000000000000000000000000000000000000009",
       verifierPowerToken: "0x1000000000000000000000000000000000000010",
@@ -93,12 +98,16 @@ function makeSession() {
       credentialManager: "0x1000000000000000000000000000000000000028",
       cohortRegistry: "0x1000000000000000000000000000000000000029",
       investmentCohortManager: "0x1000000000000000000000000000000000000030",
+      investorApproval: "0x1000000000000000000000000000000000000037",
       treasuryAdapter: "0x1000000000000000000000000000000000000014",
-      communityToken: "0x1000000000000000000000000000000000000015",
       revenueRouter: "0x1000000000000000000000000000000000000016",
       commerceDisputes: "0x1000000000000000000000000000000000000031",
       marketplace: "0x1000000000000000000000000000000000000017",
-      housingManager: "0x1000000000000000000000000000000000000032"
+      housingManager: "0x1000000000000000000000000000000000000032",
+      projectFactory: "0x1000000000000000000000000000000000000033",
+      storeCatalog: "0x1000000000000000000000000000000000000034",
+      sbtPermissions: "0x1000000000000000000000000000000000000035",
+      positionSanctions: "0x1000000000000000000000000000000000000036"
     },
     steps: []
   } as any;
@@ -111,6 +120,7 @@ function makeContext() {
       communityDescription: "Test",
       communityMetadataUri: "",
       treasuryVault: "0x1111111111111111111111111111111111111111",
+      allowEoaTreasury: true, // SHI-303: these cases pin the explicit EOA-treasury flow; the Safe flow has its own tests
       treasuryStableToken: "0x2222222222222222222222222222222222222222",
       supportedTokensCsv: "0x2222222222222222222222222222222222222222"
     },
@@ -146,7 +156,28 @@ describe("factory-step-executor strict staging guards", () => {
         chainId: 1,
         preflight: {} as any
       })
-    ).rejects.toThrow("Strict staging mode only supports Base Sepolia");
+    ).rejects.toThrow("is not enabled for this deployment");
+  });
+
+  it("rejects Base mainnet unless the environment enables it", async () => {
+    const executor = createFactoryDeployStepExecutor({
+      publicClient: {} as any,
+      writeContractAsync: vi.fn()
+    });
+    const prev = process.env.NEXT_PUBLIC_CHAIN_IDS;
+    try {
+      process.env.NEXT_PUBLIC_CHAIN_IDS = "84532";
+      await expect(
+        executor("PRECHECKS", {} as any, { config: {} as any, chainId: 8453, preflight: {} as any })
+      ).rejects.toThrow("is not enabled for this deployment");
+      process.env.NEXT_PUBLIC_CHAIN_IDS = "84532,8453";
+      await expect(
+        executor("PRECHECKS", {} as any, { config: {} as any, chainId: 8453, preflight: {} as any })
+      ).resolves.toBeDefined();
+    } finally {
+      if (prev === undefined) delete process.env.NEXT_PUBLIC_CHAIN_IDS;
+      else process.env.NEXT_PUBLIC_CHAIN_IDS = prev;
+    }
   });
 
   it("rejects unsupported mode environment flags", async () => {
@@ -208,8 +239,6 @@ describe("factory-step-executor strict staging guards", () => {
             return true;
           case "communityActive":
             return true;
-          case "communityTokens":
-            return "0x1000000000000000000000000000000000000015";
           default:
             return true;
         }
@@ -283,7 +312,10 @@ describe("factory-step-executor strict staging guards", () => {
     const result = await executor("CONFIGURE_ACCESS_PERMISSIONS", makeSession(), makeContext());
 
     expect(result.communityId).toBe(1);
-    expect(result.txHashes?.length ?? 0).toBe(2);
+    // bootstrapCommunity, access wiring, membership, extension module, the three policy-reader/treasury wiring writes
+    // the dispute receiver (this chain already reports the community token as routable) and the four SHI-333 investor
+    // wiring writes (registry approval, router and cohort manager, Marketplace approval)
+    expect(result.txHashes?.length ?? 0).toBe(12);
     expect(writeContractAsync).toHaveBeenCalled();
 
     const bootstrapCall = writeContractAsync.mock.calls.find(
@@ -447,7 +479,8 @@ describe("factory-step-executor strict staging guards", () => {
             membershipToken: "0x3000000000000000000000000000000000000001",
             timelock: "0x3000000000000000000000000000000000000002",
             governor: "0x3000000000000000000000000000000000000003",
-            countingMultiChoice: "0x3000000000000000000000000000000000000004"
+            // The legacy counter field is always zero now (counting lives inside ShiftGovernor).
+            countingMultiChoice: "0x0000000000000000000000000000000000000000"
           };
         }
         if (functionName === "lastDeploymentByCaller") {
@@ -489,9 +522,14 @@ describe("factory-step-executor strict staging guards", () => {
   it("uses run-scoped addresses for FINALIZE_AUTHORITY_MODE without static lookup", async () => {
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
-      readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
+      readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const wired = wiringReads(functionName);
         if (wired !== undefined) return wired;
+        // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
+        if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
+          if (functionName === "hasRole") return String(args?.[1]).toLowerCase() !== "0xabc1230000000000000000000000000000000000";
+          return `0x${"11".repeat(32)}`;
+        }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
         if (functionName === "hasRole") {
@@ -528,9 +566,14 @@ describe("factory-step-executor strict staging guards", () => {
 
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(5n),
-      readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
+      readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const wired = wiringReads(functionName);
         if (wired !== undefined) return wired;
+        // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
+        if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
+          if (functionName === "hasRole") return String(args?.[1]).toLowerCase() !== "0xabc1230000000000000000000000000000000000";
+          return `0x${"11".repeat(32)}`;
+        }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
         if (functionName === "hasRole") {
@@ -582,6 +625,7 @@ describe("factory-step-executor strict staging guards", () => {
 });
 
 describe("FINALIZE_AUTHORITY_MODE branches", () => {
+  const REGISTRY = "0x1000000000000000000000000000000000000001";
   const ACCESS_MANAGER = "0x1000000000000000000000000000000000000003";
   const TIMELOCK = "0x1000000000000000000000000000000000000005";
   const DEPLOYER = "0xabc1230000000000000000000000000000000000";
@@ -593,17 +637,39 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
     return session;
   }
 
-  /** holders: lowercase address -> hasRole before revokes; revoked addresses flip to false. */
-  function setup(holders: Record<string, boolean>) {
+  const TIMELOCK_ROLE_IDS: Record<string, string> = {
+    PROPOSER_ROLE: `0x${"11".repeat(32)}`,
+    EXECUTOR_ROLE: `0x${"22".repeat(32)}`,
+    CANCELLER_ROLE: `0x${"33".repeat(32)}`,
+    DEFAULT_ADMIN_ROLE: `0x${"00".repeat(32)}`
+  };
+
+  /**
+   * holders: lowercase address -> AccessManager ADMIN hasRole before revokes; revoked addresses flip to false.
+   * timelockHolders: `${roleName}:${lowercase account}` -> TimelockController hasRole (plain bool, like OZ).
+   */
+  function setup(holders: Record<string, boolean>, timelockHolders: Record<string, boolean> = {}) {
     const state = { ...holders };
+    const timelockState = { ...timelockHolders };
+    const roleName = (id: unknown) => Object.keys(TIMELOCK_ROLE_IDS).find((name) => TIMELOCK_ROLE_IDS[name] === id) ?? String(id);
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(5n),
-      readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
+      readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const wired = wiringReads(functionName);
         if (wired !== undefined) return wired;
+        if (address?.toLowerCase() === TIMELOCK && functionName in TIMELOCK_ROLE_IDS) return TIMELOCK_ROLE_IDS[functionName];
+        if (address?.toLowerCase() === TIMELOCK && functionName === "hasRole") {
+          return Boolean(timelockState[`${roleName(args?.[0])}:${String(args?.[1]).toLowerCase()}`]);
+        }
+        // SHI-286: before the handoff the timelock is not yet a registry admin, so the executor must transfer it.
+        if (functionName === "communityAdmins") return Boolean(timelockState.REGISTRY_ADMIN);
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "authority") return ACCESS_MANAGER;
-        if (functionName === "hasRole") return [Boolean(state[String(args?.[1]).toLowerCase()]), 0];
+        // Role 16 is tracked apart from ADMIN: `approver:<account>`.
+        if (functionName === "hasRole") {
+          const account = String(args?.[1]).toLowerCase();
+          return [Boolean(state[args?.[0] === 16n ? `approver:${account}` : account]), 0];
+        }
         return true;
       }),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),
@@ -613,8 +679,16 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
     } as any;
     const writeContractAsync = vi.fn(async (call: any) => {
       const target = String(call.args[1]).toLowerCase();
-      if (call.functionName === "revokeRole") state[target] = false;
-      if (call.functionName === "grantRole") state[target] = true;
+      if (String(call.address).toLowerCase() === TIMELOCK) {
+        const key = `${roleName(call.args[0])}:${target}`;
+        if (call.functionName === "grantRole") timelockState[key] = true;
+        if (call.functionName === "renounceRole") timelockState[key] = false;
+      } else if (call.functionName === "transferCommunityAdmin") {
+        timelockState.REGISTRY_ADMIN = true;
+      } else {
+        if (call.functionName === "revokeRole") state[target] = false;
+        if (call.functionName === "grantRole") state[target] = true;
+      }
       return `0x${(writeContractAsync.mock.calls.length).toString(16).padStart(64, "0")}`;
     });
     const executor = createFactoryDeployStepExecutor({
@@ -636,14 +710,16 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
       [TIMELOCK]: false
     });
     const result = await executor("FINALIZE_AUTHORITY_MODE", sessionFor("admin_managed"), makeContext());
-    expect(result.txHashes ?? []).toHaveLength(1);
+    expect(result.txHashes ?? []).toHaveLength(2);
     const calls = writeContractAsync.mock.calls.map(([c]) => [c.functionName, String(c.args[1]).toLowerCase()]);
-    expect(calls).toEqual([["revokeRole", COORDINATOR]]);
+    // SHI-327: the admin wallet keeps the credential approver role (16) with no delay.
+    expect(calls).toEqual([["revokeRole", COORDINATOR], ["grantRole", DEPLOYER]]);
+    expect(writeContractAsync.mock.calls[1][0].args).toEqual([16n, DEPLOYER, 0]);
     delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
 
   it("admin_managed: sends no transactions when the coordinator no longer holds ADMIN", async () => {
-    const { executor, writeContractAsync } = setup({ [DEPLOYER]: true });
+    const { executor, writeContractAsync } = setup({ [DEPLOYER]: true, [`approver:${DEPLOYER}`]: true });
     const result = await executor("FINALIZE_AUTHORITY_MODE", sessionFor("admin_managed"), makeContext());
     expect(result.txHashes ?? []).toHaveLength(0);
     expect(writeContractAsync).not.toHaveBeenCalled();
@@ -680,24 +756,73 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
     session.bootstrapCoordinator = COORDINATOR;
     await executor("FINALIZE_AUTHORITY_MODE", session, makeContext());
     const calls = writeContractAsync.mock.calls.map(([c]) => [c.functionName, String(c.args[1]).toLowerCase()]);
-    expect(calls).toEqual([["revokeRole", COORDINATOR]]);
+    expect(calls).toEqual([["revokeRole", COORDINATOR], ["grantRole", DEPLOYER]]);
     delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
 
-  it("governance_managed: grants timelock, revokes coordinator then deployer (same calls as the legacy handoff)", async () => {
-    const { executor, writeContractAsync } = setup({
-      [DEPLOYER]: true,
-      [COORDINATOR]: true,
-      [TIMELOCK]: false
-    });
+  it("SHI-179 governance_managed: governor gets the timelock roles, deployer renounces timelock admin, then the AccessManager handoff", async () => {
+    const { executor, writeContractAsync } = setup(
+      { [DEPLOYER]: true, [COORDINATOR]: true, [TIMELOCK]: false },
+      { [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: true }
+    );
     const result = await executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext());
-    expect(result.txHashes ?? []).toHaveLength(3);
-    const calls = writeContractAsync.mock.calls.map(([c]) => [c.functionName, String(c.args[1]).toLowerCase()]);
+    expect(result.txHashes ?? []).toHaveLength(8);
+    const calls = writeContractAsync.mock.calls.map(([c]) => [
+      c.functionName,
+      String(c.address).toLowerCase(),
+      String(c.args[1]).toLowerCase()
+    ]);
+    const GOVERNOR = String(makeSession().deploymentAddresses?.governor).toLowerCase();
+    expect(calls).toEqual([
+      ["grantRole", TIMELOCK, GOVERNOR],
+      ["grantRole", TIMELOCK, GOVERNOR],
+      ["grantRole", TIMELOCK, GOVERNOR],
+      ["renounceRole", TIMELOCK, DEPLOYER],
+      // SHI-286: the registry admin moves to the timelock while the deployer still holds it.
+      ["transferCommunityAdmin", REGISTRY, TIMELOCK],
+      ["grantRole", ACCESS_MANAGER, TIMELOCK],
+      ["revokeRole", ACCESS_MANAGER, COORDINATOR],
+      ["revokeRole", ACCESS_MANAGER, DEPLOYER]
+    ]);
+    expect(writeContractAsync.mock.calls.slice(0, 3).map(([c]) => c.args[0])).toEqual([
+      TIMELOCK_ROLE_IDS.PROPOSER_ROLE,
+      TIMELOCK_ROLE_IDS.EXECUTOR_ROLE,
+      TIMELOCK_ROLE_IDS.CANCELLER_ROLE
+    ]);
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+  });
+
+  it("SHI-179 governance_managed: resume skips timelock grants that already hold and never duplicates them", async () => {
+    const GOVERNOR = String(makeSession().deploymentAddresses?.governor).toLowerCase();
+    const { executor, writeContractAsync } = setup(
+      { [DEPLOYER]: true, [COORDINATOR]: false, [TIMELOCK]: true },
+      {
+        [`PROPOSER_ROLE:${GOVERNOR}`]: true,
+        [`EXECUTOR_ROLE:${GOVERNOR}`]: true,
+        [`CANCELLER_ROLE:${GOVERNOR}`]: false,
+        [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: false,
+        REGISTRY_ADMIN: true
+      }
+    );
+    await executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext());
+    const calls = writeContractAsync.mock.calls.map(([c]) => [c.functionName, String(c.address).toLowerCase()]);
     expect(calls).toEqual([
       ["grantRole", TIMELOCK],
-      ["revokeRole", COORDINATOR],
-      ["revokeRole", DEPLOYER]
+      ["revokeRole", ACCESS_MANAGER]
     ]);
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+  });
+
+  it("SHI-147: the transactions sent match the planned list for each authority mode", async () => {
+    for (const mode of ["admin_managed", "governance_managed"] as const) {
+      const { executor, writeContractAsync } = setup(
+        { [DEPLOYER]: true, [COORDINATOR]: true, [TIMELOCK]: false },
+        { [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: true }
+      );
+      await executor("FINALIZE_AUTHORITY_MODE", sessionFor(mode), makeContext());
+      const sent = writeContractAsync.mock.calls.map(([c]) => c.functionName);
+      expect(sent).toEqual(getPlannedTransactions("FINALIZE_AUTHORITY_MODE", mode, { eoaTreasury: true }).map((tx) => tx.functionName));
+    }
     delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
 
@@ -740,6 +865,8 @@ describe("SHI-182: one registration path, community id only from this session's 
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
         if (functionName === "hasRole") return [true, 0];
+        if (functionName === "supportedTokens") return false; // fresh run: USDC is not routable yet
+        if (functionName === "stockProviders") return false; // fresh run: housing is not connected to the store yet
         return true;
       }),
       simulateContract: vi.fn(options.simulate ?? (async () => ({}))),
@@ -788,6 +915,107 @@ describe("SHI-182: one registration path, community id only from this session's 
     expect(result.communityId).toBe(6);
     const reads = publicClient.readContract.mock.calls.map(([call]: any[]) => call.functionName);
     expect(reads).not.toContain("nextCommunityId");
+  });
+
+  it("SHI-147: a fresh CONFIGURE_ACCESS_PERMISSIONS sends exactly the planned transactions", async () => {
+    const { executor, writeContractAsync, publicClient } = chain();
+    publicClient.waitForTransactionReceipt = vi.fn().mockResolvedValue(registrationReceipt(6n));
+    const session = makeSession();
+    session.communityId = undefined;
+
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", session, makeContext());
+
+    expect(writeContractAsync.mock.calls.map(([c]) => c.functionName)).toEqual(
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { eoaTreasury: true }).map((tx) => tx.functionName)
+    );
+  });
+
+  it("SHI-203: a filled initialization form adds one planned bootstrapInitialization transaction with the parsed config", async () => {
+    const member = "0x4444444444444444444444444444444444444444";
+    const verifier = "0x5555555555555555555555555555555555555555";
+    const { executor, writeContractAsync, publicClient } = chain();
+    publicClient.waitForTransactionReceipt = vi.fn().mockResolvedValue(registrationReceipt(6n));
+    const session = makeSession();
+    session.communityId = undefined;
+    const context = makeContext();
+    Object.assign(context.config, {
+      initialMembersCsv: `${member}:25`,
+      initialVerifiersCsv: verifier,
+      includeStarterAction: true
+    });
+
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", session, context);
+
+    const sent = writeContractAsync.mock.calls.map(([c]) => c);
+    expect(sent.map((c) => c.functionName)).toEqual(
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { initialization: true, eoaTreasury: true }).map((tx) => tx.functionName)
+    );
+    const init = sent.find((c) => c.functionName === "bootstrapInitialization");
+    const cfg = init.args[1];
+    expect(cfg.communityId).toBe(6n);
+    expect(cfg.members).toEqual([member]);
+    expect(cfg.memberAmounts).toEqual([25n * 10n ** 18n]);
+    expect(cfg.verifiers).toEqual([verifier]);
+    expect(cfg.verifierWeights).toEqual([1n]);
+    expect(cfg.actions).toHaveLength(1);
+  });
+
+  it("SHI-231: mints the deployer and every founder the same amount in one bootstrapInitialization call, before the handoff", async () => {
+    const founderA = "0x4444444444444444444444444444444444444444";
+    const founderB = "0x5555555555555555555555555555555555555555";
+    const { executor, writeContractAsync, publicClient } = chain();
+    publicClient.waitForTransactionReceipt = vi.fn().mockResolvedValue(registrationReceipt(6n));
+    const session = makeSession();
+    session.communityId = undefined;
+    const context = makeContext();
+    Object.assign(context.config, { founderWalletsCsv: `${founderA},${founderB}`, initialTokenAmount: "1000" });
+
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", session, context);
+
+    const sent = writeContractAsync.mock.calls.map(([c]) => c);
+    expect(sent.map((c) => c.functionName)).toEqual(
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", "governance_managed", {
+        initialization: true,
+        founderAdmissions: 2,
+        eoaTreasury: true
+      }).map((tx) => tx.functionName)
+    );
+    const inits = sent.filter((c) => c.functionName === "bootstrapInitialization");
+    expect(inits).toHaveLength(1);
+    const cfg = inits[0].args[1];
+    expect(cfg.members).toEqual([session.deployerAddress, founderA, founderB]);
+    expect(cfg.memberAmounts).toEqual([1000n * 10n ** 18n, 1000n * 10n ** 18n, 1000n * 10n ** 18n]);
+  });
+
+  it("SHI-236: admits the deployer and every founder as members (one bootstrapMembership each) before the handoff", async () => {
+    const founderA = "0x4444444444444444444444444444444444444444";
+    const founderB = "0x5555555555555555555555555555555555555555";
+    const { executor, writeContractAsync, publicClient } = chain();
+    publicClient.waitForTransactionReceipt = vi.fn().mockResolvedValue(registrationReceipt(6n));
+    const session = makeSession();
+    session.communityId = undefined;
+    const context = makeContext();
+    // the deployer listed as a founder must not be admitted twice
+    Object.assign(context.config, {
+      founderWalletsCsv: `${founderA},${session.deployerAddress},${founderB}`,
+      initialTokenAmount: "1000"
+    });
+
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", session, context);
+
+    const sent = writeContractAsync.mock.calls.map(([c]) => c);
+    const admissions = sent.filter((c) => c.functionName === "bootstrapMembership");
+    expect(admissions.map((c) => c.args[1].founder.toLowerCase())).toEqual(
+      [session.deployerAddress, founderA, founderB].map((a) => a.toLowerCase())
+    );
+    expect(sent.map((c) => c.functionName)).toEqual(
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { initialization: true, founderAdmissions: 2, eoaTreasury: true }).map(
+        (tx) => tx.functionName
+      )
+    );
+    expect(sent.findIndex((c) => c.functionName === "bootstrapInitialization")).toBeGreaterThan(
+      sent.map((c) => c.functionName).lastIndexOf("bootstrapMembership")
+    );
   });
 
   it("recovers the community id from the prior receipt, ignoring a counter that is ahead", async () => {
@@ -849,6 +1077,19 @@ describe("SHI-182: one registration path, community id only from this session's 
         session.deploymentConfig = { authorityMode: mode };
 
         await expect(executor("FINALIZE_AUTHORITY_MODE", session, makeContext())).rejects.toThrow(/modules not registered \(.*governor/);
+        expect(writeContractAsync).not.toHaveBeenCalled();
+      });
+
+      it(`${mode}: SHI-172 blocks completion when the persisted projectFactory is not registered`, async () => {
+        const zero = "0x0000000000000000000000000000000000000000";
+        const expected = expectedModules();
+        const { executor, writeContractAsync } = finalizeChain({
+          modules: new Proxy({}, { get: (_t, key) => (key === "projectFactory" ? zero : expected[key as string]) }),
+        });
+        const session = makeSession();
+        session.deploymentConfig = { authorityMode: mode };
+
+        await expect(executor("FINALIZE_AUTHORITY_MODE", session, makeContext())).rejects.toThrow(/modules not registered \(.*projectFactory/);
         expect(writeContractAsync).not.toHaveBeenCalled();
       });
 
@@ -965,5 +1206,211 @@ describe("SHI-170: a reverting gas estimate stops the step before signing", () =
 
     const call = writeContractAsync.mock.calls.find(([a]) => a?.functionName === "bootstrapCommunity")?.[0];
     expect(call.gas).toBe(16_777_216n);
+  });
+});
+
+describe("commerce wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-290/SHI-295)", () => {
+  const COORDINATOR = "0x2000000000000000000000000000000000000002";
+  const ROUTER = "0x1000000000000000000000000000000000000016";
+  const TOKEN = "0x2222222222222222222222222222222222222222"; // the configured stablecoin the store sells in
+  const CATALOG = "0x1000000000000000000000000000000000000034";
+  const HOUSING = "0x1000000000000000000000000000000000000032";
+  const DISPUTES = "0x1000000000000000000000000000000000000031";
+  const MARKETPLACE = "0x1000000000000000000000000000000000000017";
+  const ARBITRATOR = "0x3000000000000000000000000000000000000009";
+  const ZERO = "0x0000000000000000000000000000000000000000";
+
+  async function configure(chain: { routable?: boolean; provider?: boolean; receiver?: string; arbitrator?: string }, arbitratorConfig?: string) {
+    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = COORDINATOR;
+    const publicClient = {
+      getTransactionCount: vi.fn().mockResolvedValue(1n),
+      getBytecode: vi.fn().mockResolvedValue("0x1234"),
+      readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+        if (functionName === "ADMIN_ROLE") return 0n;
+        if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
+        if (functionName === "hasRole") return [true, 0];
+        if (functionName === "supportedTokens") return Boolean(chain.routable);
+        if (functionName === "stockProviders") return Boolean(chain.provider);
+        if (functionName === "disputeReceiver") return chain.receiver ?? ZERO;
+        if (functionName === "arbitrator") return chain.arbitrator ?? ZERO;
+        return true;
+      }),
+      simulateContract: vi.fn().mockResolvedValue({}),
+      estimateContractGas: vi.fn().mockResolvedValue(21000n),
+      waitForTransactionReceipt: vi.fn().mockResolvedValue(registrationReceipt(1n))
+    } as any;
+    const writeContractAsync = vi.fn().mockResolvedValue(`0x${"a".repeat(64)}`);
+    const executor = createFactoryDeployStepExecutor({
+      publicClient,
+      writeContractAsync,
+      deployContractAsync: vi.fn(),
+      connectedAddress: "0xabc1230000000000000000000000000000000000"
+    });
+    const context = makeContext();
+    if (arbitratorConfig !== undefined) context.config.commerceArbitrator = arbitratorConfig;
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", makeSession(), context);
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+    return writeContractAsync.mock.calls
+      .map(([call]: any[]) => call)
+      .filter((call) => ["setSupportedToken", "setStockProvider", "setDisputeReceiver", "setArbitrator"].includes(call.functionName))
+      .map((call) => [call.address, call.functionName, ...call.args]);
+  }
+
+  it("makes USDC routable, connects housing to the store and wires the Marketplace as dispute receiver, with no arbitrator by default", async () => {
+    expect(await configure({})).toEqual([
+      [ROUTER, "setSupportedToken", TOKEN, true],
+      [CATALOG, "setStockProvider", HOUSING, true],
+      [DISPUTES, "setDisputeReceiver", MARKETPLACE]
+    ]);
+  });
+
+  it("sends nothing that the chain already shows", async () => {
+    expect(await configure({ routable: true, provider: true, receiver: MARKETPLACE })).toEqual([]);
+  });
+
+  it("sets the arbitrator only when one was configured", async () => {
+    expect(await configure({ routable: true, provider: true, receiver: MARKETPLACE }, ARBITRATOR)).toEqual([
+      [DISPUTES, "setArbitrator", ARBITRATOR, "0x"]
+    ]);
+    expect(await configure({ routable: true, provider: true, receiver: MARKETPLACE, arbitrator: ARBITRATOR }, ARBITRATOR)).toEqual([]);
+  });
+});
+
+describe("investor wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-333)", () => {
+  const COORDINATOR = "0x2000000000000000000000000000000000000002";
+  const ROUTER = "0x1000000000000000000000000000000000000016";
+  const MARKETPLACE = "0x1000000000000000000000000000000000000017";
+  const REGISTRY = "0x1000000000000000000000000000000000000029";
+  const MANAGER = "0x1000000000000000000000000000000000000030";
+  const APPROVAL = "0x1000000000000000000000000000000000000037";
+  const ARBITRATOR = "0x3000000000000000000000000000000000000009";
+  const ZERO = "0x0000000000000000000000000000000000000000";
+  const INVESTOR_WRITES = ["setInvestorApproval", "setRevenueRouter", "setCohortManager", "setArbitrator"];
+
+  type Chain = { registryApproval?: string; registryRouter?: string; registryManager?: string; marketApproval?: string; arbitrator?: string };
+
+  async function configure(chain: Chain, investmentArbitrator?: string) {
+    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = COORDINATOR;
+    const publicClient = {
+      getTransactionCount: vi.fn().mockResolvedValue(1n),
+      getBytecode: vi.fn().mockResolvedValue("0x1234"),
+      readContract: vi.fn(async ({ address, functionName }: { address: string; functionName: string }) => {
+        const at = address.toLowerCase();
+        if (functionName === "ADMIN_ROLE") return 0n;
+        if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
+        if (functionName === "hasRole") return [true, 0];
+        if (functionName === "disputeReceiver") return MARKETPLACE;
+        if (functionName === "investorApproval") {
+          return at === REGISTRY.toLowerCase() ? chain.registryApproval ?? ZERO : chain.marketApproval ?? ZERO;
+        }
+        if (functionName === "revenueRouter") return chain.registryRouter ?? ZERO;
+        if (functionName === "cohortManager") return chain.registryManager ?? ZERO;
+        if (functionName === "arbitrator") return at === MANAGER.toLowerCase() ? chain.arbitrator ?? ZERO : ZERO;
+        return true;
+      }),
+      simulateContract: vi.fn().mockResolvedValue({}),
+      estimateContractGas: vi.fn().mockResolvedValue(21000n),
+      waitForTransactionReceipt: vi.fn().mockResolvedValue(registrationReceipt(1n))
+    } as any;
+    const writeContractAsync = vi.fn().mockResolvedValue(`0x${"a".repeat(64)}`);
+    const executor = createFactoryDeployStepExecutor({
+      publicClient,
+      writeContractAsync,
+      deployContractAsync: vi.fn(),
+      connectedAddress: "0xabc1230000000000000000000000000000000000"
+    });
+    const context = makeContext();
+    if (investmentArbitrator !== undefined) context.config.investmentArbitrator = investmentArbitrator;
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", makeSession(), context);
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+    return writeContractAsync.mock.calls
+      .map(([call]: any[]) => call)
+      .filter((call) => INVESTOR_WRITES.includes(call.functionName))
+      .map((call) => [call.address, call.functionName, ...call.args]);
+  }
+
+  const WIRED: Chain = { registryApproval: APPROVAL, registryRouter: ROUTER, registryManager: MANAGER, marketApproval: APPROVAL };
+
+  it("points the registry at the router, the cohort manager and the approval contract, and the Marketplace at the approval contract", async () => {
+    expect(await configure({})).toEqual([
+      [REGISTRY, "setInvestorApproval", APPROVAL],
+      [REGISTRY, "setRevenueRouter", ROUTER],
+      [REGISTRY, "setCohortManager", MANAGER],
+      [MARKETPLACE, "setInvestorApproval", APPROVAL]
+    ]);
+  });
+
+  it("sends nothing that the chain already shows, and never sets an approval contract twice", async () => {
+    expect(await configure(WIRED)).toEqual([]);
+    // An approval contract already set (even another one) is left alone: the setter is one-shot on chain.
+    expect(await configure({ ...WIRED, registryApproval: ARBITRATOR, marketApproval: ARBITRATOR })).toEqual([]);
+  });
+
+  it("grants the Marketplace INVESTOR_APPROVAL_OBJECTION_ROLE (22) in the access bootstrap", async () => {
+    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = COORDINATOR;
+    const writeContractAsync = vi.fn().mockResolvedValue(`0x${"a".repeat(64)}`);
+    const executor = createFactoryDeployStepExecutor({
+      publicClient: {
+        getTransactionCount: vi.fn().mockResolvedValue(1n),
+        getBytecode: vi.fn().mockResolvedValue("0x1234"),
+        readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+          if (functionName === "ADMIN_ROLE") return 0n;
+          if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
+          if (functionName === "hasRole") return [true, 0];
+          return true;
+        }),
+        simulateContract: vi.fn().mockResolvedValue({}),
+        estimateContractGas: vi.fn().mockResolvedValue(21000n),
+        waitForTransactionReceipt: vi.fn().mockResolvedValue(registrationReceipt(1n))
+      } as any,
+      writeContractAsync,
+      deployContractAsync: vi.fn(),
+      connectedAddress: "0xabc1230000000000000000000000000000000000"
+    });
+    await executor("CONFIGURE_ACCESS_PERMISSIONS", makeSession(), makeContext());
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+    const access = writeContractAsync.mock.calls.map(([call]: any[]) => call).find((call) => call.functionName === "bootstrapAccessAndRuntime");
+    const [, assignments, grants] = access.args;
+    expect(grants).toContainEqual({ role: 22, account: MARKETPLACE, executionDelay: 0 });
+    const approvalRows = assignments.filter((row: { target: string }) => row.target === APPROVAL);
+    expect(approvalRows).toEqual([{ target: APPROVAL, selectors: [toFunctionSelector("openObjection(bytes32,uint64)")], role: 22 }]);
+  });
+
+  it("sets the investment arbitrator only when one was configured", async () => {
+    expect(await configure(WIRED, ARBITRATOR)).toEqual([[MANAGER, "setArbitrator", ARBITRATOR, "0x"]]);
+    expect(await configure({ ...WIRED, arbitrator: ARBITRATOR }, ARBITRATOR)).toEqual([]);
+  });
+
+  it("bootstraps the community with the configured investor cap and work share, 50% and 50/50 by default", async () => {
+    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = COORDINATOR;
+    const run = async (overrides: Record<string, unknown>) => {
+      const writeContractAsync = vi.fn().mockResolvedValue(`0x${"a".repeat(64)}`);
+      const executor = createFactoryDeployStepExecutor({
+        publicClient: {
+          getTransactionCount: vi.fn().mockResolvedValue(1n),
+          getBytecode: vi.fn().mockResolvedValue("0x1234"),
+          readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+            if (functionName === "ADMIN_ROLE") return 0n;
+            if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
+            if (functionName === "hasRole") return [true, 0];
+            return true;
+          }),
+          simulateContract: vi.fn().mockResolvedValue({}),
+          estimateContractGas: vi.fn().mockResolvedValue(21000n),
+          waitForTransactionReceipt: vi.fn().mockResolvedValue(registrationReceipt(1n))
+        } as any,
+        writeContractAsync,
+        deployContractAsync: vi.fn(),
+        connectedAddress: "0xabc1230000000000000000000000000000000000"
+      });
+      const context = makeContext();
+      Object.assign(context.config, overrides);
+      await executor("CONFIGURE_ACCESS_PERMISSIONS", { ...makeSession(), communityId: undefined }, context);
+      const call = writeContractAsync.mock.calls.map(([c]: any[]) => c).find((c) => c.functionName === "bootstrapCommunity");
+      return call.args[4];
+    };
+    expect(await run({})).toMatchObject({ investorShareCapBps: 5000, workShareBps: 5000 });
+    expect(await run({ investorShareCapBps: 2500, workShareBps: 8000 })).toMatchObject({ investorShareCapBps: 2500, workShareBps: 8000 });
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
 });

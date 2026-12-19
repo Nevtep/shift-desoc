@@ -1,39 +1,42 @@
 # Contrato VerifierManager
 
-## 🎯 Propósito y Función
+## 🎯 Propósito y rol
 
-El contrato VerifierManager orquesta **selección de jurados M-de-N y reporte de fraude** dentro del Sistema de Poder de Verificador (VPS) de Shift DeSoc. Conecta parámetros de verificación específicos de comunidad con distribución democrática de poder de verificador para asegurar procesos de verificación de trabajo justos, eficientes y responsables.
+El contrato VerifierManager realiza la **selección de jurados M-de-N y el reporte de fraude** para una comunidad. Lee el padrón de verificadores elegibles de VerifierElection, aplica la preferencia de ponderación de la comunidad y almacena cada sorteo para que los reportes posteriores puedan contrastarse con quiénes fueron realmente seleccionados. Su llamador es el módulo Engagements (jurados de engagement y paneles de apelación). No aplica staking, slashing ni bloqueos a nadie: los reportes son eventos para la gobernanza, y los bloqueos se ejecutan en VerifierElection.
 
-## 🏗️ Arquitectura Central
+Los verificadores que sortea son **verificadores de engagement**. No se utilizan para aprobaciones de credenciales ni de posiciones, y las disputas de comercio entre un comprador y la comunidad no las juzgan jurados de la comunidad.
 
-### Sistema de Selección de Jurados
+Una instancia atiende a una comunidad: `communityId` es un valor inmutable definido en el despliegue.
+
+## 🏗️ Arquitectura central
+
+### Almacenamiento de la selección de jurados
 
 ```solidity
 struct JurorSelection {
-    address[] selectedJurors;      // Verificadores M-de-N seleccionados
-    uint256[] selectedPowers;      // Cantidades de poder correspondientes
-    uint256 seed;                  // Semilla de aleatorización para selección
-    uint64 selectedAt;            // Timestamp de selección
-    bool completed;               // Estado de completitud de selección
+    address[] selectedJurors;      // verificadores seleccionados
+    uint256[] selectedPowers;      // su poder al momento del sorteo
+    uint256 seed;                  // entropía con separación de dominio utilizada
+    uint64 selectedAt;             // marca de tiempo de la selección
+    bool completed;                // estado de finalización de la selección
 }
 
-mapping(uint256 => JurorSelection) public selections; // engagementId => detalles de selección
+mapping(uint256 => JurorSelection) public selections; // selectionId => detalles
 ```
 
-### Marco de Integración
+`selectionId` es el id del engagement para un jurado de engagement, y `2^128 + appealId` para un panel de apelación, de modo que nunca colisionan.
+
+### Marco de integración
 
 ```solidity
-contract VerifierManager {
-    IVerifierElection public immutable verifierElection;    // Gestión de poder de verificador
-    IParamController public immutable paramController;      // Configuración de comunidad
-}
+IVerifierElection public immutable verifierElection;  // padrón elegible y bloqueos
+IParamController public immutable paramController;    // configuración de la comunidad
+uint256 public immutable communityId;
 ```
 
-**Filosofía de Diseño**: Selección flexible de jurados que se adapta a preferencias comunitarias mientras mantiene distribución democrática de poder de verificador y reporte transparente de fraude.
+## ⚙️ Funciones y lógica clave
 
-## ⚙️ Funciones Clave y Lógica
-
-### Selección de Jurados M-de-N
+### Selección de jurados
 
 ```solidity
 function selectJurors(
@@ -41,362 +44,77 @@ function selectJurors(
     uint256 panelSize,
     uint256 seed,
     bool useWeighting,
-    address excluded // engagement participant: never selected, removed before the InsufficientVerifiers checks
+    address excluded
+) external restricted returns (address[] memory selectedJurors)
+
+function selectJurorsExcluding(
+    uint256 selectionId,
+    uint256 panelSize,
+    uint256 seed,
+    bool useWeighting,
+    address[] calldata excluded
 ) external restricted returns (address[] memory selectedJurors)
 ```
 
-**Algoritmo de Selección**:
+**Algoritmo**:
 
-1. **Lectura de Parámetros**: Obtener M, N específicos de comunidad y preferencias de ponderación
-2. **Pool Elegible**: Obtener verificadores activos y sus niveles de poder de VerifierElection
-3. **Filtrado de Baneos**: Excluir verificadores baneados del pool de selección
-4. **Método de Selección**: Elegir entre selección uniforme o ponderada basada en configuración comunitaria
-5. **Almacenamiento de Resultado**: Registrar detalles de selección para verificación y reporte de fraude
+1. Revierte si `panelSize` es cero o si el id de selección ya fue utilizado.
+2. Lee `getEligibleVerifiers()` de VerifierElection (poder mayor que cero y sin bloqueo).
+3. Elimina las direcciones excluidas (el participante, más cada jurado original en el caso de una apelación) **antes** de las verificaciones de tamaño, de modo que `InsufficientVerifiers` refleje el conjunto real.
+4. Lee `USE_VPT_WEIGHTING` de ParamController; cuando es legible, prevalece sobre el argumento `useWeighting`. La selección ponderada sortea de forma proporcional al poder, con un tope por verificador dado por `MAX_WEIGHT_PER_VERIFIER` (cuando está definido); la selección uniforme otorga a cada verificador la misma probabilidad. Ambas sortean sin reemplazo.
+5. Deriva la entropía como `keccak256(seed, selectionId, communityId, address(this))`. La semilla proviene de Engagements como el hash de un bloque futuro comprometido en el envío, de modo que ni el participante ni quien invoca el sorteo pueden dirigirla.
+6. Almacena la selección y emite `JurorsSelected(selectionId, communityId, jurors, powers, seed, weighted)`.
 
-**Métodos de Selección**:
+**El tamaño del panel y el quórum provienen de la ValuableAction** (`panelSize` y `jurorsMin`), entregados por Engagements. Las claves de ParamController `VERIFIER_PANEL_SIZE` y `VERIFIER_MIN` existen, pero ningún contrato las consume; son parámetros inactivos y no deben editarse esperando un efecto.
 
-```solidity
-// Selección Uniforme (probabilidad igual independiente del poder)
-function _selectUniform(address[] memory verifiers, uint256 panelSize, uint256 seed)
-    private pure returns (address[] memory selected)
-
-// Selección Ponderada (probabilidad proporcional al poder de verificador)
-function _selectWeighted(
-    address[] memory verifiers,
-    uint256[] memory powers,
-    uint256 panelSize,
-    uint256 seed
-) private pure returns (address[] memory selected, uint256[] memory selectedPowers)
-```
-
-### Sistema de Reporte de Fraude
+### Reporte de fraude
 
 ```solidity
 function reportFraud(
-    uint256 engagementId,
-    uint256 communityId,
+    uint256 engagementId,   // selectionId
     address[] calldata offenders,
     string calldata evidenceCID
 ) external restricted
 ```
 
-**Proceso de Reporte de Fraude**:
+Valida que exista una selección y que cada infractor haya formado parte de ella, y luego emite `FraudReported(selectionId, communityId, offenders, evidenceCID)`. No modifica ningún saldo. La gobernanza revisa el reporte y, si decide sancionar, actúa a través de VerifierElection (`removeVerifier` o `banVerifiers`); no hay staking ni slashing automático. Engagements lo invoca desde `finalizeVerification`, solo después de que el resultado del engagement es definitivo.
 
-1. **Validación de Autoridad**: Asegurar que los infractores fueron realmente seleccionados como jurados para este compromiso
-2. **Registro de Evidencia**: Almacenar hash IPFS de evidencia de fraude para revisión comunitaria
-3. **Notificación de Gobernanza**: Emitir eventos para que el sistema de gobernanza procese acciones disciplinarias
-4. **Integridad de Selección**: Mantener historial de selección de jurado para responsabilidad
+### Vistas
 
-**Protecciones Anti-Fraude**:
-- **Verificación de Selección**: Solo puede reportar fraude contra jurados realmente seleccionados
-- **Requisito de Evidencia**: Todos los reportes de fraude deben incluir documentación de evidencia IPFS
-- **Revisión de Gobernanza**: La gobernanza comunitaria revisa todos los reportes de fraude antes de acción
+- `hasVerifierPower(address)`: tiene poder y no está bloqueado
+- `getVerifierPower(address)`, `getEligibleVerifierCount()`
+- `getJurorSelection(id)` y `getSelectedJurors(id)` (jurados y poderes)
 
-### Integración de Parámetros de Comunidad
+Las estadísticas de selección (totales, verificadores únicos seleccionados, cantidad de reportes de fraude, historial por verificador, actividad entre comunidades) **no** son vistas on-chain: el indexer las deriva de los eventos `JurorsSelected` y `FraudReported`, y el Manager las muestra.
 
-```solidity
-// Lectura dinámica de parámetros desde ParamController
-function _getCommunityParams(uint256 communityId) private view returns (
-    bool useWeighting,      // USE_VPT_WEIGHTING: selección ponderada vs uniforme
-    uint256 maxWeight,      // MAX_WEIGHT_PER_VERIFIER: tope de poder por verificador
-    uint256 panelSize,      // VERIFIER_PANEL_SIZE: N (jurados totales)
-    uint256 minRequired     // VERIFIER_MIN: M (aprobaciones mínimas necesarias)
-) {
-    useWeighting = paramController.getBool(communityId, USE_VPT_WEIGHTING);
-    maxWeight = paramController.getUint256(communityId, MAX_WEIGHT_PER_VERIFIER);
-    panelSize = paramController.getUint256(communityId, VERIFIER_PANEL_SIZE);
-    minRequired = paramController.getUint256(communityId, VERIFIER_MIN);
-}
-```
+## 🛡️ Características de seguridad
 
-## 🛡️ Características de Seguridad
-
-### Sistema de Control de Acceso
+### Control de acceso
 
 | Rol | Funciones | Propósito |
-|-----|-----------|-----------|
-| **Rol AccessManager `VERIFIER_MANAGER_CALLER_ROLE`** | `selectJurors()`, `reportFraud()` | Integración de flujo de trabajo de verificación (caller Engagements) |
-| **Público** | Funciones de vista | Transparencia y analíticas |
+|------|-----------|---------|
+| Rol de AccessManager `VERIFIER_MANAGER_CALLER_ROLE` | `selectJurors`, `selectJurorsExcluding`, `reportFraud` | Lo posee el contrato Engagements |
+| Público | Vistas | Transparencia y analítica |
 
-### Mecanismos de Integridad de Selección
+### Integridad de la selección
 
-```solidity
-// Prevenir doble selección para el mismo compromiso
-if (selections[engagementId].selectedAt != 0) {
-    revert Errors.AlreadySelected(engagementId);
-}
+- Un id de selección solo puede sortearse una vez (`Jurors already selected for engagement`).
+- Un conjunto elegible vacío o demasiado pequeño revierte con `InsufficientVerifiers(available, requested)`.
+- Los reportes solo pueden nombrar direcciones que fueron realmente seleccionadas para ese id de selección.
+- El participante nunca puede integrar su propio panel, y los paneles de apelación excluyen al jurado original.
 
-// Asegurar verificadores suficientes disponibles
-if (eligibleCount < panelSize) {
-    revert Errors.InsufficientVerifiers(eligibleCount, panelSize);
-}
+## 🔗 Puntos de integración
 
-// Validar autoridad de reporte de fraude
-if (!_isSelectedJuror(engagementId, offender)) {
-    revert Errors.NotSelectedJuror(offender, engagementId);
-}
-```
+- **VerifierElection**: `getEligibleVerifiers()` y `getVerifierStatus()`.
+- **ParamController**: `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER` (ambos se leen al momento del sorteo, por lo que los cambios se aplican a los sorteos posteriores).
+- **Engagements**: único llamador. Los sorteos de jurado son sin permisos en el lado de Engagements (`selectJurors(engagementId)`), y luego Engagements invoca a VerifierManager con la semilla del bloque comprometido.
 
-### Seguridad de Aleatorización
+## 📊 Economía
 
-```solidity
-// Selección determinística pero impredecible
-function _generateSelection(uint256 seed, uint256 poolSize, uint256 selectCount) private pure {
-    // Usa semilla + iteración + dirección de verificador para resultados consistentes pero impredecibles
-    // Previene manipulación mientras permite verificación de justicia de selección
-}
-```
+La ponderación de la selección es una decisión de gobernanza: la selección uniforme evita la concentración, la ponderada refleja el poder otorgado. Ninguna paga nada. El crédito y el pago por verificar son independientes (véase Engagements: créditos de verificación, y la asignación de POSITION mediante PositionManager).
 
-## 🔗 Puntos de Integración
-
-### Integración VerifierElection
-
-```solidity
-interface IVerifierElection {
-    function getEligibleVerifiers(uint256 communityId) external view returns (
-        address[] memory eligibleVerifiers,
-        uint256[] memory eligiblePowers
-    );
-    
-    function getVerifierStatus(uint256 communityId, address verifier) external view returns (
-        bool isVerifier,
-        uint256 power,
-        bool isBanned
-    );
-}
-
-// Verificación de elegibilidad de verificadores en tiempo real
-function _getEligiblePool(uint256 communityId) private view returns (
-    address[] memory eligible,
-    uint256[] memory powers
-) {
-    (address[] memory all, uint256[] memory allPowers) = verifierElection.getEligibleVerifiers(communityId);
-    // Filtrar verificadores baneados y aplicar topes de poder
-}
-```
-
-### Flujo de Trabajo de Contrato Compromisos
-
-```solidity
-// Contrato Compromisos llama VerifierManager para selección de jurado
-function _selectVerificationJury(uint256 engagementId) external {
-    uint256 communityId = _getEngagementCommunity(engagementId);
-    uint256 seed = _generateEngagementSeed(engagementId);
-    
-    (address[] memory jurors, uint256[] memory powers) = 
-        verifierManager.selectJurors(engagementId, communityId, seed);
-    
-    // Almacenar jurados seleccionados para proceso de verificación
-}
-
-// Integración de detección y reporte de fraude
-function _reportVerifierMisconduct(uint256 engagementId, address[] calldata offenders) external {
-    verifierManager.reportFraud(engagementId, community, offenders, evidenceCID);
-}
-```
-
-### Configuración ParamController
-
-```solidity
-// La gobernanza comunitaria puede configurar parámetros de verificación
-bytes32 public constant USE_VPT_WEIGHTING = keccak256("USE_VPT_WEIGHTING");
-bytes32 public constant MAX_WEIGHT_PER_VERIFIER = keccak256("MAX_WEIGHT_PER_VERIFIER");
-bytes32 public constant VERIFIER_PANEL_SIZE = keccak256("VERIFIER_PANEL_SIZE");
-bytes32 public constant VERIFIER_MIN = keccak256("VERIFIER_MIN");
-
-// Las actualizaciones dinámicas de parámetros afectan selecciones subsecuentes
-function _adaptToNewParameters(uint256 communityId) {
-    // El algoritmo de selección automáticamente usa parámetros más recientes
-    // No se necesita migración - se aplica a nuevas selecciones inmediatamente
-}
-```
-
-## 📊 Economía de Verificación
-
-### Comparación de Métodos de Selección
-
-**Beneficios de Selección Uniforme**:
-- **Igualdad Democrática**: Cada verificador tiene probabilidad igual de selección
-- **Anti-Plutocracia**: Previene que concentración de poder domine verificación
-- **Justicia Simple**: Fácil de entender y verificar proceso de selección
-
-**Beneficios de Selección Ponderada**:
-- **Reconocimiento de Mérito**: Verificadores con mayor poder seleccionados más frecuentemente
-- **Optimización de Calidad**: Las comunidades pueden ponderar selección hacia verificadores probados
-- **Gobernanza Flexible**: Balance entre democracia y meritocracia
-
-### Patrones de Configuración de Comunidad
-
-```solidity
-// Comunidad Democrática (participación igual)
-paramController.setBool(communityId, USE_VPT_WEIGHTING, false);
-paramController.setUint256(communityId, VERIFIER_PANEL_SIZE, 5);
-paramController.setUint256(communityId, VERIFIER_MIN, 3);
-
-// Comunidad Basada en Mérito (ponderada por rendimiento)  
-paramController.setBool(communityId, USE_VPT_WEIGHTING, true);
-paramController.setUint256(comunityId, MAX_WEIGHT_PER_VERIFIER, 200);
-paramController.setUint256(comunityId, VERIFIER_PANEL_SIZE, 7);
-paramController.setUint256(communityId, VERIFIER_MIN, 5);
-
-// Comunidad de Alta Seguridad (paneles más grandes, mayor consenso)
-paramController.setUint256(comunityId, VERIFIER_PANEL_SIZE, 11);
-paramController.setUint256(comunityId, VERIFIER_MIN, 8);
-```
-
-## 🎛️ Ejemplos de Casos de Uso
-
-### Verificación Estándar de Compromisos
-
-```solidity
-// 1. Contrato Compromisos inicia verificación
-uint256 engagementId = engagements.submitEngagement(communityId, valuableActionId, evidenceCID);
-
-// 2. VerifierManager selecciona jurado 5-de-7
-(address[] memory jurors, uint256[] memory powers) = 
-    verifierManager.selectJurors(engagementId, communityId, blockSeed);
-
-// 3. Jurados seleccionados revisan evidencia y votan
-for (uint i = 0; i < jurors.length; i++) {
-    engagements.verifyEngagementVPS(engagementId, jurors[i], approved);
-}
-
-// 4. Compromisos alcanza umbral de 5 aprobaciones y aprueba
-engagements.finalizeVerification(engagementId, true);
-```
-
-### Detección y Respuesta de Fraude
-
-```solidity
-// 1. Contrato Compromisos detecta patrón de verificación inconsistente
-address[] memory suspiciousJurors = [juror1, juror3, juror5];
-
-// 2. Reportar fraude con evidencia
-verifierManager.reportFraud(engagementId, communityId, suspiciousJurors, "QmFraudEvidence123...");
-
-// 3. Gobernanza comunitaria revisa reporte de fraude
-// 4. VerifierElection implementa acción disciplinaria (baneo/reducción de poder)
-verifierElection.banVerifiers(communityId, confirmedOffenders, "QmDisciplinaryAction456...");
-```
-
-### Optimización de Parámetros de Comunidad
-
-```solidity
-// Comunidad experimenta con diferentes enfoques de verificación
-
-// Fase 1: Enfoque democrático (3-de-5, uniforme)
-paramController.setBool(communityId, USE_VPT_WEIGHTING, false);
-paramController.setUint256(comunityId, VERIFIER_PANEL_SIZE, 5);
-
-// Fase 2: Enfoque basado en mérito (5-de-7, ponderado)
-paramController.setBool(communityId, USE_VPT_WEIGHTING, true);
-paramController.setUint256(comunityId, VERIFIER_PANEL_SIZE, 7);
-
-// Fase 3: Enfoque de alta seguridad (7-de-9, ponderado con topes)
-paramController.setUint256(comunityId, MAX_WEIGHT_PER_VERIFIER, 150);
-paramController.setUint256(comunityId, VERIFIER_PANEL_SIZE, 9);
-```
-
-## 🚀 Características Avanzadas
-
-### Analíticas y Monitoreo de Selección
-
-```solidity
-function getSelectionStats(uint256 communityId) external view returns (
-    uint256 totalSelections,           // Selecciones totales de jurado para comunidad
-    uint256 uniqueVerifiersSelected,   // Número de verificadores diferentes seleccionados
-    uint256 averagePanelSize,         // Tamaño medio de jurado
-    uint256 fraudReportsCount         // Número de reportes de fraude archivados
-) {
-    // Métricas de salud de verificación comunitaria
-}
-```
-
-### Seguimiento de Rendimiento de Verificadores
-
-```solidity
-function getVerifierSelectionHistory(address verifier, uint256 communityId) external view returns (
-    uint256[] memory engagementIds,   // Compromisos donde el verificador fue seleccionado
-    uint256 totalSelections,          // Veces totales seleccionado como jurado
-    uint256 recentSelections,         // Selecciones en últimos 30 días
-    bool hasActiveFraudReports        // Reportes de fraude pendientes
-) {
-    // Análisis de actividad de verificador individual
-}
-```
-
-### Patrones de Selección Inter-Comunitarios
-
-```solidity
-function getVerifierCommunityActivity(address verifier) external view returns (
-    uint256[] memory activeCommunities,  // Comunidades donde el verificador participa
-    uint256[] memory selectionCounts,    // Selecciones por comunidad
-    uint256 totalCrossCommunitySel       // Selecciones totales a través de todas las comunidades
-) {
-    // Análisis de engagement de verificador multi-comunitario
-}
-```
-
-## Notas de Implementación
-
-### Estrategias de Optimización de Gas
-
-**Algoritmo de Selección Eficiente**:
-```solidity
-// Minimizar operaciones de almacenamiento durante selección
-address[] memory selected = new address[](panelSize);
-uint256[] memory powers = new uint256[](panelSize);
-
-// Actualización única de struct de selección
-selections[engagementId] = JurorSelection({
-    selectedJurors: selected,
-    selectedPowers: powers,
-    seed: seed,
-    selectedAt: uint64(block.timestamp),
-    completed: true
-});
-```
-
-**Caché de Parámetros**:
-```solidity
-// Caché de parámetros accedidos frecuentemente
-struct CommunityConfig {
-    bool useWeighting;
-    uint256 maxWeight;
-    uint256 panelSize;
-    uint256 minRequired;
-}
-
-// Cargar una vez, usar múltiples veces en lógica de selección
-```
-
-### Requisitos de Integración
-
-**Dependencias Requeridas**:
-- **VerifierElection**: Datos de elegibilidad y poder de verificadores
-- **ParamController**: Parámetros de configuración específicos de comunidad
-- **Contrato Compromisos**: Coordinación de flujo de trabajo de verificación
-
-**Integraciones Opcionales**:
-- **Panel de Analíticas**: Monitoreo de patrones de selección e insights comunitarios
-- **Sistemas de Notificación**: Actualizaciones en tiempo real para jurados seleccionados
-- **Sistemas de Reputación**: Seguimiento de rendimiento de verificadores inter-comunitarios
-
-### Consideraciones de Despliegue
-
-**Secuencia de Inicialización**:
-1. Desplegar VerifierManager con direcciones de VerifierElection y ParamController
-2. Establecer dirección inicial de contrato Compromisos (puede actualizarse después)
-3. Configurar parámetros de verificación comunitarios vía ParamController
-4. Inicializar conjuntos de verificadores vía VerifierElection
-5. Comenzar procesamiento de compromisos con selección de jurados integrada
-
-**Configuración de Comunidad**:
-- Establecer estándares de parámetros de verificación para experiencia consistente
-- Configurar procedimientos de reporte de fraude y protocolos de respuesta comunitaria
-- Configurar monitoreo y analíticas para justicia de selección y rendimiento de verificadores
-- Planificar ciclos de optimización de parámetros basados en experiencia de verificación comunitaria
+> **Reputación de precisión del verificador:** la calcula el indexador y la muestra el Manager; no se almacena on-chain.
 
 ---
 
-El contrato VerifierManager proporciona **selección de jurados democrática y configurable** que balancea justicia, eficiencia y autonomía comunitaria en verificación de trabajo, habilitando a las comunidades a optimizar sus procesos de verificación mientras mantienen sistemas transparentes y responsables de control de calidad.
+VerifierManager ofrece una selección de jurados configurable y auditable, y un canal de reporte neutral hacia la gobernanza para las verificaciones incorrectas.

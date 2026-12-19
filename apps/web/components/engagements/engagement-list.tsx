@@ -8,6 +8,7 @@ import { useMemo } from "react";
 
 import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
 import { EngagementReadinessBanner } from "./engagement-readiness-banner";
+import { EngagementResolveExpired } from "./engagement-resolve-expired";
 import { engagementPath } from "../../lib/engagements/engagement-id";
 import { engagementStatusLabel } from "../../lib/engagements/engagement-status";
 import { getI18n } from "../../lib/i18n";
@@ -113,6 +114,13 @@ function EngagementListItem({ engagement }: { engagement: EngagementNode }) {
           </div>
         </div>
       </Link>
+      <div className="mt-2">
+        <EngagementResolveExpired
+          communityId={engagement.communityId}
+          engagementId={engagement.engagementId}
+          status={engagement.status}
+        />
+      </div>
     </li>
   );
 }

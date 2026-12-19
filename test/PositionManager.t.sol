@@ -33,10 +33,12 @@ contract CommunityRegistryMock {
         address revenueRouter;
         address treasuryVault;
         address treasuryAdapter;
-        address communityToken;
         address paramController;
         address commerceDisputes;
         address marketplace;
+        address storeCatalog;
+        address sbtPermissions;
+        address positionSanctions;
         address housingManager;
         address projectFactory;
     }
@@ -65,6 +67,20 @@ contract RevenueRouterMock {
     }
 }
 
+contract MembershipTokenMock {
+    mapping(address => uint256) public balanceOf;
+    bool public failing;
+
+    function setFailing(bool value) external {
+        failing = value;
+    }
+
+    function mint(address to, uint256 amount, string calldata) external {
+        if (failing) revert("holdings cap");
+        balanceOf[to] += amount;
+    }
+}
+
 contract PositionManagerTest is Test {
     ValuableActionRegistry registry;
     ValuableActionSBT sbt;
@@ -72,6 +88,7 @@ contract PositionManagerTest is Test {
     AccessManager accessManager;
     CommunityRegistryMock communityRegistry;
     RevenueRouterMock router;
+    MembershipTokenMock token;
 
     address governance = makeAddr("governance");
     address moderator = makeAddr("moderator");
@@ -86,7 +103,10 @@ contract PositionManagerTest is Test {
         accessManager = new AccessManager(governance);
         registry = new ValuableActionRegistry(address(accessManager), address(communityRegistry), governance, COMMUNITY_ID);
         sbt = new ValuableActionSBT(address(accessManager), COMMUNITY_ID);
-        manager = new PositionManager(address(accessManager), address(registry), address(sbt), COMMUNITY_ID);
+        token = new MembershipTokenMock();
+        manager = new PositionManager(
+            address(accessManager), address(registry), address(sbt), address(token), COMMUNITY_ID
+        );
         router = new RevenueRouterMock();
 
         communityRegistry.setModuleAddresses(
@@ -112,10 +132,12 @@ contract PositionManagerTest is Test {
                 revenueRouter: address(router),
                 treasuryVault: address(0),
                 treasuryAdapter: address(0),
-                communityToken: address(0),
                 paramController: address(0),
                 commerceDisputes: address(0),
                 marketplace: address(0),
+                storeCatalog: address(0),
+                sbtPermissions: address(0),
+                positionSanctions: address(0),
                 housingManager: address(0),
                 projectFactory: address(0)
             })
@@ -146,16 +168,17 @@ contract PositionManagerTest is Test {
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(manager), 0);
         registry.setIssuanceModule(address(manager), true);
         manager.setRevenueRouter(address(router));
-        manager.definePositionType(ROLE_TYPE, 10, true);
+        manager.definePositionType(ROLE_TYPE, 10, true, 0);
         vm.stopPrank();
 
         vm.startPrank(governance, governance);
         accessManager.grantRole(MOD_ROLE, moderator, 0);
         accessManager.grantRole(MOD_ROLE, governance, 0);
-        bytes4[] memory selectors = new bytes4[](3);
+        bytes4[] memory selectors = new bytes4[](4);
         selectors[0] = manager.definePositionType.selector;
         selectors[1] = manager.approveApplication.selector;
         selectors[2] = manager.closePosition.selector;
+        selectors[3] = manager.rejectApplication.selector;
         accessManager.setTargetFunctionRole(address(manager), selectors, MOD_ROLE);
         vm.stopPrank();
     }
@@ -163,11 +186,116 @@ contract PositionManagerTest is Test {
     function testDefinePositionTypeByModerator() public {
         bytes32 newRole = bytes32("role:new");
         vm.prank(moderator);
-        manager.definePositionType(newRole, 5, true);
+        manager.definePositionType(newRole, 5, true, 0);
 
         (, uint32 points, bool active) = manager.positionTypes(newRole);
         assertEq(points, 5);
         assertTrue(active);
+    }
+
+    // ---- Membership grant per position type (positions carry governance weight) ----
+
+    function testNoGrantMintsNothing() public {
+        assertEq(manager.membershipGrant(ROLE_TYPE), 0);
+        vm.prank(governance);
+        manager.appoint(user, ROLE_TYPE, "");
+        assertEq(token.balanceOf(user), 0);
+    }
+
+    function testDefiningATypeSetsItsGrantInTheSameCall() public {
+        vm.startPrank(governance);
+        vm.expectEmit(true, true, false, true, address(manager));
+        emit PositionManager.PositionTypeDefined(ROLE_TYPE, COMMUNITY_ID, 10, true, 7 ether);
+        manager.definePositionType(ROLE_TYPE, 10, true, 7 ether);
+        uint256 tokenId = manager.appoint(user, ROLE_TYPE, "");
+        vm.stopPrank();
+
+        assertEq(manager.membershipGrant(ROLE_TYPE), 7 ether);
+        assertEq(token.balanceOf(user), 7 ether);
+        assertEq(sbt.ownerOf(tokenId), user);
+    }
+
+    function testRedefiningATypeReplacesItsGrant() public {
+        vm.startPrank(governance);
+        manager.definePositionType(ROLE_TYPE, 10, true, 7 ether);
+        manager.definePositionType(ROLE_TYPE, 10, true, 0);
+        manager.appoint(user, ROLE_TYPE, "");
+        vm.stopPrank();
+
+        assertEq(token.balanceOf(user), 0);
+    }
+
+    function testApprovedApplicationMintsTheGrant() public {
+        vm.prank(governance);
+        manager.definePositionType(ROLE_TYPE, 10, true, 3 ether);
+
+        vm.prank(user);
+        uint256 appId = manager.applyForPosition(ROLE_TYPE, bytes("evidence"));
+        assertEq(token.balanceOf(user), 0, "an application alone grants nothing");
+
+        vm.prank(moderator);
+        manager.approveApplication(appId, bytes("metadata"));
+        assertEq(token.balanceOf(user), 3 ether);
+    }
+
+    function testARefusedMintNeverBlocksTheAssignment() public {
+        vm.startPrank(governance);
+        manager.definePositionType(ROLE_TYPE, 10, true, 5 ether);
+        token.setFailing(true);
+        vm.expectEmit(true, true, false, true, address(manager));
+        emit PositionManager.PositionMembershipSkipped(user, ROLE_TYPE, 5 ether);
+        uint256 tokenId = manager.appoint(user, ROLE_TYPE, "");
+        vm.stopPrank();
+
+        assertEq(sbt.ownerOf(tokenId), user, "the position is still issued");
+        assertEq(router.lastRegistered(), tokenId, "and still shares revenue");
+        assertEq(token.balanceOf(user), 0);
+    }
+
+    function testConstructorRejectsAZeroMembershipToken() public {
+        vm.expectRevert(abi.encodeWithSelector(Errors.ZeroAddress.selector));
+        new PositionManager(address(accessManager), address(registry), address(sbt), address(0), COMMUNITY_ID);
+    }
+
+    function testAppointMintsAndRegistersLikeAnApproval() public {
+        vm.prank(governance);
+        uint256 tokenId = manager.appoint(user, ROLE_TYPE, bytes("metadata"));
+
+        assertEq(sbt.ownerOf(tokenId), user);
+        assertEq(router.lastRegistered(), tokenId);
+        ValuableActionSBT.TokenData memory data = sbt.getTokenData(tokenId);
+        assertEq(uint256(data.kind), uint256(ValuableActionSBT.TokenKind.POSITION));
+        assertEq(data.roleTypeId, ROLE_TYPE);
+        assertEq(data.points, 10);
+    }
+
+    function testAppointRespectsAuthorityCapAndActiveType() public {
+        vm.prank(user);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
+        manager.appoint(user, ROLE_TYPE, "");
+
+        vm.startPrank(governance);
+        vm.expectRevert(abi.encodeWithSelector(Errors.ZeroAddress.selector));
+        manager.appoint(address(0), ROLE_TYPE, "");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Unknown roleTypeId"));
+        manager.appoint(user, bytes32("role:none"), "");
+        accessManager.setTargetFunctionRole(address(manager), _capSelector(), accessManager.ADMIN_ROLE());
+        manager.setPositionTypeCap(ROLE_TYPE, 1);
+        manager.appoint(user, ROLE_TYPE, "");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Position type full"));
+        manager.appoint(address(0x2222), ROLE_TYPE, "");
+        vm.stopPrank();
+
+        vm.prank(governance);
+        manager.definePositionType(ROLE_TYPE, 10, false, 0);
+        vm.prank(governance);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Position type inactive"));
+        manager.appoint(user, ROLE_TYPE, "");
+    }
+
+    function _capSelector() internal view returns (bytes4[] memory s) {
+        s = new bytes4[](1);
+        s[0] = manager.setPositionTypeCap.selector;
     }
 
     function testApplyAndApproveFlow() public {
@@ -253,7 +381,7 @@ contract PositionManagerTest is Test {
     function testUnauthorizedActionsRevert() public {
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
         vm.prank(user);
-        manager.definePositionType(bytes32("x"), 1, true);
+        manager.definePositionType(bytes32("x"), 1, true, 0);
 
         vm.prank(user);
         uint256 appId = manager.applyForPosition(ROLE_TYPE, bytes("evidence"));
@@ -266,5 +394,156 @@ contract PositionManagerTest is Test {
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
         vm.prank(user);
         manager.closePosition(positionTokenId, PositionManager.CloseOutcome.SUCCESS, "");
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                 SHI-282 T3: reject and withdraw positions
+    //////////////////////////////////////////////////////////////*/
+
+    event PositionRejected(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId, bytes reason);
+    event PositionWithdrawn(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId);
+
+    function testRoleHolderRejectsPendingPositionApplication() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForPosition(ROLE_TYPE, "evidence");
+
+        vm.expectEmit(true, true, true, true);
+        emit PositionRejected(appId, user, ROLE_TYPE, bytes("not now"));
+        vm.prank(moderator);
+        manager.rejectApplication(appId, bytes("not now"));
+
+        (, , , uint8 status, ) = manager.applications(appId);
+        assertEq(status, 3);
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Application not pending"));
+        vm.prank(moderator);
+        manager.approveApplication(appId, "");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Application not pending"));
+        vm.prank(moderator);
+        manager.rejectApplication(appId, "");
+    }
+
+    function testStrangerCannotRejectPosition() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForPosition(ROLE_TYPE, "evidence");
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
+        vm.prank(user);
+        manager.rejectApplication(appId, "");
+    }
+
+    function testApplicantWithdrawsPositionApplication() public {
+        vm.prank(user);
+        uint256 appId = manager.applyForPosition(ROLE_TYPE, "evidence");
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, moderator));
+        vm.prank(moderator);
+        manager.withdrawApplication(appId);
+
+        vm.expectEmit(true, true, true, true);
+        emit PositionWithdrawn(appId, user, ROLE_TYPE);
+        vm.prank(user);
+        manager.withdrawApplication(appId);
+        (, , , uint8 status, ) = manager.applications(appId);
+        assertEq(status, 4);
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Application not pending"));
+        vm.prank(moderator);
+        manager.approveApplication(appId, "");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Application not pending"));
+        vm.prank(user);
+        manager.withdrawApplication(appId);
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                        S23: holder cap per position type
+    //////////////////////////////////////////////////////////////*/
+    function _apply(address who) internal returns (uint256 appId) {
+        vm.prank(who);
+        appId = manager.applyForPosition(ROLE_TYPE, "");
+    }
+
+    function testHolderCapBlocksApprovalWhenFullAndZeroMeansNoLimit() public {
+        vm.prank(governance);
+        manager.setPositionTypeCap(ROLE_TYPE, 1);
+        uint256 first = _apply(user);
+        uint256 second = _apply(makeAddr("second"));
+        vm.prank(governance);
+        manager.approveApplication(first, "");
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Position type full"));
+        vm.prank(governance);
+        manager.approveApplication(second, "");
+
+        vm.prank(governance);
+        manager.setPositionTypeCap(ROLE_TYPE, 0);
+        vm.prank(governance);
+        manager.approveApplication(second, "");
+        assertEq(manager.activeHolders(ROLE_TYPE), 2);
+    }
+
+    function testFullPositionTypeRejectsNewApplications() public {
+        vm.prank(governance);
+        manager.setPositionTypeCap(ROLE_TYPE, 1);
+        uint256 first = _apply(user);
+        uint256 second = _apply(makeAddr("second"));
+        vm.prank(governance);
+        uint256 tokenId = manager.approveApplication(first, "");
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Position type full"));
+        vm.prank(makeAddr("third"));
+        manager.applyForPosition(ROLE_TYPE, "");
+        assertEq(manager.nextAppId(), 3);
+
+        // an application filed before the type filled stays pending and can still be rejected
+        vm.prank(governance);
+        manager.rejectApplication(second, "");
+
+        // a freed slot opens applications again
+        vm.prank(governance);
+        manager.closePosition(tokenId, PositionManager.CloseOutcome.NEUTRAL, "");
+        assertEq(_apply(makeAddr("third")), 3);
+    }
+
+    function testOnlyAuthorityChangesCapAndTypeMustExist() public {
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
+        vm.prank(user);
+        manager.setPositionTypeCap(ROLE_TYPE, 1);
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Unknown roleTypeId"));
+        vm.prank(governance);
+        manager.setPositionTypeCap(bytes32("role:none"), 1);
+    }
+
+    function testPositionEndedOutsideTheManagerFreesTheSlot() public {
+        vm.prank(governance);
+        manager.setPositionTypeCap(ROLE_TYPE, 1);
+        uint256 first = _apply(user);
+        uint256 second = _apply(makeAddr("second"));
+        vm.prank(governance);
+        uint256 tokenId = manager.approveApplication(first, "");
+
+        vm.prank(governance, governance);
+        accessManager.grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, governance, 0);
+        vm.prank(governance);
+        sbt.setEndedAt(tokenId, uint64(block.timestamp));
+        assertEq(manager.activeHolders(ROLE_TYPE), 0);
+
+        // re-stamping an ended token changes nothing
+        vm.prank(governance);
+        sbt.setEndedAt(tokenId, uint64(block.timestamp));
+        assertEq(manager.activeHolders(ROLE_TYPE), 0);
+
+        vm.prank(governance);
+        uint256 nextToken = manager.approveApplication(second, "");
+        assertEq(manager.activeHolders(ROLE_TYPE), 1);
+
+        vm.prank(governance);
+        sbt.closePositionToken(nextToken, 1);
+        assertEq(manager.activeHolders(ROLE_TYPE), 0);
+
+        // clearing the end stamp reopens the position and is counted again
+        vm.prank(governance);
+        sbt.setEndedAt(nextToken, 0);
+        assertEq(manager.activeHolders(ROLE_TYPE), 1);
     }
 }

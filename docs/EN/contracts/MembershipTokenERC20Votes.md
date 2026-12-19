@@ -2,500 +2,128 @@
 
 ## 🎯 Purpose & Role
 
-The **MembershipTokenERC20Votes** serves as the **pure merit-based governance token** for Shift DeSoc communities. Unlike traditional tokens that can be bought, MembershipTokens can **only be earned through completing verified ValuableActions**. This creates a governance system where voting power is directly tied to proven contributions rather than financial investment.
+**MembershipTokenERC20Votes** is the governance token of a Shift community. It is minted as a reward for verified contributions (and for the founders' initial allocation during bootstrap); there is no sale or purchase mechanism in the contract. Voting power is the ERC20Votes power of the token at a proposal snapshot.
 
-**Core Principle**: "Pure merit-based governance where voting power is EARNED, not bought" - tokens minted only when Engagements are approved for ValuableAction completion.
+**Core principle**: voting power is meant to be earned through contribution, and **no holder may accumulate a dominant share**: mints and transfers that would leave the recipient above the holdings cap are rejected (SHI-285).
 
-**Current Status**: ⚡ **Production-Ready** - Simple, secure governance token with proper role-based minting controls and comprehensive testing coverage.
+The token is a standard, **transferable** ERC20Votes token with EIP-2612 permit. Nothing in the contract blocks transfers, so tokens can be sent between wallets and can be acquired outside the protocol. The protocol does not sell it, there is no protocol secondary market, and the holdings cap and the member-credential gate (SHI-243) are the only limits on who accumulates power. Sybil resistance is only what that member gate provides.
 
 ## 🏗️ Core Architecture
 
-### Merit-Only Token System
-
-**Simple & Secure Design**:
-
 ```solidity
-contract MembershipTokenERC20Votes is ERC20, ERC20Votes, ERC20Permit, AccessControlEnumerable {
-    /// @notice Role for contracts that can mint tokens (Engagements, CommunityFactory)
-    bytes32 public constant MINTER_ROLE = keccak256("MINTER_ROLE");
+contract MembershipTokenERC20Votes is ERC20, ERC20Permit, ERC20Votes, AccessManaged {
+    uint64 public constant MINTER_ROLE = Roles.MEMBERSHIP_TOKEN_MINTER_ROLE;          // 11
+    uint64 public constant GOVERNANCE_ROLE = Roles.MEMBERSHIP_TOKEN_GOVERNANCE_ROLE;  // 12
 
-    /// @notice Maximum supply cap to prevent inflation attacks
-    uint256 public constant MAX_SUPPLY = 100_000_000 ether; // 100M tokens max
-
-    /// @notice Community ID this token belongs to
+    uint256 public constant MAX_SUPPLY = 100_000_000 ether;
     uint256 public immutable communityId;
-
-    /// @notice Pure governance voting power - 1 token = 1 vote
-    function getVotes(address account) public view override returns (uint256) {
-        return super.getVotes(account); // Standard ERC20Votes delegation
-    }
+    IParamController public immutable paramController;   // holdings cap policy
+    uint256 public holderCount;                           // accounts holding >= MIN_MEMBER_BALANCE
+    uint256 public constant MIN_MEMBER_BALANCE = 1 ether;
 }
 ```
 
-**Architecture Philosophy**:
+Access control uses OpenZeppelin **AccessManager** (`AccessManaged` and `restricted`), not `AccessControl`. The role ids above are AccessManager role ids; the community's AccessManager decides which accounts hold them and which selectors they can call. The constructor requires a non-zero AccessManager and a ParamController that has code.
 
-- **Simplicity over complexity** - No hybrid systems or reputation multipliers
-- **Merit over capital** - Tokens can only be minted through verified work completion
-- **Security first** - Role-based access control with governance oversight
-- **Standard compliance** - Pure OpenZeppelin implementation for maximum compatibility
+### Authority
 
-### Vote Delegation System
+| Function | AccessManager role | Notes |
+| --- | --- | --- |
+| `mint`, `batchMint` | `MEMBERSHIP_TOKEN_MINTER_ROLE` | Wired to the Engagements module; `BootstrapCoordinator` borrows the role temporarily for the founders' `batchMint` |
+| `emergencyBurn` | `MEMBERSHIP_TOKEN_GOVERNANCE_ROLE` | Governance only |
 
-**Flexible Representation**:
-
-```solidity
-// Inherited from ERC20Votes
-function delegate(address delegatee) public override {
-    _delegate(msg.sender, delegatee);
-}
-
-function delegateBySig(
-    address delegatee,
-    uint256 nonce,
-    uint256 expiry,
-    uint8 v,
-    bytes32 r,
-    bytes32 s
-) public override {
-    // Gasless delegation via signatures
-    _delegate(signer, delegatee);
-}
-```
-
-**Vote Tracking**:
-
-- **Historical Snapshots**: Vote weights at specific block numbers for proposal creation
-- **Delegation Chain**: Multi-level delegation with cycle detection
-- **Real-time Updates**: Vote weights update automatically on token transfers
-- **Gasless Operations**: EIP-2612 permit integration for meta-transactions
+There is no `PAUSER` role: the token cannot be paused, so transfers and delegation always work and governance cannot be locked out.
 
 ## ⚙️ Key Functions & Logic
 
-### Token Minting (Merit-Based Only)
+### Minting
 
 ```solidity
-function mint(address to, uint256 amount, string calldata reason) external onlyRole(MINTER_ROLE) {
-    if (to == address(0)) revert Errors.ZeroAddress();
-    if (amount == 0) revert Errors.InvalidInput("Amount cannot be zero");
-
-    // Check supply cap
-    uint256 newTotalSupply = totalSupply() + amount;
-    if (newTotalSupply > MAX_SUPPLY) {
-        revert Errors.InvalidInput("Would exceed max supply");
-    }
-
-    _mint(to, amount);
-    emit TokensMintedForWork(to, amount, msg.sender, reason);
-}
+function mint(address to, uint256 amount, string calldata reason) external restricted
+function batchMint(address[] calldata recipients, uint256[] calldata amounts, string calldata reason) external restricted
 ```
 
-**Distribution Mechanisms (Merit-Only)**:
+- Reverts on a zero recipient, a zero amount, or if the total would exceed `MAX_SUPPLY` (100M tokens).
+- Emits `MembershipTokenMinted(recipient, amount, minter, reason)`.
+- There is no initial supply and no purchase path. Tokens enter circulation through the minter role: Engagements mints the membership reward when work is approved, and the deploy wizard's founder bootstrap mints the initial allocation.
+- `batchMint` checks the holdings cap once after the whole batch, so the order of recipients does not matter.
+- When the cap rejects a reward mint, the Engagements module does not revert the approval: it skips the token reward and emits `MembershipRewardSkipped`, so work resolution is never blocked by the cap.
 
-- **NO Initial Distribution** - Zero token supply at deployment
-- **Work Rewards ONLY** - Tokens minted when Engagements are approved by VPS (VerifierManager + democratic verification)
-- **NO Purchase Mechanism** - Cannot be bought with ETH/USDC
-- **NO Staking Rewards** - Only earned through verified contributions
-- **Founder Bootstrap** - CommunityFactory mints initial tokens for founders only during community creation
+### Holdings cap (SHI-285)
 
-### Governance Integration
+The cap limits **holdings**, enforced when tokens are acquired by mint or by transfer (`_update`):
 
 ```solidity
-// Standard ERC20Votes snapshot system (inherited from OpenZeppelin)
-function getPastVotes(address account, uint256 blockNumber)
-    public view override returns (uint256)
-{
-    return super.getPastVotes(account, blockNumber);
-}
-
-function getPastTotalSupply(uint256 blockNumber)
-    public view override returns (uint256)
-{
-    return super.getPastTotalSupply(blockNumber);
-}
+error HoldingCapExceeded(address holder, uint256 balance, uint256 maxAllowed);
 ```
 
-**Governance Features**:
+- The recipient's balance must not exceed `maxShareBps` of `totalSupply()` after the operation. Default **3333 bps (33.33%)**, readable from ParamController (`MAX_VOTING_SHARE_BPS`, accepted range 2500 to 4999 bps).
+- **Bootstrap rule**: the cap applies only once at least `CAP_MIN_MEMBERS` accounts hold at least 1 token (default **4**). Below that, the cap is not enforced. For a transfer that reduces the holder count, the larger of the before/after counts is used so consolidating members cannot slip under the threshold.
+- Both values are read from ParamController on every mint and transfer (`0` or unset falls back to 3333 / 4) and are changed by the community timelock; see [ParamController](./ParamController.md). The controller address is immutable in the token.
+- It limits **acquisition only**. A holder pushed over the cap passively (burns, `emergencyBurn` of others, supply growth) is tolerated; the cap blocks active acquisition.
+- It does **not** limit delegated votes. Delegation is a voluntary, revocable choice, and delegated power counts in full at vote time (there is no clamp at vote counting). With the 51% quorum of [ShiftGovernor](./ShiftGovernor.md), and without delegation, at least two holders are needed to pass a proposal.
 
-- **Standard OpenZeppelin Integration**: Works with any Governor contract out of the box
-- **Delegation Support**: Full ERC20Votes delegation with delegation by signature
-- **Historical Snapshots**: Vote weights locked at proposal creation prevent manipulation
-- **Simple Voting Power**: 1 token = 1 vote, no complex calculations
-
-### Batch Minting for Efficiency
+### Delegation
 
 ```solidity
-function batchMint(
-    address[] calldata recipients,
-    uint256[] calldata amounts,
-    string calldata reason
-) external onlyRole(MINTER_ROLE) {
-    // Gas-efficient batch minting for CommunityFactory founder distribution
-}
+function delegate(address delegatee) public            // inherited ERC20Votes
+function delegateBySig(...) public                     // gasless delegation
 ```
 
-**Use Cases**:
+- A holder who never delegated is **self-delegated automatically on the first non-zero receipt** (SHI-203), so a newly minted member can vote and propose immediately and counts in the next proposal snapshot.
+- A zero-value transfer is inert, and a deliberate `delegate(address(0))` (undelegating) is respected: the holder is not re-delegated later (SHI-285).
+- Historical snapshots (`getPastVotes`, `getPastTotalSupply`) are the standard ERC20Votes checkpoints used by the Governor.
 
-- **Community Bootstrapping**: CommunityFactory mints initial tokens for founders
-- **Bulk Rewards**: Engagements contract mints tokens for multiple approved engagements
-- **Gas Optimization**: Reduced transaction costs for multiple recipients
+### Emergency burn
+
+```solidity
+function emergencyBurn(address from, uint256 amount) external restricted   // GOVERNANCE_ROLE
+```
+
+Burns tokens from an account (for example a compromised wallet). It requires a non-zero address and amount and a sufficient balance, and it is reachable only by the governance role.
+
+### Views
+
+- `remainingSupply()`: `MAX_SUPPLY - totalSupply()`.
+- `holderCount()`: number of accounts holding at least 1 token (used by the cap).
+- `getMinters()`: always returns an empty array. Minters are AccessManager role members and are not enumerable on the token.
+
+### Founder bootstrap in the deploy wizard (SHI-231)
+
+The Manager deploy wizard has a **Founders and initial tokens** step. It collects founder wallets and one initial amount (whole tokens). The deployer wallet always receives the same amount. `BootstrapCoordinator.bootstrapInitialization` mints them in a single `batchMint` while the coordinator still holds `ADMIN_ROLE` (it borrows the minter role for the call and gives it back), so the mint always happens before the authority handoff. Members that already hold tokens are skipped. Each first-time holder is auto-delegated to itself in `_update`, so no separate `delegate` transaction is needed. See the [deploy wizard founders guide](../guides/Deploy-Wizard-Founders.md) and [BootstrapCoordinator](./BootstrapCoordinator.md).
 
 ## 🛡️ Security Features
 
-### Strict Access Control
-
-```solidity
-bytes32 public constant MINTER_ROLE = keccak256("MINTER_ROLE");
-bytes32 public constant GOVERNANCE_ROLE = keccak256("GOVERNANCE_ROLE");
-
-/// @notice Only authorized contracts can mint tokens
-function mint(address to, uint256 amount, string calldata reason) external onlyRole(MINTER_ROLE) {
-    // Strict validation and supply cap checks
-}
-```
-
-**Role Management**:
-
-- **MINTER_ROLE**: Only Engagements contract and CommunityFactory can mint tokens
-- **GOVERNANCE_ROLE**: Community governance for role management and emergency functions
-- **DEFAULT_ADMIN_ROLE**: Initial setup and admin operations
-- **No PAUSER_ROLE**: No pause mechanism - tokens should always be transferable for governance
-
-### Supply Cap Protection
-
-```solidity
-/// @notice Maximum supply cap to prevent inflation attacks
-uint256 public constant MAX_SUPPLY = 100_000_000 ether; // 100M tokens max
-
-function mint(address to, uint256 amount, string calldata reason) external onlyRole(MINTER_ROLE) {
-    uint256 newTotalSupply = totalSupply() + amount;
-    if (newTotalSupply > MAX_SUPPLY) {
-        revert Errors.InvalidInput("Would exceed max supply");
-    }
-    _mint(to, amount);
-}
-```
-
-**Protection Mechanisms**:
-
-- **Hard Supply Cap**: Cannot mint more than 100M tokens total
-- **Merit-Only Minting**: No purchase mechanism prevents inflation attacks
-- **Role-Based Control**: Only authorized contracts can mint
-- **Governance Oversight**: Community can revoke minting permissions
-
-### Emergency Governance Functions
-
-```solidity
-function emergencyBurn(address from, uint256 amount) external onlyRole(GOVERNANCE_ROLE) {
-    // Emergency burn for governance - only in extreme situations
-    _burn(from, amount);
-}
-
-function grantMinterRole(address account) external onlyRole(GOVERNANCE_ROLE) {
-    _grantRole(MINTER_ROLE, account);
-}
-```
-
-**Emergency Powers**:
-
-- **Emergency Burn**: Governance can burn tokens if needed (e.g., compromised account)
-- **Role Management**: Add/remove authorized minters via governance
-- **No Pause Mechanism**: Transfers always work to prevent governance lockout
+- **AccessManager-gated mint and burn**: only the roles configured in the community's AccessManager can call `mint`, `batchMint` and `emergencyBurn`.
+- **Hard supply cap**: 100M tokens.
+- **Holdings cap**: blocks active accumulation above the configured share once the bootstrap threshold is reached.
+- **No pause**: transfers and delegation are never frozen by the contract.
+- **Not a Sybil defence**: the cap counts balances per address. Per-person limits depend on the member-credential gate (SHI-243), not on this token.
 
 ## 🔗 Integration Points
 
-### Engagements System Integration
-
-The MembershipToken is minted automatically when workers complete verified work:
-
-```solidity
-// In Engagements.sol - mint governance tokens on successful work verification
-function approveEngagement(uint256 engagementId) external {
-    Engagement storage engagement = engagements[engagementId];
-
-    // Get reward from ValuableAction configuration
-    ValuableAction memory action = valuableActionRegistry.getAction(engagement.actionId);
-
-    // Mint governance tokens to worker based on completed work value
-    membershipToken.mint(
-        engagement.worker,
-        action.membershipTokenReward,
-        string(abi.encodePacked("Work verified - Engagement:", engagementId))
-    );
-}
-```
-
-### Community Factory Integration
-
-```solidity
-// In CommunityFactory.sol - founders get initial tokens for bootstrap governance
-function createCommunity(CommunityParams calldata params) external returns (uint256 communityId) {
-    // Deploy MembershipToken for the new community
-    MembershipTokenERC20Votes membershipToken = new MembershipTokenERC20Votes(
-        communityId,
-        params.name,
-        params.symbol
-    );
-
-    // Grant initial tokens to founders for bootstrap governance
-    for (uint i = 0; i < params.founders.length; i++) {
-        membershipToken.mint(params.founders[i], params.founderTokens, "Community founder");
-    }
-}
-```
-
-### Governance Integration
-
-```solidity
-// In ShiftGovernor.sol - voting power comes directly from earned tokens
-function getVotes(address account, uint256 blockNumber) public view returns (uint256) {
-    // Simple 1:1 token to voting power ratio - merit-based only
-    return membershipToken.getPastVotes(account, blockNumber);
-}
-
-function propose(...) public returns (uint256) {
-    // Must have earned minimum tokens through work to propose
-    require(
-        getVotes(msg.sender, block.number - 1) >= proposalThreshold(),
-        "Insufficient governance tokens from completed work"
-    );
-
-    return super.propose(targets, values, calldatas, description);
-}
-```
-
-### Treasury Operations Integration
-
-```solidity
-// In TreasuryAdapter.sol - governance controls spending
-function spendFunds(address recipient, uint256 amount, string calldata purpose)
-    external
-    onlyRole(TREASURER_ROLE)
-{
-    require(
-        membershipToken.getVotes(msg.sender) >= minimumTreasurerTokens,
-        "Insufficient governance tokens for treasurer role"
-    );
-
-    // Execute authorized spending
-    communityToken.transfer(recipient, amount);
-    emit FundsSpent(recipient, amount, purpose);
-}
-```
-
-## 📊 Economic Model
-
-### Merit-Only Token Distribution
-
-**No Initial Supply**: Unlike traditional tokens, MembershipTokens have zero initial allocation:
-
-```solidity
-constructor(uint256 _communityId, string memory name, string memory symbol)
-    ERC20(name, symbol)
-    ERC20Permit(name)
-{
-    communityId = _communityId;
-    _grantRole(DEFAULT_ADMIN_ROLE, msg.sender);
-    // No initial mint - all tokens must be earned
-}
-```
-
-**Work-Based Issuance**:
-
-- **✅ Verified Engagements**: Tokens minted when community approves completed work
-- **✅ Founder Bootstrap**: Minimal initial allocation for community startup
-- **❌ No Purchases**: Cannot buy governance power with money
-- **❌ No Airdrops**: No free distribution - must contribute value
-
-### Governance Economics
-
-**Participation Requirements**:
-
-```solidity
-function proposalThreshold() public view override returns (uint256) {
-    uint256 totalSupply = membershipToken.totalSupply();
-
-    // Start low for small communities, scale with growth
-    if (totalSupply < 1000e18) return 10e18;        // 10 tokens minimum
-    if (totalSupply < 10000e18) return 100e18;      // 100 tokens when medium
-    return (totalSupply * 100) / 10000;             // 1% for large communities
-}
-```
-
-**Simple Governance Model**:
-
-- **1:1 Voting**: One token = one vote, no complex calculations
-- **Merit-Based**: Voting power must be earned through verified work
-- **Supply Capped**: Maximum 100M tokens prevents inflation attacks
-- **No Purchase Path**: Cannot buy governance influence with money
-
-### Anti-Plutocracy Protection
-
-**Supply Cap Defense**:
-
-```solidity
-uint256 public constant MAX_SUPPLY = 100_000_000 ether; // Hard cap prevents concentration
-
-function mint(address to, uint256 amount, string calldata reason) external onlyRole(MINTER_ROLE) {
-    require(totalSupply() + amount <= MAX_SUPPLY, "Exceeds maximum supply");
-    _mint(to, amount);
-    emit TokensMinted(to, amount, reason);
-}
-```
-
-**Merit-Only Access**:
-
-- **Work Verification Required**: All tokens earned through Engagements system
-- **No Secondary Market**: Focus on contribution, not speculation
-- **Governance Control**: Community can revoke minting permissions
-- **Transparent Allocation**: All minting events logged with reasons
+- **ShiftGovernor** reads `getPastVotes` and `getPastTotalSupply` at the proposal snapshot; the 51% quorum is relative to the past total supply. Proposal threshold is a single Governor setting (0 at deployment), not a token-based tier.
+- **Engagements** mints the membership reward for approved work (guarded with try/catch for the cap, see above).
+- **BootstrapCoordinator** mints the founders' allocation once at community creation.
+- **ParamController** holds the cap policy per community.
 
 ## 🎛️ Configuration Examples
 
-### Basic Community Deployment
+### Tighten the cap
 
 ```solidity
-// Deploy via CommunityFactory for new community
-CommunityFactory factory = new CommunityFactory();
-
-CommunityParams memory params = CommunityParams({
-    name: "Dev Collective",
-    symbol: "DEVC",
-    founders: [founder1, founder2, founder3],
-    founderTokens: 1000e18,  // 1000 tokens each for initial governance
-    initialValuableActions: [codeReview, bugFix, documentation]
-});
-
-uint256 communityId = factory.createCommunity(params);
+// Executed by the community timelock after a governance proposal
+paramController.setHoldingCapParams(communityId, 3000, 5);   // 30% cap once 5+ members hold tokens
 ```
 
-### Work-Based Token Distribution
+The ParamController rejects a cap that no holder distribution could satisfy (`minMembers * maxShareBps < 10000`).
+
+### Delegate to a trusted member
 
 ```solidity
-// ValuableAction configuration drives token distribution
-ValuableAction memory codeReview = ValuableAction({
-    membershipTokenReward: 100e18,    // 100 governance tokens per code review
-    communityTokenReward: 50e18,      // 50 USDC equivalent salary credit
-    jurorsMin: 2,                     // 2 reviewers must approve
-    panelSize: 3,                     // From pool of 3 potential reviewers
-    evidenceTypes: GITHUB_PR | IPFS_REPORT,
-    cooldownPeriod: 1 days           // Max 1 review per day per person
-});
-
-// Tokens automatically minted when engagements approved
-// No manual distribution needed
+membershipToken.delegate(trustedMember);   // revocable at any time; counts in full at vote time
 ```
 
-### Simple Governance Setup
+---
 
-```solidity
-// ShiftGovernor uses standard OpenZeppelin Governor with MembershipToken
-ShiftGovernor governor = new ShiftGovernor(
-    IVotes(membershipToken),    // Voting power from earned tokens
-    timelock,                   // 48 hour execution delay
-    7200,                       // 1 day voting delay
-    50400,                      // 1 week voting period
-    100e18,                     // 100 tokens to propose (earned through work)
-    1000e18                     // 1000 token quorum minimum
-);
-
-// No complex reputation calculations - simple merit-based voting
-```
-
-## 🚀 Advanced Features
-
-### EIP-2612 Permit Support
-
-The token includes gasless transaction support via EIP-2612:
-
-```solidity
-// Built-in permit functionality from ERC20Permit
-function permit(
-    address owner,
-    address spender,
-    uint256 value,
-    uint256 deadline,
-    uint8 v,
-    bytes32 r,
-    bytes32 s
-) external;
-
-// Enables gasless delegation and transfers
-function delegateBySig(
-    address delegatee,
-    uint256 nonce,
-    uint256 expiry,
-    uint8 v,
-    bytes32 r,
-    bytes32 s
-) external;
-```
-
-**Benefits**:
-
-- **Gasless Governance**: Users can vote without holding ETH
-- **Mobile Accessibility**: Easier participation from mobile wallets
-- **Onboarding Improvement**: Remove gas barriers for new members
-
-### Batch Operations
-
-```solidity
-function batchMint(
-    address[] calldata recipients,
-    uint256[] calldata amounts,
-    string[] calldata reasons
-) external onlyRole(MINTER_ROLE) {
-    require(recipients.length == amounts.length && amounts.length == reasons.length,
-           "Array length mismatch");
-
-    for (uint256 i = 0; i < recipients.length; i++) {
-        mint(recipients[i], amounts[i], reasons[i]);
-    }
-}
-```
-
-**Optimization Features**:
-
-- **Gas Efficient**: Batch multiple operations in single transaction
-- **Audit Trail**: Individual reasons for each token mint
-- **Role Security**: Same access controls as individual operations
-
-## 📈 Future Considerations
-
-### Community Growth Patterns
-
-**Scaling Challenges**:
-
-- **Token Distribution**: How to maintain fair distribution as community grows
-- **Governance Participation**: Preventing voter apathy in large communities
-- **Merit Verification**: Scaling the Engagements system with increased membership
-- **Economic Sustainability**: Balancing token rewards with community treasury
-
-### Integration Opportunities
-
-**Cross-Protocol Compatibility**:
-
-```solidity
-// Standard ERC20Votes enables integration with existing governance tools
-interface IGovernanceIntegration {
-    function getVotingPower(address token, address account) external view returns (uint256);
-    function delegateAcrossProtocols(address token, address delegate) external;
-}
-```
-
-**Potential Enhancements**:
-
-- **Multi-Community Voting**: Federated governance across related communities
-- **Quadratic Voting**: Alternative voting mechanisms for specific proposal types
-- **Time-Weighted Voting**: Longer community members get slightly higher influence
-- **Reputation Integration**: Future integration with WorkerSBT reputation system
-
-### Security Considerations
-
-**Long-term Robustness**:
-
-- **Supply Cap Protection**: 100M token limit prevents inflation attacks
-- **Role Management**: Governance controls all critical permissions
-- **Emergency Procedures**: Minimal emergency powers to prevent governance capture
-- **Upgrade Path**: Consider proxy patterns for critical bug fixes
-
-The MembershipTokenERC20Votes contract provides a solid foundation for merit-based governance that can evolve with community needs while maintaining the core principle: **governance power must be earned through valuable contributions, not purchased with money**.
+The token carries governance power that is earned through verified work, can be delegated freely, and cannot be accumulated beyond the community's holdings cap.

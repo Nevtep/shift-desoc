@@ -5,7 +5,7 @@
 `BootstrapCoordinator` is shared infrastructure that batches AccessManager selector-role wiring and role grants into a single transaction.
 
 It is intended for bootstrap/setup workflows where many `setTargetFunctionRole` and `grantRole` calls would otherwise require multiple wallet confirmations.
-It also provides an end-to-end runtime bootstrap path so fresh community deploys do not require post-deploy reconciliation writes.
+It also provides an end-to-end runtime bootstrap path, a membership bootstrap and an initial-state bootstrap, so fresh community deploys do not require post-deploy reconciliation writes.
 
 ## Core Model
 
@@ -34,7 +34,6 @@ struct RuntimeBootstrapConfig {
   uint256 communityId;
   address valuableActionRegistry;
   address verifierPowerToken;
-  address requestHub;
   address founder;
   address valuableActionSBT;
   address revenueRouter;
@@ -45,6 +44,27 @@ struct RuntimeBootstrapConfig {
   address[] supportedTokens;
   uint16 tokenCapBps;
   string verifierMetadataURI;
+}
+
+struct MembershipBootstrapConfig {
+    address credentialManager;
+    address membershipInvites;
+    address founder;
+    uint64 approverRole;
+}
+
+struct InitializationConfig {
+    uint256 communityId;
+    address membershipToken;
+    address[] members;
+    uint256[] memberAmounts;
+    string memberReason;
+    address verifierElection;
+    address[] verifiers;
+    uint256[] verifierWeights;
+    string verifierReason;
+    address valuableActionRegistry;
+    Types.ValuableAction[] actions;
 }
 ```
 
@@ -63,18 +83,41 @@ Flow:
 5. Applies all selector mappings via `setTargetFunctionRole`.
 6. Applies grants only when `hasRole` returns false.
 
+Rejects zero targets, zero grant accounts and empty selector lists. Emits `AccessManagerBootstrapped(accessManager, operator, selectorConfigCount, roleGrantCount)`.
+
 ### `bootstrapAccessAndRuntime(address accessManager, TargetRoleConfig[] selectorConfigs, RoleGrant[] roleGrants, RuntimeBootstrapConfig runtimeConfig)`
 
 Performs a full bootstrap in one coordinator call:
 
 1. Applies all access selector-role assignments and role grants.
 2. Initializes verifier power token community metadata (if not initialized).
-3. Links ValuableActionRegistry runtime references (`valuableActionSBT`, issuance module, founder allowlist).
+3. Links ValuableActionRegistry runtime references (`valuableActionSBT`, founder allowlist).
 4. Sets RevenueRouter treasury and supported tokens.
-5. Sets TreasuryAdapter token allowlist, cap bps, and requestHub destination.
+5. Sets TreasuryAdapter token allowlist and cap bps. The `treasuryVault` is the community treasury Safe address.
 6. Activates marketplace community and links community token.
 
-All runtime writes are idempotent: existing correct state is preserved without duplicate writes.
+All runtime writes are idempotent: existing correct state is preserved without duplicate writes. Requires `communityId != 0`, every address in the config non-zero and `tokenCapBps <= 10000`. Emits `RuntimeBootstrapped(operator, communityId, supportedTokenCount)` in addition to `AccessManagerBootstrapped`.
+
+### `bootstrapMembership(address accessManager, MembershipBootstrapConfig cfg)`
+
+Prepares member admission (SHI-210):
+
+1. Requires the same admin pair as above (caller and coordinator hold `ADMIN_ROLE`) and non-zero `credentialManager`, `membershipInvites` and `founder`.
+2. Defines the `community-member` course on CredentialManager if it does not exist, with the `MembershipInvites` contract (not a person) as its verifier, so the creator keeps no unilateral admission power after the authority handoff.
+3. Grants `MembershipInvites` the credential approver role if it lacks it.
+4. If the founder is not yet a member, the coordinator borrows the approver role, grants the founder's member credential and gives the role back.
+
+Idempotent: an existing course, grant or credential is left as is. Emits `MembershipBootstrapped`.
+
+### `bootstrapInitialization(address accessManager, InitializationConfig cfg)`
+
+Applies the initial community state in one transaction, before the coordinator's `ADMIN_ROLE` is revoked (SHI-203). Requires `communityId != 0`. Every section is optional (an empty array skips it) and idempotent:
+
+1. **Members**: mints initial membership tokens with one `batchMint` to members that hold no tokens yet (members that already hold tokens are skipped). Mints go through the membership token, so the holdings cap and the first-receipt self-delegation apply.
+2. **Verifiers**: sets the initial verifier roster through `VerifierElection.setVerifierSet`, only if the roster is currently empty.
+3. **Valuable actions**: proposes and activates each initial action under the deterministic reference `bootstrapActionRef(communityId, index)`, skipping references already used.
+
+For each restricted call the coordinator temporarily borrows the role the selector requires and releases it afterwards. The deterministic reference is not a governance bypass: only an AccessManager admin pair can reach this path, and it exists only while the coordinator holds `ADMIN_ROLE`. Emits `CommunityInitialized(operator, communityId, membersMinted, verifiersSet, actionsActivated)`.
 
 ## Security Notes
 

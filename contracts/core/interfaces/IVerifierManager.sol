@@ -19,6 +19,15 @@ interface IVerifierManager {
         address excluded
     ) external returns (address[] memory selectedJurors);
 
+    /// @notice Like selectJurors but excluding several addresses; `selectionId` is the storage key of the selection
+    function selectJurorsExcluding(
+        uint256 selectionId,
+        uint256 panelSize,
+        uint256 seed,
+        bool useWeighting,
+        address[] calldata excluded
+    ) external returns (address[] memory selectedJurors);
+
     /// @notice Handle fraud detection by initiating governance ban process
     /// @param engagementId Engagement ID where fraud was detected
     /// @param offenders Array of juror addresses that voted incorrectly

@@ -94,4 +94,36 @@ describe("Deploy wizard currency step", () => {
     expect(latest?.treasuryStableToken).toBe(OTHER);
     expect(latest?.supportedTokensCsv).toBe(OTHER);
   });
+
+  it("shows the investor cap and the work split as percentages, 50% by default (SHI-333)", async () => {
+    tokenOptions.current = [{ label: "USDC A", address: USDC_A }];
+    let latest: CommunityDeploymentConfig | undefined;
+    render(<Host onValue={(v) => (latest = v)} />, { wrapper: TestWrapper });
+    await openCurrencyStep();
+
+    const cap = screen.getByLabelText(/Investor share cap/i);
+    const work = screen.getByLabelText(/Work share/i);
+    expect(cap).toHaveValue("50");
+    expect(work).toHaveValue("50");
+
+    await userEvent.clear(cap);
+    await userEvent.type(cap, "30");
+    await userEvent.clear(work);
+    await userEvent.type(work, "62.5");
+    expect(latest?.investorShareCapBps).toBe(3000);
+    expect(latest?.workShareBps).toBe(6250);
+    expect(screen.getByRole("button", { name: /Next/i })).toBeEnabled();
+  });
+
+  it("blocks a share above 100%", async () => {
+    tokenOptions.current = [{ label: "USDC A", address: USDC_A }];
+    render(<Host />, { wrapper: TestWrapper });
+    await openCurrencyStep();
+
+    const cap = screen.getByLabelText(/Investor share cap/i);
+    await userEvent.clear(cap);
+    await userEvent.type(cap, "120");
+    expect(screen.getByText(/between 0 and 100/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Next/i })).toBeDisabled();
+  });
 });

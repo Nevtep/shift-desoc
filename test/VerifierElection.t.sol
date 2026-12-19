@@ -27,16 +27,20 @@ contract VerifierElectionTest is Test {
     event VerifierSetUpdated(uint256 indexed communityId, uint256 verifierCount, uint256 totalPower, string reasonCID);
     event VerifiersBanned(uint256 indexed communityId, address[] offenders, string reasonCID);
     event VerifierUnbanned(uint256 indexed communityId, address verifier, string reasonCID);
+    event VerifierAdded(uint256 indexed communityId, address indexed verifier, uint256 power, string reasonCID);
+    event VerifierRemoved(uint256 indexed communityId, address indexed verifier, uint256 powerBurned, string reasonCID);
     event VerifierPowerAdjusted(uint256 indexed communityId, address indexed verifier, uint256 oldPower, uint256 newPower, string reasonCID);
     
     function setUp() public {
         accessManager = new AccessManager(verifier1); // temporary admin; updated below
         vpt = new VerifierPowerToken1155(address(accessManager), BASE_URI, COMMUNITY_ID_1);
-        verifierElection = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID_1);
+        verifierElection = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID_1, address(0xE1EC), address(0xE1EC1));
         
         vm.startPrank(verifier1);
         accessManager.grantRole(accessManager.ADMIN_ROLE(), timelock, 0);
-        bytes4[] memory selectors = new bytes4[](4);
+        bytes4[] memory selectors = new bytes4[](6);
+        selectors[4] = verifierElection.addVerifier.selector;
+        selectors[5] = verifierElection.removeVerifier.selector;
         selectors[0] = verifierElection.setVerifierSet.selector;
         selectors[1] = verifierElection.banVerifiers.selector;
         selectors[2] = verifierElection.unbanVerifier.selector;
@@ -71,15 +75,15 @@ contract VerifierElectionTest is Test {
     
     function testConstructorZeroTimelockReverts() public {
         vm.expectRevert(Errors.ZeroAddress.selector);
-        new VerifierElection(address(0), address(vpt), COMMUNITY_ID_1);
+        new VerifierElection(address(0), address(vpt), COMMUNITY_ID_1, address(0xE1EC), address(0xE1EC1));
     }
     
     function testConstructorZeroVPTReverts() public {
         vm.expectRevert(Errors.ZeroAddress.selector);
-        new VerifierElection(address(accessManager), address(0), COMMUNITY_ID_1);
+        new VerifierElection(address(accessManager), address(0), COMMUNITY_ID_1, address(0xE1EC), address(0xE1EC1));
 
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Invalid communityId"));
-        new VerifierElection(address(accessManager), address(vpt), 0);
+        new VerifierElection(address(accessManager), address(vpt), 0, address(0xE1EC), address(0xE1EC1));
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -681,5 +685,104 @@ contract VerifierElectionTest is Test {
         assertEq(vpt.balanceOf(verifier3, COMMUNITY_ID_1), 0);
         assertEq(vpt.balanceOf(verifier1, COMMUNITY_ID_1), 80);
         _assertRosterMatchesToken(1);
+    }
+
+    /*//////////////////////////////////////////////////////////////
+              SHI-298: incremental roster (add / remove one)
+    //////////////////////////////////////////////////////////////*/
+
+    function _seedRoster() internal {
+        address[] memory verifiers = new address[](2);
+        verifiers[0] = verifier1;
+        verifiers[1] = verifier2;
+        uint256[] memory weights = new uint256[](2);
+        weights[0] = 100;
+        weights[1] = 150;
+        vm.prank(timelock);
+        verifierElection.setVerifierSet(verifiers, weights, REASON_CID);
+    }
+
+    function testAddVerifierLeavesTheRestUntouched() public {
+        _seedRoster();
+        vm.expectEmit(true, true, false, true);
+        emit VerifierAdded(COMMUNITY_ID_1, verifier3, 200, "add-3");
+        vm.prank(timelock);
+        verifierElection.addVerifier(verifier3, 200, "add-3");
+
+        assertEq(vpt.balanceOf(verifier1, COMMUNITY_ID_1), 100);
+        assertEq(vpt.balanceOf(verifier2, COMMUNITY_ID_1), 150);
+        assertEq(vpt.balanceOf(verifier3, COMMUNITY_ID_1), 200);
+        (address[] memory roster,, , , string memory reason) = verifierElection.getVerifierSet();
+        assertEq(roster.length, 3);
+        assertEq(reason, "add-3");
+    }
+
+    function testAddVerifierGuards() public {
+        _seedRoster();
+        vm.startPrank(timelock);
+        vm.expectRevert(Errors.ZeroAddress.selector);
+        verifierElection.addVerifier(address(0), 10, "x");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Zero power not allowed"));
+        verifierElection.addVerifier(verifier3, 0, "x");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Already a verifier"));
+        verifierElection.addVerifier(verifier1, 10, "x");
+
+        address[] memory offenders = new address[](1);
+        offenders[0] = verifier3;
+        verifierElection.banVerifiers(offenders, "ban");
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cannot assign power to banned verifier"));
+        verifierElection.addVerifier(verifier3, 10, "x");
+        vm.stopPrank();
+    }
+
+    function testRemoveVerifierBurnsOnlyThatTokenAndDoesNotBan() public {
+        _seedRoster();
+        vm.expectEmit(true, true, false, true);
+        emit VerifierRemoved(COMMUNITY_ID_1, verifier1, 100, "left");
+        vm.prank(timelock);
+        verifierElection.removeVerifier(verifier1, "left");
+
+        assertEq(vpt.balanceOf(verifier1, COMMUNITY_ID_1), 0);
+        assertEq(vpt.balanceOf(verifier2, COMMUNITY_ID_1), 150);
+        (address[] memory roster,,,,) = verifierElection.getVerifierSet();
+        assertEq(roster.length, 1);
+        assertEq(roster[0], verifier2);
+
+        // not banned: can be added again
+        vm.prank(timelock);
+        verifierElection.addVerifier(verifier1, 50, "back");
+        assertEq(vpt.balanceOf(verifier1, COMMUNITY_ID_1), 50);
+
+        vm.startPrank(timelock);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Not a verifier"));
+        verifierElection.removeVerifier(verifier3, "nope");
+        vm.expectRevert(Errors.ZeroAddress.selector);
+        verifierElection.removeVerifier(address(0), "nope");
+        vm.stopPrank();
+    }
+
+    function testRosterFunctionsAreRestricted() public {
+        vm.startPrank(unauthorizedUser);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, unauthorizedUser));
+        verifierElection.addVerifier(verifier3, 10, "x");
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, unauthorizedUser));
+        verifierElection.removeVerifier(verifier1, "x");
+        vm.stopPrank();
+    }
+
+    function testRemovedAndBannedVerifiersAreOutOfTheRosterAndSanctionLadderIsOrdered() public {
+        _seedRoster();
+        address[] memory offenders = new address[](1);
+        offenders[0] = verifier2;
+        vm.startPrank(timelock);
+        verifierElection.banVerifiers(offenders, "fraud"); // level 3: lose token and cannot receive power
+        verifierElection.removeVerifier(verifier1, "level 2"); // level 2: lose token only
+        vm.stopPrank();
+        (address[] memory roster,,,,) = verifierElection.getVerifierSet();
+        assertEq(roster.length, 0);
+        (, , bool banned2) = verifierElection.getVerifierStatus(verifier2);
+        (, , bool banned1) = verifierElection.getVerifierStatus(verifier1);
+        assertTrue(banned2);
+        assertFalse(banned1);
     }
 }

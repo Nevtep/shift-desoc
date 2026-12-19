@@ -13,6 +13,9 @@ export type AllowlistTargetId =
   | "revenueRouter"
   | "treasuryAdapter"
   | "marketplace"
+  | "storeCatalog"
+  | "sbtPermissions"
+  | "positionSanctions"
   | "housingManager"
   | "paramController"
   | "draftsManager"
@@ -20,7 +23,11 @@ export type AllowlistTargetId =
   | "investmentCohortManager"
   | "positionManager"
   | "credentialManager"
-  | "communityRegistry";
+  | "communityRegistry"
+  | "projectFactory"
+  | "accessManager"
+  | "treasuryVault"
+  | "treasuryPolicyGuard";
 
 export type AllowlistTargetEntry = {
   targetId: AllowlistTargetId;
@@ -124,9 +131,38 @@ export function getCanonicalAllowlistMeta(): TimelockAllowlistMeta {
   return PROFILE_META;
 }
 
+/**
+ * Targets the generated profile cannot carry because they are not wired through the deploy executor's
+ * ADMIN_ROLE selector table (the Safe, the policy guard and the AccessManager).
+ * They are static, sorted and covered by tests; the generated JSON stays the single source for everything else.
+ */
+const SUPPLEMENTAL_SIGNATURES: Partial<Record<AllowlistTargetId, readonly string[]>> = {
+  accessManager: ["grantRole(uint64,address,uint32)", "revokeRole(uint64,address)"],
+  // Window-limit drafts call setUint256 (the generated profile only carries the typed setters).
+  paramController: ["setUint256(uint256,bytes32,uint256)"],
+  // ProjectFactory writes are restricted (AccessManager default ADMIN_ROLE, not wired by the deploy flow), so the generated
+  // profile does not carry them; the timelock can call them once it holds the admin role. setAuthority is excluded on purpose.
+  projectFactory: [
+    "create(string,address,uint256,string[],uint8)",
+    "setProjectStatus(uint256,uint8)",
+    "updateProject(uint256,string,address,uint256,string[])"
+  ],
+  // Offer management is `sbtPermitted`, not wired by the deploy flow: besides position holders only the AccessManager
+  // default ADMIN_ROLE (the timelock in governance-managed mode) can call it (SHI-335).
+  storeCatalog: [
+    "addStock(uint256,uint256,uint256)",
+    "createOffer((uint8,address,uint256,uint256,uint256,uint256,address,bytes32,string),uint256)",
+    "removeStock(uint256,uint256,uint256)",
+    "updateOffer(uint256,bool,uint256,uint256)"
+  ],
+  treasuryPolicyGuard: ["announceAdminOp(bytes32)", "cancelAdminOp(bytes32)", "unpause()"],
+  treasuryVault: ["execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"]
+};
+
 export function getAllowlistedSignatures(targetId: AllowlistTargetId): string[] {
   const target = CANONICAL_PROFILE.targets.find((entry) => entry.targetId === targetId);
-  return target ? [...target.signatures] : [];
+  const merged = new Set([...(target?.signatures ?? []), ...(SUPPLEMENTAL_SIGNATURES[targetId] ?? [])]);
+  return [...merged].sort();
 }
 
 export function getAllowlistedSignatureSet(targetId: AllowlistTargetId): Set<string> {

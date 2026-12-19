@@ -2,12 +2,11 @@
   "abiValidationFailures": [],
   "generatedAt": "1970-01-01T00:00:00.000Z",
   "generatorVersion": "2",
-  "ignoredNonAdminAssignments": 14,
+  "ignoredNonAdminAssignments": 18,
   "overloadNames": {
-    "cohortRegistry": [
-      "getCohortWeight"
-    ],
+    "cohortRegistry": [],
     "commerceDisputes": [],
+    "communityRegistry": [],
     "credentialManager": [],
     "engagements": [],
     "housingManager": [
@@ -15,16 +14,24 @@
     ],
     "investmentCohortManager": [],
     "marketplace": [],
+    "paramController": [],
     "positionManager": [],
+    "positionSanctions": [],
     "revenueRouter": [],
+    "sbtPermissions": [],
+    "storeCatalog": [],
     "treasuryAdapter": [],
+    "treasuryGuard": [],
     "valuableActionRegistry": [],
+    "valuableActionSBT": [
+      "safeTransferFrom"
+    ],
     "verifierElection": [],
     "verifierPowerToken": []
   },
-  "profileHash": "3daf023ed729ac3ebd43326b8b2ae0f0e8402c25a2decb9f3b656929936548f4",
+  "profileHash": "39a876d65cb27956fa1ae892c91013ec17c8388b4eb48cf171666293b9f89cbe",
   "profileId": "base-sepolia-v1",
-  "signatureCount": 47,
+  "signatureCount": 103,
   "skippedTargets": [],
-  "targetCount": 13
+  "targetCount": 20
 }

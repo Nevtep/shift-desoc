@@ -1,7 +1,10 @@
+import { deployStableToken } from "./local-stable-token";
 import hre from "hardhat";
 import {
   CommunityDeployConfig,
   defaultCommunityDeployConfig,
+  parseHandoffFlag,
+  parseInitialMembershipTokens,
   deployCommunityStack,
   deploySharedInfraIfMissing,
 } from "./community-deploy-lib";
@@ -43,6 +46,7 @@ function buildConfig(founder: string): CommunityDeployConfig {
   const base = defaultCommunityDeployConfig(founder);
   return {
     ...base,
+    allowLegacyEoaTreasury: true, // local benchmark: no canonical Safe v1.5.0
     communityName: process.env.COMMUNITY_NAME || base.communityName,
     communityDescription: process.env.COMMUNITY_DESCRIPTION || base.communityDescription,
     communityMetadataURI: process.env.COMMUNITY_METADATA_URI || base.communityMetadataURI,
@@ -52,8 +56,8 @@ function buildConfig(founder: string): CommunityDeployConfig {
     supportedTokens: parseAddresses(process.env.SUPPORTED_TOKENS).length
       ? parseAddresses(process.env.SUPPORTED_TOKENS)
       : base.supportedTokens,
-    initialMembershipTokens: BigInt(process.env.INITIAL_MEMBERSHIP_TOKENS || "0"),
-    proposalThreshold: BigInt(process.env.PROPOSAL_THRESHOLD || "0"),
+    initialMembershipTokens: parseInitialMembershipTokens(process.env.INITIAL_MEMBERSHIP_TOKENS),
+    handoffToGovernance: parseHandoffFlag(process.env.HANDOFF_TO_GOVERNANCE),
     votingDelay: Number(process.env.VOTING_DELAY || base.votingDelay),
     votingPeriod: Number(process.env.VOTING_PERIOD || base.votingPeriod),
     executionDelay: Number(process.env.EXECUTION_DELAY || base.executionDelay),
@@ -63,12 +67,8 @@ function buildConfig(founder: string): CommunityDeployConfig {
     useVPTWeighting: parseBool(process.env.USE_VPT_WEIGHTING, base.useVPTWeighting),
     maxWeightPerVerifier: Number(process.env.MAX_WEIGHT_PER_VERIFIER || base.maxWeightPerVerifier),
     cooldownAfterFraud: Number(process.env.COOLDOWN_AFTER_FRAUD || base.cooldownAfterFraud),
-    minTreasuryBps: Number(process.env.MIN_TREASURY_BPS || base.minTreasuryBps),
-    minPositionsBps: Number(process.env.MIN_POSITIONS_BPS || base.minPositionsBps),
-    spilloverTarget: Number(process.env.SPILLOVER_TARGET || base.spilloverTarget),
-    spilloverSplitBpsTreasury: Number(
-      process.env.SPILLOVER_SPLIT_BPS_TREASURY || base.spilloverSplitBpsTreasury,
-    ),
+    investorShareCapBps: Number(process.env.INVESTOR_SHARE_CAP_BPS || base.investorShareCapBps),
+    workShareBps: Number(process.env.WORK_SHARE_BPS || base.workShareBps),
     vptMetadataURI: process.env.VPT_METADATA_URI || base.vptMetadataURI,
   };
 }
@@ -192,7 +192,6 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     await getCreationCode("MembershipTokenERC20Votes"),
     await getCreationCode("ShiftTimelockController"),
     await getCreationCode("ShiftGovernor"),
-    await getCreationCode("CountingMultiChoice"),
   ];
 
   const governanceTx = await governanceFactory.deployLayer(
@@ -222,39 +221,47 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     await getCreationCode("CredentialManager"),
   ];
 
-  const verificationTx = await verificationFactory.deployLayer(
+  const coreArgs = [
     nextCommunityId,
     accessManagerAddress,
     shared.communityRegistry,
     governance.timelock,
     shared.paramController,
-    governance.membershipToken,
     config.vptMetadataURI,
     verificationCreationCodes[0],
     verificationCreationCodes[1],
     verificationCreationCodes[2],
     verificationCreationCodes[3],
-    verificationCreationCodes[4],
-    verificationCreationCodes[5],
-    verificationCreationCodes[6],
-    verificationCreationCodes[7],
-    txOverrides,
-  );
-  const verificationReceipt = await verificationTx.wait();
-  addGas(deployGasByContract, "verificationLayer.deployLayer", verificationReceipt.gasUsed);
+  ] as const;
+  const verificationCore = await verificationFactory.deployCore.staticCall(...coreArgs);
+  const verificationCoreReceipt = await (await verificationFactory.deployCore(...coreArgs, txOverrides)).wait();
+  addGas(deployGasByContract, "verificationLayer.deployCore", verificationCoreReceipt.gasUsed);
+  const verificationReceipt = await (
+    await verificationFactory.deployOperations(
+      nextCommunityId,
+      accessManagerAddress,
+      governance.membershipToken,
+      verificationCore,
+      verificationCreationCodes[4],
+      verificationCreationCodes[5],
+      verificationCreationCodes[6],
+      verificationCreationCodes[7],
+      txOverrides,
+    )
+  ).wait();
+  addGas(deployGasByContract, "verificationLayer.deployOperations", verificationReceipt.gasUsed);
   const verification = await verificationFactory.lastDeploymentByCaller(deployer.address);
 
   const economicCreationCodes = [
     await getCreationCode("CohortRegistry"),
     await getCreationCode("InvestmentCohortManager"),
     await getCreationCode("RevenueRouter"),
-    await getCreationCode("CommunityToken"),
     await getCreationCode("TreasuryAdapter"),
+    await getCreationCode("InvestorApproval"),
   ];
 
   const economicTx = await economicFactory.deployLayer(
     nextCommunityId,
-    config.communityName,
     accessManagerAddress,
     shared.paramController,
     shared.communityRegistry,
@@ -278,6 +285,9 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     await getCreationCode("Marketplace"),
     await getCreationCode("HousingManager"),
     await getCreationCode("ProjectFactory"),
+    await getCreationCode("StoreCatalog"),
+    await getCreationCode("SBTPermissions"),
+    await getCreationCode("PositionSanctions"),
   ];
 
   const commerceTx = await commerceFactory.deployLayer(
@@ -285,10 +295,15 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     accessManagerAddress,
     config.treasuryStableToken,
     economic.revenueRouter,
+    verification.valuableActionSBT,
+    shared.paramController,
     commerceCreationCodes[0],
     commerceCreationCodes[1],
     commerceCreationCodes[2],
     commerceCreationCodes[3],
+    commerceCreationCodes[4],
+    commerceCreationCodes[5],
+    commerceCreationCodes[6],
     txOverrides,
   );
   const commerceReceipt = await commerceTx.wait();
@@ -298,16 +313,19 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
   const coordinationCreationCodes = [
     await getCreationCode("RequestHub"),
     await getCreationCode("DraftsManager"),
+    await getCreationCode("MembershipInvites"),
   ];
 
   const coordinationTx = await coordinationFactory.deployLayer(
     nextCommunityId,
     shared.communityRegistry,
-    verification.valuableActionRegistry,
     governance.governor,
     accessManagerAddress,
+    verification.credentialManager,
+    shared.paramController,
     coordinationCreationCodes[0],
     coordinationCreationCodes[1],
+    coordinationCreationCodes[2],
     txOverrides,
   );
   const coordinationReceipt = await coordinationTx.wait();
@@ -358,14 +376,10 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     config.executionDelay,
     txOverrides,
   )).wait().then((r: any) => addGas(deployGasByContract, "setGovernanceParams", r.gasUsed));
-  await (await paramController.setEligibilityParams(communityId, 0, 0, config.proposalThreshold, txOverrides))
-    .wait().then((r: any) => addGas(deployGasByContract, "setEligibilityParams", r.gasUsed));
   await (await paramController.setRevenuePolicy(
     communityId,
-    config.minTreasuryBps,
-    config.minPositionsBps,
-    config.spilloverTarget,
-    config.spilloverSplitBpsTreasury,
+    config.investorShareCapBps,
+    config.workShareBps,
     txOverrides,
   )).wait().then((r: any) => addGas(deployGasByContract, "setRevenuePolicy", r.gasUsed));
 
@@ -390,7 +404,6 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     revenueRouter: economic.revenueRouter,
     treasuryVault: config.treasuryVault,
     treasuryAdapter: economic.treasuryAdapter,
-    communityToken: economic.communityToken,
     paramController: shared.paramController,
     commerceDisputes: commerce.commerceDisputes,
     marketplace: commerce.marketplace,
@@ -407,6 +420,7 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
 async function main() {
   const [deployer] = await ethers.getSigners();
   const config = buildConfig(deployer.address);
+  if (!process.env.TREASURY_STABLE_TOKEN) config.treasuryStableToken = await deployStableToken(deployer);
 
   // Deploy shared infra once to remove its cost from both comparisons.
   await deploySharedInfraIfMissing();

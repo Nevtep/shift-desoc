@@ -1,320 +1,119 @@
 # Contrato VerifierElection
 
-## 🎯 Propósito y Función
+## 🎯 Propósito y rol
 
-El contrato VerifierElection implementa **gestión de conjuntos de verificadores controlada por gobernanza** para el Sistema de Poder de Verificador (VPS) de Shift DeSoc. Gestiona la distribución de poder de verificador a través de gobernanza timelock en lugar de bonding económico, asegurando control democrático sobre la calidad de verificación de trabajo mientras mantiene la responsabilidad comunitaria.
+El contrato VerifierElection gestiona **quién posee poder de verificador** en una comunidad. No aplica staking ni bonding: la gobernanza (a través del AccessManager) define, agrega, elimina, ajusta y bloquea verificadores, y la comunidad también puede realizar elecciones ponderadas por tokens cuyos ganadores se incorporan al padrón. Los verificadores que gestiona son los **verificadores de engagement**: VerifierManager los sortea para jurados de engagement y paneles de apelación. No se utilizan para aprobaciones de credenciales ni de posiciones (CredentialManager tiene verificadores por curso; PositionManager está controlado por la gobernanza).
 
-## 🏗️ Arquitectura Central
+Una instancia atiende a una comunidad: `communityId` es un valor inmutable definido en el despliegue, y cada función lee y escribe únicamente esa comunidad.
 
-### Estructura de Gestión de Conjuntos de Verificadores
+## 🏗️ Arquitectura central
 
-```solidity
-struct VerifierSet {
-    address[] verifiers;              // Direcciones de verificadores actuales
-    mapping(address => uint256) powers; // Cantidades de poder de verificadores
-    uint256 totalPower;              // Poder total distribuido
-    uint64 lastUpdated;             // Timestamp de última actualización
-    string lastReasonCID;           // Hash IPFS de razón de actualización
-}
-
-mapping(uint256 => VerifierSet) public verifierSets;           // Conjuntos de verificadores por comunidad
-mapping(uint256 => mapping(address => bool)) public bannedVerifiers;     // Verificadores baneados por comunidad
-mapping(uint256 => mapping(address => uint64)) public bannedTimestamp;  // Timestamps de baneo para lógica de cooldown
-```
-
-> **Padrón canónico único (SHI-135).** El padrón no se almacena aquí: el padrón activo de `VerifierPowerToken1155` es la única fuente
-> de verdad. `getVerifierSet()`, `getEligibleVerifiers()`, `getCommunityStats()` y la selección de jurados leen de él, por lo que los
-> totales siempre igualan `totalSupply()` del token, sea cual sea la vía que cambie un balance (`setVerifierSet`, `adjustVerifierPower`,
-> `banVerifiers` o `mint/batchMint/adminTransfer` directos en el token). Un mint directo vuelve elegible a la dirección de inmediato
-> (salvo que esté vetada aquí) y solo emite eventos del token. `setVerifierSet` reemplaza el conjunto completo y sigue rechazando el vacío.
-
-### Modelo de Gobernanza Solo-Timelock
-
-**Filosofía de Diseño**: Toda la gestión de verificadores requiere aprobación de gobernanza comunitaria a través de ejecución timelock, asegurando supervisión democrática sin barreras económicas para la participación.
-
-## ⚙️ Funciones Clave y Lógica
-
-### Gestión Completa de Conjuntos de Verificadores
+### Estado y conexiones
 
 ```solidity
-function setVerifierSet(
-    uint256 communityId,
-    address[] calldata addrs,
-    uint256[] calldata weights,
-    string calldata reasonCID
-) external onlyTimelock
+IVPT1155 public immutable vpt;                    // VerifierPowerToken1155 de esta comunidad
+uint256 public immutable communityId;
+IElectionParams public immutable paramController; // reglas de elección (ELECTION_MAX_SEATS, ...)
+address public immutable communityRegistry;       // resuelve el token de membresía usado como peso de voto
+
+struct VerifierSet { uint64 lastUpdated; string lastReasonCID; }
+VerifierSet public verifierSet;
+// bloqueos: bannedVerifiers(address), bannedTimestamp(address)
 ```
 
-**Lógica de Implementación**:
-1. **Validación**: Asegura coincidencia de longitud de arrays y pesos positivos
-2. **Reconciliación de Poder**: Acuña poder faltante, quema poder exceso vía VerifierPowerToken1155
-3. **Actualización de Estado**: Actualiza conjunto de verificadores con nuevas direcciones y distribución de poder
-4. **Emisión de Eventos**: Registra cambio con hash de razón IPFS para transparencia
+> **Padrón canónico único (SHI-135).** El padrón en sí **no** se almacena aquí. El padrón activo de `VerifierPowerToken1155` es la única fuente de verdad: `getVerifierSet()`, `getEligibleVerifiers()`, `getCommunityStats()` y la selección de jurados (`VerifierManager`) lo leen, de modo que los totales siempre coinciden con el `totalSupply()` del token. Esto se cumple para toda ruta que modifique un saldo: `setVerifierSet`, `addVerifier`, `removeVerifier`, `adjustVerifierPower`, `banVerifiers`, `finalize` y las llamadas directas al token por los roles autorizados del token. Los bloqueos son estado de la elección y se filtran de la elegibilidad. Los eventos de elección solo los emite este contrato; un mint directo en el token emite únicamente `VerifierGranted`/`VerifierRevoked` del token.
 
-**Casos de Uso**:
-- **Configuración Inicial**: Establecer conjunto de verificadores fundadores para nueva comunidad
-- **Gestión de Calidad**: Remover verificadores con bajo rendimiento, añadir candidatos calificados
-- **Rebalanceo de Poder**: Ajustar influencia de verificadores basada en reputación y actividad
+### Modelo de autoridad
 
-### Ajuste Individual de Poder de Verificador
+Todas las funciones de gestión están `restricted` por el AccessManager de la comunidad, y la matriz en `apps/web/lib/deploy/access-matrix.json` las asigna a `ADMIN` (la gobernanza, o el administrador desplegador antes del traspaso). VerifierElection posee el rol del token (`VPT_ELECTION_POWER_ROLE`) que le permite acuñar y quemar poder de verificador, y es el único titular: ninguna otra ruta acuña poder de verificador. **No existe un padrón por defecto** ni un modo en que "todo miembro es verificador"; un verificador existe solo porque la gobernanza o una elección otorgó poder a esa dirección.
+
+## ⚙️ Funciones y lógica clave
+
+### Gestión del padrón
+
+| Función | Qué hace |
+|----------|--------------|
+| `setVerifierSet(address[] addrs, uint256[] weights, string reasonCID)` | Reemplaza todo el padrón: acuña o quema para igualar los pesos objetivo y quema a cada miembro del padrón del token que no esté en el nuevo conjunto. Rechaza un conjunto vacío, pesos en cero y direcciones bloqueadas. |
+| `addVerifier(address verifier, uint256 power, string reasonCID)` | Agrega UN verificador sin tocar el resto del padrón. Revierte si la dirección ya tiene poder, si el poder es cero o si está bloqueada. Emite `VerifierAdded`. |
+| `removeVerifier(address verifier, string reasonCID)` | Elimina UN verificador quemando todo su poder; no lo bloquea. Revierte si la dirección no es un verificador. Emite `VerifierRemoved`. |
+| `adjustVerifierPower(address verifier, uint256 newPower, string reasonCID)` | Acuña o quema para alcanzar `newPower` para un verificador (0 lo elimina). No se permite para direcciones bloqueadas. Emite `VerifierPowerAdjusted`. |
+
+`reasonCID` es un puntero IPFS a la justificación y se almacena como el último motivo (en todas las funciones del roster salvo `adjustVerifierPower`) y en los eventos del token.
+
+### Disciplina (sanción sin staking)
+
+- `banVerifiers(address[] offenders, string reasonCID)`: marca como bloqueado a cada infractor, registra la marca de tiempo y quema todo su poder. Emite `VerifiersBanned`.
+- `unbanVerifier(address verifier, string reasonCID)`: levanta el bloqueo (a la dirección se le debe otorgar poder nuevamente para ejercer). Emite `VerifierUnbanned`.
+
+Las sanciones las decide la gobernanza con base en evidencia. `Engagements.finalizeVerification` reporta a los jurados cuyo voto difirió del resultado final (véase Engagements), y la gobernanza elige entre no hacer nada, `removeVerifier` (pierde el token) o `banVerifiers`. No hay staking, bonding ni slashing automático.
+
+### Ciclo de vida de la elección (SHI-225)
+
+`createElection(seats, applyWindow, voteWindow, metadataCID)` (restricted) abre una elección y toma una instantánea del reloj del token de membresía. Las reglas residen en ParamController (`ELECTION_MAX_SEATS`, `ELECTION_MIN_WINDOW`, `ELECTION_MIN_CANDIDATE_VOTES`; `0` desactiva cada regla).
+
+- `applyAsCandidate(electionId, platformCID)`: dentro de la ventana de postulación, una vez por dirección, sin bloqueo, y con al menos `ELECTION_MIN_CANDIDATE_VOTES` votos de membresía en la instantánea cuando esa regla está definida.
+- `vote(electionId, candidate)`: después de que cierran las postulaciones y antes de `voteEnd`; un voto por votante. El peso son los **votos del token de membresía** del votante en la instantánea, por lo que la elección está ponderada por tokens, no es un miembro un voto, y los miembros deben delegar para contar.
+- `finalize(electionId)`: cualquiera, después de `voteEnd`. Los primeros `seats` candidatos según el conteo (se omiten los bloqueados y los de cero votos) reciben poder `1` cada uno mediante el mismo efecto que `setVerifierSet`, **que reemplaza todo el padrón**. Sin ganadores elegibles, el padrón no cambia. Emite `ElectionFinalized`.
+
+Los puestos no vencen: reemplazar o eliminar verificadores es una acción de gobernanza o una nueva elección.
+
+Eventos: `ElectionCreated`, `CandidateApplied`, `ElectionVoteCast`, `ElectionFinalized`. Vistas: `getElection`, `getCandidates`, `tally`, `hasVoted`, `electionCount`. El constructor recibe `(manager, vpt, communityId, paramController, communityRegistry)`; el token de membresía se lee del registro.
+
+### Vistas
+
+- `getVerifierSet()`: padrón, poderes, poder total, marca de tiempo de la última actualización y CID del motivo
+- `getVerifierStatus(address)`: `(isVerifier, power, isBanned)`
+- `getEligibleVerifiers()`: miembros del padrón con poder y sin bloqueo (de donde sortea VerifierManager)
+- `getBanInfo(address)`, `bannedVerifiers(address)`, `bannedTimestamp(address)`
+- `getCommunityStats()`: total de verificadores, verificadores activos (iguales), poder total, poder promedio
+
+## 🛡️ Características de seguridad
+
+- Toda función que modifica estado, excepto `applyAsCandidate`, `vote` y `finalize`, está restringida mediante el AccessManager; esas tres son abiertas, pero están acotadas por las ventanas de la elección, un voto por votante, los pesos de la instantánea y la regla de votos mínimos.
+- Una dirección bloqueada no puede recibir poder mediante `setVerifierSet`, `addVerifier`, `adjustVerifierPower` ni por ganar una elección.
+- Los titulares no pueden transferir el poder de verificador; solo el `adminTransfer` restringido del token puede moverlo (véase VerifierPowerToken1155).
+- Los poderes de la gobernanza se limitan al padrón de verificadores; no afectan directamente los resultados de los engagements.
+
+## 🔗 Puntos de integración
+
+- **VerifierPowerToken1155**: autoridad de mint/burn y padrón canónico.
+- **VerifierManager**: lee `getEligibleVerifiers()` y `getVerifierStatus()` para los sorteos de jurados.
+- **ParamController**: `ELECTION_MAX_SEATS`, `ELECTION_MIN_WINDOW`, `ELECTION_MIN_CANDIDATE_VOTES` (se leen con `getUint256`; `0` desactiva una regla). Estas tres son las únicas claves que lee este contrato. Las claves de tamaño de panel y mínimo, `VERIFIER_PANEL_SIZE` y `VERIFIER_MIN`, no las consume ningún contrato: el tamaño del panel y el quórum provienen de cada ValuableAction (`panelSize`, `jurorsMin`).
+- **CommunityRegistry**: resuelve el token de membresía cuyos votos ponderan las elecciones.
+
+## 📊 Modelo económico
+
+El poder de verificador no es un activo económico: no puede comprarse, venderse ni stakearse, y poseerlo no paga nada por sí mismo. Los incentivos por verificar son independientes:
+
+- **Crédito y pago**: la gobernanza puede designar una ValuableAction como "verificar engagements" para que los jurados que coinciden con el resultado final reclamen un crédito de verificación; el pago en dinero a los verificadores se hace otorgándoles una POSITION en PositionManager (RevenueRouter paga las posiciones). El token de la comunidad nunca es una recompensa para verificadores.
+- **Sanción**: eliminar o bloquear, decidido por la gobernanza.
+
+> **Reputación de precisión del verificador:** la calcula el indexador y la muestra el roster del Manager. Es independiente de la reputación del trabajador de engagements ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279), aún planificada).
+
+> **Perfil entre comunidades:** el perfil público del Manager agrega lo que una wallet obtuvo en cada comunidad. Reputación "portable" significa que lo que una wallet obtuvo en una comunidad es público y verificable desde cualquier otra (los tokens soulbound se leen on-chain); no es un cambio de protocolo ni un puntaje compartido on-chain.
+
+## 🎛️ Ejemplos de configuración
 
 ```solidity
-function adjustVerifierPower(
-    uint256 communityId,
-    address verifier,
-    uint256 newPower,
-    string calldata reasonCID
-) external onlyTimelock
+// Bootstrap: la gobernanza siembra a los verificadores fundadores en una sola llamada
+verifierElection.setVerifierSet(founders, powers, "QmFoundingSet...");
+
+// Hacer crecer el padrón de a un verificador (sin reenviar todo el conjunto)
+verifierElection.addVerifier(newVerifier, 1, "QmAdmission...");
+
+// Respuesta de calidad
+verifierElection.adjustVerifierPower(verifier, 1, "QmAdjustment...");
+verifierElection.removeVerifier(verifier, "QmRemoval...");
+verifierElection.banVerifiers(offenders, "QmDisciplinaryAction...");
 ```
 
-**Operaciones de Precisión**:
-- **Incrementar Poder**: Acuña tokens VPT adicionales al verificador
-- **Decrementar Poder**: Quema tokens VPT exceso del verificador
-- **Poder Cero**: Remueve verificador del conjunto activo preservando historial
+## QA: cómo probar (Base Sepolia)
 
-### Sistema de Disciplina de Verificadores
-
-```solidity
-function banVerifiers(
-    uint256 communityId,
-    address[] calldata offenders,
-    string calldata reasonCID
-) external onlyTimelock
-```
-
-**Proceso Disciplinario**:
-1. **Revocación de Poder**: Quema todos los tokens VPT de verificadores baneados
-2. **Marcado de Exclusión**: Añade al mapeo de baneados para exclusión en selecciones futuras
-3. **Registro de Timestamp**: Rastrea tiempo de baneo para períodos de cooldown potenciales
-4. **Transparencia de Gobernanza**: Requiere hash de evidencia IPFS para responsabilidad
-
-**Proceso de Restauración**:
-```solidity
-function unbanVerifier(
-    uint256 communityId,
-    address verifier,
-    string calldata reasonCID
-) external onlyTimelock
-```
-
-## 🛡️ Características de Seguridad
-
-### Arquitectura de Control de Acceso
-
-| Actor | Permisos | Aplicación |
-|-------|----------|------------|
-| **Solo Timelock** | Todas las funciones de gestión de verificadores | Modificador `onlyTimelock` |
-| **Vista Pública** | Estado de verificadores y estadísticas de comunidad | Sin restricciones |
-| **Sin Auto-Servicio** | Los verificadores no pueden modificar su propio poder | Requisito de gobernanza |
-
-### Integración de Gobernanza Democrática
-
-- **Proceso de Propuestas**: Todos los cambios requieren propuesta y votación de gobernanza
-- **Retraso de Ejecución**: El retraso timelock permite revisión comunitaria de decisiones
-- **Requisito de Transparencia**: Todas las acciones deben incluir evidencia/razonamiento IPFS
-- **Historial Inmutable**: Todos los cambios de verificadores registrados permanentemente en cadena
-
-### Protecciones Anti-Manipulación
-
-```solidity
-// Prevenir participación de verificadores baneados
-if (bannedVerifiers[communityId][verifier]) {
-    revert Errors.VerifierBanned(verifier, communityId);
-}
-
-// Prevenir asignaciones de poder cero sin remoción explícita
-if (weight == 0 && !isRemoval) {
-    revert Errors.InvalidInput("Use removal process for zero power");
-}
-```
-
-## 🔗 Puntos de Integración
-
-### Integración VerifierPowerToken1155
-
-```solidity
-interface IVPT1155 {
-    function mint(address to, uint256 id, uint256 amount, string calldata reasonCID) external;
-    function burn(address from, uint256 id, uint256 amount, string calldata reasonCID) external;
-    function batchMint(address[] calldata to, uint256 id, uint256[] calldata amounts, string calldata reasonCID) external;
-    function batchBurn(address[] calldata from, uint256 id, uint256[] calldata amounts, string calldata reasonCID) external;
-}
-
-// Gestión de poder sincronizada
-function _syncVerifierPower(uint256 communityId, address verifier, uint256 currentPower, uint256 targetPower) private {
-    if (targetPower > currentPower) {
-        vpt.mint(verifier, communityId, targetPower - currentPower, reasonCID);
-    } else if (targetPower < currentPower) {
-        vpt.burn(verifier, communityId, currentPower - targetPower, reasonCID);
-    }
-}
-```
-
-### Integración de Selección VerifierManager
-
-```solidity
-function getEligibleVerifiers(uint256 communityId) external view returns (
-    address[] memory eligibleVerifiers,
-    uint256[] memory eligiblePowers
-) {
-    // Retorna verificadores no baneados con sus niveles de poder actuales
-    // Usado por VerifierManager para selección de jurados M-de-N
-}
-```
-
-### Integración de Parámetros de Comunidad
-
-- **CommunityRegistry**: Lee requisitos de verificadores específicos de comunidad
-- **ParamController**: Accede a parámetros de verificación establecidos por gobernanza
-- **Contrato Compromisos**: Recibe reportes de fraude y recomendaciones disciplinarias
-
-## 📊 Modelo Económico
-
-### Estructura de Incentivos No-Económicos
-
-**VPS vs Bonding Tradicional**:
-
-| Bonding Tradicional | VPS (Sistema de Poder de Verificador) |
-|---------------------|------------------------------|
-| Stake económico requerido | Participación basada en mérito |
-| Registro auto-bonding | Nominación por gobernanza |
-| Slashing económico | Responsabilidad social |
-| Influencia basada en riqueza | Poder controlado por comunidad |
-
-### Aseguramiento de Calidad Controlado por Comunidad
-
-**Mecanismos de Reputación**:
-- **Seguimiento de Rendimiento**: VerifierManager reporta estadísticas de precisión
-- **Revisión por Pares**: Evaluación comunitaria de calidad de verificación
-- **Supervisión de Gobernanza**: Revisión y ajuste regular de conjuntos de verificadores
-- **Disciplina Transparente**: Todos los baneos y cambios de poder requieren justificación pública
-
-### Modelo de Participación Sostenible
-
-**Incentivos a Largo Plazo**:
-- **Reconocimiento**: Estado de verificador como señal de reputación comunitaria
-- **Poder de Gobernanza**: Influencia de votación potencial basada en contribución de verificación
-- **Recompensas Futuras**: Recompensas de tokens por trabajo de verificación preciso
-- **Posición Comunitaria**: Construcción de capital social y confianza
-
-## 🎛️ Ejemplos de Configuración
-
-### Bootstrapping de Nueva Comunidad
-
-```solidity
-// Conjunto inicial de verificadores con miembros fundadores
-address[] memory founders = [alice, bob, charlie];
-uint256[] memory powers = [100, 100, 100];  // Poder inicial igual
-string memory reason = "QmABC123...";        // IPFS: "Conjunto de verificadores fundadores de comunidad"
-
-setVerifierSet(communityId, founders, powers, reason);
-```
-
-### Escalado de Comunidad Establecida
-
-```solidity
-// Añadir verificadores experimentados con niveles de poder variados
-address[] memory verifiers = [existing1, existing2, newVerifier1, newVerifier2];
-uint256[] memory powers = [150, 200, 50, 75];  // Distribución de poder basada en mérito
-string memory reason = "QmDEF456...";          // IPFS: "Revisión de rendimiento de verificadores Q4"
-
-setVerifierSet(communityId, verifiers, powers, reason);
-```
-
-### Respuesta de Gestión de Calidad
-
-```solidity
-// Remover verificadores con bajo rendimiento
-address[] memory offenders = [badVerifier1, badVerifier2];
-string memory evidence = "QmGHI789...";  // IPFS: Evidencia de baja precisión de verificación
-
-banVerifiers(communityId, offenders, evidence);
-```
-
-## 🚀 Características Avanzadas
-
-### Operaciones por Lotes para Eficiencia
-
-```solidity
-// Actualizaciones eficientes de conjuntos de verificadores
-function setVerifierSet() soporta:
-- Acuñación por lotes para nuevos verificadores
-- Quemado por lotes para verificadores removidos  
-- Transacción única para cambios completos de conjunto
-- Reconciliación de poder optimizada para gas
-```
-
-### Estadísticas y Analíticas de Comunidad
-
-```solidity
-function getCommunityStats(uint256 communityId) external view returns (
-    uint256 totalVerifiers,
-    uint256 totalPower,
-    uint256 bannedCount,
-    uint64 lastUpdated
-) {
-    // Proporciona métricas de salud comunitaria para decisiones de gobernanza
-}
-```
-
-### Seguimiento de Estado de Verificadores
-
-```solidity
-function getVerifierStatus(uint256 communityId, address verifier) external view returns (
-    bool isVerifier,      // Actualmente tiene poder
-    uint256 power,        // Cantidad de poder actual
-    bool isBanned         // Estado de baneo
-) {
-    // Usado por VerifierManager para verificaciones de elegibilidad
-}
-```
-
-## Notas de Implementación
-
-### Estrategias de Optimización de Gas
-
-**Reconciliación Eficiente de Poder**:
-```solidity
-// Minimizar operaciones de tokens VPT
-if (oldPower > newPower) {
-    vpt.burn(verifier, communityId, oldPower - newPower, reasonCID);
-} else if (newPower > oldPower) {
-    vpt.mint(verifier, communityId, newPower - oldPower, reasonCID);
-}
-// Sin operación si los poderes son iguales
-```
-
-**Beneficios del Procesamiento por Lotes**:
-- Transacción única para múltiples cambios de verificadores
-- Costos de gas reducidos comparado con operaciones individuales
-- Actualizaciones atómicas previenen estados intermedios inconsistentes
-
-### Requisitos de Integración
-
-**Dependencias Requeridas**:
-- **VerifierPowerToken1155**: Operaciones de acuñación y quemado de tokens VPT
-- **Timelock Controller**: Control de retraso y ejecución de gobernanza
-- **Infraestructura IPFS**: Almacenamiento descentralizado para razonamiento y evidencia
-
-**Integraciones Opcionales**:
-- **VerifierManager**: Selección de jurados y reporte de fraude
-- **Contrato Compromisos**: Seguimiento de resultados de verificación y métricas de calidad
-- **Panel de Analíticas**: Monitoreo de rendimiento de verificadores comunitarios
-
-### Consideraciones de Despliegue
-
-**Inicialización de Comunidad**:
-1. Desplegar VerifierElection con direcciones de timelock y VPT
-2. Inicializar comunidad en VerifierPowerToken1155
-3. Establecer conjunto inicial de verificadores a través de propuesta de gobernanza
-4. Configurar VerifierManager para usar VerifierElection para selección
-
-**Configuración de Gobernanza**:
-- Asegurar que timelock tenga TIMELOCK_ROLE en VerifierPowerToken1155
-- Configurar retrasos apropiados de timelock para cambios de verificadores
-- Establecer procedimientos de gobernanza comunitaria para gestión de verificadores
-- Configurar infraestructura IPFS para documentación transparente de decisiones
+1. Como admin/timelock, llamar a `addVerifier(newWallet, 1, "qm...")` (o `adjustVerifierPower(newWallet, 100, "qm...")`).
+2. `getVerifierSet()`, `getEligibleVerifiers()`, `getCommunityStats()` aquí y `getCommunityVerifiers(0,50)` en el VPT listan todos a `newWallet`; los totales igualan `vpt.totalSupply()`.
+3. Enviar engagements hasta que la billetera sea seleccionada como jurado (o hasta que el tamaño del panel iguale la cantidad de elegibles).
+4. `removeVerifier(newWallet, "qm...")` la elimina de todas las vistas; bloquear, luego desbloquear y volver a otorgar poder la restablece solo después de volver a otorgarlo.
 
 ---
 
-El contrato VerifierElection establece **gobernanza de verificadores democrática** que prioriza el control comunitario y la responsabilidad social sobre las barreras económicas, habilitando sistemas de verificación de trabajo sostenibles y equitativos.
+VerifierElection mantiene el poder de verificador bajo control de la comunidad sin bonding: la gobernanza y las elecciones deciden quién verifica, y la gobernanza decide qué ocurre con quienes verifican de forma incorrecta.

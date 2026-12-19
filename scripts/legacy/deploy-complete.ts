@@ -884,7 +884,7 @@ class ShiftDeSocDeployer {
     await setRoleCustom(
       this.contracts.commerceDisputes,
       [this.contracts.commerceDisputes.interface.getFunction("openDispute").selector],
-      Roles.COMMERCE_DISPUTES_CALLER_ROLE,
+      Roles.COMMERCE_DISPUTES_HOLDER_ROLE,
       "CommerceDisputes openDispute selectors wired",
     );
 
@@ -989,19 +989,12 @@ class ShiftDeSocDeployer {
     await this.sleep(2000);
     console.log(`   ✅ Revenue policy configured for community ${this.config.communityId}`);
 
-    // Governance + eligibility defaults
+    // Governance defaults
     await this.contracts.paramController.setGovernanceParams(
       this.config.communityId,
       this.config.votingDelay,
       this.config.votingPeriod,
       this.config.executionDelay,
-      this.gasSettings,
-    );
-    await this.contracts.paramController.setEligibilityParams(
-      this.config.communityId,
-      0,
-      0,
-      this.config.proposalThreshold,
       this.gasSettings,
     );
 
@@ -1070,7 +1063,7 @@ class ShiftDeSocDeployer {
     if (this.config.devMode) {
       // Grant dispute caller role to Marketplace via AccessManager
       await this.contracts.accessManager.grantRole(
-        Roles.COMMERCE_DISPUTES_CALLER_ROLE,
+        Roles.COMMERCE_DISPUTES_HOLDER_ROLE,
         await this.contracts.marketplace.getAddress(),
         0,
         this.gasSettings,

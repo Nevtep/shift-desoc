@@ -2,117 +2,96 @@
 
 ## 🎯 Purpose & Role
 
-The HousingManager contract is designed to manage **co-housing reservations and community property sharing** within Shift DeSoc communities. It will enable communities to coordinate shared housing resources, implement fair allocation mechanisms, and generate revenue from property utilization.
+HousingManager manages **community-owned housing units and their reservations**. Housing is sold through the community storefront: a reservation is a [Marketplace](Marketplace.md) order, paid in the community token, so HousingManager itself moves no stablecoin and has no staking.
 
-**⚠️ CURRENT STATUS: STUB IMPLEMENTATION**
+- **Units are created by governance** (`createUnit` is `restricted`) and **owned by the community**: the single ERC-1155 unit token is minted to the community treasury (a Safe). There is no host or third-party listing.
+- **Reservations are Marketplace orders.** The Marketplace calls `quote` and `consume`; HousingManager records the reservation and the order id.
+- **Investing in a house** uses the same cohort flow as any project (see [InvestmentCohortManager](InvestmentCohortManager.md)); this contract has no investor function.
+- One HousingManager is deployed per community (constructor `(manager, communityId)`, `communityId` is immutable).
 
-This contract is currently a basic placeholder with minimal functionality, planned for full implementation in Phase 2 of the development roadmap.
+Status: implemented (code: `contracts/modules/HousingManager.sol`). It implements `IModuleProduct`.
 
-## 🏗️ Planned Architecture
-
-### Property Management Structure
+## 🏗️ Data Structures
 
 ```solidity
-// Planned implementation structure
-contract HousingManager {
-    struct HousingUnit {
-        uint256 unitId;              // Unique unit identifier
-        string name;                 // Unit name/description
-        string location;             // Physical location
-        uint256 basePricePerNight;   // Base pricing in community tokens
-        uint256 maxOccupancy;        // Maximum residents
-        bool active;                 // Unit availability
-        address[] amenities;         // Available amenities (ERC1155 tokens)
-        uint256[] availableDates;    // Calendar availability
-    }
+struct Unit {
+    uint256 unitId;
+    uint256 communityId;
+    address owner;                  // the community treasury at creation time
+    string metadataURI;
+    uint256 basePrice;              // per night, in community tokens
+    uint256 capacity;
+    bool active;
+    uint256 cancellationPolicyBps;  // 0 = use the default tiers
+}
 
-    struct Reservation {
-        uint256 reservationId;       // Unique reservation ID
-        uint256 unitId;             // Reserved unit
-        address resident;           // Who made the reservation
-        uint256 checkIn;            // Check-in timestamp
-        uint256 checkOut;           // Check-out timestamp
-        uint256 totalCost;          // Total payment amount
-        uint256 workerDiscount;     // Applied discount percentage
-        # HousingManager Contract
+struct Reservation {
+    uint256 reservationId;
+    uint256 unitId;
+    uint256 orderId;                // Marketplace order id
+    address guest;
+    uint64 checkInDate;
+    uint64 checkOutDate;
+    uint256 totalPrice;
+    ReservationStatus status;
+    uint64 checkedInAt;
+    uint64 checkedOutAt;
+}
 
-        ## 🎯 Purpose & Role
+enum ReservationStatus { NONE, PENDING, CHECKED_IN, CHECKED_OUT, CANCELLED, REFUNDED }
+```
 
-        The HousingManager contract manages **co-housing reservations and unit inventory** for communities. It integrates with Marketplace via the IModuleProduct interface to price reservations, create bookings, and respond to settlement outcomes (paid/refunded). It also supports investor staking of stablecoin backing per unit.
+Also: `unitOccupied[unitId][day]` (day-level occupancy, prevents double booking), `orderToReservation[orderId]`, `reservationMarketplace[reservationId]`, `communityTreasury`, `paramController`. Stays are 1 to 90 nights (`MIN_STAY_NIGHTS`, `MAX_STAY_NIGHTS`); nights are counted as occupied day buckets.
 
-        ## 🏗️ Core Architecture
+## ⚙️ Key Functions
 
-        ### Key Data Structures
+### Units (restricted: governance, or the admin in Admin-managed mode)
 
-        - `Unit`: per-property listing (owner, pricing, capacity, active status, cancellation policy, and staked backing).
-        - `Reservation`: booking created via Marketplace with check-in/out dates and status.
-        - `unitOccupied[unitId][day]`: day-level occupancy bitmap for double-booking prevention.
-        - `investorStakes[unitId][investor]`: stablecoin stake tracking per unit.
+- `setCommunityTreasury(treasury)`: sets the owner of every unit token. It cannot change once a unit exists (`UnitsExist`). Deploy wires it to the same treasury as the RevenueRouter.
+- `createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)`: mints exactly one ERC-1155 per unit to `communityTreasury` (`TreasuryNotSet` if unset). There is no `unitOwner` argument. `cancellationPolicyBps` is the unit's own refund (0 = default tiers) and cannot exceed 10,000, 100% (SHI-344).
+- `updateUnit(unitId, active, basePrice)`: toggles availability or re-prices (`basePrice = 0` keeps the price).
+- `setParamController(paramController)`: policy source for the cancellation refund (see below).
 
-        ### Access Control
+Fractional ownership and time-share tokens are **not supported** (one token per unit); they are outside the current scope.
 
-        - **AccessManager-gated selectors** (via `restricted` and target function roles):
-          - `createUnit` (admin role wired in deployment)
-          - `consume`, `onOrderSettled` (role `HOUSING_MARKETPLACE_CALLER_ROLE`)
-        - **Owner/guest guards**:
-          - `updateUnit`: only `unit.owner`
-          - `checkIn` / `checkOut`: only `reservation.guest`
+### Marketplace integration (`IModuleProduct`)
 
-        ## ⚙️ Key Functions & Logic
+- `quote(unitId, params, basePrice)`: `unit.basePrice * nights`; `params` is `abi.encode(uint64 checkIn, uint64 checkOut)`. The suggested `basePrice` is ignored.
+- `consume(unitId, buyer, params, amountPaid, orderId)`: restricted to the Marketplace (`HOUSING_MARKETPLACE_CALLER_ROLE`), not callable while paused. Validates availability, marks the days occupied and creates a `PENDING` reservation linked to the order. Emits `ReservationCreated(reservationId, unitId, orderId, guest, checkIn, checkOut)`.
+- `onOrderSettled(unitId, reservationId, outcome)`: restricted to the Marketplace. Outcome `2` (refunded) sets the reservation `REFUNDED`, frees the dates and emits `ReservationRefunded`; outcome `1` (paid) needs no action.
 
-        ### Unit Management
+### Reservation lifecycle
 
-        - `createUnit(...)` (restricted): registers a unit and mints ERC1155 unit token to the owner.
-        - `updateUnit(unitId, active, basePrice)`: owner can toggle availability and adjust price.
+- `checkIn(reservationId)`: guest only, `PENDING`, on or after the check-in date.
+- `checkOut(reservationId)`: guest only, `CHECKED_IN`. It then calls `Marketplace.fulfillFromProduct`, which moves the order to `FULFILLED` and starts the 3-day dispute window; afterwards anyone can call `settleOrder`. The call is tolerant on purpose: an order the operator already fulfilled does not block the guest's check-out.
+- `cancelReservation(reservationId)`: guest only, `PENDING`, before the check-in date, not callable while paused. It frees the dates and calls `Marketplace.cancelFromProduct(reservationId, refundBps)`, which refunds `refundBps` of the escrow to the guest and routes the rest to the RevenueRouter. Emits `ReservationCancelled(reservationId, refundAmount)` and, when the refund is non-zero, `ReservationRefunded`.
 
-        ### Pricing & Reservations (IModuleProduct)
+### Cancellation refund policy
 
-        - `quote(productId, params, basePrice)`: calculates price by nights × unit base price (min stay enforced).
-        - `consume(productId, buyer, params, amountPaid)` (restricted): validates availability, marks occupancy, and creates reservation.
-        - `onOrderSettled(productId, resourceId, outcome)` (restricted): handles refunds by freeing occupancy; paid outcomes remain pending until check-in.
+`getCancellationRefundBps(reservationId)` resolves in this order:
 
-        ### Reservation Lifecycle
+1. **Community policy** (ParamController, keyed by `communityId`), when `paramController` is set and the cutoff is non-zero: `HOUSING_CANCEL_CUTOFF` is the number of seconds before check-in at or beyond which the refund is 100%; inside the cutoff the refund is `HOUSING_CANCEL_LATE_REFUND_BPS` (capped at 10000).
+2. The unit's own `cancellationPolicyBps`, when greater than zero.
+3. Default tiers: 7 or more days before check-in 100%, 3 to 7 days 50%, fewer than 3 days 0%.
 
-        - `checkIn(reservationId)`: guest-only; requires `PENDING` status and check-in date.
-        - `checkOut(reservationId)`: guest-only; requires `CHECKED_IN` status.
+After check-in time the refund is 0. The deploy flows (hardhat script and Manager wizard) call `setParamController` and `setCommunityTreasury`; the two ParamController keys are set by an authorized caller through `ParamController.setUint256`.
 
-        ### Investor Staking
+## 🛡️ Security Features
 
-        - `stakeForUnit(unitId, amount)`: deposits stablecoin backing.
-        - `unstakeFromUnit(unitId, amount)`: withdraws previously staked backing.
+- **AccessManager gating**: unit management and the Marketplace callbacks are `restricted`; guest actions are checked against `reservation.guest`.
+- **Double-booking protection** through day-level occupancy.
+- **Pause (SHI-284)**: `pause()` blocks `consume`, `onOrderSettled` and `cancelReservation`; `pause`/`unpause` are `restricted` (ADMIN).
+- **No funds in this contract**: escrow stays in the Marketplace, so there is nothing to withdraw here.
 
-        ## 🛡️ Security Features
+## 🔗 Integration Points
 
-        - **AccessManager enforcement** for privileged and Marketplace callback functions.
-        - **Double-booking protection** via day-level occupancy tracking.
-        - **Role separation**: Marketplace callbacks are isolated to `HOUSING_MARKETPLACE_CALLER_ROLE`.
-        - **SafeERC20** for all staking transfers.
+- **Marketplace**: `quote`, `consume`, `onOrderSettled`, and the product-initiated `fulfillFromProduct` / `cancelFromProduct`.
+- **CommerceDisputes**: HousingManager is **not** a dispute receiver and has no dispute function. A guest disputes the reservation's Marketplace order (`Marketplace.openOrderDispute`) when an arbitrator is configured; see [CommerceDisputes](CommerceDisputes.md).
+- **ParamController**: cancellation policy keys.
+- **Roles**: `HOUSING_MARKETPLACE_CALLER_ROLE` for `consume`/`onOrderSettled`; ADMIN for the rest (see [Access Role Matrix](../guides/Access-Role-Matrix.md)).
 
-        ## 🔗 Integration Points
+> **Manager:** the housing screen shows the refund preview and a "Cancel reservation" action that calls `cancelReservation` (`apps/web/components/commerce/housing-panel.tsx`).
 
-        - **Marketplace**: uses `quote`, `consume`, and `onOrderSettled` callbacks.
-        - **AccessManager**: configured via deployment to assign target function roles.
-        - **Stablecoin**: staking uses the configured ERC20 (typically USDC).
+## 📡 Events
 
-        ## 📊 Economic Model
-
-        - Pricing is per-night, configured on each unit.
-        - Investor stakes increase unit backing; no automatic yield distribution is implemented in this contract.
-
-        ## 🎛️ Configuration Examples
-
-        ### AccessManager Role Wiring
-
-        - `consume` and `onOrderSettled` are wired to `HOUSING_MARKETPLACE_CALLER_ROLE`.
-        - Deployment grants `HOUSING_MARKETPLACE_CALLER_ROLE` to Marketplace.
-
-        ### Unit Creation
-
-        - Governance grants admin role → `createUnit(communityId, owner, uri, basePrice, capacity, policyBps)`.
-
-        ## 🚀 Advanced Features (Future)
-
-        - Discounts based on community reputation or SBTs.
-        - Automated revenue routing and maintenance splits.
-        - Extended cancellation policy schedules.
-- Opt-in location sharing and contact details
+`UnitCreated`, `UnitUpdated`, `CommunityTreasurySet`, `ParamControllerSet`, `ReservationCreated`, `CheckedIn`, `CheckedOut`, `ReservationCancelled`, `ReservationRefunded`.

@@ -17,12 +17,11 @@ describe("valuable action form preview", () => {
       category: "ENGAGEMENT_ONE_SHOT",
       verifierPolicy: "JURY",
       membershipTokenReward: 0,
-      communityTokenReward: 0,
       jurorsMin: 1,
       panelSize: 1,
       verifyWindow: 1,
       cooldownPeriod: 1,
-      revocable: true,
+
       proposalThreshold: "0",
     });
 
@@ -43,12 +42,11 @@ describe("valuable action form preview", () => {
           category: "ENGAGEMENT_ONE_SHOT",
           verifierPolicy: "JURY",
           membershipTokenReward: 0,
-          communityTokenReward: 0,
           jurorsMin: 3,
           panelSize: 5,
           verifyWindow: 3600,
           cooldownPeriod: 600,
-          revocable: true,
+
           proposalThreshold: "0",
         }}
       />

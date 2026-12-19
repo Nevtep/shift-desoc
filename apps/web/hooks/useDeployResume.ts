@@ -5,6 +5,7 @@ import { useAccount, useChainId } from "wagmi";
 import { parseAbiItem } from "viem";
 import { getContractAddress } from "../lib/contracts";
 import { deployDebugLog } from "../lib/deploy/debug-log";
+import { verificationExpectations } from "../lib/deploy/initialization";
 import { findResumeCandidate, listSessions, saveSession } from "../lib/deploy/session-store";
 import type { DeploymentWizardSession, VerificationSnapshot } from "../lib/deploy/types";
 import type { CommunityDeploymentConfig } from "../lib/deploy/config";
@@ -49,7 +50,7 @@ const GET_COMMUNITY_ITEM = parseAbiItem(
 );
 
 const GET_ECONOMIC_PARAMETERS_ITEM = parseAbiItem(
-  "function getEconomicParameters(uint256 communityId) view returns (uint256 minTreasuryBps, uint256 minPositionsBps, uint256 feeOnWithdraw, address[] backingAssets)"
+  "function getEconomicParameters(uint256 communityId) view returns (uint256 investorShareCapBps, uint256 workShareBps, uint256 feeOnWithdraw, address[] backingAssets)"
 );
 
 async function inferCommunityIdsFromChain(params: {
@@ -96,6 +97,16 @@ function normalizeRecoveredIds(
   if (typeof recovered === "number") return [recovered];
   if (Array.isArray(recovered)) return recovered;
   return [];
+}
+
+/**
+ * Access is configured but authority was never finalized: the legacy snapshot checks cannot see this, and
+ * reporting "completed" would leave the deployer or coordinator holding ADMIN (SHI-176).
+ */
+function hasPendingFinalization(session: DeploymentWizardSession): boolean {
+  const configured = session.steps.find((step) => step.key === "CONFIGURE_ACCESS_PERMISSIONS");
+  const finalized = session.steps.find((step) => step.key === "FINALIZE_AUTHORITY_MODE");
+  return configured?.status === "succeeded" && finalized?.status !== "succeeded";
 }
 
 function buildRecoveredRegisteredSession(params: {
@@ -257,7 +268,10 @@ export function useDeployResume(
                   publicClient.raw,
                   chainId,
                   candidateCommunityId,
-                  undefined
+                  undefined,
+                  undefined,
+                  // No session here, so no Safe address is known: a recovered community is verified strictly (a Safe is expected).
+                  verificationExpectations(undefined, address)
                 )
               : null;
 
@@ -332,9 +346,12 @@ export function useDeployResume(
         communityId: session.communityId
       });
 
-      if (session.communityId && readOnchainSnapshot) {
+      if (session.communityId && readOnchainSnapshot && !hasPendingFinalization(session)) {
         const snapshot = await readOnchainSnapshot(session.communityId, chainId);
-        const checks = evaluateVerificationSnapshot(snapshot);
+        const checks = evaluateVerificationSnapshot(
+          snapshot,
+          (deploymentConfig ?? session.deploymentConfig)?.authorityMode || undefined
+        );
         const allPassed = checks.every((check) => check.passed);
 
         const updated: DeploymentWizardSession = {
@@ -353,17 +370,28 @@ export function useDeployResume(
         return updated;
       }
 
-      if (session.communityId && !readOnchainSnapshot) {
+      if (session.communityId && !readOnchainSnapshot && !hasPendingFinalization(session)) {
         if (publicClient.raw) {
+          const authorityMode = (deploymentConfig ?? session.deploymentConfig)?.authorityMode || undefined;
+          // Same probe as the wizard's VERIFY. It needs the run's timelock; without it the authority checks fail closed.
+          const authorityProbe =
+            authorityMode && session.deploymentAddresses?.timelock
+              ? {
+                  deployer: session.deployerAddress,
+                  bootstrapCoordinator: (session.bootstrapCoordinator ||
+                    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR ||
+                    undefined) as `0x${string}` | undefined
+                }
+              : undefined;
           const snapshot = await readVerificationSnapshotFromChain(
             publicClient.raw,
             chainId,
             session.communityId,
-            session.deploymentAddresses
+            session.deploymentAddresses,
+            authorityProbe,
+            verificationExpectations(deploymentConfig ?? session.deploymentConfig, address)
           );
-          const checks = evaluateVerificationSnapshot({
-            ...snapshot
-          });
+          const checks = evaluateVerificationSnapshot(snapshot, authorityMode);
           const allPassed = checks.every((check) => check.passed);
           const updated: DeploymentWizardSession = {
             ...session,
@@ -390,7 +418,8 @@ export function useDeployResume(
         lastError: undefined,
         updatedAt: new Date().toISOString(),
         steps: session.steps.map((step) =>
-          step.key === next && step.status === "failed"
+          // A step persisted as `running` was interrupted by a reload: no process is executing it, so make it runnable.
+          step.key === next && (step.status === "failed" || step.status === "running")
             ? { ...step, status: "pending", failureReason: undefined, nextActionHint: undefined }
             : step
         )

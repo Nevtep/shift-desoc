@@ -11,9 +11,9 @@ import {
   useDisconnect,
   useSwitchChain
 } from "wagmi";
-import { base, baseSepolia } from "wagmi/chains";
+import { getChainName, getDefaultChainId, getEnabledChainIds } from "../../lib/chains/registry";
+import { getChromeI18n } from "../../lib/i18n-chrome";
 
-const preferredChainIds = new Set<number>([base.id, baseSepolia.id]);
 
 function getConnectErrorMessage(error: unknown): string | null {
   if (!error || typeof error !== "object" || !("message" in error)) return null;
@@ -37,6 +37,7 @@ function ChevronIcon({ open }: { open: boolean }) {
 }
 
 function WalletIcon({ connectorId, connectorName, className }: { connectorId?: string; connectorName?: string; className?: string }) {
+  const c = getChromeI18n().wallet;
   const id = (connectorId ?? "").toLowerCase();
   const name = (connectorName ?? "").toLowerCase();
 
@@ -64,13 +65,13 @@ function WalletIcon({ connectorId, connectorName, className }: { connectorId?: s
   }
   if (id.includes("injected") || name.includes("injected") || name === "browser" || name === "browser wallet") {
     return (
-      <span className={className} title="Browser Wallet / Extension">
+      <span className={className} title={c.browserWalletTitle}>
         <Puzzle className={iconClass} aria-hidden />
       </span>
     );
   }
   return (
-    <span className={className} title="Wallet">
+    <span className={className} title={c.walletTitle}>
       <Wallet className={iconClass} aria-hidden />
     </span>
   );
@@ -81,6 +82,7 @@ type WalletConnectProps = {
 };
 
 export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
+  const c = getChromeI18n().wallet;
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -116,9 +118,10 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
   // Show the network the wallet is really on, not the app config chain.
   const shownChainId = walletChainId ?? chainId;
   const activeChain = useMemo(() => chains.find((chain) => chain.id === shownChainId), [chains, shownChainId]);
+  const preferredChainIds = useMemo(() => new Set<number>(getEnabledChainIds()), []);
   const allowedChains = useMemo(
     () => switchableChains.filter((chain) => preferredChainIds.has(chain.id)),
-    [switchableChains]
+    [switchableChains, preferredChainIds]
   );
   const showChainWarning = isConnected && !preferredChainIds.has(shownChainId);
 
@@ -154,7 +157,7 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
           aria-expanded={isOpen}
           aria-haspopup="true"
         >
-          {isPending ? "Connecting..." : "Connect Wallet"}
+          {isPending ? c.connecting : c.connect}
           <ChevronIcon open={isOpen} />
         </button>
         {isOpen && (
@@ -167,7 +170,7 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
                 key={connector.uid}
                 type="button"
                 onClick={() => {
-                  connect({ connector, chainId: baseSepolia.id });
+                  connect({ connector, chainId: getDefaultChainId() });
                   setIsOpen(false);
                 }}
                 disabled={isPending}
@@ -190,13 +193,13 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
   }
 
   return (
-    <div ref={containerRef} className="relative flex items-center gap-2">
+    <div ref={containerRef} className="flex items-center gap-2 md:relative">
       {showChainWarning ? (
-        <span className="text-[11px] text-destructive">Switch to Base Sepolia</span>
+        <span className="text-[11px] text-destructive">{c.switchTo(getChainName(getDefaultChainId()))}</span>
       ) : null}
       {switchError ? (
         <span className="text-[11px] text-destructive">
-          {"message" in switchError ? switchError.message : "Failed to switch"}
+          {"message" in switchError ? switchError.message : c.switchFailed}
         </span>
       ) : null}
       <button
@@ -208,7 +211,7 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
         style={{ backgroundImage: "linear-gradient(135deg, #e09b3f 0%, #dd8649 100%)" }}
         aria-expanded={isOpen}
         aria-haspopup="true"
-        aria-label="Wallet connected"
+        aria-label={c.connectedAria}
       >
         <Wallet className="h-5 w-5 shrink-0" aria-hidden />
         {showAddress && address ? (
@@ -220,26 +223,26 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
       </button>
       {isOpen && (
         <div
-          className="absolute right-0 top-full z-50 mt-2 min-w-[420px] rounded-[8px] border border-border bg-background py-2 shadow-lg"
+          className="absolute inset-x-4 top-full z-50 mt-2 rounded-[8px] border border-border bg-background py-2 shadow-lg md:inset-x-auto md:right-0 md:min-w-[420px]"
           role="menu"
         >
           <div className="border-b border-border px-4 py-3">
-            <p className="text-xs font-medium text-muted-foreground">Connected</p>
+            <p className="text-xs font-medium text-muted-foreground">{c.connected}</p>
             <div className="mt-1 flex items-start justify-between gap-3">
               <span className="min-w-0 break-all font-mono text-sm text-foreground">{address}</span>
               <button
                 type="button"
                 onClick={handleCopyAddress}
                 className="shrink-0 flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/10"
-                aria-label="Copy address"
+                aria-label={c.copyAddress}
               >
                 <Copy className="h-3.5 w-3.5" />
-                {copied ? "Copied" : "Copy"}
+                {copied ? c.copied : c.copy}
               </button>
             </div>
           </div>
           <div className="border-b border-border px-4 py-3">
-            <p className="text-xs font-medium text-muted-foreground">Network</p>
+            <p className="text-xs font-medium text-muted-foreground">{c.network}</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {allowedChains.map((chain) => {
                 const isActive = chain.id === activeChain?.id;
@@ -264,7 +267,7 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
               onClick={handleDisconnect}
               className="btn-primary-pill w-full justify-center"
             >
-              Disconnect
+              {c.disconnect}
             </button>
           </div>
         </div>

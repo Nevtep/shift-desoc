@@ -26,16 +26,17 @@ contract GovernanceLayerFactory {
         uint256 communityId,
         string calldata communityName,
         address accessManager,
+        address paramController,
         uint256 executionDelay,
         address timelockAdmin,
         bytes calldata membershipTokenCreationCode,
         bytes calldata timelockCreationCode,
-        bytes calldata governorCreationCode,
-        bytes calldata countingMultiChoiceCreationCode
+        bytes calldata governorCreationCode
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (bytes(communityName).length == 0) revert Errors.InvalidInput("communityName required");
         if (accessManager == address(0)) revert Errors.ZeroAddress();
+        if (paramController == address(0)) revert Errors.ZeroAddress();
         if (timelockAdmin == address(0)) revert Errors.ZeroAddress();
         if (executionDelay > type(uint32).max) revert Errors.InvalidInput("executionDelay exceeds uint32");
 
@@ -43,7 +44,7 @@ contract GovernanceLayerFactory {
 
         deployment.membershipToken = _deployWithArgs(
             membershipTokenCreationCode,
-            abi.encode(string.concat(communityName, " Membership"), symbol, communityId, accessManager)
+            abi.encode(string.concat(communityName, " Membership"), symbol, communityId, accessManager, paramController)
         );
 
         deployment.timelock = _deployWithArgs(
@@ -56,10 +57,8 @@ contract GovernanceLayerFactory {
             abi.encode(deployment.membershipToken, deployment.timelock)
         );
 
-        deployment.countingMultiChoice = _deployWithArgs(
-            countingMultiChoiceCreationCode,
-            abi.encode(deployment.governor)
-        );
+        // Multi-choice counting lives inside ShiftGovernor: no external counter is deployed and the
+        // legacy `countingMultiChoice` field stays zero (kept so the struct and event keep their shape).
 
         lastDeploymentByCaller[msg.sender] = deployment;
 

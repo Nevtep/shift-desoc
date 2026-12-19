@@ -10,18 +10,9 @@ describe("community overview parameter summary", () => {
         voteWindow: 1200n,
         executionDelay: 1800n
       },
-      eligibility: {
-        proposalThreshold: 3n
-      },
       revenue: {
-        minTreasuryBps: 2500,
-        minPositionsBps: 3500,
-        spilloverTarget: 2,
-        spilloverSplitBpsToTreasury: 4000
-      },
-      verifier: {
-        verifierPanelSize: 5n,
-        verifierMin: 3n
+        investorShareCapBps: 5000,
+        workShareBps: 7000
       }
     });
 
@@ -29,18 +20,19 @@ describe("community overview parameter summary", () => {
       "governance.debateWindow",
       "governance.votingWindow",
       "governance.executionDelay",
-      "eligibility.proposalThreshold",
-      "economics.revenueSplit.workersBps",
-      "economics.revenueSplit.treasuryBps",
-      "economics.revenueSplit.investorsBps",
-      "verifier.panelSize",
-      "verifier.minimumApprovals"
+      "economics.investorShareCapBps",
+      "economics.revenueSplit.workBps",
+      "economics.revenueSplit.treasuryBps"
     ]);
+    const byId = Object.fromEntries(rows.map((row) => [row.id, row.rawValue]));
+    expect(byId["economics.investorShareCapBps"]).toBe("5000");
+    expect(byId["economics.revenueSplit.workBps"]).toBe("7000");
+    expect(byId["economics.revenueSplit.treasuryBps"]).toBe("3000");
   });
 
   it("marks unavailable values without hiding rows", () => {
     const rows = buildParameterSummaryItems(null);
-    expect(rows).toHaveLength(9);
+    expect(rows).toHaveLength(6);
     expect(rows.every((row) => row.value === "unavailable")).toBe(true);
   });
 });

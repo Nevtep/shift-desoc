@@ -12,7 +12,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 | [**Architecture**](./Architecture.md) | System design and 24-contract component relationships |
 | [**Layers**](./Layers.md) | Unified 5-layer architecture reference |
 | [**Tokenomics**](./Tokenomics.md) | Token economics, revenue distribution, and cohorts |
-| [**Contracts**](./contracts/) | Individual contract documentation (24 contracts) |
+| [**Contracts**](./contracts/) | Individual contract documentation (per-contract pages) |
 | [**Guides**](./guides/) | Operational guides for community management |
 
 ---
@@ -26,9 +26,15 @@ The canonical product is the contract system itself. The web admin and indexer s
 | [Whitepaper.md](./Whitepaper.md) | Executive vision, business model, market opportunity, investment case |
 | [Architecture.md](./Architecture.md) | System design, 5-layer architecture, component relationships, security model |
 | [Layers.md](./Layers.md) | Unified layer reference merging coordination, governance, verification, economic, commerce |
-| [Tokenomics.md](./Tokenomics.md) | MembershipToken, CommunityToken, ValuableActionSBT (5 types), revenue waterfall, cohorts |
+| [Tokenomics.md](./Tokenomics.md) | MembershipToken, CommunityToken, ValuableActionSBT (5 types), revenue order, investment cohorts |
 
-### Contract Documentation (24 Contracts)
+### Add-ons (not part of Core)
+
+| Document | Description |
+|----------|-------------|
+| [addons/Ration.md](./addons/Ration.md) | Ration credits: a custom module a community can build on top of the store |
+
+### Contract Documentation (per-contract pages)
 
 #### Layer 1: Community Coordination (4 contracts)
 - [CommunityRegistry.md](./contracts/CommunityRegistry.md) — Community metadata and module coordination
@@ -38,7 +44,6 @@ The canonical product is the contract system itself. The web admin and indexer s
 
 #### Layer 2: Democratic Governance (4 contracts)
 - [ShiftGovernor.md](./contracts/ShiftGovernor.md) — Multi-choice governance engine
-- [CountingMultiChoice.md](./contracts/CountingMultiChoice.md) — Weighted voting mechanism
 - [MembershipTokenERC20Votes.md](./contracts/MembershipTokenERC20Votes.md) — Merit-based governance tokens
 - TimelockController (OpenZeppelin) — Execution delays and protection
 
@@ -49,19 +54,20 @@ The canonical product is the contract system itself. The web admin and indexer s
 - [VerifierElection.md](./contracts/VerifierElection.md) — Verifier governance and elections
 - [VerifierManager.md](./contracts/VerifierManager.md) — M-of-N juror selection
 - [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — Multi-type Soulbound tokens (5 types)
-- [CredentialManager.md](./contracts/CredentialManager.md) — Course credentials issuance
+- [CredentialManager.md](./contracts/CredentialManager.md) — Credential issuance
 - [PositionManager.md](./contracts/PositionManager.md) — Ongoing position lifecycle
-- [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Investment cohort coordination
+- [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Investment rounds: escrow, milestones and the jury
+- [InvestorApproval.md](./contracts/InvestorApproval.md) — Investor consent to replace the contracts that pay them
 
 #### Layer 4: Economic Engine (4 contracts)
 - [CommunityToken.md](./contracts/CommunityToken.md) — 1:1 USDC-backed community currency
 - [CohortRegistry.md](./contracts/CohortRegistry.md) — Investment cohort storage and tracking
-- [RevenueRouter.md](./contracts/RevenueRouter.md) — Automated revenue distribution waterfall
-- [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Treasury spending controls and guardrails
+- [RevenueRouter.md](./contracts/RevenueRouter.md) — Pull-based revenue accounting (investor cohorts first, then positions and treasury)
+- [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Static spend policy and Safe-ready payload builder for the Safe treasury
 
 #### Layer 5: Community Modules (3 contracts)
-- [Marketplace.md](./contracts/Marketplace.md) — Decentralized service marketplace
-- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Commercial dispute resolution
+- [Marketplace.md](./contracts/Marketplace.md) — Community storefront (offers created by governance/admin, no sellers or fees)
+- [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Claims and the optional external ERC-792 arbitrator hook
 - [HousingManager.md](./contracts/HousingManager.md) — Co-housing coordination
 
 ### Guides
@@ -88,7 +94,6 @@ The canonical product is the contract system itself. The web admin and indexer s
 
 ### Implementing Governance
 1. [ShiftGovernor.md](./contracts/ShiftGovernor.md) — Core governance engine
-2. [CountingMultiChoice.md](./contracts/CountingMultiChoice.md) — Voting mechanism
 3. [MembershipTokenERC20Votes.md](./contracts/MembershipTokenERC20Votes.md) — Governance tokens
 
 ### Building Work Verification
@@ -98,34 +103,34 @@ The canonical product is the contract system itself. The web admin and indexer s
 4. [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — SBT issuance (5 types)
 
 ### Managing Credentials & Positions
-1. [CredentialManager.md](./contracts/CredentialManager.md) — Course credential flow
+1. [CredentialManager.md](./contracts/CredentialManager.md) — Credential flow
 2. [PositionManager.md](./contracts/PositionManager.md) — Ongoing position lifecycle
 3. [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Investment coordination
 
 ### Setting Up Revenue Distribution
-1. [Tokenomics.md](./Tokenomics.md) — Revenue waterfall explanation
+1. [Tokenomics.md](./Tokenomics.md) — Revenue order explanation
 2. [RevenueRouter.md](./contracts/RevenueRouter.md) — Distribution implementation
 3. [CohortRegistry.md](./contracts/CohortRegistry.md) — Cohort tracking
 
 ---
 
-## 📊 Current Status (January 2026)
+## 📊 Current Status (December 2026)
 
 **🚧 Early Beta (Base Sepolia Testnet)**
-- 24 contracts deployed on Base Sepolia testnet (Community ID 1 operational)
+- Contract suite deployed to Base Sepolia testnet for staging (29 contracts, libraries and interfaces excluded)
 - API-based deployment system (~$0.19 per community on testnet)
-- Full documentation coverage in EN/ES (Architecture, Layers, Tokenomics, 24 contracts)
+- Documentation in EN/ES (Architecture, Layers, Tokenomics, per-contract pages)
 - Mainnet readiness: in progress; no mainnet deployment yet
 
-### Contract Suite (24 contracts)
+### Contract Suite (29 contracts)
 
 | Layer | Contracts |
 |-------|-----------|
-| **Coordination** | CommunityRegistry, RequestHub, DraftsManager, ParamController |
-| **Governance** | ShiftGovernor, CountingMultiChoice, MembershipTokenERC20Votes, TimelockController |
-| **Verification** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, PositionManager, InvestmentCohortManager |
-| **Economic** | CommunityToken, CohortRegistry, RevenueRouter, TreasuryAdapter |
-| **Commerce** | Marketplace, CommerceDisputes, HousingManager |
+| **Core infrastructure** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager |
+| **Governance** | ShiftGovernor (native multi-choice), MembershipTokenERC20Votes, TimelockController |
+| **Verification & reputation** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
+| **Economic** | CommunityToken, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
+| **Commerce & coordination** | RequestHub, DraftsManager, Marketplace, CommerceDisputes, HousingManager, ProjectFactory |
 
 ### SBT Types (via ValuableActionSBT)
 
@@ -133,7 +138,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 |------|-----------|---------|
 | WORK | Engagements | Completed one-shot contributions |
 | ROLE | PositionManager | Successfully completed positions |
-| CREDENTIAL | CredentialManager | Course/training certifications |
+| CREDENTIAL | CredentialManager | Training certifications and credentials |
 | POSITION | PositionManager | Active ongoing roles |
 | INVESTMENT | InvestmentCohortManager | Investment participation |
 
@@ -145,7 +150,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 - **Democratic verifier elections** ensure community accountability
 - **M-of-N verification** for work validation
 - **Appeal mechanisms** for disputed decisions
-- **TreasuryAdapter guardrails** (1 spend/week, 10% cap, stablecoin allowlist)
+- **Treasury Safe + TreasuryPolicyGuard** (allowed tokens, destinations and calls; optional spend limits, off by default; see [Safe-Treasury](./guides/Safe-Treasury.md))
 
 ## 📈 Testing & Coverage
 

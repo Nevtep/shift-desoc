@@ -2,349 +2,137 @@
 
 ## 🎯 Purpose & Role
 
-The Marketplace contract is designed to facilitate **decentralized commerce within Shift DeSoc communities**, enabling members to buy and sell goods and services using community tokens while generating revenue for the community treasury through transaction fees.
+The Marketplace is the **community's own storefront**, not an open third-party marketplace. One Marketplace is deployed per community (constructor `(manager, commerceDisputes, revenueRouter, communityId)`, `communityId` is immutable).
 
-**⚠️ CURRENT STATUS: STUB IMPLEMENTATION**
+- **Offers are created by the community**: `createOffer` is `restricted`, so it is a governance proposal in Governance-managed mode or a direct admin call in Admin-managed mode. There are no third-party sellers and no seller commission.
+- **Accepted currencies**: each offer is priced in one currency the community accepts. The default is the community's **investment currency** (the single token cohorts invest in, fixed at deploy). The same product may be offered in several currencies. Investor cohorts earn only from sales in the investment currency; there is no swap. Housing offers always use the investment currency, because the housing module quotes its prices in it. See [Currencies](#currencies).
+- **Every sale goes entirely to the RevenueRouter** (investors first, then workers and treasury; see [RevenueRouter](RevenueRouter.md)). The offer's `seller` field is an **operator**: the address that marks an order fulfilled. The operator is never a payee.
+- **Escrow lives in the Marketplace**: payment is held until the order settles, is refunded, or is cancelled.
 
-This contract is currently a minimal placeholder with basic event emission, planned for full implementation in Phase 2 of the development roadmap.
+Status: implemented (code: `contracts/modules/Marketplace.sol`).
 
-## 🏗️ Planned Architecture
-
-### Product Management Structure
+## 🏗️ Data Structures
 
 ```solidity
-// Planned implementation structure
-contract Marketplace {
-    struct Product {
-        uint256 skuId;               // Unique product identifier
-        address seller;              // Product seller
-        address tokenContract;       // ERC1155/ERC721 token for product
-        uint256 tokenId;            // Specific token ID
-        uint256 price;              // Price in community tokens
-        uint256 priceStable;        // Alternative price in USDC
-        uint256 quantity;           // Available quantity
-        string metadataURI;         // Product metadata (IPFS)
-        bool acceptsStable;         // Whether USDC payments accepted
-        bool active;                // Product availability
-        uint256 createdAt;          // Listing timestamp
-    }
+enum OfferKind { GENERIC, HOUSING }
 
-    struct Purchase {
-        uint256 purchaseId;         // Unique purchase identifier
-        uint256 skuId;             // Purchased product
-        address buyer;             // Purchaser address
-        uint256 quantity;          // Quantity purchased
-        uint256 totalPaid;         // Total payment amount
-        address paymentToken;      // Token used for payment
-        uint256 timestamp;         // Purchase timestamp
-        PurchaseStatus status;     // Current status
-    }
+enum OrderStatus { NONE, ESCROWED, FULFILLED, DISPUTED, SETTLED, REFUNDED, CANCELLED }
 
-    enum PurchaseStatus {
-        PENDING,
-        CONFIRMED,
-        SHIPPED,
-        DELIVERED,
-        DISPUTED,
-        REFUNDED
-    }
+enum FeePayer { BUYER, COMMUNITY, SPLIT }   // who funds the native arbitration fee
+
+struct Offer {
+    uint256 offerId;
+    uint256 communityId;
+    address seller;            // OPERATOR: fulfils orders, never a payee
+    OfferKind kind;
+    address productContract;   // ModuleProduct adapter (0 for GENERIC), e.g. HousingManager
+    uint256 productId;         // module-specific id (unitId for HOUSING)
+    uint256 basePrice;         // units of the offer's currency
+    bool active;
+    uint256 projectId;         // ProjectFactory project (0 = none): its sales also pay that project's cohorts
+    address currency;          // accepted currency (0 = the investment currency)
+    string metadataURI;
+}
+
+struct Order {
+    uint256 orderId;
+    uint256 offerId;
+    address buyer;
+    address currency;          // captured from the offer when the order is created
+    uint256 amount;            // amount in escrow
+    OrderStatus status;
+    uint64 createdAt;
+    uint64 fulfilledAt;        // 0 until fulfilled
+    uint256 resourceId;        // module resource (reservationId for HOUSING)
+    uint256 disputeId;         // CommerceDisputes id, 0 if none
 }
 ```
 
-### Revenue and Fee Structure
-
-```solidity
-// Planned: Community fee collection and distribution
-struct MarketplaceFees {
-    uint256 transactionFeeBps;     // Fee percentage in basis points
-    uint256 listingFeeBps;         // Fee for listing products
-    uint256 disputeFee;            // Fee for dispute resolution
-    address treasuryAddress;       // Community treasury recipient
-}
-
-struct RevenueDistribution {
-    uint256 treasuryShare;         // Percentage to community treasury
-    uint256 workerShare;           // Percentage to worker reward pool
-    uint256 marketplaceShare;      // Percentage for marketplace operations
-}
-```
-
-## ⚙️ Current Implementation
-
-```solidity
-contract Marketplace {
-    event SkuListed(uint256 indexed skuId, address indexed token, uint256 price, bool stable);
-    event Purchased(uint256 indexed skuId, address indexed buyer, uint256 qty, bool paidStable);
-
-    function listSku(address token, uint256 price, bool paidInStable)
-        external returns (uint256 skuId) {
-        // TODO almacenar SKU (ERC1155 o ERC721) + price
-        skuId = 1;
-        emit SkuListed(skuId, token, price, paidInStable);
-    }
-
-    function buy(uint256 skuId, uint256 qty, bool payStable) external {
-        // TODO transferencias y recaudación
-        emit Purchased(skuId, msg.sender, qty, payStable);
-    }
-}
-```
-
-**Current Functionality**:
-
-- ✅ Basic event emission for product listings
-- ✅ Basic event emission for purchases
-- ❌ No actual product storage or inventory management
-- ❌ No payment processing or token transfers
-- ❌ No fee collection or revenue distribution
-- ❌ No dispute resolution or escrow systems
-
-## 🛡️ Planned Security Features
-
-### Payment Security
-
-- Escrow system for high-value transactions
-- Automatic payment processing with community tokens
-- Multi-token support (Community Token + USDC)
-- Protection against double-spending and fraud
-
-### Seller Protection
-
-- Reputation system for buyers and sellers
-- Dispute resolution through community governance
-- Seller verification through WorkerSBT integration
-- Protection against chargebacks and false claims
-
-### Quality Control
-
-- Community moderation of product listings
-- Reporting system for inappropriate content
-- Automated filtering based on community rules
-- Integration with community reputation systems
-
-## 🔗 Planned Integration Points
-
-### CommunityToken Integration
-
-```solidity
-// Planned: Seamless payment with community tokens
-function processPurchase(
-    uint256 skuId,
-    uint256 quantity,
-    bool useStablePayment
-) external nonReentrant {
-    Product storage product = products[skuId];
-    require(product.active && product.quantity >= quantity, "Product unavailable");
-
-    uint256 totalPrice;
-    address paymentToken;
-
-    if (useStablePayment && product.acceptsStable) {
-        totalPrice = product.priceStable * quantity;
-        paymentToken = USDC;
-    } else {
-        totalPrice = product.price * quantity;
-        paymentToken = communityToken;
-    }
-
-    // Process payment with fee collection
-    uint256 fee = (totalPrice * transactionFeeBps) / 10000;
-    uint256 sellerAmount = totalPrice - fee;
-
-    IERC20(paymentToken).safeTransferFrom(msg.sender, product.seller, sellerAmount);
-    IERC20(paymentToken).safeTransferFrom(msg.sender, treasury, fee);
-
-    // Update inventory and create purchase record
-    product.quantity -= quantity;
-    _createPurchaseRecord(skuId, msg.sender, quantity, totalPrice, paymentToken);
-
-    emit PurchaseCompleted(skuId, msg.sender, quantity, totalPrice, paymentToken);
-}
-```
-
-### WorkerSBT Integration
-
-```solidity
-// Planned: Seller verification and reputation
-interface IWorkerSBT {
-    function balanceOf(address owner) external view returns (uint256);
-    function getReputation(address worker) external view returns (uint256);
-}
-
-function getSellerTier(address seller) external view returns (uint8) {
-    uint256 sbtCount = workerSBT.balanceOf(seller);
-    uint256 reputation = workerSBT.getReputation(seller);
-
-    if (sbtCount >= 5 && reputation >= 1000) return 3; // Premium seller
-    if (sbtCount >= 2 && reputation >= 500) return 2;  // Verified seller
-    if (sbtCount >= 1) return 1;                       // Basic seller
-    return 0; // Unverified
-}
-```
-
-### ERC1155/ERC721 Product Integration
-
-```solidity
-// Planned: NFT marketplace functionality
-function listNFTProduct(
-    address nftContract,
-    uint256 tokenId,
-    uint256 price,
-    bool acceptsStable
-) external returns (uint256 skuId) {
-    require(IERC721(nftContract).ownerOf(tokenId) == msg.sender, "Not token owner");
-
-    // Transfer NFT to marketplace escrow
-    IERC721(nftContract).safeTransferFrom(msg.sender, address(this), tokenId);
-
-    skuId = ++lastSkuId;
-    products[skuId] = Product({
-        skuId: skuId,
-        seller: msg.sender,
-        tokenContract: nftContract,
-        tokenId: tokenId,
-        price: price,
-        priceStable: acceptsStable ? _convertToUSDC(price) : 0,
-        quantity: 1,
-        metadataURI: IERC721Metadata(nftContract).tokenURI(tokenId),
-        acceptsStable: acceptsStable,
-        active: true,
-        createdAt: block.timestamp
-    });
-
-    emit NFTListed(skuId, nftContract, tokenId, price);
-}
-```
-
-## 📊 Planned Use Case Flows
-
-### 1. Digital Product Marketplace Flow
-
-```
-Creator → Mint Product NFT → List on Marketplace →
-Buyer Discovery → Purchase with Community Tokens →
-Automatic Transfer → Revenue Distribution
-```
-
-### 2. Physical Goods Commerce Flow
-
-```
-Seller → Create Product Listing → Set Shipping Terms →
-Buyer Purchase → Escrow Payment → Shipping Confirmation →
-Delivery Verification → Payment Release to Seller
-```
-
-### 3. Service Marketplace Flow
-
-```
-Service Provider → List Service Offering →
-Buyer Books Service → Milestone-Based Payments →
-Work Completion → Community Review → Final Payment
-```
-
-## 🎛️ Planned Configuration Examples
-
-### Community Marketplace Setup
-
-```solidity
-// Configure marketplace fees and revenue distribution
-setMarketplaceFees(MarketplaceFees({
-    transactionFeeBps: 250,        // 2.5% transaction fee
-    listingFeeBps: 100,            // 1% listing fee
-    disputeFee: 50e18,             // 50 tokens dispute fee
-    treasuryAddress: communityTreasury
-}));
-
-setRevenueDistribution(RevenueDistribution({
-    treasuryShare: 6000,           // 60% to community treasury
-    workerShare: 3000,             // 30% to worker reward pool
-    marketplaceShare: 1000         // 10% for marketplace operations
-}));
-```
-
-### Seller Tier Configuration
-
-```solidity
-// Configure seller benefits based on WorkerSBT status
-setSellerBenefits(1, SellerBenefits({
-    maxListings: 10,               // Basic sellers: 10 active listings
-    reducedFees: 0,                // No fee reduction
-    prioritySupport: false,        // Standard support
-    featuredListings: 0            // No featured listings
-}));
-
-setSellerBenefits(3, SellerBenefits({
-    maxListings: 100,              // Premium sellers: 100 active listings
-    reducedFees: 5000,             // 50% fee reduction
-    prioritySupport: true,         // Priority customer support
-    featuredListings: 5            // 5 featured listings allowed
-}));
-```
-
-## 🚀 Development Roadmap
-
-### Phase 2 Implementation Plan
-
-1. **Core Marketplace Engine**
-   - Product listing and inventory management
-   - Multi-token payment processing
-   - Fee collection and revenue distribution
-   - Basic search and discovery features
-
-2. **Quality and Trust Systems**
-   - Seller verification through WorkerSBT integration
-   - Buyer/seller reputation and review systems
-   - Community moderation and reporting tools
-   - Dispute resolution mechanisms
-
-3. **Advanced Commerce Features**
-   - Escrow system for high-value transactions
-   - Subscription and recurring payment support
-   - Auction and bidding functionality
-   - Cross-community marketplace federation
-
-4. **Mobile and Web Integration**
-   - Marketplace browsing and purchasing UI
-   - Seller dashboard for inventory management
-   - Mobile-optimized commerce experience
-   - Integration with community social features
-
-### Technical Integration Requirements
-
-- **IPFS Integration**: Decentralized storage for product images and metadata
-- **Oracle Integration**: Price feeds for USDC conversion and market data
-- **Search Engine**: Advanced product discovery and filtering
-- **Analytics Engine**: Sales tracking and marketplace insights
-
-## 💡 Innovation Opportunities
-
-### Community-Centric Commerce
-
-- Local community goods and services prioritization
-- Community currency circulation incentives
-- Collaborative purchasing and group buying features
-
-### Sustainable Commerce Model
-
-- Carbon footprint tracking for shipped products
-- Local-first marketplace optimization
-- Circular economy and product lifecycle tracking
-
-### Integration with Work Verification
-
-- Products created through verified community work
-- Quality assurance through community review processes
-- Revenue sharing with communities that contributed to product creation
-
----
-
-**Note**: The Marketplace stub establishes the foundation for a comprehensive community commerce system. The minimal current implementation allows the architecture to account for future marketplace features without blocking current community deployment.
-
-For immediate commerce needs, communities can:
-
-1. Use external marketplaces with community token integration
-2. Coordinate sales through RequestHub discussions
-3. Create ValuableActions for commerce-related contributions
-4. Implement manual payment processing via governance
-
-The planned full implementation will create a **community-owned commerce ecosystem** that aligns economic incentives with community values, supports local economies, and generates sustainable revenue for community development.
+`DISPUTE_WINDOW` is 3 days.
+
+## ⚙️ Key Functions
+
+### Offers (restricted: governance, or the admin in Admin-managed mode)
+
+| Function | Notes |
+| --- | --- |
+| `createOffer(kind, productContract, productId, basePrice, projectId, currency, operator, metadataURI)` | Requires the community to be active (`CommunityNotActive`), a non-zero `operator`, `productContract != 0` for `HOUSING` and `== 0` for `GENERIC`. Not callable while paused. |
+| `updateOffer(offerId, active, basePrice)` | Takes an offer down (`active = false`) or re-prices it (`basePrice = 0` keeps the current price). The operator cannot call it. There are no categories. |
+| `setCommunityActive`, `setCommerceDisputes` | Module wiring. |
+| `setRevenueRouter(router)` | The Marketplace keeps its own router address. Once set, changing it asks [InvestorApproval](InvestorApproval.md): while any cohort is owed, every owed cohort must approve that exact address (`InvestorApprovalRequired` otherwise). |
+| `setInvestorApproval(address)` | Set once, at deploy. |
+| `proposeCurrency`, `removeCurrency` | Accepted currencies, see [Currencies](#currencies). |
+| `pause()` / `unpause()` | Circuit breaker, see below. |
+
+For `HOUSING` offers the price comes from `HousingManager.quote` (unit price per night times nights); `basePrice` is ignored. A zero price is rejected.
+
+### Buying (open to any wallet)
+
+- `purchase(offerId, params, maxPrice)`: pulls the exact price, in the offer's currency, into escrow and creates the order (`ESCROWED`). `maxPrice` is a slippage guard (`PriceAboveMax`). For `HOUSING`, `params` is `abi.encode(uint64 checkIn, uint64 checkOut)` and the Marketplace calls `HousingManager.consume`.
+- It reverts when the community is inactive, the offer is not active, the offer's currency is not accepted (`CurrencyNotAccepted`) or the RevenueRouter does not support it (`RoutingUnavailable`): escrow that cannot be routed later is never created. Refunds are paid in the order's currency.
+
+### Fulfilment and settlement
+
+- `markOrderFulfilled(orderId)`: only the offer's operator, `ESCROWED -> FULFILLED`, starts the dispute window.
+- `fulfillFromProduct(resourceId)`: only the offer's own product module, for its own resource (HousingManager calls it on guest check-out). Same transition.
+- `settleOrder(orderId)`: **permissionless** once `fulfilledAt + 3 days` has passed (`DisputeWindowActive` before). The whole amount is routed to the RevenueRouter (`OrderSettled`) and the product module is notified (`OUTCOME_PAID`). There is no automatic keeper: someone must call it. A UI, a script or any wallet can.
+- There is no timeout path for an order that is never fulfilled: if the operator or the guest never completes the step, the escrow stays until a fulfil call happens.
+
+### Cancellation
+
+- `cancelFromProduct(resourceId, refundBps)`: only the offer's own product module (HousingManager on guest cancellation). Moves an `ESCROWED` order to `CANCELLED`, returns `refundBps` of the escrow to the buyer and routes the rest to the RevenueRouter; emits `OrderCancelled(orderId, refundAmount, sellerAmount, paymentToken)` (the third field is named `sellerAmount` in the ABI; it is the share routed to the RevenueRouter, not a payment to the operator). A generic order has no buyer-initiated cancel before fulfilment.
+
+### Disputes
+
+A dispute needs an **optional external arbitrator** plugged into [CommerceDisputes](CommerceDisputes.md). Commerce disputes are never judged by community jurors, because the community is the seller.
+
+- `openOrderDispute(orderId, evidenceURI)` (payable): buyer only, `FULFILLED` order inside the window, one dispute per order. Reverts `NoArbitrator` when none is set. The native arbitration fee is funded per the order policy (`BUYER` pays all, `COMMUNITY` pays from the CommerceDisputes balance, `SPLIT` pays the buyer share); `FeeUnderpaid` when the buyer sends too little, any excess is returned.
+- `onDisputeResolved(disputeId, outcome)` (only CommerceDisputes) applies the outcome:
+
+| Outcome | Meaning | Effect |
+| --- | --- | --- |
+| `1` | REFUND_BUYER | Full escrow returns to the buyer, order `REFUNDED` (`OrderRefunded`). |
+| `2` | PAY_SELLER (the community) | Whole amount routed to the RevenueRouter, order `SETTLED` (`OrderSettled`). |
+
+- `onDisputeCancelled(disputeId)` (only CommerceDisputes): when governance cancels a dispute the order returns to `FULFILLED` with a fresh dispute window, so it can be settled or disputed once more.
+
+Without an arbitrator a delivered order cannot be refunded.
+
+### Views
+
+`getOffer`, `getOrder`, `canOpenDispute`, `canSettle`, `communityActive`, `acceptedCurrency`, `pendingCurrency`.
+
+## Currencies
+
+The community approves the currencies its store accepts (for example a stablecoin, a wrapped asset or its own token). Each offer is priced in exactly one of them; the default is the investment currency, which is always accepted.
+
+- `proposeCurrency(currency)` (restricted): with no cohort owed, the currency is accepted at once. While any cohort is still owed, it opens an objection window in [InvestorApproval](InvestorApproval.md) of `CURRENCY_OBJECTION_WINDOW` (ParamController, default 7 days, 1 to 30 days) and emits `CurrencyProposed`.
+- `acceptCurrency(currency)` (anyone, after the window): accepts it unless a majority of any one owed cohort objected. Silence passes. Emits `CurrencyAccepted`; a blocked currency is closed as rejected instead (`CurrencyRejected`) and needs a new proposal and window. A currency already pending cannot be proposed again.
+- `removeCurrency(currency)` (restricted): stops accepting a currency (never the investment currency); open orders still settle.
+- The RevenueRouter must also support a currency (`setSupportedToken`) before offers in it can sell.
+
+Investor cohorts earn only from sales in the investment currency. Sales in other currencies go to workers and treasury. The investment terms must state that a community could move sales to another currency and reduce what investors recover.
+
+## 🛡️ Security Features
+
+- **Fail-closed routing**: purchases revert unless the offer's currency is accepted (`CurrencyNotAccepted`) and the RevenueRouter supports it (`RoutingUnavailable`).
+- **No seller payee**: no code path transfers sale proceeds to the operator; settlement, cancellations go through `RevenueRouter.routeRevenue(currency, amount, projectId)`.
+- **Reentrancy guards** on purchase, settlement, refunds and dispute callbacks; callbacks only from the configured CommerceDisputes address; product callbacks only from the offer's product module.
+- **Pause (SHI-284)**: `pause()` blocks `createOffer`, `purchase`, `settleOrder`, `cancelFromProduct` and `onDisputeResolved`. `markOrderFulfilled`, `fulfillFromProduct`, `openOrderDispute`, `onDisputeCancelled` and the admin setters stay available. `pause` and `unpause` are `restricted` (ADMIN: governance, or the admin in Admin-managed mode).
+
+## 🔗 Integration Points
+
+- **RevenueRouter**: receives every sale in the order's currency; the offer `projectId` is passed through so the sale also pays that project's cohorts (0 = general cohorts only).
+- **InvestorApproval**: approves router replacements and counts objections to new currencies.
+- **CommerceDisputes**: dispute creation and the resolution callbacks.
+- **HousingManager**: implements `IModuleProduct` (`quote`, `consume`, `onOrderSettled`). See [HousingManager](HousingManager.md).
+- **AccessManager roles**: the Marketplace holds `COMMERCE_DISPUTES_CALLER_ROLE` (to open disputes) and `HOUSING_MARKETPLACE_CALLER_ROLE` (to call the housing callbacks). The restricted setters and the offer functions are ADMIN (see [Access Role Matrix](../guides/Access-Role-Matrix.md)).
+- **Deploy**: `BootstrapCoordinator` activates the Marketplace. The deploy sets the InvestorApproval address once and grants the Marketplace `INVESTOR_APPROVAL_OBJECTION_ROLE` (22). `scripts/hardhat/community-deploy-lib.ts` also wires `CommerceDisputes.setDisputeReceiver(marketplace)`.
+
+> **Deploy wizard:** the Manager deploy wizard calls `setDisputeReceiver(marketplace)` on `CommerceDisputes` when the receiver is not already the Marketplace, and sets an arbitrator only when the admin supplies one (`apps/web/lib/deploy/factory-step-executor.ts`).
+
+> **Manager:** the commerce panels use the storefront model: operator field and payment in the offer's currency.
+
+## 📡 Events
+
+`OfferCreated`, `OfferUpdated`, `OrderCreated`, `CurrencyProposed`, `CurrencyAccepted`, `CurrencyRemoved`, `RevenueRouterUpdated`, `InvestorApprovalSet`, `OrderFulfilled`, `OrderDisputeOpened`, `OrderDisputeCancelled`, `OrderDisputeResolved`, `OrderSettled`, `OrderRefunded`, `OrderCancelled`.

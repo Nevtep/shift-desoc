@@ -2,6 +2,48 @@
 
 Este documento proporciona una referencia completa de las cinco capas arquitectónicas del protocolo Shift DeSoc. Cada capa se construye sobre la anterior, creando un sistema completo para gobernanza comunitaria, verificación de trabajo y coordinación económica.
 
+## Política de Staging (Base Sepolia)
+
+Shift se opera actualmente en modo staging-first en Base Sepolia.
+
+- No se requiere soporte heredado en Base Sepolia.
+- No se requieren rutas de migración incremental en Base Sepolia.
+- Cuando cambia la arquitectura central o el comportamiento de los contratos, el proceso esperado es un redespliegue completo del stack y el descarte de los despliegues de staging anteriores.
+- Las nuevas implementaciones deben priorizar un diseño limpio y seguro del estado objetivo por encima de la compatibilidad hacia atrás con despliegues de staging previos.
+
+Esta política aplica únicamente al entorno de staging (Base Sepolia). La política de despliegue en producción puede diferir y debe definirse por separado.
+
+### Secuencia de Despliegue en Staging (Wizard del Manager)
+
+En staging de Base Sepolia, el despliegue de una comunidad sigue una única máquina de estados compartida con un resultado de autoridad final específico de cada modo:
+
+1. `PRECHECKS`
+2. `PROVISION_TREASURY_SAFE`
+3. `DEPLOY_STACK`
+4. `CONFIGURE_ACCESS_PERMISSIONS`
+5. `FINALIZE_AUTHORITY_MODE`
+6. `VERIFY_DEPLOYMENT`
+
+La finalización queda bloqueada a menos que se confirme el modo de autoridad seleccionado y las verificaciones pasen.
+
+Modos de autoridad:
+- `Admin-managed`: el deployer conserva la superficie de administración tras el despliegue para que la validación y el QA en staging sean prácticos sin enrutar repetidamente las operaciones privilegiadas por Governor -> Timelock.
+- `Governance-managed`: el deployer entrega el control de administración al Timelock, preservando la ruta de ejecución canónica Governor -> Timelock.
+
+Titulares esperados de ADMIN_ROLE tras `FINALIZE_AUTHORITY_MODE` (verificados por `VERIFY_DEPLOYMENT` con comprobaciones positivas y negativas explícitas):
+
+| Titular | `Admin-managed` | `Governance-managed` |
+| --- | --- | --- |
+| Deployer (admin de staging) | tiene ADMIN (positivo) | NO tiene ADMIN (negativo) |
+| Timelock | NO tiene ADMIN (negativo) | tiene ADMIN (positivo) |
+| Coordinador de bootstrap | NO tiene ADMIN (negativo; ayudante de tiempo de despliegue, revocado en ambos modos) | NO tiene ADMIN (negativo) |
+
+La semántica de los pasos es estricta en staging:
+- `DEPLOY_STACK` despliega solo el bytecode por comunidad (gobernanza, verificación, economía, comercio, coordinación) mediante factories de capa compartidas.
+- `PROVISION_TREASURY_SAFE` crea el Safe de tesorería de la comunidad antes de desplegar el stack (una tesorería EOA requiere la bandera explícita de tesorería EOA).
+- `CONFIGURE_ACCESS_PERMISSIONS` llama a `CommunityRegistry.bootstrapCommunity` (registra la comunidad, inicializa la política de ParamController y conecta las direcciones de módulos en una sola transacción) y luego a `BootstrapCoordinator.bootstrapAccessAndRuntime` (roles de acceso e inicialización de runtime en una transacción del coordinador).
+- `FINALIZE_AUTHORITY_MODE` realiza el traspaso al Timelock (`Governance-managed`) o deja al deployer como administrador activo (`Admin-managed`).
+
 ---
 
 ## Capa 1: Coordinación Comunitaria
@@ -16,16 +58,18 @@ Este documento proporciona una referencia completa de las cinco capas arquitect�
 | **RequestHub** | Foro de discusión on-chain para necesidades e ideas de la comunidad |
 | **DraftsManager** | Desarrollo colaborativo de propuestas con versionado y revisión |
 | **ParamController** | Gestión dinámica de parámetros con control de gobernanza |
+| **SBTPermissions** | Qué posición o credencial permite a un miembro llamar a una función, junto al AccessManager de la comunidad |
 
 ### CommunityRegistry
 
 Registro central que gestiona el ciclo de vida, metadatos y conexión de módulos de la comunidad.
 
 **Funciones Clave**:
-- `registerCommunity(params)` → communityId
-- `updateCommunityParams(communityId, updates)` — Solo gobernanza
-- `setModuleAddress(communityId, moduleKey, address)` — Configurar conexión de módulos
-- `grantRole(communityId, user, role)` — Asignar roles comunitarios
+- `registerCommunity(...)` / `bootstrapCommunity(...)` → communityId
+- `updateCommunityMetadataURI(communityId, newMetadataURI)`
+- `setModuleAddress(communityId, moduleKey, address)` / `setModuleAddresses(communityId, ModuleAddresses)` — Configurar conexión de módulos (el registro no tiene un `execute` genérico ni `setModules`)
+- `grantCommunityRole(communityId, user, role)` / `revokeCommunityRole(...)` — Asignar roles comunitarios
+- `getCommunityModules(communityId)` → el inventario completo de módulos de la comunidad
 
 **Estado**:
 ```solidity
@@ -33,14 +77,16 @@ struct Community {
     string name;
     string description;
     string metadataURI;
-    uint256 debateWindow;
-    uint256 voteWindow;
-    uint256 executionDelay;
-    uint256 minSeniority;
-    uint256 proposalThreshold;
-    address governor;
-    address timelock;
-    // ... direcciones de módulos
+    bool active;
+    uint256 createdAt;
+    // direcciones de módulos: accessManager, membershipToken, governor, timelock,
+    // countingMultiChoice, requestHub, draftsManager, engagementsManager,
+    // valuableActionRegistry, módulos de verificadores, valuableActionSBT, positionManager,
+    // credentialManager, cohortRegistry, investmentCohortManager, revenueRouter,
+    // treasuryVault (Safe), treasuryAdapter, paramController, commerceDisputes,
+    // marketplace, storeCatalog, sbtPermissions, positionSanctions, housingManager,
+    // projectFactory
+    uint256 parentCommunityId;
 }
 ```
 
@@ -51,7 +97,7 @@ Foro de discusión on-chain donde los miembros de la comunidad publican necesida
 **Funciones Clave**:
 - `createRequest(title, cid, tags)` → requestId
 - `postComment(requestId, parentId, cid)` → commentId
-- `setStatus(requestId, status)` — Controlado por moderadores
+- `setRequestStatus(requestId, status)` — Controlado por moderadores
 
 **Flujo de Estado**: `OPEN_DEBATE → FROZEN → ARCHIVED`
 
@@ -74,10 +120,27 @@ Oráculo de parámetros controlado por gobernanza para toda la configuración de
 **Parámetros Clave**:
 - Tiempos de gobernanza (ventana de debate, ventana de votación, retraso de ejecución)
 - Configuración de verificación (tamaño del panel, aprobaciones mínimas)
-- Distribuciones económicas (% trabajadores, % tesorería, % inversores)
-- Configuración de tarifas y límites
+- Política de ingresos (`investorShareCapBps`, lo máximo de una venta comprometido con cohortes de inversores, y `workShareBps`, la parte de las posiciones en el resto); la ventana de objeción de los inversores para una nueva moneda de la tienda
+- Plazos de la tienda: plazo de entrega, ventana de reclamo y plazo de respuesta a un reclamo
+- Política del tope de tenencia del token de membresía
 
 **Acceso**: Todas las mutaciones requieren ejecución via timelock.
+
+### SBTPermissions
+
+Uno por comunidad, junto a su AccessManager. La gobernanza decide qué tipo de posición o credencial permite a un miembro llamar a una función, de modo que el trabajo diario (llevar el catálogo, entregar un pedido, responder un reclamo, sancionar una posición) no necesite una propuesta cada vez, mientras la política privilegiada queda con el AccessManager.
+
+**Funciones Clave**:
+```solidity
+function setRequirements(address target, bytes4[] selectors, RequirementKind kind, bytes32 id)   // restringida: kind POSITION (tipo de posición) o CREDENTIAL (curso)
+function passes(address caller, address target, bytes4 selector, uint256 tokenId) → bool         // el SBT propio de quien llama cumple el requisito de la función
+function permits(address caller, address target, uint256 tokenId, RequirementKind kind, bytes32 id) → bool
+```
+
+**Propiedades**:
+- Quien llama pasa el id de su propio SBT; debe pertenecerle, ser de esta comunidad y no estar terminado ni revocado.
+- Un módulo que lo usa consulta primero a SBTPermissions y recurre a su AccessManager como respaldo, por lo que el admin del AccessManager nunca queda afuera. Sin requisito, solo aplica el AccessManager.
+- Un módulo cerrado en su AccessManager (una emergencia) también queda cerrado para los titulares de SBT.
 
 **Flujo de Trabajo**: `Necesidad Comunitaria → Discusión → Borrador Colaborativo → Revisión → Escalación a Gobernanza`
 
@@ -92,7 +155,6 @@ Oráculo de parámetros controlado por gobernanza para toda la configuración de
 | Contrato | Rol |
 |----------|-----|
 | **ShiftGovernor** | OpenZeppelin Governor con extensiones de votación multi-opción |
-| **CountingMultiChoice** | Mecanismo de conteo de votos ponderados multi-opción |
 | **MembershipTokenERC20Votes** | Tokens de gobernanza puramente basados en mérito |
 | **TimelockController** | Retrasos de ejecución y protección de override de emergencia |
 
@@ -106,7 +168,7 @@ Orquestador de gobernanza que soporta propuestas binarias y multi-opción.
 function propose(targets, values, calldatas, description) → proposalId
 
 // Propuesta multi-opción (innovación Shift)
-function proposeMultiChoice(targets, values, calldatas, description, numOptions) → proposalId
+function proposeMultiChoice(targets[][], values[][], calldatas[][], description) → proposalId  // un bundle de acciones por opción (2..10); solo se ejecuta el bundle ganador
 
 // Votación
 function castVote(proposalId, support)
@@ -122,14 +184,15 @@ function execute(targets, values, calldatas, descriptionHash)
 |-----------|-------------|-----------|
 | Retraso de Votación | 1 día | Previene ataques de gobernanza flash |
 | Período de Votación | 5 días | Tiempo para participación comunitaria |
-| Quórum | 4% | Participación mínima requerida |
+| Umbral de propuesta | 0 | Cualquier miembro con poder de voto puede proponer |
+| Quórum | 51% | Porcentaje del suministro de votación total en el snapshot que debe participar (A favor + Abstención; En contra no cuenta para el quórum). Las comunidades existentes lo cambian con `updateQuorumNumerator` del propio Governor mediante una propuesta |
 
-### CountingMultiChoice
+### Votación multi-opción (dentro de ShiftGovernor)
 
-Distribución de preferencias ponderada a través de múltiples opciones de propuesta.
+Distribución de preferencias ponderada a través de múltiples opciones de propuesta, un bundle de acciones por opción; solo se ejecuta el bundle ganador.
 
 **Distribución de Votos**:
-- Los votantes distribuyen peso entre opciones (debe sumar ≤ 100%)
+- Los votantes distribuyen peso entre opciones (debe sumar exactamente 100%)
 - Ejemplo: 60% Opción A, 40% Opción B
 - Soporta expresión de preferencias matizada vs sí/no binario
 
@@ -141,12 +204,13 @@ Distribución de preferencias ponderada a través de múltiples opciones de prop
 - Solo se acuña cuando los Compromisos son aprobados para completar ValuableActions
 - No se puede comprar con ETH/USDC
 - Sin recompensas de staking o airdrops
-- Capacidades completas de delegación ERC20Votes
+- Capacidades completas de delegación ERC20Votes (el poder delegado cuenta completo al momento de votar)
 - Snapshots históricos previenen manipulación de votos
+- Tope de tenencia (33% por defecto, `ParamController`): una acuñación o transferencia que deje a un titular por encima del tope revierte (`HoldingCapExceeded`). El tope limita solo las tenencias, no los votos delegados, y solo aplica cuando la comunidad tiene un número mínimo de miembros (por defecto 4). El suministro está limitado a 100M de tokens
 
 **Funciones Clave**:
 ```solidity
-function mint(to, amount, reason) external onlyRole(MINTER_ROLE)
+function mint(to, amount, reason) external restricted   // controlado por AccessManager, no por un rol de OpenZeppelin
 function delegate(delegatee) public
 function getPastVotes(account, blockNumber) → uint256
 ```
@@ -165,11 +229,12 @@ function getPastVotes(account, blockNumber) → uint256
 |----------|-----|
 | **ValuableActionRegistry** | Capa de políticas y definiciones para todas las acciones valiosas |
 | **Engagements** | Presentación de compromisos de trabajo y verificación M-de-N |
-| **CredentialManager** | Aplicaciones de certificaciones con alcance de curso |
+| **CredentialManager** | Aplicaciones de certificaciones con alcance de tipo de credencial; también emite la credencial de Miembro de la Comunidad |
+| **MembershipInvites** | Vía de invitación a la membresía: un miembro invita a una billetera, el invitado acepta y se emite la credencial de Miembro de la Comunidad |
 | **PositionManager** | Ciclo de vida de posiciones con SBT de ROL al éxito |
 | **VerifierPowerToken1155** | Poder de verificador no transferible por comunidad |
 | **VerifierElection** | Gestión de conjunto de verificadores controlada por gobernanza |
-| **VerifierManager** | Selección de jurados M-de-N y seguimiento de rendimiento |
+| **VerifierManager** | Selección de jurados M-de-N; emite `FraudReported` para seguimiento de la gobernanza (sin puntaje de reputación on-chain) |
 | **ValuableActionSBT** | Tokens soulbound con 5 tipos (WORK, ROLE, CREDENTIAL, POSITION, INVESTMENT) |
 
 ### ValuableActionRegistry
@@ -179,28 +244,38 @@ Capa de políticas canónica definiendo todas las acciones valiosas y coordinand
 **Funciones Clave**:
 ```solidity
 // Funciones de emisión (llamadas por contratos gestores)
-function issueEngagement(communityId, recipient, subtype, actionTypeId, metadata) → tokenId
-function issuePosition(communityId, recipient, roleTypeId, points, metadata) → tokenId
-function issueInvestment(communityId, recipient, cohortId, weight, metadata) → tokenId
-function issueRoleFromPosition(communityId, holder, roleTypeId, points, issuedAt, endedAt, outcome, metadata) → tokenId
+// (la comunidad es fija por despliegue del registro; todas son `restricted`)
+function issueEngagement(to, subtype, actionTypeId, metadata) → tokenId
+function issuePosition(to, positionTypeId, points, metadata) → tokenId
+function issueInvestment(to, cohortId, weight, metadata) → tokenId
+function issueRoleFromPosition(to, roleTypeId, points, issuedAt, endedAt, closeOutcome, metadata) → tokenId
 
 // Ciclo de vida de posición
-function closePositionToken(communityId, tokenId, outcome)
+function closePositionToken(tokenId, outcome)
 ```
 
 **Configuración de ValuableAction**:
 ```solidity
+// contracts/libs/Types.sol (resumido)
 struct ValuableAction {
-    uint32 membershipTokenReward;   // Tokens de gobernanza al completar
-    uint32 communityTokenReward;    // CommunityToken para base salarial
+    uint32 membershipTokenReward;   // Tokens de gobernanza acuñados al completar (debe ser > 0)
+    ActionCategory category;        // Categoría de alto nivel
+    bytes32 roleTypeId;             // Tipo de posición por defecto (POSITION_ASSIGNMENT)
+    uint32 positionPoints;          // Puntos por defecto para asignaciones de posición
+    VerifierPolicy verifierPolicy;
     uint32 jurorsMin;               // M (aprobaciones mínimas)
     uint32 panelSize;               // N (jurados totales)
     uint32 verifyWindow;            // Límite de tiempo para verificación
-    uint32 cooldownPeriod;          // Tiempo entre compromisos
-    bool revocable;                 // ¿Puede gobernanza revocar?
-    string evidenceSpecCID;         // Requisitos de evidencia IPFS
+    uint32 cooldownPeriod;          // Tiempo entre compromisos (debe ser > 0)
+    uint32 maxConcurrent;
+    string evidenceSpecCID;         // Requisitos de evidencia IPFS (no puede estar vacío)
+    // ... más campos almacenados pero inertes, ver abajo
 }
 ```
+
+Varios campos se almacenan y se emiten pero ningún contrato los lee: `verifierRewardWeight`, `slashVerifierBps` (solo se valida que sea <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`. Hoy no tienen efecto on-chain. El pago a los trabajadores proviene de los puntos de posición en el RevenueRouter. Ver [ValuableActionRegistry](./contracts/ValuableActionRegistry.md).
+
+Un miembro propone una acción con `proposeValuableAction` (pendiente, con tope por proponente y vencimiento); la gobernanza la activa con `activateFromGovernance`. No existe una vía por acción de "sin votación".
 
 ### Engagements (Compromisos)
 
@@ -210,24 +285,29 @@ Verificación de compromisos de trabajo únicos con votación de jurados M-de-N.
 
 **Funciones Clave**:
 - `submit(typeId, evidenceCID)` → engagementId
+- `selectJurors(engagementId)` — Sortea el panel
 - `verify(engagementId, approve)` — Votación de jurados
-- `submitAppeal(engagementId, reason)` — Apelación del trabajador
+- `resolveExpired(engagementId)` — Resolución terminal cuando vence la ventana de verificación
+- `submitAppeal(engagementId, reason)` → appealId — Apelación del trabajador
+- `voteAppeal(appealId, approve)` / `resolveExpiredAppeal(appealId)` — Jurados de apelación (los jurados de compromisos y las apelaciones son el único jurado comunitario; las disputas comerciales no usan jurados comunitarios, ver Capa 5)
 
 **Modelo de Privacidad**: Doble capa (agregados públicos + votos individuales internos)
 
 ### CredentialManager (Certificaciones)
 
-Aplicaciones de certificaciones de cursos con aprobación de verificador designado.
+Aplicaciones de certificaciones por tipo de credencial (un curso). La comunidad es fija por despliegue, por lo que ninguna función recibe `communityId`.
 
 **Funciones Clave**:
 ```solidity
-function defineCourse(courseId, communityId, verifier, active) — Solo Gov/Mod
-function applyForCredential(courseId, evidence) → appId
-function approveApplication(appId) → tokenId  // Acuña SBT CREDENTIAL
-function revokeCredential(tokenId, courseId, reason) — Solo gobernanza
+function defineCourse(bytes32 courseId, address verifier, bool active)       // restringida (AccessManager)
+function setCourseVerifier(bytes32 courseId, address newVerifier)           // restringida
+function applyForCredential(bytes32 courseId, bytes evidence) → appId
+function approveApplication(uint256 appId) → tokenId  // el verificador del curso para su propio curso; si no, el rol aprobador
+function rejectApplication(uint256 appId, bytes reason)
+function revokeCredential(uint256 tokenId, bytes32 courseId, bytes reason)  // restringida
 ```
 
-**Ciclo de Vida**: `Definir Curso → Aplicar → Verificador Aprueba → SBT CREDENTIAL Acuñado`
+**Ciclo de Vida**: `Definir Tipo de Credencial → Aplicar → Verificador del Curso (o rol aprobador) Aprueba → SBT CREDENTIAL Acuñado`. El `verifier` por curso (un docente o un contrato de autocalificación) puede aprobar aplicaciones solo de su propio curso; el rol aprobador general es el respaldo. La aprobación de posiciones es independiente y requiere la vía restringida a ADMIN.
 
 ### PositionManager
 
@@ -235,17 +315,17 @@ Gestiona roles continuos con SBTs de Posición y participación en ingresos.
 
 **Funciones Clave**:
 ```solidity
-function definePositionType(roleTypeId, communityId, points, active) — Gov/Mod
-function applyForPosition(roleTypeId, evidence) → appId
-function approveApplication(appId, metadata) → positionTokenId  // Registra con RevenueRouter
-function closePosition(positionTokenId, outcome, evidence) → roleTokenId  // SUCCESS acuña SBT ROLE
+function definePositionType(bytes32 roleTypeId, uint32 points, bool active)   // restringida
+function applyForPosition(bytes32 roleTypeId, bytes evidence) → appId
+function approveApplication(uint256 appId, bytes metadata) → positionTokenId  // restringida (ADMIN); registra con RevenueRouter
+function closePosition(uint256 positionTokenId, CloseOutcome outcome, bytes evidenceOrMetadata) → roleTokenId  // restringida; SUCCESS acuña SBT ROLE
 ```
 
 **Resultados de Cierre**:
 | Resultado | Efecto |
 |-----------|--------|
 | `SUCCESS` | SBT de Compromiso ROLE acuñado (historial certificado) |
-| `NEUTRAL` | Sin SBT (gobernanza puede acuñar manualmente) |
+| `NEUTRAL` | Sin SBT (no existe una vía de acuñación manual de ROLE fuera de `closePosition`) |
 | `NEGATIVE` | Sin SBT (mala conducta/remoción) |
 
 ### Sistema de Poder de Verificador (VPS)
@@ -255,7 +335,7 @@ Reemplaza el staking económico con elecciones de verificadores controladas por 
 **VerifierPowerToken1155**:
 - ERC-1155 donde token ID = community ID
 - No transferible (transferencias deshabilitadas)
-- Solo timelock puede acuñar/quemar poder
+- Acuñar/quemar poder está restringido a la vía de autoridad (AccessManager; el Timelock en comunidades `Governance-managed`)
 
 **VerifierElection**:
 - Gestiona listas de verificadores por comunidad
@@ -276,7 +356,7 @@ Tokens soulbound representando todas las contribuciones verificadas.
 enum TokenKind {
     WORK,        // Compromiso de trabajo único completado
     ROLE,        // Rol pasado certificado (de cierre de Posición)
-    CREDENTIAL,  // Certificación de curso/formación
+    CREDENTIAL,  // Certificación o formación completada
     POSITION,    // Rol activo en curso
     INVESTMENT   // Membresía de cohorte de inversión
 }
@@ -293,200 +373,247 @@ enum TokenKind {
 
 ## Capa 4: Motor Económico
 
-**Propósito**: Distribución de ingresos basada en cohortes con ROI objetivo y mecánicas de cascada automatizada.
+**Propósito**: Distribución de ingresos basada en cohortes y custodia de tesorería en un Safe. La inversión es financiamiento basado en ingresos: una meta de retorno es una meta, no una garantía; el riesgo es total y el capital solo se recupera desde los ingresos a medida que se producen ventas.
 
 ### Componentes
 
 | Contrato | Rol |
 |----------|-----|
-| **CommunityToken** | Moneda programable respaldada 1:1 con USDC |
-| **CohortRegistry** | Seguimiento de cohortes de inversión con ROI objetivo |
-| **RevenueRouter** | Motor de distribución en cascada |
-| **TreasuryAdapter** | Controles de gasto de tesorería como módulo Safe |
-| **InvestmentCohortManager** | Coordinación de ciclo de vida de cohortes y emisión de inversiones |
+| **CohortRegistry** | Contabilidad de cohortes de inversión: participación en ventas, meta de retorno, recaudado, liberado y recuperado |
+| **RevenueRouter** | Contabilidad basada en pull: primero las cohortes de inversores, luego las posiciones de trabajadores y la tesorería |
+| **TreasuryAdapter** | Política de tesorería y constructores de payloads para el Safe (no custodia fondos) |
+| **TreasuryPolicyGuard** | Guard de transacciones y de módulos del Safe que aplica la política del adapter en el momento de la ejecución |
+| **InvestmentCohortManager** | Rondas de inversión: escrow, tramos liberados por hitos, objeciones de inversores y el jurado |
+| **PositionSanctions** | Suspende la parte de ingresos de una posición hasta que la gobernanza levante la sanción |
+| **InvestorApproval** | Consentimiento de los inversores, contado por cohorte, para reemplazar los contratos que les pagan, y objeciones a una nueva moneda de la tienda |
 
-### CommunityToken
+### PositionSanctions
 
-Stablecoin respaldado 1:1 con USDC para pagos comunitarios.
+Uno por comunidad. Cuando un titular actúa contra la comunidad, el titular de la posición de coordinación (según lo configurado en SBTPermissions) o la autoridad del AccessManager sanciona el token de la posición y queda suspendida de inmediato: sin aviso, período de gracia ni duración. Nadie sanciona su propia posición.
 
 **Funciones Clave**:
 ```solidity
-function mint(usdcAmount) → tokensIssued     // Depositar USDC, obtener tokens
-function redeem(tokenAmount) → usdcRedeemed  // Quemar tokens, obtener USDC
-function withdrawFromTreasury(recipient, amount, reason) — TREASURY_ROLE
+function sanction(uint256 positionTokenId, bytes reason, uint256 tokenId)   // posición de coordinación (SBTPermissions) o autoridad
+function lift(uint256 positionTokenId)                                      // solo autoridad: la apelación es una propuesta de gobernanza
+function isSuspended(uint256 positionTokenId) → bool
 ```
 
-**Características de Seguridad**:
-- Pausa de emergencia
-- Retiro de emergencia con retraso
-- Ratio de respaldo siempre ≥ 1:1
+**Propiedades**:
+- Solo se detiene la parte de ingresos de la posición. Mientras está suspendida, va a la tesorería de la comunidad, nunca a otras posiciones.
+- Los inversores, las inversiones y lo ya ganado no se tocan: el RevenueRouter lo mantiene reclamable.
+- La sanción termina cuando la gobernanza la levanta o la posición se revoca. La compensación, si la hay, es una propuesta ordinaria de gasto de tesorería.
 
 ### CohortRegistry
 
-Gestiona cohortes de inversión con términos de ROI objetivo inmutables.
+Registra las cohortes de inversión de una comunidad (la comunidad es fija por despliegue). Una cohorte es una ronda de recaudación.
 
-**Estructura de Cohorte**:
+**Estructura de la Cohorte**:
 ```solidity
+enum Status { OPEN, COLLECTING, ENDED, FAILED }
+
 struct Cohort {
-    uint256 id;
-    uint256 communityId;
-    uint16 targetRoiBps;      // ej: 15000 = 150% (inmutable)
-    uint32 priorityWeight;    // Prioridad de ingresos (1-1000)
-    uint256 investedTotal;
-    uint256 recoveredTotal;
-    bool active;              // Auto-desactiva cuando se alcanza ROI objetivo
-    bytes32 termsHash;        // Términos inmutables
+    uint256 projectId;     // proyecto de ProjectFactory, 0 = todo el emprendimiento
+    uint16 shareBps;       // participación en ventas declarada para el monto objetivo completo
+    uint16 targetRoiBps;   // meta de retorno sobre el capital invertido (>= 10000), no una garantía
+    Status status;
+    bool releasesStopped;  // el dinero no liberado volvió a los inversores
+    address manager;       // cohort manager que la creó
+    bytes32 termsHash;
+    uint256 targetAmount;  // nadie invierte por encima
+    uint256 minAmount;     // por debajo al vencer el plazo, la ronda fracasa
+    uint256 raised;
+    uint256 released;      // dinero ya entregado a la comunidad
+    uint256 recovered;     // pagado a los inversores hasta ahora
 }
 ```
 
-**Funciones Clave**:
+**Participaciones**: mientras una ronda está abierta se reserva todo su `shareBps`; tras el cierre la participación es proporcional a lo recaudado (`shareBps * raised / targetAmount`), y la cohorte cobra solo sobre lo liberado (`shareBps * released / targetAmount`). El tope de inversores (`INVESTOR_SHARE_CAP_BPS`) se aplica por venta: las cohortes generales más las cohortes del proyecto de esa venta.
+
+**Funciones Clave** (`restricted`; los escritores además se verifican por dirección exacta: el cohort manager y el RevenueRouter):
 ```solidity
-function createCohort(communityId, targetRoiBps, priorityWeight, termsHash, startAt, endAt, active) → cohortId
-function addInvestment(cohortId, investor, amount, tokenId) — Solo ValuableActionRegistry
-function markRecovered(cohortId, amount) — Solo RevenueRouter
+function createCohort(projectId, shareBps, targetRoiBps, targetAmount, minAmount, termsHash) → cohortId   // cohort manager
+function addInvestment / closeRound / failRound / release / stopReleases                                 // cohort manager
+function markRecovered(cohortId, amount)                                                                 // RevenueRouter
+function payableNow(cohortId) / owedTotal(cohortId) / owedTo(cohortId, investor) / collecting(projectId)
+function setRevenueRouter(addr) / setCohortManager(addr)   // después de la primera vez, solo con InvestorApproval.isApproved
 ```
+
+No hay interruptor manual de activación: una cohorte termina cuando recupera su meta, y una cohorte financiada a la que todavía se le debe no puede desactivarse.
 
 ### RevenueRouter
 
-Distribución determinística en cascada.
+Contabilidad determinista basada en pull. No empuja pagos: avanza índices de acumulación y los titulares reclaman.
 
-**Orden de Distribución**:
-1. **Mínimo de Trabajadores** — Porción garantizada (ej: 40%)
-2. **Base de Tesorería** — Reserva comunitaria
-3. **Pool de Inversores** — Distribuido a cohortes activas por peso
-4. **Excedente** — Fondos restantes según política de gobernanza
+**Orden de Distribución** (`routeRevenue(token, amount, projectId)`):
+1. **Cohortes de inversores**: solo cuando el token es la moneda de inversión inmutable. Cada cohorte que cobra, general o del `projectId` de la venta, toma su participación de la venta, limitada a lo que se le puede pagar ahora.
+2. **Trabajo y tesorería**: el resto se reparte según `workShareBps`: esa parte va a las posiciones por puntos (estos reclamos son los salarios de los trabajadores) y el resto a la tesorería. Sin posiciones registradas, o para una posición suspendida, la parte de trabajo va a la tesorería.
 
 **Funciones Clave**:
 ```solidity
-function routeRevenue(communityId, token, amount) — DISTRIBUTOR_ROLE
-function registerPosition(tokenId) — Llamado cuando se asigna Posición
-function unregisterPosition(tokenId) — Llamado cuando se cierra Posición
+function routeRevenue(address token, uint256 amount, uint256 projectId)  // restringida (el Marketplace en una comunidad desplegada)
+function registerPosition(uint256 tokenId) / unregisterPosition(uint256 tokenId)   // restringida (PositionManager)
+function claimPosition(uint256 tokenId, address token, address to)       // titular del SBT POSITION
+function claimInvestment(uint256 tokenId, address token, address to)     // titular del SBT INVESTMENT
+function withdrawTreasury(address token, uint256 amount, address to)     // solo la tesorería comunitaria (Safe)
 ```
 
-### TreasuryAdapter
+`withdrawTreasury` solo puede usar el acumulado de tesorería (`treasuryAccrual(token)`), por lo que no puede tocar los derechos de trabajadores ni de inversores, que se contabilizan por separado y salen únicamente mediante `claimPosition` y `claimInvestment`. Ver [RevenueRouter](./contracts/RevenueRouter.md).
 
-Ruta de ejecución como módulo Safe para gasto de tesorería gobernado.
+### TreasuryAdapter y el Safe
 
-**Protecciones**:
-| Regla | Límite |
-|-------|--------|
-| Frecuencia | Máx 1 pago por semana |
-| Tamaño | Máx 10% del balance del token por pago |
-| Tokens | Solo lista permitida de stablecoins |
-| Control | Solo gobernanza via Timelock |
+La tesorería comunitaria es un Safe (`treasuryVault` en el CommunityRegistry). `TreasuryAdapter` mantiene la política estática y construye payloads listos para el Safe; nunca custodia fondos y no ejecuta nada (sus constructores son `view`).
 
-**Funciones Clave**:
-```solidity
-function executePayment(token, to, amount, reasonURI) — onlyTimelock, whenNotPaused
-function emergencyWithdraw(token, to, amount) — onlyGovernorOrGuardian
-function pause() / unpause()
-```
+**Política que mantiene**:
+| Regla | Comportamiento |
+|-------|----------------|
+| Tokens | Lista permitida de tokens gastables |
+| Destinos | Lista permitida de direcciones de destino |
+| Llamadas registradas | Lista permitida de pares `(target, selector)` que el Safe puede llamar |
+| Tope por transacción | `capBps` opcional por token sobre el saldo del Safe; desactivado por defecto |
+
+No hay límite semanal de pagos ni un 10% por defecto. El gasto se aplica en la ejecución mediante `TreasuryPolicyGuard` (un guard de transacciones y de módulos del Safe); `validateSpend` en el adapter es solo orientativo. La gobernanza gasta mediante una propuesta: el Timelock (propietario del Safe) ejecuta un payload construido con `buildSafeExecTx`. Convertir USDC de la tesorería en gasto fuera de la cadena es un proceso externo a los contratos. Ver [Safe Treasury](./guides/Safe-Treasury.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md) y el [runbook de emergencia](./guides/Treasury-Emergency-Runbook.md).
 
 ### InvestmentCohortManager
 
-Coordina ciclo de vida de cohortes y emisión de SBT de Inversión.
+Rondas de inversión. Una ronda es una cohorte con uno o más hitos.
 
 **Funciones Clave**:
 ```solidity
-function createCohort(communityId, targetRoiBps, priorityWeight, termsHash, startAt, endAt, active) → cohortId
-function setCohortActive(cohortId, active)
-function issueInvestment(to, cohortId, weight, metadata) → tokenId  // Acuña SBT INVESTMENT
+function createRound(RoundTerms t) → cohortId        // restringida: participación, meta de retorno, monto objetivo, mínimo, plazo, ventana de objeción, tramos, fechas límite, hashes de hitos
+function invest(cohortId, amount, acceptedTermsHash, metadata) → tokenId   // el dinero queda en escrow; SBT INVESTMENT acuñado ahora con weight = amount
+function closeRound(cohortId)                        // cualquiera, alcanzado el monto objetivo o vencido el plazo
+function withdraw(cohortId)                          // el inversor retira el dinero que sigue en escrow
+function submitMilestone(cohortId, evidenceHash)     // restringida
+function objectMilestone(cohortId)                   // inversor; una mayoría del dinero recaudado abre una disputa
+function requestArbitration(cohortId)                // payable: cualquiera (normalmente un objetor) paga el costo del arbitraje, dentro de 30 días
+function rule(disputeId, ruling)                     // solo el árbitro (ERC-792)
+function finalizeMilestone(cohortId)                 // cualquiera, al terminar la ventana de objeción
+function setArbitrator(arbitrator, extraData)        // restringida
 ```
 
-**Flujo de Trabajo**: `Generación de Ingresos → Pool de Trabajadores → Reserva de Tesorería → Distribución de Cohortes → Seguimiento de ROI → Auto-Completación`
+- **Escrow**: el dinero invertido queda en el manager hasta que la ronda cierra. Por debajo del mínimo al vencer el plazo, la ronda fracasa y los inversores retiran todo. Al cierre, el tramo 0 va al Safe y la cohorte empieza a cobrar.
+- **Hitos**: la comunidad presenta cada hito con su evidencia. Sin una objeción mayoritaria en la ventana, cualquiera lo finaliza y se libera el siguiente tramo. Con una objeción mayoritaria, un objetor lo lleva al árbitro y paga; un fallo a favor de los inversores, o un hito no presentado antes de su fecha límite, detiene las liberaciones y los inversores retiran lo no liberado. El capital ya liberado nunca es reembolsable.
+- **Jurado**: una ronda con hitos necesita un árbitro. Kleros V2 todavía no funciona en Base, así que el árbitro que una comunidad configure hoy no es un jurado externo y así debe describirse en los términos de inversión.
+
+**Flujo de Trabajo**: `Ronda → Escrow → Cierre (tramo 0) → Hitos (tramos) → Ventas → Primero los inversores → Reclamos → La cohorte termina en su meta`
 
 ---
 
 ## Capa 5: Comercio y Vivienda
 
-**Propósito**: Aplicaciones específicas de comunidad incluyendo marketplace, co-vivienda y crowdfunding de proyectos.
+**Propósito**: La tienda propia de la comunidad y las reservas de vivienda. No hay vendedores externos ni comisión de vendedor: toda venta se paga en una moneda aceptada (la moneda de inversión o una agregada con `proposeCurrency`) y se enruta íntegramente por el RevenueRouter.
 
 ### Componentes
 
 | Contrato | Rol |
 |----------|-----|
-| **Marketplace** | Comercio descentralizado con escrow |
-| **CommerceDisputes** | Resolución de disputas para transacciones comerciales |
-| **HousingManager** | Coordinación de co-vivienda y reservaciones |
-| **ProjectFactory** | Crowdfunding ERC-1155 con validación de hitos |
+| **StoreCatalog** | Lo que vende la comunidad: ofertas, precios, stock y proveedores de stock permitidos (no guarda dinero) |
+| **Marketplace** | Checkout con custodia: compra, entrega, cancelación, liquidación y la ventana de reclamo |
+| **CommerceDisputes** | Reclamos y disputas de pedidos, con un árbitro externo opcional (compatible con ERC-792 / `IArbitrableV2`) |
+| **HousingManager** | Unidades de vivienda de propiedad comunitaria y reservas, un proveedor de stock detrás del mismo checkout |
+| **ProjectFactory** | Registro de proyectos comunitarios, con una meta y enlaces; las cohortes y las ofertas de la tienda apuntan a un proyecto |
+
+Cada módulo tiene una sola responsabilidad: el catálogo no guarda dinero, CommerceDisputes tampoco, y el Marketplace guarda la custodia y nada más. Las llamadas entre módulos (`takeUnit`, `restoreUnit`, `holdOrder`, `onDisputeResolved`) son funciones `restricted` cuyo rol se otorga en el AccessManager al módulo que llama.
+
+### StoreCatalog
+
+Guarda las ofertas de una comunidad. La gestión diaria les corresponde a los titulares de la posición de gestor de la tienda (SBTPermissions); la autoridad del AccessManager siempre puede hacer lo mismo, y es la única que fija la política.
+
+**Campos de la oferta**: tipo de stock (`COUNTED`, `UNLIMITED` o `PROVIDER`), proveedor e id de producto (ofertas de proveedor), precio base (siempre mayor que cero), stock, `projectId` opcional, `currency` (0 = la moneda de inversión), el tipo de posición que entrega la oferta y una URI de metadatos.
+
+**Funciones Clave**:
+```solidity
+function createOffer(OfferParams p, uint256 positionTokenId) → offerId          // posición de gestor de la tienda o autoridad
+function updateOffer(offerId, active, basePrice, positionTokenId)               // posición de gestor de la tienda o autoridad
+function addStock(offerId, units, positionTokenId) / removeStock(...)           // posición de gestor de la tienda o autoridad, ofertas contadas
+function setStockProvider(provider, allowed)                                    // restringida
+function setCommunityActive(bool) / pause() / unpause()                         // restringida
+function takeUnit(offerId) / restoreUnit(offerId)                               // restringida: otorgada al Marketplace
+```
 
 ### Marketplace
 
-Superficie de comercio canónica soportando bienes, servicios y productos impulsados por módulos.
+Checkout de todas las ofertas de la tienda. Un solo token de pago: USDC (`usdc()`).
 
-**Tipos de Oferta**: `GENERIC`, `HOUSING`, extensible a futuros adaptadores
-
-**Ciclo de Vida de Orden**:
-1. Comprador inicia compra
-2. Marketplace deposita fondos en escrow
-3. Para HOUSING: llama a HousingManager.consume()
-4. Vendedor marca como cumplido
-5. Ventana de disputa de 72 horas
-6. Liquidación via RevenueRouter
+**Ciclo de Vida del Pedido**:
+1. El comprador compra con `purchase(offerId, params, maxPrice)`; el Marketplace toma una unidad del catálogo y retiene el USDC en custodia. Una compra se rechaza si el RevenueRouter no puede enrutar USDC.
+2. En las ofertas de proveedor (alojamiento), el `consume` del proveedor crea la reserva.
+3. Un titular de la posición de entrega de la oferta marca el pedido como entregado (`markOrderDelivered`), lo que registra quién entregó e inicia la ventana de reclamo (3 días por defecto).
+4. Si nadie entrega dentro del plazo de entrega (14 días por defecto), cualquiera puede cancelar el pedido y el comprador recupera todo (`cancelUndeliveredOrder`).
+5. Durante la ventana el comprador puede reclamar (CommerceDisputes), si la comunidad tiene árbitro configurado.
+6. Pasadas las ventanas cualquiera puede liquidar (`settleOrder`); el monto se enruta por el RevenueRouter.
 
 **Funciones Clave**:
 ```solidity
-function createOffer(communityId, kind, productContract, productId, basePrice, ...) → offerId
-function purchaseOffer(offerId, paymentToken, params) → orderId
-function markOrderFulfilled(orderId)
-function settleOrder(orderId) — Después de ventana de disputa
-function openOrderDispute(orderId, evidenceURI) — Solo comprador
+function purchase(offerId, params, maxPrice) → orderId
+function markOrderDelivered(orderId, positionTokenId)       // posición de entrega (SBTPermissions) o autoridad
+function cancelUndeliveredOrder(orderId)                    // cualquiera, tras el plazo de entrega; paga al comprador
+function settleOrder(orderId)                               // sin permisos, tras las ventanas
+function holdOrder(orderId) / onDisputeResolved(orderId, refundAmount)   // restringidas: otorgadas a CommerceDisputes
 ```
+
+**Stock**: un reembolso total o una cancelación antes de la entrega devuelve la unidad al stock; un reembolso parcial la deja vendida.
 
 ### CommerceDisputes
 
-Resolución de disputas dedicada separada de verificación de trabajo.
+Reclamos y disputas de pedidos, separados de la verificación de trabajo. Las disputas comerciales no las juzgan jurados de la comunidad (la comunidad es la vendedora). La gobernanza puede conectar un árbitro externo que implemente la interfaz estilo ERC-792 (`IArbitratorV2`/`IArbitrableV2`, con evidencia ERC-1497); no se incluye ni se recomienda ningún proveedor, y en Base hace falta un gateway o proxy que implemente la interfaz. Sin árbitro no se puede reclamar ningún pedido y la tienda lo avisa antes de la compra.
 
-**Resultados** (MVP):
-- `REFUND_BUYER` — Escrow completo devuelto
-- `PAY_SELLER` — Liquidación completa via RevenueRouter
+**Flujo del reclamo**: el comprador reclama un monto con evidencia. La comunidad, a través de un titular de la posición que la gobernanza eligió en SBTPermissions (o la autoridad), acepta, ofrece un monto menor o manda el reclamo al jurado. El comprador acepta la oferta o la manda al jurado. Una comunidad que calla paga el reclamo y un comprador que calla acepta la oferta. Quien rechaza el acuerdo paga el arbitraje: el comprador que rechaza una oferta, la comunidad que manda el reclamo. Los plazos de respuesta son de 3 días por defecto y son ajustes de gobernanza (entre 1 y 30 días).
+
+**Fallos**: el jurado elige uno de los dos montos: `1` el reclamo del comprador, `2` la oferta de la comunidad (cero si no hubo). Si se niega a fallar, queda lo que habría dado el silencio.
 
 **Funciones Clave**:
 ```solidity
-function openDispute(communityId, disputeType, relatedId, buyer, seller, amount, evidenceURI) → disputeId
-function finalizeDispute(disputeId, outcome)
+function claimOrder(orderId, amount, evidenceURI)                                 // comprador; requiere un árbitro
+function acceptClaim(orderId, positionTokenId)                                    // comunidad: posición (SBTPermissions) o autoridad
+function offerClaim(orderId, offer, positionTokenId)                              // comunidad
+function sendClaimToJury(orderId, evidenceURI, positionTokenId) payable           // la comunidad paga el arbitraje
+function acceptClaimOffer(orderId) / rejectClaimOffer(orderId, evidenceURI) payable   // comprador
+function closeExpiredClaim(orderId)                                               // cualquiera, tras el plazo
+function setArbitrator(address arbitrator, bytes extraData)                       // restringida
+function rule(arbitratorDisputeId, ruling)                                        // llamada por el árbitro
+function finalizeDispute(disputeId, outcome) / cancelDispute(disputeId)           // respaldo de gobernanza, tras el timeout de arbitraje de 30 días
 ```
 
-**Integración**: Llama a `IDisputeReceiver.onDisputeResolved()` para activar reembolso/liquidación.
+**Integración**: un reclamo retiene el pedido en el Marketplace (`holdOrder`); la resolución llama a `onDisputeResolved` sobre él, que ejecuta el reembolso y enruta el resto.
 
 ### HousingManager
 
-Gestión de inventario y reservaciones de co-vivienda implementando interfaz ModuleProduct.
+Inventario de vivienda de propiedad comunitaria y reservas que implementa la interfaz ModuleProduct. Las unidades las crea la gobernanza o el administrador y pertenecen a la comunidad (el único token de unidad se acuña al Safe de tesorería comunitaria). Las reservas se pagan en USDC a través del Marketplace, por lo que HousingManager no mueve stablecoins directamente. Es un proveedor de stock: la autoridad lo permite en el catálogo (`setStockProvider`) y cada oferta de alojamiento apunta a una unidad.
 
 **Gestión de Unidades**:
 ```solidity
-struct HousingUnit {
-    uint256 unitId;
-    uint256 communityId;
-    address unitToken;         // NFT de propiedad
-    uint256 basePricePerNight;
-    bool staked;               // Disponible para uso comunitario
-    bool listed;               // Activo en Marketplace
-}
+function createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps) → unitId   // restringida
+function updateUnit(unitId, active, basePrice)                                           // restringida
 ```
 
 **Interfaz ModuleProduct**:
 ```solidity
 function quote(productId, params, basePrice) → finalPrice
-function consume(productId, buyer, params, amountPaid) → reservationId
+function consume(productId, buyer, params, amountPaid, orderId) → reservationId
 function onOrderSettled(productId, resourceId, outcome)
 ```
 
-**Ciclo de Vida de Reservación**: `CONFIRMED → CHECKED_IN → CHECKED_OUT → CANCELLED`
+**Ventana de reclamo**: en los pedidos de alojamiento la ventana corre desde la fecha de inicio de la reserva hasta 3 días después de su fin, se haya marcado o no el check-in o el check-out; una estancia que nadie marcó cuenta como realizada en la fecha reservada.
 
-**Política de Cancelación**: Global por comunidad (estancia mínima: 3 días o 30 días)
+**Ciclo de Vida de la Reserva**: `PENDING → CHECKED_IN → CHECKED_OUT`, o `PENDING → CANCELLED` (cancelación del huésped antes del check-in) y `REFUNDED`.
+
+**Política de Cancelación**: los reembolsos por cancelación del huésped siguen el `cancellationPolicyBps` de la unidad cuando está definido; si no, los tramos por defecto de la comunidad (corte y porcentaje de reembolso tardío, leídos de ParamController mediante `HOUSING_CANCEL_CUTOFF` y `HOUSING_CANCEL_LATE_REFUND_BPS`).
+
+La propiedad fraccionada o el tiempo compartido no están soportados: cada unidad acuña exactamente un token.
 
 ### ProjectFactory
 
-Crowdfunding ERC-1155 con validación de hitos.
+Registro que da visibilidad a los proyectos comunitarios y a las oportunidades de inversión.
 
-**Funciones Clave**:
+**Funciones Clave** (todas `restricted`: gobernanza o administrador):
 ```solidity
-function createProject(creator, metadataCID, fundingToken) → projectId
-function setProjectActive(projectId, active)
+function create(cid, token1155, goal, links, initialStatus) → projectId
+function updateProject(id, cid, token1155, goal, links)
+function setProjectStatus(id, next)   // Draft -> Active | Cancelled, Active -> Completed | Cancelled
 ```
 
-**Integración**: Los proyectos pueden generar listados de Marketplace, asignar inventario de vivienda, y configurar cohortes para participación de inversores.
+Un proyecto almacena un CID de metadatos, una colección ERC-1155 opcional, una `goal` y hasta 8 enlaces. Las cohortes y las ofertas de la tienda apuntan a un proyecto, no al revés. Es un registro: no custodia fondos, no ejecuta un flujo de recaudación ni valida hitos. Invertir en un proyecto pasa por una ronda de inversión de la Capa 4 que declara el proyecto.
 
 ---
 
@@ -494,9 +621,9 @@ function setProjectActive(projectId, active)
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│  Capa 5: Comercio         │ Marketplace, HousingManager, Disputes  │
+│  Capa 5: Comercio         │ Tienda, Marketplace, Housing, Disputes │
 ├───────────────────────────┼─────────────────────────────────────────┤
-│  Capa 4: Económica        │ CommunityToken, RevenueRouter, Cohortes│
+│  Capa 4: Económica        │ RevenueRouter, Cohortes, Sanciones     │
 ├───────────────────────────┼─────────────────────────────────────────┤
 │  Capa 3: Verificación     │ Engagements, VPS, SBTs, Gestores       │
 ├───────────────────────────┼─────────────────────────────────────────┤
@@ -511,6 +638,5 @@ function setProjectActive(projectId, active)
 - Gobernanza → Todas las Capas: Timelock ejecuta cambios de parámetros
 - Verificación → Gobernanza: Compromisos aprobados acuñan MembershipTokens
 - Verificación → Económica: Posiciones se registran con RevenueRouter
-- Económica → Todas: RevenueRouter distribuye a trabajadores, tesorería, inversores
+- Económica → Todas: RevenueRouter acumula para la tesorería, las posiciones de trabajadores y las cohortes de inversores, que reclaman
 - Comercio → Económica: Liquidaciones se enrutan a través de RevenueRouter
-- Comercio → Verificación: Órdenes completadas pueden activar ValuableActions

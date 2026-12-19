@@ -8,8 +8,8 @@ contract EconomicLayerFactory {
         address cohortRegistry;
         address investmentCohortManager;
         address revenueRouter;
-        address communityToken;
         address treasuryAdapter;
+        address investorApproval;
     }
 
     mapping(address => Deployment) public lastDeploymentByCaller;
@@ -20,13 +20,12 @@ contract EconomicLayerFactory {
         address cohortRegistry,
         address investmentCohortManager,
         address revenueRouter,
-        address communityToken,
-        address treasuryAdapter
+        address treasuryAdapter,
+        address investorApproval
     );
 
     function deployLayer(
         uint256 communityId,
-        string calldata communityName,
         address accessManager,
         address paramController,
         address communityRegistry,
@@ -37,16 +36,16 @@ contract EconomicLayerFactory {
         bytes calldata cohortRegistryCreationCode,
         bytes calldata investmentCohortManagerCreationCode,
         bytes calldata revenueRouterCreationCode,
-        bytes calldata communityTokenCreationCode,
-        bytes calldata treasuryAdapterCreationCode
+        bytes calldata treasuryAdapterCreationCode,
+        bytes calldata investorApprovalCreationCode
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
-        if (bytes(communityName).length == 0) revert Errors.InvalidInput("communityName required");
         if (accessManager == address(0)) revert Errors.ZeroAddress();
         if (paramController == address(0)) revert Errors.ZeroAddress();
         if (communityRegistry == address(0)) revert Errors.ZeroAddress();
         if (valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
         if (valuableActionSBT == address(0)) revert Errors.ZeroAddress();
+        // Investors pay in this stablecoin
         if (treasuryStableToken == address(0)) revert Errors.ZeroAddress();
         if (treasuryVault == address(0)) revert Errors.ZeroAddress();
 
@@ -59,28 +58,21 @@ contract EconomicLayerFactory {
                 deployment.cohortRegistry,
                 valuableActionRegistry,
                 valuableActionSBT,
-                communityId
+                communityId,
+                communityRegistry,
+                treasuryStableToken // the investment currency, held in round escrow until each tranche is released
             )
         );
 
         deployment.revenueRouter = _deployWithArgs(
             revenueRouterCreationCode,
-            abi.encode(accessManager, paramController, deployment.cohortRegistry, valuableActionSBT, communityId)
-        );
-
-        deployment.communityToken = _deployWithArgs(
-            communityTokenCreationCode,
             abi.encode(
-                treasuryStableToken,
-                communityId,
-                string.concat(communityName, " Token"),
-                string.concat("SCT-", _toString(communityId)),
-                treasuryVault,
-                1000000 ether,
-                paramController,
-                accessManager
+                accessManager, paramController, deployment.cohortRegistry, valuableActionSBT, communityId, treasuryStableToken
             )
         );
+
+        deployment.investorApproval =
+            _deployWithArgs(investorApprovalCreationCode, abi.encode(accessManager, deployment.cohortRegistry));
 
         deployment.treasuryAdapter = _deployWithArgs(
             treasuryAdapterCreationCode,
@@ -95,8 +87,8 @@ contract EconomicLayerFactory {
             deployment.cohortRegistry,
             deployment.investmentCohortManager,
             deployment.revenueRouter,
-            deployment.communityToken,
-            deployment.treasuryAdapter
+            deployment.treasuryAdapter,
+            deployment.investorApproval
         );
     }
 
@@ -111,24 +103,5 @@ contract EconomicLayerFactory {
             deployed := create(0, add(initCode, 0x20), mload(initCode))
         }
         if (deployed == address(0)) revert Errors.InvalidInput("create failed");
-    }
-
-    function _toString(uint256 value) internal pure returns (string memory) {
-        if (value == 0) {
-            return "0";
-        }
-        uint256 temp = value;
-        uint256 digits;
-        while (temp != 0) {
-            digits++;
-            temp /= 10;
-        }
-        bytes memory buffer = new bytes(digits);
-        while (value != 0) {
-            digits -= 1;
-            buffer[digits] = bytes1(uint8(48 + uint256(value % 10)));
-            value /= 10;
-        }
-        return string(buffer);
     }
 }

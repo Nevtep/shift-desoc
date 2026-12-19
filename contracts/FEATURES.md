@@ -39,7 +39,7 @@
 
 - **On-chain governance** with multi-choice voting
 - **Work verification** through jury panels and soulbound tokens
-- **Investment cohorts** with guaranteed target-ROI mechanics
+- **Investment cohorts** as revenue-based financing: escrowed rounds, milestone jury, a fixed share of sales until a return target (not a guarantee)
 - **Revenue distribution** among workers, investors, and community treasuries
 - **A marketplace** for community commerce (services, housing)
 - **Credential and position** lifecycle management
@@ -55,7 +55,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 ```
 ┌────────────────────────────────────────────────────────────────┐
 │                        CORE LAYER                              │
-│   ShiftGovernor  ←→  CountingMultiChoice                       │
+│   ShiftGovernor (native multi-choice)                     │
 │   (OZ Governor + multi-choice voting + community Timelock)       │
 └─────────────┬──────────────────────────────────────────────────┘
               │
@@ -98,7 +98,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 ### 3.1 Governance System
 
-**Contracts**: `ShiftGovernor`, `CountingMultiChoice`
+**Contracts**: `ShiftGovernor`
 
 #### Features
 
@@ -131,7 +131,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 | Feature | Description |
 |---|---|
 | **Community Registration** | Any address can create a new community with name, description, metadata URI, and optional parent community. |
-| **Hierarchical Communities** | Communities can have parent-child relationships and form alliances. |
+| **Hierarchical Communities** | A community can name a parent community; the parent's admin can approve the link. |
 | **Module Registry** | Each community tracks 14 module addresses (governor, timelock, requestHub, draftsManager, engagements, valuableActionRegistry, VPT, verifierElection, verifierManager, SBT, treasuryVault, treasuryAdapter, communityToken, paramController). |
 | **Role Management** | Community-scoped roles: Governance, Moderator, Curator — granted and revoked per-community. |
 | **Admin System** | Community creators become admins; admin privileges required for module address updates. |
@@ -142,7 +142,6 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 1. **DAO creation**: A cooperative creates a community, sets up governance, deploys its token, and registers all module contracts.
 2. **Sub-community spawning**: A regional chapter creates a child community linked to the national parent organization.
-3. **Cross-community alliances**: Communities form alliances for shared resource pools or mutual aid.
 
 ---
 
@@ -159,7 +158,6 @@ Composer authority surface update (2026-04): manager draft action availability i
 | **M-of-N Jury Verification** | Engagements are verified by a randomly-selected jury panel; majority approval/rejection triggers resolution. |
 | **Automatic Reward Issuance** | On approval: MembershipToken minted for governance power, engagement SBT issued, cooldown set. |
 | **Appeal System** | Rejected engagements can be appealed by the participant. Appeal resolution is planned via integration with **Kleros** (or other decentralized arbitration protocols) for external, impartial jury adjudication. |
-| **Revocation** | Governance can revoke approved engagements for action types marked as revocable. |
 | **Fraud Reporting** | Jurors who vote against the final outcome are automatically reported to VerifierManager for governance review. |
 | **Cooldown Enforcement** | Per-participant, per-action-type cooldown period prevents spam submissions. |
 | **Max Concurrent Limit** | Action types can limit how many active engagements a participant may have simultaneously. |
@@ -256,27 +254,31 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 ### 3.7 Investment Cohort System
 
-**Contracts**: `CohortRegistry`, `InvestmentCohortManager`
+**Contracts**: `CohortRegistry`, `InvestmentCohortManager`, `InvestorApproval`
+
+Investor cohorts are revenue-based financing: each cohort buys a fixed share of sales until it recovers its return target. The target is not a guarantee.
 
 #### Features
 
 | Feature | Description |
 |---|---|
-| **Cohort Creation** | Governance creates investment cohorts with immutable terms: target ROI (basis points), priority weight, terms hash, optional schedule (startAt/endAt). |
-| **Target ROI Guarantee** | Each cohort has a target ROI (e.g., 150%); the cohort remains active until total recovered ≥ invested × target. |
-| **Investment Recording** | Investments are linked to SBT tokens; per-investor and per-token amounts tracked. |
-| **Revenue Recovery** | RevenueRouter calls `markRecovered()` on each distribution cycle to track how much revenue has been routed to each cohort (confirmed: RevenueRouter is the caller). |
-| **Automatic Completion** | Cohorts are automatically deactivated when target ROI is met. |
-| **Priority Weighting** | Higher priority cohorts receive a larger share of revenue distribution. |
-| **Investor SBT Issuance** | Investment issuance creates an INVESTMENT SBT token for the investor. |
-| **Schedule Constraints** | Cohorts can have start/end times; expired cohorts reject new investments. |
+| **Rounds** | One raise round is one cohort, however many milestones it has. Governance opens a round with a share of sales, a return target, a target amount, a minimum, a deadline and optional milestones. Nobody can invest above the target. |
+| **Escrow Until Close** | Investments stay in escrow until the round closes; anyone closes it once the target is reached or the deadline passed. Below the minimum the round fails and every investor withdraws everything. |
+| **Investor SBT Issuance** | The INVESTMENT SBT is minted when the investment is made; a fully refunded investment is marked ended. |
+| **Tranches and Milestones** | Tranche 0 is released at close; each met milestone releases the next one and raises the share the cohort collects. A direct investment is a round with a single tranche. |
+| **Milestone Jury** | The community submits each milestone before its due date. If a majority of the cohort objects, the objectors take it to an ERC-792 jury and pay for it. Ruling 2 rules for the investors, who withdraw what was not released; any other ruling, no ruling within 30 days, or no jury request within 30 days counts for the community. A milestone not submitted by its due date lets investors withdraw what was not released. A round with milestones cannot be created without a configured arbitrator. |
+| **Proportional Share** | A cohort's share is proportional to the money its round raised, and it collects only on what was already released. |
+| **Community Cap** | `INVESTOR_SHARE_CAP_BPS` caps the total share committed to investors per sale (general cohorts plus that offer's project cohorts). Lowering it keeps existing cohorts. |
+| **Projects** | A cohort declares a `ProjectFactory` project or none; a project can have several cohorts. |
+| **Revenue Recovery** | Only the exact RevenueRouter stored in the registry records payments (`markRecovered()`); a recovered cohort ends and its share goes back to work and treasury. |
+| **Investor Approval** | Replacing the router or the cohort manager while investors are owed needs the express approval of every owed cohort by a majority of its weight; silence does not pass, the admin phase included. |
 
 #### Use Cases
 
-1. **Community housing fund**: Create a cohort with 120% target ROI; investors deposit funds, receive investment SBTs, and earn proportional revenue until 120% recovered.
-2. **Seed round**: Early investors get higher priority weight for faster capital recovery.
-3. **Time-limited fundraise**: Cohort with startAt = January 1, endAt = March 31 — only accepts investments during Q1.
-4. **Automatic graduation**: Once a cohort reaches its target ROI, it deactivates and stops receiving revenue, freeing funds for other cohorts.
+1. **Community housing fund**: A round raises 50,000 for 10% of sales at a 120% return target; investors collect from sales in the investment currency until 120% is recovered.
+2. **Staged build**: A round with three tranches releases the first at close and the next two as milestones are met; investors who win at the jury withdraw what was not released.
+3. **Project round**: A round tied to one project collects only from sales of offers tagged with that project, never from other projects' sales.
+4. **Automatic graduation**: Once a cohort reaches its return target on everything released, it ends and stops collecting.
 
 ---
 
@@ -288,22 +290,21 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 | Feature | Description |
 |---|---|
-| **Deterministic Revenue Splitting** | Each revenue event is split between: treasury (min guarantee), positions (min guarantee), investment cohorts, and spillover. |
+| **Investors First** | In the investment currency, each collecting cohort (general or of the sale's project) takes its share of the sale, capped at what it may be paid now. |
+| **One Split for the Rest** | `WORK_SHARE_BPS` splits the rest between positions and treasury; with no active positions the work part goes to treasury. |
 | **Pull-Based Index System** | Uses a scalable index mechanism (similar to Synthetix staking) — position holders and investors claim proportional shares without iteration. |
-| **Minimum Guarantees** | Treasury and positions have configurable minimum BPS allocations. |
-| **Spillover Mechanics** | Residual revenue (after cohort distribution) flows to configurable targets: positions, treasury, or a split between both. |
 | **Position Claiming** | Position SBT holders call `claimPosition()` to withdraw accrued revenue based on their points and index delta. |
-| **Investment Claiming** | Investment SBT holders call `claimInvestment()` to withdraw accrued revenue based on their cohort weight and index delta. |
+| **Investment Claiming** | Investment SBT holders call `claimInvestment()` to withdraw accrued revenue based on their invested amount and index delta. |
 | **Treasury Withdrawal** | Community treasury (Safe) calls `withdrawTreasury()` to access accrued funds. |
-| **Multi-Token Support** | Revenue routing works with any supported ERC-20 token per community. |
+| **Multi-Token Support** | Revenue routing works with any supported ERC-20 token per community; cohorts earn only from the investment currency (no swap). |
 | **Automatic Remainder** | Any unallocated dust from rounding is swept to treasury. |
 
 #### Use Cases
 
-1. **Worker payment**: A community earns 10,000 USDC from marketplace sales; 20% goes to treasury, 30% to position holders (proportional to points), remainder to investor cohorts.
+1. **Worker payment**: A sale of 1,000 in the investment currency pays 100 to a cohort collecting 10%; with a 50% work share, 450 go to position holders (proportional to points) and 450 to the treasury.
 2. **Position holder claim**: A "Project Manager" with 200 out of 1,000 total position points claims 20% of the positions pool.
-3. **Investor recovery**: An investor holding 10% of a cohort's weight claims 10% of revenue allocated to that cohort.
-4. **Spillover**: If no active cohorts exist, all remaining revenue flows to positions or treasury based on community policy.
+3. **Investor recovery**: An investor who put in 10% of a cohort's money claims 10% of revenue allocated to that cohort.
+4. **Other currencies**: A sale in another accepted currency pays no cohort; it is split between positions and treasury.
 
 ---
 
@@ -316,21 +317,20 @@ Composer authority surface update (2026-04): manager draft action availability i
 | Feature | Description |
 |---|---|
 | **Multi-Type Offers** | GENERIC (simple services/products) and HOUSING (via HousingManager adapter). Extensible for future types. |
-| **Dual Payment** | Offers can accept community tokens, stablecoins, or both. |
-| **Community Token Discounts** | Configurable BPS discount when paying with community token (incentivizes local economy). |
-| **Escrow-Based Fulfillment** | Purchase → funds escrowed → seller marks fulfilled → 3-day dispute window → settlement. |
+| **Accepted Currencies** | The community approves accepted currencies; each offer is priced in one (default: the investment currency). While a cohort is owed, a new currency opens an investor objection window (default 7 days) and is blocked if a majority of any one cohort objects. |
+| **Escrow-Based Fulfillment** | Purchase → funds escrowed → delivery → claim window (3 days by default) → settlement. |
 | **ModuleProduct Integration** | HOUSING and future offer types delegate pricing (`quote()`), resource creation (`consume()`), and settlement callbacks (`onOrderSettled()`) to adapter contracts. |
 | **Revenue Routing** | Settled orders route funds through RevenueRouter for cohort/position/treasury distribution. |
-| **Dispute Integration** | Buyers can open disputes within the 3-day window; disputes are handled by CommerceDisputes. |
+| **Order Claim Window** | The Marketplace says until when a paid order can be claimed and keeps its escrow while CommerceDisputes holds it. |
 | **Per-Community Activation** | Communities must be explicitly activated on the marketplace. |
-| **Cohort Tagging** | Offers can be tagged to route revenue to a specific cohort. |
+| **Project Tagging** | Offers can carry a `ProjectFactory` project; their sales also pay that project's cohorts. |
 
 #### Use Cases
 
 1. **Service marketplace**: A community member offers tutoring services for 50 USDC; buyer purchases, seller marks fulfilled, and after 3 days the revenue is distributed.
-2. **Cooperative store**: Members list handmade goods with 10% discount for community token payment.
+2. **Cooperative store**: The community lists handmade goods in a stablecoin and in its own token.
 3. **Housing reservations**: Sellers list housing units via HousingManager adapter; buyers book stays through the marketplace.
-4. **Dispute protection**: Buyer receives defective goods, opens a dispute within 3 days, and CommerceDisputes routes the refund.
+4. **Claim protection**: Buyer receives defective goods and claims within the window; the community answers or an external jury decides through CommerceDisputes.
 
 ---
 
@@ -342,18 +342,20 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 | Feature | Description |
 |---|---|
-| **Dispute Types** | MARKETPLACE_ORDER and HOUSING_RESERVATION (extensible). |
-| **Outcomes** | REFUND_BUYER or PAY_SELLER (future: SPLIT, CUSTOM for partial outcomes). |
+| **Order Claim** | The buyer claims an amount with evidence. The community accepts, offers less or sends it to the external jury; a silent side loses. The jury picks the claim or the offer, and whoever rejects the agreement pays it. |
+| **Community Answerer** | A holder of the position governance chose in `SBTPermissions`, or the AccessManager authority. |
+| **Dispute Types** | MARKETPLACE_ORDER (HOUSING_RESERVATION reserved; stays are claimed as store orders). |
+| **Outcomes** | REFUND_BUYER (the claim), PAY_SELLER (the community offer) or REFUSED (the side that went to the jury does not prevail). |
 | **Lifecycle** | OPEN → RESOLVED / CANCELLED. |
-| **Duplicate Prevention** | Only one active dispute per (type, relatedId) pair. |
+| **Duplicate Prevention** | One claim per order, so one dispute at a time. |
 | **Evidence URI** | IPFS or similar reference attached to each dispute. |
-| **Callback System** | On resolution, calls `IDisputeReceiver.onDisputeResolved()` on the Marketplace to execute economic outcomes. |
-| **Admin Finalization** | MVP: admin-only dispute resolution (planned: verifier/juror integration). |
+| **Store Calls** | `IDisputeReceiver.holdOrder()` freezes a claimed order and `onDisputeResolved(orderId, refundAmount)` closes it, both `restricted`. |
+| **Governance Finalization** | Only after the arbitrator had 30 days to rule. |
 
 #### Use Cases
 
-1. **Defective product refund**: Buyer opens dispute → admin reviews evidence → resolves as REFUND_BUYER → Marketplace automatically refunds the buyer.
-2. **Host-guest conflict**: Housing reservation dispute → admin decides PAY_SELLER → Marketplace routes funds to seller via RevenueRouter.
+1. **Defective product refund**: Buyer claims → the community sends it to the jury → REFUND_BUYER → Marketplace pays the claimed amount.
+2. **Host-guest conflict**: Guest claims on a stay → community offers part → guest refuses → the jury picks one of the two amounts.
 3. **Cancelled dispute**: Parties reach agreement off-chain → governance cancels the dispute.
 
 ---
@@ -379,7 +381,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 1. **Community housing cooperative**: Members list available rooms; guests book via Marketplace; investors stake USDC to back quality.
 2. **Short-term rentals**: Owner lists a unit at $80/night with custom 50% cancellation refund; guest books 5 nights, checks in, checks out.
-3. **Dispute-triggered refund**: Guest's reservation is refunded via dispute — dates are automatically freed for re-booking.
+3. **Claim refund**: A fully refunded reservation frees its dates for re-booking.
 
 ---
 
@@ -394,17 +396,13 @@ Composer authority surface update (2026-04): manager draft action availability i
 | **Request Creation** | Community members post requests (needs, ideas, proposals) with title, IPFS content, and tags. |
 | **Threaded Comments** | Nested comment system with parent-child relationships and IPFS content. |
 | **Moderation** | Moderators can freeze/archive requests and hide/unhide comments. |
-| **Bounties** | Requests can have ERC-20 bounties funded by community members (funds held in community treasury vault). |
-| **ValuableAction Linking** | Requests can be linked to a ValuableAction (one-shot engagement) for formal work verification. |
-| **Winner Approval & Completion** | Moderators approve a winner → winner calls `completeEngagement()` → WORK SBT minted + atomic on-chain bounty transfer from treasury vault to the winner. |
 | **Rate Limiting** | Max 10 posts/day per user with 1-minute minimum between posts. |
 | **Tag-Based Filtering** | On-chain tag-based request filtering (with recommendation for off-chain indexing). |
 
 #### Use Cases
 
-1. **Community bounty board**: "Fix the community center roof" request with 500 USDC bounty → a contractor completes the work → moderator approves → WORK SBT + atomic on-chain bounty transfer.
-2. **Idea incubation**: Members discuss community improvement ideas; popular ones get linked to ValuableActions for formal execution.
-3. **Moderation**: Inappropriate comments are hidden by moderators; spam requests are frozen.
+1. **Idea incubation**: Members discuss community improvement ideas; popular ones become drafts and proposals.
+2. **Moderation**: Inappropriate comments are hidden by moderators; spam requests are frozen.
 
 ---
 
@@ -443,7 +441,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 |---|---|
 | **Policy Engine** | Configurable allowlists for tokens, destinations, and vault adapters per community. |
 | **Spending Caps** | Per-token basis-point cap on single-transaction spending relative to treasury balance. |
-| **Safe Transaction Builder** | Generates Safe-compatible calldata for ERC-20 transfers, bounty setup, vault deposits, and vault withdrawals. |
+| **Safe Transaction Builder** | Generates Safe-compatible calldata for ERC-20 transfers, vault deposits, and vault withdrawals. |
 | **No Fund Custody** | TreasuryAdapter never holds funds — it only validates and builds transaction payloads. |
 | **Spend Validation** | `validateSpend()` checks token allowlist, destination allowlist, and cap compliance before building transactions. |
 | **Vault Integration** | Supports deposit/withdraw to external investment vault adapters (e.g., yield vaults). |
@@ -451,9 +449,8 @@ Composer authority surface update (2026-04): manager draft action availability i
 #### Use Cases
 
 1. **Governance-controlled spending**: Timelock executes a treasury transfer by calling `buildERC20TransferTx()` → Safe executes the returned calldata.
-2. **Bounty funding**: Built-in transaction builder for setting bounties in RequestHub.
-3. **Treasury yield**: Community governance deposits excess treasury funds into yield vaults via adapter.
-4. **Spending guardrails**: Maximum 5% of treasury balance per transaction, only to whitelisted destinations.
+2. **Treasury yield**: Community governance deposits excess treasury funds into yield vaults via adapter.
+3. **Spending guardrails**: Maximum 5% of treasury balance per transaction, only to whitelisted destinations.
 
 ---
 
@@ -470,7 +467,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 | **Fee Scheduling** | Time-based fee periods with start/end/bps for dynamic fee transitions. |
 | **Batch Parameter Setting** | Dedicated batch-setters for verifier params, governance params, eligibility params, revenue policy, and cohort params. |
 | **Registry Bootstrap** | One-time wiring of CommunityRegistry and ParamController before enforced handoff to timelock admin authority. |
-| **Validation** | Minimum guarantees cannot exceed 100%, panel size/min consistency checks, etc. |
+| **Validation** | Basis points cannot exceed 100%, currency objection window 1-30 days, panel size/min consistency checks, etc. |
 
 #### Managed Parameters
 
@@ -478,8 +475,8 @@ Composer authority surface update (2026-04): manager draft action availability i
 |---|---|
 | **Governance** | DEBATE_WINDOW, VOTE_WINDOW, EXECUTION_DELAY |
 | **Eligibility** | MIN_SENIORITY, MIN_SBTS, PROPOSAL_THRESHOLD |
-| **Economic** | MIN_TREASURY_BPS, MIN_POSITIONS_BPS, SPILLOVER_TARGET, SPILLOVER_SPLIT_BPS_TREASURY, FEE_ON_WITHDRAW, BACKING_ASSETS |
-| **Cohort** | MAX_INVESTOR_COHORTS_ACTIVE, COHORT_PRIORITY_SCHEME |
+| **Economic** | INVESTOR_SHARE_CAP_BPS, WORK_SHARE_BPS, CURRENCY_OBJECTION_WINDOW, FEE_ON_WITHDRAW, BACKING_ASSETS |
+| **Cohort** | MAX_INVESTOR_COHORTS_ACTIVE |
 | **Verifier** | VERIFIER_PANEL_SIZE, VERIFIER_MIN, MAX_PANELS_PER_EPOCH, USE_VPT_WEIGHTING, MAX_WEIGHT_PER_VERIFIER, COOLDOWN_AFTER_FRAUD |
 
 ---
@@ -541,6 +538,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 | **Position Lifecycle** | Positions can be closed with outcome stamps; role records minted from closed positions. |
 | **Raw Metadata Storage** | Arbitrary bytes metadata stored alongside structured data. |
 | **URI Support** | Optional tokenURI for off-chain metadata. |
+| **Add-ons** | Up to 4 community contracts are told when an SBT is issued or ended; a failing add-on never blocks it. |
 
 #### Use Cases
 
@@ -601,8 +599,6 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 ## 5. Design Notes (Clarified)
 
-1. **RequestHub bounty payouts**: Atomic on-chain transfers are planned — `completeEngagement()` will transfer bounty tokens directly from the treasury vault to the winner in the same transaction.
+1. **Engagement appeal resolution**: Appeal resolution will integrate with **Kleros** (or other decentralized arbitration protocols) for impartial, external jury adjudication. The existing `Appeal` struct provides the on-chain scaffolding for this integration.
 
-2. **Engagement appeal resolution**: Appeal resolution will integrate with **Kleros** (or other decentralized arbitration protocols) for impartial, external jury adjudication. The existing `Appeal` struct provides the on-chain scaffolding for this integration.
-
-3. **CohortRegistry revenue tracking**: `markRecovered()` is called by the **RevenueRouter** itself during distribution cycles, serving as a synchronized bookkeeping layer that tracks cumulative revenue routed to each cohort.
+2. **CohortRegistry revenue tracking**: `markRecovered()` is called by the **RevenueRouter** itself during distribution cycles, serving as a synchronized bookkeeping layer that tracks cumulative revenue routed to each cohort.

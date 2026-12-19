@@ -1,320 +1,111 @@
-# RevenueRouter Contract (Cohort-Based)
+# RevenueRouter Contract
 
-## 🎯 Purpose & Role
+## Purpose & Role
 
-The RevenueRouter implements a cohort-based revenue distribution system that ensures guaranteed Target ROI for investors while transitioning revenue to workers as investment goals are achieved. It functions as a pure executor that reads governance-controlled policies from ParamController and distributes revenue through a waterfall allocation model.
+The RevenueRouter is the community's **pull-based revenue split and worker pool**. Every sale of the community storefront ([Marketplace](Marketplace.md)) is routed here in full, in the currency the offer was priced in. The router pays the **investor cohorts** first (a return target, never a guaranteed return), then splits the rest between the **workers** (by position points, which is how salaries are paid) and the **treasury**, and holds the funds until each beneficiary claims.
 
-## 🏗️ Core Architecture
+It does not distribute by pushing tokens: it accrues entitlements and each claimant pulls. It replaces the older CommunityVault idea (a salary vault with token staking); there is no staking and no separate vault. It knows nothing about rounds or milestones.
 
-### Waterfall Distribution Model
+One router serves one community (`communityId` is immutable). `setSupportedToken` allows up to `MAX_LISTED_TOKENS = 16` currencies; all accounting is per token. The **investment currency** (`investmentToken`, immutable, fixed at deploy) is the only currency investor cohorts earn from. There is no swap.
+
+## Core Architecture
+
+### Split
+
+For every `routeRevenue(token, amount, projectId)` call, with the policy read from `ParamController.getRevenuePolicy(communityId)` = `(investorShareCapBps, workShareBps)`:
 
 ```
-Revenue Input → Workers Minimum → Treasury Base → Investor Pool → Spillover Handling
-                    (30%)            (40%)           (30%)          (↓ Workers/Treasury)
-                                                       ↓
-                                            Cohort Weight Distribution
-                                                       ↓
-                                            Pro-Rata Investor Allocation
+amount
+ ├─ cohorts (only when token == investmentToken)
+ │    each collecting cohort that is general or of the sale's project takes
+ │    amount * its collecting share / 10000, capped at what it may be paid now   -> cohort indices
+ └─ rest = amount - paid to cohorts
+      ├─ work = rest * workShareBps / 10000   -> worker index (by points)
+      └─ treasury = rest - work               -> treasury accrual
 ```
 
-### State Variables
+- **Investors are paid first**, in the investment currency only. A cohort's collecting share is its declared share, proportional to the money its round raised and to what was already released (see [CohortRegistry](CohortRegistry.md)). Each cohort is capped at what it may be paid now: its return target on what was released, minus what it was paid.
+- The total share all cohorts take from one sale never exceeds `INVESTOR_SHARE_CAP_BPS`: the cap is enforced when a cohort is created, per sale (general cohorts plus the offer's project cohorts).
+- **Sales in other currencies skip cohorts** and go entirely to work and treasury.
+- **One parameter splits the rest:** `WORK_SHARE_BPS` (default 5000 = 50/50) between positions and treasury. With no active positions the work part goes to the treasury.
+- Suspended positions keep their points (peers gain nothing) and their share goes to the treasury (`SuspendedShareToTreasury`).
+- Any rounding remainder goes to the treasury accrual, so `cohorts + positions + treasury == amount`.
+- A cohort that recovered its target on everything it will ever receive stops collecting; its share goes back to work and treasury.
+
+### State
 
 ```solidity
-// Controller Dependencies
-IParamController public paramController;     // Governance policy reading
-ICohortRegistry public cohortRegistry;       // Investment cohort management
+uint256 public immutable communityId;
+ICohortRegistry public immutable cohortRegistry;
+address public immutable investmentToken;
+IParamController public paramController;
+IValuableActionSBT public valuableActionSBT;
 
-// Community Configuration
-mapping(uint256 => address) public communityTreasuries;           // Treasury addresses
-mapping(uint256 => mapping(address => bool)) public supportedTokens;  // Approved tokens
-
-// Revenue Pools
-mapping(uint256 => mapping(address => uint256)) public workerPools;       // Worker revenue pools
-mapping(uint256 => mapping(address => uint256)) public treasuryReserves;  // Treasury reserves
-
-// Revenue Claims Tracking
-mapping(uint256 => mapping(address => mapping(address => uint256))) public workerRevenueClaims;    // [community][worker][token]
-mapping(uint256 => mapping(address => mapping(address => uint256))) public investorRevenueClaims; // [cohort][investor][token]
+mapping(address => uint256) _treasuryAccrual;            // per token, withdrawable by the treasury
+mapping(address => uint256) _positionsIndex;             // per token, scaled by 1e18, per point
+mapping(uint256 => mapping(address => uint256)) positionIndexPaid;  // tokenId => token
+mapping(uint256 => mapping(address => uint256)) positionOwed;       // settled, unclaimed
+mapping(uint256 => mapping(address => uint256)) cohortIndex;        // cohortId => token
+mapping(uint256 => mapping(address => uint256)) cohortIndexPaid;    // investment tokenId => token
 ```
 
-## ⚙️ Key Functions & Logic
+## Key Functions & Logic
 
-### Revenue Distribution Waterfall
+### Routing (restricted, `REVENUE_ROUTER_DISTRIBUTOR_ROLE = 6`, `whenNotPaused`)
 
 ```solidity
-function routeRevenue(
-    uint256 communityId,
-    address token,
-    uint256 amount
-) external onlyRole(DISTRIBUTOR_ROLE) nonReentrant
+function routeRevenue(address token, uint256 amount, uint256 projectId) external;
 ```
 
-**Implementation Steps**:
+Pulls `amount` from the caller (the Marketplace) with `transferFrom`, reverts on zero amount or an unsupported token, and emits `CohortsAllocated`, `PositionsAllocated`, `TreasuryAllocated` and `RevenueDistributed` (plus `ProjectRevenueRouted` when `projectId != 0`).
 
-1. **Policy Reading**: `paramController.getRevenuePolicy(communityId)`
-2. **Workers Minimum**: `workersMin = amount * minWorkersBps / MAX_BPS`
-3. **Treasury Base**: `treasuryBase = remaining * treasuryBps / (treasuryBps + investorsBps)`
-4. **Investor Pool**: `investorPool = remaining - treasuryBase` (after treasury allocation)
-5. **Cohort Distribution**: Weight-based allocation to active investment cohorts
-6. **Spillover Handling**: Unallocated amounts flow to workers or treasury based on policy
+**`projectId`.** An offer carries the `ProjectFactory` project it belongs to (0 = none), and the Marketplace passes it with every sale. A sale of a project pays that project's cohorts and the general ones; an untagged sale pays only the general cohorts. The project never changes the work and treasury split.
 
-### Cohort-Based Investment Distribution
+### Investor cohorts
 
-```solidity
-function _distributeToActiveCohorts(
-    uint256 communityId,
-    address token,
-    uint256 investorPool
-) internal returns (uint256 spillover)
-```
+- The router asks `CohortRegistry.collecting(projectId)` for the cohorts the sale pays, with each one's collecting share, cap and claim divisor, and calls `markRecovered` for each payment. Only the exact router address stored in the registry can record payments.
+- The cohort index advances by `paid * 1e18 / raised`, so an investor's claim is proportional to the amount they invested (the investment SBT weight).
 
-**Weight Calculation Logic**:
+> This is a **return target, not a guaranteed return**: investors recover a share of future sales in the investment currency until the target is reached, may recover less, and cannot withdraw capital that was released. Nothing here promises a yield or a payback date.
 
-- `totalWeight = Σ(cohortWeight)` for all active cohorts
-- `cohortWeight = unrecoveredAmount * priorityWeight`
-- `cohortPayment = investorPool * cohortWeight / totalWeight`
-- `spillover = investorPool - Σ(cohortPayment)` (handles rounding/precision)
-
-### Pro-Rata Investor Allocation
-
-```solidity
-function _distributeToCohortInvestors(
-    uint256 cohortId,
-    address token,
-    uint256 totalPayment
-) internal
-```
+### Positions (workers)
 
-**Distribution Formula**:
+- `registerPosition(tokenId)` / `unregisterPosition(tokenId)` are restricted (`REVENUE_ROUTER_POSITION_MANAGER_ROLE = 7`, held by PositionManager) and are called when a position is approved or closed. They are not paused, so position approvals keep working during a pause.
+- Registering snapshots every listed token index, so a position earns **only revenue routed after it joined**. Unregistering settles what was earned into `positionOwed` and stops accrual.
+- `suspendPosition` / `resumePosition` (`REVENUE_ROUTER_SANCTIONS_ROLE = 21`, PositionSanctions) send a sanctioned position's share to the treasury.
 
-- `investorPayment = totalPayment * investmentAmount / cohort.investedTotal`
-- Updates `investorRevenueClaims[cohortId][investor][token]` for withdrawal
-- Maintains precision through careful integer arithmetic
-
-## 🛡️ Security Features
-
-### Access Control Architecture
-
-| Role                 | Functions                               | Justification                       |
-| -------------------- | --------------------------------------- | ----------------------------------- |
-| `DISTRIBUTOR_ROLE`   | `routeRevenue`, `allocateWorkerRevenue` | Revenue input and worker allocation |
-| `TREASURY_ROLE`      | `withdrawTreasuryRevenue`               | Community treasury management       |
-| `DEFAULT_ADMIN_ROLE` | Configuration functions                 | System administration               |
+### Claims (pull, `nonReentrant`, `whenNotPaused`)
 
-### Economic Security
-
-- **Reentrancy Protection**: All revenue functions use `nonReentrant` modifier
-- **Integer Overflow**: Solidity 0.8+ automatic protection
-- **Precision Handling**: Careful ordering to minimize division precision loss
-- **Balance Validation**: Comprehensive checks before token transfers
+| Function | Who | Pays |
+| --- | --- | --- |
+| `claimPosition(tokenId, token, to)` | owner of the POSITION SBT | `positionOwed` plus, while registered, `points x (index - indexPaid) / 1e18` |
+| `claimInvestment(tokenId, token, to)` | owner of the INVESTMENT SBT | `investedAmount x (cohortIndex - indexPaid) / 1e18` |
+| `withdrawTreasury(token, amount, to)` | only the address set by `setCommunityTreasury` (the community Safe) | up to `treasuryAccrual(token)` |
 
-### Input Validation
+`withdrawTreasury` is capped by the treasury accrual, which is separate from worker and investor entitlements, so it cannot take funds owed to workers or investors. Route the call through the Safe: `TreasuryAdapter.buildRouterTreasuryWithdrawTx` fixes `to` to the Safe and the guard rejects any other receiver (`ROUTER_TO_NOT_SAFE`). It emits `TreasuryWithdrawn` only.
 
-```solidity
-// Revenue routing validation
-if (amount == 0) revert Errors.InvalidInput("Zero amount");
-if (!supportedTokens[communityId][token]) revert Errors.InvalidInput("Unsupported token");
-
-// Withdrawal validation
-if (workerRevenueClaims[communityId][msg.sender][token] < amount) {
-    revert Errors.InsufficientBalance(msg.sender, amount, available);
-}
-```
-
-## 🔗 Integration Points
-
-### ParamController Policy Integration
-
-```solidity
-// Revenue policy reading
-(uint256 minWorkersBps, uint256 treasuryBps, uint256 investorsBps,
- uint8 spilloverTarget) = paramController.getRevenuePolicy(communityId);
+Views: `getClaimablePosition`, `getClaimableInvestment`, `treasuryAccrual`, `activePositionPoints`, `positionsIndex`, `supportedTokens`, `communityTreasuries`.
 
-// Dynamic policy updates through governance
-// No hardcoded values - all parameters governance-controlled
-```
+### Admin (restricted, ADMIN)
 
-### CohortRegistry Distribution Integration
-
-```solidity
-// Active cohort discovery
-uint256[] memory activeCohorts = cohortRegistry.getActiveCohorts(communityId);
+`setCommunityTreasury`, `setSupportedToken`, `setParamController`, `pause`, `unpause`. The cohort registry and the investment currency are immutable.
 
-// Weight-based distribution calculation
-uint256 weight = cohortRegistry.getCohortWeight(cohortId, true);
-
-// Recovery tracking and cohort completion
-cohortRegistry.markRecovered(cohortId, cohortPayment);
-```
+### Replacing the router
 
-### ValuableActionSBT Allocation Integration
+The registry and the Marketplace each store the router address. While any cohort is still owed, replacing it needs the express approval of every owed cohort by a majority of its weight, through [InvestorApproval](InvestorApproval.md); silence does not pass, and the admin phase is locked too. With no investors owed, governance decides alone.
 
-```solidity
-// Called by Engagements contract after work verification
-function allocateWorkerRevenue(
-    uint256 communityId,
-    address worker,
-    address token,
-    uint256 amount
-) external onlyRole(DISTRIBUTOR_ROLE)
-```
-
-## 📊 Economic Model
-
-### Revenue Distribution Examples
-
-**Scenario: 1000 USDC Revenue, Policy 30%/40%/30%**
-
-```
-Input: 1000 USDC
-├── Workers Min (300 USDC): Immediate allocation to worker pool
-├── Treasury Base (400 USDC): Community treasury reserves
-└── Investor Pool (300 USDC): Distributed to active cohorts
-    ├── Cohort A (Target: 150% ROI, Weight: 60%): 180 USDC
-    │   ├── Investor 1 (Investment: 5000 USDC): 90 USDC
-    │   └── Investor 2 (Investment: 5000 USDC): 90 USDC
-    └── Cohort B (Target: 200% ROI, Weight: 40%): 120 USDC
-        └── Investor 3 (Investment: 8000 USDC): 120 USDC
-```
+## Pause (SHI-284)
 
-### Spillover Mechanics
+`pause()`/`unpause()` stop the fund-moving entry points: **`routeRevenue`, `claimPosition`, `claimInvestment` and `withdrawTreasury`**. `registerPosition` and `unregisterPosition` stay available. While the router is paused a Marketplace settlement that needs `routeRevenue` reverts as a whole. Pausing does not move funds and does not change any accrual. By default `pause()` requires ADMIN (the deployer in Admin-managed mode, the Timelock in Governance-managed mode).
 
-**Active Cohorts Scenario**: All investor pool allocated to cohorts
-**No Active Cohorts**: 100% spillover to workers (default) or treasury
-**Completed Cohorts**: Spillover from inactive cohorts enhances worker/treasury share
-
-### Target ROI Progression
-
-```solidity
-// Cohort completion example
-Initial: investedTotal = 10000 USDC, targetROI = 150%, recovered = 0 USDC
-Target: 15000 USDC total recovery needed
-Progress: After receiving 8000 USDC → unrecovered = 7000 USDC (still active)
-Completion: After receiving 15000+ USDC → cohort deactivated, spillover begins
-```
+## Integration Points
 
-## 🎛️ Configuration Examples
+- **Marketplace:** the only caller of `routeRevenue`; it passes the order's currency and the offer's `projectId`.
+- **ParamController:** `getRevenuePolicy` (investor cap and work share). Governance changes them; the router has no hardcoded split.
+- **CohortRegistry:** `collecting(projectId)`, `markRecovered`, investment weight by token ([CohortRegistry](CohortRegistry.md)).
+- **ValuableActionSBT:** position points and ownership, investment token ownership.
+- **Treasury Safe:** `withdrawTreasury` is the only path from the router into the treasury; see [TreasuryAdapter](TreasuryAdapter.md).
 
-### Conservative Revenue Policy
+## Example
 
-```solidity
-// High worker security, moderate treasury, lower investor share
-minWorkersBps = 4000;    // 40% workers minimum
-treasuryBps = 4000;      // 40% treasury
-investorsBps = 2000;     // 20% investors
-spilloverTarget = 0;     // Spillover to workers
-```
-
-### Growth-Focused Revenue Policy
-
-```solidity
-// Higher investor allocation to attract capital
-minWorkersBps = 3000;    // 30% workers minimum
-treasuryBps = 2000;      // 20% treasury
-investorsBps = 5000;     // 50% investors
-spilloverTarget = 1;     // Spillover to treasury
-```
-
-### Worker-Centric Revenue Policy
-
-```solidity
-// Maximum worker benefit, minimal external investment
-minWorkersBps = 5000;    // 50% workers minimum
-treasuryBps = 3000;      // 30% treasury
-investorsBps = 2000;     // 20% investors
-spilloverTarget = 0;     // Spillover to workers
-```
-
-## 🚀 Advanced Features
-
-### Revenue Preview Functions
-
-```solidity
-function previewDistribution(uint256 communityId, uint256 amount)
-    external view returns (uint256 workersMin, uint256 treasuryBase, uint256 investorPool, uint8 spilloverTarget);
-
-function previewCohortDistribution(uint256 communityId, uint256 investorPool)
-    external view returns (uint256[] memory cohortIds, uint256[] memory cohortPayments, uint256 totalDistributed);
-```
-
-**Use Cases**:
-
-- **Governance Transparency**: Communities can simulate revenue distribution before policy changes
-- **Investor Analysis**: Prospective investors can model expected returns
-- **Worker Planning**: Worker cooperatives can forecast income streams
-
-### Multi-Token Support
-
-```solidity
-mapping(uint256 => mapping(address => bool)) public supportedTokens;
-```
-
-- **Flexible Revenue**: Communities can accept multiple revenue tokens (USDC, DAI, etc.)
-- **Isolated Pools**: Each token maintains separate worker pools and treasury reserves
-- **Unified Distribution**: Same waterfall logic applies across all supported tokens
-
-### Emergency Controls
-
-```solidity
-function setParamController(address _paramController) external onlyRole(DEFAULT_ADMIN_ROLE);
-function setCohortRegistry(address _cohortRegistry) external onlyRole(DEFAULT_ADMIN_ROLE);
-```
-
-- **Governance Upgrades**: Communities can upgrade controller contracts
-- **Emergency Response**: Admin role enables rapid system updates
-- **Decentralized Control**: All changes require community governance approval
-
-## Implementation Notes
-
-### Gas Optimization Strategies
-
-**Efficient Cohort Iteration**:
-
-```solidity
-uint256[] memory activeCohorts = cohortRegistry.getActiveCohorts(communityId);
-// Single call vs multiple individual cohort queries
-```
-
-**Batch Weight Calculation**:
-
-```solidity
-for (uint256 i = 0; i < activeCohorts.length; i++) {
-    weights[i] = cohortRegistry.getCohortWeight(activeCohorts[i], true);
-    totalWeight += weights[i];
-}
-// Pre-calculate all weights before distribution
-```
-
-### Precision Management
-
-**Rounding Minimization**:
-
-- Workers minimum calculated first (highest precision)
-- Treasury base uses remaining balance after workers
-- Investor pool is remainder after treasury (eliminates compound rounding)
-
-**Spillover Accounting**:
-
-```solidity
-spillover = investorPool;  // Start with full amount
-for (each cohort payment) {
-    spillover -= cohortPayment;  // Track actual distribution
-}
-// Spillover represents actual undistributed amount
-```
-
-### Integration Requirements
-
-**Required Dependencies**:
-
-- **ParamController**: Revenue policy configuration and reading
-- **CohortRegistry**: Investment cohort management and weight calculation
-- **AccessControl**: Role-based permission management
-- **ReentrancyGuard**: Protection against reentrancy attacks
-- **SafeERC20**: Secure token transfer operations
-
-**Optional Integrations**:
-
-- **Engagements Contract**: Worker revenue allocation after verification
-- **Treasury Contract**: Advanced treasury management features
-- **Analytics Systems**: Event-based revenue tracking and reporting
+With a work share of 50% and one general cohort collecting 10% of sales, a sale of 1000 in the investment currency pays 100 to the cohort (if it may still be paid that much), then splits the remaining 900: 450 to the worker index (shared by points among registered positions) and 450 to the treasury accrual. The same sale in another accepted currency pays nothing to the cohort: 500 to workers and 500 to the treasury. With no registered position, the work part also goes to the treasury. The numbers illustrate the mechanics only; they say nothing about expected returns.
