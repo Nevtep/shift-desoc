@@ -390,15 +390,6 @@ contract RequestHub {
         }
     }
     
-    /// @notice Require community admin privileges
-    /// @param communityId Community ID
-    /// @param user User to check
-    function _requireCommunityAdmin(uint256 communityId, address user) internal view {
-        if (!communityRegistry.communityAdmins(communityId, user)) {
-            revert Errors.NotAuthorized(user);
-        }
-    }
-    
     /// @notice Check rate limiting for user posts
     /// @param user User to check
     function _requireNotRateLimited(address user) internal view {
