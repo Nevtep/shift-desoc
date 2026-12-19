@@ -100,6 +100,7 @@ Ruta **restringida** para la autoridad de la comunidad (admin en modo administra
 - Restringido mediante el AccessManager (`ADMIN`, es decir, gobernanza); el indicador `isModerator` del registro se registra pero no se usa como verificación de autorización
 - Valida todos los parámetros antes de aplicar los cambios
 - Solo se pueden actualizar acciones activas
+- `jurorsMin`, `panelSize` y `verifyWindow` se aplican a los jurados sorteados después de la actualización; un jurado ya sorteado conserva su quórum y su plazo (SHI-343)
 
 ### Gestión de estado
 

@@ -1430,6 +1430,212 @@ contract EngagementsTest is Test {
         engagements.retryFraudReport(id);
     }
 
+    /*//////////////////////////////////////////////////////////////
+              SHI-343: EACH PANEL KEEPS THE QUORUM IT WAS DRAWN WITH
+    //////////////////////////////////////////////////////////////*/
+
+    function _updateQuorum(uint32 jurorsMin, uint32 panelSize) internal {
+        Types.ValuableAction memory action = actionRegistry.getValuableAction(ACTION_TYPE_1);
+        action.jurorsMin = jurorsMin;
+        action.panelSize = panelSize;
+        vm.prank(governance);
+        actionRegistry.update(ACTION_TYPE_1, action);
+    }
+
+    function _drawnEngagement() internal returns (uint256 id, address[] memory jurors) {
+        _eightVerifiers();
+        vm.prank(worker1);
+        id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _select(id);
+        jurors = engagements.getEngagementJurors(id);
+        assertEq(jurors.length, 3);
+    }
+
+    function _assertEngagementStatus(uint256 id, Types.EngagementStatus expected) internal view {
+        (, , , Types.EngagementStatus status, , , , , , ) = engagements.getEngagement(id);
+        assertEq(uint8(status), uint8(expected));
+    }
+
+    function _assertAppealStatus(uint256 id, Types.EngagementStatus expected) internal view {
+        (, , , Types.EngagementStatus status, , , , , , ) = engagements.getAppeal(id);
+        assertEq(uint8(status), uint8(expected));
+    }
+
+    function testRaisedQuorumDoesNotBlockADrawnPanelFromApproving() public {
+        (uint256 id, address[] memory jurors) = _drawnEngagement();
+        _updateQuorum(4, 5);
+
+        vm.prank(jurors[0]);
+        engagements.verify(id, true);
+        _assertEngagementStatus(id, Types.EngagementStatus.Pending);
+        vm.prank(jurors[1]);
+        engagements.verify(id, true);
+        _assertEngagementStatus(id, Types.EngagementStatus.Approved);
+    }
+
+    function testRaisedQuorumDoesNotRejectADrawnPanelEarly() public {
+        (uint256 id, address[] memory jurors) = _drawnEngagement();
+        _updateQuorum(3, 3); // live value would reject with a single vote
+
+        vm.prank(jurors[0]);
+        engagements.verify(id, false);
+        _assertEngagementStatus(id, Types.EngagementStatus.Pending);
+        vm.prank(jurors[1]);
+        engagements.verify(id, false);
+        _assertEngagementStatus(id, Types.EngagementStatus.Rejected);
+    }
+
+    function testLoweredQuorumDoesNotApproveADrawnPanelEarly() public {
+        (uint256 id, address[] memory jurors) = _drawnEngagement();
+        _updateQuorum(1, 3);
+
+        vm.prank(jurors[0]);
+        engagements.verify(id, true);
+        _assertEngagementStatus(id, Types.EngagementStatus.Pending);
+        vm.prank(jurors[1]);
+        engagements.verify(id, true);
+        _assertEngagementStatus(id, Types.EngagementStatus.Approved);
+    }
+
+    function testPanelDrawnAfterAnUpdateUsesTheNewQuorum() public {
+        _eightVerifiers();
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        _updateQuorum(4, 5); // after the submission, before the draw
+        _select(id);
+        address[] memory jurors = engagements.getEngagementJurors(id);
+        assertEq(jurors.length, 5);
+
+        for (uint256 i = 0; i < 4; i++) {
+            _assertEngagementStatus(id, Types.EngagementStatus.Pending);
+            vm.prank(jurors[i]);
+            engagements.verify(id, true);
+        }
+        _assertEngagementStatus(id, Types.EngagementStatus.Approved);
+    }
+
+    function testQuorumUpdateDoesNotChangeADrawnAppealPanel() public {
+        uint256 id = _rejectedEngagement();
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
+
+        _updateQuorum(4, 5);
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, true);
+        _assertAppealStatus(appealId, Types.EngagementStatus.Pending);
+
+        _updateQuorum(1, 3);
+        vm.prank(panel[1]);
+        engagements.voteAppeal(appealId, false);
+        _assertAppealStatus(appealId, Types.EngagementStatus.Pending);
+        vm.prank(panel[2]);
+        engagements.voteAppeal(appealId, true);
+        _assertAppealStatus(appealId, Types.EngagementStatus.Approved);
+        _assertEngagementStatus(id, Types.EngagementStatus.Approved);
+    }
+
+    function testAppealPanelUsesTheQuorumInForceWhenItIsDrawn() public {
+        uint256 id = _rejectedEngagement(); // first panel: 2 of 3
+        _updateQuorum(1, 3);
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
+
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, true);
+        _assertAppealStatus(appealId, Types.EngagementStatus.Approved);
+    }
+
+    function testFinalizeJudgesEachPanelByItsOwnQuorum() public {
+        (uint256 id, address[] memory jurors) = _drawnEngagement();
+        vm.prank(jurors[0]);
+        engagements.verify(id, true); // against the final outcome
+        vm.prank(jurors[1]);
+        engagements.verify(id, false);
+        vm.prank(jurors[2]);
+        engagements.verify(id, false); // rejected 2-1 with quorum
+
+        vm.warp(block.timestamp + 30 days);
+        _updateQuorum(1, 3); // live value would need three rejections
+        engagements.finalizeVerification(id);
+        assertEq(engagements.incorrectVoteCount(jurors[0]), 1);
+        assertEq(engagements.incorrectVoteCount(jurors[1]), 0);
+    }
+
+    function testFinalizeSurvivesAQuorumAboveThePanelSize() public {
+        (uint256 id, address[] memory jurors) = _drawnEngagement();
+        vm.prank(jurors[0]);
+        engagements.verify(id, true);
+        uint256 t0 = vm.getBlockTimestamp();
+        vm.warp(t0 + 30 days);
+        engagements.resolveExpired(id);
+        vm.warp(t0 + 60 days);
+        _updateQuorum(5, 5);
+
+        engagements.finalizeVerification(id);
+        assertTrue(engagements.verificationFinalized(id));
+        assertEq(engagements.incorrectVoteCount(jurors[0]), 0, "no quorum, no offence");
+    }
+
+    function testFinalizeAnEngagementWhoseJuryWasNeverDrawn() public {
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        uint256 t0 = vm.getBlockTimestamp();
+        vm.warp(t0 + 30 days);
+        engagements.resolveExpired(id);
+        vm.warp(t0 + 60 days);
+
+        engagements.finalizeVerification(id);
+        assertTrue(engagements.verificationFinalized(id));
+    }
+
+    /// @dev One approval in the first panel, which then expires without a quorum
+    function _expiredWithOneApproval() internal returns (uint256 id, address approver) {
+        address[] memory jurors;
+        (id, jurors) = _drawnEngagement();
+        approver = jurors[0];
+        vm.prank(approver);
+        engagements.verify(id, true);
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        engagements.resolveExpired(id);
+    }
+
+    function testFinalizeJudgesTheAppealPanelByItsOwnQuorum() public {
+        (uint256 id, address approver) = _expiredWithOneApproval(); // first panel: 2 of 3
+        _updateQuorum(3, 3);
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id); // appeal panel: 3 of 3
+        _updateQuorum(1, 5);
+
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, false); // one rejection is its whole rejection quorum
+        engagements.finalizeVerification(id);
+        assertEq(engagements.incorrectVoteCount(approver), 1);
+    }
+
+    function testFinalizeReportsNobodyWhenTheAppealPanelMissesItsOwnQuorum() public {
+        (uint256 id, address approver) = _expiredWithOneApproval(); // first panel: 2 of 3
+        _updateQuorum(1, 3);
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id); // appeal panel: 1 of 3
+        _updateQuorum(3, 3);
+
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, false);
+        vm.prank(panel[1]);
+        engagements.voteAppeal(appealId, false); // two rejections, its quorum needs three
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        engagements.resolveExpiredAppeal(appealId);
+        engagements.finalizeVerification(id);
+        assertEq(engagements.incorrectVoteCount(approver), 0);
+    }
+
+    function testApprovalsRequiredIsReadableOncePanelsAreDrawn() public {
+        _eightVerifiers();
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        (, , , , , , , , , uint32 required) = engagements.engagements(id);
+        assertEq(required, 0);
+        _select(id);
+        (, , , , , , , , , required) = engagements.engagements(id);
+        assertEq(required, 2);
+    }
+
     function testRejectionWithoutQuorumReportsNobody() public {
         vm.prank(worker1);
         uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
