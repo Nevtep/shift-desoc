@@ -74,10 +74,13 @@ abstract contract SBTAddons is AccessManaged {
             // A call gets at most 63/64 of the gas left. Without this check the sender could starve an add-on
             if ((gasleft() * 63) / 64 < ADDON_GAS + CALL_OVERHEAD) revert NotEnoughGasForAddons();
             uint256 budget = ADDON_GAS;
-            bool ok;
-            // Solidity's call would copy whatever the add-on returns, at this contract's cost
-            assembly ("memory-safe") {
-                ok := call(budget, addon, 0, add(data, 0x20), mload(data), 0, 0)
+            // A call to an address that lost its code succeeds without doing anything
+            bool ok = addon.code.length != 0;
+            if (ok) {
+                // Solidity's call would copy whatever the add-on returns, at this contract's cost
+                assembly ("memory-safe") {
+                    ok := call(budget, addon, 0, add(data, 0x20), mload(data), 0, 0)
+                }
             }
             if (!ok) emit AddonCallFailed(addon, tokenId, notice);
         }

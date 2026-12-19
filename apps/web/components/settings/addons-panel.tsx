@@ -4,9 +4,9 @@ import type { Abi } from "viem";
 import { useChainId, useReadContract } from "wagmi";
 
 import sbtArtifact from "../../abis/ValuableActionSBT.json" assert { type: "json" };
-import { useAddons } from "../../hooks/useAddons";
+import { useAddonFailures, useAddons } from "../../hooks/useAddons";
 import { useCommunityModules } from "../../hooks/useCommunityModules";
-import { getAddonsI18n } from "../../lib/i18n-addons";
+import { explainAddonError, getAddonsI18n } from "../../lib/i18n-addons";
 import { getSettingsI18n } from "../../lib/i18n-settings";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
 
@@ -22,6 +22,7 @@ export function AddonsPanel({ communityId }: { communityId: number }) {
   // The contract says who is registered, so a bad add-on can be removed while the indexer is down
   const registered = useReadContract({ address: sbt, abi: SBT_ABI, functionName: "addons", query: { enabled: Boolean(sbt) } });
   const history = useAddons(communityId);
+  const failures = useAddonFailures(communityId);
   const active = (registered.data as readonly string[] | undefined)?.map((a) => a.toLowerCase());
   if (!modules) return <p>{t.loading}</p>;
   if (!sbt) return null;
@@ -34,6 +35,7 @@ export function AddonsPanel({ communityId }: { communityId: number }) {
     abi: SBT_ABI,
     functionName,
     waitForReceipt: true,
+    mapError: (error: unknown) => explainAddonError(error),
     buildArgs: (v: Record<string, unknown>) => [v.addon],
     summary: (v: Record<string, unknown>) => `${title}: ${String(v.addon)}`,
     labels: { ...settings, moduleMissing: t.readError, title } satisfies ModuleCallFormLabels,
@@ -49,7 +51,7 @@ export function AddonsPanel({ communityId }: { communityId: number }) {
       <p className="text-sm text-muted-foreground">{t.subtitle}</p>
       {registered.isLoading ? <p>{t.loading}</p> : null}
       {registered.isError ? <p role="alert">{t.readError}</p> : null}
-      {history.isError ? <p role="alert">{t.historyError}</p> : null}
+      {history.isError || failures.isError ? <p role="alert">{t.historyError}</p> : null}
       {active?.length === 0 ? <p>{t.empty}</p> : null}
       <ul className="space-y-2">
         {active?.map((address) => {
@@ -60,14 +62,25 @@ export function AddonsPanel({ communityId }: { communityId: number }) {
               {record ? (
                 <p>
                   {t.failedCalls}: {record.failedCalls}
-                  {record.lastFailedTokenId !== null ? ` · ${t.lastFailure} #${record.lastFailedTokenId}` : ""}
-                  {record.lastFailedAt !== null ? ` (${new Date(record.lastFailedAt).toLocaleString()})` : ""}
                 </p>
               ) : null}
             </li>
           );
         })}
       </ul>
+      {failures.data?.items.length ? (
+        <div className="space-y-1 text-sm">
+          <h3 className="text-base font-semibold">{t.failures}</h3>
+          <p className="text-muted-foreground">{t.failuresHelp}</p>
+          <ul>
+            {failures.data.items.map((f) => (
+              <li key={f.id} className="break-all" data-testid={`addon-failure-${f.id}`}>
+                <span className="font-mono">{f.addon}</span> · SBT #{f.tokenId} · {t[f.notice]} · {new Date(f.failedAt).toLocaleString()}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <ModuleCallForm {...form("addAddon", t.add)} fields={[{ name: "addon", label: t.address, kind: "address" }]} />
       {active?.length ? (
         <ModuleCallForm

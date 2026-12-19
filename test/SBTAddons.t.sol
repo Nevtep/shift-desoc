@@ -287,6 +287,31 @@ contract SBTAddonsTest is Test {
         assertEq(last.ended(), 1);
     }
 
+    /// @dev A call to an address without code succeeds, so it needs its own check to be reported
+    function testAnAddonThatLostItsCodeIsReportedAndBlocksNothing() public {
+        RecordingAddon gone = _recorder();
+        RecordingAddon last = _recorder();
+        vm.etch(address(gone), "");
+
+        vm.expectEmit(address(sbt));
+        emit AddonCallFailed(address(gone), 1, IShiftAddon.onTokenIssued.selector);
+        vm.prank(manager);
+        uint256 position = sbt.mintPosition(alice, ACTION, 5, "");
+        assertEq(sbt.ownerOf(position), alice);
+
+        vm.expectEmit(address(sbt));
+        emit AddonCallFailed(address(gone), position, IShiftAddon.onTokenEnded.selector);
+        vm.prank(manager);
+        sbt.closePositionToken(position, CLOSED);
+        assertGt(sbt.getTokenData(position).endedAt, 0);
+        assertEq(last.issued(), 1);
+        assertEq(last.ended(), 1);
+
+        vm.prank(owner);
+        sbt.removeAddon(address(gone));
+        assertEq(sbt.addons().length, 1);
+    }
+
     function testWorstCaseAddsABoundedCost() public {
         for (uint256 i = 0; i < sbt.MAX_ADDONS(); i++) {
             _add(address(new GasBurner()));

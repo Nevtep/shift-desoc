@@ -75,7 +75,7 @@ An add-on implements `IShiftAddon`:
 
 The notice carries only the token id and its holder; the add-on reads the rest from `getTokenData`. An add-on must check that the caller is the community's ValuableActionSBT.
 
-**A failing add-on does not stop an SBT.** Each notice gets at most `ADDON_GAS` (200,000). If the add-on reverts or runs out of gas, the SBT is issued or ended anyway and `AddonCallFailed(addon, tokenId, notice)` is emitted; the notice is not sent again. A transaction sent without the gas the add-ons are entitled to reverts with `NotEnoughGasForAddons`, so a caller cannot make an add-on miss a notice by sending little gas.
+**A failing add-on does not stop an SBT.** Each notice gets at most `ADDON_GAS` (200,000). If the add-on reverts, runs out of gas or no longer has code, the SBT is issued or ended anyway and `AddonCallFailed(addon, tokenId, notice)` is emitted; the notice is not sent again. The Manager lists each failed notice in the community settings, so the community can repair it with the add-on's own functions. A transaction sent without the gas the add-ons are entitled to reverts with `NotEnoughGasForAddons`, so a caller cannot make an add-on miss a notice by sending little gas.
 
 The limit is one transaction that ends many SBTs: withdrawing from a failed round ends every investment the investor holds in it. With four add-ons that burn all their gas, 19 investments fit under the 2^24 gas cap of EIP-7825 and 20 do not. Nothing is lost: removing the failing add-ons lets the withdrawal pass.
 

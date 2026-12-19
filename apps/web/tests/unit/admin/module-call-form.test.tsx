@@ -53,7 +53,7 @@ const labels: ModuleCallFormLabels = {
   governanceLink: "gl",
 };
 
-const renderForm = () =>
+const renderForm = (props: { mapError?: (error: unknown) => string } = {}) =>
   render(
     <ModuleCallForm
       communityId={1}
@@ -66,6 +66,7 @@ const renderForm = () =>
       buildArgs={() => []}
       summary={() => "Pause token"}
       labels={labels}
+      {...props}
     />
   );
 
@@ -100,6 +101,19 @@ describe("ModuleCallForm on useWriteSurface", () => {
     fireEvent.click(button);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Token is paused"));
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("shows the text the caller gives for a failed call, with the original error at hand", async () => {
+    net.wallet = [true, 0];
+    const cause = new Error("raw");
+    simulate.mockRejectedValue(cause);
+    const mapError = vi.fn(() => "readable");
+    renderForm({ mapError });
+    const button = screen.getByRole("button", { name: "Go" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("readable"));
+    expect(mapError).toHaveBeenCalledWith(expect.objectContaining({ cause }));
   });
 
   it("F-01: Admin-managed wallet without the role sees a disabled button with the role, not a proposal", async () => {

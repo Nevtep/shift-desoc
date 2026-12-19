@@ -1,8 +1,9 @@
-import { BaseError, ContractFunctionRevertedError, stringToHex, type Abi, type Hex } from "viem";
+import { stringToHex, type Abi, type Hex } from "viem";
 
 import { CREDENTIAL_MANAGER_ABI } from "../../hooks/useMembers";
 import { POSITION_MANAGER_ABI } from "../../hooks/usePositions";
 import type { ModuleAdminConfig } from "../../hooks/useModuleAdmin";
+import { revertReason } from "../admin/write-surface";
 
 export type ApplicationKind = "credential" | "position";
 
@@ -55,14 +56,6 @@ export function myApplications<T extends { appId: string; applicant: string }>(r
   if (!wallet) return [];
   const me = wallet.toLowerCase();
   return rows.filter((r) => r.applicant.toLowerCase() === me).sort((a, b) => (BigInt(a.appId) < BigInt(b.appId) ? 1 : -1));
-}
-
-/** The `Errors.InvalidInput(reason)` text: viem keeps it in the decoded args, not in `shortMessage`. */
-function revertReason(err: unknown): string | undefined {
-  if (!(err instanceof BaseError)) return undefined;
-  const revert = err.walk((e) => e instanceof ContractFunctionRevertedError);
-  const reason = revert instanceof ContractFunctionRevertedError ? revert.data?.args?.[0] : undefined;
-  return typeof reason === "string" && reason ? reason : undefined;
 }
 
 export function explainApplyRevert(err: unknown): string {

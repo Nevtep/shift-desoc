@@ -1,3 +1,5 @@
+import { BaseError, ContractFunctionRevertedError } from "viem";
+
 /**
  * Pure decision behind every Manager write (SHI-301): direct call, governance proposal, or disabled with a
  * reason. It is derived from on-chain reads only; there is no mode switch and no app-side authority.
@@ -95,6 +97,15 @@ export function writeFailureReason(error: unknown): string {
   const short = (error as { shortMessage?: unknown } | null)?.shortMessage;
   if (typeof short === "string" && short.trim()) return short;
   return error instanceof Error ? error.message : String(error);
+}
+
+/** The `Errors.InvalidInput(reason)` text: viem keeps it in the decoded args, not in `shortMessage`. */
+export function revertReason(error: unknown): string | undefined {
+  const source = error instanceof WriteFailedError ? error.cause : error;
+  if (!(source instanceof BaseError)) return undefined;
+  const revert = source.walk((e) => e instanceof ContractFunctionRevertedError);
+  const reason = revert instanceof ContractFunctionRevertedError ? revert.data?.args?.[0] : undefined;
+  return typeof reason === "string" && reason ? reason : undefined;
 }
 
 /** True when the wallet user declined the request (EIP-1193 4001 / viem `UserRejectedRequestError`), looking through `cause`. */

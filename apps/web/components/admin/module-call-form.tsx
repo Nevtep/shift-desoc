@@ -54,6 +54,8 @@ type Props = {
   onSuccess?: (hash: string) => void;
   /** Report success (and call `onSuccess`) only once the transaction is confirmed. */
   waitForReceipt?: boolean;
+  /** Text for a failed direct call; its message by default. */
+  mapError?: (error: unknown) => string;
 };
 
 /**
@@ -112,7 +114,7 @@ export function ModuleCallForm(props: Props) {
         setMessage({ kind: "ok", text: `${labels.success} ${txHash}` });
         props.onSuccess?.(String(txHash));
       } catch (error) {
-        setMessage({ kind: "error", text: error instanceof Error ? error.message : String(error) });
+        setMessage({ kind: "error", text: props.mapError ? props.mapError(error) : error instanceof Error ? error.message : String(error) });
       } finally {
         setBusy(false);
         setPhase(null);

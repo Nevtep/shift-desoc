@@ -243,11 +243,20 @@ export const sbtAddons = schema.table("sbt_addons", (t) => ({
   active: t.boolean().notNull(),
   /** Notices it did not process; the SBT was issued or ended anyway. */
   failedCalls: t.integer().notNull(),
-  lastFailedTokenId: t.text(),
-  /** Selector of the IShiftAddon function that failed. */
-  lastFailedNotice: t.text(),
-  lastFailedAt: t.timestamp({ withTimezone: true }),
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Each notice an add-on did not process. Notices are not sent again, so a community repairs them from this list. */
+export const sbtAddonFailures = schema.table("sbt_addon_failures", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  addon: t.text().notNull(), // lowercase
+  tokenId: t.text().notNull(),
+  notice: t.text().notNull(), // issued | ended
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  logIndex: t.integer().notNull(),
+  failedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
 export const valuableActions = schema.table("valuable_actions", (t) => ({
