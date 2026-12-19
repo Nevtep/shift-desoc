@@ -34,7 +34,7 @@ Hardhat implementations:
 - `scripts/verify-base-sepolia.ts` — quick contract/module integration verification for Base Sepolia.
 
 ### Build & Tooling
-- `scripts/check-coverage.sh` (`pnpm cov:gate`) — prints measured line coverage per contract and fails below 86% on gated contracts, or when coverage cannot be computed. Takes about 8 minutes. Its tests: `pnpm cov:gate:test`.
+- `scripts/check-coverage.sh` (`pnpm cov:gate`) — prints measured coverage per contract. Fails when any contract is below 86% of lines, or below 95% of branches with more than 2 uncovered, and when coverage cannot be computed. Takes about 8 minutes. Its tests: `pnpm cov:gate:test`.
 - `scripts/forge-coverage.sh` (`pnpm forge:cov`) — runs `forge coverage` on a temporary copy patched with `scripts/coverage-stack-depth.patch`. Plain `forge coverage` fails with "stack too deep"; the patch header explains why. If a contract change breaks the patch, the script fails and the patch must be updated.
 - `scripts/copy-ponder-abis.js` — sync ABIs to indexer.
 - `scripts/copy-web-abis.js` — sync ABIs to web app.

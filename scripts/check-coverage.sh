@@ -2,15 +2,17 @@
 
 # Coverage gate for the Shift contracts.
 #
-# Prints the line coverage measured by `forge coverage` for every contract and fails when a
-# gated contract is below the threshold. If coverage cannot be computed, the gate fails and
-# prints the forge error: it never falls back to an estimate.
+# Prints the coverage measured by `forge coverage` and fails when any contract is below the line
+# or the branch minimum. If coverage cannot be computed, the gate fails and prints the forge
+# error: it never falls back to an estimate.
 
 set -euo pipefail
 
-COVERAGE_THRESHOLD=86
-# Contracts that must meet the threshold. The rest are reported but do not decide the result.
-GATED_CONTRACTS=("ShiftGovernor")
+MIN_LINES=86
+# A branch is uncovered when no test triggers a guard or takes one side of a condition. Some guards
+# cannot be reached, which in a small contract is a large percentage: up to this many are accepted.
+MIN_BRANCHES=95
+MAX_UNCOVERED_BRANCHES=2
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -33,26 +35,29 @@ echo ""
 grep -E '^\| (File|contracts/|Total)' "$REPORT"
 echo ""
 
-FAILURES=0
-for CONTRACT in "${GATED_CONTRACTS[@]}"; do
-    LINE_PCT="$(awk -F'|' -v file="/$CONTRACT.sol" '
-        { path = $2; gsub(/ /, "", path) }
-        substr(path, length(path) - length(file) + 1) == file { split($3, pct, "%"); gsub(/ /, "", pct[1]); print pct[1]; exit }
-    ' "$REPORT")"
+# Columns: | file | lines | statements | branches | functions |, each as "95.00% (95/100)"
+FAILURES="$(awk -F'|' -v min_lines="$MIN_LINES" -v min_branches="$MIN_BRANCHES" -v max_uncovered="$MAX_UNCOVERED_BRANCHES" '
+    $2 ~ /^ contracts\/.*\.sol *$/ {
+        file = $2; gsub(/ /, "", file)
+        if ($3 !~ /[0-9]% \([0-9]+\/[1-9]/) { print "❌ " file ": no lines were measured"; next }
+        if ($5 !~ /[0-9]% \([0-9]+\/[0-9]/) { print "❌ " file ": no branch figure"; next }
+        split($3, lines, "%"); split($5, branches, "%")
+        if (lines[1] + 0 < min_lines) printf "❌ %s: %.2f%% of lines (minimum %d%%)\n", file, lines[1], min_lines
+        count = $5; gsub(/.*\(|\).*/, "", count); split(count, hit, "/")
+        if (branches[1] + 0 < min_branches && hit[2] - hit[1] > max_uncovered)
+            printf "❌ %s: %.2f%% of branches, %d uncovered (minimum %d%%, or at most %d uncovered)\n", file, branches[1], hit[2] - hit[1], min_branches, max_uncovered
+    }
+' "$REPORT")"
 
-    if ! [[ "$LINE_PCT" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-        echo "❌ $CONTRACT: not found in the coverage report"
-        FAILURES=$((FAILURES + 1))
-    elif awk -v pct="$LINE_PCT" -v min="$COVERAGE_THRESHOLD" 'BEGIN { exit !(pct < min) }'; then
-        echo "❌ $CONTRACT: ${LINE_PCT}% line coverage (below ${COVERAGE_THRESHOLD}%)"
-        FAILURES=$((FAILURES + 1))
-    else
-        echo "✅ $CONTRACT: ${LINE_PCT}% line coverage"
-    fi
-done
+# Every contract that defines functions must have been measured
+while IFS= read -r FILE; do
+    grep -qE '^    function ' "$FILE" || continue
+    grep -qF "| $FILE " "$REPORT" || FAILURES+=$'\n'"❌ $FILE: not in the coverage report"
+done < <(grep -rlE '^(abstract )?contract ' contracts --include='*.sol' | sort)
 
-if [ "$FAILURES" -gt 0 ]; then
-    echo "❌ Coverage check FAILED: $FAILURES gated contract(s) without ${COVERAGE_THRESHOLD}% line coverage"
+if [ -n "$FAILURES" ]; then
+    echo "$FAILURES" | sed '/^$/d'
+    echo "❌ Coverage check FAILED"
     exit 1
 fi
-echo "✅ Coverage check PASSED (threshold ${COVERAGE_THRESHOLD}%)"
+echo "✅ Coverage check PASSED (every contract: at least ${MIN_LINES}% of lines and ${MIN_BRANCHES}% of branches or at most ${MAX_UNCOVERED_BRANCHES} uncovered)"
