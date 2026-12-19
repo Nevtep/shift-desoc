@@ -17,14 +17,14 @@ export function AddonsPanel({ communityId }: { communityId: number }) {
   const t = getAddonsI18n();
   const settings = getSettingsI18n();
   const chainId = useChainId();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules, isError: modulesError } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const sbt = modules?.valuableActionSBT;
   // The contract says who is registered, so a bad add-on can be removed while the indexer is down
   const registered = useReadContract({ address: sbt, abi: SBT_ABI, functionName: "addons", query: { enabled: Boolean(sbt) } });
   const history = useAddons(communityId);
   const failures = useAddonFailures(communityId);
   const active = (registered.data as readonly string[] | undefined)?.map((a) => a.toLowerCase());
-  if (!modules) return <p>{t.loading}</p>;
+  if (!modules) return modulesError ? <p role="alert">{t.readError}</p> : <p>{t.loading}</p>;
   if (!sbt) return null;
 
   const form = (functionName: "addAddon" | "removeAddon", title: string) => ({

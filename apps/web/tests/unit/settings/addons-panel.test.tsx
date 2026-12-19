@@ -6,13 +6,13 @@ const ONE = "0x00000000000000000000000000000000000000a1";
 const GONE = "0x00000000000000000000000000000000000000a2";
 
 type Form = { functionName: string; targetId?: string; target?: string; unrestricted?: boolean; mapError?: (e: unknown) => string; fields: Array<{ name: string; options?: Array<{ value: string }> }>; buildArgs: (v: Record<string, unknown>) => unknown[] };
-const state = vi.hoisted(() => ({ forms: [] as Form[], query: {} as Record<string, unknown>, failures: {} as Record<string, unknown>, chain: {} as Record<string, unknown>, sbt: undefined as string | undefined }));
+const state = vi.hoisted(() => ({ forms: [] as Form[], query: {} as Record<string, unknown>, failures: {} as Record<string, unknown>, chain: {} as Record<string, unknown>, sbt: undefined as string | undefined, modulesError: false }));
 
 vi.mock("wagmi", () => ({
   useChainId: () => 84532,
   useReadContract: () => ({ refetch: vi.fn(), isLoading: false, isError: false, data: undefined, ...state.chain }),
 }));
-vi.mock("../../../hooks/useCommunityModules", () => ({ useCommunityModules: () => ({ modules: { valuableActionSBT: state.sbt, accessManager: "0xam" } }) }));
+vi.mock("../../../hooks/useCommunityModules", () => ({ useCommunityModules: () => (state.modulesError ? { modules: null, isError: true } : { modules: { valuableActionSBT: state.sbt, accessManager: "0xam" }, isError: false }) }));
 vi.mock("../../../hooks/useAddons", () => ({ 
   useAddons: () => ({ refetch: vi.fn(), isLoading: false, isError: false, data: null, ...state.query }),
   useAddonFailures: () => ({ refetch: vi.fn(), isLoading: false, isError: false, data: null, ...state.failures }),
@@ -36,6 +36,7 @@ const addon = (address: string, active: boolean, failedCalls = 0) => ({
 beforeEach(() => {
   state.forms = [];
   state.sbt = SBT;
+  state.modulesError = false;
   state.chain = { data: [ONE] };
   state.query = { data: { communityId: 1, items: [addon(ONE, true, 2), addon(GONE, false)] } };
   state.failures = {
@@ -93,6 +94,13 @@ describe("AddonsPanel (SHI-329)", () => {
     expect(screen.getByRole("alert").textContent).toBe(t.historyError);
     expect(screen.getByTestId(`addon-${ONE}`)).toBeInTheDocument();
     expect(screen.getByTestId("form-removeAddon")).toBeInTheDocument();
+  });
+
+  it("says so when the community's contracts cannot be read, instead of loading forever", () => {
+    state.modulesError = true;
+    render(<AddonsPanel communityId={1} />);
+    expect(screen.getByRole("alert").textContent).toBe(t.readError);
+    expect(screen.queryByText(t.loading)).toBeNull();
   });
 
   it("shows no remove form without add-ons, and says when the list cannot be read", () => {

@@ -71,11 +71,13 @@ Una comunidad puede registrar contratos propios para que reciban un aviso cuando
 Un add-on implementa `IShiftAddon`:
 
 - `onTokenIssued(tokenId, subject)`: después de emitir un SBT de cualquier tipo.
-- `onTokenEnded(tokenId, subject)`: la primera vez que un SBT termina (credencial revocada, posición cerrada, inversión reembolsada por completo).
+- `onTokenEnded(tokenId, subject)`: un SBT sin fecha de fin recibe una (credencial revocada, posición cerrada, inversión reembolsada por completo).
 
-El aviso lleva solo el id del token y su titular; el add-on lee el resto de `getTokenData`. Un add-on debe comprobar que quien lo llama es el ValuableActionSBT de la comunidad.
+Una acción puede dar dos avisos: cerrar una posición con resultado exitoso termina la posición y emite un registro de rol que ya nace terminado. Un add-on que premia la emisión debe comprobar el tipo y `endedAt`, o paga por los dos. Si alguna vez se borra una fecha de fin y se vuelve a poner, el SBT termina dos veces; hoy ningún módulo lo hace.
 
-**Un add-on que falla no frena un SBT.** Cada aviso recibe como máximo `ADDON_GAS` (200.000). Si el add-on revierte, se queda sin gas o ya no tiene código, el SBT se emite o termina igual y se emite `AddonCallFailed(addon, tokenId, notice)`; el aviso no se repite. El Manager lista cada aviso fallido en la configuración de la comunidad, para que la comunidad lo corrija con las funciones del propio add-on. Una transacción enviada sin el gas que corresponde a los add-ons revierte con `NotEnoughGasForAddons`, de modo que nadie puede hacer que un add-on pierda un aviso enviando poco gas.
+El aviso lleva solo el id del token y su titular; el add-on lee el resto de `getTokenData`. Dentro del aviso no puede saber de qué engagement salió el SBT (`Engagements.engagementSbtId` se escribe justo después), ni distinguir un crédito de revisor de un trabajo común enviado para la misma acción. Un add-on debe comprobar que quien lo llama es el ValuableActionSBT de la comunidad.
+
+**Un add-on que falla no frena un SBT.** Cada aviso recibe como máximo `ADDON_GAS` (200.000). Si el add-on revierte, se queda sin gas o ya no tiene código, el SBT se emite o termina igual y se emite `AddonCallFailed(addon, tokenId, notice)`; el aviso no se repite. El Manager lista los últimos 50 avisos fallidos en la configuración de la comunidad, y el indexer permite recorrerlos todos (`/communities/:communityId/addon-failures`), para que la comunidad lo corrija con las funciones del propio add-on. Una transacción enviada sin el gas que corresponde a los add-ons revierte con `NotEnoughGasForAddons`, de modo que nadie puede hacer que un add-on pierda un aviso enviando poco gas.
 
 El límite es una transacción que termina muchos SBT: retirar de una ronda fallida termina todas las inversiones que el inversor tiene en ella. Con cuatro add-ons que gastan todo su gas, 19 inversiones entran en el tope de 2^24 de gas de EIP-7825 y 20 no. No se pierde nada: al quitar los add-ons que fallan, el retiro pasa.
 
