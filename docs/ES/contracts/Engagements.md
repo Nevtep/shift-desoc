@@ -118,10 +118,10 @@ El remitente se almacena como `participant`.
 
 **Propósito**: Los jurados asignados evalúan la evidencia y emiten sus votos.
 
-**Reglas**: solo un jurado asignado (nunca el participante), una vez cada uno, antes de `verifyDeadline`, y solo mientras el compromiso no esté resuelto. El quórum proviene de la acción: `jurorsMin` aprobaciones lo aprueban; `panelSize - jurorsMin + 1` rechazos lo rechazan.
+**Reglas**: solo un jurado asignado (nunca el participante), una vez cada uno, antes de `verifyDeadline`, y solo mientras el compromiso no esté resuelto. El quórum es el `jurorsMin` que tenía la acción cuando se sorteó el panel, guardado como `approvalsRequired`; una actualización posterior de la acción solo se aplica a los paneles sorteados después (SHI-343). `approvalsRequired` aprobaciones lo aprueban; `jurors.length - approvalsRequired + 1` rechazos lo rechazan.
 
 ```solidity
-uint32 requiredApprovals = action.jurorsMin;
+uint32 requiredApprovals = engagement.approvalsRequired;
 uint32 requiredRejections = uint32(engagement.jurors.length) - requiredApprovals + 1;
 if (engagement.approvalsCount >= requiredApprovals) {
     _resolveEngagement(engagementId, Types.EngagementStatus.Approved);
@@ -286,8 +286,8 @@ El contrato Engagements representa el núcleo operativo del sistema de verificac
 ## Resolución de la apelación (SHI-131)
 
 - **Quién/cuándo**: solo el participante, una vez por compromiso, para un compromiso `Rejected` (incluido uno rechazado por `resolveExpired`), dentro de `APPEAL_WINDOW` (7 días desde `resolvedAt`). Los compromisos Approved/Pending no son apelables.
-- **Panel**: `submitAppeal` compromete un bloque semilla como el jurado original (SHI-190); la función sin permisos `selectAppealJurors(appealId)` sortea un **panel nuevo** del `panelSize` de la acción mediante `VerifierManager.selectJurorsExcluding`, excluyendo al participante y a todos los jurados originales (almacenado bajo `2^128 + appealId` para que nunca colisione con los ids de compromisos). El quórum es el `jurorsMin` de la acción; la ventana de votación es el `verifyWindow` de la acción, que comienza en el sorteo. Emite `AppealJurorsAssigned`.
-- **Votos**: `voteAppeal(appealId, approve)` (solo jurados asignados a la apelación, un voto cada uno, `AppealVoted`). `jurorsMin` aprobaciones resuelven la apelación como `Approved`; `panel - jurorsMin + 1` rechazos la resuelven como `Rejected`. `resolveExpiredAppeal` cierra como `Rejected` una apelación que superó su plazo.
+- **Panel**: `submitAppeal` compromete un bloque semilla como el jurado original (SHI-190); la función sin permisos `selectAppealJurors(appealId)` sortea un **panel nuevo** del `panelSize` de la acción mediante `VerifierManager.selectJurorsExcluding`, excluyendo al participante y a todos los jurados originales (almacenado bajo `2^128 + appealId` para que nunca colisione con los ids de compromisos). El quórum es el `jurorsMin` de la acción en el momento del sorteo, guardado en la apelación como `approvalsRequired`; la ventana de votación es el `verifyWindow` de la acción, que comienza en el sorteo. Emite `AppealJurorsAssigned`.
+- **Votos**: `voteAppeal(appealId, approve)` (solo jurados asignados a la apelación, un voto cada uno, `AppealVoted`). `approvalsRequired` aprobaciones resuelven la apelación como `Approved`; `panel - approvalsRequired + 1` rechazos la resuelven como `Rejected`. `resolveExpiredAppeal` cierra como `Rejected` una apelación que superó su plazo.
 - **Resultado**: una victoria mueve el compromiso de `Rejected -> Approved` con los mismos efectos que una aprobación normal (recompensa de membresía, enfriamiento, SBT tipado; `_applyApprovalEffects` compartido), emite `EngagementResolved(Approved)` y luego `AppealResolved(appealId, Approved)`. Una derrota es definitiva (`AppealResolved(.., Rejected)`). La doble resolución revierte.
 - **Jurados originales**: el reporte de voto incorrecto ya no se hace en la primera resolución. Ocurre en `finalizeVerification` una vez que el resultado es definitivo, de modo que los jurados que tenían razón tras un veredicto revertido nunca son reportados (ver más abajo).
 - **Cableado**: `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` debe concederse a `VERIFIER_MANAGER_CALLER_ROLE`; figura en `apps/web/lib/deploy/access-matrix.json`, que consumen los scripts de despliegue y el asistente.
