@@ -35,8 +35,9 @@ if [[ "\\\$1 \\\$2" == "-m piper.download_voices" ]]; then
   while [[ \\\$# -gt 0 ]]; do case "\\\$1" in --download-dir) dd="\\\$2"; shift 2;; *) v="\\\$1"; shift;; esac; done
   mkdir -p "\\\$dd"; : >"\\\$dd/\\\$v.onnx"; : >"\\\$dd/\\\$v.onnx.json"
 elif [[ "\\\$1" == "-m" && "\\\$2" == "piper" ]]; then
-  out=""; while [[ \\\$# -gt 0 ]]; do [[ "\\\$1" == "-f" ]] && out="\\\$2"; shift; done
-  cat >/dev/null; printf 'RIFFstub' >"\\\$out"
+  dir=""; while [[ \\\$# -gt 0 ]]; do [[ "\\\$1" == "-d" ]] && dir="\\\$2"; shift; done
+  n=0; while IFS= read -r line; do [[ -n "\\\$line" ]] || continue
+    printf '%s' 'UklGRjgAAABXQVZFZm10IBAAAAABAAEAIlYAAESsAAACABAAZGF0YRQAAAABAAEAAQABAAEAAQABAAEAAQABAA==' | base64 -d >"\\\$dir/\\\$(printf '%04d' \\\$n).wav"; n=\\\$((n + 1)); done
 fi
 exit 0
 PY
@@ -82,7 +83,7 @@ check "failed install warns"         grep -q "WARNING" "$WORK/fail.err"
 bash "$SETUP"   # restore after the failure case
 printf 'Hola' >"$WORK/in.txt"
 bash "$SAY" "$WORK/in.txt" "$WORK/out.wav"
-check "wav is written as is"  grep -q RIFFstub "$WORK/out.wav"
+check "wav is written as is"  grep -q RIFF "$WORK/out.wav"
 : >"$LOG"
 bash "$SAY" "$WORK/in.txt" "$WORK/out.ogg"
 check "ogg goes through libopus" grep -q "libopus" "$LOG"
@@ -93,7 +94,7 @@ check "no temp wav left behind"  bash -c "! ls '${TMPDIR:-/tmp}'/shift-piper.*.w
 #     pins the shared Piper dir, and the script must honour it from there.
 PROFILE_HOME="$WORK/profile-home"; mkdir -p "$PROFILE_HOME"
 HERMES_HOME="$PROFILE_HOME" SHIFT_PIPER_DIR="$WORK/home/piper" bash "$SAY" "$WORK/in.txt" "$WORK/profile.wav"
-check "profile run uses the shared Piper dir" grep -q RIFFstub "$WORK/profile.wav"
+check "profile run uses the shared Piper dir" grep -q RIFF "$WORK/profile.wav"
 
 # 4c. A stale version marker must not survive a failed rebuild, or the next
 #     boot would consider the broken venv installed.
