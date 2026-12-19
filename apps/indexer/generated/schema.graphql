@@ -53,6 +53,10 @@ type Query {
   verifierReputationVotess(where: verifierReputationVotesFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): verifierReputationVotesPage!
   engagementSbts(id: String!): engagementSbts
   engagementSbtss(where: engagementSbtsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): engagementSbtsPage!
+  sbtAddons(id: String!): sbtAddons
+  sbtAddonss(where: sbtAddonsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): sbtAddonsPage!
+  sbtAddonFailures(id: String!): sbtAddonFailures
+  sbtAddonFailuress(where: sbtAddonFailuresFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): sbtAddonFailuresPage!
   valuableActions(id: String!): valuableActions
   valuableActionss(where: valuableActionsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): valuableActionsPage!
   verifiers(id: String!): verifiers
@@ -1991,6 +1995,183 @@ input engagementSbtsFilter {
   issuedAt_ends_with: String
   issuedAt_not_starts_with: String
   issuedAt_not_ends_with: String
+}
+
+type sbtAddons {
+  id: String!
+  communityId: Int!
+  addon: String!
+  active: Boolean!
+  failedCalls: Int!
+  updatedAt: String!
+}
+
+type sbtAddonsPage {
+  items: [sbtAddons!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input sbtAddonsFilter {
+  AND: [sbtAddonsFilter]
+  OR: [sbtAddonsFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  addon: String
+  addon_not: String
+  addon_in: [String]
+  addon_not_in: [String]
+  addon_contains: String
+  addon_not_contains: String
+  addon_starts_with: String
+  addon_ends_with: String
+  addon_not_starts_with: String
+  addon_not_ends_with: String
+  active: Boolean
+  active_not: Boolean
+  active_in: [Boolean]
+  active_not_in: [Boolean]
+  failedCalls: Int
+  failedCalls_not: Int
+  failedCalls_in: [Int]
+  failedCalls_not_in: [Int]
+  failedCalls_gt: Int
+  failedCalls_lt: Int
+  failedCalls_gte: Int
+  failedCalls_lte: Int
+  updatedAt: String
+  updatedAt_not: String
+  updatedAt_in: [String]
+  updatedAt_not_in: [String]
+  updatedAt_contains: String
+  updatedAt_not_contains: String
+  updatedAt_starts_with: String
+  updatedAt_ends_with: String
+  updatedAt_not_starts_with: String
+  updatedAt_not_ends_with: String
+}
+
+type sbtAddonFailures {
+  id: String!
+  communityId: Int!
+  addon: String!
+  tokenId: String!
+  notice: String!
+  txHash: String!
+  blockNumber: BigInt!
+  logIndex: Int!
+  failedAt: String!
+}
+
+type sbtAddonFailuresPage {
+  items: [sbtAddonFailures!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input sbtAddonFailuresFilter {
+  AND: [sbtAddonFailuresFilter]
+  OR: [sbtAddonFailuresFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  addon: String
+  addon_not: String
+  addon_in: [String]
+  addon_not_in: [String]
+  addon_contains: String
+  addon_not_contains: String
+  addon_starts_with: String
+  addon_ends_with: String
+  addon_not_starts_with: String
+  addon_not_ends_with: String
+  tokenId: String
+  tokenId_not: String
+  tokenId_in: [String]
+  tokenId_not_in: [String]
+  tokenId_contains: String
+  tokenId_not_contains: String
+  tokenId_starts_with: String
+  tokenId_ends_with: String
+  tokenId_not_starts_with: String
+  tokenId_not_ends_with: String
+  notice: String
+  notice_not: String
+  notice_in: [String]
+  notice_not_in: [String]
+  notice_contains: String
+  notice_not_contains: String
+  notice_starts_with: String
+  notice_ends_with: String
+  notice_not_starts_with: String
+  notice_not_ends_with: String
+  txHash: String
+  txHash_not: String
+  txHash_in: [String]
+  txHash_not_in: [String]
+  txHash_contains: String
+  txHash_not_contains: String
+  txHash_starts_with: String
+  txHash_ends_with: String
+  txHash_not_starts_with: String
+  txHash_not_ends_with: String
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_in: [BigInt]
+  blockNumber_not_in: [BigInt]
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  logIndex: Int
+  logIndex_not: Int
+  logIndex_in: [Int]
+  logIndex_not_in: [Int]
+  logIndex_gt: Int
+  logIndex_lt: Int
+  logIndex_gte: Int
+  logIndex_lte: Int
+  failedAt: String
+  failedAt_not: String
+  failedAt_in: [String]
+  failedAt_not_in: [String]
+  failedAt_contains: String
+  failedAt_not_contains: String
+  failedAt_starts_with: String
+  failedAt_ends_with: String
+  failedAt_not_starts_with: String
+  failedAt_not_ends_with: String
 }
 
 type valuableActions {

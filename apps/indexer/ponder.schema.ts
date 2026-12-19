@@ -235,6 +235,30 @@ export const engagementSbts = schema.table("engagement_sbts", (t) => ({
   issuedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/** Add-ons told about the community's SBTs (SHI-329). A removed add-on keeps its row. */
+export const sbtAddons = schema.table("sbt_addons", (t) => ({
+  id: t.text().primaryKey(), // communityId:addon
+  communityId: t.integer().notNull(),
+  addon: t.text().notNull(), // lowercase
+  active: t.boolean().notNull(),
+  /** Notices it did not process; the SBT was issued or ended anyway. */
+  failedCalls: t.integer().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Each notice an add-on did not process. Notices are not sent again, so a community repairs them from this list. */
+export const sbtAddonFailures = schema.table("sbt_addon_failures", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  communityId: t.integer().notNull(),
+  addon: t.text().notNull(), // lowercase
+  tokenId: t.text().notNull(),
+  notice: t.text().notNull(), // issued | ended
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  logIndex: t.integer().notNull(),
+  failedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
 export const valuableActions = schema.table("valuable_actions", (t) => ({
   id: t.text().primaryKey(),
   communityId: t.integer().notNull(),

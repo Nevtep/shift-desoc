@@ -538,6 +538,7 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 | **Position Lifecycle** | Positions can be closed with outcome stamps; role records minted from closed positions. |
 | **Raw Metadata Storage** | Arbitrary bytes metadata stored alongside structured data. |
 | **URI Support** | Optional tokenURI for off-chain metadata. |
+| **Add-ons** | Up to 4 community contracts are told when an SBT is issued or ended; a failing add-on never blocks it. |
 
 #### Use Cases
 
