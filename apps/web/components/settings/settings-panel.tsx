@@ -9,6 +9,7 @@ import { useCommunityRegistryRecord } from "../../hooks/useCommunityRegistryReco
 import { getSettingsI18n } from "../../lib/i18n-settings";
 import { buildCommunityMetadata, cidToUri, validateParentId } from "../../lib/settings/metadata";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
+import { SbtAddOnsPanel } from "./sbt-add-ons-panel";
 
 export function SettingsPanel({ communityId }: { communityId: number }) {
   const t = getSettingsI18n();
@@ -133,6 +134,8 @@ export function SettingsPanel({ communityId }: { communityId: number }) {
           labels={labels(t.statusTitle)}
         />
       </section>
+
+      <SbtAddOnsPanel communityId={communityId} />
     </div>
   );
 }

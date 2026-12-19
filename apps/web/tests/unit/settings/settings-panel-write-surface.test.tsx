@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("wagmi", () => ({ useChainId: () => 84532 }));
+vi.mock("../../../components/settings/sbt-add-ons-panel", () => ({ SbtAddOnsPanel: () => <div data-testid="sbt-add-ons-stub" /> }));
 vi.mock("../../../hooks/useCommunityModules", () => ({
   useCommunityModules: () => ({ isLoading: false, modules: { accessManager: "0x00000000000000000000000000000000000000a2" } }),
 }));

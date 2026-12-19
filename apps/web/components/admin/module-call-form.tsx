@@ -54,6 +54,8 @@ type Props = {
   onSuccess?: (hash: string) => void;
   /** Report success (and call `onSuccess`) only once the transaction is confirmed. */
   waitForReceipt?: boolean;
+  /** Turns a failed write's message into readable text (e.g. known contract reverts); defaults to the raw message. */
+  mapError?: (message: string) => string;
 };
 
 /**
@@ -112,7 +114,8 @@ export function ModuleCallForm(props: Props) {
         setMessage({ kind: "ok", text: `${labels.success} ${txHash}` });
         props.onSuccess?.(String(txHash));
       } catch (error) {
-        setMessage({ kind: "error", text: error instanceof Error ? error.message : String(error) });
+        const raw = error instanceof Error ? error.message : String(error);
+        setMessage({ kind: "error", text: props.mapError ? props.mapError(raw) : raw });
       } finally {
         setBusy(false);
         setPhase(null);
