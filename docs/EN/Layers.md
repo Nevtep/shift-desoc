@@ -273,7 +273,7 @@ struct ValuableAction {
 }
 ```
 
-Several fields are stored and emitted but no contract reads them: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (validated only as <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`. They have no on-chain effect today.
+Several fields are stored and emitted but no contract reads them: `verifierRewardWeight`, `slashVerifierBps` (validated only as <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`. They have no on-chain effect today.
 
 A member proposes an action with `proposeValuableAction` (pending, capped per proposer, with expiry); governance activates it with `activateFromGovernance`. There is no per-action "no vote needed" path.
 
@@ -539,7 +539,7 @@ Checkout for every offer of the store. One payment token: USDC (`usdc()`).
 1. Buyer purchases with `purchase(offerId, params, maxPrice)`; the Marketplace takes a unit from the catalog and escrows the USDC. A purchase is refused if the RevenueRouter cannot route USDC.
 2. For provider offers (housing), the provider's `consume` creates the reservation.
 3. A holder of the offer's delivery position marks the order delivered (`markOrderDelivered`), which records who delivered and starts the claim window (3 days by default).
-4. If nobody delivers within the delivery period (14 days by default) the buyer cancels and recovers everything (`cancelUndeliveredOrder`).
+4. If nobody delivers within the delivery period (14 days by default) anyone can cancel the order and the buyer recovers everything (`cancelUndeliveredOrder`).
 5. During the window the buyer may claim (CommerceDisputes), if the community has an arbitrator configured.
 6. After the windows anyone can settle (`settleOrder`); the amount is routed through the RevenueRouter.
 
@@ -547,7 +547,7 @@ Checkout for every offer of the store. One payment token: USDC (`usdc()`).
 ```solidity
 function purchase(offerId, params, maxPrice) → orderId
 function markOrderDelivered(orderId, positionTokenId)       // delivery position (SBTPermissions) or authority
-function cancelUndeliveredOrder(orderId)                    // buyer, after the delivery period
+function cancelUndeliveredOrder(orderId)                    // anyone, after the delivery period; pays the buyer
 function settleOrder(orderId)                               // permissionless after the windows
 function holdOrder(orderId) / onDisputeResolved(orderId, refundAmount)   // restricted: granted to CommerceDisputes
 ```

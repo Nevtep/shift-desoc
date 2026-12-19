@@ -9,7 +9,7 @@ import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { useProjects } from "../../hooks/useProjects";
 import { useMarketplaceCurrencies, useStoreOffers, useStoreOrders } from "../../hooks/useStore";
 import { currencyState, isInvestmentCurrency, offerCurrencyOptions, offerProjectOptions } from "../../lib/commerce/currencies";
-import { formatPrice, stockTypeName, ZERO_ROLE } from "../../lib/commerce/store";
+import { canCancelUndelivered, formatPrice, stockTypeName, ZERO_ROLE } from "../../lib/commerce/store";
 import { getStoreI18n } from "../../lib/i18n-commerce-store";
 import { DirectActionButton } from "../admin/direct-action-button";
 import { ModuleCallForm } from "../admin/module-call-form";
@@ -201,6 +201,17 @@ export function StoreAdminPanel({ communityId }: { communityId: number }) {
           {orders.data?.orders.map((o) => (
             <li key={o.id}>
               {t.order} #{o.orderId} · offer #{o.offerId} · {o.amount} · {t.orderStatus[o.status]}
+              {market && canCancelUndelivered(o, now) ? (
+                <DirectActionButton
+                  communityId={communityId}
+                  target={market}
+                  abi={MARKET_ABI}
+                  functionName="cancelUndeliveredOrder"
+                  args={[BigInt(o.orderId)]}
+                  label={t.refundUndelivered}
+                  onDone={() => void orders.refetch()}
+                />
+              ) : null}
             </li>
           ))}
         </ul>

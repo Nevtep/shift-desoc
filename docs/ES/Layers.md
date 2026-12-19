@@ -273,7 +273,7 @@ struct ValuableAction {
 }
 ```
 
-Varios campos se almacenan y se emiten pero ningún contrato los lee: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (solo se valida que sea <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`. Hoy no tienen efecto on-chain. El pago a los trabajadores proviene de los puntos de posición en el RevenueRouter. Ver [ValuableActionRegistry](./contracts/ValuableActionRegistry.md).
+Varios campos se almacenan y se emiten pero ningún contrato los lee: `verifierRewardWeight`, `slashVerifierBps` (solo se valida que sea <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`. Hoy no tienen efecto on-chain. El pago a los trabajadores proviene de los puntos de posición en el RevenueRouter. Ver [ValuableActionRegistry](./contracts/ValuableActionRegistry.md).
 
 Un miembro propone una acción con `proposeValuableAction` (pendiente, con tope por proponente y vencimiento); la gobernanza la activa con `activateFromGovernance`. No existe una vía por acción de "sin votación".
 
@@ -539,7 +539,7 @@ Checkout de todas las ofertas de la tienda. Un solo token de pago: USDC (`usdc()
 1. El comprador compra con `purchase(offerId, params, maxPrice)`; el Marketplace toma una unidad del catálogo y retiene el USDC en custodia. Una compra se rechaza si el RevenueRouter no puede enrutar USDC.
 2. En las ofertas de proveedor (alojamiento), el `consume` del proveedor crea la reserva.
 3. Un titular de la posición de entrega de la oferta marca el pedido como entregado (`markOrderDelivered`), lo que registra quién entregó e inicia la ventana de reclamo (3 días por defecto).
-4. Si nadie entrega dentro del plazo de entrega (14 días por defecto), el comprador cancela y recupera todo (`cancelUndeliveredOrder`).
+4. Si nadie entrega dentro del plazo de entrega (14 días por defecto), cualquiera puede cancelar el pedido y el comprador recupera todo (`cancelUndeliveredOrder`).
 5. Durante la ventana el comprador puede reclamar (CommerceDisputes), si la comunidad tiene árbitro configurado.
 6. Pasadas las ventanas cualquiera puede liquidar (`settleOrder`); el monto se enruta por el RevenueRouter.
 
@@ -547,7 +547,7 @@ Checkout de todas las ofertas de la tienda. Un solo token de pago: USDC (`usdc()
 ```solidity
 function purchase(offerId, params, maxPrice) → orderId
 function markOrderDelivered(orderId, positionTokenId)       // posición de entrega (SBTPermissions) o autoridad
-function cancelUndeliveredOrder(orderId)                    // comprador, tras el plazo de entrega
+function cancelUndeliveredOrder(orderId)                    // cualquiera, tras el plazo de entrega; paga al comprador
 function settleOrder(orderId)                               // sin permisos, tras las ventanas
 function holdOrder(orderId) / onDisputeResolved(orderId, refundAmount)   // restringidas: otorgadas a CommerceDisputes
 ```

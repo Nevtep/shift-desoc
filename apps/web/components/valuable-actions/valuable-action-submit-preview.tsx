@@ -28,7 +28,6 @@ export function ValuableActionSubmitPreview({ payload }: Props) {
       <p className="text-xs text-muted-foreground">{t.verifyWindow}: {payload.verifyWindow}s</p>
       <p className="text-xs text-muted-foreground">{t.cooldown}: {payload.cooldownPeriod}s</p>
       <p className="text-xs text-muted-foreground">{t.membershipReward}: {payload.membershipTokenReward}</p>
-      <p className="text-xs text-muted-foreground">{t.communityReward}: {payload.communityTokenReward}</p>
       <p className="text-xs text-muted-foreground">{t.proposalThreshold}: {payload.proposalThreshold || "0"}</p>
     </section>
   );

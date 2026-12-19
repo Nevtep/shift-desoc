@@ -12,7 +12,6 @@ describe("valuable action governance routing", () => {
       category: "ENGAGEMENT_ONE_SHOT",
       verifierPolicy: "JURY",
       membershipTokenReward: 1,
-      communityTokenReward: 0,
       jurorsMin: 3,
       panelSize: 5,
       verifyWindow: 3600,

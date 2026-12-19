@@ -236,7 +236,7 @@ No existe un callback de actualización de desempeño. Que la selección sea pon
 
 - Obtiene los parámetros de verificación (`panelSize`, `jurorsMin`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent`); `evidenceSpecCID` no se lee on-chain
 - Valida que el tipo de acción esté activo y correctamente configurado
-- Recupera los parámetros de recompensa (`membershipTokenReward`; el campo `communityTokenReward` se almacena pero no se consume aquí)
+- Recupera los parámetros de recompensa (`membershipTokenReward`)
 - Emite SBT de Engagement mediante `issueVerifiedEngagement()` (la ruta exclusiva de Engagements)
 
 ### Integraciones actuales

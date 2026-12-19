@@ -318,7 +318,7 @@ La tienda es propia de la comunidad: la comunidad decide qué ofrece, no hay ven
 
 **Entrega por el tendero**: Cada oferta nombra el tipo de posición que la entrega. Cualquier titular actual de esa posición (el tendero) llama a `markOrderDelivered(orderId, positionTokenId)`; no hay una wallet operadora por oferta. El Marketplace registra quién entregó, lo que inicia la ventana de reclamo (3 días por defecto). La autoridad del AccessManager siempre puede entregar como respaldo. Una reserva (vivienda) no puede marcarse como entregada antes de su fecha de inicio, así el comprador conserva la cancelación hasta entonces.
 
-**Si nadie entrega**: La comunidad tiene un plazo de entrega (14 días por defecto, configurable en ParamController). Cuando termina con el pedido sin entregar, el comprador llama a `cancelUndeliveredOrder` y recupera el pago completo, y la unidad vuelve al stock. El alojamiento mantiene sus propias reglas de cancelación.
+**Si nadie entrega**: La comunidad tiene un plazo de entrega (14 días por defecto, configurable en ParamController). Cuando termina con el pedido sin entregar, cualquiera puede llamar a `cancelUndeliveredOrder`: el pago completo vuelve al comprador, nunca a quien llama, y la unidad vuelve al stock. El comprador lo hace desde Mis pedidos y la comunidad desde el administrador de la tienda. El alojamiento mantiene sus propias reglas de cancelación.
 
 **Liquidación**: Cuando la ventana de reclamo pasa sin reclamo, cualquiera puede llamar a `settleOrder`; no hay keeper, por lo que alguien debe enviar la llamada. La liquidación encamina el 100% del pedido al RevenueRouter: trabajadores (por puntos de posición), tesorería e inversores (por cohorte). A nadie se le paga directamente.
 
@@ -344,6 +344,7 @@ sequenceDiagram
         S->>M: markOrderDelivered(orderId, positionTokenId)
         Note over M: Ventana de reclamo (3 días por defecto)
     else No entregado en el plazo de entrega
+        Note over B,M: cualquiera puede llamar, cobra el comprador
         B->>M: cancelUndeliveredOrder(orderId)
         M->>B: reembolso total
         M->>SC: restoreUnit(offerId)

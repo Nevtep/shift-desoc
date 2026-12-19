@@ -18,7 +18,6 @@ export type ValuableActionFormValue = {
   category: "ENGAGEMENT_ONE_SHOT" | "POSITION_ASSIGNMENT" | "INVESTMENT" | "CREDENTIAL";
   verifierPolicy: "NONE" | "FIXED" | "ROLE_BASED" | "JURY" | "MULTISIG";
   membershipTokenReward: number;
-  communityTokenReward: number;
   jurorsMin: number;
   panelSize: number;
   verifyWindow: number;
@@ -48,7 +47,7 @@ export function validateValuableActionForm(
   const needsEvidenceSpec = !(options?.allowExistingMetadataCid && value.metadataCid.trim());
   if (needsEvidenceSpec && !value.evidenceSummary.trim()) errors.push(t.evidenceSummaryRequired);
   if (needsEvidenceSpec && parseMultiline(value.evidenceRequirements).length === 0) errors.push(t.evidenceItemRequired);
-  if (value.membershipTokenReward < 0 || value.communityTokenReward < 0) errors.push(t.rewardsNonNegative);
+  if (value.membershipTokenReward < 0) errors.push(t.rewardsNonNegative);
   if (value.panelSize <= 0) errors.push(t.panelSizePositive);
   if (value.jurorsMin <= 0 || value.jurorsMin > value.panelSize) errors.push(t.minApprovalsRange);
   if (value.verifyWindow <= 0) errors.push(t.verifyWindowPositive);
@@ -68,7 +67,6 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
   const [category, setCategory] = useState<ValuableActionFormValue["category"]>(initialValue?.category ?? "ENGAGEMENT_ONE_SHOT");
   const [verifierPolicy, setVerifierPolicy] = useState<ValuableActionFormValue["verifierPolicy"]>(initialValue?.verifierPolicy ?? "JURY");
   const [membershipTokenReward, setMembershipTokenReward] = useState(initialValue?.membershipTokenReward ?? 0);
-  const [communityTokenReward, setCommunityTokenReward] = useState(initialValue?.communityTokenReward ?? 0);
   const [jurorsMin, setJurorsMin] = useState(initialValue?.jurorsMin ?? 3);
   const [panelSize, setPanelSize] = useState(initialValue?.panelSize ?? 5);
   const [verifyWindow, setVerifyWindow] = useState(initialValue?.verifyWindow ?? 604800);
@@ -91,7 +89,6 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
       category,
       verifierPolicy,
       membershipTokenReward,
-      communityTokenReward,
       jurorsMin,
       panelSize,
       verifyWindow,
@@ -109,7 +106,6 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
       category,
       verifierPolicy,
       membershipTokenReward,
-      communityTokenReward,
       jurorsMin,
       panelSize,
       verifyWindow,
@@ -266,10 +262,6 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
         <label className="block text-sm">
           <span className="mb-1 block">{t.membershipReward}</span>
           <Input type="number" min={0} className="input" value={membershipTokenReward} onChange={(e) => setMembershipTokenReward(Number(e.target.value || 0))} />
-        </label>
-        <label className="block text-sm">
-          <span className="mb-1 block">{t.communityReward}</span>
-          <Input type="number" min={0} className="input" value={communityTokenReward} onChange={(e) => setCommunityTokenReward(Number(e.target.value || 0))} />
         </label>
       </div>
 

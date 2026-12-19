@@ -236,7 +236,7 @@ There is no performance-update callback. Whether selection is weighted is decide
 
 - Fetches verification parameters (`panelSize`, `jurorsMin`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent`); `evidenceSpecCID` is not read on-chain
 - Validates action type is active and properly configured
-- Retrieves reward parameters (`membershipTokenReward`; the `communityTokenReward` field is stored but not consumed here)
+- Retrieves reward parameters (`membershipTokenReward`)
 - Issues Engagement SBTs via `issueVerifiedEngagement()` (the Engagements-only path)
 
 ### Current Integrations

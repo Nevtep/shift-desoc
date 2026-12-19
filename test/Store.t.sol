@@ -215,15 +215,45 @@ contract StoreTest is StoreFixture {
         store.cancelUndeliveredOrder(orderId);
 
         vm.warp(vm.getBlockTimestamp() + 1);
-        vm.prank(random);
-        vm.expectRevert(Marketplace.OnlyBuyer.selector);
-        store.cancelUndeliveredOrder(orderId);
-
         vm.prank(buyer);
         store.cancelUndeliveredOrder(orderId);
         assertEq(usdc.balanceOf(buyer), balance);
         assertEq(_stock(id), 1);
         assertEq(uint8(_status(orderId)), uint8(Marketplace.OrderStatus.CANCELLED));
+    }
+
+    function testAnyoneCanRefundAnUndeliveredOrderToItsBuyer() public {
+        uint256 id = _counted(1);
+        uint256 balance = usdc.balanceOf(buyer);
+        uint256 orderId = _buy(id);
+        uint256 price = store.getOrder(orderId).amount;
+
+        vm.warp(vm.getBlockTimestamp() + 14 days);
+        vm.prank(random);
+        vm.expectRevert(Marketplace.DeliveryPeriodActive.selector);
+        store.cancelUndeliveredOrder(orderId);
+
+        vm.warp(vm.getBlockTimestamp() + 1);
+        uint256 callerBalance = usdc.balanceOf(random);
+        vm.expectEmit(true, false, false, true, address(store));
+        emit Marketplace.OrderCancelled(orderId, price, 0);
+        vm.prank(random);
+        store.cancelUndeliveredOrder(orderId);
+
+        assertEq(usdc.balanceOf(buyer), balance);
+        assertEq(usdc.balanceOf(random), callerBalance);
+        assertEq(_stock(id), 1);
+        assertEq(uint8(_status(orderId)), uint8(Marketplace.OrderStatus.CANCELLED));
+
+        vm.prank(random);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                Marketplace.InvalidStatus.selector,
+                Marketplace.OrderStatus.CANCELLED,
+                Marketplace.OrderStatus.ESCROWED
+            )
+        );
+        store.cancelUndeliveredOrder(orderId);
     }
 
     function testALateDeliveryMarkCannotTakeTheRightToCancel() public {

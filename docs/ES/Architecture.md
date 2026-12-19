@@ -228,7 +228,7 @@ struct ValuableAction {
 }
 ```
 
-**Almacenados pero no aplicados hoy.** Estos campos se validan o se almacenan y se emiten en eventos, pero ningún contrato los lee, por lo que no tienen efecto on-chain: `investorSBTReward`, `verifierRewardWeight`, `slashVerifierBps` (solo se verifica que sea <= 10000), `evidenceTypes`, `proposalThreshold` y `automationRules`.
+**Almacenados pero no aplicados hoy.** Estos campos se validan o se almacenan y se emiten en eventos, pero ningún contrato los lee, por lo que no tienen efecto on-chain: `verifierRewardWeight`, `slashVerifierBps` (solo se verifica que sea <= 10000), `evidenceTypes`, `proposalThreshold` y `automationRules`.
 
 > **Incentivos de verificadores (implementados):** la gobernanza puede designar una acción valiosa "verificar engagements" que reclaman los jurados cuyo voto coincidió con el resultado final (`claimVerificationCredit`); la sanción sin staking es `removeVerifier` o `banVerifiers` por gobernanza, y `finalizeVerification` reporta a los jurados cuyo voto difirió del resultado final (informativo, sin slash automático). El indexador calcula la precisión acumulada del verificador y el Manager la muestra.
 
@@ -357,7 +357,7 @@ Shift no tiene un contrato de períodos salariales, ni un `CommunityVault`, ni u
 // contracts/modules/Marketplace.sol (resumido)
 function purchase(uint256 offerId, bytes calldata params, uint256 maxPrice) external returns (uint256 orderId);
 function markOrderDelivered(uint256 orderId, uint256 positionTokenId) external;      // posición de entrega (SBTPermissions) o autoridad
-function cancelUndeliveredOrder(uint256 orderId) external;                           // comprador, tras el plazo de entrega
+function cancelUndeliveredOrder(uint256 orderId) external;                           // cualquiera, tras el plazo de entrega; paga al comprador
 function settleOrder(uint256 orderId) external;                                      // cualquiera, tras las ventanas
 ```
 

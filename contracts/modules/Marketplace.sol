@@ -141,7 +141,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     error InvalidStatus(OrderStatus current, OrderStatus required);
     error RoutingUnavailable();
     error PriceAboveMax(uint256 price, uint256 maxPrice);
-    error OnlyBuyer();
     error DeliveryPeriodActive();
     error DeliveryPeriodExpired();
     error DeliveryNotStarted();
@@ -380,10 +379,10 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
         _markFulfilled(orderId, order);
     }
 
-    /// @notice Buyer recovers the full payment of an order not marked delivered within the community period
+    /// @notice Return the full payment of an order not marked delivered within the community period
+    /// @dev Permissionless, so an absent buyer does not leave the payment in escrow; it only ever goes to the buyer
     function cancelUndeliveredOrder(uint256 orderId) external nonReentrant orderExists(orderId) whenNotPaused {
         Order storage order = _orders[orderId];
-        _requireBuyer(order);
         _requireStatus(order, OrderStatus.ESCROWED);
         if (order.deliverBy == 0) revert NotCancellable();
         if (block.timestamp <= order.deliverBy) revert DeliveryPeriodActive();
@@ -503,10 +502,6 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
 
     function _requireOrder(uint256 orderId) internal view {
         if (_orders[orderId].orderId == 0) revert OrderNotFound(orderId);
-    }
-
-    function _requireBuyer(Order storage order) internal view {
-        if (msg.sender != order.buyer) revert OnlyBuyer();
     }
 
     function _requireStatus(Order storage order, OrderStatus required) internal view {
