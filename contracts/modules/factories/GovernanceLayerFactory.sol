@@ -83,6 +83,7 @@ contract GovernanceLayerFactory {
             deployed := create(0, add(initCode, 0x20), mload(initCode))
         }
         if (deployed == address(0)) revert Errors.InvalidInput("create failed");
+        if (deployed.code.length == 0) revert Errors.InvalidInput("no code deployed");
     }
 
     function _toString(uint256 value) internal pure returns (string memory) {

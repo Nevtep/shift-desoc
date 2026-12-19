@@ -194,6 +194,10 @@ contract VerifierElection is AccessManaged {
                 revert Errors.InvalidInput("Cannot assign power to banned verifier");
             }
 
+            for (uint256 j = 0; j < i; j++) {
+                if (addrs[j] == addrs[i]) revert Errors.InvalidInput("Duplicate verifier");
+            }
+
             uint256 currentPower = vpt.balanceOf(addrs[i], communityId);
             uint256 targetPower = weights[i];
 

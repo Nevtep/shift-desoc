@@ -33,7 +33,7 @@ Todas las funciones de gestión están `restricted` por el AccessManager de la c
 
 | Función | Qué hace |
 |----------|--------------|
-| `setVerifierSet(address[] addrs, uint256[] weights, string reasonCID)` | Reemplaza todo el padrón: acuña o quema para igualar los pesos objetivo y quema a cada miembro del padrón del token que no esté en el nuevo conjunto. Rechaza un conjunto vacío, pesos en cero y direcciones bloqueadas. |
+| `setVerifierSet(address[] addrs, uint256[] weights, string reasonCID)` | Reemplaza todo el padrón: acuña o quema para igualar los pesos objetivo y quema a cada miembro del padrón del token que no esté en el nuevo conjunto. Rechaza un conjunto vacío, pesos en cero, direcciones repetidas y direcciones bloqueadas. |
 | `addVerifier(address verifier, uint256 power, string reasonCID)` | Agrega UN verificador sin tocar el resto del padrón. Revierte si la dirección ya tiene poder, si el poder es cero o si está bloqueada. Emite `VerifierAdded`. |
 | `removeVerifier(address verifier, string reasonCID)` | Elimina UN verificador quemando todo su poder; no lo bloquea. Revierte si la dirección no es un verificador. Emite `VerifierRemoved`. |
 | `adjustVerifierPower(address verifier, uint256 newPower, string reasonCID)` | Acuña o quema para alcanzar `newPower` para un verificador (0 lo elimina). No se permite para direcciones bloqueadas. Emite `VerifierPowerAdjusted`. |
