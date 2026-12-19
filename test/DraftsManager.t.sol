@@ -273,35 +273,45 @@ contract DraftsManagerTest is Test {
         assertEq(draftId, 0);
         assertEq(draftsManager.getDraftsCount(), 1);
         
-        // Check draft details
-        (
-            uint256 communityId,
-            uint256 requestId,
-            address author,
-            address[] memory contributors,
-            DraftsManager.ActionBundle memory actions,
-            string[] memory versionCIDs,
-            DraftsManager.DraftStatus status,
-            uint64 createdAt,
-            uint64 reviewStartedAt,
-            uint64 finalizedAt,
-            uint256 proposalId
-        ) = draftsManager.getDraft(draftId);
-        
-        assertEq(communityId, COMMUNITY_ID);
-        assertEq(requestId, REQUEST_ID);
-        assertEq(author, user1);
-        assertEq(contributors.length, 0);
-        assertEq(actions.targets.length, 2);
-        assertEq(actions.targets[0], testActions.targets[0]);
-        assertEq(actions.values[0], testActions.values[0]);
-        assertEq(versionCIDs.length, 1);
-        assertEq(versionCIDs[0], VERSION_CID);
-        assertTrue(status == DraftsManager.DraftStatus.DRAFTING);
-        assertEq(createdAt, block.timestamp);
-        assertEq(reviewStartedAt, 0);
-        assertEq(finalizedAt, 0);
-        assertEq(proposalId, 0);
+        // Check draft details, in two reads: holding all 11 values at once is too deep for the
+        // unoptimized coverage build.
+        {
+            (
+                uint256 communityId,
+                uint256 requestId,
+                address author,
+                address[] memory contributors,
+                DraftsManager.ActionBundle memory actions,
+                ,,,,,
+            ) = draftsManager.getDraft(draftId);
+
+            assertEq(communityId, COMMUNITY_ID);
+            assertEq(requestId, REQUEST_ID);
+            assertEq(author, user1);
+            assertEq(contributors.length, 0);
+            assertEq(actions.targets.length, 2);
+            assertEq(actions.targets[0], testActions.targets[0]);
+            assertEq(actions.values[0], testActions.values[0]);
+        }
+        {
+            (
+                ,,,,,
+                string[] memory versionCIDs,
+                DraftsManager.DraftStatus status,
+                uint64 createdAt,
+                uint64 reviewStartedAt,
+                uint64 finalizedAt,
+                uint256 proposalId
+            ) = draftsManager.getDraft(draftId);
+
+            assertEq(versionCIDs.length, 1);
+            assertEq(versionCIDs[0], VERSION_CID);
+            assertTrue(status == DraftsManager.DraftStatus.DRAFTING);
+            assertEq(createdAt, block.timestamp);
+            assertEq(reviewStartedAt, 0);
+            assertEq(finalizedAt, 0);
+            assertEq(proposalId, 0);
+        }
         
         // Check mappings
         uint256[] memory communityDrafts = draftsManager.getDraftsByCommunity();
