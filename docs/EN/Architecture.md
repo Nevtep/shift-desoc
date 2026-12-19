@@ -215,11 +215,13 @@ struct ValuableAction {
     bytes32 roleTypeId;             // Default position type (POSITION_ASSIGNMENT)
     uint32 positionPoints;          // Default points for position assignments
     VerifierPolicy verifierPolicy;  // NONE | FIXED | ROLE_BASED | JURY | MULTISIG
+    bytes32 metadataSchemaId;       // Metadata schema identifier
     uint32 jurorsMin;               // M (minimum approvals, must be > 0)
     uint32 panelSize;               // N (total jurors, must be >= jurorsMin)
     uint32 verifyWindow;            // Time limit for the jury decision (must be > 0)
     uint32 cooldownPeriod;          // Minimum time between engagements of this type (must be > 0)
     uint32 maxConcurrent;           // Maximum active engagements per person
+    address proposer;               // Who proposed the action
     string evidenceSpecCID;         // IPFS: evidence requirements (must be non-empty)
     string titleTemplate;
 }
