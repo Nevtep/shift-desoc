@@ -94,6 +94,8 @@ describe("buildVerifierCall", () => {
     });
     expect(() => buildVerifierCall({ kind: "setSet", set: [], reason: "r" })).toThrow(/at least one/i);
     expect(() => buildVerifierCall({ kind: "setSet", set: [{ address: A, power: 0n }], reason: "r" })).toThrow(/greater than zero/i);
+    const repeated = [{ address: A, power: 1n }, { address: A.toUpperCase().replace("0X", "0x"), power: 2n }];
+    expect(() => buildVerifierCall({ kind: "setSet", set: repeated, reason: "r" })).toThrow(/must not repeat/i);
   });
 
   it("builds adjust, revoke (adjust to 0), ban and unban", () => {

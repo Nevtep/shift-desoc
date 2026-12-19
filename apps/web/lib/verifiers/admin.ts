@@ -109,6 +109,9 @@ export function buildVerifierCall(action: VerifierAdminAction): VerifierElection
     case "setSet": {
       if (action.set.length === 0) throw new Error("The verifier set needs at least one verifier.");
       if (action.set.some((r) => r.power <= 0n)) throw new Error("Every verifier power must be greater than zero.");
+      if (new Set(action.set.map((r) => r.address.toLowerCase())).size !== action.set.length) {
+        throw new Error("Verifier addresses must not repeat.");
+      }
       return {
         functionName: "setVerifierSet",
         args: [action.set.map((r) => r.address), action.set.map((r) => r.power), reason]
