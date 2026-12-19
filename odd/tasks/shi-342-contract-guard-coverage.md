@@ -57,10 +57,10 @@ Fixed separately and already in `ia/develop`:
 - `HousingManager.createUnit` accepted a cancellation refund above 100%, which blocked every cancellation of that unit (SHI-344).
 - `RequestHub._requireCommunityAdmin` was dead code; removed.
 
-Still open:
+Fixed separately in SHI-345:
 
-- The layer factories accept empty creation code and record a module without code.
-- `VerifierElection._setVerifierSet` accepts a repeated address and then emits a total power that does not match the balances.
+- The layer factories accepted empty creation code and recorded a module without code.
+- `VerifierElection._setVerifierSet` accepted a repeated address and then emitted a total power that did not match the balances.
 
 ## Log
 

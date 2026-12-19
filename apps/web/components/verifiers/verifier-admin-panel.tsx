@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getI18n } from "../../lib/i18n";
@@ -67,6 +67,13 @@ export function VerifierAdminPanel({ roster, requiredVerifiers, authority, chain
   const [confirmRemoval, setConfirmRemoval] = useState(false);
 
   const current = useMemo(() => active.map((r) => ({ address: r.verifier.toLowerCase(), power: BigInt(r.power) })), [active]);
+  // The pending edits survive a confirmed transaction: until the roster refreshes, dropping them would
+  // leave a just-added verifier out of the next full-set call. Once the roster shows an edit, forget it.
+  useEffect(() => {
+    const listed = new Set(current.map((r) => r.address));
+    setAdded((prev) => (prev.some((r) => listed.has(r.address)) ? prev.filter((r) => !listed.has(r.address)) : prev));
+    setRemoved((prev) => ([...prev].some((a) => !listed.has(a)) ? new Set([...prev].filter((a) => listed.has(a))) : prev));
+  }, [current]);
   const desired = useMemo(
     () => [...current.filter((r) => !removed.has(r.address)), ...added],
     [current, removed, added]
