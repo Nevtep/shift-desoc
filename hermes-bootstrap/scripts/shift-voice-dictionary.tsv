@@ -1,0 +1,17 @@
+# Pronunciation dictionary for the local Spanish voice (Piper, es_AR-daniela-high).
+# One entry per line: the written term, a TAB, and how an Argentine speaker says
+# it, spelled so the Spanish voice reads it that way. Matching is whole word and
+# case-insensitive; longer terms are tried first, so "pull requests" wins over
+# "pull request". Lines starting with # and blank lines are ignored.
+#
+# Changing a line here changes how Mycelia pronounces the term in voice replies.
+# Only add terms that are actually mispronounced; leave Spanish words out.
+pull requests	pull ricuests
+pull request	pull ricuest
+merge	mersh
+deploy	diplói
+wizard	güísar
+tests	tésts
+Linear	línear
+posts	pos
+post	pos
