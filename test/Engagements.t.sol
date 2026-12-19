@@ -1586,6 +1586,56 @@ contract EngagementsTest is Test {
         assertTrue(engagements.verificationFinalized(id));
     }
 
+    /// @dev One approval in the first panel, which then expires without a quorum
+    function _expiredWithOneApproval() internal returns (uint256 id, address approver) {
+        address[] memory jurors;
+        (id, jurors) = _drawnEngagement();
+        approver = jurors[0];
+        vm.prank(approver);
+        engagements.verify(id, true);
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        engagements.resolveExpired(id);
+    }
+
+    function testFinalizeJudgesTheAppealPanelByItsOwnQuorum() public {
+        (uint256 id, address approver) = _expiredWithOneApproval(); // first panel: 2 of 3
+        _updateQuorum(3, 3);
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id); // appeal panel: 3 of 3
+        _updateQuorum(1, 5);
+
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, false); // one rejection is its whole rejection quorum
+        engagements.finalizeVerification(id);
+        assertEq(engagements.incorrectVoteCount(approver), 1);
+    }
+
+    function testFinalizeReportsNobodyWhenTheAppealPanelMissesItsOwnQuorum() public {
+        (uint256 id, address approver) = _expiredWithOneApproval(); // first panel: 2 of 3
+        _updateQuorum(1, 3);
+        (uint256 appealId, address[] memory panel) = _appealWithPanel(id); // appeal panel: 1 of 3
+        _updateQuorum(3, 3);
+
+        vm.prank(panel[0]);
+        engagements.voteAppeal(appealId, false);
+        vm.prank(panel[1]);
+        engagements.voteAppeal(appealId, false); // two rejections, its quorum needs three
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        engagements.resolveExpiredAppeal(appealId);
+        engagements.finalizeVerification(id);
+        assertEq(engagements.incorrectVoteCount(approver), 0);
+    }
+
+    function testApprovalsRequiredIsReadableOncePanelsAreDrawn() public {
+        _eightVerifiers();
+        vm.prank(worker1);
+        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
+        (, , , , , , , , , uint32 required) = engagements.engagements(id);
+        assertEq(required, 0);
+        _select(id);
+        (, , , , , , , , , required) = engagements.engagements(id);
+        assertEq(required, 2);
+    }
+
     function testRejectionWithoutQuorumReportsNobody() public {
         vm.prank(worker1);
         uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
