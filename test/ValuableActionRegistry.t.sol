@@ -204,16 +204,11 @@ contract ValuableActionRegistryTest is Test {
             jurorsMin: 2,
             panelSize: 3,
             verifyWindow: 7 days,
-            verifierRewardWeight: 10,
-            slashVerifierBps: 1000,
             cooldownPeriod: 1 days,
             maxConcurrent: 5,
-            evidenceTypes: 1,
-            proposalThreshold: 1000,
             proposer: user,
             evidenceSpecCID: "QmTestEvidenceSpec",
-            titleTemplate: "Test Action: {{description}}",
-            automationRules: new bytes32[](0)
+            titleTemplate: "Test Action: {{description}}"
         });
         
         // Setup moderators and founders
@@ -508,15 +503,6 @@ contract ValuableActionRegistryTest is Test {
         
         vm.startPrank(governance);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Verify window cannot be zero"));
-        registry.proposeValuableActionByAuthority(sampleAction, PROPOSAL_REF_1);
-        vm.stopPrank();
-    }
-    
-    function testValidationSlashRateExceeds100Percent() public {
-        sampleAction.slashVerifierBps = 10001; // > 10000 (100%)
-        
-        vm.startPrank(governance);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Slash rate cannot exceed 100%"));
         registry.proposeValuableActionByAuthority(sampleAction, PROPOSAL_REF_1);
         vm.stopPrank();
     }

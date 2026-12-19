@@ -269,11 +269,10 @@ struct ValuableAction {
     uint32 cooldownPeriod;          // Tiempo entre compromisos (debe ser > 0)
     uint32 maxConcurrent;
     string evidenceSpecCID;         // Requisitos de evidencia IPFS (no puede estar vacío)
-    // ... más campos almacenados pero inertes, ver abajo
 }
 ```
 
-Varios campos se almacenan y se emiten pero ningún contrato los lee: `verifierRewardWeight`, `slashVerifierBps` (solo se valida que sea <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`. Hoy no tienen efecto on-chain. El pago a los trabajadores proviene de los puntos de posición en el RevenueRouter. Ver [ValuableActionRegistry](./contracts/ValuableActionRegistry.md).
+El pago a los trabajadores proviene de los puntos de posición en el RevenueRouter. Ver [ValuableActionRegistry](./contracts/ValuableActionRegistry.md).
 
 Un miembro propone una acción con `proposeValuableAction` (pendiente, con tope por proponente y vencimiento); la gobernanza la activa con `activateFromGovernance`. No existe una vía por acción de "sin votación".
 

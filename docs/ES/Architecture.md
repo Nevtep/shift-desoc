@@ -224,11 +224,8 @@ struct ValuableAction {
     uint32 maxConcurrent;           // Máximo de compromisos activos por persona
     string evidenceSpecCID;         // IPFS: requisitos de evidencia (no puede estar vacío)
     string titleTemplate;
-    // ...más los campos almacenados pero inertes listados abajo
 }
 ```
-
-**Almacenados pero no aplicados hoy.** Estos campos se validan o se almacenan y se emiten en eventos, pero ningún contrato los lee, por lo que no tienen efecto on-chain: `verifierRewardWeight`, `slashVerifierBps` (solo se verifica que sea <= 10000), `evidenceTypes`, `proposalThreshold` y `automationRules`.
 
 > **Incentivos de verificadores (implementados):** la gobernanza puede designar una acción valiosa "verificar engagements" que reclaman los jurados cuyo voto coincidió con el resultado final (`claimVerificationCredit`); la sanción sin staking es `removeVerifier` o `banVerifiers` por gobernanza, y `finalizeVerification` reporta a los jurados cuyo voto difirió del resultado final (informativo, sin slash automático). El indexador calcula la precisión acumulada del verificador y el Manager la muestra.
 

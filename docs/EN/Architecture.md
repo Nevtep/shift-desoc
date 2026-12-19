@@ -222,11 +222,8 @@ struct ValuableAction {
     uint32 maxConcurrent;           // Maximum active engagements per person
     string evidenceSpecCID;         // IPFS: evidence requirements (must be non-empty)
     string titleTemplate;
-    // ...plus the stored-but-inert fields listed below
 }
 ```
-
-**Stored but not enforced today.** These fields are validated or stored and emitted in events, but no contract reads them, so they have no on-chain effect: `verifierRewardWeight`, `slashVerifierBps` (only checked to be <= 10000), `evidenceTypes`, `proposalThreshold` and `automationRules`.
 
 > **Verifier incentives (implemented):** governance can designate a "verify engagements" valuable action that jurors who matched the final outcome claim (`claimVerificationCredit`); sanction without staking is `removeVerifier` or `banVerifiers` by governance, and `finalizeVerification` reports jurors whose vote differed from the final outcome (informational, no automatic slash). Cumulative verifier accuracy is computed by the indexer and shown in the Manager.
 

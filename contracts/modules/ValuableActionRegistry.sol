@@ -520,9 +520,6 @@ contract ValuableActionRegistry is AccessManaged {
             revert Errors.InvalidInput("Minimum jurors cannot exceed panel size");
         }
         if (params.verifyWindow == 0) revert Errors.InvalidInput("Verify window cannot be zero");
-        if (params.slashVerifierBps > 10000) {
-            revert Errors.InvalidInput("Slash rate cannot exceed 100%");
-        }
         if (bytes(params.evidenceSpecCID).length == 0) {
             revert Errors.InvalidInput("Evidence spec CID cannot be empty");
         }

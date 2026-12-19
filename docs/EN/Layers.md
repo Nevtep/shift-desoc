@@ -269,11 +269,8 @@ struct ValuableAction {
     uint32 cooldownPeriod;          // Time between engagements (must be > 0)
     uint32 maxConcurrent;
     string evidenceSpecCID;         // IPFS evidence requirements (must be non-empty)
-    // ... plus stored-but-inert fields, see below
 }
 ```
-
-Several fields are stored and emitted but no contract reads them: `verifierRewardWeight`, `slashVerifierBps` (validated only as <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`. They have no on-chain effect today.
 
 A member proposes an action with `proposeValuableAction` (pending, capped per proposer, with expiry); governance activates it with `activateFromGovernance`. There is no per-action "no vote needed" path.
 

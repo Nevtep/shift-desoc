@@ -347,16 +347,11 @@ contract EngagementsTest is Test {
             jurorsMin: 2,
             panelSize: 3,
             verifyWindow: 86400, // 1 day
-            verifierRewardWeight: 10,
-            slashVerifierBps: 500, // 5%
             cooldownPeriod: 3600, // 1 hour
             maxConcurrent: 2,
-            evidenceTypes: 1,
-            proposalThreshold: 1000,
             proposer: governance,
             evidenceSpecCID: "QmCodeReviewSpec",
-            titleTemplate: "Code Review #{engagementId}",
-            automationRules: new bytes32[](0)
+            titleTemplate: "Code Review #{engagementId}"
         });
 
         uint256 actionId1 = actionRegistry.proposeValuableActionByAuthority(action1, PROPOSAL_REF_1);
@@ -372,16 +367,11 @@ contract EngagementsTest is Test {
             jurorsMin: 3,
             panelSize: 5,
             verifyWindow: 172800, // 2 days
-            verifierRewardWeight: 15,
-            slashVerifierBps: 1000, // 10%
             cooldownPeriod: 86400, // 1 day
             maxConcurrent: 1,
-            evidenceTypes: 3,
-            proposalThreshold: 2000,
             proposer: governance,
             evidenceSpecCID: "QmDocumentationSpec",
-            titleTemplate: "Documentation #{engagementId}",
-            automationRules: new bytes32[](0)
+            titleTemplate: "Documentation #{engagementId}"
         });
         actionRegistry.proposeValuableActionByAuthority(action2, PROPOSAL_REF_2);
         vm.stopPrank();
@@ -584,16 +574,11 @@ contract EngagementsTest is Test {
             jurorsMin: 2,
             panelSize: 6,
             verifyWindow: 86400,
-            verifierRewardWeight: 10,
-            slashVerifierBps: 100,
             cooldownPeriod: 1,
             maxConcurrent: 1,
-            evidenceTypes: 1,
-            proposalThreshold: 100,
             proposer: governance,
             evidenceSpecCID: "QmSpec",
-            titleTemplate: "Title",
-            automationRules: new bytes32[](0)
+            titleTemplate: "Title"
         });
 
         vm.startPrank(governance);
@@ -635,16 +620,11 @@ contract EngagementsTest is Test {
             jurorsMin: 2,
             panelSize: 3,
             verifyWindow: 86400,
-            verifierRewardWeight: 10,
-            slashVerifierBps: 100,
             cooldownPeriod: 1,
             maxConcurrent: 1,
-            evidenceTypes: 1,
-            proposalThreshold: 100,
             proposer: governance,
             evidenceSpecCID: "QmSpec",
-            titleTemplate: "Title",
-            automationRules: new bytes32[](0)
+            titleTemplate: "Title"
         });
 
         vm.startPrank(governance);
@@ -806,16 +786,11 @@ contract EngagementsTest is Test {
             jurorsMin: 1,
             panelSize: 3,
             verifyWindow: 86400,
-            verifierRewardWeight: 10,
-            slashVerifierBps: 100,
             cooldownPeriod: 1,
             maxConcurrent: 1,
-            evidenceTypes: 1,
-            proposalThreshold: 100,
             proposer: governance,
             evidenceSpecCID: "QmSpec",
-            titleTemplate: "Title",
-            automationRules: new bytes32[](0)
+            titleTemplate: "Title"
         });
 
         vm.startPrank(governance);
@@ -961,16 +936,11 @@ contract EngagementsTest is Test {
             jurorsMin: 2,
             panelSize: 3,
             verifyWindow: 86400,
-            verifierRewardWeight: 10,
-            slashVerifierBps: 100,
             cooldownPeriod: 1,
             maxConcurrent: 1,
-            evidenceTypes: 1,
-            proposalThreshold: 100,
             proposer: governance,
             evidenceSpecCID: "QmSpec",
-            titleTemplate: "Title",
-            automationRules: new bytes32[](0)
+            titleTemplate: "Title"
         });
 
         vm.startPrank(governance);

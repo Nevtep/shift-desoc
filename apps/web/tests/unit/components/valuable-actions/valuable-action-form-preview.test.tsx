@@ -21,8 +21,6 @@ describe("valuable action form preview", () => {
       panelSize: 1,
       verifyWindow: 1,
       cooldownPeriod: 1,
-
-      proposalThreshold: "0",
     });
 
     expect(errors.length).toBeGreaterThan(0);
@@ -46,8 +44,6 @@ describe("valuable action form preview", () => {
           panelSize: 5,
           verifyWindow: 3600,
           cooldownPeriod: 600,
-
-          proposalThreshold: "0",
         }}
       />
     );
@@ -56,5 +52,6 @@ describe("valuable action form preview", () => {
     expect(screen.getByText(/cid:\/\/abc/i)).toBeInTheDocument();
     expect(screen.getByText(/Cooldown: 600s/i)).toBeInTheDocument();
     expect(screen.getByText(/Panel: 3 of 5/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Proposal threshold/i)).not.toBeInTheDocument();
   });
 });

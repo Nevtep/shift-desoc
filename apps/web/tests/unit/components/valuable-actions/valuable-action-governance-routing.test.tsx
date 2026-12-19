@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { executeMutationByMode } from "../../../../hooks/useValuableActionAdminMutations";
+import { buildValuableActionContractPayload, executeMutationByMode } from "../../../../hooks/useValuableActionAdminMutations";
+import { STARTER_VALUABLE_ACTION } from "../../../../lib/deploy/initialization";
+
+const REMOVED_FIELDS = ["verifierRewardWeight", "slashVerifierBps", "evidenceTypes", "proposalThreshold", "automationRules"];
 
 describe("valuable action governance routing", () => {
+  it.each([
+    ["the admin form", buildValuableActionContractPayload({ communityId: 1, title: "Action", metadataCid: "cid" })],
+    ["the deploy wizard", STARTER_VALUABLE_ACTION],
+  ])("sends none of the fields removed from the contract: %s", (_, action) => {
+    expect(Object.keys(action).filter((key) => REMOVED_FIELDS.includes(key))).toEqual([]);
+  });
+
   it("produces governance route result when mode is governance_required", async () => {
     const result = await executeMutationByMode("governance_required", {
       communityId: 1,
@@ -16,8 +26,6 @@ describe("valuable action governance routing", () => {
       panelSize: 5,
       verifyWindow: 3600,
       cooldownPeriod: 300,
-
-      proposalThreshold: "0",
     });
 
     expect(result.route).toBe("governance");

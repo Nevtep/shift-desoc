@@ -260,8 +260,7 @@ const engagementsUi = {
         cooldown: "Período de espera",
         membershipReward: "Recompensa de membresía",
         yes: "sí",
-        no: "no",
-        proposalThreshold: "Umbral de propuesta"
+        no: "no"
       },
       activation: {
         description: "La activación define si esta acción se puede usar para nuevos envíos de engagements.",
@@ -324,7 +323,6 @@ const engagementsUi = {
         hideAdvanced: "Ocultar avanzado",
         showAdvanced: "Mostrar avanzado",
         cooldown: "Período de espera (segundos) *",
-        proposalThreshold: "Umbral de propuesta",
         evidenceSpecCid: "CID de la especificación de evidencia",
         uploading: "Subiendo la especificación de evidencia...",
         submit: "Crear propuesta de acción valiosa"
@@ -643,8 +641,7 @@ const engagementsUi = {
         cooldown: "Cooldown",
         membershipReward: "Membership reward",
         yes: "yes",
-        no: "no",
-        proposalThreshold: "Proposal threshold"
+        no: "no"
       },
       activation: {
         description: "Activation controls whether this action can be used for new engagement submissions.",
@@ -707,7 +704,6 @@ const engagementsUi = {
         hideAdvanced: "Hide advanced",
         showAdvanced: "Show advanced",
         cooldown: "Cooldown Period (seconds) *",
-        proposalThreshold: "Proposal Threshold",
         evidenceSpecCid: "Evidence spec CID",
         uploading: "Uploading Evidence Spec...",
         submit: "Create Valuable Action Proposal"
