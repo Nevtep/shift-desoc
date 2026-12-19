@@ -200,6 +200,8 @@ contract HousingManager is IModuleProduct, ERC1155Supply, AccessManaged, Reentra
     ) external restricted returns (uint256 unitId) {
         address unitOwner = communityTreasury;
         if (unitOwner == address(0)) revert TreasuryNotSet();
+        // The store refuses a refund above the payment, so a larger one would block every cancellation
+        if (cancellationPolicyBps > BPS_DENOMINATOR) revert Errors.InvalidInput("Cancellation refund above 100%");
         unitId = nextUnitId++;
 
         units[unitId] = Unit({

@@ -48,7 +48,7 @@ Also: `unitOccupied[unitId][day]` (day-level occupancy, prevents double booking)
 ### Units (restricted: governance, or the admin in Admin-managed mode)
 
 - `setCommunityTreasury(treasury)`: sets the owner of every unit token. It cannot change once a unit exists (`UnitsExist`). Deploy wires it to the same treasury as the RevenueRouter.
-- `createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)`: mints exactly one ERC-1155 per unit to `communityTreasury` (`TreasuryNotSet` if unset). There is no `unitOwner` argument.
+- `createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)`: mints exactly one ERC-1155 per unit to `communityTreasury` (`TreasuryNotSet` if unset). There is no `unitOwner` argument. `cancellationPolicyBps` is the unit's own refund (0 = default tiers) and cannot exceed 10,000, 100% (SHI-344).
 - `updateUnit(unitId, active, basePrice)`: toggles availability or re-prices (`basePrice = 0` keeps the price).
 - `setParamController(paramController)`: policy source for the cancellation refund (see below).
 

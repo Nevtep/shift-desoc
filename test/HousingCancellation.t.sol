@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Errors} from "contracts/libs/Errors.sol";
 import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
 import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
 import {Test} from "forge-std/Test.sol";
@@ -139,6 +140,27 @@ contract HousingCancellationTest is StorefrontFixture {
         vm.prank(guest);
         housing.cancelReservation(rid);
         assertEq(router.treasuryAccrual(address(usdc)), paid);
+    }
+
+    /// @dev SHI-344: a refund above 100% made every cancellation of the unit revert, with no way to correct it
+    function testCreateUnitRejectsARefundAboveOneHundredPercent() public {
+        uint256 nextId = housing.nextUnitId();
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cancellation refund above 100%"));
+        housing.createUnit("ipfs://over", PRICE, 2, 10_001);
+        assertEq(housing.nextUnitId(), nextId);
+    }
+
+    function testUnitWithAOneHundredPercentRefundCanBeCancelled() public {
+        params.set(CUTOFF, 0); // the unit's own policy applies
+        uint256 unitId = housing.createUnit("ipfs://full", PRICE, 2, 10_000);
+        offerId = _listProvider(address(housing), unitId, PRICE);
+        (uint256 rid,, uint256 paid) = _book();
+        uint256 balBefore = usdc.balanceOf(guest);
+
+        vm.warp(checkIn - 1 hours); // the default tiers would refund nothing
+        vm.prank(guest);
+        housing.cancelReservation(rid);
+        assertEq(usdc.balanceOf(guest), balBefore + paid);
     }
 
     function testCancelAtOrAfterCheckInReverts() public {
