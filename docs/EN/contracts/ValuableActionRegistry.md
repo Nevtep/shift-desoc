@@ -19,7 +19,7 @@ The ValuableActionRegistry acts as a **democratic work definition system** that 
 
 ```solidity
 struct ValuableAction {
-    uint32 membershipTokenReward;   // MembershipToken amount minted on completion (must be > 0)
+    uint32 membershipTokenReward;   // Whole MembershipTokens minted on completion (must be > 0)
     ActionCategory category;        // ENGAGEMENT_ONE_SHOT, POSITION_ASSIGNMENT, INVESTMENT, CREDENTIAL
     bytes32 roleTypeId;             // default role/position type (POSITION_ASSIGNMENT)
     uint32 positionPoints;          // default points for position assignments
@@ -166,7 +166,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Rewards
 
-Each approved engagement mints the action's `membershipTokenReward` (governance weight) and a typed soulbound record. An action never pays money. Paying people money for ongoing roles goes through POSITIONS in PositionManager and the RevenueRouter.
+Each approved engagement mints the action's `membershipTokenReward` in whole tokens (governance weight: `10` gives 10 tokens and 10 votes) and a typed soulbound record. An action never pays money. Paying people money for ongoing roles goes through POSITIONS in PositionManager and the RevenueRouter.
 
 ### Verifier Incentives
 

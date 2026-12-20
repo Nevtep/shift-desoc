@@ -155,8 +155,8 @@ if (engagement.approvalsCount >= requiredApprovals) {
    }
 
    // MembershipToken reward (governance weight). A holdings-cap rejection never blocks resolution:
-   // it emits MembershipRewardSkipped instead.
-   try MembershipTokenERC20Votes(membershipToken).mint(participant, membershipTokenReward, reason) {} catch {}
+   // it emits MembershipRewardSkipped instead. The action sets whole tokens; the mint uses the token's 18 decimals.
+   _mintReward(engagementId, participant, membershipTokenReward, reason);
 
    // Typed SBT through the registry (kind derived from the action category)
    engagementSbtId[engagementId] = actionRegistry.issueVerifiedEngagement(participant, subtype, bytes32(typeId), metadata);
@@ -269,7 +269,9 @@ assignJury(selectionId, number)
 
 ### Participant Incentives
 
-- **MembershipTokens**: governance weight from the action's `membershipTokenReward`
+- **MembershipTokens**: governance weight from the action's `membershipTokenReward`, in whole tokens: `10` mints `10e18` units, which are 10 votes. The contract does not store what each engagement gave: read it from the events, with amounts in units with 18 decimals
+  - Given: `MembershipTokenMinted(recipient, amount, minter, reason)` of the MembershipToken, where `minter` is this contract. The reason is `ValuableAction #<action> completion - Engagement #<engagement>` for approved work and `Verification credit - Engagement #<engagement>` for a juror
+  - Refused: `MembershipRewardSkipped(engagementId, participant, amount)` of this contract
 - **Typed SBT**: soulbound record of the engagement (`CREDENTIAL` kind for a CREDENTIAL-category action, `WORK` for every other category; Engagements never mints `ROLE` tokens)
 - **Cooldown Management**: balances quality vs. quantity per action type
 

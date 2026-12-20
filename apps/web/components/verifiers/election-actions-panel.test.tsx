@@ -84,10 +84,11 @@ describe("ElectionActionsPanel", () => {
 
   it("shows the results of a finalized election with elected candidates marked", () => {
     setup({
-      elections: [election({ phase: "finalized", winners: [A], candidates: [{ candidate: A, platformCid: "p1", tally: "90", elected: true }, { candidate: B, platformCid: "p2", tally: "40", elected: false }] })]
+      elections: [election({ phase: "finalized", winners: [A], candidates: [{ candidate: A, platformCid: "p1", tally: "10500000000000000000", elected: true }, { candidate: B, platformCid: "p2", tally: "40", elected: false }] })]
     });
     const card = screen.getByTestId("election-1");
     expect(within(card).getByText(/Elected/)).toBeInTheDocument();
+    expect(card).toHaveTextContent("· 10.5 votes ·");
     expect(within(card).queryByRole("button", { name: "Finalize" })).not.toBeInTheDocument();
     expect(within(card).queryByRole("button", { name: "Vote" })).not.toBeInTheDocument();
   });

@@ -14,7 +14,8 @@ export function assessDelegation(account: string, delegatee: string, balance: bi
   return { status: "other", delegatee, needsAction: false };
 }
 
-export function formatVotes(value: bigint, decimals: number): string {
+/** Votes and membership tokens; the membership token always has 18 decimals. */
+export function formatVotes(value: bigint, decimals = 18): string {
   const text = formatUnits(value, decimals);
   return text.includes(".") ? text.replace(/0+$/, "").replace(/\.$/, "") : text;
 }

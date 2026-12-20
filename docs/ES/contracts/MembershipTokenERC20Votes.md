@@ -46,6 +46,7 @@ function batchMint(address[] calldata recipients, uint256[] calldata amounts, st
 - Revierte con un destinatario cero, un monto cero, o si el total superaría `MAX_SUPPLY` (100M de tokens).
 - Emite `MembershipTokenMinted(recipient, amount, minter, reason)`.
 - No hay suministro inicial ni vía de compra. Los tokens entran en circulación mediante el rol de minter: Engagements acuña la recompensa de membresía cuando se aprueba el trabajo, y el bootstrap de fundadores del wizard de despliegue acuña la asignación inicial.
+- **Unidades**: el token tiene 18 decimales, y un token es un voto. `mint`, `batchMint`, `INITIAL_MEMBERSHIP_TOKENS` y el `membershipGrant` de una posición usan unidades (`10e18` son 10 tokens). El `membershipTokenReward` de una acción usa tokens enteros (`10`), y Engagements lo convierte.
 - `batchMint` comprueba el tope de tenencia una sola vez al terminar todo el lote, por lo que el orden de los destinatarios no importa.
 - Cuando el tope rechaza la emisión de una recompensa, el módulo Engagements no revierte la aprobación: omite la recompensa en tokens y emite `MembershipRewardSkipped`, de modo que el tope nunca bloquea la resolución del trabajo.
 

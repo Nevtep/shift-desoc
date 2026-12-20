@@ -41,6 +41,14 @@ describe("ProposalDetail", () => {
     expect(await screen.findByText(/Proposal description content/i)).toBeInTheDocument();
   });
 
+  it("shows the weight of a vote in whole membership tokens", async () => {
+    mockWagmiHooks({ connected: true });
+    renderWithProviders(<ProposalDetail proposalId={PROPOSAL_ID} />);
+
+    expect(await screen.findByText("6000.5")).toBeInTheDocument();
+    expect(screen.getByText("4000")).toBeInTheDocument();
+  });
+
   it("asks for the quorum of this proposal and its voting mode", async () => {
     mockWagmiHooks({ connected: true });
     renderWithProviders(<ProposalDetail proposalId={PROPOSAL_ID} />);

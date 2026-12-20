@@ -212,7 +212,7 @@ El ValuableAction Registry es el sistema democrático donde las comunidades defi
 ```solidity
 // contracts/libs/Types.sol (resumido; ver la referencia de ValuableActionRegistry para todos los campos)
 struct ValuableAction {
-    uint32 membershipTokenReward;   // MembershipToken acuñado al completar (debe ser > 0)
+    uint32 membershipTokenReward;   // MembershipTokens enteros acuñados al completar (debe ser > 0)
     ActionCategory category;        // Categoría de alto nivel
     bytes32 roleTypeId;             // Tipo de posición por defecto (POSITION_ASSIGNMENT)
     uint32 positionPoints;          // Puntos por defecto para asignaciones de posición

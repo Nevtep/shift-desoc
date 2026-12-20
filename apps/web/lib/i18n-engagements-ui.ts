@@ -239,7 +239,7 @@ const engagementsUi = {
       unread: "No se pudo leer el contrato, así que no se ofrece ninguna acción.",
       retry: "Reintentar",
       receives: (reward: number) =>
-        `Cada jurado que votó igual que el resultado final recibe, una sola vez por engagement, un SBT WORK${reward > 0 ? ` y la recompensa de membresía de la acción de verificación: ${reward}` : ""}.${reward > 0 ? " La recompensa no se entrega si supera el tope de tenencia de la comunidad." : ""}`,
+        `Cada jurado que votó igual que el resultado final recibe, una sola vez por engagement, un SBT WORK${reward > 0 ? ` y la recompensa de membresía de la acción de verificación: ${reward} ${reward === 1 ? "token" : "tokens"}` : ""}.${reward > 0 ? " La recompensa no se entrega si supera el tope de tenencia de la comunidad." : ""}`,
       claim: "Reclamar crédito",
       blocked: {
         creditsDisabled: "Esta comunidad no tiene activados los créditos de verificación.",
@@ -315,7 +315,7 @@ const engagementsUi = {
         of: "de",
         verifyWindow: "Ventana de verificación",
         cooldown: "Período de espera",
-        membershipReward: "Recompensa de membresía",
+        membershipReward: "Recompensa de membresía (tokens enteros)",
         yes: "sí",
         no: "no"
       },
@@ -370,7 +370,7 @@ const engagementsUi = {
         policyRoleBased: "Conjunto de verificadores por rol",
         policyMultisig: "Confirmación multisig",
         policyNone: "Sin política de verificadores",
-        membershipReward: "Recompensa de membresía",
+        membershipReward: "Recompensa de membresía (tokens enteros)",
         panelSize: "Tamaño del panel (N) *",
         panelSizeHint: "Cuántos verificadores participan.",
         minApprovals: "Aprobaciones mínimas (M) *",
@@ -677,7 +677,7 @@ const engagementsUi = {
       unread: "The contract could not be read, so no action is offered.",
       retry: "Retry",
       receives: (reward: number) =>
-        `Each juror who voted like the final outcome receives, once per engagement, a WORK SBT${reward > 0 ? ` and the membership reward of the verification action: ${reward}` : ""}.${reward > 0 ? " The reward is not given if it goes over the holdings cap of the community." : ""}`,
+        `Each juror who voted like the final outcome receives, once per engagement, a WORK SBT${reward > 0 ? ` and the membership reward of the verification action: ${reward} ${reward === 1 ? "token" : "tokens"}` : ""}.${reward > 0 ? " The reward is not given if it goes over the holdings cap of the community." : ""}`,
       claim: "Claim credit",
       blocked: {
         creditsDisabled: "Verification credits are not active in this community.",
@@ -753,7 +753,7 @@ const engagementsUi = {
         of: "of",
         verifyWindow: "Verify window",
         cooldown: "Cooldown",
-        membershipReward: "Membership reward",
+        membershipReward: "Membership reward (whole tokens)",
         yes: "yes",
         no: "no"
       },
@@ -808,7 +808,7 @@ const engagementsUi = {
         policyRoleBased: "Role-based verifier set",
         policyMultisig: "Multisig confirmation",
         policyNone: "No verifier policy",
-        membershipReward: "Membership Token Reward",
+        membershipReward: "Membership reward (whole tokens)",
         panelSize: "Panel Size (N) *",
         panelSizeHint: "How many verifiers take part.",
         minApprovals: "Minimum Approvals (M) *",
