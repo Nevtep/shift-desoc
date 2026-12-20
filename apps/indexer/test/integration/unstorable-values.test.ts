@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { decodeEventLog, encodeAbiParameters, encodeEventTopics, keccak256, stringToHex, toHex, type Abi, type Hex } from "viem";
+import { encodeAbiParameters, keccak256, stringToHex, toHex } from "viem";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
@@ -16,7 +14,7 @@ import {
   workOfferEvents,
   workOffers,
 } from "../../ponder.schema";
-import { emit } from "../support/ponder-stub";
+import { ALICE, MODULE, ZERO, createChain } from "../support/chain-events";
 import { createRealStore } from "../support/real-store";
 
 import "../../src/economy/investor-approval-handlers";
@@ -28,9 +26,6 @@ import "../../src/work-offers/offer-handlers";
 // Values that Solidity accepts and Postgres refuses (SHI-350), sent as real logs through the handlers into the two stores
 // of Ponder. One failed write stops the indexer for every community, and it reads the same event again after a restart.
 
-const MODULE = "0x00000000000000000000000000000000000000aa";
-const ZERO = "0x0000000000000000000000000000000000000000";
-const ALICE = "0x00000000000000000000000000000000000000a1";
 const BYTES32 = `0x${"11".repeat(32)}` as const;
 const UINT256_MAX = 2n ** 256n - 1n;
 const UINT64_MAX = 2n ** 64n - 1n;
@@ -50,58 +45,16 @@ afterEach(async () => {
   await store.close().catch(() => {}); // PGlite cannot close after some errors
 });
 
-/** The event as Ponder gives it: encoded the way a contract does, then decoded. `raw` replaces texts with any bytes. */
-const logOf = (contract: string, eventName: string, args: Record<string, unknown>, raw = false) => {
-  const abi = JSON.parse(readFileSync(join(__dirname, `../../abis/${contract}.json`), "utf8")).abi as Abi;
-  const inputs = (abi.find((item) => item.type === "event" && item.name === eventName) as any).inputs as any[];
-  const inData = inputs.filter((input) => !input.indexed);
-  const topics = encodeEventTopics({ abi, eventName, args } as any) as [Hex, ...Hex[]];
-  const data = encodeAbiParameters(
-    inData.map((input) => (raw && input.type === "string" ? { ...input, type: "bytes" } : input)),
-    inData.map((input) => args[input.name]),
-  );
-  return { data, topics, args: decodeEventLog({ abi, data, topics }).args };
-};
-
 describe.each(["realtime", "historical"] as const)("%s", (mode) => {
-  let block: number;
-  let sent: Array<[string, any]>;
+  let chain: ReturnType<typeof createChain>;
   beforeEach(() => {
-    block = 100;
-    sent = [];
+    chain = createChain(store, mode, { readContract });
   });
-
-  const deliver = async (name: string, event: any) => {
-    await emit(name, event, { db: store[mode], network: { chainId: 31337 }, client: { readContract } });
-    if (mode === "historical") await store.historical.flush();
-  };
-  const send = async (name: string, args: Record<string, unknown>, raw = false) => {
-    const [contract, eventName] = name.split(":") as [string, string];
-    block += 1;
-    const { args: decoded, data, topics } = logOf(contract, eventName, args, raw);
-    const event = {
-      name: eventName,
-      args: decoded,
-      log: { address: MODULE, logIndex: 0, data, topics },
-      block: { number: BigInt(block), timestamp: 1_700_000_000n + BigInt(block) },
-      transaction: { hash: toHex(block, { size: 32 }), from: ALICE },
-    };
-    sent.push([name, event]);
-    await deliver(name, event);
-  };
-
-  /** The registry gives the module its role in community 1, as `setModuleAddress` does. */
-  const register = (name: string) =>
-    send("CommunityRegistry:ModuleAddressUpdated", {
-      communityId: 1n,
-      moduleKey: keccak256(stringToHex(name)),
-      oldAddress: ZERO,
-      newAddress: MODULE,
-      updatedBy: ALICE,
-    });
+  const send: typeof chain.send = (...event) => chain.send(...event);
+  const register: typeof chain.register = (...module) => chain.register(...module);
 
   const request = (over: Record<string, unknown> = {}, raw = false) =>
-    send("RequestHub:RequestCreated", { requestId: 1n, communityId: 1n, author: ALICE, title: "t", cid: "ipfs://a", tags: [], ...over }, raw);
+    send("RequestHub:RequestCreated", { requestId: 1n, communityId: 1n, author: ALICE, title: "t", cid: "ipfs://a", tags: [], ...over }, { raw });
 
   const issueCredential = () =>
     send("CredentialManager:CredentialIssued", { appId: 1n, tokenId: 1n, applicant: ALICE, courseId: BYTES32, communityId: 1n });
@@ -157,9 +110,9 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
     });
 
     test("in a text read from a contract", async () => {
-      readContract.mockResolvedValue({ actions: { targets: ["a\u0000b"], values: [1n], calldatas: ["\u0000"], actionsHash: "c\u0000d" } });
+      readContract.mockResolvedValue([1n, 1n, ALICE, [], { targets: ["a\u0000b"], values: [1n], calldatas: ["\u0000"] }]);
       await send("DraftsManager:DraftCreated", { draftId: 1n, communityId: 1n, requestId: 1n, author: ALICE, actionsHash: BYTES32, versionCID: "ipfs://v" });
-      expect(await store.rows(drafts)).toEqual([expect.objectContaining({ targets: ["ab"], calldatas: [""], actionsHash: "cd" })]);
+      expect(await store.rows(drafts)).toEqual([expect.objectContaining({ targets: ["ab"], calldatas: [""] })]);
     });
   });
 
@@ -169,7 +122,7 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       send(
         "ShiftGovernor:ProposalCreated",
         { proposalId, proposer: ALICE, targets: [], values: [], signatures: [], calldatas: [], voteStart: 1n, voteEnd: 2n, description },
-        raw,
+        { raw },
       );
     await propose(1n, "pay\u0000 Ana");
     await propose(2n, "0xff", true);
@@ -192,7 +145,7 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
     test("invalid UTF-8 and unpaired surrogates reach the handler as the replacement character", async () => {
       // 0xff never appears in UTF-8; ed a0 80 is the surrogate U+D800
       await request({ title: "0x", cid: "0x61ff62" }, true);
-      await send("RequestHub:CommentPosted", { requestId: 1n, commentId: 1n, author: ALICE, cid: "0x61eda08062", parentCommentId: 0n }, true);
+      await send("RequestHub:CommentPosted", { requestId: 1n, commentId: 1n, author: ALICE, cid: "0x61eda08062", parentCommentId: 0n }, { raw: true });
       expect(await store.rows(requests)).toEqual([expect.objectContaining({ cid: "a\ufffdb" })]);
       expect(await store.rows(comments)).toEqual([expect.objectContaining({ cid: "a\ufffd\ufffd\ufffdb" })]);
     });
@@ -230,7 +183,7 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
     await revokeCredential("plagia\u0000rism");
     const all = async () => [await store.rows(requests), await store.rows(credentials)];
     const once = await all();
-    for (const [name, event] of sent) await deliver(name, event);
+    await chain.replay();
     expect(once.map((rows) => rows.length)).toEqual([1, 1]);
     expect(await all()).toEqual(once);
   });
