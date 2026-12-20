@@ -35,6 +35,7 @@ import {
   toContractWeightsBps,
   TOTAL_BPS
 } from "../../lib/governance/weighted-vote";
+import { formatVotes } from "../../lib/voting/voting";
 import { getI18n } from "../../lib/i18n";
 import { QuorumRule } from "./quorum-rule";
 import { VotingSchedule } from "./voting-schedule";
@@ -291,7 +292,7 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
                     <td className="py-2 align-top font-medium">
                       <CopyableCode value={vote.voter} />
                     </td>
-                    <td className="py-2 align-top text-muted-foreground">{vote.weight}</td>
+                    <td className="py-2 align-top text-muted-foreground">{formatVotes(BigInt(vote.weight))}</td>
                     <td className="py-2 align-top text-muted-foreground">{formatVoteOption(vote.optionIndex, pd)}</td>
                     <td className="py-2 align-top text-muted-foreground">{formatDistanceToNowSafe(vote.castAt)}</td>
                   </tr>

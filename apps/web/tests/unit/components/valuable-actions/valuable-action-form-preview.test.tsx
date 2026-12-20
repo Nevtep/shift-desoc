@@ -47,7 +47,7 @@ describe("valuable action form preview", () => {
           referenceLinks: "https://example.com/workflow",
           category: "ENGAGEMENT_ONE_SHOT",
           verifierPolicy: "JURY",
-          membershipTokenReward: 0,
+          membershipTokenReward: 10,
           jurorsMin: 3,
           panelSize: 5,
           verifyWindow: 3600,
@@ -56,6 +56,7 @@ describe("valuable action form preview", () => {
       />
     );
 
+    expect(screen.getByText("Membership reward (whole tokens): 10")).toBeInTheDocument();
     expect(screen.getByText(/Review PRs/i)).toBeInTheDocument();
     expect(screen.getByText(/cid:\/\/abc/i)).toBeInTheDocument();
     expect(screen.getByText(/Cooldown: 600s/i)).toBeInTheDocument();

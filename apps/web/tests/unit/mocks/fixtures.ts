@@ -64,13 +64,13 @@ export const fixtures = {
       votes: [
         {
           voter: "0xabc1230000000000000000000000000000000000",
-          weight: "6000",
+          weight: "6000500000000000000000",
           optionIndex: 1,
           castAt: new Date("2024-03-02T00:00:00Z").toISOString()
         },
         {
           voter: "0xabc1230000000000000000000000000000000000",
-          weight: "4000",
+          weight: "4000000000000000000000",
           optionIndex: 2,
           castAt: new Date("2024-03-02T00:00:00Z").toISOString()
         }

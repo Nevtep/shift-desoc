@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Vm} from "forge-std/Test.sol";
+import {StdStorage, Vm, stdStorage} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {Engagements} from "../contracts/modules/Engagements.sol";
@@ -14,6 +14,9 @@ import {MembershipTokenERC20Votes} from "../contracts/tokens/MembershipTokenERC2
 import {Types} from "../contracts/libs/Types.sol";
 import {Errors} from "../contracts/libs/Errors.sol";
 import {Roles} from "../contracts/libs/Roles.sol";
+import {PositionManager} from "../contracts/modules/PositionManager.sol";
+import {ShiftGovernor} from "../contracts/core/ShiftGovernor.sol";
+import {ShiftTimelockController} from "../contracts/core/ShiftTimelockController.sol";
 import {JuryDraws} from "./mocks/JuryDraws.sol";
 
 contract CommunityRegistryMock {
@@ -121,6 +124,8 @@ contract MockValuableActionSBT {
 /// @title Engagements Test Suite - VPT Integration
 /// @notice Tests Engagements contract with VerifierManager and ValuableActionRegistry wiring
 contract EngagementsTest is JuryDraws {
+    using stdStorage for StdStorage;
+
     Engagements public engagements;
     AccessManager public accessManager;
     VerifierManager public verifierManager;
@@ -166,6 +171,7 @@ contract EngagementsTest is JuryDraws {
     event JurorsNonParticipation(uint256 indexed engagementId, address[] jurors);
     event AppealResolved(uint256 indexed appealId, Types.EngagementStatus status);
     event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
+    event MembershipTokenMinted(address indexed recipient, uint256 amount, address indexed minter, string reason);
     event VerificationFinalized(uint256 indexed engagementId, Types.EngagementStatus finalStatus);
     event FraudReportOutcome(uint256 indexed engagementId, uint256 indexed communityId, address[] offenders, bool success, string evidenceCID);
     event VerificationActionSet(uint256 indexed oldActionId, uint256 indexed newActionId);
@@ -1037,8 +1043,8 @@ contract EngagementsTest is JuryDraws {
 
         vm.prank(panel[0]);
         engagements.voteAppeal(appealId, true);
-        vm.expectEmit(true, true, false, false);
-        emit MembershipRewardSkipped(id, worker1, 0);
+        vm.expectEmit(true, true, false, true);
+        emit MembershipRewardSkipped(id, worker1, 100 ether);
         vm.prank(panel[1]);
         engagements.voteAppeal(appealId, true);
 
@@ -1132,7 +1138,7 @@ contract EngagementsTest is JuryDraws {
         vm.prank(jurors[0]);
         engagements.claimVerificationCredit(id);
 
-        assertEq(membershipToken.balanceOf(jurors[0]), balBefore + 100);
+        assertEq(membershipToken.balanceOf(jurors[0]), balBefore + 100 ether);
         assertTrue(engagements.verificationClaimed(id, jurors[0]));
         assertEq(engagements.engagementSbtId(id), workerSbt, "worker data untouched");
 
@@ -1253,6 +1259,196 @@ contract EngagementsTest is JuryDraws {
         vm.prank(panel[0]);
         engagements.claimVerificationCredit(id);
         assertTrue(engagements.verificationClaimed(id, panel[0]));
+    }
+
+    /*//////////////////////////////////////////////////////////////
+          SHI-356: an action sets its reward in whole tokens
+    //////////////////////////////////////////////////////////////*/
+
+    function _actionRewarding(uint32 reward) internal returns (uint256 actionId) {
+        Types.ValuableAction memory action = actionRegistry.getValuableAction(ACTION_TYPE_1);
+        action.membershipTokenReward = reward;
+        bytes32 ref = keccak256(abi.encode("reward", reward));
+        vm.startPrank(governance);
+        actionId = actionRegistry.proposeValuableActionByAuthority(action, ref);
+        actionRegistry.activateFromGovernance(actionId, ref);
+        vm.stopPrank();
+    }
+
+    /// @dev One approval short: the second juror still has to approve
+    function _almostApproved(address worker, uint256 actionId) internal returns (uint256 id, address[] memory jurors) {
+        vm.prank(worker);
+        id = engagements.submit(actionId, EVIDENCE_CID);
+        _select(id);
+        jurors = engagements.getEngagementJurors(id);
+        vm.prank(jurors[0]);
+        engagements.verify(id, true);
+    }
+
+    function _approved(address worker, uint256 actionId) internal returns (uint256 id, address[] memory jurors) {
+        (id, jurors) = _almostApproved(worker, actionId);
+        vm.prank(jurors[1]);
+        engagements.verify(id, true);
+    }
+
+    function _seed(address to, uint256 amount) internal {
+        vm.prank(address(engagements));
+        membershipToken.mint(to, amount, "seed");
+    }
+
+    function _expectMinted(address to, uint256 amount, string memory reason) internal {
+        vm.expectEmit(address(membershipToken));
+        emit MembershipTokenMinted(to, amount, address(engagements), reason);
+    }
+
+    function _assertApproved(uint256 id) internal view {
+        (,,, Types.EngagementStatus status,,,,,, bool resolved) = engagements.getEngagement(id);
+        assertEq(uint8(status), uint8(Types.EngagementStatus.Approved));
+        assertTrue(resolved);
+    }
+
+    function testApprovedWorkGivesWholeTokensAndTheSameVotes() public {
+        (uint256 id, address[] memory jurors) = _almostApproved(worker1, _actionRewarding(10));
+
+        // The WORK record keeps the plain number
+        bytes memory metadata = abi.encodePacked(
+            '{"type":"engagement","id":1,"valuableAction":3,"points":10,"timestamp":', vm.toString(block.timestamp), "}"
+        );
+        vm.expectEmit(address(valuableActionSBT));
+        emit TokenMinted(worker1, Types.EngagementSubtype.WORK, bytes32(uint256(3)), metadata);
+        vm.prank(jurors[1]);
+        engagements.verify(id, true);
+
+        assertEq(membershipToken.balanceOf(worker1), 10 ether);
+        assertEq(membershipToken.getVotes(worker1), 10 ether);
+        assertEq(membershipToken.holderCount(), 1, "a rewarded worker counts as a member");
+    }
+
+    function testVerificationCreditGivesTheJurorWholeTokensAndTheSameVotes() public {
+        uint256 actionId = _actionRewarding(10);
+        vm.prank(governance);
+        engagements.setVerificationAction(actionId);
+        (uint256 id, address[] memory jurors) = _approvedByFirstPanel();
+
+        _expectMinted(jurors[0], 10 ether, "Verification credit - Engagement #1");
+        vm.prank(jurors[0]);
+        engagements.claimVerificationCredit(id);
+
+        assertEq(membershipToken.balanceOf(jurors[0]), 10 ether);
+        assertEq(membershipToken.getVotes(jurors[0]), 10 ether);
+        assertEq(membershipToken.balanceOf(worker1), 100 ether, "the worker keeps only its own reward");
+    }
+
+    /// @dev The event of the token is the only record of what each engagement gave
+    function testTheMintEventSaysWhatEachEngagementGave() public {
+        uint256 actionId = _actionRewarding(10);
+        (uint256 first, address[] memory jurors) = _almostApproved(worker1, actionId);
+        assertEq(first, 1);
+        _expectMinted(worker1, 10 ether, "ValuableAction #3 completion - Engagement #1");
+        vm.prank(jurors[1]);
+        engagements.verify(first, true);
+
+        uint256 second;
+        (second, jurors) = _almostApproved(worker2, actionId);
+        assertEq(second, 2);
+        _expectMinted(worker2, 10 ether, "ValuableAction #3 completion - Engagement #2");
+        vm.prank(jurors[1]);
+        engagements.verify(second, true);
+
+        assertEq(membershipToken.balanceOf(worker1), 10 ether);
+        assertEq(membershipToken.balanceOf(worker2), 10 ether);
+    }
+
+    function testTheStoredRewardIsGone() public {
+        (uint256 id,) = _approved(worker1, _actionRewarding(10));
+        (bool ok,) = address(engagements).staticcall(abi.encodeWithSignature("mintedMembershipReward(uint256)", id));
+        assertFalse(ok);
+    }
+
+    function testAPositionAndAnActionOfTenTokensGiveEqualVotes() public {
+        PositionManager positions = new PositionManager(
+            address(accessManager), address(actionRegistry), address(valuableActionSBT), address(membershipToken), COMMUNITY_ID
+        );
+        address router = makeAddr("router");
+        vm.mockCall(router, abi.encodeWithSignature("registerPosition(uint256)"), "");
+        bytes32 role = bytes32("role:ops");
+
+        vm.startPrank(governance);
+        accessManager.grantRole(accessManager.ADMIN_ROLE(), address(positions), 0); // issuePosition has no role here
+        accessManager.grantRole(membershipToken.MINTER_ROLE(), address(positions), 0);
+        positions.setRevenueRouter(router);
+        positions.definePositionType(role, 1, true, 10 ether);
+        positions.appoint(worker2, role, "");
+        vm.stopPrank();
+        _approved(worker1, _actionRewarding(10));
+
+        assertEq(membershipToken.getVotes(worker2), 10 ether);
+        assertEq(membershipToken.getVotes(worker1), membershipToken.getVotes(worker2));
+    }
+
+    function testARewardReachesTheProposalThresholdAndCountsInTheQuorum() public {
+        ShiftTimelockController timelockController =
+            new ShiftTimelockController(1 days, new address[](0), new address[](0), address(this));
+        ShiftGovernor governor = new ShiftGovernor(address(membershipToken), timelockController);
+        stdstore.target(address(governor)).sig(governor.proposalThreshold.selector).checked_write(10 ether);
+        _seed(makeAddr("founder"), 10 ether);
+
+        _approved(worker1, _actionRewarding(10));
+        vm.warp(vm.getBlockTimestamp() + 1);
+
+        assertEq(governor.quorum(vm.getBlockTimestamp() - 1), 10.2 ether);
+        address[] memory targets = new address[](1);
+        targets[0] = address(governor);
+        bytes[] memory calls = new bytes[](1);
+        calls[0] = abi.encodeCall(governor.setVotingDelay, (2 days));
+        vm.prank(worker1);
+        assertGt(governor.propose(targets, new uint256[](1), calls, "first proposal of a worker"), 0);
+    }
+
+    function testTheHoldingsCapOfASmallCommunityRefusesTheRewardAndNotTheApproval() public {
+        uint256 actionId = _actionRewarding(10);
+        _seed(address(0xA001), 10 ether);
+        _seed(address(0xA002), 10 ether);
+        _seed(address(0xA003), 10 ether);
+
+        // The fourth member turns the cap on and holds 25%
+        _approved(worker1, actionId);
+        assertEq(membershipToken.balanceOf(worker1), 10 ether);
+
+        // A second reward would be 20 of 50 tokens: 40%
+        vm.warp(vm.getBlockTimestamp() + 2 hours);
+        (uint256 id, address[] memory jurors) = _almostApproved(worker1, actionId);
+        vm.expectEmit(address(engagements));
+        emit MembershipRewardSkipped(id, worker1, 10 ether);
+        vm.prank(jurors[1]);
+        engagements.verify(id, true);
+
+        _assertApproved(id);
+        assertEq(membershipToken.balanceOf(worker1), 10 ether);
+        assertEq(membershipToken.totalSupply(), 40 ether, "nothing was minted");
+    }
+
+    function testTheLargestRewardNeverBlocksAnApprovalOrACredit() public {
+        uint256 actionId = _actionRewarding(type(uint32).max);
+        vm.prank(governance);
+        engagements.setVerificationAction(actionId);
+        uint256 reward = uint256(type(uint32).max) * 1 ether;
+
+        // Above the maximum supply of the token
+        (uint256 id, address[] memory jurors) = _almostApproved(worker1, actionId);
+        vm.expectEmit(address(engagements));
+        emit MembershipRewardSkipped(id, worker1, reward);
+        vm.prank(jurors[1]);
+        engagements.verify(id, true);
+        _assertApproved(id);
+        assertEq(engagements.engagementSbtId(id), 1);
+
+        vm.expectEmit(address(engagements));
+        emit MembershipRewardSkipped(id, jurors[0], reward);
+        vm.prank(jurors[0]);
+        engagements.claimVerificationCredit(id);
+        assertTrue(engagements.verificationClaimed(id, jurors[0]));
+        assertEq(membershipToken.totalSupply(), 0);
     }
 
     /*//////////////////////////////////////////////////////////////

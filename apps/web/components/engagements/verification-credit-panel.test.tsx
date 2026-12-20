@@ -91,6 +91,15 @@ beforeEach(() => {
 const show = () => renderWithProviders(<VerificationCreditPanel communityId={84532} engagementId={50} />);
 
 describe("VerificationCreditPanel (SHI-354)", () => {
+  it("says that the reward is in tokens (SHI-356)", () => {
+    const es = getEngagementsUiI18n("es").verificationCredit;
+    expect(t.receives(10)).toContain("the membership reward of the verification action: 10 tokens.");
+    expect(t.receives(1)).toContain(": 1 token.");
+    expect(es.receives(10)).toContain("la recompensa de membresía de la acción de verificación: 10 tokens.");
+    expect(es.receives(1)).toContain(": 1 token.");
+    expect(t.receives(0)).not.toContain("token");
+  });
+
   it("lets an eligible juror claim once and does not offer it again, even if the node is late", async () => {
     show();
     await waitFor(async () => expect(await claimButton()).toBeEnabled());

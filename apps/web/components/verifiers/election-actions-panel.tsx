@@ -16,6 +16,7 @@ import {
   type ElectionDto
 } from "../../lib/verifiers/election-actions";
 import { getElectionActionsI18n } from "../../lib/i18n-election-actions";
+import { formatVotes } from "../../lib/voting/voting";
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 
@@ -161,7 +162,7 @@ export function ElectionActionsPanel({ elections, wallet, authority, chainId, ex
                 {e.candidates.map((c) => (
                   <li key={c.candidate} className="flex flex-wrap items-center justify-between gap-2 py-1">
                     <span>
-                      <code>{short(c.candidate)}</code> · {c.tally} {t.tally} · {c.platformCid}
+                      <code>{short(c.candidate)}</code> · {formatVotes(BigInt(c.tally))} {t.tally} · {c.platformCid}
                       {c.elected ? <strong> · {t.elected}</strong> : null}
                     </span>
                     {e.phase === "voting" ? (

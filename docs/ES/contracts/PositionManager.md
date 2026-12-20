@@ -80,7 +80,7 @@ enum CloseOutcome {
 
 **Validaciones**: `roleTypeId` no está vacío; `points` no es cero. Emite `PositionTypeDefined(roleTypeId, communityId, points, active)`.
 
-**Grant de membresía**: `membershipGrant` es cuántos MembershipTokens recibe quien ocupa una posición de este tipo cuando se la asignan (`0` = ninguno). Los puntos definen la parte de los ingresos; el grant, el peso de voto. Son independientes. Redefinir un tipo reemplaza el grant.
+**Grant de membresía**: `membershipGrant` es cuántos MembershipTokens recibe quien ocupa una posición de este tipo cuando se la asignan (`0` = ninguno), en unidades con 18 decimales: `10e18` son 10 tokens, lo mismo que una acción con recompensa `10`. Los puntos definen la parte de los ingresos; el grant, el peso de voto. Son independientes. Redefinir un tipo reemplaza el grant.
 
 **Al asignar**: `approveApplication` y `appoint` acuñan el grant al titular a través del MembershipToken. Si el token rechaza el mint (tope de tenencia o de suministro), la asignación no se bloquea: la posición se emite igual y el evento `PositionMembershipSkipped` lo registra. Un mint exitoso emite `PositionMembershipGranted`. Cerrar una posición no quita nada. El PositionManager tiene `MEMBERSHIP_TOKEN_MINTER_ROLE` para esto.
 

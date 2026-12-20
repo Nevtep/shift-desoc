@@ -80,7 +80,7 @@ enum CloseOutcome {
 
 **Validations**: `roleTypeId` is not empty; `points` is not zero. Emits `PositionTypeDefined(roleTypeId, communityId, points, active)`.
 
-**Membership grant**: `membershipGrant` is how many MembershipTokens the holder receives when a position of this type is assigned (`0` = none). The points set the position's share of revenue; the grant sets its voting weight. The two are independent. Redefining a type replaces the grant.
+**Membership grant**: `membershipGrant` is how many MembershipTokens the holder receives when a position of this type is assigned (`0` = none), in units with 18 decimals: `10e18` is 10 tokens, the same as an action with a reward of `10`. The points set the position's share of revenue; the grant sets its voting weight. The two are independent. Redefining a type replaces the grant.
 
 **On assignment**: `approveApplication` and `appoint` mint the grant to the holder through the MembershipToken. A mint the token refuses (holdings cap, supply cap) never blocks the assignment: the position is still issued and the event `PositionMembershipSkipped` records it. A successful mint emits `PositionMembershipGranted`. Closing a position takes nothing back. The PositionManager holds `MEMBERSHIP_TOKEN_MINTER_ROLE` for this.
 
