@@ -321,6 +321,8 @@ const workOffers = {
       checking: "Comprobando las reglas de la tesorería…",
       blocked: (reason: string) => `La tesorería no lo permitiría: ${reason}.`,
       treasuryUnavailable: "No se pudieron leer los contratos de la tesorería.",
+      treasuryNotGoverned:
+        "La gobernanza no controla por sí sola la tesorería, así que una propuesta no puede mover su dinero. Mientras sea así, quienes controlan el Safe pueden publicar la oferta desde el Safe.",
       draftReady: "La propuesta está lista para revisar y enviar.",
       draftFailed: "No se pudo guardar el borrador de la propuesta en este navegador.",
       openComposer: "Abrir la propuesta",
@@ -648,6 +650,8 @@ const workOffers = {
       checking: "Checking the treasury's rules…",
       blocked: (reason: string) => `The treasury would not allow it: ${reason}.`,
       treasuryUnavailable: "The treasury's contracts could not be read.",
+      treasuryNotGoverned:
+        "Governance does not control the treasury on its own, so a proposal cannot move its money. Until it does, whoever controls the Safe can publish the offer from the Safe.",
       draftReady: "The proposal is ready to review and send.",
       draftFailed: "The proposal draft could not be saved in this browser.",
       openComposer: "Open the proposal",

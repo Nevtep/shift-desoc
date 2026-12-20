@@ -93,6 +93,12 @@ export async function readCustody(
 
 const same = (a: string | null, b: string | null) => a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
 
+/** Whether the Timelock alone can move the Safe's money, so that a proposal can; null when it was not read. */
+export function isGovernedBy(f: Pick<CustodyFacts, "owners" | "threshold">, timelock: Address | null): boolean | null {
+  if (f.owners === null || f.threshold === null) return null;
+  return f.owners.length === 1 && same(f.owners[0], timelock) && f.threshold === 1;
+}
+
 /** Warnings shown on the Custody section. Unknown facts raise `unreadable` rather than passing silently. */
 export function deriveCustodyAlerts(f: CustodyFacts): CustodyAlert[] {
   const alerts: CustodyAlert[] = [];
@@ -103,9 +109,6 @@ export function deriveCustodyAlerts(f: CustodyFacts): CustodyAlert[] {
   if (f.policyGuard !== null && f.moduleGuard !== null && !same(f.moduleGuard, f.policyGuard)) alerts.push("moduleGuardMismatch");
   if (f.modules !== null && f.modules.length > 0) alerts.push("modulesEnabled");
   if (f.paused) alerts.push("paused");
-  if (f.owners !== null && f.threshold !== null) {
-    const governed = f.owners.length === 1 && f.timelock !== null && same(f.owners[0], f.timelock) && f.threshold === 1;
-    if (!governed) alerts.push("notGoverned");
-  }
+  if (isGovernedBy(f, f.timelock) === false) alerts.push("notGoverned");
   return alerts;
 }

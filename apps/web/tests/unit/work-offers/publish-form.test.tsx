@@ -20,13 +20,14 @@ const net = vi.hoisted(() => ({
   uploads: 0,
   calls: [] as unknown[][],
   execute: undefined as unknown as (...args: unknown[]) => Promise<unknown>,
+  treasury: "ready" as "ready" | "notGoverned" | "unavailable",
   prepare: undefined as unknown as (...args: unknown[]) => Promise<unknown>,
 }));
 vi.mock("../../../hooks/useWorkOffers", async (original) => ({ ...(await original<object>()), useWorkOffersModule: () => net.module }));
 vi.mock("../../../hooks/usePublishOffer", () => ({
   usePublishContext: () => ({ context: net.context, isLoading: false, isError: net.contextError, isMember: net.isMember, refetch: () => undefined }),
   useReadAllowance: () => async () => net.allowance,
-  usePrepareTreasuryOffer: () => net.prepare,
+  usePrepareTreasuryOffer: () => (net.treasury === "ready" ? { status: "ready", prepare: net.prepare } : { status: net.treasury }),
 }));
 vi.mock("../../../hooks/useValuableActionCatalog", () => ({
   useValuableActionCatalog: () => ({ items: [{ actionId: 3, title: "Paint", isActive: true }, { actionId: 4, title: "Old", isActive: false }], isLoading: false, isError: false }),
@@ -61,7 +62,7 @@ beforeEach(() => {
   Object.assign(net, {
     module: { address: MODULE, isLoading: false, isError: false },
     context: { hasArbitrator: true, paused: false, currencies: [currency] },
-    contextError: false, isMember: true, allowance: 0n, uploads: 0, calls: [],
+    contextError: false, isMember: true, allowance: 0n, uploads: 0, calls: [], treasury: "ready",
     execute: vi.fn(async () => ({ txHash: "0xabc", receipt: { logs: [] } })),
     prepare: vi.fn(async () => ({ ok: true, actions: [] })),
   });
@@ -179,6 +180,19 @@ describe("PublishOfferForm", () => {
     await userEvent.click(screen.getByRole("button", { name: t.submitTreasury }));
     expect(await screen.findByRole("alert")).toHaveTextContent(t.blocked(getTreasurySpendI18n("en").builder.reasons[code]));
     expect(screen.queryByRole("link", { name: t.openComposer })).toBeNull();
+  });
+
+  it.each(["en", "es"] as const)("while a wallet controls the treasury it says what to do instead and prepares nothing (%s)", async (locale) => {
+    document.cookie = `${LOCALE_COOKIE_KEY}=${locale}`;
+    net.treasury = "notGoverned";
+    const text = getWorkOffersI18n(locale).publish;
+    renderWithProviders(<PublishOfferForm communityId={1} />);
+    expect(screen.queryByText(text.treasuryNotGoverned)).toBeNull();
+    await userEvent.click(screen.getByLabelText(text.treasury));
+    expect(screen.getByRole("alert")).toHaveTextContent(text.treasuryNotGoverned);
+    expect(screen.getByRole("button", { name: text.submitTreasury })).toBeDisabled();
+    await userEvent.click(screen.getByLabelText(text.me));
+    expect(screen.getByRole("button", { name: text.submitMember })).toBeEnabled();
   });
 
   it("in Spanish", async () => {
