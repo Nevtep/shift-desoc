@@ -78,6 +78,7 @@ El producto canónico es el sistema de contratos. La administración web y el in
 
 | Guía | Propósito |
 |------|-----------|
+| [Desplegar en otra red](./guides/Deploy-On-Another-Network.md) | Llevar un despliegue nuevo a otra red EVM |
 | [CLI de Administración](../EN/guides/COMMUNITY_ADMIN_CLI.md) | Operaciones por CLI para administradores de comunidad (en inglés) |
 | [Herramientas de Gestión](../EN/guides/MANAGEMENT_TOOLS.md) | Scripts y utilidades de gestión del sistema (en inglés) |
 | [Gestión de Cohortes](./guides/COHORT_MANAGEMENT.md) | Operaciones de cohortes de inversión |

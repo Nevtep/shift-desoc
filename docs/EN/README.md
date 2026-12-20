@@ -78,6 +78,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 
 | Guide | Purpose |
 |-------|---------|
+| [Deploy on Another Network](./guides/Deploy-On-Another-Network.md) | Move a new deployment to another EVM network |
 | [Community Admin CLI](./guides/COMMUNITY_ADMIN_CLI.md) | CLI operations for community administrators |
 | [Management Tools](./guides/MANAGEMENT_TOOLS.md) | System management scripts and utilities |
 | [Cohort-Based Investment](./guides/Cohort-Based-Investment-Guide.md) | Investment cohort operations |

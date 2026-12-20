@@ -42,7 +42,7 @@ Checked at `9422d96d`.
 
 ### Time windows
 
-- S14 [comment] The windows of `role-history.ts` (the comment names `jury-randomness.ts`; it moved), `useMyDeployedCommunities.ts` and `useDeployResume.ts` are expressed in time, or start at the block of the deployment.
+- S14 [comment] The windows of `useMyDeployedCommunities.ts` and `useDeployResume.ts` are expressed in time, or start at the block of the deployment. The role history of the Manager (`role-history.ts`, `steady-client.ts`, the handoff page) moved to SHI-348 (L4).
 - S15 [comment] The scripts read the role history in fewer or parallel requests, with a small limit.
 - S16 [comment] A deployment paused for a few days can still be resumed.
 
@@ -58,11 +58,11 @@ Checked at `9422d96d`.
 
 ## Tasks
 
-- [ ] T1 (S1-S5) the list and the scripts: `config/networks.json`, `hardhat.config.ts`, `scripts/hardhat/**`, fee caps (S11), checks before the first transaction (S12).
-- [ ] T2 (S1-S3, S5, S7, S9, S10) indexer.
-- [ ] T3 (S1-S7, S9, S10) Manager and `packages/**`.
-- [ ] T4 (S14-S16) time windows.
-- [ ] T5 (S8, S13, S17) gas check and guides.
+- [x] T1 (`14cc026a`; S1-S5, S11, S12, S15) the list and the scripts: `config/networks.json`, `hardhat.config.ts`, `scripts/hardhat/**`, fee caps (S11), checks before the first transaction (S12).
+- [x] T2 (`1c0331ab`; S1-S3, S5, S7, S9, S10) indexer.
+- [x] T3 (`07baa6fd`; S1-S7, S9, S10, S12) Manager and `packages/**`.
+- [x] T4 (`1ee594c4`; S14, S16) time windows of the Manager.
+- [x] T5 (S8, S13, S17) gas check and guides.
 - [ ] T6 all suites and the rehearsal.
 
 ## Checks
@@ -71,7 +71,12 @@ The commands of the header, `tsc --noEmit` in `apps/web` (21 known errors), and 
 
 ## Open questions
 
-None blocks the work. See the log for the ones found while implementing.
+None blocks the work. The conservative option was taken in each.
+
+- Who publishes Safe's TokenCallbackHandler on Arbitrum Sepolia, and when. Until then no community can be deployed there (L3).
+- The scripts `deploy:ethereum` and `deploy:ethereum-sepolia` of `package.json` name networks that Hardhat never had, so they do not work. Delete them? They were not touched.
+- Two more windows are counted in blocks and were not in the comment: `ENGAGEMENT_READINESS_LAG_BLOCKS` of the indexer (100 blocks, now 20 to 29 s instead of 200 s) and the scan of delayed operations in `apps/web/lib/access-delay/operations.ts` (200,000 blocks, now 11 to 16 hours; the page says when its list may be incomplete).
+- Base Sepolia without fee variables still uses the fees the node suggests, with no limit, as before. Arbitrum always has its limit.
 
 ## Log
 
@@ -88,5 +93,29 @@ None blocks the work. See the log for the ones found while implementing.
 | Safe v1.5.0 | the four contracts, with the expected code | SafeL2, factory and CompatibilityFallbackHandler with the expected code; **TokenCallbackHandler has no code** | https://github.com/safe-global/safe-deployments (lists 42161, not 421614) |
 
 - L3 (2026-12-20): the treasury Safe uses TokenCallbackHandler, so no community can be deployed on Arbitrum Sepolia until that contract exists there. The address is the same on every network, because it comes from Safe's deterministic factory, which does exist there (`0x914d7Fec6aaC8cd542e72Bca78B30650d45643d7`). The list of Safe contracts records the canonical addresses and code hashes, and the deploy stops before its first transaction while the code is missing (S12). Once somebody publishes it, no code has to change.
+- L4 (2026-12-20): the coordinator moved the reading of the role history in the Manager to SHI-348. Here it is not edited.
+- L5 (2026-12-20): T1 to T4, decisions.
+  - The record of a community now has the block where its deploy started. Before it had the last one, so a search from it missed the first events.
+  - The cost a script reports is the difference in the balance of the deployer. Before, it read every receipt of every block in between, which with short blocks means thousands of requests.
+  - `factory-deploy.ts` offers a tip of 0.02 gwei on Base Sepolia, the limit of the list, instead of 0.1.
+  - The public node of Ethereum Sepolia changed, because `rpc.sepolia.org` no longer answers.
+  - The Manager measures the block time on the chain. Resuming a deployment looks 12 days back, what 500,000 blocks meant at 2 s; at 0.2 s they were 28 hours. The fallback list of own communities looks 12 hours back.
+  - The addresses in the variables of the Manager belong to the first network of `NEXT_PUBLIC_CHAIN_IDS`; the others are refused, as before with Base Sepolia.
+- L6 (2026-12-20): gas constants (S13). Arbitrum charges the publication on Ethereum as extra gas, and `eth_estimateGas` includes it (https://docs.arbitrum.io/how-arbitrum-works/gas-fees). Read from its ArbGasInfo contract: minimum base fee 0.02 gwei, at most 32,000,000 gas per transaction, and about 0.9 gas (One) and 2.9 gas (Sepolia) per byte of calldata. The sequencer takes transactions up to 95,000 bytes (https://docs.arbitrum.io/launch-arbitrum-chain/chain-config/sequencer/sequencer-config-reference).
+
+| Constant | On Arbitrum | How it is known |
+| --- | --- | --- |
+| `MAX_TX_GAS` 16,777,216 (wizard) | Changed: read from the list, 32,000,000 | ArbGasInfo. The largest transaction of the wizard uses 13,242,556 plus at most about 180,000 for its data |
+| Size of the largest factory call, 61,193 bytes of init code | Holds | Below 95,000 |
+| Fixed gas when an estimate fails: 900,000, 1,500,000, 3,000,000 | Holds | Those calls carry little data: a few thousand gas more |
+| Preflight, 2 gwei | Holds | 100 times the minimum base fee |
+| Jury callback, up to 2,500,000 | Holds | The callback sends no calldata of its own: the data is charged to the Chainlink transaction |
+| Margin of the draw payment, 2 times | Holds | The wrapper quotes the price on the same network |
+| 100 confirmations | Holds | About 29 s (SHI-348) |
+| Whole deploy, 95,319,578 gas | About 0.0095 ETH at 0.1 gwei | Rehearsal, plus the publication gas |
+
+  Not measured: a real transaction of Shift on Arbitrum.
+- L7 (2026-12-20): RED before each change. T1: the module was missing, then 5 of 10 tests failed (strict mode refused `arbitrum_sepolia`, Hardhat did not know it, the role history made 1 request). T2: the module was missing. T3: 5 failures, among them `unknown chain id "421614"` and 18 lines with ids, addresses or explorers outside `config/`; the allowlist rename failed 4. T4: with blocks of 0.2 and 0.287 s the paused deployment was not found, and with 2 and 12 s it was.
+- L8 (2026-12-20): the Manager answered 200 and named Arbitrum Sepolia with `next dev` and `NEXT_PUBLIC_CHAIN_IDS=421614`; `ponder codegen` started with `PONDER_NETWORK=arbitrum_sepolia`; `deploy-shared-infra` ran with `--network arbitrum_sepolia` against a local node and stopped on the missing Safe contract with nothing sent.
 
 Risk: high. Items 3 and 5: deploy flow, indexer settings and shared configuration change. Independent verifier required.

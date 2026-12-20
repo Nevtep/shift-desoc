@@ -95,7 +95,7 @@ El cableado posterior y VERIFY reconstruyen la configuración con las mismas var
 
 Las ofertas, rondas y disputas que ya existen conservan el árbitro que tenían. El árbitro tiene 90 días para fallar. El límite es una red de seguridad para un árbitro que nunca responde; la duración normal depende de la corte elegida en `extraData`, por lo que conviene elegir una con períodos cortos. Con Kleros, algunas cortes resuelven en cerca de una semana, y la general puede tardar varias semanas con apelaciones.
 
-El modo estricto de staging rechaza cualquier red que no sea `base_sepolia` o `hardhat`. El flujo Safe rechaza las cadenas de producción (8453) por diseño.
+Los scripts rechazan las redes de producción, como Base, y las que no tienen límites de tarifas. Para otra red, consulta [Desplegar en otra red](./Deploy-On-Another-Network.md).
 
 ## 3. Despliegue, en orden
 
@@ -118,7 +118,7 @@ START_BLOCK=$(jq -r .startBlock deployments/base_sepolia.json); echo "$START_BLO
 
 Escribe `deployments/base_sepolia.json` y `deployments/latest.json` (`addresses`: `paramController`, `communityRegistry`, `bootstrapCoordinator` y las cinco `*LayerFactory`; `startBlock`). Imprime las líneas `NEXT_PUBLIC_*` para el Manager (sección 5).
 
-Anota ahora el valor de `START_BLOCK`. El paso 3.2 sobrescribe `startBlock` en el registro con el bloque del **final** del despliegue de la comunidad, que es posterior a los eventos del registro que el indexador debe ver.
+Anota ahora el valor de `START_BLOCK`. El paso 3.2 reemplaza `startBlock` en el registro con el bloque donde **empezó** el despliegue de esa comunidad. El indexador necesita el anterior, para ver todas las comunidades del registro.
 
 **3.2 Stack de la comunidad con Safe, guard y helper** (62 transacciones, unos 69,5 M de gas)
 
@@ -173,7 +173,7 @@ Las direcciones son datos públicos de la cadena; ningún archivo contiene clave
 2. Al arrancar, `apps/indexer/scripts/prepare-start.js` compara `COMMUNITY_REGISTRY_START_BLOCK` con el valor guardado en la base de datos. Si cambió, borra los metadatos de la app de Ponder para que la indexación reinicie desde el nuevo bloque; las filas de la comunidad vieja no se borran, pero pertenecen a un registro inaccesible. Para un modelo de lectura limpio, apunta `DATABASE_URL` a una base vacía.
 3. Espera la puesta al día y comprueba `GET /health` y `GET /communities`. La comunidad nueva debe listar los módulos nuevos, el Safe de tesorería y el guard.
 
-Usa como bloque inicial el bloque del final de la infra compartida (paso 3.1), no el bloque posterior que se guarda al final del paso 3.2: el registro emite `ModuleAddressUpdated` durante el despliegue de la comunidad y el indexador descubre cada módulo a partir de esos eventos.
+Usa como bloque inicial el bloque del final de la infra compartida (paso 3.1), no el posterior que guarda el paso 3.2: el registro emite `ModuleAddressUpdated` durante el despliegue de la comunidad y el indexador descubre cada módulo a partir de esos eventos.
 
 **Manager (variables de entorno del host, solo nombres):** `NEXT_PUBLIC_COMMUNITY_REGISTRY`, `NEXT_PUBLIC_PARAM_CONTROLLER`, `NEXT_PUBLIC_BOOTSTRAP_COORDINATOR`, `NEXT_PUBLIC_GOVERNANCE_LAYER_FACTORY`, `NEXT_PUBLIC_VERIFICATION_LAYER_FACTORY`, `NEXT_PUBLIC_ECONOMIC_LAYER_FACTORY`, `NEXT_PUBLIC_COMMERCE_LAYER_FACTORY`, `NEXT_PUBLIC_COORDINATION_LAYER_FACTORY` (las líneas que imprime el paso 3.1), más `NEXT_PUBLIC_CHAIN_IDS` (`84532`), `NEXT_PUBLIC_RPC_BASE_SEPOLIA` (RPC del navegador que lee `createShiftConfig` en `packages/shared/src/wagmi.ts`; si falta usa `RPC_BASE_SEPOLIA` y luego el endpoint público), `NEXT_PUBLIC_INDEXER_API_URL`, `NEXT_PUBLIC_GRAPHQL_URL`. Vuelve a desplegar el Manager tras cambiarlas.
 
@@ -297,7 +297,7 @@ Los cuatro scripts pueden detenerse tras cualquier transacción; ninguno reviert
 | 3.3 antes de revocar el ADMIN del deployer | Comunidad registrada, faltan roles o pasos del traspaso | Repite 3.3 con el mismo entorno. Las asignaciones de rol omiten los roles ya otorgados y cada paso del traspaso (Safe, verificador del curso de miembro, admin del registro, ADMIN) comprueba su propio estado primero. |
 | 3.3 después de que el timelock recibió el ADMIN | VERIFY informa un estado de autoridad ambiguo, que el deployer tiene un rol en el timelock o que sigue siendo dueño del Safe de la tesorería | Repite 3.3 con el mismo entorno, o ejecuta `handoff-community-governance.ts`. Cualquiera de los dos termina lo que falta, también cuando el deployer ya entregó su ADMIN. Si el Safe quedó atrás porque el registro de despliegue no lo nombraba, agrega antes `treasurySafe` y `treasuryGuard` al registro. Si un paso que falta solo lo puede hacer la gobernanza, el mensaje nombra el contrato y la llamada para la propuesta. Después vuelve a ejecutar VERIFY. |
 | 3.4 VERIFY falla | El mensaje nombra el invariante | Corrige la brecha indicada y vuelve a ejecutar VERIFY. `handoff-community-governance.ts` termina el traspaso de una comunidad administrada que debe pasar a gobernanza; `fix-admin-handoff.ts` solo mueve el ADMIN del AccessManager (no mueve el Safe ni el admin del registro), así que conviene repetir 3.3. Nunca edites a mano el registro de despliegue para que VERIFY pase. |
-| Nonce o transacción atascada | Las siguientes transacciones quedan en cola | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` reemplaza el nonce pendiente con una autotransferencia de valor cero. En `base_sepolia` usa por defecto 0,05 / 0,01 gwei y rechaza valores por encima de 0,1 / 0,02; en otras redes los valores por defecto son 20 / 5 gwei. |
+| Nonce o transacción atascada | Las siguientes transacciones quedan en cola | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` reemplaza el nonce pendiente con una autotransferencia de valor cero. En `base_sepolia` usa por defecto 0,05 / 0,01 gwei y rechaza valores por encima de 0,1 / 0,02; en otras redes usa la mitad de sus límites y rechaza las que no los tienen. |
 
 Para abandonar todo el intento: deja sin uso los contratos nuevos, restaura el registro anterior con `git checkout deployments` y vuelve a apuntar el indexador y el Manager al registro viejo. Los contratos desplegados no se pueden borrar y el Safe no se puede mover a otro guard sin el flujo administrativo anunciado del propio guard, de modo que un intento fallido cuesta gas, no fondos: el Safe de tesorería no guarda nada hasta que una comunidad lo usa.
 

@@ -95,7 +95,7 @@ The post-deploy wiring and VERIFY scripts rebuild the config from the same varia
 
 Offers, rounds and disputes that already exist keep the arbitrator they had. The arbitrator has 90 days to rule. The limit is a safety net for an arbitrator that never answers; the normal duration depends on the court chosen in `extraData`, so choose one with short periods. With Kleros, some courts resolve in about a week, and the general one can take several weeks with appeals.
 
-Strict staging mode refuses any network other than `base_sepolia` and `hardhat`. The Safe flow refuses production chains (8453) by design.
+The scripts refuse production networks, such as Base, and networks without fee limits. For another network, read [Deploy on Another Network](./Deploy-On-Another-Network.md).
 
 ## 3. Deploy, in order
 
@@ -118,7 +118,7 @@ START_BLOCK=$(jq -r .startBlock deployments/base_sepolia.json); echo "$START_BLO
 
 Writes `deployments/base_sepolia.json` and `deployments/latest.json` (`addresses`: `paramController`, `communityRegistry`, `bootstrapCoordinator` and the five `*LayerFactory`; `startBlock`). Prints the `NEXT_PUBLIC_*` lines for the Manager (section 5).
 
-Write the value of `START_BLOCK` down now. Step 3.2 overwrites `startBlock` in the record with the block at the **end** of the community deploy, which is later than the registry events the indexer must see.
+Write the value of `START_BLOCK` down now. Step 3.2 replaces `startBlock` in the record with the block where the deploy of that community **started**. The indexer needs the earlier one, to see every community of the registry.
 
 **3.2 Community stack with Safe, guard and helper** (62 transactions, about 69.6M gas)
 
@@ -173,7 +173,7 @@ Addresses are public chain data; no key or RPC URL is in these files. `deploymen
 2. On start, `apps/indexer/scripts/prepare-start.js` compares `COMMUNITY_REGISTRY_START_BLOCK` with the value stored in the database. If it changed it clears the Ponder app metadata so indexing restarts from the new block; the old community's rows are not deleted, but they belong to an unreachable registry. For a clean read model, point `DATABASE_URL` at an empty database instead.
 3. Wait for catchup, then check `GET /health` and `GET /communities`. The new community must list the new modules, the treasury Safe and the guard.
 
-Use the block at the end of shared infra (step 3.1) as the start block, not the later block saved at the end of step 3.2: the registry emits `ModuleAddressUpdated` during the community deploy, and the indexer discovers every module from those events.
+Use the block at the end of shared infra (step 3.1) as the start block, not the later one that step 3.2 saves: the registry emits `ModuleAddressUpdated` during the community deploy, and the indexer discovers every module from those events.
 
 **Manager (Vercel/host environment, names only):** `NEXT_PUBLIC_COMMUNITY_REGISTRY`, `NEXT_PUBLIC_PARAM_CONTROLLER`, `NEXT_PUBLIC_BOOTSTRAP_COORDINATOR`, `NEXT_PUBLIC_GOVERNANCE_LAYER_FACTORY`, `NEXT_PUBLIC_VERIFICATION_LAYER_FACTORY`, `NEXT_PUBLIC_ECONOMIC_LAYER_FACTORY`, `NEXT_PUBLIC_COMMERCE_LAYER_FACTORY`, `NEXT_PUBLIC_COORDINATION_LAYER_FACTORY` (the lines printed by step 3.1), plus `NEXT_PUBLIC_CHAIN_IDS` (`84532`), `NEXT_PUBLIC_RPC_BASE_SEPOLIA` (browser RPC read by `createShiftConfig` in `packages/shared/src/wagmi.ts`; falls back to `RPC_BASE_SEPOLIA`, then to the public endpoint), `NEXT_PUBLIC_INDEXER_API_URL`, `NEXT_PUBLIC_GRAPHQL_URL`. Redeploy the Manager after changing them.
 
@@ -297,7 +297,7 @@ All four scripts are safe to stop after any transaction; none of them rolls back
 | 3.3 before the deployer's ADMIN is revoked | Community registered, some roles or handoff steps missing | Re-run 3.3 with the same environment. Role grants skip roles already held, and each handoff step (Safe, member-course verifier, registry admin, ADMIN grant) checks its own state first. |
 | 3.3 after the timelock received ADMIN | VERIFY reports an ambiguous authority state, that the deployer holds a role on the timelock, or that it still owns the treasury Safe | Re-run 3.3 with the same environment, or `handoff-community-governance.ts`. Either one finishes what is left, also when the deployer already gave up its ADMIN. If the Safe was left behind because the record did not name it, add `treasurySafe` and `treasuryGuard` to the record first. If only governance can do a missing step, the message names the contract and the call for the proposal. Then re-run VERIFY. |
 | 3.4 VERIFY fails | The message names the invariant | Fix the named gap, then re-run VERIFY. `handoff-community-governance.ts` finishes an admin-managed community that must be handed off; `fix-admin-handoff.ts` only moves AccessManager ADMIN (it does not move the Safe or the registry admin), so prefer re-running 3.3. Never edit the deployment record by hand to make VERIFY pass. |
-| Nonce or stuck transaction | Later transactions queue behind it | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` replaces the pending nonce with a zero-value self-transfer. On `base_sepolia` it defaults to 0.05 / 0.01 gwei and refuses values above 0.1 / 0.02; on other networks the defaults are 20 / 5 gwei. |
+| Nonce or stuck transaction | Later transactions queue behind it | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` replaces the pending nonce with a zero-value self-transfer. On `base_sepolia` it defaults to 0.05 / 0.01 gwei and refuses values above 0.1 / 0.02; on other networks it uses half of their limits, and it refuses the ones without limits. |
 
 To abandon the whole attempt: leave the new contracts unused, restore the previous record with `git checkout deployments`, and point the indexer and Manager back at the old registry. Deployed contracts cannot be deleted and the Safe cannot be moved to another guard without the guard's own announced admin flow, so a failed attempt costs gas, not funds: the treasury Safe holds nothing until a community uses it.
 
