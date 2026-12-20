@@ -1,6 +1,7 @@
 const path = require("node:path");
 const dotenv = require("dotenv");
 const { Client } = require("pg");
+const { indexerNetwork } = require("../src/discovery/indexer-network.js");
 
 dotenv.config({ path: path.join(__dirname, "../../../.env") });
 
@@ -16,11 +17,7 @@ async function main() {
   const databaseUrl = process.env.DATABASE_URL;
   const startBlockRaw = process.env.COMMUNITY_REGISTRY_START_BLOCK;
   const registryAddressRaw = process.env.COMMUNITY_REGISTRY_ADDRESS;
-  const network = process.env.PONDER_NETWORK ?? "base_sepolia";
-  const rpcUrl =
-    network === "base"
-      ? process.env.RPC_BASE ?? "https://mainnet.base.org"
-      : process.env.RPC_BASE_SEPOLIA ?? "https://sepolia.base.org";
+  const { rpcUrl } = indexerNetwork();
 
   if (!registryAddressRaw) {
     throw new Error("Missing required env COMMUNITY_REGISTRY_ADDRESS");

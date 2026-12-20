@@ -6,11 +6,12 @@ dotenv.config({ path: path.join(__dirname, "../../.env") });
 
 import { createConfig } from "@ponder/core";
 import { http, type Abi, type AbiEvent } from "viem";
+import { indexerNetwork } from "./src/discovery/indexer-network.js";
 import { validateStartupEnv } from "./src/discovery/startup-env";
 import { parseTrackedTokens } from "./src/economy/tracked-tokens";
 import { parseRpcTuning, withGetLogsRangeLimit } from "./src/rpc/get-logs-range-limit";
 
-const network = (process.env.PONDER_NETWORK ?? "base_sepolia") as "base" | "base_sepolia";
+const { key: network, chainId, rpcUrl } = indexerNetwork();
 const validated = validateStartupEnv({
   network,
   communityRegistryAddressRaw: process.env.COMMUNITY_REGISTRY_ADDRESS,
@@ -69,18 +70,9 @@ console.log(
 
 export default createConfig({
   networks: {
-    base: {
-      chainId: 8453,
-      transport: withGetLogsRangeLimit(http(process.env.RPC_BASE ?? "https://mainnet.base.org"), rpcTuning.maxBlockRange),
-      maxRequestsPerSecond: rpcTuning.maxRequestsPerSecond,
-      pollingInterval: rpcTuning.pollingInterval,
-    },
-    base_sepolia: {
-      chainId: 84532,
-      transport: withGetLogsRangeLimit(
-        http(process.env.RPC_BASE_SEPOLIA ?? "https://sepolia.base.org"),
-        rpcTuning.maxBlockRange
-      ),
+    [network]: {
+      chainId,
+      transport: withGetLogsRangeLimit(http(rpcUrl), rpcTuning.maxBlockRange),
       maxRequestsPerSecond: rpcTuning.maxRequestsPerSecond,
       pollingInterval: rpcTuning.pollingInterval,
     },
