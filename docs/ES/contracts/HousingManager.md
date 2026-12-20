@@ -2,9 +2,10 @@
 
 ## 🎯 Propósito y Función
 
-HousingManager gestiona **unidades de vivienda propiedad de la comunidad y sus reservas**. El alojamiento se vende a través de la tienda de la comunidad: una reserva es una orden del [Marketplace](Marketplace.md), pagada en token comunitario, por lo que HousingManager no mueve ninguna stablecoin ni tiene staking.
+HousingManager gestiona **unidades de vivienda propiedad de la comunidad y sus reservas**. El alojamiento se vende a través de la tienda de la comunidad: una reserva es una orden del [Marketplace](Marketplace.md), pagada en la moneda de inversión, por lo que HousingManager no mueve dinero ni tiene staking.
 
 - **Las unidades las crea la gobernanza** (`createUnit` es `restricted`) y **son propiedad de la comunidad**: el único token ERC-1155 de la unidad se acuña a la tesorería de la comunidad (una Safe). No hay anfitriones ni listados de terceros.
+- **La oferta es una oferta `PROVIDER`** de [StoreCatalog](StoreCatalog.md), con este contrato como `provider` y la unidad como `productId`. El contrato debe ser un proveedor de stock aprobado; el despliegue lo aprueba.
 - **Las reservas son órdenes del Marketplace.** El Marketplace llama a `quote` y `consume`; HousingManager registra la reserva y el id de la orden.
 - **Invertir en una casa** usa el mismo flujo de cohortes que cualquier proyecto (ver [InvestmentCohortManager](InvestmentCohortManager.md)); este contrato no tiene función para inversionistas.
 - Se despliega un HousingManager por comunidad (constructor `(manager, communityId)`, `communityId` es inmutable).
@@ -19,7 +20,7 @@ struct Unit {
     uint256 communityId;
     address owner;                  // la tesorería de la comunidad al crear la unidad
     string metadataURI;
-    uint256 basePrice;              // por noche, en tokens comunitarios
+    uint256 basePrice;              // por noche, en la moneda de inversión
     uint256 capacity;
     bool active;
     uint256 cancellationPolicyBps;  // 0 = usar los tramos por defecto
@@ -63,7 +64,7 @@ La propiedad fraccionada y los tokens de tiempo compartido **no están soportado
 ### Ciclo de vida de la reserva
 
 - `checkIn(reservationId)`: solo el huésped, `PENDING`, en o después de la fecha de check-in.
-- `checkOut(reservationId)`: solo el huésped, `CHECKED_IN`. Luego llama a `Marketplace.fulfillFromProduct`, que pasa la orden a `FULFILLED` e inicia la ventana de disputa de 3 días; después cualquiera puede llamar a `settleOrder`. La llamada es tolerante a propósito: una orden que el operador ya cumplió no bloquea el check-out del huésped.
+- `checkOut(reservationId)`: solo el huésped, `CHECKED_IN`. Luego llama a `Marketplace.fulfillFromProduct`, que pasa la orden a `FULFILLED`. La ventana de reclamo de una estadía corre desde su fecha de check-out, no desde esta llamada; cuando termina, cualquiera puede llamar a `settleOrder`, aunque el huésped nunca haya hecho el check-out. La llamada es tolerante a propósito: una orden ya marcada como entregada no bloquea el check-out del huésped.
 - `cancelReservation(reservationId)`: solo el huésped, `PENDING`, antes de la fecha de check-in, no se puede llamar en pausa. Libera las fechas y llama a `Marketplace.cancelFromProduct(reservationId, refundBps)`, que reembolsa `refundBps` del escrow al huésped y enruta el resto al RevenueRouter. Emite `ReservationCancelled(reservationId, refundAmount)` y, cuando el reembolso no es cero, `ReservationRefunded`.
 
 ### Política de reembolso por cancelación
@@ -86,7 +87,7 @@ Pasada la hora de check-in el reembolso es 0. Las vías de despliegue (script de
 ## 🔗 Puntos de Integración
 
 - **Marketplace**: `quote`, `consume`, `onOrderSettled`, y los `fulfillFromProduct` / `cancelFromProduct` iniciados por el producto.
-- **CommerceDisputes**: HousingManager **no** es receptor de disputas y no tiene función de disputa. El huésped disputa la orden del Marketplace de la reserva (`Marketplace.openOrderDispute`) cuando hay un árbitro configurado; ver [CommerceDisputes](CommerceDisputes.md).
+- **CommerceDisputes**: HousingManager **no** es receptor de disputas y no tiene función de disputa. El huésped reclama la orden del Marketplace de la reserva (`CommerceDisputes.claimOrder`) cuando hay un árbitro configurado; ver [CommerceDisputes](CommerceDisputes.md).
 - **ParamController**: claves de la política de cancelación.
 - **Roles**: `HOUSING_MARKETPLACE_CALLER_ROLE` para `consume`/`onOrderSettled`; ADMIN para el resto (ver [Matriz función-rol de acceso](../guides/Access-Role-Matrix.md)).
 

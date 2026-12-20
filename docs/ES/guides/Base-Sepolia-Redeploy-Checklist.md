@@ -56,7 +56,7 @@ Defínelas en tu shell o en el `.env` sin versionar que cargan los scripts. No p
 | `INITIAL_MEMBERSHIP_TOKENS` | stack, cableado | Monto en wei acuñado al fundador. `> 0` elige **gobernanza** (traspaso al Timelock); `0` deja la comunidad administrada. |
 | `HANDOFF_TO_GOVERNANCE` | stack, cableado | Opcional `true`/`false`. `true` exige `INITIAL_MEMBERSHIP_TOKENS > 0`. |
 | `COMMUNITY_NAME`, `COMMUNITY_DESCRIPTION`, `COMMUNITY_METADATA_URI` | stack, cableado | Identidad de la comunidad. |
-| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, cableado | El token de pago de la tienda (USDC de Base Sepolia; es el token con el que se paga cada pedido del Marketplace) y los tokens aceptados. **Definí `TREASURY_STABLE_TOKEN`:** si falta, toma la dirección de la wallet del deployer, el Marketplace la conserva para siempre y VERIFY igual pasa. |
+| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, cableado | El token de pago de la tienda (USDC de Base Sepolia; es el token con el que se paga cada pedido del Marketplace) y los tokens aceptados. **Se debe definir `TREASURY_STABLE_TOKEN`:** si falta, toma la dirección de la wallet del deployer, el Marketplace la conserva para siempre y VERIFY igual pasa. |
 | `COMMERCE_ARBITRATOR` | cableado, verify | Contrato árbitro ERC-792 para los reclamos de la tienda. Si falta, no se puede reclamar ningún pedido, y después del traspaso solo lo fija una propuesta de gobernanza. |
 | `INVESTMENT_ARBITRATOR` | cableado, verify | Contrato árbitro ERC-792 opcional para los hitos de inversión (`InvestmentCohortManager.setArbitrator`). Si falta, no se pueden crear rondas con hitos (las rondas de un solo tramo sí), y después del traspaso solo lo fija una propuesta de gobernanza. Kleros V2 todavía no tiene gateway en Base: el contrato que se configure aquí **no es un jurado externo** y así debe describirse en los términos de inversión. El script rechaza una dirección sin código. |
 | `WORK_OFFERS_ARBITRATOR` | cableado, verify | Contrato árbitro ERC-792 opcional para las ofertas de trabajo (`WorkOffers.setArbitrator`). Si falta, no se puede publicar ninguna oferta de trabajo, y después del traspaso solo lo fija una propuesta de gobernanza. El script rechaza una dirección sin código. Ver "Árbitros" más abajo. |
@@ -130,7 +130,7 @@ En orden: `AccessManager`, el Safe (`SafeProxyFactory.createProxyWithNonce`, det
 
 Escribe el registro completo (`communityId`, todas las direcciones de módulos, más `treasurySafe`, `treasuryGuard`, `safeHandoffHelper`, `safeSingleton`, `safeFallbackHandler`, `safeProxyFactory`, `safeCodeHashes`, `configuration`).
 
-Comprobá el token de pago antes de seguir; después no se puede cambiar:
+Comprobar el token de pago antes de seguir; después no se puede cambiar:
 
 ```bash
 cast call "$(jq -r .addresses.marketplace deployments/base_sepolia.json)" "usdc()(address)" --rpc-url $RPC_BASE_SEPOLIA
@@ -226,21 +226,21 @@ VM=$(jq -r .addresses.verifierManager $D)
 pnpm --filter @shift/web verify:access-wiring --rpcUrl $RPC --chain base_sepolia $(jq -r '.addresses | to_entries[] | "--\(.key) \(.value)"' $D)
 ```
 
-Después ejecuta la validación de administración en Base Sepolia de [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md). Partes de ese runbook todavía describen el token de comunidad eliminado; salteá esos pasos.
+Después ejecuta la validación de administración en Base Sepolia de [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md).
 
 ## 6b. Prueba de humo de la tienda (después de VERIFY)
 
-El paso de cableado abre la tienda (`StoreCatalog.setCommunityActive(true)`). Esta prueba recorre de punta a punta la compra, la entrega y los reclamos con una oferta de prueba chica. Se hace desde el Manager; cada escritura se simula primero y avisa si tu wallet puede hacerla directamente o necesita una propuesta.
+El paso de cableado abre la tienda (`StoreCatalog.setCommunityActive(true)`). Esta prueba recorre de punta a punta la compra, la entrega y los reclamos con una oferta de prueba pequeña. Se hace desde el Manager; cada escritura se simula primero y avisa si la wallet puede hacerla directamente o necesita una propuesta.
 
 En una comunidad en **modo gobernanza** ninguna wallet es "el admin": los pasos que dicen "como admin" pasan por una propuesta, o por el titular de una posición que la gobernanza haya autorizado. El Manager todavía no permite proponer `createOffer`, así que esta prueba es más simple en una comunidad en modo admin.
 
-1. **Oferta.** Abrí `/communities/<id>/commerce/marketplace/admin` como admin y creá una oferta: tipo de stock `0` (contado), precio base `1000000` (1 USDC, 6 decimales), stock `3`, rol cero como rol de entrega y id de token de posición `0` (actuando como autoridad). La oferta aparece en `/communities/<id>/commerce/marketplace` cuando el indexer se pone al día.
-2. **Compra.** Desde una segunda wallet con USDC de Base Sepolia, presioná Aprobar USDC y luego Comprar. El pedido queda En custodia y el stock de la oferta baja a `2`.
-3. **Entrega.** En la página de administración, marcá el pedido como entregado (id de token de posición `0`). El pedido pasa a Entregado y empieza la ventana de reclamo (3 días por defecto).
-4. **Cancelar sin entrega.** Comprá una vez más y no entregues; pasado el plazo de entrega (14 días por defecto, `STORE_DELIVERY_PERIOD` en ParamController) aparece el botón Cancelar del comprador en Mis pedidos, y el botón Reembolsar al comprador en la gestión de la tienda. El segundo se prueba desde una wallet del admin: el pago completo vuelve al comprador.
-5. **Liquidación.** Cuando termina la ventana de reclamo, liquidá el pedido desde cualquier wallet; el USDC llega al RevenueRouter. Para probar más rápido, la gobernanza puede fijar `STORE_CLAIM_WINDOW` en hasta 1 día.
-6. **Reclamos (solo con árbitro).** Sin `CommerceDisputes.setArbitrator` el comprador no puede reclamar y la oferta lo avisa antes de comprar. Si hay un árbitro configurado, reclamá desde la wallet compradora, respondé desde la del admin (aceptar, contraoferta o mandar al jurado) y revisá el estado final del pedido.
-7. **Sanciones.** En `/communities/<id>/commerce/sanctions`, sancioná un token de posición de prueba y levantá la sanción. Mientras está suspendida, su parte de ingresos va a la tesorería.
+1. **Oferta.** Abrir `/communities/<id>/commerce/marketplace/admin` como admin y crear una oferta: tipo de stock `0` (contado), precio base `1000000` (1 USDC, 6 decimales), stock `3`, rol cero como rol de entrega y id de token de posición `0` (actuando como autoridad). La oferta aparece en `/communities/<id>/commerce/marketplace` cuando el indexer se pone al día.
+2. **Compra.** Desde una segunda wallet con USDC de Base Sepolia, presionar Aprobar USDC y luego Comprar. El pedido queda En custodia y el stock de la oferta baja a `2`.
+3. **Entrega.** En la página de administración, marcar el pedido como entregado (id de token de posición `0`). El pedido pasa a Entregado y empieza la ventana de reclamo (3 días por defecto).
+4. **Cancelar sin entrega.** Comprar una vez más y no entregar; pasado el plazo de entrega (14 días por defecto, `STORE_DELIVERY_PERIOD` en ParamController) aparece el botón Cancelar del comprador en Mis pedidos, y el botón Reembolsar al comprador en la gestión de la tienda. El segundo se prueba desde una wallet del admin: el pago completo vuelve al comprador.
+5. **Liquidación.** Cuando termina la ventana de reclamo, liquidar el pedido desde cualquier wallet; el USDC llega al RevenueRouter. Para probar más rápido, la gobernanza puede fijar `STORE_CLAIM_WINDOW` en un mínimo de 1 día.
+6. **Reclamos (solo con árbitro).** Sin `CommerceDisputes.setArbitrator` el comprador no puede reclamar y la oferta lo avisa antes de comprar. Si hay un árbitro configurado, reclamar desde la wallet compradora, responder desde la del admin (aceptar, contraoferta o enviar al jurado) y revisar el estado final del pedido.
+7. **Sanciones.** En `/communities/<id>/commerce/sanctions`, sancionar un token de posición de prueba y levantar la sanción. Mientras está suspendida, su parte de ingresos va a la tesorería.
 
 Esperado: cada paso muestra su estado en la lista de transacciones y ninguno toca fondos que no sean los del pedido de prueba.
 

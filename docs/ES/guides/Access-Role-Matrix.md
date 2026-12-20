@@ -18,27 +18,32 @@ Contiene la tabla de ids de rol (`roles`), las entradas cableadas (`entries`: cl
 
 ## Agregar una función restringida
 
-1. Agregá la función Solidity con `restricted`.
-2. Agregá su firma canónica al grupo correcto de `entries` en `access-matrix.json` (mismo módulo y rol; creá un grupo nuevo para un rol nuevo y sumá el id a `roles` y a `scripts/roles.ts` / `contracts/libs/Roles.sol`). Si deliberadamente no se cablea, agregala a `unwired` con el motivo.
+1. Agregar la función Solidity con `restricted`.
+2. Agregar su firma canónica al grupo correcto de `entries` en `access-matrix.json` (mismo módulo y rol; crear un grupo nuevo para un rol nuevo y sumar el id a `roles` y a `scripts/roles.ts` / `contracts/libs/Roles.sol`). Si deliberadamente no se cablea, agregarla a `unwired` con el motivo.
 3. `pnpm hh:compile && node scripts/copy-web-deploy-artifacts.js` para que el ABI empaquetado la incluya.
-4. Si es ADMIN y gobernanza debe poder llamarla, ejecutá `pnpm generate:composer-allowlist` y commiteá los archivos regenerados.
+4. Si es ADMIN y gobernanza debe poder llamarla, ejecutar `pnpm generate:composer-allowlist` y hacer commit de los archivos regenerados.
 5. Los **otorgamientos** de rol (qué cuenta tiene un rol no ADMIN) no forman parte de la matriz: siguen en `factory-step-executor.ts` (`roleGrants`) y `community-deploy-lib.ts` (`grantRole`).
-6. Ejecutá `pnpm --filter @shift/web test:unit`. `tests/unit/lib/deploy/access-matrix.test.ts` falla si una función `restricted` no está ni en `entries` ni en `unwired`, si una firma no está en el ABI compilado, si los ids de rol se desvían de `scripts/roles.ts`, si la allowlist quedó vieja o si un consumidor vuelve a copiar la lista.
+6. Ejecutar `pnpm --filter @shift/web test:unit`. `tests/unit/lib/deploy/access-matrix.test.ts` falla si una función `restricted` no está ni en `entries` ni en `unwired`, si una firma no está en el ABI compilado, si los ids de rol se desvían de `scripts/roles.ts`, si la allowlist quedó vieja o si un consumidor vuelve a copiar la lista.
 
-Nunca copies la lista en un consumidor: derivala del registro.
+La lista nunca se copia en un consumidor: se deriva del registro.
 
 ## Módulos de comercio y proyectos
 
-Estos cuatro módulos se despliegan por comunidad. Quién puede llamar a qué, tomado de `access-matrix.json` (verificado contra los contratos):
+Estos módulos se despliegan por comunidad. Quién puede llamar a qué, tomado de `access-matrix.json` (verificado contra los contratos):
 
 | Módulo | `ADMIN` (admin en modo Admin-managed, Timelock en modo Governance-managed) | Rol dedicado | Abierto a cualquier wallet o parte |
 | --- | --- | --- | --- |
-| `Marketplace` | `createOffer`, `updateOffer`, `setCommunityActive`, `setCommunityToken`, `setCommerceDisputes`, `setRevenueRouter`, `pause`, `unpause` | ninguno (el propio Marketplace tiene los roles de abajo) | `purchase`, `purchaseWithBacking`, `settleOrder` (tras la ventana de disputa) y `openOrderDispute` (solo el comprador), `markOrderFulfilled` (solo el operador de la oferta) |
-| `CommerceDisputes` | `setDisputeReceiver`, `setArbitrator`, `setDisputeTemplate`, `finalizeDispute`, `cancelDispute`, `submitCommunityEvidence`, `withdrawNative`, `pause`, `unpause` | `COMMERCE_DISPUTES_CALLER_ROLE` (13) para `openDispute`, en poder del Marketplace | `submitEvidence` (comprador u operador), `fundArbitration`, `rule` (solo el árbitro de la disputa) |
+| `StoreCatalog` | `setCommunityActive`, `setStockProvider`, `pause`, `unpause` | `STORE_CHECKOUT_CALLER_ROLE` (19) para `takeUnit` y `restoreUnit`, en manos del Marketplace | `createOffer`, `updateOffer`, `addStock`, `removeStock`: la posición o credencial fijada en SBTPermissions, o la autoridad |
+| `Marketplace` | `setRevenueRouter`, `setInvestorApproval`, `proposeCurrency`, `removeCurrency`, `pause`, `unpause` | `COMMERCE_DISPUTES_HOLDER_ROLE` (13) para `holdOrder` y `COMMERCE_DISPUTES_RESOLVER_ROLE` (20) para `onDisputeResolved`, en manos de CommerceDisputes | `purchase`, `settleOrder` (tras la ventana de reclamo), `cancelUndeliveredOrder` (tras el plazo de entrega), `acceptCurrency`, `markOrderDelivered` (titular de la posición de entrega de la oferta, o la autoridad), `fulfillFromProduct` y `cancelFromProduct` (el proveedor de stock de la orden) |
+| `CommerceDisputes` | `setDisputeReceiver`, `setArbitrator`, `setDisputeTemplate`, `finalizeDispute`, `cancelDispute`, `submitCommunityEvidence`, `withdrawNative`, `pause`, `unpause` | ninguno | `claimOrder`, `acceptClaimOffer`, `rejectClaimOffer` (el comprador), `acceptClaim`, `offerClaim`, `sendClaimToJury` (la posición o credencial fijada en SBTPermissions, o la autoridad), `closeExpiredClaim` (tras el plazo), `submitEvidence` (las partes), `fundArbitration`, `rule` (solo el árbitro de la disputa) |
 | `HousingManager` | `createUnit`, `updateUnit`, `setCommunityTreasury`, `setParamController`, `pause`, `unpause` | `HOUSING_MARKETPLACE_CALLER_ROLE` (14) para `consume` y `onOrderSettled`, en poder del Marketplace | `checkIn`, `checkOut`, `cancelReservation` (solo el huésped) |
+| `SBTPermissions` | `setRequirements` | ninguno | solo vistas |
+| `PositionSanctions` | `lift` | ninguno | `sanction`: la posición o credencial fijada en SBTPermissions, o la autoridad |
 | `ProjectFactory` | `create`, `updateProject`, `setProjectStatus` (no figuran en `entries`: están en `unwired`, así que usan el valor por defecto de AccessManager, `ADMIN_ROLE`) | ninguno | solo vistas |
 
-Pausar un módulo que maneja fondos es `ADMIN` en ambos modos. `Marketplace`, `CommerceDisputes` y `HousingManager` se pueden pausar; `ProjectFactory` no (no maneja fondos).
+Pausar un módulo que maneja fondos es `ADMIN` en ambos modos. `StoreCatalog`, `Marketplace`, `CommerceDisputes` y `HousingManager` se pueden pausar; los demás no (no manejan fondos).
+
+En el RevenueRouter, el Marketplace tiene `REVENUE_ROUTER_DISTRIBUTOR_ROLE` (6) para `routeRevenue`, y PositionSanctions tiene `REVENUE_ROUTER_SANCTIONS_ROLE` (21) para `suspendPosition` y `resumePosition`. Un CommerceDisputes reemplazado pierde el rol 13 y conserva el rol 20 hasta que se cierren sus reclamos.
 
 ## Verificación de trabajo y jurados
 

@@ -85,7 +85,7 @@ Events: `ElectionCreated`, `CandidateApplied`, `ElectionVoteCast`, `ElectionFina
 
 Verifier power is not an economic asset: it cannot be bought, sold or staked, and holding it pays nothing by itself. Incentives for verifying are separate:
 
-- **Credit and pay**: governance can designate a ValuableAction as "verify engagements" so jurors who match the final outcome claim a verification credit; paying verifiers money is done by giving them a POSITION in PositionManager (RevenueRouter pays positions). The community token is never a verifier reward.
+- **Credit and pay**: governance can designate a ValuableAction as "verify engagements" so jurors who match the final outcome claim a verification credit; paying verifiers money is done by giving them a POSITION in PositionManager (RevenueRouter pays positions).
 - **Sanction**: remove or ban, decided by governance.
 
 > **Verifier accuracy reputation:** computed by the indexer and shown in the Manager roster. It is independent of engagement-worker reputation ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279), still planned).

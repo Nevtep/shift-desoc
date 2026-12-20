@@ -18,7 +18,7 @@ struct Community {
     bool active;
     uint256 createdAt;
 
-    // Module addresses (26 fields, see "Module inventory")
+    // Module addresses (28 fields, see "Module inventory")
     address accessManager;
     address membershipToken;
     address governor;
@@ -39,10 +39,12 @@ struct Community {
     address revenueRouter;
     address treasuryVault;       // the community treasury Safe
     address treasuryAdapter;
-    address communityToken;
     address paramController;
     address commerceDisputes;
     address marketplace;
+    address storeCatalog;
+    address sbtPermissions;
+    address positionSanctions;
     address housingManager;
     address projectFactory;
 
@@ -55,9 +57,9 @@ The struct no longer contains governance windows, eligibility rules, a revenue s
 
 ### Module inventory
 
-`getCommunityModules(communityId)` returns the `ModuleAddresses` struct, which mirrors the 26 module fields above. The same names are the `keccak256("<name>")` keys accepted by `setModuleAddress`. The verifier power token key is `verifierPowerToken`.
+`getCommunityModules(communityId)` returns the `ModuleAddresses` struct, which mirrors the 28 module fields above. The same names are the `keccak256("<name>")` keys accepted by `setModuleAddress`. The verifier power token key is `verifierPowerToken`.
 
-Modules that are not part of the fixed struct (`MembershipInvites` and `WorkOffers`) are registered as **extension modules**: `extensionModules[communityId][key]`, written by `setExtensionModule` and announced through `ModuleAddressUpdated` so indexers discover them. Keys that collide with the 26 fixed names are rejected as reserved.
+Modules that are not part of the fixed struct (`MembershipInvites` and `WorkOffers`) are registered as **extension modules**: `extensionModules[communityId][key]`, written by `setExtensionModule` and announced through `ModuleAddressUpdated` so indexers discover them. Keys that collide with the 28 fixed names are rejected as reserved.
 
 ### Roles and admin state
 
@@ -166,7 +168,7 @@ Communities are grouped only through `parentCommunityId`. `setParentApproval` re
 
 ### Pausing
 
-The registry itself is not pausable. Fund-handling modules are individually pausable by a restricted `pause()`/`unpause()` (RevenueRouter, TreasuryAdapter, Marketplace, HousingManager, CommerceDisputes, InvestmentCohortManager, CohortRegistry, CommunityToken, WorkOffers). Pausing does not move funds by itself.
+The registry itself is not pausable. Fund-handling modules are individually pausable by a restricted `pause()`/`unpause()` (RevenueRouter, TreasuryAdapter, Marketplace, HousingManager, CommerceDisputes, InvestmentCohortManager, CohortRegistry, WorkOffers). StoreCatalog holds no funds and has its own pause, which stops new offers. Pausing does not move funds by itself.
 
 ## 🔗 Integration Points
 

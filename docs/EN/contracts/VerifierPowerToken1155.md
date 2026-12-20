@@ -62,7 +62,7 @@ Engagements does not read the token directly: it asks VerifierManager for a jury
 
 Verifier power is **not an economic asset**. Holding it pays nothing by itself and it cannot be staked, bonded or sold. Rewards and sanctions are separate:
 
-- **Reward**: governance can designate a ValuableAction as "verify engagements"; jurors who matched the final outcome claim a verification credit (see Engagements). Paying verifiers money is done through a POSITION in PositionManager. The community token is never a reward.
+- **Reward**: governance can designate a ValuableAction as "verify engagements"; jurors who matched the final outcome claim a verification credit (see Engagements). Paying verifiers money is done through a POSITION in PositionManager.
 - **Sanction without staking**: governance removes the power (`removeVerifier`) or bans the address (`banVerifiers`) in VerifierElection.
 
 > **Verifier accuracy reputation:** computed by the indexer from votes against final outcomes and shown in the Manager; it is not stored on-chain.

@@ -166,7 +166,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Recompensas
 
-Cada compromiso aprobado acuña el `membershipTokenReward` de la acción (peso de gobernanza) y un registro soulbound tipado. Las acciones nunca acuñan el token de comunidad: siempre está respaldado 1:1 por USDC y no puede ser una recompensa. Pagar dinero a las personas por roles continuos se hace mediante POSITIONS en PositionManager y la cascada de RevenueRouter.
+Cada compromiso aprobado acuña el `membershipTokenReward` de la acción (peso de gobernanza) y un registro soulbound tipado. Una acción nunca paga dinero. Pagar dinero a las personas por roles continuos se hace mediante POSITIONS en PositionManager y el RevenueRouter.
 
 ### Incentivos para verificadores
 

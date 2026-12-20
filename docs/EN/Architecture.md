@@ -726,7 +726,21 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 - **Thresholds**:
     - Healthy: balance `>=` open orders
     - Critical: balance `<` open orders
+- **Runbook**: `docs/EN/guides/security-runbook-d1.md`
+
+##### D-2 Control: Engagement/Claim Anomaly Monitoring
+
+- **Objective**: Detect liveness drift, failures of the verifier process or signs of manipulation in engagement outcomes.
+- **Signals**:
+    - stale pending engagements (`pending > verifyWindow + grace`)
+    - outcome distribution anomalies (approval/rejection skew)
+    - latency spikes against the recent baseline
+- **Thresholds**:
+    - Immediate alert on stale pending engagements
+    - Warning when the skew of decided outcomes leaves the expected operating band
+- **Owner**: Verification Operations (primary), Security Lead (escalation)
 - **Runbook**: `docs/EN/guides/security-runbook-d2.md`
+- **Utility**: `scripts/check-claim-status.ts`
 
 ##### Security Hardening Deltas (Security Fixes)
 

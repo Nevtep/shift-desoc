@@ -32,7 +32,7 @@ Las claves de parámetros son constantes `keccak256("NOMBRE_CLAVE")` declaradas 
 | Ventanas de gobernanza (solo almacenadas) | `DEBATE_WINDOW`, `VOTE_WINDOW`, `EXECUTION_DELAY` |
 | Tope de tenencia (SHI-285) | `MAX_VOTING_SHARE_BPS`, `CAP_MIN_MEMBERS` |
 | Política de ingresos | `INVESTOR_SHARE_CAP_BPS` (máximo de cada venta comprometido con cohortes de inversores), `WORK_SHARE_BPS` (parte de posiciones en lo que no toman los inversores; la tesorería toma el resto), `CURRENCY_OBJECTION_WINDOW` (ventana de objeción de inversores para una nueva moneda del Marketplace) |
-| Económicos | `FEE_ON_WITHDRAW`, `BACKING_ASSETS` (arreglo de direcciones) |
+| Económicos | `FEE_ON_WITHDRAW`, `BACKING_ASSETS` (arreglo de direcciones). Ambas están almacenadas, **sin consumir**: solo las devuelve `CommunityRegistry.getEconomicParameters` |
 | Cohortes | `MAX_INVESTOR_COHORTS_ACTIVE` |
 | Verificadores | `VERIFIER_PANEL_SIZE` (almacenada, **sin consumir**: el tamaño del panel viene del `panelSize` de cada acción), `VERIFIER_MIN` (almacenada, **sin consumir**: el quórum viene del `jurorsMin` de la acción), `MAX_PANELS_PER_EPOCH` (tope de créditos por época, leído por `Engagements`), `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER` (leídas por `VerifierManager`), `COOLDOWN_AFTER_FRAUD` (almacenada, **sin consumir**) |
 | Acciones valiosas | `VALUABLE_ACTION_PENDING_CAP`, `VALUABLE_ACTION_PENDING_EXPIRY` (0 o sin definir usa los valores por defecto del registro) |
@@ -126,7 +126,6 @@ Los consumidores leen mediante `getUint256`/`getBool` o los getters tipados:
 - `CommunityRegistry`: vistas de paso `getGovernanceParameters` y `getEconomicParameters`.
 - `VerifierManager`: `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER`; `Engagements`: `MAX_PANELS_PER_EPOCH`; `VerifierElection`: las claves `ELECTION_*`. `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN` y `COOLDOWN_AFTER_FRAUD` se almacenan pero ningún contrato las lee.
 - `ValuableActionRegistry`: tope y expiración de pendientes.
-- `CommunityToken`: `FEE_ON_WITHDRAW`.
 - `WorkOffers`: `WORK_OFFER_REVIEW_PERIOD`, leída al publicar una oferta. Ver [WorkOffers](./WorkOffers.md).
 - `HousingManager`, `TreasuryPolicyGuard`, `MembershipInvites`: sus claves específicas.
 

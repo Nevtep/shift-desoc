@@ -85,7 +85,7 @@ Eventos: `ElectionCreated`, `CandidateApplied`, `ElectionVoteCast`, `ElectionFin
 
 El poder de verificador no es un activo económico: no puede comprarse, venderse ni stakearse, y poseerlo no paga nada por sí mismo. Los incentivos por verificar son independientes:
 
-- **Crédito y pago**: la gobernanza puede designar una ValuableAction como "verificar engagements" para que los jurados que coinciden con el resultado final reclamen un crédito de verificación; el pago en dinero a los verificadores se hace otorgándoles una POSITION en PositionManager (RevenueRouter paga las posiciones). El token de la comunidad nunca es una recompensa para verificadores.
+- **Crédito y pago**: la gobernanza puede designar una ValuableAction como "verificar engagements" para que los jurados que coinciden con el resultado final reclamen un crédito de verificación; el pago en dinero a los verificadores se hace otorgándoles una POSITION en PositionManager (RevenueRouter paga las posiciones).
 - **Sanción**: eliminar o bloquear, decidido por la gobernanza.
 
 > **Reputación de precisión del verificador:** la calcula el indexador y la muestra el roster del Manager. Es independiente de la reputación del trabajador de engagements ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279), aún planificada).

@@ -8,12 +8,11 @@ This document describes the token economics of the Shift DeSoc protocol, coverin
 
 ## Token Overview
 
-Shift uses a multi-token model where each token serves a distinct purpose:
+Shift issues two tokens that people hold, each with its own purpose. Neither is money: the store is paid in existing currencies (see [Store Currencies](#2-store-currencies)).
 
 | Token | Type | Purpose | Transferable |
 |-------|------|---------|--------------|
 | **MembershipTokenERC20Votes** | ERC-20 (ERC20Votes) | Governance voting power | Yes (subject to the holdings cap) |
-| **CommunityToken** | ERC-20 | Community currency, always backed 1:1 by a stablecoin (USDC on Base) | Yes |
 | **ValuableActionSBT** | ERC-721 | Soulbound reputation credentials | No |
 
 ---
@@ -80,51 +79,32 @@ MembershipToken implements ERC20Votes delegation:
 
 ---
 
-## 2. CommunityToken (Community Currency)
+## 2. Store Currencies
 
 ### Purpose
 
-CommunityToken is the community's own currency. It is **always backed 1:1** by a stablecoin (USDC on Base) held by the token contract; there is no unbacked mode. Because every unit is backed, it can never be created from nothing as a reward. It is the single payment token of the community storefront (see Marketplace).
+A community has no currency of its own issued by Shift. Its store is paid in existing ERC-20 tokens that the community accepts. Nothing is minted to buy, and nothing has to be redeemed after a sale.
 
-### Token Properties
+### Which Currencies
 
-| Property | Value |
-|----------|-------|
-| Standard | ERC-20 |
-| Backing | 1:1 stablecoin, deposited at mint |
-| Decimals | Equal to the backing token's decimals (mint and redeem are 1:1 in raw units) |
-| Transferable | Yes |
-| Pausable | Yes: pause halts `mint`, `redeem` and `mintTo`; transfers are not frozen |
+| Currency | Rule |
+|----------|------|
+| Investment currency | Set at deploy, USDC by default. Always accepted, the default of every offer, and the only one investor cohorts earn from |
+| Any other ERC-20 token | Accepted after `Marketplace.proposeCurrency`. While a cohort is owed, investors have 7 days by default to object |
 
-### Mint/Redeem Mechanism
-
-```solidity
-// Mint: deposit USDC, receive CommunityToken 1:1 (not paused, max supply enforced)
-function mint(uint256 usdcAmount) external returns (uint256 tokensAmount);
-//  - tokensAmount == USDC actually received (fee-on-transfer safe); reverts above maxSupply
-
-// Redeem: burn CommunityToken, receive USDC minus the redemption fee
-function redeem(uint256 tokenAmount) external returns (uint256 usdcAmount);
-//  - fee = tokenAmount * feeBps / 10000, feeBps read from ParamController (FEE_ON_WITHDRAW), capped at 10%
-//  - the fee is sent to the community treasury; reverts when reserves are below tokenAmount
-
-// Authority issuance: restricted; the caller deposits the matching USDC 1:1
-function mintTo(address to, uint256 amount) external;
-```
-
-Outsiders can enter in one transaction through the Marketplace (`purchaseWithBacking`, see Flows): the Marketplace pulls the stablecoin, mints community tokens 1:1 into its own escrow and creates the order.
+Each offer has one currency. The payment, the refund and the split of the sale all use it, and no contract swaps it. The RevenueRouter must support the currency before its offers can sell.
 
 ### Use Cases
 
-- **Storefront payments**: every Marketplace offer is paid in the community token.
-- **Housing reservations**: reserved through a Marketplace offer, paid in community tokens.
-- **Redemption**: any holder can redeem 1:1 into USDC (minus the redemption fee that goes to the treasury).
+- **Store payments**: the buyer approves the offer's currency and pays the price into escrow. See [Marketplace](./contracts/Marketplace.md).
+- **Housing reservations**: always in the investment currency.
+- **Work offers**: the payment of one-off work waits in escrow, in a token the treasury policy allows. See [WorkOffers](./contracts/WorkOffers.md).
+- **Claims of revenue**: workers, investors and the treasury receive the currency of each sale.
 
 ### Safety Features
 
-- **Reserve invariant**: `USDC.balanceOf(contract) >= totalSupply()` at all times; it is covered by a Foundry invariant test (`CommunityTokenInvariant.t.sol`).
-- **Pause**: governance (or the admin in Admin-managed mode) can pause mint/redeem/authority issuance. Fund-handling modules (RevenueRouter, Marketplace, HousingManager, CohortRegistry, InvestmentCohortManager, CommerceDisputes, WorkOffers) have their own pause switch.
-- **No reward minting**: `mintTo` requires a matching deposit, so the reserve is never diluted.
+- **Escrow**: the Marketplace holds the payment until the order settles, is refunded or is cancelled.
+- **Pause**: fund-handling modules (RevenueRouter, Marketplace, HousingManager, CohortRegistry, InvestmentCohortManager, CommerceDisputes, WorkOffers) have their own pause switch.
 
 ---
 
@@ -183,7 +163,7 @@ enum TokenKind {
 
 ### Where revenue comes from
 
-Every storefront sale is routed **100% to the RevenueRouter**. The community is the seller: there are no third-party sellers, no seller commission and no platform fee. The offer's operator only fulfils the order and is never a payee.
+Every storefront sale is routed **100% to the RevenueRouter**. The community is the seller: there are no third-party sellers, no seller commission and no platform fee. Whoever delivers an order is never paid by it.
 
 ### Revenue Router Order
 
@@ -295,7 +275,7 @@ POSITION SBT holders receive a share of the positions pool, proportional to thei
 3. **Claim**: the SBT owner calls `claimPosition` at any time.
 4. **Unregistration**: when a position is closed, `unregisterPosition` settles what was earned and nothing accrues afterwards.
 
-This pull-based pool replaces the old "salary vault" idea: there is no separate vault, no fixed salary budget per period, and the community token is never minted as a salary.
+There is no separate salary vault, no fixed salary budget per period, and no token is minted as a salary.
 
 ```solidity
 // Settled amount plus, while registered, the live accrual at the registered points
@@ -306,10 +286,10 @@ claimable = positionOwed + points * (positionsIndex - positionIndexPaid) / 1e18;
 
 ## 7. Economic Invariants
 
-### Collateralization
+### Escrow
 
-- CommunityToken stablecoin backing >= 100% of supply at all times.
-- Redemptions cannot exceed backing.
+- What the buyer gets back plus what goes to the RevenueRouter always equals what the order paid.
+- An order is paid out once, in the currency it was paid in.
 
 ### Revenue Integrity
 
@@ -365,8 +345,8 @@ claimable = positionOwed + points * (positionsIndex - positionIndexPaid) / 1e18;
 │                                                                  │
 │  Payments                                                        │
 │  ────────                                                        │
-│  USDC → mint() / purchaseWithBacking() → CommunityToken          │
-│  → Marketplace offer; CommunityToken → redeem() → USDC           │
+│  Buyer → purchase() in the offer currency → Marketplace escrow   │
+│  → settled: RevenueRouter; refunded: back to the buyer           │
 │                                                                  │
 └──────────────────────────────────────────────────────────────────┘
 ```

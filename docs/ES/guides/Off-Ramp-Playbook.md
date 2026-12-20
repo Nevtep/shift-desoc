@@ -4,7 +4,7 @@
 
 ## Propósito y alcance
 
-Este playbook guía a un admin de comunidad desde un rescate de tokens de la comunidad hasta moneda local usando solo pasos documentados. La conversión de USDC en gasto del mundo real ocurre **fuera de los contratos de Shift**: los contratos llevan el USDC a una cuenta que controla el operador en un off-ramp, y todo lo posterior es entre el operador y el proveedor.
+Este playbook guía a un admin de comunidad desde el USDC de la tesorería hasta moneda local usando solo pasos documentados. La conversión de USDC en gasto del mundo real ocurre **fuera de los contratos de Shift**: los contratos llevan el USDC a una cuenta que controla el operador en un off-ramp, y todo lo posterior es entre el operador y el proveedor.
 
 Dentro del alcance: cómo sale el USDC de la tesorería de la comunidad mediante una transferencia gobernada, validada y ejecutada por el Safe, y qué registrar. Fuera del alcance: elegir, integrar o comparar proveedores de off-ramp (este playbook no nombra ninguno), tipos de cambio, comisiones que cobren los proveedores, plazos y cualquier tratamiento legal, impositivo o contable.
 
@@ -19,14 +19,14 @@ La vía con Safe depende del trabajo de tesorería Safe (SHI-244..248). Mientras
 | Admin de la comunidad o gobernanza | Define la política de tesorería (token permitido, destino permitido) y autoriza el gasto: una propuesta de gasto de gobernanza en modo gobernada, una acción de admin en staging administrado por admin |
 | Firmantes del Safe | Revisan el payload construido y lo ejecutan desde el Safe. En modo gobernada el Timelock de la comunidad es el dueño y ejecuta cuando la propuesta pasa |
 | Dueño de la cuenta de off-ramp del operador | Tiene la cuenta en el proveedor que recibe el USDC y lo convierte según los términos del proveedor. No es un rol de Shift |
-| Miembro | Puede rescatar sus propios tokens de la comunidad por USDC hacia su propia wallet; lo que haga después es asunto suyo |
+| Miembro | Puede enviar a un proveedor, desde su propia wallet, el USDC que reclamó; eso es asunto suyo |
 
 ## Precondiciones
 
-1. El token de la comunidad está respaldado 1:1 por USDC y es solo-reserva: `USDC.balanceOf(token) >= totalSupply()`. No tiene excedente para retirar ([CommunityToken](../../EN/contracts/CommunityToken.md)).
+1. La comunidad vende o recauda inversión en USDC. Lo que la tesorería tenga en otra moneda queda fuera de alcance: ningún contrato la cambia.
 2. La tesorería es un Safe protegido por `TreasuryPolicyGuard`. Los fondos están en el Safe, nunca en un contrato de Shift.
 3. USDC es un token permitido y la cuenta de off-ramp del operador es un destino permitido en `TreasuryAdapter` (`setTokenAllowed(usdc, true)`, `setDestinationAllowed(account, true)`, ambas restringidas: gobernanza o admin). Permitir un destino es en sí una decisión gobernada: revisar la dirección con cuidado.
-4. Se conoce el tope por transacción: `TreasuryAdapter.maxSpendPerTx(token)` devuelve el tope en unidades del token, o `0` cuando no hay tope por transacción configurado. Los límites de gasto son opcionales y vienen APAGADOS; una comunidad que no definió ninguno no tiene ninguno. Las listas permitidas siempre aplican ([TreasuryAdapter](../../EN/contracts/TreasuryAdapter.md)).
+4. Se conoce el tope por transacción: `TreasuryAdapter.maxSpendPerTx(token)` devuelve el tope en unidades del token, o `0` cuando no hay tope por transacción configurado. Los límites de gasto son opcionales y vienen APAGADOS; una comunidad que no definió ninguno no tiene ninguno. Las listas permitidas siempre aplican ([TreasuryAdapter](../contracts/TreasuryAdapter.md)).
 5. El Safe tiene USDC suficiente para el monto (ver el paso 1 para saber cómo llega).
 
 ## Procedimiento
@@ -34,8 +34,8 @@ La vía con Safe depende del trabajo de tesorería Safe (SHI-244..248). Mientras
 Cada paso nombra la superficie y la evidencia a conservar.
 
 1. **Llevar USDC al Safe.** Hay dos orígenes, y son distintos:
-   - *Fondos de inversores y de ventas.* El dinero de los inversores queda en el escrow de la ronda y se libera al Safe por tramos (el primero al cierre), en la moneda de inversión, por lo que ya es USDC cuando esa es la moneda de inversión. Las ventas se pagan en tokens de la comunidad y se enrutan por el RevenueRouter; su parte de tesorería se acumula en tokens de la comunidad. El Safe retira esa parte con `RevenueRouter.withdrawTreasury(token, amount, safe)` (payload de `TreasuryAdapter.buildRouterTreasuryWithdrawTx`; el receptor queda fijo en el Safe) y luego rescata los tokens de la comunidad con `CommunityToken.redeem(amount)` (payload de `TreasuryAdapter.buildCommunityTokenRedeemTx`). La comisión de rescate se paga al `treasury` del token, que es el Safe, así que vuelve al Safe. Evidencia: los hashes de transacción del Safe, `TreasuryWithdrawn`, `TokensRedeemed`.
-   - *Los tokens propios de un miembro.* Un miembro rescata tokens de la comunidad 1:1 por USDC (menos la comisión de rescate) hacia su propia wallet con `CommunityToken.redeem`. Esto no toca la tesorería de la comunidad, y este playbook no promete que todos los miembros puedan convertir a efectivo: el off-ramp desde la wallet del miembro es asunto del propio miembro. Evidencia: `TokensRedeemed`.
+   - *Ventas.* La parte de la tesorería en cada venta se acumula en el RevenueRouter, en la moneda de la venta. El Safe la cobra con `RevenueRouter.withdrawTreasury(token, amount, safe)` (payload de `TreasuryAdapter.buildRouterTreasuryWithdrawTx`; el receptor queda fijo en el Safe, y la llamada se registra una vez con `setCallAllowed`). Evidencia: el hash de la transacción del Safe y `TreasuryWithdrawn`.
+   - *Inversión.* El dinero de los inversores espera en el escrow de la ronda y llega al Safe por tramos, el primero al cierre, en la moneda de inversión. Evidencia: `TrancheReleased`.
 2. **Autorizar el gasto.** Una propuesta de gasto de gobernanza, ejecutada por el Timelock y el Safe (SHI-248 es el flujo del Manager), autoriza enviar un monto indicado de USDC a la cuenta de off-ramp del operador. En staging administrado por admin es en cambio una acción de admin. Evidencia: id de la propuesta y su transacción de ejecución, o la transacción del admin.
 3. **Validar el payload.** `TreasuryAdapter.validateSpend(usdc, account, amount)` debe devolver `ok` (token permitido, destino permitido, monto dentro del tope cuando hay uno). `buildERC20TransferTx(usdc, account, amount)` devuelve el payload listo para Safe y revierte con `TxValidationFailed(reason)` si el gasto no es válido. `validateSpend` es orientativo: nada obliga a un Safe a usar el constructor, y la aplicación efectiva ocurre en el guard cuando el Safe ejecuta. Evidencia: el resultado `ok` y el payload.
 4. **El Safe ejecuta.** Los firmantes del Safe revisan el payload y lo ejecutan desde el Safe (`execTransaction`). El adapter nunca ejecuta nada. El guard vuelve a verificar la transacción (`TreasuryAdapter.isSafeTxAllowed`) y los límites opcionales al momento de la ejecución. Evidencia: el hash de la transacción del Safe y el evento `Transfer` del ERC-20.

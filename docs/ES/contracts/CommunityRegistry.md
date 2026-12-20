@@ -18,7 +18,7 @@ struct Community {
     bool active;
     uint256 createdAt;
 
-    // Direcciones de módulos (26 campos, ver "Inventario de módulos")
+    // Direcciones de módulos (28 campos, ver "Inventario de módulos")
     address accessManager;
     address membershipToken;
     address governor;
@@ -39,10 +39,12 @@ struct Community {
     address revenueRouter;
     address treasuryVault;       // el Safe de tesorería de la comunidad
     address treasuryAdapter;
-    address communityToken;
     address paramController;
     address commerceDisputes;
     address marketplace;
+    address storeCatalog;
+    address sbtPermissions;
+    address positionSanctions;
     address housingManager;
     address projectFactory;
 
@@ -55,9 +57,9 @@ La estructura ya no contiene ventanas de gobernanza, reglas de elegibilidad, rep
 
 ### Inventario de módulos
 
-`getCommunityModules(communityId)` devuelve la estructura `ModuleAddresses`, que replica los 26 campos de módulos de arriba. Los mismos nombres son las claves `keccak256("<nombre>")` que acepta `setModuleAddress`. La clave del token de poder de verificador es `verifierPowerToken`.
+`getCommunityModules(communityId)` devuelve la estructura `ModuleAddresses`, que replica los 28 campos de módulos de arriba. Los mismos nombres son las claves `keccak256("<nombre>")` que acepta `setModuleAddress`. La clave del token de poder de verificador es `verifierPowerToken`.
 
-Los módulos que no forman parte de la estructura fija (`MembershipInvites` y `WorkOffers`) se registran como **módulos de extensión**: `extensionModules[communityId][key]`, escritos con `setExtensionModule` y anunciados mediante `ModuleAddressUpdated` para que los indexadores los descubran. Las claves que coinciden con los 26 nombres fijos se rechazan por estar reservadas.
+Los módulos que no forman parte de la estructura fija (`MembershipInvites` y `WorkOffers`) se registran como **módulos de extensión**: `extensionModules[communityId][key]`, escritos con `setExtensionModule` y anunciados mediante `ModuleAddressUpdated` para que los indexadores los descubran. Las claves que coinciden con los 28 nombres fijos se rechazan por estar reservadas.
 
 ### Roles y estado de admins
 
@@ -166,7 +168,7 @@ Las comunidades solo se agrupan mediante `parentCommunityId`. `setParentApproval
 
 ### Pausa
 
-El registro en sí no es pausable. Los módulos que manejan fondos se pausan individualmente con un `pause()`/`unpause()` restringido (RevenueRouter, TreasuryAdapter, Marketplace, HousingManager, CommerceDisputes, InvestmentCohortManager, CohortRegistry, CommunityToken, WorkOffers). Pausar no mueve fondos por sí mismo.
+El registro en sí no es pausable. Los módulos que manejan fondos se pausan individualmente con un `pause()`/`unpause()` restringido (RevenueRouter, TreasuryAdapter, Marketplace, HousingManager, CommerceDisputes, InvestmentCohortManager, CohortRegistry, WorkOffers). StoreCatalog no guarda fondos y tiene su propia pausa, que detiene las ofertas nuevas. Pausar no mueve fondos por sí mismo.
 
 ## 🔗 Puntos de Integración
 

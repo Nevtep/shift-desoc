@@ -29,16 +29,21 @@ Never copy the list into a consumer: derive it from the registry.
 
 ## Commerce and project modules
 
-These four modules are deployed per community. Who can call what, taken from `access-matrix.json` (verified against the contracts):
+These modules are deployed per community. Who can call what, taken from `access-matrix.json` (verified against the contracts):
 
 | Module | `ADMIN` (admin in Admin-managed mode, Timelock in Governance-managed mode) | Dedicated role | Open to any wallet or party |
 | --- | --- | --- | --- |
-| `Marketplace` | `createOffer`, `updateOffer`, `setCommunityActive`, `setCommunityToken`, `setCommerceDisputes`, `setRevenueRouter`, `pause`, `unpause` | none (the Marketplace itself holds the roles below) | `purchase`, `purchaseWithBacking`, `settleOrder` (after the dispute window) and `openOrderDispute` (buyer only), `markOrderFulfilled` (offer operator only) |
-| `CommerceDisputes` | `setDisputeReceiver`, `setArbitrator`, `setDisputeTemplate`, `finalizeDispute`, `cancelDispute`, `submitCommunityEvidence`, `withdrawNative`, `pause`, `unpause` | `COMMERCE_DISPUTES_CALLER_ROLE` (13) for `openDispute`, held by the Marketplace | `submitEvidence` (buyer or operator), `fundArbitration`, `rule` (only the dispute's arbitrator) |
+| `StoreCatalog` | `setCommunityActive`, `setStockProvider`, `pause`, `unpause` | `STORE_CHECKOUT_CALLER_ROLE` (19) for `takeUnit` and `restoreUnit`, held by the Marketplace | `createOffer`, `updateOffer`, `addStock`, `removeStock`: the position or credential set in SBTPermissions, or the authority |
+| `Marketplace` | `setRevenueRouter`, `setInvestorApproval`, `proposeCurrency`, `removeCurrency`, `pause`, `unpause` | `COMMERCE_DISPUTES_HOLDER_ROLE` (13) for `holdOrder` and `COMMERCE_DISPUTES_RESOLVER_ROLE` (20) for `onDisputeResolved`, held by CommerceDisputes | `purchase`, `settleOrder` (after the claim window), `cancelUndeliveredOrder` (after the delivery period), `acceptCurrency`, `markOrderDelivered` (holder of the offer's delivery position, or the authority), `fulfillFromProduct` and `cancelFromProduct` (the stock provider of the order) |
+| `CommerceDisputes` | `setDisputeReceiver`, `setArbitrator`, `setDisputeTemplate`, `finalizeDispute`, `cancelDispute`, `submitCommunityEvidence`, `withdrawNative`, `pause`, `unpause` | none | `claimOrder`, `acceptClaimOffer`, `rejectClaimOffer` (the buyer), `acceptClaim`, `offerClaim`, `sendClaimToJury` (the position or credential set in SBTPermissions, or the authority), `closeExpiredClaim` (after the deadline), `submitEvidence` (the parties), `fundArbitration`, `rule` (only the arbitrator of the dispute) |
 | `HousingManager` | `createUnit`, `updateUnit`, `setCommunityTreasury`, `setParamController`, `pause`, `unpause` | `HOUSING_MARKETPLACE_CALLER_ROLE` (14) for `consume` and `onOrderSettled`, held by the Marketplace | `checkIn`, `checkOut`, `cancelReservation` (guest only) |
+| `SBTPermissions` | `setRequirements` | none | views only |
+| `PositionSanctions` | `lift` | none | `sanction`: the position or credential set in SBTPermissions, or the authority |
 | `ProjectFactory` | `create`, `updateProject`, `setProjectStatus` (not listed in `entries`: listed in `unwired`, so they fall back to the AccessManager default, `ADMIN_ROLE`) | none | views only |
 
-Pausing a fund-handling module is `ADMIN` in both modes. `Marketplace`, `CommerceDisputes` and `HousingManager` are pausable; `ProjectFactory` is not (it handles no funds).
+Pausing a fund-handling module is `ADMIN` in both modes. `StoreCatalog`, `Marketplace`, `CommerceDisputes` and `HousingManager` are pausable; the others are not (they handle no funds).
+
+In the RevenueRouter, the Marketplace holds `REVENUE_ROUTER_DISTRIBUTOR_ROLE` (6) for `routeRevenue`, and PositionSanctions holds `REVENUE_ROUTER_SANCTIONS_ROLE` (21) for `suspendPosition` and `resumePosition`. A replaced CommerceDisputes loses the role 13 and keeps the role 20 until its claims are closed.
 
 ## Work verification and juries
 

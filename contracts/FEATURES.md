@@ -71,8 +71,9 @@ Composer authority surface update (2026-04): manager draft action availability i
 │  │  PositionManager                               │             │
 │  │  InvestmentCohortManager ←→ CohortRegistry     │             │
 │  │  RevenueRouter (pull-based index distribution)  │             │
-│  │  Marketplace ←→ HousingManager                  │             │
-│  │  CommerceDisputes                               │             │
+│  │  StoreCatalog ←→ Marketplace ←→ HousingManager  │             │
+│  │  CommerceDisputes, WorkOffers                   │             │
+│  │  SBTPermissions, PositionSanctions              │             │
 │  │  RequestHub (community forum + bounties)        │             │
 │  │  DraftsManager (collaborative proposals)        │             │
 │  │  TreasuryAdapter (Safe tx builder)              │             │
@@ -84,14 +85,13 @@ Composer authority surface update (2026-04): manager draft action availability i
               │
 ┌─────────────▼──────────────────────────────────────────────────┐
 │                      TOKEN LAYER                                │
-│  CommunityToken (USDC-backed stablecoin)                       │
 │  MembershipTokenERC20Votes (governance / voting power)         │
 │  VerifierPowerToken1155 (per-community verifier power)         │
 │  ValuableActionSBT (non-transferable ERC-721)                  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-**Access Control**: All privileged operations use OpenZeppelin `AccessManaged` bound to a shared `AccessManager`. A canonical `Roles` library defines 15 system-level uint64 role IDs plus 3 community-scoped bytes32 roles (governance, moderator, curator).
+**Access Control**: All privileged operations use OpenZeppelin `AccessManaged` bound to a shared `AccessManager`. A canonical `Roles` library defines 21 system-level uint64 role IDs plus 3 community-scoped bytes32 roles (governance, moderator, curator).
 
 ---
 
@@ -107,7 +107,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 |---|---|
 | **Standard Binary Voting** | Traditional For/Against/Abstain voting via OpenZeppelin GovernorCountingSimple. |
 | **Multi-Choice Voting** | Proposals can define 2–10 options; voters distribute their weight as percentages across options (weights sum ≤ 1e18). |
-| **Quorum Fraction** | 4% quorum fraction of total voting supply. |
+| **Quorum** | 51% of the total supply at the snapshot, measured by participation (For + Abstain). |
 | **Timelock Integration** | `GovernorTimelockControl` queues and executes through the community `TimelockController` (`minDelay` is the only execution delay); the timelock holds AccessManager `ADMIN_ROLE` and is the effective caller on `restricted` modules and `ParamController.onlyAuthorized`. |
 | **Configurable Settings** | 1-day voting delay, 5-day voting period, 0 proposal threshold (adjustable). |
 | **Proposal Cancellation** | Multi-choice state is cleaned up properly when proposals are cancelled. |
@@ -133,10 +133,10 @@ Composer authority surface update (2026-04): manager draft action availability i
 |---|---|
 | **Community Registration** | Any address can create a new community with name, description, metadata URI, and optional parent community. |
 | **Hierarchical Communities** | A community can name a parent community; the parent's admin can approve the link. |
-| **Module Registry** | Each community tracks 14 module addresses (governor, timelock, requestHub, draftsManager, engagements, valuableActionRegistry, VPT, verifierElection, verifierManager, SBT, treasuryVault, treasuryAdapter, communityToken, paramController). |
+| **Module Registry** | Each community records the address of each of its modules under a fixed key. Other modules register as extensions under their own key. |
 | **Role Management** | Community-scoped roles: Governance, Moderator, Curator — granted and revoked per-community. |
 | **Admin System** | Community creators become admins; admin privileges required for module address updates. |
-| **Bulk Module Setup** | `setModuleAddresses()` allows configuring all 14 module addresses in a single transaction. |
+| **Bulk Module Setup** | `setModuleAddresses()` allows configuring all the fixed module addresses in a single transaction. |
 | **Default Parameters** | `initializeDefaultParameters()` seeds governance, economic, and verifier parameters via ParamController. |
 
 #### Use Cases
@@ -154,7 +154,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 | Feature | Description |
 |---|---|
-| **Valuable Action Definitions** | Configurable action templates with reward amounts (membership, community token, investor SBT), verification policy (none, fixed, role-based, jury, multisig), cooldown, max concurrent, evidence requirements, and governance thresholds. |
+| **Valuable Action Definitions** | Configurable action templates with a governance-token reward, verification policy (none, fixed, role-based, jury, multisig), cooldown, max concurrent, evidence requirements, and governance thresholds. |
 | **Governance-Gated Creation** | New valuable actions require a governance proposal reference and explicit activation step. |
 | **M-of-N Jury Verification** | Engagements are verified by a jury drawn at random with Chainlink VRF. The jury is assigned without a second transaction; the action's minimum approvals, or enough rejections to make them impossible, resolve the work. |
 | **Automatic Reward Issuance** | On approval: MembershipToken minted for governance power, engagement SBT issued, cooldown set. |
@@ -301,6 +301,7 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 | **Investment Claiming** | Investment SBT holders call `claimInvestment()` to withdraw accrued revenue based on their invested amount and index delta. |
 | **Treasury Withdrawal** | Community treasury (Safe) calls `withdrawTreasury()` to access accrued funds. |
 | **Multi-Token Support** | Revenue routing works with any supported ERC-20 token per community; cohorts earn only from the investment currency (no swap). |
+| **Sanctions** | `PositionSanctions` suspends the revenue of a position until governance lifts it. Its share goes to the treasury meanwhile; what it already earned stays claimable. |
 | **Automatic Remainder** | Any unallocated dust from rounding is swept to treasury. |
 
 #### Use Cases
@@ -314,16 +315,18 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 
 ### 3.9 Marketplace & Commerce
 
-**Contract**: `Marketplace`
+**Contracts**: `StoreCatalog`, `Marketplace`, `SBTPermissions`
 
 #### Features
 
 | Feature | Description |
 |---|---|
-| **Multi-Type Offers** | GENERIC (simple services/products) and HOUSING (via HousingManager adapter). Extensible for future types. |
+| **Offers and Stock** | `StoreCatalog` holds offers with counted stock, unlimited services, and offers of an approved stock provider such as HousingManager. |
+| **Store Managers** | Holders of the position or credential governance chose in `SBTPermissions` manage offers and stock, without a proposal each time. |
 | **Accepted Currencies** | The community approves accepted currencies; each offer is priced in one (default: the investment currency). While a cohort is owed, a new currency opens an investor objection window (default 7 days) and is blocked if a majority of any one cohort objects. |
 | **Escrow-Based Fulfillment** | Purchase → funds escrowed → delivery → claim window (3 days by default) → settlement. |
-| **ModuleProduct Integration** | HOUSING and future offer types delegate pricing (`quote()`), resource creation (`consume()`), and settlement callbacks (`onOrderSettled()`) to adapter contracts. |
+| **Delivery by Position** | A holder of the offer's delivery position marks the order delivered. If nobody does within the delivery period (14 days by default), anyone can return the payment to the buyer. |
+| **Stock Providers** | Offers of a provider delegate pricing (`quote()`), resource creation (`consume()`) and settlement callbacks (`onOrderSettled()`) to it. |
 | **Revenue Routing** | Settled orders route funds through RevenueRouter for cohort/position/treasury distribution. |
 | **Order Claim Window** | The Marketplace says until when a paid order can be claimed and keeps its escrow while CommerceDisputes holds it. |
 | **Per-Community Activation** | Communities must be explicitly activated on the marketplace. |
@@ -331,9 +334,9 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 
 #### Use Cases
 
-1. **Service marketplace**: A community member offers tutoring services for 50 USDC; buyer purchases, seller marks fulfilled, and after 3 days the revenue is distributed.
-2. **Cooperative store**: The community lists handmade goods in a stablecoin and in its own token.
-3. **Housing reservations**: Sellers list housing units via HousingManager adapter; buyers book stays through the marketplace.
+1. **Service marketplace**: The community offers tutoring for 50 USDC; a buyer pays, the holder of the delivery position marks the order delivered, and after 3 days the revenue is distributed.
+2. **Cooperative store**: The community lists handmade goods in a stablecoin and in another accepted token.
+3. **Housing reservations**: The community lists its housing units through HousingManager; buyers book stays through the store.
 4. **Claim protection**: Buyer receives defective goods and claims within the window; the community answers or an external jury decides through CommerceDisputes.
 
 ---
@@ -373,7 +376,6 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 | Feature | Description |
 |---|---|
 | **Unit Management** | Create housing units with pricing, capacity, metadata, and custom cancellation policies. ERC-1155 token minted per unit (ownership proof). |
-| **Investor Staking** | Investors stake USDC to back units (quality assurance and community investment). |
 | **Reservation Lifecycle** | PENDING → CHECKED_IN → CHECKED_OUT (or CANCELLED / REFUNDED). |
 | **Availability Tracking** | Day-level occupancy tracking prevents double-booking. |
 | **IModuleProduct Implementation** | Integrates with Marketplace via `quote()`, `consume()`, `onOrderSettled()`. |
@@ -383,8 +385,8 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 
 #### Use Cases
 
-1. **Community housing cooperative**: Members list available rooms; guests book via Marketplace; investors stake USDC to back quality.
-2. **Short-term rentals**: Owner lists a unit at $80/night with custom 50% cancellation refund; guest books 5 nights, checks in, checks out.
+1. **Community housing cooperative**: The community creates its units; guests book through the store; the income goes to the RevenueRouter.
+2. **Short-term rentals**: The community lists a unit at $80/night with custom 50% cancellation refund; guest books 5 nights, checks in, checks out.
 3. **Claim refund**: A fully refunded reservation frees its dates for re-booking.
 
 ---
@@ -479,7 +481,9 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 |---|---|
 | **Governance** | DEBATE_WINDOW, VOTE_WINDOW, EXECUTION_DELAY |
 | **Eligibility** | MIN_SENIORITY, MIN_SBTS, PROPOSAL_THRESHOLD |
-| **Economic** | INVESTOR_SHARE_CAP_BPS, WORK_SHARE_BPS, CURRENCY_OBJECTION_WINDOW, FEE_ON_WITHDRAW, BACKING_ASSETS |
+| **Economic** | INVESTOR_SHARE_CAP_BPS, WORK_SHARE_BPS, CURRENCY_OBJECTION_WINDOW, FEE_ON_WITHDRAW and BACKING_ASSETS (stored, read by no module) |
+| **Store** | STORE_DELIVERY_PERIOD, STORE_CLAIM_WINDOW, STORE_CLAIM_ANSWER_PERIOD |
+| **Work offers** | WORK_OFFER_REVIEW_PERIOD |
 | **Cohort** | MAX_INVESTOR_COHORTS_ACTIVE |
 | **Verifier** | VERIFIER_PANEL_SIZE, VERIFIER_MIN, MAX_PANELS_PER_EPOCH, USE_VPT_WEIGHTING, MAX_WEIGHT_PER_VERIFIER, COOLDOWN_AFTER_FRAUD |
 
@@ -487,22 +491,9 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 
 ### 3.16 Token System
 
-**Contracts**: `CommunityToken`, `MembershipTokenERC20Votes`, `VerifierPowerToken1155`
+**Contracts**: `MembershipTokenERC20Votes`, `VerifierPowerToken1155`. The store and the treasury use existing ERC-20 currencies, USDC by default.
 
-#### 3.16.1 CommunityToken (USDC-Backed Stablecoin)
-
-| Feature | Description |
-|---|---|
-| **1:1 USDC Backing** | Mint by depositing USDC, redeem to withdraw USDC. Full collateralization enforced. |
-| **Configurable Redemption Fee** | Fee BPS read from ParamController; sent to community treasury. |
-| **Max Supply Cap** | Governance-configurable supply ceiling. |
-| **Treasury Management** | Deposit USDC to strengthen reserves; withdraw excess (above backing ratio) for operations. |
-| **Emergency Controls** | Pausable, 7-day delayed emergency withdrawals with admin approval. |
-| **Backing Ratio Monitoring** | `getBackingRatio()` returns health of reserves (should be ≥ 100%). |
-
-**Use Cases**: Community payments with price stability, marketplace denomination, worker salary calculations.
-
-#### 3.16.2 MembershipToken (Governance Power)
+#### 3.16.1 MembershipToken (Governance Power)
 
 | Feature | Description |
 |---|---|
@@ -515,7 +506,7 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 
 **Use Cases**: Governance voting power, proposal threshold gating, community reputation proxy.
 
-#### 3.16.3 VerifierPowerToken (VPT-1155)
+#### 3.16.2 VerifierPowerToken (VPT-1155)
 
 | Feature | Description |
 |---|---|
@@ -577,7 +568,7 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 ### Access Control
 
 - **AccessManager**: All privileged operations use OpenZeppelin `AccessManaged`. A single `AccessManager` instance governs the entire system.
-- **15 System Roles**: Defined in `Roles.sol` (uint64), covering revenue routing, investment recording, SBT management, token minting, commerce, housing, and verifier management.
+- **21 System Roles**: Defined in `Roles.sol` (uint64), covering revenue routing, investment recording, SBT management, token minting, commerce, housing, sanctions, the treasury guardian, juries, and verifier management.
 - **3 Community Roles**: Governance, Moderator, Curator (bytes32), managed per-community in `CommunityRegistry`.
 - **Bootstrap Path**: Bootstrap writes are limited to deploy steps and must end with AccessManager admin handoff to timelock.
 
@@ -588,12 +579,12 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 
 ### Security Patterns
 
-- **ReentrancyGuard**: Applied to token-handling flows (Marketplace, RevenueRouter, CommunityToken, RequestHub) and housing staking/unstaking paths in HousingManager.
+- **ReentrancyGuard**: Applied to token-handling flows (Marketplace, CommerceDisputes, RevenueRouter, InvestmentCohortManager, WorkOffers) and to Engagements and HousingManager.
 - **SafeERC20**: All ERC-20 interactions use OpenZeppelin's SafeERC20 wrapper.
 - **Pull-Over-Push**: RevenueRouter uses index-based pull patterns instead of push-on-receive.
-- **Cooldown Periods**: Time-based restrictions on engagements, emergency withdrawals, and fee changes.
+- **Cooldown Periods**: Time-based restrictions on engagements and on repeated treasury pauses.
 - **Soulbound Enforcement**: ValuableActionSBT and VerifierPowerToken1155 prevent unauthorized transfers.
-- **Operational Monitoring**: D-1 backing-ratio checks (`scripts/check-balance.ts`) and D-2 engagement anomaly checks (`scripts/check-claim-status.ts`) with runbooks in `docs/EN/guides/`.
+- **Operational Monitoring**: D-1 store escrow checks and D-2 engagement anomaly checks (`scripts/check-claim-status.ts`) with runbooks in `docs/EN/guides/`.
 
 ### Upgradability
 

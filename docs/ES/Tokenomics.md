@@ -8,12 +8,11 @@ Este documento describe la economía de tokens del protocolo Shift DeSoc: tokens
 
 ## Resumen de Tokens
 
-Shift usa un modelo multi-token donde cada token cumple un propósito distinto:
+Shift emite dos tokens que tienen las personas, cada uno con su propósito. Ninguno es dinero: la tienda se paga en monedas existentes (ver [Monedas de la Tienda](#2-monedas-de-la-tienda)).
 
 | Token | Tipo | Propósito | Transferible |
 |-------|------|-----------|--------------|
 | **MembershipTokenERC20Votes** | ERC-20 (ERC20Votes) | Poder de voto de gobernanza | Sí (sujeto al tope de tenencia) |
-| **CommunityToken** | ERC-20 | Moneda comunitaria, siempre respaldada 1:1 por una stablecoin (USDC en Base) | Sí |
 | **ValuableActionSBT** | ERC-721 | Credenciales de reputación soulbound | No |
 
 ---
@@ -80,51 +79,32 @@ MembershipToken implementa la delegación de ERC20Votes:
 
 ---
 
-## 2. CommunityToken (Moneda Comunitaria)
+## 2. Monedas de la Tienda
 
 ### Propósito
 
-CommunityToken es la moneda propia de la comunidad. Está **siempre respaldado 1:1** por una stablecoin (USDC en Base) que custodia el contrato del token; no existe un modo sin respaldo. Como cada unidad está respaldada, nunca puede crearse de la nada como recompensa. Es el único token de pago de la tienda comunitaria (ver Marketplace).
+Una comunidad no tiene una moneda propia emitida por Shift. Su tienda se paga en tokens ERC-20 existentes que la comunidad acepta. No se acuña nada para comprar y no hay que canjear nada después de una venta.
 
-### Propiedades del Token
+### Qué Monedas
 
-| Propiedad | Valor |
-|-----------|-------|
-| Estándar | ERC-20 |
-| Respaldo | Stablecoin 1:1, depositada al acuñar |
-| Decimales | Iguales a los del token de respaldo (mint y redeem son 1:1 en unidades crudas) |
-| Transferible | Sí |
-| Pausable | Sí: la pausa detiene `mint`, `redeem` y `mintTo`; las transferencias no se congelan |
+| Moneda | Regla |
+|--------|-------|
+| Moneda de inversión | Fijada en el despliegue, USDC por defecto. Siempre aceptada, es la moneda por defecto de toda oferta y la única de la que cobran las cohortes de inversores |
+| Cualquier otro token ERC-20 | Aceptado después de `Marketplace.proposeCurrency`. Mientras se adeude algo a una cohorte, los inversores tienen 7 días por defecto para objetar |
 
-### Mecanismo de Mint/Redeem
-
-```solidity
-// Mint: deposita USDC, recibe CommunityToken 1:1 (sin pausa, se respeta el suministro máximo)
-function mint(uint256 usdcAmount) external returns (uint256 tokensAmount);
-//  - tokensAmount == USDC efectivamente recibido (seguro frente a tokens con comisión por transferencia); revierte por encima de maxSupply
-
-// Redeem: quema CommunityToken, recibe USDC menos la comisión de redención
-function redeem(uint256 tokenAmount) external returns (uint256 usdcAmount);
-//  - fee = tokenAmount * feeBps / 10000, feeBps se lee de ParamController (FEE_ON_WITHDRAW), con tope del 10%
-//  - la comisión se envía a la tesorería de la comunidad; revierte cuando las reservas son menores que tokenAmount
-
-// Emisión por autoridad: restringida; quien llama deposita el USDC equivalente 1:1
-function mintTo(address to, uint256 amount) external;
-```
-
-Quienes son externos a la comunidad pueden entrar en una sola transacción a través del Marketplace (`purchaseWithBacking`, ver Flows): el Marketplace toma la stablecoin, acuña tokens comunitarios 1:1 hacia su propio escrow y crea la orden.
+Cada oferta tiene una moneda. El pago, el reembolso y el reparto de la venta la usan, y ningún contrato la cambia por otra. El RevenueRouter debe admitir la moneda antes de que se vendan sus ofertas.
 
 ### Casos de Uso
 
-- **Pagos en la tienda**: toda oferta del Marketplace se paga con el token comunitario.
-- **Reservas de vivienda**: se reservan mediante una oferta del Marketplace, pagadas con tokens comunitarios.
-- **Redención**: cualquier titular puede redimir 1:1 a USDC (menos la comisión de redención que va a la tesorería).
+- **Pagos en la tienda**: el comprador aprueba la moneda de la oferta y paga el precio a custodia. Ver [Marketplace](./contracts/Marketplace.md).
+- **Reservas de vivienda**: siempre en la moneda de inversión.
+- **Ofertas de trabajo**: el pago del trabajo puntual espera en custodia, en un token que permite la política de la tesorería. Ver [WorkOffers](./contracts/WorkOffers.md).
+- **Cobro de ingresos**: trabajadores, inversores y tesorería reciben la moneda de cada venta.
 
 ### Características de Seguridad
 
-- **Invariante de reserva**: `USDC.balanceOf(contract) >= totalSupply()` en todo momento; está cubierto por una prueba de invariante de Foundry (`CommunityTokenInvariant.t.sol`).
-- **Pausa**: la gobernanza (o el admin en modo Admin-managed) puede pausar mint/redeem/emisión por autoridad. Los módulos que manejan fondos (RevenueRouter, Marketplace, HousingManager, CohortRegistry, InvestmentCohortManager, CommerceDisputes, WorkOffers) tienen su propio interruptor de pausa.
-- **Sin acuñación como recompensa**: `mintTo` requiere un depósito equivalente, por lo que la reserva nunca se diluye.
+- **Custodia**: el Marketplace retiene el pago hasta que la orden se liquida, se reembolsa o se cancela.
+- **Pausa**: los módulos que manejan fondos (RevenueRouter, Marketplace, HousingManager, CohortRegistry, InvestmentCohortManager, CommerceDisputes, WorkOffers) tienen su propio interruptor de pausa.
 
 ---
 
@@ -183,7 +163,7 @@ enum TokenKind {
 
 ### De dónde provienen los ingresos
 
-Cada venta de la tienda se encauza **100% al RevenueRouter**. La comunidad es la vendedora: no hay vendedores terceros, ni comisión de vendedor ni comisión de plataforma. El operador de la oferta solo cumple la orden y nunca es beneficiario de pago.
+Cada venta de la tienda se encauza **100% al RevenueRouter**. La comunidad es la vendedora: no hay vendedores terceros, ni comisión de vendedor ni comisión de plataforma. Quien entrega una orden nunca cobra por ella.
 
 ### Orden del Revenue Router
 
@@ -295,7 +275,7 @@ Los titulares de SBT POSITION reciben una parte del pool de posiciones, proporci
 3. **Reclamo**: el dueño del SBT llama a `claimPosition` en cualquier momento.
 4. **Baja del registro**: cuando se cierra una posición, `unregisterPosition` liquida lo ganado y no se devenga nada después.
 
-Este pool por pull reemplaza la antigua idea de "salary vault": no hay una bóveda separada, ni presupuesto salarial fijo por período, y el token comunitario nunca se acuña como salario.
+No hay una bóveda de salarios separada, ni presupuesto salarial fijo por período, y ningún token se acuña como salario.
 
 ```solidity
 // Monto liquidado más, mientras esté registrada, el devengo vivo con los puntos registrados
@@ -306,10 +286,10 @@ claimable = positionOwed + points * (positionsIndex - positionIndexPaid) / 1e18;
 
 ## 7. Invariantes Económicos
 
-### Colateralización
+### Custodia
 
-- El respaldo en stablecoin de CommunityToken >= 100% del suministro en todo momento.
-- Las redenciones no pueden exceder el respaldo.
+- Lo que recupera el comprador más lo que va al RevenueRouter siempre es igual a lo que pagó la orden.
+- Una orden se paga una sola vez, en la moneda en que se pagó.
 
 ### Integridad de los Ingresos
 
@@ -366,8 +346,8 @@ claimable = positionOwed + points * (positionsIndex - positionIndexPaid) / 1e18;
 │                                                                  │
 │  Pagos                                                           │
 │  ─────                                                           │
-│  USDC → mint() / purchaseWithBacking() → CommunityToken          │
-│  → oferta del Marketplace; CommunityToken → redeem() → USDC      │
+│  Comprador → purchase() en la moneda de la oferta → custodia     │
+│  → liquidada: RevenueRouter; reembolsada: vuelve al comprador    │
 │                                                                  │
 └──────────────────────────────────────────────────────────────────┘
 ```

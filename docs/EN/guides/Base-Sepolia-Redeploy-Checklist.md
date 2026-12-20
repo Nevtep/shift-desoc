@@ -226,7 +226,7 @@ VM=$(jq -r .addresses.verifierManager $D)
 pnpm --filter @shift/web verify:access-wiring --rpcUrl $RPC --chain base_sepolia $(jq -r '.addresses | to_entries[] | "--\(.key) \(.value)"' $D)
 ```
 
-Then run the Base Sepolia admin validation in [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md). Parts of that runbook still describe the removed community token; skip those steps.
+Then run the Base Sepolia admin validation in [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md).
 
 ## 6b. Store smoke test (after VERIFY)
 

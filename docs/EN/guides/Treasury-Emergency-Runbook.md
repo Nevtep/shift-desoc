@@ -49,19 +49,18 @@ Each module has its own `pause()`/`unpause()`, `restricted` (ADMIN by default: t
 
 | Module | Paused entry points | Stays available |
 | --- | --- | --- |
-| `CommunityToken` | `mint`, `redeem`, `mintTo` | transfers (no freeze, so router payouts keep working) |
-| `RevenueRouter` | `routeRevenue`, `claimPosition`, `claimInvestment`, `withdrawTreasury` | `registerPosition`, `unregisterPosition` |
-| `Marketplace` | `purchase`, `settleOrder`, `cancelFromProduct`, `onDisputeResolved` | dispute opening |
+| `StoreCatalog` | `createOffer` | price and stock changes, taking and restoring units |
+| `RevenueRouter` | `routeRevenue`, `claimPosition`, `claimInvestment`, `withdrawTreasury` | `registerPosition`, `unregisterPosition`, `suspendPosition`, `resumePosition` |
+| `Marketplace` | `purchase`, `cancelUndeliveredOrder`, `settleOrder`, `cancelFromProduct`, `onDisputeResolved` | marking a delivery, opening a claim (`holdOrder`) |
 | `HousingManager` | `consume` (reservation creation), `cancelReservation`, `onOrderSettled` | |
-| `CommerceDisputes` | `finalizeDispute`, `cancelDispute`, the arbitrator `rule` callback | `openDispute` |
+| `CommerceDisputes` | `finalizeDispute`, `cancelDispute`, the arbitrator `rule` callback | `claimOrder` and the answers to a claim, as long as they do not close it while the Marketplace is paused |
 | `InvestmentCohortManager` | `createRound`, `invest`, `closeRound`, `withdraw`, `submitMilestone`, `finalizeMilestone` | `objectMilestone`, `requestArbitration`, the arbitrator `rule` callback |
 | `CohortRegistry` | `createCohort`, `addInvestment`, `markRecovered` | round close, release and refund bookkeeping |
 | `WorkOffers` | `publish`, `take` | everything else: deliveries, reviews, disputes, the arbitrator `rule` callback, settlements and refunds |
 | `TreasuryAdapter` | `validateSpend` returns `PAUSED` and the payload builders revert | `isSafeTxAllowed`; it does **not** stop a Safe transaction built earlier |
 
-A purchase that needs a paused router reverts as a whole. A long pause can leave orders unsettled or dispute windows elapsed; no window is extended. To stop the Safe itself use the guard pause (scenarios a and e). To replace a module, deploy a new one and repoint its address in the community registry; state does not migrate and roles must be granted again.
+A purchase that needs a paused router reverts as a whole. A long pause can leave orders unsettled or claim windows elapsed; no window is extended. To stop the Safe itself use the guard pause (scenarios a and e). To replace a module, deploy a new one and repoint its address in the community registry; state does not migrate and roles must be granted again.
 
 ## Related
 
-- The community token's pause switch is separate from the treasury and does not freeze the Safe or token transfers.
 - Off-ramping USDC is an ordinary spend proposal through the Safe; see the off-ramp playbook.

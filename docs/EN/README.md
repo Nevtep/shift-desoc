@@ -9,7 +9,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 | Document | Purpose |
 |----------|---------|
 | [**Whitepaper**](./Whitepaper.md) | Vision, business model, and investment case |
-| [**Architecture**](./Architecture.md) | System design and 24-contract component relationships |
+| [**Architecture**](./Architecture.md) | System design and relationships between the contracts |
 | [**Layers**](./Layers.md) | Unified 5-layer architecture reference |
 | [**Tokenomics**](./Tokenomics.md) | Token economics, revenue distribution, and cohorts |
 | [**Contracts**](./contracts/) | Individual contract documentation (per-contract pages) |
@@ -26,7 +26,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 | [Whitepaper.md](./Whitepaper.md) | Executive vision, business model, market opportunity, investment case |
 | [Architecture.md](./Architecture.md) | System design, 5-layer architecture, component relationships, security model |
 | [Layers.md](./Layers.md) | Unified layer reference merging coordination, governance, verification, economic, commerce |
-| [Tokenomics.md](./Tokenomics.md) | MembershipToken, CommunityToken, ValuableActionSBT (5 types), revenue order, investment cohorts |
+| [Tokenomics.md](./Tokenomics.md) | MembershipToken, store currencies, ValuableActionSBT (5 types), revenue order, investment cohorts |
 
 ### Add-ons (not part of Core)
 
@@ -36,18 +36,19 @@ The canonical product is the contract system itself. The web admin and indexer s
 
 ### Contract Documentation (per-contract pages)
 
-#### Layer 1: Community Coordination (4 contracts)
+#### Layer 1: Community Coordination
 - [CommunityRegistry.md](./contracts/CommunityRegistry.md) — Community metadata and module coordination
 - [RequestHub.md](./contracts/RequestHub.md) — Discussion forum and idea coordination
 - [DraftsManager.md](./contracts/DraftsManager.md) — Collaborative proposal development
 - [ParamController.md](./contracts/ParamController.md) — Dynamic parameter management
+- [SBTPermissions.md](./contracts/SBTPermissions.md) — Which position or credential may call a function
 
-#### Layer 2: Democratic Governance (4 contracts)
+#### Layer 2: Democratic Governance
 - [ShiftGovernor.md](./contracts/ShiftGovernor.md) — Multi-choice governance engine
 - [MembershipTokenERC20Votes.md](./contracts/MembershipTokenERC20Votes.md) — Merit-based governance tokens
 - TimelockController (OpenZeppelin) — Execution delays and protection
 
-#### Layer 3: Work Verification (9 contracts)
+#### Layer 3: Work Verification
 - [ValuableActionRegistry.md](./contracts/ValuableActionRegistry.md) — Community-defined engagement types
 - [Engagements.md](./contracts/Engagements.md) — One-shot work verification workflow
 - [VerifierPowerToken1155.md](./contracts/VerifierPowerToken1155.md) — Democratic verifier selection
@@ -60,14 +61,15 @@ The canonical product is the contract system itself. The web admin and indexer s
 - [InvestmentCohortManager.md](./contracts/InvestmentCohortManager.md) — Investment rounds: escrow, milestones and the jury
 - [InvestorApproval.md](./contracts/InvestorApproval.md) — Investor consent to replace the contracts that pay them
 
-#### Layer 4: Economic Engine (4 contracts)
-- [CommunityToken.md](./contracts/CommunityToken.md) — 1:1 USDC-backed community currency
+#### Layer 4: Economic Engine
 - [CohortRegistry.md](./contracts/CohortRegistry.md) — Investment cohort storage and tracking
 - [RevenueRouter.md](./contracts/RevenueRouter.md) — Pull-based revenue accounting (investor cohorts first, then positions and treasury)
 - [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Static spend policy and Safe-ready payload builder for the Safe treasury
+- [PositionSanctions.md](./contracts/PositionSanctions.md) — Suspends the revenue of a position
 
-#### Layer 5: Community Modules (4 contracts)
-- [Marketplace.md](./contracts/Marketplace.md) — Community storefront (offers created by governance/admin, no sellers or fees)
+#### Layer 5: Community Modules
+- [StoreCatalog.md](./contracts/StoreCatalog.md) — What the store sells: offers, prices and stock
+- [Marketplace.md](./contracts/Marketplace.md) — Orders and escrow of the store (no outside sellers, no fees)
 - [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Claims and the optional external ERC-792 arbitrator hook
 - [HousingManager.md](./contracts/HousingManager.md) — Co-housing coordination
 - [WorkOffers.md](./contracts/WorkOffers.md) — One-off work paid from escrow
@@ -78,6 +80,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 |-------|---------|
 | [Community Admin CLI](./guides/COMMUNITY_ADMIN_CLI.md) | CLI operations for community administrators |
 | [Management Tools](./guides/MANAGEMENT_TOOLS.md) | System management scripts and utilities |
+| [Cohort-Based Investment](./guides/Cohort-Based-Investment-Guide.md) | Investment cohort operations |
 
 ---
 
@@ -96,7 +99,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 
 ### Implementing Governance
 1. [ShiftGovernor.md](./contracts/ShiftGovernor.md) — Core governance engine
-3. [MembershipTokenERC20Votes.md](./contracts/MembershipTokenERC20Votes.md) — Governance tokens
+2. [MembershipTokenERC20Votes.md](./contracts/MembershipTokenERC20Votes.md) — Governance tokens
 
 ### Building Work Verification
 1. [ValuableActionRegistry.md](./contracts/ValuableActionRegistry.md) — Work type definitions
@@ -121,12 +124,12 @@ The canonical product is the contract system itself. The web admin and indexer s
 ## 📊 Current Status (December 2026)
 
 **🚧 Early Beta (Base Sepolia Testnet)**
-- Contract suite deployed to Base Sepolia testnet for staging (29 contracts, libraries and interfaces excluded)
+- Contract suite deployed to Base Sepolia testnet for staging
 - API-based deployment system (~$0.19 per community on testnet)
 - Documentation in EN/ES (Architecture, Layers, Tokenomics, per-contract pages)
 - Mainnet readiness: in progress; no mainnet deployment yet
 
-### Contract Suite (33 contracts)
+### Contract Suite (34 contracts)
 
 | Layer | Contracts |
 |-------|-----------|

@@ -501,7 +501,7 @@ La inversión no es una Acción Valiosa: los inversores entran a través de coho
 
 #### **Capa 3: Pago de Trabajadores: el Pool de Posiciones (RevenueRouter)**
 
-**¿Qué es?** Un pool de trabajadores basado en reclamos (pull) dentro del RevenueRouter. Reemplaza la antigua idea de "bóveda de salarios": no existe un contrato CommunityVault separado, ni staking, y el token de la comunidad nunca se acuña como salario.
+**¿Qué es?** Un pool de trabajadores basado en reclamos (pull) dentro del RevenueRouter. No hay un contrato de bóveda separado, ni staking, y ningún token se acuña como salario.
 
 **Cómo funciona el Pago de Trabajadores:**
 
@@ -515,7 +515,7 @@ La inversión no es una Acción Valiosa: los inversores entran a través de coho
 
 - **Reclama cuando quieras**: el titular de un Position SBT llama a `claimPosition` cuando lo desee
 - **Solo ingresos futuros**: una posición gana únicamente de las ventas enrutadas después de que se unió; cuando se cierra, lo que ganó sigue siendo reclamable
-- **Pagado en el token de la comunidad**: como cada venta se paga en el token de la comunidad, que siempre está respaldado 1:1 por USDC, los trabajadores pueden canjear lo que reclaman 1:1 por USDC (una comisión de canje fijada por la comunidad va a la tesorería)
+- **Pagado en la moneda de cada venta**: un trabajador reclama exactamente lo que recibió la tienda, USDC por defecto u otra moneda que la comunidad acepte. No hay nada que canjear ni comisión de canje
 
 **3. Las Posiciones se Asignan, no se Acuñan Automáticamente**
 
@@ -527,10 +527,10 @@ _Una comunidad fija el 25% de las ventas para las posiciones. Tres trabajadores 
 
 **Características de Utilidad Económica:**
 
-- **Siempre respaldado**: el token de la comunidad está respaldado 1:1 por USDC con un invariante de reserva probado en los contratos
+- **Monedas existentes**: la tienda se paga en USDC por defecto; Shift no emite ninguna moneda que necesite una reserva
 - **Tesorería transparente**: la parte de la tesorería se acumula en el router y el Safe mantiene los fondos on-chain
 - **Control democrático del gasto**: la tesorería es un Safe cuya política hace cumplir un guard on-chain; en comunidades de gestión por gobernanza, el gasto requiere una propuesta de gobernanza
-- **Un único token de pago**: el token de la comunidad es el único token de pago de la tienda
+- **Una moneda por oferta**: la comunidad puede aceptar otras monedas, con un plazo para que los inversores objeten; cada oferta tiene precio, se paga y se reembolsa en una de ellas
 
 > **Planificado ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** reputación del trabajador por compromisos (puntos que reflejen la calidad del trabajo puntual). Es independiente de la reputación de los verificadores.
 
@@ -643,7 +643,7 @@ Los multiplicadores de bonificación por logro de hitos, contribución a la red 
 - **Supervisión democrática**: los verificadores son elegidos por el voto ponderado por tokens de la comunidad y la gobernanza puede removerlos o vetarlos
 - **Votos públicos**: cada voto de un jurado queda registrado en un evento on-chain
 - **Demoras de gobernanza**: las propuestas aprobadas esperan la demora del Timelock antes de ejecutarse
-- **Invariante de reserva**: el token de la comunidad está respaldado 1:1, por lo que los canjes no pueden superar la reserva
+- **Custodia**: el pago de una orden espera en el Marketplace hasta que se liquida o se reembolsa, en la misma moneda
 - **Interruptores de pausa**: cada módulo que maneja fondos puede ser pausado por la autoridad de la comunidad en una emergencia, y el guard de la tesorería tiene su propia pausa
 - **Guard de la tesorería**: el Safe solo ejecuta transacciones permitidas por la política estática de la comunidad
 
@@ -674,9 +674,9 @@ Los multiplicadores de bonificación por logro de hitos, contribución a la red 
 - **Límite de tenencia** (participación máxima del suministro de gobernanza por titular) y el número de miembros a partir del cual se aplica
 - **Configuración del Governor** (demora de votación, período de votación, umbral, quórum) mediante los setters propios del Governor
 
-**Tesorería y Token**:
+**Tesorería y Tienda**:
 
-- **Comisión de canje** del token de la comunidad (limitada al 10%)
+- **Plazos de la tienda**: plazo de entrega, ventana de reclamo y tiempo para responder un reclamo
 - **Tokens, destinos y llamadas permitidos** de la política de la tesorería, y límites de gasto opcionales por transacción o por ventana móvil
 
 **Verificación**:
@@ -869,7 +869,7 @@ Inspirándonos en el Proyecto Venus de Jacque Fresco y en los movimientos cooper
 - **Reclamos y Arbitraje Opcional**: Una comunidad puede conectar un árbitro externo; sin él no hay reclamos, y se avisa a los compradores antes de que compren
 - **Reputación de Calidad**: Quienes contribuyen construyen una reputación duradera de excelencia y confiabilidad mediante el trabajo verificado
 
-**Ejemplo Real**: Una red de comunidades intercambia alimentos de cultivo local, bienes artesanales y energía renovable. La calidad es verificada por pares de la comunidad, los pagos se hacen en tokens comunitarios locales y la reputación se construye en toda la red.
+**Ejemplo Real**: Una red de comunidades intercambia alimentos de cultivo local, bienes artesanales y energía renovable. La calidad es verificada por pares de la comunidad, los pagos se hacen en la moneda que acepta cada tienda y la reputación se construye en toda la red.
 
 #### **6. Distribución por Comunidades Nómadas → Redes de Trabajo Flexibles**
 
@@ -882,7 +882,7 @@ Inspirándonos en el Proyecto Venus de Jacque Fresco y en los movimientos cooper
 - **Coordinación Estacional**: Las comunidades se coordinan para compartir experiencia durante los picos de necesidad (cosecha, construcción, educación)
 - **Transferencia de Conocimiento**: Los expertos móviles enseñan a los miembros de la comunidad local y construyen capacidad permanente
 
-**Ejemplo Real**: Un experto en instalación de energía renovable viaja entre comunidades, instalando sistemas y capacitando a los equipos locales. Obtiene SBTs y tokens comunitarios, y construye reputación en toda la red.
+**Ejemplo Real**: Un experto en instalación de energía renovable viaja entre comunidades, instalando sistemas y capacitando a los equipos locales. Obtiene SBTs y tokens de gobernanza, y construye reputación en toda la red.
 
 #### **7. Co-Housing para Ingresos Comunitarios y Vivienda para Trabajadores → Abundancia Compartida**
 
@@ -892,7 +892,7 @@ Inspirándonos en el Proyecto Venus de Jacque Fresco y en los movimientos cooper
 
 - **Vivienda de Propiedad Comunitaria**: Las unidades son creadas por la gobernanza y pertenecen a la comunidad, por lo que los ingresos de la vivienda fluyen hacia la comunidad
 - **Vida Integrada con el Trabajo**: Los costos de vivienda pueden compensarse con contribuciones a la comunidad en lugar de empleo externo
-- **Reserva a Través del Marketplace**: Las estadías se reservan mediante una oferta de vivienda y se pagan en tokens de la comunidad; el huésped puede cancelar antes del check-in conforme a las reglas de cancelación de la comunidad
+- **Reserva a Través del Marketplace**: Las estadías se reservan mediante una oferta de vivienda y se pagan en la moneda de inversión de la comunidad; el huésped puede cancelar antes del check-in conforme a las reglas de cancelación de la comunidad
 - **Invertir en una Casa**: Reunir capital para una casa sigue el mismo flujo de cohortes que cualquier proyecto, con recuperación a partir de los ingresos de la comunidad
 - **Ingresos por Visitantes**: La capacidad excedente se alquila para generar ingresos para la comunidad a través de la tienda
 - **Posibles alianzas futuras**: Podrían explorarse la tokenización de propiedades y los servicios de títulos, pero los contratos hoy no admiten la propiedad fraccionada ni el tiempo compartido (cada unidad es un único token propiedad de la comunidad)
@@ -1135,8 +1135,8 @@ Shift DeSoc ofrece una plataforma valiosa para alianzas estratégicas con servic
 - **Aave**: Posible integración para la gestión de tesorería mediante protocolos de préstamo descentralizados (conlleva sus propios riesgos; no se implica ningún rendimiento)
 - **Compound**: Potencial de integración para la gestión de tesorería de los fondos comunitarios inactivos (conlleva sus propios riesgos; no se implica ningún rendimiento)
 - **Uniswap**: Oportunidad de colaboración para servicios de intercambio descentralizado, que permitan el comercio de tokens entre comunidades y la provisión de liquidez
-- **Circle (USDC)**: La moneda estable que respalda 1:1 el token de la comunidad, lo que permite una gestión transparente de fondos y pagos a trabajadores que pueden canjearse por USDC
-- **Maker (DAI)**: Alianza alternativa para el respaldo con moneda estable, al servicio de comunidades que prefieren colateral descentralizado
+- **Circle (USDC)**: La moneda por defecto de la tienda y de las rondas de inversión, lo que permite una gestión transparente de fondos y pagos a trabajadores en una moneda estable
+- **Maker (DAI)**: Otra moneda estable que una comunidad puede aceptar, al servicio de comunidades que prefieren colateral descentralizado
 
 ### **Beneficios de las Alianzas Estratégicas**
 
@@ -1179,7 +1179,7 @@ Shift DeSoc ofrece una plataforma valiosa para alianzas estratégicas con servic
 
 - Explorar alianzas con WorldID/BrightID para una incorporación comunitaria más resistente a ataques sybil
 - Evaluar proveedores opcionales de arbitraje externo para disputas comerciales (neutral, sin proveedor elegido)
-- Establecer una alianza con Circle para la infraestructura de respaldo estable del token comunitario
+- Establecer una alianza con Circle para la infraestructura de pagos estables
 
 #### **Fase 2: Alianzas de Expansión de Servicios (Meses 6-12)**
 
@@ -1349,7 +1349,7 @@ _Documentación técnica completa disponible en [Architecture.md](./Architecture
 #### **Seguridad Económica**
 
 - **Rendición de Cuentas Democrática**: Verificadores elegidos por la comunidad cuyos votos se registran públicamente; la gobernanza puede removerlos o vetarlos
-- **Respaldo de Reservas**: El token de la comunidad siempre está respaldado 1:1 por USDC
+- **Monedas Existentes**: Los pagos usan USDC por defecto u otra moneda que la comunidad acepte; Shift no emite ninguna moneda que necesite respaldo
 - **Sistemas de Apelación**: Múltiples capas de recurso para decisiones disputadas
 - **Supervisión de la Gobernanza**: Control comunitario sobre los parámetros críticos del sistema
 

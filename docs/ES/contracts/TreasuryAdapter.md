@@ -29,7 +29,7 @@ Cada setter emite `PolicyUpdated(communityId, kind, target, value)`; `setCallAll
 
 ### Endurecimiento de `setCallAllowed`
 
-Destinos prohibidos: la dirección cero, el Safe, el guard, el adapter, el AccessManager, el Timelock, el ParamController, el CommunityRegistry, el Governor y el helper de traspaso del guard. Selectores prohibidos en esta vía: `transfer`, `transferFrom`, `approve`, `increaseAllowance` (tienen formas dedicadas). Un token permitido (incluido el token de la comunidad) solo puede registrarse para `redeem`. Todo destino registrado recibe confianza sobre los fondos que pueda retirar del Safe.
+Destinos prohibidos: la dirección cero, el Safe, el guard, el adapter, el AccessManager, el Timelock, el ParamController, el CommunityRegistry, el Governor y el helper de traspaso del guard. Selectores prohibidos en esta vía: `transfer`, `transferFrom`, `approve`, `increaseAllowance` (tienen formas dedicadas). Un token permitido no puede registrarse como destino de llamada con ningún selector: solo se mueve con las formas `transfer` y `approve`. Todo destino registrado recibe confianza sobre los fondos que pueda retirar del Safe.
 
 ## `isSafeTxAllowed(to, value, data, operation) -> (ok, reason)`
 
@@ -42,7 +42,7 @@ Permite exactamente:
 
 Todo lo demás se rechaza con un motivo: `TREASURY_NOT_SET`, `VALUE_NOT_ZERO`, `OP_NOT_CALL`, `BAD_CALLDATA`, `TOKEN_NOT_ALLOWED`, `DEST_NOT_ALLOWED`, `ADAPTER_NOT_ALLOWED`, `AMOUNT_EXCEEDS_CAP`, `CALL_NOT_ALLOWED`, `ROUTER_TO_NOT_SAFE`. El Manager usa esta vista para simular la decisión exacta del guard.
 
-El token de la comunidad es un token permitido y `CommunityToken.redeem(uint256)` es una llamada registrada, de modo que el Safe puede canjear tokens de la comunidad por USDC. `isSafeTxAllowed` es solo la política estática; la pausa del adapter no cambia su respuesta (el guard tiene su propia pausa).
+`isSafeTxAllowed` es solo la política estática; la pausa del adapter no cambia su respuesta (el guard tiene su propia pausa).
 
 ### Financiar una oferta de trabajo
 
@@ -52,7 +52,6 @@ El despliegue registra `WorkOffers.publish` como llamada permitida. El Safe fina
 
 - `buildSafeExecTx(to, value, data)`: `(safe, 0, calldata de execTransaction)` con la firma pre-validada del Timelock (`bytes32(owner) | 0 | 0x01`, parámetros de gas en cero). Sin ronda de firmas: el Timelock es el único dueño, umbral 1.
 - `buildSafeExecTxFor(owner, to, value, data)`: igual para un dueño explícito (fase administrada).
-- `buildCommunityTokenRedeemTx(tokenAmount)`: calldata de `CommunityToken.redeem(tokenAmount)` ejecutado por el Safe (el token de la comunidad debe ser un token permitido).
 - `buildRouterTreasuryWithdrawTx(router, token, amount)`: calldata de `RevenueRouter.withdrawTreasury(token, amount, safe)`; el receptor queda fijo en el Safe y el router debe ser un destino permitido.
 - Constructores que validan contra `validateSpend`: `buildERC20TransferTx`, `buildVaultDepositTx` y `buildVaultWithdrawTx`.
 
