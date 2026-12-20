@@ -4,13 +4,16 @@ const causesOf = (error: any): any[] => {
   return chain;
 };
 
-/** How nodes (geth, reth) name a call that the contract itself ended. */
+/** How nodes (geth, reth, hardhat) name a call that the contract itself ended. */
 const ENDED_BY_CONTRACT =
-  /^(evm error: )?(execution reverted|revert\b|out ?of ?gas|invalid ?(fe ?)?opcode|opcode ?not ?found|stack ?(under|over)flow|invalid ?jump|return ?data ?out ?of ?bounds|write protection)/i;
+  /^(evm error: |vm exception while processing transaction: )?(execution reverted|revert(ed)?\b|out ?of ?gas|invalid ?(fe ?)?opcode|opcode ?not ?found|stack ?(under|over)flow|invalid ?jump|return ?data ?out ?of ?bounds|write protection)/i;
+
+/** Parity, Nethermind and some providers say "VM execution error." for any end of a call, and the reason apart, in `data`. */
+const isRevertInData = ({ code, data }: any) => code === -32015 && typeof data === "string" && (ENDED_BY_CONTRACT.test(data) || /^0x[0-9a-f]{2,}$/i.test(data));
 
 /**
  * Whether a failed read is the answer of the contract: it reverted, or gave data that its ABI cannot decode. Asking again
- * gives the same. Anything else (no connection, rate limit, an error of the node) is not an answer and must be retried.
+ * gives the same. An empty answer counts too, because src/rpc/empty-answers.ts has already checked it. Anything else (no connection, rate limit, an error of the node) is not an answer and must be retried.
  *
  * viem also names `ContractFunctionRevertedError` an internal error of the node (-32603), so the name is not enough.
  */
@@ -21,5 +24,5 @@ export const isContractRefusal = (error: unknown): boolean => {
   if (reverted) return /^0x[0-9a-f]{2,}$/i.test(reverted.raw ?? "") || ENDED_BY_CONTRACT.test(reverted.reason ?? "");
   // viem wraps in CallExecutionError every failure of the call. Without it the call worked and its data was wrong.
   const failedCall = chain.some((cause) => cause.name === "CallExecutionError");
-  return !failedCall || chain.some((cause) => ENDED_BY_CONTRACT.test(cause.details ?? ""));
+  return !failedCall || chain.some((cause) => ENDED_BY_CONTRACT.test(cause.details ?? "") || isRevertInData(cause));
 };

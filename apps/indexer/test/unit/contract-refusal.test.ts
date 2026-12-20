@@ -27,7 +27,10 @@ test.each<[string, () => unknown]>([
   ["a revert with the code of an internal error", rpcError(-32603, "execution reverted")],
   ["an invalid opcode", rpcError(-32000, "invalid opcode: INVALID")],
   ["an endless loop", rpcError(-32000, "out of gas")],
-  ["an address without code", () => "0x"],
+  ["an empty answer, once src/rpc/empty-answers.ts has checked it", () => "0x"],
+  ["a revert as Parity and its family say it", rpcError(-32015, "VM execution error.", "Reverted 0x")],
+  ["a revert as Nethermind says it", rpcError(-32015, "VM execution error.", "revert")],
+  ["a revert as Hardhat says it", rpcError(-32603, "VM Exception while processing transaction: reverted with custom error 'X()'")],
   ["data that is not what the ABI says", () => `0x${"ff".repeat(32)}`],
 ])("%s is an answer of the contract", async (_case, answer) => {
   expect(isContractRefusal(await failure(answer))).toBe(true);
@@ -39,6 +42,8 @@ test.each<[string, () => unknown]>([
   ["a rate limit with the generic code", rpcError(-32000, "too many requests")],
   ["a block the node does not have yet", rpcError(-32000, "header not found")],
   ["a call that the node gave up", rpcError(-32000, "execution aborted (timeout = 5s)")],
+  ["an execution error without its reason", rpcError(-32015, "VM execution error.")],
+  ["an execution error of the node itself", rpcError(-32015, "VM execution error.", "state not available")],
   ["an error without a code", rpcError(undefined as any, "socket hang up")],
 ])("%s is not", async (_case, answer) => {
   expect(isContractRefusal(await failure(answer))).toBe(false);
