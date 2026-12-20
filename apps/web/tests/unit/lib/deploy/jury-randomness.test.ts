@@ -22,8 +22,8 @@ type Chain = {
   /** "role:account" -> getAccess since; a missing pair holds nothing */
   access?: Record<string, [number, number]>;
   selectorRoles?: Record<string, bigint>;
-  /** Accounts in the RoleGranted history; an error when the RPC does not serve it. */
-  history?: string[] | Error;
+  /** Accounts in the RoleGranted history; the reason when the node does not serve it. */
+  history?: string[] | string;
 };
 
 function client(o: Chain = {}) {
@@ -34,11 +34,6 @@ function client(o: Chain = {}) {
   };
   return {
     getBytecode: vi.fn(async () => o.code ?? "0x1234"),
-    getBlockNumber: vi.fn(async () => 50_000n),
-    getContractEvents: vi.fn(async () => {
-      if (o.history instanceof Error) throw o.history;
-      return (o.history ?? [ENGAGEMENTS, PROVIDER]).map((account) => ({ args: { account } }));
-    }),
     readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
       if (functionName === "juryRandomness") return o.provider ?? PROVIDER;
       if (functionName === "authority") return o.authority ?? MANAGER;
@@ -60,6 +55,7 @@ const read = (o: Chain = {}, extra: object = {}) =>
     engagements: ENGAGEMENTS,
     juryRandomness: PROVIDER,
     known: [STRANGER],
+    grants: typeof o.history === "string" ? { accounts: () => [], gap: o.history } : { accounts: () => (o.history as string[]) ?? [ENGAGEMENTS, PROVIDER] },
     ...extra,
   });
 
@@ -100,8 +96,8 @@ describe("jury randomness settings (SHI-348)", () => {
 
 describe("readJuryRandomnessProblems (SHI-348)", () => {
   it("finds nothing wrong in a wired community", async () => {
-    expect(await read()).toEqual({ provider: [], network: [], roles: [], fullHistory: true });
-    expect(await read({}, { juryRandomness: undefined })).toEqual({ provider: [], network: [], roles: [], fullHistory: true });
+    expect(await read()).toEqual({ provider: [], network: [], roles: [] });
+    expect(await read({}, { juryRandomness: undefined })).toEqual({ provider: [], network: [], roles: [] });
   });
 
   it.each([
@@ -138,9 +134,16 @@ describe("readJuryRandomnessProblems (SHI-348)", () => {
   it("roles: reports a stranger, also with a grant that is not active yet, from the history or the known accounts", async () => {
     const access = { [`23:${ENGAGEMENTS}`]: [5, 0], [`24:${PROVIDER}`]: [5, 0], [`24:${STRANGER}`]: [9e9, 0] } as Chain["access"];
     expect((await read({ access, history: [ENGAGEMENTS, PROVIDER, STRANGER] })).roles.join()).toMatch(/0004 holds ENGAGEMENTS_JURY_ASSIGNER_ROLE/);
-    const limited = await read({ access, history: new Error("range too large") });
+    const limited = await read({ access, history: "it refused" });
     expect(limited.roles.join()).toMatch(/0004 holds ENGAGEMENTS_JURY_ASSIGNER_ROLE/);
-    expect(limited.fullHistory).toBe(false);
+    expect(limited.historyGap).toBe("it refused");
+    // A replaced provider keeps role 24 to finish its requests: the reader is told to wait, and how to revoke it
+    const old = limited.roles.join();
+    expect(old).toContain(`cast send ${MANAGER} "revokeRole(uint64,address)" 24 ${STRANGER}`);
+    expect(old).toMatch(/replaced provider.*none of its requests is pending/);
+    const caller = (await read({ access: { ...access, [`24:${STRANGER}`]: [0, 0], [`23:${STRANGER}`]: [1, 0] } as never, history: [STRANGER] })).roles.join();
+    expect(caller).toContain(`cast send ${MANAGER} "revokeRole(uint64,address)" 23 ${STRANGER}`);
+    expect(caller).not.toMatch(/replaced provider/);
   });
 
   it("fails closed when the chain cannot be read", async () => {
@@ -148,7 +151,7 @@ describe("readJuryRandomnessProblems (SHI-348)", () => {
     down.readContract.mockRejectedValue(new Error("rpc down"));
     down.getBytecode.mockRejectedValue(new Error("rpc down"));
     const problems = await readJuryRandomnessProblems(down, {
-      chainId: CHAIN, accessManager: MANAGER, engagements: ENGAGEMENTS, juryRandomness: PROVIDER, known: [],
+      chainId: CHAIN, accessManager: MANAGER, engagements: ENGAGEMENTS, juryRandomness: PROVIDER, known: [], grants: { accounts: () => [] },
     });
     expect(problems.provider).not.toEqual([]);
     expect(problems.network).not.toEqual([]);

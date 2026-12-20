@@ -4,7 +4,7 @@ import { getChain } from "../chains/registry";
 import { accessRoleId } from "./access-matrix";
 import { ENGAGEMENTS_ABI, JURY_RANDOMNESS_ABI, SHIFT_ACCESS_MANAGER_ABI } from "./compiled-abis";
 import { getWizardPrereqsI18n } from "./i18n-wizard-prereqs";
-import { accountsEverGranted } from "./role-history";
+import type { RoleGrants } from "./role-history";
 import { readProblem, steadyClient } from "./steady-client";
 
 export type JuryVrfNetwork = { wrapper: string; confirmations: number };
@@ -31,8 +31,8 @@ export type JuryRandomnessProblems = {
   network: string[];
   /** Roles 15, 23 and 24: exactly one holder each, and the functions of the last two. */
   roles: string[];
-  /** False when the RPC did not serve every grant, so only the known accounts were checked for the roles. */
-  fullHistory: boolean;
+  /** Why some grants could not be read, so only these and the known accounts were checked for the roles. */
+  historyGap?: string;
 };
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -50,12 +50,13 @@ export async function readJuryRandomnessProblems(
     engagements: Address;
     /** The provider of this run. Without it, the one Engagements uses is checked. */
     juryRandomness?: Address;
+    grants: RoleGrants;
     /** Accounts to check for the roles when the RPC does not serve every grant. */
     known: readonly (string | undefined)[];
   },
 ): Promise<JuryRandomnessProblems> {
   const client = steadyClient(source);
-  const problems: JuryRandomnessProblems = { provider: [], network: [], roles: [], fullHistory: true };
+  const problems: JuryRandomnessProblems = { provider: [], network: [], roles: [], ...(o.grants.gap ? { historyGap: o.grants.gap } : {}) };
   const check = async (list: string[], what: string, run: () => Promise<void>) => {
     try {
       await run();
@@ -108,14 +109,8 @@ export async function readJuryRandomnessProblems(
     { name: "JURY_RANDOMNESS_CALLER_ROLE", holder: o.engagements, who: "Engagements", target: jury, signature: "request(uint256,uint256)" },
     { name: "ENGAGEMENTS_JURY_ASSIGNER_ROLE", holder: jury, who: "JuryRandomness", target: o.engagements, signature: "assignJury(uint256,uint256)" },
   ];
-  const history = await accountsEverGranted(client, {
-    address: o.accessManager,
-    abi: SHIFT_ACCESS_MANAGER_ABI,
-    args: { roleId: grants.map((grant) => accessRoleId(grant.name)) },
-  });
-  problems.fullHistory = history.full;
   const accounts = new Set(
-    [...history.accounts, ...(history.full ? [] : o.known)]
+    [...grants.flatMap((grant) => o.grants.accounts(accessRoleId(grant.name))), ...(o.grants.gap ? o.known : [])]
       .filter((account): account is string => Boolean(account) && !same(account, ZERO_ADDRESS))
       .map((account) => account.toLowerCase()),
   );
@@ -132,7 +127,14 @@ export async function readJuryRandomnessProblems(
       const held = await Promise.all(others.map(async (account) => ((await readAccess("getAccess", [role, account])) as readonly [number])[0]));
       // A grant that is not active yet counts too: it would become active after the handoff
       others.forEach((account, index) => {
-        if (Number(held[index]) !== 0) problems.roles.push(`${account} holds ${name}, which only ${who} may hold`);
+        if (Number(held[index]) === 0) return;
+        const revoke = `cast send ${o.accessManager} "revokeRole(uint64,address)" ${role} ${account}`;
+        problems.roles.push(
+          `${account} holds ${name}, which only ${who} may hold. ` +
+            (name === "ENGAGEMENTS_JURY_ASSIGNER_ROLE"
+              ? `If it is a replaced provider, wait until none of its requests is pending. Then revoke the role with: ${revoke}`
+              : `Revoke it with: ${revoke}`),
+        );
       });
     });
   }

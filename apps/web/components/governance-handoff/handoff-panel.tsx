@@ -21,6 +21,7 @@ import {
   type HandoffStepId,
 } from "../../lib/governance-handoff/plan";
 import { getGovernanceHandoffI18n } from "../../lib/i18n-governance-handoff";
+import { RoleHistoryProgress } from "../home/role-history-progress";
 import { Button } from "../ui/button";
 
 type StepStatus = "pending" | "running" | "done" | "failed";
@@ -225,6 +226,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
         {t.irreversible}
       </p>
       {loading && !state ? <p>{t.loading}</p> : null}
+      <RoleHistoryProgress />
       {readFailed ? (
         <p role="alert">
           {t.loadFailed} {readFailed}
@@ -262,7 +264,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
               {preconditions?.items.map((item) => (
                 <li key={item.id} data-testid="precondition" data-status={item.status}>
                   <span className="font-medium">{t.status[item.status]}</span> · {preconditionLabel(item.id)}
-                  {item.detail ? <span className="block text-xs text-red-700">{item.detail}</span> : null}
+                  {item.detail ? <span className={`block text-xs ${item.status === "pass" ? "text-amber-800" : "text-red-700"}`}>{item.detail}</span> : null}
                 </li>
               ))}
             </ul>

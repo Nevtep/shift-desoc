@@ -170,7 +170,7 @@ To find a request, read its `JuryRequested` event or ask the indexer: `GET /comm
 
 ## Operating Notes
 
-- **Replacing JuryRandomness.** Call `Engagements.setJuryRandomness(newRandomness)` and give the new contract the role 24 and map its `request` function to the role 23, which Engagements already holds. Requests already made finish in the contract they used, so it must keep the role 24 until none is waiting. Until you revoke that role, VERIFY, the deploy wizard and the handoff page fail: they accept only the current provider as holder. Finish the replacement before a handoff.
+- **Replacing JuryRandomness.** Call `Engagements.setJuryRandomness(newRandomness)` and give the new contract the role 24 and map its `request` function to the role 23, which Engagements already holds. Requests already made finish in the contract they used, so it must keep the role 24 until none is waiting. Until you revoke that role, VERIFY, the deploy wizard and the handoff page fail: they accept only the current provider as holder, because the role lets its holder choose a jury. The message gives the command that revokes it. Finish the replacement before a handoff.
 - **Replacing VerifierManager.** The candidates of a waiting jury are stored in the VerifierManager that fixed them. After a change, the waiting juries cannot be assigned until the previous VerifierManager is set again. Then anyone calls `finishAssignment`. Replace it when no jury is waiting.
 - **Replacing Engagements.** Deploy a new VerifierManager with it: the engagement ids start again at 1 and the previous VerifierManager already used them.
 

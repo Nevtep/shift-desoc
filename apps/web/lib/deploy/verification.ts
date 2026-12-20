@@ -1,3 +1,4 @@
+import { unreadHistory } from "./role-history";
 import { describeProblems, splitUnread } from "./steady-client";
 import type {
   AuthorityMode,
@@ -151,29 +152,38 @@ function founderPowerCheck(supply: bigint | undefined): VerificationCheckResult 
   };
 }
 
+const historyWarning = (gap: string) => `Only the known accounts were checked: ${unreadHistory(gap)}`;
+
 /**
  * SHI-348: after the handoff nobody else may act for the timelock, so it must hold before it too. While admin-managed
- * the admin may have granted it on purpose: the label only warns.
+ * the admin may have granted it on purpose, so it is only a warning. A history that could not be read is a warning too,
+ * except before the handoff, which cannot be undone.
  */
-function otherHoldersCheck(snapshot: VerificationSnapshot, strict: boolean): VerificationCheckResult[] {
+function otherHoldersCheck(snapshot: VerificationSnapshot, strict: boolean, beforeHandoff: boolean): VerificationCheckResult[] {
   const other = snapshot.otherAuthority;
   if (!other) return [];
   const key = "AUTHORITY_OTHER_HOLDERS" as const;
   const { wrong, unread } = splitUnread(other.problems);
-  const passed = unread.length === 0 && (!strict || wrong.length === 0);
-  const label = [
-    CHECK_LABELS[key],
-    ...(other.fullHistory ? [] : [" (the network node did not serve every grant: only the known accounts were checked)"]),
-    ...(passed && wrong.length > 0 ? [`. Warning, the governance handoff refuses until this is revoked: ${wrong.join("; ")}`] : [])
-  ].join("");
+  const blind = beforeHandoff && other.historyGap !== undefined;
+  const passed = !blind && unread.length === 0 && (!strict || wrong.length === 0);
+  const warnings = [
+    ...(other.historyGap === undefined ? [] : [historyWarning(other.historyGap)]),
+    ...(wrong.length > 0 ? [`The governance handoff refuses until this is revoked: ${wrong.join("; ")}`] : [])
+  ];
   const afterHandoff = snapshot.authority?.timelock ? ". Now it takes a governance proposal, or that wallet gives the role up with renounceRole" : "";
   return [
     {
       key,
-      label,
+      label: CHECK_LABELS[key],
       polarity: "negative",
       passed,
-      failureReason: passed ? undefined : `${describeProblems(CHECK_LABELS[key], other.problems)}${wrong.length > 0 ? afterHandoff : ""}`
+      failureReason: passed
+        ? undefined
+        : [
+            ...(other.problems.length > 0 ? [`${describeProblems(CHECK_LABELS[key], other.problems)}${wrong.length > 0 ? afterHandoff : ""}`] : []),
+            ...(blind ? [`Nothing irreversible can go on: ${unreadHistory(other.historyGap!)}`] : [])
+          ].join(". "),
+      ...(passed && warnings.length > 0 ? { warning: warnings.join(". ") } : {})
     }
   ];
 }
@@ -197,7 +207,7 @@ function evaluateAuthorityChecks(
       governance ? authority?.timelockAdminDelay : undefined
     ),
     authorityCheck("AUTHORITY_BOOTSTRAP_ADMIN", "Bootstrap coordinator", coordinator, false),
-    ...otherHoldersCheck(snapshot, governance || beforeHandoff),
+    ...otherHoldersCheck(snapshot, governance || beforeHandoff, beforeHandoff),
     ...(authority?.timelockRoles?.deployerOtherRoles ? [deployerTimelockRolesCheck(authority.timelockRoles.deployerOtherRoles)] : []),
     // Governance-managed only: the Governor must be able to queue/execute/cancel, and no EOA keeps timelock admin.
     ...(governance
@@ -440,15 +450,21 @@ export function evaluateVerificationSnapshot(
         ["JURY_PROVIDER_SET", jury.provider],
         ["JURY_VRF_NETWORK", jury.network],
         ["JURY_ROLES", jury.roles]
-      ] as const).map(([key, problems]) => ({
-        key,
-        label:
-          key === "JURY_ROLES" && !jury.fullHistory
-            ? `${CHECK_LABELS[key]} (the network node did not serve every grant: only the known accounts were checked)`
-            : CHECK_LABELS[key],
-        passed: problems.length === 0,
-        failureReason: problems.length === 0 ? undefined : describeProblems(CHECK_LABELS[key], problems)
-      }))
+      ] as const).map(([key, problems]) => {
+        // The check of the other holders says it when there is one
+        const gap = key === "JURY_ROLES" && !(authorityMode && snapshot.otherAuthority) ? jury.historyGap : undefined;
+        const blind = gap !== undefined && options.beforeHandoff === true;
+        const passed = problems.length === 0 && !blind;
+        return {
+          key,
+          label: CHECK_LABELS[key],
+          passed,
+          failureReason: passed
+            ? undefined
+            : [...(problems.length > 0 ? [describeProblems(CHECK_LABELS[key], problems)] : []), ...(blind ? [unreadHistory(gap)] : [])].join(". "),
+          ...(passed && gap !== undefined ? { warning: historyWarning(gap) } : {})
+        };
+      })
     : [];
   const access = snapshot.accessWiring;
   const accessChecks: VerificationCheckResult[] = access

@@ -15,6 +15,7 @@ import { readAccessWiringProblems } from "./access-wiring";
 import { readOtherAuthorityHolders } from "./authority-holders";
 import { engagementsPredatesJuryRandomness, readJuryRandomnessProblems } from "./jury-randomness";
 import { assertSafeConfig, loadSafeConstants } from "./safe-treasury";
+import { readRoleGrants, type RoleGrants } from "./role-history";
 import { steadyClient, unansweredReads } from "./steady-client";
 import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
 
@@ -167,7 +168,7 @@ export async function readVerificationSnapshot(
    * What this run must prove. `eoaTreasury` is the explicit opt-out of the Safe flow; `guardians` are the accounts that
    * must hold TREASURY_GUARDIAN_ROLE (the wizard passes the ones it granted).
    */
-  expectations?: { eoaTreasury?: boolean; /** Mid-handoff: the Safe already belongs to this account (the timelock) while the wallet still holds ADMIN. */ safeOwner?: `0x${string}`; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}`; investmentArbitrator?: `0x${string}`; workOffersArbitrator?: `0x${string}` }
+  expectations?: { /** Asks only once for the history of role grants, for a check that nothing depends on. */ quickHistory?: boolean; eoaTreasury?: boolean; /** Mid-handoff: the Safe already belongs to this account (the timelock) while the wallet still holds ADMIN. */ safeOwner?: `0x${string}`; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}`; investmentArbitrator?: `0x${string}`; workOffersArbitrator?: `0x${string}` }
 ): Promise<VerificationSnapshot> {
   const publicClient = steadyClient(source);
   const unreadable: NonNullable<VerificationSnapshot["unreadable"]> = [];
@@ -712,24 +713,32 @@ export async function readVerificationSnapshot(
 
   // SHI-348 jury randomness. Skipped only when the run deployed none and the code of Engagements proves it needs none.
   const deployedJury = nonZero(deploymentAddresses?.juryRandomness);
+  const timelock = nonZero(authorityProbe?.timelock) ?? nonZero(deploymentAddresses?.timelock);
+  const governor = nonZero(authorityProbe?.governor) ?? nonZero(deploymentAddresses?.governor);
+  const checksJury = Boolean(deployedJury) || !(await engagementsPredatesJuryRandomness(publicClient, engagements));
+  const checksAuthority = Boolean(authorityProbe && timelock && governor);
+  const grants: RoleGrants =
+    checksJury || checksAuthority
+      ? await readRoleGrants(publicClient, { accessManager, ...(timelock ? { timelock } : {}), parts: !expectations?.quickHistory })
+      : { accounts: () => [] };
   const juryRandomness: VerificationSnapshot["juryRandomness"] =
-    !deployedJury && (await engagementsPredatesJuryRandomness(publicClient, engagements))
+    !checksJury
       ? undefined
       : await readJuryRandomnessProblems(publicClient, {
           chainId,
           accessManager,
           engagements,
           ...(deployedJury ? { juryRandomness: deployedJury as `0x${string}` } : {}),
+          grants,
           known
         });
-  const timelock = nonZero(authorityProbe?.timelock) ?? nonZero(deploymentAddresses?.timelock);
-  const governor = nonZero(authorityProbe?.governor) ?? nonZero(deploymentAddresses?.governor);
   const otherAuthority: VerificationSnapshot["otherAuthority"] =
     authorityProbe && timelock && governor
       ? await readOtherAuthorityHolders(publicClient, {
           accessManager,
           timelock,
           governor,
+          grants,
           known,
           // Their own checks cover these
           apart: [

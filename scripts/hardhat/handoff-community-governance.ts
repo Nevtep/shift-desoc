@@ -20,6 +20,8 @@ const { ethers, network } = hre;
  *   FOUNDER_ADDRESS            recipient of the founder mint (defaults to the deployer)
  *   ALLOW_MISSING_MODULES      "true" for a community deployed before MembershipInvites, WorkOffers or JuryRandomness existed: the
  *                              handoff continues without them and VERIFY reports them as warnings
+ *   ALLOW_UNREAD_ROLE_HISTORY  "true" to hand off with an RPC that refuses every query of the role history. Only after checking by
+ *                              hand that no other wallet was granted ADMIN_ROLE or a role of the timelock
  *
  * Everything VERIFY requires is checked before the first transaction. The handoff refuses to run while MembershipToken totalSupply is 0.
  * Run it again after an interruption: it finishes what is left.

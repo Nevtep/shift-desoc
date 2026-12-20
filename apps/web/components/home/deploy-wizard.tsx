@@ -22,6 +22,7 @@ import { describeDeployError } from "../../lib/deploy/describe-deploy-error";
 import { DeployConfigSteps } from "./deploy-config-steps";
 import { DeployStepList } from "./deploy-step-list";
 import { DeployVerificationResults } from "./deploy-verification-results";
+import { RoleHistoryProgress } from "./role-history-progress";
 import { OnboardingConnectStep } from "./onboarding-connect-step";
 import { countFounderAdmissions, hasInitialization } from "../../lib/deploy/initialization";
 import { txExplorerUrl } from "../../lib/engagements/explorer";
@@ -344,6 +345,7 @@ export function DeployWizard({ options }: Props) {
                       ? t.verifyingBody
                       : t.deployingBody}
                 </p>
+                <RoleHistoryProgress />
                 {session?.status === "failed" ? (
                   <div className="flex flex-wrap items-center justify-center gap-3">
                     <button
