@@ -222,7 +222,7 @@ VM=$(jq -r .addresses.verifierManager $D)
 
 `verify-community-deployment.ts` se detiene en el primer problema y lo nombra. Comprueba:
 
-- **Registro de despliegue:** cada módulo que lista CommunityRegistry es el del registro de despliegue y tiene código. Si la tesorería es un contrato, el registro de despliegue debe nombrarla como `treasurySafe` junto con su `treasuryGuard`; `ALLOW_MISSING_MODULES` no omite esta comprobación. Una tesorería que es una wallet no se comprueba.
+- **Registro de despliegue:** cada módulo que lista CommunityRegistry es el del registro de despliegue y tiene código. Si la tesorería es un contrato, el registro de despliegue debe nombrarla como `treasurySafe` junto con su `treasuryGuard`; `ALLOW_MISSING_MODULES` no omite esta comprobación. Una tesorería que es una wallet no se comprueba. Un contrato se rechaza en una comunidad desplegada sin un Safe con guard (flujo anterior), que solo acepta una wallet.
 - **Funciones:** cada fila de la matriz de acceso tiene su rol en el AccessManager, ningún contrato del registro de despliegue está cerrado y solo `ADMIN_ROLE` administra cada rol.
 - **Roles:** cada módulo tiene sus roles sin demora, incluidos el de acuñación (`11`) y el rol `15` de Engagements. Nadie más tiene los roles 15, 23 y 24. Si el RPC no entrega el historial de roles, VERIFY lo advierte y revisa solo las cuentas conocidas. Lo mismo vale para el punto siguiente.
 - **Otras wallets con poder:** nadie más tiene `ADMIN_ROLE`, ni el rol de administrador, proponente o cancelador del Timelock. El mensaje nombra la wallet y el comando que revoca el rol. VERIFY falla en una comunidad en modo gobernanza y solo advierte en una administrada.
@@ -230,6 +230,11 @@ VM=$(jq -r .addresses.verifierManager $D)
 - **Cableado:** inversores, ofertas de trabajo, sorteos de jurados (proveedor, Wrapper y confirmaciones), los árbitros que definas, los code hashes del guard y del helper, y el verificador del curso de miembro.
 
 El traspaso (paso 3.3 o `handoff-community-governance.ts`) comprueba los mismos puntos antes de su primera transacción y no empieza si otra wallet tiene uno de esos poderes. El asistente de despliegue y la página "Mover a gobernanza" del Manager también los comprueban. Si el nodo de la red no responde, lo dicen y piden intentarlo de nuevo; nunca siguen con algo que no pudieron leer.
+
+Los dos traspasos necesitan el historial completo de roles otorgados, porque una wallet que no aparezca en él podría conservar su poder sin que nadie lo vea:
+
+- **Manager y asistente de despliegue:** si el nodo limita el rango de una consulta, leen el historial por partes desde el bloque en que se creó el AccessManager, y muestran el progreso. El traspaso se detiene si falta alguna parte. La verificación posterior, y la de una comunidad administrada, muestran en cambio una advertencia. Un nodo que limita el rango también debe conservar el estado antiguo, para encontrar ese bloque; el asistente no lo necesita para una comunidad que acaba de desplegar. Si no, hay que usar otro RPC.
+- **`handoff-community-governance.ts`:** se detiene si el RPC rechaza el historial. Para aceptarlo, primero hay que revisar a mano cada evento `RoleGranted` del AccessManager y del Timelock, y luego definir `ALLOW_UNREAD_ROLE_HISTORY=true`. `ALLOW_MISSING_MODULES` no lo acepta.
 
 No comprueba estos puntos, así que ejecuta tú sus comandos `cast`:
 
