@@ -74,8 +74,8 @@ contract CommerceDisputes is SBTPermissioned, ReentrancyGuard, IArbitrableV2, IE
         address buyer;
         address seller; // whoever marked the order delivered, or the community treasury
         address representative; // Who answered for the community with an offer or by going to the jury
-        uint256 amount; // USDC the buyer asks back
-        uint256 offer; // Community counteroffer (0 = none)
+        uint256 amount; // What the buyer asks back, in the currency of the order
+        uint256 offer; // Community counteroffer, in the same currency (0 = none)
         uint64 deadline; // For whoever has to answer
         uint32 answerPeriod;
         uint256 disputeId; // Dispute at the jury (0 if none)
@@ -88,7 +88,7 @@ contract CommerceDisputes is SBTPermissioned, ReentrancyGuard, IArbitrableV2, IE
         uint256 relatedId; // orderId for MARKETPLACE_ORDER, reservationId for HOUSING
         address buyer;
         address seller; // whoever marked the order delivered (the community treasury if the provider did)
-        uint256 amount; // Claimed amount in dispute
+        uint256 amount; // Claimed amount in dispute, in the currency of the order
         string evidenceURI; // IPFS or similar reference
         DisputeOutcome outcome;
         DisputeStatus status;
@@ -113,7 +113,6 @@ contract CommerceDisputes is SBTPermissioned, ReentrancyGuard, IArbitrableV2, IE
 
     /// @dev One claim per order
     mapping(uint256 => Claim) internal _claims;
-    /// @dev Answer period captured when the store created the order: store => orderId => seconds
     /// @notice Claims not closed yet; the store cannot be replaced under them
     uint256 public openClaims;
 
@@ -224,7 +223,7 @@ contract CommerceDisputes is SBTPermissioned, ReentrancyGuard, IArbitrableV2, IE
     /**
      * @notice Plug an ERC-792 / `IArbitratorV2` compatible arbitrator (address(0) disables the hook)
      * @dev Disputes already open keep the arbitrator they were created with
-     * @param newArbitrator Arbitrator contract (on Base a gateway or proxy implementing the interface)
+     * @param newArbitrator Contract on this network that implements the interface (it may be a gateway to another one)
      * @param extraData Arbitrator specific data, e.g. abi.encodePacked(uint96 courtID, uint256 minJurors)
      */
     function setArbitrator(address newArbitrator, bytes calldata extraData) external restricted {

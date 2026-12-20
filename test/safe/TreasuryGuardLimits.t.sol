@@ -8,7 +8,7 @@ import {GuardBase, GModule, GToken, RevertingBalanceToken} from "./GuardBase.sol
 import {TreasuryPolicyGuard} from "contracts/modules/TreasuryPolicyGuard.sol";
 import {SafeOperation} from "contracts/interfaces/ISafeGuards.sol";
 
-/// @notice Mirrors CommunityToken.redeem: burns the caller's tokens, pays USDC 1:1 minus a fee that goes to treasury.
+/// @notice A redeemable token: burns the holder's tokens, pays USDC 1:1 minus a fee that goes to treasury.
 contract MockCommunityToken is ERC20 {
     IERC20 public immutable usdc;
     address public treasury;
@@ -23,12 +23,26 @@ contract MockCommunityToken is ERC20 {
         _mint(to, amount);
     }
 
-    function redeem(uint256 amount) external returns (uint256 net) {
-        _burn(msg.sender, amount);
+    function redeemFor(address holder, uint256 amount) external returns (uint256 net) {
+        _burn(holder, amount);
         uint256 fee = (amount * FEE_BPS) / 10_000;
         net = amount - fee;
-        usdc.transfer(msg.sender, net);
+        usdc.transfer(holder, net);
         usdc.transfer(treasury, fee);
+    }
+}
+
+/// @notice Registered call target that redeems the caller's tokens. A call on the token itself is refused while the token
+///         is allowed (SHI-352).
+contract Redeemer {
+    MockCommunityToken public immutable ct;
+
+    constructor(MockCommunityToken _ct) {
+        ct = _ct;
+    }
+
+    function redeem(uint256 amount) external {
+        ct.redeemFor(msg.sender, amount);
     }
 }
 
@@ -226,36 +240,36 @@ contract TreasuryGuardLimitsTest is GuardBase {
 
     /*////////////////////////// redeem (D3) //////////////////////////*/
 
-    function _redeemFixture() internal returns (MockCommunityToken ct, GToken usdc) {
+    function _redeemFixture() internal returns (MockCommunityToken ct, GToken usdc, address redeemer) {
         usdc = new GToken();
         ct = new MockCommunityToken(IERC20(address(usdc)), safe);
         usdc.mint(address(ct), 10_000 ether);
         ct.mint(safe, 1_000 ether);
-        // calls cannot be registered on an allowed token, so the burning call is registered first
-        adapter.setCallAllowed(address(ct), MockCommunityToken.redeem.selector, true);
+        redeemer = address(new Redeemer(ct));
+        adapter.setCallAllowed(redeemer, Redeemer.redeem.selector, true);
         adapter.setTokenAllowed(address(ct), true);
         adapter.setTokenAllowed(address(usdc), true);
     }
 
     function testRedeemWorksWithLimitsOffAndTakesNoSnapshot() public {
-        (MockCommunityToken ct, GToken usdc) = _redeemFixture();
+        (MockCommunityToken ct, GToken usdc, address redeemer) = _redeemFixture();
         vm.expectCall(address(ct), abi.encodeWithSelector(IERC20.balanceOf.selector), 0);
         vm.expectCall(address(usdc), abi.encodeWithSelector(IERC20.balanceOf.selector), 0);
-        assertTrue(_exec(timelock, address(ct), abi.encodeCall(MockCommunityToken.redeem, (200 ether))));
+        assertTrue(_exec(timelock, redeemer, abi.encodeCall(Redeemer.redeem, (200 ether))));
     }
 
     function testRedeemNetUsdcEqualsAmountBecauseFeeReturnsToSafe() public {
-        (MockCommunityToken ct, GToken usdc) = _redeemFixture();
-        assertTrue(_exec(timelock, address(ct), abi.encodeCall(MockCommunityToken.redeem, (200 ether))));
+        (MockCommunityToken ct, GToken usdc, address redeemer) = _redeemFixture();
+        assertTrue(_exec(timelock, redeemer, abi.encodeCall(Redeemer.redeem, (200 ether))));
         assertEq(ct.balanceOf(safe), 800 ether);
         // net USDC for the Safe: amount - fee + fee = amount (fee returns to treasury == Safe)
         assertEq(usdc.balanceOf(safe), 200 ether);
     }
 
     function testRedeemBurnCountsAsOutflowUsdcArrivalDoesNot() public {
-        (MockCommunityToken ct, GToken usdc) = _redeemFixture();
+        (MockCommunityToken ct, GToken usdc, address redeemer) = _redeemFixture();
         _setParam(_absKey(address(ct)), 300 ether); // limit only the community token
-        assertTrue(_exec(timelock, address(ct), abi.encodeCall(MockCommunityToken.redeem, (200 ether))));
+        assertTrue(_exec(timelock, redeemer, abi.encodeCall(Redeemer.redeem, (200 ether))));
         (bool activeCt,, uint256 cap, uint256 spent) = guard.windowStatus(address(ct));
         assertTrue(activeCt);
         assertEq(cap, 300 ether);
@@ -263,16 +277,16 @@ contract TreasuryGuardLimitsTest is GuardBase {
         (bool activeUsdc,,,) = guard.windowStatus(address(usdc));
         assertFalse(activeUsdc); // the USDC inflow was never a negative outflow
         vm.expectPartialRevert(TreasuryPolicyGuard.WindowCapExceeded.selector);
-        _exec(timelock, address(ct), abi.encodeCall(MockCommunityToken.redeem, (101 ether)));
+        _exec(timelock, redeemer, abi.encodeCall(Redeemer.redeem, (101 ether)));
     }
 
     function testRedeemUsdcInflowNeverNetsAgainstOutflow() public {
-        (MockCommunityToken ct, GToken usdc) = _redeemFixture();
+        (MockCommunityToken ct, GToken usdc, address redeemer) = _redeemFixture();
         _setParam(_absKey(address(ct)), 100 ether);
         _setParam(_absKey(address(usdc)), 100 ether);
         // outflow of ct = 150 > cap 100 even though usdc inflow (150) is larger: never netted across tokens
         vm.expectPartialRevert(TreasuryPolicyGuard.WindowCapExceeded.selector);
-        _exec(timelock, address(ct), abi.encodeCall(MockCommunityToken.redeem, (150 ether)));
+        _exec(timelock, redeemer, abi.encodeCall(Redeemer.redeem, (150 ether)));
     }
 
     /*////////////////////////// documented blind spots (accepted) //////////////////////////*/

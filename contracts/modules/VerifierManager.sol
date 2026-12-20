@@ -43,7 +43,10 @@ contract VerifierManager is IVerifierManager, AccessManaged {
         bool completed;
     }
     
-    mapping(uint256 => JurorSelection) public selections; // engagementId => selection
+    /// @dev A selection id is the engagement id for the first jury, or Engagements' APPEAL_SELECTION_BASE + appealId for
+    ///      the jury of an appeal. Where this contract says `engagementId` it means a selection id; the name stays so
+    ///      that the ABI does not change.
+    mapping(uint256 => JurorSelection) public selections; // selection id => selection
 
     /// @notice What decides a jury, fixed before its random number is requested
     struct FrozenJury {
@@ -58,7 +61,7 @@ contract VerifierManager is IVerifierManager, AccessManaged {
     ///         bytes), with 32 bytes per verifier
     uint256 public constant MAX_CANDIDATES = 767;
 
-    mapping(uint256 => FrozenJury) public frozenJuries; // engagementId => frozen jury
+    mapping(uint256 => FrozenJury) public frozenJuries; // selection id => frozen jury
     /// @dev Hash of a list => contract that stores it. Each distinct list is stored once and shared by its juries
     mapping(bytes32 => address) internal lists;
 
@@ -221,7 +224,7 @@ contract VerifierManager is IVerifierManager, AccessManaged {
 
     /// @notice Report fraud and initiate governance process for banning
     /// @dev This replaces the old bond slashing mechanism
-    /// @param engagementId Engagement ID where fraud was detected
+    /// @param engagementId Selection id of the jury where fraud was detected
     /// @param offenders Array of juror addresses that voted incorrectly
     /// @param evidenceCID IPFS hash with fraud evidence
     function reportFraud(
@@ -301,14 +304,14 @@ contract VerifierManager is IVerifierManager, AccessManaged {
     }
     
     /// @notice Get juror selection details
-    /// @param engagementId Engagement ID
+    /// @param engagementId Selection id of the jury
     /// @return selection JurorSelection struct
     function getJurorSelection(uint256 engagementId) external view returns (JurorSelection memory selection) {
         return selections[engagementId];
     }
     
-    /// @notice Get selected jurors for an engagement
-    /// @param engagementId Engagement ID
+    /// @notice Get the jurors selected for an engagement or an appeal
+    /// @param engagementId Selection id of the jury
     /// @return jurors Array of selected juror addresses
     /// @return powers Array of corresponding verifier powers
     function getSelectedJurors(uint256 engagementId) external view returns (
