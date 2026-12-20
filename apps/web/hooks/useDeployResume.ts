@@ -2,11 +2,11 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useAccount, useChainId } from "wagmi";
-import { parseAbiItem } from "viem";
+import { parseAbiItem, type Log } from "viem";
 import { getContractAddress } from "../lib/contracts";
 import { deployDebugLog } from "../lib/deploy/debug-log";
 import { verificationExpectations } from "../lib/deploy/initialization";
-import { readLogsInChunks, recentBlocks } from "../lib/deploy/recent-logs";
+import { readRecentLogs, recentBlocks } from "../lib/deploy/recent-logs";
 import { describeChainEventsFailure } from "../lib/i18n-chain-events";
 import { findResumeCandidate, listSessions, saveSession } from "../lib/deploy/session-store";
 import type { DeploymentWizardSession, VerificationSnapshot } from "../lib/deploy/types";
@@ -70,9 +70,10 @@ async function inferCommunityIdsFromChain(params: {
   if (!publicClient.raw) return [];
 
   const address = getContractAddress("communityRegistry", chainId);
-  const { logs: recoveredLogs, error } = await readLogsInChunks(
+  const { logs: recoveredLogs, error } = await readRecentLogs(
+    publicClient.raw,
     (fromBlock, toBlock) =>
-      publicClient.getLogs<{ args?: { communityId?: bigint } }>({
+      publicClient.getLogs<Pick<Log, "blockNumber" | "logIndex"> & { args?: { communityId?: bigint } }>({
         address,
         event: COMMUNITY_REGISTERED_EVENT,
         args: { creator: deployerAddress },

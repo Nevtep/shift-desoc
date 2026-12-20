@@ -1,7 +1,8 @@
 import { isAddress, parseAbiItem, type PublicClient } from "viem";
 
 import { SHIFT_ACCESS_MANAGER_ABI } from "../deploy/compiled-abis";
-import { readLogsInChunks, recentBlocks, type ChainEventsError } from "../deploy/recent-logs";
+import { readRecentLogs, recentBlocks } from "../deploy/recent-logs";
+import type { Gap } from "../deploy/role-history";
 
 /**
  * SHI-305: AccessManager delayed operations. `schedule(target, data, when)` stores `getSchedule(hashOperation(caller, target, data))`;
@@ -78,7 +79,7 @@ export type PendingOperationsResult = {
   /** An older log range could not be read (or the window did not reach block 0): older operations may be missing. */
   truncated: boolean;
   /** The node did not serve a part of the window. */
-  readError?: ChainEventsError;
+  readError?: Gap;
   expiration: bigint;
 };
 
@@ -88,7 +89,8 @@ type ScheduledEntry = { operationId: string; nonce: bigint; schedule: bigint; ca
 /** Reads the three operation events of the recent window. */
 async function scanEvents(publicClient: PublicClient, accessManager: Address) {
   const range = await recentBlocks(publicClient, WINDOW_SECONDS);
-  const { logs, error } = await readLogsInChunks(
+  const { logs, error } = await readRecentLogs(
+    publicClient,
     (fromBlock, toBlock) => publicClient.getLogs({ address: accessManager, events: OPERATION_EVENTS, fromBlock, toBlock, strict: true }),
     range,
   );

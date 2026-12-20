@@ -38,14 +38,16 @@ export type RoleGrants = {
 export const unreadHistory = (gap: string) => `the history of role grants could not be read (${gap}), try again or use another RPC`;
 
 type Range = readonly [from: bigint, to: bigint];
-type Progress = {
-  grants: Map<string, { role: string; account: string }>;
+type Parts = {
   pending: Range[];
-  readTo?: bigint;
   /** Index in PART_SIZES, once the node served a part of that size. */
   size?: number;
-  /** Blocks from the creation to the last one read. */
+  /** Blocks from the first one to the last one read. */
   total: bigint;
+};
+type Progress = Parts & {
+  grants: Map<string, { role: string; account: string }>;
+  readTo?: bigint;
   last: Promise<unknown>;
 };
 
@@ -69,7 +71,8 @@ export const roleHistoryProgress = {
   },
 };
 
-class Gap extends Error {}
+/** Why some events were not read. */
+export class Gap extends Error {}
 const NO_ANSWER = "the node did not answer the queries of events";
 const isBusy = (error: unknown) => eventsFailure(error) === "busy";
 const length = ([from, to]: Range) => to - from + 1n;
@@ -105,7 +108,15 @@ async function findCreation(client: PublicClient, accessManager: Address, head: 
   return before + 1n;
 }
 
-async function readParts(progress: Progress, query: (range: Range, repeats: (error: unknown) => boolean) => Promise<void>): Promise<void> {
+/**
+ * Reads every pending block, newest first, in parts of the size that the node serves. Throws a `Gap` when some were not
+ * read. With `maxMinutes`, for a search that is not kept or announced, it gives up as soon as it would take longer.
+ */
+export async function readParts(
+  progress: Parts,
+  query: (range: Range, repeats: (error: unknown) => boolean) => Promise<void>,
+  { maxMinutes }: { maxMinutes?: number } = {},
+): Promise<void> {
   const { pending } = progress;
   let left = pending.reduce((sum, range) => sum + length(range), 0n);
   let size = progress.size ?? 0;
@@ -123,10 +134,17 @@ async function readParts(progress: Progress, query: (range: Range, repeats: (err
     if (firstTook === undefined) parts++;
     else {
       measuredFrom = Date.now();
-      assumed = Math.max(assumed, firstTook / PARTS_AT_ONCE);
+      // A search does not give up for one slow answer, only for the measured pace
+      if (maxMinutes === undefined) assumed = Math.max(assumed, firstTook / PARTS_AT_ONCE);
     }
     const each = parts >= MEASURED_PARTS ? (Date.now() - measuredFrom) / parts : assumed;
     const minutesLeft = Math.ceil((queries * each) / 60_000);
+    if (maxMinutes !== undefined) {
+      if (minutesLeft > maxMinutes) {
+        gap ??= new Gap(`the search would take about ${minutesLeft} minutes at the pace of the node, which serves ${PART_SIZES[size]} blocks per query`);
+      }
+      return;
+    }
     slow ||= minutesLeft > LONG_READ_MINUTES;
     tell({ percent: Math.max(0, percent()), minutesLeft, blocksPerQuery: Number(PART_SIZES[size]), slow });
   };
@@ -171,7 +189,7 @@ async function readParts(progress: Progress, query: (range: Range, repeats: (err
   // One query at a time until the node serves one: that is the size for the rest
   await work(() => progress.size !== undefined);
   await Promise.all(Array.from({ length: PARTS_AT_ONCE }, () => work(() => false)));
-  if (gap) throw progress.size === undefined ? gap : new Gap(`${gap.message}; the ${percent()} % already read is kept for the next try`);
+  if (gap) throw progress.size === undefined || maxMinutes !== undefined ? gap : new Gap(`${gap.message}; the ${percent()} % already read is kept for the next try`);
 }
 
 /**

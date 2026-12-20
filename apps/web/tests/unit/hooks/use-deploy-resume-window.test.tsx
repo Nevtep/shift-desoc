@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
+import { HttpRequestError } from "viem";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { mockWagmiHooks, TestWrapper } from "../utils";
@@ -26,7 +27,7 @@ vi.mock("../../../hooks/useCachedPublicClient", () => {
     if (toBlock - fromBlock + 1n > net.maxRange) throw new Error("query exceeds max block range");
     if (net.failures > 0) {
       net.failures -= 1;
-      throw new Error("429 too many requests");
+      throw new HttpRequestError({ url: "http://node", status: 429 });
     }
     return fromBlock <= net.registeredAt && net.registeredAt <= toBlock ? [{ args: { communityId: 12n } }] : [];
   };
@@ -58,10 +59,10 @@ describe("resuming a deployment paused for days, from another browser (SHI-349)"
     expect(await resume(7)).toMatchObject({ communityId: 12 });
   });
 
-  it("asks once when the node serves the whole range", async () => {
+  it("asks for at most a million blocks at a time when the node serves the whole range", async () => {
     net.maxRange = HEAD + 1n;
     expect(await resume(7)).toMatchObject({ communityId: 12 });
-    expect(net.requests).toBe(1);
+    expect(net.requests).toBeLessThanOrEqual(6);
   });
 
   it("adapts to a node that serves fewer blocks, while the requests stay reasonable", async () => {
@@ -74,14 +75,19 @@ describe("resuming a deployment paused for days, from another browser (SHI-349)"
     net.maxRange = 200n;
     const { result } = renderHook(() => useDeployResume(async () => UNFINISHED), { wrapper: TestWrapper });
     await act(async () => expect(await result.current.resume()).toBeNull());
-    expect(result.current.error).toMatch(/NEXT_PUBLIC_RPC_BASE_SEPOLIA.*eth_getLogs.*10,000.*exceeds max block range/);
-    expect(net.requests).toBeLessThan(10);
+    expect(result.current.error).toMatch(/NEXT_PUBLIC_RPC_BASE_SEPOLIA.*eth_getLogs.*10,000.*about \d+ minutes.*200 blocks per query/);
+    expect(net.requests).toBeLessThan(12);
   });
 
   it("keeps few requests at once, and repeats the ones the node did not answer", async () => {
     net.failures = 2;
-    vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => (queueMicrotask(run), 0)) as never);
-    expect(await resume(7)).toMatchObject({ communityId: 12 });
+    vi.useFakeTimers();
+    net.registeredAt = HEAD - 7n * 432_000n;
+    const { result } = renderHook(() => useDeployResume(async () => UNFINISHED), { wrapper: TestWrapper });
+    const found = result.current.resume();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    vi.useRealTimers();
+    expect(await found).toMatchObject({ communityId: 12 });
     expect(net.peak).toBeLessThanOrEqual(10);
     expect(net.peak).toBeGreaterThan(1);
   });

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccount, useChainId } from "wagmi";
-import { parseAbiItem } from "viem";
+import { parseAbiItem, type Log } from "viem";
 import type { GraphQLClient } from "graphql-request";
 import { useGraphQLClient } from "../app/providers";
 import { getContractAddress } from "../lib/contracts";
@@ -12,7 +12,7 @@ import {
 } from "../lib/graphql/queries";
 import { describeChainEventsFailure } from "../lib/i18n-chain-events";
 import { listSessions } from "../lib/deploy/session-store";
-import { readLogsInChunks, recentBlocks } from "../lib/deploy/recent-logs";
+import { readRecentLogs, recentBlocks } from "../lib/deploy/recent-logs";
 import {
   readPersistentCache,
   writePersistentCache
@@ -106,9 +106,9 @@ async function fetchCommunityIdsByCreator(
   }
 
   const address = getContractAddress("communityRegistry", chainId);
-  const { logs, error } = await readLogsInChunks((fromBlock, toBlock) => {
+  const { logs, error } = await readRecentLogs(publicClient.raw, (fromBlock, toBlock) => {
     if (control.cancelled) throw new DiscoveryCancelledError();
-    return publicClient.getLogs<{ args?: { communityId?: bigint } }>({
+    return publicClient.getLogs<Pick<Log, "blockNumber" | "logIndex"> & { args?: { communityId?: bigint } }>({
       address,
       event: COMMUNITY_REGISTERED_EVENT,
       args: { creator: deployerAddress },
@@ -116,6 +116,7 @@ async function fetchCommunityIdsByCreator(
       toBlock
     }, 30_000);
   }, await recentBlocks(publicClient.raw, LOOKBACK_SECONDS));
+  if (control.cancelled) throw new DiscoveryCancelledError();
   if (error) throw error;
 
   const ids: number[] = [];

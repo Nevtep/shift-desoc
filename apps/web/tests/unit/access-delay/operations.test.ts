@@ -144,10 +144,10 @@ describe("loadPendingOperations", () => {
       expect(c.net.peak).toBeLessThanOrEqual(10);
     });
 
-    it("asks once when the node serves the whole window", async () => {
+    it("asks for a million blocks at a time when the node serves them", async () => {
       const c = client(one, live, { secondsPerBlock: 0.2, maxRange: 10_000_000n });
       expect((await load(c)).operations).toHaveLength(1);
-      expect(c.getLogs).toHaveBeenCalledTimes(1);
+      expect(c.getLogs).toHaveBeenCalledTimes(3);
     });
 
     it.each([2_000n, 1_000n, 500n, 200n])("reads the same with a node that serves %s blocks per request", async (maxRange) => {
@@ -161,9 +161,9 @@ describe("loadPendingOperations", () => {
     it("does not send thousands of requests to a node with a small limit, and says why", async () => {
       const c = client(one, live, { secondsPerBlock: 0.2, maxRange: 200n });
       const result = await load(c);
-      expect(c.getLogs.mock.calls.length).toBeLessThan(10);
+      expect(c.getLogs.mock.calls.length).toBeLessThan(12);
       expect(result.truncated).toBe(true);
-      expect(String(result.readError)).toMatch(/range too large/);
+      expect(String(result.readError)).toMatch(/about \d+ minutes.*200 blocks per query/);
     });
 
     it("says the list may be incomplete when the window does not reach block 0", async () => {
@@ -171,9 +171,11 @@ describe("loadPendingOperations", () => {
     });
 
     it("says so too when older events cannot be read, and keeps the recent ones", async () => {
-      vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => (queueMicrotask(run), 0)) as never);
-      const result = await load(client(one, live, { failFrom: 2_950_000n }));
-      vi.restoreAllMocks();
+      vi.useFakeTimers();
+      const loading = load(client(one, live, { failFrom: 2_950_000n }));
+      await vi.runAllTimersAsync();
+      const result = await loading;
+      vi.useRealTimers();
       expect(result.truncated).toBe(true);
       expect(result.operations).toHaveLength(1);
     });
@@ -212,7 +214,7 @@ describe("lookupOperation (manual lookup)", () => {
       },
       readContract: async ({ functionName }: { functionName: string }) => (functionName === "hashOperation" ? "0xid" : functionName === "expiration" ? 604_800n : 0n),
     };
-    await expect(lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n })).rejects.toThrow("logs unavailable");
+    await expect(lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n })).rejects.toThrow("the node refused even the shortest query of events");
   });
   it("returns null when nothing is scheduled or it was executed", async () => {
     const c = {

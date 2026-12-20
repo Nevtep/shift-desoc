@@ -144,15 +144,16 @@ describe("useMyDeployedCommunities discovery deadline", () => {
     clientState.network.secondsPerBlock = 0.2;
     clientState.getLogs.mockImplementation(async ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
       if (toBlock - fromBlock >= 200n) throw new Error("eth_getLogs is limited to a 200 range");
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
       return [];
     });
     const { result } = renderHook(() => useMyDeployedCommunities(), { wrapper: TestWrapper });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(100);
+      await vi.advanceTimersByTimeAsync(DISCOVERY_DEADLINE_MS);
     });
     expect(result.current.communityIds).toEqual([7]);
-    expect(result.current.readError).toMatch(/NEXT_PUBLIC_RPC_BASE_SEPOLIA.*limited to a 200 range/);
-    expect(clientState.getLogs.mock.calls.length).toBeLessThan(10);
+    expect(result.current.readError).toMatch(/NEXT_PUBLIC_RPC_BASE_SEPOLIA.*200 blocks per query/);
+    expect(clientState.getLogs.mock.calls.length).toBeLessThan(70);
 
     graphqlState.request.mockResolvedValue({ communities: { nodes: [], pageInfo: { endCursor: null, hasNextPage: false } } });
     await act(async () => {
@@ -207,7 +208,7 @@ describe("useMyDeployedCommunities discovery deadline", () => {
       const { result } = renderHook(() => useMyDeployedCommunities(), { wrapper: TestWrapper });
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(DISCOVERY_DEADLINE_MS + 1_000);
+        await vi.advanceTimersByTimeAsync(DISCOVERY_DEADLINE_MS + 100);
       });
       expect(result.current.isLoading).toBe(false);
       expect(result.current.communityIds).toEqual([7]);
