@@ -343,7 +343,7 @@ contract InvestmentCohortManagerTest is CohortStack {
         _submit(id);
         vm.prank(alice);
         manager.objectMilestone(id);
-        vm.warp(block.timestamp + manager.ARBITRATION_TIMEOUT() + 1);
+        vm.warp(block.timestamp + 30 days + 1);
 
         vm.deal(alice, 1 ether);
         vm.prank(alice);
@@ -360,7 +360,7 @@ contract InvestmentCohortManagerTest is CohortStack {
         uint256 id = _funded();
         _submit(id);
         uint256 disputeId = _objectAndRequest(id);
-        vm.warp(block.timestamp + manager.ARBITRATION_TIMEOUT());
+        vm.warp(block.timestamp + 90 days);
         vm.expectRevert(
             abi.encodeWithSelector(
                 InvestmentCohortManager.InvalidMilestoneStatus.selector, InvestmentCohortManager.MilestoneStatus.DISPUTED
