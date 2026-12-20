@@ -72,6 +72,8 @@ export type VerificationCheckKey =
   | "AUTHORITY_BOOTSTRAP_ADMIN"
   | "AUTHORITY_DEPLOYER_MINTER"
   | "ACCESS_SELECTOR_BINDINGS"
+  | "AUTHORITY_OTHER_HOLDERS"
+  | "CHAIN_READS"
   | "AUTHORITY_DEPLOYER_APPROVER"
   | "TIMELOCK_GOVERNOR_PROPOSER"
   | "TIMELOCK_GOVERNOR_EXECUTOR"
@@ -301,8 +303,12 @@ export type VerificationSnapshot = {
   };
   /** SHI-348: what stops the community from drawing juries, read from chain. Absent when Engagements predates the provider. */
   juryRandomness?: { provider: string[]; network: string[]; roles: string[]; fullHistory: boolean };
-  /** SHI-348: what differs from the access matrix (function roles, closed modules, admins of the roles). */
+  /** SHI-348: what differs from the access matrix (function roles, closed modules, admins and holders of the roles). */
   accessWiring?: string[];
+  /** SHI-348: other wallets with the powers of the timelock. Read with the authority probe when the Governor is known. */
+  otherAuthority?: { problems: string[]; fullHistory: boolean };
+  /** SHI-348: reads the node never answered. Any check can fail because of them, so the result is not final. */
+  unansweredReads?: number;
   /** SHI-327 (R-07): does the admin wallet hold role 16? Checked in admin-managed mode only. */
   adminApprover?: { held: boolean; accessManager: string; account: string };
   /** MembershipToken totalSupply when readable (SHI-231); governance-managed needs it above zero. */

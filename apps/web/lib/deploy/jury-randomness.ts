@@ -4,6 +4,8 @@ import { accessRoleId } from "./access-matrix";
 import { ENGAGEMENTS_ABI, JURY_RANDOMNESS_ABI, SHIFT_ACCESS_MANAGER_ABI } from "./compiled-abis";
 import { getWizardPrereqsI18n } from "./i18n-wizard-prereqs";
 import juryVrf from "./jury-vrf.json";
+import { accountsEverGranted } from "./role-history";
+import { readProblem, steadyClient } from "./steady-client";
 
 export type JuryVrfNetwork = { name: string; wrapper: string; confirmations: number };
 
@@ -33,42 +35,15 @@ export type JuryRandomnessProblems = {
   fullHistory: boolean;
 };
 
-/** Public RPCs often limit the range of a log query; a run that just deployed still fits in the last blocks. */
-const RECENT_BLOCKS = 9_000n;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const same = (a: unknown, b: unknown) => String(a).toLowerCase() === String(b).toLowerCase();
-
-/** Every account that was granted one of `roles`, or the recent ones when the RPC refuses the whole range. */
-async function accountsEverGranted(client: PublicClient, accessManager: Address, roles: bigint[]) {
-  const granted = async (fromBlock: bigint) => {
-    const logs = await client.getContractEvents({
-      address: accessManager,
-      abi: SHIFT_ACCESS_MANAGER_ABI,
-      eventName: "RoleGranted",
-      args: { roleId: roles },
-      fromBlock,
-      toBlock: "latest",
-    });
-    return logs.map((log) => String((log as unknown as { args: { account: string } }).args.account));
-  };
-  try {
-    return { accounts: await granted(0n), full: true };
-  } catch {
-    try {
-      const latest = await client.getBlockNumber();
-      return { accounts: await granted(latest > RECENT_BLOCKS ? latest - RECENT_BLOCKS : 0n), full: false };
-    } catch {
-      return { accounts: [], full: false };
-    }
-  }
-}
 
 /**
  * Everything that has to hold for a community to draw its juries. A value that cannot be read is a problem.
  * JuryRandomness stores no community id: its AccessManager, of which each community has its own, proves where it belongs.
  */
 export async function readJuryRandomnessProblems(
-  client: PublicClient,
+  source: PublicClient,
   o: {
     chainId: number;
     accessManager: Address;
@@ -79,12 +54,13 @@ export async function readJuryRandomnessProblems(
     known: readonly (string | undefined)[];
   },
 ): Promise<JuryRandomnessProblems> {
+  const client = steadyClient(source);
   const problems: JuryRandomnessProblems = { provider: [], network: [], roles: [], fullHistory: true };
   const check = async (list: string[], what: string, run: () => Promise<void>) => {
     try {
       await run();
-    } catch {
-      list.push(`${what} could not be read`);
+    } catch (error) {
+      list.push(readProblem(what, error));
     }
   };
 
@@ -132,7 +108,11 @@ export async function readJuryRandomnessProblems(
     { name: "JURY_RANDOMNESS_CALLER_ROLE", holder: o.engagements, who: "Engagements", target: jury, signature: "request(uint256,uint256)" },
     { name: "ENGAGEMENTS_JURY_ASSIGNER_ROLE", holder: jury, who: "JuryRandomness", target: o.engagements, signature: "assignJury(uint256,uint256)" },
   ];
-  const history = await accountsEverGranted(client, o.accessManager, grants.map((grant) => accessRoleId(grant.name)));
+  const history = await accountsEverGranted(client, {
+    address: o.accessManager,
+    abi: SHIFT_ACCESS_MANAGER_ABI,
+    args: { roleId: grants.map((grant) => accessRoleId(grant.name)) },
+  });
   problems.fullHistory = history.full;
   const accounts = new Set(
     [...history.accounts, ...(history.full ? [] : o.known)]

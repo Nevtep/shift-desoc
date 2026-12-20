@@ -115,6 +115,99 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
     }
   });
 
+  describe("a record that does not name the treasury Safe (SHI-348)", function () {
+    const failure = (run: Promise<unknown>) => run.then(() => "", (error) => String(error));
+    const ready = async (wire = true) => {
+      const x = await deploy({ initialMembershipTokens: FOUNDER_TOKENS, handoffToGovernance: false });
+      if (wire) await wireCommunityRoles(x.communityId, x.addresses, x.config);
+      return x;
+    };
+    const broken = (addresses: any) => {
+      const other = addresses.treasuryGuard;
+      return [
+        { ...addresses, treasurySafe: undefined },
+        { ...addresses, treasurySafe: undefined, treasuryGuard: undefined },
+        { ...addresses, treasuryGuard: undefined },
+        { ...addresses, treasuryGuard: ethers.ZeroAddress },
+        { ...addresses, treasurySafe: other },
+      ];
+    };
+
+    it("stops the wiring, the handoff and VERIFY before any transaction, also with ALLOW_MISSING_MODULES", async function () {
+      const { communityId, addresses, config, deployer } = await ready();
+      const block = await ethers.provider.getBlockNumber();
+      for (const record of broken(addresses)) {
+        for (const allowMissingModules of [false, true]) {
+          expect(await failure(handoffCommunityToGovernance(record, communityId, { allowMissingModules }))).to.match(/treasury.*(Safe|guard)/i);
+          expect(
+            await failure(verifyCommunityDeployment(communityId, record, deployer, undefined, undefined, undefined, undefined, allowMissingModules)),
+          ).to.match(/treasury.*(Safe|guard)/i);
+        }
+        expect(await failure(wireCommunityRoles(communityId, record, { ...config, handoffToGovernance: true }))).to.match(/treasury.*(Safe|guard)/i);
+      }
+      expect(await ethers.provider.getBlockNumber()).to.equal(block);
+    });
+
+    it("a wallet with delegated code (EIP-7702) is not a contract treasury", async function () {
+      const { communityId, addresses, config, deployer } = await deploy({
+        initialMembershipTokens: FOUNDER_TOKENS, allowLegacyEoaTreasury: true, safeInfra: undefined, treasuryVault: "0x00000000000000000000000000000000000E0A07",
+      });
+      await ethers.provider.send("hardhat_setCode", ["0x00000000000000000000000000000000000E0A07", `0xef0100${"11".repeat(20)}`]);
+      expect(await wireCommunityRoles(communityId, addresses, config)).to.equal("governance-managed");
+      expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("governance-managed");
+    });
+
+    /** What the old handoff left: everything belongs to the timelock except the Safe. */
+    const leaveSafeBehind = async (x: Awaited<ReturnType<typeof ready>>) => {
+      const manager: any = await ethers.getContractAt("ShiftAccessManager", x.addresses.accessManager);
+      const timelock: any = await ethers.getContractAt("ShiftTimelockController", x.addresses.timelock);
+      const registry: any = await ethers.getContractAt("CommunityRegistry", x.addresses.communityRegistry);
+      const credentials: any = await ethers.getContractAt("CredentialManager", x.addresses.credentialManager);
+      await (await credentials.setCourseVerifier(await credentials.MEMBER_COURSE(), x.addresses.timelock)).wait();
+      await (await registry.transferCommunityAdmin(x.communityId, x.addresses.timelock)).wait();
+      await (await manager.grantRole(0n, x.addresses.timelock, 0)).wait();
+      await (await manager.revokeRole(16n, x.deployer)).wait();
+      await (await timelock.renounceRole(ethers.ZeroHash, x.deployer)).wait();
+      await (await manager.revokeRole(0n, x.deployer)).wait();
+    };
+
+    it("the handoff or the wiring, run again with the correct record, gives the Safe to the timelock", async function () {
+      for (const command of ["handoff", "wiring"]) {
+        const x = await ready();
+        await leaveSafeBehind(x);
+        expect(await failure(verifyCommunityDeployment(x.communityId, x.addresses, x.deployer))).to.match(/deployer still owns the treasury Safe/);
+        if (command === "handoff") await handoffCommunityToGovernance(x.addresses, x.communityId);
+        else await wireCommunityRoles(x.communityId, x.addresses, { ...x.config, handoffToGovernance: true });
+        expect(await safeOf(x.addresses.treasurySafe!).getOwners()).to.deep.equal([x.addresses.timelock]);
+        expect(await verifyCommunityDeployment(x.communityId, x.addresses, x.deployer)).to.equal("governance-managed");
+      }
+    });
+
+    it("names the proposal that is needed when only the timelock can finish the wiring", async function () {
+      const x = await ready();
+      await leaveSafeBehind(x);
+      const guard: any = await ethers.getContractAt("TreasuryPolicyGuard", x.addresses.treasuryGuard!);
+      const router: any = await ethers.getContractAt("RevenueRouter", x.addresses.revenueRouter);
+      for (let slot = 0; slot < 4; slot++) {
+        const value = await ethers.provider.getStorage(x.addresses.treasuryGuard!, slot);
+        if (ethers.dataSlice(value, 12).toLowerCase() === x.addresses.timelock.toLowerCase()) {
+          await ethers.provider.send("hardhat_setStorageAt", [x.addresses.treasuryGuard, ethers.toBeHex(slot), ethers.ZeroHash]);
+        }
+      }
+      expect(await guard.timelock()).to.equal(ethers.ZeroAddress);
+      const again = () => failure(handoffCommunityToGovernance(x.addresses, x.communityId));
+      expect(await again()).to.match(new RegExp(`governance proposal.*${x.addresses.treasuryGuard}.*bindTimelock\\(${x.addresses.timelock}\\)`, "s"));
+
+      const timelock = await ethers.getImpersonatedSigner(x.addresses.timelock);
+      await ethers.provider.send("hardhat_setBalance", [x.addresses.timelock, "0xde0b6b3a7640000"]);
+      await (await guard.connect(timelock).bindTimelock(x.addresses.timelock)).wait();
+      await (await router.connect(timelock).setCommunityTreasury(x.deployer)).wait();
+      expect(await again()).to.match(new RegExp(`governance proposal.*${x.addresses.revenueRouter}.*setCommunityTreasury\\(${x.addresses.treasurySafe}\\)`, "s"));
+      await (await router.connect(timelock).setCommunityTreasury(x.addresses.treasurySafe)).wait();
+      expect(await again()).to.equal("");
+    });
+  });
+
   describe("a treasury work offer right after the deploy (SHI-337)", function () {
     /** An active action type, defined by whoever holds the AccessManager ADMIN_ROLE. */
     async function activeAction(addresses: any, admin: any): Promise<bigint> {

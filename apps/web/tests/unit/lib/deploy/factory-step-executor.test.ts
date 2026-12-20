@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { encodeAbiParameters, encodeEventTopics, keccak256, stringToBytes, toFunctionSelector } from "viem";
+import { HttpRequestError, encodeAbiParameters, encodeEventTopics, keccak256, stringToBytes, toFunctionSelector } from "viem";
 
 import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
 import { COMMUNITY_BOUND_MODULES } from "../../../../lib/deploy/community-binding";
 import { getPlannedTransactions } from "../../../../lib/deploy/wizard-machine";
-import { boundTo, wiredJury } from "./community-binding-fixture";
+import { BROKEN_PAIRS, boundTo, wiredJury } from "./community-binding-fixture";
 import juryVrf from "../../../../lib/deploy/jury-vrf.json";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
@@ -592,8 +592,8 @@ describe("factory-step-executor strict staging guards", () => {
         if (wired !== undefined) return wired;
         // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
         if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
-          if (functionName === "hasRole") return String(args?.[1]).toLowerCase() !== "0xabc1230000000000000000000000000000000000";
-          return `0x${"11".repeat(32)}`;
+          if (functionName === "hasRole") return args?.[0] !== "DEFAULT_ADMIN_ROLE" && args?.[1] === makeSession().deploymentAddresses.governor;
+          return functionName; // the id of each role
         }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "extensionModules") return "0x0000000000000000000000000000000000000000";
@@ -626,10 +626,10 @@ describe("factory-step-executor strict staging guards", () => {
   it("revokes bootstrap coordinator admin during FINALIZE_AUTHORITY_MODE when configured", async () => {
     process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = "0x2000000000000000000000000000000000000002";
 
-    let timelockHasRoleChecks = 0;
-    let deployerHasRoleChecks = 0;
-    let coordinatorHasRoleChecks = 0;
 
+    /** Was this call sent for this account? */
+    const sent = (name: string, account: string) =>
+      writeContractAsync.mock.calls.some(([call]: any[]) => call.functionName === name && String(call.args[1]).toLowerCase() === account);
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(5n),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
@@ -639,8 +639,8 @@ describe("factory-step-executor strict staging guards", () => {
         if (wired !== undefined) return wired;
         // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
         if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
-          if (functionName === "hasRole") return String(args?.[1]).toLowerCase() !== "0xabc1230000000000000000000000000000000000";
-          return `0x${"11".repeat(32)}`;
+          if (functionName === "hasRole") return args?.[0] !== "DEFAULT_ADMIN_ROLE" && args?.[1] === makeSession().deploymentAddresses.governor;
+          return functionName; // the id of each role
         }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "extensionModules") return "0x0000000000000000000000000000000000000000";
@@ -648,16 +648,13 @@ describe("factory-step-executor strict staging guards", () => {
         if (functionName === "hasRole") {
           const account = String(args?.[1] ?? "").toLowerCase();
           if (account === "0x1000000000000000000000000000000000000005") {
-            timelockHasRoleChecks += 1;
-            return [timelockHasRoleChecks > 1, 0]; // false before grant, true after
+            return [args?.[0] !== 0n || sent("grantRole", account), 0]; // false before grant, true after
           }
           if (account === "0xabc1230000000000000000000000000000000000") {
-            deployerHasRoleChecks += 1;
-            return [deployerHasRoleChecks === 1, 0]; // true before revoke, false after
+            return [!sent("revokeRole", account), 0]; // true before revoke, false after
           }
           if (account === "0x2000000000000000000000000000000000000002") {
-            coordinatorHasRoleChecks += 1;
-            return [coordinatorHasRoleChecks === 1, 0]; // true before revoke, false after
+            return [!sent("revokeRole", account), 0]; // true before revoke, false after
           }
           return [false, 0];
         }
@@ -1761,6 +1758,97 @@ describe("SHI-348: jury randomness in the wizard", () => {
       session.deploymentConfig = { authorityMode: mode };
       await expect(c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext())).rejects.toThrow(message);
       expect(c.sent()).toEqual([]);
+    });
+  });
+
+  describe("the rest of the wiring before FINALIZE", () => {
+    const run = makeSession().deploymentAddresses as Record<string, string>;
+    const TIMELOCK = run.timelock;
+    const STRANGER = "0x5000000000000000000000000000000000000005";
+    const ROLE_IDS: Record<string, string> = Object.fromEntries(
+      ["DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE"].map((name, index) => [name, `0x${String(index).repeat(64)}`]),
+    );
+    /** A timelock whose roles belong to the Governor; `extra` also holds `role`. */
+    const timelockReads = (role?: string, extra?: string) => (name: string, args: readonly unknown[], address: string) => {
+      if (address !== TIMELOCK) return undefined;
+      if (ROLE_IDS[name]) return ROLE_IDS[name];
+      if (name !== "hasRole") return undefined;
+      return (args[1] === run.governor && args[0] !== ROLE_IDS.DEFAULT_ADMIN_ROLE) || (args[1] === extra && args[0] === ROLE_IDS[role!]);
+    };
+    const finalize = (read: Parameters<typeof chain>[0], mode: (typeof MODES)[number], history?: string[] | Error) => {
+      const c = chain(read, 77n);
+      if (history instanceof Error) c.publicClient.getContractEvents.mockRejectedValue(history);
+      else if (history) c.publicClient.getContractEvents.mockResolvedValue(history.map((account) => ({ args: { account } })));
+      const session = makeSession();
+      session.deploymentConfig = { authorityMode: mode };
+      return { c, done: c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext()) };
+    };
+
+    it.each(BROKEN_PAIRS)("refuses when $who: $name $how", async (broken) => {
+      for (const mode of MODES) {
+        const { c, done } = finalize((name, args, address) => {
+          if (name === "hasRole" && address === MANAGER && args[0] === broken.role && args[1] === run[broken.holder]) return broken.answer;
+          return timelockReads()(name, args, address);
+        }, mode);
+        await expect(done).rejects.toThrow(broken.message);
+        expect(c.sent()).toEqual([]);
+      }
+    });
+
+    const extraAdmin = (since: number) => (name: string, args: readonly unknown[], address: string) =>
+      name === "getAccess" && args[0] === 0n && args[1] === STRANGER ? [since, 0, 0, 0] : timelockReads()(name, args, address);
+
+    it.each([
+      ["ADMIN_ROLE", extraAdmin(1)],
+      ["ADMIN_ROLE", extraAdmin(9e9)], // not active yet
+      ["DEFAULT_ADMIN_ROLE", timelockReads("DEFAULT_ADMIN_ROLE", STRANGER)],
+      ["PROPOSER_ROLE", timelockReads("PROPOSER_ROLE", STRANGER)],
+      ["CANCELLER_ROLE", timelockReads("CANCELLER_ROLE", STRANGER)],
+    ])("refuses the governance mode when another wallet holds %s, and says how to revoke it", async (role, read) => {
+      const { c, done } = finalize(read, "governance_managed", [STRANGER]);
+      const error: Error = await done.then(() => new Error("it finalized"), (reason) => reason);
+      expect(error.message).toMatch(new RegExp(`${STRANGER} holds ${role}.*cast send .*revokeRole.*No role was revoked`));
+      expect(c.sent()).toEqual([]);
+    });
+
+    it("does not stop for an extra ADMIN that the admin may have added, nor for the holders of a correct community", async () => {
+      const sends = async (read: Parameters<typeof chain>[0], mode: (typeof MODES)[number], history: string[] | Error) => {
+        const { c, done } = finalize(read, mode, history);
+        const error: Error | undefined = await done.then(() => undefined, (reason) => reason);
+        expect(error?.message ?? "").not.toMatch(/Cannot finalize/);
+        return c;
+      };
+      await sends(extraAdmin(1), "admin_managed", [STRANGER]);
+      const correct = [DEPLOYER, TIMELOCK, run.governor, "0x2000000000000000000000000000000000000002"];
+      for (const history of [correct, new Error("range too large")]) {
+        const c = await sends(
+          (name, args, address) =>
+            name === "getAccess" && args[0] === 0n ? [[DEPLOYER, TIMELOCK].includes(args[1] as string) ? 1 : 0, 0, 0, 0] : timelockReads()(name, args, address),
+          "governance_managed",
+          history,
+        );
+        expect(c.publicClient.getContractEvents).toHaveBeenCalled();
+      }
+    });
+
+    it("says that the node did not answer instead of naming a wrong setting, and still sends nothing", async () => {
+      vi.useFakeTimers();
+      try {
+        for (const failing of ["hasRole", "getRevenuePolicy", "isTargetClosed"]) {
+          const { c, done } = finalize((name, args, address) => {
+            if (name === failing && address !== TIMELOCK) throw new HttpRequestError({ url: "http://node", status: 429 });
+            return timelockReads()(name, args, address);
+          }, "governance_managed");
+          const caught = done.then(() => new Error("it finalized"), (reason) => reason as Error);
+          await vi.runAllTimersAsync();
+          const { message } = await caught;
+          expect(message, failing).toMatch(/did not answer.*try again.*No role was revoked/is);
+          expect(message, failing).not.toMatch(/incomplete/);
+          expect(c.sent()).toEqual([]);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

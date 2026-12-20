@@ -12,8 +12,10 @@ import { MEMBERSHIP_INVITES_KEY, WORK_OFFERS_KEY, readExtensionModule } from "..
 import { WITHDRAW_TREASURY_SELECTOR, WORK_OFFERS_PUBLISH_SELECTOR } from "./treasury-calls";
 import { describeBindingProblems, readCommunityBindings, withRegistryModules } from "./community-binding";
 import { readAccessWiringProblems } from "./access-wiring";
+import { readOtherAuthorityHolders } from "./authority-holders";
 import { engagementsPredatesJuryRandomness, readJuryRandomnessProblems } from "./jury-randomness";
 import { assertSafeConfig, loadSafeConstants } from "./safe-treasury";
+import { steadyClient, unansweredReads } from "./steady-client";
 import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
 
 const communityRegistryAbi = communityRegistryArtifact.abi as Abi;
@@ -64,6 +66,8 @@ export type AuthorityProbeTargets = {
   checkAdminGrant?: boolean;
   /** Community Governor: probed for the TimelockController PROPOSER/EXECUTOR/CANCELLER roles (SHI-179). */
   governor?: `0x${string}`;
+  /** The original admin when it is not `deployer`: the handoff has its own steps for its ADMIN and timelock admin roles. */
+  formerAdmin?: `0x${string}`;
 };
 
 /** Canonical ADMIN_ROLE holder probe shared by wizard verification (mirrors verify-handoff-admin-role.ts). */
@@ -154,7 +158,7 @@ export async function readAuthorityAdminHolders(
 }
 
 export async function readVerificationSnapshot(
-  publicClient: PublicClient,
+  source: PublicClient,
   chainId: number,
   communityId: number,
   deploymentAddresses?: DeploymentRunAddresses,
@@ -165,6 +169,7 @@ export async function readVerificationSnapshot(
    */
   expectations?: { eoaTreasury?: boolean; /** Mid-handoff: the Safe already belongs to this account (the timelock) while the wallet still holds ADMIN. */ safeOwner?: `0x${string}`; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}`; investmentArbitrator?: `0x${string}`; workOffersArbitrator?: `0x${string}` }
 ): Promise<VerificationSnapshot> {
+  const publicClient = steadyClient(source);
   const unreadable: NonNullable<VerificationSnapshot["unreadable"]> = [];
   const communityRegistry = getContractAddress("communityRegistry", chainId);
   const modules = (await publicClient.readContract({
@@ -695,6 +700,16 @@ export async function readVerificationSnapshot(
     };
   }
 
+  const known = [
+    ...Object.values(deploymentAddresses ?? {}),
+    ...Object.values(modules),
+    authorityProbe?.deployer,
+    authorityProbe?.timelock,
+    authorityProbe?.governor,
+    authorityProbe?.bootstrapCoordinator,
+    authorityProbe?.formerAdmin
+  ].filter((value): value is `0x${string}` => typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value));
+
   // SHI-348 jury randomness. Skipped only when the run deployed none and the code of Engagements proves it needs none.
   const deployedJury = nonZero(deploymentAddresses?.juryRandomness);
   const juryRandomness: VerificationSnapshot["juryRandomness"] =
@@ -705,14 +720,25 @@ export async function readVerificationSnapshot(
           accessManager,
           engagements,
           ...(deployedJury ? { juryRandomness: deployedJury as `0x${string}` } : {}),
-          known: [
-            ...Object.values(deploymentAddresses ?? {}),
-            ...Object.values(modules),
-            authorityProbe?.deployer,
-            authorityProbe?.timelock,
-            authorityProbe?.bootstrapCoordinator
-          ].filter((value): value is `0x${string}` => typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value))
+          known
         });
+  const timelock = nonZero(authorityProbe?.timelock) ?? nonZero(deploymentAddresses?.timelock);
+  const governor = nonZero(authorityProbe?.governor) ?? nonZero(deploymentAddresses?.governor);
+  const otherAuthority: VerificationSnapshot["otherAuthority"] =
+    authorityProbe && timelock && governor
+      ? await readOtherAuthorityHolders(publicClient, {
+          accessManager,
+          timelock,
+          governor,
+          known,
+          // Their own checks cover these
+          apart: [
+            { account: authorityProbe.deployer },
+            { account: authorityProbe.bootstrapCoordinator, powers: ["ADMIN_ROLE"] },
+            { account: authorityProbe.formerAdmin, powers: ["ADMIN_ROLE", "DEFAULT_ADMIN_ROLE"] }
+          ]
+        })
+      : undefined;
 
   // SHI-348: the functions of every module, with the registry's address first: that is the one the community uses.
   const usedJury =
@@ -734,6 +760,7 @@ export async function readVerificationSnapshot(
       credentialManager,
       investmentCohortManager,
       revenueRouter,
+      ...(timelock ? { timelock } : {}),
       ...(investorApproval ? { investorApproval } : {}),
       ...(registeredWorkOffers ? { workOffers: registeredWorkOffers } : {}),
       ...(usedJury ? { juryRandomness: usedJury } : {})
@@ -829,6 +856,8 @@ export async function readVerificationSnapshot(
     ...(workOffers ? { workOffers } : {}),
     ...(juryRandomness ? { juryRandomness } : {}),
     accessWiring,
+    ...(otherAuthority ? { otherAuthority } : {}),
+    unansweredReads: unansweredReads(publicClient),
     ...(adminApprover ? { adminApprover } : {}),
     revenueTreasurySet: treasury.toLowerCase() !== "0x0000000000000000000000000000000000000000"
   };
