@@ -6,6 +6,8 @@ import type { ActionTargetId } from "../actions/registry";
 /** A privileged module call prepared by an admin screen and handed to the governance proposal builder. */
 export type ModuleCallDraft = {
   targetId: ActionTargetId;
+  /** The address the call was prepared for. The composer refuses the draft if the target now resolves elsewhere. */
+  target?: string;
   functionName: string;
   args: unknown[];
   summary: string;
@@ -31,6 +33,7 @@ export function parseCallDraft(raw: string | null): ModuleCallDraft | null {
     if (!Array.isArray(parsed.args)) return null;
     return {
       targetId: parsed.targetId as ActionTargetId,
+      ...(typeof parsed.target === "string" ? { target: parsed.target } : {}),
       functionName: parsed.functionName,
       args: parsed.args,
       summary: typeof parsed.summary === "string" ? parsed.summary : "",

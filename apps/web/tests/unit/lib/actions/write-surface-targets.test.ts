@@ -27,6 +27,14 @@ describe("store, permission, sanction and accessManager proposal targets", () =>
     expect([...getAllowlistedSignatureSet("workOffers")].sort()).toEqual(["pause()", "setArbitrator(address,bytes)", "unpause()"]);
   });
 
+  it("SHI-330: offers the community token as a target only with the address of an installed one, and only to set amounts", () => {
+    expect(listActionTargetIds()).toContain("communityToken");
+    expect(resolveFunctionSelector(getTargetAbi("communityToken"), "setAmount")).toMatch(/^0x[0-9a-f]{8}$/);
+    expect(resolveTargetAddress("communityToken", 84532, buildModuleAddressMap({}, { communityToken: SC }))).toBe(SC);
+    expect(resolveTargetAddress("communityToken", 84532, buildModuleAddressMap({}))).toBeNull();
+    expect([...getAllowlistedSignatureSet("communityToken")]).toEqual(["setAmount(uint256,uint208)"]);
+  });
+
   it("resolves their addresses from the community module map", () => {
     expect(resolveTargetAddress("storeCatalog", 84532, { storeCatalog: SC })).toBe(SC);
     expect(resolveTargetAddress("accessManager", 84532, { accessManager: AM })).toBe(AM);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { useDeployContract as useWagmiDeployContract, useWriteContract as useWagmiWriteContract } from "wagmi";
+import { useDeployContract as useWagmiDeployContract, useSendTransaction as useWagmiSendTransaction, useWriteContract as useWagmiWriteContract } from "wagmi";
 
 import { accountNotInUse, getWriteSurfaceI18n } from "../lib/i18n-write-surface";
 import { getChainName, getDefaultChainId } from "../lib/chains/registry";
@@ -59,4 +59,9 @@ export function useWriteContract() {
  */
 export function useDeployContract() {
   return { deployContractAsync: useManagerNetwork(useWagmiDeployContract().deployContractAsync) };
+}
+
+/** The same for a call without an ABI: the CREATE2 deployer takes a salt and a creation code (SHI-330). */
+export function useSendTransaction() {
+  return { sendTransactionAsync: useManagerNetwork(useWagmiSendTransaction().sendTransactionAsync) };
 }

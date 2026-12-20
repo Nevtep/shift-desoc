@@ -106,7 +106,7 @@ describe("access matrix registry", () => {
     const unwired = ACCESS_MATRIX.unwired;
     const missing: string[] = [];
     for (const [contract, target] of contracts) {
-      const dir = ["MembershipTokenERC20Votes", "VerifierPowerToken1155"].includes(contract) ? "tokens" : "modules";
+      const dir = ["tokens", "modules", "addons"].find((d) => existsSync(path.join(ROOT, `contracts/${d}/${contract}.sol`)));
       const own = read(`contracts/${dir}/${contract}.sol`);
       const src = [own, ...abstractBases(own).map((base) => read(`contracts/modules/${base}.sol`))].join("\n");
       const restricted = new Set(

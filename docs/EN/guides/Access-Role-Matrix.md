@@ -40,6 +40,7 @@ These modules are deployed per community. Who can call what, taken from `access-
 | `SBTPermissions` | `setRequirements` | none | views only |
 | `PositionSanctions` | `lift` | none | `sanction`: the position or credential set in SBTPermissions, or the authority |
 | `ProjectFactory` | `create`, `updateProject`, `setProjectStatus` (not listed in `entries`: listed in `unwired`, so they fall back to the AccessManager default, `ADMIN_ROLE`) | none | views only |
+| `CommunityTokenAddon` (optional add-on, not part of the core) | `setAmount` (listed in `unwired`: AccessManager default, `ADMIN_ROLE`) | `onTokenIssued` only from the SBT contract of the community | `pay` |
 
 Pausing a fund-handling module is `ADMIN` in both modes. `StoreCatalog`, `Marketplace`, `CommerceDisputes` and `HousingManager` are pausable; the others are not (they handle no funds).
 

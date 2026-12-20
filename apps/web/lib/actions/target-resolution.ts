@@ -21,6 +21,7 @@ export type CommunityModuleAddressMap = {
   verifierPowerToken?: Address;
   membershipToken?: Address;
   valuableActionSBT?: Address;
+  communityToken?: Address;
   revenueRouter?: Address;
   treasuryAdapter?: Address;
   marketplace?: Address;
@@ -50,6 +51,7 @@ const MODULE_KEY_BY_TARGET: Partial<Record<AllowlistTargetId, keyof CommunityMod
   verifierPowerToken: "verifierPowerToken",
   membershipToken: "membershipToken",
   valuableActionSBT: "valuableActionSBT",
+  communityToken: "communityToken",
   revenueRouter: "revenueRouter",
   treasuryAdapter: "treasuryAdapter",
   marketplace: "marketplace",

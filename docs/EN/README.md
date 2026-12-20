@@ -32,6 +32,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 
 | Document | Description |
 |----------|-------------|
+| [addons/CommunityToken.md](./addons/CommunityToken.md) | Community token: an ERC20 issued when a valuable action is approved, with no backing and no cap |
 | [addons/Ration.md](./addons/Ration.md) | Ration credits: a custom module a community can build on top of the store |
 
 ### Contract Documentation (per-contract pages)

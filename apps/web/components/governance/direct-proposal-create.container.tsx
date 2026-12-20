@@ -16,6 +16,7 @@ import {
 import { useProjectFactoryAuthority } from "../../hooks/useProjectFactoryAuthority";
 import { WORK_OFFERS_KEY } from "../../lib/community-extension-modules";
 import { useExtensionModule } from "../../hooks/useExtensionModule";
+import { useInstalledTokens } from "../../hooks/useCommunityToken";
 import { useTreasuryCustody } from "../../hooks/useTreasuryCustody";
 import { useCommunityModules, COMMUNITY_MODULE_ABIS } from "../../hooks/useCommunityModules";
 import {
@@ -86,7 +87,12 @@ export function DirectProposalCreateContainer({
   const custody = useTreasuryCustody({ safe: treasurySafe, adapter: modules?.treasuryAdapter });
   const treasuryPolicyGuard = custody.data?.policyGuard && custody.data.policyGuard !== zeroAddress ? custody.data.policyGuard : null;
   const { address: workOffers } = useExtensionModule(communityId, WORK_OFFERS_KEY);
-  const moduleAddressMap = useMemo(() => buildModuleAddressMap(modules, { treasuryPolicyGuard, workOffers }), [modules, treasuryPolicyGuard, workOffers]);
+  const { data: tokens } = useInstalledTokens(modules?.valuableActionSBT);
+  const communityToken = tokens?.length === 1 ? tokens[0] : undefined;
+  const moduleAddressMap = useMemo(
+    () => buildModuleAddressMap(modules, { treasuryPolicyGuard, workOffers, communityToken }),
+    [modules, treasuryPolicyGuard, workOffers, communityToken]
+  );
 
   const projectFactory = useProjectFactoryAuthority({
     factory: moduleAddressMap.projectFactory,
@@ -325,6 +331,12 @@ export function DirectProposalCreateContainer({
     }
     const targetAddress = resolveActionTarget(draft.targetId);
     if (!targetAddress) return; // modules still loading
+    // Never move a prepared call to another contract, e.g. a token installed after the call was prepared for another one
+    if (draft.target && draft.target.toLowerCase() !== targetAddress.toLowerCase()) {
+      setErrorMessage(`This call was prepared for ${draft.target}, but the target is now ${targetAddress}. It was not loaded: prepare it again.`);
+      moduleCallApplied.current = true;
+      return;
+    }
     try {
       const definition = getTargetDefinition(draft.targetId);
       const item = definition.abi.find((entry) => entry.type === "function" && entry.name === draft.functionName) as

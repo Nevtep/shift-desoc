@@ -10,6 +10,7 @@ export type AllowlistTargetId =
   | "verifierPowerToken"
   | "membershipToken"
   | "valuableActionSBT"
+  | "communityToken"
   | "revenueRouter"
   | "treasuryAdapter"
   | "marketplace"
@@ -138,6 +139,8 @@ export function getCanonicalAllowlistMeta(): TimelockAllowlistMeta {
  * They are static, sorted and covered by tests; the generated JSON stays the single source for everything else.
  */
 const SUPPLEMENTAL_SIGNATURES: Partial<Record<AllowlistTargetId, readonly string[]>> = {
+  // An optional add-on (SHI-330), never wired by the deploy flow: AccessManager default ADMIN_ROLE.
+  communityToken: ["setAmount(uint256,uint208)"],
   accessManager: ["grantRole(uint64,address,uint32)", "revokeRole(uint64,address)"],
   // Window-limit drafts call setUint256 (the generated profile only carries the typed setters).
   paramController: ["setUint256(uint256,bytes32,uint256)"],
