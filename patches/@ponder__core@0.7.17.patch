@@ -1,8 +1,28 @@
 diff --git a/dist/bin/ponder.js b/dist/bin/ponder.js
-index d6e36bb62caed3671c9ef48a3b38bec47b3d0663..f0d5f89a031ccac7d91d743efffc1fad3d181a4c 100755
+index d6e36bb62caed3671c9ef48a3b38bec47b3d0663..68dee3ae138f7d1bc814ab397addd730134d48d1 100755
 --- a/dist/bin/ponder.js
 +++ b/dist/bin/ponder.js
-@@ -9789,7 +9789,11 @@ async function* localHistoricalSyncGenerator({
+@@ -6705,7 +6705,9 @@ var createSyncStore = ({
+     return intervalIntersectionMany(intervals);
+   }),
+   getChildAddresses: ({ filter, limit }) => db.wrap({ method: "getChildAddresses" }, async () => {
+-    return await db.selectFrom("logs").$call((qb) => logFactorySQL(qb, filter)).orderBy("id asc").$if(limit !== void 0, (qb) => qb.limit(limit)).execute().then((addresses) => addresses.map(({ childAddress }) => childAddress));
++    // Shift patch: one row for each address. A contract registered twice could be in two groups of 50 addresses of the
++    // same eth_getLogs, and its logs came twice. Distinct in SQL, because the limit must count addresses.
++    return await db.selectFrom("logs").$call((qb) => logFactorySQL(qb, filter)).groupBy("childAddress").orderBy((eb) => eb.fn.min("id")).$if(limit !== void 0, (qb) => qb.limit(limit)).execute().then((addresses) => addresses.map(({ childAddress }) => childAddress));
+   }),
+   filterChildAddresses: ({ filter, addresses }) => db.wrap({ method: "filterChildAddresses" }, async () => {
+     const result = await db.with(
+@@ -6724,6 +6726,8 @@ var createSyncStore = ({
+   insertLogs: async ({ logs, shouldUpdateCheckpoint, chainId }) => {
+     if (logs.length === 0)
+       return;
++    // Shift patch: Postgres refuses an upsert with the same row twice.
++    logs = [...new Map(logs.map((item) => [`${item.log.blockHash}-${item.log.logIndex}`, item])).values()];
+     await db.wrap({ method: "insertLogs" }, async () => {
+       const batchSize = Math.floor(
+         common.options.databaseMaxQueryParameters / Object.keys(encodeLog({ log: logs[0].log, chainId })).length
+@@ -9789,7 +9793,11 @@ async function* localHistoricalSyncGenerator({
        )} cached`
      });
    }
@@ -15,7 +35,7 @@ index d6e36bb62caed3671c9ef48a3b38bec47b3d0663..f0d5f89a031ccac7d91d743efffc1fad
    let fromBlock = hexToNumber8(syncProgress.start.number);
    if (syncProgress.current !== void 0 && (syncProgress.cached === void 0 || hexToNumber8(syncProgress.current.number) > hexToNumber8(syncProgress.cached.number))) {
      fromBlock = hexToNumber8(syncProgress.current.number) + 1;
-@@ -9838,7 +9842,7 @@ async function* localHistoricalSyncGenerator({
+@@ -9838,7 +9846,7 @@ async function* localHistoricalSyncGenerator({
        );
        estimateRange = Math.min(
          Math.max(

@@ -104,6 +104,10 @@ Ponder looks for the events of every module in every registered contract. Two mo
 `InvestorApprovalSet`, so its handlers receive it from both. `resolveOrAlert` ignores it in the handlers of the other
 module without a message. Any other event from a contract that has another role leaves an unmapped-emitter alert.
 
+Ponder asks for the logs of the modules in groups of 50 addresses. A contract registered twice, as every ParamController
+shared by two communities, could be in two groups, and its repeated logs stopped the sync. The patch of Ponder
+(`patches/@ponder__core@0.7.17.patch`) asks for each address once. It needs `pnpm install` after a pull.
+
 Known gaps:
 
 - A draft with options has empty actions: `DraftCreated` carries only the hash of the options, and `getDraft` does not give

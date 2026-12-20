@@ -121,3 +121,10 @@ test("rpc-get-logs-range-limit: fails fast on invalid tuning env", () => {
     "Invalid PONDER_HISTORICAL_MIN_BLOCK_RANGE"
   );
 });
+
+test("rpc-get-logs-range-limit: the Ponder patch asks for each address once and inserts each log once", () => {
+  // A module shared by two communities could be in two groups of addresses, and the repeated logs stopped the sync.
+  const bin = fs.readFileSync(path.join(ponderCoreDir, "dist/bin/ponder.js"), "utf8");
+  expect(bin).toContain('logFactorySQL(qb, filter)).groupBy("childAddress")');
+  expect(bin).toContain("logs = [...new Map(logs.map((item) => [`${item.log.blockHash}-${item.log.logIndex}`, item])).values()]");
+});
