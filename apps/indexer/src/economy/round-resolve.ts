@@ -1,26 +1,10 @@
-import { and, eq, lte } from "@ponder/core";
-
-import { emitterMappingWindows, investmentRounds } from "../../ponder.schema";
+import { investmentRounds } from "../../ponder.schema";
+import { communitiesOfModule } from "../discovery/module-communities";
 import { moduleKeys } from "../discovery/module-keys";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { resolveExpectedModule } from "./treasury-resolve";
 import { findRow } from "../store/find-row";
 import { buildCohortId } from "./cohorts";
-
-/**
- * Communities in which this address was ever the InvestmentCohortManager, up to this block, active or replaced.
- * Replacing the manager closes its mapping window, but each round finishes with the manager that created it.
- */
-const managerCommunities = async (db: any, emitter: string, blockNumber: bigint): Promise<number[]> => {
-  const rows: any[] =
-    typeof db.__getEmitterWindows === "function"
-      ? (db.__getEmitterWindows(emitter) ?? []).filter((w: any) => BigInt(w.activeFromBlock) <= blockNumber)
-      : await db.sql
-          .select()
-          .from(emitterMappingWindows)
-          .where(and(eq(emitterMappingWindows.emitterAddress, emitter), lte(emitterMappingWindows.activeFromBlock, blockNumber)));
-  return [...new Set(rows.filter((w) => w.moduleKey === moduleKeys.INVESTMENT_COHORT_MANAGER).map((w) => Number(w.communityId)))];
-};
 
 /**
  * Resolve an event about an existing round. The round's recorded manager decides: an event from a replaced manager about
@@ -38,7 +22,7 @@ export const resolveRoundEvent = async (
   strict = false
 ): Promise<{ communityId: number } | null> => {
   const emitter = String(event.log.address).toLowerCase();
-  for (const communityId of await managerCommunities(context.db, emitter, BigInt(event.block.number))) {
+  for (const communityId of await communitiesOfModule(context.db, emitter, BigInt(event.block.number), moduleKeys.INVESTMENT_COHORT_MANAGER)) {
     const cohortId = await cohortOf(communityId);
     if (cohortId === null) continue;
     const round = await findRow(context.db, investmentRounds, buildCohortId(communityId, cohortId));
