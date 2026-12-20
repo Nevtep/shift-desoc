@@ -48,7 +48,8 @@ export const applyModuleAddressUpdate = async ({ db, network: { chainId } }: DbC
       closedAt: input.timestamp,
     });
   }
-  if (replaced.length > 0) {
+  if (oldAddress !== ZERO_ADDRESS) {
+    // Even with no window to close: indexing the events again makes the old contract active, but its window stays closed
     const active = await db.find(emitterMappingActive, { emitterAddress: oldAddress });
     if (active?.communityId === communityId && active.moduleKey === moduleKey) await db.delete(emitterMappingActive, { emitterAddress: oldAddress });
   }

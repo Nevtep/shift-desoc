@@ -314,6 +314,16 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
     });
   });
 
+  test("a module that was replaced is not active again when its events are indexed twice", async () => {
+    const NEXT = "0x00000000000000000000000000000000000000ef";
+    await chain.register("requestHub");
+    await chain.register("requestHub", 1n, NEXT, MODULE);
+    const active = await store.rows(emitterMappingActive);
+    expect(active).toEqual([expect.objectContaining({ emitterAddress: NEXT, communityId: 1 })]);
+    await chain.replay();
+    expect(await store.rows(emitterMappingActive)).toEqual(active);
+  });
+
   describe("an event that two modules have reaches the handlers of both", () => {
     const both = async (event: string, args: Record<string, unknown>) => {
       for (const contract of ["Marketplace", "CohortRegistry"]) await chain.send(`${contract}:${event}`, args);
