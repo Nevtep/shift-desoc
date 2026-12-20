@@ -405,7 +405,9 @@ describe("SHI-337: arbitrators that are not set", () => {
     const all = (status: string) => ["commerce", "investment", "workOffers"].map((kind) => ({ id: `arbitratorUnset:${kind}`, status }));
     expect(items(s)).toEqual(all("warning"));
     expect(buildHandoffSteps(s, { acceptNoWorkOffers: true })).toEqual([]);
-    expect(items(s, { acceptNoArbitrators: true })).toEqual(all("accepted"));
-    expect(buildHandoffSteps(s, { acceptNoArbitrators: true }).length).toBeGreaterThan(0);
+    const acceptedArbitrators = ["commerce", "investment", "workOffers"];
+    expect(items(s, { acceptedArbitrators })).toEqual(all("accepted"));
+    expect(items(s, { acceptedArbitrators: ["commerce", "workOffers"] }).map((i) => i.status)).toEqual(["accepted", "warning", "accepted"]);
+    expect(buildHandoffSteps(s, { acceptedArbitrators: ["commerce", "investment", "workOffers"] }).length).toBeGreaterThan(0);
   });
 });

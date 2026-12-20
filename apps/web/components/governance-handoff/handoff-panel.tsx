@@ -14,6 +14,7 @@ import {
   evaluatePreconditions,
   getHandoffPhase,
   isConfirmationValid,
+  type ArbitratorKind,
   type HandoffChainState,
   type HandoffStep,
   type HandoffStepId,
@@ -54,7 +55,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
   const [mintInput, setMintInput] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [acceptNoWorkOffers, setAcceptNoWorkOffers] = useState(false);
-  const [acceptNoArbitrators, setAcceptNoArbitrators] = useState(false);
+  const [acceptedArbitrators, setAcceptedArbitrators] = useState<readonly ArbitratorKind[]>([]);
   const [running, setRunning] = useState(false);
   const [queue, setQueue] = useState<HandoffStep[]>([]);
   const [statuses, setStatuses] = useState<Partial<Record<HandoffStepId, StepStatus>>>({});
@@ -113,7 +114,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
     setConfirmation("");
     setMintInput("");
     setAcceptNoWorkOffers(false);
-    setAcceptNoArbitrators(false);
+    setAcceptedArbitrators([]);
     setQueue([]);
     setStatuses({});
     setTxHashes([]);
@@ -131,8 +132,9 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
   const readFailed = loadError && loadError.key === contextKey ? loadError.message : null;
 
   const mintAmount = parseMint(mintInput);
+  const unsetArbitrators = state?.unsetArbitrators ?? [];
   const needsMint = state ? state.totalSupply === 0n : false;
-  const options = { mintAmount: needsMint ? mintAmount : undefined, acceptNoWorkOffers, acceptNoArbitrators };
+  const options = { mintAmount: needsMint ? mintAmount : undefined, acceptNoWorkOffers, acceptedArbitrators };
   const preconditions = state ? evaluatePreconditions(state, options) : null;
   const plannedSteps = state ? buildHandoffSteps(state, options) : [];
   const phase = state ? getHandoffPhase(state) : null;
@@ -158,7 +160,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
       setRunning(false);
       return;
     }
-    const freshOptions = { mintAmount: fresh.totalSupply === 0n ? mintAmount : undefined, acceptNoWorkOffers, acceptNoArbitrators };
+    const freshOptions = { mintAmount: fresh.totalSupply === 0n ? mintAmount : undefined, acceptNoWorkOffers, acceptedArbitrators };
     if (!evaluatePreconditions(fresh, freshOptions).canStart) {
       setRunning(false);
       return;
@@ -267,7 +269,12 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
               ? (
                   [
                     ["workOffersUnverified", acceptNoWorkOffers, setAcceptNoWorkOffers, t.acceptNoWorkOffers],
-                    ["arbitratorUnset:", acceptNoArbitrators, setAcceptNoArbitrators, t.acceptNoArbitrators],
+                    [
+                      "arbitratorUnset:",
+                      unsetArbitrators.every((kind) => acceptedArbitrators.includes(kind)),
+                      (accepted: boolean) => setAcceptedArbitrators(accepted ? unsetArbitrators : []),
+                      t.acceptNoArbitrators,
+                    ],
                   ] as const
                 )
                   .filter(([id]) => preconditions?.items.some((item) => item.id.startsWith(id)))

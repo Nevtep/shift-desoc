@@ -95,8 +95,8 @@ export type HandoffOptions = {
   mintAmount?: bigint;
   /** The user accepted to hand over a community whose work offers could not be verified. */
   acceptNoWorkOffers?: boolean;
-  /** The user accepted to hand over with the arbitrators the preconditions list as unset. */
-  acceptNoArbitrators?: boolean;
+  /** The unset arbitrators the user accepted to hand over with: one that shows up later still warns. */
+  acceptedArbitrators?: readonly ArbitratorKind[];
 };
 
 export type PreconditionId =
@@ -232,7 +232,7 @@ export function evaluatePreconditions(state: HandoffChainState, options: Handoff
   }
 
   for (const kind of state.unsetArbitrators ?? []) {
-    items.push({ id: `arbitratorUnset:${kind}`, status: options.acceptNoArbitrators ? "accepted" : "warning" });
+    items.push({ id: `arbitratorUnset:${kind}`, status: options.acceptedArbitrators?.includes(kind) ? "accepted" : "warning" });
   }
 
   // Mid-handoff only the checks that the handoff itself flips can no longer pass; every other invariant is still enforced

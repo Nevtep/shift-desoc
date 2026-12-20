@@ -154,6 +154,31 @@ describe("HandoffPanel", () => {
     expect((startButton() as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("SHI-337: an arbitrator found unset later needs a new acceptance, on reload and in the final check", async () => {
+    const arbitrators = (...unsetArbitrators: Array<"commerce" | "investment" | "workOffers">) => chainState({ unsetArbitrators });
+    h.readHandoffState.mockResolvedValue(arbitrators("commerce"));
+    render(<HandoffPanel communityId={7} />);
+    await screen.findByTestId("handoff-phase");
+    typeConfirmation("MOVE TO GOVERNANCE");
+    const box = () => screen.getByRole("checkbox", { name: /árbitro|arbitrator/i }) as HTMLInputElement;
+    fireEvent.click(box());
+    expect(box().checked).toBe(true);
+
+    h.readHandoffState.mockResolvedValue(arbitrators("commerce", "workOffers"));
+    fireEvent.click(screen.getByRole("button", { name: /Volver a leer|Read again/ }));
+    await waitFor(() => expect(box().checked).toBe(false));
+    expect((startButton() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(box());
+    expect((startButton() as HTMLButtonElement).disabled).toBe(false);
+
+    // The read right before sending finds one more.
+    h.readHandoffState.mockResolvedValue(arbitrators("commerce", "workOffers", "investment"));
+    fireEvent.click(startButton());
+    await waitFor(() => expect(box().checked).toBe(false));
+    await waitFor(() => expect((startButton() as HTMLButtonElement).disabled).toBe(true));
+    expect(h.runHandoffStep).not.toHaveBeenCalled();
+  });
+
   it("stops sending when the panel unmounts mid-run (old run token invalidated)", async () => {
     h.readHandoffState.mockResolvedValue(chainState());
     let release!: () => void;
