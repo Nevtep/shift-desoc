@@ -6,7 +6,7 @@ import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
 import { COMMUNITY_BOUND_MODULES } from "../../../../lib/deploy/community-binding";
 import { getPlannedTransactions } from "../../../../lib/deploy/wizard-machine";
-import { BROKEN_PAIRS, boundTo, wiredJury } from "./community-binding-fixture";
+import { BROKEN_PAIRS, boundTo, wiredJury, grantLogs } from "./community-binding-fixture";
 import juryVrf from "../../../../lib/deploy/jury-vrf.json";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
@@ -583,6 +583,7 @@ describe("factory-step-executor strict staging guards", () => {
 
   it("uses run-scoped addresses for FINALIZE_AUTHORITY_MODE without static lookup", async () => {
     const publicClient = {
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
       getTransactionCount: vi.fn().mockResolvedValue(1n),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
@@ -631,6 +632,7 @@ describe("factory-step-executor strict staging guards", () => {
     const sent = (name: string, account: string) =>
       writeContractAsync.mock.calls.some(([call]: any[]) => call.functionName === name && String(call.args[1]).toLowerCase() === account);
     const publicClient = {
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
       getTransactionCount: vi.fn().mockResolvedValue(5n),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const bound = boundTo(77n)(functionName);
@@ -719,6 +721,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
     const timelockState = { ...timelockHolders };
     const roleName = (id: unknown) => Object.keys(TIMELOCK_ROLE_IDS).find((name) => TIMELOCK_ROLE_IDS[name] === id) ?? String(id);
     const publicClient = {
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
       getTransactionCount: vi.fn().mockResolvedValue(5n),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const bound = boundTo(77n)(functionName);
@@ -1665,7 +1668,7 @@ describe("SHI-348: jury randomness in the wizard", () => {
       getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: null }),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),
       getBlockNumber: vi.fn().mockResolvedValue(100n),
-      getContractEvents: vi.fn().mockRejectedValue(new Error("range too large")), // only the known accounts
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
       readContract: vi.fn(async ({ address, functionName, args = [] }: { address: string; functionName: string; args?: readonly unknown[] }) => {
         const own = read(functionName, args, address) ?? boundTo(communityId)(functionName) ?? wiringReads(functionName, args);
         if (own !== undefined) return own;
@@ -1757,10 +1760,11 @@ describe("SHI-348: jury randomness in the wizard", () => {
       if (name !== "hasRole") return undefined;
       return (args[1] === run.governor && args[0] !== ROLE_IDS.DEFAULT_ADMIN_ROLE) || (args[1] === extra && args[0] === ROLE_IDS[role!]);
     };
+    const STRANGER_TO_NOTHING = "0x9900000000000000000000000000000000000099";
     const finalize = (read: Parameters<typeof chain>[0], mode: (typeof MODES)[number], history?: string[] | Error) => {
       const c = chain(read, 77n);
       if (history instanceof Error) c.publicClient.getContractEvents.mockRejectedValue(history);
-      else if (history) c.publicClient.getContractEvents.mockResolvedValue(history.map((account) => ({ args: { account } })));
+      else if (history) c.publicClient.getContractEvents.mockResolvedValue(grantLogs([STRANGER_TO_NOTHING, ...history]));
       const session = makeSession();
       session.deploymentConfig = { authorityMode: mode };
       return { c, done: c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext()) };
@@ -1779,6 +1783,9 @@ describe("SHI-348: jury randomness in the wizard", () => {
 
     const extraAdmin = (since: number) => (name: string, args: readonly unknown[], address: string) =>
       name === "getAccess" && args[0] === 0n && args[1] === STRANGER ? [since, 0, 0, 0] : timelockReads()(name, args, address);
+
+    const correctReads: NonNullable<Parameters<typeof chain>[0]> = (name, args, address) =>
+      name === "getAccess" && args[0] === 0n ? [[DEPLOYER, TIMELOCK].includes(args[1] as string) ? 1 : 0, 0, 0, 0] : timelockReads()(name, args, address);
 
     it.each([
       ["ADMIN_ROLE", extraAdmin(1)],
@@ -1802,15 +1809,49 @@ describe("SHI-348: jury randomness in the wizard", () => {
       };
       await sends(extraAdmin(1), "admin_managed", [STRANGER]);
       const correct = [DEPLOYER, TIMELOCK, run.governor, "0x2000000000000000000000000000000000000002"];
-      for (const history of [correct, new Error("range too large")]) {
-        const c = await sends(
-          (name, args, address) =>
-            name === "getAccess" && args[0] === 0n ? [[DEPLOYER, TIMELOCK].includes(args[1] as string) ? 1 : 0, 0, 0, 0] : timelockReads()(name, args, address),
-          "governance_managed",
-          history,
-        );
-        expect(c.publicClient.getContractEvents).toHaveBeenCalled();
-      }
+      const c = await sends(correctReads, "governance_managed", correct);
+      expect(c.publicClient.getContractEvents).toHaveBeenCalled();
+    });
+
+    const refusal = new Error("range too large");
+    it("refuses the governance mode when the node does not say who was granted the roles; the admin mode goes on", async () => {
+      const { c, done } = finalize(correctReads, "governance_managed", refusal);
+      const error: Error = await done.then(() => new Error("it finalized"), (reason) => reason);
+      expect(error.message).toMatch(/Cannot finalize authority.*grants .*\(the node refused .*\).*try again or use another RPC.*No role was revoked/i);
+      expect(c.sent()).toEqual([]);
+
+      const admin = finalize(correctReads, "admin_managed", refusal);
+      const other: Error | undefined = await admin.done.then(() => undefined, (reason) => reason);
+      expect(other?.message ?? "").not.toMatch(/Cannot finalize/);
+      expect(admin.c.publicClient.getContractEvents).toHaveBeenCalledTimes(1);
+    });
+
+    it("finishes a governance mode that already gave ADMIN_ROLE up, also without the history", async () => {
+      const { done } = finalize(
+        (name, args, address) => (name === "hasRole" && address === MANAGER && args[0] === 0n ? [args[1] === TIMELOCK, 0] : correctReads(name, args, address)),
+        "governance_managed",
+        refusal,
+      );
+      const error: Error | undefined = await done.then(() => undefined, (reason) => reason);
+      expect(error?.message ?? "").not.toMatch(/could not be read|did not answer/);
+    });
+
+    it("reads the parts from the block where its receipt proves that the AccessManager was deployed", async () => {
+      const c = chain(correctReads, 77n);
+      c.publicClient.getBlockNumber.mockResolvedValue(50_000n);
+      c.publicClient.getTransactionReceipt.mockImplementation(async ({ hash }: { hash: string }) =>
+        hash.endsWith("2") ? { contractAddress: MANAGER, blockNumber: 45_000n } : { contractAddress: null, blockNumber: 44_000n },
+      );
+      c.publicClient.getContractEvents.mockImplementation(async ({ fromBlock }: { fromBlock: bigint }) => {
+        if (fromBlock === 0n) throw refusal;
+        return grantLogs([STRANGER_TO_NOTHING]);
+      });
+      const session = makeSession();
+      session.deploymentConfig = { authorityMode: "governance_managed" };
+      session.steps = [{ key: "DEPLOY_STACK", status: "succeeded", expectedTxCount: 2, confirmedTxCount: 2, txHashes: [`0x${"1".repeat(64)}`, `0x${"2".repeat(64)}`] }];
+      const error: Error | undefined = await c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext()).then(() => undefined, (reason) => reason);
+      expect(error?.message ?? "").not.toMatch(/Cannot finalize/);
+      expect(c.publicClient.getContractEvents.mock.calls.map(([call]: any[]) => call.fromBlock)).toEqual([0n, 45_000n]);
     });
 
     it("says that the node did not answer instead of naming a wrong setting, and still sends nothing", async () => {

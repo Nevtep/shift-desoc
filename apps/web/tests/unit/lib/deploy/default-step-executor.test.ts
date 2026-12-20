@@ -5,7 +5,7 @@ import { encodeAbiParameters, encodeEventTopics } from "viem";
 import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
-import { boundTo, wiredJury } from "./community-binding-fixture";
+import { boundTo, wiredJury, grantLogs } from "./community-binding-fixture";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
 function expectedModules(): Record<string, string> {
@@ -291,6 +291,7 @@ describe("factory-step-executor strict staging guards", () => {
     const sent = (name: string, account: string) =>
       writeContractAsync.mock.calls.some(([call]: any[]) => call.functionName === name && String(call.args[1]).toLowerCase() === account);
     const publicClient = {
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
       getTransactionCount: vi.fn().mockResolvedValue(5n),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const bound = boundTo(77n)(functionName);

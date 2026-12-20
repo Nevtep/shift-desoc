@@ -88,6 +88,7 @@ type DisplayVerificationItem = {
   label: string;
   passed?: boolean;
   failureReason?: string;
+  warning?: string;
   polarity?: "positive" | "negative";
 };
 
@@ -95,6 +96,7 @@ function CheckRow({
   label,
   passed,
   failureReason,
+  warning,
   polarity,
   isLoading,
   delayMs
@@ -102,6 +104,7 @@ function CheckRow({
   label: string;
   passed?: boolean;
   failureReason?: string;
+  warning?: string;
   polarity?: "positive" | "negative";
   isLoading: boolean;
   delayMs: number;
@@ -154,6 +157,7 @@ function CheckRow({
       {showResult && !passed && failureReason ? (
         <p className="mt-1 text-xs text-destructive">{failureReason}</p>
       ) : null}
+      {showResult && passed && warning ? <p className="mt-1 break-words text-xs text-amber-800">{warning}</p> : null}
     </li>
   );
 }
@@ -171,6 +175,7 @@ export function DeployVerificationResults({ results, isVerifying, authorityMode 
         label: item.label,
         passed: item.passed,
         failureReason: item.failureReason,
+        warning: item.warning,
         polarity: item.polarity
       }))
     : VERIFY_CHECK_KEYS.map((key) => ({
@@ -192,6 +197,7 @@ export function DeployVerificationResults({ results, isVerifying, authorityMode 
             label={FRIENDLY_LABELS[item.key] ?? item.label}
             passed={item.passed}
             failureReason={item.failureReason}
+            warning={item.warning}
             polarity={item.polarity}
             isLoading={isVerifying || !hasResults}
             delayMs={600 + i * 320}

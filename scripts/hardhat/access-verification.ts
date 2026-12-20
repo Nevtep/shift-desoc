@@ -75,6 +75,13 @@ export async function assertTreasuryRecorded(communityId: number, addresses: Com
   const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
   const treasury: string = (await registry.getCommunityModules(communityId)).treasuryVault;
   if (treasury === ethers.ZeroAddress || !(await isContract(treasury))) return;
+  const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
+  if (!isSet(addresses.treasurySafe) && !isSet(addresses.treasuryGuard) && (await adapter.guard()) === ethers.ZeroAddress) {
+    throw new Error(
+      `The treasury of the community is the contract ${treasury}, but this community was deployed without a guarded Safe (legacy flow), ` +
+        "and that flow only accepts a wallet. Deploy it again with a wallet as TREASURY_VAULT.",
+    );
+  }
   if (!isSet(addresses.treasurySafe) || !same(addresses.treasurySafe, treasury)) {
     throw new Error(
       `The treasury of the community is the contract ${treasury}, but the deployment record has ` +
@@ -82,7 +89,6 @@ export async function assertTreasuryRecorded(communityId: number, addresses: Com
     );
   }
   if (!isSet(addresses.treasuryGuard)) {
-    const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
     throw new Error(
       `The deployment record has no treasuryGuard for the treasury Safe ${treasury}. Add it and run this again: ` +
         `the TreasuryAdapter uses the guard ${await adapter.guard()}.`,
@@ -245,12 +251,13 @@ export async function accountsEverGranted(
 /**
  * The wallets that could still act for the timelock or change who does: ADMIN_ROLE of the AccessManager (held only by
  * the timelock), and DEFAULT_ADMIN_ROLE, PROPOSER_ROLE and CANCELLER_ROLE of the timelock (held by itself and by the
- * Governor). `apart` is the deployer while it may still hold them. Each entry says how to revoke it.
+ * Governor). `apart` is the deployer while it may still hold them. Each entry says how to revoke it. `unread` is true
+ * when the RPC did not serve the role history, so a wallet outside `known` would not be found.
  */
 export async function findExtraPowers(
   addresses: CommunityStackAddresses,
   options: { startBlock?: number; known: string[]; apart?: string },
-): Promise<string[]> {
+): Promise<{ found: string[]; unread: boolean }> {
   const manager: any = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
   const timelock: any = await ethers.getContractAt("ShiftTimelockController", addresses.timelock);
   const adminRole: bigint = await manager.ADMIN_ROLE();
@@ -283,11 +290,12 @@ export async function findExtraPowers(
     accountsEverGranted(manager, [adminRole], options.startBlock),
     accountsEverGranted(timelock, timelockRoles, options.startBlock),
   ]);
-  if (history.includes(undefined)) {
+  const unread = history.includes(undefined);
+  if (unread) {
     console.warn("The RPC does not serve the role history: only the known accounts were checked for ADMIN_ROLE and the timelock roles.");
   }
-  const accounts = new Map([...options.known, ...history.flatMap((found) => found ?? [])].map((account) => [account.toLowerCase(), account]));
-  return collectProblems(
+  const accounts = new Map([...options.known, ...history.flatMap((granted) => granted ?? [])].map((account) => [account.toLowerCase(), account]));
+  const found = await collectProblems(
     [...accounts.values()].flatMap((account) =>
       powers
         .filter(({ holder }) => !same(account, holder) && !(options.apart && same(account, options.apart)))
@@ -296,4 +304,5 @@ export async function findExtraPowers(
         ),
     ),
   );
+  return { found, unread };
 }

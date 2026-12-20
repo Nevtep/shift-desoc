@@ -155,6 +155,8 @@ INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat
 
 For a community deployed before MembershipInvites, WorkOffers or JuryRandomness existed, or before its RequestHub had `communityId()`, add `ALLOW_MISSING_MODULES=true`. VERIFY then reports them as warnings, and every later VERIFY of that community needs the same variable.
 
+The handoff stops if the RPC does not serve the history of role grants. Use another RPC. `ALLOW_UNREAD_ROLE_HISTORY=true` accepts it, only after you check by hand that no other wallet was granted `ADMIN_ROLE` or a role of the Timelock.
+
 `verify-community-deployment.ts` accepts both phases and rejects ambiguous states (both or neither of deployer and timelock hold admin, or a Governance-managed community with zero supply).
 
 An Admin-managed community with no initial membership tokens has **zero voting power** and can never be handed to governance until a founder receives tokens. The wizard warns about that case on the founders and review steps and keeps "Create community" disabled until the warning is acknowledged. The scripts only print the Admin-managed handoff instructions, so check by hand after a script deploy (2.2.2).

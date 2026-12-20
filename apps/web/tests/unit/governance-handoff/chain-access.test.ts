@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readHandoffState } from "../../../lib/governance-handoff/chain";
 import { evaluatePreconditions } from "../../../lib/governance-handoff/plan";
-import { BROKEN_PAIRS, PAIRS, boundTo, wiredJury } from "../lib/deploy/community-binding-fixture";
+import { BROKEN_PAIRS, PAIRS, boundTo, grantLogs, wiredJury } from "../lib/deploy/community-binding-fixture";
 
 const A = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
 const [MANAGER, REGISTRY, WALLET, TIMELOCK, GOVERNOR, STRANGER, VAULT, ZERO] = [1, 2, 0xa1, 3, 4, 0xbad, 0x51, 0].map(A);
@@ -17,12 +17,15 @@ const modules = {
 const ROLE_IDS = Object.fromEntries(["DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE"].map((name, i) => [name, `0x${String(i).repeat(64)}`]));
 
 /** SHI-348: the page with its real reader, over a community that the wallet manages and a treasury that is a wallet. */
-async function blocked(override: (call: any) => unknown = () => undefined, history: string[] = []) {
+async function blocked(override: (call: any) => unknown = () => undefined, history: string[] | Error = []) {
   const wired = wiredJury(modules as never);
   const client = {
     getBytecode: vi.fn(async ({ address }: { address: string }) => (address === VAULT ? undefined : "0x1234")),
     getBlockNumber: vi.fn(async () => 10n),
-    getContractEvents: vi.fn(async () => history.map((account) => ({ args: { account } }))),
+    getContractEvents: vi.fn(async () => {
+      if (history instanceof Error) throw history;
+      return grantLogs([A(0x99), ...history]);
+    }),
     readContract: vi.fn(async (call: any) => {
       const { address, functionName: name, args = [] } = call;
       const own = override(call);
@@ -79,5 +82,10 @@ describe("SHI-348: the handoff page refuses to start", () => {
       [STRANGER],
     );
     expect(proposer[OTHERS]).toContain(`${STRANGER} holds PROPOSER_ROLE`);
+  });
+
+  it("when the node does not say who was granted the roles, although the known accounts are correct", async () => {
+    const items = await blocked(undefined, new Error("query not available"));
+    expect(items[OTHERS]).toMatch(/grants .*\(the node refused .*\).*try again or use another RPC/i);
   });
 });

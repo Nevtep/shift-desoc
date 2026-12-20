@@ -223,7 +223,7 @@ VM=$(jq -r .addresses.verifierManager $D)
 
 `verify-community-deployment.ts` stops at the first problem and names it. It checks:
 
-- **Record:** every module that CommunityRegistry lists is the one in the record and has code. When the treasury is a contract, the record must name it as `treasurySafe` together with its `treasuryGuard`; `ALLOW_MISSING_MODULES` does not skip this. A treasury that is a wallet is not checked.
+- **Record:** every module that CommunityRegistry lists is the one in the record and has code. When the treasury is a contract, the record must name it as `treasurySafe` together with its `treasuryGuard`; `ALLOW_MISSING_MODULES` does not skip this. A treasury that is a wallet is not checked. A contract is refused in a community deployed without a guarded Safe (legacy flow), which only accepts a wallet.
 - **Functions:** every row of the access matrix has its role in the AccessManager, no contract of the record is closed, and only `ADMIN_ROLE` manages each role.
 - **Roles:** each module holds its roles with no delay, including the minter role (`11`) and the role `15` of Engagements. The roles 15, 23 and 24 have no other holder. If the RPC does not serve the role history, VERIFY warns and checks only the known accounts. The same applies to the next point.
 - **Other wallets with power:** nobody else holds `ADMIN_ROLE`, or the admin, proposer or canceller role of the Timelock. The message names the wallet and the command that revokes the role. VERIFY fails in a governance-managed community and only warns in an admin-managed one.
@@ -231,6 +231,11 @@ VM=$(jq -r .addresses.verifierManager $D)
 - **Wiring:** the community of the RequestHub, investors, work offers, jury draws (provider, Wrapper and confirmations), the arbitrators you set, the code hashes of the guard and the helper, and the member-course verifier.
 
 The handoff (step 3.3 or `handoff-community-governance.ts`) checks the same points before its first transaction, and refuses to start if another wallet holds one of those powers. The deploy wizard and the "Move to governance" page of the Manager check them too. If the network node does not answer, they say so and ask you to try again; they never continue with something they could not read.
+
+Both transitions need the whole history of role grants, because a wallet that is missing from it could keep its power unseen:
+
+- **Manager and deploy wizard:** if the node limits the range of a query, they read the history in parts from the block where the AccessManager was created, and show the progress and the minutes left. With 500 blocks per query, a community one week old takes about 7 minutes. If the read will take more than 10 minutes, the screen says so at the start: use an RPC that serves a larger range for this step. If the read stops, trying again without reloading the page goes on from where it was. The handoff stops if some part is missing. The verification after it, and the one of an admin-managed community, show a warning instead. A node that limits the range must also keep old state, to find that block; the wizard does not need it for a community it just deployed. Otherwise, use another RPC.
+- **`handoff-community-governance.ts`:** it stops if the RPC refuses the history. To accept that, first check by hand every `RoleGranted` event of the AccessManager and the Timelock, and then set `ALLOW_UNREAD_ROLE_HISTORY=true`. `ALLOW_MISSING_MODULES` does not accept it.
 
 It does not check these points, so run their `cast` commands yourself:
 
