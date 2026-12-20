@@ -6,7 +6,8 @@ import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
 import { COMMUNITY_BOUND_MODULES } from "../../../../lib/deploy/community-binding";
 import { getPlannedTransactions } from "../../../../lib/deploy/wizard-machine";
-import { boundTo } from "./community-binding-fixture";
+import { boundTo, wiredJury } from "./community-binding-fixture";
+import juryVrf from "../../../../lib/deploy/jury-vrf.json";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
 function expectedModules(): Record<string, string> {
@@ -43,7 +44,10 @@ function expectedModules(): Record<string, string> {
 }
 
 /** What a fully wired community reads back from the registry and ParamController. */
-function wiringReads(functionName: string): unknown {
+function wiringReads(functionName: string, args?: readonly unknown[]): unknown {
+  const jury = wiredJury(makeSession().deploymentAddresses)(functionName, args);
+  if (jury !== undefined) return jury;
+  if (functionName === "authority") return makeSession().deploymentAddresses.accessManager;
   if (functionName === "getCommunityModules") {
     const expected = expectedModules();
     return new Proxy({}, { get: (_t, key) => expected[key as string] ?? "0x4000000000000000000000000000000000000001" });
@@ -92,6 +96,7 @@ function makeSession() {
       draftsManager: "0x1000000000000000000000000000000000000007",
       membershipInvites: "0x1000000000000000000000000000000000000031",
       workOffers: "0x1000000000000000000000000000000000000038",
+      juryRandomness: "0x1000000000000000000000000000000000000039",
       engagements: "0x1000000000000000000000000000000000000008",
       valuableActionRegistry: "0x1000000000000000000000000000000000000009",
       verifierPowerToken: "0x1000000000000000000000000000000000000010",
@@ -313,8 +318,8 @@ describe("factory-step-executor strict staging guards", () => {
     // bootstrapCommunity, access wiring, membership, extension module, the three policy-reader/treasury wiring writes
     // the dispute receiver (this chain already reports the community token as routable) and the four SHI-333 investor
     // wiring writes (registry approval, router and cohort manager, Marketplace approval), and the SHI-337 registration
-    // of WorkOffers (this chain already reports the treasury call as allowed)
-    expect(result.txHashes?.length ?? 0).toBe(13);
+    // of WorkOffers (this chain already reports the treasury call as allowed), and the SHI-348 jury randomness provider
+    expect(result.txHashes?.length ?? 0).toBe(14);
     expect(writeContractAsync).toHaveBeenCalled();
 
     const bootstrapCall = writeContractAsync.mock.calls.find(
@@ -579,10 +584,11 @@ describe("factory-step-executor strict staging guards", () => {
   it("uses run-scoped addresses for FINALIZE_AUTHORITY_MODE without static lookup", async () => {
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
+      getBytecode: vi.fn().mockResolvedValue("0x1234"),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const bound = boundTo(77n)(functionName);
         if (bound !== undefined) return bound;
-        const wired = wiringReads(functionName);
+        const wired = wiringReads(functionName, args);
         if (wired !== undefined) return wired;
         // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
         if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
@@ -629,7 +635,7 @@ describe("factory-step-executor strict staging guards", () => {
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const bound = boundTo(77n)(functionName);
         if (bound !== undefined) return bound;
-        const wired = wiringReads(functionName);
+        const wired = wiringReads(functionName, args);
         if (wired !== undefined) return wired;
         // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
         if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
@@ -720,7 +726,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const bound = boundTo(77n)(functionName);
         if (bound !== undefined) return bound;
-        const wired = wiringReads(functionName);
+        const wired = wiringReads(functionName, args);
         if (wired !== undefined) return wired;
         if (address?.toLowerCase() === TIMELOCK && functionName in TIMELOCK_ROLE_IDS) return TIMELOCK_ROLE_IDS[functionName];
         if (address?.toLowerCase() === TIMELOCK && functionName === "hasRole") {
@@ -929,7 +935,8 @@ describe("SHI-182: one registration path, community id only from this session's 
         if (bound !== undefined) return bound;
         if (functionName === "extensionModules") return "0x0000000000000000000000000000000000000000"; // fresh run
         if (functionName === "callAllowed") return false; // fresh run: the treasury cannot publish work offers yet
-        const wired = wiringReads(functionName);
+        if (functionName === "juryRandomness") return "0x0000000000000000000000000000000000000000"; // fresh run: no provider yet
+        const wired = wiringReads(functionName, args);
         if (wired !== undefined) return wired;
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
@@ -1114,13 +1121,15 @@ describe("SHI-182: one registration path, community id only from this session's 
       const publicClient = {
         getTransactionCount: vi.fn().mockResolvedValue(5n),
         getBytecode: vi.fn().mockResolvedValue("0x1234"),
-        readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+        readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
           const bound = boundTo(77n)(functionName);
           if (bound !== undefined) return bound;
           if (functionName === "getCommunityModules") return reads.modules ?? wiringReads(functionName);
           if (functionName === "getRevenuePolicy") return reads.revenue ?? wiringReads(functionName);
           if (functionName === "extensionModules") return reads.workOffers ?? wiringReads(functionName);
           if (functionName === "callAllowed") return reads.callAllowed ?? true;
+          const wired = wiringReads(functionName, args);
+          if (wired !== undefined) return wired;
           if (functionName === "ADMIN_ROLE") return 0n;
           if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
           if (functionName === "hasRole") return [true, 0];
@@ -1224,10 +1233,10 @@ describe("SHI-170: a reverting gas estimate stops the step before signing", () =
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),
-      readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+      readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
         const bound = boundTo(1n)(functionName);
         if (bound !== undefined) return bound;
-        const wired = wiringReads(functionName);
+        const wired = wiringReads(functionName, args);
         if (wired !== undefined) return wired;
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "extensionModules") return "0x0000000000000000000000000000000000000000";
@@ -1540,7 +1549,7 @@ describe("work offers wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-337)", () => {
         if (functionName === "arbitrator") return address === OFFERS ? chain.arbitrator ?? ZERO : ZERO;
         if (functionName === "lastDeploymentByCaller") {
           const a = makeSession().deploymentAddresses;
-          return [a.requestHub, a.draftsManager, a.membershipInvites, a.workOffers];
+          return [a.requestHub, a.draftsManager, a.membershipInvites, a.workOffers, a.juryRandomness];
         }
         return true;
       }),
@@ -1627,6 +1636,156 @@ describe("work offers wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-337)", () => {
       }
     }
     expect(writeContractAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe("SHI-348: jury randomness in the wizard", () => {
+  const DEPLOYER = "0xabc1230000000000000000000000000000000000";
+  const { engagements: ENGAGEMENTS, juryRandomness: PROVIDER, accessManager: MANAGER } = makeSession().deploymentAddresses;
+  const ZERO = "0x0000000000000000000000000000000000000000";
+  const COORDINATION = "0x1000000000000000000000000000000000000024";
+  const MODES = ["admin_managed", "governance_managed"] as const;
+
+  /** A chain where the whole stack is deployed; `read` overrides what one call answers. */
+  function chain(read: (functionName: string, args: readonly unknown[], address: string) => unknown = () => undefined, communityId = 1n) {
+    const publicClient = {
+      getTransactionCount: vi.fn().mockResolvedValue(1n),
+      getTransaction: vi.fn().mockResolvedValue({ to: COORDINATION }),
+      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: null }),
+      getBytecode: vi.fn().mockResolvedValue("0x1234"),
+      getBlockNumber: vi.fn().mockResolvedValue(100n),
+      getContractEvents: vi.fn().mockRejectedValue(new Error("range too large")), // only the known accounts
+      readContract: vi.fn(async ({ address, functionName, args = [] }: { address: string; functionName: string; args?: readonly unknown[] }) => {
+        const own = read(functionName, args, address) ?? boundTo(communityId)(functionName) ?? wiringReads(functionName, args);
+        if (own !== undefined) return own;
+        if (functionName === "ADMIN_ROLE") return 0n;
+        if (functionName === "authority") return MANAGER;
+        if (functionName === "hasRole") return [true, 0];
+        if (functionName === "lastDeploymentByCaller") {
+          const a = makeSession().deploymentAddresses;
+          return [a.requestHub, a.draftsManager, a.membershipInvites, a.workOffers, a.juryRandomness];
+        }
+        return true;
+      }),
+      simulateContract: vi.fn().mockResolvedValue({}),
+      estimateContractGas: vi.fn().mockResolvedValue(21000n),
+      waitForTransactionReceipt: vi.fn().mockResolvedValue(registrationReceipt(1n))
+    } as any;
+    const writeContractAsync = vi.fn().mockResolvedValue(`0x${"a".repeat(64)}`);
+    const executor = createFactoryDeployStepExecutor({ publicClient, writeContractAsync, deployContractAsync: vi.fn(), connectedAddress: DEPLOYER });
+    const sent = () => writeContractAsync.mock.calls.map(([call]: any[]) => call);
+    return { executor, publicClient, writeContractAsync, sent };
+  }
+
+  async function configure(provider: string, authorityMode: (typeof MODES)[number], session = makeSession()) {
+    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = "0x2000000000000000000000000000000000000002";
+    try {
+      const c = chain((functionName) => (functionName === "juryRandomness" ? provider : undefined));
+      session.deploymentConfig = { authorityMode };
+      await c.executor("CONFIGURE_ACCESS_PERMISSIONS", session, makeContext());
+      return c.sent();
+    } finally {
+      delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+    }
+  }
+  const settings = (calls: any[]) => calls.filter((call) => call.functionName === "setJuryRandomness").map((call) => [call.address, ...call.args]);
+
+  describe.each(MODES)("%s", (mode) => {
+    it("tells Engagements its provider, and a resumed run does not send it again", async () => {
+      expect(settings(await configure(ZERO, mode))).toEqual([[ENGAGEMENTS, PROVIDER]]);
+      expect(settings(await configure(PROVIDER, mode))).toEqual([]);
+    });
+
+    it("finds a provider that was deployed but lost from the session", async () => {
+      const session = makeSession();
+      delete session.deploymentAddresses.juryRandomness;
+      expect(settings(await configure(ZERO, mode, session))).toEqual([[ENGAGEMENTS, PROVIDER]]);
+    });
+
+    it.each([
+      ["no provider is set", (name: string) => (name === "juryRandomness" ? ZERO : undefined)],
+      ["the provider waits other confirmations", (name: string) => (name === "confirmations" ? 3 : undefined)],
+      ["Engagements lost its role", (name: string, args: readonly unknown[]) => (name === "getAccess" && args[0] === 23n ? [0, 0, 0, 0] : undefined)],
+      ["a stranger may assign juries", (name: string, args: readonly unknown[]) => (name === "getAccess" && args[0] === 24n ? [1, 0, 0, 0] : undefined)]
+    ])("refuses to finalize when %s, and revokes nothing", async (_name, read) => {
+      const c = chain(read, 77n);
+      const session = makeSession();
+      session.deploymentConfig = { authorityMode: mode };
+      await expect(c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext())).rejects.toThrow(/wiring is incomplete \(.*jury/);
+      expect(c.sent()).toEqual([]);
+    });
+  });
+
+  it("stops before any role moves when the provider obeys another AccessManager", async () => {
+    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = "0x2000000000000000000000000000000000000002";
+    const c = chain((functionName, _args, address) => (functionName === "authority" && address === PROVIDER ? ZERO : undefined));
+    await expect(c.executor("CONFIGURE_ACCESS_PERMISSIONS", makeSession(), makeContext())).rejects.toThrow(/Community ID mismatch: JuryRandomness/);
+    expect(c.sent().map((call) => call.functionName)).toEqual(["bootstrapCommunity"]);
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+  });
+
+  it("gives role 23 to Engagements and role 24 to JuryRandomness, and binds their selectors", async () => {
+    const access = (await configure(ZERO, "admin_managed")).find((call) => call.functionName === "bootstrapAccessAndRuntime");
+    const rows = access.args[1] as Array<{ target: string; selectors: string[]; role: number }>;
+    const roleOf = (target: string, signature: string) =>
+      Number(rows.find((row) => row.target === target && row.selectors.includes(toFunctionSelector(signature)))?.role);
+    expect(roleOf(PROVIDER, "request(uint256,uint256)")).toBe(23);
+    expect(roleOf(ENGAGEMENTS, "assignJury(uint256,uint256)")).toBe(24);
+    expect(roleOf(ENGAGEMENTS, "setJuryRandomness(address)")).toBe(0);
+    const grants = (access.args.flat() as Array<{ role?: bigint; account?: string }>).filter((g) => g?.account && [23, 24].includes(Number(g.role)));
+    expect(grants.map((g) => [Number(g.role), g.account])).toEqual([[23, ENGAGEMENTS], [24, PROVIDER]]);
+  });
+
+  describe("DEPLOY_STACK", () => {
+    const interrupted = () => {
+      const session = makeSession();
+      for (const key of ["requestHub", "draftsManager", "membershipInvites", "workOffers", "juryRandomness"]) delete session.deploymentAddresses[key];
+      session.steps = [{ key: "DEPLOY_STACK", status: "failed", expectedTxCount: 7, confirmedTxCount: 6, txHashes: [`0x${"1".repeat(64)}`] }];
+      return session;
+    };
+
+    it("deploys the provider with the settings of the network", async () => {
+      const c = chain((functionName) => {
+        if (functionName === "lastDeploymentByCaller") throw new Error("never deployed");
+        return undefined;
+      });
+      c.publicClient.getTransaction.mockResolvedValue({ to: ZERO });
+      c.writeContractAsync.mockRejectedValue(new Error("stop here"));
+      await expect(c.executor("DEPLOY_STACK", interrupted(), makeContext())).rejects.toThrow(/stop here/);
+      const call = c.sent()[0];
+      expect([call.address, call.functionName]).toEqual([COORDINATION, "deployLayer"]);
+      expect(call.args.at(-1)).toEqual({
+        creationCode: expect.stringMatching(/^0x[0-9a-f]{100,}$/),
+        wrapper: juryVrf.networks["84532"].wrapper,
+        confirmations: 30
+      });
+    });
+
+    it("resumes with the provider the factory remembers when the layer was sent but not recorded", async () => {
+      const c = chain();
+      const result = await c.executor("DEPLOY_STACK", interrupted(), makeContext());
+      expect(c.sent()).toEqual([]);
+      expect(result.deploymentAddresses?.juryRandomness).toBe(PROVIDER);
+    });
+
+    it.each(["PROVISION_TREASURY_SAFE", "DEPLOY_STACK"] as const)("%s sends nothing on a network without a wrapper", async (step) => {
+      const networks = juryVrf.networks as Record<string, unknown>;
+      const saved = networks["84532"];
+      const c = chain();
+      try {
+        delete networks["84532"];
+        document.cookie = "shift_locale=en";
+        await expect(c.executor(step, interrupted(), makeContext())).rejects.toThrow(/has no Chainlink VRF wrapper/);
+        document.cookie = "shift_locale=es";
+        await expect(c.executor(step, interrupted(), makeContext())).rejects.toThrow(/no tiene un wrapper de Chainlink VRF/);
+      } finally {
+        networks["84532"] = saved;
+        document.cookie = "shift_locale=; max-age=0";
+      }
+      c.publicClient.getBytecode.mockResolvedValue("0x");
+      await expect(c.executor(step, interrupted(), makeContext())).rejects.toThrow(juryVrf.networks["84532"].wrapper);
+      expect(c.sent()).toEqual([]);
+    });
   });
 });
 

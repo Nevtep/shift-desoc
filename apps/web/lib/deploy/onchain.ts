@@ -11,6 +11,7 @@ import { ACCESS_MANAGED_AUTHORITY_ABI, COHORT_REGISTRY_ABI, COMMERCE_DISPUTES_AB
 import { MEMBERSHIP_INVITES_KEY, WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
 import { WORK_OFFERS_PUBLISH_SELECTOR } from "./work-offers";
 import { describeBindingProblems, readCommunityBindings, withRegistryModules } from "./community-binding";
+import { engagementsPredatesJuryRandomness, readJuryRandomnessProblems } from "./jury-randomness";
 import { assertSafeConfig, loadSafeConstants } from "./safe-treasury";
 import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
 
@@ -685,6 +686,25 @@ export async function readVerificationSnapshot(
     };
   }
 
+  // SHI-348 jury randomness. Skipped only when the run deployed none and the code of Engagements proves it needs none.
+  const deployedJury = nonZero(deploymentAddresses?.juryRandomness);
+  const juryRandomness: VerificationSnapshot["juryRandomness"] =
+    !deployedJury && (await engagementsPredatesJuryRandomness(publicClient, engagements))
+      ? undefined
+      : await readJuryRandomnessProblems(publicClient, {
+          chainId,
+          accessManager,
+          engagements,
+          ...(deployedJury ? { juryRandomness: deployedJury as `0x${string}` } : {}),
+          known: [
+            ...Object.values(deploymentAddresses ?? {}),
+            ...Object.values(modules),
+            authorityProbe?.deployer,
+            authorityProbe?.timelock,
+            authorityProbe?.bootstrapCoordinator
+          ].filter((value): value is `0x${string}` => typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value))
+        });
+
   // SHI-337: every module must serve this community. One built for another id obeys whoever registered that id.
   const registeredInvites = await readExtensionModule(publicClient, communityRegistry, communityId, MEMBERSHIP_INVITES_KEY).catch(() => null);
   const bindingProblems = describeBindingProblems(
@@ -772,6 +792,7 @@ export async function readVerificationSnapshot(
     commerce,
     ...(investors ? { investors } : {}),
     ...(workOffers ? { workOffers } : {}),
+    ...(juryRandomness ? { juryRandomness } : {}),
     ...(adminApprover ? { adminApprover } : {}),
     revenueTreasurySet: treasury.toLowerCase() !== "0x0000000000000000000000000000000000000000"
   };

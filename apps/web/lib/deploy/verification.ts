@@ -50,6 +50,9 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   WORK_OFFERS_REGISTERED: "WorkOffers is registered as a community extension module",
   WORK_OFFERS_TREASURY_CALL: "TreasuryAdapter lets the treasury publish work offers",
   WORK_OFFERS_ARBITRATOR_SET: "WorkOffers arbitrator is the configured one",
+  JURY_PROVIDER_SET: "Engagements draws its juries with the community's JuryRandomness",
+  JURY_VRF_NETWORK: "JuryRandomness uses the Chainlink VRF settings of this network",
+  JURY_ROLES: "Only Engagements asks for jury numbers and only JuryRandomness assigns juries",
   ADMIN_APPROVER_ROLE: "Admin wallet holds the credential approver role (16)",
   AUTHORITY_DEPLOYER_ADMIN: "Deployer wallet ADMIN_ROLE",
   AUTHORITY_TIMELOCK_ADMIN: "Timelock ADMIN_ROLE",
@@ -385,6 +388,22 @@ export function evaluateVerificationSnapshot(
       ? []
       : [{ key, label: CHECK_LABELS[key], passed, failureReason: passed ? undefined : `${CHECK_LABELS[key]}: not wired` }]
   );
+  const jury = snapshot.juryRandomness;
+  const juryChecks: VerificationCheckResult[] = jury
+    ? ([
+        ["JURY_PROVIDER_SET", jury.provider],
+        ["JURY_VRF_NETWORK", jury.network],
+        ["JURY_ROLES", jury.roles]
+      ] as const).map(([key, problems]) => ({
+        key,
+        label:
+          key === "JURY_ROLES" && !jury.fullHistory
+            ? `${CHECK_LABELS[key]} (the network node did not serve every grant: only the known accounts were checked)`
+            : CHECK_LABELS[key],
+        passed: problems.length === 0,
+        failureReason: problems.length === 0 ? undefined : `${CHECK_LABELS[key]}: ${problems.join("; ")}`
+      }))
+    : [];
   const unreadable = new Set(snapshot.unreadable ?? []);
   const roleExtras: VerificationCheckResult[] =
     snapshot.roles.vaIssuerEngagements === undefined
@@ -523,7 +542,7 @@ export function evaluateVerificationSnapshot(
                 : "Role 16 of the admin wallet was not read from the chain"
           }
         ];
-  const all = [...checks, ...commerceChecks, ...approverChecks, ...roleExtras, ...treasuryChecks, ...registryChecks];
+  const all = [...checks, ...commerceChecks, ...juryChecks, ...approverChecks, ...roleExtras, ...treasuryChecks, ...registryChecks];
   return authorityMode ? [...all, ...evaluateAuthorityChecks(snapshot, authorityMode)] : all;
 }
 

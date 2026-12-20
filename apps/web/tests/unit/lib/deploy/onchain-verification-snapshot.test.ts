@@ -4,6 +4,7 @@ import { keccak256, stringToBytes, toFunctionSelector } from "viem";
 
 import { getContractAddress } from "../../../../lib/contracts";
 import { readVerificationSnapshot } from "../../../../lib/deploy/onchain";
+import { wiredJury } from "./community-binding-fixture";
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 const REGISTRY = "0x1000000000000000000000000000000000000001";
@@ -268,6 +269,46 @@ describe("readVerificationSnapshot work offers (SHI-337)", () => {
   it("uses the registered module when the run does not know it, and checks nothing for a community without one", async () => {
     expect(await read({ registered: OFFERS, allowed: true })).toEqual({ registered: true, treasuryCallAllowed: true });
     expect(await read({ registered: ZERO })).toBeUndefined();
+  });
+});
+
+describe("readVerificationSnapshot jury randomness (SHI-348)", () => {
+  const PROVIDER = addr(0x61);
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const SETTER = toFunctionSelector("setJuryRandomness(address)").slice(2);
+  function read(o: { run?: object; code?: string | Error; overrides?: Record<string, unknown> } = {}) {
+    const base = client(FULL_MODULES);
+    const fallback = base.readContract.getMockImplementation()!;
+    const jury = wiredJury({ engagements: FULL_MODULES.engagementsManager, juryRandomness: PROVIDER });
+    base.readContract.mockImplementation(async (call: any) => {
+      if (o.overrides && call.functionName in o.overrides) return o.overrides[call.functionName];
+      return jury(call.functionName, call.args) ?? fallback(call);
+    });
+    base.getBlockNumber = async () => 10n;
+    base.getContractEvents = async () => [];
+    base.getBytecode = async () => {
+      if (o.code instanceof Error) throw o.code;
+      return o.code ?? `0x1234${SETTER}`;
+    };
+    return readVerificationSnapshot(base, 84532, 1, o.run as any).then((snapshot) => snapshot.juryRandomness);
+  }
+
+  it("finds the provider through Engagements, so the handoff page checks it without the records of the run", async () => {
+    expect(await read()).toEqual({ provider: [], network: [], roles: [], fullHistory: true });
+    expect((await read({ overrides: { juryRandomness: ZERO } }))?.provider).not.toEqual([]);
+    expect((await read({ run: { juryRandomness: addr(0x62) } }))?.provider).not.toEqual([]);
+  });
+
+  it("checks nothing only when the code of Engagements proves that it predates the provider", async () => {
+    expect(await read({ code: "0x1234" })).toBeUndefined();
+    expect(await read({ code: "0x1234", run: { juryRandomness: PROVIDER } })).toBeDefined();
+    expect(await read({ code: new Error("rpc down") })).toBeDefined();
   });
 });
 

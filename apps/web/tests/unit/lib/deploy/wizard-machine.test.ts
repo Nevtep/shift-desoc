@@ -98,6 +98,7 @@ describe("planned transactions for steps 3 and 4", () => {
       "CohortRegistry.setRevenueRouter",
       "CohortRegistry.setCohortManager",
       "Marketplace.setInvestorApproval",
+      "Engagements.setJuryRandomness",
       "CommunityRegistry.setExtensionModule",
       "TreasuryAdapter.setCallAllowed"
     ]);
@@ -122,6 +123,7 @@ describe("planned transactions for steps 3 and 4", () => {
       "CohortRegistry.setRevenueRouter",
       "CohortRegistry.setCohortManager",
       "Marketplace.setInvestorApproval",
+      "Engagements.setJuryRandomness",
       "CommunityRegistry.setExtensionModule",
       "TreasuryAdapter.setCallAllowed"
     ]);
@@ -137,6 +139,12 @@ describe("planned transactions for steps 3 and 4", () => {
     expect(plan(true).at(plan(true).indexOf("Marketplace.setInvestorApproval") + 1)).toBe("InvestmentCohortManager.setArbitrator");
     expect(plan(true)).toHaveLength(plan(false).length + 1);
     expect(plan(false)).not.toContain("InvestmentCohortManager.setArbitrator");
+  });
+
+  it("SHI-348: plans the jury randomness provider once, before the work offers", () => {
+    const plan = getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { eoaTreasury: true }).map((tx) => tx.id);
+    expect(plan.filter((id) => id === "setJuryRandomness")).toHaveLength(1);
+    expect(plan.indexOf("setJuryRandomness")).toBe(plan.indexOf("registerWorkOffers") - 1);
   });
 
   it("SHI-337: plans the work offers arbitrator last, only when one is configured", () => {
@@ -172,6 +180,7 @@ describe("planned transactions for steps 3 and 4", () => {
       "setRevenueRouter",
       "setCohortManager",
       "setInvestorApproval",
+      "setJuryRandomness",
       "setExtensionModule",
       "setCallAllowed"
     ]);

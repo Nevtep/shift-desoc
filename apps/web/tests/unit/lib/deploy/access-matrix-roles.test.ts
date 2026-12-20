@@ -15,9 +15,12 @@ const EXPECTED_NON_ADMIN_ROLES: Record<string, string> = {
   "valuableActionRegistry.closePositionToken(uint256,uint8)": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   "valuableActionRegistry.issueRoleFromPosition(address,bytes32,uint32,uint64,uint64,uint8,bytes)": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   "valuableActionRegistry.issueVerifiedEngagement(address,uint8,bytes32,bytes)": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
-  "verifierManager.selectJurors(uint256,uint256,uint256,bool,address)": "VERIFIER_MANAGER_CALLER_ROLE",
+  // SHI-348: Engagements freezes the candidates, asks for the number, and only the provider may answer
+  "verifierManager.freezeJury(uint256,uint256,address[])": "VERIFIER_MANAGER_CALLER_ROLE",
+  "verifierManager.drawJury(uint256,uint256)": "VERIFIER_MANAGER_CALLER_ROLE",
+  "juryRandomness.request(uint256,uint256)": "JURY_RANDOMNESS_CALLER_ROLE",
+  "engagements.assignJury(uint256,uint256)": "ENGAGEMENTS_JURY_ASSIGNER_ROLE",
   "verifierManager.reportFraud(uint256,address[],string)": "VERIFIER_MANAGER_CALLER_ROLE",
-  "verifierManager.selectJurorsExcluding(uint256,uint256,uint256,bool,address[])": "VERIFIER_MANAGER_CALLER_ROLE",
   "verifierPowerToken.mint(address,uint256,string)": "VPT_ELECTION_POWER_ROLE",
   "verifierPowerToken.burn(address,uint256,string)": "VPT_ELECTION_POWER_ROLE",
   "verifierPowerToken.batchMint(address[],uint256[],string)": "VPT_ELECTION_POWER_ROLE",
@@ -67,6 +70,8 @@ const EXPECTED_ROLE_IDS: Record<string, number> = {
   COMMERCE_DISPUTES_RESOLVER_ROLE: 20,
   REVENUE_ROUTER_SANCTIONS_ROLE: 21,
   INVESTOR_APPROVAL_OBJECTION_ROLE: 22,
+  JURY_RANDOMNESS_CALLER_ROLE: 23,
+  ENGAGEMENTS_JURY_ASSIGNER_ROLE: 24,
   VERIFIER_MANAGER_CALLER_ROLE: 15,
   VPT_ELECTION_POWER_ROLE: 1001,
 };
