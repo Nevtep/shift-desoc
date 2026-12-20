@@ -1736,12 +1736,15 @@ async function verifyJuryRandomnessWiring(
     for (const account of new Set([...known, ...(signer ? [signer] : []), ...grants.accounts(role)])) {
       // A grant that is not active yet counts too: it would become active after the handoff
       if (!same(account, holder) && (await accessManager.getAccess(role, account))[0] !== 0n) {
-        const revoke = `cast send ${addresses.accessManager} "revokeRole(uint64,address)" ${role} ${account}`;
+        const canRevoke = signer && (await accessManager.hasRole(await accessManager.ADMIN_ROLE(), signer))[0];
+        const revoke = canRevoke
+          ? `Revoke it with: cast send ${addresses.accessManager} "revokeRole(uint64,address)" ${role} ${account}`
+          : `The deployer can no longer revoke it: a proposal must call revokeRole(${role}, ${account}) on ${addresses.accessManager}`;
         throw new Error(
           `${account} holds ${name}, which only ${who} may hold. ` +
             (role === Roles.ENGAGEMENTS_JURY_ASSIGNER_ROLE
-              ? `If it is a replaced provider, wait until none of its requests is pending. Then revoke the role with: ${revoke}`
-              : `Revoke it with: ${revoke}`),
+              ? `If it is a replaced provider, wait until none of its requests is pending. ${revoke}`
+              : revoke),
         );
       }
     }

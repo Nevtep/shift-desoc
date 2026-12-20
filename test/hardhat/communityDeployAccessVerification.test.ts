@@ -352,6 +352,21 @@ describe("VERIFY and handoff read the whole access wiring (SHI-348)", function (
     expect(caller).not.to.match(/replaced provider/);
   });
 
+  it("SHI-349: asks for a proposal to revoke a role of the jury draw once the deployer gave ADMIN_ROLE up", async function () {
+    const old = ethers.Wallet.createRandom().address;
+    await x.handoff();
+    await rpc.send("hardhat_setBalance", [x.addresses.timelock, "0xde0b6b3a7640000"]);
+    const asTimelock: any = x.manager.connect(await ethers.getImpersonatedSigner(x.addresses.timelock));
+    for (const role of [24n, 23n]) {
+      await (await asTimelock.grantRole(role, old, 0)).wait();
+      const message = await failure(x.verify());
+      expect(message).to.contain(`a proposal must call revokeRole(${role}, ${old}) on ${x.addresses.accessManager}`);
+      expect(message).not.to.match(/cast send/);
+      if (role === 24n) expect(message).to.match(/replaced provider.*none of its requests is pending/);
+      await (await asTimelock.revokeRole(role, old)).wait();
+    }
+  });
+
   it("finishes a handoff that stopped at any transaction, with the wiring or with the handoff command", async function () {
     const roles = [ethers.ZeroHash, await x.timelock.PROPOSER_ROLE(), await x.timelock.EXECUTOR_ROLE(), await x.timelock.CANCELLER_ROLE()];
     const deployerRoles = async () => {
