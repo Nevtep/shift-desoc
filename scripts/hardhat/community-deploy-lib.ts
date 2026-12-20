@@ -66,6 +66,8 @@ export type CommunityStackAddresses = SharedInfra & {
   sbtPermissions: string;
   positionSanctions: string;
   projectFactory: string;
+  /** SHI-210: invitation path to membership; an extension module of the CommunityRegistry. */
+  membershipInvites: string;
   /** SHI-337: one-off work paid from escrow; an extension module of the CommunityRegistry. */
   workOffers: string;
 };
@@ -1052,6 +1054,12 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     nextCommunityId,
   );
   const projectFactory = await deploy<any>("ProjectFactory", accessManagerAddress, nextCommunityId);
+  const membershipInvites = await deploy<any>(
+    "MembershipInvites",
+    await credentialManager.getAddress(),
+    shared.paramController,
+    nextCommunityId,
+  );
   const workOffers = await deploy<any>(
     "WorkOffers",
     accessManagerAddress,
@@ -1143,6 +1151,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     sbtPermissions: await sbtPermissions.getAddress(),
     positionSanctions: await positionSanctions.getAddress(),
     projectFactory: await projectFactory.getAddress(),
+    membershipInvites: await membershipInvites.getAddress(),
     workOffers: await workOffers.getAddress(),
   };
 
@@ -1320,6 +1329,7 @@ export async function wireCommunityRoles(
     await (await commerceDisputes.setArbitrator(config.commerceArbitrator, "0x", txOverrides)).wait();
   }
   await wireInvestorContracts(addresses, signer, txOverrides, config.investmentArbitrator);
+  await wireMembershipInvites(communityId, addresses, signer, txOverrides, grantRole);
   await wireWorkOffers(communityId, addresses, signer, txOverrides, config.workOffersArbitrator);
 
   // Founder power is minted BEFORE any handoff so governance never takes over a community with zero votes.
@@ -1421,6 +1431,52 @@ async function wireInvestorContracts(
       await (await manager.setArbitrator(investmentArbitrator, "0x", txOverrides)).wait();
     }
   }
+}
+
+/** CommunityRegistry extension key of MembershipInvites. */
+const MEMBERSHIP_INVITES_KEY = ethers.id("membershipInvites");
+
+/**
+ * The same as the deploy wizard: the module may issue the member credential of whoever accepts an invitation, and the
+ * community finds it under its extension key. Runs before any handoff and is safe to re-run.
+ */
+async function wireMembershipInvites(
+  communityId: number,
+  addresses: CommunityStackAddresses,
+  signer: any,
+  txOverrides: TxOverrides,
+  grantRole: (roleId: bigint, account: string) => Promise<void>,
+): Promise<void> {
+  if (!addresses.membershipInvites) {
+    throw new Error("MembershipInvites is not deployed for this community (the record has none): redeploy the community.");
+  }
+  await grantRole(Roles.CREDENTIAL_MANAGER_APPROVER_ROLE, addresses.membershipInvites);
+  const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry, signer);
+  const registered: string = await registry.extensionModules(communityId, MEMBERSHIP_INVITES_KEY);
+  if (registered.toLowerCase() !== addresses.membershipInvites.toLowerCase()) {
+    await (await registry.setExtensionModule(communityId, MEMBERSHIP_INVITES_KEY, addresses.membershipInvites, txOverrides)).wait();
+  }
+}
+
+/** What `wireMembershipInvites` leaves in place, read from the chain. */
+async function verifyMembershipInvitesWiring(communityId: number, addresses: CommunityStackAddresses): Promise<void> {
+  if (!addresses.membershipInvites) throw new Error("Deployment record has no MembershipInvites");
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
+  const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+  const invites = await ethers.getContractAt("MembershipInvites", addresses.membershipInvites);
+  if (!same(await registry.extensionModules(communityId, MEMBERSHIP_INVITES_KEY), addresses.membershipInvites)) {
+    throw new Error("MembershipInvites is not registered as the community's membershipInvites extension module");
+  }
+  if (
+    Number(await invites.communityId()) !== communityId ||
+    !same(await invites.credentials(), addresses.credentialManager) ||
+    !same(await invites.params(), addresses.paramController)
+  ) {
+    throw new Error("MembershipInvites belongs to another community, CredentialManager or ParamController");
+  }
+  const [isApprover] = await accessManager.hasRole(Roles.CREDENTIAL_MANAGER_APPROVER_ROLE, addresses.membershipInvites);
+  if (!isApprover) throw new Error("MembershipInvites missing CREDENTIAL_MANAGER_APPROVER_ROLE");
 }
 
 /** CommunityRegistry extension key of WorkOffers. */
@@ -1732,8 +1788,10 @@ export async function handoffCommunityToGovernance(addresses: CommunityStackAddr
   if (!deployerIsAdmin) {
     throw new Error("Handoff requires the signer to hold AccessManager ADMIN_ROLE (community already handed off?)");
   }
-  // SHI-337: afterwards only a governance vote could complete it, so an open gap stops the handoff here.
-  // A community deployed before SHI-337 has no module to check.
+  // SHI-337: afterwards only a governance vote could complete them, so an open gap stops the handoff here.
+  // A community deployed before either module existed has none to check.
+  if (addresses.membershipInvites) await verifyMembershipInvitesWiring(communityId, addresses);
+  else console.warn("No MembershipInvites address in the deployment record: invitations were not checked before the handoff.");
   if (addresses.workOffers) await verifyWorkOffersWiring(communityId, addresses);
   else console.warn("No WorkOffers address in the deployment record: work offers were not checked before the handoff.");
 
@@ -1955,6 +2013,7 @@ export async function verifyCommunityDeployment(
     throw new Error("CommerceDisputes arbitrator differs from COMMERCE_ARBITRATOR");
   }
   await verifyInvestorWiring(addresses, accessManager, investmentArbitrator);
+  await verifyMembershipInvitesWiring(communityId, addresses);
   await verifyWorkOffersWiring(communityId, addresses, workOffersArbitrator);
 
   const deployer = deployerAddress ?? (await ethers.getSigners())[0].address;

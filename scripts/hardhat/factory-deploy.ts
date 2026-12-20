@@ -525,6 +525,7 @@ async function main() {
     positionSanctions: commerce.positionSanctions,
     housingManager: commerce.housingManager,
     projectFactory: commerce.projectFactory,
+    membershipInvites: coordination.membershipInvites,
     workOffers: coordination.workOffers,
   };
 
