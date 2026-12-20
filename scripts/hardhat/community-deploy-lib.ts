@@ -1484,6 +1484,9 @@ async function wireInvestorContracts(
  */
 const allowMissingModulesFromEnv = () => isTruthyEnvFlag(process.env.ALLOW_MISSING_MODULES);
 
+/** Opt-in to hand off with an RPC that does not serve the role history: a wallet that keeps some power may go unseen. */
+const allowUnreadRoleHistoryFromEnv = () => isTruthyEnvFlag(process.env.ALLOW_UNREAD_ROLE_HISTORY);
+
 /**
  * True when the record has no such module and that was explicitly accepted. Never accepted while the registry lists one:
  * then the record is incomplete and the module would go unchecked.
@@ -1728,7 +1731,13 @@ async function verifyJuryRandomnessWiring(
     for (const account of new Set([...known, ...(signer ? [signer] : []), ...(history ?? [])])) {
       // A grant that is not active yet counts too: it would become active after the handoff
       if (!same(account, holder) && (await accessManager.getAccess(role, account))[0] !== 0n) {
-        throw new Error(`${account} holds ${name}, which only ${who} may hold`);
+        const revoke = `cast send ${addresses.accessManager} "revokeRole(uint64,address)" ${role} ${account}`;
+        throw new Error(
+          `${account} holds ${name}, which only ${who} may hold. ` +
+            (role === Roles.ENGAGEMENTS_JURY_ASSIGNER_ROLE
+              ? `If it is a replaced provider, wait until none of its requests is pending. Then revoke the role with: ${revoke}`
+              : `Revoke it with: ${revoke}`),
+        );
       }
     }
   }
@@ -1948,6 +1957,7 @@ export type CommunityExpectations = {
   investmentArbitrator?: string;
   workOffersArbitrator?: string;
   allowMissingModules?: boolean;
+  allowUnreadRoleHistory?: boolean;
   juryVrf?: JuryVrfOverrides;
 };
 
@@ -1972,11 +1982,17 @@ export async function assertReadyForHandoff(
   await verifyCommunityWiring(communityId, addresses, deployer, expected, true);
   // Once the deployer gave everything up there is nothing left to protect: the run finishes, and VERIFY names the wallet.
   if (deployerIsAdmin) {
-    const extra = await findExtraPowers(addresses, {
+    const { found: extra, unread } = await findExtraPowers(addresses, {
       startBlock: deploymentStartBlock(addresses), known: recordedAccounts(addresses), apart: deployer,
     });
     if (extra.length > 0) {
       throw new Error(`Refusing governance handoff: another wallet would keep the powers of the timelock. ${extra.join("; ")}`);
+    }
+    if (unread && !(expected.allowUnreadRoleHistory ?? allowUnreadRoleHistoryFromEnv())) {
+      throw new Error(
+        "Refusing governance handoff: the RPC does not serve the role history, so another wallet could keep the powers of the timelock unseen. " +
+          "Try again or use another RPC. If you checked every RoleGranted event of the AccessManager and the Timelock yourself, set ALLOW_UNREAD_ROLE_HISTORY=true.",
+      );
     }
   }
 
@@ -2298,7 +2314,7 @@ export async function verifyCommunityDeployment(
         "again: it finishes what is left.",
     );
   }
-  const extraPowers = await findExtraPowers(addresses, {
+  const { found: extraPowers } = await findExtraPowers(addresses, {
     startBlock: deploymentStartBlock(addresses), known: [...recordedAccounts(addresses), deployer], apart: deployerIsAdmin ? deployer : undefined,
   });
   if (extraPowers.length > 0 && !deployerIsAdmin && timelockIsAdmin) {

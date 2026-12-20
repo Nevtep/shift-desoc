@@ -146,6 +146,16 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
       expect(await ethers.provider.getBlockNumber()).to.equal(block);
     });
 
+    it("the legacy flow, which has no Safe, asks for a wallet as TREASURY_VAULT", async function () {
+      const treasuryVault = await (await ethers.deployContract("ParamController", [(await ethers.getSigners())[0].address])).getAddress();
+      const { communityId, addresses, config } = await deploy({
+        initialMembershipTokens: FOUNDER_TOKENS, allowLegacyEoaTreasury: true, safeInfra: undefined, treasuryVault,
+      });
+      const error = await failure(wireCommunityRoles(communityId, addresses, config));
+      expect(error).to.match(new RegExp(`${treasuryVault}.*only accepts a wallet.*TREASURY_VAULT`));
+      expect(error).not.to.contain("treasurySafe");
+    });
+
     it("a wallet with delegated code (EIP-7702) is not a contract treasury", async function () {
       const { communityId, addresses, config, deployer } = await deploy({
         initialMembershipTokens: FOUNDER_TOKENS, allowLegacyEoaTreasury: true, safeInfra: undefined, treasuryVault: "0x00000000000000000000000000000000000E0A07",

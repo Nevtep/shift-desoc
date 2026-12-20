@@ -49,7 +49,7 @@ describe("VERIFY and handoff read the whole access wiring (SHI-348)", function (
       verifyCommunityDeployment(
         communityId, { ...addresses, ...changes }, deployer.address, undefined, undefined, undefined, undefined, allowMissing, config,
       );
-    const handoff = () => handoffCommunityToGovernance(addresses, communityId, { juryVrf: config });
+    const handoff = (expected: object = {}) => handoffCommunityToGovernance(addresses, communityId, { juryVrf: config, ...expected });
     return { config, adminManaged, communityId, addresses, deployer: deployer.address, manager, timelock, verify, handoff };
   }
 
@@ -221,7 +221,7 @@ describe("VERIFY and handoff read the whole access wiring (SHI-348)", function (
       expect(await x.verify()).to.equal("governance-managed");
     });
 
-    it("without the role history, warns and still checks the known accounts", async function () {
+    it("without the role history, refuses the handoff unless that is accepted, and VERIFY warns", async function () {
       rpc.send = async function (method: string, params?: any[]) {
         if (method === "eth_getLogs") throw new Error("range too large");
         return realSend.call(rpc, method, params);
@@ -229,11 +229,32 @@ describe("VERIFY and handoff read the whole access wiring (SHI-348)", function (
       await (await x.manager.grantRole(0n, x.addresses.marketplace, 0)).wait();
       await handoffRefused(new RegExp(`${x.addresses.marketplace} holds ADMIN_ROLE`));
       await (await x.manager.revokeRole(0n, x.addresses.marketplace)).wait();
-      await x.handoff();
+      const block = await ethers.provider.getBlockNumber();
+      for (const expected of [{}, { allowMissingModules: true }]) {
+        expect(await failure(x.handoff(expected))).to.match(/role history.*another RPC.*ALLOW_UNREAD_ROLE_HISTORY=true/);
+      }
+      expect(await failure(wireCommunityRoles(x.communityId, x.addresses, { ...x.config, handoffToGovernance: true }))).to.match(/ALLOW_UNREAD_ROLE_HISTORY/);
+      expect(await x.manager.hasRole(0n, x.addresses.timelock)).to.deep.equal([false, 0n]);
+      expect((await x.manager.hasRole(0n, x.deployer))[0]).to.equal(true);
+      expect(await ethers.provider.getBlockNumber()).to.be.at.least(block);
+      await x.handoff({ allowUnreadRoleHistory: true });
       warnings = [];
       expect(await x.verify()).to.equal("governance-managed");
       expect(warnings.join("\n")).to.match(/only the known accounts were checked for ADMIN_ROLE and the timelock roles/);
     });
+  });
+
+  it("says how to finish the replacement of a JuryRandomness that still holds role 24, and how to revoke the others", async function () {
+    const old = ethers.Wallet.createRandom().address;
+    await (await x.manager.grantRole(24n, old, 0)).wait();
+    const jury = await failure(x.verify());
+    expect(jury).to.contain(`cast send ${x.addresses.accessManager} "revokeRole(uint64,address)" 24 ${old}`);
+    expect(jury).to.match(/replaced provider.*none of its requests is pending/);
+    await (await x.manager.revokeRole(24n, old)).wait();
+    await (await x.manager.grantRole(23n, old, 0)).wait();
+    const caller = await failure(x.verify());
+    expect(caller).to.contain(`cast send ${x.addresses.accessManager} "revokeRole(uint64,address)" 23 ${old}`);
+    expect(caller).not.to.match(/replaced provider/);
   });
 
   it("finishes a handoff that stopped at any transaction, with the wiring or with the handoff command", async function () {
