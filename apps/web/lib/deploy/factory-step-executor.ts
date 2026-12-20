@@ -1535,13 +1535,24 @@ async function executeDeployStackWithFactories(
   } else {
     if (accessManagerFromPriorDeployProgress && wasAddressTouchedInPriorTx(factories.verification)) {
       try {
-        verification = await readFactoryDeploymentWithRetry(
+        const remembered = await readFactoryDeploymentWithRetry(
           publicClient,
           factories.verification,
           artifacts.verificationAbi,
           sender,
           normalizeVerificationDeployment
         );
+        // The factory records the layer only in its second transaction. After an interruption between both it still
+        // remembers the previous community of this wallet, whose modules answer to another AccessManager.
+        const authority = await publicClient.readContract({
+          address: remembered.valuableActionRegistry,
+          abi: ACCESS_MANAGED_AUTHORITY_ABI,
+          functionName: "authority",
+        });
+        if (String(authority).toLowerCase() !== accessManager.toLowerCase()) {
+          throw new Error("The factory remembers a verification layer of another deployment.");
+        }
+        verification = remembered;
         console.log("[DeployWizard] Recovered verification layer from prior factory deployment mapping", {
           verifierPowerToken: verification.verifierPowerToken,
           verifierElection: verification.verifierElection,

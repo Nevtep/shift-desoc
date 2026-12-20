@@ -522,6 +522,60 @@ describe("factory-step-executor strict staging guards", () => {
     expect(calledFunctionNames.includes("deployLayer")).toBe(false);
   });
 
+  it.each([
+    { name: "deploys only the missing half when the factory still remembers an older community of this wallet", sameRun: false },
+    { name: "reuses the layer the factory remembers when it belongs to this run", sameRun: true }
+  ])("SHI-337: after the verification core, $name", async ({ sameRun }) => {
+    const { verifierPowerToken, verifierElection, verifierManager, valuableActionRegistry, accessManager } = makeSession().deploymentAddresses;
+    const context = makeContext();
+    const verificationFactory = context.preflight.sharedInfra.verificationLayerFactory.address;
+    const session = makeSession();
+    for (const key of ["valuableActionSBT", "engagements", "positionManager", "credentialManager"]) delete session.deploymentAddresses[key];
+    session.steps = [{ key: "DEPLOY_STACK", status: "failed", expectedTxCount: 7, confirmedTxCount: 1, txHashes: [`0x${"1".repeat(64)}`] }];
+    const remembered = Object.fromEntries(
+      ["verifierPowerToken", "verifierElection", "verifierManager", "valuableActionRegistry", "valuableActionSBT", "engagements", "positionManager", "credentialManager"].map(
+        (key, index) => [key, `0x${(0x3010 + index).toString(16).padStart(40, "0")}`]
+      )
+    );
+    const publicClient = {
+      getTransactionCount: vi.fn().mockResolvedValue(1n),
+      getTransaction: vi.fn().mockResolvedValue({ to: verificationFactory }),
+      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: null }),
+      getBytecode: vi.fn().mockResolvedValue("0x1234"),
+      readContract: vi.fn(async ({ functionName, address }: { functionName: string; address: string }) => {
+        const bound = boundTo(5n)(functionName);
+        if (bound !== undefined) return bound;
+        if (functionName === "ADMIN_ROLE") return 0n;
+        if (functionName === "hasRole") return [true, 0];
+        if (functionName === "authority") {
+          return address === remembered.valuableActionRegistry && !sameRun ? "0x4000000000000000000000000000000000000003" : accessManager;
+        }
+        if (functionName === "lastDeploymentByCaller") return remembered;
+        return true;
+      }),
+      simulateContract: vi.fn().mockResolvedValue({}),
+      estimateContractGas: vi.fn().mockResolvedValue(21000n)
+    } as any;
+    const writeContractAsync = vi.fn().mockRejectedValue(new Error("stop here"));
+    const executor = createFactoryDeployStepExecutor({
+      publicClient,
+      writeContractAsync,
+      deployContractAsync: vi.fn(),
+      connectedAddress: "0xabc1230000000000000000000000000000000000"
+    });
+    const run = executor("DEPLOY_STACK", session, context);
+    if (sameRun) {
+      await run;
+      expect(writeContractAsync).not.toHaveBeenCalled();
+    } else {
+      await expect(run).rejects.toThrow(/stop here/);
+      expect(writeContractAsync).toHaveBeenCalledTimes(1);
+      const call = writeContractAsync.mock.calls[0][0];
+      expect(call.functionName).toBe("deployOperations");
+      expect(call.args[3]).toEqual({ verifierPowerToken, verifierElection, verifierManager, valuableActionRegistry });
+    }
+  });
+
   it("uses run-scoped addresses for FINALIZE_AUTHORITY_MODE without static lookup", async () => {
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
