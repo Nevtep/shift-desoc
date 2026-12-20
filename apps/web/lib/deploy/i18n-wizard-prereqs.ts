@@ -8,6 +8,7 @@ const wizardPrereqs = {
       "Contrato árbitro ERC-792 para disputas de órdenes. Déjalo vacío si no tienes uno: los compradores no podrán hacer reclamos, y se puede configurar más adelante.",
     arbitratorInvalid: "Ingresa la dirección 0x de un contrato árbitro, o deja el campo vacío.",
     investmentArbitratorLabel: "Árbitro de hitos de inversión (opcional)",
+    workOffersArbitratorLabel: "Árbitro de ofertas de trabajo (opcional)",
     investorShareCapLabel: "Tope de participación de inversores (%)",
     investorShareCapHelp:
       "Parte máxima de cada venta que pueden cobrar todas las rondas de inversión juntas. La gobernanza puede cambiarlo después; bajarlo no afecta a las rondas existentes.",
@@ -17,6 +18,8 @@ const wizardPrereqs = {
     percentInvalid: "Ingresa un porcentaje entre 0 y 100, con hasta dos decimales.",
     investmentArbitratorHelp:
       "Contrato árbitro ERC-792 que decide los hitos objetados de las rondas de inversión. Sin árbitro no se pueden crear rondas con hitos; se puede configurar más adelante.",
+    workOffersArbitratorHelp:
+      "Contrato árbitro ERC-792 que decide los trabajos objetados. Sin árbitro no se pueden publicar ofertas de trabajo; se puede configurar más adelante.",
     zeroPowerWarning:
       "Esta comunidad tendrá poder de voto cero. Nunca podrá pasar a gobernanza hasta que un fundador reciba tokens.",
     zeroPowerAck: "Entiendo que la comunidad queda con poder de voto cero",
@@ -30,7 +33,10 @@ const wizardPrereqs = {
       setCohortRevenueRouter: "Conectar las cohortes con el RevenueRouter",
       setCohortManager: "Conectar las cohortes con el gestor de rondas",
       setMarketplaceInvestorApproval: "Conectar el Marketplace con la aprobación de inversores",
-      setInvestmentArbitrator: "Configurar el árbitro de hitos de inversión"
+      setInvestmentArbitrator: "Configurar el árbitro de hitos de inversión",
+      registerWorkOffers: "Registrar las ofertas de trabajo",
+      allowTreasuryWorkOffers: "Permitir ofertas de trabajo de la tesorería",
+      setWorkOffersArbitrator: "Configurar el árbitro de ofertas de trabajo"
     },
     plannedPurpose: {
       supportPaymentTokenRevenue: "Permite que las compras pagadas en USDC se repartan por el RevenueRouter.",
@@ -42,7 +48,10 @@ const wizardPrereqs = {
       setCohortRevenueRouter: "Solo el RevenueRouter de la comunidad paga a los inversores de cada cohorte.",
       setCohortManager: "Solo el gestor de rondas abre, cierra y libera las rondas de inversión.",
       setMarketplaceInvestorApproval: "Agregar una moneda o cambiar el router pasa por la objeción de los inversores.",
-      setInvestmentArbitrator: "Permite llevar a arbitraje la objeción de un hito de inversión."
+      setInvestmentArbitrator: "Permite llevar a arbitraje la objeción de un hito de inversión.",
+      registerWorkOffers: "La comunidad y el indexador encuentran el contrato de ofertas de trabajo en el registro.",
+      allowTreasuryWorkOffers: "La tesorería puede publicar ofertas de trabajo y dejar el pago en garantía.",
+      setWorkOffersArbitrator: "Permite publicar ofertas de trabajo y llevar a arbitraje un trabajo objetado."
     }
   },
   en: {
@@ -51,6 +60,7 @@ const wizardPrereqs = {
       "ERC-792 arbitrator contract for order disputes. Leave it empty if you have none: buyers will not be able to make claims, and it can be set later.",
     arbitratorInvalid: "Enter the 0x address of an arbitrator contract, or leave the field empty.",
     investmentArbitratorLabel: "Investment milestone arbitrator (optional)",
+    workOffersArbitratorLabel: "Work offers arbitrator (optional)",
     investorShareCapLabel: "Investor share cap (%)",
     investorShareCapHelp:
       "Most of each sale that all investment rounds together can collect. Governance can change it later; lowering it does not affect existing rounds.",
@@ -60,6 +70,8 @@ const wizardPrereqs = {
     percentInvalid: "Enter a percentage between 0 and 100, with up to two decimals.",
     investmentArbitratorHelp:
       "ERC-792 arbitrator contract that rules on objected milestones of investment rounds. Without one, rounds with milestones cannot be created; it can be set later.",
+    workOffersArbitratorHelp:
+      "ERC-792 arbitrator contract that rules on objected work. Without one, work offers cannot be published; it can be set later.",
     zeroPowerWarning:
       "This community will have zero voting power. It can never be handed to governance until a founder receives tokens.",
     zeroPowerAck: "I understand the community will have zero voting power",
@@ -73,7 +85,10 @@ const wizardPrereqs = {
       setCohortRevenueRouter: "Connect cohorts to the RevenueRouter",
       setCohortManager: "Connect cohorts to the round manager",
       setMarketplaceInvestorApproval: "Connect the Marketplace to investor approval",
-      setInvestmentArbitrator: "Set the investment milestone arbitrator"
+      setInvestmentArbitrator: "Set the investment milestone arbitrator",
+      registerWorkOffers: "Register work offers",
+      allowTreasuryWorkOffers: "Allow treasury work offers",
+      setWorkOffersArbitrator: "Set the work offers arbitrator"
     },
     plannedPurpose: {
       supportPaymentTokenRevenue: "Lets purchases paid in USDC be routed through the RevenueRouter.",
@@ -85,7 +100,10 @@ const wizardPrereqs = {
       setCohortRevenueRouter: "Only the community RevenueRouter pays each cohort's investors.",
       setCohortManager: "Only the round manager opens, closes and releases investment rounds.",
       setMarketplaceInvestorApproval: "Adding a currency or changing the router goes through the investors' objection window.",
-      setInvestmentArbitrator: "Lets an objection to an investment milestone go to arbitration."
+      setInvestmentArbitrator: "Lets an objection to an investment milestone go to arbitration.",
+      registerWorkOffers: "The community and the indexer find the work offers contract in the registry.",
+      allowTreasuryWorkOffers: "The treasury can publish work offers and leave the payment in escrow.",
+      setWorkOffersArbitrator: "Lets work offers be published and objected work go to arbitration."
     }
   }
 } as const;

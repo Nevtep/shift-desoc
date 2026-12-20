@@ -20,11 +20,14 @@ export const ACCESS_WIRING_CHECKS: AccessWiringCheck[] = accessMatrixRows().map(
   role: row.role === "ADMIN" ? "ADMIN" : Number(accessRoleId(row.role))
 }));
 
+/** The fixed modules plus the extension modules that have matrix rows (read with `readExtensionModule`). */
+export type InspectedModules = CommunityModules & { workOffers?: Address };
+
 // Script target keys that differ from CommunityModules keys.
 const MODULE_KEY_BY_TARGET: Record<string, keyof CommunityModules> = { engagements: "engagementsManager" };
 
-export function moduleKeyForTarget(targetKey: string): keyof CommunityModules {
-  return MODULE_KEY_BY_TARGET[targetKey] ?? (targetKey as keyof CommunityModules);
+export function moduleKeyForTarget(targetKey: string): keyof InspectedModules {
+  return MODULE_KEY_BY_TARGET[targetKey] ?? (targetKey as keyof InspectedModules);
 }
 
 export type AccessSignal = "pass" | "fail" | "unavailable";
@@ -97,7 +100,7 @@ export function deriveAuthorityMode(timelockAdmin: AccessSignal): OverviewAuthor
 }
 
 export function evaluateAccessInspection(
-  modules: CommunityModules | null,
+  modules: InspectedModules | null,
   reads: AccessReadResults | null,
   connectedWallet: Address | null = null
 ): AccessInspection {

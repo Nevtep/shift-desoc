@@ -229,6 +229,15 @@
         "setURI(string)"
       ],
       "targetId": "verifierPowerToken"
+    },
+    {
+      "contractName": "WorkOffers",
+      "signatures": [
+        "pause()",
+        "setArbitrator(address,bytes)",
+        "unpause()"
+      ],
+      "targetId": "workOffers"
     }
   ]
 }

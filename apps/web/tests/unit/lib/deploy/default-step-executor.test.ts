@@ -88,6 +88,7 @@ function makeSession() {
       requestHub: "0x1000000000000000000000000000000000000006",
       draftsManager: "0x1000000000000000000000000000000000000007",
       membershipInvites: "0x1000000000000000000000000000000000000031",
+      workOffers: "0x1000000000000000000000000000000000000038",
       engagements: "0x1000000000000000000000000000000000000008",
       positionManager: "0x1000000000000000000000000000000000000018",
       credentialManager: "0x1000000000000000000000000000000000000028",
@@ -193,6 +194,8 @@ describe("factory-step-executor strict staging guards", () => {
           }
           case "ADMIN_ROLE":
             return 0n;
+          case "extensionModules":
+            return "0x0000000000000000000000000000000000000000";
           case "hasRole":
             return [true, 0];
           case "communityInitialized":
@@ -255,6 +258,7 @@ describe("factory-step-executor strict staging guards", () => {
           if (account.toLowerCase() === "0x1000000000000000000000000000000000000005") return [true, 0];
           return [false, 0];
         }
+        if (functionName === "extensionModules") return "0x1000000000000000000000000000000000000038";
         return true;
       }),
       simulateContract: vi.fn().mockResolvedValue({}),
@@ -309,6 +313,7 @@ describe("factory-step-executor strict staging guards", () => {
           }
           return [false, 0];
         }
+        if (functionName === "extensionModules") return "0x1000000000000000000000000000000000000038";
         return true;
       }),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),

@@ -49,8 +49,16 @@ describe("commerce wiring in the deploy wizard (SHI-295)", () => {
     expect(screen.queryByText("CommerceDisputes.setArbitrator")).not.toBeInTheDocument();
     unmount();
 
-    renderWithProviders(<DeployStepList steps={configureRunning()} authorityMode="admin_managed" hasArbitrator />);
+    const { unmount: unmountCommerce } = renderWithProviders(
+      <DeployStepList steps={configureRunning()} authorityMode="admin_managed" hasArbitrator />
+    );
     expect(screen.getByText("CommerceDisputes.setArbitrator")).toBeInTheDocument();
+    expect(screen.getByText("TreasuryAdapter.setCallAllowed")).toBeInTheDocument();
+    expect(screen.queryByText("WorkOffers.setArbitrator")).not.toBeInTheDocument();
+    unmountCommerce();
+
+    renderWithProviders(<DeployStepList steps={configureRunning()} authorityMode="admin_managed" hasWorkOffersArbitrator />);
+    expect(screen.getByText("WorkOffers.setArbitrator")).toBeInTheDocument();
   });
 
   it("offers an optional arbitrator on the authority step and blocks an invalid one", async () => {
@@ -71,5 +79,16 @@ describe("commerce wiring in the deploy wizard (SHI-295)", () => {
     await userEvent.type(input, ARBITRATOR);
     expect(screen.getByRole("button", { name: /Next/i })).toBeEnabled();
     expect(latest?.commerceArbitrator).toBe(ARBITRATOR);
+
+    // SHI-337: the work offers arbitrator is optional too and blocks an invalid address
+    const offers = screen.getByLabelText(/Work offers arbitrator/i);
+    await userEvent.type(offers, "0xnope");
+    expect(screen.getByRole("button", { name: /Next/i })).toBeDisabled();
+    expect(validateDeploymentConfig(latest!).errors.join()).toMatch(/Work offers arbitrator/);
+    await userEvent.clear(offers);
+    await userEvent.type(offers, ARBITRATOR);
+    expect(screen.getByRole("button", { name: /Next/i })).toBeEnabled();
+    expect(latest?.workOffersArbitrator).toBe(ARBITRATOR);
+    expect(validateDeploymentConfig(latest!).errors.join()).not.toMatch(/Work offers arbitrator/);
   });
 });

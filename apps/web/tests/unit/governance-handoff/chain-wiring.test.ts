@@ -21,7 +21,7 @@ const GUARD = A(0x52);
 const HELPER = A(0x55);
 const modules = { accessManager: A(1), membershipToken: A(2), timelock: TIMELOCK, governor: A(4), credentialManager: A(6), treasuryAdapter: A(0x53), treasuryVault: SAFE };
 
-function client(o: { guard?: () => unknown; helper?: () => unknown; owners?: `0x${string}`[]; vaultCode?: boolean; ownersThrows?: boolean } = {}) {
+function client(o: { guard?: () => unknown; helper?: () => unknown; owners?: `0x${string}`[]; vaultCode?: boolean; ownersThrows?: boolean; workOffers?: `0x${string}` } = {}) {
   return {
     getBytecode: vi.fn(async () => (o.vaultCode === false ? undefined : "0x6080")),
     readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
@@ -36,6 +36,7 @@ function client(o: { guard?: () => unknown; helper?: () => unknown; owners?: `0x
         case "delegates": return WALLET;
         case "getCourse": return { exists: false, verifier: A(0) };
         case "communityAdmins": return false;
+        case "extensionModules": if (!o.workOffers) throw new Error("rpc down"); return o.workOffers;
         case "communityAdminCount": return 1n;
         default: return "0xrole";
       }
@@ -91,6 +92,24 @@ describe("Safe discovery", () => {
 
   it("blocks a contract vault that cannot be read as a Safe (never assumed EOA)", async () => {
     await expect(readHandoffState(client({ guard: () => A(0), ownersThrows: true }) as never, ctx)).rejects.toThrow(/vault|Safe/i);
+  });
+
+  it("SHI-337: verifies the registered WorkOffers module and its selector bindings", async () => {
+    const OFFERS = A(0x56);
+    const seen = () => [
+      (h.readVerificationSnapshot.mock.calls[0] as unknown[])[3] as { workOffers?: string },
+      (b.readSelectorBindingCheck.mock.calls[0] as unknown[])[1] as { workOffers?: string },
+    ].map((value) => value.workOffers);
+    await readHandoffState(client({ workOffers: OFFERS }) as never, ctx);
+    expect(seen()).toEqual([OFFERS, OFFERS]);
+
+    // unreadable or absent: the shared snapshot reader decides, nothing is invented here
+    for (const workOffers of [undefined, A(0)]) {
+      h.readVerificationSnapshot.mockClear();
+      b.readSelectorBindingCheck.mockClear();
+      await readHandoffState(client({ workOffers }) as never, ctx);
+      expect(seen()).toEqual([undefined, undefined]);
+    }
   });
 
   it("asks the shared reader to probe the minter role and the registry admin facts", async () => {

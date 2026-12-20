@@ -27,6 +27,7 @@ export type CommunityModuleAddressMap = {
   storeCatalog?: Address;
   sbtPermissions?: Address;
   positionSanctions?: Address;
+  workOffers?: Address;
   housingManager?: Address;
   paramController?: Address;
   cohortRegistry?: Address;
@@ -55,6 +56,7 @@ const MODULE_KEY_BY_TARGET: Partial<Record<AllowlistTargetId, keyof CommunityMod
   storeCatalog: "storeCatalog",
   sbtPermissions: "sbtPermissions",
   positionSanctions: "positionSanctions",
+  workOffers: "workOffers",
   housingManager: "housingManager",
   paramController: "paramController",
   cohortRegistry: "cohortRegistry",

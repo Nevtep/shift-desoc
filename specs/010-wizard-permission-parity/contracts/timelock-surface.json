@@ -327,6 +327,20 @@
         "setURI(string)"
       ],
       "targetKey": "verifierPowerToken"
+    },
+    {
+      "contractName": "WorkOffers",
+      "selectors": [
+        "0x0ea7c0ea",
+        "0x3f4ba83a",
+        "0x8456cb59"
+      ],
+      "signatures": [
+        "pause()",
+        "setArbitrator(address,bytes)",
+        "unpause()"
+      ],
+      "targetKey": "workOffers"
     }
   ],
   "handoffVerified": true,

@@ -13,6 +13,7 @@ import {
 import { accessRoleId } from "../deploy/access-matrix";
 import { readVerificationSnapshot } from "../deploy/onchain";
 import { SAFE_ABI } from "../deploy/safe-treasury";
+import { WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
 import { completeTreasuryHandoff } from "../deploy/safe-treasury-steps";
 import type { AuthorityMode, DeploymentRunAddresses, VerificationCheckResult } from "../deploy/types";
 import { allVerificationChecksPassed, evaluateVerificationSnapshot } from "../deploy/verification";
@@ -99,6 +100,10 @@ async function defaultReadWiring(
   safeOwner?: Address,
 ): Promise<VerificationCheckResult[]> {
   const m = ctx.modules;
+  // SHI-337: an extension module, so it is not in `modules`. When the registry cannot be read the snapshot below reports it.
+  const workOffers = await readExtensionModule(publicClient, addresses.communityRegistry, ctx.communityId, WORK_OFFERS_KEY).catch(
+    () => undefined,
+  );
   const run = {
     accessManager: addresses.accessManager,
     membershipToken: addresses.membershipToken,
@@ -114,6 +119,7 @@ async function defaultReadWiring(
     ...(m.credentialManager ? { credentialManager: m.credentialManager } : {}),
     ...(m.investmentCohortManager ? { investmentCohortManager: m.investmentCohortManager } : {}),
     ...(m.commerceDisputes ? { commerceDisputes: m.commerceDisputes } : {}),
+    ...(workOffers ? { workOffers } : {}),
     ...(addresses.treasurySafe
       ? { treasurySafe: addresses.treasurySafe, treasuryGuard: addresses.treasuryGuard, safeHandoffHelper: addresses.safeHandoffHelper }
       : {}),
@@ -127,7 +133,7 @@ async function defaultReadWiring(
     { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
   );
   // Selector bindings (canonical access matrix) are validated before the wallet drops its authority and again in the final proof.
-  const bindings = await readSelectorBindingCheck(publicClient, m, { timelockMustHoldAdmin: mode === "governance_managed" });
+  const bindings = await readSelectorBindingCheck(publicClient, { ...m, ...(workOffers ? { workOffers } : {}) }, { timelockMustHoldAdmin: mode === "governance_managed" });
   const checks = [...evaluateVerificationSnapshot(snapshot, mode), bindings];
   if (mode !== "governance_managed") return checks;
 

@@ -21,6 +21,7 @@ import shiftTimelockArtifact from "../../abis/ShiftTimelockController.json" asse
 import treasuryAdapterArtifact from "../../abis/TreasuryAdapter.json" assert { type: "json" };
 import valuableActionRegistryArtifact from "../../abis/ValuableActionRegistry.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
+import workOffersArtifact from "../../abis/WorkOffers.json" assert { type: "json" };
 
 // Single ABI source for the deploy wizard: the artifacts generated from the Solidity
 // sources by `pnpm forge:build` (scripts/copy-web-abis.js). Never declare an inline ABI.
@@ -42,6 +43,7 @@ export const MARKETPLACE_ABI = marketplaceArtifact.abi as Abi;
 export const STORE_CATALOG_ABI = storeCatalogArtifact.abi as Abi;
 export const BOOTSTRAP_COORDINATOR_ABI = bootstrapCoordinatorArtifact.abi as Abi;
 export const COMMERCE_DISPUTES_ABI = commerceDisputesArtifact.abi as Abi;
+export const WORK_OFFERS_ABI = workOffersArtifact.abi as Abi;
 // Every AccessManaged module exposes `authority()`; ValuableActionRegistry is the one the wizard probes.
 export const ACCESS_MANAGED_AUTHORITY_ABI = valuableActionRegistryArtifact.abi as Abi;
 
@@ -65,6 +67,7 @@ export const COMPILED_ABIS = {
   BOOTSTRAP_COORDINATOR_ABI,
   ACCESS_MANAGED_AUTHORITY_ABI,
   COMMERCE_DISPUTES_ABI,
+  WORK_OFFERS_ABI,
 } as const;
 export const DRAFTS_MANAGER_ABI = draftsManagerArtifact.abi as Abi;
 export const PROJECT_FACTORY_ABI = projectFactoryArtifact.abi as Abi;

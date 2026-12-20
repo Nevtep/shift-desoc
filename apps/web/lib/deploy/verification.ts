@@ -46,6 +46,9 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   INVESTOR_MARKETPLACE_ROUTER: "Marketplace revenue router is the community RevenueRouter",
   ROLE_INVESTOR_APPROVAL_OBJECTION: "Marketplace has INVESTOR_APPROVAL_OBJECTION_ROLE",
   INVESTMENT_ARBITRATOR_SET: "InvestmentCohortManager arbitrator is the configured one",
+  WORK_OFFERS_REGISTERED: "WorkOffers is registered as a community extension module",
+  WORK_OFFERS_TREASURY_CALL: "TreasuryAdapter lets the treasury publish work offers",
+  WORK_OFFERS_ARBITRATOR_SET: "WorkOffers arbitrator is the configured one",
   ADMIN_APPROVER_ROLE: "Admin wallet holds the credential approver role (16)",
   AUTHORITY_DEPLOYER_ADMIN: "Deployer wallet ADMIN_ROLE",
   AUTHORITY_TIMELOCK_ADMIN: "Timelock ADMIN_ROLE",
@@ -357,6 +360,13 @@ export function evaluateVerificationSnapshot(
           ["INVESTOR_MARKETPLACE_ROUTER", snapshot.investors.marketplaceRouter],
           ["ROLE_INVESTOR_APPROVAL_OBJECTION", snapshot.investors.objectionRole],
           ["INVESTMENT_ARBITRATOR_SET", snapshot.investors.arbitratorSet]
+        ] as const)
+      : []),
+    ...(snapshot.workOffers
+      ? ([
+          ["WORK_OFFERS_REGISTERED", snapshot.workOffers.registered],
+          ["WORK_OFFERS_TREASURY_CALL", snapshot.workOffers.treasuryCallAllowed],
+          ["WORK_OFFERS_ARBITRATOR_SET", snapshot.workOffers.arbitratorSet]
         ] as const)
       : [])
   ];

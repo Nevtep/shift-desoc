@@ -57,6 +57,9 @@ export type VerificationCheckKey =
   | "INVESTOR_MARKETPLACE_ROUTER"
   | "ROLE_INVESTOR_APPROVAL_OBJECTION"
   | "INVESTMENT_ARBITRATOR_SET"
+  | "WORK_OFFERS_REGISTERED"
+  | "WORK_OFFERS_TREASURY_CALL"
+  | "WORK_OFFERS_ARBITRATOR_SET"
   | "ADMIN_APPROVER_ROLE"
   | "REVENUE_ROUTER_TREASURY_SET"
   | "AUTHORITY_DEPLOYER_ADMIN"
@@ -82,6 +85,8 @@ export type DeploymentRunAddresses = {
   requestHub: `0x${string}`;
   draftsManager: `0x${string}`;
   membershipInvites?: `0x${string}`;
+  /** SHI-337: one-off work paid from escrow (absent in runs deployed before SHI-337). */
+  workOffers?: `0x${string}`;
   engagements: `0x${string}`;
   positionManager?: `0x${string}`;
   credentialManager?: `0x${string}`;
@@ -267,6 +272,15 @@ export type VerificationSnapshot = {
     /** The Marketplace holds INVESTOR_APPROVAL_OBJECTION_ROLE (opens currency objection windows). */
     objectionRole: boolean;
     /** Only when the run configured an investment arbitrator (it is optional). */
+    arbitratorSet?: boolean;
+  };
+  /** SHI-337 work offers wiring read from chain (each fact fails closed). Absent when the community has no module. */
+  workOffers?: {
+    /** The registry lists the module under its extension key. */
+    registered: boolean;
+    /** The TreasuryAdapter lets the treasury publish offers. */
+    treasuryCallAllowed: boolean;
+    /** Only when the run configured a work offers arbitrator (it is optional). */
     arbitratorSet?: boolean;
   };
   /** SHI-327 (R-07): does the admin wallet hold role 16? Checked in admin-managed mode only. */
