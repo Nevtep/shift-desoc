@@ -85,6 +85,8 @@ Build again after changing them: the `NEXT_PUBLIC_` values are fixed at build ti
 
 **Wallet on another network.** The Manager sends nothing until the wallet is on the network selected here, and says which one it is.
 
+**Another account in the wallet.** The account that starts a deployment signs all of it. If the user selects another one, the Manager still asks that account to sign. If the wallet does not allow it, or another account tries to resume, nothing is sent and the Manager names the account to select.
+
 To check it, open the Manager. It names Arbitrum Sepolia, the transaction links open `sepolia.arbiscan.io`, and the amounts use the currency of the network. Safe{Wallet} does not serve Arbitrum Sepolia, so the link to it does not appear.
 
 To go back to Base Sepolia, restore the previous values and build again. Its communities look the same as before.

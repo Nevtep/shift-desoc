@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DeployWizard } from "../../../components/home/deploy-wizard";
 import { OnboardingConnectStep } from "../../../components/home/onboarding-connect-step";
 import { WalletConnect } from "../../../components/wallet/wallet-connect";
+import { saveSession } from "../../../lib/deploy/session-store";
+import { createInitialSession } from "../../../lib/deploy/wizard-machine";
 import { mockWagmiHooks, renderWithProviders, TestWrapper } from "../utils";
 import { setWagmiMockState } from "../mocks/wagmiMock";
 
@@ -18,7 +20,10 @@ const BASE = 8453;
 const BASE_SEPOLIA = 84532;
 
 describe("Wallet network handling (Rabby connects on Ethereum by default)", () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    window.localStorage.clear();
+  });
 
   it("asks the wallet for Base Sepolia when connecting from the onboarding step", async () => {
     const connectSpy = vi.fn();
@@ -82,6 +87,20 @@ describe("Wallet network handling (Rabby connects on Ethereum by default)", () =
     expect(await screen.findByText(/Switch to a supported network\./i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Switch wallet to Base Sepolia/i }));
     expect(switchChainSpy).toHaveBeenCalledWith({ chainId: BASE_SEPOLIA });
+  });
+
+  it("tells another account which one can resume the deployment (SHI-353)", async () => {
+    saveSession({ ...createInitialSession(ADDRESS, BASE_SEPOLIA), status: "failed", communityId: 7 });
+    mockWagmiHooks({ connected: true, address: ADDRESS, chainId: BASE_SEPOLIA });
+    const { rerender } = render(<DeployWizard />, { wrapper: TestWrapper });
+    const resume = await screen.findByRole("button", { name: "Resume" });
+
+    mockWagmiHooks({ connected: true, address: "0xdef4560000000000000000000000000000000000", chainId: BASE_SEPOLIA });
+    rerender(<DeployWizard />);
+    await userEvent.click(resume);
+
+    expect(await screen.findByText(new RegExp(`account ${ADDRESS},.*use Resume; nothing was sent`))).toBeInTheDocument();
+    expect(screen.queryByText(/ADMIN_ROLE/)).not.toBeInTheDocument();
   });
 
   it("does not offer the switch when the wallet is already on Base Sepolia", async () => {

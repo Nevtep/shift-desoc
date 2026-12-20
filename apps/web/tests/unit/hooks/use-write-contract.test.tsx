@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -18,12 +18,13 @@ const WALLET = "0x00000000000000000000000000000000000000A1";
 const CALL = { address: "0x00000000000000000000000000000000000000c1", abi: parseAbi(["function pause()"]), functionName: "pause" } as const;
 
 /** The real wagmi, with a wallet on `walletChainId` and the Manager on Base Sepolia. */
-async function write(walletChainId: number, request: object = CALL) {
+async function write(walletChainId: number, request: object = CALL, refusal?: { code: number; message: string }) {
   const sent: unknown[] = [];
   const provider = {
     request: async ({ method, params }: { method: string; params?: unknown }) => {
       if (method === "eth_chainId") return `0x${walletChainId.toString(16)}`;
       if (method === "eth_accounts" || method === "eth_requestAccounts") return [WALLET];
+      if (method === "eth_sendTransaction" && refusal) throw refusal;
       if (method === "eth_sendTransaction") return sent.push(params), `0x${"ab".repeat(32)}`;
       throw new Error(`unexpected ${method}`);
     },
@@ -46,7 +47,8 @@ async function write(walletChainId: number, request: object = CALL) {
   await act(async () => {
     outcome = await result.current.write.writeContractAsync(request as never).catch((error: unknown) => error);
   });
-  return { outcome, sent, error: result.current.write.error };
+  // React may show the error after the promise has already been rejected
+  return { outcome, sent, error: () => result.current.write.error };
 }
 
 describe("useWriteContract (SHI-349)", () => {
@@ -60,7 +62,18 @@ describe("useWriteContract (SHI-349)", () => {
     const { outcome, sent, error } = await write(1);
     expect(sent).toEqual([]);
     expect(String(outcome)).toMatch(/another network.*Base Sepolia.*[Nn]othing was sent/);
-    expect(error?.message).toMatch(/another network.*Base Sepolia/);
+    await waitFor(() => expect(error()?.message).toMatch(/another network.*Base Sepolia/));
+  });
+
+  it.each([
+    ["wagmi", undefined],
+    ["the wallet", { code: 4100, message: "The requested account and/or method has not been authorized by the user." }],
+  ])("names the account to select when %s does not have it (SHI-353)", async (_, refusal) => {
+    const account = refusal ? WALLET : "0x00000000000000000000000000000000000000b2";
+    const { outcome, sent, error } = await write(baseSepolia.id, { ...CALL, account }, refusal);
+    expect(sent).toEqual([]);
+    expect((outcome as Error).message).toMatch(new RegExp(`not using the account ${account}.*nothing was sent`, "i"));
+    await waitFor(() => expect(error()?.message).toBe((outcome as Error).message));
   });
 
   it("is the only way the Manager writes to a contract", () => {
@@ -69,9 +82,9 @@ describe("useWriteContract (SHI-349)", () => {
       .split("\n")
       .filter((file) => /\.tsx?$/.test(file) && !file.includes(".test.") && file !== "hooks/useWriteContract.ts");
     expect(files.length).toBeGreaterThan(200);
-    // sendTransaction and the actions of @wagmi/core would need the same check
+    // sendTransaction, a wallet client and the actions of @wagmi/core would need the same check
     const direct = files.filter((file) =>
-      /import[^;]*\b(useWriteContract|useSendTransaction|useSendCalls|useWriteContracts|useDeployContract)\b[^;]*from "wagmi"|from "@?wagmi\/(core|actions)"/.test(readFileSync(path.join(root, file), "utf8")),
+      /import[^;]*\b(useWriteContract|useSendTransaction|useSendCalls|useWriteContracts|useDeployContract|useWalletClient|useConnectorClient)\b[^;]*from "wagmi"|from "@?wagmi\/(core|actions)"/.test(readFileSync(path.join(root, file), "utf8")),
     );
     expect(direct).toEqual([]);
   });

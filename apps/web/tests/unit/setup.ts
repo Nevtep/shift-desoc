@@ -69,7 +69,7 @@ vi.mock("wagmi", async () => {
     useDisconnect: () => buildMockedHooks().disconnect,
     useSwitchChain: () => buildMockedHooks().switchChain,
     useWriteContract: () => buildMockedHooks().writeContract,
-    useWalletClient: () => buildMockedHooks().walletClient,
+    useDeployContract: () => buildMockedHooks().deployContract,
     useReadContract: () => ({ data: undefined, isLoading: false, isError: false }),
     usePublicClient: () => mockedPublicClient
   };

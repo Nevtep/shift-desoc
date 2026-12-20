@@ -158,7 +158,10 @@ export function DeployWizard({ options }: Props) {
     const requestId = ++resumeRequestIdRef.current;
     setIsResuming(true);
     try {
-      const resumed = await resume({ communityId: session?.communityId ?? resumeCandidate?.communityId });
+      const resumed = await resume({
+        sessionId: (session ?? resumeCandidate)?.sessionId,
+        communityId: session?.communityId ?? resumeCandidate?.communityId
+      });
       if (requestId !== resumeRequestIdRef.current) return;
       if (!resumed) {
         deployDebugLog("[DeployWizard]", "Resume returned no session");
@@ -366,7 +369,7 @@ export function DeployWizard({ options }: Props) {
                   const described = describeDeployError(raw);
                   return (
                     <div key={index} className="space-y-2 text-sm text-destructive">
-                      <p>{t.errors[described.key]}</p>
+                      <p className="break-words">{t.errors[described.key].replace("{account}", described.account ?? "")}</p>
                       {described.detail ? (
                         <details className="text-xs text-muted-foreground">
                           <summary className="cursor-pointer">{t.errors.details}</summary>
@@ -469,7 +472,7 @@ export function DeployWizard({ options }: Props) {
                   const described = describeDeployError(raw);
                   return (
                     <div key={index} className="space-y-2 text-sm text-destructive">
-                      <p>{t.errors[described.key]}</p>
+                      <p className="break-words">{t.errors[described.key].replace("{account}", described.account ?? "")}</p>
                       {described.detail ? (
                         <details className="text-xs text-muted-foreground">
                           <summary className="cursor-pointer">{t.errors.details}</summary>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { getI18n } from "../../../../lib/i18n";
+import { accountNotInUse } from "../../../../lib/i18n-write-surface";
 import { CommunityIdMismatchError } from "../../../../lib/deploy/community-binding";
 import { describeDeployError } from "../../../../lib/deploy/describe-deploy-error";
 
@@ -23,6 +24,16 @@ describe("describeDeployError", () => {
     ["something unexpected " + BYTECODE, "generic"],
   ])("maps %#", (raw, key) => {
     expect(describeDeployError(raw).key).toBe(key);
+  });
+
+  it.each(["es", "en"] as const)("names the account to select and says that nothing was sent (%s, SHI-353)", (language) => {
+    const account = "0x00000000000000000000000000000000000000A1";
+    const described = describeDeployError(accountNotInUse(account, language));
+    expect(described).toMatchObject({ key: "otherAccount", account });
+    const { errors, resume } = getI18n(language).wizard;
+    expect(errors.otherAccount).toContain("{account}");
+    expect(errors.otherAccount).toContain(resume);
+    expect(errors.otherAccount).toMatch(/no se envio nada|nothing was sent/);
   });
 
   it("accepts Error objects and reads the cause chain", () => {
