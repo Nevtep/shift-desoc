@@ -4,7 +4,7 @@ Every restricted (AccessManaged `restricted`) external function maps to an Acces
 
 `apps/web/lib/deploy/access-matrix.json`
 
-It holds the role-id table (`roles`), the wired entries (`entries`: module key, Solidity contract, role, signatures) and the explicit `unwired` list. `ADMIN` entries use the AccessManager `ADMIN_ROLE`; the timelock holds it after the governance handoff, so the matrix is the same in Admin-managed and Governance-managed mode (this is a data file, not a policy: the staged authority lifecycle is unchanged).
+It holds the role-id table (`roles`), the wired entries (`entries`: module key, Solidity contract, role, signatures), the module that must hold each role (`moduleRoleHolders`) and the explicit `unwired` list. `ADMIN` entries use the AccessManager `ADMIN_ROLE`; the timelock holds it after the governance handoff, so the matrix is the same in Admin-managed and Governance-managed mode (this is a data file, not a policy: the staged authority lifecycle is unchanged).
 
 ## Who reads it
 

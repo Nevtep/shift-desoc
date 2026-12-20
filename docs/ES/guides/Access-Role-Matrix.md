@@ -4,7 +4,7 @@ Cada función externa restringida (`restricted` de AccessManaged) se asigna a un
 
 `apps/web/lib/deploy/access-matrix.json`
 
-Contiene la tabla de ids de rol (`roles`), las entradas cableadas (`entries`: clave del módulo, contrato Solidity, rol, firmas) y la lista explícita `unwired`. Las entradas `ADMIN` usan el `ADMIN_ROLE` del AccessManager; el timelock lo recibe en el traspaso a gobernanza, por lo que la matriz es la misma en modo Admin-managed y Governance-managed (es un archivo de datos, no política: el ciclo de autoridad por etapas no cambia).
+Contiene la tabla de ids de rol (`roles`), las entradas cableadas (`entries`: clave del módulo, contrato Solidity, rol, firmas), el módulo que debe tener cada rol (`moduleRoleHolders`) y la lista explícita `unwired`. Las entradas `ADMIN` usan el `ADMIN_ROLE` del AccessManager; el timelock lo recibe en el traspaso a gobernanza, por lo que la matriz es la misma en modo Admin-managed y Governance-managed (es un archivo de datos, no política: el ciclo de autoridad por etapas no cambia).
 
 ## Quién la lee
 
