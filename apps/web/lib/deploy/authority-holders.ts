@@ -26,6 +26,8 @@ export async function readOtherAuthorityHolders(
     timelock: Address;
     governor: Address;
     grants: RoleGrants;
+    /** The powers to look for. All of them when it is not given. */
+    powers?: readonly AuthorityPower[];
     /** Accounts whose powers another check or step covers. Without `powers`, all of them. */
     apart: ReadonlyArray<{ account?: string; powers?: readonly AuthorityPower[] }>;
     /** Accounts to check when the node does not serve every grant. */
@@ -50,7 +52,7 @@ export async function readOtherAuthorityHolders(
       id: (ids[index] as PromiseFulfilledResult<string>).value,
       holder: name === "DEFAULT_ADMIN_ROLE" ? o.timelock : o.governor,
     })),
-  ];
+  ].filter(({ name }) => !o.powers || o.powers.includes(name));
 
   const accounts = new Map(
     [...powers.flatMap(({ id }) => o.grants.accounts(id)), ...(o.grants.gap ? o.known : [])]

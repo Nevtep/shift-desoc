@@ -46,10 +46,10 @@ import {
   readCommunityIdStatus,
   requireCommunityOfThisRun,
 } from "./community-binding";
-import { readJuryRandomnessProblems, requireJuryVrfNetwork } from "./jury-randomness";
+import { requireJuryVrfNetwork } from "./jury-randomness";
 import { readAccessWiringProblems } from "./access-wiring";
-import { readOtherAuthorityHolders } from "./authority-holders";
-import { readRoleGrants, unreadHistory, type RoleGrants } from "./role-history";
+import { notAnswered, othersKeepPower, readPowersOfOthers, reasonsToStop, type PowersOfOthers } from "./handoff-guard";
+import { unreadHistory } from "./role-history";
 import { isNodeFailure, listProblems, splitUnread, steadyClient } from "./steady-client";
 import { resolveRevenuePolicy, type CommunityDeploymentConfig } from "./config";
 import type {
@@ -3398,57 +3398,40 @@ async function executeAdminManagedFinalization(
   return { txHashes };
 }
 
-/**
- * The roles of the jury draw, and while this step hands power over, also the wallets that would keep the powers of the
- * timelock. Through the same client, a second read of the grants asks only for the new blocks.
- */
-async function readPowersOfOthers(
+/** The deployer and the coordinator are apart because this step takes their powers away. */
+function readPowersDuringFinalize(
   publicClient: PublicClient,
   params: FinalizeParams,
   session: DeploymentWizardSession,
   context: DeployContext,
   handsPowerOver: boolean,
-) {
-  const runAddresses = requireRunScopedAddresses(session);
-  const known = [...Object.values(runAddresses), session.deployerAddress, params.connectedAddress].filter(
-    (value): value is `0x${string}` => typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value),
-  );
-  const accessManager = requireAddressArg(runAddresses.accessManager, "run.accessManager");
-  const grants = await readRoleGrants(publicClient, {
-    accessManager,
-    timelock: requireAddressArg(runAddresses.timelock, "run.timelock"),
-    createdAt: () => accessManagerBlock(publicClient, session, accessManager),
-    parts: handsPowerOver,
-  });
-  const jury = await readJuryRandomnessProblems(publicClient, {
+): Promise<PowersOfOthers> {
+  const run = requireRunScopedAddresses(session);
+  const accessManager = requireAddressArg(run.accessManager, "run.accessManager");
+  return readPowersOfOthers(publicClient, {
     chainId: context.chainId,
     accessManager,
-    engagements: requireAddressArg(runAddresses.engagements, "run.engagements"),
-    juryRandomness: runAddresses.juryRandomness,
-    grants,
-    known,
+    timelock: requireAddressArg(run.timelock, "run.timelock"),
+    governor: run.governor,
+    engagements: requireAddressArg(run.engagements, "run.engagements"),
+    juryRandomness: run.juryRandomness,
+    handsPowerOver,
+    known: [...Object.values(run), session.deployerAddress, params.connectedAddress].filter(
+      (value): value is `0x${string}` => typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value),
+    ),
+    apart: [
+      { account: params.connectedAddress ?? session.deployerAddress },
+      { account: resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator), powers: ["ADMIN_ROLE"] },
+    ],
+    createdAt: () => accessManagerBlock(publicClient, session, accessManager),
   });
-  const others = splitUnread(handsPowerOver ? await readHoldersThatBlockTheHandoff(publicClient, params, session, known, grants) : []);
-  return { grants, jury, others };
 }
-
-const othersKeepPower = (problems: readonly string[]) => `another wallet would keep the powers of the timelock (${problems.join("; ")})`;
-const notAnswered = (problems: readonly string[]) =>
-  `the network node did not answer, so this could not be checked: ${listProblems(problems)}. Try again`;
 
 /** The first check is minutes old when the wallet signs: a grant made since then could not be revoked afterwards. */
 async function assertNobodyElseGotPower(params: FinalizeParams, session: DeploymentWizardSession, context: DeployContext): Promise<void> {
   const publicClient = steadyClient(params.publicClient);
   if (!(await stillHandsPowerOver(publicClient, params, session))) return;
-  const { grants, jury, others } = await readPowersOfOthers(publicClient, params, session, context, true);
-  const roles = splitUnread(jury.roles);
-  const unread = [...roles.unread, ...others.unread];
-  const reasons = [
-    ...(others.wrong.length > 0 ? [othersKeepPower(others.wrong)] : []),
-    ...(roles.wrong.length > 0 ? [`jury draw: ${roles.wrong.join(", ")}`] : []),
-    ...(unread.length > 0 ? [notAnswered(unread)] : []),
-    ...(grants.gap ? [unreadHistory(grants.gap)] : []),
-  ];
+  const reasons = reasonsToStop(await readPowersDuringFinalize(publicClient, params, session, context, true));
   if (reasons.length > 0) {
     throw new Error(`The handoff stopped: ${reasons.join(". Also, ")}. The deployer still holds ADMIN_ROLE: solve this and run the step again.`);
   }
@@ -3514,8 +3497,8 @@ async function assertCommunityWiringComplete(
 
   // SHI-348: the same facts VERIFY shows. Without them no work can be submitted, or a stranger could pick a jury.
   const handsPowerOver = await stillHandsPowerOver(publicClient, params, session);
-  const { grants, jury, others } = await readPowersOfOthers(publicClient, params, session, context, handsPowerOver);
-  const juryProblems = splitUnread([...jury.provider, ...jury.network, ...jury.roles]);
+  const { grants, jury, others } = await readPowersDuringFinalize(publicClient, params, session, context, handsPowerOver);
+  const juryProblems = splitUnread(jury ? [...jury.provider, ...jury.network, ...jury.roles] : []);
   const accessProblems = splitUnread(
     await readAccessWiringProblems(publicClient, {
       accessManager: requireAddressArg(runAddresses.accessManager, "run.accessManager"),
@@ -3573,27 +3556,6 @@ async function accessManagerBlock(publicClient: PublicClient, session: Deploymen
     if (receipt?.contractAddress?.toLowerCase() === accessManager.toLowerCase()) return receipt.blockNumber;
   }
   return undefined;
-}
-
-async function readHoldersThatBlockTheHandoff(
-  publicClient: PublicClient,
-  params: FinalizeParams,
-  session: DeploymentWizardSession,
-  known: readonly string[],
-  grants: RoleGrants,
-): Promise<string[]> {
-  const run = requireRunScopedAddresses(session);
-  const deployer = params.connectedAddress ?? session.deployerAddress;
-  const coordinator = resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator);
-  const { problems } = await readOtherAuthorityHolders(publicClient, {
-    accessManager: run.accessManager,
-    timelock: run.timelock,
-    governor: run.governor,
-    grants,
-    known,
-    apart: [{ account: deployer }, { account: coordinator, powers: ["ADMIN_ROLE"] }], // this step takes them away
-  });
-  return problems;
 }
 
 async function executeFinalizeAuthorityMode(

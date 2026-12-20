@@ -1,7 +1,8 @@
+import { toFunctionSelector } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { readHandoffState, verifyGovernanceHandoff } from "../../../lib/governance-handoff/chain";
-import { evaluatePreconditions } from "../../../lib/governance-handoff/plan";
+import { readHandoffState, runHandoffStep, verifyGovernanceHandoff } from "../../../lib/governance-handoff/chain";
+import { buildHandoffSteps, evaluatePreconditions, type HandoffStepId } from "../../../lib/governance-handoff/plan";
 import { BROKEN_PAIRS, PAIRS, boundTo, grantLogs, wiredJury } from "../lib/deploy/community-binding-fixture";
 
 const A = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
@@ -113,5 +114,82 @@ describe("SHI-348: the handoff page refuses to start", () => {
     expect(complete.map(([key]) => key)).not.toContain("AUTHORITY_OTHER_HOLDERS");
     // A wallet that keeps the powers still fails it
     expect((await verify(governed(true), [STRANGER])).map(([key]) => key)).toContain("AUTHORITY_OTHER_HOLDERS");
+  });
+});
+
+describe("SHI-349: the handoff page reads the new grants again right before each irreversible step", () => {
+  beforeEach(() => void vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY));
+  afterEach(() => void vi.unstubAllEnvs());
+  const HELPER = A(0x77);
+  const SAFE = A(0x78);
+
+  /** Every step of a whole handoff, or of one that stopped after the wallet gave ADMIN_ROLE up. */
+  async function steps(walletHasAdmin = true) {
+    const state = await readHandoffState(community() as never, context);
+    return buildHandoffSteps(
+      {
+        ...state, walletHasAdmin, timelockHasAdmin: !walletHasAdmin, walletTimelockAdmin: true, safeHandedOff: false, wiringChecks: [], unsetArbitrators: [],
+        workOffers: { status: "registered", address: A(0x26) },
+        addresses: { ...state.addresses, treasurySafe: SAFE, treasuryGuard: A(0x79), safeHandoffHelper: HELPER },
+      },
+      {},
+    );
+  }
+
+  /** The step with a chain where `stranger` was just granted a role, or with a node that does not serve the history. */
+  async function run(id: HandoffStepId, o: { stranger?: string; jury?: boolean; unread?: boolean; walletHasAdmin?: boolean } = {}) {
+    const { stranger, jury, unread, walletHasAdmin = true } = o;
+    const step = (await steps(walletHasAdmin)).find((candidate) => candidate.id === id)!;
+    expect(step, id).toBeDefined();
+    const client = Object.assign(
+      community(({ functionName: name, address, args = [] }) => {
+        if (name === "getAccess" && args[1] === STRANGER) return [(args[0] === 0n && stranger === "ADMIN_ROLE") || (args[0] === 24n && jury) ? 1 : 0, 0, 0, 0];
+        if (name === "hasRole" && address === TIMELOCK && args[1] === STRANGER) return Boolean(stranger) && args[0] === ROLE_IDS[stranger!];
+        if (name === "hasRole" && address === MANAGER && args[0] === 0n) return [args[1] === TIMELOCK || (args[1] === WALLET && walletHasAdmin), 0];
+        if (name === "getOwners") return [TIMELOCK];
+        if (name === "getThreshold") return 1n;
+        return undefined;
+      }, unread ? new Error("query not available") : stranger || jury ? [STRANGER] : []),
+      {
+        // An Engagements that draws its juries with a provider
+        getBytecode: vi.fn(async () => `0x1234${toFunctionSelector("setJuryRandomness(address)").slice(2)}`),
+        simulateContract: vi.fn(async (request: object) => ({ request })),
+        waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })),
+      },
+    );
+    const write = vi.fn(async () => "0xhash" as const);
+    const error: Error | undefined = await runHandoffStep(step, { publicClient: client as never, wallet: WALLET, writeContractAsync: write as never, chainId: 84532 }).then(
+      () => undefined,
+      (reason) => reason,
+    );
+    return { message: error?.message ?? "", sent: write.mock.calls.length };
+  }
+
+  it("is every step that gives something to the timelock for good or takes a power away from the wallet", async () => {
+    const guarded = async (walletHasAdmin?: boolean) => (await steps(walletHasAdmin)).filter((step) => step.guard).map(({ id }) => id);
+    expect(await guarded()).toEqual(["safeHandoff", "registryAdminToTimelock", "revokeWalletAdmin", "renounceTimelockAdmin"]);
+    expect(await guarded(false)).toEqual(["renounceTimelockAdmin"]);
+  });
+
+  it.each(["safeHandoff", "registryAdminToTimelock", "revokeWalletAdmin"] as const)("%s", async (id) => {
+    for (const stranger of ["ADMIN_ROLE", "DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "CANCELLER_ROLE"]) {
+      const { message, sent } = await run(id, { stranger });
+      expect(message).toMatch(new RegExp(`${STRANGER} holds ${stranger}.*cast send`));
+      expect(sent).toBe(0);
+    }
+    expect(await run(id, { jury: true })).toMatchObject({ message: expect.stringMatching(/ENGAGEMENTS_JURY_ASSIGNER_ROLE/), sent: 0 });
+    expect(await run(id, { unread: true })).toMatchObject({ message: expect.stringMatching(/grants .*could not be read/), sent: 0 });
+    expect((await run(id)).message).not.toMatch(/The handoff stopped/);
+    if (id !== "safeHandoff") expect((await run(id)).sent).toBe(1);
+  });
+
+  it("without ADMIN_ROLE, stops only for what the wallet can still revoke, so an interrupted handoff finishes", async () => {
+    const last = (o: object) => run("renounceTimelockAdmin", { walletHasAdmin: false, ...o });
+    for (const stranger of ["DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "CANCELLER_ROLE"]) {
+      const { message, sent } = await last({ stranger });
+      expect(message).toMatch(new RegExp(`${STRANGER} holds ${stranger}.*cast send`));
+      expect(sent).toBe(0);
+    }
+    for (const o of [{}, { stranger: "ADMIN_ROLE" }, { jury: true }, { unread: true }]) expect(await last(o)).toEqual({ message: "", sent: 1 });
   });
 });

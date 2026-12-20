@@ -14,10 +14,13 @@ import {
   WORK_OFFERS_ABI,
 } from "../deploy/compiled-abis";
 import { accessRoleId } from "../deploy/access-matrix";
+import { readPowersOfOthers, reasonsToStop } from "../deploy/handoff-guard";
+import { engagementsPredatesJuryRandomness } from "../deploy/jury-randomness";
 import { readVerificationSnapshot } from "../deploy/onchain";
 import { SAFE_ABI } from "../deploy/safe-treasury";
 import { WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
 import { completeTreasuryHandoff } from "../deploy/safe-treasury-steps";
+import { steadyClient } from "../deploy/steady-client";
 import type { AuthorityMode, DeploymentRunAddresses, VerificationCheckResult } from "../deploy/types";
 import { allVerificationChecksPassed, evaluateVerificationSnapshot } from "../deploy/verification";
 import coordinationLayerFactoryArtifact from "../../abis/CoordinationLayerFactory.json" assert { type: "json" };
@@ -65,6 +68,7 @@ async function resolveAddresses(publicClient: PublicClient, ctx: HandoffReadCont
     governor: requireModule(m.governor, "governor"),
     communityRegistry: ctx.communityRegistry ?? getContractAddress("communityRegistry", ctx.chainId),
     ...(m.credentialManager ? { credentialManager: m.credentialManager } : {}),
+    ...(m.engagementsManager ? { engagements: m.engagementsManager } : {}),
   };
   // Treasury mode is established from the vault itself, never assumed. A discovery failure propagates: an unreadable Safe must
   // never be treated as an EOA treasury (the Safe ownership transfer would be skipped).
@@ -382,6 +386,37 @@ export async function sendSimulatedCall(
   return hash;
 }
 
+const TIMELOCK_POWERS = ["DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "CANCELLER_ROLE"] as const;
+
+/**
+ * The page read the grants minutes before the wallet signs. With ADMIN_ROLE the wallet can still solve all of it. Without
+ * it, only the roles of the timelock: the rest, and a history without an answer, cannot keep an interrupted handoff from
+ * finishing, because the whole history was read before ADMIN_ROLE was given up.
+ */
+async function assertNobodyElseGotPower({ addresses, formerAdmin }: NonNullable<HandoffStep["guard"]>, deps: HandoffRunnerDeps): Promise<void> {
+  const client = steadyClient(deps.publicClient);
+  const { accessManager, timelock, governor, engagements } = addresses;
+  const [isAdmin] = (await client.readContract({
+    address: accessManager,
+    abi: SHIFT_ACCESS_MANAGER_ABI,
+    functionName: "hasRole",
+    args: [ADMIN_ROLE_ID, deps.wallet],
+  })) as readonly [boolean, number];
+  const checksJury = isAdmin && engagements && !(await engagementsPredatesJuryRandomness(client, engagements));
+  const powers = await readPowersOfOthers(client, {
+    chainId: deps.chainId ?? 0, // only for the settings of the VRF, which the page already checked
+    accessManager,
+    timelock,
+    governor,
+    ...(checksJury ? { engagements } : {}),
+    ...(isAdmin ? {} : { powers: TIMELOCK_POWERS }),
+    known: Object.values(addresses),
+    apart: [{ account: deps.wallet }, ...(formerAdmin ? [formerAdmin] : [])],
+  });
+  const reasons = reasonsToStop(isAdmin ? powers : { ...powers, grants: { accounts: powers.grants.accounts } });
+  if (reasons.length > 0) throw new Error(`The handoff stopped: ${reasons.join(". Also, ")}. Solve this and resume the handoff.`);
+}
+
 /** Runs one handoff step; returns the confirmed tx hashes. */
 export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps): Promise<`0x${string}`[]> {
   const hashes: `0x${string}`[] = [];
@@ -407,10 +442,12 @@ export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps)
       if (!held) throw new Error(`Precheck failed before ${step.id}: the timelock does not hold ADMIN on-chain yet`);
       if (delay !== 0) throw new Error(`Precheck failed before ${step.id}: the timelock ADMIN grant has an execution delay of ${delay}s`);
     }
+    if (step.guard) await assertNobodyElseGotPower(step.guard, deps);
     hashes.push(await sendSimulatedCall(step.call, deps));
     return hashes;
   }
   if (!step.safe) throw new Error("Safe handoff step is missing its addresses");
+  if (step.guard) await assertNobodyElseGotPower(step.guard, deps);
   await completeTreasuryHandoff(
     {
       publicClient: deps.publicClient,

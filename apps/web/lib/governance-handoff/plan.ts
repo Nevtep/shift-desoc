@@ -1,6 +1,7 @@
 import type { Abi } from "viem";
 
 import { accessRoleId } from "../deploy/access-matrix";
+import type { AuthorityPower } from "../deploy/authority-holders";
 import {
   COMMUNITY_REGISTRY_ABI,
   MEMBERSHIP_TOKEN_ABI,
@@ -36,6 +37,7 @@ export type HandoffAddresses = {
   treasurySafe?: Address;
   treasuryGuard?: Address;
   safeHandoffHelper?: Address;
+  engagements?: Address;
 };
 
 export type ArbitratorKind = "commerce" | "investment" | "workOffers";
@@ -281,6 +283,11 @@ export type HandoffStep = {
   precheck?: HandoffCall;
   /** Further fresh reads that must all be truthy before the call is sent (role names are resolved on the target). */
   prechecks?: HandoffCall[];
+  /**
+   * The step cannot be undone by the wallet: the grants made since the page was read are checked right before it. These
+   * powers of the former admin are still there because a later step removes them.
+   */
+  guard?: { addresses: HandoffAddresses; formerAdmin?: { account: Address; powers: readonly AuthorityPower[] } };
   /** `safe` steps: the Safe, the pinned handoff helper and the timelock that becomes its only owner. */
   safe?: { safe: Address; helper: Address; timelock: Address };
 };
@@ -290,8 +297,8 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
   const wallet = state.wallet;
   const a = state.addresses;
   const steps: HandoffStep[] = [];
-  const call = (id: HandoffStepId, c: HandoffCall, precheck?: HandoffCall): void =>
-    void steps.push({ id, kind: "call", call: c, ...(precheck ? { precheck } : {}) });
+  const call = (id: HandoffStepId, c: HandoffCall, extra: Pick<HandoffStep, "precheck" | "guard"> = {}): void =>
+    void steps.push({ id, kind: "call", call: c, ...extra });
   const minterRole = accessRoleId("MEMBERSHIP_TOKEN_MINTER_ROLE");
   const renounceMinter = () =>
     call("revokeMinterRole", { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "renounceRole", args: [minterRole, wallet] });
@@ -300,6 +307,7 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
     steps.push({
       id: "renounceTimelockAdmin",
       kind: "call",
+      guard: { addresses: a },
       call: { address: a.timelock, abi: SHIFT_TIMELOCK_ABI, functionName: "renounceRole", args: ["DEFAULT_ADMIN_ROLE", wallet] },
       prechecks: (["PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE"] as const).map((role) => ({
         address: a.timelock,
@@ -309,6 +317,12 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
       })),
     });
   const former = otherFormerAdmin(state);
+  const guard = (...powers: AuthorityPower[]): HandoffStep["guard"] => ({
+    addresses: a,
+    ...(former && powers.length > 0 ? { formerAdmin: { account: state.formerAdmin!, powers } } : {}),
+  });
+  const formerTimelockAdmin: AuthorityPower[] = former?.timelockAdmin ? ["DEFAULT_ADMIN_ROLE"] : [];
+  const formerPowers: AuthorityPower[] = [...(former?.admin ? (["ADMIN_ROLE"] as const) : []), ...formerTimelockAdmin];
   const revokeFormerTimelockAdmin = () =>
     call("revokeFormerTimelockAdmin", { address: a.timelock, abi: SHIFT_TIMELOCK_ABI, functionName: "revokeRole", args: ["DEFAULT_ADMIN_ROLE", state.formerAdmin!] });
   const grantGovernorRoles = () => {
@@ -352,7 +366,7 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
   grantGovernorRoles();
 
   if (a.treasurySafe && a.treasuryGuard && a.safeHandoffHelper && state.safeHandedOff === false) {
-    steps.push({ id: "safeHandoff", kind: "safe", safe: { safe: a.treasurySafe, helper: a.safeHandoffHelper, timelock: a.timelock } });
+    steps.push({ id: "safeHandoff", kind: "safe", guard: guard(...formerPowers), safe: { safe: a.treasurySafe, helper: a.safeHandoffHelper, timelock: a.timelock } });
   }
 
   if (a.credentialManager && state.memberCourse?.exists && !state.memberCourse.verifierIsTimelock) {
@@ -361,9 +375,9 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
   // transferCommunityAdmin reverts ("Already admin") when the timelock is admin already: then only the wallet is removed.
   if (state.walletIsRegistryAdmin) {
     if (state.timelockIsRegistryAdmin) {
-      call("revokeRegistryAdminWallet", { address: a.communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName: "revokeCommunityAdmin", args: [BigInt(state.communityId), wallet] });
+      call("revokeRegistryAdminWallet", { address: a.communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName: "revokeCommunityAdmin", args: [BigInt(state.communityId), wallet] }, { guard: guard(...formerPowers) });
     } else {
-      call("registryAdminToTimelock", { address: a.communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName: "transferCommunityAdmin", args: [BigInt(state.communityId), a.timelock] });
+      call("registryAdminToTimelock", { address: a.communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName: "transferCommunityAdmin", args: [BigInt(state.communityId), a.timelock] }, { guard: guard(...formerPowers) });
     }
   }
   if (!state.timelockHasAdmin) {
@@ -384,7 +398,10 @@ export function buildHandoffSteps(state: HandoffChainState, options: HandoffOpti
     call(
       "revokeWalletAdmin",
       { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "revokeRole", args: [ADMIN_ROLE_ID, wallet] },
-      { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "hasRole", args: [ADMIN_ROLE_ID, a.timelock] },
+      {
+        precheck: { address: a.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "hasRole", args: [ADMIN_ROLE_ID, a.timelock] },
+        guard: guard(...formerTimelockAdmin),
+      },
     );
   }
   if (state.walletTimelockAdmin) {
