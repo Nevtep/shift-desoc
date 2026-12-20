@@ -40,7 +40,7 @@ Follow sections 1 to 3 of the checklist with these changes:
 | `PRIVATE_KEY` | A deployer with ETH on Arbitrum Sepolia |
 | `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | The USDC of that network, in `config/networks.json` |
 | `COMMERCE_ARBITRATOR`, `INVESTMENT_ARBITRATOR`, `WORK_OFFERS_ARBITRATOR` | Contracts of that network. Leave unset what has no arbitrator there |
-| `MAX_FEE_PER_GAS_GWEI` | Optional, up to 0.1. `MAX_PRIORITY_FEE_PER_GAS_GWEI` must be 0: Arbitrum ignores tips |
+| `MAX_FEE_PER_GAS_GWEI` | Optional, up to 0.1. `MAX_PRIORITY_FEE_PER_GAS_GWEI` must be 0: Arbitrum ignores tips. The limits also apply without these variables, and the scripts stop when the base fee is higher |
 
 ```bash
 export HARDHAT_NETWORK=arbitrum_sepolia
