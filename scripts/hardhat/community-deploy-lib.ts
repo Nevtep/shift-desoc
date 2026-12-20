@@ -1371,6 +1371,7 @@ export async function wireCommunityRoles(
       investmentArbitrator: config.investmentArbitrator,
       workOffersArbitrator: config.workOffersArbitrator,
       allowMissingModules: false,
+      juryVrf: config,
     });
   } else {
     // SHI-327 (R-07): the admin wallet approves credential applications itself while the community is Admin-managed.
@@ -1688,8 +1689,9 @@ async function verifyJuryRandomnessWiring(
 ): Promise<void> {
   if (allowMissing && !addresses.juryRandomness) {
     // Only an Engagements that predates the provider may go without it: otherwise the record is incomplete.
-    const code = (await ethers.provider.getCode(addresses.engagements)).toLowerCase();
-    if (code.includes(ethers.id("setJuryRandomness(address)").slice(2, 10))) {
+    const engagements = await ethers.getContractAt("Engagements", addresses.engagements);
+    const selector = engagements.interface.getFunction("setJuryRandomness").selector.slice(2);
+    if ((await ethers.provider.getCode(addresses.engagements)).toLowerCase().includes(selector)) {
       throw new Error("Deployment record has no JuryRandomness, but this Engagements draws its juries with one: add it to the record");
     }
     console.warn("⚠️  Deployment record has no JuryRandomness: accepted with ALLOW_MISSING_MODULES, not verified.");

@@ -58,7 +58,7 @@ describe("Community deploy jury randomness (SHI-348)", function () {
     const { communityId, addresses } = await deployCommunityStack(config);
     const deployer = (await ethers.getSigners())[0].address;
     const verify = (changes: object = {}) =>
-      verifyCommunityDeployment(communityId, { ...addresses, ...changes }, deployer, undefined, undefined, undefined, undefined, config);
+      verifyCommunityDeployment(communityId, { ...addresses, ...changes }, deployer, undefined, undefined, undefined, undefined, undefined, config);
     return { communityId, addresses, config, deployer, verify };
   }
 
