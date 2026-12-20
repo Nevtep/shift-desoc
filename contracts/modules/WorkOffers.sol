@@ -24,16 +24,18 @@ import {Types} from "../libs/Types.sol";
  * @title WorkOffers
  * @notice One-off work paid from escrow: the community treasury or a member publishes a task with its payment, one
  *         worker takes it and delivers a normal engagement, the usual jury verifies it and the worker is paid.
- * @dev After the jury's final approval the funder has a review period to object. Silence pays the worker; an
- *      objection goes to an external ERC-792 arbitrator. Ruling 2 returns the money; any other ruling, or none within
- *      ARBITRATION_TIMEOUT, pays the worker, whose work the jury already approved. The funder alone can never keep
- *      both the work and the money.
+ * @dev Once the jury's decision is final, the side that lost has a review period to take it to an external ERC-792
+ *      arbitrator: the funder after an approval, the worker after a rejection. Silence leaves the jury's decision.
+ *      Ruling 1 pays the worker and ruling 2 returns the money; any other ruling, or none within ARBITRATION_TIMEOUT,
+ *      leaves the jury's decision too. The funder alone can never keep both the work and the money, not even as the
+ *      juror who rejected it.
  *
  *      What is fixed and what is read live, so that replacing a module never traps money:
  *      - The registry is immutable, and the current treasury is read from it for every treasury refund.
  *      - Membership, currencies and the review period are read live, only to publish or take. No exit needs them.
- *      - The Engagements and the arbitrator are fixed into each offer: replacing them cannot change the outcome of
- *        work already taken or of an open dispute.
+ *      - The Engagements and the arbitrator are fixed into each offer: a new one does not decide about work already
+ *        taken or an open dispute. The old Engagements must keep its roles until that work is decided: without them
+ *        no jury can be drawn and the work ends rejected, with only the arbitrator left for the worker.
  *      - The permissions are immutable; without them the authority still manages the treasury's offers.
  */
 contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2, IEvidence {
@@ -45,6 +47,7 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
         TAKEN,
         DELIVERED, // The jury of its engagement decides
         REVIEW, // Approved: the funder may object until `reviewEnds`
+        REJECTED, // Finally rejected: the worker may go to the arbitrator until `reviewEnds`
         DISPUTED,
         RULED_WORKER, // Ruled, not paid yet
         RULED_FUNDER,
@@ -84,6 +87,7 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
         uint64 deadline; // To deliver
         uint256 engagementsBefore; // Last engagement id when the task was taken
         uint256 engagementId;
+        bool approved; // What the jury finally decided, once the review starts
         uint64 reviewEnds;
         uint64 disputedAt;
         uint256 disputeId; // At the arbitrator
@@ -91,6 +95,7 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
 
     /// @notice How long the arbitrator has to rule
     uint64 public constant ARBITRATION_TIMEOUT = 30 days;
+    uint256 internal constant RULING_FOR_WORKER = 1;
     uint256 internal constant RULING_FOR_FUNDER = 2;
     /// @dev ParamController key (0 = default); it bounds the value to 30 days
     bytes32 internal constant WORK_OFFER_REVIEW_PERIOD = keccak256("WORK_OFFER_REVIEW_PERIOD");
@@ -120,7 +125,7 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
     event OfferGivenBack(uint256 indexed offerId, address indexed worker);
     event OfferDelivered(uint256 indexed offerId, address indexed worker, uint256 indexed engagementId);
     event OfferReopened(uint256 indexed offerId, address indexed worker, address indexed by);
-    event ReviewStarted(uint256 indexed offerId, address indexed by, uint64 reviewEnds);
+    event ReviewStarted(uint256 indexed offerId, address indexed by, bool approved, uint64 reviewEnds);
     event OfferDisputed(uint256 indexed offerId, uint256 indexed disputeId, address indexed by);
     event OfferRuled(uint256 indexed offerId, uint256 indexed disputeId, bool forWorker);
     event OfferClosed(uint256 indexed offerId, Closing how, address indexed to, uint256 amount, address indexed by);
@@ -144,8 +149,7 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
     error CannotTakeAgain(address worker);
     error HoldsTask(uint256 offerId);
     error EngagementMismatch(uint256 engagementId);
-    error NotFinallyApproved(uint256 engagementId);
-    error NotFinallyRejected(uint256 engagementId);
+    error NotFinal(uint256 engagementId);
     error DeadlinePassed();
     error TooEarly(uint256 until);
     error FeeUnderpaid(uint256 required, uint256 sent);
@@ -227,13 +231,15 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
 
     /// @notice Choose who can take an open offer (address(0) = any member). They still have to take it
     /// @dev Also how someone who gave it back, missed the deadline or was rejected can take it again. Without that
-    ///      step a chosen worker could give back and take in one transaction and keep the money here forever
+    ///      step a chosen worker could give back and take in one transaction and keep the money here forever. Nobody
+    ///      chooses themselves for the same reason
     /// @param positionTokenId For treasury offers: the caller's position, 0 to act as the authority. As in the others
     function chooseWorker(uint256 offerId, address worker, uint256 positionTokenId) external {
         Offer storage o = _offers[offerId];
         _checkManager(o, positionTokenId);
         _requireStatus(o, Status.OPEN);
         if (worker == o.terms.funder) revert OwnOffer();
+        if (worker == msg.sender) revert OwnTask();
         o.chosenWorker = worker;
         delete cannotTakeAgain[offerId][worker];
         emit WorkerChosen(offerId, worker, msg.sender);
@@ -296,7 +302,8 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
         emit OfferDelivered(offerId, msg.sender, engagementId);
     }
 
-    /// @notice Anyone opens the offer again when the worker missed the deadline or was finally rejected
+    /// @notice Anyone opens the offer again when the worker missed the deadline, or was finally rejected and did
+    ///         not go to the arbitrator in time
     function reopen(uint256 offerId) external {
         Offer storage o = _offers[offerId];
         address worker = o.worker;
@@ -305,16 +312,21 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
         emit OfferReopened(offerId, worker, msg.sender);
     }
 
-    /// @notice Anyone starts the review once the jury's approval is final
+    /// @notice Anyone starts the review once the jury's decision is final: the funder can object to an approval, the
+    ///         worker can dispute a rejection
     function startReview(uint256 offerId) external {
         Offer storage o = _offers[offerId];
         _requireStatus(o, Status.DELIVERED);
-        (bool isFinal, bool approved) = _outcome(o);
-        if (!isFinal || !approved) revert NotFinallyApproved(o.engagementId);
+        Engagements engagements = Engagements(o.terms.engagements);
+        uint256 engagementId = o.engagementId;
+        if (!engagements.isFinal(engagementId)) revert NotFinal(engagementId); // The worker can still appeal
+        (,,, Types.EngagementStatus decision,,,,,,) = engagements.getEngagement(engagementId);
+        bool approved = decision == Types.EngagementStatus.Approved;
         uint64 reviewEnds = uint64(block.timestamp) + o.terms.reviewPeriod;
-        o.status = Status.REVIEW;
+        o.status = approved ? Status.REVIEW : Status.REJECTED;
+        o.approved = approved;
         o.reviewEnds = reviewEnds;
-        emit ReviewStarted(offerId, msg.sender, reviewEnds);
+        emit ReviewStarted(offerId, msg.sender, approved, reviewEnds);
     }
 
     /// @notice The funder accepts the work: the worker is paid now
@@ -335,6 +347,19 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
         Offer storage o = _offers[offerId];
         _checkManager(o, positionTokenId);
         _requireStatus(o, Status.REVIEW);
+        _dispute(offerId, o, evidenceURI);
+    }
+
+    /// @notice The worker takes a final rejection to the arbitrator with evidence, also when the jury never voted. They
+    ///         pay the fee; any excess is returned
+    function disputeRejection(uint256 offerId, string calldata evidenceURI) external payable nonReentrant {
+        Offer storage o = _offers[offerId];
+        _requireStatus(o, Status.REJECTED);
+        if (msg.sender != o.worker) revert NotWorker(msg.sender);
+        _dispute(offerId, o, evidenceURI);
+    }
+
+    function _dispute(uint256 offerId, Offer storage o, string calldata evidenceURI) internal {
         if (block.timestamp > o.reviewEnds) revert DeadlinePassed();
         if (bytes(evidenceURI).length == 0) revert MissingURI();
         uint256 cost = arbitrationCost(offerId);
@@ -372,8 +397,12 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
         if (offerId == 0) revert NotArbitrator(msg.sender);
         Offer storage o = _offers[offerId];
         _requireStatus(o, Status.DISPUTED);
-        // Past the timeout the worker is already owed the payment: a late ruling cannot change that
-        bool forWorker = ruling != RULING_FOR_FUNDER || block.timestamp > o.disputedAt + ARBITRATION_TIMEOUT;
+        // Without a decision in time the jury's stands: past the timeout anyone could already have settled with it
+        bool forWorker = o.approved;
+        if (block.timestamp <= o.disputedAt + ARBITRATION_TIMEOUT) {
+            if (ruling == RULING_FOR_WORKER) forWorker = true;
+            else if (ruling == RULING_FOR_FUNDER) forWorker = false;
+        }
         o.status = forWorker ? Status.RULED_WORKER : Status.RULED_FUNDER;
         emit Ruling(IArbitratorV2(msg.sender), disputeId, ruling);
         emit OfferRuled(offerId, disputeId, forWorker);
@@ -391,7 +420,7 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
             _close(offerId, o, Closing.SILENCE, true);
         } else if (s == Status.DISPUTED) {
             _requireAfter(o.disputedAt + ARBITRATION_TIMEOUT);
-            _close(offerId, o, Closing.ARBITRATOR_SILENT, true);
+            _close(offerId, o, Closing.ARBITRATOR_SILENT, o.approved);
         } else if (s == Status.RULED_WORKER || s == Status.RULED_FUNDER) {
             _close(offerId, o, Closing.RULING, s == Status.RULED_WORKER);
         } else {
@@ -399,8 +428,8 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
         }
     }
 
-    /// @notice The funder takes the whole payment back: while nobody holds the task, after a missed deadline or after
-    ///         the work was finally rejected
+    /// @notice The funder takes the whole payment back: while nobody holds the task, after a missed deadline, or
+    ///         after a final rejection that the worker did not take to the arbitrator in time
     function cancel(uint256 offerId, uint256 positionTokenId) external nonReentrant {
         Offer storage o = _offers[offerId];
         _checkManager(o, positionTokenId);
@@ -416,7 +445,7 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
         return _offers[offerId];
     }
 
-    /// @notice Native cost of objecting to an offer
+    /// @notice Native cost of taking an offer to the arbitrator
     function arbitrationCost(uint256 offerId) public view returns (uint256) {
         Terms storage t = _offers[offerId].terms;
         return IArbitratorV2(t.arbitrator).arbitrationCost(t.arbitratorExtraData);
@@ -444,23 +473,14 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
         if (block.timestamp <= time) revert TooEarly(time);
     }
 
-    /// @dev A rejection is not final while the worker can appeal it
-    function _outcome(Offer storage o) internal view returns (bool isFinal, bool approved) {
-        Engagements engagements = Engagements(o.terms.engagements);
-        isFinal = engagements.isFinal(o.engagementId);
-        (,,, Types.EngagementStatus s,,,,,,) = engagements.getEngagement(o.engagementId);
-        approved = s == Types.EngagementStatus.Approved;
-    }
-
-    /// @dev Passes when the worker missed the deadline, which frees their place, or was finally rejected
+    /// @dev Passes when the worker missed the deadline, which frees their place, or let a final rejection stand
     function _endFailedTask(Offer storage o) internal {
         if (o.status == Status.TAKEN) {
             _requireAfter(o.deadline);
             delete taskOf[o.worker];
         } else {
-            _requireStatus(o, Status.DELIVERED); // Their place was freed on delivery: they may hold another task
-            (bool isFinal, bool approved) = _outcome(o);
-            if (!isFinal || approved) revert NotFinallyRejected(o.engagementId);
+            _requireStatus(o, Status.REJECTED); // Their place was freed on delivery: they may hold another task
+            _requireAfter(o.reviewEnds);
         }
     }
 
@@ -471,6 +491,7 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
         delete o.deadline;
         delete o.engagementsBefore;
         delete o.engagementId;
+        delete o.reviewEnds;
     }
 
     /// @dev The only way money leaves. A closed offer has no way back to another status
