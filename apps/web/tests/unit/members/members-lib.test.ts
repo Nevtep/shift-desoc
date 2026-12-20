@@ -1,8 +1,8 @@
 import { keccak256, stringToBytes } from "viem";
 import { describe, expect, it } from "vitest";
 
+import { MEMBERSHIP_INVITES_KEY } from "../../../lib/community-extension-modules";
 import {
-  MEMBERSHIP_INVITES_KEY,
   MEMBER_COURSE_ID,
   buildJoinLink,
   effectiveInviteStatus,

@@ -1,10 +1,7 @@
-import { keccak256, stringToBytes, stringToHex } from "viem";
+import { stringToHex } from "viem";
 
 /** CredentialManager.MEMBER_COURSE = bytes32("community-member"). */
 export const MEMBER_COURSE_ID = stringToHex("community-member", { size: 32 });
-
-/** Key under which the deploy registers MembershipInvites in CommunityRegistry.extensionModules. */
-export const MEMBERSHIP_INVITES_KEY = keccak256(stringToBytes("membershipInvites"));
 
 export type MemberStatus = "requested" | "member" | "revoked" | "rejected" | "withdrawn";
 export type InviteStatus = "open" | "accepted" | "cancelled";
