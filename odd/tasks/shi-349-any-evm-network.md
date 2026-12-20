@@ -71,6 +71,13 @@ Checked at `9422d96d`.
 - S30 [coordinator 6] `scripts/legacy/working-e2e-test.ts` refuses production networks.
 - S31 [coordinator 7, 8] The README sizes the RPC plan with blocks of 0.2 s, and the test of a long read is far from its time limit.
 
+### Last round (L15)
+
+- S32 [coordinator 1] The handoff of the scripts and the steps of the "Move to governance" page read the new grants again right before each irreversible step, and stop if another wallet got a power of the timelock or a role of the jury draw. An interrupted handoff can still finish.
+- S33 [coordinator 3] Every script of `scripts/legacy` that can send refuses production networks. None is deleted or repaired.
+- S34 [coordinator 4] The FINALIZE tests do not wait for real seconds.
+- S35 [coordinator, correction] The README of the indexer says what the RPC plan has to cover, with the measured use of Infura and the values for a limit of 500 blocks.
+
 ## Non-goals
 
 - Choosing the final network, or deploying on Arbitrum.
@@ -89,6 +96,7 @@ Checked at `9422d96d`.
 - [x] T7 (S18 `484147f5`; S21, S23 `f44042b2`; S19 `9b7f24df`; S20, S25 `f83834bd`; S24 `db3ea939`; S22 `a25fd38b`) findings of the verifier.
 - [x] T8 (merge `7e043ab6`; S19 `1213dfe6`; S26 `ef86235c`) merge of SHI-348, and one reader of events.
 - [x] T9 (S27, S31 `708d4f13`; S28 `28f948cd`, `e2bdb011`; S29 `382b4f0b`; S30 `12e577bf`; S31 `f60c280f`) last fixes after the second verification.
+- [x] T10 (merge `9bca9a7c`; S32 `fa2aba8f`, `828ff08c`; S33 `89b355c2`; S34 `426338e5`; S35 `16c785d7`) last round.
 
 ## Checks
 
@@ -194,5 +202,29 @@ None blocks the work. The conservative option was taken in each.
   - Ponder 0.7.17 asks for every block while it follows the chain, with its transactions (`sync-realtime/index.ts:711-728`, `utils/rpc.ts:22-40`), because it links each block to its parent (`:755`). No setting avoids it. A longer polling interval only groups the requests. It already skips `eth_getLogs` by the bloom filter (`:477-483`), except for blocks with an empty one. The indexer was not changed.
   - RED: the later admin grants gave no gap (in one query and in parts), the reason did not mention the old state, and a missing receipt was not noticed (5 tests); FINALIZE revoked ADMIN_ROLE with the new holder in place (1); the final check failed (1); one request only (6); the legacy script went on to estimate its transaction on `arbitrum_one` (1).
   - Checks: scripts 130 passed, Manager 2815, indexer 293 unit and 135 integration, `check:events` and `check:compat` pass, 21 known type errors in `apps/web`, and the rehearsal ends governance-managed with 95,472,140 gas.
+- L15 (2026-12-20): request of the coordinator, verbatim: "Good work. Last round on imp/SHI-349/any-evm-network, so that one final commit gets verified:
+
+  1. Close the gap of fix 2 in the two other places: handoffCommunityToGovernance in the scripts and the steps of the "Move to governance" page. Read the new grants again right before each irreversible step, test first. An interrupted handoff must still be able to finish.
+  2. Merge fix/SHI-352/treasury-withdrawal (55e2ef36, which contains SHI-351 at 2160ad10 and the final SHI-348, already in ia/develop). Solve the conflicts without losing either side.
+  3. Legacy scripts that can send and have no guard: add the same guard, only that one line in each. Do not delete or repair them.
+  4. The seven FINALIZE tests near their 5 s limit: use fake timers or a shorter wait injected by the test. If that is not simple, give them an explicit limit.
+
+  In the README, state clearly that the 53 million credits a day are an estimate from a sample of 300 blocks.
+
+  Do not change how the indexer reads the chain. Run all the checks on the merged code, log entry in the document, brief report."
+
+  Correction, verbatim: "Correction for apps/indexer/README.md, which my request got wrong. Project notes from 2026-11-23 say staging moved from Infura to Dwellir that day, because following every block exceeded Infura's Developer plan: 39.9 million credits in 24 hours, measured on the dashboard, against 15 million. Dwellir charges per response and its plan accepts 500 blocks per eth_getLogs, so staging runs with PONDER_RPC_MAX_BLOCK_RANGE=450, PONDER_HISTORICAL_MIN_BLOCK_RANGE=449 and PONDER_MAX_REQUESTS_PER_SECOND=50.
+
+  Rewrite that section: what the indexer needs (one request for each block, 432,000 a day on Base, plus eth_getLogs), why a plan that charges by credits is expensive, the measured Infura figure in place of the estimate of 53 million, and the values to use with a limit of 500 blocks. Say that staging uses a provider that charges per response; do not say that it runs on Infura. Keep it short. No keys or addresses of the provider.
+
+  The rest of the round stays the same."
+  - Irreversible steps. Scripts: the Safe, the registry admin, the admin role of the timelock, ADMIN_ROLE. Page: the same, also when it only removes the wallet from the registry. Each one reads again and stops before it sends.
+  - While the wallet holds ADMIN_ROLE, a role of the jury draw or an unread history stops it too (the scripts still accept `ALLOW_UNREAD_ROLE_HISTORY`). Without ADMIN_ROLE, only another holder of a timelock role stops it, and only while the wallet can still revoke that role. The rest would keep an interrupted handoff from finishing and would protect nothing.
+  - FINALIZE and the page share one file for this, `lib/deploy/handoff-guard.ts`, taken out of FINALIZE.
+  - The merge had no conflicts and no changes: that commit's content was already here. It is now an ancestor.
+  - Legacy: 22 scripts. Besides the line, each needs its import. Two that the first list left out also send: `hardhat/complete-community-setup.ts` and `hardhat/deploy.ts`. `work-verification-e2e.ts` does not compile, so its guard is checked in the source; the others run against a fake production node.
+  - RED: 4 tests of the page (no step stopped); in the scripts, the handoff finished with the new holder in place after the first transaction, and gave the Safe away; 21 legacy scripts went past the point of the guard on `arbitrum_one`. The two tests of the unread history and of the run without ADMIN_ROLE were written after the code, and fail when the new read is taken out.
+  - The FINALIZE tests took about 4.8 s each; the two files with them now take under 1 s in total.
+  - Checks: scripts 134 passed, Manager 2820, indexer 293 unit and 135 integration, `check:events` and `check:compat` pass, 21 known type errors in `apps/web`, and the rehearsal ends governance-managed with 95,472,140 gas. Not tried: a handoff against a real network.
 
 Risk: high. Items 3 and 5: deploy flow, indexer settings and shared configuration change. Independent verifier required. Item 2 after L12: the check that stops a handoff reads the role history in another way.
