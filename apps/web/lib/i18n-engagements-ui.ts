@@ -233,6 +233,29 @@ const engagementsUi = {
         cancelled: "La transacción se canceló en la billetera."
       }
     },
+    verificationCredit: {
+      title: "Crédito de verificación",
+      reading: "Leyendo el contrato…",
+      unread: "No se pudo leer el contrato, así que no se ofrece ninguna acción.",
+      retry: "Reintentar",
+      receives: (reward: number) =>
+        `Cada jurado que votó igual que el resultado final recibe, una sola vez por engagement, un SBT WORK${reward > 0 ? ` y la recompensa de membresía de la acción de verificación: ${reward}` : ""}.${reward > 0 ? " La recompensa no se entrega si supera el tope de tenencia de la comunidad." : ""}`,
+      claim: "Reclamar crédito",
+      blocked: {
+        creditsDisabled: "Esta comunidad no tiene activados los créditos de verificación.",
+        notFinal: "El resultado todavía no es definitivo.",
+        alreadyClaimed: "Ya reclamaste el crédito de este engagement.",
+        notJuror: "Solo los jurados de este engagement pueden reclamarlo.",
+        didNotVote: "No votaste en este engagement, así que no hay crédito para reclamar.",
+        votedAgainst: "Votaste en contra del resultado final, así que no hay crédito para reclamar.",
+        limitReached: "Llegaste al máximo de créditos por período de 30 días de esta comunidad. Podés reclamarlo en el próximo."
+      },
+      closeTitle: "Cerrar la verificación",
+      closeHint:
+        "Cualquier persona puede cerrarla cuando el resultado es definitivo. Cerrarla solo informa a la gobernanza qué jurados votaron en contra del resultado final: no aplica ninguna sanción. Lo que siga lo decide la gobernanza.",
+      close: "Cerrar verificación",
+      alreadyClosed: "Esta verificación ya está cerrada."
+    },
     tracker: {
       confirmedNoId:
         "Confirmado on-chain. No se pudo leer el id del engagement desde el recibo; revisá la lista de engagements cuando el indexador se ponga al día.",
@@ -644,6 +667,29 @@ const engagementsUi = {
         invalidAppeal: "This appeal does not exist on-chain.",
         cancelled: "The transaction was cancelled in the wallet."
       }
+    },
+    verificationCredit: {
+      title: "Verification credit",
+      reading: "Reading the contract…",
+      unread: "The contract could not be read, so no action is offered.",
+      retry: "Retry",
+      receives: (reward: number) =>
+        `Each juror who voted like the final outcome receives, once per engagement, a WORK SBT${reward > 0 ? ` and the membership reward of the verification action: ${reward}` : ""}.${reward > 0 ? " The reward is not given if it goes over the holdings cap of the community." : ""}`,
+      claim: "Claim credit",
+      blocked: {
+        creditsDisabled: "Verification credits are not active in this community.",
+        notFinal: "The outcome is not final yet.",
+        alreadyClaimed: "You already claimed the credit of this engagement.",
+        notJuror: "Only the jurors of this engagement can claim it.",
+        didNotVote: "You did not vote on this engagement, so there is no credit to claim.",
+        votedAgainst: "You voted against the final outcome, so there is no credit to claim.",
+        limitReached: "You reached the limit of credits per 30-day period of this community. You can claim it in the next one."
+      },
+      closeTitle: "Close the verification",
+      closeHint:
+        "Anyone can close it once the outcome is final. Closing only informs governance which jurors voted against the final outcome: it applies no sanction. What follows is up to governance.",
+      close: "Close verification",
+      alreadyClosed: "This verification is already closed."
     },
     tracker: {
       confirmedNoId:
