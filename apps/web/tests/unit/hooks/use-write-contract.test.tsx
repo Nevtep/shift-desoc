@@ -69,9 +69,9 @@ describe("useWriteContract (SHI-349)", () => {
       .split("\n")
       .filter((file) => /\.tsx?$/.test(file) && !file.includes(".test.") && file !== "hooks/useWriteContract.ts");
     expect(files.length).toBeGreaterThan(200);
-    // sendTransaction and the actions of @wagmi/core would need the same check
+    // sendTransaction, a wallet client and the actions of @wagmi/core would need the same check
     const direct = files.filter((file) =>
-      /import[^;]*\b(useWriteContract|useSendTransaction|useSendCalls|useWriteContracts|useDeployContract)\b[^;]*from "wagmi"|from "@?wagmi\/(core|actions)"/.test(readFileSync(path.join(root, file), "utf8")),
+      /import[^;]*\b(useWriteContract|useSendTransaction|useSendCalls|useWriteContracts|useDeployContract|useWalletClient|useConnectorClient)\b[^;]*from "wagmi"|from "@?wagmi\/(core|actions)"/.test(readFileSync(path.join(root, file), "utf8")),
     );
     expect(direct).toEqual([]);
   });

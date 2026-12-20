@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { http, HttpResponse } from "msw";
 import { parseAbi } from "viem";
+
+import { server } from "../server";
 
 vi.unmock("wagmi");
 
@@ -130,5 +133,112 @@ describe("one network for reads, simulations and writes (SHI-349)", () => {
     const m = await manager("84532,8453", BASE);
     expect(await m.write({ chainId: undefined })).toMatch(/another network.*Base Sepolia/);
     expect(m.wallet.sent).toEqual([]);
+  });
+});
+
+describe("the deploy wizard and a wallet that changes network (SHI-353)", () => {
+  const CONFIG = {
+    communityName: "Shift Wizard Deployment",
+    communityDescription: "Deployment from manager wizard",
+    communityMetadataUri: "",
+    treasuryVault: "0x1111111111111111111111111111111111111111",
+    treasuryStableToken: "0x2222222222222222222222222222222222222222",
+    supportedTokensCsv: "0x2222222222222222222222222222222222222222",
+    authorityMode: "admin_managed" as const,
+    founderWalletsCsv: "0x3333333333333333333333333333333333333333",
+    initialTokenAmount: "100",
+  };
+
+  beforeEach(() => {
+    process.env = { ...ENV, NEXT_PUBLIC_CHAIN_IDS: "84532" };
+    localStorage.clear();
+    // The node of the network, which only has to answer the balance of the wallet
+    server.use(
+      http.post("*", async ({ request }) => {
+        const { id } = (await request.json()) as { id: number };
+        return HttpResponse.json({ jsonrpc: "2.0", id, result: "0x8ac7230489e80000" });
+      }),
+    );
+    vi.doMock("../../../lib/deploy/preflight", async () => ({
+      ...(await vi.importActual<object>("../../../lib/deploy/preflight")),
+      probeSharedInfra: async () => {
+        const ready = { hasCode: true, abiProbePassed: true };
+        const layers = ["governance", "verification", "economic", "commerce", "coordination"].map((layer) => [`${layer}LayerFactory`, ready]);
+        return { addressesPresent: true, paramController: ready, communityRegistry: ready, ...Object.fromEntries(layers), isUsable: true };
+      },
+    }));
+  });
+  afterEach(() => {
+    process.env = ENV;
+    vi.doUnmock("../../../lib/deploy/preflight");
+    vi.doUnmock("../../../lib/deploy/factory-step-executor");
+    vi.unstubAllGlobals();
+  });
+
+  /** The wizard with the real wagmi. Its executor only deploys one contract, after `beforeDeploy`. */
+  async function wizard(walletChainId: number, beforeDeploy: (wallet: ReturnType<typeof fakeWallet>) => void = () => {}) {
+    const wallet = fakeWallet(walletChainId);
+    vi.stubGlobal("ethereum", wallet.provider);
+    vi.resetModules();
+    vi.doMock("../../../lib/deploy/factory-step-executor", () => ({
+      createFactoryDeployStepExecutor:
+        ({ deployContractAsync }: { deployContractAsync?: (args: object) => Promise<string> }) =>
+        async (step: string) => {
+          if (step !== "PROVISION_TREASURY_SAFE") return {};
+          if (!deployContractAsync) throw new Error("Wallet deploy client unavailable. Reconnect wallet and retry deployment.");
+          beforeDeploy(wallet);
+          return { txHashes: [await deployContractAsync({ abi: [], bytecode: "0x6001", gas: 21_000n })] };
+        },
+    }));
+    const [{ act, renderHook, waitFor }, wagmi, { ShiftProviders }, { useDeployWizard }] = await Promise.all([
+      import("@testing-library/react"),
+      import("wagmi"),
+      import("../../../app/providers"),
+      import("../../../hooks/useDeployWizard"),
+    ]);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ShiftProviders graphqlUrl="http://localhost:4000/graphql" apiBaseUrl="http://localhost:4000">
+        {children}
+      </ShiftProviders>
+    );
+    const { result } = renderHook(() => ({ account: wagmi.useAccount(), connect: wagmi.useConnect(), wizard: useDeployWizard() }), { wrapper });
+    await waitFor(() => expect(result.current?.connect.connectors.length).toBeGreaterThan(0));
+    await act(async () => void (await result.current.connect.connectAsync({ connector: result.current.connect.connectors[0] })));
+    await waitFor(() => expect(result.current.account.chainId).toBe(walletChainId));
+    return {
+      wallet,
+      result,
+      // The providers do not retry a query in tests, so whatever asked the wallet on connection has given up after this
+      giveUp: () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 100)))),
+      move: async (next: number) => {
+        await act(async () => wallet.move(next));
+        await waitFor(() => expect(result.current.account.chainId).toBe(next));
+      },
+      run: () => act(async () => result.current.wizard.run(CONFIG)),
+    };
+  }
+
+  it("deploys after the wallet switches to the network of the Manager, without connecting again", async () => {
+    const w = await wizard(BASE);
+    await w.giveUp();
+    await w.move(BASE_SEPOLIA);
+    await w.run();
+    expect(w.result.current.wizard.error).toBeNull();
+    expect(w.wallet.sent).toHaveLength(1);
+    expect(w.result.current.wizard.session?.steps.find((step) => step.key === "PROVISION_TREASURY_SAFE")).toMatchObject({ status: "succeeded", txHashes: [HASH] });
+  });
+
+  it("does not start with the wallet on another network", async () => {
+    const w = await wizard(BASE);
+    await w.run();
+    expect(w.result.current.wizard.session?.status).toBe("preflight-blocked");
+    expect(w.wallet.sent).toEqual([]);
+  });
+
+  it("sends nothing when the wallet leaves the network during the run, and says which one to use", async () => {
+    const w = await wizard(BASE_SEPOLIA, (wallet) => wallet.move(BASE));
+    await w.run();
+    expect(w.result.current.wizard.error).toMatch(/another network.*Base Sepolia.*[Nn]othing was sent/);
+    expect(w.wallet.sent).toEqual([]);
   });
 });

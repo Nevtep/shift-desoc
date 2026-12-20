@@ -1,9 +1,9 @@
 "use client";
 
-import { useWriteContract } from "./useWriteContract";
+import { useDeployContract, useWriteContract } from "./useWriteContract";
 import { getDefaultChainId } from "../lib/chains/registry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAccount, useChainId, useWalletClient } from "wagmi";
+import { useAccount, useChainId } from "wagmi";
 
 import {
   type CommunityDeploymentConfig,
@@ -93,7 +93,7 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
   const designMode = options.designMode ?? false;
   const { status, address, chainId: walletChainId } = useAccount();
   const { writeContractAsync } = useWriteContract();
-  const { data: walletClient } = useWalletClient();
+  const { deployContractAsync } = useDeployContract();
   const chainId = useChainId();
   // Network the wallet is really on. `useChainId()` is the app config chain and never reflects the wallet:
   // Rabby connects on Ethereum by default, so deploying with it needs the wallet chain, not the config chain.
@@ -355,7 +355,7 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
           : createFactoryDeployStepExecutor({
               publicClient,
               writeContractAsync: writeContractAsync as any,
-              deployContractAsync: walletClient?.deployContract?.bind(walletClient) as any,
+              deployContractAsync: (args) => deployContractAsync({ ...args, account: address } as any),
               connectedAddress: address
             }));
       log("Executor selected", {
@@ -521,7 +521,7 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
       runInFlightRef.current = false;
       setIsRunning(false);
     }
-  }, [address, chainId, createSession, options, publicClient, runPreflight, runVerification, walletClient, writeContractAsync]);
+  }, [address, chainId, createSession, options, publicClient, runPreflight, runVerification, deployContractAsync, writeContractAsync]);
 
   const resumeCandidate = useMemo(() => {
     if (!address) return null;
