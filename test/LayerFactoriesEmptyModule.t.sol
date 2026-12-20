@@ -44,16 +44,20 @@ contract LayerFactoriesEmptyModuleTest is Test {
     }
 
     function _coordination(CoordinationLayerFactory factory, bytes[] memory c) internal {
-        factory.deployLayer(1, SET, SET, SET, SET, SET, SET, c[0], c[1], c[2], c[3]);
+        factory.deployLayer(1, SET, SET, SET, SET, SET, SET, c[0], c[1], c[2], c[3], _jury(c[4]));
+    }
+
+    function _jury(bytes memory code) internal pure returns (CoordinationLayerFactory.JuryRandomnessInput memory) {
+        return CoordinationLayerFactory.JuryRandomnessInput({creationCode: code, wrapper: SET, confirmations: 10});
     }
 
     function testCoordinationLayerRefusesAnyModuleWithoutCode() public {
         CoordinationLayerFactory factory = new CoordinationLayerFactory();
-        for (uint256 i = 0; i < 4; i++) {
+        for (uint256 i = 0; i < 5; i++) {
             _expectNoCode();
-            _coordination(factory, _codes(4, i));
+            _coordination(factory, _codes(5, i));
         }
-        _coordination(factory, _codes(4, 4));
+        _coordination(factory, _codes(5, 5));
     }
 
     function _economic(EconomicLayerFactory factory, bytes[] memory c) internal {
