@@ -68,7 +68,7 @@ async function inferCommunityIdsFromChain(params: {
   if (typeof targetCommunityId === "number") return [targetCommunityId];
   if (!publicClient.raw) return [];
 
-  const recoveredLogs = await readLogsInChunks(
+  const { logs: recoveredLogs, error } = await readLogsInChunks(
     (fromBlock, toBlock) =>
       publicClient.getLogs<{ args?: { communityId?: bigint } }>({
         address: getContractAddress("communityRegistry", chainId),
@@ -79,6 +79,7 @@ async function inferCommunityIdsFromChain(params: {
       }, 30_000),
     await recentBlocks(publicClient.raw, RESUME_WINDOW_SECONDS)
   );
+  if (error) throw error;
 
   // Newest first, deduplicated.
   const ids: number[] = [];

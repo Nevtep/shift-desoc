@@ -23,35 +23,38 @@ export async function recentBlocks(client: Pick<PublicClient, "getBlock">, secon
   return { fromBlock: 0n, toBlock: latest.number };
 }
 
-/** The events of a range, oldest first: in one request, or in chunks, few at once, when the node limits the range. */
+/**
+ * The events of a range, oldest first: in one request, or in chunks, few at once, when the node limits the range.
+ * The newest chunks are read first. With an `error`, the ones before the first chunk that failed are missing.
+ */
 export async function readLogsInChunks<T>(
   read: (fromBlock: bigint, toBlock: bigint) => Promise<T[]>,
   { fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint },
-): Promise<T[]> {
+): Promise<{ logs: T[]; error?: unknown }> {
   try {
-    return await read(fromBlock, toBlock);
+    return { logs: await read(fromBlock, toBlock) };
   } catch (error) {
-    if (toBlock - fromBlock < LOG_CHUNK_BLOCKS) throw error;
+    if (toBlock - fromBlock < LOG_CHUNK_BLOCKS) return { logs: [], error };
   }
-  const chunk = async (start: bigint): Promise<T[]> => {
-    const end = start + LOG_CHUNK_BLOCKS - 1n;
+  const chunk = async (end: bigint): Promise<T[]> => {
+    const start = end - LOG_CHUNK_BLOCKS + 1n;
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await read(start, end > toBlock ? toBlock : end);
+        return await read(start > fromBlock ? start : fromBlock, end);
       } catch (error) {
         if (attempt === CHUNK_ATTEMPTS) throw error;
         await new Promise((resolve) => setTimeout(resolve, attempt * 500));
       }
     }
   };
-  const logs: T[] = [];
-  for (let start = fromBlock; start <= toBlock; start += LOG_CHUNK_BLOCKS * BigInt(CHUNKS_AT_ONCE)) {
-    const starts: bigint[] = [];
-    for (let i = 0; i < CHUNKS_AT_ONCE; i += 1) {
-      const next = start + BigInt(i) * LOG_CHUNK_BLOCKS;
-      if (next <= toBlock) starts.push(next);
+  const newestFirst: T[][] = [];
+  const oldestFirst = () => newestFirst.reverse().flat();
+  for (let end = toBlock; end >= fromBlock; end -= LOG_CHUNK_BLOCKS * BigInt(CHUNKS_AT_ONCE)) {
+    const ends = Array.from({ length: CHUNKS_AT_ONCE }, (_, i) => end - BigInt(i) * LOG_CHUNK_BLOCKS).filter((block) => block >= fromBlock);
+    for (const result of await Promise.allSettled(ends.map(chunk))) {
+      if (result.status === "rejected") return { logs: oldestFirst(), error: result.reason };
+      newestFirst.push(result.value);
     }
-    logs.push(...(await Promise.all(starts.map(chunk))).flat());
   }
-  return logs;
+  return { logs: oldestFirst() };
 }

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  ENGAGEMENT_READINESS_LAG_BLOCKS,
   deriveEngagementReadiness,
   fetchChainHeadBlock,
   fetchIndexedBlock,
@@ -9,53 +8,45 @@ import {
 
 const activityAt = new Date("2026-01-01T00:00:00Z");
 
+const HEAD = { number: 1_000_000n, timestamp: 1_800_000_000 };
+/** A block `age` seconds and `blocks` blocks behind the head. */
+const behind = (age: number, blocks: number) => ({ number: HEAD.number - BigInt(blocks), timestamp: HEAD.timestamp - age });
+
 describe("engagement readiness derivation", () => {
-  it("is healthy when indexed block is within the lag budget", () => {
-    const r = deriveEngagementReadiness({ indexedBlock: 990n, chainHeadBlock: 1000n, latestActivityAt: activityAt });
+  it("is healthy when the indexed block is recent", () => {
+    const r = deriveEngagementReadiness({ indexedBlock: behind(20, 10), chainHeadBlock: HEAD, latestActivityAt: activityAt });
     expect(r).toMatchObject({
       status: "healthy",
-      indexedBlock: "990",
-      chainHeadBlock: "1000",
+      indexedBlock: "999990",
+      chainHeadBlock: "1000000",
       blockLag: "10",
       indexedAt: activityAt.toISOString(),
     });
   });
 
-  it("is lagging with a real (non-zero) block lag beyond the budget", () => {
-    const head = 10_000n;
-    const r = deriveEngagementReadiness({
-      indexedBlock: head - BigInt(ENGAGEMENT_READINESS_LAG_BLOCKS) - 1n,
-      chainHeadBlock: head,
-      latestActivityAt: null,
-    });
-    expect(r.status).toBe("lagging");
-    expect(r.blockLag).toBe(String(ENGAGEMENT_READINESS_LAG_BLOCKS + 1));
-    expect(r.indexedAt).toBeNull();
-  });
-
-  it("treats exactly the budget as healthy", () => {
-    const r = deriveEngagementReadiness({
-      indexedBlock: 100n,
-      chainHeadBlock: 100n + BigInt(ENGAGEMENT_READINESS_LAG_BLOCKS),
-      latestActivityAt: null,
-    });
-    expect(r.status).toBe("healthy");
+  // SHI-349: Base went from 2 s to 0.2 s per block, and every network has its own
+  it.each([0.2, 0.287, 2, 12])("waits 200 seconds to say it is late, with a block every %s s", (secondsPerBlock) => {
+    const at = (age: number) =>
+      deriveEngagementReadiness({ indexedBlock: behind(age, Math.floor(age / secondsPerBlock)), chainHeadBlock: HEAD, latestActivityAt: null });
+    expect(at(200).status).toBe("healthy");
+    const late = at(201);
+    expect(late.status).toBe("lagging");
+    expect(late.blockLag).toBe(String(Math.floor(201 / secondsPerBlock)));
+    expect(late.indexedAt).toBeNull();
   });
 
   it("is unavailable when either block cannot be determined", () => {
-    expect(deriveEngagementReadiness({ indexedBlock: null, chainHeadBlock: 5n, latestActivityAt: null })).toMatchObject({
+    expect(deriveEngagementReadiness({ indexedBlock: null, chainHeadBlock: HEAD, latestActivityAt: null })).toMatchObject({
       status: "unavailable",
       blockLag: null,
       indexedBlock: null,
-      chainHeadBlock: "5",
+      chainHeadBlock: "1000000",
     });
-    expect(deriveEngagementReadiness({ indexedBlock: 5n, chainHeadBlock: null, latestActivityAt: null }).status).toBe(
-      "unavailable"
-    );
+    expect(deriveEngagementReadiness({ indexedBlock: HEAD, chainHeadBlock: null, latestActivityAt: null }).status).toBe("unavailable");
   });
 
   it("never reports a negative lag when the indexer is ahead of the sampled head", () => {
-    const r = deriveEngagementReadiness({ indexedBlock: 12n, chainHeadBlock: 10n, latestActivityAt: null });
+    const r = deriveEngagementReadiness({ indexedBlock: HEAD, chainHeadBlock: behind(4, 2), latestActivityAt: null });
     expect(r.status).toBe("healthy");
     expect(r.blockLag).toBe("0");
   });
@@ -65,7 +56,7 @@ describe("engagement readiness sources", () => {
   it("reads the indexed block from the ponder /status payload for the configured network", async () => {
     const fetchImpl = async () =>
       new Response(JSON.stringify({ base_sepolia: { id: 84532, block: { number: 321, timestamp: 1 } } }));
-    expect(await fetchIndexedBlock("http://x/status", "base_sepolia", fetchImpl as typeof fetch)).toBe(321n);
+    expect(await fetchIndexedBlock("http://x/status", "base_sepolia", fetchImpl as typeof fetch)).toEqual({ number: 321n, timestamp: 1 });
     expect(await fetchIndexedBlock("http://x/status", "base", fetchImpl as typeof fetch)).toBeNull();
   });
 
@@ -78,9 +69,9 @@ describe("engagement readiness sources", () => {
     expect(await fetchIndexedBlock("http://x/status", "base", notOk as typeof fetch)).toBeNull();
   });
 
-  it("reads the chain head via eth_blockNumber and tolerates RPC failure", async () => {
-    const ok = async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x10" }));
-    expect(await fetchChainHeadBlock("http://rpc", ok as typeof fetch)).toBe(16n);
+  it("reads the chain head with its time and tolerates RPC failure", async () => {
+    const ok = async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { number: "0x10", timestamp: "0x20" } }));
+    expect(await fetchChainHeadBlock("http://rpc", ok as typeof fetch)).toEqual({ number: 16n, timestamp: 32 });
     const bad = async () => new Response(JSON.stringify({ error: { message: "x" } }));
     expect(await fetchChainHeadBlock("http://rpc", bad as typeof fetch)).toBeNull();
     const boom = async () => {

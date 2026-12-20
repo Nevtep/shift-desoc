@@ -9,16 +9,19 @@ export type EngagementReadiness = {
   details: string;
 };
 
-// ~200s of Base blocks (2s each); beyond this the Manager must say the projection is lagging.
-export const ENGAGEMENT_READINESS_LAG_BLOCKS = 100;
+/** Beyond this the Manager must say the projection is lagging. In time: how long a block takes depends on the network. */
+const ENGAGEMENT_READINESS_LAG_SECONDS = 200;
 
 const FETCH_TIMEOUT_MS = 3_000;
 
+/** `timestamp` in unix seconds. */
+export type ReadinessBlock = { number: bigint; timestamp: number };
+
 export type DeriveEngagementReadinessInput = {
   /** Block the indexer itself has processed up to (ponder sync checkpoint), null if unknown. */
-  indexedBlock: bigint | null;
+  indexedBlock: ReadinessBlock | null;
   /** Current chain head from the RPC, null if unreachable. */
-  chainHeadBlock: bigint | null;
+  chainHeadBlock: ReadinessBlock | null;
   /** Timestamp of the latest engagement/juror projection write for the community, null if none. */
   latestActivityAt: Date | null;
 };
@@ -26,8 +29,8 @@ export type DeriveEngagementReadinessInput = {
 export function deriveEngagementReadiness(input: DeriveEngagementReadinessInput): EngagementReadiness {
   const { indexedBlock, chainHeadBlock, latestActivityAt } = input;
   const base = {
-    indexedBlock: indexedBlock === null ? null : indexedBlock.toString(),
-    chainHeadBlock: chainHeadBlock === null ? null : chainHeadBlock.toString(),
+    indexedBlock: indexedBlock === null ? null : indexedBlock.number.toString(),
+    chainHeadBlock: chainHeadBlock === null ? null : chainHeadBlock.number.toString(),
     indexedAt: latestActivityAt ? latestActivityAt.toISOString() : null,
   };
 
@@ -40,8 +43,8 @@ export function deriveEngagementReadiness(input: DeriveEngagementReadinessInput)
     };
   }
 
-  const lag = chainHeadBlock > indexedBlock ? chainHeadBlock - indexedBlock : 0n;
-  const lagging = lag > BigInt(ENGAGEMENT_READINESS_LAG_BLOCKS);
+  const lag = chainHeadBlock.number > indexedBlock.number ? chainHeadBlock.number - indexedBlock.number : 0n;
+  const lagging = chainHeadBlock.timestamp - indexedBlock.timestamp > ENGAGEMENT_READINESS_LAG_SECONDS;
   return {
     ...base,
     status: lagging ? "lagging" : "healthy",
@@ -59,29 +62,32 @@ export async function fetchIndexedBlock(
   statusUrl: string,
   network: string,
   fetchImpl: FetchLike = fetch
-): Promise<bigint | null> {
+): Promise<ReadinessBlock | null> {
   try {
     const res = await fetchImpl(statusUrl, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) return null;
-    const body = (await res.json()) as Record<string, { block?: { number?: number } } | undefined>;
-    const num = body?.[network]?.block?.number;
-    return typeof num === "number" && Number.isFinite(num) && num >= 0 ? BigInt(num) : null;
+    const body = (await res.json()) as Record<string, { block?: { number?: number; timestamp?: number } | null } | undefined>;
+    const block = body?.[network]?.block;
+    return Number.isSafeInteger(block?.number) && Number.isSafeInteger(block?.timestamp)
+      ? { number: BigInt(block!.number!), timestamp: block!.timestamp! }
+      : null;
   } catch {
     return null;
   }
 }
 
-export async function fetchChainHeadBlock(rpcUrl: string, fetchImpl: FetchLike = fetch): Promise<bigint | null> {
+export async function fetchChainHeadBlock(rpcUrl: string, fetchImpl: FetchLike = fetch): Promise<ReadinessBlock | null> {
   try {
     const res = await fetchImpl(rpcUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBlockByNumber", params: ["latest", false] }),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!res.ok) return null;
-    const body = (await res.json()) as { result?: unknown };
-    return typeof body.result === "string" && /^0x[0-9a-fA-F]+$/.test(body.result) ? BigInt(body.result) : null;
+    const { result } = (await res.json()) as { result?: { number?: unknown; timestamp?: unknown } | null };
+    const isHex = (value: unknown): value is string => typeof value === "string" && /^0x[0-9a-fA-F]+$/.test(value);
+    return isHex(result?.number) && isHex(result?.timestamp) ? { number: BigInt(result.number), timestamp: Number(result.timestamp) } : null;
   } catch {
     return null;
   }

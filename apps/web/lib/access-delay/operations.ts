@@ -1,6 +1,7 @@
 import { isAddress, parseAbiItem, type PublicClient } from "viem";
 
 import { SHIFT_ACCESS_MANAGER_ABI } from "../deploy/compiled-abis";
+import { readLogsInChunks, recentBlocks } from "../deploy/recent-logs";
 
 /**
  * SHI-305: AccessManager delayed operations. `schedule(target, data, when)` stores `getSchedule(hashOperation(caller, target, data))`;
@@ -63,63 +64,45 @@ export type PendingOperation = {
   schedule: bigint;
 };
 
-const OPERATION_SCHEDULED = parseAbiItem(
-  "event OperationScheduled(bytes32 indexed operationId, uint32 indexed nonce, uint48 schedule, address caller, address target, bytes data)",
-);
-const OPERATION_EXECUTED = parseAbiItem("event OperationExecuted(bytes32 indexed operationId, uint32 indexed nonce)");
-const OPERATION_CANCELED = parseAbiItem("event OperationCanceled(bytes32 indexed operationId, uint32 indexed nonce)");
+const OPERATION_EVENTS = [
+  parseAbiItem("event OperationScheduled(bytes32 indexed operationId, uint32 indexed nonce, uint48 schedule, address caller, address target, bytes data)"),
+  parseAbiItem("event OperationExecuted(bytes32 indexed operationId, uint32 indexed nonce)"),
+  parseAbiItem("event OperationCanceled(bytes32 indexed operationId, uint32 indexed nonce)"),
+] as const;
+
+/** What the former window of 200,000 blocks lasted with blocks of 2 seconds: about 4.6 days. */
+const WINDOW_SECONDS = 400_000;
 
 export type PendingOperationsResult = {
   operations: PendingOperation[];
-  /** An older log range could not be read (or the window ended before block 0): older operations may be missing. */
+  /** An older log range could not be read (or the window did not reach block 0): older operations may be missing. */
   truncated: boolean;
   expiration: bigint;
 };
 
-type ScanOptions = { accessManager: Address; chunkSize?: bigint; maxChunks?: number; earliestBlock?: bigint; nowSeconds?: bigint };
+type ScanOptions = { accessManager: Address; nowSeconds?: bigint };
 type ScheduledEntry = { operationId: string; nonce: bigint; schedule: bigint; caller: Address; target: Address; data: `0x${string}` };
 
-/** Scans the three operation events over a bounded recent window (chunked, newest first). */
-async function scanEvents(publicClient: PublicClient, input: ScanOptions & { operationId?: `0x${string}` }) {
-  const chunkSize = input.chunkSize ?? 10_000n;
-  const maxChunks = input.maxChunks ?? 20;
-  const floor = input.earliestBlock ?? 0n;
-  const latest = await publicClient.getBlockNumber();
+/** Reads the three operation events of the recent window. */
+async function scanEvents(publicClient: PublicClient, accessManager: Address) {
+  const range = await recentBlocks(publicClient, WINDOW_SECONDS);
+  const { logs, error } = await readLogsInChunks(
+    (fromBlock, toBlock) => publicClient.getLogs({ address: accessManager, events: OPERATION_EVENTS, fromBlock, toBlock, strict: true }),
+    range,
+  );
   const scheduled: ScheduledEntry[] = [];
   const closed = new Set<string>();
-  let truncated = false;
-  let reachedStart = false;
-  const filter = input.operationId ? { args: { operationId: input.operationId } } : {};
-  for (let i = 0; i < maxChunks; i++) {
-    const toBlock = latest - BigInt(i) * chunkSize;
-    if (toBlock < 0n) {
-      reachedStart = true;
-      break;
-    }
-    const fromBlock = toBlock - chunkSize + 1n > floor ? toBlock - chunkSize + 1n : floor;
-    try {
-      const get = (event: unknown) => publicClient.getLogs({ address: input.accessManager, event, fromBlock, toBlock, ...filter } as never) as Promise<unknown[]>;
-      const [sched, executed, canceled] = await Promise.all([get(OPERATION_SCHEDULED), get(OPERATION_EXECUTED), get(OPERATION_CANCELED)]);
-      for (const log of sched) {
-        const a = (log as { args: ScheduledEntry }).args;
-        scheduled.push({ operationId: String(a.operationId), nonce: BigInt(a.nonce), schedule: BigInt(a.schedule), caller: a.caller, target: a.target, data: a.data });
-      }
-      for (const log of [...executed, ...canceled]) {
-        const a = (log as { args: { operationId: string; nonce: bigint | number } }).args;
-        closed.add(`${String(a.operationId).toLowerCase()}:${BigInt(a.nonce)}`);
-      }
-    } catch {
-      truncated = true;
-      break;
-    }
-    if (fromBlock <= floor) {
-      reachedStart = true;
-      break;
+  for (const log of logs) {
+    const nonce = BigInt(log.args.nonce);
+    if (log.eventName === "OperationScheduled") {
+      const { operationId, schedule, caller, target, data } = log.args;
+      scheduled.push({ operationId, nonce, schedule: BigInt(schedule), caller, target, data });
+    } else {
+      closed.add(`${log.args.operationId.toLowerCase()}:${nonce}`);
     }
   }
-  // The window ended before the beginning of history: older scheduled operations may be hidden.
-  if (!reachedStart) truncated = true;
-  return { scheduled, closed, truncated };
+  // Events of older blocks were not read, so an older scheduled operation may be hidden.
+  return { scheduled, closed, truncated: Boolean(error) || range.fromBlock > 0n };
 }
 
 /**
@@ -157,7 +140,7 @@ async function reconcile(
 const nowOf = (input: { nowSeconds?: bigint }) => input.nowSeconds ?? BigInt(Math.floor(Date.now() / 1000));
 
 export async function loadPendingOperations(publicClient: PublicClient, input: ScanOptions): Promise<PendingOperationsResult> {
-  const scan = await scanEvents(publicClient, input);
+  const scan = await scanEvents(publicClient, input.accessManager);
   const { operations, expiration } = await reconcile(publicClient, input.accessManager, scan, nowOf(input));
   return { operations, truncated: scan.truncated, expiration };
 }
@@ -184,7 +167,7 @@ export async function lookupOperation(
     return { operation: { operationId, caller: input.caller, target: input.target, data: input.data, schedule: live }, expiration, truncated: false };
   }
   // Zero: executed, canceled, never scheduled, or expired: only the events can tell (expired ones stay cancelable).
-  const scan = await scanEvents(publicClient, { ...input, operationId });
+  const scan = await scanEvents(publicClient, input.accessManager);
   const { operations, expiration } = await reconcile(publicClient, input.accessManager, scan, nowOf(input));
   const operation = operations.find((o) => o.operationId.toLowerCase() === operationId.toLowerCase());
   return operation ? { operation, expiration, truncated: scan.truncated } : null;
