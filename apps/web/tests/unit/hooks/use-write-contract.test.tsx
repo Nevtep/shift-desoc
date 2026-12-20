@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -47,7 +47,8 @@ async function write(walletChainId: number, request: object = CALL, refusal?: { 
   await act(async () => {
     outcome = await result.current.write.writeContractAsync(request as never).catch((error: unknown) => error);
   });
-  return { outcome, sent, error: result.current.write.error };
+  // React may show the error after the promise has already been rejected
+  return { outcome, sent, error: () => result.current.write.error };
 }
 
 describe("useWriteContract (SHI-349)", () => {
@@ -61,7 +62,7 @@ describe("useWriteContract (SHI-349)", () => {
     const { outcome, sent, error } = await write(1);
     expect(sent).toEqual([]);
     expect(String(outcome)).toMatch(/another network.*Base Sepolia.*[Nn]othing was sent/);
-    expect(error?.message).toMatch(/another network.*Base Sepolia/);
+    await waitFor(() => expect(error()?.message).toMatch(/another network.*Base Sepolia/));
   });
 
   it.each([
@@ -72,7 +73,7 @@ describe("useWriteContract (SHI-349)", () => {
     const { outcome, sent, error } = await write(baseSepolia.id, { ...CALL, account }, refusal);
     expect(sent).toEqual([]);
     expect((outcome as Error).message).toMatch(new RegExp(`not using the account ${account}.*nothing was sent`, "i"));
-    expect(error?.message).toBe((outcome as Error).message);
+    await waitFor(() => expect(error()?.message).toBe((outcome as Error).message));
   });
 
   it("is the only way the Manager writes to a contract", () => {
