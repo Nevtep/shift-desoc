@@ -92,6 +92,7 @@ import {
   type ValuableActionProjectionState,
 } from "./valuable-actions/projection";
 import { isContractRefusal } from "./rpc/contract-refusal";
+import { checkSameLength } from "./store/event-rows";
 import { findRow } from "./store/find-row";
 import { projectTreasurySafeRegistered } from "./economy/safe-treasury-handlers";
 
@@ -1134,6 +1135,7 @@ ponder.on("ShiftGovernor:ProposalCreated", async ({ event, context }) => {
   const proposalKey = buildProposalId(resolved.communityId, event.args.proposalId);
   const description = event.args.description;
   const descriptionHash = hashOfDescription(event.log.data);
+  checkSameLength("targets, values and calldatas", event.args.targets, event.args.values, event.args.calldatas);
 
   await context.db
     .insert(proposals)
@@ -1180,11 +1182,12 @@ ponder.on("ShiftGovernor:MultiChoiceOptionsCommitted", async ({ event, context }
   const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
   if (!resolved) return;
 
-  const bundles = event.args.targets.map((targets, i) => ({
-    targets: [...targets],
-    values: event.args.values[i].map((val) => val.toString()),
-    calldatas: [...event.args.calldatas[i]],
-  }));
+  const { targets: allTargets, values: allValues, calldatas: allCalldatas } = event.args;
+  checkSameLength("targets, values and calldatas of the options", allTargets, allValues, allCalldatas);
+  const bundles = allTargets.map((targets, i) => {
+    checkSameLength(`targets, values and calldatas of option ${i}`, targets, allValues[i]!, allCalldatas[i]!);
+    return { targets: [...targets], values: allValues[i]!.map(String), calldatas: [...allCalldatas[i]!] };
+  });
   await context.db
     .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
     .set({ multiChoiceBundles: bundles, multiChoiceOptionsHash: event.args.optionsHash });
@@ -1297,6 +1300,7 @@ ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
 
   const jurors = event.args.jurors as Address[];
   const powers = event.args.powers as bigint[];
+  checkSameLength("jurors and powers", jurors, powers);
   const selection = decodeSelectionId(BigInt(event.args.engagementId));
   if (!selection) {
     console.warn("[indexer][jurors] selection id out of range, skipped", { selectionId: String(event.args.engagementId) });

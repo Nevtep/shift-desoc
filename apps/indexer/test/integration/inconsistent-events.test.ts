@@ -2,12 +2,13 @@ import { createClient, custom, encodeAbiParameters, encodeFunctionResult, keccak
 import { readContract as readWithViem } from "viem/actions";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { cohortInvestors, cohorts, comments, drafts, emitterMappingActive, investmentRounds, marketplaceOrders, paramChanges, requests, roundMilestones, treasurySafeAddresses, unmappedEmitterAlerts, valuableActions } from "../../ponder.schema";
+import { cohortInvestors, cohorts, comments, drafts, emitterMappingActive, investmentRounds, investorApprovalContracts, jurorAssignments, jurorSelections, marketplaceConfig, marketplaceOrders, modulePauseState, paramChanges, proposals, requests, roundMilestones, treasurySafeAddresses, unmappedEmitterAlerts, valuableActions } from "../../ponder.schema";
 import { ALICE, MODULE, ZERO, abiOf, createChain } from "../support/chain-events";
 import { createRealStore } from "../support/real-store";
 
 import "../../src/commerce/marketplace-handlers";
 import "../../src/economy/cohort-handlers";
+import "../../src/economy/module-pause-handlers";
 import "../../src/economy/round-handlers";
 import "../../src/index";
 import "../../src/params/param-handlers";
@@ -103,6 +104,41 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       await round();
       expect(await store.rows(investmentRounds)).toEqual([]);
       expect(await store.rows(roundMilestones)).toEqual([]);
+      expect(logged).toHaveBeenCalledTimes(1);
+    });
+
+    describe("the options of a proposal", () => {
+      const options = (targets: string[][], values: bigint[][], calldatas: string[][]) =>
+        chain.send("ShiftGovernor:MultiChoiceOptionsCommitted", { proposalId: 1n, optionsHash: BYTES32, targets, values, calldatas });
+      beforeEach(async () => {
+        await chain.register("governor");
+        await chain.send("ShiftGovernor:ProposalCreated", { proposalId: 1n, proposer: ALICE, targets: [], values: [], signatures: [], calldatas: [], voteStart: 1n, voteEnd: 2n, description: "d" });
+      });
+
+      test.each<[string, string[][], bigint[][], string[][]]>([
+        ["fewer values", [[ALICE], [ALICE]], [[0n]], [["0x"], ["0x"]]],
+        ["fewer calldatas", [[ALICE], [ALICE]], [[0n], [0n]], [["0x"]]],
+        ["fewer targets", [[ALICE]], [[0n], [0n]], [["0x"], ["0x"]]],
+        ["an option with fewer values", [[ALICE, ALICE]], [[0n]], [["0x", "0x"]]],
+      ])("%s", async (_case, targets, values, calldatas) => {
+        await options(targets, values, calldatas);
+        expect(await store.rows(proposals)).toEqual([expect.objectContaining({ multiChoiceBundles: null })]);
+        expect(logged).toHaveBeenCalledTimes(1);
+      });
+
+      test("complete lists are stored", async () => {
+        await options([[ALICE], []], [[5n], []], [["0x"], []]);
+        const [{ multiChoiceBundles }] = (await store.rows(proposals)) as any;
+        expect(multiChoiceBundles.map((bundle: any) => bundle.values)).toEqual([["5"], []]);
+        expect(logged).not.toHaveBeenCalled();
+      });
+    });
+
+    test("a jury with fewer powers than jurors", async () => {
+      await chain.register("verifierManager");
+      await chain.send("VerifierManager:JurorsSelected", { engagementId: 1n, communityId: 1n, jurors: [ALICE, MODULE], powers: [1n], seed: 1n, weighted: true });
+      expect(await store.rows(jurorAssignments)).toEqual([]);
+      expect(await store.rows(jurorSelections)).toEqual([]);
       expect(logged).toHaveBeenCalledTimes(1);
     });
 
@@ -275,6 +311,34 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       expect(await store.rows(paramChanges)).toEqual([]);
       await set(REAL_PARAMS);
       expect(await store.rows(paramChanges)).toEqual([expect.objectContaining({ communityId: 1, value: "5" })]);
+    });
+  });
+
+  describe("an event that two modules have reaches the handlers of both", () => {
+    const both = async (event: string, args: Record<string, unknown>) => {
+      for (const contract of ["Marketplace", "CohortRegistry"]) await chain.send(`${contract}:${event}`, args);
+    };
+
+    test("only the one of its module uses it, and the other says nothing", async () => {
+      const APPROVAL = "0x00000000000000000000000000000000000000b1";
+      await chain.register("cohortRegistry");
+      readContract.mockImplementation(async ({ functionName }: any) => (functionName === "cohortRegistry" ? MODULE : expect.unreachable()));
+      await both("InvestorApprovalSet", { investorApproval: APPROVAL });
+      await both("RevenueRouterUpdated", { oldRouter: ZERO, newRouter: ALICE });
+      await both("Paused", { account: ALICE });
+      expect(await store.rows(investorApprovalContracts)).toEqual([{ address: APPROVAL, communityId: 1 }]);
+      expect(await store.rows(marketplaceConfig)).toEqual([]);
+      expect(await store.rows(modulePauseState)).toHaveLength(1);
+      expect(await store.rows(unmappedEmitterAlerts)).toEqual([]);
+      expect(logged).not.toHaveBeenCalled();
+      expect(console.warn).not.toHaveBeenCalled();
+    });
+
+    test("an event of one module from a contract registered as another is not used, and leaves the alert", async () => {
+      await chain.register("cohortRegistry");
+      await request(1n);
+      expect(await store.rows(requests)).toEqual([]);
+      expect(await store.rows(unmappedEmitterAlerts)).toHaveLength(1);
     });
   });
 

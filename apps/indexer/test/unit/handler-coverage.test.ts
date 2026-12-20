@@ -2,6 +2,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 
+import { contractModuleKeyAllowlists } from "../../src/discovery/module-key-allowlists";
+import { sharedEvents } from "../../src/discovery/shared-events";
+
 // Events of the merged contract areas (A1, A2, A3, Safe) that the indexer must project. A new event added to this list
 // without a handler, or a handler for a removed event, fails here before it fails the deployment.
 const SRC = join(__dirname, "../../src");
@@ -148,4 +151,21 @@ test("the removed events have no handler (no community token, housing does not s
   ]) {
     expect(registered.has(event)).toBe(false);
   }
+});
+
+test("sharedEvents has every event that a handler also receives from another module", () => {
+  const modulesOf = new Map<string, Set<string>>();
+  const handled = new Set<string>();
+  for (const [contract, [moduleKey]] of Object.entries(contractModuleKeyAllowlists)) {
+    const file = readdirSync(ABIS).find((name) => name === `${contract}.json`);
+    if (!file) continue;
+    for (const item of JSON.parse(readFileSync(join(ABIS, file), "utf8")).abi) {
+      if (item.type !== "event") continue;
+      const signature = `${item.name}(${item.inputs.map((input: any) => input.type)})`;
+      modulesOf.set(signature, (modulesOf.get(signature) ?? new Set()).add(String(moduleKey)));
+      if (registered.has(`${contract}:${item.name}`)) handled.add(signature);
+    }
+  }
+  const shared = [...handled].filter((signature) => modulesOf.get(signature)!.size > 1).map((signature) => signature.split("(")[0]);
+  expect([...sharedEvents].sort()).toEqual([...new Set(shared)].sort());
 });

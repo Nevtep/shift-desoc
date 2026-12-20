@@ -3,6 +3,11 @@ export class InconsistentEvent extends Error {
   override name = "InconsistentEvent";
 }
 
+/** For lists that a handler reads together, by position. */
+export const checkSameLength = (names: string, ...lists: ReadonlyArray<readonly unknown[]>) => {
+  if (new Set(lists.map((list) => list.length)).size > 1) throw new InconsistentEvent(`${names} have different lengths`);
+};
+
 type Row = Record<string, any>;
 type Change = Row | ((current: Row) => Row) | undefined;
 

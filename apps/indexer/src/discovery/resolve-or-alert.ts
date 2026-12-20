@@ -1,8 +1,9 @@
 import { contractModuleKeyAllowlists } from "./module-key-allowlists";
 import { recordClaim } from "./mapping-windows";
 import { resolveCommunityFromEmitter } from "./resolve-community-from-emitter";
+import { isOfOtherModule } from "./shared-events";
 import { writeUnmappedEmitterTelemetry } from "./unmapped-emitter-telemetry";
-import { isClaim, openWindowsOfRole, windowsOfEmitter } from "./windows";
+import { isClaim, openWindowsOfRole, windowsOfEmitter, type Window } from "./windows";
 
 const toDate = (timestamp: bigint) => new Date(Number(timestamp) * 1000);
 
@@ -20,8 +21,7 @@ export const getEventMeta = (event: any) => ({
  * knows it, and a replaced one still finishes its work. Any contract can name any community, so it is believed only if
  * that community registered it once, or if nobody did and the community has no module in that role yet.
  */
-const isCredibleClaim = async (db: any, meta: ReturnType<typeof getEventMeta>, communityId: number, moduleKey: string) => {
-  const registered = (await windowsOfEmitter(db, meta.emitterAddress, meta.blockNumber)).filter((window) => !isClaim(window));
+const isCredibleClaim = async (db: any, registered: Window[], communityId: number, moduleKey: string) => {
   if (registered.length > 0) return registered.some((window) => Number(window.communityId) === communityId && window.moduleKey === moduleKey);
   return (await openWindowsOfRole(db, "open", communityId, moduleKey)).length === 0;
 };
@@ -47,8 +47,11 @@ export const resolveOrAlert = async (
     return resolved;
   }
 
+  const registered = (await windowsOfEmitter(context.db, meta.emitterAddress, meta.blockNumber)).filter((window) => !isClaim(window));
+  if (isOfOtherModule(meta.eventName, registered, contractName)) return null;
+
   const moduleKey = expectedModuleKeys?.length === 1 ? String(expectedModuleKeys[0]) : undefined;
-  if (claimedCommunityId && moduleKey && (await isCredibleClaim(context.db, meta, claimedCommunityId, moduleKey))) {
+  if (claimedCommunityId && moduleKey && (await isCredibleClaim(context.db, registered, claimedCommunityId, moduleKey))) {
     const { emitterAddress: newAddress, blockNumber, logIndex, txHash, timestamp } = meta;
     await recordClaim(context, { communityId: claimedCommunityId, moduleKey, newAddress, blockNumber, logIndex, txHash, timestamp });
     return { communityId: claimedCommunityId, moduleKey };

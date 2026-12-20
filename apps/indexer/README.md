@@ -79,12 +79,37 @@ Any community admin can register any contract, and its events can say anything. 
   rows in memory until the handler ends well. Handlers read with SQL only tables that the same event has not written.
 - A wrong event is skipped: it changes a row that does not exist, names an id above 2,147,483,647, gives a required column no value, throws
   `InconsistentEvent`, or its contract refuses a read.
+- An event whose lists do not match, such as `MultiChoiceOptionsCommitted`, is wrong too.
 - Any other failure (the node, a rate limit, the database, a mistake in a handler) stops the indexer, which reads the event
   again when it restarts. `src/rpc/contract-refusal.ts` tells a refusal from a failure of the node.
 
 Each skip logs the error `[indexer] event skipped: it cannot be applied` with the event, contract, transaction, log index,
 block and reason. Set an alert on that text. A skip of one of Shift's own contracts is not
 expected: suspect a mistake in the indexer, fix it and reindex.
+
+An empty answer of the node (`0x`) says little: a contract without that function gives it, and so does a node that is behind.
+`src/rpc/empty-answers.ts` checks it below Ponder's cache, which keeps every answer for ever:
+
+- No result at all is a failure of the node.
+- From a contract with code, the call is made again and the second answer counts.
+- From an address without code, it is believed only if the node has that block, asked by its hash, and gives the code of the
+  registry there. So a module that destroyed itself does not stop the indexer.
+
+It cannot tell a module that destroyed itself from a node that has the block and the registry but lost the code of that module,
+nor a contract without the function from a node that fails twice in the same way. The node must accept a block hash in `eth_getCode` and
+`eth_call` (EIP-1898). Empty answers kept by versions before this check are still believed. Delete them before a
+reindex: `delete from ponder_sync."rpcRequestResults" where result = '0x'`.
+
+Ponder looks for the events of every module in every registered contract. Two modules can have the same event, such as
+`InvestorApprovalSet`, so its handlers receive it from both. `resolveOrAlert` ignores it in the handlers of the other
+module without a message. Any other event from a contract that has another role leaves an unmapped-emitter alert.
+
+Known gaps:
+
+- A draft with options has empty actions: `DraftCreated` carries only the hash of the options, and `getDraft` does not give
+  them. They arrive in `multiChoiceBundles` of the proposal when the draft is escalated.
+- A new module that emits events before its registration loses them in a reindex if they do not name their community, or if
+  the community already has a module in that role. They leave an unmapped-emitter alert.
 
 A contract belongs to the first community that registers it. The community that an event names is believed only if that
 community registered the contract, or if nobody did and the community has no module in that role yet.
