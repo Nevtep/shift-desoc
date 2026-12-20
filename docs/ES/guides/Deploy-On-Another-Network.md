@@ -40,7 +40,7 @@ Siga las secciones 1 a 3 de la lista de verificación con estos cambios:
 | `PRIVATE_KEY` | Un deployer con ETH en Arbitrum Sepolia |
 | `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | El USDC de esa red, en `config/networks.json` |
 | `COMMERCE_ARBITRATOR`, `INVESTMENT_ARBITRATOR`, `WORK_OFFERS_ARBITRATOR` | Contratos de esa red. Deje sin definir lo que no tenga árbitro allí |
-| `MAX_FEE_PER_GAS_GWEI` | Opcional, hasta 0,1. `MAX_PRIORITY_FEE_PER_GAS_GWEI` debe ser 0: Arbitrum ignora las propinas. Los límites también se aplican sin estas variables, y los scripts se detienen si la tarifa base es mayor |
+| `MAX_FEE_PER_GAS_GWEI` | Opcional, hasta 0,1. `MAX_PRIORITY_FEE_PER_GAS_GWEI` debe ser 0: Arbitrum ignora las propinas. Los límites también se aplican sin estas variables, y los scripts no envían mientras la tarifa base sea mayor |
 
 ```bash
 export HARDHAT_NETWORK=arbitrum_sepolia
