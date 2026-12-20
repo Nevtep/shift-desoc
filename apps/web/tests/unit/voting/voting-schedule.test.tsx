@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +22,7 @@ vi.mock("../../../hooks/useCommunityModules", () => ({
   useCommunityModules: () => ({ modules: { governor: "0x00000000000000000000000000000000000000e5" } }),
 }));
 
+import { useProposalSchedule } from "../../../hooks/useProposalSchedule";
 import { VotingSchedule } from "../../../components/governance/voting-schedule";
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -58,6 +59,12 @@ describe("VotingSchedule (SHI-347)", () => {
     await waitFor(() => expect(state.calls).toContain("CLOCK_MODE()"));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(container.textContent).toBe("");
+  });
+
+  it.each([[0, true], [1, false]])("knows whether the vote is still to open (Governor state %i)", async (proposalState, pending) => {
+    state.proposalState = proposalState;
+    const { result } = renderHook(() => useProposalSchedule(1, 7n), { wrapper });
+    await waitFor(() => expect(result.current?.pending).toBe(pending));
   });
 
   it("reads nothing while the proposal id is unknown", async () => {

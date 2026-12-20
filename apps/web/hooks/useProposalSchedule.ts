@@ -8,9 +8,11 @@ import governorArtifact from "../abis/ShiftGovernor.json" assert { type: "json" 
 import { useCommunityModules } from "./useCommunityModules";
 
 const ABI = governorArtifact.abi as Abi;
+const PENDING = 0;
 const CANCELED = 2;
 
-export type ProposalSchedule = { opens: Date; closes: Date };
+/** `pending`: the vote has not opened yet. */
+export type ProposalSchedule = { opens: Date; closes: Date; pending: boolean };
 
 /**
  * When the vote on a proposal opens and closes, read from the community Governor. It is `null` when there is no date
@@ -39,7 +41,11 @@ export function useProposalSchedule(communityId: number, proposalId: bigint | nu
         read("proposalDeadline", [proposalId]),
       ]);
       if (Number(state) === CANCELED || !snapshot) return null;
-      return { opens: new Date(Number(snapshot) * 1000), closes: new Date(Number(deadline) * 1000) };
+      return {
+        opens: new Date(Number(snapshot) * 1000),
+        closes: new Date(Number(deadline) * 1000),
+        pending: Number(state) === PENDING,
+      };
     },
   });
   return data ?? null;

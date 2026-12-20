@@ -18,6 +18,9 @@ vi.mock("./voting-schedule", () => ({
   )
 }));
 
+const schedule = vi.hoisted(() => ({ value: null as null | { opens: Date; closes: Date; pending: boolean } }));
+vi.mock("../../hooks/useProposalSchedule", () => ({ useProposalSchedule: () => schedule.value }));
+
 const PROPOSAL_ID = "100";
 
 describe("ProposalDetail", () => {
@@ -50,6 +53,18 @@ describe("ProposalDetail", () => {
     renderWithProviders(<ProposalDetail proposalId={PROPOSAL_ID} />);
 
     expect((await screen.findByTestId("schedule-probe")).textContent).toBe("1:100");
+  });
+
+  it("says the vote is pending until it opens, although the indexer already says active", async () => {
+    mockWagmiHooks({ connected: true });
+    schedule.value = { opens: new Date(), closes: new Date(), pending: true };
+    try {
+      renderWithProviders(<ProposalDetail proposalId={PROPOSAL_ID} />);
+      expect((await screen.findAllByText("Pending")).length).toBeGreaterThan(0);
+      expect(screen.queryByText("Active")).toBeNull();
+    } finally {
+      schedule.value = null;
+    }
   });
 
   it("gates vote when disconnected", async () => {
