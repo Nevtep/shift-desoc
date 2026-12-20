@@ -291,7 +291,8 @@ describe("factory-step-executor strict staging guards", () => {
     const sent = (name: string, account: string) =>
       writeContractAsync.mock.calls.some(([call]: any[]) => call.functionName === name && String(call.args[1]).toLowerCase() === account);
     const publicClient = {
-      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"], "0x1000000000000000000000000000000000000005")),
+      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: "0x1000000000000000000000000000000000000003" }),
       getTransactionCount: vi.fn().mockResolvedValue(5n),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const bound = boundTo(77n)(functionName);

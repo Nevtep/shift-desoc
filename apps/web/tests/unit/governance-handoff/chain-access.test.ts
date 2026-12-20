@@ -24,8 +24,9 @@ async function blocked(override: (call: any) => unknown = () => undefined, histo
     getBlockNumber: vi.fn(async () => 10n),
     getContractEvents: vi.fn(async () => {
       if (history instanceof Error) throw history;
-      return grantLogs([A(0x99), ...history]);
+      return grantLogs([A(0x99), ...history], TIMELOCK);
     }),
+    getTransactionReceipt: vi.fn(async () => ({ contractAddress: MANAGER })),
     readContract: vi.fn(async (call: any) => {
       const { address, functionName: name, args = [] } = call;
       const own = override(call);

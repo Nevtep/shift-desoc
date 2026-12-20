@@ -583,7 +583,8 @@ describe("factory-step-executor strict staging guards", () => {
 
   it("uses run-scoped addresses for FINALIZE_AUTHORITY_MODE without static lookup", async () => {
     const publicClient = {
-      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"], "0x1000000000000000000000000000000000000005")),
+      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: "0x1000000000000000000000000000000000000003" }),
       getTransactionCount: vi.fn().mockResolvedValue(1n),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
@@ -632,7 +633,8 @@ describe("factory-step-executor strict staging guards", () => {
     const sent = (name: string, account: string) =>
       writeContractAsync.mock.calls.some(([call]: any[]) => call.functionName === name && String(call.args[1]).toLowerCase() === account);
     const publicClient = {
-      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"], "0x1000000000000000000000000000000000000005")),
+      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: "0x1000000000000000000000000000000000000003" }),
       getTransactionCount: vi.fn().mockResolvedValue(5n),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const bound = boundTo(77n)(functionName);
@@ -721,7 +723,8 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
     const timelockState = { ...timelockHolders };
     const roleName = (id: unknown) => Object.keys(TIMELOCK_ROLE_IDS).find((name) => TIMELOCK_ROLE_IDS[name] === id) ?? String(id);
     const publicClient = {
-      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"], "0x1000000000000000000000000000000000000005")),
+      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: "0x1000000000000000000000000000000000000003" }),
       getTransactionCount: vi.fn().mockResolvedValue(5n),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const bound = boundTo(77n)(functionName);
@@ -1693,10 +1696,10 @@ describe("SHI-348: jury randomness in the wizard", () => {
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
       getTransaction: vi.fn().mockResolvedValue({ to: COORDINATION }),
-      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: null }),
+      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: MANAGER }),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),
       getBlockNumber: vi.fn().mockResolvedValue(100n),
-      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"], "0x1000000000000000000000000000000000000005")),
       readContract: vi.fn(async ({ address, functionName, args = [] }: { address: string; functionName: string; args?: readonly unknown[] }) => {
         const own = read(functionName, args, address) ?? boundTo(communityId)(functionName) ?? wiringReads(functionName, args);
         if (own !== undefined) return own;
@@ -1792,7 +1795,7 @@ describe("SHI-348: jury randomness in the wizard", () => {
     const finalize = (read: Parameters<typeof chain>[0], mode: (typeof MODES)[number], history?: string[] | Error) => {
       const c = chain(read, 77n);
       if (history instanceof Error) c.publicClient.getContractEvents.mockRejectedValue(history);
-      else if (history) c.publicClient.getContractEvents.mockResolvedValue(grantLogs([STRANGER_TO_NOTHING, ...history]));
+      else if (history) c.publicClient.getContractEvents.mockResolvedValue(grantLogs([STRANGER_TO_NOTHING, ...history], TIMELOCK));
       const session = makeSession();
       session.deploymentConfig = { authorityMode: mode };
       return { c, done: c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext()) };
@@ -1868,11 +1871,11 @@ describe("SHI-348: jury randomness in the wizard", () => {
       const c = chain(correctReads, 77n);
       c.publicClient.getBlockNumber.mockResolvedValue(50_000n);
       c.publicClient.getTransactionReceipt.mockImplementation(async ({ hash }: { hash: string }) =>
-        hash.endsWith("2") ? { contractAddress: MANAGER, blockNumber: 45_000n } : { contractAddress: null, blockNumber: 44_000n },
+        /[2c]$/.test(hash) ? { contractAddress: MANAGER, blockNumber: 45_000n } : { contractAddress: null, blockNumber: 44_000n },
       );
       c.publicClient.getContractEvents.mockImplementation(async ({ fromBlock }: { fromBlock: bigint }) => {
         if (fromBlock === 0n) throw refusal;
-        return grantLogs([STRANGER_TO_NOTHING]);
+        return grantLogs([STRANGER_TO_NOTHING], TIMELOCK);
       });
       const session = makeSession();
       session.deploymentConfig = { authorityMode: "governance_managed" };

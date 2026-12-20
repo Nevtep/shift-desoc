@@ -1,4 +1,4 @@
-import type { Abi, Address, PublicClient } from "viem";
+import { isAddressEqual, type Abi, type Address, type Hash, type PublicClient } from "viem";
 
 import { SHIFT_ACCESS_MANAGER_ABI, SHIFT_TIMELOCK_ABI } from "./compiled-abis";
 import { eventsFailure, sourceOf, steadyClient, steadyRead } from "./steady-client";
@@ -45,8 +45,15 @@ type Parts = {
   /** Blocks from the first one to the last one read. */
   total: bigint;
 };
+type GrantLog = { args: { role?: string; roleId?: bigint; account: string }; blockNumber: bigint; logIndex: number; transactionHash: Hash };
 type Progress = Parts & {
   grants: Map<string, { role: string; account: string }>;
+  /** The oldest grant of ADMIN_ROLE that the node served. */
+  firstAdmin?: GrantLog;
+  /** That grant was proved to be the one of the constructor. */
+  proved?: boolean;
+  /** The first block was found through the old state of the node. */
+  fromOldState?: boolean;
   readTo?: bigint;
   last: Promise<unknown>;
 };
@@ -75,6 +82,8 @@ export const roleHistoryProgress = {
 export class Gap extends Error {}
 const NO_ANSWER = "the node did not answer the queries of events";
 const isBusy = (error: unknown) => eventsFailure(error) === "busy";
+const isOlder = (log: GrantLog, than?: GrantLog) =>
+  !than || log.blockNumber < than.blockNumber || (log.blockNumber === than.blockNumber && log.logIndex < than.logIndex);
 const length = ([from, to]: Range) => to - from + 1n;
 
 /** A block shortly before the AccessManager had code. The steps grow backwards: most communities are recent. */
@@ -221,8 +230,9 @@ export async function readRoleGrants(
       (node) => node.getContractEvents({ address: o.timelock ? [o.accessManager, o.timelock] : o.accessManager, abi: ROLE_GRANTED, fromBlock, toBlock }),
       repeats,
     );
-    for (const log of logs as unknown as Array<{ args: { role?: string; roleId?: bigint; account: string } }>) {
+    for (const log of logs as unknown as GrantLog[]) {
       const role = String(log.args.role ?? log.args.roleId);
+      if (role === ADMIN_ROLE && isOlder(log, progress.firstAdmin)) progress.firstAdmin = log;
       progress.grants.set(`${role}:${log.args.account}`.toLowerCase(), { role, account: log.args.account });
     }
   };
@@ -239,7 +249,9 @@ export async function readRoleGrants(
       throw new Gap(NO_ANSWER);
     });
     if (progress.readTo === undefined) {
-      progress.pending.push([(await o.createdAt?.()) ?? (await findCreation(client, o.accessManager, head)), head]);
+      const known = await o.createdAt?.();
+      progress.fromOldState = known === undefined;
+      progress.pending.push([known ?? (await findCreation(client, o.accessManager, head)), head]);
     } else {
       const from = progress.readTo > OVERLAP ? progress.readTo - OVERLAP : 0n;
       if (head > from) progress.pending.push([from, head]);
@@ -254,19 +266,37 @@ export async function readRoleGrants(
     }
   };
 
+  const accounts = (role: bigint | string) => [...progress.grants.values()].filter((grant) => grant.role === String(role)).map(({ account }) => account);
+
+  /**
+   * The constructors make the first grants: ADMIN_ROLE to the first admin, and the admin role of the timelock to itself.
+   * Any later grant of the same roles proves nothing, so the one of the AccessManager must be in the transaction that
+   * created it.
+   */
+  const proveTheStart = async () => {
+    if (progress.proved) return;
+    const { firstAdmin } = progress;
+    const timelockStarted = !o.timelock || accounts(TIMELOCK_ADMIN_ROLE).some((account) => isAddressEqual(account as Address, o.timelock!));
+    if (firstAdmin && timelockStarted) {
+      const receipt = await steadyRead(client, (node) => node.getTransactionReceipt({ hash: firstAdmin.transactionHash }), isBusy).catch((error) => {
+        throw new Gap(eventsFailure(error) === "refused" ? "the node does not have the receipt of the transaction that created the AccessManager" : NO_ANSWER);
+      });
+      if (receipt.contractAddress && isAddressEqual(receipt.contractAddress, o.accessManager)) {
+        progress.proved = true;
+        return;
+      }
+    }
+    ofClient.delete(key);
+    throw new Gap(progress.fromOldState ? "the node keeps no old state, or left out the first grants" : "the node left out the first grants");
+  };
+
   let gap: string | undefined;
   // One read after the other: each takes parts from the same list
-  const mine = progress.last.then(run).catch((error) => {
+  const mine = progress.last.then(run).then(proveTheStart).catch((error) => {
     gap = error instanceof Gap ? error.message : NO_ANSWER;
   });
   progress.last = mine;
   await mine;
 
-  const accounts = (role: bigint | string) => [...progress.grants.values()].filter((grant) => grant.role === String(role)).map(({ account }) => account);
-  // Both contracts grant their own admin role when they are created
-  if (!gap && (accounts(ADMIN_ROLE).length === 0 || (o.timelock && accounts(TIMELOCK_ADMIN_ROLE).length === 0))) {
-    gap = "the node left out the first grants";
-    ofClient.delete(key);
-  }
   return { accounts, ...(gap ? { gap } : {}) };
 }
