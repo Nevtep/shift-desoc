@@ -153,7 +153,7 @@ Traspasar más tarde una comunidad administrada por admin (acuña primero el pod
 INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/handoff-community-governance.ts --network base_sepolia
 ```
 
-Para una comunidad desplegada antes de que existieran MembershipInvites, WorkOffers o JuryRandomness, se agrega `ALLOW_MISSING_MODULES=true`. VERIFY informa entonces los módulos faltantes como advertencias, y cada VERIFY posterior de esa comunidad necesita la misma variable.
+Para una comunidad desplegada antes de que existieran MembershipInvites, WorkOffers o JuryRandomness, o antes de que su RequestHub tuviera `communityId()`, se agrega `ALLOW_MISSING_MODULES=true`. VERIFY los informa entonces como advertencias, y cada VERIFY posterior de esa comunidad necesita la misma variable.
 
 `verify-community-deployment.ts` acepta ambas fases y rechaza estados ambiguos (que el deployer y el timelock tengan admin a la vez o ninguno, o una comunidad gobernada con supply cero).
 

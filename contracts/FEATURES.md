@@ -400,6 +400,7 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 | Feature | Description |
 |---|---|
 | **Request Creation** | Community members post requests (needs, ideas, proposals) with title, IPFS content, and tags. |
+| **One Community per Hub** | The community is fixed in the constructor. Nobody can use the hub until CommunityRegistry lists it as the hub of that community. |
 | **Threaded Comments** | Nested comment system with parent-child relationships and IPFS content. |
 | **Moderation** | Moderators can freeze/archive requests and hide/unhide comments. |
 | **Rate Limiting** | Max 10 posts/day per user with 1-minute minimum between posts. |

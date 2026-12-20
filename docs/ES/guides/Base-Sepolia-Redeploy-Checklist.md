@@ -208,6 +208,7 @@ VM=$(jq -r .addresses.verifierManager $D)
 | Cableado de inversores (SHI-333) | `CohortRegistry.revenueRouter()`, `cohortManager()`, `investorApproval()`; `Marketplace.revenueRouter()`, `investorApproval()` | el RevenueRouter, el InvestmentCohortManager y el InvestorApproval de la comunidad; el router del Marketplace igual al del registro |
 | Rol de objeción del Marketplace | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 22 <marketplace> --rpc-url $RPC` | `true, 0` |
 | Árbitro de inversión | `InvestmentCohortManager.arbitrator()` | `INVESTMENT_ARBITRATOR`, o cero si no está definido |
+| RequestHub de esta comunidad | `cast call <requestHub> "communityId()(uint256)" --rpc-url $RPC` | `$CID` |
 | Ofertas de trabajo registradas | `cast call $REG "extensionModules(uint256,bytes32)(address)" $CID $(cast keccak workOffers) --rpc-url $RPC` | el `workOffers` registrado |
 | La tesorería puede publicar ofertas | `TreasuryAdapter.callAllowed(<workOffers>, <selector de publish>)`; el selector es `cast sig "publish(uint256,address,uint256,uint32,address,string)"` | `true` |
 | Árbitro de ofertas de trabajo | `WorkOffers.arbitrator()` | `WORK_OFFERS_ARBITRATOR`, o cero si no está definido |
@@ -226,7 +227,7 @@ VM=$(jq -r .addresses.verifierManager $D)
 - **Funciones:** cada fila de la matriz de acceso tiene su rol en el AccessManager, ningún contrato del registro de despliegue está cerrado y solo `ADMIN_ROLE` administra cada rol.
 - **Roles:** cada módulo tiene sus roles sin demora, incluidos el de acuñación (`11`) y el rol `15` de Engagements. Nadie más tiene los roles 15, 23 y 24. Si el RPC no entrega el historial de roles, VERIFY lo advierte y revisa solo las cuentas conocidas.
 - **Timelock:** el Governor tiene sus tres roles. El deployer tiene solo `DEFAULT_ADMIN_ROLE` en una comunidad administrada, y ninguno en una en modo gobernanza.
-- **Cableado:** inversores, ofertas de trabajo, sorteos de jurados (proveedor, Wrapper y confirmaciones), los árbitros que definas, los code hashes del guard y del helper, y el verificador del curso de miembro.
+- **Cableado:** la comunidad del RequestHub, inversores, ofertas de trabajo, sorteos de jurados (proveedor, Wrapper y confirmaciones), los árbitros que definas, los code hashes del guard y del helper, y el verificador del curso de miembro.
 
 No comprueba estos puntos, así que ejecuta tú sus comandos `cast`:
 
