@@ -85,7 +85,7 @@
       "name": "Ethereum",
       "isProduction": true,
       "explorer": "https://etherscan.io",
-      "publicRpc": "https://eth.merkle.io",
+      "publicRpc": "https://ethereum-rpc.publicnode.com",
       "rpcEnv": "RPC_ETHEREUM",
       "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
       "usdc": null,
