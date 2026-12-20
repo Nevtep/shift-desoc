@@ -54,7 +54,7 @@ Any change in an existing contract, the indexer, the deploy wizard, a burn, vest
 | T2 | S10 | ABI and bundle of the new contract; the others do not change | inline | done: 36 existing bundles equal |
 | T3 | S10 | Manager: deploy, checks, install, amounts, late payment, supply and balance, proposal target | inline | done |
 | T4 | S11 | Docs EN/ES and their index | inline | done |
-| T5 | all | Full checks | inline | pending |
+| T5 | all | Full checks | inline | done; independent verifier and audit pending |
 
 ## Checks
 
@@ -73,3 +73,5 @@ Risk: items 2 and 3 (issue of tokens, permissions, a new contract interface used
 - L7 2026-12-20, T3: the token is recognized by its code: the bundled runtime code with the address of the SBT contract of this community in the place of the immutable, metadata aside. Compared also with the code of a token deployed on a local Hardhat network from the bundle. The proposal builder uses the token only when exactly one is installed; with two, the panel gives the data of the call instead.
 - L8 2026-12-20, T3 evidence: the tests of the Manager were written before the panel, but they need the ABI and the bundle, so they first ran with the code in place and there is no RED run of them. Instead, the code was broken on purpose: allowlist entry removed, two tokens accepted, code not checked, and the three conditions of the installation ignored one by one. Each one fails a test. The tests of the installation had to be made stricter for that.
 - L9 2026-12-20: web unit tests 2895 passed, 0 failed; web `tsc` 21 errors, all known.
+- L10 2026-12-20, T5: `pnpm cov:gate` passed, `CommunityTokenAddon` 94.29% of lines and 100% of branches. `pnpm hh:test` 149 passed. `pnpm deploy:rehearse` 95,472,140 gas, the same as before. Bundle check: 37 of 37. Web unit tests with four new tests for the hooks: 2899 passed. Native review is off in this clone, so it did not run.
+- L11 2026-12-20, not verified: the Manager in a browser, and any step on Base Sepolia.
