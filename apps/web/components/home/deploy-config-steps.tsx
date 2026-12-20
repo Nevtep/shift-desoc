@@ -143,7 +143,7 @@ export function DeployConfigSteps({
   // Network the wallet is on (from preflight); falls back to the app chain before the first preflight.
   const chainId = preflight?.chainId ?? configChainId;
   const { switchChain, isPending: isSwitchingChain, error: switchChainError } = useSwitchChain();
-  const tokenOptions = getStableTokenOptions(chainId);
+  const tokenOptions = getStableTokenOptions();
   const currentStep = CONFIG_STEPS[stepIndex];
   const isFirstStep = stepIndex === 0;
   const isLastStep = stepIndex === CONFIG_STEPS.length - 1;
@@ -151,7 +151,7 @@ export function DeployConfigSteps({
   const walletAddr = connectedAddress ?? preflight?.connectedAddress;
   const likelyMock = isLikelyMockAddress(walletAddr);
 
-  // A single currency is the only choice: keep it selected, following chain changes.
+  // A single currency is the only choice: keep it selected.
   const onlyTokenAddress = tokenOptions.length === 1 ? tokenOptions[0].address : null;
   useEffect(() => {
     if (onlyTokenAddress && value.treasuryStableToken !== onlyTokenAddress) {

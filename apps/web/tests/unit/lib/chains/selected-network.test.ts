@@ -19,7 +19,7 @@ async function managerWith(env: Record<string, string>) {
     import("../../../../lib/deploy/jury-randomness"),
     import("@shift/shared"),
   ]);
-  const wagmi = shared.createShiftConfig({ env: shared.getEnv(), chainIds: chains.getEnabledChainIds() });
+  const wagmi = shared.createShiftConfig({ env: shared.getEnv(), chainId: chains.getDefaultChainId() });
   return { chains, contracts, safe, i18n, overview, jury, shared, wagmi };
 }
 
@@ -79,7 +79,7 @@ describe("the network of the Manager (SHI-349)", () => {
     for (const ids of ["84532,8453", "8453,84532"]) {
       const m = await managerWith({ NEXT_PUBLIC_CHAIN_IDS: ids });
       expect(m.chains.getDefaultChainId()).toBe(84532);
-      expect(m.wagmi.chains[0].id).toBe(84532);
+      expect(m.wagmi.chains.map((chain) => chain.id)).toEqual([84532]);
       expect(m.contracts.getContractAddress("communityRegistry", 84532)).toBe(REGISTRY);
       expect(() => m.contracts.getContractAddress("communityRegistry", 8453)).toThrow("Unsupported chain. Switch to Base Sepolia.");
     }
@@ -92,7 +92,7 @@ describe("the network of the Manager (SHI-349)", () => {
     const m = await managerWith({ NEXT_PUBLIC_CHAIN_IDS: "84532", RPC_SEPOLIA: "not a url", NEXT_PUBLIC_RPC_ETHEREUM: "x" });
     expect(m.wagmi.chains.map((chain) => chain.id)).toEqual([84532]);
     for (const variable of ["RPC_SEPOLIA", "NEXT_PUBLIC_RPC_SEPOLIA"]) {
-      await expect(managerWith({ NEXT_PUBLIC_CHAIN_IDS: "84532,11155111", [variable]: "not a url" })).rejects.toThrow(`${variable} is not a valid URL`);
+      await expect(managerWith({ NEXT_PUBLIC_CHAIN_IDS: "11155111", [variable]: "not a url" })).rejects.toThrow(`${variable} is not a valid URL`);
     }
   });
 

@@ -7,7 +7,6 @@ import {
   getDefaultChainId,
   getEnabledChainIds,
   getStableTokenOptions,
-  isChainEnabled,
   addressExplorerUrl,
   txExplorerUrl,
   parseEnabledChainIds
@@ -67,11 +66,9 @@ describe("chain registry", () => {
     try {
       delete process.env.NEXT_PUBLIC_CHAIN_IDS;
       expect(getEnabledChainIds()).toEqual([84532]);
-      expect(isChainEnabled(8453)).toBe(false);
       expect(getDefaultChainId()).toBe(84532);
       process.env.NEXT_PUBLIC_CHAIN_IDS = "8453,84532";
       expect(getEnabledChainIds()).toEqual([84532, 8453]);
-      expect(isChainEnabled(8453)).toBe(true);
       expect(getDefaultChainId()).toBe(84532);
     } finally {
       if (prev === undefined) delete process.env.NEXT_PUBLIC_CHAIN_IDS;

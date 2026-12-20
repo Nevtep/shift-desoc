@@ -73,7 +73,7 @@ El indexador no se inicia si el RPC responde por una red distinta de `PONDER_NET
 
 | Variable | Valor |
 | --- | --- |
-| `NEXT_PUBLIC_CHAIN_IDS` | `421614`. Una red de producción solo funciona si figura aquí. Las direcciones de los contratos de abajo pertenecen a la primera red de prueba de la lista, o a una red de producción que figure sola |
+| `NEXT_PUBLIC_CHAIN_IDS` | `421614`. Una red de producción solo funciona si figura aquí. Las direcciones de los contratos de abajo pertenecen a la primera red de prueba de la lista, o a una red de producción que figure sola. El Manager lee y escribe solo en esa red: a una wallet que está en otra, figure o no, le pide que cambie y no envía nada |
 | `NEXT_PUBLIC_RPC_ARBITRUM_SEPOLIA` | RPC para el navegador, con una clave limitada a su dominio. Conviene que acepte `eth_getLogs` de 10.000 bloques (ver abajo) |
 | `RPC_ARBITRUM_SEPOLIA` | RPC para el servidor |
 | `NEXT_PUBLIC_COMMUNITY_REGISTRY` y las demás direcciones | Las líneas que imprimió `deploy:shared-infra` |

@@ -1,19 +1,15 @@
 import {
   getDefaultChainId,
-  getStableTokenOptions as getChainStableTokens,
-  isChainEnabled
+  getStableTokenOptions as getChainStableTokens
 } from "../chains/registry";
 import type { StableTokenOption } from "../chains/registry";
 
 export type { StableTokenOption };
 
 /**
- * USDC options for the wizard. A wallet on a chain this deployment does not enable (preflight blocks the deploy there)
- * sees the default chain's options instead of an empty picker. An enabled chain without a listed token gets none:
- * another chain's token address must never reach its deploy.
+ * USDC options for the wizard: the ones of the network of the Manager, wherever the wallet is (preflight blocks the deploy
+ * from another one). Another network's token address must never reach a deploy.
  */
-export function getStableTokenOptions(chainId: number): StableTokenOption[] {
-  const own = getChainStableTokens(chainId);
-  if (own.length > 0 || isChainEnabled(chainId)) return own;
+export function getStableTokenOptions(): StableTokenOption[] {
   return getChainStableTokens(getDefaultChainId());
 }

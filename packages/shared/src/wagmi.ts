@@ -11,10 +11,10 @@ import { getEnv, type ShiftEnv } from "./env";
 export type CreateShiftConfigOptions = {
   env?: ShiftEnv;
   /**
-   * Chain ids the wallet layer must support (the Manager passes its chain registry's enabled ids).
-   * Defaults to the default network of config/networks.json.
+   * The only network of the app. With more than one, wagmi would follow the wallet between them, and the app would read and
+   * write there with the contract addresses of another network. Defaults to the default network of config/networks.json.
    */
-  chainIds?: readonly number[];
+  chainId?: number;
 };
 
 /** Wallet definitions of the networks of config/networks.json; a test checks that none is missing. */
@@ -22,13 +22,10 @@ const SUPPORTED_WAGMI_CHAINS = [baseSepolia, base, arbitrumSepolia, arbitrum, se
 const NETWORKS = Object.values(list.networks);
 const DEFAULT_CHAIN_ID = list.networks[list.default as keyof typeof list.networks].id;
 
-function resolveChains(chainIds: readonly number[] | undefined) {
-  const ids = chainIds && chainIds.length > 0 ? chainIds : [DEFAULT_CHAIN_ID];
-  return ids.map((id) => {
-    const chain = SUPPORTED_WAGMI_CHAINS.find((candidate) => candidate.id === id);
-    if (!chain) throw new Error(`Chain id ${id} is not supported by the wallet configuration.`);
-    return chain;
-  });
+function resolveChain(id: number) {
+  const chain = SUPPORTED_WAGMI_CHAINS.find((candidate) => candidate.id === id);
+  if (!chain) throw new Error(`Chain id ${id} is not supported by the wallet configuration.`);
+  return chain;
 }
 
 /**
@@ -48,7 +45,7 @@ export function resolveRpcUrl({ chainId, env, isBrowser }: { chainId: number; en
   return (isBrowser ? (client ?? server) : (server ?? client)) ?? network.publicRpc;
 }
 
-export function createShiftConfig({ env, chainIds }: CreateShiftConfigOptions = {}): WagmiConfig {
+export function createShiftConfig({ env, chainId = DEFAULT_CHAIN_ID }: CreateShiftConfigOptions = {}): WagmiConfig {
   const isBrowser = typeof window !== "undefined";
 
   const projectId =
@@ -57,11 +54,10 @@ export function createShiftConfig({ env, chainIds }: CreateShiftConfigOptions = 
     process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ??
     process.env.WALLETCONNECT_PROJECT_ID;
 
-  const chains = resolveChains(chainIds);
-
-  const transports: Record<number, ReturnType<typeof http>> = Object.fromEntries(
-    chains.map((chain) => [chain.id, http(resolveRpcUrl({ chainId: chain.id, env: env ?? getEnv(), isBrowser }))])
-  );
+  const chain = resolveChain(chainId);
+  const transports: Record<number, ReturnType<typeof http>> = {
+    [chain.id]: http(resolveRpcUrl({ chainId: chain.id, env: env ?? getEnv(), isBrowser }))
+  };
 
   const connectors = [injected({ shimDisconnect: true })];
 
@@ -84,7 +80,7 @@ export function createShiftConfig({ env, chainIds }: CreateShiftConfigOptions = 
   }
 
   return createConfig({
-    chains: chains as unknown as readonly [(typeof chains)[number], ...(typeof chains)[number][]],
+    chains: [chain],
     transports,
     connectors: connectors as unknown as typeof connectors,
     // Coalesce the many small contract reads a page issues (one per list row) into a single multicall eth_call.

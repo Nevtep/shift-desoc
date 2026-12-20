@@ -83,11 +83,10 @@ export function getEnabledChains(): ChainInfo[] {
   return getEnabledChainIds().map((id) => CHAINS[id]);
 }
 
-export function isChainEnabled(chainId: number): boolean {
-  return getEnabledChainIds().includes(chainId);
-}
-
-/** First enabled chain, a test network if there is one: the chain the app expects the wallet to be on. */
+/**
+ * The network of the Manager: the first enabled one, a test network if there is one. The contract addresses of the environment
+ * belong to it, so every read, simulation and write goes there, and a wallet elsewhere is asked to switch.
+ */
 export function getDefaultChainId(): number {
   return getEnabledChainIds()[0];
 }

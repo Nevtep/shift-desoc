@@ -73,7 +73,7 @@ The indexer does not start if the RPC answers for a chain other than `PONDER_NET
 
 | Variable | Value |
 | --- | --- |
-| `NEXT_PUBLIC_CHAIN_IDS` | `421614`. A production network works only when it is listed here. The contract addresses below belong to the first test network of the list, or to a production network listed alone |
+| `NEXT_PUBLIC_CHAIN_IDS` | `421614`. A production network works only when it is listed here. The contract addresses below belong to the first test network of the list, or to a production network listed alone. The Manager reads and writes on that network only: a wallet on another one, listed or not, is asked to switch and sends nothing |
 | `NEXT_PUBLIC_RPC_ARBITRUM_SEPOLIA` | RPC for the browser, with a key limited to your domain. It should accept `eth_getLogs` over 10,000 blocks (see below) |
 | `RPC_ARBITRUM_SEPOLIA` | RPC for the server |
 | `NEXT_PUBLIC_COMMUNITY_REGISTRY` and the other addresses | The lines that `deploy:shared-infra` printed |
