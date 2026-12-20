@@ -46,6 +46,7 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   INVESTOR_MARKETPLACE_ROUTER: "Marketplace revenue router is the community RevenueRouter",
   ROLE_INVESTOR_APPROVAL_OBJECTION: "Marketplace has INVESTOR_APPROVAL_OBJECTION_ROLE",
   INVESTMENT_ARBITRATOR_SET: "InvestmentCohortManager arbitrator is the configured one",
+  MODULES_COMMUNITY_ID: "Every module was built for this community and its registry",
   WORK_OFFERS_REGISTERED: "WorkOffers is registered as a community extension module",
   WORK_OFFERS_TREASURY_CALL: "TreasuryAdapter lets the treasury publish work offers",
   WORK_OFFERS_ARBITRATOR_SET: "WorkOffers arbitrator is the configured one",
@@ -317,6 +318,15 @@ export function evaluateVerificationSnapshot(
       failureReason: snapshot.revenueTreasurySet ? undefined : "RevenueRouter treasury is not set"
     }
   ];
+  if (snapshot.communityBinding) {
+    const { ok, reason } = snapshot.communityBinding;
+    baseChecks.push({
+      key: "MODULES_COMMUNITY_ID",
+      label: CHECK_LABELS.MODULES_COMMUNITY_ID,
+      passed: ok,
+      failureReason: ok ? undefined : `Modules that do not serve community ${snapshot.communityId}: ${reason ?? "unreadable"}`
+    });
+  }
   const checks = snapshot.membership
     ? [
         ...baseChecks,

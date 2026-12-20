@@ -17,6 +17,7 @@ import { WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-mod
 import { completeTreasuryHandoff } from "../deploy/safe-treasury-steps";
 import type { AuthorityMode, DeploymentRunAddresses, VerificationCheckResult } from "../deploy/types";
 import { allVerificationChecksPassed, evaluateVerificationSnapshot } from "../deploy/verification";
+import coordinationLayerFactoryArtifact from "../../abis/CoordinationLayerFactory.json" assert { type: "json" };
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
 import { readSelectorBindingCheck } from "./bindings";
 import type { HandoffAddresses, HandoffChainState, HandoffStep } from "./plan";
@@ -25,6 +26,7 @@ type Address = `0x${string}`;
 const ZERO: Address = "0x0000000000000000000000000000000000000000";
 const ADMIN_ROLE_ID = 0n;
 const CREDENTIAL_MANAGER_ABI = credentialManagerArtifact.abi as Abi;
+const COORDINATION_LAYER_FACTORY_ABI = coordinationLayerFactoryArtifact.abi as Abi;
 const lower = (v: string) => v.toLowerCase();
 const isZero = (v: string) => lower(v) === ZERO;
 
@@ -41,6 +43,8 @@ export type HandoffReadContext = {
   /** The community creator (original staging admin) from the indexer; null when it could not be identified (fails closed). */
   formerAdmin: Address | null;
   communityRegistry?: Address;
+  /** Defaults to the configured factory, which remembers the last layer each wallet deployed. */
+  coordinationLayerFactory?: Address;
   /** Test seam: defaults to the shared on-chain snapshot reader + `evaluateVerificationSnapshot`. */
   readWiring?: WiringReader;
 };
@@ -90,6 +94,42 @@ async function resolveAddresses(publicClient: PublicClient, ctx: HandoffReadCont
     }
   }
   return addresses;
+}
+
+/**
+ * SHI-337: tells apart a community whose setup stopped before registering its WorkOffers module from one deployed before
+ * the module existed. The proof is the factory's record of the wallet's last coordination layer: the same RequestHub as
+ * this community plus a WorkOffers. Without that record ("absent") the chain cannot rule out an interrupted setup, so the
+ * plan asks the user to accept it. Undefined when the registry cannot be read: the wiring checks already fail on that.
+ */
+async function readWorkOffersStatus(
+  publicClient: PublicClient,
+  ctx: HandoffReadContext,
+  communityRegistry: Address,
+): Promise<HandoffChainState["workOffers"]> {
+  let registered: Address | undefined;
+  try {
+    registered = await readExtensionModule(publicClient, communityRegistry, ctx.communityId, WORK_OFFERS_KEY);
+  } catch {
+    return undefined;
+  }
+  if (registered) return { status: "registered", address: registered };
+  const requestHub = ctx.modules.requestHub;
+  if (!requestHub || isZero(requestHub)) return { status: "absent" };
+  for (const caller of new Set([ctx.wallet, ...(ctx.formerAdmin ? [ctx.formerAdmin] : [])])) {
+    try {
+      const [deployedHub, , , workOffers] = (await publicClient.readContract({
+        address: ctx.coordinationLayerFactory ?? getContractAddress("coordinationLayerFactory", ctx.chainId),
+        abi: COORDINATION_LAYER_FACTORY_ABI,
+        functionName: "lastDeploymentByCaller",
+        args: [caller],
+      })) as readonly Address[];
+      if (lower(deployedHub) === lower(requestHub) && !isZero(workOffers)) return { status: "interrupted", address: workOffers };
+    } catch {
+      // No record to prove it: the user is asked below instead of being told it is fine.
+    }
+  }
+  return { status: "absent" };
 }
 
 async function defaultReadWiring(
@@ -251,6 +291,7 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
   const safeOwner = safeHandedOff ? timelock : undefined;
   const readWiring: WiringReader = ctx.readWiring ?? ((mode, c) => defaultReadWiring(publicClient, mode, c, addresses, safeOwner));
   const wiringChecks = await readWiring("admin_managed", ctx);
+  const workOffers = await readWorkOffersStatus(publicClient, ctx, addresses.communityRegistry);
 
   return {
     communityId: ctx.communityId,
@@ -273,6 +314,7 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
     ...(formerAdmin ? { formerAdmin } : {}),
     ...(formerAdminAccess ? { formerAdminAccess } : {}),
     ...(safeHandedOff === undefined ? {} : { safeHandedOff }),
+    ...(workOffers ? { workOffers } : {}),
     wiringChecks,
   };
 }

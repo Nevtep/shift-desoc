@@ -4,6 +4,7 @@ export type DeployErrorKey =
   | "insufficientFunds"
   | "nonce"
   | "chainMismatch"
+  | "communityIdTaken"
   | "generic";
 
 export type DescribedDeployError = { key: DeployErrorKey; detail: string };
@@ -42,6 +43,7 @@ export function describeDeployError(error: unknown): DescribedDeployError {
   let key: DeployErrorKey = "generic";
   if (/gas limit too high|exceeds (?:the )?(?:transaction )?gas cap|gas limit exceeds|exceeds max transaction gas/.test(text)) key = "gasLimit";
   else if (/user rejected|user denied|rejected the request|request rejected/.test(text)) key = "userRejected";
+  else if (/community id mismatch/.test(text)) key = "communityIdTaken";
   else if (/insufficient funds/.test(text)) key = "insufficientFunds";
   else if (/nonce too low|replacement transaction underpriced|nonce has already been used/.test(text)) key = "nonce";
   else if (/does not match the target chain|chain mismatch|wrong network/.test(text)) key = "chainMismatch";

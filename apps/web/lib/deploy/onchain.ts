@@ -8,8 +8,9 @@ import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type:
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
 import { ACCESS_MANAGED_AUTHORITY_ABI, COHORT_REGISTRY_ABI, COMMERCE_DISPUTES_ABI, INVESTMENT_COHORT_MANAGER_ABI, COMMUNITY_REGISTRY_ABI, STORE_CATALOG_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI, WORK_OFFERS_ABI } from "./compiled-abis";
-import { WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
+import { MEMBERSHIP_INVITES_KEY, WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
 import { WORK_OFFERS_PUBLISH_SELECTOR } from "./work-offers";
+import { describeBindingProblems, readCommunityBindings, withRegistryModules } from "./community-binding";
 import { assertSafeConfig, loadSafeConstants } from "./safe-treasury";
 import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
 
@@ -684,6 +685,24 @@ export async function readVerificationSnapshot(
     };
   }
 
+  // SHI-337: every module must serve this community. One built for another id obeys whoever registered that id.
+  const registeredInvites = await readExtensionModule(publicClient, communityRegistry, communityId, MEMBERSHIP_INVITES_KEY).catch(() => null);
+  const bindingProblems = describeBindingProblems(
+    await readCommunityBindings(
+      publicClient,
+      withRegistryModules(deploymentAddresses ?? {}, {
+        ...modules,
+        ...(registeredInvites ? { membershipInvites: registeredInvites } : {}),
+        ...(registeredWorkOffers ? { workOffers: registeredWorkOffers } : {})
+      })
+    ),
+    BigInt(communityId),
+    communityRegistry
+  );
+  if (registeredInvites === null) bindingProblems.push("MembershipInvites could not be read");
+  const communityBinding: VerificationSnapshot["communityBinding"] =
+    bindingProblems.length === 0 ? { ok: true } : { ok: false, reason: bindingProblems.join(", ") };
+
   // SHI-327: role 16 of the admin wallet (fails closed when unreadable).
   let adminApprover: VerificationSnapshot["adminApprover"];
   if (authorityProbe) {
@@ -719,6 +738,7 @@ export async function readVerificationSnapshot(
 
   return {
     communityId,
+    communityBinding,
     ...(authority ? { authority } : {}),
     ...(membershipTokenSupply !== undefined ? { membershipTokenSupply } : {}),
     ...(membership ? { membership } : {}),

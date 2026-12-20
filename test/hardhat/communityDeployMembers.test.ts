@@ -113,8 +113,8 @@ describe("Community member backfill (SHI-236)", function () {
       initialMembershipTokens: FOUNDER_TOKENS,
     };
     const { communityId, addresses: deployed } = await deployCommunityStack(config);
-    // Simulate a community deployed before SHI-236 (so without WorkOffers either): handoff without member bootstrap.
-    const addresses = { ...deployed, workOffers: "" };
+    // Simulate a community deployed before SHI-236 (so without MembershipInvites or WorkOffers either): handoff without member bootstrap.
+    const addresses = { ...deployed, membershipInvites: "", workOffers: "" };
     await mintFounderTokens(addresses, deployer.address, FOUNDER_TOKENS);
     await handoffCommunityToGovernance(addresses, communityId);
     void communityId;

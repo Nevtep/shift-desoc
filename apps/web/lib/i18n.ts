@@ -120,6 +120,8 @@ const dictionaries = {
         insufficientFunds: "No hay fondos suficientes para pagar el gas. Agrega fondos a tu billetera y usa Reanudar.",
         nonce: "La billetera tiene una transaccion pendiente o repetida. Espera a que se confirme y usa Reanudar.",
         chainMismatch: "Tu billetera esta en otra red. Cambia a Base Sepolia y usa Reanudar.",
+        communityIdTaken:
+          "Los contratos de este despliegue se crearon para un numero de comunidad que no es el suyo: otra comunidad se registro antes con ese numero. Frenamos antes de darles permisos o dinero. Esos contratos no se pueden reutilizar: hay que volver a desplegar todas las capas. Usa \"Empezar de nuevo\".",
         generic: "Ocurrio un error. Corrige el problema y usa Reanudar para continuar.",
         details: "Detalles tecnicos",
         copy: "Copiar",
@@ -974,6 +976,8 @@ const dictionaries = {
         insufficientFunds: "Not enough funds to pay for gas. Add funds to your wallet and use Resume.",
         nonce: "Your wallet has a pending or repeated transaction. Wait for it to confirm and use Resume.",
         chainMismatch: "Your wallet is on another network. Switch to Base Sepolia and use Resume.",
+        communityIdTaken:
+          "The contracts of this deployment were built for a community number that is not theirs: another community registered with that number first. We stopped before giving them any role or money. Those contracts cannot be reused: every layer must be deployed again. Use \"Start over\".",
         generic: "An error occurred. Fix the issue and use Resume to continue.",
         details: "Technical details",
         copy: "Copy",

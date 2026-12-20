@@ -48,7 +48,7 @@ Marks: **[owner]** decided by the owner; **[design]** chosen while writing this 
 - S15 [owner] "The external arbitrator decides: the worker is paid or the money goes back."
   - Objecting needs evidence and opens the dispute in the same transaction. Whoever objects pays the arbitration fee; any excess is returned. [design, announced to the owner]
   - Ruling 1 pays the worker and ruling 2 returns the money.
-  - [design] Without a decision the jury's result stands. A refusal to rule, a ruling after 30 days or no ruling after 30 days pays the worker if the jury approved, and returns the money if it rejected.
+  - [design] Without a decision the jury's result stands. A refusal to rule, a ruling after 90 days or no ruling after 90 days pays the worker if the jury approved, and returns the money if it rejected.
 - S16 [owner] "The funder alone can never keep both the work and the money." S13 covers the case where the funder is a juror and no appeal panel can be drawn.
 - S17 [design] The ruling only records the outcome. `settle` moves the money, so a token that refuses a transfer cannot block the arbitrator.
 
@@ -111,5 +111,6 @@ Several winners, partial payments, tips, applications on-chain, an on-chain link
 - L6 (2026-12-20, owner): asked whether the worker should be able to take a final rejection to the external arbitrator, paying its cost, in the same period as an objection, the owner answered: "Sí, agregalo". S13, S15, S16, S18 and S19 rewritten; T1 reopened.
 - L7 (2026-12-20): recourse of S13 done. RED: 31 new tests failed. GREEN: full `forge test` 1470 passed, 0 failed, 1 skipped. Deployed size 16,221 bytes. Two people who manage treasury offers could still choose each other and renew a deadline; ending their positions stops it.
 - L8 (2026-12-20): T2 done. The module is deployed by CoordinationLayerFactory: 9,463,254 gas, against 13,242,544 already used by Commerce. After merging the recourse: `pnpm hh:test` 61, web 2034, indexer 196, `check:events`, 35 artifacts checked, `tsc` with its 23 known errors.
+- L9 (2026-12-20, owner): "si, subilo a 90 dias". `ARBITRATION_TIMEOUT` goes from 30 to 90 days in WorkOffers, CommerceDisputes and InvestmentCohortManager. In the last one the same constant also limited how long objectors have to request the jury; that stays at 30 days as `ARBITRATION_REQUEST_PERIOD`, so an objection nobody pursues does not hold a milestone for three months.
 
 Risk: high. Items 1, 2 and 3: escrowed money, roles and a new public contract. Independent verifier required.

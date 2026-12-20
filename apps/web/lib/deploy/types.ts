@@ -57,6 +57,7 @@ export type VerificationCheckKey =
   | "INVESTOR_MARKETPLACE_ROUTER"
   | "ROLE_INVESTOR_APPROVAL_OBJECTION"
   | "INVESTMENT_ARBITRATOR_SET"
+  | "MODULES_COMMUNITY_ID"
   | "WORK_OFFERS_REGISTERED"
   | "WORK_OFFERS_TREASURY_CALL"
   | "WORK_OFFERS_ARBITRATOR_SET"
@@ -222,6 +223,8 @@ export type TimelockRoleHolders = {
 
 export type VerificationSnapshot = {
   communityId: number;
+  /** SHI-337: every module was built for this community and for its registry. Always set by `readVerificationSnapshot`. */
+  communityBinding?: { ok: boolean; reason?: string };
   modules: {
     valuableActionRegistryMatches: boolean;
   };

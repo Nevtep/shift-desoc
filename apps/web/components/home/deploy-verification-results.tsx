@@ -30,6 +30,7 @@ const FRIENDLY_LABELS: Record<string, string> = {
   COMMERCE_DISPUTE_RECEIVER_SET: "Disputas conectadas al marketplace",
   COMMERCE_ARBITRATOR_SET: "Árbitro de comercio configurado",
   INVESTMENT_ARBITRATOR_SET: "Árbitro de hitos de inversión configurado",
+  MODULES_COMMUNITY_ID: "Todos los módulos pertenecen a esta comunidad",
   WORK_OFFERS_REGISTERED: "Ofertas de trabajo registradas en la comunidad",
   WORK_OFFERS_TREASURY_CALL: "La tesorería puede publicar ofertas de trabajo",
   WORK_OFFERS_ARBITRATOR_SET: "Árbitro de ofertas de trabajo configurado",
@@ -71,6 +72,7 @@ const VERIFY_CHECK_KEYS = [
   "INVESTOR_MARKETPLACE_APPROVAL",
   "INVESTOR_MARKETPLACE_ROUTER",
   "ROLE_INVESTOR_APPROVAL_OBJECTION",
+  "MODULES_COMMUNITY_ID",
   "WORK_OFFERS_REGISTERED",
   "WORK_OFFERS_TREASURY_CALL"
 ] as const;

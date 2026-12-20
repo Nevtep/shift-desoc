@@ -259,6 +259,14 @@ async function assertInvariants(
   );
   const disputes = await ethers.getContractAt("CommerceDisputes", a.commerceDisputes);
   check("CommerceDisputes receiver == Marketplace", eq(await disputes.disputeReceiver(), a.marketplace));
+  check(
+    "MembershipInvites registered as an extension module",
+    eq(await registry.extensionModules(communityId, ethers.id("membershipInvites")), a.membershipInvites),
+  );
+  check(
+    "MembershipInvites holds CREDENTIAL_MANAGER_APPROVER_ROLE",
+    (await accessManager.hasRole(Roles.CREDENTIAL_MANAGER_APPROVER_ROLE, a.membershipInvites))[0] === true,
+  );
   // SHI-337 work offers: found by its extension key, and the treasury may publish through its adapter.
   const offers = await ethers.getContractAt("WorkOffers", a.workOffers);
   check("WorkOffers registered as an extension module", eq(await registry.extensionModules(communityId, ethers.id("workOffers")), a.workOffers));
