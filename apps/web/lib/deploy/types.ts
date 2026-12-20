@@ -150,6 +150,8 @@ export type ProbeStatus = {
   address?: `0x${string}`;
   hasCode: boolean;
   abiProbePassed: boolean;
+  /** Layer factories: it runs other code than the one bundled with the wizard. */
+  outdated?: boolean;
   reason?: string;
 };
 

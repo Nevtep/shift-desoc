@@ -158,7 +158,9 @@ const chrome = {
       notResolved: "sin resolver",
       probeOk: "sonda correcta",
       probeFailed: "sonda fallida",
-      allPassed: "Se cumplieron todos los requisitos de despliegue."
+      allPassed: "Se cumplieron todos los requisitos de despliegue.",
+      outdatedFactories: (names: string) =>
+        `Estos contratos de despliegue son de una versión anterior y el despliegue se detendría a la mitad: ${names}. Quien administra este Manager debe desplegar los nuevos (deploy-shared-infra) y actualizar sus direcciones.`
     },
     deployForm: {
       title: "Configuración del despliegue",
@@ -364,7 +366,9 @@ const chrome = {
       notResolved: "not resolved",
       probeOk: "probe ok",
       probeFailed: "probe failed",
-      allPassed: "All deployment prerequisites passed."
+      allPassed: "All deployment prerequisites passed.",
+      outdatedFactories: (names: string) =>
+        `These deployment contracts are from an older version and the deployment would stop halfway: ${names}. Whoever runs this Manager must deploy the new ones (deploy-shared-infra) and update their addresses.`
     },
     deployForm: {
       title: "Deployment Configuration",
