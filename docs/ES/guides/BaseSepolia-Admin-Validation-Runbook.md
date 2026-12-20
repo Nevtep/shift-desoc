@@ -101,7 +101,7 @@ Comunidad administrada por admin: firmar con la wallet admin (`--account <nombre
 
 Comunidad gobernada: ninguna wallet puede enviar esto; pon las mismas llamadas (destinos y calldata con `cast calldata`) en una propuesta de gobernanza.
 
-Corre esta sección antes de cualquier traspaso a gobernanza: `handoff-community-governance.ts` traspasa primero y verifica después, así que un faltante requeriría entonces una propuesta de gobernanza.
+Corre esta sección antes de cualquier traspaso a gobernanza: `handoff-community-governance.ts` se detiene antes de su primera transacción si falta algo que VERIFY exige. Después del traspaso, corregir un faltante requiere una propuesta de gobernanza.
 
 ## 1. Chequeos por script (correr primero, todos deben pasar)
 
@@ -148,11 +148,13 @@ INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat
 npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_sepolia   # informa "governance-managed"
 ```
 
-Traspasar más tarde una comunidad administrada por admin (acuña primero el poder del fundador; se niega mientras `totalSupply` sea 0). Este script es la transición admin → gobernanza; un botón del Manager para esto es `[Planned]` ([SHI-304](https://linear.app/phantom-cortex/issue/SHI-304)):
+Traspasar más tarde una comunidad administrada por admin (acuña primero el poder del fundador; se niega mientras `totalSupply` sea 0). Este script es la transición admin → gobernanza:
 
 ```bash
 INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/handoff-community-governance.ts --network base_sepolia
 ```
+
+Para una comunidad desplegada antes de que existieran MembershipInvites o WorkOffers, agrega `ALLOW_MISSING_MODULES=true`. VERIFY informa entonces los módulos faltantes como advertencias, y cada VERIFY posterior de esa comunidad necesita la misma variable.
 
 El Manager tiene la misma transición en `/communities/<id>/governance/handoff` ("Mover a gobernanza": precondiciones, confirmación escrita `MOVE TO GOVERNANCE`, una transacción de wallet por paso y verificación final en modo gobernada). Las operaciones demoradas del AccessManager (programar, ejecutar, cancelar) están en `/communities/<id>/governance/delayed-operations`.
 

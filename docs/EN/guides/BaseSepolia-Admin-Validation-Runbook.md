@@ -101,7 +101,7 @@ Admin-managed community: sign with the admin wallet (`--account <keystore name>`
 
 Governance-managed community: no wallet can send these; put the same calls (targets and calldata from `cast calldata`) in one governance proposal.
 
-Run this section before any handoff to governance: `handoff-community-governance.ts` hands off first and verifies afterwards, so a missing item then needs a governance proposal.
+Run this section before any handoff to governance: `handoff-community-governance.ts` stops before its first transaction if something that VERIFY requires is missing. After the handoff, fixing a gap needs a governance proposal.
 
 ## 1. Scripted checks (run first, all must pass)
 
@@ -153,6 +153,8 @@ Hand off an Admin-managed community later (mints founder power first; refuses wh
 ```bash
 INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/handoff-community-governance.ts --network base_sepolia
 ```
+
+For a community deployed before MembershipInvites or WorkOffers existed, add `ALLOW_MISSING_MODULES=true`. VERIFY then reports the missing modules as warnings, and every later VERIFY of that community needs the same variable.
 
 `verify-community-deployment.ts` accepts both phases and rejects ambiguous states (both or neither of deployer and timelock hold admin, or a Governance-managed community with zero supply).
 
