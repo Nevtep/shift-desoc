@@ -90,8 +90,8 @@ Several winners, partial payments, tips, applications on-chain, an on-chain link
 
 ## Tasks
 
-- [ ] T1 (S1, S4-S23) contract, interface, ParamController bounds and Foundry tests. High risk: its own commit. Route: delegated (long parent session). Commit 04e21ee9.
-- [ ] T2 (S2, S3, S7) layer factory, deploy scripts, wizard, roles, access matrix, allowlists, ABIs, bundles, verification. Route: delegated after T1.
+- [x] T1 (S1, S4-S23) contract, interface, ParamController bounds and Foundry tests. High risk: its own commit. Route: delegated (long parent session). Commits 04e21ee9 and e65f1ec4.
+- [x] T2 (S2, S3, S7) layer factory, deploy scripts, wizard, roles, access matrix, allowlists, ABIs, bundles, verification. Route: delegated after T1. Commits 88c01e68, f2802a80, e16bbb1b, e9ae3d57.
 - [ ] T3 (S24) indexer. Route: delegated after T2.
 - [ ] T4 (S25-S27) Manager. Route: delegated, in parallel with T3 once the API shape is fixed.
 - [ ] T5 (S28) docs EN/ES.
@@ -109,5 +109,7 @@ Several winners, partial payments, tips, applications on-chain, an on-chain link
 - L4 (2026-12-20): T1 done. RED: 70 of 73 tests failed against a stub. GREEN: 68 WorkOffers, 2 ParamController and 3 guard tests; full `forge test` 1452 passed, 0 failed, 1 skipped. Deployed size 15,594 bytes. S10 corrected after the implementer showed that the first wording could hold the money forever.
 - L5 (2026-12-20): the independent verifier failed S16. With 3 approvals of 3 and five verifiers, a funder drawn as juror rejected alone, no appeal panel could be drawn, and the funder kept the work and the money. It also found that a worker holding the treasury position could renew their own deadline.
 - L6 (2026-12-20, owner): asked whether the worker should be able to take a final rejection to the external arbitrator, paying its cost, in the same period as an objection, the owner answered: "Sí, agregalo". S13, S15, S16, S18 and S19 rewritten; T1 reopened.
+- L7 (2026-12-20): recourse of S13 done. RED: 31 new tests failed. GREEN: full `forge test` 1470 passed, 0 failed, 1 skipped. Deployed size 16,221 bytes. Two people who manage treasury offers could still choose each other and renew a deadline; ending their positions stops it.
+- L8 (2026-12-20): T2 done. The module is deployed by CoordinationLayerFactory: 9,463,254 gas, against 13,242,544 already used by Commerce. After merging the recourse: `pnpm hh:test` 61, web 2034, indexer 196, `check:events`, 35 artifacts checked, `tsc` with its 23 known errors.
 
 Risk: high. Items 1, 2 and 3: escrowed money, roles and a new public contract. Independent verifier required.
