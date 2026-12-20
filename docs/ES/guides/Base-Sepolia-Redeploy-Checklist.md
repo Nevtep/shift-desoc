@@ -48,7 +48,7 @@ Defínelas en tu shell o en el `.env` sin versionar que cargan los scripts. No p
 | --- | --- | --- |
 | `PRIVATE_KEY` | todos los scripts Hardhat | Deployer. Es el administrador temporal y el dueño temporal del Safe. |
 | `RPC_BASE_SEPOLIA` | scripts Hardhat, indexador | Si falta, usa el endpoint público. El indexador necesita un proveedor que sirva `eth_getLogs`. |
-| `MAX_FEE_PER_GAS_GWEI`, `MAX_PRIORITY_FEE_PER_GAS_GWEI` | scripts Hardhat | Opcionales. En `base_sepolia` el script rechaza valores por encima de 0,1 y 0,02 gwei. |
+| `MAX_FEE_PER_GAS_GWEI`, `MAX_PRIORITY_FEE_PER_GAS_GWEI` | scripts Hardhat | Opcionales. En `base_sepolia` el script rechaza valores por encima de 0,1 y 0,02 gwei. Sin ellas usa la propina que sugiere el nodo, nunca por encima de esos límites. Si la tarifa base supera el límite, se detiene y no envía nada. |
 | `RPC_OPERATION_DELAY_MS` | scripts Hardhat | Pausa opcional entre operaciones si el RPC limita la tasa. |
 | `FOUNDER_ADDRESS` | stack, cableado, verify | Fundador; guardián por defecto. Por defecto, el deployer. |
 | `TREASURY_VAULT` | stack, cableado | El flujo Safe lo ignora: el Safe aprovisionado lo reemplaza. Déjala sin definir. |

@@ -1,5 +1,5 @@
 import hre from "hardhat";
-import { TxOverrides, assertBaseFeeUnderCap, feeCaps, rpcDelayMs, txOverridesFromEnv } from "./network-settings";
+import { TxOverrides, rpcDelayMs, txOverridesFromEnv } from "./network-settings";
 import { juryVrfOverridesFromEnv, resolveJuryVrf } from "./jury-vrf";
 import {
   CommunityModuleAddresses,
@@ -92,19 +92,6 @@ async function deploy<T>(
   return contract as unknown as T & { getAddress(): Promise<string> };
 }
 
-/** Offers at least what the latest block costs, never more than the limits of the network. */
-async function clampTxOverrides(overrides: TxOverrides): Promise<TxOverrides> {
-  const latest = await readWithProgress("provider.getBlock(latest)", () => ethers.provider.getBlock("latest"));
-  const baseFee = latest?.baseFeePerGas ?? 0n;
-  assertBaseFeeUnderCap(network.name, baseFee);
-  const caps = feeCaps(network.name);
-  const priority = overrides.maxPriorityFeePerGas ?? caps?.maxPriorityFee ?? ethers.parseUnits("0.1", "gwei");
-  const needed = baseFee + priority;
-  const maxFee = overrides.maxFeePerGas !== undefined && overrides.maxFeePerGas > needed ? overrides.maxFeePerGas : needed;
-
-  return { maxPriorityFeePerGas: priority, maxFeePerGas: caps && maxFee > caps.maxFee ? caps.maxFee : maxFee };
-}
-
 async function getCreationCode(contractName: string): Promise<string> {
   console.log(`[artifact] loading creation code for ${contractName}`);
   const factory = await ethers.getContractFactory(contractName);
@@ -115,7 +102,7 @@ async function main() {
   assertStrictStagingMode(network.name);
   console.log(`[deploy] starting factory community stack deploy on network=${network.name}`);
   const startBlock = await readWithProgress("provider.getBlockNumber() before factory deploy", () => ethers.provider.getBlockNumber());
-  const txOverrides = await clampTxOverrides(txOverridesFromEnv(network.name));
+  const txOverrides = txOverridesFromEnv(network.name);
   const [deployer] = await ethers.getSigners();
   const balance = await ethers.provider.getBalance(deployer.address);
   const base = defaultCommunityDeployConfig(deployer.address);

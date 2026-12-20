@@ -48,7 +48,7 @@ Set these in your shell or in the untracked `.env` the deploy scripts load. Do n
 | --- | --- | --- |
 | `PRIVATE_KEY` | all Hardhat scripts | Deployer. Becomes the temporary admin and the Safe's temporary owner. |
 | `RPC_BASE_SEPOLIA` | all Hardhat scripts, indexer | Falls back to the public endpoint if unset. The indexer needs a provider that serves `eth_getLogs`. |
-| `MAX_FEE_PER_GAS_GWEI`, `MAX_PRIORITY_FEE_PER_GAS_GWEI` | all Hardhat scripts | Optional. On `base_sepolia` the script refuses values above 0.1 and 0.02 gwei. |
+| `MAX_FEE_PER_GAS_GWEI`, `MAX_PRIORITY_FEE_PER_GAS_GWEI` | all Hardhat scripts | Optional. On `base_sepolia` the script refuses values above 0.1 and 0.02 gwei. Without them it uses the tip that the node suggests, never above those limits. If the base fee is higher than the limit, it stops and sends nothing. |
 | `RPC_OPERATION_DELAY_MS` | all Hardhat scripts | Optional pause between operations if the RPC rate-limits. |
 | `FOUNDER_ADDRESS` | stack, wiring, verify | Founder; default guardian. Defaults to the deployer. |
 | `TREASURY_VAULT` | stack, wiring | Ignored by the Safe flow: the provisioned Safe overrides it. Leave it unset. |

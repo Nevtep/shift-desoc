@@ -1,9 +1,13 @@
 import path from "path";
-import { HardhatUserConfig, subtask } from "hardhat/config";
+import { HardhatUserConfig, extendEnvironment, subtask } from "hardhat/config";
 import { TASK_COMPILE_SOLIDITY_GET_SOURCE_PATHS } from "hardhat/builtin-tasks/task-names";
 import "@nomicfoundation/hardhat-ethers";
 import "dotenv/config";
+import { limitFees } from "./scripts/hardhat/fee-limits";
 import { NETWORKS } from "./scripts/hardhat/network-settings";
+
+// SHI-349: whatever the node suggests, no script pays more than the limits of its network.
+extendEnvironment(({ network }) => limitFees(network.name, network.provider));
 
 // SHI-348: the local chain has no Chainlink wrapper, so rehearsals and tests deploy the same mock as the Foundry suites.
 subtask(TASK_COMPILE_SOLIDITY_GET_SOURCE_PATHS, async (_, { config: { paths } }, runSuper) => [
