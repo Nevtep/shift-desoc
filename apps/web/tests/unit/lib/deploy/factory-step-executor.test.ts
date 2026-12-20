@@ -1562,10 +1562,15 @@ describe("work offers wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-337)", () => {
       writeContractAsync,
       connectedAddress: "0xabc1230000000000000000000000000000000000"
     });
-    const context = makeContext();
-    context.config.workOffersArbitrator = ARBITRATOR;
-    for (const step of ["PROVISION_TREASURY_SAFE", "DEPLOY_STACK"] as const) {
-      await expect(executor(step, makeSession(), context)).rejects.toThrow(/Work offers arbitrator 0x30+9 has no contract code/);
+    for (const [field, message] of [
+      ["workOffersArbitrator", /Work offers arbitrator 0x30+9 has no contract code/],
+      ["investmentArbitrator", /Investment arbitrator 0x30+9 has no contract code/]
+    ] as const) {
+      const context = makeContext();
+      context.config[field] = ARBITRATOR;
+      for (const step of ["PROVISION_TREASURY_SAFE", "DEPLOY_STACK"] as const) {
+        await expect(executor(step, makeSession(), context)).rejects.toThrow(message);
+      }
     }
     expect(writeContractAsync).not.toHaveBeenCalled();
   });

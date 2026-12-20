@@ -3399,6 +3399,7 @@ async function executeFinalizeAuthorityMode(
 async function assertArbitratorIsContract(publicClient: PublicClient, context: DeployContext): Promise<void> {
   const arbitrators = [
     ["Commerce arbitrator", context.config.commerceArbitrator],
+    ["Investment arbitrator", context.config.investmentArbitrator],
     ["Work offers arbitrator", context.config.workOffersArbitrator],
   ] as const;
   for (const [label, configured] of arbitrators) {
