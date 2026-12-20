@@ -208,18 +208,22 @@ export async function timelockRolesToDrop(
   return held;
 }
 
-/** Renounces whatever `timelockRolesToDrop` finds; safe to repeat. */
+/** Renounces whatever `timelockRolesToDrop` finds; safe to repeat. `beforeLeaving` runs right before the admin role, which nobody can give back. */
 export async function dropTimelockRoles(
   addresses: CommunityStackAddresses,
   signer: any,
   adminManaged: boolean,
   txOverrides: object,
+  beforeLeaving: () => Promise<void> = async () => undefined,
 ): Promise<void> {
   const deployer = await signer.getAddress();
   const names = await timelockRolesToDrop(addresses, deployer, adminManaged);
   if (names.includes("DEFAULT_ADMIN_ROLE")) await assertGovernorInTimelock(addresses);
   const timelock: any = await ethers.getContractAt("ShiftTimelockController", addresses.timelock, signer);
-  for (const name of names) await (await timelock.renounceRole(await timelock[name](), deployer, txOverrides)).wait();
+  for (const name of names) {
+    if (name === "DEFAULT_ADMIN_ROLE") await beforeLeaving();
+    await (await timelock.renounceRole(await timelock[name](), deployer, txOverrides)).wait();
+  }
 }
 
 const SHOW_PROGRESS_MS = 10_000;
@@ -277,7 +281,7 @@ export async function readGrants(addresses: CommunityStackAddresses, startBlock:
  */
 export async function findExtraPowers(
   addresses: CommunityStackAddresses,
-  options: { grants: RoleGrants; known: string[]; apart?: string },
+  options: { grants: RoleGrants; known: string[]; apart?: string; timelockOnly?: boolean },
 ): Promise<string[]> {
   const manager: any = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
   const timelock: any = await ethers.getContractAt("ShiftTimelockController", addresses.timelock);
@@ -312,7 +316,7 @@ export async function findExtraPowers(
   return collectProblems(
     [...accounts.values()].flatMap((account) =>
       powers
-        .filter(({ holder }) => !same(account, holder) && !(options.apart && same(account, options.apart)))
+        .filter(({ name, holder }) => !(options.timelockOnly && name === "ADMIN_ROLE") && !same(account, holder) && !(options.apart && same(account, options.apart)))
         .map(({ name, holds, revoke }) => async () =>
           (await holds(account)) ? `${account} holds ${name}. Revoke it with: cast send ${revoke(account)}` : undefined,
         ),

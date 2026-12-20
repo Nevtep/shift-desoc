@@ -19,6 +19,8 @@ const ART = "@safe-global/safe-smart-account/build/artifacts/contracts";
 const FOUNDER_TOKENS = 1_000n * 10n ** 18n;
 const GUARD_SLOT = "0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8";
 
+const failure = (run: Promise<unknown>) => run.then(() => "", (error) => String(error));
+
 async function deployFromArtifact(rel: string, signer: any): Promise<string> {
   const art = require(`${ART}/${rel}`);
   const c = await new ethers.ContractFactory(art.abi, art.bytecode, signer).deploy();
@@ -94,6 +96,40 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
     expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("governance-managed");
   });
 
+  it("SHI-349: does not give the Safe away when another wallet got a power of the timelock after the first check", async function () {
+    const { communityId, addresses, config } = await deploy({ initialMembershipTokens: FOUNDER_TOKENS, handoffToGovernance: false });
+    await wireCommunityRoles(communityId, addresses, config);
+    const [deployer] = await ethers.getSigners();
+    const stranger = ethers.Wallet.createRandom().address;
+    const manager: any = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+    await (await manager.grantRole(11n, deployer.address, 0)).wait(); // the first transaction of the handoff revokes it
+    await hre.network.provider.send("hardhat_setBalance", [addresses.timelock, "0xde0b6b3a7640000"]);
+    const timelock = await ethers.getImpersonatedSigner(addresses.timelock);
+    const controller: any = await ethers.getContractAt("ShiftTimelockController", addresses.timelock, timelock);
+    const proposer = await controller.PROPOSER_ROLE();
+
+    const rpc = hre.network.provider;
+    const realSend = rpc.send;
+    let granted = false;
+    rpc.send = async function (method: string, params?: any[]) {
+      const result = await realSend.call(rpc, method, params);
+      if (method === "eth_sendTransaction" && !granted) {
+        granted = true;
+        await controller.grantRole(proposer, stranger);
+      }
+      return result;
+    };
+    try {
+      expect(await failure(handoffCommunityToGovernance(addresses, communityId))).to.match(new RegExp(`${stranger} holds PROPOSER_ROLE`));
+    } finally {
+      rpc.send = realSend;
+    }
+    expect(await safeOf(addresses.treasurySafe!).getOwners()).to.deep.equal([deployer.address]);
+    await (await controller.revokeRole(proposer, stranger)).wait();
+    await handoffCommunityToGovernance(addresses, communityId);
+    expect(await verifyCommunityDeployment(communityId, addresses, deployer.address)).to.equal("governance-managed");
+  });
+
   it("SHI-337: a handoff interrupted after the Safe moved, or after the timelock got ADMIN, still finishes", async function () {
     for (const adminGranted of [false, true]) {
       const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: FOUNDER_TOKENS, handoffToGovernance: false });
@@ -116,7 +152,6 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
   });
 
   describe("a record that does not name the treasury Safe (SHI-348)", function () {
-    const failure = (run: Promise<unknown>) => run.then(() => "", (error) => String(error));
     const ready = async (wire = true) => {
       const x = await deploy({ initialMembershipTokens: FOUNDER_TOKENS, handoffToGovernance: false });
       if (wire) await wireCommunityRoles(x.communityId, x.addresses, x.config);

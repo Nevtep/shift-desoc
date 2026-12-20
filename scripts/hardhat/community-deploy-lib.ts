@@ -1924,7 +1924,7 @@ function expectedSafeInfra(addresses: CommunityStackAddresses): { singleton: str
 }
 
 /** Hands the treasury Safe to the Timelock (owners [timelock], threshold 1); idempotent and fully re-verified. */
-async function handoffTreasurySafe(signer: any, addresses: CommunityStackAddresses): Promise<void> {
+async function handoffTreasurySafe(signer: any, addresses: CommunityStackAddresses, checkAgain: () => Promise<void>): Promise<void> {
   await assertSafeFlowChainAllowed();
   const safeAddress = addresses.treasurySafe!;
   const guardAddress = addresses.treasuryGuard!;
@@ -1956,6 +1956,7 @@ async function handoffTreasurySafe(signer: any, addresses: CommunityStackAddress
   if ((await guard.timelock()).toLowerCase() !== addresses.timelock.toLowerCase()) {
     throw new Error("TreasuryPolicyGuard is not bound to the community Timelock");
   }
+  await checkAgain();
   await completeSafeHandoff({ signer, safe: safeAddress, helper, timelock: addresses.timelock, txOverrides });
   await assertSafeConfig(ethers.provider, safeAddress, expected);
 }
@@ -1970,6 +1971,46 @@ export type CommunityExpectations = {
   allowUnreadRoleHistory?: boolean;
   juryVrf?: JuryVrfOverrides;
 };
+
+async function refuseOtherHolders(addresses: CommunityStackAddresses, deployer: string, grants: RoleGrants, timelockOnly = false): Promise<void> {
+  const extra = await findExtraPowers(addresses, { grants, known: recordedAccounts(addresses), apart: deployer, timelockOnly });
+  if (extra.length > 0) {
+    throw new Error(`Refusing governance handoff: another wallet would keep the powers of the timelock. ${extra.join("; ")}`);
+  }
+}
+
+function refuseUnreadHistory(grants: RoleGrants, expected: CommunityExpectations): void {
+  if (grants.gap && !(expected.allowUnreadRoleHistory ?? allowUnreadRoleHistoryFromEnv())) {
+    throw new Error(
+      `Refusing governance handoff: the RPC does not serve the role history (${grants.gap}), so another wallet could keep the powers of the timelock unseen. ` +
+        "Try again or use another RPC. If you checked every RoleGranted event of the AccessManager and the Timelock yourself, set ALLOW_UNREAD_ROLE_HISTORY=true.",
+    );
+  }
+}
+
+/**
+ * The first check is several transactions old by now, and a grant made since then could not be revoked once the deployer
+ * gave its powers up. Without ADMIN_ROLE, only the roles of the timelock stop the run, and only while the deployer can
+ * still revoke them: an interrupted handoff has to be able to finish.
+ */
+async function assertNobodyElseGotPower(addresses: CommunityStackAddresses, deployer: string, expected: CommunityExpectations): Promise<void> {
+  const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+  const [isAdmin] = await accessManager.hasRole(await accessManager.ADMIN_ROLE(), deployer);
+  if (!isAdmin) {
+    const timelock = await ethers.getContractAt("ShiftTimelockController", addresses.timelock);
+    if (!(await timelock.hasRole(await timelock.DEFAULT_ADMIN_ROLE(), deployer))) return;
+  }
+  const grants = await readGrants(addresses, deploymentStartBlock(addresses));
+  await refuseOtherHolders(addresses, deployer, grants, !isAdmin);
+  if (!isAdmin) return;
+  refuseUnreadHistory(grants, expected);
+  await verifyJuryRandomnessWiring(
+    addresses,
+    expected.juryVrf ?? juryVrfOverridesFromEnv(),
+    expected.allowMissingModules ?? allowMissingModulesFromEnv(),
+    grants,
+  );
+}
 
 /**
  * Everything VERIFY requires after the handoff, checked while the deployer can still fix it. Sends nothing. A handoff
@@ -1992,16 +2033,8 @@ export async function assertReadyForHandoff(
   const grants = await verifyCommunityWiring(communityId, addresses, deployer, expected, true);
   // Once the deployer gave everything up there is nothing left to protect: the run finishes, and VERIFY names the wallet.
   if (deployerIsAdmin) {
-    const extra = await findExtraPowers(addresses, { grants, known: recordedAccounts(addresses), apart: deployer });
-    if (extra.length > 0) {
-      throw new Error(`Refusing governance handoff: another wallet would keep the powers of the timelock. ${extra.join("; ")}`);
-    }
-    if (grants.gap && !(expected.allowUnreadRoleHistory ?? allowUnreadRoleHistoryFromEnv())) {
-      throw new Error(
-        `Refusing governance handoff: the RPC does not serve the role history (${grants.gap}), so another wallet could keep the powers of the timelock unseen. ` +
-          "Try again or use another RPC. If you checked every RoleGranted event of the AccessManager and the Timelock yourself, set ALLOW_UNREAD_ROLE_HISTORY=true.",
-      );
-    }
+    await refuseOtherHolders(addresses, deployer, grants);
+    refuseUnreadHistory(grants, expected);
   }
 
   const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
@@ -2034,10 +2067,11 @@ export async function handoffCommunityToGovernance(
   const adminRole = await accessManager.ADMIN_ROLE();
 
   await assertReadyForHandoff(addresses, communityId, deployer, expected);
+  const checkAgain = () => assertNobodyElseGotPower(addresses, deployer, expected);
   if (!(await accessManager.hasRole(adminRole, deployer))[0]) {
     // The Safe answers to its owner, not to the AccessManager, and its guard only lets it go to the timelock.
-    if (addresses.treasurySafe && addresses.treasuryGuard) await handoffTreasurySafe(signer, addresses);
-    await dropTimelockRoles(addresses, signer, false, txOverrides);
+    if (addresses.treasurySafe && addresses.treasuryGuard) await handoffTreasurySafe(signer, addresses, checkAgain);
+    await dropTimelockRoles(addresses, signer, false, txOverrides, checkAgain);
     return;
   }
   if ((await membershipToken.totalSupply()) === 0n) {
@@ -2051,7 +2085,7 @@ export async function handoffCommunityToGovernance(
 
   // SHI-245 S6/S7: the Safe goes to the Timelock while the deployer is still its owner and AccessManager admin.
   if (addresses.treasurySafe && addresses.treasuryGuard) {
-    await handoffTreasurySafe(signer, addresses);
+    await handoffTreasurySafe(signer, addresses, checkAgain);
   }
 
   // SHI-282/SHI-286: no personal wallet survives the handoff. The member course verifier and the registry admin
@@ -2064,6 +2098,7 @@ export async function handoffCommunityToGovernance(
   }
   const communityRegistry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry, signer);
   if (!(await communityRegistry.communityAdmins(communityId, addresses.timelock))) {
+    await checkAgain();
     await (await communityRegistry.transferCommunityAdmin(communityId, addresses.timelock, txOverrides)).wait();
   }
 
@@ -2076,8 +2111,9 @@ export async function handoffCommunityToGovernance(
     await (await accessManager.revokeRole(approverRole, deployer, txOverrides)).wait();
   }
 
-  await dropTimelockRoles(addresses, signer, false, txOverrides);
+  await dropTimelockRoles(addresses, signer, false, txOverrides, checkAgain);
   // Last, so that a run interrupted anywhere before can repeat everything.
+  await checkAgain();
   await (await accessManager.revokeRole(adminRole, deployer, txOverrides)).wait();
 
   let deployerHasAdminAfterRevoke = true;

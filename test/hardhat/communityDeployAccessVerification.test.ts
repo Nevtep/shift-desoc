@@ -409,6 +409,102 @@ describe("VERIFY and handoff read the whole access wiring (SHI-348)", function (
     }
   });
 
+  it("reads the new grants again right before each step that cannot be undone, and then finishes", async function () {
+    const stranger = ethers.Wallet.createRandom().address;
+    const [proposer, admin] = [await x.timelock.PROPOSER_ROLE(), ethers.ZeroHash];
+    const IRREVERSIBLE = [
+      (await ethers.getContractAt("CommunityRegistry", x.addresses.communityRegistry)).interface.getFunction("transferCommunityAdmin")!.selector,
+      x.timelock.interface.encodeFunctionData("renounceRole", [admin, x.deployer]),
+      x.manager.interface.encodeFunctionData("revokeRole", [0n, x.deployer]),
+    ];
+    const timelock = await ethers.getImpersonatedSigner(x.addresses.timelock);
+    const roles = {
+      PROPOSER_ROLE: { grant: () => x.timelock.connect(timelock).grantRole(proposer, stranger), revoke: () => x.timelock.connect(timelock).revokeRole(proposer, stranger) },
+      ENGAGEMENTS_JURY_ASSIGNER_ROLE: { grant: () => x.manager.connect(timelock).grantRole(24n, stranger, 0), revoke: () => x.manager.connect(timelock).revokeRole(24n, stranger) },
+      ADMIN_ROLE: { grant: () => x.manager.connect(timelock).grantRole(0n, stranger, 0), revoke: () => x.manager.connect(timelock).revokeRole(0n, stranger) },
+    };
+    /** Runs the handoff; the stranger gets the role right after the n-th transaction. */
+    const run = async (n: number, grant: () => Promise<any> = async () => undefined) => {
+      const sent: string[] = [];
+      rpc.send = async function (method: string, params?: any[]) {
+        const result = await realSend.call(rpc, method, params);
+        if (method !== "eth_sendTransaction" || params![0].from.toLowerCase() !== x.deployer.toLowerCase()) return result;
+        sent.push(params![0].data);
+        if (sent.length === n) await grant();
+        return result;
+      };
+      const message = await failure(x.handoff());
+      rpc.send = realSend;
+      return { message, sent };
+    };
+    const irreversible = (data: string) => IRREVERSIBLE.some((start) => data.startsWith(start));
+    const start = async () => {
+      await rpc.send("evm_revert", [snapshot]);
+      snapshot = await rpc.send("evm_snapshot", []);
+      await rpc.send("hardhat_setBalance", [x.addresses.timelock, "0xde0b6b3a7640000"]);
+      // Roles that the handoff takes away, so there are transactions before each step
+      await (await x.manager.grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, x.deployer, 0)).wait();
+      await (await x.timelock.grantRole(proposer, x.deployer)).wait();
+    };
+
+    await start();
+    const complete = await run(0);
+    expect(complete.message).to.equal("");
+    expect(complete.sent.filter(irreversible)).to.have.length(3);
+    const adminGiven = complete.sent.indexOf(x.manager.interface.encodeFunctionData("grantRole", [0n, x.addresses.timelock, 0])) + 1;
+    expect(adminGiven).to.be.greaterThan(0);
+
+    for (const [name, role] of Object.entries(roles)) {
+      // The timelock can grant the roles of the AccessManager once it holds ADMIN_ROLE
+      for (let n = name === "PROPOSER_ROLE" ? 1 : adminGiven; n < complete.sent.length; n++) {
+        const at = `${name} after transaction ${n}`;
+        await start();
+        const { message, sent } = await run(n, role.grant);
+        expect(message, at).to.match(new RegExp(`${stranger} holds ${name}`));
+        expect(sent.slice(n).filter(irreversible), at).to.deep.equal([]);
+        expect((await x.manager.hasRole(0n, x.deployer))[0], at).to.equal(true);
+        await (await role.revoke()).wait();
+        await x.handoff();
+        expect(await x.verify(), at).to.equal("governance-managed");
+      }
+    }
+  });
+
+  it("stops when the history can no longer be read before such a step, unless that was accepted", async function () {
+    await (await x.manager.grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, x.deployer, 0)).wait();
+    const run = (expected: object) => {
+      let sent = false;
+      rpc.send = async function (method: string, params?: any[]) {
+        if (method === "eth_getLogs" && sent) throw new Error("range too large");
+        sent ||= method === "eth_sendTransaction";
+        return realSend.call(rpc, method, params);
+      };
+      return failure(x.handoff(expected)).finally(() => void (rpc.send = realSend));
+    };
+    expect(await run({})).to.match(/role history.*ALLOW_UNREAD_ROLE_HISTORY=true/);
+    expect((await x.manager.hasRole(0n, x.deployer))[0]).to.equal(true);
+    expect(await run({ allowUnreadRoleHistory: true })).to.equal("");
+    expect(await x.verify()).to.equal("governance-managed");
+  });
+
+  it("without ADMIN_ROLE, a new run stops only for a timelock role that the deployer can still revoke", async function () {
+    const stranger = ethers.Wallet.createRandom().address;
+    const proposer = await x.timelock.PROPOSER_ROLE();
+    await x.handoff();
+    await rpc.send("hardhat_setBalance", [x.addresses.timelock, "0xde0b6b3a7640000"]);
+    const timelock = await ethers.getImpersonatedSigner(x.addresses.timelock);
+    // As a handoff that stopped between giving ADMIN_ROLE up and leaving the timelock
+    await (await x.timelock.connect(timelock).grantRole(ethers.ZeroHash, x.deployer)).wait();
+    await (await x.timelock.grantRole(proposer, stranger)).wait();
+    await (await x.manager.connect(timelock).grantRole(0n, stranger, 0)).wait();
+    expect(await failure(x.handoff())).to.match(new RegExp(`${stranger} holds PROPOSER_ROLE`)).and.not.to.match(/holds ADMIN_ROLE/);
+    expect(await x.timelock.hasRole(ethers.ZeroHash, x.deployer)).to.equal(true);
+    await (await x.timelock.revokeRole(proposer, stranger)).wait();
+    await x.handoff();
+    expect(await x.timelock.hasRole(ethers.ZeroHash, x.deployer)).to.equal(false);
+    expect(await failure(x.verify())).to.match(new RegExp(`${stranger} holds ADMIN_ROLE`));
+  });
+
   it("VERIFY fails, and a new run finishes, when only the timelock role was left", async function () {
     await x.handoff();
     const impersonated = await ethers.getImpersonatedSigner(x.addresses.timelock);
