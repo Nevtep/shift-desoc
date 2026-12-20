@@ -172,8 +172,8 @@ export async function lookupOperation(
   }
   // Zero: executed, canceled, never scheduled, or expired: only the events can tell (expired ones stay cancelable).
   const scan = await scanEvents(publicClient, input.accessManager);
-  const { operations, expiration } = await reconcile(publicClient, input.accessManager, scan, nowOf(input));
-  const operation = operations.find((o) => o.operationId.toLowerCase() === operationId.toLowerCase());
+  const scheduled = scan.scheduled.filter((entry) => entry.operationId.toLowerCase() === operationId.toLowerCase());
+  const { operations: [operation], expiration } = await reconcile(publicClient, input.accessManager, { ...scan, scheduled }, nowOf(input));
   // "Not scheduled" would be a guess without all the events
   if (!operation && scan.readError) throw scan.readError;
   return operation ? { operation, expiration, truncated: scan.truncated } : null;

@@ -216,6 +216,24 @@ describe("lookupOperation (manual lookup)", () => {
     };
     await expect(lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n })).rejects.toThrow("the node refused even the shortest query of events");
   });
+  it("asks the network about the requested operation only, so another one that cannot be read does not stop it", async () => {
+    const scheduled = (operationId: string, data: string, schedule: bigint) => ({ eventName: "OperationScheduled", args: { operationId, nonce: 1, schedule, caller: ME, target: A(9), data } });
+    const eta = 2_000_000n - 604_800n - 5n;
+    const reads: string[] = [];
+    const c = {
+      getBlock: async () => ({ number: 100n, timestamp: 100n }),
+      getLogs: async () => [scheduled("0xOTHER", "0x02", eta), scheduled("0xID", "0x01", eta), scheduled("0xthird", "0x03", eta)],
+      readContract: async ({ functionName, args = [] }: { functionName: string; args?: readonly unknown[] }) => {
+        const about = String(functionName === "hashOperation" ? args[2] : (args[0] ?? ""));
+        reads.push(`${functionName} ${about}`.trim());
+        if (!["0x01", "0xid", ""].includes(about)) throw new Error("the node refused a read of another operation");
+        return functionName === "hashOperation" ? "0xid" : functionName === "expiration" ? 604_800n : 0n;
+      },
+    };
+    const op = await lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n });
+    expect(op?.operation).toMatchObject({ operationId: "0xid", data: "0x01", schedule: eta });
+    expect(reads).toEqual(["hashOperation 0x01", "getSchedule 0xid", "expiration", "hashOperation 0x01", "getSchedule 0xid"]);
+  });
   it("returns null when nothing is scheduled or it was executed", async () => {
     const c = {
       getBlock: async () => ({ number: 100n, timestamp: 100n }),
