@@ -757,14 +757,13 @@ contract WorkOffersTest is WorkOffersStack {
 
     /// @dev The funder rejected and no appeal panel can be drawn. They get nothing before the worker had the
     ///      chance to go to the arbitrator, who pays the work
-    function _assertTheFunderAloneDoesNotWin(uint256 id, uint256 engagementId) internal {
+    function _assertTheFunderAloneDoesNotWin(uint256 id, uint256 engagementId, uint256 left, uint256 panelSize)
+        internal
+    {
         vm.prank(worker);
-        uint256 appealId = engagements.submitAppeal(engagementId, "ipfs://unfair");
-        vm.roll(vm.getBlockNumber() + 3);
-        vm.expectRevert();
-        engagements.selectAppealJurors(appealId);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InsufficientVerifiers.selector, left, panelSize));
+        engagements.submitAppeal(engagementId, "ipfs://unfair");
         _later(7 days + 1);
-        engagements.resolveExpiredAppeal(appealId);
 
         vm.prank(funder);
         vm.expectRevert(_invalidStatus(WorkOffers.Status.DELIVERED));
@@ -792,7 +791,7 @@ contract WorkOffersTest is WorkOffersStack {
         assertEq(engagements.getEngagementJurors(engagementId)[0], funder);
         vm.prank(funder);
         engagements.verify(engagementId, false);
-        _assertTheFunderAloneDoesNotWin(id, engagementId);
+        _assertTheFunderAloneDoesNotWin(id, engagementId, 0, 1);
     }
 
     /// @dev Three approvals of three, five verifiers: one vote rejects and only two are left for the appeal
@@ -817,7 +816,7 @@ contract WorkOffersTest is WorkOffersStack {
             if (drawn) {
                 vm.prank(funder);
                 engagements.verify(engagementId, false);
-                _assertTheFunderAloneDoesNotWin(id, engagementId);
+                _assertTheFunderAloneDoesNotWin(id, engagementId, 2, 3);
                 return;
             }
             _later(2); // until chance seats the funder
@@ -1691,7 +1690,6 @@ contract WorkOffersPayoutsWalkTest is WorkOffersStack {
                 engagements.resolveExpired(e);
             } else {
                 _draw(e);
-                if (engagements.getEngagementJurors(e).length == 0) _draw(e); // too late for its block: armed again
                 address[] memory jurors = engagements.getEngagementJurors(e);
                 for (uint256 i; i < 2; ++i) {
                     vm.prank(jurors[i]);
@@ -1707,10 +1705,7 @@ contract WorkOffersPayoutsWalkTest is WorkOffersStack {
                 _later(7 days + 1);
                 engagements.resolveExpiredAppeal(appealId);
             } else {
-                vm.roll(vm.getBlockNumber() + 400);
-                engagements.selectAppealJurors(appealId); // too late for its block: armed again
-                vm.roll(vm.getBlockNumber() + 3);
-                engagements.selectAppealJurors(appealId);
+                _answerAppealJury(appealId);
                 (,,,,,, address[] memory jurors,,,) = engagements.getAppeal(appealId);
                 for (uint256 i; i < 2; ++i) {
                     vm.prank(jurors[i]);

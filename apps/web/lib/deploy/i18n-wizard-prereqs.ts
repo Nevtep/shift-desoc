@@ -23,6 +23,12 @@ const wizardPrereqs = {
     zeroPowerWarning:
       "Esta comunidad tendrá poder de voto cero. Nunca podrá pasar a gobernanza hasta que un fundador reciba tokens.",
     zeroPowerAck: "Entiendo que la comunidad queda con poder de voto cero",
+    juryVrf: {
+      missingWrapper: (chainId: number) =>
+        `La red ${chainId} no tiene un wrapper de Chainlink VRF configurado, así que no se podrían sortear jurados. No se envió ninguna transacción.`,
+      wrapperWithoutCode: (wrapper: string) =>
+        `El wrapper de Chainlink VRF ${wrapper} no tiene código en esta red, así que no se podrían sortear jurados. No se envió ninguna transacción.`
+    },
     plannedLabels: {
       supportPaymentTokenRevenue: "Aceptar USDC en ingresos",
       setHousingStockProvider: "Conectar la vivienda a la tienda",
@@ -34,6 +40,7 @@ const wizardPrereqs = {
       setCohortManager: "Conectar las cohortes con el gestor de rondas",
       setMarketplaceInvestorApproval: "Conectar el Marketplace con la aprobación de inversores",
       setInvestmentArbitrator: "Configurar el árbitro de hitos de inversión",
+      setJuryRandomness: "Conectar los engagements con el sorteo de jurados",
       registerWorkOffers: "Registrar las ofertas de trabajo",
       allowTreasuryWorkOffers: "Permitir ofertas de trabajo de la tesorería",
       setWorkOffersArbitrator: "Configurar el árbitro de ofertas de trabajo"
@@ -49,6 +56,7 @@ const wizardPrereqs = {
       setCohortManager: "Solo el gestor de rondas abre, cierra y libera las rondas de inversión.",
       setMarketplaceInvestorApproval: "Agregar una moneda o cambiar el router pasa por la objeción de los inversores.",
       setInvestmentArbitrator: "Permite llevar a arbitraje la objeción de un hito de inversión.",
+      setJuryRandomness: "Los jurados se sortean con un número de Chainlink VRF. Sin esta conexión nadie puede enviar trabajo.",
       registerWorkOffers: "La comunidad y el indexador encuentran el contrato de ofertas de trabajo en el registro.",
       allowTreasuryWorkOffers: "La tesorería puede publicar ofertas de trabajo y dejar el pago en garantía.",
       setWorkOffersArbitrator: "Permite publicar ofertas de trabajo y llevar a arbitraje un trabajo objetado."
@@ -75,6 +83,12 @@ const wizardPrereqs = {
     zeroPowerWarning:
       "This community will have zero voting power. It can never be handed to governance until a founder receives tokens.",
     zeroPowerAck: "I understand the community will have zero voting power",
+    juryVrf: {
+      missingWrapper: (chainId: number) =>
+        `Network ${chainId} has no Chainlink VRF wrapper in the settings, so juries could not be drawn. Nothing was sent.`,
+      wrapperWithoutCode: (wrapper: string) =>
+        `The Chainlink VRF wrapper ${wrapper} has no contract code on this network, so juries could not be drawn. Nothing was sent.`
+    },
     plannedLabels: {
       supportPaymentTokenRevenue: "Accept USDC as revenue",
       setHousingStockProvider: "Connect housing to the store",
@@ -86,6 +100,7 @@ const wizardPrereqs = {
       setCohortManager: "Connect cohorts to the round manager",
       setMarketplaceInvestorApproval: "Connect the Marketplace to investor approval",
       setInvestmentArbitrator: "Set the investment milestone arbitrator",
+      setJuryRandomness: "Connect engagements to the jury draw",
       registerWorkOffers: "Register work offers",
       allowTreasuryWorkOffers: "Allow treasury work offers",
       setWorkOffersArbitrator: "Set the work offers arbitrator"
@@ -101,6 +116,7 @@ const wizardPrereqs = {
       setCohortManager: "Only the round manager opens, closes and releases investment rounds.",
       setMarketplaceInvestorApproval: "Adding a currency or changing the router goes through the investors' objection window.",
       setInvestmentArbitrator: "Lets an objection to an investment milestone go to arbitration.",
+      setJuryRandomness: "Juries are drawn with a Chainlink VRF number. Without this connection nobody can submit work.",
       registerWorkOffers: "The community and the indexer find the work offers contract in the registry.",
       allowTreasuryWorkOffers: "The treasury can publish work offers and leave the payment in escrow.",
       setWorkOffersArbitrator: "Lets work offers be published and objected work go to arbitration."

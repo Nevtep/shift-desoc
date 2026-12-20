@@ -42,6 +42,7 @@ const EXPECTED_CONTRACTS = [
   "DraftsManager",
   "MembershipInvites",
   "WorkOffers",
+  "JuryRandomness",
   "ShiftAccessManager",
 ];
 

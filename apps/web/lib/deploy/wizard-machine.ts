@@ -29,6 +29,7 @@ export type PlannedTransactionId =
   | "setCohortManager"
   | "setMarketplaceInvestorApproval"
   | "setInvestmentArbitrator"
+  | "setJuryRandomness"
   | "registerWorkOffers"
   | "allowTreasuryWorkOffers"
   | "setWorkOffersArbitrator"
@@ -74,6 +75,8 @@ const PLAN_COHORT_ROUTER: PlannedTransaction = { id: "setCohortRevenueRouter", c
 const PLAN_COHORT_MANAGER: PlannedTransaction = { id: "setCohortManager", contract: "CohortRegistry", functionName: "setCohortManager" };
 const PLAN_MARKETPLACE_APPROVAL: PlannedTransaction = { id: "setMarketplaceInvestorApproval", contract: "Marketplace", functionName: "setInvestorApproval" };
 const PLAN_INVESTMENT_ARBITRATOR: PlannedTransaction = { id: "setInvestmentArbitrator", contract: "InvestmentCohortManager", functionName: "setArbitrator" };
+// SHI-348: until Engagements knows its provider, no work can be submitted.
+const PLAN_JURY_RANDOMNESS: PlannedTransaction = { id: "setJuryRandomness", contract: "Engagements", functionName: "setJuryRandomness" };
 // SHI-337: the registry lists WorkOffers and the treasury may publish offers.
 const PLAN_REGISTER_WORK_OFFERS: PlannedTransaction = { id: "registerWorkOffers", contract: "CommunityRegistry", functionName: "setExtensionModule" };
 const PLAN_ALLOW_TREASURY_OFFERS: PlannedTransaction = { id: "allowTreasuryWorkOffers", contract: "TreasuryAdapter", functionName: "setCallAllowed" };
@@ -139,6 +142,7 @@ export function getPlannedTransactions(
       PLAN_COHORT_MANAGER,
       PLAN_MARKETPLACE_APPROVAL,
       ...(options?.investmentArbitrator ? [PLAN_INVESTMENT_ARBITRATOR] : []),
+      PLAN_JURY_RANDOMNESS,
       PLAN_REGISTER_WORK_OFFERS,
       PLAN_ALLOW_TREASURY_OFFERS,
       ...(options?.workOffersArbitrator ? [PLAN_WORK_OFFERS_ARBITRATOR] : [])

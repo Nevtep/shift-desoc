@@ -9,6 +9,15 @@ contract CoordinationLayerFactory {
         address draftsManager;
         address membershipInvites;
         address workOffers;
+        address juryRandomness;
+    }
+
+    /// @param wrapper Chainlink VRF Wrapper of this network
+    /// @param confirmations Blocks to wait before the jury number is revealed
+    struct JuryRandomnessInput {
+        bytes creationCode;
+        address wrapper;
+        uint16 confirmations;
     }
 
     mapping(address => Deployment) public lastDeploymentByCaller;
@@ -19,7 +28,8 @@ contract CoordinationLayerFactory {
         address requestHub,
         address draftsManager,
         address membershipInvites,
-        address workOffers
+        address workOffers,
+        address juryRandomness
     );
 
     function deployLayer(
@@ -33,7 +43,8 @@ contract CoordinationLayerFactory {
         bytes calldata requestHubCreationCode,
         bytes calldata draftsManagerCreationCode,
         bytes calldata membershipInvitesCreationCode,
-        bytes calldata workOffersCreationCode
+        bytes calldata workOffersCreationCode,
+        JuryRandomnessInput calldata juryRandomness
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (communityRegistry == address(0)) revert Errors.ZeroAddress();
@@ -42,6 +53,7 @@ contract CoordinationLayerFactory {
         if (credentialManager == address(0)) revert Errors.ZeroAddress();
         if (paramController == address(0)) revert Errors.ZeroAddress();
         if (sbtPermissions == address(0)) revert Errors.ZeroAddress();
+        if (juryRandomness.wrapper == address(0)) revert Errors.ZeroAddress();
 
         deployment.requestHub = _deployWithArgs(
             requestHubCreationCode,
@@ -63,6 +75,11 @@ contract CoordinationLayerFactory {
             abi.encode(accessManager, communityId, sbtPermissions, communityRegistry)
         );
 
+        deployment.juryRandomness = _deployWithArgs(
+            juryRandomness.creationCode,
+            abi.encode(accessManager, juryRandomness.wrapper, juryRandomness.confirmations)
+        );
+
         lastDeploymentByCaller[msg.sender] = deployment;
 
         emit CoordinationLayerDeployed(
@@ -71,7 +88,8 @@ contract CoordinationLayerFactory {
             deployment.requestHub,
             deployment.draftsManager,
             deployment.membershipInvites,
-            deployment.workOffers
+            deployment.workOffers,
+            deployment.juryRandomness
         );
     }
 

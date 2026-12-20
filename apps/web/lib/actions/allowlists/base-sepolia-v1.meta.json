@@ -2,7 +2,7 @@
   "abiValidationFailures": [],
   "generatedAt": "1970-01-01T00:00:00.000Z",
   "generatorVersion": "2",
-  "ignoredNonAdminAssignments": 18,
+  "ignoredNonAdminAssignments": 20,
   "overloadNames": {
     "cohortRegistry": [],
     "commerceDisputes": [],
@@ -30,9 +30,9 @@
     "verifierPowerToken": [],
     "workOffers": []
   },
-  "profileHash": "7a6d953ecf09247dda80f136df28ab7f43be611f74d1481b35196461ec640d5d",
+  "profileHash": "1b6de722e6b4bf47cd1a62d5f9bb43bcdbb4ec004a1809440ab060b030d23ee8",
   "profileId": "base-sepolia-v1",
-  "signatureCount": 106,
+  "signatureCount": 107,
   "skippedTargets": [],
   "targetCount": 21
 }

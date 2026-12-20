@@ -25,6 +25,8 @@ import {
   VALUABLE_ACTION_REGISTRY_ABI,
   VERIFIER_POWER_TOKEN_ABI,
   WORK_OFFERS_ABI,
+  ENGAGEMENTS_ABI,
+  JURY_RANDOMNESS_ABI,
 } from "./compiled-abis";
 import { MEMBERSHIP_INVITES_KEY, WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
 import { WORK_OFFERS_PUBLISH_SELECTOR } from "./work-offers";
@@ -44,6 +46,7 @@ import {
   readCommunityIdStatus,
   requireCommunityOfThisRun,
 } from "./community-binding";
+import { readJuryRandomnessProblems, requireJuryVrfNetwork } from "./jury-randomness";
 import { resolveRevenuePolicy, type CommunityDeploymentConfig } from "./config";
 import type {
   DeploymentRunAddresses,
@@ -157,6 +160,7 @@ const GAS_FALLBACK_BY_FUNCTION: Record<string, bigint> = {
   setDisputeReceiver: 250000n,
   setStockProvider: 250000n,
   setArbitrator: 250000n,
+  setJuryRandomness: 250000n,
   configureAccessManager: 800000n,
   bootstrapAccessAndRuntime: 1800000n,
   grantRole: 250000n,
@@ -281,12 +285,14 @@ function normalizeCoordinationDeployment(raw: unknown): {
   draftsManager: `0x${string}`;
   membershipInvites: `0x${string}`;
   workOffers: `0x${string}`;
+  juryRandomness: `0x${string}`;
 } {
   return {
     requestHub: pickAddress(raw, "requestHub", 0, "coordination.requestHub"),
     draftsManager: pickAddress(raw, "draftsManager", 1, "coordination.draftsManager"),
     membershipInvites: pickAddress(raw, "membershipInvites", 2, "coordination.membershipInvites"),
     workOffers: pickAddress(raw, "workOffers", 3, "coordination.workOffers"),
+    juryRandomness: pickAddress(raw, "juryRandomness", 4, "coordination.juryRandomness"),
   };
 }
 
@@ -505,6 +511,7 @@ function decodeCoordinationDeploymentFromReceipt(
   draftsManager: `0x${string}`;
   membershipInvites: `0x${string}`;
   workOffers: `0x${string}`;
+  juryRandomness: `0x${string}`;
 } | null {
   const logs = Array.isArray(receipt.logs) ? receipt.logs : [];
   for (const log of logs) {
@@ -520,12 +527,14 @@ function decodeCoordinationDeploymentFromReceipt(
         draftsManager?: unknown;
         membershipInvites?: unknown;
         workOffers?: unknown;
+        juryRandomness?: unknown;
       };
       return {
         requestHub: requireAddressArg(args.requestHub, "coordination.requestHub"),
         draftsManager: requireAddressArg(args.draftsManager, "coordination.draftsManager"),
         membershipInvites: requireAddressArg(args.membershipInvites, "coordination.membershipInvites"),
         workOffers: requireAddressArg(args.workOffers, "coordination.workOffers"),
+        juryRandomness: requireAddressArg(args.juryRandomness, "coordination.juryRandomness"),
       };
     } catch {
       // Ignore unrelated logs.
@@ -1014,6 +1023,7 @@ let factoryArtifactsPromise: Promise<{
     draftsManager: `0x${string}`;
     membershipInvites: `0x${string}`;
     workOffers: `0x${string}`;
+    juryRandomness: `0x${string}`;
     shiftAccessManager: `0x${string}`;
   };
 }> | null = null;
@@ -1054,6 +1064,7 @@ async function loadFactoryArtifacts() {
         draftsManager,
         membershipInvites,
         workOffers,
+        juryRandomness,
         shiftAccessManager,
       ] = await Promise.all([
         import("./bundled-contracts/GovernanceLayerFactory.json"),
@@ -1088,6 +1099,7 @@ async function loadFactoryArtifacts() {
         import("./bundled-contracts/DraftsManager.json"),
         import("./bundled-contracts/MembershipInvites.json"),
         import("./bundled-contracts/WorkOffers.json"),
+        import("./bundled-contracts/JuryRandomness.json"),
         import("./bundled-contracts/ShiftAccessManager.json"),
       ]);
 
@@ -1125,6 +1137,7 @@ async function loadFactoryArtifacts() {
           draftsManager: draftsManager.bytecode as `0x${string}`,
           membershipInvites: membershipInvites.bytecode as `0x${string}`,
           workOffers: workOffers.bytecode as `0x${string}`,
+          juryRandomness: juryRandomness.bytecode as `0x${string}`,
           shiftAccessManager: shiftAccessManager.bytecode as `0x${string}`,
         },
       };
@@ -1908,18 +1921,20 @@ async function executeDeployStackWithFactories(
       draftsManager: `0x${string}`;
       membershipInvites: `0x${string}`;
       workOffers: `0x${string}`;
+      juryRandomness: `0x${string}`;
     }
     | undefined;
 
   if (
     accessManagerFromPriorDeployProgress &&
-    hasAddresses(runAddresses, ["requestHub", "draftsManager", "membershipInvites", "workOffers"])
+    hasAddresses(runAddresses, ["requestHub", "draftsManager", "membershipInvites", "workOffers", "juryRandomness"])
   ) {
     coordination = {
       requestHub: requireAddressArg(runAddresses.requestHub, "run.requestHub"),
       draftsManager: requireAddressArg(runAddresses.draftsManager, "run.draftsManager"),
       membershipInvites: requireAddressArg(runAddresses.membershipInvites, "run.membershipInvites"),
       workOffers: requireAddressArg(runAddresses.workOffers, "run.workOffers"),
+      juryRandomness: requireAddressArg(runAddresses.juryRandomness, "run.juryRandomness"),
     };
   } else {
     if (accessManagerFromPriorDeployProgress && wasAddressTouchedInPriorTx(factories.coordination)) {
@@ -1940,6 +1955,7 @@ async function executeDeployStackWithFactories(
           draftsManager: coordination.draftsManager,
           membershipInvites: coordination.membershipInvites,
           workOffers: coordination.workOffers,
+          juryRandomness: coordination.juryRandomness,
         });
       } catch {
         // Fall through to normal deploy path.
@@ -1947,6 +1963,7 @@ async function executeDeployStackWithFactories(
     }
 
     if (!coordination) {
+    const juryNetwork = await requireJuryVrfNetwork(publicClient, context.chainId);
     const coordinationDeployResult = await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
       address: factories.coordination,
       abi: artifacts.coordinationAbi,
@@ -1963,6 +1980,11 @@ async function executeDeployStackWithFactories(
         artifacts.creationCodes.draftsManager,
         artifacts.creationCodes.membershipInvites,
         artifacts.creationCodes.workOffers,
+        {
+          creationCode: artifacts.creationCodes.juryRandomness,
+          wrapper: juryNetwork.wrapper,
+          confirmations: juryNetwork.confirmations,
+        },
       ],
     }, connectedAddress, consumeNonce(), context.onTxConfirmed);
 
@@ -1986,12 +2008,14 @@ async function executeDeployStackWithFactories(
       draftsManager: coordination.draftsManager,
       membershipInvites: coordination.membershipInvites,
       workOffers: coordination.workOffers,
+      juryRandomness: coordination.juryRandomness,
     });
     console.log("[DeployWizard] Coordination layer deployed", {
       requestHub: coordination.requestHub,
       draftsManager: coordination.draftsManager,
       membershipInvites: coordination.membershipInvites,
       workOffers: coordination.workOffers,
+      juryRandomness: coordination.juryRandomness,
     });
     }
   }
@@ -2007,6 +2031,7 @@ async function executeDeployStackWithFactories(
     draftsManager: coordination.draftsManager,
     membershipInvites: coordination.membershipInvites,
     workOffers: coordination.workOffers,
+    juryRandomness: coordination.juryRandomness,
     engagements: verification.engagements,
     positionManager: verification.positionManager,
     credentialManager: verification.credentialManager,
@@ -2359,7 +2384,7 @@ async function executeConfigureAccessPermissions(
       }
     }
 
-    const needsCoordinationHydration = [nextAddresses.membershipInvites, nextAddresses.workOffers].some(
+    const needsCoordinationHydration = [nextAddresses.membershipInvites, nextAddresses.workOffers, nextAddresses.juryRandomness].some(
       (value) => !isNonZeroAddress(value)
     );
 
@@ -2377,6 +2402,7 @@ async function executeConfigureAccessPermissions(
           draftsManager: coordination.draftsManager,
           membershipInvites: coordination.membershipInvites,
           workOffers: coordination.workOffers,
+          juryRandomness: coordination.juryRandomness,
         };
         nextAddresses = { ...nextAddresses, ...patch };
         context.onDeploymentAddresses?.(patch);
@@ -2447,6 +2473,12 @@ async function executeConfigureAccessPermissions(
   const sbtPermissions = requireAddressArg(hydratedRunAddresses.sbtPermissions, "run.sbtPermissions");
   const positionSanctions = requireAddressArg(hydratedRunAddresses.positionSanctions, "run.positionSanctions");
   const workOffers = requireAddressArg(hydratedRunAddresses.workOffers, "run.workOffers");
+  const juryRandomness = requireAddressArg(hydratedRunAddresses.juryRandomness, "run.juryRandomness");
+  // SHI-348: it stores no community id; its AccessManager, one per community, proves that it belongs to this run.
+  const juryAuthority = (await publicClient.readContract({ address: juryRandomness, abi: JURY_RANDOMNESS_ABI, functionName: "authority" })) as string;
+  if (juryAuthority.toLowerCase() !== hydratedRunAddresses.accessManager.toLowerCase()) {
+    throw new CommunityIdMismatchError(`JuryRandomness ${juryRandomness} obeys the AccessManager ${juryAuthority}, not the one of this deployment`);
+  }
   const timelock = hydratedRunAddresses.timelock;
 
   const founder = connectedAddress ?? session.deployerAddress;
@@ -2598,7 +2630,8 @@ async function executeConfigureAccessPermissions(
     storeCatalog,
     sbtPermissions,
     positionSanctions,
-    workOffers
+    workOffers,
+    juryRandomness
   };
   const selectorRoleAssignments = ACCESS_MATRIX.entries.filter((entry) => matrixTargets[entry.target] || entry.target !== "treasuryGuard").map((entry) => {
     const target = matrixTargets[entry.target];
@@ -2671,6 +2704,17 @@ async function executeConfigureAccessPermissions(
       account: account as `0x${string}`,
       executionDelay: 0
     })),
+    // SHI-348: only Engagements asks for the number of a jury, and only the provider answers with it.
+    {
+      role: ROLES.JURY_RANDOMNESS_CALLER_ROLE,
+      account: engagements as `0x${string}`,
+      executionDelay: 0
+    },
+    {
+      role: ROLES.ENGAGEMENTS_JURY_ASSIGNER_ROLE,
+      account: juryRandomness,
+      executionDelay: 0
+    },
     // SHI-284: verified engagements mint their SBT through ValuableActionRegistry.issueVerifiedEngagement.
     {
       role: ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE,
@@ -2962,6 +3006,16 @@ async function executeConfigureAccessPermissions(
       abi: INVESTMENT_COHORT_MANAGER_ABI,
       functionName: "setArbitrator",
       args: [requireAddressArg(investmentArbitrator, "investment arbitrator"), "0x"]
+    });
+  }
+
+  // SHI-348: Engagements needs its provider before anybody can submit work; after the handoff only a vote could set it.
+  if (!sameAddress(await readAddress(engagements, ENGAGEMENTS_ABI, "juryRandomness"), juryRandomness)) {
+    await executeRestrictedWrite({
+      address: engagements,
+      abi: ENGAGEMENTS_ABI,
+      functionName: "setJuryRandomness",
+      args: [juryRandomness]
     });
   }
 
@@ -3383,12 +3437,25 @@ async function assertCommunityWiringComplete(
       args: [workOffers, WORK_OFFERS_PUBLISH_SELECTOR],
     }));
 
+  // SHI-348: the same facts VERIFY shows. Without them no work can be submitted, or a stranger could pick a jury.
+  const jury = await readJuryRandomnessProblems(publicClient, {
+    chainId: context.chainId,
+    accessManager: requireAddressArg(runAddresses.accessManager, "run.accessManager"),
+    engagements: requireAddressArg(runAddresses.engagements, "run.engagements"),
+    juryRandomness: runAddresses.juryRandomness,
+    known: [...Object.values(runAddresses), session.deployerAddress, params.connectedAddress].filter(
+      (value): value is `0x${string}` => typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value),
+    ),
+  });
+  const juryProblems = [...jury.provider, ...jury.network, ...jury.roles];
+
   const gaps = [
     ...(missingModules.length > 0 ? [`modules not registered (${missingModules.join(", ")})`] : []),
     ...(mismatchedModules.length > 0 ? [`modules registered at a different address (${mismatchedModules.join(", ")})`] : []),
     ...(revenuePolicySet ? [] : ["revenue policy not set"]),
     ...(workOffersRegistered ? [] : ["work offers module not registered"]),
     ...(workOffersRegistered && !treasuryCanPublish ? ["treasury not allowed to publish work offers"] : []),
+    ...(juryProblems.length > 0 ? [`jury draw: ${juryProblems.join(", ")}`] : []),
   ];
   if (gaps.length > 0) {
     throw new Error(
@@ -3445,9 +3512,11 @@ export function createFactoryDeployStepExecutor(params: {
         return { txHashes: [] };
       case "PROVISION_TREASURY_SAFE":
         await assertArbitratorIsContract(params.publicClient, context);
+        await requireJuryVrfNetwork(params.publicClient, context.chainId);
         return executeProvisionTreasurySafe(params, session, context);
       case "DEPLOY_STACK":
         await assertArbitratorIsContract(params.publicClient, context);
+        await requireJuryVrfNetwork(params.publicClient, context.chainId);
         return executeDeployStackWithFactories(params, session, context);
       case "CONFIGURE_ACCESS_PERMISSIONS": {
         const wiringResult = await registerAndWireCommunity(params, session, context);

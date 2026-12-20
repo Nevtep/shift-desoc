@@ -107,6 +107,21 @@ describe("verification parity", () => {
       ]);
     });
 
+    it("SHI-348: adds the jury checks with their reasons, and says when only the known accounts were read", () => {
+      const jury = (juryRandomness: object) =>
+        evaluateVerificationSnapshot({ ...base, juryRandomness } as never).filter((c) => c.key.startsWith("JURY_"));
+      const good = { provider: [], network: [], roles: [], fullHistory: true };
+      expect(jury(good).map((c) => [c.key, c.passed])).toEqual([
+        ["JURY_PROVIDER_SET", true],
+        ["JURY_VRF_NETWORK", true],
+        ["JURY_ROLES", true]
+      ]);
+      const bad = jury({ ...good, network: ["it waits 3 confirmations"], fullHistory: false });
+      expect(bad[1]).toMatchObject({ passed: false, failureReason: expect.stringContaining("it waits 3 confirmations") });
+      expect(bad[2].label).toMatch(/only the known accounts/);
+      expect(jury(good)[2].label).not.toMatch(/only the known accounts/);
+    });
+
     it("SHI-337: fails, with the modules named, when a module serves another community", () => {
       const check = (communityBinding: object) =>
         evaluateVerificationSnapshot({ ...base, communityBinding } as never).find((c) => c.key === "MODULES_COMMUNITY_ID");

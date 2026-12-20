@@ -177,6 +177,12 @@ const TARGETS: Record<string, PermissionMatrixContractTarget> = {
     contractName: "WorkOffers",
     abiFileName: "WorkOffers.json"
   },
+  juryRandomness: {
+    targetVariable: "juryRandomness",
+    targetKey: "juryRandomness",
+    contractName: "JuryRandomness",
+    abiFileName: "JuryRandomness.json"
+  },
   housingManager: {
     targetVariable: "housingManager",
     targetKey: "housingManager",

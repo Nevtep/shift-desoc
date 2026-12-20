@@ -1,4 +1,6 @@
+import { resolveJuryVrf } from "./jury-vrf";
 import { deployStableToken } from "./local-stable-token";
+import { deployMockVrfWrapper } from "./local-vrf-wrapper";
 import hre from "hardhat";
 import {
   CommunityDeployConfig,
@@ -158,6 +160,7 @@ async function benchmarkDirect(config: CommunityDeployConfig): Promise<{ totalSt
 async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalStackGas: bigint; deployGasByContract: GasMap }> {
   const txOverrides = getTxOverrides();
   const [deployer] = await ethers.getSigners();
+  const juryVrf = await resolveJuryVrf(ethers.provider, config);
 
   const shared = await deploySharedInfraIfMissing();
   const communityRegistry = await ethers.getContractAt("CommunityRegistry", shared.communityRegistry);
@@ -329,6 +332,7 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     coordinationCreationCodes[1],
     coordinationCreationCodes[2],
     coordinationCreationCodes[3],
+    { creationCode: await getCreationCode("JuryRandomness"), ...juryVrf },
     txOverrides,
   );
   const coordinationReceipt = await coordinationTx.wait();
@@ -428,6 +432,7 @@ async function main() {
   const [deployer] = await ethers.getSigners();
   const config = buildConfig(deployer.address);
   if (!process.env.TREASURY_STABLE_TOKEN) config.treasuryStableToken = await deployStableToken(deployer);
+  config.juryVrfWrapper = process.env.JURY_VRF_WRAPPER || (await deployMockVrfWrapper(deployer));
 
   // Deploy shared infra once to remove its cost from both comparisons.
   await deploySharedInfraIfMissing();

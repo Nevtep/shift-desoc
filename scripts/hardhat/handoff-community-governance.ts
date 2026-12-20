@@ -17,7 +17,7 @@ const { ethers } = hre;
  * Optional env:
  *   INITIAL_MEMBERSHIP_TOKENS  amount (wei) to mint to FOUNDER_ADDRESS before the handoff
  *   FOUNDER_ADDRESS            recipient of the founder mint (defaults to the deployer)
- *   ALLOW_MISSING_MODULES      "true" for a community deployed before MembershipInvites or WorkOffers existed: the
+ *   ALLOW_MISSING_MODULES      "true" for a community deployed before MembershipInvites, WorkOffers or JuryRandomness existed: the
  *                              handoff continues without them and VERIFY reports them as warnings
  *
  * Everything VERIFY requires is checked before the first transaction. The handoff refuses to run while MembershipToken totalSupply is 0.

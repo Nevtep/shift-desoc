@@ -112,12 +112,12 @@ describe("DeployStepList planned transactions (steps 3 and 4)", () => {
 
     expect(await screen.findByText("CommunityRegistry.bootstrapCommunity")).toBeInTheDocument();
     expect(screen.getByText("BootstrapCoordinator.bootstrapAccessAndRuntime")).toBeInTheDocument();
-    expect(screen.getByText(/Bootstrap community registry 1 of 21/i)).toBeInTheDocument();
-    expect(screen.getByText(/Apply access-role wiring 7 of 21/i)).toBeInTheDocument();
+    expect(screen.getByText(/Bootstrap community registry 1 of 22/i)).toBeInTheDocument();
+    expect(screen.getByText(/Apply access-role wiring 7 of 22/i)).toBeInTheDocument();
     expect(screen.getByText("BootstrapCoordinator.bootstrapMembership")).toBeInTheDocument();
     // MembershipInvites and WorkOffers
     expect(screen.getAllByText("CommunityRegistry.setExtensionModule")).toHaveLength(2);
-    expect(screen.getAllByTestId("planned-tx-purpose")).toHaveLength(21);
+    expect(screen.getAllByTestId("planned-tx-purpose")).toHaveLength(22);
     for (const purpose of screen.getAllByTestId("planned-tx-purpose")) expect(purpose.textContent?.length).toBeGreaterThan(10);
   });
 
@@ -132,9 +132,9 @@ describe("DeployStepList planned transactions (steps 3 and 4)", () => {
   });
 
   it("never grows the count past the plan, even if more transactions confirm than planned", async () => {
-    renderWithProviders(<DeployStepList steps={configureRunning(21)} authorityMode="governance_managed" />);
+    renderWithProviders(<DeployStepList steps={configureRunning(22)} authorityMode="governance_managed" />);
 
-    expect(await screen.findByText(/21 of 21/i)).toBeInTheDocument();
+    expect(await screen.findByText(/22 of 22/i)).toBeInTheDocument();
     expect(screen.queryByText(/ 23 of /)).not.toBeInTheDocument();
     expect(screen.queryByText(/ of 23/)).not.toBeInTheDocument();
   });
@@ -172,7 +172,7 @@ describe("DeployStepList failed sub-transaction (SHI-176)", () => {
 
     renderWithProviders(<DeployStepList steps={steps} authorityMode="admin_managed" />);
 
-    expect(await screen.findByText(/Deploy the treasury policy guard 2 of 21 — failed/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Deploy the treasury policy guard 2 of 22 — failed/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Resume will retry this transaction/i)).toHaveLength(1);
   });
 });

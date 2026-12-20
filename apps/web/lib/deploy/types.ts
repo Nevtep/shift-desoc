@@ -61,6 +61,9 @@ export type VerificationCheckKey =
   | "WORK_OFFERS_REGISTERED"
   | "WORK_OFFERS_TREASURY_CALL"
   | "WORK_OFFERS_ARBITRATOR_SET"
+  | "JURY_PROVIDER_SET"
+  | "JURY_VRF_NETWORK"
+  | "JURY_ROLES"
   | "ADMIN_APPROVER_ROLE"
   | "REVENUE_ROUTER_TREASURY_SET"
   | "AUTHORITY_DEPLOYER_ADMIN"
@@ -88,6 +91,8 @@ export type DeploymentRunAddresses = {
   membershipInvites?: `0x${string}`;
   /** SHI-337: one-off work paid from escrow (absent in runs deployed before SHI-337). */
   workOffers?: `0x${string}`;
+  /** SHI-348: the community's Chainlink VRF provider (absent in runs deployed before SHI-348). */
+  juryRandomness?: `0x${string}`;
   engagements: `0x${string}`;
   positionManager?: `0x${string}`;
   credentialManager?: `0x${string}`;
@@ -286,6 +291,8 @@ export type VerificationSnapshot = {
     /** Only when the run configured a work offers arbitrator (it is optional). */
     arbitratorSet?: boolean;
   };
+  /** SHI-348: what stops the community from drawing juries, read from chain. Absent when Engagements predates the provider. */
+  juryRandomness?: { provider: string[]; network: string[]; roles: string[]; fullHistory: boolean };
   /** SHI-327 (R-07): does the admin wallet hold role 16? Checked in admin-managed mode only. */
   adminApprover?: { held: boolean; accessManager: string; account: string };
   /** MembershipToken totalSupply when readable (SHI-231); governance-managed needs it above zero. */

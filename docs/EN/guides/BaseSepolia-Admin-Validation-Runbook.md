@@ -153,7 +153,7 @@ Hand off an Admin-managed community later (mints founder power first; refuses wh
 INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/handoff-community-governance.ts --network base_sepolia
 ```
 
-For a community deployed before MembershipInvites or WorkOffers existed, add `ALLOW_MISSING_MODULES=true`. VERIFY then reports the missing modules as warnings, and every later VERIFY of that community needs the same variable.
+For a community deployed before MembershipInvites, WorkOffers or JuryRandomness existed, add `ALLOW_MISSING_MODULES=true`. VERIFY then reports the missing modules as warnings, and every later VERIFY of that community needs the same variable.
 
 `verify-community-deployment.ts` accepts both phases and rejects ambiguous states (both or neither of deployer and timelock hold admin, or a Governance-managed community with zero supply).
 

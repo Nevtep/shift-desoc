@@ -1,6 +1,14 @@
-import { HardhatUserConfig } from "hardhat/config";
+import path from "path";
+import { HardhatUserConfig, subtask } from "hardhat/config";
+import { TASK_COMPILE_SOLIDITY_GET_SOURCE_PATHS } from "hardhat/builtin-tasks/task-names";
 import "@nomicfoundation/hardhat-ethers";
 import "dotenv/config";
+
+// SHI-348: the local chain has no Chainlink wrapper, so rehearsals and tests deploy the same mock as the Foundry suites.
+subtask(TASK_COMPILE_SOLIDITY_GET_SOURCE_PATHS, async (_, { config: { paths } }, runSuper) => [
+  ...(await runSuper()),
+  path.join(paths.root, "test/mocks/MockVRFWrapper.sol"),
+]);
 
 const config: HardhatUserConfig = {
   solidity: {
