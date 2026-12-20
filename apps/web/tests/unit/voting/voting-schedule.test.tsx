@@ -67,6 +67,23 @@ describe("VotingSchedule (SHI-347)", () => {
     await waitFor(() => expect(result.current?.pending).toBe(pending));
   });
 
+  it("notices the opening of the vote on a page left open, then stops asking", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      state.proposalState = 0;
+      const { result } = renderHook(() => useProposalSchedule(1, 7n), { wrapper });
+      await waitFor(() => expect(result.current?.pending).toBe(true));
+      state.proposalState = 1;
+      await vi.advanceTimersByTimeAsync(31_000);
+      await waitFor(() => expect(result.current?.pending).toBe(false));
+      const calls = state.calls.length;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(state.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reads nothing while the proposal id is unknown", async () => {
     const { container } = render(<VotingSchedule communityId={1} proposalId={null} locale="en" />, { wrapper });
     await new Promise((resolve) => setTimeout(resolve, 20));

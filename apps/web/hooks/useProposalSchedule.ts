@@ -29,6 +29,8 @@ export function useProposalSchedule(communityId: number, proposalId: bigint | nu
     queryKey: ["proposal-schedule", chainId, governor ?? null, proposalId?.toString() ?? null],
     enabled: Boolean(governor && publicClient && proposalId !== null),
     staleTime: 30_000,
+    // A page left open must notice when the vote opens
+    refetchInterval: (query) => (query.state.data?.pending ? 30_000 : false),
     retry: false,
     queryFn: async (): Promise<ProposalSchedule | null> => {
       const read = (functionName: string, args: readonly unknown[] = []) =>
