@@ -6,7 +6,7 @@ const causesOf = (error: any): any[] => {
 
 /** How nodes (geth, reth, hardhat) name a call that the contract itself ended. */
 const ENDED_BY_CONTRACT =
-  /^(evm error: |vm exception while processing transaction: )?(execution reverted|revert(ed)?\b|out ?of ?gas|invalid ?(fe ?)?opcode|opcode ?not ?found|stack ?(under|over)flow|invalid ?jump|return ?data ?out ?of ?bounds|write protection)/i;
+  /^(evm error:? |vm exception while processing transaction: )?(execution reverted|revert(ed)?\b|out ?of ?gas|invalid ?(fe ?)?opcode|opcode ?not ?found|stack ?(under|over)flow|invalid ?jump|return ?data ?out ?of ?bounds|write protection)/i;
 
 /** Parity, Nethermind and some providers say "VM execution error." for any end of a call, and the reason apart, in `data`. */
 const isRevertInData = ({ code, data }: any) => code === -32015 && typeof data === "string" && (ENDED_BY_CONTRACT.test(data) || /^0x[0-9a-f]{2,}$/i.test(data));

@@ -27,6 +27,7 @@ test.each<[string, () => unknown]>([
   ["a revert with the code of an internal error", rpcError(-32603, "execution reverted")],
   ["an invalid opcode", rpcError(-32000, "invalid opcode: INVALID")],
   ["an endless loop", rpcError(-32000, "out of gas")],
+  ["an endless loop as Anvil says it", rpcError(-32603, "EVM error OutOfGas")],
   ["an empty answer, once src/rpc/empty-answers.ts has checked it", () => "0x"],
   ["a revert as Parity and its family say it", rpcError(-32015, "VM execution error.", "Reverted 0x")],
   ["a revert as Nethermind says it", rpcError(-32015, "VM execution error.", "revert")],
