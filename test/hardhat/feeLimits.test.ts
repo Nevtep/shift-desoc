@@ -123,6 +123,9 @@ describe("fee limits of every transaction (SHI-349)", function () {
       }
       const handoff = await node.run("scripts/hardhat/handoff-community-governance.ts", { ...env, INITIAL_MEMBERSHIP_TOKENS: "1000" });
       expect(handoff.output).to.match(/Governance handoff complete/);
+      // The other way to deploy, which sends its own transactions
+      const factory = await node.run("scripts/hardhat/factory-deploy.ts", { ...env, TREASURY_VAULT: DEPLOYER });
+      expect(factory.code, factory.output.slice(-2000)).to.equal(0);
       const sent = await node.paid();
       expect(sent.length).to.be.greaterThan(60);
       expect(await overLimit()).to.deep.equal([]);
