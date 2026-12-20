@@ -2,7 +2,7 @@ import { createClient, custom, encodeAbiParameters, encodeFunctionResult, keccak
 import { readContract as readWithViem } from "viem/actions";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { cohortInvestors, cohorts, comments, drafts, emitterMappingActive, investmentRounds, investorApprovalContracts, jurorAssignments, jurorSelections, marketplaceConfig, marketplaceOrders, modulePauseState, paramChanges, proposals, requests, roundMilestones, treasurySafeAddresses, unmappedEmitterAlerts, valuableActions } from "../../ponder.schema";
+import { cohortInvestors, cohorts, comments, drafts, emitterMappingActive, emitterMappingWindows, investmentRounds, investorApprovalContracts, jurorAssignments, jurorSelections, marketplaceConfig, marketplaceOrders, modulePauseState, paramChanges, proposals, requests, roundMilestones, treasurySafeAddresses, unmappedEmitterAlerts, valuableActions } from "../../ponder.schema";
 import { ALICE, MODULE, ZERO, abiOf, createChain } from "../support/chain-events";
 import { createRealStore } from "../support/real-store";
 
@@ -322,6 +322,18 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
     expect(active).toEqual([expect.objectContaining({ emitterAddress: NEXT, communityId: 1 })]);
     await chain.replay();
     expect(await store.rows(emitterMappingActive)).toEqual(active);
+  });
+
+  test("a module registered again with the same address keeps its events when they are indexed twice", async () => {
+    await chain.register("governor");
+    await chain.register("governor", 1n, MODULE, MODULE);
+    const windows = await store.rows(emitterMappingWindows);
+    await chain.replay();
+    expect(await store.rows(emitterMappingWindows)).toEqual(windows);
+    // This event does not name its community: only the window gives it
+    await chain.send("ShiftGovernor:ProposalCreated", { proposalId: 1n, proposer: ALICE, targets: [], values: [], signatures: [], calldatas: [], voteStart: 1n, voteEnd: 2n, description: "d" });
+    expect(await store.rows(proposals)).toEqual([expect.objectContaining({ communityId: 1 })]);
+    expect(await store.rows(unmappedEmitterAlerts)).toEqual([]);
   });
 
   describe("an event that two modules have reaches the handlers of both", () => {

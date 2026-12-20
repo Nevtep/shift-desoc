@@ -39,7 +39,10 @@ export const applyModuleAddressUpdate = async ({ db, network: { chainId } }: DbC
   const newAddress = input.newAddress.toLowerCase();
 
   const ofOldAddress = oldAddress === ZERO_ADDRESS ? [] : await windowsOfEmitter(db, oldAddress, input.blockNumber);
-  const replaced = ofOldAddress.filter((window) => window.activeToBlock == null && window.communityId === communityId && window.moduleKey === moduleKey);
+  const ownWindow = openWindowId(chainId, input.txHash, input.logIndex); // open already when the event is indexed again
+  const replaced = ofOldAddress.filter(
+    (window) => window.id !== ownWindow && window.activeToBlock == null && window.communityId === communityId && window.moduleKey === moduleKey
+  );
   const claims = await openWindowsOfRole(db, "claim", communityId, moduleKey); // the registry has answered
   for (const id of new Set([...replaced, ...claims].map((window) => window.id))) {
     await db.update(emitterMappingWindows, { id }).set({
@@ -55,7 +58,7 @@ export const applyModuleAddressUpdate = async ({ db, network: { chainId } }: DbC
   }
   if (newAddress === ZERO_ADDRESS) return;
 
-  await db.insert(emitterMappingWindows).values(newWindow(openWindowId(chainId, input.txHash, input.logIndex), chainId, input)).onConflictDoNothing();
+  await db.insert(emitterMappingWindows).values(newWindow(ownWindow, chainId, input)).onConflictDoNothing();
 
   // One row for each contract: it stays with the first community that registered it
   const active = await db.find(emitterMappingActive, { emitterAddress: newAddress });
