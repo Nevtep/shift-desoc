@@ -87,7 +87,7 @@ export function DirectProposalCreateContainer({
   const custody = useTreasuryCustody({ safe: treasurySafe, adapter: modules?.treasuryAdapter });
   const treasuryPolicyGuard = custody.data?.policyGuard && custody.data.policyGuard !== zeroAddress ? custody.data.policyGuard : null;
   const { address: workOffers } = useExtensionModule(communityId, WORK_OFFERS_KEY);
-  const { tokens } = useInstalledTokens(modules?.valuableActionSBT);
+  const { data: tokens } = useInstalledTokens(modules?.valuableActionSBT);
   const communityToken = tokens?.length === 1 ? tokens[0] : undefined;
   const moduleAddressMap = useMemo(
     () => buildModuleAddressMap(modules, { treasuryPolicyGuard, workOffers, communityToken }),

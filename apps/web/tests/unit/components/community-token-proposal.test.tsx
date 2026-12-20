@@ -16,7 +16,7 @@ vi.mock("../../../hooks/useCommunityModules", async () => {
   return { ...actual, useCommunityModules: () => ({ modules, isLoading: false, isFetching: false, isError: false, error: null }) };
 });
 vi.mock("../../../hooks/useTreasuryCustody", () => ({ useTreasuryCustody: () => ({ data: null }) }));
-vi.mock("../../../hooks/useCommunityToken", () => ({ useInstalledTokens: () => ({ tokens: installed.tokens }) }));
+vi.mock("../../../hooks/useCommunityToken", () => ({ useInstalledTokens: () => ({ data: installed.tokens }) }));
 
 beforeEach(() => {
   window.sessionStorage.clear();

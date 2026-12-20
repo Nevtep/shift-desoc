@@ -12,13 +12,13 @@ import { WagmiProvider, createConfig, custom, useConnect } from "wagmi";
 import { baseSepolia } from "wagmi/chains";
 import { injected } from "wagmi/connectors";
 
-import { useWriteContract } from "../../../hooks/useWriteContract";
+import { useSendTransaction, useWriteContract } from "../../../hooks/useWriteContract";
 
 const WALLET = "0x00000000000000000000000000000000000000A1";
 const CALL = { address: "0x00000000000000000000000000000000000000c1", abi: parseAbi(["function pause()"]), functionName: "pause" } as const;
 
 /** The real wagmi, with a wallet on `walletChainId` and the Manager on Base Sepolia. */
-async function write(walletChainId: number, request: object = CALL, refusal?: { code: number; message: string }) {
+async function write(walletChainId: number, request: object = CALL, refusal?: { code: number; message: string }, kind: "call" | "data" = "call") {
   const sent: unknown[] = [];
   const provider = {
     request: async ({ method, params }: { method: string; params?: unknown }) => {
@@ -41,11 +41,12 @@ async function write(walletChainId: number, request: object = CALL, refusal?: { 
       <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
     </WagmiProvider>
   );
-  const { result } = renderHook(() => ({ connect: useConnect(), write: useWriteContract() }), { wrapper });
+  const { result } = renderHook(() => ({ connect: useConnect(), write: useWriteContract(), data: useSendTransaction() }), { wrapper });
   await act(async () => void (await result.current.connect.connectAsync({ connector: config.connectors[0] })));
   let outcome: unknown;
   await act(async () => {
-    outcome = await result.current.write.writeContractAsync(request as never).catch((error: unknown) => error);
+    const send = (kind === "call" ? result.current.write.writeContractAsync : result.current.data.sendTransactionAsync) as (request: never) => Promise<unknown>;
+    outcome = await send(request as never).catch((error: unknown) => error);
   });
   // React may show the error after the promise has already been rejected
   return { outcome, sent, error: () => result.current.write.error };
@@ -74,6 +75,20 @@ describe("useWriteContract (SHI-349)", () => {
     expect(sent).toEqual([]);
     expect((outcome as Error).message).toMatch(new RegExp(`not using the account ${account}.*nothing was sent`, "i"));
     await waitFor(() => expect(error()?.message).toBe((outcome as Error).message));
+  });
+
+  it("sends data without an ABI with the same checks (SHI-330)", async () => {
+    const request = { account: WALLET, to: CALL.address, data: "0x1234" };
+    const same = await write(baseSepolia.id, request, undefined, "data");
+    expect(same.outcome).toBe(`0x${"ab".repeat(32)}`);
+    expect(same.sent).toEqual([[expect.objectContaining({ data: "0x1234" })]]);
+    const other = await write(1, request, undefined, "data");
+    expect(other.sent).toEqual([]);
+    expect(String(other.outcome)).toMatch(/another network.*Base Sepolia.*[Nn]othing was sent/);
+    const account = "0x00000000000000000000000000000000000000b2";
+    const wrong = await write(baseSepolia.id, { ...request, account }, undefined, "data");
+    expect(wrong.sent).toEqual([]);
+    expect((wrong.outcome as Error).message).toMatch(new RegExp(`not using the account ${account}`, "i"));
   });
 
   it("is the only way the Manager writes to a contract", () => {

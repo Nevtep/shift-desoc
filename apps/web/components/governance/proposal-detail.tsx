@@ -25,6 +25,7 @@ import { parseProposalEnvelope } from "../../lib/governance/proposal-execution";
 import { useProposalSchedule } from "../../hooks/useProposalSchedule";
 import { proposalStatusBadgeLabel } from "../../lib/governance/proposal-status";
 import { ProposalExecutionPanel } from "./proposal-execution-panel";
+import { ProposalAddonActions } from "./proposal-addon-actions";
 import { ProposalTreasuryActions } from "../treasury/proposal-treasury-actions";
 import {
   bpsToPercentLabel,
@@ -212,6 +213,13 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
       </section>
 
       <ProposalTreasuryActions
+        communityId={Number(proposal.communityId)}
+        actions={(proposal.targets ?? []).map((target, i) => ({
+          target: target as `0x${string}`,
+          data: (proposal.calldatas?.[i] ?? "0x") as `0x${string}`
+        }))}
+      />
+      <ProposalAddonActions
         communityId={Number(proposal.communityId)}
         actions={(proposal.targets ?? []).map((target, i) => ({
           target: target as `0x${string}`,

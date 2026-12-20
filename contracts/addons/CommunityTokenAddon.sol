@@ -12,25 +12,30 @@ import {IShiftAddon} from "../modules/interfaces/IShiftAddon.sol";
 
 /// @title CommunityTokenAddon
 /// @notice Optional add-on: an ERC20 of one community, issued only when a WORK SBT is issued to a member
-/// @dev Not part of the core. No backing, no supply cap and no mint function: `_pay` is the only way to issue
+/// @dev Not part of the core. No backing, no supply cap and no mint function: `pay` is the only way to issue
 contract CommunityTokenAddon is ERC20, AccessManaged, IShiftAddon {
     using Checkpoints for Checkpoints.Trace208;
+
+    enum Status {
+        NONE, // Never noticed: issued while this token was not an add-on, or not issued
+        NOTICED, // Nothing paid: its payment failed, or there is nothing to pay
+        PAID
+    }
 
     /// @notice The community's SBT contract, the only one that sends notices
     ValuableActionSBT public immutable sbt;
 
-    /// @notice SBTs already paid
-    mapping(uint256 tokenId => bool) public paid;
+    mapping(uint256 tokenId => Status) public statusOf;
     /// @dev Amount per action type. The key is the first SBT id it applies to: ids only grow, so it gives the exact order
     ///      of changes and issuances, which dates do not when both are in one block
     mapping(uint256 actionTypeId => Checkpoints.Trace208) private _amounts;
 
     event AmountSet(uint256 indexed actionTypeId, uint256 amount, uint256 fromTokenId);
     event WorkPaid(uint256 indexed tokenId, address indexed holder, uint256 indexed actionTypeId, uint256 amount);
+    /// @notice The payment failed during the notice: anyone can ask for it with `pay`
+    event PaymentFailed(uint256 indexed tokenId);
 
     error OnlySBT();
-    /// @notice The community's SBT contract does not have this add-on registered
-    error NotInstalled();
     error NothingToPay(uint256 tokenId);
 
     /// @param _sbt The community's ValuableActionSBT. The token takes its AccessManager, so both have the same authority
@@ -42,28 +47,41 @@ contract CommunityTokenAddon is ERC20, AccessManaged, IShiftAddon {
     }
 
     /// @notice Set what each WORK SBT of an action type pays from now on (governance/admin only). Zero stops it
-    /// @dev Only zero is accepted while not installed, so no SBT issued before the first installation ever has an amount
     function setAmount(uint256 actionTypeId, uint208 amount) external restricted {
         if (actionTypeId == 0) revert Errors.InvalidInput("Invalid actionTypeId");
-        if (amount != 0 && !isInstalled()) revert NotInstalled();
         uint48 from = SafeCast.toUint48(sbt.nextTokenId());
         _amounts[actionTypeId].push(from, amount);
         emit AmountSet(actionTypeId, amount, from);
     }
 
     /// @inheritdoc IShiftAddon
-    function onTokenIssued(uint256 tokenId, address subject) external {
+    /// @dev The mark goes first and outside the payment: whatever happens to the payment, the SBT can still be paid later
+    function onTokenIssued(uint256 tokenId, address) external {
         if (msg.sender != address(sbt)) revert OnlySBT();
-        _pay(tokenId, subject);
+        if (statusOf[tokenId] != Status.NONE) return; // Never paid twice, even if it is noticed twice
+        statusOf[tokenId] = Status.NOTICED;
+        try this.pay(tokenId) {}
+        catch (bytes memory reason) {
+            if (bytes4(reason) != NothingToPay.selector) emit PaymentFailed(tokenId);
+        }
     }
 
     /// @notice Nothing to do when an SBT ends: the tokens already issued stay with their holder
     function onTokenEnded(uint256, address) external pure {}
 
-    /// @notice Pay an SBT whose notice failed, to its holder and only once. Anyone can call it
-    function payMissed(uint256 tokenId) external {
-        if (!isInstalled()) revert NotInstalled();
-        if (_pay(tokenId, sbt.ownerOf(tokenId)) == 0) revert NothingToPay(tokenId);
+    /// @notice Pay a WORK SBT to its holder, only once. The notice calls it; anyone can if that payment failed
+    /// @dev Credentials keep their course id in `actionTypeId` too, so the kind is checked first
+    function pay(uint256 tokenId) external {
+        if (statusOf[tokenId] != Status.NOTICED) revert NothingToPay(tokenId);
+        ValuableActionSBT.TokenData memory data = sbt.getTokenData(tokenId);
+        if (data.kind != ValuableActionSBT.TokenKind.WORK) revert NothingToPay(tokenId);
+        uint256 actionTypeId = uint256(data.actionTypeId);
+        uint256 amount = _amounts[actionTypeId].upperLookupRecent(SafeCast.toUint48(tokenId));
+        if (amount == 0) revert NothingToPay(tokenId);
+        statusOf[tokenId] = Status.PAID;
+        address holder = sbt.ownerOf(tokenId);
+        _mint(holder, amount);
+        emit WorkPaid(tokenId, holder, actionTypeId, amount);
     }
 
     /// @notice What a WORK SBT of this action type issued now would pay
@@ -71,28 +89,7 @@ contract CommunityTokenAddon is ERC20, AccessManaged, IShiftAddon {
         return _amounts[actionTypeId].latest();
     }
 
-    function isInstalled() public view returns (bool) {
-        address[] memory list = sbt.addons();
-        for (uint256 i = 0; i < list.length; i++) {
-            if (list[i] == address(this)) return true;
-        }
-        return false;
-    }
-
     function supportsInterface(bytes4 interfaceId) external pure returns (bool) {
         return interfaceId == type(IShiftAddon).interfaceId || interfaceId == type(IERC165).interfaceId;
-    }
-
-    /// @dev Credentials keep their course id in `actionTypeId` too, so the kind is checked first
-    function _pay(uint256 tokenId, address holder) private returns (uint256 amount) {
-        if (paid[tokenId]) return 0;
-        ValuableActionSBT.TokenData memory data = sbt.getTokenData(tokenId);
-        if (data.kind != ValuableActionSBT.TokenKind.WORK) return 0;
-        uint256 actionTypeId = uint256(data.actionTypeId);
-        amount = _amounts[actionTypeId].upperLookupRecent(SafeCast.toUint48(tokenId));
-        if (amount == 0) return 0;
-        paid[tokenId] = true;
-        _mint(holder, amount);
-        emit WorkPaid(tokenId, holder, actionTypeId, amount);
     }
 }

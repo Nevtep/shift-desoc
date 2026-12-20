@@ -1,21 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { encodeDeployData, formatUnits, isAddress, type Abi, type Address } from "viem";
+import { formatUnits, isAddress, type Abi, type Address } from "viem";
 import { useAccount, useChainId, usePublicClient } from "wagmi";
 
 import sbtArtifact from "../../abis/ValuableActionSBT.json" assert { type: "json" };
 import { useCommunityModules } from "../../hooks/useCommunityModules";
-import { useInstalledTokens, useTokenCheck, useTokenState } from "../../hooks/useCommunityToken";
-import { useValuableActionCatalog } from "../../hooks/useValuableActionCatalog";
-import { useDeployContract } from "../../hooks/useWriteContract";
+import { useHasTokenDeployer, useInstalledTokens, useTokenCheck, useTokenState } from "../../hooks/useCommunityToken";
+import { useSendTransaction } from "../../hooks/useWriteContract";
 import {
   COMMUNITY_TOKEN_ABI,
   COMMUNITY_TOKEN_DECIMALS,
-  loadTokenBundle,
+  CREATE2_DEPLOYER,
+  hasCode,
   parseAmount,
   recallDeployedToken,
   rememberDeployedToken,
+  tokenDeployment,
 } from "../../lib/addons/community-token";
 import { explainTokenError, getCommunityTokenI18n } from "../../lib/i18n-community-token";
 import { getSettingsI18n } from "../../lib/i18n-settings";
@@ -26,7 +27,7 @@ import { Input } from "../ui/input";
 
 const SBT_ABI = sbtArtifact.abi as Abi;
 
-type Community = { communityId: number; sbt: Address; accessManager: Address };
+type Community = { communityId: number; sbt: Address; registry: Address; accessManager: Address };
 
 const formLabels = (title: string): ModuleCallFormLabels => {
   const t = getCommunityTokenI18n();
@@ -40,8 +41,10 @@ export function CommunityTokenPanel({ communityId }: { communityId: number }) {
   const { modules, isError } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const installed = useInstalledTokens(modules?.valuableActionSBT);
   if (!modules) return isError ? <p role="alert">{t.readError}</p> : <p>{t.loading}</p>;
-  if (!modules.valuableActionSBT || !modules.accessManager) return null;
-  const community: Community = { communityId, sbt: modules.valuableActionSBT, accessManager: modules.accessManager };
+  const { valuableActionSBT: sbt, valuableActionRegistry: registry, accessManager } = modules;
+  if (!sbt || !registry || !accessManager) return null;
+  const community: Community = { communityId, sbt, registry, accessManager };
+  const tokens = installed.data;
 
   return (
     <section className="space-y-3" data-testid="settings-community-token">
@@ -52,16 +55,16 @@ export function CommunityTokenPanel({ communityId }: { communityId: number }) {
       </p>
       {installed.isError ? (
         <p role="alert">{t.readError}</p>
-      ) : !installed.tokens ? (
+      ) : !tokens ? (
         <p>{t.loading}</p>
-      ) : installed.tokens.length === 0 ? (
+      ) : tokens.length === 0 ? (
         <NewToken community={community} onInstalled={() => void installed.refetch()} />
       ) : (
         <>
-          {installed.tokens.length > 1 ? <p className="text-sm">{t.several}</p> : null}
-          {installed.tokens.map((address) => (
+          {tokens.length > 1 ? <p className="text-sm">{t.several}</p> : null}
+          {tokens.map((address) => (
             // The proposal builder finds the token by itself, so it can only be used when there is one
-            <InstalledToken key={address} community={community} address={address} inProposalBuilder={installed.tokens!.length === 1} />
+            <InstalledToken key={address} community={community} address={address} inProposalBuilder={tokens.length === 1} />
           ))}
         </>
       )}
@@ -74,15 +77,16 @@ function NewToken({ community, onInstalled }: { community: Community; onInstalle
   const chainId = useChainId();
   const client = usePublicClient();
   const { address: account } = useAccount();
-  const { deployContractAsync: deploy } = useDeployContract();
+  const { sendTransactionAsync } = useSendTransaction();
+  const deployer = useHasTokenDeployer();
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
   const [token, setToken] = useState(() => recallDeployedToken(chainId, community.communityId) ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const address = isAddress(token.trim()) ? (token.trim() as Address) : null;
-  const { check, isChecking, isError } = useTokenCheck(address, community);
-  const ready = Boolean(account && client && name.trim() && symbol.trim());
+  const { data: check, isFetching: isChecking, isError } = useTokenCheck(address, community);
+  const ready = Boolean(account && client && deployer.data && name.trim() && symbol.trim());
 
   async function onDeploy(event: React.FormEvent) {
     event.preventDefault();
@@ -90,14 +94,17 @@ function NewToken({ community, onInstalled }: { community: Community; onInstalle
     setBusy(true);
     setError(null);
     try {
-      const { abi, bytecode } = await loadTokenBundle();
-      const request = { abi, bytecode, args: [community.sbt, name.trim(), symbol.trim()] };
-      // Simulate first, as every other write
-      await client!.estimateGas({ account: account!, data: encodeDeployData(request) });
-      const receipt = await client!.waitForTransactionReceipt({ hash: await deploy(request) });
-      if (receipt.status !== "success" || !receipt.contractAddress) throw new Error(t.deployReverted);
-      rememberDeployedToken(chainId, community.communityId, receipt.contractAddress);
-      setToken(receipt.contractAddress);
+      const created = await tokenDeployment(community.sbt, name.trim(), symbol.trim());
+      // Anyone can have created it: at that address it can only be this same token
+      if (!(await hasCode(client!, created.address))) {
+        const request = { account: account!, to: CREATE2_DEPLOYER, data: created.data };
+        // Simulate first, as every other write
+        await client!.estimateGas(request);
+        await client!.waitForTransactionReceipt({ hash: await sendTransactionAsync(request) });
+        if (!(await hasCode(client!, created.address))) throw new Error(t.deployReverted);
+      }
+      rememberDeployedToken(chainId, community.communityId, created.address);
+      setToken(created.address);
     } catch (cause) {
       setError(explainTokenError(cause));
     } finally {
@@ -114,6 +121,8 @@ function NewToken({ community, onInstalled }: { community: Community; onInstalle
           <Field label={t.name}>{(props) => <Input {...props} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
           <Field label={t.symbol}>{(props) => <Input {...props} value={symbol} onChange={(e) => setSymbol(e.target.value)} />}</Field>
         </div>
+        {deployer.data === false ? <p role="alert">{t.deployerMissing}</p> : null}
+        {deployer.isError ? <p role="alert">{t.readError}</p> : null}
         <Button type="submit" busy={busy} disabled={!ready}>
           {t.deploy}
         </Button>
@@ -162,11 +171,11 @@ function NewToken({ community, onInstalled }: { community: Community; onInstalle
 function InstalledToken({ community, address, inProposalBuilder }: { community: Community; address: Address; inProposalBuilder: boolean }) {
   const t = getCommunityTokenI18n();
   const { address: account } = useAccount();
-  const catalog = useValuableActionCatalog(community.communityId);
-  const actions = catalog.isError ? [] : catalog.items;
-  const { state, isError, refetch } = useTokenState(address, account, actions.map((a) => a.actionId));
+  const { data: state, isError, refetch } = useTokenState(address, community.registry, account);
   if (!state) return isError ? <p role="alert">{t.readError}</p> : <p>{t.loading}</p>;
 
+  const paying = state.actions.filter((action) => action.paysTokens);
+  const label = (action: (typeof state.actions)[number]) => `#${action.id} ${action.title}${action.active ? "" : ` (${t.inactive})`}`;
   const show = (amount: bigint) => `${formatUnits(amount, COMMUNITY_TOKEN_DECIMALS)} ${state.symbol}`;
   const form = {
     communityId: community.communityId,
@@ -194,47 +203,52 @@ function InstalledToken({ community, address, inProposalBuilder }: { community: 
       </div>
       <div className="space-y-1 text-sm">
         <h3 className="text-base font-semibold">{t.amounts}</h3>
-        {catalog.isError ? <p role="alert">{t.actionsError}</p> : null}
-        {!catalog.isError && !catalog.isLoading && actions.length === 0 ? <p>{t.noActions}</p> : null}
+        {state.actions.length === 0 ? <p>{t.noActions}</p> : null}
         <ul>
-          {actions.map((action) => {
-            const amount = state.amounts.get(action.actionId) ?? 0n;
-            return (
-              <li key={action.actionId} data-testid={`community-token-amount-${action.actionId}`}>
-                #{action.actionId} {action.title}
-                {action.isActive ? "" : ` (${t.inactive})`}: {amount > 0n ? show(amount) : t.nothing}
-              </li>
-            );
-          })}
+          {state.actions.map((action) => (
+            <li key={action.id} data-testid={`community-token-amount-${action.id}`}>
+              {label(action)}: {!action.paysTokens ? t.credential : action.amount > 0n ? show(action.amount) : t.nothing}
+            </li>
+          ))}
         </ul>
       </div>
-      <ModuleCallForm
-        {...form}
-        targetId={inProposalBuilder ? "communityToken" : undefined}
-        functionName="setAmount"
-        fields={[
-          { name: "action", label: t.action, kind: "uint", help: t.amountHelp },
-          { name: "amount", label: t.amount, kind: "text" },
-        ]}
-        buildArgs={(v) => {
-          const amount = parseAmount(String(v.amount));
-          if (amount === null) throw new Error(t.amountInvalid);
-          if (v.action === 0n) throw new Error(t.actionInvalid);
-          return [v.action, amount];
-        }}
-        summary={(v) => `${t.setAmount}: #${String(v.action)}, ${String(v.amount).trim()} ${state.symbol}`}
-        labels={formLabels(t.setAmount)}
-      />
+      {paying.length < state.actions.length ? <p className="text-sm text-muted-foreground">{t.credentialsHelp}</p> : null}
+      {paying.length > 0 ? (
+        <ModuleCallForm
+          {...form}
+          key={paying.map((action) => action.id).join()}
+          targetId={inProposalBuilder ? "communityToken" : undefined}
+          functionName="setAmount"
+          fields={[
+            {
+              name: "action",
+              label: t.action,
+              kind: "uint",
+              help: t.amountHelp,
+              defaultValue: String(paying[0]!.id),
+              options: paying.map((action) => ({ value: String(action.id), label: label(action) })),
+            },
+            { name: "amount", label: t.amount, kind: "text" },
+          ]}
+          buildArgs={(v) => {
+            const amount = parseAmount(String(v.amount));
+            if (amount === null) throw new Error(t.amountInvalid);
+            return [v.action, amount];
+          }}
+          summary={(v) => `${t.setAmount}: #${String(v.action)}, ${String(v.amount).trim()} ${state.symbol}`}
+          labels={formLabels(t.setAmount)}
+        />
+      ) : null}
       <p className="text-sm text-muted-foreground">{t.removeHelp}</p>
-      <p className="text-sm text-muted-foreground">{t.payMissedHelp}</p>
+      <p className="text-sm text-muted-foreground">{t.payLateHelp}</p>
       <ModuleCallForm
         {...form}
-        functionName="payMissed"
+        functionName="pay"
         unrestricted
         fields={[{ name: "tokenId", label: t.tokenId, kind: "uint" }]}
         buildArgs={(v) => [v.tokenId]}
-        summary={(v) => `${t.payMissed}: #${String(v.tokenId)}`}
-        labels={formLabels(t.payMissed)}
+        summary={(v) => `${t.payLate}: #${String(v.tokenId)}`}
+        labels={formLabels(t.payLate)}
       />
     </div>
   );

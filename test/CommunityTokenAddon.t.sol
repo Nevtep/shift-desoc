@@ -30,10 +30,17 @@ contract EagerHolder is IERC721Receiver {
     }
 
     function onERC721Received(address, address, uint256 tokenId, bytes calldata) external returns (bytes4) {
-        try token.payMissed(tokenId) {} catch (bytes memory why) {
+        try token.pay(tokenId) {} catch (bytes memory why) {
             reason = why;
         }
         return this.onERC721Received.selector;
+    }
+}
+
+/// @dev Uses all the gas of any call
+contract GasBurner {
+    fallback() external {
+        while (true) {}
     }
 }
 
@@ -51,6 +58,7 @@ contract CommunityTokenAddonTest is Test {
     event AmountSet(uint256 indexed actionTypeId, uint256 amount, uint256 fromTokenId);
     event WorkPaid(uint256 indexed tokenId, address indexed holder, uint256 indexed actionTypeId, uint256 amount);
     event AddonCallFailed(address indexed addon, uint256 indexed tokenId, bytes4 notice);
+    event PaymentFailed(uint256 indexed tokenId);
 
     function setUp() public {
         am = new AccessManager(address(this));
@@ -71,14 +79,23 @@ contract CommunityTokenAddonTest is Test {
         return sbt.mintEngagement(to, Types.EngagementSubtype.WORK, bytes32(actionTypeId), "");
     }
 
-    /// @dev The SBT is issued and the add-on does not process the notice
-    function _issueWithFailedNotice(address to) private returns (uint256 tokenId) {
-        bytes memory notice = abi.encodeWithSelector(IShiftAddon.onTokenIssued.selector);
-        vm.mockCallRevert(address(token), notice, "down");
-        vm.expectEmit(address(sbt));
-        emit AddonCallFailed(address(token), sbt.nextTokenId(), IShiftAddon.onTokenIssued.selector);
+    /// @dev The SBT is issued and noticed, but its payment fails
+    function _issueWithFailedPayment(address to) private returns (uint256 tokenId) {
+        vm.mockCallRevert(address(sbt), abi.encodeWithSelector(sbt.getTokenData.selector), "down");
+        vm.expectEmit(address(token));
+        emit PaymentFailed(sbt.nextTokenId());
         tokenId = _issue(to, ACTION);
         vm.clearMockedCalls();
+        assertTrue(token.statusOf(tokenId) == CommunityTokenAddon.Status.NOTICED);
+    }
+
+    function _notNoticed(uint256 tokenId) private {
+        assertTrue(token.statusOf(tokenId) == CommunityTokenAddon.Status.NONE);
+        _nothingToPay(tokenId);
+    }
+
+    function _paid(uint256 tokenId) private view returns (bool) {
+        return token.statusOf(tokenId) == CommunityTokenAddon.Status.PAID;
     }
 
     function _throughTimelock(ShiftTimelockController timelock, address target, bytes memory data) private {
@@ -89,7 +106,7 @@ contract CommunityTokenAddonTest is Test {
 
     function _nothingToPay(uint256 tokenId) private {
         vm.expectRevert(abi.encodeWithSelector(CommunityTokenAddon.NothingToPay.selector, tokenId));
-        token.payMissed(tokenId);
+        token.pay(tokenId);
     }
 
     // ============ S1: issue ============
@@ -101,7 +118,7 @@ contract CommunityTokenAddonTest is Test {
         uint256 tokenId = _issue(alice, ACTION);
         assertEq(token.balanceOf(alice), AMOUNT);
         assertEq(token.totalSupply(), AMOUNT);
-        assertTrue(token.paid(tokenId));
+        assertTrue(_paid(tokenId));
     }
 
     function testAnActionWithoutAmountPaysNothingAndIsNotAFailure() public {
@@ -111,9 +128,10 @@ contract CommunityTokenAddonTest is Test {
         VmSafe.Log[] memory logs = vm.getRecordedLogs();
         for (uint256 i; i < logs.length; ++i) {
             assertTrue(logs[i].topics[0] != AddonCallFailed.selector);
+            assertTrue(logs[i].topics[0] != PaymentFailed.selector);
         }
         assertEq(token.totalSupply(), 0);
-        assertFalse(token.paid(tokenId));
+        assertFalse(_paid(tokenId));
         _nothingToPay(tokenId);
     }
 
@@ -130,7 +148,7 @@ contract CommunityTokenAddonTest is Test {
         uint256 last = sbt.mintInvestment(alice, ACTION, 5, "");
         assertEq(last - first, 4);
         for (uint256 tokenId = first; tokenId <= last; ++tokenId) {
-            assertFalse(token.paid(tokenId));
+            assertFalse(_paid(tokenId));
             _nothingToPay(tokenId);
         }
         assertEq(token.totalSupply(), 0);
@@ -138,7 +156,7 @@ contract CommunityTokenAddonTest is Test {
 
     function testOnlyTheSBTContractSendsNotices() public {
         _installWithAmount();
-        uint256 tokenId = _issueWithFailedNotice(alice);
+        uint256 tokenId = _issueWithFailedPayment(alice);
         vm.expectRevert(CommunityTokenAddon.OnlySBT.selector); // not even the authority of the community
         token.onTokenIssued(tokenId, address(this));
 
@@ -191,7 +209,7 @@ contract CommunityTokenAddonTest is Test {
 
         _throughTimelock(timelock, address(sbt), abi.encodeCall(sbt.addAddon, (address(token))));
         _throughTimelock(timelock, address(token), abi.encodeCall(token.setAmount, (ACTION, AMOUNT)));
-        assertTrue(token.isInstalled());
+        assertEq(sbt.addons()[0], address(token));
         assertEq(token.amountOf(ACTION), AMOUNT);
     }
 
@@ -218,7 +236,7 @@ contract CommunityTokenAddonTest is Test {
         token.setAmount(ACTION, type(uint208).max);
         for (uint256 i; i < 50; ++i) {
             uint256 tokenId = _issue(alice, ACTION);
-            assertTrue(token.paid(tokenId));
+            assertTrue(_paid(tokenId));
         }
         assertEq(token.balanceOf(alice), 50 * uint256(type(uint208).max));
     }
@@ -252,13 +270,13 @@ contract CommunityTokenAddonTest is Test {
 
     function testAMissedNoticeIsPaidOnceToTheHolderByAnyone() public {
         _installWithAmount();
-        uint256 tokenId = _issueWithFailedNotice(alice);
+        uint256 tokenId = _issueWithFailedPayment(alice);
         assertEq(token.balanceOf(alice), 0);
 
         vm.expectEmit(address(token));
         emit WorkPaid(tokenId, alice, ACTION, AMOUNT);
         vm.prank(bob);
-        token.payMissed(tokenId);
+        token.pay(tokenId);
         assertEq(token.balanceOf(alice), AMOUNT);
         assertEq(token.balanceOf(bob), 0);
         _nothingToPay(tokenId);
@@ -272,36 +290,50 @@ contract CommunityTokenAddonTest is Test {
         assertEq(token.totalSupply(), AMOUNT);
     }
 
+    function testASecondNoticeDoesNotPayAgain() public {
+        _installWithAmount();
+        uint256 tokenId = _issue(alice, ACTION);
+        vm.prank(address(sbt));
+        token.onTokenIssued(tokenId, alice);
+        assertTrue(_paid(tokenId));
+        _nothingToPay(tokenId);
+        assertEq(token.totalSupply(), AMOUNT);
+    }
+
     /// @dev Everything in one block: a date could not tell which came first
     function testALatePaymentUsesTheAmountOfItsIssuance() public {
         _installWithAmount();
-        uint256 before = _issueWithFailedNotice(alice);
+        uint256 before = _issueWithFailedPayment(alice);
         token.setAmount(ACTION, 9 * AMOUNT);
-        uint256 afterChange = _issueWithFailedNotice(bob);
+        uint256 afterChange = _issueWithFailedPayment(bob);
         token.setAmount(ACTION, 0);
-        token.payMissed(before);
-        token.payMissed(afterChange);
+        token.pay(before);
+        token.pay(afterChange);
         assertEq(token.balanceOf(alice), AMOUNT);
         assertEq(token.balanceOf(bob), 9 * AMOUNT);
     }
 
+    /// @dev An amount can be set before the installation: it pays only what is noticed later
     function testSBTsIssuedBeforeTheInstallationAreNeverPaid() public {
-        uint256 early = _issue(alice, ACTION);
-        vm.expectRevert(CommunityTokenAddon.NotInstalled.selector);
         token.setAmount(ACTION, AMOUNT);
-        _installWithAmount();
-        _nothingToPay(early);
-        // Nor one issued after it but before the action had an amount
-        uint256 noAmount = _issue(alice, ACTION + 1);
-        token.setAmount(ACTION + 1, AMOUNT);
-        _nothingToPay(noAmount);
+        uint256 early = _issue(alice, ACTION);
+        _install();
+        _notNoticed(early);
+        _issue(alice, ACTION);
+        assertEq(token.totalSupply(), AMOUNT);
+    }
+
+    function testAnSBTIssuedBeforeItsActionHadAnAmountIsNeverPaid() public {
+        _install();
+        uint256 tokenId = _issue(alice, ACTION);
+        token.setAmount(ACTION, AMOUNT);
+        _nothingToPay(tokenId);
         assertEq(token.totalSupply(), 0);
     }
 
     function testAnUnknownSBTIsNotPaid() public {
         _installWithAmount();
-        vm.expectRevert();
-        token.payMissed(99);
+        _nothingToPay(99);
     }
 
     function testAHolderCannotAskForThePaymentDuringTheIssuance() public {
@@ -327,75 +359,86 @@ contract CommunityTokenAddonTest is Test {
     function testRemovingStopsTheIssueAndKeepsWhatWasIssued() public {
         _installWithAmount();
         _issue(alice, ACTION);
-        uint256 missed = _issueWithFailedNotice(alice);
         sbt.removeAddon(address(token));
-        assertFalse(token.isInstalled());
-        _issue(alice, ACTION);
+        uint256 gap = _issue(alice, ACTION);
+        _notNoticed(gap);
         assertEq(token.totalSupply(), AMOUNT);
-        vm.expectRevert(CommunityTokenAddon.NotInstalled.selector);
-        token.payMissed(missed);
         vm.prank(alice);
         token.transfer(bob, AMOUNT);
         assertEq(token.balanceOf(bob), AMOUNT);
-
-        sbt.addAddon(address(token));
-        token.payMissed(missed);
-        assertEq(token.balanceOf(alice), AMOUNT);
     }
 
-    /// @dev With the amounts at zero while removed, which is always allowed, nothing of that time is paid after coming back
-    function testAmountsAtZeroKeepTheTimeWithoutTheAddonUnpaid() public {
+    /// @dev What was issued while the token was not an add-on never pays, also with the amounts left set
+    function testComingBackDoesNotPayTheTimeWithoutTheAddon() public {
         _installWithAmount();
+        uint256 missed = _issueWithFailedPayment(alice);
         sbt.removeAddon(address(token));
-        token.setAmount(ACTION, 0);
-        uint256 gap = _issue(alice, ACTION);
+        uint256 gap = _issue(bob, ACTION);
         sbt.addAddon(address(token));
-        token.setAmount(ACTION, AMOUNT);
-        _nothingToPay(gap);
-        _issue(alice, ACTION);
-        assertEq(token.totalSupply(), AMOUNT);
+        _notNoticed(gap);
+        uint256 later = _issue(bob, ACTION);
+        assertTrue(_paid(later));
+        token.pay(missed);
+        assertEq(token.balanceOf(alice), AMOUNT);
+        assertEq(token.balanceOf(bob), AMOUNT);
     }
 
-    /// @dev The documented limit: the SBT contract does not tell an add-on that it was removed
-    function testLimitAnAmountLeftSetAlsoCoversTheTimeWithoutTheAddon() public {
+    /// @dev An SBT noticed before the removal was earned: its failed payment can still be made
+    function testAFailedPaymentIsStillDueAfterTheRemoval() public {
         _installWithAmount();
+        uint256 missed = _issueWithFailedPayment(alice);
         sbt.removeAddon(address(token));
-        uint256 gap = _issue(alice, ACTION);
-        sbt.addAddon(address(token));
-        token.payMissed(gap);
+        token.pay(missed);
         assertEq(token.balanceOf(alice), AMOUNT);
+        _nothingToPay(missed);
     }
 
     // ============ S8: gas ============
 
+    /// @dev The same notice again for an SBT issued while the token was not an add-on, with every slot cold
     function _noticeGas(address to) private returns (uint256 used) {
-        uint256 tokenId = _issueWithFailedNotice(to);
+        sbt.removeAddon(address(token));
+        uint256 tokenId = _issue(to, ACTION);
+        sbt.addAddon(address(token));
         vm.cool(address(token));
         vm.cool(address(sbt));
         vm.prank(address(sbt));
         uint256 left = gasleft();
         token.onTokenIssued(tokenId, to);
         used = left - gasleft();
-        assertTrue(token.paid(tokenId));
+        assertTrue(_paid(tokenId));
+    }
+
+    /// @dev The mark comes first and does not depend on the payment: it is made even if the payment uses all the gas
+    function testTheMarkIsMadeWhenThePaymentRunsOutOfGas() public {
+        if (vm.isContext(VmSafe.ForgeContext.Coverage)) vm.skip(true); // compiled without the optimizer
+        _installWithAmount();
+        sbt.removeAddon(address(token));
+        uint256 tokenId = _issue(alice, ACTION);
+        sbt.addAddon(address(token));
+        vm.etch(address(sbt), address(new GasBurner()).code);
+        vm.cool(address(token));
+        vm.prank(address(sbt));
+        vm.expectEmit(address(token));
+        emit PaymentFailed(tokenId);
+        token.onTokenIssued{gas: 200_000}(tokenId, alice);
+        assertTrue(token.statusOf(tokenId) == CommunityTokenAddon.Status.NOTICED);
     }
 
     /// @dev Cold storage, as in the first use of both contracts in a transaction
-    function testANoticeUsesLessThanHalfOfItsGas() public {
+    function testANoticeFitsWellInsideItsGas() public {
         if (vm.isContext(VmSafe.ForgeContext.Coverage)) vm.skip(true); // compiled without the optimizer
         _installWithAmount();
-        uint256 first = _noticeGas(alice);
-        uint256 next = _noticeGas(alice);
         for (uint208 i = 1; i <= 1000; ++i) {
             _issue(bob, ACTION + 1);
             token.setAmount(ACTION, i);
         }
-        uint256 afterManyChanges = _noticeGas(bob);
-        emit log_named_uint("first payment of the token", first);
+        uint256 worst = _noticeGas(alice); // first payment of the token, with a long history of amounts
+        uint256 next = _noticeGas(alice);
+        emit log_named_uint("first payment of the token, after 1000 changes", worst);
         emit log_named_uint("holder with balance", next);
-        emit log_named_uint("new holder after 1000 changes", afterManyChanges);
-        assertLt(first, sbt.ADDON_GAS() / 2);
-        assertLt(next, first);
-        assertLt(afterManyChanges, sbt.ADDON_GAS() * 3 / 4);
+        assertLt(worst, sbt.ADDON_GAS() * 2 / 3);
+        assertLt(next, worst);
     }
 }
 
@@ -423,7 +466,7 @@ contract CommunityTokenApprovalTest is WorkOffersStack {
         uint256 tokenId = engagements.engagementSbtId(engagementId);
         assertEq(sbt.ownerOf(tokenId), worker);
         assertEq(token.balanceOf(worker), REWARD);
-        assertTrue(token.paid(tokenId));
+        assertTrue(token.statusOf(tokenId) == CommunityTokenAddon.Status.PAID);
     }
 
     function testARejectedEngagementPaysNothing() public {

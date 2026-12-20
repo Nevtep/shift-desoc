@@ -77,7 +77,7 @@ const LAYER_FACTORIES = {
 type LayerFactoryKey = keyof typeof LAYER_FACTORIES;
 
 /** The metadata solc appends to the code: it changes with comments and file names, not with behaviour. */
-export const withoutMetadata = (code: string) =>
+const withoutMetadata = (code: string) =>
   code.toLowerCase().replace(/^0x/, "").replace(/a2646970667358221220[0-9a-f]{64}64736f6c6343[0-9a-f]{6}0033/g, "");
 
 /**
