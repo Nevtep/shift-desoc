@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 import type { Abi, Address } from "viem";
 
+import { useWriteContract } from "./useWriteContract";
 import { useCommunityModules, type CommunityModules } from "./useCommunityModules";
 import type { ValuableActionDirectAuthorityStatus } from "./useValuableActionAuthorityMode";
 import { readCanCall, readTargetFunctionRole, type CanCallReader } from "../lib/admin/can-call";

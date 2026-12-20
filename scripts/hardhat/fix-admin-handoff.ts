@@ -1,7 +1,7 @@
 import hre from "hardhat";
-import { loadDeploymentFile } from "./community-deploy-lib";
+import { assertStrictStagingMode, loadDeploymentFile } from "./community-deploy-lib";
 
-const { ethers } = hre;
+const { ethers, network } = hre;
 
 type HandoffState = {
   account: string;
@@ -13,6 +13,7 @@ async function sleep(ms: number): Promise<void> {
 }
 
 async function main() {
+  assertStrictStagingMode(network.name);
   const [signer] = await ethers.getSigners();
   const signerAddress = await signer.getAddress();
   let nextNonce = await ethers.provider.getTransactionCount(signerAddress, "pending");

@@ -1,3 +1,4 @@
+import { getNativeSymbol } from "../../lib/chains/registry";
 import type { PreflightAssessment } from "../../lib/deploy/types";
 import { getChromeI18n } from "../../lib/i18n-chrome";
 
@@ -16,6 +17,7 @@ export function DeployPreflight({ assessment }: Props) {
   }
 
   const { funding, sharedInfra } = assessment;
+  const currency = getNativeSymbol(assessment.chainId);
   const sharedInfraStatusLabel = assessment.supportedNetwork
     ? (sharedInfra.isUsable ? c.sharedReady : c.sharedMissing)
     : c.sharedSkipped;
@@ -40,8 +42,8 @@ export function DeployPreflight({ assessment }: Props) {
         </p>
       </div>
       <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
-        <p>{c.required}: {weiToEth(funding.requiredWei)} ETH</p>
-        <p>{c.current}: {weiToEth(funding.currentBalanceWei)} ETH</p>
+        <p>{c.required}: {weiToEth(funding.requiredWei)} {currency}</p>
+        <p>{c.current}: {weiToEth(funding.currentBalanceWei)} {currency}</p>
       </div>
       <div className="card-tight space-y-1 text-xs text-muted-foreground">
         <p className="font-medium text-foreground">{c.sharedDetails}</p>

@@ -11,8 +11,9 @@ import {
   type Hex,
   type AbiParameter,
 } from "viem";
-import { useAccount, useChainId, useReadContract, useWriteContract } from "wagmi";
+import { useAccount, useChainId, useReadContract } from "wagmi";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { getContractConfig } from "../../lib/contracts";
 import { useProjectFactoryAuthority } from "../../hooks/useProjectFactoryAuthority";
 import { nonZeroAddress } from "../../lib/actions/target-resolution";

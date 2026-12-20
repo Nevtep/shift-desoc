@@ -12,6 +12,7 @@ import {
   projectCredentialRevoked,
 } from "../credentials/projection";
 import { deriveEngagementReadiness, fetchChainHeadBlock, fetchIndexedBlock } from "../engagements/readiness";
+import { indexerNetwork } from "../discovery/indexer-network.js";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-utils";
 import {
@@ -314,11 +315,7 @@ ponder.get("/communities/:communityId/credential-courses", async (c) => {
 ponder.get("/communities/:communityId/credentials/readiness", async (c) => {
   const communityId = parseCommunityId(c.req.param("communityId"));
   if (!communityId) return c.json({ error: "invalid community id" }, 400);
-  const network = process.env.PONDER_NETWORK === "base" ? "base" : "base_sepolia";
-  const rpcUrl =
-    network === "base"
-      ? (process.env.RPC_BASE ?? "https://mainnet.base.org")
-      : (process.env.RPC_BASE_SEPOLIA ?? "https://sepolia.base.org");
+  const { key: network, rpcUrl } = indexerNetwork();
   const [activity, indexedBlock, chainHeadBlock] = await Promise.all([
     c.db.select({ at: max(credentials.issuedAt) }).from(credentials).where(eq(credentials.communityId, communityId)),
     fetchIndexedBlock(new URL("/status", c.req.url).toString(), network),

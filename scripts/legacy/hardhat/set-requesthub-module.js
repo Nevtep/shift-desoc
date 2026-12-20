@@ -2,8 +2,10 @@ const hre = require("hardhat");
 const { ethers, network } = hre;
 const path = require("path");
 const fs = require("fs");
+const { assertStrictStagingMode } = require("../../hardhat/community-deploy-lib");
 
 async function main() {
+  assertStrictStagingMode(network.name);
   const networkName = network.name;
   const deploymentPath = path.join(__dirname, "../../../deployments", `${networkName}.json`);
   if (!fs.existsSync(deploymentPath)) {

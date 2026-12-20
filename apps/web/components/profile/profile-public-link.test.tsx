@@ -13,7 +13,7 @@ vi.mock("wagmi", async () => {
   };
 });
 vi.mock("../../hooks/useMyDeployedCommunities", () => ({
-  useMyDeployedCommunities: () => ({ communityIds: [], hasCommunities: false, isLoading: false, refetch: vi.fn() })
+  useMyDeployedCommunities: () => ({ communityIds: [], hasCommunities: false, isLoading: false, readError: "Set NEXT_PUBLIC_RPC_X", refetch: vi.fn() })
 }));
 vi.mock("../../hooks/useGraphQLQuery", () => ({
   useGraphQLQuery: () => ({ data: undefined, isLoading: false, isError: false })
@@ -29,5 +29,6 @@ describe("ProfileOverview public profile link", () => {
       <ProfileOverview allowlistProfileId="p" allowlistGeneratedAt="2026-01-01T00:00:00Z" allowlistTargetCount={1} allowlistSignatureCount={1} />
     );
     expect(screen.getByRole("link", { name: "View my public profile" })).toHaveAttribute("href", `/profile/${ME.toLowerCase()}`);
+    expect(screen.getByText("Set NEXT_PUBLIC_RPC_X")).toBeInTheDocument();
   });
 });

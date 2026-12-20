@@ -32,7 +32,7 @@ Las exclusiones explícitas en las plantillas guiadas incluyen:
 Flujo de regeneración de la lista de permitidos:
 1. Actualizar el cableado canónico de selectores o la política de firmas seguras del compositor.
 2. Ejecutar `pnpm generate:composer-allowlist` desde la raíz del repositorio.
-3. Revisar los cambios en `apps/web/lib/actions/allowlists/base-sepolia-v1.json` y `apps/web/lib/actions/allowlists/base-sepolia-v1.meta.json`.
+3. Revisar los cambios en `apps/web/lib/actions/allowlists/timelock-v1.json` y `apps/web/lib/actions/allowlists/timelock-v1.meta.json`.
 4. Hacer commit de los archivos regenerados junto con las actualizaciones relacionadas del compositor y sus pruebas.
 
 Ambos modos producen el mismo formato de bundle de acciones de DraftsManager (`targets`, `values`, `calldatas`, `actionsHash`), por lo que la semántica de ejecución no cambia una vez que un borrador se escala y pasa por el timelock.

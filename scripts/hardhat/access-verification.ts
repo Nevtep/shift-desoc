@@ -1,6 +1,9 @@
 // Reads the access wiring of a community from the chain. Used by the role wiring, the governance handoff and VERIFY.
 import hre from "hardhat";
 import matrix from "../../apps/web/lib/deploy/access-matrix.json";
+import { getWizardPrereqsI18n } from "../../apps/web/lib/deploy/i18n-wizard-prereqs";
+import { readRoleGrants, roleHistoryProgress, type RoleGrants } from "../../apps/web/lib/deploy/role-history";
+import { scriptClient } from "../../apps/web/lib/deploy/script-client";
 import { accessRoleId } from "./access-matrix";
 import type { CommunityStackAddresses } from "./community-deploy-lib";
 
@@ -205,59 +208,82 @@ export async function timelockRolesToDrop(
   return held;
 }
 
-/** Renounces whatever `timelockRolesToDrop` finds; safe to repeat. */
+/** Renounces whatever `timelockRolesToDrop` finds; safe to repeat. `beforeLeaving` runs right before the admin role, which nobody can give back. */
 export async function dropTimelockRoles(
   addresses: CommunityStackAddresses,
   signer: any,
   adminManaged: boolean,
   txOverrides: object,
+  beforeLeaving: () => Promise<void> = async () => undefined,
 ): Promise<void> {
   const deployer = await signer.getAddress();
   const names = await timelockRolesToDrop(addresses, deployer, adminManaged);
   if (names.includes("DEFAULT_ADMIN_ROLE")) await assertGovernorInTimelock(addresses);
   const timelock: any = await ethers.getContractAt("ShiftTimelockController", addresses.timelock, signer);
-  for (const name of names) await (await timelock.renounceRole(await timelock[name](), deployer, txOverrides)).wait();
+  for (const name of names) {
+    if (name === "DEFAULT_ADMIN_ROLE") await beforeLeaving();
+    await (await timelock.renounceRole(await timelock[name](), deployer, txOverrides)).wait();
+  }
 }
 
-const ROLE_HISTORY_CHUNK_BLOCKS = 9_000;
+const SHOW_PROGRESS_MS = 10_000;
 
-/** Every account that was ever granted one of `roles`. Undefined when the RPC does not serve the history. */
-export async function accountsEverGranted(
-  contract: any,
-  roles: Array<bigint | string>,
-  startBlock: number | undefined,
-): Promise<string[] | undefined> {
-  const granted = async (from: number, to: number | string): Promise<string[]> =>
-    (await contract.queryFilter(contract.filters.RoleGranted(roles), from, to)).map((event: any) => event.args.account);
-  // The record is written when the deploy ends, so the search starts one chunk before it
-  const first = Math.max(0, (startBlock ?? 0) - ROLE_HISTORY_CHUNK_BLOCKS);
+let nodeClient: ReturnType<typeof scriptClient> | undefined;
+/** One per run, because the reader keeps what it read through it. The chain of Hardhat itself can go back, so it gets a new one. */
+function historyClient() {
+  const { url } = hre.network.config as { url?: string };
+  if (url) return (nodeClient ??= scriptClient(url));
+  return scriptClient({ request: ({ method, params }) => hre.network.provider.send(method, params) });
+}
+
+/**
+ * Every grant of the AccessManager and the timelock, with the same reader as the Manager. `gap` says why some could not
+ * be read. `startBlock` is the one in the record of the deploy: records written before SHI-349 have the block where the
+ * deploy ended, so it only counts when the AccessManager did not exist yet.
+ */
+export async function readGrants(addresses: CommunityStackAddresses, startBlock: number | undefined): Promise<RoleGrants> {
+  const client = historyClient();
+  const accessManager = addresses.accessManager as `0x${string}`;
+  const createdAt = async () => {
+    if (startBlock === undefined) return undefined;
+    const blockNumber = BigInt(startBlock);
+    // Without an answer, the reader looks for the block itself and says what the node could not tell
+    const code = await client.getBytecode({ address: accessManager, blockNumber }).catch(() => "unknown");
+    return !code || code === "0x" ? blockNumber : undefined;
+  };
+  let shown = Date.now();
+  let advised = false;
+  const stopShowing = roleHistoryProgress.subscribe(() => {
+    const progress = roleHistoryProgress.get();
+    if (!progress || (Date.now() - shown < SHOW_PROGRESS_MS && (advised || !progress.slow))) return;
+    shown = Date.now();
+    advised ||= progress.slow;
+    console.log(getWizardPrereqsI18n("en").roleHistory(progress));
+  });
   try {
-    return [...new Set(await granted(first, "latest"))];
-  } catch {
-    // Many nodes limit the range of one query
-  }
-  const accounts = new Set<string>();
-  try {
-    const latest = await ethers.provider.getBlockNumber();
-    for (let start = first; start <= latest; start += ROLE_HISTORY_CHUNK_BLOCKS) {
-      for (const account of await granted(start, Math.min(start + ROLE_HISTORY_CHUNK_BLOCKS - 1, latest))) accounts.add(account);
+    const grants = await readRoleGrants(client, { accessManager, timelock: addresses.timelock as `0x${string}`, createdAt });
+    if (grants.gap) {
+      console.warn(
+        `The role history could not be read (${grants.gap}): only the known accounts were checked for ADMIN_ROLE and the timelock roles, and for the jury roles.`,
+      );
     }
-  } catch {
-    return undefined;
+    return grants;
+  } finally {
+    stopShowing();
   }
-  return [...accounts];
 }
 
 /**
  * The wallets that could still act for the timelock or change who does: ADMIN_ROLE of the AccessManager (held only by
  * the timelock), and DEFAULT_ADMIN_ROLE, PROPOSER_ROLE and CANCELLER_ROLE of the timelock (held by itself and by the
- * Governor). `apart` is the deployer while it may still hold them. Each entry says how to revoke it. `unread` is true
- * when the RPC did not serve the role history, so a wallet outside `known` would not be found.
+ * Governor). `apart` is the deployer while it may still hold them. Each entry says how to revoke it: with a command of
+ * `wallet`, or with a proposal when that wallet no longer can. A wallet
+ * outside `known` is not found when `grants` has a gap.
  */
 export async function findExtraPowers(
   addresses: CommunityStackAddresses,
-  options: { startBlock?: number; known: string[]; apart?: string },
-): Promise<{ found: string[]; unread: boolean }> {
+  options: { grants: RoleGrants; known: string[]; wallet: string; apart?: string; timelockOnly?: boolean },
+): Promise<string[]> {
   const manager: any = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
   const timelock: any = await ethers.getContractAt("ShiftTimelockController", addresses.timelock);
   const adminRole: bigint = await manager.ADMIN_ROLE();
@@ -267,10 +293,14 @@ export async function findExtraPowers(
       holder: addresses.timelock,
       // A grant that is not active yet counts too
       holds: async (account: string) => (await manager.getAccess(adminRole, account))[0] !== 0n,
-      revoke: (account: string) => `${addresses.accessManager} "revokeRole(uint64,address)" ${adminRole} ${account}`,
+      id: String(adminRole),
+      target: addresses.accessManager,
+      type: "uint64",
+      revocable: (await manager.hasRole(adminRole, options.wallet))[0] as boolean,
     },
   ];
   const timelockRoles: string[] = [];
+  const revocable: boolean = await timelock.hasRole(await timelock.DEFAULT_ADMIN_ROLE(), options.wallet);
   for (const [name, holder] of [
     ["DEFAULT_ADMIN_ROLE", addresses.timelock],
     ["PROPOSER_ROLE", addresses.governor],
@@ -282,27 +312,25 @@ export async function findExtraPowers(
       name,
       holder,
       holds: (account) => timelock.hasRole(role, account),
-      revoke: (account) => `${addresses.timelock} "revokeRole(bytes32,address)" ${role} ${account}`,
+      id: role,
+      target: addresses.timelock,
+      type: "bytes32",
+      revocable,
     });
   }
 
-  const history = await Promise.all([
-    accountsEverGranted(manager, [adminRole], options.startBlock),
-    accountsEverGranted(timelock, timelockRoles, options.startBlock),
-  ]);
-  const unread = history.includes(undefined);
-  if (unread) {
-    console.warn("The RPC does not serve the role history: only the known accounts were checked for ADMIN_ROLE and the timelock roles.");
-  }
-  const accounts = new Map([...options.known, ...history.flatMap((granted) => granted ?? [])].map((account) => [account.toLowerCase(), account]));
-  const found = await collectProblems(
+  const granted = [adminRole, ...timelockRoles].flatMap((role) => options.grants.accounts(role));
+  const accounts = new Map([...options.known, ...granted].map((account) => [account.toLowerCase(), account]));
+  return collectProblems(
     [...accounts.values()].flatMap((account) =>
       powers
-        .filter(({ holder }) => !same(account, holder) && !(options.apart && same(account, options.apart)))
-        .map(({ name, holds, revoke }) => async () =>
-          (await holds(account)) ? `${account} holds ${name}. Revoke it with: cast send ${revoke(account)}` : undefined,
-        ),
+        .filter(({ name, holder }) => !(options.timelockOnly && name === "ADMIN_ROLE") && !same(account, holder) && !(options.apart && same(account, options.apart)))
+        .map(({ name, holds, id, target, type, revocable }) => async () => {
+          if (!(await holds(account))) return undefined;
+          return revocable
+            ? `${account} holds ${name}. Revoke it with: cast send ${target} "revokeRole(${type},address)" ${id} ${account}`
+            : `${account} holds ${name}. The deployer can no longer revoke it: a proposal must call revokeRole(${id}, ${account}) on ${target}`;
+        }),
     ),
   );
-  return { found, unread };
 }

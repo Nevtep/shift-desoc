@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 
+import { useWriteContract } from "../../../../hooks/useWriteContract";
 import { ValuableActionAdminPanel } from "../../../../components/valuable-actions/valuable-action-admin-panel";
 import { ValuableActionDetail } from "../../../../components/valuable-actions/valuable-action-detail";
 import { getChainName, getDefaultChainId } from "../../../../lib/chains/registry";

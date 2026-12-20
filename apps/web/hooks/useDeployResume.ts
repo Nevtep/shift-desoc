@@ -2,10 +2,12 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useAccount, useChainId } from "wagmi";
-import { parseAbiItem } from "viem";
+import { parseAbiItem, type Log } from "viem";
 import { getContractAddress } from "../lib/contracts";
 import { deployDebugLog } from "../lib/deploy/debug-log";
 import { verificationExpectations } from "../lib/deploy/initialization";
+import { readRecentLogs, recentBlocks } from "../lib/deploy/recent-logs";
+import { describeChainEventsFailure } from "../lib/i18n-chain-events";
 import { findResumeCandidate, listSessions, saveSession } from "../lib/deploy/session-store";
 import type { DeploymentWizardSession, VerificationSnapshot } from "../lib/deploy/types";
 import type { CommunityDeploymentConfig } from "../lib/deploy/config";
@@ -39,6 +41,9 @@ const COMMUNITY_REGISTERED_EVENT = parseAbiItem(
   "event CommunityRegistered(uint256 indexed communityId, string name, address indexed creator, uint256 parentCommunityId)"
 );
 
+/** How long after it was registered a community can be found to resume its deployment from a browser without its session. */
+const RESUME_WINDOW_SECONDS = 12 * 86_400;
+
 const RESUME_LOG_PREFIX = "[DeployResume]";
 
 function log(message: string, meta?: unknown): void {
@@ -64,21 +69,22 @@ async function inferCommunityIdsFromChain(params: {
   if (typeof targetCommunityId === "number") return [targetCommunityId];
   if (!publicClient.raw) return [];
 
-  const toBlock = await publicClient.getBlockNumber(5_000);
-  const fromBlock = toBlock > 500_000n ? toBlock - 500_000n : 0n;
-
-  const logs = await publicClient.getLogs({
-    address: getContractAddress("communityRegistry", chainId),
-    event: COMMUNITY_REGISTERED_EVENT,
-    args: { creator: deployerAddress },
-    fromBlock,
-    toBlock
-  }, 30_000);
-
-  if (logs.length === 0) return [];
+  const address = getContractAddress("communityRegistry", chainId);
+  const { logs: recoveredLogs, error } = await readRecentLogs(
+    publicClient.raw,
+    (fromBlock, toBlock) =>
+      publicClient.getLogs<Pick<Log, "blockNumber" | "logIndex"> & { args?: { communityId?: bigint } }>({
+        address,
+        event: COMMUNITY_REGISTERED_EVENT,
+        args: { creator: deployerAddress },
+        fromBlock,
+        toBlock
+      }, 30_000),
+    await recentBlocks(publicClient.raw, RESUME_WINDOW_SECONDS)
+  );
+  if (error) throw error;
 
   // Newest first, deduplicated.
-  const recoveredLogs = logs as Array<{ args?: { communityId?: bigint } }>;
   const ids: number[] = [];
   for (let i = recoveredLogs.length - 1; i >= 0; i -= 1) {
     const communityId = recoveredLogs[i]?.args?.communityId;
@@ -239,17 +245,24 @@ export function useDeployResume(
       });
 
       if (!session) {
-        const recoveredIds = recoverCommunityId
-          ? normalizeRecoveredIds(
-              await recoverCommunityId(address, chainId, target?.communityId),
-              target?.communityId
-            )
-          : await inferCommunityIdsFromChain({
-              publicClient,
-              deployerAddress: address,
-              chainId,
-              targetCommunityId: target?.communityId
-            });
+        let recoveredIds: number[];
+        try {
+          recoveredIds = recoverCommunityId
+            ? normalizeRecoveredIds(
+                await recoverCommunityId(address, chainId, target?.communityId),
+                target?.communityId
+              )
+            : await inferCommunityIdsFromChain({
+                publicClient,
+                deployerAddress: address,
+                chainId,
+                targetCommunityId: target?.communityId
+              });
+        } catch (error) {
+          log("Resume aborted: the chain could not be searched", { error });
+          setError(describeChainEventsFailure(error, chainId));
+          return null;
+        }
 
         log("Recovered candidate community IDs from chain", {
           recoveredIds

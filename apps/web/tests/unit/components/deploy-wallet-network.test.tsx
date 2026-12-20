@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DeployWizard } from "../../../components/home/deploy-wizard";
 import { OnboardingConnectStep } from "../../../components/home/onboarding-connect-step";
@@ -14,9 +14,12 @@ vi.mock("../../../hooks/useMyDeployedCommunities", () => ({
 
 const ADDRESS = "0xabc1230000000000000000000000000000000000" as const;
 const ETHEREUM = 1;
+const BASE = 8453;
 const BASE_SEPOLIA = 84532;
 
 describe("Wallet network handling (Rabby connects on Ethereum by default)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it("asks the wallet for Base Sepolia when connecting from the onboarding step", async () => {
     const connectSpy = vi.fn();
     mockWagmiHooks({ connected: false });
@@ -40,9 +43,14 @@ describe("Wallet network handling (Rabby connects on Ethereum by default)", () =
     expect(connectSpy).toHaveBeenCalledWith(expect.objectContaining({ chainId: BASE_SEPOLIA }));
   });
 
-  it("header shows the wallet's real network, not the app config network", async () => {
+  // The addresses of the Manager belong to one network, so listing Base does not make it usable with them (SHI-349)
+  it.each([
+    [ETHEREUM, "84532"],
+    [BASE, "84532,8453"],
+  ])("header shows the wallet's real network, not the app config network (wallet on %s, networks %s)", async (walletChainId, chainIds) => {
+    vi.stubEnv("NEXT_PUBLIC_CHAIN_IDS", chainIds);
     mockWagmiHooks({ connected: true, address: ADDRESS, chainId: BASE_SEPOLIA });
-    setWagmiMockState({ walletChainId: ETHEREUM });
+    setWagmiMockState({ walletChainId });
     render(<WalletConnect />, { wrapper: TestWrapper });
 
     expect(screen.getByText(/Switch to Base Sepolia/i)).toBeInTheDocument();
@@ -50,10 +58,14 @@ describe("Wallet network handling (Rabby connects on Ethereum by default)", () =
     expect(screen.queryByText(/^✓ Base Sepolia$/)).not.toBeInTheDocument();
   });
 
-  it("preflight blocks a wallet on another network and offers the switch", async () => {
+  it.each([
+    [ETHEREUM, "84532"],
+    [BASE, "84532,8453"],
+  ])("preflight blocks a wallet on another network and offers the switch (wallet on %s, networks %s)", async (walletChainId, chainIds) => {
+    vi.stubEnv("NEXT_PUBLIC_CHAIN_IDS", chainIds);
     const switchChainSpy = vi.fn();
     mockWagmiHooks({ connected: true, address: ADDRESS, chainId: BASE_SEPOLIA });
-    setWagmiMockState({ walletChainId: ETHEREUM, switchChainSpy });
+    setWagmiMockState({ walletChainId, switchChainSpy });
     renderWithProviders(<DeployWizard />);
 
     await userEvent.click(await screen.findByRole("button", { name: /Create community/i }));

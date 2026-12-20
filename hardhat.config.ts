@@ -1,14 +1,31 @@
 import path from "path";
-import { HardhatUserConfig, subtask } from "hardhat/config";
+import { HardhatUserConfig, extendEnvironment, subtask } from "hardhat/config";
 import { TASK_COMPILE_SOLIDITY_GET_SOURCE_PATHS } from "hardhat/builtin-tasks/task-names";
 import "@nomicfoundation/hardhat-ethers";
 import "dotenv/config";
+import { limitFees } from "./scripts/hardhat/fee-limits";
+import { NETWORKS } from "./scripts/hardhat/network-settings";
+
+// SHI-349: whatever the node suggests, no script pays more than the limits of its network.
+extendEnvironment(({ network }) => limitFees(network.name, network.provider));
 
 // SHI-348: the local chain has no Chainlink wrapper, so rehearsals and tests deploy the same mock as the Foundry suites.
 subtask(TASK_COMPILE_SOLIDITY_GET_SOURCE_PATHS, async (_, { config: { paths } }, runSuper) => [
   ...(await runSuper()),
   path.join(paths.root, "test/mocks/MockVRFWrapper.sol"),
 ]);
+
+// Ethereum itself has no fee limits, so the scripts cannot reach it.
+const listedNetworks = Object.fromEntries(
+  NETWORKS.filter((network) => network.fees || !network.isProduction).map((network) => [
+    network.key,
+    {
+      url: process.env[network.rpcEnv] || network.publicRpc,
+      accounts: process.env.PRIVATE_KEY ? [process.env.PRIVATE_KEY] : [],
+      chainId: network.id,
+    },
+  ]),
+);
 
 const config: HardhatUserConfig = {
   solidity: {
@@ -20,22 +37,7 @@ const config: HardhatUserConfig = {
     },
   },
   networks: {
-    sepolia: {
-      url: process.env.RPC_SEPOLIA || "https://rpc.sepolia.org",
-      accounts: process.env.PRIVATE_KEY ? [process.env.PRIVATE_KEY] : [],
-    },
-    base_sepolia: {
-      url: process.env.RPC_BASE_SEPOLIA || "https://sepolia.base.org",
-      accounts: process.env.PRIVATE_KEY ? [process.env.PRIVATE_KEY] : [],
-      chainId: 84532,
-      // Use EIP-1559 gas settings for Base Sepolia
-      // Higher values to avoid "replacement transaction underpriced" errors
-    },
-    base: {
-      url: process.env.RPC_BASE || "https://mainnet.base.org",
-      accounts: process.env.PRIVATE_KEY ? [process.env.PRIVATE_KEY] : [],
-      chainId: 8453, // Base mainnet chain ID
-    },
+    ...listedNetworks,
     hardhat: {
       allowUnlimitedContractSize: true,
     },

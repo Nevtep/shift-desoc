@@ -3,9 +3,10 @@
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Abi } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 
 import disputesArtifact from "../../abis/CommerceDisputes.json" assert { type: "json" };
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { useCommerceDisputes } from "../../hooks/useCommerceDisputes";
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { canSubmitEvidence } from "../../lib/commerce/disputes";

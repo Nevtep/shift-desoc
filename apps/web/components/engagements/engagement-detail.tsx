@@ -1,5 +1,6 @@
 "use client";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { EngagementJuryContainer } from "../fraud/engagement-jury.container";
 import Link from "next/link";
 import type { Route } from "next";
@@ -26,7 +27,7 @@ import { EngagementResolveExpired } from "./engagement-resolve-expired";
 import { EngagementReadinessBanner } from "./engagement-readiness-banner";
 import { engagementStatusLabel, isEngagementVotable } from "../../lib/engagements/engagement-status";
 import { parseEngagementRef } from "../../lib/engagements/engagement-id";
-import { useAccount, useChainId, useReadContract, useWriteContract } from "wagmi";
+import { useAccount, useChainId, useReadContract } from "wagmi";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";

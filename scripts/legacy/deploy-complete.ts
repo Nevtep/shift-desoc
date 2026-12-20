@@ -10,6 +10,7 @@ const path = require("path");
 const hre = require("hardhat");
 const { ethers } = hre;
 const { Roles } = require("../roles");
+const { assertStrictStagingMode } = require("../hardhat/community-deploy-lib");
 
 type DeploymentConfig = {
   network: string;
@@ -1456,6 +1457,7 @@ class ShiftDeSocDeployer {
 
 // Main deployment function
 async function main() {
+  assertStrictStagingMode(hre.network.name);
   const networkName = process.env.HARDHAT_NETWORK || "hardhat";
   console.log(`\n🌐 Deploying to network: ${networkName}`);
 

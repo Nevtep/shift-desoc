@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Abi } from "viem";
-import { useWriteContract } from "wagmi";
+import { useWriteContract } from "../../hooks/useWriteContract";
 
 type Props = {
   address?: string;

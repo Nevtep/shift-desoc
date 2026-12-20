@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createShiftConfig } from "@shift/shared";
+import { createShiftConfig, resolveRpcUrl } from "@shift/shared";
 
 describe("createShiftConfig (SHI-208)", () => {
   it("batches contract reads into multicall so list rows do not each cost an RPC call", () => {
@@ -9,22 +9,25 @@ describe("createShiftConfig (SHI-208)", () => {
   });
 });
 
-import { resolveBaseSepoliaRpcUrl } from "../../../../../packages/shared/src/wagmi";
-
-describe("resolveBaseSepoliaRpcUrl (SHI-205)", () => {
-  const env = { RPC_BASE_SEPOLIA: "https://private.invalid", NEXT_PUBLIC_RPC_BASE_SEPOLIA: "https://client.invalid" } as never;
+describe("resolveRpcUrl (SHI-205)", () => {
+  const chainId = 84532;
+  const env = { RPC_BASE_SEPOLIA: "https://private.invalid", NEXT_PUBLIC_RPC_BASE_SEPOLIA: "https://client.invalid" };
+  const client = { NEXT_PUBLIC_RPC_BASE_SEPOLIA: "https://client.invalid" };
+  const server = { RPC_BASE_SEPOLIA: "https://private.invalid" };
 
   it("browser reads use the dedicated client variable", () => {
-    expect(resolveBaseSepoliaRpcUrl({ env, isBrowser: true })).toBe("https://client.invalid");
+    expect(resolveRpcUrl({ chainId, env, isBrowser: true })).toBe("https://client.invalid");
   });
 
   it("server rendering prefers the private key and falls back to the client one", () => {
-    expect(resolveBaseSepoliaRpcUrl({ env, isBrowser: false })).toBe("https://private.invalid");
-    expect(resolveBaseSepoliaRpcUrl({ env: { NEXT_PUBLIC_RPC_BASE_SEPOLIA: "https://client.invalid" } as never, isBrowser: false })).toBe("https://client.invalid");
+    expect(resolveRpcUrl({ chainId, env, isBrowser: false })).toBe("https://private.invalid");
+    expect(resolveRpcUrl({ chainId, env: client, isBrowser: false })).toBe("https://client.invalid");
   });
 
-  it("browser without the client variable keeps the previous behaviour, then the public endpoint", () => {
-    expect(resolveBaseSepoliaRpcUrl({ env: { RPC_BASE_SEPOLIA: "https://private.invalid" } as never, isBrowser: true })).toBe("https://private.invalid");
-    expect(resolveBaseSepoliaRpcUrl({ env: {} as never, isBrowser: true, fallback: "https://sepolia.base.org" })).toBe("https://sepolia.base.org");
+  it("without the variable of its side uses the other one, then the public endpoint of the network", () => {
+    expect(resolveRpcUrl({ chainId, env: server, isBrowser: true })).toBe("https://private.invalid");
+    expect(resolveRpcUrl({ chainId, env: {}, isBrowser: true })).toBe("https://sepolia.base.org");
+    // The variables of one network never serve another
+    expect(resolveRpcUrl({ chainId: 421614, env, isBrowser: true })).toBe("https://sepolia-rollup.arbitrum.io/rpc");
   });
 });

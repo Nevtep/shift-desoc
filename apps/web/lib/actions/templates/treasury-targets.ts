@@ -9,7 +9,7 @@ import safeArtifact from "../../../abis/ISafe.json" assert { type: "json" };
  * SHI-248 S10: the composer targets/signatures the treasury spend proposals and the emergency panel need.
  * `treasuryVault` (the Safe) and `treasuryPolicyGuard` are NOT yet `AllowlistTargetId`s: the parent adds them to
  * `lib/actions/allowlist.ts`, `target-resolution.ts` and `scripts/generate-draft-composer-allowlist.ts`, then regenerates
- * `allowlists/base-sepolia-v1*.json`. `requiredTreasuryAllowlistSignatures()` is the exact list the generator must emit.
+ * `allowlists/timelock-v1*.json`. `requiredTreasuryAllowlistSignatures()` is the exact list the generator must emit.
  */
 export type TreasuryComposerTarget = {
   targetId: "treasuryVault" | "treasuryPolicyGuard" | "treasuryAdapter" | "paramController";

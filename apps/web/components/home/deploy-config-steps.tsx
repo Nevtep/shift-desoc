@@ -14,7 +14,7 @@ import {
 } from "../../lib/deploy/config";
 import { parseFounderWallets } from "../../lib/deploy/initialization";
 import type { PreflightAssessment } from "../../lib/deploy/types";
-import { getChainName, getDefaultChainId } from "../../lib/chains/registry";
+import { getChainName, getDefaultChainId, getNativeSymbol } from "../../lib/chains/registry";
 import { getStableTokenOptions } from "../../lib/deploy/stable-tokens";
 import { getI18n } from "../../lib/i18n";
 import { getWizardPrereqsI18n } from "../../lib/deploy/i18n-wizard-prereqs";
@@ -143,7 +143,7 @@ export function DeployConfigSteps({
   // Network the wallet is on (from preflight); falls back to the app chain before the first preflight.
   const chainId = preflight?.chainId ?? configChainId;
   const { switchChain, isPending: isSwitchingChain, error: switchChainError } = useSwitchChain();
-  const tokenOptions = getStableTokenOptions(chainId);
+  const tokenOptions = getStableTokenOptions();
   const currentStep = CONFIG_STEPS[stepIndex];
   const isFirstStep = stepIndex === 0;
   const isLastStep = stepIndex === CONFIG_STEPS.length - 1;
@@ -151,7 +151,7 @@ export function DeployConfigSteps({
   const walletAddr = connectedAddress ?? preflight?.connectedAddress;
   const likelyMock = isLikelyMockAddress(walletAddr);
 
-  // A single currency is the only choice: keep it selected, following chain changes.
+  // A single currency is the only choice: keep it selected.
   const onlyTokenAddress = tokenOptions.length === 1 ? tokenOptions[0].address : null;
   useEffect(() => {
     if (onlyTokenAddress && value.treasuryStableToken !== onlyTokenAddress) {
@@ -515,7 +515,7 @@ export function DeployConfigSteps({
                         </span>
                       </p>
                       <p>
-                        {t.balance}: {weiToEth(preflight.funding.currentBalanceWei)} ETH {t.network.toLowerCase()}{" "}
+                        {t.balance}: {weiToEth(preflight.funding.currentBalanceWei)} {getNativeSymbol(chainId)} {t.network.toLowerCase()}{" "}
                         {getChainName(chainId)}
                         {preflight.funding.isSufficient ? (
                           <span className="ml-1 text-primary">({t.sufficient})</span>
@@ -524,7 +524,7 @@ export function DeployConfigSteps({
                         )}
                       </p>
                       <p className="text-muted-foreground">
-                        {t.required}: ~{weiToEth(preflight.funding.requiredWei)} ETH gas
+                        {t.required}: ~{weiToEth(preflight.funding.requiredWei)} {getNativeSymbol(chainId)} gas
                       </p>
                     </div>
                     {preflight.blockingReasons.length > 0 ? (

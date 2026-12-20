@@ -19,6 +19,7 @@ const publicClient = {
 
 vi.mock("wagmi", () => ({
   usePublicClient: () => publicClient,
+  useChainId: () => 84532,
   useAccount: () => ({ address: "0x00000000000000000000000000000000000000a1", status: "connected" }),
   useWriteContract: () => ({ writeContractAsync: w.write }),
 }));

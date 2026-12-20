@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isAddress } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { classifyOperation, loadPendingOperations, lookupOperation, parseScheduleInput, type PendingOperation } from "../../lib/access-delay/operations";
 import { SHIFT_ACCESS_MANAGER_ABI } from "../../lib/deploy/compiled-abis";
 import { sendSimulatedCall } from "../../lib/governance-handoff/chain";
 import { getAccessDelayI18n } from "../../lib/i18n-access-delay";
+import { describeChainEventsFailure } from "../../lib/i18n-chain-events";
 import { describeWriteFailure } from "../../lib/i18n-write-surface";
 import { shortAddress } from "../../lib/members/members";
 import { Button } from "../ui/button";
@@ -42,7 +44,7 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
     },
     [],
   );
-  const [loaded, setLoaded] = useState<{ key: string; operations: PendingOperation[]; expiration: bigint; truncated: boolean } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; operations: PendingOperation[]; expiration: bigint; truncated: boolean; eventsError?: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<{ key: string; message: string } | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -68,7 +70,7 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
     try {
       const result = await loadPendingOperations(publicClient as never, { accessManager });
       if (seq !== loadSeq.current || key !== keyRef.current) return;
-      setLoaded({ key, operations: result.operations, expiration: result.expiration, truncated: result.truncated });
+      setLoaded({ key, operations: result.operations, expiration: result.expiration, truncated: result.truncated, eventsError: result.readError && describeChainEventsFailure(result.readError, chainId) });
     } catch (error) {
       if (seq === loadSeq.current && key === keyRef.current) {
         setLoadError({ key, message: error instanceof Error ? error.message : String(error) });
@@ -76,7 +78,7 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, [publicClient, accessManager, contextKey]);
+  }, [publicClient, accessManager, contextKey, chainId]);
 
   useEffect(() => {
     generation.current += 1;
@@ -133,7 +135,7 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
           : prev,
       );
     } catch (error) {
-      if (key === keyRef.current) setLookupMessage(error instanceof Error ? error.message : String(error));
+      if (key === keyRef.current) setLookupMessage(describeChainEventsFailure(error, chainId));
     }
   }
 
@@ -156,7 +158,8 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
         {loading ? <p>{t.loading}</p> : null}
         {readFailed ? <p role="alert">{t.loadFailed} {readFailed}</p> : null}
         {truncated ? <p className="text-xs">{t.truncated}</p> : null}
-        {!loading && operations.length === 0 ? <p>{t.empty}</p> : null}
+        {current?.eventsError ? <p role="alert" className="text-sm">{current.eventsError}</p> : null}
+        {!loading && operations.length === 0 && !current?.eventsError ? <p>{t.empty}</p> : null}
         {operations.length > 0 ? (
           <table className="w-full text-sm">
             <thead>

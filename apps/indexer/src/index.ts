@@ -27,6 +27,7 @@ import {
   unmappedEmitterAlerts,
 } from "../ponder.schema";
 
+import { indexerNetwork } from "./discovery/indexer-network.js";
 import { projectCommunityRegistered } from "./communities/projection";
 import { projectTokenIssued } from "./engagements/sbt-projection";
 import { parsePersonFilters } from "./engagements/person-filter";
@@ -467,11 +468,7 @@ ponder.get("/communities/:communityId/engagements/readiness", async (c) => {
     return c.json({ error: "invalid community id" }, 400);
   }
 
-  const network = process.env.PONDER_NETWORK === "base" ? "base" : "base_sepolia";
-  const rpcUrl =
-    network === "base"
-      ? (process.env.RPC_BASE ?? "https://mainnet.base.org")
-      : (process.env.RPC_BASE_SEPOLIA ?? "https://sepolia.base.org");
+  const { key: network, rpcUrl } = indexerNetwork();
 
   const [engagementActivity, jurorActivity, indexedBlock, chainHeadBlock] = await Promise.all([
     c.db
@@ -537,11 +534,7 @@ ponder.get("/communities/:communityId/verifiers/readiness", async (c) => {
     return c.json({ error: "invalid community id" }, 400);
   }
 
-  const network = process.env.PONDER_NETWORK === "base" ? "base" : "base_sepolia";
-  const rpcUrl =
-    network === "base"
-      ? (process.env.RPC_BASE ?? "https://mainnet.base.org")
-      : (process.env.RPC_BASE_SEPOLIA ?? "https://sepolia.base.org");
+  const { key: network, rpcUrl } = indexerNetwork();
 
   const [activity, indexedBlock, chainHeadBlock] = await Promise.all([
     c.db

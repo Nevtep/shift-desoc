@@ -6,8 +6,8 @@ import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
 import { COMMUNITY_BOUND_MODULES } from "../../../../lib/deploy/community-binding";
 import { getPlannedTransactions } from "../../../../lib/deploy/wizard-machine";
-import { BROKEN_PAIRS, boundTo, wiredJury, grantLogs } from "./community-binding-fixture";
-import juryVrf from "../../../../lib/deploy/jury-vrf.json";
+import { BROKEN_PAIRS, boundTo, wiredJury, grantLogs, withoutWaiting } from "./community-binding-fixture";
+import { CHAINS } from "../../../../lib/chains/registry";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
 function expectedModules(): Record<string, string> {
@@ -584,7 +584,8 @@ describe("factory-step-executor strict staging guards", () => {
 
   it("uses run-scoped addresses for FINALIZE_AUTHORITY_MODE without static lookup", async () => {
     const publicClient = {
-      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"], "0x1000000000000000000000000000000000000005")),
+      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: "0x1000000000000000000000000000000000000003" }),
       getTransactionCount: vi.fn().mockResolvedValue(1n),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
@@ -619,7 +620,7 @@ describe("factory-step-executor strict staging guards", () => {
       connectedAddress: "0xabc1230000000000000000000000000000000000"
     });
 
-    const result = await executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext());
+    const result = await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext()));
 
     expect(result.txHashes ?? []).toHaveLength(0);
     expect(writeContractAsync).not.toHaveBeenCalled();
@@ -633,7 +634,8 @@ describe("factory-step-executor strict staging guards", () => {
     const sent = (name: string, account: string) =>
       writeContractAsync.mock.calls.some(([call]: any[]) => call.functionName === name && String(call.args[1]).toLowerCase() === account);
     const publicClient = {
-      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"], "0x1000000000000000000000000000000000000005")),
+      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: "0x1000000000000000000000000000000000000003" }),
       getTransactionCount: vi.fn().mockResolvedValue(5n),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const bound = boundTo(77n)(functionName);
@@ -680,7 +682,7 @@ describe("factory-step-executor strict staging guards", () => {
       connectedAddress: "0xabc1230000000000000000000000000000000000"
     });
 
-    const result = await executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext());
+    const result = await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext()));
 
     expect(result.txHashes ?? []).toHaveLength(3);
     expect(writeContractAsync).toHaveBeenCalledTimes(3);
@@ -722,7 +724,8 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
     const timelockState = { ...timelockHolders };
     const roleName = (id: unknown) => Object.keys(TIMELOCK_ROLE_IDS).find((name) => TIMELOCK_ROLE_IDS[name] === id) ?? String(id);
     const publicClient = {
-      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"], "0x1000000000000000000000000000000000000005")),
+      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: "0x1000000000000000000000000000000000000003" }),
       getTransactionCount: vi.fn().mockResolvedValue(5n),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const bound = boundTo(77n)(functionName);
@@ -838,7 +841,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
       { [DEPLOYER]: true, [COORDINATOR]: true, [TIMELOCK]: false },
       { [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: true }
     );
-    const result = await executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext());
+    const result = await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext()));
     expect(result.txHashes ?? []).toHaveLength(8);
     const calls = writeContractAsync.mock.calls.map(([c]) => [
       c.functionName,
@@ -870,7 +873,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
       { [DEPLOYER]: true, [COORDINATOR]: false, [TIMELOCK]: false },
       { [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: true, [`PROPOSER_ROLE:${DEPLOYER}`]: true }
     );
-    await executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext());
+    await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext()));
     const renounced = writeContractAsync.mock.calls.filter(([c]) => c.functionName === "renounceRole").map(([c]) => c.args);
     expect(renounced).toEqual([
       [TIMELOCK_ROLE_IDS.PROPOSER_ROLE, DEPLOYER],
@@ -891,7 +894,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
         REGISTRY_ADMIN: true
       }
     );
-    await executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext());
+    await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext()));
     const calls = writeContractAsync.mock.calls.map(([c]) => [c.functionName, String(c.address).toLowerCase()]);
     expect(calls).toEqual([
       ["grantRole", TIMELOCK],
@@ -906,7 +909,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
         { [DEPLOYER]: true, [COORDINATOR]: true, [TIMELOCK]: false },
         { [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: true }
       );
-      await executor("FINALIZE_AUTHORITY_MODE", sessionFor(mode), makeContext());
+      await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", sessionFor(mode), makeContext()));
       const sent = writeContractAsync.mock.calls.map(([c]) => c.functionName);
       expect(sent).toEqual(getPlannedTransactions("FINALIZE_AUTHORITY_MODE", mode, { eoaTreasury: true }).map((tx) => tx.functionName));
     }
@@ -1277,7 +1280,7 @@ describe("SHI-170: a reverting gas estimate stops the step before signing", () =
     } as any;
     const writeContractAsync = vi.fn().mockResolvedValue("0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee");
     const executor = createFactoryDeployStepExecutor({ publicClient, writeContractAsync, connectedAddress: DEPLOYER });
-    return { executor, writeContractAsync };
+    return { executor, publicClient, writeContractAsync };
   }
 
   const run = (executor: ReturnType<typeof chain>["executor"]) =>
@@ -1326,6 +1329,16 @@ describe("SHI-170: a reverting gas estimate stops the step before signing", () =
 
     const call = writeContractAsync.mock.calls.find(([a]) => a?.functionName === "bootstrapCommunity")?.[0];
     expect(call.gas).toBe(16_777_216n);
+  });
+
+  it("uses the gas cap of the connected network (SHI-349)", async () => {
+    for (const [estimate, gas] of [[20_000_000n, 24_000_000n], [30_000_000n, 32_000_000n]]) {
+      const { executor, publicClient, writeContractAsync } = chain(async () => estimate);
+      publicClient.chain = { id: 421614 };
+      await run(executor);
+      const call = writeContractAsync.mock.calls.find(([a]) => a?.functionName === "bootstrapCommunity")?.[0];
+      expect(call.gas).toBe(gas);
+    }
   });
 });
 
@@ -1689,10 +1702,10 @@ describe("SHI-348: jury randomness in the wizard", () => {
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
       getTransaction: vi.fn().mockResolvedValue({ to: COORDINATION }),
-      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: null }),
+      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: MANAGER }),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),
       getBlockNumber: vi.fn().mockResolvedValue(100n),
-      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"], "0x1000000000000000000000000000000000000005")),
       readContract: vi.fn(async ({ address, functionName, args = [] }: { address: string; functionName: string; args?: readonly unknown[] }) => {
         const own = read(functionName, args, address) ?? boundTo(communityId)(functionName) ?? wiringReads(functionName, args);
         if (own !== undefined) return own;
@@ -1777,18 +1790,20 @@ describe("SHI-348: jury randomness in the wizard", () => {
     const ROLE_IDS: Record<string, string> = Object.fromEntries(
       ["DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE"].map((name, index) => [name, `0x${String(index).repeat(64)}`]),
     );
-    /** A timelock whose roles belong to the Governor; `extra` also holds `role`. */
+    /** A timelock whose roles belong to the Governor, and its admin role to the deployer; `extra` also holds `role`. */
     const timelockReads = (role?: string, extra?: string) => (name: string, args: readonly unknown[], address: string) => {
       if (address !== TIMELOCK) return undefined;
       if (ROLE_IDS[name]) return ROLE_IDS[name];
       if (name !== "hasRole") return undefined;
+      if (args[1] === DEPLOYER) return args[0] === ROLE_IDS.DEFAULT_ADMIN_ROLE;
       return (args[1] === run.governor && args[0] !== ROLE_IDS.DEFAULT_ADMIN_ROLE) || (args[1] === extra && args[0] === ROLE_IDS[role!]);
     };
+    const SAFE = "0x7800000000000000000000000000000000000078";
     const STRANGER_TO_NOTHING = "0x9900000000000000000000000000000000000099";
     const finalize = (read: Parameters<typeof chain>[0], mode: (typeof MODES)[number], history?: string[] | Error) => {
       const c = chain(read, 77n);
       if (history instanceof Error) c.publicClient.getContractEvents.mockRejectedValue(history);
-      else if (history) c.publicClient.getContractEvents.mockResolvedValue(grantLogs([STRANGER_TO_NOTHING, ...history]));
+      else if (history) c.publicClient.getContractEvents.mockResolvedValue(grantLogs([STRANGER_TO_NOTHING, ...history], TIMELOCK));
       const session = makeSession();
       session.deploymentConfig = { authorityMode: mode };
       return { c, done: c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext()) };
@@ -1851,31 +1866,124 @@ describe("SHI-348: jury randomness in the wizard", () => {
     });
 
     it("finishes a governance mode that already gave ADMIN_ROLE up, also without the history", async () => {
-      const { done } = finalize(
+      const run = () => finalize(
         (name, args, address) => (name === "hasRole" && address === MANAGER && args[0] === 0n ? [args[1] === TIMELOCK, 0] : correctReads(name, args, address)),
         "governance_managed",
         refusal,
-      );
-      const error: Error | undefined = await done.then(() => undefined, (reason) => reason);
+      ).done;
+      const error: Error | undefined = await withoutWaiting(run).then(() => undefined, (reason) => reason);
       expect(error?.message ?? "").not.toMatch(/could not be read|did not answer/);
+    });
+
+    /** A community that can be handed over, where `STRANGER` gets `role` in the transaction `during` of the step. */
+    const grantedDuring = async (
+      role: string,
+      during: (call: any) => boolean,
+      unread = false,
+      { admin: isAdmin = true, from = false, registry = true, safe = false }: { admin?: boolean; from?: boolean; registry?: boolean; safe?: boolean } = {},
+    ) => {
+      // The wallet also has a timelock role that the design does not give it
+      const held = { admin: isAdmin, timelock: [ROLE_IDS.PROPOSER_ROLE, ROLE_IDS.DEFAULT_ADMIN_ROLE], stranger: from && !unread, unread: from && unread, safeOwner: DEPLOYER };
+      const c = chain((name, args, address) => {
+        const [roleId, account] = args;
+        if (name === "communityAdmins" && !registry) return false;
+        if (safe && name === "getCommunityModules") return { ...expectedModules(), treasuryVault: SAFE };
+        if (name === "getOwners") return [held.safeOwner];
+        if (name === "getThreshold") return 1n;
+        if (name === "getAccess" && roleId === 24n && account === STRANGER) return [held.stranger && role === "ENGAGEMENTS_JURY_ASSIGNER_ROLE" ? 1 : 0, 0, 0, 0];
+        const admin = [DEPLOYER, TIMELOCK].includes(account as string) && (account !== DEPLOYER || held.admin);
+        if (name === "getAccess" && roleId === 0n) return [admin || (held.stranger && role === "ADMIN_ROLE" && account === STRANGER) ? 1 : 0, 0, 0, 0];
+        if (name === "hasRole" && address === MANAGER && roleId === 0n) return [admin, 0];
+        if (name === "hasRole" && address === TIMELOCK && account === DEPLOYER) return held.timelock.includes(roleId as string);
+        return timelockReads(held.stranger ? role : undefined, STRANGER)(name, args, address);
+      }, 77n);
+      c.publicClient.waitForTransactionReceipt.mockResolvedValue({ status: "success" });
+      c.publicClient.getContractEvents.mockImplementation(async () => {
+        if (held.unread) throw refusal;
+        return grantLogs([STRANGER_TO_NOTHING, ...(held.stranger ? [STRANGER] : [])], TIMELOCK);
+      });
+      c.writeContractAsync.mockImplementation(async (call: any) => {
+        if (during(call)) Object.assign(held, unread ? { unread: true } : { stranger: true });
+        if (call.functionName === "execTransaction") held.safeOwner = TIMELOCK;
+        if (call.functionName === "renounceRole") held.timelock = held.timelock.filter((id) => id !== call.args[0]);
+        if (call.functionName === "revokeRole" && call.args[1] === DEPLOYER) held.admin = false;
+        return `0x${"a".repeat(64)}`;
+      });
+      const session = makeSession();
+      if (safe) Object.assign(session.deploymentAddresses, { treasurySafe: SAFE, safeHandoffHelper: "0x7900000000000000000000000000000000000079" });
+      session.deploymentConfig = { authorityMode: "governance_managed" };
+      const error = await withoutWaiting(() => c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext())).then(() => undefined, (reason: Error) => reason);
+      return { message: error?.message, held, sent: c.sent().map((call: any) => call.functionName) };
+    };
+    const renounces = (role: string) => (call: any) => call.functionName === "renounceRole" && call.args[0] === ROLE_IDS[role];
+
+    it("reads the new grants again right before the wallet gives its powers up", async () => {
+      const correct = await grantedDuring("ADMIN_ROLE", () => false);
+      expect(correct).toMatchObject({ message: undefined, held: { admin: false, timelock: [] } });
+      expect(correct.sent).toEqual(["renounceRole", "renounceRole", "revokeRole"]);
+
+      for (const role of ["ADMIN_ROLE", "PROPOSER_ROLE"]) {
+        // Before it gives up the admin role of the timelock, and before it gives up the one of the AccessManager
+        for (const [after, sent] of [["PROPOSER_ROLE", 1], ["DEFAULT_ADMIN_ROLE", 2]] as const) {
+          const result = await grantedDuring(role, renounces(after));
+          // Without the admin role of the timelock, the wallet cannot revoke PROPOSER_ROLE any more
+          const proposal = role === "PROPOSER_ROLE" && after === "DEFAULT_ADMIN_ROLE";
+          expect(result.message).toMatch(new RegExp(`${STRANGER} holds ${role}.*${proposal ? "a proposal must call revokeRole" : "cast send"}.*still holds ADMIN_ROLE`));
+          if (proposal) expect(result.message).not.toMatch(/cast send/);
+          expect(result.message).not.toMatch(/No role was revoked/);
+          expect(result.sent).toHaveLength(sent);
+          expect(result.held.admin).toBe(true);
+        }
+      }
+      const unread = await grantedDuring("ADMIN_ROLE", renounces("DEFAULT_ADMIN_ROLE"), true);
+      expect(unread.message).toMatch(/grants .*could not be read.*still holds ADMIN_ROLE/);
+      expect(unread.held.admin).toBe(true);
+    });
+
+    it("also reads them before the Safe and the registry admin move", async () => {
+      const moves = { registry: false, safe: true };
+      const all = ["renounceRole", "renounceRole", "execTransaction", "transferCommunityAdmin", "revokeRole"];
+      expect((await grantedDuring("ADMIN_ROLE", () => false, false, moves)).sent).toEqual(all);
+      for (const [during, sent] of [[renounces("DEFAULT_ADMIN_ROLE"), 2], [(call: any) => call.functionName === "execTransaction", 3], [(call: any) => call.functionName === "transferCommunityAdmin", 4]] as const) {
+        const result = await grantedDuring("ADMIN_ROLE", during, false, moves);
+        expect(result.message).toMatch(new RegExp(`${STRANGER} holds ADMIN_ROLE`));
+        expect(result.sent).toEqual(all.slice(0, sent));
+      }
+    });
+
+    it("after a handoff of the page that stopped before it left the timelock, stops only for what the wallet can still revoke", async () => {
+      const resumed = { admin: false, from: true };
+      for (const role of ["DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "CANCELLER_ROLE"]) {
+        const { message, sent } = await grantedDuring(role, () => false, false, resumed);
+        expect(message).toMatch(new RegExp(`${STRANGER} holds ${role}.*cast send`));
+        expect(sent).toEqual([]);
+      }
+      const during = await grantedDuring("CANCELLER_ROLE", renounces("PROPOSER_ROLE"), false, { admin: false });
+      expect(during.message).toMatch(new RegExp(`${STRANGER} holds CANCELLER_ROLE.*cast send`));
+      expect(during.message).not.toMatch(/still holds ADMIN_ROLE/);
+      expect(during.held.timelock).toEqual([ROLE_IDS.DEFAULT_ADMIN_ROLE]);
+
+      for (const [role, unread] of [["ADMIN_ROLE", false], ["ENGAGEMENTS_JURY_ASSIGNER_ROLE", false], ["ADMIN_ROLE", true]] as const) {
+        expect(await grantedDuring(role, () => false, unread, resumed)).toMatchObject({ message: undefined, held: { timelock: [] } });
+      }
     });
 
     it("reads the parts from the block where its receipt proves that the AccessManager was deployed", async () => {
       const c = chain(correctReads, 77n);
       c.publicClient.getBlockNumber.mockResolvedValue(50_000n);
       c.publicClient.getTransactionReceipt.mockImplementation(async ({ hash }: { hash: string }) =>
-        hash.endsWith("2") ? { contractAddress: MANAGER, blockNumber: 45_000n } : { contractAddress: null, blockNumber: 44_000n },
+        /[2c]$/.test(hash) ? { contractAddress: MANAGER, blockNumber: 45_000n } : { contractAddress: null, blockNumber: 44_000n },
       );
       c.publicClient.getContractEvents.mockImplementation(async ({ fromBlock }: { fromBlock: bigint }) => {
         if (fromBlock === 0n) throw refusal;
-        return grantLogs([STRANGER_TO_NOTHING]);
+        return grantLogs([STRANGER_TO_NOTHING], TIMELOCK);
       });
       const session = makeSession();
       session.deploymentConfig = { authorityMode: "governance_managed" };
       session.steps = [{ key: "DEPLOY_STACK", status: "succeeded", expectedTxCount: 2, confirmedTxCount: 2, txHashes: [`0x${"1".repeat(64)}`, `0x${"2".repeat(64)}`] }];
       const error: Error | undefined = await c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext()).then(() => undefined, (reason) => reason);
       expect(error?.message ?? "").not.toMatch(/Cannot finalize/);
-      expect(c.publicClient.getContractEvents.mock.calls.map(([call]: any[]) => call.fromBlock)).toEqual([0n, 45_000n]);
+      expect(c.publicClient.getContractEvents.mock.calls.map(([call]: any[]) => call.fromBlock)).toEqual([0n, 45_000n, 49_000n, 49_000n]); // the later ones, only the new blocks
     });
 
     it("says that the node did not answer instead of naming a wrong setting, and still sends nothing", async () => {
@@ -1939,7 +2047,7 @@ describe("SHI-348: jury randomness in the wizard", () => {
       expect([call.address, call.functionName]).toEqual([COORDINATION, "deployLayer"]);
       expect(call.args.at(-1)).toEqual({
         creationCode: expect.stringMatching(/^0x[0-9a-f]{100,}$/),
-        wrapper: juryVrf.networks["84532"].wrapper,
+        wrapper: CHAINS[84532].juryVrf!.wrapper,
         confirmations: 100
       });
     });
@@ -1952,21 +2060,21 @@ describe("SHI-348: jury randomness in the wizard", () => {
     });
 
     it.each(["PROVISION_TREASURY_SAFE", "DEPLOY_STACK"] as const)("%s sends nothing on a network without a wrapper", async (step) => {
-      const networks = juryVrf.networks as Record<string, unknown>;
-      const saved = networks["84532"];
+      const network = CHAINS[84532];
+      const saved = network.juryVrf;
       const c = chain();
       try {
-        delete networks["84532"];
+        network.juryVrf = null;
         document.cookie = "shift_locale=en";
         await expect(c.executor(step, interrupted(), makeContext())).rejects.toThrow(/has no Chainlink VRF wrapper/);
         document.cookie = "shift_locale=es";
         await expect(c.executor(step, interrupted(), makeContext())).rejects.toThrow(/no tiene un wrapper de Chainlink VRF/);
       } finally {
-        networks["84532"] = saved;
+        network.juryVrf = saved;
         document.cookie = "shift_locale=; max-age=0";
       }
       c.publicClient.getBytecode.mockResolvedValue("0x");
-      await expect(c.executor(step, interrupted(), makeContext())).rejects.toThrow(juryVrf.networks["84532"].wrapper);
+      await expect(c.executor(step, interrupted(), makeContext())).rejects.toThrow(CHAINS[84532].juryVrf!.wrapper);
       expect(c.sent()).toEqual([]);
     });
   });

@@ -42,6 +42,11 @@ async function readSlotAddress(publicClient: PublicClient, safe: `0x${string}`, 
   return getAddress(`0x${word.slice(-40)}`);
 }
 
+async function hasGuard(publicClient: PublicClient, safe: `0x${string}`): Promise<boolean> {
+  const guards = await Promise.all([SAFE_GUARD_SLOT, SAFE_MODULE_GUARD_SLOT].map((slot) => readSlotAddress(publicClient, safe, slot)));
+  return guards.some((guard) => !isZero(guard));
+}
+
 /** Creates (or reuses) the community treasury Safe at its deterministic address; owners = [connected], threshold 1. */
 export async function provisionTreasurySafeStep(
   deps: SafeStepDeps,
@@ -51,8 +56,14 @@ export async function provisionTreasurySafeStep(
   const { infra, communityId } = input;
   await assertSafeInfraCodeHashes(publicClient, infra, input.codeHashes);
   const setup = buildSetupData([connected], 1, infra.fallbackHandler);
-  const nonce = treasurySaltNonce(communityId);
-  const safe = await predictSafeAddress(publicClient, infra, setup, nonce);
+  let attempt = 0;
+  let nonce = treasurySaltNonce(communityId);
+  let safe = await predictSafeAddress(publicClient, infra, setup, nonce);
+  // Only its owner can install a guard, so that Safe belongs to another deploy of this wallet: it stays as it is
+  while (await hasGuard(publicClient, safe)) {
+    nonce = treasurySaltNonce(communityId, ++attempt);
+    safe = await predictSafeAddress(publicClient, infra, setup, nonce);
+  }
   const expectation = { singleton: infra.safeL2, owners: [connected], threshold: 1, fallbackHandler: infra.fallbackHandler } as const;
   if (await hasCode(publicClient, safe)) {
     // A pre-deployed proxy at the predicted address (hostile or from an interrupted run) is verified before reuse.

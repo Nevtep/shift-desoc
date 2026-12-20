@@ -1,8 +1,9 @@
 "use client";
 
-import { getEnabledChainIds } from "../lib/chains/registry";
+import { useWriteContract } from "./useWriteContract";
+import { getDefaultChainId } from "../lib/chains/registry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAccount, useChainId, useWalletClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, useWalletClient } from "wagmi";
 
 import {
   type CommunityDeploymentConfig,
@@ -86,8 +87,8 @@ function log(message: string, meta?: unknown): void {
 }
 
 export function useDeployWizard(options: UseDeployWizardOptions = {}) {
-  // getEnabledChainIds() builds a new array on every call; memoize so runPreflight keeps a stable identity.
-  const supportedChainIds = useMemo(() => options.supportedChainIds ?? getEnabledChainIds(), [options.supportedChainIds]);
+  // A new array on every call would give runPreflight a new identity, so memoize it.
+  const supportedChainIds = useMemo(() => options.supportedChainIds ?? [getDefaultChainId()], [options.supportedChainIds]);
   const estimateInput = options.estimateInput;
   const designMode = options.designMode ?? false;
   const { status, address, chainId: walletChainId } = useAccount();

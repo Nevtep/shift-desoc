@@ -1,7 +1,8 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
 import { readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { Roles } from "../../roles";
+import { assertStrictStagingMode } from "../../hardhat/community-deploy-lib";
 
 /**
  * API-Friendly Community Creation Script
@@ -402,6 +403,7 @@ export async function createCommunityForUI(
 
 // CLI interface for direct script execution
 async function main() {
+  assertStrictStagingMode(network.name);
   const params: CommunityParams = {
     name: process.env.COMMUNITY_NAME || "API Test Community",
     description:

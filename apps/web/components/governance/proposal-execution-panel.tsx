@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useAccount, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, usePublicClient } from "wagmi";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { COMMUNITY_MODULE_ABIS } from "../../hooks/useCommunityModules";
 import { resolveExecutionAction, type ExecutionAction, type ProposalEnvelope } from "../../lib/governance/proposal-execution";
 import { getI18n } from "../../lib/i18n";

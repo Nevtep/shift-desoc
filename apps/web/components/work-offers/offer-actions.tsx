@@ -4,8 +4,10 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useState, type ReactNode } from "react";
 import { formatEther, isAddress, type Address } from "viem";
+import { useChainId } from "wagmi";
 
 import { useDeliverable } from "../../hooks/useWorkOffers";
+import { getNativeSymbol } from "../../lib/chains/registry";
 import { getWorkOffersI18n } from "../../lib/i18n-work-offers";
 import { evidenceUri } from "../../lib/work-offers/documents";
 import { offerPath, sameAddress, type WorkOffer } from "../../lib/work-offers/offer";
@@ -241,11 +243,12 @@ function DeliverAction({ communityId, offer, onDone, worker }: Common & { worker
 
 function ArbitratorHelp({ intro, silence, fee }: { intro: string; silence: string; fee: bigint | null }) {
   const t = getWorkOffersI18n().actions;
+  const chainId = useChainId();
   return (
     <>
       <p>{intro}</p>
       <p>
-        {t.feePayer} {fee === null ? t.feeUnknown : t.fee(`${formatEther(fee)} ETH`)}
+        {t.feePayer} {fee === null ? t.feeUnknown : t.fee(`${formatEther(fee)} ${getNativeSymbol(chainId)}`)}
       </p>
       <p>{silence}</p>
     </>

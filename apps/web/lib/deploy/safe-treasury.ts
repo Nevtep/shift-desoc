@@ -12,6 +12,7 @@ import {
 } from "viem";
 
 import safeDeployments from "../../../../config/safe-deployments.json";
+import { getWizardPrereqsI18n } from "./i18n-wizard-prereqs";
 import safeProxyFactoryAbi from "./safe-proxy-factory.abi.json" assert { type: "json" };
 import isafeArtifact from "../../abis/ISafe.json" assert { type: "json" };
 
@@ -75,9 +76,17 @@ export function loadSafeConstants(chainId: number): SafeChainConstants {
   };
 }
 
-/** Salt nonce of the community treasury Safe: uint256(keccak256(abi.encode(communityId, "treasury"))). */
-export function treasurySaltNonce(communityId: number | bigint): bigint {
-  return BigInt(keccak256(encodeAbiParameters([{ type: "uint256" }, { type: "string" }], [BigInt(communityId), "treasury"])));
+/**
+ * Salt nonce of the community treasury Safe: uint256(keccak256(abi.encode(communityId, "treasury"))), and with the number
+ * of the attempt at the end when the Safes of the earlier ones are already in use.
+ */
+export function treasurySaltNonce(communityId: number | bigint, attempt = 0): bigint {
+  const base = [{ type: "uint256" }, { type: "string" }] as const;
+  const encoded =
+    attempt === 0
+      ? encodeAbiParameters(base, [BigInt(communityId), "treasury"])
+      : encodeAbiParameters([...base, { type: "uint256" }], [BigInt(communityId), "treasury", BigInt(attempt)]);
+  return BigInt(keccak256(encoded));
 }
 
 export function buildSetupData(owners: readonly `0x${string}`[], threshold: number, fallbackHandler: `0x${string}`): `0x${string}` {
@@ -164,11 +173,13 @@ export async function assertSafeConfig(publicClient: PublicClient, safe: `0x${st
   }
 }
 
+const SAFE_CONTRACT_NAMES = { safeL2: "SafeL2", safeProxyFactory: "SafeProxyFactory", fallbackHandler: "TokenCallbackHandler" } as const;
+
 /** Verifies that the canonical Safe contracts carry the recorded runtime code hashes. */
 export async function assertSafeInfraCodeHashes(publicClient: PublicClient, infra: SafeInfra, hashes: SafeCodeHashes): Promise<void> {
   for (const key of ["safeL2", "safeProxyFactory", "fallbackHandler"] as const) {
     const code = await publicClient.getBytecode({ address: infra[key] });
-    if (!code || code === "0x") throw new Error(`No code at ${key} ${infra[key]}`);
+    if (!code || code === "0x") throw new Error(getWizardPrereqsI18n().safeWithoutCode(SAFE_CONTRACT_NAMES[key], infra[key]));
     if (lower(keccak256(code)) !== lower(hashes[key])) throw new Error(`Code hash mismatch for ${key}`);
   }
 }

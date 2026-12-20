@@ -104,7 +104,7 @@ describe("HandoffPanel", () => {
       if (step.id === "revokeMinterRole" && h.runHandoffStep.mock.calls.filter(([x]) => x.id === "revokeMinterRole").length === 1) throw new Error("user rejected");
       return ["0xh"];
     });
-    h.verifyGovernanceHandoff.mockResolvedValue({ passed: true, failed: [] });
+    h.verifyGovernanceHandoff.mockResolvedValue({ passed: true, failed: [], warnings: [] });
     render(<HandoffPanel communityId={7} />);
     await screen.findByTestId("handoff-phase");
     fireEvent.change(screen.getByRole("textbox", { name: /Cantidad|Amount/ }), { target: { value: "5" } });
@@ -120,7 +120,7 @@ describe("HandoffPanel", () => {
   it("SHI-337: asks to accept that work offers are not verified, and never reports them as verified", async () => {
     h.readHandoffState.mockResolvedValue(chainState({ workOffers: { status: "absent" } }));
     h.runHandoffStep.mockResolvedValue(["0xh"]);
-    h.verifyGovernanceHandoff.mockResolvedValue({ passed: true, failed: [] });
+    h.verifyGovernanceHandoff.mockResolvedValue({ passed: true, failed: [], warnings: [] });
     render(<HandoffPanel communityId={7} />);
     await screen.findByTestId("handoff-phase");
     typeConfirmation("MOVE TO GOVERNANCE");
@@ -198,7 +198,7 @@ describe("HandoffPanel", () => {
   it("gives every write the starting chain and a live-run check", async () => {
     h.readHandoffState.mockResolvedValue(chainState());
     h.runHandoffStep.mockResolvedValue(["0xh"]);
-    h.verifyGovernanceHandoff.mockResolvedValue({ passed: true, failed: [] });
+    h.verifyGovernanceHandoff.mockResolvedValue({ passed: true, failed: [], warnings: [] });
     render(<HandoffPanel communityId={7} />);
     await screen.findByTestId("handoff-phase");
     typeConfirmation("MOVE TO GOVERNANCE");
@@ -260,7 +260,7 @@ describe("HandoffPanel", () => {
   it("runs the remaining steps in order, shows progress, then verifies governance_managed", async () => {
     h.readHandoffState.mockResolvedValue(chainState());
     h.runHandoffStep.mockImplementation(async (step: { id: string }) => [`0x${step.id}`]);
-    h.verifyGovernanceHandoff.mockResolvedValue({ passed: true, failed: [] });
+    h.verifyGovernanceHandoff.mockResolvedValue({ passed: true, failed: [], warnings: [] });
     render(<HandoffPanel communityId={7} />);
     await screen.findByTestId("handoff-phase");
     typeConfirmation("MOVE TO GOVERNANCE");
@@ -284,10 +284,26 @@ describe("HandoffPanel", () => {
     expect(screen.getAllByTestId("handoff-step")[0].getAttribute("data-status")).toBe("failed");
   });
 
+  it("SHI-349: shows what the final verification could not check, and does not say that every check passes", async () => {
+    for (const workOffers of [undefined, { status: "absent" as const }]) {
+      h.readHandoffState.mockResolvedValue(workOffers ? chainState({ workOffers }) : chainState());
+      h.runHandoffStep.mockResolvedValue(["0xhash"]);
+      h.verifyGovernanceHandoff.mockResolvedValue({ passed: true, failed: [], warnings: ["The history could not be read"] });
+      const { unmount } = render(<HandoffPanel communityId={7} />);
+      await screen.findByTestId("handoff-phase");
+      if (workOffers) fireEvent.click(screen.getByRole("checkbox", { name: /ofertas de trabajo|work offers/i }));
+      typeConfirmation("MOVE TO GOVERNANCE");
+      fireEvent.click(startButton());
+      expect(await screen.findByText("The history could not be read")).toBeTruthy();
+      expect(screen.queryByText(/verificaciones pasan|checks? pass/)).toBeNull();
+      unmount();
+    }
+  });
+
   it("reports the failed checks when the final verification does not pass", async () => {
     h.readHandoffState.mockResolvedValue(chainState());
     h.runHandoffStep.mockResolvedValue(["0xhash"]);
-    h.verifyGovernanceHandoff.mockResolvedValue({ passed: false, failed: [{ key: "TIMELOCK_GOVERNOR_PROPOSER", label: "x", passed: false, failureReason: "Governor holds Timelock PROPOSER_ROLE: role is missing" }] });
+    h.verifyGovernanceHandoff.mockResolvedValue({ passed: false, failed: [{ key: "TIMELOCK_GOVERNOR_PROPOSER", label: "x", passed: false, failureReason: "Governor holds Timelock PROPOSER_ROLE: role is missing" }], warnings: [] });
     render(<HandoffPanel communityId={7} />);
     await screen.findByTestId("handoff-phase");
     typeConfirmation("MOVE TO GOVERNANCE");

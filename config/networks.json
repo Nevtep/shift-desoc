@@ -1,0 +1,98 @@
+{
+  "_comment": {
+    "about": "SHI-349: the only list of networks. Read by scripts/hardhat, hardhat.config.ts, the indexer and the Manager. Adding one: docs/EN/guides/Deploy-On-Another-Network.md. The Safe contracts of each network are in safe-deployments.json.",
+    "isProduction": "Real money moves there. The deploy scripts and the treasury Safe flow refuse it, and the Manager needs it listed in NEXT_PUBLIC_CHAIN_IDS.",
+    "rpcEnv": "Variable with the private RPC address. The Manager's browser reads the same name with NEXT_PUBLIC_ in front. Without either, publicRpc is used.",
+    "safePrefix": "Short name of the network in Safe{Wallet}, or null when Safe{Wallet} does not serve it.",
+    "juryVrf": "SHI-348: Chainlink VRF v2.5 direct funding Wrapper (docs.chain.link, supported networks) and the blocks its answer waits for. Chainlink accepts 0 to 200 confirmations, and its proof needs the hash of the request block. The EVM gives the hash of the last 256 blocks and, on Arbitrum, ArbSys does the same. This is not a hard limit: Chainlink can also use a hash that its BlockhashStore saved in time. Waiting only protects from a reorganisation: if the request is dropped after its number was seen, the sender can ask again. Measured on 2026-12-20, Base makes a block every 0.2 s (it was 2 s before its Denim upgrade) and Arbitrum about every 0.29 s. Both wait 100: about 20 seconds on Base and 29 on Arbitrum. Without a saved hash that leaves 156 blocks to answer, about 31 and 45 seconds. Measure again before adding a network. A jury has days, so the wait costs nobody anything.",
+    "fees": "Highest MAX_FEE_PER_GAS_GWEI and MAX_PRIORITY_FEE_PER_GAS_GWEI the scripts accept, in gwei. They also limit every transaction, whatever the node suggests. Without them the scripts do not send. Base Sepolia: 20 times its base fee of 0.005 gwei. Arbitrum: 5 times its minimum base fee of 0.02 gwei, and no tip because Arbitrum ignores it. A full deploy uses about 95 million gas, so 0.1 gwei is at most about 0.01 ETH.",
+    "maxTxGas": "Most gas one transaction may ask for. 16,777,216 is EIP-7825; Arbitrum allows 32,000,000 and also charges the publication on Ethereum as gas."
+  },
+  "default": "base_sepolia",
+  "networks": {
+    "base_sepolia": {
+      "id": 84532,
+      "name": "Base Sepolia",
+      "isProduction": false,
+      "explorer": "https://sepolia.basescan.org",
+      "publicRpc": "https://sepolia.base.org",
+      "rpcEnv": "RPC_BASE_SEPOLIA",
+      "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+      "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "safePrefix": "basesep",
+      "juryVrf": { "wrapper": "0x7a1BaC17Ccc5b313516C5E16fb24f7659aA5ebed", "confirmations": 100 },
+      "fees": { "maxFee": "0.1", "maxPriorityFee": "0.02" },
+      "maxTxGas": 16777216
+    },
+    "base": {
+      "id": 8453,
+      "name": "Base",
+      "isProduction": true,
+      "explorer": "https://basescan.org",
+      "publicRpc": "https://mainnet.base.org",
+      "rpcEnv": "RPC_BASE",
+      "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+      "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "safePrefix": "base",
+      "juryVrf": { "wrapper": "0xb0407dbe851f8318bd31404A49e658143C982F23", "confirmations": 100 },
+      "fees": { "maxFee": "0.1", "maxPriorityFee": "0.02" },
+      "maxTxGas": 16777216
+    },
+    "arbitrum_sepolia": {
+      "id": 421614,
+      "name": "Arbitrum Sepolia",
+      "isProduction": false,
+      "explorer": "https://sepolia.arbiscan.io",
+      "publicRpc": "https://sepolia-rollup.arbitrum.io/rpc",
+      "rpcEnv": "RPC_ARBITRUM_SEPOLIA",
+      "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+      "usdc": "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d",
+      "safePrefix": null,
+      "juryVrf": { "wrapper": "0x29576aB8152A09b9DC634804e4aDE73dA1f3a3CC", "confirmations": 100 },
+      "fees": { "maxFee": "0.1", "maxPriorityFee": "0" },
+      "maxTxGas": 32000000
+    },
+    "arbitrum_one": {
+      "id": 42161,
+      "name": "Arbitrum One",
+      "isProduction": true,
+      "explorer": "https://arbiscan.io",
+      "publicRpc": "https://arb1.arbitrum.io/rpc",
+      "rpcEnv": "RPC_ARBITRUM_ONE",
+      "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+      "usdc": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+      "safePrefix": "arb1",
+      "juryVrf": { "wrapper": "0x14632CD5c12eC5875D41350B55e825c54406BaaB", "confirmations": 100 },
+      "fees": { "maxFee": "0.1", "maxPriorityFee": "0" },
+      "maxTxGas": 32000000
+    },
+    "sepolia": {
+      "id": 11155111,
+      "name": "Ethereum Sepolia",
+      "isProduction": false,
+      "explorer": "https://sepolia.etherscan.io",
+      "publicRpc": "https://11155111.rpc.thirdweb.com",
+      "rpcEnv": "RPC_SEPOLIA",
+      "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+      "usdc": null,
+      "safePrefix": "sep",
+      "juryVrf": null,
+      "fees": null,
+      "maxTxGas": 16777216
+    },
+    "ethereum": {
+      "id": 1,
+      "name": "Ethereum",
+      "isProduction": true,
+      "explorer": "https://etherscan.io",
+      "publicRpc": "https://ethereum-rpc.publicnode.com",
+      "rpcEnv": "RPC_ETHEREUM",
+      "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+      "usdc": null,
+      "safePrefix": "eth",
+      "juryVrf": null,
+      "fees": null,
+      "maxTxGas": 16777216
+    }
+  }
+}

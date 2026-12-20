@@ -19,6 +19,7 @@ import {
   toContentHash,
   withdrawableAmount,
 } from "../../lib/economy/cohorts";
+import { getNativeSymbol } from "../../lib/chains/registry";
 import { getEconomyI18n } from "../../lib/i18n-economy";
 import { DirectActionButton } from "../admin/direct-action-button";
 import { ModuleCallForm } from "../admin/module-call-form";
@@ -194,7 +195,7 @@ export function RoundDetail({ communityId, cohortId }: { communityId: number; co
               <div className="space-y-1">
                 <p>{t.arbitrationHelp}</p>
                 <p>
-                  {t.arbitrationCost}: {cost === undefined ? "—" : `${formatEther(cost)} ETH`}
+                  {t.arbitrationCost}: {cost === undefined ? "—" : `${formatEther(cost)} ${getNativeSymbol(chainId)}`}
                 </p>
                 <DirectActionButton {...action} functionName="requestArbitration" value={cost} label={t.requestArbitration} disabled={cost === undefined} />
               </div>

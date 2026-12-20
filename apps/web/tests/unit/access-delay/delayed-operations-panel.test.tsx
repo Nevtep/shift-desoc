@@ -21,6 +21,7 @@ vi.mock("../../../hooks/useCommunityModules", () => ({
 vi.mock("../../../lib/access-delay/operations", async (orig) => ({ ...(await orig<object>()), loadPendingOperations: h.loadPendingOperations, lookupOperation: h.lookupOperation }));
 vi.mock("../../../lib/governance-handoff/chain", () => ({ sendSimulatedCall: h.sendSimulatedCall }));
 
+import { Gap } from "../../../lib/deploy/role-history";
 import { DelayedOperationsPanel } from "../../../components/access-delay/delayed-operations-panel";
 
 const nowSec = () => BigInt(Math.floor(Date.now() / 1000));
@@ -41,6 +42,15 @@ describe("DelayedOperationsPanel", () => {
     render(<DelayedOperationsPanel communityId={1} />);
     await screen.findByText(/logs unavailable/);
     expect(screen.queryByRole("button", { name: /Ejecutar|Execute/ })).toBeNull();
+  });
+
+  it("names the variable of a better node when the events cannot be read, and does not say there are none", async () => {
+    const readError = new Gap("the node serves only 200 blocks per query");
+    h.loadPendingOperations.mockResolvedValue({ operations: [], truncated: true, expiration: 604_800n, readError });
+    h.lookupOperation.mockRejectedValue(readError);
+    render(<DelayedOperationsPanel communityId={1} />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/NEXT_PUBLIC_RPC_BASE_SEPOLIA.*only 200 blocks per query$/);
+    expect(screen.queryByText(/No hay operaciones pendientes|no pending operations/)).toBeNull();
   });
 
   it("discards a late load from the previous AccessManager", async () => {

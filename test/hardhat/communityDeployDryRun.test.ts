@@ -37,7 +37,9 @@ describe("Community deploy dry-run", function () {
     const [debateWindow, voteWindow] = await paramController.getGovernanceParams(communityId);
     expect(debateWindow).to.equal(await governor.votingDelay());
     expect(voteWindow).to.equal(await governor.votingPeriod());
-    const { configuration } = loadDeploymentFile(hre.network.name)!;
+    const { configuration, startBlock } = loadDeploymentFile(hre.network.name)!;
+    // SHI-349: the role history is read from here, so it must be a block before the community existed
+    expect(await ethers.provider.getCode(addresses.accessManager, startBlock)).to.equal("0x");
     expect(configuration).to.include({ votingDelay: 86_400, votingPeriod: 432_000 });
 
     await wireCommunityRoles(communityId, addresses, config);

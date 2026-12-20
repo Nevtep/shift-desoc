@@ -1,4 +1,4 @@
-import type { Address, PublicClient } from "viem";
+import { zeroHash, type Address, type PublicClient } from "viem";
 
 import { SHIFT_ACCESS_MANAGER_ABI, SHIFT_TIMELOCK_ABI } from "./compiled-abis";
 import type { RoleGrants } from "./role-history";
@@ -26,6 +26,10 @@ export async function readOtherAuthorityHolders(
     timelock: Address;
     governor: Address;
     grants: RoleGrants;
+    /** The powers to look for. All of them when it is not given. */
+    powers?: readonly AuthorityPower[];
+    /** Who would revoke what is found. When it no longer can, the problem asks for a proposal instead of its command. */
+    wallet: string;
     /** Accounts whose powers another check or step covers. Without `powers`, all of them. */
     apart: ReadonlyArray<{ account?: string; powers?: readonly AuthorityPower[] }>;
     /** Accounts to check when the node does not serve every grant. */
@@ -50,7 +54,7 @@ export async function readOtherAuthorityHolders(
       id: (ids[index] as PromiseFulfilledResult<string>).value,
       holder: name === "DEFAULT_ADMIN_ROLE" ? o.timelock : o.governor,
     })),
-  ];
+  ].filter(({ name }) => !o.powers || o.powers.includes(name));
 
   const accounts = new Map(
     [...powers.flatMap(({ id }) => o.grants.accounts(id)), ...(o.grants.gap ? o.known : [])]
@@ -70,13 +74,27 @@ export async function readOtherAuthorityHolders(
         : timelockRead("hasRole", [id, account]),
     ),
   );
+  const admins = await readMany(client, [
+    { address: o.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "hasRole", args: [ADMIN_ROLE_ID, o.wallet] },
+    timelockRead("hasRole", [zeroHash, o.wallet]),
+  ]);
+  /** Without an answer, the command: it fails with its own reason if the wallet cannot run it. */
+  const canRevoke = (name: AuthorityPower) => {
+    const result = admins[name === "ADMIN_ROLE" ? 0 : 1];
+    return result.status === "rejected" || [result.value].flat()[0] !== false;
+  };
   const problems = checks.flatMap(({ account, name, id }, index) => {
     const result = held[index];
     if (result.status === "rejected") return [readProblem(`${name} of ${account}`, result.reason)];
     // A grant that is not active yet counts too
     const holds = name === "ADMIN_ROLE" ? BigInt((result.value as readonly [bigint | number])[0]) !== 0n : result.value === true;
-    const revoke = name === "ADMIN_ROLE" ? `${o.accessManager} "revokeRole(uint64,address)"` : `${o.timelock} "revokeRole(bytes32,address)"`;
-    return holds ? [`${account} holds ${name}. Revoke it with: cast send ${revoke} ${id} ${account}`] : [];
+    if (!holds) return [];
+    const [target, type] = name === "ADMIN_ROLE" ? [o.accessManager, "uint64"] : [o.timelock, "bytes32"];
+    return [
+      canRevoke(name)
+        ? `${account} holds ${name}. Revoke it with: cast send ${target} "revokeRole(${type},address)" ${id} ${account}`
+        : `${account} holds ${name}. Your wallet can no longer revoke it: a proposal must call revokeRole(${id}, ${account}) on ${target}`,
+    ];
   });
   return { problems, ...(o.grants.gap ? { historyGap: o.grants.gap } : {}) };
 }

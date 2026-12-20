@@ -1,4 +1,4 @@
-import type { Abi, Address, PublicClient } from "viem";
+import { isAddressEqual, type Abi, type Address, type Hash, type PublicClient } from "viem";
 
 import { SHIFT_ACCESS_MANAGER_ABI, SHIFT_TIMELOCK_ABI } from "./compiled-abis";
 import { eventsFailure, sourceOf, steadyClient, steadyRead } from "./steady-client";
@@ -38,14 +38,23 @@ export type RoleGrants = {
 export const unreadHistory = (gap: string) => `the history of role grants could not be read (${gap}), try again or use another RPC`;
 
 type Range = readonly [from: bigint, to: bigint];
-type Progress = {
-  grants: Map<string, { role: string; account: string }>;
+type Parts = {
   pending: Range[];
-  readTo?: bigint;
   /** Index in PART_SIZES, once the node served a part of that size. */
   size?: number;
-  /** Blocks from the creation to the last one read. */
+  /** Blocks from the first one to the last one read. */
   total: bigint;
+};
+type GrantLog = { args: { role?: string; roleId?: bigint; account: string }; blockNumber: bigint; logIndex: number; transactionHash: Hash };
+type Progress = Parts & {
+  grants: Map<string, { role: string; account: string }>;
+  /** The oldest grant of ADMIN_ROLE that the node served. */
+  firstAdmin?: GrantLog;
+  /** That grant was proved to be the one of the constructor. */
+  proved?: boolean;
+  /** The first block was found through the old state of the node. */
+  fromOldState?: boolean;
+  readTo?: bigint;
   last: Promise<unknown>;
 };
 
@@ -69,9 +78,13 @@ export const roleHistoryProgress = {
   },
 };
 
-class Gap extends Error {}
+/** Why some events were not read. */
+export class Gap extends Error {}
 const NO_ANSWER = "the node did not answer the queries of events";
+const CREATION_RECEIPT = "receipt of the transaction that created the AccessManager";
 const isBusy = (error: unknown) => eventsFailure(error) === "busy";
+const isOlder = (log: GrantLog, than?: GrantLog) =>
+  !than || log.blockNumber < than.blockNumber || (log.blockNumber === than.blockNumber && log.logIndex < than.logIndex);
 const length = ([from, to]: Range) => to - from + 1n;
 
 /** A block shortly before the AccessManager had code. The steps grow backwards: most communities are recent. */
@@ -105,7 +118,15 @@ async function findCreation(client: PublicClient, accessManager: Address, head: 
   return before + 1n;
 }
 
-async function readParts(progress: Progress, query: (range: Range, repeats: (error: unknown) => boolean) => Promise<void>): Promise<void> {
+/**
+ * Reads every pending block, newest first, in parts of the size that the node serves. Throws a `Gap` when some were not
+ * read. With `maxMinutes`, for a search that is not kept or announced, it gives up as soon as it would take longer.
+ */
+export async function readParts(
+  progress: Parts,
+  query: (range: Range, repeats: (error: unknown) => boolean) => Promise<void>,
+  { maxMinutes }: { maxMinutes?: number } = {},
+): Promise<void> {
   const { pending } = progress;
   let left = pending.reduce((sum, range) => sum + length(range), 0n);
   let size = progress.size ?? 0;
@@ -123,10 +144,17 @@ async function readParts(progress: Progress, query: (range: Range, repeats: (err
     if (firstTook === undefined) parts++;
     else {
       measuredFrom = Date.now();
-      assumed = Math.max(assumed, firstTook / PARTS_AT_ONCE);
+      // A search does not give up for one slow answer, only for the measured pace
+      if (maxMinutes === undefined) assumed = Math.max(assumed, firstTook / PARTS_AT_ONCE);
     }
     const each = parts >= MEASURED_PARTS ? (Date.now() - measuredFrom) / parts : assumed;
     const minutesLeft = Math.ceil((queries * each) / 60_000);
+    if (maxMinutes !== undefined) {
+      if (minutesLeft > maxMinutes) {
+        gap ??= new Gap(`the search would take about ${minutesLeft} minutes at the pace of the node, which serves ${PART_SIZES[size]} blocks per query`);
+      }
+      return;
+    }
     slow ||= minutesLeft > LONG_READ_MINUTES;
     tell({ percent: Math.max(0, percent()), minutesLeft, blocksPerQuery: Number(PART_SIZES[size]), slow });
   };
@@ -171,7 +199,7 @@ async function readParts(progress: Progress, query: (range: Range, repeats: (err
   // One query at a time until the node serves one: that is the size for the rest
   await work(() => progress.size !== undefined);
   await Promise.all(Array.from({ length: PARTS_AT_ONCE }, () => work(() => false)));
-  if (gap) throw progress.size === undefined ? gap : new Gap(`${gap.message}; the ${percent()} % already read is kept for the next try`);
+  if (gap) throw progress.size === undefined || maxMinutes !== undefined ? gap : new Gap(`${gap.message}; the ${percent()} % already read is kept for the next try`);
 }
 
 /**
@@ -203,8 +231,9 @@ export async function readRoleGrants(
       (node) => node.getContractEvents({ address: o.timelock ? [o.accessManager, o.timelock] : o.accessManager, abi: ROLE_GRANTED, fromBlock, toBlock }),
       repeats,
     );
-    for (const log of logs as unknown as Array<{ args: { role?: string; roleId?: bigint; account: string } }>) {
+    for (const log of logs as unknown as GrantLog[]) {
       const role = String(log.args.role ?? log.args.roleId);
+      if (role === ADMIN_ROLE && isOlder(log, progress.firstAdmin)) progress.firstAdmin = log;
       progress.grants.set(`${role}:${log.args.account}`.toLowerCase(), { role, account: log.args.account });
     }
   };
@@ -221,7 +250,9 @@ export async function readRoleGrants(
       throw new Gap(NO_ANSWER);
     });
     if (progress.readTo === undefined) {
-      progress.pending.push([(await o.createdAt?.()) ?? (await findCreation(client, o.accessManager, head)), head]);
+      const known = await o.createdAt?.();
+      progress.fromOldState = known === undefined;
+      progress.pending.push([known ?? (await findCreation(client, o.accessManager, head)), head]);
     } else {
       const from = progress.readTo > OVERLAP ? progress.readTo - OVERLAP : 0n;
       if (head > from) progress.pending.push([from, head]);
@@ -236,19 +267,37 @@ export async function readRoleGrants(
     }
   };
 
+  const accounts = (role: bigint | string) => [...progress.grants.values()].filter((grant) => grant.role === String(role)).map(({ account }) => account);
+
+  /**
+   * The constructors make the first grants: ADMIN_ROLE to the first admin, and the admin role of the timelock to itself.
+   * Any later grant of the same roles proves nothing, so the one of the AccessManager must be in the transaction that
+   * created it.
+   */
+  const proveTheStart = async () => {
+    if (progress.proved) return;
+    const { firstAdmin } = progress;
+    const timelockStarted = !o.timelock || accounts(TIMELOCK_ADMIN_ROLE).some((account) => isAddressEqual(account as Address, o.timelock!));
+    if (firstAdmin && timelockStarted) {
+      const receipt = await steadyRead(client, (node) => node.getTransactionReceipt({ hash: firstAdmin.transactionHash }), isBusy).catch((error) => {
+        throw new Gap(eventsFailure(error) === "refused" ? `the node does not have the ${CREATION_RECEIPT}` : `the node did not answer about the ${CREATION_RECEIPT}`);
+      });
+      if (receipt.contractAddress && isAddressEqual(receipt.contractAddress, o.accessManager)) {
+        progress.proved = true;
+        return;
+      }
+    }
+    ofClient.delete(key);
+    throw new Gap(progress.fromOldState ? "the node keeps no old state, or left out the first grants" : "the node left out the first grants");
+  };
+
   let gap: string | undefined;
   // One read after the other: each takes parts from the same list
-  const mine = progress.last.then(run).catch((error) => {
+  const mine = progress.last.then(run).then(proveTheStart).catch((error) => {
     gap = error instanceof Gap ? error.message : NO_ANSWER;
   });
   progress.last = mine;
   await mine;
 
-  const accounts = (role: bigint | string) => [...progress.grants.values()].filter((grant) => grant.role === String(role)).map(({ account }) => account);
-  // Both contracts grant their own admin role when they are created
-  if (!gap && (accounts(ADMIN_ROLE).length === 0 || (o.timelock && accounts(TIMELOCK_ADMIN_ROLE).length === 0))) {
-    gap = "the node left out the first grants";
-    ofClient.delete(key);
-  }
   return { accounts, ...(gap ? { gap } : {}) };
 }

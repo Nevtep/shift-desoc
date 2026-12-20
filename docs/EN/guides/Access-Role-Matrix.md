@@ -14,7 +14,7 @@ It holds the role-id table (`roles`), the wired entries (`entries`: module key, 
 | Hardhat deploy (`scripts/hardhat/access-matrix.ts` → `wireCommunityRoles`) | `setTargetFunctionRole`, signatures resolved against the compiled ABI |
 | Manager access inspection (`access-inspection.ts`) | `ACCESS_WIRING_CHECKS` |
 | `apps/web/scripts/verify-access-wiring.mjs` | on-chain verification, via `access-matrix-checks.mjs` |
-| Draft-composer allowlist (`pnpm generate:composer-allowlist`) | ADMIN signatures → `base-sepolia-v1.json`, `specs/010.../contracts/*.json` |
+| Draft-composer allowlist (`pnpm generate:composer-allowlist`) | ADMIN signatures → `timelock-v1.json`, `specs/010.../contracts/*.json` |
 
 ## Adding a restricted function
 

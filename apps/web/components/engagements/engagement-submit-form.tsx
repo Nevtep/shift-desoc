@@ -2,8 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
 import { useJuryDraw } from "../../hooks/useJuryDraw";
 import { juryErrorText, payForJury, type DrawPayClient } from "../../lib/engagements/jury-draw";

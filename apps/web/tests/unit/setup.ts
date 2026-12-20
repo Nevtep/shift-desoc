@@ -19,6 +19,10 @@ const mockedPublicClient = {
   getBalance: async () => 10_000_000_000_000_000_000n,
   getTransactionCount: async () => 0n,
   getBlockNumber: async () => 38_600_000n,
+  getBlock: async (args?: { blockNumber?: bigint }) => {
+    const number = args?.blockNumber ?? 38_600_000n;
+    return { number, timestamp: number * 2n };
+  },
   getLogs: async () => []
 };
 

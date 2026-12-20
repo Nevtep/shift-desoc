@@ -306,7 +306,8 @@ describe("readVerificationSnapshot jury randomness (SHI-348)", () => {
       return jury(call.functionName, call.args) ?? fallback(call);
     });
     base.getBlockNumber = async () => 10n;
-    base.getContractEvents = async () => grantLogs([addr(0x99)]);
+    base.getContractEvents = async () => grantLogs([addr(0x99)], addr(0x43));
+    base.getTransactionReceipt = async () => ({ contractAddress: ACCESS_MANAGER });
     base.getBytecode = async () => {
       if (o.code instanceof Error) throw o.code;
       return o.code ?? `0x1234${SETTER}`;
@@ -350,7 +351,8 @@ describe("SHI-348: readVerificationSnapshot access wiring", () => {
       return override(call) ?? wired(call.functionName, call.args) ?? fallback(call);
     });
     base.getBlockNumber = async () => 10n;
-    base.getContractEvents = async () => grantLogs([addr(0x99)]);
+    base.getContractEvents = async () => grantLogs([addr(0x99)], addr(0x43));
+    base.getTransactionReceipt = async () => ({ contractAddress: ACCESS_MANAGER });
     base.getBytecode = async () => "0x1234";
     return readVerificationSnapshot(base, 84532, 1, undefined, { deployer: DEPLOYER, timelock: addr(0x43), governor: addr(0x44) });
   }
@@ -403,8 +405,9 @@ describe("SHI-348: VERIFY and the handoff page read who holds each role", () => 
     base.getBlockNumber = async () => 10n;
     base.getContractEvents = async () => {
       if (history instanceof Error) throw history;
-      return grantLogs([addr(0x99), ...history]);
+      return grantLogs([addr(0x99), ...history], TIMELOCK);
     };
+    base.getTransactionReceipt = async () => ({ contractAddress: ACCESS_MANAGER });
     base.getBytecode = async () => "0x1234";
     return base;
   }

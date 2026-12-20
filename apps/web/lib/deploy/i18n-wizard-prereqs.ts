@@ -24,14 +24,16 @@ const wizardPrereqs = {
     zeroPowerWarning:
       "Esta comunidad tendrá poder de voto cero. Nunca podrá pasar a gobernanza hasta que un fundador reciba tokens.",
     zeroPowerAck: "Entiendo que la comunidad queda con poder de voto cero",
+    safeWithoutCode: (name: string, address: string) =>
+      `El contrato ${name} de Safe (${address}) no tiene código en esta red, así que no se puede crear la tesorería.`,
     roleHistory: ({ percent, minutesLeft, blocksPerQuery, slow }: RoleHistoryProgress) =>
       `Leyendo quién recibió cada rol: ${percent} %, faltan unos ${minutesLeft} min.` +
       (slow ? ` Es lento porque el nodo entrega solo ${blocksPerQuery} bloques por consulta. Para este paso conviene usar un RPC que entregue un rango mayor.` : ""),
     juryVrf: {
       missingWrapper: (chainId: number) =>
-        `La red ${chainId} no tiene un wrapper de Chainlink VRF configurado, así que no se podrían sortear jurados. No se envió ninguna transacción.`,
+        `La red ${chainId} no tiene un wrapper de Chainlink VRF configurado, así que no se podrían sortear jurados.`,
       wrapperWithoutCode: (wrapper: string) =>
-        `El wrapper de Chainlink VRF ${wrapper} no tiene código en esta red, así que no se podrían sortear jurados. No se envió ninguna transacción.`
+        `El wrapper de Chainlink VRF ${wrapper} no tiene código en esta red, así que no se podrían sortear jurados.`
     },
     plannedLabels: {
       supportPaymentTokenRevenue: "Aceptar USDC en ingresos",
@@ -89,14 +91,16 @@ const wizardPrereqs = {
     zeroPowerWarning:
       "This community will have zero voting power. It can never be handed to governance until a founder receives tokens.",
     zeroPowerAck: "I understand the community will have zero voting power",
+    safeWithoutCode: (name: string, address: string) =>
+      `Safe's ${name} (${address}) has no code on this network, so the treasury cannot be created.`,
     roleHistory: ({ percent, minutesLeft, blocksPerQuery, slow }: RoleHistoryProgress) =>
       `Reading who was granted each role: ${percent} %, about ${minutesLeft} min left.` +
       (slow ? ` It is slow because the node serves only ${blocksPerQuery} blocks per query. For this step, use an RPC that serves a larger range.` : ""),
     juryVrf: {
       missingWrapper: (chainId: number) =>
-        `Network ${chainId} has no Chainlink VRF wrapper in the settings, so juries could not be drawn. Nothing was sent.`,
+        `Network ${chainId} has no Chainlink VRF wrapper in the settings, so juries could not be drawn.`,
       wrapperWithoutCode: (wrapper: string) =>
-        `The Chainlink VRF wrapper ${wrapper} has no contract code on this network, so juries could not be drawn. Nothing was sent.`
+        `The Chainlink VRF wrapper ${wrapper} has no contract code on this network, so juries could not be drawn.`
     },
     plannedLabels: {
       supportPaymentTokenRevenue: "Accept USDC as revenue",

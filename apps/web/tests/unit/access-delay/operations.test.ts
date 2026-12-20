@@ -63,14 +63,31 @@ describe("loadPendingOperations", () => {
   const closed = (id: string, nonce = 1) => ({ args: { operationId: id, nonce } });
   type Logs = { scheduled?: ReturnType<typeof ev>[]; executed?: ReturnType<typeof closed>[]; canceled?: ReturnType<typeof closed>[] };
 
-  function client(logs: Logs, live: Record<string, bigint>, opts: { failFrom?: bigint } = {}) {
+  /** A network with 3,000,000 blocks, whose node serves `maxRange` blocks per request and nothing before `failFrom`. */
+  function client(
+    logs: Logs,
+    live: Record<string, bigint>,
+    opts: { failFrom?: bigint; secondsPerBlock?: number; maxRange?: bigint; scheduledAt?: bigint } = {},
+  ) {
+    const head = 3_000_000n;
+    const net = { inFlight: 0, peak: 0 };
+    const named = (eventName: string, found: object[] = []) => found.map((log) => ({ eventName, ...log }));
     return {
-      getBlockNumber: vi.fn(async () => 100_000n),
-      getLogs: vi.fn(async ({ fromBlock, event }: { fromBlock: bigint; event: { name: string } }) => {
-        if (opts.failFrom !== undefined && fromBlock < opts.failFrom) throw new Error("range too large");
-        if (event.name === "OperationScheduled") return logs.scheduled ?? [];
-        if (event.name === "OperationExecuted") return logs.executed ?? [];
-        return logs.canceled ?? [];
+      net,
+      getBlock: vi.fn(async (args?: { blockNumber?: bigint }) => {
+        const number = args?.blockNumber ?? head;
+        const age = Math.floor(Number(head - number) * (opts.secondsPerBlock ?? 0.1));
+        return { number, timestamp: 300_000_000_000n - BigInt(age) };
+      }),
+      getLogs: vi.fn(async ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
+        net.peak = Math.max(net.peak, ++net.inFlight);
+        await Promise.resolve();
+        net.inFlight -= 1;
+        if (toBlock - fromBlock >= (opts.maxRange ?? 10_000n)) throw new Error("range too large");
+        if (opts.failFrom !== undefined && fromBlock < opts.failFrom) throw new Error("range too old");
+        const at = opts.scheduledAt ?? head;
+        if (at < fromBlock || at > toBlock) return [];
+        return [...named("OperationScheduled", logs.scheduled), ...named("OperationExecuted", logs.executed), ...named("OperationCanceled", logs.canceled)];
       }),
       readContract: vi.fn(async ({ functionName, args }: { functionName: string; args: readonly unknown[] }) => {
         if (functionName === "hashOperation") return `0xid-${String(args[2])}`;
@@ -115,21 +132,53 @@ describe("loadPendingOperations", () => {
     expect((await load(c)).operations).toHaveLength(1);
   });
 
-  it("marks the result truncated when an older log chunk cannot be read, keeping what it got", async () => {
-    const c = client({ scheduled: [ev("0xa", ME, A(9), "0x01", 1_999_900n)] }, { "0xid-0x01": 2_000_100n }, { failFrom: 50_000n });
-    const result = await load(c, { chunkSize: 10_000n, maxChunks: 10 });
-    expect(result.truncated).toBe(true);
-    expect(result.operations).toHaveLength(1);
-  });
+  describe("window of events (SHI-349)", () => {
+    const one = { scheduled: [ev("0xa", ME, A(9), "0x01", 1_999_900n)] };
+    const live = { "0xid-0x01": 2_000_100n };
 
-  it("is truncated when the window ends before block 0 (older operations may be hidden)", async () => {
-    const c = client({ scheduled: [ev("0xa", ME, A(9), "0x01", 1_999_900n)] }, { "0xid-0x01": 2_000_100n });
-    expect((await load(c, { chunkSize: 10_000n, maxChunks: 5 })).truncated).toBe(true);
-  });
+    it.each([0.2, 0.287, 2])("finds an operation scheduled 4.5 days ago with a block every %s s, few requests at once", async (secondsPerBlock) => {
+      const scheduledAt = 3_000_000n - BigInt(Math.floor((4.5 * 86_400) / secondsPerBlock));
+      const c = client(one, live, { secondsPerBlock, scheduledAt });
+      expect((await load(c)).operations).toHaveLength(1);
+      expect(c.net.peak).toBeGreaterThan(1);
+      expect(c.net.peak).toBeLessThanOrEqual(10);
+    });
 
-  it("is complete when it reaches the known earliest block (deployment block)", async () => {
-    const c = client({ scheduled: [ev("0xa", ME, A(9), "0x01", 1_999_900n)] }, { "0xid-0x01": 2_000_100n });
-    expect((await load(c, { chunkSize: 10_000n, maxChunks: 5, earliestBlock: 60_000n })).truncated).toBe(false);
+    it("asks for a million blocks at a time when the node serves them", async () => {
+      const c = client(one, live, { secondsPerBlock: 0.2, maxRange: 10_000_000n });
+      expect((await load(c)).operations).toHaveLength(1);
+      expect(c.getLogs).toHaveBeenCalledTimes(3);
+    });
+
+    it.each([2_000n, 1_000n, 500n, 200n])("reads the same with a node that serves %s blocks per request", async (maxRange) => {
+      const c = client(one, live, { secondsPerBlock: 12, maxRange, scheduledAt: 2_970_000n });
+      const result = await load(c);
+      expect(result.operations).toHaveLength(1);
+      expect(result.readError).toBeUndefined();
+      expect(c.net.peak).toBeLessThanOrEqual(10);
+    });
+
+    it("does not send thousands of requests to a node with a small limit, and says why", async () => {
+      const c = client(one, live, { secondsPerBlock: 0.2, maxRange: 200n });
+      const result = await load(c);
+      expect(c.getLogs.mock.calls.length).toBeLessThan(12);
+      expect(result.truncated).toBe(true);
+      expect(String(result.readError)).toMatch(/about \d+ minutes.*200 blocks per query/);
+    });
+
+    it("says the list may be incomplete when the window does not reach block 0", async () => {
+      expect((await load(client(one, live, { secondsPerBlock: 2 }))).truncated).toBe(true);
+    });
+
+    it("says so too when older events cannot be read, and keeps the recent ones", async () => {
+      vi.useFakeTimers();
+      const loading = load(client(one, live, { failFrom: 2_950_000n }));
+      await vi.runAllTimersAsync();
+      const result = await loading;
+      vi.useRealTimers();
+      expect(result.truncated).toBe(true);
+      expect(result.operations).toHaveLength(1);
+    });
   });
 });
 
@@ -137,9 +186,8 @@ describe("lookupOperation (manual lookup)", () => {
   it("finds an expired, uncanceled operation by its events", async () => {
     const eta = 2_000_000n - 604_800n - 5n;
     const c = {
-      getBlockNumber: async () => 100n,
-      getLogs: async ({ event }: { event: { name: string } }) =>
-        event.name === "OperationScheduled" ? [{ args: { operationId: "0xid", nonce: 1, schedule: eta, caller: ME, target: A(9), data: "0x01" } }] : [],
+      getBlock: async () => ({ number: 100n, timestamp: 100n }),
+      getLogs: async () => [{ eventName: "OperationScheduled", args: { operationId: "0xid", nonce: 1, schedule: eta, caller: ME, target: A(9), data: "0x01" } }],
       readContract: async ({ functionName }: { functionName: string }) => (functionName === "hashOperation" ? "0xid" : functionName === "expiration" ? 604_800n : 0n),
     };
     const op = await lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n });
@@ -147,7 +195,7 @@ describe("lookupOperation (manual lookup)", () => {
   });
   it("reads getSchedule directly first: a live operation is found even when its event is outside the window or logs fail", async () => {
     const c = {
-      getBlockNumber: async () => 100n,
+      getBlock: async () => ({ number: 100n, timestamp: 100n }),
       getLogs: async () => {
         throw new Error("logs unavailable");
       },
@@ -158,11 +206,41 @@ describe("lookupOperation (manual lookup)", () => {
     expect(found?.operation).toMatchObject({ operationId: "0xid", schedule: 2_000_300n, caller: ME, target: A(9), data: "0x01" });
     expect(classifyOperation({ schedule: found!.operation.schedule, now: 2_000_000n, expiration: found!.expiration, caller: ME, wallet: ME }).status).toBe("waiting");
   });
+  it("does not say that an operation is not scheduled when the events could not be read", async () => {
+    const c = {
+      getBlock: async () => ({ number: 100n, timestamp: 100n }),
+      getLogs: async () => {
+        throw new Error("logs unavailable");
+      },
+      readContract: async ({ functionName }: { functionName: string }) => (functionName === "hashOperation" ? "0xid" : functionName === "expiration" ? 604_800n : 0n),
+    };
+    await expect(lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n })).rejects.toThrow("the node refused even the shortest query of events");
+  });
+  it("asks the network about the requested operation only, so another one that cannot be read does not stop it", async () => {
+    const scheduled = (operationId: string, data: string, schedule: bigint) => ({ eventName: "OperationScheduled", args: { operationId, nonce: 1, schedule, caller: ME, target: A(9), data } });
+    const eta = 2_000_000n - 604_800n - 5n;
+    const reads: string[] = [];
+    const c = {
+      getBlock: async () => ({ number: 100n, timestamp: 100n }),
+      getLogs: async () => [scheduled("0xOTHER", "0x02", eta), scheduled("0xID", "0x01", eta), scheduled("0xthird", "0x03", eta)],
+      readContract: async ({ functionName, args = [] }: { functionName: string; args?: readonly unknown[] }) => {
+        const about = String(functionName === "hashOperation" ? args[2] : (args[0] ?? ""));
+        reads.push(`${functionName} ${about}`.trim());
+        if (!["0x01", "0xid", ""].includes(about)) throw new Error("the node refused a read of another operation");
+        return functionName === "hashOperation" ? "0xid" : functionName === "expiration" ? 604_800n : 0n;
+      },
+    };
+    const op = await lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n });
+    expect(op?.operation).toMatchObject({ operationId: "0xid", data: "0x01", schedule: eta });
+    expect(reads).toEqual(["hashOperation 0x01", "getSchedule 0xid", "expiration", "hashOperation 0x01", "getSchedule 0xid"]);
+  });
   it("returns null when nothing is scheduled or it was executed", async () => {
     const c = {
-      getBlockNumber: async () => 100n,
-      getLogs: async ({ event }: { event: { name: string } }) =>
-        event.name === "OperationScheduled" ? [{ args: { operationId: "0xid", nonce: 1, schedule: 5n, caller: ME, target: A(9), data: "0x01" } }] : event.name === "OperationExecuted" ? [{ args: { operationId: "0xid", nonce: 1 } }] : [],
+      getBlock: async () => ({ number: 100n, timestamp: 100n }),
+      getLogs: async () => [
+        { eventName: "OperationScheduled", args: { operationId: "0xid", nonce: 1, schedule: 5n, caller: ME, target: A(9), data: "0x01" } },
+        { eventName: "OperationExecuted", args: { operationId: "0xid", nonce: 1 } },
+      ],
       readContract: async ({ functionName }: { functionName: string }) => (functionName === "hashOperation" ? "0xid" : functionName === "expiration" ? 604_800n : 0n),
     };
     expect(await lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n })).toBeNull();

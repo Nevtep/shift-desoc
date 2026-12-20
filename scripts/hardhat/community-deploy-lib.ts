@@ -6,7 +6,6 @@ import { accessRoleId, roleWiringPlan } from "./access-matrix";
 import { runsCompiledCode } from "./compiled-code";
 import {
   MODULE_ROLE_HOLDERS,
-  accountsEverGranted,
   assertAccessWiring,
   assertGovernorInTimelock,
   assertHoldsRole,
@@ -15,9 +14,18 @@ import {
   dropTimelockRoles,
   findExtraPowers,
   grantWithoutDelay,
+  readGrants,
   timelockRolesToDrop,
   wireGovernorInTimelock,
 } from "./access-verification";
+import type { RoleGrants } from "../../apps/web/lib/deploy/role-history";
+import {
+  DEPLOY_NETWORKS,
+  TxOverrides,
+  networkByChainId,
+  rpcDelayMs,
+  txOverridesFromEnv,
+} from "./network-settings";
 import { JuryVrfOverrides, configuredJuryVrf, juryVrfOverridesFromEnv, resolveJuryVrf } from "./jury-vrf";
 import { assertNotMockVrfWrapper } from "./local-vrf-wrapper";
 import {
@@ -26,7 +34,6 @@ import {
   completeSafeHandoff,
   installTreasuryGuard,
   assertSafeInfraCodeHashes,
-  SAFE_GUARD_SLOT,
   loadSafeConstants,
   provisionTreasurySafe,
 } from "./safe-provisioning";
@@ -115,9 +122,9 @@ export type CommunityDeployConfig = {
   investmentArbitrator?: string;
   /** SHI-337: optional ERC-792 arbitrator for work offers. Unset = none (no offer can be published until one is set). */
   workOffersArbitrator?: string;
-  /** SHI-348: VRF Wrapper other than the one in jury-vrf.json; the local chain always needs it. */
+  /** SHI-348: VRF Wrapper other than the one in config/networks.json; the local chain always needs it. */
   juryVrfWrapper?: string;
-  /** SHI-348: blocks to wait before the jury number is revealed, instead of those in jury-vrf.json. */
+  /** SHI-348: blocks to wait before the jury number is revealed, instead of those in config/networks.json. */
   juryVrfConfirmations?: number;
   /**
    * SHI-246: accounts granted TREASURY_GUARDIAN_ROLE (may pause treasury outflows, nothing else).
@@ -155,17 +162,8 @@ export type CommunityDeployConfig = {
   vptMetadataURI: string;
 };
 
-export type TxOverrides = {
-  maxFeePerGas?: bigint;
-  maxPriorityFeePerGas?: bigint;
-};
-
 let deploymentSignerPromise: Promise<any> | null = null;
 let lastRpcOperationAt = 0;
-
-function gwei(value: string): bigint {
-  return ethers.parseUnits(value, "gwei");
-}
 
 type TxResponseLike = {
   hash: string;
@@ -176,17 +174,8 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function rpcDelayMs(): number {
-  const raw = process.env.RPC_OPERATION_DELAY_MS;
-  if (raw !== undefined) {
-    const parsed = Number.parseInt(raw, 10);
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-  }
-  return networkName() === "base_sepolia" ? 1000 : 0;
-}
-
 async function paceRpc(label: string): Promise<void> {
-  const delayMs = rpcDelayMs();
+  const delayMs = rpcDelayMs(networkName());
   if (delayMs <= 0) return;
 
   const now = Date.now();
@@ -215,48 +204,14 @@ async function sendTxWithProgress(label: string, send: () => Promise<TxResponseL
   console.log(`[tx:done] ${label} block=${receipt?.blockNumber ?? "unknown"}`);
 }
 
-const BASE_SEPOLIA_MAX_FEE_CAP_GWEI = "0.1";
-const BASE_SEPOLIA_PRIORITY_CAP_GWEI = "0.02";
-
-function assertBaseSepoliaFeeCaps(maxFeePerGas: bigint, maxPriorityFeePerGas: bigint): void {
-  if (networkName() !== "base_sepolia") return;
-
-  const maxFeeCap = gwei(BASE_SEPOLIA_MAX_FEE_CAP_GWEI);
-  const priorityCap = gwei(BASE_SEPOLIA_PRIORITY_CAP_GWEI);
-
-  if (maxFeePerGas > maxFeeCap || maxPriorityFeePerGas > priorityCap) {
-    throw new Error(
-      `Refusing high gas config on base_sepolia. maxFeePerGas<=${BASE_SEPOLIA_MAX_FEE_CAP_GWEI} gwei and maxPriorityFeePerGas<=${BASE_SEPOLIA_PRIORITY_CAP_GWEI} gwei required.`,
-    );
-  }
+function getTxOverrides(): TxOverrides {
+  return txOverridesFromEnv(networkName());
 }
 
-function getTxOverrides(): TxOverrides {
-  const maxFee = process.env.MAX_FEE_PER_GAS_GWEI;
-  const maxPriority = process.env.MAX_PRIORITY_FEE_PER_GAS_GWEI;
-
-  // Prefer provider-managed fee estimation when no explicit overrides are supplied.
-  if (!maxFee && !maxPriority) return {};
-
-  const resolvedMaxFee = maxFee ? gwei(maxFee) : undefined;
-  const resolvedPriority = maxPriority ? gwei(maxPriority) : undefined;
-
-  if (resolvedMaxFee !== undefined && resolvedPriority !== undefined) {
-    assertBaseSepoliaFeeCaps(resolvedMaxFee, resolvedPriority);
-  }
-
-  if (resolvedMaxFee !== undefined && resolvedPriority === undefined) {
-    assertBaseSepoliaFeeCaps(resolvedMaxFee, 0n);
-  }
-
-  if (resolvedMaxFee === undefined && resolvedPriority !== undefined) {
-    assertBaseSepoliaFeeCaps(0n, resolvedPriority);
-  }
-
-  return {
-    ...(resolvedMaxFee !== undefined ? { maxFeePerGas: resolvedMaxFee } : {}),
-    ...(resolvedPriority !== undefined ? { maxPriorityFeePerGas: resolvedPriority } : {}),
-  };
+/** What the deployer paid since `before`, in the currency of the network. The gas of other senders is not counted. */
+export async function reportDeployerCost(deployer: string, before: bigint): Promise<void> {
+  const spent = before - (await ethers.provider.getBalance(deployer));
+  console.log(`⛽ Paid by the deployer: ${ethers.formatEther(spent)}`);
 }
 
 async function getDeploymentSigner(): Promise<any> {
@@ -321,8 +276,7 @@ export type CommunityModuleAddresses = {
   projectFactory: string;
 };
 
-const DEPLOYMENTS_DIR = path.join(process.cwd(), "deployments");
-const STRICT_STAGING_NETWORKS = new Set(["base_sepolia", "hardhat"]);
+const deploymentsDir = () => path.join(process.cwd(), "deployments");
 const LEGACY_MODE_ENV_FLAGS = [
   "SHIFT_ENABLE_LEGACY_DEPLOY",
   "SHIFT_ENABLE_BACKFILL",
@@ -335,10 +289,10 @@ function isTruthyEnvFlag(value: string | undefined): boolean {
   return normalized === "1" || normalized === "true" || normalized === "yes";
 }
 
-function assertStrictStagingMode(net: string): void {
-  if (!STRICT_STAGING_NETWORKS.has(net)) {
+export function assertStrictStagingMode(net: string): void {
+  if (!DEPLOY_NETWORKS.includes(net)) {
     throw new Error(
-      `Strict staging mode only supports ${Array.from(STRICT_STAGING_NETWORKS).join(", ")}. Received network=${net}.`
+      `Strict staging mode only supports ${DEPLOY_NETWORKS.join(", ")}. Received network=${net}.`
     );
   }
 
@@ -352,18 +306,18 @@ function assertStrictStagingMode(net: string): void {
   }
 }
 
-const SAFE_FLOW_REFUSED_CHAINS = new Set([8453]); // mainnet: refused until the SHI-244 contracts are audited (S12)
+const LOCAL_CHAIN_ID = 31337;
 
-/** Mainnet is refused for every Safe step (provision, handoff, verify) until the SHI-244 contracts are audited. */
+/** Production networks are refused for every Safe step (provision, handoff, verify) until the SHI-244 contracts are audited (S12). */
 async function assertSafeFlowChainAllowed(): Promise<void> {
   const chainId = Number((await ethers.provider.getNetwork()).chainId);
-  if (SAFE_FLOW_REFUSED_CHAINS.has(chainId)) {
+  if (chainId !== LOCAL_CHAIN_ID && networkByChainId(chainId).isProduction) {
     throw new Error("Safe treasury flow is refused on mainnet until an independent audit of the guard exists (SHI-244 S21)");
   }
 }
 
 async function resolveSafeInfra(
-  config: CommunityDeployConfig,
+  config: Pick<CommunityDeployConfig, "safeInfra">,
 ): Promise<{ infra: SafeInfra; codeHashes: NonNullable<CommunityDeployConfig["safeInfra"]>["codeHashes"] }> {
   await assertSafeFlowChainAllowed();
   const chainId = Number((await ethers.provider.getNetwork()).chainId);
@@ -376,6 +330,20 @@ async function resolveSafeInfra(
     infra: { safeL2: c.safeL2, safeProxyFactory: c.safeProxyFactory, fallbackHandler: c.fallbackHandler },
     codeHashes: c.codeHashes,
   };
+}
+
+/**
+ * What a deploy needs from the network, checked before the first transaction: that deploys are allowed there, the
+ * Chainlink wrapper that draws the juries and, unless the treasury is a plain account, the contracts of Safe.
+ */
+export async function assertNetworkReady(config: JuryVrfOverrides & Pick<CommunityDeployConfig, "allowLegacyEoaTreasury" | "safeInfra">) {
+  assertStrictStagingMode(networkName());
+  getTxOverrides();
+  const juryVrf = await resolveJuryVrf(ethers.provider, config);
+  if (config.allowLegacyEoaTreasury) return { juryVrf };
+  const safe = await resolveSafeInfra(config);
+  await assertSafeInfraCodeHashes(ethers.provider, safe.infra, safe.codeHashes);
+  return { juryVrf, safe };
 }
 
 /** Guardians a verify/handoff script expects when no config object is at hand: env list, else founder, else deployer. */
@@ -472,11 +440,11 @@ function networkName(): string {
 }
 
 function deploymentsPathFor(net: string): string {
-  return path.join(DEPLOYMENTS_DIR, `${net}.json`);
+  return path.join(deploymentsDir(), `${net}.json`);
 }
 
 function latestDeploymentsPath(): string {
-  return path.join(DEPLOYMENTS_DIR, "latest.json");
+  return path.join(deploymentsDir(), "latest.json");
 }
 
 export function loadDeploymentFile(net = networkName()): DeploymentJson | null {
@@ -495,8 +463,8 @@ export function loadDeploymentFile(net = networkName()): DeploymentJson | null {
 }
 
 export function saveDeploymentFile(payload: DeploymentJson, net = networkName()): void {
-  if (!fs.existsSync(DEPLOYMENTS_DIR)) {
-    fs.mkdirSync(DEPLOYMENTS_DIR, { recursive: true });
+  if (!fs.existsSync(deploymentsDir())) {
+    fs.mkdirSync(deploymentsDir(), { recursive: true });
   }
 
   const normalized: DeploymentJson = {
@@ -885,10 +853,11 @@ export async function registerAndConfigureCommunity(
 }
 
 export async function deployCommunityStack(config: CommunityDeployConfig): Promise<{ communityId: number; addresses: CommunityStackAddresses }> {
-  assertStrictStagingMode(networkName());
-  // Fail on an invalid authority configuration before spending any gas.
+  // Fail on an invalid authority configuration or network before spending any gas.
   resolveAuthorityMode(config);
-  const juryVrf = await resolveJuryVrf(ethers.provider, config);
+  const { juryVrf, safe } = await assertNetworkReady(config);
+  // Where the role history and the registry events of this community start
+  const startBlock = await ethers.provider.getBlockNumber();
   await syncDeploymentSignerNonce();
   const signer = await getDeploymentSigner();
   const deployer = await signer.getAddress();
@@ -904,32 +873,20 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
   let treasurySafe: string | undefined;
   let safeInfra: SafeInfra | undefined;
   let safeCodeHashes: { safeL2: string; safeProxyFactory: string; fallbackHandler: string } | undefined;
-  if (!config.allowLegacyEoaTreasury) {
-    const resolved = await resolveSafeInfra(config);
-    const infra = resolved.infra;
+  if (safe) {
+    const infra = safe.infra;
     safeInfra = infra;
-    safeCodeHashes = resolved.codeHashes;
+    safeCodeHashes = safe.codeHashes;
     ({ safe: treasurySafe } = await provisionTreasurySafe({
       signer,
       infra,
-      codeHashes: resolved.codeHashes,
+      codeHashes: safe.codeHashes,
       communityId: nextCommunityId,
       owners: [deployer],
       threshold: 1,
       txOverrides,
     }));
     config = { ...config, treasuryVault: treasurySafe };
-    // An interrupted earlier run leaves a guard installed on this (deterministic) Safe that belongs to a stack that
-    // was never registered. A fresh stack cannot replace it without an announced admin op, so stop here, before
-    // deploying anything, with the recovery path spelled out.
-    const installedGuard = ethers.getAddress("0x" + (await ethers.provider.getStorage(treasurySafe, SAFE_GUARD_SLOT)).slice(-40));
-    if (installedGuard !== ethers.ZeroAddress) {
-      throw new Error(
-        `Treasury Safe ${treasurySafe} (community ${nextCommunityId}) already has guard ${installedGuard} installed by an interrupted earlier run. ` +
-          `Resume that run from its deployment record (deployments/*.json) instead of redeploying, or, if it is abandoned, ` +
-          `announce and execute setGuard/setModuleGuard on the Safe through that guard before retrying.`,
-      );
-    }
   }
 
   const membershipToken = await deploy<any>(
@@ -1229,7 +1186,6 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     juryRandomness: await juryRandomness.getAddress(),
   };
 
-  const currentBlock = await ethers.provider.getBlockNumber();
   saveDeploymentFile({
     network: networkName(),
     timestamp: new Date().toISOString(),
@@ -1244,7 +1200,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
       workShareBps: config.workShareBps,
       supportedTokens: config.supportedTokens,
     },
-    startBlock: currentBlock,
+    startBlock,
   });
 
   return { communityId, addresses };
@@ -1749,6 +1705,7 @@ async function verifyJuryRandomnessWiring(
   addresses: CommunityStackAddresses,
   overrides: JuryVrfOverrides,
   allowMissing: boolean,
+  grants: RoleGrants,
 ): Promise<void> {
   if (allowMissing && (!addresses.juryRandomness || addresses.juryRandomness === ethers.ZeroAddress)) {
     // Only an Engagements that predates the provider may go without it: otherwise the record is incomplete.
@@ -1772,23 +1729,22 @@ async function verifyJuryRandomnessWiring(
     { role: Roles.JURY_RANDOMNESS_CALLER_ROLE, name: "JURY_RANDOMNESS_CALLER_ROLE", holder: addresses.engagements, who: "Engagements" },
     { role: Roles.ENGAGEMENTS_JURY_ASSIGNER_ROLE, name: "ENGAGEMENTS_JURY_ASSIGNER_ROLE", holder: addresses.juryRandomness, who: "JuryRandomness" },
   ];
-  const history = await accountsEverGranted(accessManager, expected.map((e) => e.role), deploymentStartBlock(addresses));
-  if (!history) {
-    console.warn("The RPC does not serve the role history: only the known accounts were checked for the jury roles.");
-  }
   const signer = (await ethers.getSigners())[0]?.address;
   const known = recordedAccounts(addresses);
   for (const { role, name, holder, who } of expected) {
     await assertHoldsRole(accessManager, role, name, holder, who);
-    for (const account of new Set([...known, ...(signer ? [signer] : []), ...(history ?? [])])) {
+    for (const account of new Set([...known, ...(signer ? [signer] : []), ...grants.accounts(role)])) {
       // A grant that is not active yet counts too: it would become active after the handoff
       if (!same(account, holder) && (await accessManager.getAccess(role, account))[0] !== 0n) {
-        const revoke = `cast send ${addresses.accessManager} "revokeRole(uint64,address)" ${role} ${account}`;
+        const canRevoke = signer && (await accessManager.hasRole(await accessManager.ADMIN_ROLE(), signer))[0];
+        const revoke = canRevoke
+          ? `Revoke it with: cast send ${addresses.accessManager} "revokeRole(uint64,address)" ${role} ${account}`
+          : `The deployer can no longer revoke it: a proposal must call revokeRole(${role}, ${account}) on ${addresses.accessManager}`;
         throw new Error(
           `${account} holds ${name}, which only ${who} may hold. ` +
             (role === Roles.ENGAGEMENTS_JURY_ASSIGNER_ROLE
-              ? `If it is a replaced provider, wait until none of its requests is pending. Then revoke the role with: ${revoke}`
-              : `Revoke it with: ${revoke}`),
+              ? `If it is a replaced provider, wait until none of its requests is pending. ${revoke}`
+              : revoke),
         );
       }
     }
@@ -1966,7 +1922,7 @@ function expectedSafeInfra(addresses: CommunityStackAddresses): { singleton: str
 }
 
 /** Hands the treasury Safe to the Timelock (owners [timelock], threshold 1); idempotent and fully re-verified. */
-async function handoffTreasurySafe(signer: any, addresses: CommunityStackAddresses): Promise<void> {
+async function handoffTreasurySafe(signer: any, addresses: CommunityStackAddresses, checkAgain: () => Promise<void>): Promise<void> {
   await assertSafeFlowChainAllowed();
   const safeAddress = addresses.treasurySafe!;
   const guardAddress = addresses.treasuryGuard!;
@@ -1998,6 +1954,7 @@ async function handoffTreasurySafe(signer: any, addresses: CommunityStackAddress
   if ((await guard.timelock()).toLowerCase() !== addresses.timelock.toLowerCase()) {
     throw new Error("TreasuryPolicyGuard is not bound to the community Timelock");
   }
+  await checkAgain();
   await completeSafeHandoff({ signer, safe: safeAddress, helper, timelock: addresses.timelock, txOverrides });
   await assertSafeConfig(ethers.provider, safeAddress, expected);
 }
@@ -2012,6 +1969,46 @@ export type CommunityExpectations = {
   allowUnreadRoleHistory?: boolean;
   juryVrf?: JuryVrfOverrides;
 };
+
+async function refuseOtherHolders(addresses: CommunityStackAddresses, deployer: string, grants: RoleGrants, timelockOnly = false): Promise<void> {
+  const extra = await findExtraPowers(addresses, { grants, known: recordedAccounts(addresses), wallet: deployer, apart: deployer, timelockOnly });
+  if (extra.length > 0) {
+    throw new Error(`Refusing governance handoff: another wallet would keep the powers of the timelock. ${extra.join("; ")}`);
+  }
+}
+
+function refuseUnreadHistory(grants: RoleGrants, expected: CommunityExpectations): void {
+  if (grants.gap && !(expected.allowUnreadRoleHistory ?? allowUnreadRoleHistoryFromEnv())) {
+    throw new Error(
+      `Refusing governance handoff: the RPC does not serve the role history (${grants.gap}), so another wallet could keep the powers of the timelock unseen. ` +
+        "Try again or use another RPC. If you checked every RoleGranted event of the AccessManager and the Timelock yourself, set ALLOW_UNREAD_ROLE_HISTORY=true.",
+    );
+  }
+}
+
+/**
+ * The first check is several transactions old by now, and a grant made since then could not be revoked once the deployer
+ * gave its powers up. Without ADMIN_ROLE, only the roles of the timelock stop the run, and only while the deployer can
+ * still revoke them: an interrupted handoff has to be able to finish.
+ */
+async function assertNobodyElseGotPower(addresses: CommunityStackAddresses, deployer: string, expected: CommunityExpectations): Promise<void> {
+  const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+  const [isAdmin] = await accessManager.hasRole(await accessManager.ADMIN_ROLE(), deployer);
+  if (!isAdmin) {
+    const timelock = await ethers.getContractAt("ShiftTimelockController", addresses.timelock);
+    if (!(await timelock.hasRole(await timelock.DEFAULT_ADMIN_ROLE(), deployer))) return;
+  }
+  const grants = await readGrants(addresses, deploymentStartBlock(addresses));
+  await refuseOtherHolders(addresses, deployer, grants, !isAdmin);
+  if (!isAdmin) return;
+  refuseUnreadHistory(grants, expected);
+  await verifyJuryRandomnessWiring(
+    addresses,
+    expected.juryVrf ?? juryVrfOverridesFromEnv(),
+    expected.allowMissingModules ?? allowMissingModulesFromEnv(),
+    grants,
+  );
+}
 
 /**
  * Everything VERIFY requires after the handoff, checked while the deployer can still fix it. Sends nothing. A handoff
@@ -2031,21 +2028,11 @@ export async function assertReadyForHandoff(
   if (!deployerIsAdmin && !timelockIsAdmin) {
     throw new Error("Handoff requires the signer to hold AccessManager ADMIN_ROLE");
   }
-  await verifyCommunityWiring(communityId, addresses, deployer, expected, true);
+  const grants = await verifyCommunityWiring(communityId, addresses, deployer, expected, true);
   // Once the deployer gave everything up there is nothing left to protect: the run finishes, and VERIFY names the wallet.
   if (deployerIsAdmin) {
-    const { found: extra, unread } = await findExtraPowers(addresses, {
-      startBlock: deploymentStartBlock(addresses), known: recordedAccounts(addresses), apart: deployer,
-    });
-    if (extra.length > 0) {
-      throw new Error(`Refusing governance handoff: another wallet would keep the powers of the timelock. ${extra.join("; ")}`);
-    }
-    if (unread && !(expected.allowUnreadRoleHistory ?? allowUnreadRoleHistoryFromEnv())) {
-      throw new Error(
-        "Refusing governance handoff: the RPC does not serve the role history, so another wallet could keep the powers of the timelock unseen. " +
-          "Try again or use another RPC. If you checked every RoleGranted event of the AccessManager and the Timelock yourself, set ALLOW_UNREAD_ROLE_HISTORY=true.",
-      );
-    }
+    await refuseOtherHolders(addresses, deployer, grants);
+    refuseUnreadHistory(grants, expected);
   }
 
   const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
@@ -2078,10 +2065,11 @@ export async function handoffCommunityToGovernance(
   const adminRole = await accessManager.ADMIN_ROLE();
 
   await assertReadyForHandoff(addresses, communityId, deployer, expected);
+  const checkAgain = () => assertNobodyElseGotPower(addresses, deployer, expected);
   if (!(await accessManager.hasRole(adminRole, deployer))[0]) {
     // The Safe answers to its owner, not to the AccessManager, and its guard only lets it go to the timelock.
-    if (addresses.treasurySafe && addresses.treasuryGuard) await handoffTreasurySafe(signer, addresses);
-    await dropTimelockRoles(addresses, signer, false, txOverrides);
+    if (addresses.treasurySafe && addresses.treasuryGuard) await handoffTreasurySafe(signer, addresses, checkAgain);
+    await dropTimelockRoles(addresses, signer, false, txOverrides, checkAgain);
     return;
   }
   if ((await membershipToken.totalSupply()) === 0n) {
@@ -2095,7 +2083,7 @@ export async function handoffCommunityToGovernance(
 
   // SHI-245 S6/S7: the Safe goes to the Timelock while the deployer is still its owner and AccessManager admin.
   if (addresses.treasurySafe && addresses.treasuryGuard) {
-    await handoffTreasurySafe(signer, addresses);
+    await handoffTreasurySafe(signer, addresses, checkAgain);
   }
 
   // SHI-282/SHI-286: no personal wallet survives the handoff. The member course verifier and the registry admin
@@ -2108,6 +2096,7 @@ export async function handoffCommunityToGovernance(
   }
   const communityRegistry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry, signer);
   if (!(await communityRegistry.communityAdmins(communityId, addresses.timelock))) {
+    await checkAgain();
     await (await communityRegistry.transferCommunityAdmin(communityId, addresses.timelock, txOverrides)).wait();
   }
 
@@ -2120,8 +2109,9 @@ export async function handoffCommunityToGovernance(
     await (await accessManager.revokeRole(approverRole, deployer, txOverrides)).wait();
   }
 
-  await dropTimelockRoles(addresses, signer, false, txOverrides);
+  await dropTimelockRoles(addresses, signer, false, txOverrides, checkAgain);
   // Last, so that a run interrupted anywhere before can repeat everything.
+  await checkAgain();
   await (await accessManager.revokeRole(adminRole, deployer, txOverrides)).wait();
 
   let deployerHasAdminAfterRevoke = true;
@@ -2145,14 +2135,17 @@ export async function handoffCommunityToGovernance(
   }
 }
 
-/** The part of VERIFY that does not depend on who governs. `handoffPending` accepts a Safe already given to the timelock. */
+/**
+ * The part of VERIFY that does not depend on who governs. `handoffPending` accepts a Safe already given to the timelock.
+ * Returns the role history it read, for the checks that do depend on it.
+ */
 async function verifyCommunityWiring(
   communityId: number,
   addresses: CommunityStackAddresses,
   deployerAddress: string | undefined,
   expected: CommunityExpectations,
   handoffPending: boolean,
-): Promise<void> {
+): Promise<RoleGrants> {
   const {
     treasuryGuardians,
     commerceArbitrator = process.env.COMMERCE_ARBITRATOR || undefined,
@@ -2304,7 +2297,8 @@ async function verifyCommunityWiring(
   await verifyMembershipInvitesWiring(communityId, addresses, allowMissingModules);
   await verifyTreasuryCollection(addresses);
   await verifyWorkOffersWiring(communityId, addresses, workOffersArbitrator, allowMissingModules);
-  await verifyJuryRandomnessWiring(addresses, juryVrf, allowMissingModules);
+  const grants = await readGrants(addresses, deploymentStartBlock(addresses));
+  await verifyJuryRandomnessWiring(addresses, juryVrf, allowMissingModules, grants);
   await assertAccessWiring(addresses, allowMissingModules);
   await assertGovernorInTimelock(addresses);
 
@@ -2318,6 +2312,7 @@ async function verifyCommunityWiring(
   if (!(await credentialManager.isMember(deployer))) {
     throw new Error("Deployer wallet does not hold the community-member SBT");
   }
+  return grants;
 }
 
 /**
@@ -2338,7 +2333,7 @@ export async function verifyCommunityDeployment(
   juryVrf: JuryVrfOverrides = juryVrfOverridesFromEnv(),
 ): Promise<AuthorityMode> {
   assertStrictStagingMode(networkName());
-  await verifyCommunityWiring(
+  const grants = await verifyCommunityWiring(
     communityId,
     addresses,
     deployerAddress,
@@ -2368,13 +2363,13 @@ export async function verifyCommunityDeployment(
         "again: it finishes what is left.",
     );
   }
-  const { found: extraPowers } = await findExtraPowers(addresses, {
-    startBlock: deploymentStartBlock(addresses), known: [...recordedAccounts(addresses), deployer], apart: deployerIsAdmin ? deployer : undefined,
+  const extraPowers = await findExtraPowers(addresses, {
+    grants, known: [...recordedAccounts(addresses), deployer], wallet: deployer, apart: deployerIsAdmin ? deployer : undefined,
   });
   if (extraPowers.length > 0 && !deployerIsAdmin && timelockIsAdmin) {
     throw new Error(
-      `Governance-managed community: another wallet keeps the powers of the timelock. ${extraPowers.join("; ")} ` +
-        "(through a governance proposal, or that wallet gives the role up with renounceRole)",
+      `Governance-managed community: another wallet keeps the powers of the timelock. ${extraPowers.join("; ")}. ` +
+        "That wallet can also give the role up with renounceRole.",
     );
   }
   if (deployerIsAdmin) {

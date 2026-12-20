@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
+import { readFileSync } from "node:fs";
+
 import { createPublicClient, http, keccak256, toBytes } from "viem";
-import { base, baseSepolia } from "viem/chains";
 
 import { loadAccessChecks } from "./access-matrix-checks.mjs";
 
@@ -41,6 +42,10 @@ const ACCESS_MANAGER_ABI = [
 // Canonical matrix: apps/web/lib/deploy/access-matrix.json (SHI-233). Edit it there, never here.
 const CHECKS = loadAccessChecks();
 
+const { networks: NETWORKS, default: DEFAULT_NETWORK } = JSON.parse(
+  readFileSync(new URL("../../../config/networks.json", import.meta.url), "utf8")
+);
+
 function parseArgs(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -71,8 +76,9 @@ const ADDRESS_KEYS = [...new Set(["accessManager", "timelock", ...CHECKS.map((ch
 function usage() {
   return [
     "Usage:",
-    "node apps/web/scripts/verify-access-wiring.mjs --rpcUrl <url> --chain base_sepolia|base \\",
-    `  ${ADDRESS_KEYS.map((key) => `--${key} <0x...>`).join(" ")}`
+    "node apps/web/scripts/verify-access-wiring.mjs --rpcUrl <url> --chain <network> \\",
+    `  ${ADDRESS_KEYS.map((key) => `--${key} <0x...>`).join(" ")}`,
+    `Networks: ${Object.keys(NETWORKS).join(", ")}`
   ].join("\n");
 }
 
@@ -83,10 +89,13 @@ async function main() {
     process.exit(1);
   }
 
+  const chain = args.chain ?? DEFAULT_NETWORK;
+  if (!NETWORKS[chain]) throw new Error(`Unknown network "${chain}". Use one of ${Object.keys(NETWORKS).join(", ")}.`);
   const addresses = Object.fromEntries(ADDRESS_KEYS.map((key) => [key, requireAddress(args, key)]));
 
-  const chain = args.chain === "base" ? base : baseSepolia;
-  const client = createPublicClient({ chain, transport: http(args.rpcUrl) });
+  const client = createPublicClient({ transport: http(args.rpcUrl) });
+  const chainId = await client.getChainId();
+  if (chainId !== NETWORKS[chain].id) throw new Error(`--rpcUrl answers for network ${chainId}, not ${chain} (${NETWORKS[chain].id}).`);
   const adminRole = await client.readContract({
     address: addresses.accessManager,
     abi: ACCESS_MANAGER_ABI,

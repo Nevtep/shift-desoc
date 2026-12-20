@@ -2,7 +2,7 @@
 
 Copy-paste runbook for the full redeploy on Base Sepolia from the merged `ia/develop` (A1-A3 contracts, Safe treasury, freeze-gate wiring, the USDC store with claims, SBT permissions and position sanctions). It lists the real commands in order, the environment variable **names** each step reads (never values), what each script writes, how to verify the result and what to do if a step fails.
 
-Every number below comes from a local rehearsal of the same library functions, in the same order, on the in-process Hardhat network (`pnpm deploy:rehearse`, 2026-12-17): every invariant check passed. Base Sepolia itself has **not** been run with this checklist yet; the first run is the proof, and any difference from the expected results below is a finding to record.
+Every number below comes from a local rehearsal of the same library functions, in the same order, on the in-process Hardhat network (`pnpm deploy:rehearse`, 2026-12-20): every invariant check passed. Base Sepolia itself has **not** been run with this checklist yet; the first run is the proof, and any difference from the expected results below is a finding to record.
 
 ## 0. What the redeploy replaces
 
@@ -48,7 +48,7 @@ Set these in your shell or in the untracked `.env` the deploy scripts load. Do n
 | --- | --- | --- |
 | `PRIVATE_KEY` | all Hardhat scripts | Deployer. Becomes the temporary admin and the Safe's temporary owner. |
 | `RPC_BASE_SEPOLIA` | all Hardhat scripts, indexer | Falls back to the public endpoint if unset. The indexer needs a provider that serves `eth_getLogs`. |
-| `MAX_FEE_PER_GAS_GWEI`, `MAX_PRIORITY_FEE_PER_GAS_GWEI` | all Hardhat scripts | Optional. On `base_sepolia` the script refuses values above 0.1 and 0.02 gwei. |
+| `MAX_FEE_PER_GAS_GWEI`, `MAX_PRIORITY_FEE_PER_GAS_GWEI` | all Hardhat scripts | Optional. On `base_sepolia` the script refuses values above 0.1 and 0.02 gwei. Without them it uses the tip that the node suggests, never above those limits. If the base fee is higher than the limit, it stops before the first transaction, or waits up to 15 minutes in the middle of a run. |
 | `RPC_OPERATION_DELAY_MS` | all Hardhat scripts | Optional pause between operations if the RPC rate-limits. |
 | `FOUNDER_ADDRESS` | stack, wiring, verify | Founder; default guardian. Defaults to the deployer. |
 | `TREASURY_VAULT` | stack, wiring | Ignored by the Safe flow: the provisioned Safe overrides it. Leave it unset. |
@@ -67,7 +67,7 @@ Set these in your shell or in the untracked `.env` the deploy scripts load. Do n
 | `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` | stack, wiring | Revenue policy, in bps (0 to 10000). The cap is the most of each sale committed to investor cohorts; the work share splits the rest between positions and treasury. Defaults `5000` and `5000`; governance can change them later. |
 | `SHIFT_FORCE_REDEPLOY_SHARED_INFRA` | shared infra | `1` forces a new shared infra even if the record points at live code. See step 3. |
 
-Export the community configuration once, in the same shell, before steps 3.2 to 3.4. Replace every `<...>` placeholder; none of these is a secret, and `PRIVATE_KEY` and `RPC_BASE_SEPOLIA` stay in your untracked environment.
+Export the community configuration once, in the same shell, before steps 3.2 to 3.4. Replace every `<...>` placeholder; none of these is a secret, and `PRIVATE_KEY` and `RPC_BASE_SEPOLIA` stay in your untracked environment. The `cast` commands of this guide read `RPC_BASE_SEPOLIA` from the shell: a value that is only in `.env` is empty there, so load it in the shell too.
 
 ```bash
 export COMMUNITY_NAME="<community name>"
@@ -95,7 +95,7 @@ The post-deploy wiring and VERIFY scripts rebuild the config from the same varia
 
 Offers, rounds and disputes that already exist keep the arbitrator they had. The arbitrator has 90 days to rule. The limit is a safety net for an arbitrator that never answers; the normal duration depends on the court chosen in `extraData`, so choose one with short periods. With Kleros, some courts resolve in about a week, and the general one can take several weeks with appeals.
 
-Strict staging mode refuses any network other than `base_sepolia` and `hardhat`. The Safe flow refuses production chains (8453) by design.
+The scripts refuse production networks, such as Base, and networks without fee limits. For another network, read [Deploy on Another Network](./Deploy-On-Another-Network.md).
 
 ## 3. Deploy, in order
 
@@ -109,7 +109,7 @@ rm deployments/base_sepolia.json deployments/latest.json
 
 (Alternative: keep the files and export `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` for step 3.1. Then `startBlock` keeps the old, lower value, so the indexer replays more blocks than needed.)
 
-**3.1 Shared infra** (9 transactions, about 13.7M gas)
+**3.1 Shared infra** (9 transactions, about 13.6M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-shared-infra.ts --network base_sepolia
@@ -118,15 +118,15 @@ START_BLOCK=$(jq -r .startBlock deployments/base_sepolia.json); echo "$START_BLO
 
 Writes `deployments/base_sepolia.json` and `deployments/latest.json` (`addresses`: `paramController`, `communityRegistry`, `bootstrapCoordinator` and the five `*LayerFactory`; `startBlock`). Prints the `NEXT_PUBLIC_*` lines for the Manager (section 5).
 
-Write the value of `START_BLOCK` down now. Step 3.2 overwrites `startBlock` in the record with the block at the **end** of the community deploy, which is later than the registry events the indexer must see.
+Write the value of `START_BLOCK` down now. Step 3.2 replaces `startBlock` in the record with the block where the deploy of that community **started**. The indexer needs the earlier one, to see every community of the registry.
 
-**3.2 Community stack with Safe, guard and helper** (62 transactions, about 69.6M gas)
+**3.2 Community stack with Safe, guard and helper** (66 transactions, about 73.4M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
 ```
 
-In order: `AccessManager`, the Safe (`SafeProxyFactory.createProxyWithNonce`, deterministic per community id, owner = deployer, threshold 1, canonical singleton and fallback handler), the community contracts, `SafeHandoffHelper`, `TreasuryPolicyGuard` (pins the helper code hash), the guard installed on the Safe (module guard first, then transaction guard, through `execTransaction`), `TreasuryAdapter.setGuard`, then the remaining modules, `registerCommunity` and the 27 `setModuleAddress` calls. Prints `✅ Community stack deployed (communityId=N)` and the authority mode it will reach.
+In order: `AccessManager`, the Safe (`SafeProxyFactory.createProxyWithNonce`, deterministic per community id, and another one when that Safe already has a guard, as when this deployer created community 1 of an earlier registry; owner = deployer, threshold 1, canonical singleton and fallback handler), the community contracts, `SafeHandoffHelper`, `TreasuryPolicyGuard` (pins the helper code hash), the guard installed on the Safe (module guard first, then transaction guard, through `execTransaction`), `TreasuryAdapter.setGuard`, then the remaining modules, `registerCommunity` and the 27 `setModuleAddress` calls. Prints `✅ Community stack deployed (communityId=N)` and the authority mode it will reach.
 
 Writes the full record (`communityId`, every module address, plus `treasurySafe`, `treasuryGuard`, `safeHandoffHelper`, `safeSingleton`, `safeFallbackHandler`, `safeProxyFactory`, `safeCodeHashes`, `configuration`).
 
@@ -138,7 +138,7 @@ cast call "$(jq -r .addresses.marketplace deployments/base_sepolia.json)" "usdc(
 
 It must print the Base Sepolia USDC address.
 
-**3.3 Role wiring and governance handoff** (about 97 transactions and 7.4M gas measured before SHI-333; the investor wiring adds a few)
+**3.3 Role wiring and governance handoff** (111 transactions, about 8.4M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
@@ -169,11 +169,11 @@ Addresses are public chain data; no key or RPC URL is in these files. `deploymen
 
 **Indexer (Railway service variables, names only):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (new `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (the `START_BLOCK` from step 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, `TREASURY_TRACKED_TOKENS` (the Base Sepolia USDC address; without it direct USDC transfers to the Safe are not recorded), and the optional tuning variables `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`.
 
-1. Set the three registry variables, then redeploy the service.
+1. Set the three registry variables, then redeploy the service. Add `/config/**` to its watch paths in Railway: the indexer reads the list of networks from there, and without it a change only in that folder does not rebuild it.
 2. On start, `apps/indexer/scripts/prepare-start.js` compares `COMMUNITY_REGISTRY_START_BLOCK` with the value stored in the database. If it changed it clears the Ponder app metadata so indexing restarts from the new block; the old community's rows are not deleted, but they belong to an unreachable registry. For a clean read model, point `DATABASE_URL` at an empty database instead.
 3. Wait for catchup, then check `GET /health` and `GET /communities`. The new community must list the new modules, the treasury Safe and the guard.
 
-Use the block at the end of shared infra (step 3.1) as the start block, not the later block saved at the end of step 3.2: the registry emits `ModuleAddressUpdated` during the community deploy, and the indexer discovers every module from those events.
+Use the block at the end of shared infra (step 3.1) as the start block, not the later one that step 3.2 saves: the registry emits `ModuleAddressUpdated` during the community deploy, and the indexer discovers every module from those events.
 
 **Manager (Vercel/host environment, names only):** `NEXT_PUBLIC_COMMUNITY_REGISTRY`, `NEXT_PUBLIC_PARAM_CONTROLLER`, `NEXT_PUBLIC_BOOTSTRAP_COORDINATOR`, `NEXT_PUBLIC_GOVERNANCE_LAYER_FACTORY`, `NEXT_PUBLIC_VERIFICATION_LAYER_FACTORY`, `NEXT_PUBLIC_ECONOMIC_LAYER_FACTORY`, `NEXT_PUBLIC_COMMERCE_LAYER_FACTORY`, `NEXT_PUBLIC_COORDINATION_LAYER_FACTORY` (the lines printed by step 3.1), plus `NEXT_PUBLIC_CHAIN_IDS` (`84532`), `NEXT_PUBLIC_RPC_BASE_SEPOLIA` (browser RPC read by `createShiftConfig` in `packages/shared/src/wagmi.ts`; falls back to `RPC_BASE_SEPOLIA`, then to the public endpoint), `NEXT_PUBLIC_INDEXER_API_URL`, `NEXT_PUBLIC_GRAPHQL_URL`. Redeploy the Manager after changing them.
 
@@ -222,6 +222,15 @@ VM=$(jq -r .addresses.verifierManager $D)
 | Revenue policy | `ParamController.getRevenuePolicy(cid)(uint16,uint16)` | `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` (default `5000`, `5000`) |
 | Pause switches | `paused()(bool)` on each of cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, storeCatalog, revenueRouter, treasuryAdapter, workOffers; `pausedUntil()(uint256)` on the guard | `false`; `0` |
 
+The table is for a governance-managed community. In an admin-managed one, these rows are different:
+
+| Check | Expected when admin-managed |
+| --- | --- |
+| Safe owners | `[<deployer>]` |
+| Timelock is ADMIN | `false, 0` |
+| Deployer lost ADMIN | `true, 0` |
+| Registry admin | `true` for the deployer, `false` for the Timelock, `1` |
+
 `verify-community-deployment.ts` stops at the first problem and names it. It checks:
 
 - **Record:** every module that CommunityRegistry lists is the one in the record and has code. When the treasury is a contract, the record must name it as `treasurySafe` together with its `treasuryGuard`; `ALLOW_MISSING_MODULES` does not skip this. A treasury that is a wallet is not checked. A contract is refused in a community deployed without a guarded Safe (legacy flow), which only accepts a wallet.
@@ -235,8 +244,8 @@ The handoff (step 3.3 or `handoff-community-governance.ts`) checks the same poin
 
 Both transitions need the whole history of role grants, because a wallet that is missing from it could keep its power unseen:
 
-- **Manager and deploy wizard:** if the node limits the range of a query, they read the history in parts from the block where the AccessManager was created, and show the progress and the minutes left. With 500 blocks per query, a community one week old takes about 7 minutes. If the read will take more than 10 minutes, the screen says so at the start: use an RPC that serves a larger range for this step. If the read stops, trying again without reloading the page goes on from where it was. The handoff stops if some part is missing. The verification after it, and the one of an admin-managed community, show a warning instead. A node that limits the range must also keep old state, to find that block; the wizard does not need it for a community it just deployed. Otherwise, use another RPC.
-- **`handoff-community-governance.ts`:** it stops if the RPC refuses the history. To accept that, first check by hand every `RoleGranted` event of the AccessManager and the Timelock, and then set `ALLOW_UNREAD_ROLE_HISTORY=true`. `ALLOW_MISSING_MODULES` does not accept it.
+- **Manager and deploy wizard:** if the node limits the range of a query, they read the history in parts from the block where the AccessManager was created, and show the progress and the minutes left. With 500 blocks per query, a community one week old takes about 7 minutes. If the read will take more than 10 minutes, the screen says so at the start: use an RPC that serves a larger range for this step. If the read stops, trying again without reloading the page goes on from where it was. The handoff stops if some part is missing. The verification after it, and the one of an admin-managed community, show a warning instead. A node that limits the range must also keep old state, to find that block; the wizard does not need it for a community it just deployed. Any node must also have the receipt of the transaction that created the AccessManager, which proves that the history starts there. Otherwise, use another RPC. The wizard and the page read the new grants again right before each step that cannot be undone, and stop if another wallet got one of those powers. Revoke it and resume.
+- **`handoff-community-governance.ts` and VERIFY:** they read the history in the same way, from the block in the deployment record, and print the progress. The handoff stops if some part is missing, and VERIFY shows a warning. The handoff also reads the new grants again right before each step that cannot be undone. To hand over without it, first check by hand every `RoleGranted` event of the AccessManager and the Timelock, and then set `ALLOW_UNREAD_ROLE_HISTORY=true`. `ALLOW_MISSING_MODULES` does not accept it.
 
 It does not check these points, so run their `cast` commands yourself:
 
@@ -274,21 +283,23 @@ To test work offers, follow section 2.6 of the [admin validation runbook](BaseSe
 
 ## 7. Expected gas and cost
 
-Gas units from the local rehearsal (execution gas; the Safe contracts are canonical and not redeployed). These numbers were measured before SHI-333 (InvestorApproval, rounds, currencies) and before WorkOffers; re-measure them on the next rehearsal:
+Gas units from the local rehearsal (execution gas; the Safe contracts are canonical and not redeployed). Measured on 2026-12-20 with the final contracts:
 
 | Phase | Script | Transactions | Gas |
 | --- | --- | ---: | ---: |
-| Shared infra | `deploy-shared-infra.ts` | 9 | 13,671,824 |
-| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69,611,495 |
-| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 97 | 7,365,649 |
+| Shared infra | `deploy-shared-infra.ts` | 9 | 13,618,241 |
+| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 66 | 73,447,508 |
+| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 111 | 8,406,391 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **168** | **90,648,968** |
+| **Total** | | **186** | **95,472,140** |
 
-A second community on the same shared infra costs steps 3.2 and 3.3 only: about 77.0M gas (about 76.6M if the helper is reused).
+A second community on the same shared infra costs steps 3.2 and 3.3 only: about 81.9M gas (about 81.5M if the helper is reused).
 
-Largest deployments: CommunityRegistry 5.82M, Engagements 5.10M, ShiftGovernor 4.82M, InvestmentCohortManager 4.14M, ValuableActionRegistry 3.97M, DraftsManager 3.56M, VerifierElection 3.46M, TreasuryPolicyGuard 3.31M, HousingManager 3.20M, RevenueRouter 3.03M. Safe provisioning is cheap: proxy creation 0.25M, guard installation 0.18M, handoff 0.27M.
+Largest deployments: CommunityRegistry 5.79M, ShiftGovernor 4.82M, Engagements 4.26M, InvestmentCohortManager 3.95M, DraftsManager 3.56M, ValuableActionRegistry 3.52M, VerifierElection 3.47M, TreasuryPolicyGuard 3.31M, HousingManager 3.21M, WorkOffers 3.17M. Safe provisioning is cheap: proxy creation 0.25M, guard installation 0.18M, handoff 0.27M.
 
-Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 90.6M gas is about 0.0091 ETH; at 0.01 gwei about 0.0009 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
+Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 95.5M gas is about 0.0095 ETH; at 0.01 gwei about 0.001 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
+
+These limits apply to the scripts. In the deploy wizard and the "Move to governance" page your wallet chooses the fees: before you confirm, check that the priority fee is not far above 0.02 gwei, and lower it in the wallet if it is.
 
 ## 8. If a step fails
 
@@ -297,12 +308,13 @@ All four scripts are safe to stop after any transaction; none of them rolls back
 | Stopped at | State | What to do |
 | --- | --- | --- |
 | 3.1 shared infra | Some shared contracts deployed, record incomplete | Re-run 3.1 with `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1`. Orphaned contracts are harmless. |
-| 3.2 before the guard is installed | New contracts without a registered community | Re-run 3.2. It creates a new `AccessManager` and community; the deterministic Safe for that community id is reused only if it has no guard. |
-| 3.2 after the guard is installed on the Safe | The next run refuses: `Treasury Safe ... already has guard ... installed by an interrupted earlier run` | The guard belongs to the unfinished stack. Resume that stack from its record instead of redeploying, or announce and execute `setGuard`/`setModuleGuard` on the Safe through that guard before retrying. Do not try to bypass the check: the Safe is bound to that guard. This path is not rehearsed. |
+| 3.2 before the community is registered | New contracts without a registered community | Re-run 3.2 with the same environment. It deploys a new stack for the same community id. A Safe without a guard is used again. A Safe with a guard is left alone, and the new stack gets another Safe. |
+| 3.2 after the community is registered | An incomplete community in the registry, which the indexer and the Manager also list, and no record of it | Re-run 3.2 with the same environment. It deploys a complete community with the next id. Use the `communityId` of the new record, and leave the incomplete one unused. |
 | 3.3 before the deployer's ADMIN is revoked | Community registered, some roles or handoff steps missing | Re-run 3.3 with the same environment. Role grants skip roles already held, and each handoff step (Safe, member-course verifier, registry admin, ADMIN grant) checks its own state first. |
 | 3.3 after the timelock received ADMIN | VERIFY reports an ambiguous authority state, that the deployer holds a role on the timelock, or that it still owns the treasury Safe | Re-run 3.3 with the same environment, or `handoff-community-governance.ts`. Either one finishes what is left, also when the deployer already gave up its ADMIN. If the Safe was left behind because the record did not name it, add `treasurySafe` and `treasuryGuard` to the record first. If only governance can do a missing step, the message names the contract and the call for the proposal. Then re-run VERIFY. |
 | 3.4 VERIFY fails | The message names the invariant | Fix the named gap, then re-run VERIFY. `handoff-community-governance.ts` finishes an admin-managed community that must be handed off; `fix-admin-handoff.ts` only moves AccessManager ADMIN (it does not move the Safe or the registry admin), so prefer re-running 3.3. Never edit the deployment record by hand to make VERIFY pass. |
-| Nonce or stuck transaction | Later transactions queue behind it | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` replaces the pending nonce with a zero-value self-transfer. On `base_sepolia` it defaults to 0.05 / 0.01 gwei and refuses values above 0.1 / 0.02; on other networks the defaults are 20 / 5 gwei. |
+| Transaction not mined | The script names the transaction every minute, with the most it pays and the base fee. Later transactions queue behind it | Usually wait: it is mined when the base fee comes down. To replace it, stop the script, run `npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia`, which sends a zero-value self-transfer with the same nonce, and run the same step again. It offers the limits of the network (0.1 / 0.02 gwei), or less with `MAX_FEE_PER_GAS_GWEI` and `MAX_PRIORITY_FEE_PER_GAS_GWEI`. The node only accepts it when both fees are at least 10 % above the ones of the stuck transaction; if it refuses, only waiting is left. |
+| Base fee above the limit | Before the first transaction, the script stops and sends nothing. Later, it waits up to 15 minutes, and then stops and says how many transactions were sent | Run the same step again when the base fee is lower. |
 
 To abandon the whole attempt: leave the new contracts unused, restore the previous record with `git checkout deployments`, and point the indexer and Manager back at the old registry. Deployed contracts cannot be deleted and the Safe cannot be moved to another guard without the guard's own announced admin flow, so a failed attempt costs gas, not funds: the treasury Safe holds nothing until a community uses it.
 

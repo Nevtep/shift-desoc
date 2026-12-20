@@ -1,20 +1,16 @@
 import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "./community-deploy-lib";
+import { highestTxOverrides } from "./network-settings";
 
 async function main() {
+  assertStrictStagingMode(network.name);
   const [signer] = await ethers.getSigners();
   const addr = await signer.getAddress();
   const nonce = await ethers.provider.getTransactionCount(addr, "latest");
 
-  // Same caps as the deploy library on Base Sepolia: a replacement must never burn more than the deploy would.
-  const isBaseSepolia = network.name === "base_sepolia";
-  const maxFeePerGas = ethers.parseUnits(process.env.MAX_FEE_PER_GAS_GWEI || (isBaseSepolia ? "0.05" : "20"), "gwei");
-  const maxPriorityFeePerGas = ethers.parseUnits(
-    process.env.MAX_PRIORITY_FEE_PER_GAS_GWEI || (isBaseSepolia ? "0.01" : "5"),
-    "gwei",
-  );
-  if (isBaseSepolia && (maxFeePerGas > ethers.parseUnits("0.1", "gwei") || maxPriorityFeePerGas > ethers.parseUnits("0.02", "gwei"))) {
-    throw new Error("Refusing high gas config on base_sepolia. maxFeePerGas<=0.1 gwei and maxPriorityFeePerGas<=0.02 gwei required.");
-  }
+  // The highest fees of the network: a node only replaces a transaction when both are at least 10 % higher.
+  const { maxFeePerGas, maxPriorityFeePerGas } = highestTxOverrides(network.name);
+  if (maxFeePerGas === undefined || maxPriorityFeePerGas === undefined) throw new Error("bump-nonce is for a public network. Pass it with --network.");
 
   console.log("Network:", network.name);
   console.log("Address:", addr);

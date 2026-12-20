@@ -9,12 +9,12 @@ describe("createShiftConfig chain selection", () => {
     expect(config.chains.map((c) => c.id)).toEqual([84532]);
   });
 
-  it("configures every chain id handed in from the chain registry", () => {
-    const config = createShiftConfig({ env, chainIds: [84532, 8453] });
-    expect(config.chains.map((c) => c.id)).toEqual([84532, 8453]);
+  it("configures the network of the Manager and no other", () => {
+    const config = createShiftConfig({ env, chainId: 8453 });
+    expect(config.chains.map((c) => c.id)).toEqual([8453]);
   });
 
   it("rejects chain ids the wallet layer cannot configure", () => {
-    expect(() => createShiftConfig({ env, chainIds: [999999] })).toThrow(/999999/);
+    expect(() => createShiftConfig({ env, chainId: 999999 })).toThrow(/999999/);
   });
 });

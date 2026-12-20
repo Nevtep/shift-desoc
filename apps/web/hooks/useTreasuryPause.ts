@@ -3,9 +3,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import type { Address, Hex } from "viem";
-import { usePublicClient, useWriteContract } from "wagmi";
+import { usePublicClient } from "wagmi";
 
 import guardArtifact from "../abis/TreasuryPolicyGuard.json" assert { type: "json" };
+import { useWriteContract } from "./useWriteContract";
 import { runPause } from "../lib/treasury/pause-flow";
 
 /** Sends `guard.pause()`, waits for the receipt and refreshes the treasury-custody query (the pause state shown on the page). */

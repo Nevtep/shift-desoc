@@ -19,6 +19,7 @@ import type {
   OverviewHeaderState,
   ParameterSummaryItem
 } from "../lib/community-overview/types";
+import { getChain, getChainName, getDefaultChainId } from "../lib/chains/registry";
 import { getContractAddress } from "../lib/contracts";
 import { ZERO_ADDRESS } from "../lib/community-overview/constants";
 import type { Abi } from "viem";
@@ -100,8 +101,8 @@ export function buildOverviewHeaderState(args: {
   return {
     communityId: args.communityId,
     displayName: args.displayName,
-    network: "Base Sepolia",
-    environment: "staging",
+    network: getChainName(getDefaultChainId()),
+    environment: getChain(getDefaultChainId())?.isProduction ? "production" : "staging",
     health: args.health,
     lastCheckedAt: new Date().toISOString(),
     actions: {

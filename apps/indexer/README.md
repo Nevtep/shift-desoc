@@ -18,31 +18,38 @@ Ponder-based indexer for Shift contracts writing to Postgres and exposing GraphQ
 
 - `COMMUNITY_REGISTRY_ADDRESS`: on-chain CommunityRegistry address used as discovery root.
 - `COMMUNITY_REGISTRY_START_BLOCK`: replay/backfill start block for registry lifecycle events.
-- `PONDER_NETWORK`: `base` or `base_sepolia`.
+- `PONDER_NETWORK`: a network name of `config/networks.json`. Unset, it is `base_sepolia`; an unknown name stops the start. Each indexer reads one network, so give each network its own database.
+- The RPC variable of that network, also named in `config/networks.json` (`RPC_BASE_SEPOLIA`, `RPC_ARBITRUM_SEPOLIA`...). Without it, the public endpoint is used. The start stops when the RPC answers for another chain, or does not answer.
 
 Startup fails fast when the required discovery env vars are missing/invalid.
 
 ## RPC Requirements And Tuning
 
-The indexer needs an RPC that serves `eth_getLogs` over historical ranges. The public
-`sepolia.base.org` endpoint rejects every `eth_getLogs` (HTTP 413), so staging uses a provider URL
-(Infura Base Sepolia) in `RPC_BASE_SEPOLIA`.
+The indexer needs an RPC that serves `eth_getLogs` over historical ranges, and that covers one request for each new
+block: Ponder fetches them all, and Base makes a block every 0.2 s, so that is 432,000 requests a day, plus `eth_getLogs`.
+
+A plan that charges by credits is expensive for this, because every block costs credits even when it has no event of
+Shift. Staging used 39.9 million Infura credits in 24 hours (measured on 2026-11-23), against the 15 million a day of the
+Developer plan. It now uses a provider that charges for each response and accepts 500 blocks per `eth_getLogs`. With
+that limit, set:
+
+```bash
+PONDER_RPC_MAX_BLOCK_RANGE=450
+PONDER_HISTORICAL_MIN_BLOCK_RANGE=449
+PONDER_MAX_REQUESTS_PER_SECOND=50
+```
 
 Ponder 0.7 first requests a whole historical interval in one `eth_getLogs` and only re-chunks when it
 recognises the provider's range error. `src/rpc/get-logs-range-limit.ts` rejects oversized ranges
 locally with a `Max range: N` error Ponder understands, so a months-long catchup is split into
 `N`-block requests instead of crashing.
 
-The RPC plan must also cover steady state: Ponder fetches every new block (`eth_getBlockByNumber`), so
-Base's 43,200 blocks/day cost ~3.5M Infura credits/day before any `eth_getLogs` — more than the free
-tier's 3M. Staging runs on Infura Developer.
-
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `PONDER_RPC_MAX_BLOCK_RANGE` | `10000` | Max blocks per `eth_getLogs` (Infura's limit). |
-| `PONDER_MAX_REQUESTS_PER_SECOND` | `15` | Ponder's RPC request rate cap, sized to the provider plan (Infura Developer: 4,000 credits/s ÷ 255 per `eth_getLogs` ≈ 15). |
-| `PONDER_POLLING_INTERVAL_MS` | `4000` | Realtime head polling interval (Base produces a block every 2s). |
-| `PONDER_HISTORICAL_MIN_BLOCK_RANGE` | `PONDER_RPC_MAX_BLOCK_RANGE - 1` | Floor for Ponder's historical step size, applied by `patches/@ponder__core@0.7.17.patch`. Ponder targets ~1s per step with a 25-block floor; with a ~1s-latency RPC that pins steps at 25 blocks (hundreds of hours for a months-long gap). Measured on Infura Base Sepolia: ~1,400 blocks/s with the floor at 9,999. |
+| `PONDER_RPC_MAX_BLOCK_RANGE` | `10000` | Max blocks per `eth_getLogs`. Keep it below the limit of the provider. |
+| `PONDER_MAX_REQUESTS_PER_SECOND` | `15` | Ponder's RPC request rate cap. Size it to the provider plan. |
+| `PONDER_POLLING_INTERVAL_MS` | `4000` | Realtime head polling interval. Between two polls Ponder fetches every block it missed, so a longer interval does not save requests for blocks. |
+| `PONDER_HISTORICAL_MIN_BLOCK_RANGE` | `PONDER_RPC_MAX_BLOCK_RANGE - 1` | Floor for Ponder's historical step size, applied by `patches/@ponder__core@0.7.17.patch`. Ponder targets ~1s per step with a 25-block floor; with a ~1s-latency RPC that pins steps at 25 blocks (hundreds of hours for a months-long gap). |
 
 ## Replay And Backfill
 

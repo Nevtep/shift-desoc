@@ -48,14 +48,16 @@ async function loadDeployments(network: string): Promise<DeploymentShape> {
   return JSON.parse(raw) as DeploymentShape;
 }
 
-function pickRpc(network: string): string {
-  if (network === "base_sepolia") {
-    return process.env.RPC_BASE_SEPOLIA ?? "";
+async function pickRpc(network: string): Promise<string> {
+  const raw = await readFile(path.join(process.cwd(), "config", "networks.json"), "utf8");
+  const networks = (JSON.parse(raw) as { networks: Record<string, { rpcEnv: string }> }).networks;
+  if (networks[network]) {
+    // RPC_BASE_MAINNET is the older name of RPC_BASE
+    const older = network === "base" ? process.env.RPC_BASE_MAINNET : undefined;
+    return older ?? process.env[networks[network].rpcEnv] ?? "";
   }
-  if (network === "base") {
-    return process.env.RPC_BASE_MAINNET ?? process.env.RPC_BASE ?? "";
-  }
-  return process.env.RPC_URL ?? process.env.RPC_BASE_SEPOLIA ?? "";
+  if (process.env.RPC_URL) return process.env.RPC_URL;
+  throw new Error(`Unknown network "${network}". Set RPC_URL, or use one of ${Object.keys(networks).join(", ")}.`);
 }
 
 function stripHexPrefix(value: string): string {
@@ -112,6 +114,7 @@ async function rpcCall(rpcUrl: string, to: `0x${string}`, data: `0x${string}`): 
 
 async function main() {
   const network = getArg("--network") ?? "base_sepolia";
+  const rpcUrl = await pickRpc(network);
   const deployments = await loadDeployments(network);
 
   const accessManagerRaw = resolveDeploymentAddress(deployments, "accessManager");
@@ -135,7 +138,6 @@ async function main() {
       : null;
   const bootstrapCoordinator = isAddress(bootstrapRaw) ? bootstrapRaw : null;
 
-  const rpcUrl = pickRpc(network);
   if (!rpcUrl) {
     throw new Error(`Missing RPC URL for network ${network}`);
   }

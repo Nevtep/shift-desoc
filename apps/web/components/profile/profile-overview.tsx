@@ -57,7 +57,7 @@ export function ProfileOverview({
     address,
     query: { enabled: status === "connected" && Boolean(address) }
   });
-  const { communityIds, hasCommunities, isLoading: isLoadingCommunities, refetch } = useMyDeployedCommunities();
+  const { communityIds, hasCommunities, isLoading: isLoadingCommunities, readError, refetch } = useMyDeployedCommunities();
   const [copied, setCopied] = useState(false);
 
   const { data: communitiesData } = useGraphQLQuery<CommunitiesQueryResult, { limit: number }>(
@@ -209,6 +209,7 @@ export function ProfileOverview({
 
       <section className="space-y-4">
         <h2 className="text-xl font-semibold text-primary">{t.communitiesTitle}</h2>
+        {readError ? <p role="status" className="break-words text-sm text-muted-foreground">{readError}</p> : null}
         {isLoadingCommunities ? (
           <p className="text-sm text-muted-foreground">{t.loadingCommunities}</p>
         ) : hasCommunities ? (

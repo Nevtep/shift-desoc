@@ -68,7 +68,7 @@ describe("RoleChangeForm", () => {
     const button = screen.getByRole("button", { name: /Otorgar|Grant/ });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
-    await waitFor(() => expect(write).toHaveBeenCalledWith({ functionName: "grantRole" }));
+    await waitFor(() => expect(write).toHaveBeenCalledWith({ functionName: "grantRole", chainId: 84532 }));
     expect(simulate.mock.calls[0][0]).toMatchObject({ functionName: "grantRole", args: [16n, OTHER, 0] });
     expect(simulate.mock.calls[0][0]).not.toHaveProperty("gas");
   });

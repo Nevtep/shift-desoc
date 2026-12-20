@@ -1,6 +1,6 @@
 import hre from "hardhat";
-import settings from "../../apps/web/lib/deploy/jury-vrf.json";
 import { assertNotMockVrfWrapper } from "./local-vrf-wrapper";
+import { NETWORKS } from "./network-settings";
 
 export type JuryVrf = { wrapper: string; confirmations: number };
 export type JuryVrfOverrides = { juryVrfWrapper?: string; juryVrfConfirmations?: number };
@@ -18,7 +18,7 @@ export function juryVrfOverridesFromEnv(env: Record<string, string | undefined> 
 
 /** SHI-348: what the settings (or the overrides) say for a chain; undefined when the chain has no Wrapper. */
 export function configuredJuryVrf(chainId: number, overrides: JuryVrfOverrides = {}): JuryVrf | undefined {
-  const network = (settings.networks as Record<string, JuryVrf | undefined>)[String(chainId)];
+  const network = NETWORKS.find((candidate) => candidate.id === chainId)?.juryVrf;
   const wrapper = overrides.juryVrfWrapper ?? network?.wrapper;
   const confirmations = overrides.juryVrfConfirmations ?? network?.confirmations ?? 0;
   if (!Number.isInteger(confirmations) || confirmations < 0 || confirmations > MAX_CONFIRMATIONS) {
@@ -36,7 +36,7 @@ export async function resolveJuryVrf(provider: any, overrides: JuryVrfOverrides)
   if (!vrf) {
     throw new Error(
       `Chain ${chainId} has no Chainlink VRF wrapper: juries could not be drawn. Add it to ` +
-        "apps/web/lib/deploy/jury-vrf.json or set JURY_VRF_WRAPPER.",
+        "config/networks.json or set JURY_VRF_WRAPPER.",
     );
   }
   const code = await provider.getCode(vrf.wrapper);

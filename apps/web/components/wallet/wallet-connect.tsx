@@ -1,17 +1,16 @@
 "use client";
 
 import { ChevronDown, Copy, Puzzle, Wallet } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SiCoinbase, SiWalletconnect } from "react-icons/si";
 import {
   useAccount,
   useChainId,
-  useChains,
   useConnect,
   useDisconnect,
   useSwitchChain
 } from "wagmi";
-import { getChainName, getDefaultChainId, getEnabledChainIds } from "../../lib/chains/registry";
+import { getChainName, getDefaultChainId } from "../../lib/chains/registry";
 import { getChromeI18n } from "../../lib/i18n-chrome";
 
 
@@ -106,7 +105,6 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
   const { connectors, connect, error: connectError, isPending } = useConnect();
   const connectErrorMessage = getConnectErrorMessage(connectError);
   const { disconnect } = useDisconnect();
-  const chains = useChains();
   const chainId = useChainId();
   const {
     chains: switchableChains,
@@ -117,13 +115,7 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
 
   // Show the network the wallet is really on, not the app config chain.
   const shownChainId = walletChainId ?? chainId;
-  const activeChain = useMemo(() => chains.find((chain) => chain.id === shownChainId), [chains, shownChainId]);
-  const preferredChainIds = useMemo(() => new Set<number>(getEnabledChainIds()), []);
-  const allowedChains = useMemo(
-    () => switchableChains.filter((chain) => preferredChainIds.has(chain.id)),
-    [switchableChains, preferredChainIds]
-  );
-  const showChainWarning = isConnected && !preferredChainIds.has(shownChainId);
+  const showChainWarning = isConnected && shownChainId !== getDefaultChainId();
 
   async function handleCopyAddress() {
     if (!address) return;
@@ -244,8 +236,8 @@ export function WalletConnect({ showAddress }: WalletConnectProps = {}) {
           <div className="border-b border-border px-4 py-3">
             <p className="text-xs font-medium text-muted-foreground">{c.network}</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {allowedChains.map((chain) => {
-                const isActive = chain.id === activeChain?.id;
+              {switchableChains.map((chain) => {
+                const isActive = chain.id === shownChainId;
                 return (
                   <button
                     key={chain.id}

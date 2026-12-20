@@ -1,7 +1,8 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { Roles } from "../../roles";
+import { assertStrictStagingMode } from "../../hardhat/community-deploy-lib";
 
 /**
  * Create Community Directly (without CommunityFactory)
@@ -35,6 +36,7 @@ function loadAddresses(): DeployedAddresses {
 }
 
 async function main() {
+  assertStrictStagingMode(network.name);
   const [deployer] = await ethers.getSigners();
 
   console.log("🏠 Creating New Shift Community Directly...");

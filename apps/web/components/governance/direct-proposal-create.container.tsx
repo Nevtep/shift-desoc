@@ -1,10 +1,11 @@
 "use client";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { getDefaultChainId } from "../../lib/chains/registry";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { encodeFunctionData, toFunctionSignature, zeroAddress, type AbiFunction, type Address } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 
 import {
   ActionsTable,

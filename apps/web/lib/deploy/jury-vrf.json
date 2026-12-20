@@ -1,9 +1,0 @@
-{
-  "_comment": "SHI-348: Chainlink VRF v2.5 direct funding Wrapper of each chain (docs.chain.link, supported networks) and the blocks its answer waits for. Read by the deploy wizard and by scripts/hardhat. Confirmations: Chainlink accepts 0 to 200, and its proof needs the hash of the request block. The EVM gives the hash of the last 256 blocks and, on Arbitrum, ArbSys does the same. This is not a hard limit: Chainlink can also use a hash that its BlockhashStore saved in time. Waiting only protects from a reorganisation: if the request is dropped after its number was seen, the sender can ask again. Measured on 2026-12-20, Base makes a block every 0.2 s (it was 2 s before its Denim upgrade) and Arbitrum about every 0.29 s. Both wait 100: about 20 seconds on Base and 29 on Arbitrum. Without a saved hash that leaves 156 blocks to answer, about 31 and 45 seconds. Measure again before adding a network. A jury has days, so the wait costs nobody anything.",
-  "networks": {
-    "8453": { "name": "Base", "wrapper": "0xb0407dbe851f8318bd31404A49e658143C982F23", "confirmations": 100 },
-    "84532": { "name": "Base Sepolia", "wrapper": "0x7a1BaC17Ccc5b313516C5E16fb24f7659aA5ebed", "confirmations": 100 },
-    "42161": { "name": "Arbitrum One", "wrapper": "0x14632CD5c12eC5875D41350B55e825c54406BaaB", "confirmations": 100 },
-    "421614": { "name": "Arbitrum Sepolia", "wrapper": "0x29576aB8152A09b9DC634804e4aDE73dA1f3a3CC", "confirmations": 100 }
-  }
-}

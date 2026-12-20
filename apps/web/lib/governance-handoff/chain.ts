@@ -14,10 +14,13 @@ import {
   WORK_OFFERS_ABI,
 } from "../deploy/compiled-abis";
 import { accessRoleId } from "../deploy/access-matrix";
+import { readHandover, readPowersOfOthers, reasonsToStop } from "../deploy/handoff-guard";
+import { engagementsPredatesJuryRandomness } from "../deploy/jury-randomness";
 import { readVerificationSnapshot } from "../deploy/onchain";
 import { SAFE_ABI } from "../deploy/safe-treasury";
 import { WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
 import { completeTreasuryHandoff } from "../deploy/safe-treasury-steps";
+import { steadyClient } from "../deploy/steady-client";
 import type { AuthorityMode, DeploymentRunAddresses, VerificationCheckResult } from "../deploy/types";
 import { allVerificationChecksPassed, evaluateVerificationSnapshot } from "../deploy/verification";
 import coordinationLayerFactoryArtifact from "../../abis/CoordinationLayerFactory.json" assert { type: "json" };
@@ -65,6 +68,7 @@ async function resolveAddresses(publicClient: PublicClient, ctx: HandoffReadCont
     governor: requireModule(m.governor, "governor"),
     communityRegistry: ctx.communityRegistry ?? getContractAddress("communityRegistry", ctx.chainId),
     ...(m.credentialManager ? { credentialManager: m.credentialManager } : {}),
+    ...(m.engagementsManager ? { engagements: m.engagementsManager } : {}),
   };
   // Treasury mode is established from the vault itself, never assumed. A discovery failure propagates: an unreadable Safe must
   // never be treated as an EOA treasury (the Safe ownership transfer would be skipped).
@@ -188,8 +192,8 @@ async function defaultReadWiring(
     },
     { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
   );
-  // SHI-348: in admin mode the result decides if the handoff may start, so it is as strict as after it.
-  const checks = evaluateVerificationSnapshot(snapshot, mode, { beforeHandoff: true });
+  // SHI-348: in admin mode the result decides if the handoff may start. After it, a history without an answer only warns.
+  const checks = evaluateVerificationSnapshot(snapshot, mode, { beforeHandoff: mode !== "governance_managed" });
   if (mode !== "governance_managed") return checks;
 
   // Final proof also covers the ORIGINAL admin (creator), who may differ from the connected wallet: it must keep no authority.
@@ -382,6 +386,29 @@ export async function sendSimulatedCall(
   return hash;
 }
 
+/** The page read the grants minutes before the wallet signs. */
+async function assertNobodyElseGotPower({ addresses, formerAdmin }: NonNullable<HandoffStep["guard"]>, deps: HandoffRunnerDeps): Promise<void> {
+  const client = steadyClient(deps.publicClient);
+  const { accessManager, timelock, governor, engagements } = addresses;
+  const { wallet } = deps;
+  const handover = await readHandover(client, { accessManager, timelock, wallet });
+  if (handover === "nothing") return;
+  const checksJury = handover === "all" && engagements && !(await engagementsPredatesJuryRandomness(client, engagements));
+  const powers = await readPowersOfOthers(client, {
+    chainId: deps.chainId ?? 0, // only for the settings of the VRF, which the page already checked
+    accessManager,
+    timelock,
+    governor,
+    ...(checksJury ? { engagements } : {}),
+    handover,
+    wallet,
+    known: Object.values(addresses),
+    apart: formerAdmin ? [formerAdmin] : [],
+  });
+  const reasons = reasonsToStop(powers, handover);
+  if (reasons.length > 0) throw new Error(`The handoff stopped: ${reasons.join(". Also, ")}. Solve this and resume the handoff.`);
+}
+
 /** Runs one handoff step; returns the confirmed tx hashes. */
 export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps): Promise<`0x${string}`[]> {
   const hashes: `0x${string}`[] = [];
@@ -407,10 +434,12 @@ export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps)
       if (!held) throw new Error(`Precheck failed before ${step.id}: the timelock does not hold ADMIN on-chain yet`);
       if (delay !== 0) throw new Error(`Precheck failed before ${step.id}: the timelock ADMIN grant has an execution delay of ${delay}s`);
     }
+    if (step.guard) await assertNobodyElseGotPower(step.guard, deps);
     hashes.push(await sendSimulatedCall(step.call, deps));
     return hashes;
   }
   if (!step.safe) throw new Error("Safe handoff step is missing its addresses");
+  if (step.guard) await assertNobodyElseGotPower(step.guard, deps);
   await completeTreasuryHandoff(
     {
       publicClient: deps.publicClient,
@@ -425,12 +454,17 @@ export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps)
   return hashes;
 }
 
-export type HandoffVerification = { passed: boolean; failed: VerificationCheckResult[] };
+export type HandoffVerification = {
+  passed: boolean;
+  failed: VerificationCheckResult[];
+  /** What a check that passed could not cover. */
+  warnings: string[];
+};
 
 /** Final proof: re-read the chain and evaluate the governance_managed checks (the same ones the wizard uses). */
 export async function verifyGovernanceHandoff(publicClient: PublicClient, ctx: HandoffReadContext): Promise<HandoffVerification> {
   const addresses = await resolveAddresses(publicClient, ctx);
   const reader: WiringReader = ctx.readWiring ?? ((mode, c) => defaultReadWiring(publicClient, mode, c, addresses));
   const checks = await reader("governance_managed", ctx);
-  return { passed: allVerificationChecksPassed(checks), failed: checks.filter((c) => !c.passed) };
+  return { passed: allVerificationChecksPassed(checks), failed: checks.filter((c) => !c.passed), warnings: checks.flatMap((c) => (c.passed && c.warning ? [c.warning] : [])) };
 }

@@ -1,8 +1,10 @@
 import fs from "fs";
 import path from "path";
 import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "./community-deploy-lib";
 
 async function main() {
+  assertStrictStagingMode(network.name);
   const deploymentsPath = path.join(__dirname, "../../deployments", `${network.name}.json`);
   if (!fs.existsSync(deploymentsPath)) {
     throw new Error(`Deployment file not found at ${deploymentsPath}`);

@@ -1,8 +1,10 @@
+import list from "../../../../config/networks.json";
+
 /**
- * Chain registry (SHI-234): the single source of chain facts for the Manager.
- * Every raw chain id, chain name, explorer URL and USDC address lives here; consumers import from this module.
- * The set of chains this deployment supports comes from `NEXT_PUBLIC_CHAIN_IDS` (default: Base Sepolia only),
- * so enabling Base mainnet is a configuration change, never a code edit.
+ * Chain registry (SHI-234): what the Manager reads of `config/networks.json`, the list shared with the scripts and the
+ * indexer (SHI-349). Consumers import from this module.
+ * The set of chains this deployment supports comes from `NEXT_PUBLIC_CHAIN_IDS` (default: the default of the list),
+ * so enabling another network is a configuration change, never a code edit.
  */
 
 export type StableTokenOption = { label: string; address: string };
@@ -13,43 +15,45 @@ export type ChainInfo = {
   /** True for production networks where real value moves. */
   isProduction: boolean;
   explorerBaseUrl: string;
+  /** Variable with the RPC address the browser uses. */
+  rpcVariable: string;
+  nativeSymbol: string;
   usdc?: StableTokenOption;
+  /** Short name in Safe{Wallet}; null when it does not serve the network. */
+  safePrefix: string | null;
+  /** Chainlink VRF; null when juries cannot be drawn there. */
+  juryVrf: { wrapper: string; confirmations: number } | null;
+  /** Most gas one transaction may ask for. */
+  maxTxGas: bigint;
 };
 
-const BASE_SEPOLIA_ID = 84532;
+const DEFAULT_ID = list.networks[list.default as keyof typeof list.networks].id;
 
-export const CHAINS: Readonly<Record<number, ChainInfo>> = {
-  [BASE_SEPOLIA_ID]: {
-    id: BASE_SEPOLIA_ID,
-    name: "Base Sepolia",
-    isProduction: false,
-    explorerBaseUrl: "https://sepolia.basescan.org",
-    usdc: { label: "USDC (Base Sepolia)", address: "0x036CbD53842c5426634e7929541eC2318f3dCF7e" }
-  },
-  8453: {
-    id: 8453,
-    name: "Base",
-    isProduction: true,
-    explorerBaseUrl: "https://basescan.org",
-    usdc: { label: "USDC (Base)", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" }
-  },
-  11155111: {
-    id: 11155111,
-    name: "Ethereum Sepolia",
-    isProduction: false,
-    explorerBaseUrl: "https://sepolia.etherscan.io"
-  },
-  1: {
-    id: 1,
-    name: "Ethereum",
-    isProduction: true,
-    explorerBaseUrl: "https://etherscan.io"
-  }
-};
+export const CHAINS: Readonly<Record<number, ChainInfo>> = Object.fromEntries(
+  Object.values(list.networks).map((network) => [
+    network.id,
+    {
+      id: network.id,
+      name: network.name,
+      isProduction: network.isProduction,
+      explorerBaseUrl: network.explorer,
+      rpcVariable: `NEXT_PUBLIC_${network.rpcEnv}`,
+      nativeSymbol: network.nativeCurrency.symbol,
+      ...(network.usdc ? { usdc: { label: `USDC (${network.name})`, address: network.usdc } } : {}),
+      safePrefix: network.safePrefix,
+      juryVrf: network.juryVrf,
+      maxTxGas: BigInt(network.maxTxGas)
+    }
+  ])
+);
 
-/** Parses `NEXT_PUBLIC_CHAIN_IDS`. Unset/blank means Base Sepolia only; unknown or malformed ids throw. */
+/**
+ * Parses `NEXT_PUBLIC_CHAIN_IDS`. Unset/blank means the default network only; unknown or malformed ids throw.
+ * Test networks go first, whatever the order: the contract addresses of the environment belong to the first one, so they
+ * reach a production network only when it is listed without a test network, and then alone.
+ */
 export function parseEnabledChainIds(raw: string | undefined): number[] {
-  if (!raw || raw.trim() === "") return [BASE_SEPOLIA_ID];
+  if (!raw || raw.trim() === "") return [DEFAULT_ID];
   const ids: number[] = [];
   for (const part of raw.split(",")) {
     const token = part.trim();
@@ -62,7 +66,12 @@ export function parseEnabledChainIds(raw: string | undefined): number[] {
     }
     if (!ids.includes(id)) ids.push(id);
   }
-  return ids.length > 0 ? ids : [BASE_SEPOLIA_ID];
+  if (ids.length === 0) return [DEFAULT_ID];
+  const testNetworks = ids.filter((id) => !CHAINS[id].isProduction);
+  if (testNetworks.length === 0 && ids.length > 1) {
+    throw new Error(`NEXT_PUBLIC_CHAIN_IDS may have only one production network: the contract addresses belong to one. Received: ${ids.join(", ")}.`);
+  }
+  return [...testNetworks, ...ids.filter((id) => CHAINS[id].isProduction)];
 }
 
 /** Read at call time; Next.js inlines the literal `process.env.NEXT_PUBLIC_CHAIN_IDS` in client bundles. */
@@ -74,11 +83,10 @@ export function getEnabledChains(): ChainInfo[] {
   return getEnabledChainIds().map((id) => CHAINS[id]);
 }
 
-export function isChainEnabled(chainId: number): boolean {
-  return getEnabledChainIds().includes(chainId);
-}
-
-/** First enabled chain: the chain the app expects the wallet to be on. */
+/**
+ * The network of the Manager: the first enabled one, a test network if there is one. The contract addresses of the environment
+ * belong to it, so every read, simulation and write goes there, and a wallet elsewhere is asked to switch.
+ */
 export function getDefaultChainId(): number {
   return getEnabledChainIds()[0];
 }
@@ -89,6 +97,16 @@ export function getChain(chainId: number): ChainInfo | undefined {
 
 export function getChainName(chainId: number): string {
   return CHAINS[chainId]?.name ?? `Chain ${chainId}`;
+}
+
+/** Most gas one transaction may ask for on the network. */
+export function getMaxTxGas(chainId: number): bigint {
+  return (CHAINS[chainId] ?? CHAINS[DEFAULT_ID]).maxTxGas;
+}
+
+/** The currency the network charges in. */
+export function getNativeSymbol(chainId: number): string {
+  return CHAINS[chainId]?.nativeSymbol ?? "";
 }
 
 export function txExplorerUrl(chainId: number, txHash: string): string | undefined {
@@ -108,7 +126,7 @@ export function getStableTokenOptions(chainId: number): StableTokenOption[] {
 
 /**
  * Safety guard for state-changing actions: the chain must be known and explicitly enabled by this
- * deployment. A production chain (Base mainnet) is therefore never reachable unless the environment
+ * deployment. A production chain is therefore never reachable unless the environment
  * lists it in `NEXT_PUBLIC_CHAIN_IDS`.
  */
 export function assertChainEnabled(chainId: number): ChainInfo {
