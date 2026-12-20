@@ -171,13 +171,13 @@ describe("PublishOfferForm", () => {
     expect(screen.getByText(t.limitUnknown)).toBeInTheDocument();
   });
 
-  it("explains which treasury rule stops the proposal", async () => {
-    net.prepare = vi.fn(async () => ({ ok: false, code: "WINDOW_EXCEEDED" }));
+  it.each(["WINDOW_EXCEEDED", "INSUFFICIENT_BALANCE"] as const)("explains which treasury rule stops the proposal: %s", async (code) => {
+    net.prepare = vi.fn(async () => ({ ok: false, code }));
     renderWithProviders(<PublishOfferForm communityId={1} />);
     await userEvent.click(screen.getByLabelText(t.treasury));
     await fill();
     await userEvent.click(screen.getByRole("button", { name: t.submitTreasury }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(t.blocked(getTreasurySpendI18n("en").builder.reasons.WINDOW_EXCEEDED));
+    expect(await screen.findByRole("alert")).toHaveTextContent(t.blocked(getTreasurySpendI18n("en").builder.reasons[code]));
     expect(screen.queryByRole("link", { name: t.openComposer })).toBeNull();
   });
 

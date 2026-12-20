@@ -142,11 +142,26 @@ describe("preflightRows", () => {
     expect(result.canCreate).toBe(false);
   });
 
-  it("fails closed when the projected per-tx cap needs a balance the chain cannot read", async () => {
-    const c = chain({ capBps: vi.fn(async () => 1000), maxSpendPerTx: vi.fn(async () => 100n), balanceOf: undefined });
-    const result = await preflightRows(c, [row(ALICE, 10n), row(BOB, 10n)], { now: NOW });
-    expect(result.rows[0].ok).toBe(true);
-    expect(result.rows[1]).toMatchObject({ ok: false, code: "UNAVAILABLE" });
+  it("SHI-337: refuses a payment above the balance with every limit off, counting the rows before it", async () => {
+    const one = await preflightRows(chain(), [row(ALICE, 1001n)], { now: NOW });
+    expect(one.rows[0]).toMatchObject({ ok: false, code: "INSUFFICIENT_BALANCE" });
+    expect(one.canCreate).toBe(false);
+    const exact = await preflightRows(chain(), [row(ALICE, 600n), row(BOB, 400n)], { now: NOW });
+    expect(exact.rows.map((r) => r.code)).toEqual(["OK", "OK"]);
+    const over = await preflightRows(chain(), [row(ALICE, 600n), row(BOB, 401n)], { now: NOW });
+    expect(over.rows.map((r) => r.code)).toEqual(["OK", "INSUFFICIENT_BALANCE"]);
+  });
+
+  it("SHI-337: an approval above the balance is allowed, the payment that uses it is not", async () => {
+    const approve: PreflightRow = { inner: { to: USDC, data: "0x095ea7b3" }, spend: { token: USDC, amount: 1001n, staysInSafe: true } };
+    const result = await preflightRows(chain(), [approve, row(ALICE, 1001n)], { now: NOW });
+    expect(result.rows.map((r) => r.code)).toEqual(["OK", "INSUFFICIENT_BALANCE"]);
+  });
+
+  it("fails closed when the chain cannot read the balance", async () => {
+    const c = chain({ balanceOf: vi.fn(async () => { throw new Error("rpc"); }) });
+    const result = await preflightRows(c, [row(ALICE, 10n)], { now: NOW });
+    expect(result.rows[0]).toMatchObject({ ok: false, code: "UNAVAILABLE" });
   });
 
   it("derives the cap of a never-started window from policy and balance (bps of the balance)", async () => {

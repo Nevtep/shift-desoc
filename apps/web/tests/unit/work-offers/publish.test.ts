@@ -93,6 +93,13 @@ describe("prepareTreasuryOffer", () => {
     expect((await run(limited(900n), upload)).ok).toBe(true);
   });
 
+  it("refuses an offer the treasury cannot pay, with every limit off, and uploads nothing", async () => {
+    const upload = vi.fn(async () => "ipfs://d");
+    expect(await run(chain({ balanceOf: async () => 449n }), upload)).toEqual({ ok: false, code: "INSUFFICIENT_BALANCE" });
+    expect(upload).not.toHaveBeenCalled();
+    expect((await run(chain({ balanceOf: async () => 450n }))).ok).toBe(true);
+  });
+
   it("says why the treasury would refuse", async () => {
     const refused = chain({ isSafeTxAllowed: async () => ({ ok: false, reason: stringToHex("CALL_NOT_ALLOWED", { size: 32 }) }) });
     expect(await run(refused)).toEqual({ ok: false, code: "CALL_NOT_ALLOWED" });
