@@ -4,16 +4,30 @@ How to move a new Shift deployment to another EVM network, with Arbitrum Sepolia
 
 **Nobody has deployed Shift on Arbitrum yet.** The scripts, the indexer and the Manager were only started with Arbitrum Sepolia selected, without sending a transaction. The first real deploy is the proof.
 
+## Status of Arbitrum (checked on 2026-12-20)
+
+| Network | Safe v1.5.0 contracts | Can it receive a deployment? |
+| --- | --- | --- |
+| Arbitrum Sepolia | Three of the four. `TokenCallbackHandler` is missing | **Not until somebody publishes it** |
+| Arbitrum One | All four, with the expected code | Nothing is missing there, but the deploy scripts refuse it because it is a production network |
+
+**Shift's scripts do not publish `TokenCallbackHandler`.** They stop before their first transaction and name it. Any account with a little ETH on Arbitrum Sepolia can publish it, once, through Safe's official [singleton factory](https://github.com/safe-global/safe-singleton-factory), which is already there. The address does not depend on who sends it. From the root of this repository, with `pnpm install` done:
+
+```bash
+INIT_CODE=$(jq -r .bytecode node_modules/@safe-global/safe-smart-account/build/artifacts/contracts/handler/TokenCallbackHandler.sol/TokenCallbackHandler.json)
+cast send 0x914d7Fec6aaC8cd542e72Bca78B30650d45643d7 "$(cast to-uint256 0)${INIT_CODE#0x}" \
+  --rpc-url https://sepolia-rollup.arbitrum.io/rpc --account <name>
+# must print 0xcbc723172700efa52cc33ee26c7fc7e284edc8097f9dc307857fe525fec98cd8
+cast keccak $(cast code 0x54e86d004d71a8D2112ec75FaCE57D730b0433F3 --rpc-url https://sepolia-rollup.arbitrum.io/rpc)
+```
+
+The command uses the bytecode of Safe's own package and about 606,000 gas. It was tried on a local node, and on Arbitrum Sepolia only as a read: the factory answered with the right address. Nobody has sent it yet. The other way is to publish the whole suite from Safe's repository, as its [Deploy section](https://github.com/safe-global/safe-smart-account/tree/v1.5.0#deploy) explains. No code of Shift changes afterwards.
+
 ## 1. What to know first
 
 - One deployment lives on one network. Its contracts, its indexer, its database and its Manager belong together. Communities do not move between networks.
 - `config/networks.json` is the only list of networks: `base_sepolia` (default), `base`, `arbitrum_sepolia`, `arbitrum_one`, `sepolia` and `ethereum`. An unknown network is refused.
 - The deploy scripts refuse production networks (`base`, `arbitrum_one`, `ethereum`), and also the ones without fee limits (`sepolia`).
-- **Arbitrum Sepolia still lacks one Safe contract**, `TokenCallbackHandler` (`0x54e86d004d71a8D2112ec75FaCE57D730b0433F3`). The deploy stops before its first transaction and names it. Somebody has to publish it there with Safe's [singleton factory](https://github.com/safe-global/safe-singleton-factory), which gives it the same address. No code changes afterwards. To check it:
-
-```bash
-cast code 0x54e86d004d71a8D2112ec75FaCE57D730b0433F3 --rpc-url https://sepolia-rollup.arbitrum.io/rpc   # 0x means it is missing
-```
 
 ## 2. Deploy the contracts
 

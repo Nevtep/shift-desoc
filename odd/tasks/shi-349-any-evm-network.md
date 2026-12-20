@@ -43,6 +43,7 @@ Checked at `9422d96d`.
 ### Time windows
 
 - S14 [comment] The windows of `useMyDeployedCommunities.ts` and `useDeployResume.ts` are expressed in time, or start at the block of the deployment. The role history of the Manager (`role-history.ts`, `steady-client.ts`, the handoff page) moved to SHI-348 (L4).
+  - [coordinator, L9] The Manager says that the data of the indexer is late after 200 seconds (`apps/indexer/src/engagements/readiness.ts`), and the list of delayed operations covers about 4.6 days (`apps/web/lib/access-delay/operations.ts`), as they did with blocks of 2 s.
 - S15 [comment] The scripts read the role history in fewer or parallel requests, with a small limit.
 - S16 [comment] A deployment paused for a few days can still be resumed.
 
@@ -62,8 +63,9 @@ Checked at `9422d96d`.
 - [x] T2 (`1c0331ab`; S1-S3, S5, S7, S9, S10) indexer.
 - [x] T3 (`07baa6fd`; S1-S7, S9, S10, S12) Manager and `packages/**`.
 - [x] T4 (`1ee594c4`; S14, S16) time windows of the Manager.
-- [x] T5 (S8, S13, S17) gas check and guides.
-- [ ] T6 all suites and the rehearsal.
+- [x] T4b (`0e69272f`; S14) the two windows of L9.
+- [x] T5 (`d1053a10`; S8, S13, S17) gas check and guides.
+- [x] T6 all suites and the rehearsal.
 
 ## Checks
 
@@ -75,7 +77,6 @@ None blocks the work. The conservative option was taken in each.
 
 - Who publishes Safe's TokenCallbackHandler on Arbitrum Sepolia, and when. Until then no community can be deployed there (L3).
 - The scripts `deploy:ethereum` and `deploy:ethereum-sepolia` of `package.json` name networks that Hardhat never had, so they do not work. Delete them? They were not touched.
-- Two more windows are counted in blocks and were not in the comment: `ENGAGEMENT_READINESS_LAG_BLOCKS` of the indexer (100 blocks, now 20 to 29 s instead of 200 s) and the scan of delayed operations in `apps/web/lib/access-delay/operations.ts` (200,000 blocks, now 11 to 16 hours; the page says when its list may be incomplete).
 - Base Sepolia without fee variables still uses the fees the node suggests, with no limit, as before. Arbitrum always has its limit.
 
 ## Log
@@ -117,5 +118,10 @@ None blocks the work. The conservative option was taken in each.
   Not measured: a real transaction of Shift on Arbitrum.
 - L7 (2026-12-20): RED before each change. T1: the module was missing, then 5 of 10 tests failed (strict mode refused `arbitrum_sepolia`, Hardhat did not know it, the role history made 1 request). T2: the module was missing. T3: 5 failures, among them `unknown chain id "421614"` and 18 lines with ids, addresses or explorers outside `config/`; the allowlist rename failed 4. T4: with blocks of 0.2 and 0.287 s the paused deployment was not found, and with 2 and 12 s it was.
 - L8 (2026-12-20): the Manager answered 200 and named Arbitrum Sepolia with `next dev` and `NEXT_PUBLIC_CHAIN_IDS=421614`; `ponder codegen` started with `PONDER_NETWORK=arbitrum_sepolia`; `deploy-shared-infra` ran with `--network arbitrum_sepolia` against a local node and stopped on the missing Safe contract with nothing sent.
+- L9 (2026-12-20, coordinator): "Include the two windows you left out, since the same block time change broke them and the issue asks for windows in time", and the guide must say first that Arbitrum Sepolia cannot receive a deployment until TokenCallbackHandler is published, how to publish it, that the scripts of Shift do not do it, and the status of Arbitrum One. `deploy:ethereum` and `deploy:ethereum-sepolia` stay until the owner decides.
+  - Readiness compares the times of the indexed block (Ponder's `/status` has it) and of the newest one. `blockLag` is still a number of blocks.
+  - Delayed operations: one request for the three events instead of three. The whole window first; if the node refuses, parts of 10,000 blocks, 10 at once, the newest first, so what was read stays when an older part fails. At 0.2 s that is 200 requests at most. `steady-client.ts` does not fit: it repeats contract reads, not event queries, and it is being changed in SHI-348.
+  - RED: an operation of 4.5 days ago was found with blocks of 2 s but not of 0.2 or 0.287 s; 8 readiness tests failed.
+- L10 (2026-12-20): read from the public nodes. Arbitrum One has the four Safe contracts with the expected code hashes; Arbitrum Sepolia has three. The singleton factory has the same code on both. A read of the publishing call on Arbitrum Sepolia returned `0x54e86d004d71a8D2112ec75FaCE57D730b0433F3` with 605,930 gas, and on a local node it left the expected code hash. The README of the factory says that its repository is being deprecated in favour of the EIP-7997 factory and will stop accepting new networks; this does not affect networks that already have it.
 
 Risk: high. Items 3 and 5: deploy flow, indexer settings and shared configuration change. Independent verifier required.

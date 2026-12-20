@@ -4,16 +4,30 @@ Cómo llevar un despliegue nuevo de Shift a otra red EVM, con Arbitrum Sepolia c
 
 **Todavía nadie ha desplegado Shift en Arbitrum.** Los scripts, el indexador y el Manager solo se iniciaron con Arbitrum Sepolia seleccionada, sin enviar transacciones. El primer despliegue real es la prueba.
 
+## Estado de Arbitrum (comprobado el 2026-12-20)
+
+| Red | Contratos de Safe v1.5.0 | ¿Puede recibir un despliegue? |
+| --- | --- | --- |
+| Arbitrum Sepolia | Tres de los cuatro. Falta `TokenCallbackHandler` | **No, hasta que alguien lo publique** |
+| Arbitrum One | Los cuatro, con el código esperado | Allí no falta nada, pero los scripts de despliegue la rechazan porque es una red de producción |
+
+**Los scripts de Shift no publican `TokenCallbackHandler`.** Se detienen antes de su primera transacción e indican que falta. Cualquier cuenta con un poco de ETH en Arbitrum Sepolia puede publicarlo, una sola vez, con la [singleton factory](https://github.com/safe-global/safe-singleton-factory) oficial de Safe, que ya existe allí. La dirección no depende de quién lo envíe. Desde la raíz de este repositorio, con `pnpm install` hecho:
+
+```bash
+INIT_CODE=$(jq -r .bytecode node_modules/@safe-global/safe-smart-account/build/artifacts/contracts/handler/TokenCallbackHandler.sol/TokenCallbackHandler.json)
+cast send 0x914d7Fec6aaC8cd542e72Bca78B30650d45643d7 "$(cast to-uint256 0)${INIT_CODE#0x}" \
+  --rpc-url https://sepolia-rollup.arbitrum.io/rpc --account <name>
+# debe imprimir 0xcbc723172700efa52cc33ee26c7fc7e284edc8097f9dc307857fe525fec98cd8
+cast keccak $(cast code 0x54e86d004d71a8D2112ec75FaCE57D730b0433F3 --rpc-url https://sepolia-rollup.arbitrum.io/rpc)
+```
+
+El comando usa el bytecode del paquete de Safe y unas 606.000 unidades de gas. Se probó en un nodo local, y en Arbitrum Sepolia solo como lectura: la factory respondió con la dirección correcta. Nadie lo ha enviado todavía. La otra forma es publicar todos los contratos desde el repositorio de Safe, como explica su [sección Deploy](https://github.com/safe-global/safe-smart-account/tree/v1.5.0#deploy). Después no cambia nada en el código de Shift.
+
 ## 1. Qué saber antes
 
 - Un despliegue vive en una sola red. Sus contratos, su indexador, su base de datos y su Manager van juntos. Las comunidades no se mueven entre redes.
 - `config/networks.json` es la única lista de redes: `base_sepolia` (por defecto), `base`, `arbitrum_sepolia`, `arbitrum_one`, `sepolia` y `ethereum`. Una red desconocida se rechaza.
 - Los scripts de despliegue rechazan las redes de producción (`base`, `arbitrum_one`, `ethereum`) y también las que no tienen límites de tarifas (`sepolia`).
-- **En Arbitrum Sepolia aún falta un contrato de Safe**, `TokenCallbackHandler` (`0x54e86d004d71a8D2112ec75FaCE57D730b0433F3`). El despliegue se detiene antes de la primera transacción e indica cuál falta. Alguien debe publicarlo allí con la [singleton factory](https://github.com/safe-global/safe-singleton-factory) de Safe, que le da la misma dirección. Después no hay que cambiar código. Para comprobarlo:
-
-```bash
-cast code 0x54e86d004d71a8D2112ec75FaCE57D730b0433F3 --rpc-url https://sepolia-rollup.arbitrum.io/rpc   # 0x significa que falta
-```
 
 ## 2. Desplegar los contratos
 
