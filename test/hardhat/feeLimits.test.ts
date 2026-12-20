@@ -143,12 +143,118 @@ describe("fee limits of every transaction (SHI-349)", function () {
 
     node = await greedyNode({ baseFee: "0.05" });
     const own = await node.run("scripts/hardhat/bump-nonce.ts", { MAX_FEE_PER_GAS_GWEI: "0.03", MAX_PRIORITY_FEE_PER_GAS_GWEI: "0.01" });
-    expect(own.output).to.match(/above the limit of 0\.03 gwei\. Nothing was sent/);
+    expect(own.output).to.match(/above the 0\.03 gwei that this transaction may pay\. Nothing was sent/);
     expect(await node.paid()).to.deep.equal([]);
     const raised = await node.run("scripts/hardhat/bump-nonce.ts", { MAX_FEE_PER_GAS_GWEI: "0.1", MAX_PRIORITY_FEE_PER_GAS_GWEI: "0.015" });
     expect(raised.code, raised.output).to.equal(0);
     expect(await node.paid()).to.have.length(1);
     expect((await node.paid())[0]).to.include({ maxFee: gwei("0.1"), tip: gwei("0.015") });
+  });
+
+  it("replaces a nonce up to the real limit without any variable", async function () {
+    node = await greedyNode({ baseFee: "0.09" });
+    const { code, output } = await node.run("scripts/hardhat/bump-nonce.ts");
+    expect(code, output).to.equal(0);
+    expect((await node.paid())[0]).to.include({ maxFee: caps.maxFee, maxTip: caps.maxPriorityFee });
+  });
+
+  describe("when the fees change in the middle of a run", () => {
+    const lines: string[] = [];
+    const { warn } = console;
+    beforeEach(async () => {
+      node = await greedyNode(); // only so that the hook above has something to close
+      lines.length = 0;
+      console.warn = (line: string) => void lines.push(line);
+    });
+    afterEach(() => void (console.warn = warn));
+
+    /** A node with the base fee of each block in `fees`; the last one stays. `refuse` answers a send with an error. */
+    function chain(fees: string[], refuse: (attempt: number) => string | undefined = () => undefined) {
+      const accepted: any[] = [];
+      const state = { attempts: 0, mined: true };
+      const provider: any = {
+        request: async ({ method, params }: any) => {
+          if (method === "eth_getBlockByNumber") return { baseFeePerGas: hex(fees.length > 1 ? fees.shift()! : fees[0]) };
+          if (method === "eth_maxPriorityFeePerGas") return hex("0.001");
+          if (method === "eth_getTransactionCount") return ethers.toQuantity(accepted.length + 7);
+          if (method === "eth_getTransactionReceipt") return state.mined ? {} : null;
+          if (method === "eth_getTransactionByHash") return accepted.at(-1);
+          if (method === "eth_estimateGas") return params[0];
+          const error = refuse(++state.attempts);
+          if (error) throw new Error(error);
+          accepted.push(params[0]);
+          return `0x${"a".repeat(64)}`;
+        },
+        send: async () => undefined,
+      };
+      limitFees("base_sepolia", provider, { baseFee: 300, poll: 5, notMined: 20 });
+      const send = (fees_: object = {}) => provider.request({ method: "eth_sendTransaction", params: [{ from: DEPLOYER, to: DEPLOYER, ...fees_ }] }).then(() => "", String);
+      return { accepted, state, send, provider };
+    }
+
+    it("waits for the base fee to come down, and stops after a while with what was sent and what to do", async () => {
+      const back = chain(["0.005", "0.2", "0.2", "0.01"]);
+      expect(await back.send()).to.equal("");
+      expect(await back.send()).to.equal("");
+      expect(back.accepted.map(({ maxFeePerGas }) => maxFeePerGas)).to.deep.equal([hex("0.011"), hex("0.021")]);
+      expect(lines).to.have.length(1);
+      expect(lines[0]).to.match(/base fee of base_sepolia is 0\.2 gwei, above the limit of 0\.1 gwei\. Waiting for it to come down/);
+
+      const never = chain(["0.005", "0.005", "0.2"]);
+      await never.send();
+      await never.send();
+      expect(await never.send()).to.match(/above the limit of 0\.1 gwei\..*2 transactions were already sent\. Run the same command again/);
+      expect(never.accepted).to.have.length(2);
+
+      const first = chain(["0.2"]);
+      expect(await first.send()).to.match(/Nothing was sent\. Try later/);
+    });
+
+    for (const error of [
+      "max fee per gas less than block base fee: address 0x1, maxFeePerGas: 11000000, baseFee: 20000000",
+      "fee cap less than block base fee",
+      "Transaction maxFeePerGas (11000000) is too low for the next block, which has a baseFeePerGas of 20000000",
+    ]) {
+      it(`reads the base fee again when the node answers "${error.slice(0, 40)}"`, async () => {
+        const node_ = chain(["0.005", "0.02"], (attempt) => (attempt === 1 ? error : undefined));
+        expect(await node_.send()).to.equal("");
+        expect(node_.accepted).to.have.length(1);
+        expect(node_.accepted[0]).to.include({ maxFeePerGas: hex("0.041"), nonce: "0x7" });
+      });
+    }
+
+    it("sends once when the answer does not prove that the node refused it", async () => {
+      const node_ = chain(["0.005"], () => "timeout");
+      expect(await node_.send()).to.match(/timeout/);
+      expect(node_.state.attempts).to.equal(1);
+    });
+
+    it("gives up when the node always refuses the fee", async () => {
+      const node_ = chain(["0.005"], (attempt) => (attempt > 1 ? "max fee per gas less than block base fee" : undefined));
+      await node_.send();
+      expect(await node_.send()).to.match(/1 transaction was already sent\. Run the same command again/);
+      expect(node_.accepted).to.have.length(1);
+    });
+
+    it("leaves the fees out of an estimate, so a change of the base fee does not make it fail", async () => {
+      const { provider } = chain(["0.005"]);
+      const tx = { from: DEPLOYER, maxFeePerGas: hex("0.03"), maxPriorityFeePerGas: "0x0" };
+      expect(await provider.request({ method: "eth_estimateGas", params: [tx] })).to.deep.equal({ from: DEPLOYER });
+    });
+
+    it("says that a transaction is not mined, and what to do, until it is", async () => {
+      const { state, send } = chain(["0.005", "0.09"]);
+      state.mined = false;
+      await send({ maxFeePerGas: hex("0.03") });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(lines.length).to.be.greaterThan(0);
+      expect(lines[0]).to.match(/0xa{64} \(nonce 7\) is not mined.*pays up to 0\.03 gwei and the base fee is 0\.09 gwei.*keeps waiting.*bump-nonce\.ts/s);
+      state.mined = true;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      const told = lines.length;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(lines).to.have.length(told);
+    });
   });
 
   it("refuses what a script chose above the limits, and any price without a separate tip", async function () {

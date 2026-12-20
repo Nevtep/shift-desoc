@@ -60,11 +60,18 @@ export function assertFeesUnderCaps(key: string, maxFeePerGas: bigint, maxPriori
   );
 }
 
-/** A transaction under the limit would never be mined while the network itself costs more. */
-export function assertBaseFeeUnderCap(key: string, baseFee: bigint, limit = feeCaps(key)?.maxFee): void {
-  if (limit !== undefined && baseFee > limit) {
-    throw new Error(`The base fee of ${key} is ${formatUnits(baseFee, "gwei")} gwei, above the limit of ${formatUnits(limit, "gwei")} gwei. Nothing was sent. Try later.`);
-  }
+export class BaseFeeTooHigh extends Error {}
+
+/**
+ * A transaction under the limit would never be mined while the network itself costs more. `chosen` is the most that one
+ * transaction may pay, when that is less than the limit of the network.
+ */
+export function assertBaseFeeUnderCap(key: string, baseFee: bigint, chosen?: bigint): void {
+  const cap = feeCaps(key)?.maxFee;
+  const limit = chosen ?? cap;
+  if (limit === undefined || baseFee <= limit) return;
+  const above = limit === cap ? `the limit of ${formatUnits(limit, "gwei")} gwei` : `the ${formatUnits(limit, "gwei")} gwei that this transaction may pay`;
+  throw new BaseFeeTooHigh(`The base fee of ${key} is ${formatUnits(baseFee, "gwei")} gwei, above ${above}.`);
 }
 
 /** MAX_FEE_PER_GAS_GWEI and MAX_PRIORITY_FEE_PER_GAS_GWEI, within the limits of the network. */
