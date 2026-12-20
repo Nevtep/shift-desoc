@@ -239,7 +239,7 @@ const engagementsUi = {
       unread: "No se pudo leer el contrato, así que no se ofrece ninguna acción.",
       retry: "Reintentar",
       receives: (reward: number) =>
-        `Cada jurado que votó igual que el resultado final recibe, una sola vez por engagement, un SBT WORK${reward > 0 ? ` y la recompensa de membresía de la acción de verificación: ${reward}` : ""}.${reward > 0 ? " La recompensa no se entrega si supera el tope de tenencia de la comunidad." : ""}`,
+        `Cada jurado que votó igual que el resultado final recibe, una sola vez por engagement, un SBT WORK${reward > 0 ? ` y la recompensa de membresía de la acción de verificación: ${reward} ${reward === 1 ? "token" : "tokens"}` : ""}.${reward > 0 ? " La recompensa no se entrega si supera el tope de tenencia de la comunidad." : ""}`,
       claim: "Reclamar crédito",
       blocked: {
         creditsDisabled: "Esta comunidad no tiene activados los créditos de verificación.",
@@ -677,7 +677,7 @@ const engagementsUi = {
       unread: "The contract could not be read, so no action is offered.",
       retry: "Retry",
       receives: (reward: number) =>
-        `Each juror who voted like the final outcome receives, once per engagement, a WORK SBT${reward > 0 ? ` and the membership reward of the verification action: ${reward}` : ""}.${reward > 0 ? " The reward is not given if it goes over the holdings cap of the community." : ""}`,
+        `Each juror who voted like the final outcome receives, once per engagement, a WORK SBT${reward > 0 ? ` and the membership reward of the verification action: ${reward} ${reward === 1 ? "token" : "tokens"}` : ""}.${reward > 0 ? " The reward is not given if it goes over the holdings cap of the community." : ""}`,
       claim: "Claim credit",
       blocked: {
         creditsDisabled: "Verification credits are not active in this community.",
