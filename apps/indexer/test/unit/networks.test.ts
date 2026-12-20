@@ -22,17 +22,17 @@ describe("the network of the indexer (SHI-349)", () => {
   });
 
   it("is Base Sepolia unless another one of the list is chosen", () => {
-    expect(indexerNetwork({})).toEqual({ key: "base_sepolia", chainId: 84532, rpcUrl: "https://sepolia.base.org" });
+    expect(indexerNetwork({})).toEqual({ key: "base_sepolia", chainId: 84532, rpcVariable: "RPC_BASE_SEPOLIA", rpcUrl: "https://sepolia.base.org" });
     expect(indexerNetwork({ PONDER_NETWORK: "base_sepolia", RPC_BASE_SEPOLIA: "https://private.invalid" }).rpcUrl).toBe("https://private.invalid");
     expect(indexerNetwork({ PONDER_NETWORK: "base", RPC_BASE_SEPOLIA: "https://other.invalid" })).toEqual({
       key: "base",
       chainId: 8453,
-      rpcUrl: "https://mainnet.base.org",
+      rpcVariable: "RPC_BASE", rpcUrl: "https://mainnet.base.org",
     });
     expect(indexerNetwork({ PONDER_NETWORK: "arbitrum_sepolia", RPC_ARBITRUM_SEPOLIA: "https://arb.invalid" })).toEqual({
       key: "arbitrum_sepolia",
       chainId: 421614,
-      rpcUrl: "https://arb.invalid",
+      rpcVariable: "RPC_ARBITRUM_SEPOLIA", rpcUrl: "https://arb.invalid",
     });
   });
 
@@ -75,21 +75,50 @@ describe("the network of the indexer (SHI-349)", () => {
         );
       });
 
-    it("checks the registry on the chosen network", async () => {
+    /** The start script against a local node with these answers. */
+    const startWith = async (answer: (method: string) => { status?: number; body: unknown } | undefined, env: Record<string, string> = {}) => {
       const server = createServer((request, response) => {
         let body = "";
         request.on("data", (chunk) => (body += chunk));
         request.on("end", () => {
-          response.end(JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(body).id, result: "0x60" }));
+          const { id, method } = JSON.parse(body);
+          const given = answer(method);
+          if (!given) return void request.socket.destroy();
+          response.statusCode = given.status ?? 200;
+          response.end(typeof given.body === "string" ? given.body : JSON.stringify({ jsonrpc: "2.0", id, ...(given.body as object) }));
         });
       });
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-      const env = { PONDER_NETWORK: "arbitrum_sepolia", RPC_ARBITRUM_SEPOLIA: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
+      const rpc = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
       try {
-        expect(await start(env)).toEqual({ code: 0, output: "" });
+        return await start({ PONDER_NETWORK: "arbitrum_sepolia", RPC_ARBITRUM_SEPOLIA: rpc, ...env });
       } finally {
         server.close();
       }
+    };
+    const onChain = (chainId: string) => (method: string) => ({ body: { result: method === "eth_chainId" ? chainId : "0x60" } });
+
+    it("checks the registry on the chosen network", async () => {
+      expect(await startWith(onChain("0x66eee"))).toEqual({ code: 0, output: "" });
+    });
+
+    it("stops when the RPC belongs to another network", async () => {
+      const { code, output } = await startWith(onChain("0x14a34"));
+      expect(code).toBe(1);
+      expect(output).toMatch(/PONDER_NETWORK is "arbitrum_sepolia" \(chain 421614\), but RPC_ARBITRUM_SEPOLIA answers for chain 84532/);
+    });
+
+    it.each([
+      ["refuses", () => ({ status: 429, body: "slow down" })],
+      ["closes the connection", () => undefined],
+      ["answers an error", () => ({ body: { error: { code: -32000, message: "no backend" } } })],
+      ["answers something else", () => ({ body: "<html>" })],
+    ])("does not take a node that %s for a wrong network", async (_name, answer) => {
+      const { code, output } = await startWith(answer);
+      expect(code).toBe(1);
+      expect(output).toMatch(/RPC_ARBITRUM_SEPOLIA did not answer eth_chainId, so the network could not be checked/);
+      expect(output).not.toMatch(/answers for chain/);
+      expect(output).not.toContain("127.0.0.1:"); // the address can hold a key
     });
 
     it("stops with an unknown network", async () => {

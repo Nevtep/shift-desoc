@@ -6,6 +6,7 @@ const { indexerNetwork } = require("../src/discovery/indexer-network.js");
 dotenv.config({ path: path.join(__dirname, "../../../.env") });
 
 const START_BLOCK_META_KEY = "shift_start_block";
+const RPC_TIMEOUT_MS = 30_000;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 async function tableExists(client, name) {
@@ -13,11 +14,33 @@ async function tableExists(client, name) {
   return Boolean(result.rows[0] && result.rows[0].reg);
 }
 
+/** The tables would fill with the events of another network, and the health check would still pass. */
+async function assertRpcNetwork({ key, chainId, rpcVariable, rpcUrl }) {
+  let answered;
+  try {
+    const response = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
+      signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+    });
+    answered = Number((await response.json()).result);
+  } catch {
+    // Not answered: the error below says it. The cause is left out because it can hold the address of the node.
+  }
+  if (!answered) {
+    throw new Error(`The node of ${rpcVariable} did not answer eth_chainId, so the network could not be checked. Try again or use another RPC.`);
+  }
+  if (answered !== chainId) {
+    throw new Error(`PONDER_NETWORK is "${key}" (chain ${chainId}), but ${rpcVariable} answers for chain ${answered}. Correct one of them.`);
+  }
+}
+
 async function main() {
   const databaseUrl = process.env.DATABASE_URL;
   const startBlockRaw = process.env.COMMUNITY_REGISTRY_START_BLOCK;
   const registryAddressRaw = process.env.COMMUNITY_REGISTRY_ADDRESS;
-  const { rpcUrl } = indexerNetwork();
+  const network = indexerNetwork();
 
   if (!registryAddressRaw) {
     throw new Error("Missing required env COMMUNITY_REGISTRY_ADDRESS");
@@ -36,7 +59,9 @@ async function main() {
     throw new Error("Invalid COMMUNITY_REGISTRY_START_BLOCK");
   }
 
-  const codeResponse = await fetch(rpcUrl, {
+  await assertRpcNetwork(network);
+
+  const codeResponse = await fetch(network.rpcUrl, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({

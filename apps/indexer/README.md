@@ -19,7 +19,7 @@ Ponder-based indexer for Shift contracts writing to Postgres and exposing GraphQ
 - `COMMUNITY_REGISTRY_ADDRESS`: on-chain CommunityRegistry address used as discovery root.
 - `COMMUNITY_REGISTRY_START_BLOCK`: replay/backfill start block for registry lifecycle events.
 - `PONDER_NETWORK`: a network name of `config/networks.json`. Unset, it is `base_sepolia`; an unknown name stops the start. Each indexer reads one network, so give each network its own database.
-- The RPC variable of that network, also named in `config/networks.json` (`RPC_BASE_SEPOLIA`, `RPC_ARBITRUM_SEPOLIA`...). Without it, the public endpoint is used.
+- The RPC variable of that network, also named in `config/networks.json` (`RPC_BASE_SEPOLIA`, `RPC_ARBITRUM_SEPOLIA`...). Without it, the public endpoint is used. The start stops when the RPC answers for another chain, or does not answer.
 
 Startup fails fast when the required discovery env vars are missing/invalid.
 
