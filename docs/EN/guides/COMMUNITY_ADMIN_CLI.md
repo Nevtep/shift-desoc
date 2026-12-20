@@ -50,14 +50,15 @@ HARDHAT_NETWORK=base_sepolia pnpm verify:addresses
 
 ### 3. Governance Authority
 
-**IMPORTANT**: To set parameters, the deployer must be:
-- **ParamController governance address** (for `set-params` commands), OR
+**IMPORTANT**: The wallet or contract that sends the transaction must be:
+- **The community's timelock** (for `set-params` commands). Once the community has a timelock, ParamController accepts changes only from it, so use a governance proposal. Before that, only the ParamController `systemAdmin` can set them, if it is also an admin of the community, OR
 - **CommunityRegistry DEFAULT_ADMIN_ROLE holder** (for `grant-role` commands)
 
 Verify with:
 ```bash
-# Check ParamController governance
-cast call <PARAM_CONTROLLER_ADDRESS> "governance()(address)" --rpc-url <RPC_URL>
+# Who can set the parameters of the community: its timelock, or the system admin while this returns the zero address
+cast call <COMMUNITY_REGISTRY_ADDRESS> "getTimelock(uint256)(address)" <COMMUNITY_ID> --rpc-url <RPC_URL>
+cast call <PARAM_CONTROLLER_ADDRESS> "systemAdmin()(address)" --rpc-url <RPC_URL>
 ```
 
 ---
@@ -388,18 +389,15 @@ cp deployments/latest.json deployments/base_sepolia.json
 
 ### Error: "NotAuthorized" when setting parameters
 
-**Cause:** Deployer is not ParamController governance address
+**Cause:** The community has a timelock, and only the timelock can set its parameters
 
 **Fix:**
 ```bash
-# Check current governance
-cast call <PARAM_CONTROLLER> "governance()(address)" --rpc-url <RPC_URL>
-
-# Update governance (requires current governance to sign)
-cast send <PARAM_CONTROLLER> "updateGovernance(address)" <NEW_GOV> \
-  --private-key $PRIVATE_KEY \
-  --rpc-url <RPC_URL>
+# The address that can set the parameters
+cast call <COMMUNITY_REGISTRY> "getTimelock(uint256)(address)" <COMMUNITY_ID> --rpc-url <RPC_URL>
 ```
+
+Create a governance proposal that calls the ParamController. That authority cannot be moved to another address.
 
 ### Error: "Missing address for X"
 

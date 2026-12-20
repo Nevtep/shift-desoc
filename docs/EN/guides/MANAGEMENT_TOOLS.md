@@ -868,13 +868,11 @@ HARDHAT_NETWORK=base_sepolia pnpm deploy:base-sepolia
 
 **Fix:**
 ```bash
-# Check current ParamController governance
-cast call <PARAM_CONTROLLER> "governance()(address)" --rpc-url <RPC_URL>
-
-# Update governance if needed (requires current governance signature)
-cast send <PARAM_CONTROLLER> "updateGovernance(address)" <NEW_GOV> \
-  --private-key $PRIVATE_KEY --rpc-url <RPC_URL>
+# The address that can set the parameters of the community
+cast call <COMMUNITY_REGISTRY> "getTimelock(uint256)(address)" <COMMUNITY_ID> --rpc-url <RPC_URL>
 ```
+
+Only the community's timelock can set them, so create a governance proposal that calls the ParamController.
 
 ### "Insufficient funds for gas"
 

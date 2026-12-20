@@ -55,7 +55,7 @@ Se despliegan por comunidad con la capa de verificación. Tomado de los contrato
 | `VerifierManager` | ninguno | `VERIFIER_MANAGER_CALLER_ROLE` (15) para `freezeJury`, `drawJury` y `reportFraud`, en manos de Engagements | solo vistas |
 | `JuryRandomness` | ninguno | `JURY_RANDOMNESS_CALLER_ROLE` (23) para `request`, en manos de Engagements | `rawFulfillRandomWords` (solo el Wrapper), `finishAssignment` (cualquiera) |
 
-Un JuryRandomness reemplazado conserva el rol 24 hasta que ninguna de sus solicitudes esté en espera. Ver [JuryRandomness](../contracts/JuryRandomness.md).
+Un JuryRandomness reemplazado conserva el rol 24 hasta que ninguna de sus solicitudes esté en espera, y VERIFY falla durante ese tiempo. Ver [JuryRandomness](../contracts/JuryRandomness.md).
 
 ## Ofertas de trabajo
 

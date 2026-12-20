@@ -220,7 +220,21 @@ VM=$(jq -r .addresses.verifierManager $D)
 | Política de ingresos | `ParamController.getRevenuePolicy(cid)(uint16,uint16)` | `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` (por defecto `5000`, `5000`) |
 | Interruptores de pausa | `paused()(bool)` en cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, storeCatalog, revenueRouter, treasuryAdapter, workOffers; `pausedUntil()(uint256)` en el guard | `false`; `0` |
 
-`verify-community-deployment.ts` exige la mayoría de estos puntos, incluido el cableado de inversores, el rol de objeción y el árbitro de inversión cuando `INVESTMENT_ARBITRATOR` está definido, el cableado de las ofertas de trabajo y su árbitro cuando `WORK_OFFERS_ARBITRATOR` está definido, los sorteos de jurados (proveedor, Wrapper, confirmaciones y roles 23 y 24), además de los code hashes del guard y del helper y la rotación del verificador del curso de miembro. No comprueba los interruptores de pausa, la tesorería de `HousingManager` ni que ninguna dirección fuera de los guardianes esperados tenga el rol (es decir, tampoco la fila del deployer cuando espera `false`), así que ejecuta tú esos comandos `cast`. Tampoco comprueba las filas de selectores de la matriz de acceso ni el rol de acuñación del MembershipToken (`11`), y si ese rol falta las posiciones se asignan sin tokens y sin error: para Engagements y PositionManager ejecuta `cast call $AM "hasRole(uint64,address)(bool,uint32)" 11 <dirección del módulo> --rpc-url $RPC` (se espera `true, 0`), y revisa las filas de selectores de una comunidad en modo gobernanza con el comando de abajo (`"ok": true`). El resto son una lectura independiente de la cadena para el registro de la ejecución.
+`verify-community-deployment.ts` se detiene en el primer problema y lo nombra. Comprueba:
+
+- **Registro de despliegue:** cada módulo que lista CommunityRegistry es el del registro de despliegue y tiene código, excepto la bóveda de la tesorería.
+- **Funciones:** cada fila de la matriz de acceso tiene su rol en el AccessManager, ningún contrato del registro de despliegue está cerrado y solo `ADMIN_ROLE` administra cada rol.
+- **Roles:** cada módulo tiene sus roles sin demora, incluidos el de acuñación (`11`) y el rol `15` de Engagements. Nadie más tiene los roles 15, 23 y 24. Si el RPC no entrega el historial de roles, VERIFY lo advierte y revisa solo las cuentas conocidas.
+- **Timelock:** el Governor tiene sus tres roles. El deployer tiene solo `DEFAULT_ADMIN_ROLE` en una comunidad administrada, y ninguno en una en modo gobernanza.
+- **Cableado:** inversores, ofertas de trabajo, sorteos de jurados (proveedor, Wrapper y confirmaciones), los árbitros que definas, los code hashes del guard y del helper, y el verificador del curso de miembro.
+
+No comprueba estos puntos, así que ejecuta tú sus comandos `cast`:
+
+- Los interruptores de pausa y la tesorería de `HousingManager`.
+- Si una dirección fuera de los guardianes esperados tiene el rol de guardián. Esto incluye la fila del deployer cuando espera `false`.
+- Otras cuentas que tengan los demás roles, y funciones fuera de la matriz que hayan recibido un rol.
+
+El resto de los comandos son una lectura independiente de la cadena para el registro de la ejecución. En una comunidad en modo gobernanza, este también lee la matriz sin usar los scripts (se espera `"ok": true`):
 
 ```bash
 pnpm --filter @shift/web verify:access-wiring --rpcUrl $RPC --chain base_sepolia $(jq -r '.addresses | to_entries[] | "--\(.key) \(.value)"' $D)
@@ -276,7 +290,7 @@ Los cuatro scripts pueden detenerse tras cualquier transacción; ninguno reviert
 | 3.2 antes de instalar el guard | Contratos nuevos sin comunidad registrada | Repite 3.2. Crea un `AccessManager` y una comunidad nuevos; el Safe determinista de ese id de comunidad solo se reutiliza si no tiene guard. |
 | 3.2 con el guard ya instalado en el Safe | La siguiente ejecución se niega: `Treasury Safe ... already has guard ... installed by an interrupted earlier run` | El guard pertenece al stack inconcluso. Reanuda ese stack desde su registro en lugar de redesplegar, o anuncia y ejecuta `setGuard`/`setModuleGuard` en el Safe a través de ese guard antes de reintentar. No intentes saltar la comprobación: el Safe está atado a ese guard. Este camino no está ensayado. |
 | 3.3 antes de revocar el ADMIN del deployer | Comunidad registrada, faltan roles o pasos del traspaso | Repite 3.3 con el mismo entorno. Las asignaciones de rol omiten los roles ya otorgados y cada paso del traspaso (Safe, verificador del curso de miembro, admin del registro, ADMIN) comprueba su propio estado primero. |
-| 3.3 tras revocar el ADMIN del deployer | `Role wiring requires the signer to hold AccessManager ADMIN_ROLE` | Ejecuta la sección 6. Lo único que puede quedar es el `DEFAULT_ADMIN_ROLE` del deployer en el Timelock: renúncialo con `cast send $TL "renounceRole(bytes32,address)" 0x0000000000000000000000000000000000000000000000000000000000000000 $DEPLOYER --private-key ...` (usa tu herramienta de billetera; nunca pegues la clave en un lugar compartido) y vuelve a ejecutar VERIFY. |
+| 3.3 después de que el timelock recibió el ADMIN | VERIFY informa un estado de autoridad ambiguo, o que el deployer tiene un rol en el timelock | Repite 3.3 con el mismo entorno, o ejecuta `handoff-community-governance.ts`. Cualquiera de los dos termina lo que falta, también cuando el deployer ya entregó su ADMIN. Después vuelve a ejecutar VERIFY. |
 | 3.4 VERIFY falla | El mensaje nombra el invariante | Corrige la brecha indicada y vuelve a ejecutar VERIFY. `handoff-community-governance.ts` termina el traspaso de una comunidad administrada que debe pasar a gobernanza; `fix-admin-handoff.ts` solo mueve el ADMIN del AccessManager (no mueve el Safe ni el admin del registro), así que conviene repetir 3.3. Nunca edites a mano el registro de despliegue para que VERIFY pase. |
 | Nonce o transacción atascada | Las siguientes transacciones quedan en cola | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` reemplaza el nonce pendiente con una autotransferencia de valor cero. En `base_sepolia` usa por defecto 0,05 / 0,01 gwei y rechaza valores por encima de 0,1 / 0,02; en otras redes los valores por defecto son 20 / 5 gwei. |
 

@@ -79,7 +79,7 @@ describe("Community deploy jury randomness (SHI-348)", function () {
       for (const [chainId, wrapper] of Object.entries(wrappers)) {
         const vrf = configuredJuryVrf(Number(chainId))!;
         expect(vrf.wrapper).to.equal(wrapper);
-        // Above zero, and the answer still has blocks left before the EVM forgets the request block
+        // Above zero, and the answer still has blocks left in which the EVM itself gives the hash of the request block
         expect(vrf.confirmations).to.be.within(1, 200);
       }
       const base = defaultCommunityDeployConfig(A);

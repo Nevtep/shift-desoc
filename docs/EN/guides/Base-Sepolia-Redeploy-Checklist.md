@@ -220,7 +220,21 @@ VM=$(jq -r .addresses.verifierManager $D)
 | Revenue policy | `ParamController.getRevenuePolicy(cid)(uint16,uint16)` | `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` (default `5000`, `5000`) |
 | Pause switches | `paused()(bool)` on each of cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, storeCatalog, revenueRouter, treasuryAdapter, workOffers; `pausedUntil()(uint256)` on the guard | `false`; `0` |
 
-`verify-community-deployment.ts` enforces most of these, including the investor wiring, the objection role and the investment arbitrator when `INVESTMENT_ARBITRATOR` is set, the work offers wiring and their arbitrator when `WORK_OFFERS_ARBITRATOR` is set, the jury draws (provider, Wrapper, confirmations and roles 23 and 24), plus the guard and helper code hashes and the member-course verifier rotation. It does not check the pause switches, the `HousingManager` treasury or that no address outside the expected guardians holds the role (so not the deployer row when it expects `false`), so run those `cast` commands yourself. It does not check the access-matrix selector rows or the MembershipToken minter role (`11`) either, and a missing minter role makes position grants skip silently: for Engagements and PositionManager run `cast call $AM "hasRole(uint64,address)(bool,uint32)" 11 <module address> --rpc-url $RPC` (expected `true, 0`), and check the selector rows of a governance-managed community with the command below (`"ok": true`). The others are an independent read of the chain for the run log.
+`verify-community-deployment.ts` stops at the first problem and names it. It checks:
+
+- **Record:** every module that CommunityRegistry lists is the one in the record and has code, except the treasury vault.
+- **Functions:** every row of the access matrix has its role in the AccessManager, no contract of the record is closed, and only `ADMIN_ROLE` manages each role.
+- **Roles:** each module holds its roles with no delay, including the minter role (`11`) and the role `15` of Engagements. The roles 15, 23 and 24 have no other holder. If the RPC does not serve the role history, VERIFY warns and checks only the known accounts.
+- **Timelock:** the Governor holds its three roles. The deployer holds only `DEFAULT_ADMIN_ROLE` in an admin-managed community, and none in a governance-managed one.
+- **Wiring:** investors, work offers, jury draws (provider, Wrapper and confirmations), the arbitrators you set, the code hashes of the guard and the helper, and the member-course verifier.
+
+It does not check these points, so run their `cast` commands yourself:
+
+- The pause switches and the `HousingManager` treasury.
+- Whether an address outside the expected guardians holds the guardian role. This includes the deployer row when it expects `false`.
+- Extra holders of the other roles, and functions outside the matrix that were given a role.
+
+The other commands are an independent read of the chain for the run log. For a governance-managed community, this one also reads the matrix without the scripts (expected `"ok": true`):
 
 ```bash
 pnpm --filter @shift/web verify:access-wiring --rpcUrl $RPC --chain base_sepolia $(jq -r '.addresses | to_entries[] | "--\(.key) \(.value)"' $D)
@@ -276,7 +290,7 @@ All four scripts are safe to stop after any transaction; none of them rolls back
 | 3.2 before the guard is installed | New contracts without a registered community | Re-run 3.2. It creates a new `AccessManager` and community; the deterministic Safe for that community id is reused only if it has no guard. |
 | 3.2 after the guard is installed on the Safe | The next run refuses: `Treasury Safe ... already has guard ... installed by an interrupted earlier run` | The guard belongs to the unfinished stack. Resume that stack from its record instead of redeploying, or announce and execute `setGuard`/`setModuleGuard` on the Safe through that guard before retrying. Do not try to bypass the check: the Safe is bound to that guard. This path is not rehearsed. |
 | 3.3 before the deployer's ADMIN is revoked | Community registered, some roles or handoff steps missing | Re-run 3.3 with the same environment. Role grants skip roles already held, and each handoff step (Safe, member-course verifier, registry admin, ADMIN grant) checks its own state first. |
-| 3.3 after the deployer's ADMIN was revoked | `Role wiring requires the signer to hold AccessManager ADMIN_ROLE` | Run section 6. The only step that can remain is the deployer's Timelock `DEFAULT_ADMIN_ROLE`: renounce it with `cast send $TL "renounceRole(bytes32,address)" 0x0000000000000000000000000000000000000000000000000000000000000000 $DEPLOYER --private-key ...` (use your wallet tooling; never paste the key into a shared place), then re-run VERIFY. |
+| 3.3 after the timelock received ADMIN | VERIFY reports an ambiguous authority state, or that the deployer holds a role on the timelock | Re-run 3.3 with the same environment, or `handoff-community-governance.ts`. Either one finishes what is left, also when the deployer already gave up its ADMIN. Then re-run VERIFY. |
 | 3.4 VERIFY fails | The message names the invariant | Fix the named gap, then re-run VERIFY. `handoff-community-governance.ts` finishes an admin-managed community that must be handed off; `fix-admin-handoff.ts` only moves AccessManager ADMIN (it does not move the Safe or the registry admin), so prefer re-running 3.3. Never edit the deployment record by hand to make VERIFY pass. |
 | Nonce or stuck transaction | Later transactions queue behind it | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` replaces the pending nonce with a zero-value self-transfer. On `base_sepolia` it defaults to 0.05 / 0.01 gwei and refuses values above 0.1 / 0.02; on other networks the defaults are 20 / 5 gwei. |
 

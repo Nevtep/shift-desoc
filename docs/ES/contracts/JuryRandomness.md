@@ -170,7 +170,7 @@ Para encontrar una solicitud, hay que leer su evento `JuryRequested` o preguntar
 
 ## Notas de operación
 
-- **Reemplazar JuryRandomness.** Hay que llamar a `Engagements.setJuryRandomness(newRandomness)`, darle al contrato nuevo el rol 24 y asignar su función `request` al rol 23, que Engagements ya tiene. Las solicitudes ya hechas terminan en el contrato que usaron, así que este debe conservar el rol 24 hasta que no quede ninguna en espera.
+- **Reemplazar JuryRandomness.** Hay que llamar a `Engagements.setJuryRandomness(newRandomness)`, darle al contrato nuevo el rol 24 y asignar su función `request` al rol 23, que Engagements ya tiene. Las solicitudes ya hechas terminan en el contrato que usaron, así que este debe conservar el rol 24 hasta que no quede ninguna en espera. Hasta que se revoque ese rol, VERIFY, el asistente de despliegue y la página de traspaso fallan: solo aceptan que lo tenga el proveedor actual. Conviene terminar el reemplazo antes de un traspaso.
 - **Reemplazar VerifierManager.** Los candidatos de un jurado en espera están guardados en el VerifierManager que los fijó. Después de un cambio, los jurados en espera no se pueden asignar hasta que se vuelva a configurar el VerifierManager anterior. Entonces cualquiera llama a `finishAssignment`. Conviene reemplazarlo cuando no haya ningún jurado en espera.
 - **Reemplazar Engagements.** Hay que desplegar también un VerifierManager nuevo: los ids de los compromisos empiezan otra vez en 1 y el VerifierManager anterior ya los usó.
 

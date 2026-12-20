@@ -55,7 +55,7 @@ Deployed per community with the verification layer. Taken from the contracts:
 | `VerifierManager` | none | `VERIFIER_MANAGER_CALLER_ROLE` (15) for `freezeJury`, `drawJury` and `reportFraud`, held by Engagements | views only |
 | `JuryRandomness` | none | `JURY_RANDOMNESS_CALLER_ROLE` (23) for `request`, held by Engagements | `rawFulfillRandomWords` (only the Wrapper), `finishAssignment` (anyone) |
 
-A JuryRandomness that was replaced keeps the role 24 until none of its requests is waiting. See [JuryRandomness](../contracts/JuryRandomness.md).
+A JuryRandomness that was replaced keeps the role 24 until none of its requests is waiting, and VERIFY fails during that time. See [JuryRandomness](../contracts/JuryRandomness.md).
 
 ## Work offers
 
