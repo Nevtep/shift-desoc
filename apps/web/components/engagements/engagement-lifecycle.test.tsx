@@ -1,6 +1,5 @@
 import { HttpResponse, graphql } from "msw";
 import { screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { EngagementDetail } from "./engagement-detail";
@@ -9,20 +8,13 @@ import { fixtures } from "../../tests/unit/mocks/fixtures";
 import { buildMockedHooks } from "../../tests/unit/mocks/wagmiMock";
 import { mockWagmiHooks, renderWithProviders } from "../../tests/unit/utils";
 
-// The public client must keep its identity across renders, as wagmi's does: hooks use it as an effect dependency.
-const w = vi.hoisted(() => {
-  const simulate = vi.fn();
-  return { write: vi.fn(), simulate, publicClient: { simulateContract: simulate } };
-});
-
 vi.mock("wagmi", async () => {
   const actual = await vi.importActual<typeof import("wagmi")>("wagmi");
   return {
     ...actual,
     useAccount: () => buildMockedHooks().account,
     useChainId: () => buildMockedHooks().chainId,
-    useWriteContract: () => ({ writeContractAsync: w.write, isPending: false, error: null }),
-    usePublicClient: () => w.publicClient
+    usePublicClient: () => undefined
   };
 });
 
@@ -112,37 +104,6 @@ describe("EngagementDetail appeals", () => {
     expect(screen.getAllByRole("link", { name: /0xappealtx/i }).length).toBeGreaterThan(0);
     expect(screen.getByText(/An appeal stays pending until a fresh panel/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Submit appeal/i })).not.toBeInTheDocument();
-  });
-
-  it("offers 'Submit appeal' only to the participant of a REJECTED engagement without a pending appeal", async () => {
-    mockWagmiHooks({ connected: true, address: participant });
-    serve(rejected);
-    renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
-
-    w.write.mockReset().mockResolvedValue("0xappealtx2");
-    w.simulate.mockReset().mockResolvedValue({});
-    const button = await screen.findByRole("button", { name: /Submit appeal/i });
-    expect(button).toBeDisabled();
-    await userEvent.type(screen.getByLabelText(/Appeal reason/i), "Please re-review");
-    expect(button).toBeEnabled();
-    await userEvent.click(button);
-    expect(await screen.findByText(/Appeal submitted/i)).toBeInTheDocument();
-    expect(w.simulate.mock.calls[0][0]).toMatchObject({ functionName: "submitAppeal" });
-    expect(w.simulate.mock.invocationCallOrder[0]).toBeLessThan(w.write.mock.invocationCallOrder[0]);
-  });
-
-  it("does not send when the simulation reverts and shows a readable reason", async () => {
-    mockWagmiHooks({ connected: true, address: participant });
-    serve(rejected);
-    w.write.mockReset();
-    w.simulate.mockReset().mockRejectedValue(new Error("execution reverted: Appeal window closed"));
-    renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
-
-    await screen.findByRole("button", { name: /Submit appeal/i });
-    await userEvent.type(screen.getByLabelText(/Appeal reason/i), "Please re-review");
-    await userEvent.click(screen.getByRole("button", { name: /Submit appeal/i }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/cannot be appealed/i);
-    expect(w.write).not.toHaveBeenCalled();
   });
 
   it("hides the appeal action from other wallets and for non-rejected engagements", async () => {

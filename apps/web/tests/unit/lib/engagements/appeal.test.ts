@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canSubmitAppeal, formatAppealError } from "../../../../lib/engagements/appeal";
+import { appealUntil, canSubmitAppeal } from "../../../../lib/engagements/appeal";
 
 const P = "0x00000000000000000000000000000000000000aa";
 
@@ -13,10 +13,9 @@ describe("canSubmitAppeal", () => {
   });
 });
 
-describe("formatAppealError", () => {
-  it("explains known reverts and wallet cancellation", () => {
-    expect(formatAppealError(new Error("execution reverted: Appeal window closed"))).toMatch(/cannot be appealed/);
-    expect(formatAppealError(new Error("User rejected the request"))).toMatch(/cancelled in the wallet/);
-    expect(formatAppealError(new Error("execution reverted: boom"))).toBe("boom");
+describe("appealUntil", () => {
+  it("is seven days after the rejection, and unknown without its date", () => {
+    expect(appealUntil("2026-01-01T00:00:00.000Z")).toEqual(new Date("2026-01-08T00:00:00.000Z"));
+    expect(appealUntil(null)).toBeNull();
   });
 });

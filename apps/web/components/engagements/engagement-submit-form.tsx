@@ -5,9 +5,12 @@ import { useState } from "react";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
+import { useJuryDraw } from "../../hooks/useJuryDraw";
+import { juryErrorText, payForJury, type DrawPayClient } from "../../lib/engagements/jury-draw";
 import { extractSubmittedEngagementId } from "../../lib/engagements/submit-receipt";
 import { EngagementSubmissionTracker } from "./engagement-submission-tracker";
 import { SubmitEligibilityNotice, useSubmitEligibility } from "./engagement-submit-eligibility";
+import { canRequestJury, JuryPriceNotice } from "./jury-price-notice";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
@@ -26,7 +29,7 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs, 
   const router = useRouter();
   const chainId = useChainId();
   const { address, status } = useAccount();
-  const { writeContractAsync, isPending, error } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContract();
 
   const [typeId, setTypeId] = useState(fixed ? String(fixed.typeId) : "1");
   const [communityId, setCommunityId] = useState(fixed ? String(fixed.communityId) : "1");
@@ -39,6 +42,7 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs, 
     txHash: string;
     communityId: number;
     engagementId: number | null;
+    engagements: `0x${string}`;
   } | null>(null);
   const publicClient = usePublicClient();
 
@@ -58,7 +62,8 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs, 
     typeId: Number(typeId),
     refreshKey: submission
   });
-  const disabled = !isConnected || isPending || isUploading || eligibility?.ok === false;
+  const jury = useJuryDraw({ engagements: communityIdNum > 0 ? engagementsAddress : undefined, typeId: Number(typeId) });
+  const disabled = !isConnected || isPending || isUploading || eligibility?.ok === false || !canRequestJury(jury);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -117,22 +122,25 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs, 
       const contractAddress = engagementsAddress;
       const abi = COMMUNITY_MODULE_ABIS.engagements;
 
-      const txHash = await writeContractAsync({
+      if (!publicClient || !address) throw new Error(t.connectToSubmit);
+      const txHash = await payForJury(publicClient as DrawPayClient, writeContractAsync, {
         address: contractAddress,
-        abi,
         functionName: "submit",
-        args: [BigInt(typeIdNum), uploadJson.cid]
+        args: [BigInt(typeIdNum), uploadJson.cid],
+        typeId: BigInt(typeIdNum),
+        account: address
       });
 
       // Only claim "confirmed" once the chain has the receipt; the id comes from the emitted event.
-      const receipt = await publicClient?.waitForTransactionReceipt({ hash: txHash });
-      if (receipt && receipt.status !== "success") {
+      const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+      if (receipt.status !== "success") {
         throw new Error(t.reverted);
       }
       setSubmission({
         txHash,
         communityId: communityIdNum,
-        engagementId: receipt ? extractSubmittedEngagementId(receipt.logs, abi, contractAddress) : null
+        engagementId: extractSubmittedEngagementId(receipt.logs, abi, contractAddress),
+        engagements: contractAddress
       });
       setTitle("");
       setDescription("");
@@ -141,7 +149,7 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs, 
       fixed?.onSubmitted?.();
     } catch (err) {
       console.error(err);
-      setFormError(err instanceof Error ? err.message : t.failed);
+      setFormError(juryErrorText(err, getEngagementsUiI18n().juryErrors) || t.failed);
     } finally {
       setIsUploading(false);
     }
@@ -212,6 +220,10 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs, 
         </label>
       </div>
 
+      <div className="mt-4">
+        <JuryPriceNotice communityId={communityIdNum} jury={jury} />
+      </div>
+
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button
  type="submit"
@@ -222,7 +234,6 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs, 
         </Button>
         {!isConnected ? <span className="text-xs text-destructive">{t.connectToSubmit}</span> : null}
         <SubmitEligibilityNotice eligibility={eligibility} />
-        {error ? <span className="text-xs text-destructive">{error.message ?? shared.transactionFailed}</span> : null}
         {formError ? (
           <span role="alert" className="text-xs text-destructive">
             {formError}

@@ -1,13 +1,17 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import { useState } from "react";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
-import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
-import { useMissingAppealVerifiers } from "../../hooks/useEngagementChainState";
+import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
-import { formatAppealError, isAppealWindowOpen } from "../../lib/engagements/appeal";
+import { useJuryDraw } from "../../hooks/useJuryDraw";
+import { useNow } from "../../hooks/useNow";
+import { appealUntil, canSubmitAppeal } from "../../lib/engagements/appeal";
+import { juryErrorText, payForJury, type DrawPayClient } from "../../lib/engagements/jury-draw";
+import { scheduleIndexerRefresh } from "../../lib/indexer-refresh";
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { normalizeEngagementStatus } from "../../lib/engagements/engagement-status";
 import {
@@ -18,12 +22,13 @@ import {
 } from "../../lib/graphql/queries";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 import { AppealPanel } from "./appeal-panel";
+import { canRequestJury, JuryPriceNotice } from "./jury-price-notice";
 import { Button } from "../ui/button";
 
 function TxLink({ txHash }: { txHash: string }) {
   const chainId = useChainId();
   return (
-    <a className="underline" href={txExplorerUrl(chainId, txHash)} target="_blank" rel="noreferrer">
+    <a className="break-all underline" href={txExplorerUrl(chainId, txHash)} target="_blank" rel="noreferrer">
       {txHash}
     </a>
   );
@@ -91,13 +96,19 @@ function EngagementSbtRecord({ engagement }: { engagement: EngagementNode }) {
 function EngagementAppeals({ engagement, appeals }: { engagement: EngagementNode; appeals: EngagementAppeal[] }) {
   const t = getEngagementsUiI18n().lifecycle;
   const { address, status: walletStatus } = useAccount();
+  const now = useNow();
   const status = normalizeEngagementStatus(engagement.status);
-  const isParticipant =
-    walletStatus === "connected" && Boolean(address) && address!.toLowerCase() === engagement.participant.toLowerCase();
-  const hasPendingAppeal = appeals.some((a) => a.status === "PENDING");
-  const canAppeal = status === "REJECTED" && isParticipant && !hasPendingAppeal;
+  const until = appealUntil(engagement.resolvedAt);
+  const windowOpen = !until || now <= until.getTime();
+  const isParticipant = canSubmitAppeal({
+    indexedStatus: engagement.status,
+    participant: engagement.participant,
+    account: walletStatus === "connected" ? address : undefined
+  });
+  // The contract accepts one appeal per engagement
+  const mayAppeal = isParticipant && appeals.length === 0;
 
-  if (!appeals.length && !canAppeal && status !== "REJECTED") return null;
+  if (!appeals.length && status !== "REJECTED") return null;
 
   return (
     <div className="card space-y-3">
@@ -123,58 +134,65 @@ function EngagementAppeals({ engagement, appeals }: { engagement: EngagementNode
       <p className="text-xs text-muted-foreground">
         {t.appealHint}
       </p>
-      {canAppeal && appeals.length > 0 ? (
-        <p role="note" className="text-xs text-amber-600">
-          {t.repeatAppeal(appeals.length)}
-        </p>
-      ) : null}
-      {canAppeal ? (
-        <AppealForm engagement={engagement} warnMissingVerifiers={appeals.length === 0 && isAppealWindowOpen(engagement.resolvedAt, Date.now())} />
-      ) : null}
+      {mayAppeal && until ? <p className="text-sm">{windowOpen ? t.appealUntil(until.toLocaleString()) : t.appealOver(until.toLocaleString())}</p> : null}
+      {mayAppeal && windowOpen ? <AppealForm engagement={engagement} /> : null}
     </div>
   );
 }
 
-function AppealForm({ engagement, warnMissingVerifiers }: { engagement: EngagementNode; warnMissingVerifiers: boolean }) {
+function AppealForm({ engagement }: { engagement: EngagementNode }) {
   const t = getEngagementsUiI18n().lifecycle;
   const shared = getEngagementsUiI18n().shared;
   const chainId = useChainId();
+  const queryClient = useQueryClient();
   const { address } = useAccount();
   const publicClient = usePublicClient();
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync } = useWriteContract();
   const { modules } = useCommunityModules({ communityId: engagement.communityId, chainId, enabled: true });
-  const missingVerifiers = useMissingAppealVerifiers(engagement);
+  const jury = useJuryDraw({ engagements: modules?.engagementsManager, typeId: engagement.valuableActionId, appealOf: engagement.engagementId });
   const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    if (!modules?.engagementsManager) {
+    if (!modules?.engagementsManager || !publicClient || !address) {
       setError(shared.engagementsModuleMissing);
       return;
     }
-    const request = {
-      address: modules.engagementsManager,
-      abi: COMMUNITY_MODULE_ABIS.engagements,
-      functionName: "submitAppeal",
-      args: [BigInt(engagement.engagementId), reason.trim()]
-    } as const;
+    setBusy(true);
     try {
-      // Simulate first so a known revert is shown as a reason and never sent.
-      if (publicClient && address) await publicClient.simulateContract({ ...request, account: address });
-      const hash = await writeContractAsync(request);
+      const hash = await payForJury(publicClient as DrawPayClient, writeContractAsync, {
+        address: modules.engagementsManager,
+        functionName: "submitAppeal",
+        args: [BigInt(engagement.engagementId), reason.trim()],
+        typeId: BigInt(engagement.valuableActionId),
+        account: address
+      });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      if (receipt.status !== "success") throw new Error(shared.transactionFailed);
       setTxHash(hash);
-      setReason("");
+      scheduleIndexerRefresh(queryClient, [["engagement"]]);
     } catch (err) {
       console.error(err);
-      setError(formatAppealError(err));
+      setError(juryErrorText(err, getEngagementsUiI18n().juryErrors));
+    } finally {
+      setBusy(false);
     }
   }
 
+  if (txHash) {
+    return (
+      <p role="status" className="break-all text-sm text-emerald-600">
+        {t.appealSubmitted(txHash)}
+      </p>
+    );
+  }
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-2">
+    <form onSubmit={handleSubmit} className="space-y-3">
       <label className="flex flex-col gap-1 text-sm">
         <span className="text-muted-foreground">{t.appealReason}</span>
         <textarea
@@ -183,20 +201,11 @@ function AppealForm({ engagement, warnMissingVerifiers }: { engagement: Engageme
           className="min-h-[80px] rounded border border-border bg-background px-3 py-2"
         />
       </label>
-      {warnMissingVerifiers && missingVerifiers ? (
-        <p role="note" className="text-xs text-amber-600">
-          {t.appealMissingVerifiers(missingVerifiers)}
-        </p>
-      ) : null}
+      <JuryPriceNotice communityId={engagement.communityId} jury={jury} appeal />
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={!reason.trim() || isPending}>
-          {isPending ? shared.submitting : t.submitAppeal}
+        <Button type="submit" busy={busy} disabled={!reason.trim() || !canRequestJury(jury)}>
+          {busy ? shared.submitting : t.submitAppeal}
         </Button>
-        {txHash ? (
-          <span className="text-xs text-emerald-600">
-            {t.appealSubmitted(txHash)}
-          </span>
-        ) : null}
         {error ? <span role="alert" className="text-xs text-destructive">{error}</span> : null}
       </div>
     </form>

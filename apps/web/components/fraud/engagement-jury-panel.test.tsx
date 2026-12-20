@@ -43,7 +43,7 @@ describe("EngagementJuryPanel", () => {
   it("shows the selection block, seed, mode and total power", () => {
     setup();
     expect(screen.getByText(/Block 123/)).toBeInTheDocument();
-    expect(screen.getByText(/Seed 42/)).toBeInTheDocument();
+    expect(screen.getByText(/Random number 42/)).toBeInTheDocument();
     expect(screen.getByText(/Weighted/)).toBeInTheDocument();
     expect(screen.getByText(/Total power 150/)).toBeInTheDocument();
   });

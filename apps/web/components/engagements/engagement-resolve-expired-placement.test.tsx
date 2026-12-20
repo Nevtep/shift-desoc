@@ -12,8 +12,7 @@ import { mockWagmiHooks, renderWithProviders } from "../../tests/unit/utils";
 const chainState = vi.hoisted(() => ({ current: null as ChainEngagement | null }));
 
 vi.mock("../../hooks/useEngagementChainState", () => ({
-  useJurySeedState: () => ({ seedBlock: null, currentBlock: null, isLoading: false, isError: false, refetch: () => undefined }),
-  useAppealChainState: () => ({ chain: null, currentBlock: null, isLoading: false, isError: false, refetch: async () => undefined }),
+  useAppealChainState: () => ({ chain: null, isLoading: false, isError: false, refetch: async () => undefined }),
   useEngagementChainState: (params: { enabled: boolean }) => ({
     chain: params.enabled ? chainState.current : null,
     isLoading: false,

@@ -1,7 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { encodeAbiParameters, encodeEventTopics } from "viem";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppealPanel } from "./appeal-panel";
@@ -11,7 +10,6 @@ import { apiBaseUrl } from "../../tests/unit/mocks/handlers";
 import { buildMockedHooks } from "../../tests/unit/mocks/wagmiMock";
 import { render } from "@testing-library/react";
 import { TestWrapper, mockWagmiHooks, renderWithProviders } from "../../tests/unit/utils";
-import abiJson from "../../abis/Engagements.json";
 
 const ENGAGEMENTS = "0x0000000000000000000000000000000000000008" as const;
 const WALLET = "0x9999999999999999999999999999999999999999" as const;
@@ -20,7 +18,6 @@ const THIRD = "0x00000000000000000000000000000000000000c3" as const;
 
 const h = vi.hoisted(() => ({
   chain: { current: null as ChainAppeal | null },
-  block: { current: 150n as bigint | null },
   params: null as null | { enabled: boolean },
   refetch: vi.fn(),
   simulate: vi.fn(),
@@ -31,7 +28,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../../hooks/useEngagementChainState", () => ({
   useAppealChainState: (params: { enabled: boolean }) => {
     h.params = params;
-    return { chain: params.enabled ? h.chain.current : null, currentBlock: h.block.current, isLoading: false, isError: false, refetch: h.refetch };
+    return { chain: params.enabled ? h.chain.current : null, isLoading: false, isError: false, refetch: h.refetch };
   }
 }));
 
@@ -71,7 +68,6 @@ const chainAppeal = (over: Partial<ChainAppeal> = {}): ChainAppeal => ({
   approvals: 0,
   rejections: 0,
   resolved: false,
-  seedBlock: 100n,
   ...over
 });
 
@@ -83,12 +79,6 @@ function indexerDetail(body: unknown | null, status = 200) {
   );
 }
 
-const assignedLog = () => ({
-  address: ENGAGEMENTS,
-  topics: encodeEventTopics({ abi: abiJson.abi, eventName: "AppealJurorsAssigned", args: { appealId: 3n, engagementId: 50n } }),
-  data: encodeAbiParameters([{ type: "address[]", name: "jurors" }], [[WALLET]])
-});
-
 function renderPanel(status = "PENDING") {
   return renderWithProviders(<AppealPanel communityId={84532} appeal={{ appealId: 3, status }} />);
 }
@@ -96,75 +86,73 @@ function renderPanel(status = "PENDING") {
 describe("AppealPanel", () => {
   beforeEach(() => {
     h.chain.current = chainAppeal();
-    h.block.current = 150n;
     h.params = null;
     h.refetch.mockReset().mockResolvedValue(undefined);
     h.simulate.mockReset().mockResolvedValue({ request: {} });
     h.write.mockReset().mockResolvedValue("0xfeed");
-    h.receipt.mockReset().mockResolvedValue({ status: "success", logs: [assignedLog()], blockNumber: 151n });
+    h.receipt.mockReset().mockResolvedValue({ status: "success", logs: [], blockNumber: 151n });
     mockWagmiHooks({ connected: true, address: WALLET });
     indexerDetail({ appealId: 3, status: "PENDING", jurors: [] });
   });
 
   describe("no panel yet", () => {
-    it("offers Draw appeal panel to any wallet once block.number > seedBlock", async () => {
-      renderPanel();
-      expect(await screen.findByRole("button", { name: /Draw appeal panel/i })).toBeEnabled();
+    const request = (status: string, engagementsAddress: string = ENGAGEMENTS) => ({
+      appealId: 3, status: "PENDING", jurors: [],
+      juryRequest: { engagementsAddress, randomness: OTHER, requestId: "57896044618658097711785492504343953926634992332820282019728792003956564819967", status }
+    });
+    const assign = { name: /Assign the jury/i };
+    beforeEach(() => {
+      h.chain.current = chainAppeal({ createdAt: new Date() });
     });
 
-    it("disables it with the blocks left while the seed block is not reached", async () => {
-      h.block.current = 99n;
+    it("says it is being drawn and offers nothing to press", async () => {
+      indexerDetail(request("WAITING_NUMBER"));
       renderPanel();
-      expect(await screen.findByRole("button", { name: /Draw appeal panel/i })).toBeDisabled();
-      expect(screen.getByText("Seed block not reached yet (2 blocks left)")).toBeInTheDocument();
+      expect(await screen.findByText(/Drawing the jury at random/i)).toBeInTheDocument();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      expect(h.simulate).not.toHaveBeenCalled();
     });
 
-    it("is disabled with a reason when the seed block (public getter) cannot be read", async () => {
-      h.chain.current = chainAppeal({ seedBlock: null });
+    it("explains a delay", async () => {
+      h.chain.current = chainAppeal({ createdAt: new Date(Date.now() - 600_000) });
       renderPanel();
-      expect(await screen.findByRole("button", { name: /Draw appeal panel/i })).toBeDisabled();
-      expect(screen.getByText(/Reading the seed block/i)).toBeInTheDocument();
+      expect(await screen.findByText(/taking longer than usual/i)).toBeInTheDocument();
     });
 
-    it("asks for a wallet when disconnected", async () => {
-      mockWagmiHooks({ connected: false });
+    it("anyone can finish the assignment in the provider that got the request", async () => {
+      indexerDetail(request("NUMBER_RECEIVED"));
       renderPanel();
-      expect(await screen.findByRole("button", { name: /Draw appeal panel/i })).toBeDisabled();
-      expect(screen.getByText(/Connect a wallet to continue/i)).toBeInTheDocument();
-    });
-
-    it("simulates selectAppealJurors with the compiled ABI, then confirms the drawn panel and refreshes reads", async () => {
-      renderPanel();
-      await userEvent.click(await screen.findByRole("button", { name: /Draw appeal panel/i }));
-
+      await userEvent.click(await screen.findByRole("button", assign));
       await waitFor(() => expect(h.write).toHaveBeenCalledTimes(1));
-      const sim = h.simulate.mock.calls[0][0];
-      expect(sim).toMatchObject({ address: ENGAGEMENTS, functionName: "selectAppealJurors", args: [3n], account: WALLET });
-      expect(sim.abi).toBe(abiJson.abi);
-      expect(h.simulate.mock.invocationCallOrder[0]).toBeLessThan(h.write.mock.invocationCallOrder[0]);
-      expect(h.write.mock.calls[0][0]).not.toHaveProperty("gas");
-      expect(await screen.findByText(/Panel drawn/i)).toBeInTheDocument();
+      const call = { address: OTHER, functionName: "finishAssignment", args: [BigInt(request("").juryRequest.requestId)] };
+      expect(h.write.mock.calls[0][0]).toMatchObject(call);
+      expect(h.write.mock.calls[0][0]).not.toHaveProperty("value");
+      expect(h.simulate.mock.calls[0][0]).toMatchObject({ ...call, account: WALLET });
+      expect(await screen.findByText("Jury assigned.")).toBeInTheDocument();
       expect(h.refetch).toHaveBeenCalled();
     });
 
-    it("detects a silent re-arm (no AppealJurorsAssigned in the receipt) and says when to retry", async () => {
-      h.receipt.mockResolvedValue({ status: "success", logs: [], blockNumber: 898n });
+    it("is not offered while the contract would refuse it", async () => {
+      indexerDetail(request("NUMBER_RECEIVED"));
+      h.simulate.mockRejectedValue(new Error("reverted"));
       renderPanel();
-      await userEvent.click(await screen.findByRole("button", { name: /Draw appeal panel/i }));
-      expect(
-        await screen.findByText("The seed expired; the draw was re-armed (the contract emits no event). Try again after block 900.")
-      ).toBeInTheDocument();
-      expect(screen.queryByText(/Panel drawn/i)).not.toBeInTheDocument();
+      expect(await screen.findByText(/does not accept finishing the assignment/i)).toBeInTheDocument();
+      expect(screen.queryByRole("button", assign)).not.toBeInTheDocument();
     });
 
-    it("shows a readable reason and never sends when the simulation reverts", async () => {
-      h.simulate.mockRejectedValue(Object.assign(new Error("x"), { shortMessage: "execution reverted: Insufficient jurors selected" }));
-      const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    it("ignores the request of another contract with the same ids", async () => {
+      indexerDetail(request("NUMBER_RECEIVED", THIRD));
       renderPanel();
-      await userEvent.click(await screen.findByRole("button", { name: /Draw appeal panel/i }));
-      expect(await screen.findByRole("alert")).toHaveTextContent(/add verifiers first/i);
-      expect(h.write).not.toHaveBeenCalled();
-      expect(consoleError).not.toHaveBeenCalled();
+      expect(await screen.findByText(/Drawing the jury at random/i)).toBeInTheDocument();
+      expect(screen.queryByRole("button", assign)).not.toBeInTheDocument();
+    });
+
+    it("needs a wallet, and says so", async () => {
+      mockWagmiHooks({ connected: false });
+      indexerDetail(request("NUMBER_RECEIVED"));
+      renderPanel();
+      expect(await screen.findByRole("button", assign)).toBeDisabled();
+      expect(screen.getByText(/Connect a wallet to assign the jury/i)).toBeInTheDocument();
     });
   });
 
@@ -173,12 +161,12 @@ describe("AppealPanel", () => {
     const closeButton = { name: /Close appeal without a panel/i };
     const createdAgo = (ms: number) => chainAppeal({ createdAt: new Date(Date.now() - ms) });
 
-    it("offers closing it, says the rejection stands, and still offers the draw", async () => {
+    it("offers closing it, says the rejection stands, and that the panel can still arrive", async () => {
       h.chain.current = createdAgo(7 * DAY + 60_000);
       renderPanel();
       expect(await screen.findByRole("button", closeButton)).toBeEnabled();
       expect(screen.getByText(/closing it keeps the rejection/i)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /Draw appeal panel/i })).toBeEnabled();
+      expect(screen.getByText(/the panel can still arrive/i)).toBeInTheDocument();
     });
 
     it("shows from when it can be closed before that, without offering it", async () => {
@@ -228,14 +216,14 @@ describe("AppealPanel", () => {
       });
     });
 
-    it("lists each juror with a text decision and the chain deadline", async () => {
+    it("lists each juror with a text decision and the time left", async () => {
       renderPanel();
       const table = await screen.findByRole("table", { name: /Appeal panel/i });
       const rows = within(table).getAllByRole("row").slice(1);
       expect(rows).toHaveLength(3);
       await waitFor(() => expect(within(table).getByText("Approved")).toBeInTheDocument());
       expect(within(table).getAllByText("Not voted yet")).toHaveLength(2);
-      expect(screen.getByText(/Voting closes/i)).toBeInTheDocument();
+      expect(screen.getByText(/(59 min|1 h) left to vote/i)).toBeInTheDocument();
       expect(await screen.findByText("Votes: 1 approve / 0 reject")).toBeInTheDocument();
     });
 

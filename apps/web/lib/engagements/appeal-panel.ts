@@ -1,9 +1,7 @@
-import { parseEventLogs, type Log } from "viem";
-
-import engagementsAbi from "../../abis/Engagements.json";
-import { evaluateDrawReadiness, formatDrawJuryError, type DrawReadiness } from "./draw-jury";
-import { normalizeEngagementStatus } from "./engagement-status";
 import type { ChainAppeal } from "./chain-state";
+import { normalizeEngagementStatus } from "./engagement-status";
+import { parseJuryRequest, type JuryRequest } from "./jury-progress";
+import { formatResolveExpiredError } from "./resolve-expired";
 
 export type { ChainAppeal } from "./chain-state";
 
@@ -24,6 +22,8 @@ export type AppealDetail = {
   approvalsCount: number | null;
   rejectionsCount: number | null;
   jurors: AppealJurorRow[];
+  /** Where the random number of the panel is. */
+  juryRequest: JuryRequest | null;
 };
 
 export function appealDetailPath(communityId: number, appealId: number): string {
@@ -56,7 +56,8 @@ export function parseAppealDetail(raw: unknown): AppealDetail | null {
     panelDrawnAt: typeof r.panelDrawnAt === "string" ? r.panelDrawnAt : null,
     approvalsCount: num(r.approvalsCount),
     rejectionsCount: num(r.rejectionsCount),
-    jurors
+    jurors,
+    juryRequest: parseJuryRequest(r.juryRequest)
   };
 }
 
@@ -73,36 +74,33 @@ export function mergeAppealPanel(chainJurors: string[] | null | undefined, index
 
 export type AppealPhase =
   | { phase: "loading" }
-  | { phase: "needs-draw"; readiness: DrawReadiness }
+  | { phase: "no-panel" }
   | { phase: "voting" }
   | { phase: "expired" }
   | { phase: "resolved"; outcome: "APPROVED" | "REJECTED" | null };
 
 /**
  * Decides which action an appeal shows. The deadline only ever comes from the chain read
- * (it is draw time + verify window and is not projected by the indexer).
+ * (it is assignment time + verify window and is not projected by the indexer).
  */
 export function evaluateAppealPhase(params: {
   indexedStatus: string | null | undefined;
   chain: ChainAppeal | null | undefined;
   nowMs: number;
-  currentBlock: bigint | null | undefined;
 }): AppealPhase {
-  const { indexedStatus, chain, nowMs, currentBlock } = params;
+  const { indexedStatus, chain, nowMs } = params;
   const indexed = normalizeEngagementStatus(indexedStatus);
   if (chain?.resolved) {
     return { phase: "resolved", outcome: chain.status === "APPROVED" || chain.status === "REJECTED" ? chain.status : null };
   }
   if (indexed === "APPROVED" || indexed === "REJECTED") return { phase: "resolved", outcome: indexed };
   if (!chain) return { phase: "loading" };
-  if (chain.jurors.length === 0) {
-    return { phase: "needs-draw", readiness: evaluateDrawReadiness({ seedBlock: chain.seedBlock, currentBlock }) };
-  }
+  if (chain.jurors.length === 0) return { phase: "no-panel" };
   const deadline = chain.deadline.getTime();
   return deadline > 0 && nowMs > deadline ? { phase: "expired" } : { phase: "voting" };
 }
 
-/** `Engagements.APPEAL_WINDOW`: an appeal whose panel was never drawn can be closed once it has passed. */
+/** `Engagements.APPEAL_WINDOW`: an appeal that never got a panel can be closed once it has passed. */
 export const APPEAL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** The contract needs `block.timestamp > createdAt + APPEAL_WINDOW`, so `from` is the first second it accepts. */
@@ -116,12 +114,9 @@ export type AppealActionErrorKind =
   | "already-voted"
   | "deadline-not-reached"
   | "deadline-passed"
-  | "not-drawn"
+  | "no-panel"
   | "already-resolved"
   | "invalid-appeal"
-  | "seed-not-reached"
-  | "insufficient-jurors"
-  | "already-drawn"
   | "cancelled"
   | "other";
 
@@ -130,37 +125,17 @@ const APPEAL_ACTION_REVERTS: Array<[RegExp, AppealActionErrorKind]> = [
   [/juror.?already.?voted/i, "already-voted"],
   [/appeal.?deadline.?not.?reached/i, "deadline-not-reached"],
   [/appeal.?deadline.?passed/i, "deadline-passed"],
-  [/appeal.?panel.?not.?drawn/i, "not-drawn"],
+  [/appeal.?panel.?not.?drawn/i, "no-panel"],
   [/appeal.?already.?resolved/i, "already-resolved"],
   [/invalid.?appeal.?id|appeal.?not.?found/i, "invalid-appeal"]
 ];
 
 /** Maps a revert to a stable kind (the UI localizes it); `message` is the readable English fallback. */
 export function classifyAppealActionError(err: unknown): { kind: AppealActionErrorKind; message: string } {
-  const shaped = formatDrawJuryError(err);
+  const message = formatResolveExpiredError(err);
   const short = (err as { shortMessage?: unknown } | null)?.shortMessage;
   const hay = `${typeof short === "string" ? short : ""} ${err instanceof Error ? err.message : String(err)}`;
-  for (const [pattern, kind] of APPEAL_ACTION_REVERTS) {
-    if (pattern.test(hay)) return { kind, message: shaped.message };
-  }
-  if (shaped.kind === "other") return { kind: "other", message: shaped.message };
-  return { kind: shaped.kind === "not-pending" ? "other" : shaped.kind, message: shaped.message };
-}
-
-/**
- * `selectAppealJurors` emits AppealJurorsAssigned when it draws; when the seed is older than the
- * blockhash window it re-arms silently (no event). So "no event for this appeal" means re-armed.
- */
-export function didDrawAppealPanel(logs: readonly unknown[], appealId: number): boolean {
-  try {
-    const events = parseEventLogs({
-      abi: engagementsAbi.abi,
-      logs: logs as Log[],
-      eventName: "AppealJurorsAssigned",
-      strict: false
-    }) as unknown as Array<{ args: { appealId?: bigint } }>;
-    return events.some((e) => e.args?.appealId === BigInt(appealId));
-  } catch {
-    return false;
-  }
+  const known = APPEAL_ACTION_REVERTS.find(([pattern]) => pattern.test(hay));
+  if (known) return { kind: known[1], message };
+  return { kind: /cancelled in the wallet/i.test(message) ? "cancelled" : "other", message };
 }

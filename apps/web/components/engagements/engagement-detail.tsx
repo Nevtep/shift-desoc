@@ -21,7 +21,7 @@ import {
 } from "../../lib/engagements/chain-state";
 import { evaluateVoteEligibility, VOTE_BLOCK_MESSAGES } from "../../lib/engagements/vote-eligibility";
 import { EngagementLifecycle } from "./engagement-lifecycle";
-import { EngagementDrawJury } from "./engagement-draw-jury";
+import { JuryStatus } from "./jury-status";
 import { EngagementResolveExpired } from "./engagement-resolve-expired";
 import { EngagementReadinessBanner } from "./engagement-readiness-banner";
 import { engagementStatusLabel, isEngagementVotable } from "../../lib/engagements/engagement-status";
@@ -49,7 +49,12 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
     ["engagement", ref?.id ?? engagementId],
     EngagementQuery,
     ref ? { id: ref.id, communityId: ref.communityId, engagementId: ref.engagementId } : undefined,
-    { enabled: Boolean(ref) }
+    {
+      enabled: Boolean(ref),
+      // The jury arrives in somebody else's transaction, and so does the row right after submitting
+      refetchInterval: ({ state: { data: last } }) =>
+        last && (!last.engagement || (isEngagementVotable(last.engagement.status) && last.jurors.items.length === 0)) ? 5_000 : false
+    }
   );
 
   const { push } = useToast();
@@ -91,6 +96,7 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
       <div className="space-y-6">
         <EngagementReadinessBanner communityId={ref.communityId} />
         <ChainEngagementCard engagementId={ref.engagementId} chain={chain} />
+        <JuryStatus communityId={ref.communityId} engagementId={ref.engagementId} status={chain.status} indexedJurorCount={chain.jurors.length} />
       </div>
     );
   }
@@ -153,15 +159,16 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
         </div>
       </section>
 
-      <EngagementLifecycle engagement={engagement} appeals={data?.appeals?.items ?? []} />
-
-
-      <EngagementDrawJury
+      <JuryStatus
         communityId={engagement.communityId}
         engagementId={engagement.engagementId}
         status={engagement.status}
         indexedJurorCount={jurorAssignments.length}
+        resolvedAt={engagement.resolvedAt}
+        appealed={(data?.appeals?.items.length ?? 0) > 0}
       />
+
+      <EngagementLifecycle engagement={engagement} appeals={data?.appeals?.items ?? []} />
 
       <EngagementResolveExpired
         communityId={engagement.communityId}
@@ -208,7 +215,7 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
             <tbody>
               {jurorAssignments.map((assignment) => (
                 <tr key={assignment.id} className="border-t border-border">
-                  <td className="py-2 align-top font-medium">{assignment.juror}</td>
+                  <td className="min-w-24 break-all py-2 pr-2 align-top font-medium">{assignment.juror}</td>
                   <td className="py-2 align-top text-muted-foreground">{assignment.weight}</td>
                   <td className="py-2 align-top text-muted-foreground">{assignment.decision ?? t.pending}</td>
                   <td className="py-2 align-top text-muted-foreground">
@@ -398,9 +405,9 @@ function ChainEngagementCard({ engagementId, chain }: { engagementId: number; ch
 function MetadataItem({ label, value }: { label: string; value?: string | null }) {
   if (!value) return null;
   return (
-    <div className="flex items-center gap-2">
-      <dt className="font-medium text-foreground">{label}</dt>
-      <dd>{value}</dd>
+    <div className="flex items-start gap-2">
+      <dt className="shrink-0 font-medium text-foreground">{label}</dt>
+      <dd className="min-w-0 break-words [overflow-wrap:anywhere]">{value}</dd>
     </div>
   );
 }
