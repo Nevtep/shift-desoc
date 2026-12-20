@@ -1,0 +1,252 @@
+import { spawnSync } from "node:child_process";
+import { expect } from "chai";
+import hre from "hardhat";
+import matrix from "../../apps/web/lib/deploy/access-matrix.json";
+import {
+  CommunityStackAddresses,
+  assertReadyForHandoff,
+  defaultCommunityDeployConfig,
+  deployCommunityStack,
+  handoffCommunityToGovernance,
+  verifyCommunityDeployment,
+  wireCommunityRoles,
+} from "../../scripts/hardhat/community-deploy-lib";
+import { deployStableToken } from "../../scripts/hardhat/local-stable-token";
+import { deployMockVrfWrapper } from "../../scripts/hardhat/local-vrf-wrapper";
+import { Roles } from "../../scripts/roles";
+
+const { ethers } = hre;
+const rpc = hre.network.provider;
+const selector = (signature: string) => ethers.id(signature).slice(0, 10);
+const failure = (run: Promise<unknown>) => run.then(() => "", (error) => String(error));
+
+// SHI-348: what VERIFY and the handoff must refuse. Every case starts from the same wired, admin-managed community.
+describe("VERIFY and handoff read the whole access wiring (SHI-348)", function () {
+  this.timeout(900_000);
+  const realSend = rpc.send;
+  let snapshot: string;
+  let x: Awaited<ReturnType<typeof wired>>;
+
+  async function wired() {
+    const [deployer] = await ethers.getSigners();
+    const config = {
+      ...defaultCommunityDeployConfig(deployer.address),
+      communityName: "Access Verification",
+      allowLegacyEoaTreasury: true,
+      treasuryVault: deployer.address,
+      treasuryStableToken: await deployStableToken(deployer),
+      supportedTokens: [deployer.address],
+      juryVrfWrapper: await deployMockVrfWrapper(deployer),
+      juryVrfConfirmations: 30,
+      initialMembershipTokens: 1_000n * 10n ** 18n,
+    };
+    const { communityId, addresses } = await deployCommunityStack(config);
+    const adminManaged = { ...config, handoffToGovernance: false };
+    await wireCommunityRoles(communityId, addresses, adminManaged);
+    const manager: any = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+    const timelock: any = await ethers.getContractAt("ShiftTimelockController", addresses.timelock);
+    const verify = (changes: object = {}, allowMissing = false) =>
+      verifyCommunityDeployment(
+        communityId, { ...addresses, ...changes }, deployer.address, undefined, undefined, undefined, undefined, allowMissing, config,
+      );
+    const handoff = () => handoffCommunityToGovernance(addresses, communityId, { juryVrf: config });
+    return { config, adminManaged, communityId, addresses, deployer: deployer.address, manager, timelock, verify, handoff };
+  }
+
+  before(async function () {
+    x = await wired();
+    expect(await x.verify()).to.equal("admin-managed");
+    snapshot = await rpc.send("evm_snapshot", []);
+  });
+  afterEach(async function () {
+    rpc.send = realSend;
+    await rpc.send("evm_revert", [snapshot]);
+    snapshot = await rpc.send("evm_snapshot", []);
+  });
+
+  /** VERIFY fails for this reason and the handoff refuses without sending anything. */
+  async function refused(match: RegExp) {
+    expect(await failure(x.verify())).to.match(match);
+    const block = await ethers.provider.getBlockNumber();
+    expect(await failure(x.handoff())).to.match(match);
+    expect(await ethers.provider.getBlockNumber()).to.equal(block);
+  }
+
+  for (const [target, signature] of [
+    ["juryRandomness", "request(uint256,uint256)"],
+    ["engagements", "assignJury(uint256,uint256)"],
+    ["verifierManager", "freezeJury(uint256,uint256,address[])"],
+    ["verifierManager", "drawJury(uint256,uint256)"],
+    ["treasuryAdapter", matrix.entries.find((entry) => entry.target === "treasuryAdapter")!.signatures[0]],
+  ] as const) {
+    it(`refuses ${target}.${signature} bound to another role`, async function () {
+      const admin = matrix.entries.find((entry) => entry.target === target && entry.signatures.includes(signature))!.role === "ADMIN";
+      await (await x.manager.setTargetFunctionRole(x.addresses[target], [selector(signature)], admin ? 2n ** 64n - 1n : 0n)).wait();
+      await refused(new RegExp(`${target}\\.${signature.split("(")[0]}.* is bound to role`));
+    });
+  }
+
+  it("refuses when Engagements lost the role that freezes and draws juries, or any module lost its own", async function () {
+    for (const [role, holder, message] of [
+      [Roles.VERIFIER_MANAGER_CALLER_ROLE, x.addresses.engagements, /Engagements missing VERIFIER_MANAGER_CALLER_ROLE/],
+      [Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, x.addresses.positionManager, /PositionManager missing MEMBERSHIP_TOKEN_MINTER_ROLE/],
+    ] as const) {
+      await (await x.manager.revokeRole(role, holder)).wait();
+      await refused(message);
+      await (await x.manager.grantRole(role, holder, 0)).wait();
+    }
+    expect(await x.verify()).to.equal("admin-managed");
+  });
+
+  for (const target of ["juryRandomness", "engagements", "verifierManager", "membershipInvites"] as const) {
+    it(`refuses a closed ${target}`, async function () {
+      await (await x.manager.setTargetClosed(x.addresses[target], true)).wait();
+      await refused(new RegExp(`${target} is closed`));
+    });
+  }
+
+  it("refuses a role whose admin is not ADMIN_ROLE", async function () {
+    for (const role of [23n, 24n, 11n]) {
+      await (await x.manager.setRoleAdmin(role, 77n)).wait();
+      await refused(new RegExp(`role ${role} .*administered by role 77`));
+      await (await x.manager.setRoleAdmin(role, 0n)).wait();
+    }
+  });
+
+  it("with ALLOW_MISSING_MODULES, every module of the record is still the one of the registry and has code", async function () {
+    const ready = (changes: object) =>
+      failure(
+        assertReadyForHandoff({ ...x.addresses, ...changes } as CommunityStackAddresses, x.communityId, x.deployer, {
+          allowMissingModules: true,
+          juryVrf: x.config,
+        }),
+      );
+    const nobody = ethers.Wallet.createRandom().address;
+    expect(await ready({})).to.equal("");
+    for (const engagements of [nobody, x.addresses.positionManager]) {
+      for (const juryRandomness of [undefined, "", ethers.ZeroAddress]) {
+        expect(await ready({ juryRandomness, engagements })).to.match(/engagements.* is not the one in the CommunityRegistry/);
+      }
+      expect(await failure(x.verify({ juryRandomness: undefined, engagements }, true))).to.match(/engagements.* is not the one in/);
+    }
+    for (const key of ["governor", "storeCatalog", "draftsManager", "projectFactory", "membershipInvites", "workOffers"]) {
+      expect(await ready({ [key]: nobody }), key).to.match(/CommunityRegistry|registered/);
+    }
+    await rpc.send("hardhat_setCode", [x.addresses.engagements, "0x"]);
+    expect(await ready({ juryRandomness: undefined })).to.match(/engagements .*has no contract code/);
+  });
+
+  it("a second run repairs a rightful holder that has an execution delay", async function () {
+    for (const [role, holder] of [
+      [23n, x.addresses.engagements],
+      [24n, x.addresses.juryRandomness],
+      [15n, x.addresses.engagements],
+      [16n, x.addresses.membershipInvites!],
+    ] as const) {
+      await (await x.manager.grantRole(role, holder, 50)).wait();
+      expect(await failure(x.verify())).to.match(/with an execution delay/);
+    }
+    await wireCommunityRoles(x.communityId, x.addresses, x.adminManaged);
+    expect(await x.verify()).to.equal("admin-managed");
+  });
+
+  it("does not take a role away to repair it when its grants are delayed", async function () {
+    await (await x.manager.setGrantDelay(23n, 30 * 86_400)).wait();
+    await rpc.send("evm_increaseTime", [6 * 86_400]);
+    await rpc.send("evm_mine", []);
+    await (await x.manager.grantRole(23n, x.addresses.engagements, 50)).wait();
+    expect(await failure(wireCommunityRoles(x.communityId, x.addresses, x.adminManaged))).to.match(/role 23 has a grant delay of 2592000 seconds/i);
+    expect((await x.manager.hasRole(23n, x.addresses.engagements))[0]).to.equal(true);
+  });
+
+  it("VERIFY needs the Governor in the timelock, and the deployer out of every timelock role", async function () {
+    const proposer = await x.timelock.PROPOSER_ROLE();
+    await (await x.timelock.grantRole(proposer, x.deployer)).wait();
+    expect(await failure(x.verify())).to.match(/deployer holds PROPOSER_ROLE on the timelock/i);
+    await (await x.timelock.revokeRole(proposer, x.deployer)).wait();
+    await (await x.timelock.revokeRole(await x.timelock.CANCELLER_ROLE(), x.addresses.governor)).wait();
+    await refused(/Governor is missing CANCELLER_ROLE on the timelock/);
+  });
+
+  it("finishes a handoff that stopped at any transaction, with the wiring or with the handoff command", async function () {
+    const roles = [ethers.ZeroHash, await x.timelock.PROPOSER_ROLE(), await x.timelock.EXECUTOR_ROLE(), await x.timelock.CANCELLER_ROLE()];
+    const deployerRoles = async () => {
+      const held = await Promise.all(roles.map((role) => x.timelock.hasRole(role, x.deployer)));
+      return held.filter(Boolean).length;
+    };
+    /** Fails the n-th transaction, before (lost = false) or after (lost = true) the chain takes it. */
+    const interrupt = (n: number, lost: boolean) => {
+      let count = 0;
+      rpc.send = async function (method: string, params?: any[]) {
+        if (method === "eth_sendTransaction" || method === "eth_sendRawTransaction") {
+          count++;
+          if (n && count === n && lost) await realSend.call(rpc, method, params);
+          if (n && count >= n) throw new Error("INTERRUPTED");
+        }
+        return realSend.call(rpc, method, params);
+      };
+      return () => count;
+    };
+    const resumes = {
+      wiring: () => wireCommunityRoles(x.communityId, x.addresses, { ...x.config, handoffToGovernance: true }),
+      handoff: x.handoff,
+    };
+    // A role the design never gives the deployer is dropped too
+    await (await x.timelock.grantRole(roles[1], x.deployer)).wait();
+    const start = async () => {
+      await rpc.send("evm_revert", [snapshot]);
+      snapshot = await rpc.send("evm_snapshot", []);
+      await (await x.timelock.grantRole(roles[1], x.deployer)).wait();
+    };
+
+    await start();
+    const sent = interrupt(0, false);
+    await x.handoff();
+    const total = sent();
+    rpc.send = realSend;
+    expect(total).to.be.greaterThan(4);
+    expect(await deployerRoles()).to.equal(0);
+
+    for (const [name, resume] of Object.entries(resumes)) {
+      for (const lost of [false, true]) {
+        for (let n = 1; n <= total; n++) {
+          const at = `${name}, transaction ${n}, ${lost ? "sent" : "not sent"}`;
+          await start();
+          interrupt(n, lost);
+          expect(await failure(x.handoff()), at).to.match(/INTERRUPTED/);
+          rpc.send = realSend;
+          const finished = lost && n === total;
+          if (!finished) expect(await failure(x.verify()), at).not.to.equal("");
+          await resume();
+          expect(await x.verify(), at).to.equal("governance-managed");
+          expect(await deployerRoles(), at).to.equal(0);
+        }
+      }
+    }
+  });
+
+  it("VERIFY fails, and a new run finishes, when only the timelock role was left", async function () {
+    await x.handoff();
+    const impersonated = await ethers.getImpersonatedSigner(x.addresses.timelock);
+    await rpc.send("hardhat_setBalance", [x.addresses.timelock, "0xde0b6b3a7640000"]);
+    for (const resume of [x.handoff, () => wireCommunityRoles(x.communityId, x.addresses, x.config)]) {
+      await (await x.timelock.connect(impersonated).grantRole(ethers.ZeroHash, x.deployer)).wait();
+      expect(await failure(x.verify())).to.match(/deployer holds DEFAULT_ADMIN_ROLE on the timelock/i);
+      await resume();
+      expect(await x.verify()).to.equal("governance-managed");
+    }
+    expect(await failure(wireCommunityRoles(x.communityId, x.addresses, x.adminManaged))).to.match(/already handed off/);
+  });
+
+  it("the deploy commands check the VRF wrapper before they deploy the shared infrastructure", function () {
+    const run = spawnSync("npx", ["hardhat", "run", "scripts/hardhat/deploy-shared-infra.ts", "--network", "hardhat"], {
+      cwd: hre.config.paths.root,
+      env: { ...process.env, DISABLE_FORK: "1", JURY_VRF_WRAPPER: "", JURY_VRF_CONFIRMATIONS: "" },
+      encoding: "utf8",
+    });
+    const output = run.stdout + run.stderr;
+    expect(run.status).to.equal(1);
+    expect(output).to.match(/Chain 31337 has no Chainlink VRF wrapper/);
+    expect(output).not.to.match(/deploy:start|deploy:sent|deployed/i);
+  });
+});

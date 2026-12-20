@@ -21,6 +21,7 @@ const { ethers } = hre;
  *                              handoff continues without them and VERIFY reports them as warnings
  *
  * Everything VERIFY requires is checked before the first transaction. The handoff refuses to run while MembershipToken totalSupply is 0.
+ * Run it again after an interruption: it finishes what is left.
  */
 async function main() {
   const [deployer] = await ethers.getSigners();

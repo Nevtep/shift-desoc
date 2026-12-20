@@ -79,22 +79,18 @@ describe("Community deploy member SBT (SHI-236)", function () {
 
   it("verification fails when the community-member type was never defined", async function () {
     const { communityId, addresses, config, deployer } = await deployFresh({ initialMembershipTokens: 0n });
-    // Wire everything, then verify against a stack whose credential manager has no member type.
     await wireCommunityRoles(communityId, addresses, config);
-    const other = await (await ethers.getContractFactory("CredentialManager")).deploy(
-      addresses.accessManager,
-      addresses.valuableActionRegistry,
-      addresses.valuableActionSBT,
-      communityId,
-    ).catch(() => null);
-    if (!other) return this.skip();
-    let error: unknown;
-    try {
-      await verifyCommunityDeployment(communityId, { ...addresses, credentialManager: await other.getAddress() }, deployer);
-    } catch (e) {
-      error = e;
+    // Erase the type from storage: the wiring always defines it, and VERIFY only accepts the registered contract.
+    const credentialManager = await ethers.getContractAt("CredentialManager", addresses.credentialManager);
+    const course = await credentialManager.MEMBER_COURSE();
+    for (let mapping = 0; mapping < 20; mapping++) {
+      const entry = BigInt(ethers.solidityPackedKeccak256(["uint256", "uint256"], [course, mapping]));
+      for (let word = 0n; word < 8n; word++) {
+        await ethers.provider.send("hardhat_setStorageAt", [addresses.credentialManager, ethers.toBeHex(entry + word), ethers.ZeroHash]);
+      }
     }
-    expect(String(error)).to.match(/community-member|member/i);
+    const error = await verifyCommunityDeployment(communityId, addresses, deployer).then(() => undefined, (e: unknown) => e);
+    expect(String(error)).to.match(/missing the community-member credential type/);
   });
 });
 
