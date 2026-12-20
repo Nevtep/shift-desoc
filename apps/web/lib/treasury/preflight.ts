@@ -23,7 +23,13 @@ export type PreflightRow = {
   /** What the Safe will execute. */
   inner: { to: Address; data: Hex };
   /** The token outflow this row causes (absent for allowlist rows and inflow-only rows). */
-  spend?: { token: Address; amount: bigint; recipient?: Address };
+  spend?: {
+    token: Address;
+    amount: bigint;
+    recipient?: Address;
+    /** An approval: the guard counts it in the window, but the balance does not change. */
+    staysInSafe?: boolean;
+  };
 };
 
 export type RowCode = "OK" | "PAUSED" | "WINDOW_EXCEEDED" | "UNAVAILABLE" | (string & {});
@@ -53,6 +59,7 @@ export async function preflightRows(
 ): Promise<PreflightResult> {
   const pending = new Set((opts.pendingDestinations ?? []).map((a) => a.toLowerCase()));
   const totals: Record<string, bigint> = {};
+  const moved: Record<string, bigint> = {};
   const baselines: Record<string, bigint> = {};
   const results: RowResult[] = [];
 
@@ -73,7 +80,7 @@ export async function preflightRows(
       continue;
     }
     try {
-      results.push(await evaluateRow(chain, row, totals, baselines, pending, opts));
+      results.push(await evaluateRow(chain, row, totals, moved, baselines, pending, opts));
     } catch {
       results.push({ ok: false, code: "UNAVAILABLE", perTx: null, window: null, pendingSimulated: false });
     }
@@ -86,6 +93,7 @@ async function evaluateRow(
   chain: PreflightChain,
   row: PreflightRow,
   totals: Record<string, bigint>,
+  moved: Record<string, bigint>,
   baselines: Record<string, bigint>,
   pending: Set<string>,
   opts: { now: number; windowSeconds?: number | null }
@@ -105,13 +113,14 @@ async function evaluateRow(
 
   const key = spend.token.toLowerCase();
   const before = totals[key] ?? 0n;
+  const left = moved[key] ?? 0n;
   // The guard evaluates each Safe action against the balance before it executes, so earlier outflows shrink later caps.
   let balance: bigint | null = null;
   const projectedBalance = async (): Promise<bigint> => {
     if (balance !== null) return balance;
     if (!chain.balanceOf) throw new Error("balance unavailable");
     const current = await chain.balanceOf(spend.token);
-    balance = current > before ? current - before : 0n;
+    balance = current > left ? current - left : 0n;
     return balance;
   };
 
@@ -119,7 +128,7 @@ async function evaluateRow(
   const bps = await chain.capBps(spend.token);
   let perTx: PerTxState = derivePerTxState(bps, null);
   if (bps > 0) {
-    const max = before === 0n ? await chain.maxSpendPerTx(spend.token) : (BigInt(bps) * (await projectedBalance())) / 10_000n;
+    const max = left === 0n ? await chain.maxSpendPerTx(spend.token) : (BigInt(bps) * (await projectedBalance())) / 10_000n;
     perTx = derivePerTxState(bps, max);
     if (code === "OK" && spend.amount > max) code = "AMOUNT_EXCEEDS_CAP";
   }
@@ -127,6 +136,7 @@ async function evaluateRow(
   // Window: only when active.
   const raw = await chain.windowStatus(spend.token);
   totals[key] = before + spend.amount;
+  if (!spend.staysInSafe) moved[key] = left + spend.amount;
   let window = deriveWindowState(raw, opts.windowSeconds ?? null, opts.now);
   if (window.kind === "active") {
     let cap: bigint | null = null;
