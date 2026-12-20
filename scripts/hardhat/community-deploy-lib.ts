@@ -112,8 +112,6 @@ export type CommunityDeployConfig = {
    */
   handoffToGovernance?: boolean;
   proposalThreshold: bigint;
-  votingDelay: number;
-  votingPeriod: number;
   executionDelay: number;
   verifierPanelSize: number;
   verifierMin: number;
@@ -383,8 +381,6 @@ export function defaultCommunityDeployConfig(founderAddress: string): CommunityD
     supportedTokens: [founderAddress],
     initialMembershipTokens: 0n,
     proposalThreshold: 0n,
-    votingDelay: 7200,
-    votingPeriod: 86400,
     executionDelay: 21600,
     verifierPanelSize: 5,
     verifierMin: 3,
@@ -694,6 +690,15 @@ export async function deploySharedInfraIfMissing(): Promise<SharedInfra> {
   };
 }
 
+/**
+ * Voting delay and period of a deployed Governor, in seconds. The values live in `contracts/libs/GovernanceTiming.sol`;
+ * the scripts read them back, so what they record is always what the Governor applies.
+ */
+export async function readVotingTimes(governorAddress: string): Promise<{ votingDelay: number; votingPeriod: number }> {
+  const governor = await ethers.getContractAt("ShiftGovernor", governorAddress);
+  return { votingDelay: Number(await governor.votingDelay()), votingPeriod: Number(await governor.votingPeriod()) };
+}
+
 export async function registerAndConfigureCommunity(
   communityRegistryAddress: string,
   paramControllerAddress: string,
@@ -750,10 +755,11 @@ export async function registerAndConfigureCommunity(
     config.cooldownAfterFraud,
     txOverrides,
   )).wait();
+  const { votingDelay, votingPeriod } = await readVotingTimes(moduleAddresses.governor);
   await (await paramController.setGovernanceParams(
     communityId,
-    config.votingDelay,
-    config.votingPeriod,
+    votingDelay,
+    votingPeriod,
     config.executionDelay,
     txOverrides,
   )).wait();
@@ -1143,8 +1149,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     addresses,
     configuration: {
       communityName: config.communityName,
-      votingDelay: config.votingDelay,
-      votingPeriod: config.votingPeriod,
+      ...(await readVotingTimes(addresses.governor)), // seconds
       executionDelay: config.executionDelay,
       investorShareCapBps: config.investorShareCapBps,
       workShareBps: config.workShareBps,

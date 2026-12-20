@@ -28,6 +28,7 @@ export const COMMUNITY_REGISTRY_ABI = communityRegistryArtifact.abi as Abi;
 export const MEMBERSHIP_TOKEN_ABI = membershipTokenArtifact.abi as Abi;
 export const PARAM_CONTROLLER_ABI = paramControllerArtifact.abi as Abi;
 export const SHIFT_ACCESS_MANAGER_ABI = shiftAccessManagerArtifact.abi as Abi;
+export const SHIFT_GOVERNOR_ABI = shiftGovernorArtifact.abi as Abi;
 export const SHIFT_TIMELOCK_ABI = shiftTimelockArtifact.abi as Abi;
 export const VERIFIER_POWER_TOKEN_ABI = verifierPowerTokenArtifact.abi as Abi;
 export const VALUABLE_ACTION_REGISTRY_ABI = valuableActionRegistryArtifact.abi as Abi;
@@ -50,6 +51,7 @@ export const COMPILED_ABIS = {
   MEMBERSHIP_TOKEN_ABI,
   PARAM_CONTROLLER_ABI,
   SHIFT_ACCESS_MANAGER_ABI,
+  SHIFT_GOVERNOR_ABI,
   SHIFT_TIMELOCK_ABI,
   VERIFIER_POWER_TOKEN_ABI,
   VALUABLE_ACTION_REGISTRY_ABI,
@@ -68,4 +70,3 @@ export const COMPILED_ABIS = {
 } as const;
 export const DRAFTS_MANAGER_ABI = draftsManagerArtifact.abi as Abi;
 export const PROJECT_FACTORY_ABI = projectFactoryArtifact.abi as Abi;
-export const SHIFT_GOVERNOR_ABI = shiftGovernorArtifact.abi as Abi;
