@@ -40,6 +40,8 @@ test("schema-compatibility-smoke: exposes the tables of the merged contract area
     "communityAdmins",
     "modulePauseState",
     "engagementVerificationEvents",
+    // SHI-348
+    "juryRequests",
     // Safe treasury (SHI-247 S3)
     "treasurySafe",
     "treasurySafeAddresses",

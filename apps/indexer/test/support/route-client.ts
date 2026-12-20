@@ -1,6 +1,6 @@
 import { registry } from "./ponder-stub";
 
-/** Column/value pairs of a drizzle `eq` / `and(eq, ...)` condition (also `lower(col) = x`). Only conjunctions. */
+/** Column/value pairs of a drizzle `eq` / `and(eq, ...)` condition (also `lower(col) = x` and `inArray`). Only conjunctions. */
 const pairsOf = (condition: any): Array<[string, unknown]> => {
   const pairs: Array<[string, unknown]> = [];
   let column: string | null = null;
@@ -17,8 +17,10 @@ const pairsOf = (condition: any): Array<[string, unknown]> => {
   return pairs;
 };
 
-const same = (a: unknown, b: unknown) =>
-  typeof a === "string" && typeof b === "string" ? a.toLowerCase() === b.toLowerCase() : a === b;
+const same = (a: unknown, b: unknown): boolean =>
+  Array.isArray(b) // inArray(column, values)
+    ? b.some((item) => same(a, item !== null && typeof item === "object" && "value" in item ? item.value : item))
+    : typeof a === "string" && typeof b === "string" ? a.toLowerCase() === b.toLowerCase() : a === b;
 
 /** Column and direction of a drizzle `desc(column)` / `asc(column)` / plain column. */
 const orderOf = (term: any): { column: string; descending: boolean } | null => {

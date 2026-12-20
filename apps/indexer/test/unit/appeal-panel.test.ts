@@ -68,7 +68,7 @@ describe("appeal panel projection and GET /communities/:communityId/appeals/:app
     await flow.drawAppeal(5n, 7n, [A]);
 
     const { body } = await get("/engagements/:id", flow.db, { id: "3:7" });
-    expect(Object.keys(body)).toEqual(["engagement", "jurors", "appeals", "sbts", "appealJurors"]);
+    expect(Object.keys(body)).toEqual(["engagement", "jurors", "appeals", "sbts", "appealJurors", "juryRequest"]);
     expect(body.appealJurors).toMatchObject([{ appealId: 5, juror: A, decision: null }]);
   });
 
