@@ -66,9 +66,11 @@
       "contractName": "Engagements",
       "selectors": [
         "0x2a2d190d",
+        "0xd29273f4",
         "0xe692c49f"
       ],
       "signatures": [
+        "setJuryRandomness(address)",
         "setVerificationAction(uint256)",
         "updateContracts(address,address)"
       ],

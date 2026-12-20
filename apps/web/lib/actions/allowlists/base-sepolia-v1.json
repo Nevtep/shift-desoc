@@ -58,6 +58,7 @@
     {
       "contractName": "Engagements",
       "signatures": [
+        "setJuryRandomness(address)",
         "setVerificationAction(uint256)",
         "updateContracts(address,address)"
       ],
