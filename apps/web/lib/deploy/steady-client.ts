@@ -11,7 +11,7 @@ const RETRY_DELAYS_MS = [500, 1_000, 2_000, 4_000];
 const ATTEMPT_MS = 10_000;
 /** A node that answered nothing for this long is given up, so nobody waits more than a minute for it. */
 const SILENCE_MS = 40_000;
-const READS_BEFORE_ONE_MORE = 10;
+const READS_BEFORE_ONE_MORE = 25;
 
 export const UNREAD = " could not be read, try again or use another RPC";
 const CONTRACT_ANSWERS = /^(ContractFunctionRevertedError|ContractFunctionZeroDataError|AbiDecoding\w+Error|AbiErrorSignatureNotFoundError)$/;
@@ -94,7 +94,8 @@ async function steady<T>(
       if (!repeats(error)) throw error;
       silence.since ??= started;
       if (state.down || attempt >= retries || Date.now() - silence.since >= SILENCE_MS) throw error;
-      state.limit = Math.max(1, Math.floor(state.limit / 2));
+      // Reads that fail together are one sign that the node is busy, not several
+      if (Date.now() >= state.pausedUntil) state.limit = state.limit > 4 ? Math.floor(state.limit / 2) : Math.max(1, state.limit - 1);
       state.answered = 0;
       state.pausedUntil = Math.max(state.pausedUntil, Date.now() + RETRY_DELAYS_MS[attempt]);
     } finally {

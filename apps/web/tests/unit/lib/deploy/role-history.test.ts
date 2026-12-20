@@ -67,7 +67,7 @@ function node(o: Node = {}) {
 const read = (client: object, extra: object = {}) => readRoleGrants(client as never, { accessManager: MANAGER, timelock: TIMELOCK, ...extra });
 
 describe("readRoleGrants (SHI-348)", () => {
-  beforeEach(() => void vi.useFakeTimers());
+  beforeEach(() => void vi.useFakeTimers({ loopLimit: 200_000 }));
   afterEach(() => void vi.useRealTimers());
   const settle = async <T,>(run: Promise<T>) => {
     const started = Date.now();
@@ -125,7 +125,7 @@ describe("readRoleGrants (SHI-348)", () => {
       if (++served > 600) throw http(429);
       return serve(call);
     });
-    expect((await settle(read(stops.client))).result.gap).toMatch(/did not answer/);
+    expect((await settle(read(stops.client))).result.gap).toMatch(/did not answer.* % .*kept/);
     stops.client.getContractEvents.mockClear().mockImplementation(serve);
     expect((await settle(read(stops.client))).result.gap).toBeUndefined();
     expect(stops.client.getContractEvents.mock.calls.length).toBeLessThan(800); // of some 1,200 parts
@@ -149,7 +149,6 @@ describe("readRoleGrants (SHI-348)", () => {
     ["refuses every query", { events: async () => Promise.reject(rpc(-32601, "method not available")) }, /refused/, 15],
     ["limits every query", { events: async () => Promise.reject(http(429)) }, /did not answer/, 25],
     ["never answers a query", { events: () => new Promise<never>(() => undefined) }, /did not answer/, 60],
-    ["serves too few blocks", { maxRange: 100n }, /refused .* blocks/, 15],
     ["leaves out the first grants without an error", { forgetsBefore: 2_000_000n }, /left out/, 10],
   ] as [string, Node, RegExp, number][])("says what is missing when the node %s, in less than a minute", async (_name, o, gap, limit) => {
     const { client } = node(o);
@@ -168,13 +167,57 @@ describe("readRoleGrants (SHI-348)", () => {
   });
 
   it("tells how much of a long read is done", async () => {
-    const seen: Array<number | undefined> = [];
+    const seen: Array<ReturnType<typeof roleHistoryProgress.get>> = [];
     const stop = roleHistoryProgress.subscribe(() => seen.push(roleHistoryProgress.get()));
     await settle(read(node({ maxRange: 10_000n }).client));
     stop();
-    const percents = seen.filter((value): value is number => value !== undefined);
+    const percents = seen.filter((value) => value !== undefined).map(({ percent }) => percent);
     expect(percents.length).toBeGreaterThan(50);
     expect(percents).toEqual([...percents].sort((a, b) => a - b));
     expect(seen.at(-1)).toBeUndefined();
+    expect(seen.some((value) => value?.slow)).toBe(false);
+  });
+
+  // Base Sepolia: 0.2 seconds per block, and nodes that serve 500 or 200 blocks per query
+  it.each([
+    ["1 hour", 18_000n, 500n, 20, 15],
+    ["1 day", 432_000n, 500n, 20, 75],
+    ["1 week", 3_024_000n, 500n, 20, 480],
+    ["1 day", 432_000n, 200n, 20, 180],
+  ])("reads %s (%d blocks) in parts of %d at %d requests per second", async (age, blocks, maxRange, perSecond, limit) => {
+    const { client } = node({ head: 20_000_000n, created: 20_000_000n - blocks, maxRange: maxRange - 1n, perSecond });
+    const { result, seconds } = await settle(read(client));
+    console.info(`role history of ${age}, parts of ${maxRange}, ${perSecond} requests/s: ${Math.round(seconds)} s, ${client.getContractEvents.mock.calls.length} queries`);
+    expect(result.gap).toBeUndefined();
+    expect(result.accounts(PROPOSER)).toEqual([STRANGER]);
+    expect(seconds).toBeLessThan(limit);
+  });
+
+  it("says from the start that a read will be too long, and goes on while the node answers", async () => {
+    const seen: Array<{ at: number; value: ReturnType<typeof roleHistoryProgress.get> }> = [];
+    const started = Date.now();
+    const stop = roleHistoryProgress.subscribe(() => seen.push({ at: (Date.now() - started) / 1000, value: roleHistoryProgress.get() }));
+    const { client } = node({ head: 20_000_000n, created: 16_976_000n, maxRange: 199n, perSecond: 10 });
+    const { result, seconds } = await settle(read(client));
+    stop();
+    expect(result.gap).toBeUndefined();
+    expect(seconds).toBeGreaterThan(1_200);
+    const warned = seen.find(({ value }) => value?.slow)!;
+    expect(warned.at).toBeLessThan(30);
+    expect(warned.value).toMatchObject({ percent: 0, blocksPerQuery: 200 });
+    expect(warned.value!.minutesLeft).toBeGreaterThan(10);
+  });
+
+  it("a short failure in the middle of a long read does not stop it", async () => {
+    const { client } = node({ maxRange: 10_000n });
+    const serve = client.getContractEvents.getMockImplementation()!;
+    let served = 0;
+    let silent = 0;
+    client.getContractEvents.mockImplementation(async (call) => {
+      if (++served === 300) silent = Date.now() + 12_000;
+      if (Date.now() < silent) throw http(503);
+      return serve(call);
+    });
+    expect((await settle(read(client))).result.gap).toBeUndefined();
   });
 });

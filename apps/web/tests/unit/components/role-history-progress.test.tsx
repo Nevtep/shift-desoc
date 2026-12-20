@@ -1,9 +1,12 @@
 import { act, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { RoleHistoryProgress } from "../../../components/home/role-history-progress";
-import { readRoleGrants } from "../../../lib/deploy/role-history";
+import { readRoleGrants, roleHistoryProgress } from "../../../lib/deploy/role-history";
 import { renderWithProviders } from "../utils";
+
+const fast = { percent: 3, minutesLeft: 4, blocksPerQuery: 500, slow: false };
+const slow = { percent: 0, minutesLeft: 26, blocksPerQuery: 200, slow: true };
 
 describe("RoleHistoryProgress (SHI-348)", () => {
   it("shows how much of a long read is done, and nothing before or after it", async () => {
@@ -27,5 +30,18 @@ describe("RoleHistoryProgress (SHI-348)", () => {
       await read;
     });
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("says how long it will take, and what to do when that is too long", () => {
+    const get = vi.spyOn(roleHistoryProgress, "get");
+    get.mockReturnValue(fast);
+    const { unmount } = renderWithProviders(<RoleHistoryProgress />);
+    expect(screen.getByRole("status")).toHaveTextContent(/about 4 min/);
+    expect(screen.getByRole("status")).not.toHaveTextContent(/RPC/);
+    unmount();
+    get.mockReturnValue(slow);
+    renderWithProviders(<RoleHistoryProgress />);
+    expect(screen.getByRole("status")).toHaveTextContent(/about 26 min.*200 blocks.*RPC that serves a larger range/);
+    get.mockRestore();
   });
 });

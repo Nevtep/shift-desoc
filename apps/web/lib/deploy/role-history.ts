@@ -4,11 +4,16 @@ import { SHIFT_ACCESS_MANAGER_ABI, SHIFT_TIMELOCK_ABI } from "./compiled-abis";
 import { eventsFailure, sourceOf, steadyClient, steadyRead } from "./steady-client";
 
 /** Blocks per query, from the limits that public nodes use. A refused size goes down to the next one. */
-const PART_SIZES = [1_000_000n, 100_000n, 50_000n, 10_000n, 5_000n, 2_000n, 1_000n, 500n, 100n, 10n, 1n];
+const PART_SIZES = [1_000_000n, 100_000n, 50_000n, 10_000n, 5_000n, 2_000n, 1_000n, 500n, 200n, 100n, 10n, 1n];
 /** After a query without an answer: a long range can be too much work for the node. */
 const SIZE_AFTER_TIMEOUT = 10_000n;
 const PARTS_AT_ONCE = 8;
-const MOST_PARTS = 20_000n;
+/** A read that needs more than this is announced as too long. It goes on while the node answers. */
+const LONG_READ_MINUTES = 10;
+/** The pace assumed until the real one is measured: about 20 queries per second, what a public node serves. */
+const ASSUMED_MS_PER_QUERY = 50;
+/** Queries to measure before the estimate uses their real pace. */
+const MEASURED_PARTS = 40;
 /** Read again the next time: the last blocks can still change. */
 const OVERLAP = 1_000n;
 /** The block of creation is looked for with this precision. */
@@ -39,22 +44,25 @@ type Progress = {
   readTo?: bigint;
   /** Index in PART_SIZES, once the node served a part of that size. */
   size?: number;
+  /** Blocks from the creation to the last one read. */
+  total: bigint;
   last: Promise<unknown>;
 };
 
 /** What was read through each client, so the next read asks only for what is missing. */
 const reads = new WeakMap<object, Map<string, Progress>>();
 
-let percent: number | undefined;
+export type RoleHistoryProgress = { percent: number; minutesLeft: number; blocksPerQuery: number; slow: boolean };
+let current: RoleHistoryProgress | undefined;
 const listeners = new Set<() => void>();
-const tell = (value: number | undefined) => {
-  if (value === percent) return;
-  percent = value;
+const tell = (value: RoleHistoryProgress | undefined) => {
+  if (value?.percent === current?.percent && value?.minutesLeft === current?.minutesLeft && value?.slow === current?.slow) return;
+  current = value;
   listeners.forEach((listener) => listener());
 };
-/** How much of a long read is done, in percent; undefined while there is none. */
+/** How much of a long read is done and how long the rest will take; undefined while there is none. */
 export const roleHistoryProgress = {
-  get: () => percent,
+  get: () => current,
   subscribe: (listener: () => void) => {
     listeners.add(listener);
     return () => void listeners.delete(listener);
@@ -99,11 +107,29 @@ async function findCreation(client: PublicClient, accessManager: Address, head: 
 
 async function readParts(progress: Progress, query: (range: Range, repeats: (error: unknown) => boolean) => Promise<void>): Promise<void> {
   const { pending } = progress;
-  const total = pending.reduce((sum, range) => sum + length(range), 0n);
+  let left = pending.reduce((sum, range) => sum + length(range), 0n);
   let size = progress.size ?? 0;
-  let left = total;
+  let parts = 0;
+  let measuredFrom = Date.now();
+  let slow = false;
+  let assumed = ASSUMED_MS_PER_QUERY;
   let gap: Gap | undefined;
   let lastAnswer = Date.now();
+
+  const percent = () => Number(((progress.total - left) * 100n) / progress.total);
+  /** The first query only gives its own time: a limit of requests shows up later. */
+  const announce = (firstTook?: number) => {
+    const queries = Number(left / PART_SIZES[size]);
+    if (firstTook === undefined) parts++;
+    else {
+      measuredFrom = Date.now();
+      assumed = Math.max(assumed, firstTook / PARTS_AT_ONCE);
+    }
+    const each = parts >= MEASURED_PARTS ? (Date.now() - measuredFrom) / parts : assumed;
+    const minutesLeft = Math.ceil((queries * each) / 60_000);
+    slow ||= minutesLeft > LONG_READ_MINUTES;
+    tell({ percent: Math.max(0, percent()), minutesLeft, blocksPerQuery: Number(PART_SIZES[size]), slow });
+  };
 
   const work = async (stop: () => boolean) => {
     while (!gap && !stop()) {
@@ -115,23 +141,27 @@ async function readParts(progress: Progress, query: (range: Range, repeats: (err
       const part: Range = [first, to];
       // A size that was served before is not refused for its length: the node is only busy
       const served = progress.size === size;
+      const asked = Date.now();
       try {
         await query(part, (error) => served || isBusy(error));
+        const first = progress.size === undefined;
         progress.size = Math.max(size, progress.size ?? 0);
-        lastAnswer = Date.now();
         left -= length(part);
-        tell(Number(((total - left) * 100n) / total));
+        announce(first ? Date.now() - asked : undefined);
+        lastAnswer = Date.now();
       } catch (error) {
         pending.push(part);
         const failure = eventsFailure(error);
+        // The node still answered other parts: this one waits for its turn again
+        if (failure !== "refused" && progress.size !== undefined && Date.now() - lastAnswer < SILENCE_MS) continue;
         if (failure === "busy" || (failure === "timeout" && (served || Date.now() - lastAnswer >= SILENCE_MS))) {
           gap ??= new Gap(NO_ANSWER);
           return;
         }
         const limit = failure === "timeout" && length(part) > SIZE_AFTER_TIMEOUT ? SIZE_AFTER_TIMEOUT + 1n : length(part);
         const smaller = PART_SIZES.findIndex((candidate) => candidate < limit);
-        if (smaller < 0 || left / PART_SIZES[smaller] > MOST_PARTS) {
-          gap ??= new Gap(failure === "timeout" ? NO_ANSWER : `the node refused a query of ${length(part)} blocks, and there are ${left} to read`);
+        if (smaller < 0) {
+          gap ??= new Gap(failure === "timeout" ? NO_ANSWER : "the node refused even the shortest query of events");
           return;
         }
         size = Math.max(size, smaller);
@@ -141,7 +171,7 @@ async function readParts(progress: Progress, query: (range: Range, repeats: (err
   // One query at a time until the node serves one: that is the size for the rest
   await work(() => progress.size !== undefined);
   await Promise.all(Array.from({ length: PARTS_AT_ONCE }, () => work(() => false)));
-  if (gap) throw gap;
+  if (gap) throw progress.size === undefined ? gap : new Gap(`${gap.message}; the ${percent()} % already read is kept for the next try`);
 }
 
 /**
@@ -164,7 +194,7 @@ export async function readRoleGrants(
   const ofClient = reads.get(sourceOf(client)) ?? new Map<string, Progress>();
   reads.set(sourceOf(client), ofClient);
   const key = `${o.accessManager}:${o.timelock ?? ""}`.toLowerCase();
-  const progress: Progress = ofClient.get(key) ?? { grants: new Map(), pending: [], last: Promise.resolve() };
+  const progress: Progress = ofClient.get(key) ?? { grants: new Map(), pending: [], total: 0n, last: Promise.resolve() };
   ofClient.set(key, progress);
 
   const query = async (fromBlock: bigint, toBlock: bigint | "latest", repeats: (error: unknown) => boolean) => {
@@ -197,6 +227,8 @@ export async function readRoleGrants(
       if (head > from) progress.pending.push([from, head]);
     }
     progress.readTo = head;
+    const toRead = progress.pending.reduce((sum, range) => sum + length(range), 0n);
+    if (toRead > progress.total) progress.total = toRead;
     try {
       await readParts(progress, ([from, to], repeats) => query(from, to, repeats));
     } finally {
