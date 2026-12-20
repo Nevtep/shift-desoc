@@ -1,6 +1,7 @@
 import { getSettingsI18n } from "../../../../lib/i18n-settings";
 import { getServerLocale } from "../../../../lib/server-locale";
 import { AddonsPanel } from "../../../../components/settings/addons-panel";
+import { CommunityTokenPanel } from "../../../../components/settings/community-token-panel";
 import { SettingsPanel } from "../../../../components/settings/settings-panel";
 
 export const metadata = { title: "Community settings | Shift" };
@@ -17,6 +18,7 @@ export default async function CommunitySettingsPage({ params }: PageParams) {
       <h1 className="text-2xl font-semibold">{t.title}</h1>
       <SettingsPanel communityId={safeId} />
       <AddonsPanel communityId={safeId} />
+      <CommunityTokenPanel communityId={safeId} />
     </main>
   );
 }

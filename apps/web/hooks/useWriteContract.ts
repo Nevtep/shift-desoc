@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { useWriteContract as useWagmiWriteContract } from "wagmi";
+import { useDeployContract as useWagmiDeployContract, useWriteContract as useWagmiWriteContract } from "wagmi";
+import type { Abi } from "viem";
 
 import { getWriteSurfaceI18n } from "../lib/i18n-write-surface";
 import { getChainName, getDefaultChainId } from "../lib/chains/registry";
@@ -40,4 +41,20 @@ export function useWriteContract() {
   ) as typeof send;
   const error = useMemo(() => explain(write.error, chainId), [write.error, chainId]);
   return { writeContractAsync, isPending: write.isPending, error };
+}
+
+/** Sends a new contract with the same rule: only on the network of the Manager. */
+export function useDeployContract() {
+  const chainId = getDefaultChainId();
+  const { deployContractAsync: send } = useWagmiDeployContract();
+  return useCallback(
+    async (request: { abi: Abi; bytecode: `0x${string}`; args: readonly unknown[] }): Promise<`0x${string}`> => {
+      try {
+        return await send({ ...request, chainId } as never);
+      } catch (error) {
+        throw explain(error, chainId);
+      }
+    },
+    [send, chainId]
+  );
 }

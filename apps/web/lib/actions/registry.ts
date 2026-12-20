@@ -1,5 +1,6 @@
 import type { Abi } from "viem";
 
+import communityTokenArtifact from "../../abis/CommunityTokenAddon.json" assert { type: "json" };
 import communityRegistryArtifact from "../../abis/CommunityRegistry.json" assert { type: "json" };
 import treasuryPolicyGuardArtifact from "../../abis/TreasuryPolicyGuard.json" assert { type: "json" };
 import iSafeArtifact from "../../abis/ISafe.json" assert { type: "json" };
@@ -183,6 +184,12 @@ const TARGET_DEFINITIONS: Record<ActionTargetId, ActionTargetDefinition> = {
     label: "ValuableActionSBT",
     description: "Valuable action reputation token issuance and lifecycle",
     abi: valuableActionSBTArtifact.abi as Abi
+  },
+  communityToken: {
+    id: "communityToken",
+    label: "CommunityTokenAddon",
+    description: "Optional community token: the amount each valuable action pays",
+    abi: communityTokenArtifact.abi as Abi
   },
   verifierElection: {
     id: "verifierElection",

@@ -12,13 +12,13 @@ import { WagmiProvider, createConfig, custom, useConnect } from "wagmi";
 import { baseSepolia } from "wagmi/chains";
 import { injected } from "wagmi/connectors";
 
-import { useWriteContract } from "../../../hooks/useWriteContract";
+import { useDeployContract, useWriteContract } from "../../../hooks/useWriteContract";
 
 const WALLET = "0x00000000000000000000000000000000000000A1";
 const CALL = { address: "0x00000000000000000000000000000000000000c1", abi: parseAbi(["function pause()"]), functionName: "pause" } as const;
 
 /** The real wagmi, with a wallet on `walletChainId` and the Manager on Base Sepolia. */
-async function write(walletChainId: number, request: object = CALL) {
+async function write(walletChainId: number, request: object = CALL, kind: "call" | "deploy" = "call") {
   const sent: unknown[] = [];
   const provider = {
     request: async ({ method, params }: { method: string; params?: unknown }) => {
@@ -40,11 +40,12 @@ async function write(walletChainId: number, request: object = CALL) {
       <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
     </WagmiProvider>
   );
-  const { result } = renderHook(() => ({ connect: useConnect(), write: useWriteContract() }), { wrapper });
+  const { result } = renderHook(() => ({ connect: useConnect(), write: useWriteContract(), deploy: useDeployContract() }), { wrapper });
   await act(async () => void (await result.current.connect.connectAsync({ connector: config.connectors[0] })));
   let outcome: unknown;
   await act(async () => {
-    outcome = await result.current.write.writeContractAsync(request as never).catch((error: unknown) => error);
+    const send = kind === "call" ? result.current.write.writeContractAsync : result.current.deploy;
+    outcome = await send(request as never).catch((error: unknown) => error);
   });
   return { outcome, sent, error: result.current.write.error };
 }
@@ -61,6 +62,16 @@ describe("useWriteContract (SHI-349)", () => {
     expect(sent).toEqual([]);
     expect(String(outcome)).toMatch(/another network.*Base Sepolia.*[Nn]othing was sent/);
     expect(error?.message).toMatch(/another network.*Base Sepolia/);
+  });
+
+  it("creates a contract with the same rule (SHI-330)", async () => {
+    const NEW_CONTRACT = { abi: parseAbi(["constructor(uint256 x)"]), bytecode: "0x6000", args: [1n] };
+    const same = await write(baseSepolia.id, NEW_CONTRACT, "deploy");
+    expect(same.outcome).toBe(`0x${"ab".repeat(32)}`);
+    expect(same.sent).toEqual([[expect.objectContaining({ data: `0x6000${"1".padStart(64, "0")}` })]]);
+    const other = await write(1, NEW_CONTRACT, "deploy");
+    expect(other.sent).toEqual([]);
+    expect(String(other.outcome)).toMatch(/another network.*Base Sepolia.*[Nn]othing was sent/);
   });
 
   it("is the only way the Manager writes to a contract", () => {

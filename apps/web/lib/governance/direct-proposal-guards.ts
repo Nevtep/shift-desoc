@@ -120,8 +120,9 @@ type ModuleLike = Partial<Record<string, Address | undefined>> | null | undefine
  * Community module addresses the composer resolves targets with. The treasury Safe (`treasuryVault`), the community token, the project factory and
  * the access manager come from the module record; the TreasuryPolicyGuard is not a registry module, it is `TreasuryAdapter.guard()`
  * and is passed in (on-chain custody read). WorkOffers is an extension module and is passed in too (`useExtensionModule`).
+ * The community token is an optional add-on: it is passed in when exactly one is installed (`useInstalledTokens`).
  */
-export function buildModuleAddressMap(modules: ModuleLike, extras: { treasuryPolicyGuard?: Address | null; workOffers?: Address | null } = {}): CommunityModuleAddressMap {
+export function buildModuleAddressMap(modules: ModuleLike, extras: { treasuryPolicyGuard?: Address | null; workOffers?: Address | null; communityToken?: Address | null } = {}): CommunityModuleAddressMap {
   const m = modules ?? {};
   return {
     membershipToken: m.membershipToken,
@@ -150,5 +151,6 @@ export function buildModuleAddressMap(modules: ModuleLike, extras: { treasuryPol
     treasuryVault: m.treasuryVault,
     treasuryPolicyGuard: extras.treasuryPolicyGuard ?? undefined,
     workOffers: extras.workOffers ?? undefined,
+    communityToken: extras.communityToken ?? undefined,
   };
 }
