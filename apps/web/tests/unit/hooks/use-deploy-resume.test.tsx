@@ -1,8 +1,8 @@
-import { renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useDeployResume } from "../../../hooks/useDeployResume";
-import { saveSession } from "../../../lib/deploy/session-store";
+import { listSessions, saveSession } from "../../../lib/deploy/session-store";
 import { createInitialSession, transitionStep } from "../../../lib/deploy/wizard-machine";
 import { mockWagmiHooks, TestWrapper } from "../utils";
 
@@ -25,6 +25,24 @@ describe("useDeployResume", () => {
     const { result: differentWallet } = renderHook(() => useDeployResume(), { wrapper: TestWrapper });
     const blocked = await differentWallet.current.resume();
     expect(blocked).toBeNull();
+  });
+
+  it.each([
+    ["its community", { communityId: 7 }, { communityId: 7 }],
+    ["its session, before the community exists", {}, { sessionId: "started-by-a" }],
+  ])("names the account that started the deployment, and recovers nothing for another one, from %s (SHI-353)", async (_, fields, target) => {
+    const owner = "0xabc1230000000000000000000000000000000000";
+    saveSession({ ...createInitialSession(owner, 84532), sessionId: "started-by-a", status: "failed", ...fields });
+    mockWagmiHooks({ connected: true, address: "0xdef4560000000000000000000000000000000000", chainId: 84532 });
+    const recover = vi.fn(async () => [7]);
+    const { result } = renderHook(() => useDeployResume(undefined, recover), { wrapper: TestWrapper });
+
+    let resumed: unknown;
+    await act(async () => void (resumed = await result.current.resume(target)));
+    expect(resumed).toBeNull();
+    expect(result.current.error).toMatch(new RegExp(`not using the account ${owner}.*nothing was sent`, "i"));
+    expect(recover).not.toHaveBeenCalled();
+    expect(listSessions()).toHaveLength(1);
   });
 
   it("uses on-chain reader for registered communities and ignores local deployment json authority", async () => {

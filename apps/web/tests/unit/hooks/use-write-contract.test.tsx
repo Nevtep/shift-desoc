@@ -18,12 +18,13 @@ const WALLET = "0x00000000000000000000000000000000000000A1";
 const CALL = { address: "0x00000000000000000000000000000000000000c1", abi: parseAbi(["function pause()"]), functionName: "pause" } as const;
 
 /** The real wagmi, with a wallet on `walletChainId` and the Manager on Base Sepolia. */
-async function write(walletChainId: number, request: object = CALL) {
+async function write(walletChainId: number, request: object = CALL, refusal?: { code: number; message: string }) {
   const sent: unknown[] = [];
   const provider = {
     request: async ({ method, params }: { method: string; params?: unknown }) => {
       if (method === "eth_chainId") return `0x${walletChainId.toString(16)}`;
       if (method === "eth_accounts" || method === "eth_requestAccounts") return [WALLET];
+      if (method === "eth_sendTransaction" && refusal) throw refusal;
       if (method === "eth_sendTransaction") return sent.push(params), `0x${"ab".repeat(32)}`;
       throw new Error(`unexpected ${method}`);
     },
@@ -61,6 +62,17 @@ describe("useWriteContract (SHI-349)", () => {
     expect(sent).toEqual([]);
     expect(String(outcome)).toMatch(/another network.*Base Sepolia.*[Nn]othing was sent/);
     expect(error?.message).toMatch(/another network.*Base Sepolia/);
+  });
+
+  it.each([
+    ["wagmi", undefined],
+    ["the wallet", { code: 4100, message: "The requested account and/or method has not been authorized by the user." }],
+  ])("names the account to select when %s does not have it (SHI-353)", async (_, refusal) => {
+    const account = refusal ? WALLET : "0x00000000000000000000000000000000000000b2";
+    const { outcome, sent, error } = await write(baseSepolia.id, { ...CALL, account }, refusal);
+    expect(sent).toEqual([]);
+    expect((outcome as Error).message).toMatch(new RegExp(`not using the account ${account}.*nothing was sent`, "i"));
+    expect(error?.message).toBe((outcome as Error).message);
   });
 
   it("is the only way the Manager writes to a contract", () => {

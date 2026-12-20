@@ -12,13 +12,21 @@ const BASE = 8453;
 const HASH = `0x${"ab".repeat(32)}`;
 const CALL = { address: "0x00000000000000000000000000000000000000c1", abi: parseAbi(["function pause()"]), functionName: "pause" } as const;
 const ENV = process.env;
+const A = "0x00000000000000000000000000000000000000A1";
+const B = "0x00000000000000000000000000000000000000b2";
 
-/** A browser wallet that can be moved to another network. */
+/** A browser wallet that can be moved to another network or account. */
 function fakeWallet(chainId: number) {
   const listeners = new Map<string, (value: unknown) => void>();
   const wallet = {
     chainId,
-    sent: [] as unknown[],
+    accounts: [A],
+    sent: [] as { from: string; to?: string }[][],
+    /** The accounts that the site may use, the selected one first. */
+    select(...accounts: string[]) {
+      wallet.accounts = accounts;
+      listeners.get("accountsChanged")?.(accounts);
+    },
     move(next: number) {
       wallet.chainId = next;
       listeners.get("chainChanged")?.(`0x${next.toString(16)}`);
@@ -26,9 +34,9 @@ function fakeWallet(chainId: number) {
     provider: {
       request: async ({ method, params }: { method: string; params?: unknown }) => {
         if (method === "eth_chainId") return `0x${wallet.chainId.toString(16)}`;
-        if (method === "eth_accounts" || method === "eth_requestAccounts") return ["0x00000000000000000000000000000000000000A1"];
+        if (method === "eth_accounts" || method === "eth_requestAccounts") return wallet.accounts;
         if (method === "wallet_requestPermissions") return [];
-        if (method === "eth_sendTransaction") return wallet.sent.push(params), HASH;
+        if (method === "eth_sendTransaction") return wallet.sent.push(params as { from: string }[]), HASH;
         throw new Error(`unexpected ${method}`);
       },
       on: (event: string, listener: (value: unknown) => void) => void listeners.set(event, listener),
@@ -175,18 +183,19 @@ describe("the deploy wizard and a wallet that changes network (SHI-353)", () => 
     vi.unstubAllGlobals();
   });
 
-  /** The wizard with the real wagmi. Its executor only deploys one contract, after `beforeDeploy`. */
-  async function wizard(walletChainId: number, beforeDeploy: (wallet: ReturnType<typeof fakeWallet>) => void = () => {}) {
+  /** The wizard with the real wagmi. Its executor only creates one contract, or makes one call, after `beforeSend`. */
+  async function wizard(walletChainId: number, beforeSend: (wallet: ReturnType<typeof fakeWallet>) => void = () => {}, sends: "creation" | "call" = "creation") {
     const wallet = fakeWallet(walletChainId);
     vi.stubGlobal("ethereum", wallet.provider);
     vi.resetModules();
     vi.doMock("../../../lib/deploy/factory-step-executor", () => ({
       createFactoryDeployStepExecutor:
-        ({ deployContractAsync }: { deployContractAsync?: (args: object) => Promise<string> }) =>
+        ({ deployContractAsync, writeContractAsync }: { deployContractAsync?: (args: object) => Promise<string>; writeContractAsync: (args: object) => Promise<string> }) =>
         async (step: string) => {
           if (step !== "PROVISION_TREASURY_SAFE") return {};
           if (!deployContractAsync) throw new Error("Wallet deploy client unavailable. Reconnect wallet and retry deployment.");
-          beforeDeploy(wallet);
+          beforeSend(wallet);
+          if (sends === "call") return { txHashes: [await writeContractAsync({ ...CALL, gas: 21_000n })] };
           return { txHashes: [await deployContractAsync({ abi: [], bytecode: "0x6001", gas: 21_000n })] };
         },
     }));
@@ -201,7 +210,7 @@ describe("the deploy wizard and a wallet that changes network (SHI-353)", () => 
         {children}
       </ShiftProviders>
     );
-    const { result } = renderHook(() => ({ account: wagmi.useAccount(), connect: wagmi.useConnect(), wizard: useDeployWizard() }), { wrapper });
+    const { result } = renderHook(() => ({ account: wagmi.useAccount(), address: wagmi.useAccount().address?.toLowerCase(), connect: wagmi.useConnect(), wizard: useDeployWizard() }), { wrapper });
     await waitFor(() => expect(result.current?.connect.connectors.length).toBeGreaterThan(0));
     await act(async () => void (await result.current.connect.connectAsync({ connector: result.current.connect.connectors[0] })));
     await waitFor(() => expect(result.current.account.chainId).toBe(walletChainId));
@@ -214,7 +223,13 @@ describe("the deploy wizard and a wallet that changes network (SHI-353)", () => 
         await act(async () => wallet.move(next));
         await waitFor(() => expect(result.current.account.chainId).toBe(next));
       },
+      select: async (...accounts: string[]) => {
+        await act(async () => wallet.select(...accounts));
+        await waitFor(() => expect(result.current.address).toBe(accounts[0].toLowerCase()));
+      },
+      senders: () => wallet.sent.map(([tx]) => tx.from.toLowerCase()),
       run: () => act(async () => result.current.wizard.run(CONFIG)),
+      resume: () => act(async () => result.current.wizard.run(CONFIG, result.current.wizard.session!)),
     };
   }
 
@@ -239,6 +254,47 @@ describe("the deploy wizard and a wallet that changes network (SHI-353)", () => 
     const w = await wizard(BASE_SEPOLIA, (wallet) => wallet.move(BASE));
     await w.run();
     expect(w.result.current.wizard.error).toMatch(/another network.*Base Sepolia.*[Nn]othing was sent/);
+    expect(w.wallet.sent).toEqual([]);
+  });
+
+  describe.each(["creation", "call"] as const)("when the user selects another account before a %s", (sends) => {
+    const otherAccount = new RegExp(`not using the account ${A}.*nothing was sent`, "i");
+
+    it("sends from the account that started the run, with both accounts allowed", async () => {
+      const w = await wizard(BASE_SEPOLIA, (wallet) => wallet.select(B, A), sends);
+      await w.run();
+      expect(w.result.current.address).toBe(B.toLowerCase());
+      expect(w.result.current.wizard.error).toBeNull();
+      expect(w.senders()).toEqual([A.toLowerCase()]);
+    });
+
+    it("sends nothing with only the other one allowed, names the account to select, and goes on with it", async () => {
+      let first = true;
+      const w = await wizard(BASE_SEPOLIA, (wallet) => void (first && wallet.select(B), (first = false)), sends);
+      await w.run();
+      expect(w.result.current.wizard.error).toMatch(otherAccount);
+      expect(w.wallet.sent).toEqual([]);
+
+      // With the other account the session does not go on, and stays as it was
+      const stopped = w.result.current.wizard.session;
+      await w.resume();
+      expect(w.result.current.wizard.error).toMatch(otherAccount);
+      expect(w.result.current.wizard.session).toEqual(stopped);
+      expect(w.wallet.sent).toEqual([]);
+
+      await w.select(A);
+      await w.resume();
+      expect(w.result.current.wizard.error).toBeNull();
+      expect(w.senders()).toEqual([A.toLowerCase()]);
+    });
+  });
+
+  it("resumes only with the account that started, also when the wallet allows both", async () => {
+    const w = await wizard(BASE_SEPOLIA, (wallet) => wallet.select(B));
+    await w.run();
+    await w.select(B, A);
+    await w.resume();
+    expect(w.result.current.wizard.error).toContain(A);
     expect(w.wallet.sent).toEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useDeployContract, useWriteContract } from "./useWriteContract";
+import { accountNotInUse } from "../lib/i18n-write-surface";
 import { getDefaultChainId } from "../lib/chains/registry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAccount, useChainId } from "wagmi";
@@ -304,6 +305,14 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
         setError("Connect wallet to start deployment.");
         return;
       }
+      // The account that started the run becomes the admin of what it creates: only that one goes on, and every
+      // transaction names it, whatever account the wallet has selected meanwhile (SHI-353).
+      const account = initial.deployerAddress;
+      if (address?.toLowerCase() !== account.toLowerCase()) {
+        log("Stopping deploy: the session belongs to another account", { account, connectedAddress: address });
+        setError(accountNotInUse(account));
+        return;
+      }
       let active: DeploymentWizardSession = {
         ...initial,
         deploymentConfig: { ...config },
@@ -354,9 +363,9 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
           ? createMockStepExecutor()
           : createFactoryDeployStepExecutor({
               publicClient,
-              writeContractAsync: writeContractAsync as any,
-              deployContractAsync: (args) => deployContractAsync({ ...args, account: address } as any),
-              connectedAddress: address
+              writeContractAsync: (args) => writeContractAsync({ ...args, account } as any),
+              deployContractAsync: (args) => deployContractAsync({ ...args, account } as any),
+              connectedAddress: account
             }));
       log("Executor selected", {
         mode: options.stepExecutor ? "custom" : "default"

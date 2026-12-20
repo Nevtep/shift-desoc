@@ -85,6 +85,8 @@ Vuelva a compilar después de cambiarlas: los valores `NEXT_PUBLIC_` quedan fijo
 
 **Wallet en otra red.** El Manager no envía nada hasta que la wallet esté en la red seleccionada aquí, e indica cuál es.
 
+**Otra cuenta en la wallet.** La cuenta que inicia un despliegue lo firma completo. Si el usuario selecciona otra, el Manager sigue pidiendo la firma de esa cuenta. Si la wallet no lo permite, o si otra cuenta intenta reanudarlo, no se envía nada y el Manager indica qué cuenta seleccionar.
+
 Para comprobarlo, abra el Manager. Nombra a Arbitrum Sepolia, los enlaces de las transacciones abren `sepolia.arbiscan.io` y los importes usan la moneda de la red. Safe{Wallet} no sirve Arbitrum Sepolia, así que el enlace no aparece.
 
 Para volver a Base Sepolia, restaure los valores anteriores y vuelva a compilar. Sus comunidades se ven igual que antes.
