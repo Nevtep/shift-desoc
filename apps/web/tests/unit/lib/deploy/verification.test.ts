@@ -222,6 +222,29 @@ describe("verification parity", () => {
       }
     });
 
+    it("SHI-348: another wallet with the powers of the timelock fails after the handoff and before it, and warns while admin-managed", () => {
+      const check = (problems: string[], mode: "admin_managed" | "governance_managed", beforeHandoff?: boolean, fullHistory = true) =>
+        evaluateVerificationSnapshot({ ...base, otherAuthority: { problems, fullHistory } } as never, mode, { beforeHandoff }).find(
+          (c) => c.key === "AUTHORITY_OTHER_HOLDERS"
+        )!;
+      const found = ["0xabc holds ADMIN_ROLE. Revoke it with: cast send"];
+      expect(check(found, "governance_managed")).toMatchObject({ passed: false, failureReason: expect.stringContaining("0xabc holds ADMIN_ROLE. Revoke it") });
+      expect(check(found, "admin_managed", true)).toMatchObject({ passed: false });
+      expect(check(found, "admin_managed")).toMatchObject({ passed: true, label: expect.stringMatching(/Warning.*0xabc holds ADMIN_ROLE/) });
+      expect(check([], "governance_managed")).toMatchObject({ passed: true, label: expect.not.stringMatching(/Warning|only the known/) });
+      expect(check([], "governance_managed", false, false).label).toMatch(/only the known accounts were checked/);
+      // Never passes unread, in any mode
+      expect(check(["ADMIN_ROLE of 0xabc could not be read, try again"], "admin_managed")).toMatchObject({ passed: false, failureReason: expect.stringMatching(/did not answer.*try again/) });
+    });
+
+    it("SHI-348: reads without an answer fail the result, apart from the wrong settings", () => {
+      const run = (extra: object) => evaluateVerificationSnapshot({ ...base, ...extra } as never);
+      expect(run({ unansweredReads: 0 }).some((c) => c.key === "CHAIN_READS")).toBe(false);
+      expect(run({ unansweredReads: 3 })[0]).toMatchObject({ key: "CHAIN_READS", passed: false, failureReason: expect.stringMatching(/3 reads.*Try again/) });
+      const reason = run({ accessWiring: ["x is closed", "y could not be read, try again"] }).find((c) => c.key === "ACCESS_SELECTOR_BINDINGS")?.failureReason;
+      expect(reason).toMatch(/: x is closed\. The network node did not answer.*try again: y$/);
+    });
+
     it("SHI-348: a problem in the access wiring fails one check that names it", () => {
       const check = (accessWiring: string[]) =>
         evaluateVerificationSnapshot({ ...base, accessWiring } as never).find((c) => c.key === "ACCESS_SELECTOR_BINDINGS");

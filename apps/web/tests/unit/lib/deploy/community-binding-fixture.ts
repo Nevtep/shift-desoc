@@ -1,6 +1,6 @@
 import { toFunctionSelector } from "viem";
 
-import { accessMatrixRows, accessRoleId } from "../../../../lib/deploy/access-matrix";
+import { MODULE_ROLE_HOLDERS, accessMatrixRows, accessRoleId } from "../../../../lib/deploy/access-matrix";
 import juryVrf from "../../../../lib/deploy/jury-vrf.json";
 
 /**
@@ -42,6 +42,15 @@ export function wiredJury(run: { engagements: string; juryRandomness: string }) 
     if (functionName === "getAccess" && [15n, 23n, 24n].includes(args?.[0] as bigint)) {
       return [args![1] === (args![0] === 24n ? run.juryRandomness : run.engagements) ? 1 : 0, 0, 0, 0];
     }
+    if (functionName === "getAccess" && args?.[0] === 0n) return [0, 0, 0, 0]; // nobody else is ADMIN
+    if (functionName === "hasRole" && PAIRS.some((pair) => pair.role === args?.[0] && addresses[pair.holder] === args?.[1])) return [true, 0];
     return undefined;
   };
 }
+
+/** SHI-348: each role a module must hold, and what the chain answers when that grant is missing or acts with a delay. */
+export const PAIRS = MODULE_ROLE_HOLDERS.map(({ role, holder, who }) => ({ name: role, role: accessRoleId(role), holder, who }));
+export const BROKEN_PAIRS = PAIRS.flatMap((pair) => [
+  { ...pair, how: "is missing", answer: [false, 0], message: `${pair.who} does not hold ${pair.name}` },
+  { ...pair, how: "has an execution delay", answer: [true, 60], message: `${pair.who} holds ${pair.name} with an execution delay of 60 seconds` },
+]);

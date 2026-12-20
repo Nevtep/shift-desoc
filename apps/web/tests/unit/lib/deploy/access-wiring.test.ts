@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { toFunctionSelector } from "viem";
 
+import { splitUnread } from "../../../../lib/deploy/steady-client";
 import { readAccessWiringProblems } from "../../../../lib/deploy/access-wiring";
-import { wiredJury } from "./community-binding-fixture";
+import { BROKEN_PAIRS, PAIRS, wiredJury } from "./community-binding-fixture";
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
 const MANAGER = addr(1);
@@ -43,6 +44,27 @@ describe("readAccessWiringProblems (SHI-348)", () => {
     const found = await problems(bound(target, signature, role));
     expect(found).toHaveLength(1);
     expect(found[0]).toMatch(message);
+  });
+
+  describe("the module that holds each role", () => {
+    const all: Record<string, string> = { ...run, ...Object.fromEntries([...new Set(PAIRS.map((pair) => pair.holder))].map((key, index) => [key, addr(0x100 + index)])) };
+    const of = (broken: (typeof BROKEN_PAIRS)[number]) => (name: string, args: readonly unknown[]) => {
+      if (name === "hasRole") return args[0] === broken.role && args[1] === all[broken.holder] ? broken.answer : [true, 0];
+      return wiredJury(all as never)(name, args);
+    };
+
+    it.each(BROKEN_PAIRS)("reports $who: $name $how", async (broken) => {
+      expect(await problems(of(broken), all)).toEqual([broken.message]);
+    });
+
+    it("covers the 23 grants of the deploy", () => expect(PAIRS).toHaveLength(23));
+  });
+
+  it("tells a contract that answers with an error apart from a node that does not answer", async () => {
+    const reverted = Object.assign(new Error("x"), { name: "ContractFunctionRevertedError" });
+    const failing = (error: Error) => bound(run.juryRandomness, "request(uint256,uint256)", error);
+    expect(splitUnread(await problems(failing(reverted)))).toEqual({ wrong: [expect.stringContaining("request")], unread: [] });
+    expect(splitUnread(await problems(failing(new Error("offline"))))).toEqual({ wrong: [], unread: ["juryRandomness.request(uint256,uint256)"] });
   });
 
   it("reports a closed module, also one without rows in the matrix", async () => {
