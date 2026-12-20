@@ -1,4 +1,5 @@
 import hre from "hardhat";
+import { TxOverrides, assertBaseFeeUnderCap, feeCaps, rpcDelayMs, txOverridesFromEnv } from "./network-settings";
 import { juryVrfOverridesFromEnv, resolveJuryVrf } from "./jury-vrf";
 import {
   CommunityModuleAddresses,
@@ -12,15 +13,11 @@ import {
   deploySharedInfraIfMissing,
   readVotingTimes,
   registerAndConfigureCommunity,
+  reportDeployerCost,
   saveDeploymentFile,
 } from "./community-deploy-lib";
 
 const { ethers, network } = hre;
-
-type TxOverrides = {
-  maxFeePerGas?: bigint;
-  maxPriorityFeePerGas?: bigint;
-};
 
 type TxResponseLike = {
   hash: string;
@@ -33,17 +30,8 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function rpcDelayMs(): number {
-  const raw = process.env.RPC_OPERATION_DELAY_MS;
-  if (raw !== undefined) {
-    const parsed = Number.parseInt(raw, 10);
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-  }
-  return network.name === "base_sepolia" ? 1000 : 0;
-}
-
 async function paceRpc(label: string): Promise<void> {
-  const delayMs = rpcDelayMs();
+  const delayMs = rpcDelayMs(network.name);
   if (delayMs <= 0) return;
 
   const now = Date.now();
@@ -70,22 +58,6 @@ async function sendTxWithProgress(label: string, send: () => Promise<TxResponseL
   console.log(`[tx:sent] ${label} hash=${tx.hash}`);
   const receipt = await tx.wait();
   console.log(`[tx:done] ${label} block=${receipt?.blockNumber ?? "unknown"}`);
-}
-
-async function sumGasUsedBetween(startBlock: number, endBlock: number): Promise<bigint> {
-  let total = 0n;
-  for (let blockNumber = startBlock + 1; blockNumber <= endBlock; blockNumber++) {
-    const block = await ethers.provider.getBlock(blockNumber, true);
-    const txs = Array.isArray(block?.transactions) ? block.transactions : [];
-    for (const tx of txs) {
-      const hash = typeof tx === "string" ? tx : tx.hash;
-      const receipt = await ethers.provider.getTransactionReceipt(hash);
-      if (receipt?.gasUsed) {
-        total += receipt.gasUsed;
-      }
-    }
-  }
-  return total;
 }
 
 function parseBool(value: string | undefined, fallback: boolean): boolean {
@@ -119,67 +91,17 @@ async function deploy<T>(
   return contract as unknown as T & { getAddress(): Promise<string> };
 }
 
-function gwei(value: string): bigint {
-  return ethers.parseUnits(value, "gwei");
-}
-
-const BASE_SEPOLIA_MAX_FEE_CAP_GWEI = "0.1";
-const BASE_SEPOLIA_PRIORITY_CAP_GWEI = "0.02";
-
-function assertBaseSepoliaFeeCaps(maxFeePerGas: bigint, maxPriorityFeePerGas: bigint): void {
-  if (network.name !== "base_sepolia") return;
-
-  const maxFeeCap = gwei(BASE_SEPOLIA_MAX_FEE_CAP_GWEI);
-  const priorityCap = gwei(BASE_SEPOLIA_PRIORITY_CAP_GWEI);
-
-  if (maxFeePerGas > maxFeeCap || maxPriorityFeePerGas > priorityCap) {
-    throw new Error(
-      `Refusing high gas config on base_sepolia. maxFeePerGas<=${BASE_SEPOLIA_MAX_FEE_CAP_GWEI} gwei and maxPriorityFeePerGas<=${BASE_SEPOLIA_PRIORITY_CAP_GWEI} gwei required.`,
-    );
-  }
-}
-
-function getTxOverrides(): TxOverrides {
-  const maxFee = process.env.MAX_FEE_PER_GAS_GWEI;
-  const maxPriority = process.env.MAX_PRIORITY_FEE_PER_GAS_GWEI;
-
-  // Prefer provider-managed fee estimation when no explicit overrides are supplied.
-  if (!maxFee && !maxPriority) {
-    return {};
-  }
-
-  const resolvedMaxFee = maxFee ? gwei(maxFee) : undefined;
-  const resolvedPriority = maxPriority ? gwei(maxPriority) : undefined;
-
-  if (resolvedMaxFee !== undefined && resolvedPriority !== undefined) {
-    assertBaseSepoliaFeeCaps(resolvedMaxFee, resolvedPriority);
-  }
-
-  if (resolvedMaxFee !== undefined && resolvedPriority === undefined) {
-    assertBaseSepoliaFeeCaps(resolvedMaxFee, 0n);
-  }
-
-  if (resolvedMaxFee === undefined && resolvedPriority !== undefined) {
-    assertBaseSepoliaFeeCaps(0n, resolvedPriority);
-  }
-
-  return {
-    ...(resolvedMaxFee !== undefined ? { maxFeePerGas: resolvedMaxFee } : {}),
-    ...(resolvedPriority !== undefined ? { maxPriorityFeePerGas: resolvedPriority } : {}),
-  };
-}
-
+/** Offers at least what the latest block costs, never more than the limits of the network. */
 async function clampTxOverrides(overrides: TxOverrides): Promise<TxOverrides> {
   const latest = await readWithProgress("provider.getBlock(latest)", () => ethers.provider.getBlock("latest"));
   const baseFee = latest?.baseFeePerGas ?? 0n;
-  const priority = overrides.maxPriorityFeePerGas ?? gwei("0.1");
-  const minMaxFee = baseFee + priority;
-  const maxFee = overrides.maxFeePerGas ?? minMaxFee;
+  assertBaseFeeUnderCap(network.name, baseFee);
+  const caps = feeCaps(network.name);
+  const priority = overrides.maxPriorityFeePerGas ?? caps?.maxPriorityFee ?? ethers.parseUnits("0.1", "gwei");
+  const needed = baseFee + priority;
+  const maxFee = overrides.maxFeePerGas !== undefined && overrides.maxFeePerGas > needed ? overrides.maxFeePerGas : needed;
 
-  return {
-    maxPriorityFeePerGas: priority,
-    maxFeePerGas: maxFee < minMaxFee ? minMaxFee : maxFee,
-  };
+  return { maxPriorityFeePerGas: priority, maxFeePerGas: caps && maxFee > caps.maxFee ? caps.maxFee : maxFee };
 }
 
 async function getCreationCode(contractName: string): Promise<string> {
@@ -191,8 +113,9 @@ async function getCreationCode(contractName: string): Promise<string> {
 async function main() {
   console.log(`[deploy] starting factory community stack deploy on network=${network.name}`);
   const startBlock = await readWithProgress("provider.getBlockNumber() before factory deploy", () => ethers.provider.getBlockNumber());
-  const txOverrides = await clampTxOverrides(getTxOverrides());
+  const txOverrides = await clampTxOverrides(txOverridesFromEnv(network.name));
   const [deployer] = await ethers.getSigners();
+  const balance = await ethers.provider.getBalance(deployer.address);
   const base = defaultCommunityDeployConfig(deployer.address);
 
   const config: CommunityDeployConfig = {
@@ -471,7 +394,6 @@ async function main() {
     juryRandomness: coordination.juryRandomness,
   };
 
-  const currentBlock = await readWithProgress("provider.getBlockNumber() after factory deploy", () => ethers.provider.getBlockNumber());
   const deploymentAddresses = {
     ...addresses,
   };
@@ -491,12 +413,11 @@ async function main() {
       supportedTokens: config.supportedTokens,
       deploymentMode: "layer-factories",
     },
-    startBlock: currentBlock,
+    startBlock,
   });
 
   console.log(`✅ Factory deploy stack completed (communityId=${communityId})`);
-  const totalGasUsed = await sumGasUsedBetween(startBlock, currentBlock);
-  console.log(`⛽ Total gas used (script scope): ${totalGasUsed.toString()}`);
+  await reportDeployerCost(deployer.address, balance);
 }
 
 main().catch((error) => {

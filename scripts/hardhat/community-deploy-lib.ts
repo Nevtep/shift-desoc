@@ -18,6 +18,13 @@ import {
   timelockRolesToDrop,
   wireGovernorInTimelock,
 } from "./access-verification";
+import {
+  DEPLOY_NETWORKS,
+  TxOverrides,
+  networkByChainId,
+  rpcDelayMs,
+  txOverridesFromEnv,
+} from "./network-settings";
 import { JuryVrfOverrides, configuredJuryVrf, juryVrfOverridesFromEnv, resolveJuryVrf } from "./jury-vrf";
 import { assertNotMockVrfWrapper } from "./local-vrf-wrapper";
 import {
@@ -115,9 +122,9 @@ export type CommunityDeployConfig = {
   investmentArbitrator?: string;
   /** SHI-337: optional ERC-792 arbitrator for work offers. Unset = none (no offer can be published until one is set). */
   workOffersArbitrator?: string;
-  /** SHI-348: VRF Wrapper other than the one in jury-vrf.json; the local chain always needs it. */
+  /** SHI-348: VRF Wrapper other than the one in config/networks.json; the local chain always needs it. */
   juryVrfWrapper?: string;
-  /** SHI-348: blocks to wait before the jury number is revealed, instead of those in jury-vrf.json. */
+  /** SHI-348: blocks to wait before the jury number is revealed, instead of those in config/networks.json. */
   juryVrfConfirmations?: number;
   /**
    * SHI-246: accounts granted TREASURY_GUARDIAN_ROLE (may pause treasury outflows, nothing else).
@@ -155,17 +162,8 @@ export type CommunityDeployConfig = {
   vptMetadataURI: string;
 };
 
-export type TxOverrides = {
-  maxFeePerGas?: bigint;
-  maxPriorityFeePerGas?: bigint;
-};
-
 let deploymentSignerPromise: Promise<any> | null = null;
 let lastRpcOperationAt = 0;
-
-function gwei(value: string): bigint {
-  return ethers.parseUnits(value, "gwei");
-}
 
 type TxResponseLike = {
   hash: string;
@@ -176,17 +174,8 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function rpcDelayMs(): number {
-  const raw = process.env.RPC_OPERATION_DELAY_MS;
-  if (raw !== undefined) {
-    const parsed = Number.parseInt(raw, 10);
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-  }
-  return networkName() === "base_sepolia" ? 1000 : 0;
-}
-
 async function paceRpc(label: string): Promise<void> {
-  const delayMs = rpcDelayMs();
+  const delayMs = rpcDelayMs(networkName());
   if (delayMs <= 0) return;
 
   const now = Date.now();
@@ -215,48 +204,14 @@ async function sendTxWithProgress(label: string, send: () => Promise<TxResponseL
   console.log(`[tx:done] ${label} block=${receipt?.blockNumber ?? "unknown"}`);
 }
 
-const BASE_SEPOLIA_MAX_FEE_CAP_GWEI = "0.1";
-const BASE_SEPOLIA_PRIORITY_CAP_GWEI = "0.02";
-
-function assertBaseSepoliaFeeCaps(maxFeePerGas: bigint, maxPriorityFeePerGas: bigint): void {
-  if (networkName() !== "base_sepolia") return;
-
-  const maxFeeCap = gwei(BASE_SEPOLIA_MAX_FEE_CAP_GWEI);
-  const priorityCap = gwei(BASE_SEPOLIA_PRIORITY_CAP_GWEI);
-
-  if (maxFeePerGas > maxFeeCap || maxPriorityFeePerGas > priorityCap) {
-    throw new Error(
-      `Refusing high gas config on base_sepolia. maxFeePerGas<=${BASE_SEPOLIA_MAX_FEE_CAP_GWEI} gwei and maxPriorityFeePerGas<=${BASE_SEPOLIA_PRIORITY_CAP_GWEI} gwei required.`,
-    );
-  }
+function getTxOverrides(): TxOverrides {
+  return txOverridesFromEnv(networkName());
 }
 
-function getTxOverrides(): TxOverrides {
-  const maxFee = process.env.MAX_FEE_PER_GAS_GWEI;
-  const maxPriority = process.env.MAX_PRIORITY_FEE_PER_GAS_GWEI;
-
-  // Prefer provider-managed fee estimation when no explicit overrides are supplied.
-  if (!maxFee && !maxPriority) return {};
-
-  const resolvedMaxFee = maxFee ? gwei(maxFee) : undefined;
-  const resolvedPriority = maxPriority ? gwei(maxPriority) : undefined;
-
-  if (resolvedMaxFee !== undefined && resolvedPriority !== undefined) {
-    assertBaseSepoliaFeeCaps(resolvedMaxFee, resolvedPriority);
-  }
-
-  if (resolvedMaxFee !== undefined && resolvedPriority === undefined) {
-    assertBaseSepoliaFeeCaps(resolvedMaxFee, 0n);
-  }
-
-  if (resolvedMaxFee === undefined && resolvedPriority !== undefined) {
-    assertBaseSepoliaFeeCaps(0n, resolvedPriority);
-  }
-
-  return {
-    ...(resolvedMaxFee !== undefined ? { maxFeePerGas: resolvedMaxFee } : {}),
-    ...(resolvedPriority !== undefined ? { maxPriorityFeePerGas: resolvedPriority } : {}),
-  };
+/** What the deployer paid since `before`, in the currency of the network. The gas of other senders is not counted. */
+export async function reportDeployerCost(deployer: string, before: bigint): Promise<void> {
+  const spent = before - (await ethers.provider.getBalance(deployer));
+  console.log(`⛽ Paid by the deployer: ${ethers.formatEther(spent)}`);
 }
 
 async function getDeploymentSigner(): Promise<any> {
@@ -322,7 +277,6 @@ export type CommunityModuleAddresses = {
 };
 
 const DEPLOYMENTS_DIR = path.join(process.cwd(), "deployments");
-const STRICT_STAGING_NETWORKS = new Set(["base_sepolia", "hardhat"]);
 const LEGACY_MODE_ENV_FLAGS = [
   "SHIFT_ENABLE_LEGACY_DEPLOY",
   "SHIFT_ENABLE_BACKFILL",
@@ -335,10 +289,10 @@ function isTruthyEnvFlag(value: string | undefined): boolean {
   return normalized === "1" || normalized === "true" || normalized === "yes";
 }
 
-function assertStrictStagingMode(net: string): void {
-  if (!STRICT_STAGING_NETWORKS.has(net)) {
+export function assertStrictStagingMode(net: string): void {
+  if (!DEPLOY_NETWORKS.includes(net)) {
     throw new Error(
-      `Strict staging mode only supports ${Array.from(STRICT_STAGING_NETWORKS).join(", ")}. Received network=${net}.`
+      `Strict staging mode only supports ${DEPLOY_NETWORKS.join(", ")}. Received network=${net}.`
     );
   }
 
@@ -352,18 +306,18 @@ function assertStrictStagingMode(net: string): void {
   }
 }
 
-const SAFE_FLOW_REFUSED_CHAINS = new Set([8453]); // mainnet: refused until the SHI-244 contracts are audited (S12)
+const LOCAL_CHAIN_ID = 31337;
 
-/** Mainnet is refused for every Safe step (provision, handoff, verify) until the SHI-244 contracts are audited. */
+/** Production networks are refused for every Safe step (provision, handoff, verify) until the SHI-244 contracts are audited (S12). */
 async function assertSafeFlowChainAllowed(): Promise<void> {
   const chainId = Number((await ethers.provider.getNetwork()).chainId);
-  if (SAFE_FLOW_REFUSED_CHAINS.has(chainId)) {
+  if (chainId !== LOCAL_CHAIN_ID && networkByChainId(chainId).isProduction) {
     throw new Error("Safe treasury flow is refused on mainnet until an independent audit of the guard exists (SHI-244 S21)");
   }
 }
 
 async function resolveSafeInfra(
-  config: CommunityDeployConfig,
+  config: Pick<CommunityDeployConfig, "safeInfra">,
 ): Promise<{ infra: SafeInfra; codeHashes: NonNullable<CommunityDeployConfig["safeInfra"]>["codeHashes"] }> {
   await assertSafeFlowChainAllowed();
   const chainId = Number((await ethers.provider.getNetwork()).chainId);
@@ -376,6 +330,20 @@ async function resolveSafeInfra(
     infra: { safeL2: c.safeL2, safeProxyFactory: c.safeProxyFactory, fallbackHandler: c.fallbackHandler },
     codeHashes: c.codeHashes,
   };
+}
+
+/**
+ * What a deploy needs from the network, checked before the first transaction: that deploys are allowed there, the
+ * Chainlink wrapper that draws the juries and, unless the treasury is a plain account, the contracts of Safe.
+ */
+export async function assertNetworkReady(config: JuryVrfOverrides & Pick<CommunityDeployConfig, "allowLegacyEoaTreasury" | "safeInfra">) {
+  assertStrictStagingMode(networkName());
+  getTxOverrides();
+  const juryVrf = await resolveJuryVrf(ethers.provider, config);
+  if (config.allowLegacyEoaTreasury) return { juryVrf };
+  const safe = await resolveSafeInfra(config);
+  await assertSafeInfraCodeHashes(ethers.provider, safe.infra, safe.codeHashes);
+  return { juryVrf, safe };
 }
 
 /** Guardians a verify/handoff script expects when no config object is at hand: env list, else founder, else deployer. */
@@ -885,10 +853,11 @@ export async function registerAndConfigureCommunity(
 }
 
 export async function deployCommunityStack(config: CommunityDeployConfig): Promise<{ communityId: number; addresses: CommunityStackAddresses }> {
-  assertStrictStagingMode(networkName());
-  // Fail on an invalid authority configuration before spending any gas.
+  // Fail on an invalid authority configuration or network before spending any gas.
   resolveAuthorityMode(config);
-  const juryVrf = await resolveJuryVrf(ethers.provider, config);
+  const { juryVrf, safe } = await assertNetworkReady(config);
+  // Where the role history and the registry events of this community start
+  const startBlock = await ethers.provider.getBlockNumber();
   await syncDeploymentSignerNonce();
   const signer = await getDeploymentSigner();
   const deployer = await signer.getAddress();
@@ -904,15 +873,14 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
   let treasurySafe: string | undefined;
   let safeInfra: SafeInfra | undefined;
   let safeCodeHashes: { safeL2: string; safeProxyFactory: string; fallbackHandler: string } | undefined;
-  if (!config.allowLegacyEoaTreasury) {
-    const resolved = await resolveSafeInfra(config);
-    const infra = resolved.infra;
+  if (safe) {
+    const infra = safe.infra;
     safeInfra = infra;
-    safeCodeHashes = resolved.codeHashes;
+    safeCodeHashes = safe.codeHashes;
     ({ safe: treasurySafe } = await provisionTreasurySafe({
       signer,
       infra,
-      codeHashes: resolved.codeHashes,
+      codeHashes: safe.codeHashes,
       communityId: nextCommunityId,
       owners: [deployer],
       threshold: 1,
@@ -1229,7 +1197,6 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     juryRandomness: await juryRandomness.getAddress(),
   };
 
-  const currentBlock = await ethers.provider.getBlockNumber();
   saveDeploymentFile({
     network: networkName(),
     timestamp: new Date().toISOString(),
@@ -1244,7 +1211,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
       workShareBps: config.workShareBps,
       supportedTokens: config.supportedTokens,
     },
-    startBlock: currentBlock,
+    startBlock,
   });
 
   return { communityId, addresses };

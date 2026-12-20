@@ -213,7 +213,10 @@ export async function dropTimelockRoles(
   for (const name of names) await (await timelock.renounceRole(await timelock[name](), deployer, txOverrides)).wait();
 }
 
+// Many nodes serve at most 10,000 blocks per request
 const ROLE_HISTORY_CHUNK_BLOCKS = 9_000;
+const CHUNKS_AT_ONCE = 10;
+const CHUNK_ATTEMPTS = 3;
 
 /** Every account that was ever granted one of `roles`. Undefined when the RPC does not serve the history. */
 export async function accountsEverGranted(
@@ -223,18 +226,33 @@ export async function accountsEverGranted(
 ): Promise<string[] | undefined> {
   const granted = async (from: number, to: number | string): Promise<string[]> =>
     (await contract.queryFilter(contract.filters.RoleGranted(roles), from, to)).map((event: any) => event.args.account);
-  // The record is written when the deploy ends, so the search starts one chunk before it
+  // Records written before SHI-349 have the block where the deploy ended, so the search starts one chunk earlier
   const first = Math.max(0, (startBlock ?? 0) - ROLE_HISTORY_CHUNK_BLOCKS);
   try {
     return [...new Set(await granted(first, "latest"))];
   } catch {
     // Many nodes limit the range of one query
   }
+  const chunk = async (from: number, to: number): Promise<string[]> => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await granted(from, to);
+      } catch (error) {
+        if (attempt === CHUNK_ATTEMPTS) throw error;
+        await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+      }
+    }
+  };
   const accounts = new Set<string>();
   try {
     const latest = await ethers.provider.getBlockNumber();
-    for (let start = first; start <= latest; start += ROLE_HISTORY_CHUNK_BLOCKS) {
-      for (const account of await granted(start, Math.min(start + ROLE_HISTORY_CHUNK_BLOCKS - 1, latest))) accounts.add(account);
+    const starts: number[] = [];
+    for (let start = first; start <= latest; start += ROLE_HISTORY_CHUNK_BLOCKS) starts.push(start);
+    for (let i = 0; i < starts.length; i += CHUNKS_AT_ONCE) {
+      const found = await Promise.all(
+        starts.slice(i, i + CHUNKS_AT_ONCE).map((start) => chunk(start, Math.min(start + ROLE_HISTORY_CHUNK_BLOCKS - 1, latest))),
+      );
+      for (const account of found.flat()) accounts.add(account);
     }
   } catch {
     return undefined;

@@ -140,7 +140,10 @@ export async function assertSafeConfig(provider: any, safeAddress: string, expec
 export async function assertSafeInfraCodeHashes(provider: any, infra: SafeInfra, hashes: SafeChainConstants["codeHashes"]): Promise<void> {
   for (const k of ["safeL2", "safeProxyFactory", "fallbackHandler"] as const) {
     const code = await provider.getCode(infra[k]);
-    if (code === "0x") throw new Error(`No code at ${k} ${infra[k]}`);
+    if (code === "0x") {
+      const name = { safeL2: "SafeL2", safeProxyFactory: "SafeProxyFactory", fallbackHandler: "TokenCallbackHandler" }[k];
+      throw new Error(`Safe's ${name} (${infra[k]}) has no code on this network: no community treasury can be created until it is published there.`);
+    }
     if (lower(keccak256(code)) !== lower(hashes[k])) throw new Error(`Code hash mismatch for ${k}`);
   }
 }
