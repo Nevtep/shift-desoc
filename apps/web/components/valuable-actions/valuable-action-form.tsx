@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
+import { MIN_VERIFY_WINDOW } from "../../lib/valuable-actions/limits";
 import { Input } from "../ui/input";
 import { Select } from "../ui/select";
 import { Button } from "../ui/button";
@@ -49,7 +50,7 @@ export function validateValuableActionForm(
   if (value.membershipTokenReward < 0) errors.push(t.rewardsNonNegative);
   if (value.panelSize <= 0) errors.push(t.panelSizePositive);
   if (value.jurorsMin <= 0 || value.jurorsMin > value.panelSize) errors.push(t.minApprovalsRange);
-  if (value.verifyWindow <= 0) errors.push(t.verifyWindowPositive);
+  if (value.verifyWindow < MIN_VERIFY_WINDOW) errors.push(t.verifyWindowMin);
   if (value.cooldownPeriod <= 0) errors.push(t.cooldownPositive);
   return errors;
 }
@@ -274,7 +275,7 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
         </label>
         <label className="block text-sm">
           <span className="mb-1 block">{t.verifyWindow}</span>
-          <Input type="number" min={1} className="input" value={verifyWindow} onChange={(e) => setVerifyWindow(Number(e.target.value || 0))} />
+          <Input type="number" min={MIN_VERIFY_WINDOW} className="input" value={verifyWindow} onChange={(e) => setVerifyWindow(Number(e.target.value || 0))} />
           <span className="mt-1 block text-xs text-muted-foreground">{t.verifyWindowHint}</span>
         </label>
       </div>

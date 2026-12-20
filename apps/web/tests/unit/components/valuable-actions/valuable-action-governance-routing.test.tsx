@@ -51,4 +51,13 @@ describe("valuable action governance routing", () => {
       })
     ).rejects.toThrow("MembershipToken reward cannot be zero.");
   });
+
+  it("rejects a time to vote under one hour, like the contract", async () => {
+    const payload = {
+      communityId: 1, title: "Quick vote", metadataCid: "cid", category: "ENGAGEMENT_ONE_SHOT", verifierPolicy: "JURY",
+      membershipTokenReward: 1, jurorsMin: 1, panelSize: 1, cooldownPeriod: 1,
+    } as const;
+    await expect(executeMutationByMode("governance_required", { ...payload, verifyWindow: 3599 })).rejects.toThrow("at least 1 hour");
+    await expect(executeMutationByMode("governance_required", { ...payload, verifyWindow: 3600 })).resolves.toMatchObject({ route: "governance" });
+  });
 });

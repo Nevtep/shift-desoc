@@ -3,6 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 
 import type { ValuableActionAuthorityMode } from "../lib/community-overview/types";
+import { MIN_VERIFY_WINDOW } from "../lib/valuable-actions/limits";
 
 type ValuableActionCategory = "ENGAGEMENT_ONE_SHOT" | "POSITION_ASSIGNMENT" | "INVESTMENT" | "CREDENTIAL";
 type VerifierPolicy = "NONE" | "FIXED" | "ROLE_BASED" | "JURY" | "MULTISIG";
@@ -98,8 +99,8 @@ export function validateValuableActionContractPayload(payload: ValuableActionCon
   if (payload.jurorsMin > payload.panelSize) {
     throw new Error("Minimum jurors cannot exceed panel size.");
   }
-  if (payload.verifyWindow === 0) {
-    throw new Error("Verify window cannot be zero.");
+  if (payload.verifyWindow < MIN_VERIFY_WINDOW) {
+    throw new Error("Verify window must be at least 1 hour.");
   }
   if (payload.cooldownPeriod === 0) {
     throw new Error("Cooldown period cannot be zero.");
