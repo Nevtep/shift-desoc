@@ -92,9 +92,9 @@ Several winners, partial payments, tips, applications on-chain, an on-chain link
 
 - [x] T1 (S1, S4-S23) contract, interface, ParamController bounds and Foundry tests. High risk: its own commit. Route: delegated (long parent session). Commits 04e21ee9 and e65f1ec4.
 - [x] T2 (S2, S3, S7) layer factory, deploy scripts, wizard, roles, access matrix, allowlists, ABIs, bundles, verification. Route: delegated after T1. Commits 88c01e68, f2802a80, e16bbb1b, e9ae3d57.
-- [ ] T3 (S24) indexer. Route: delegated after T2.
-- [ ] T4 (S25-S27) Manager. Route: delegated, in parallel with T3 once the API shape is fixed.
-- [ ] T5 (S28) docs EN/ES.
+- [x] T3 (S24) indexer. Route: delegated after T2. Commits 24581915, 87c1a293, 38492442.
+- [x] T4 (S25-S27) Manager. Route: delegated after T3. Commits 04fac1f8 to 02c9fa52.
+- [x] T5 (S28) docs EN/ES. Commit 7043648e.
 - [ ] T6 full suites, coverage gate, layer gas under 16,777,216, independent verifier, separate audit, PR.
 
 ## Checks
@@ -112,5 +112,8 @@ Several winners, partial payments, tips, applications on-chain, an on-chain link
 - L7 (2026-12-20): recourse of S13 done. RED: 31 new tests failed. GREEN: full `forge test` 1470 passed, 0 failed, 1 skipped. Deployed size 16,221 bytes. Two people who manage treasury offers could still choose each other and renew a deadline; ending their positions stops it.
 - L8 (2026-12-20): T2 done. The module is deployed by CoordinationLayerFactory: 9,463,254 gas, against 13,242,544 already used by Commerce. After merging the recourse: `pnpm hh:test` 61, web 2034, indexer 196, `check:events`, 35 artifacts checked, `tsc` with its 23 known errors.
 - L9 (2026-12-20, owner): "si, subilo a 90 dias". `ARBITRATION_TIMEOUT` goes from 30 to 90 days in WorkOffers, CommerceDisputes and InvestmentCohortManager. In the last one the same constant also limited how long objectors have to request the jury; that stays at 30 days as `ARBITRATION_REQUEST_PERIOD`, so an objection nobody pursues does not hold a milestone for three months.
+- L10 (2026-12-20): second independent verification at `b228ceac`: the contract passed every spec with no blocker. One blocker in the web wizard: modules keep the community id predicted before registration, and nothing compared it with the real one. After a lost receipt, or if a stranger registered first, WorkOffers could serve another registry entry, whose admin could take treasury refunds. Fixed in `d249586e`: the run continues only if the registry names this wallet as creator of that id and the registered modules are its own; otherwise it stops. Also fixed: the handoff without verified work offers (`34232b01`), an investment arbitrator without code (`3669b89f`), a deploy that could not resume (`a204e53c`) and MembershipInvites missing from the scripts (`1748ac88`).
+- L11 (2026-12-20): T3 to T5 done, and SHI-347 merged in. On the merged code: `hh:test` 63, web 2356, indexer 237 and 133, `check:events`, 35 bundles checked, `tsc` with its 23 known errors.
+- L12 (2026-12-20): the screens were seen in a local browser with simulated data only. Nothing ran against a real network. SHI-350 tracks null characters in event texts for the rest of the indexer.
 
 Risk: high. Items 1, 2 and 3: escrowed money, roles and a new public contract. Independent verifier required.
