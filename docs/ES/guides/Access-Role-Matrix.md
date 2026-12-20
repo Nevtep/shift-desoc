@@ -40,6 +40,7 @@ Estos módulos se despliegan por comunidad. Quién puede llamar a qué, tomado d
 | `SBTPermissions` | `setRequirements` | ninguno | solo vistas |
 | `PositionSanctions` | `lift` | ninguno | `sanction`: la posición o credencial fijada en SBTPermissions, o la autoridad |
 | `ProjectFactory` | `create`, `updateProject`, `setProjectStatus` (no figuran en `entries`: están en `unwired`, así que usan el valor por defecto de AccessManager, `ADMIN_ROLE`) | ninguno | solo vistas |
+| `CommunityTokenAddon` (add-on opcional, fuera del Core) | `setAmount` (está en `unwired`: valor por defecto de AccessManager, `ADMIN_ROLE`) | `onTokenIssued` solo desde el contrato de SBT de la comunidad | `payMissed` |
 
 Pausar un módulo que maneja fondos es `ADMIN` en ambos modos. `StoreCatalog`, `Marketplace`, `CommerceDisputes` y `HousingManager` se pueden pausar; los demás no (no manejan fondos).
 

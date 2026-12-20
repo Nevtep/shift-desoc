@@ -46,13 +46,16 @@ const EXPECTED_CONTRACTS = [
   "ShiftAccessManager",
 ];
 
+/** Bundled for the community settings, not for the wizard (SHI-330). */
+const OPTIONAL_CONTRACTS = ["CommunityTokenAddon"];
+
 describe("deploy artifacts bundle", () => {
   it("does not import the gitignored root Hardhat artifacts directory", () => {
     const source = fs.readFileSync(executorPath, "utf8");
     expect(source).not.toMatch(/artifacts\/contracts\//);
   });
 
-  it("bundles exactly the contracts the executor imports", () => {
+  it("bundles exactly the contracts the executor imports and the optional ones", () => {
     const source = fs.readFileSync(executorPath, "utf8");
     const imported = [...source.matchAll(/import\("\.\/bundled-contracts\/([A-Za-z0-9_]+)\.json"\)/g)].map(
       (match) => match[1]
@@ -63,10 +66,10 @@ describe("deploy artifacts bundle", () => {
       .map((file) => path.basename(file, ".json"));
 
     expect([...imported].sort()).toEqual([...EXPECTED_CONTRACTS].sort());
-    expect(bundled.sort()).toEqual([...EXPECTED_CONTRACTS].sort());
+    expect(bundled.sort()).toEqual([...EXPECTED_CONTRACTS, ...OPTIONAL_CONTRACTS].sort());
   });
 
-  it.each(EXPECTED_CONTRACTS)("bundles abi and creation code for %s", (name) => {
+  it.each([...EXPECTED_CONTRACTS, ...OPTIONAL_CONTRACTS])("bundles abi and creation code for %s", (name) => {
     const file = path.join(bundleDir, `${name}.json`);
     expect(fs.existsSync(file)).toBe(true);
 

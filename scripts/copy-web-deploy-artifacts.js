@@ -47,10 +47,12 @@ const SOURCES = [
   "contracts/modules/WorkOffers.sol",
   "contracts/modules/JuryRandomness.sol",
   "contracts/core/ShiftAccessManager.sol",
+  // Optional add-on, deployed from the community settings and not by the wizard (SHI-330)
+  "contracts/addons/CommunityTokenAddon.sol",
 ];
 
-/** Contracts whose runtime code the wizard must be able to hash (SHI-244: the guard's pinned delegatecall helper). */
-const RUNTIME_CODE_CONTRACTS = new Set(["SafeHandoffHelper"]);
+/** Contracts whose runtime code the Manager checks: the guard's pinned delegatecall helper (SHI-244) and the community token before it is installed (SHI-330). */
+const RUNTIME_CODE_CONTRACTS = new Set(["SafeHandoffHelper", "CommunityTokenAddon"]);
 
 function render(sourceName) {
   const contractName = path.basename(sourceName, ".sol");

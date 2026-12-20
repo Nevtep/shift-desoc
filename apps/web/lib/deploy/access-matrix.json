@@ -481,6 +481,12 @@
       "contract": "ProjectFactory",
       "signature": "*",
       "reason": "ProjectFactory writes (create, updateProject, setProjectStatus) are restricted but not wired by the deploy flow. Not wired by the deploy flow: falls back to the AccessManager default (ADMIN_ROLE). Wiring it is a policy decision."
+    },
+    {
+      "target": "communityToken",
+      "contract": "CommunityTokenAddon",
+      "signature": "setAmount(uint256,uint208)",
+      "reason": "CommunityTokenAddon is an optional add-on, deployed from the community settings and not by the deploy flow. It uses the AccessManager default (ADMIN_ROLE): the admin, then the timelock after the handoff."
     }
   ]
 }
