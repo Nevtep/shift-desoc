@@ -48,6 +48,7 @@ export type VerificationCheckKey =
   | "COMMERCE_HOUSING_STOCK_PROVIDER"
   | "MARKETPLACE_PAYMENT_TOKEN_SET"
   | "REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED"
+  | "REVENUE_ROUTER_TREASURY_COLLECTION"
   | "COMMERCE_DISPUTE_RECEIVER_SET"
   | "COMMERCE_ARBITRATOR_SET"
   | "INVESTOR_REGISTRY_ROUTER"
@@ -266,6 +267,8 @@ export type VerificationSnapshot = {
   commerce?: {
     paymentTokenSet: boolean;
     paymentTokenRoutable: boolean;
+    /** The TreasuryAdapter lets the Safe withdraw the treasury's part of the sales from the router (SHI-352). */
+    treasuryCanCollect: boolean;
     /** HousingManager is an approved stock provider of the catalog. */
     housingStockProvider?: boolean;
     disputeReceiverSet: boolean;

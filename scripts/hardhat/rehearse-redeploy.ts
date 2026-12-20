@@ -278,6 +278,10 @@ async function assertInvariants(
     "TreasuryAdapter allows WorkOffers.publish",
     (await adapter.callAllowed(a.workOffers, offers.interface.getFunction("publish")!.selector)) === true,
   );
+  check(
+    "TreasuryAdapter allows RevenueRouter.withdrawTreasury",
+    (await adapter.callAllowed(a.revenueRouter, router.interface.getFunction("withdrawTreasury")!.selector)) === true,
+  );
   // SHI-348 jury numbers: the provider in use, over the configured Wrapper, each side holding only its role.
   const engagements = await ethers.getContractAt("Engagements", a.engagements);
   const randomness = await ethers.getContractAt("JuryRandomness", a.juryRandomness);

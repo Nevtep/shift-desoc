@@ -1131,7 +1131,7 @@ describe("SHI-182: one registration path, community id only from this session's 
   });
 
   describe("FINALIZE_AUTHORITY_MODE refuses to revoke while the wiring is incomplete", () => {
-    function finalizeChain(reads: { modules?: Record<string, string>; revenue?: bigint[]; workOffers?: string; callAllowed?: boolean }) {
+    function finalizeChain(reads: { modules?: Record<string, string>; revenue?: bigint[]; workOffers?: string; callAllowed?: (target: unknown) => boolean }) {
       const publicClient = {
         getTransactionCount: vi.fn().mockResolvedValue(5n),
         getBytecode: vi.fn().mockResolvedValue("0x1234"),
@@ -1141,7 +1141,7 @@ describe("SHI-182: one registration path, community id only from this session's 
           if (functionName === "getCommunityModules") return reads.modules ?? wiringReads(functionName);
           if (functionName === "getRevenuePolicy") return reads.revenue ?? wiringReads(functionName);
           if (functionName === "extensionModules") return reads.workOffers ?? wiringReads(functionName);
-          if (functionName === "callAllowed") return reads.callAllowed ?? true;
+          if (functionName === "callAllowed") return reads.callAllowed?.(args?.[0]) ?? true;
           const wired = wiringReads(functionName, args);
           if (wired !== undefined) return wired;
           if (functionName === "ADMIN_ROLE") return 0n;
@@ -1224,7 +1224,7 @@ describe("SHI-182: one registration path, community id only from this session's 
         expect(writeContractAsync).not.toHaveBeenCalled();
       });
 
-      it(`${mode}: SHI-337 names the missing work offers wiring and revokes nothing`, async () => {
+      it(`${mode}: SHI-337 names the missing work offers or treasury wiring and revokes nothing`, async () => {
         const run = async (reads: Parameters<typeof finalizeChain>[0]) => {
           const { executor, writeContractAsync } = finalizeChain(reads);
           const session = makeSession();
@@ -1234,7 +1234,14 @@ describe("SHI-182: one registration path, community id only from this session's 
           return message;
         };
         expect(await run({ workOffers: "0x0000000000000000000000000000000000000000" })).toMatch(/wiring is incomplete \(work offers module not registered\)/);
-        expect(await run({ callAllowed: false })).toMatch(/wiring is incomplete \(treasury not allowed to publish work offers\)/);
+        const { workOffers, revenueRouter } = makeSession().deploymentAddresses;
+        expect(await run({ callAllowed: (target) => target !== workOffers })).toMatch(
+          /wiring is incomplete \(treasury not allowed to publish work offers\)/
+        );
+        // SHI-352
+        expect(await run({ callAllowed: (target) => target !== revenueRouter })).toMatch(
+          /wiring is incomplete \(treasury not allowed to collect its sales revenue\)/
+        );
       });
     }
   });
@@ -1543,9 +1550,11 @@ describe("work offers wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-337)", () => {
   const ZERO = "0x0000000000000000000000000000000000000000";
   const KEY = keccak256(stringToBytes("workOffers"));
   const PUBLISH = toFunctionSelector("publish(uint256,address,uint256,uint32,address,string)");
+  const ROUTER = makeSession().deploymentAddresses.revenueRouter;
+  const WITHDRAW = toFunctionSelector("withdrawTreasury(address,uint256,address)");
 
   async function configure(
-    chain: { registered?: string; allowed?: boolean; arbitrator?: string },
+    chain: { registered?: string; allowed?: boolean; arbitrator?: string; collects?: boolean },
     options: { arbitrator?: string; session?: ReturnType<typeof makeSession> } = {}
   ) {
     process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = COORDINATOR;
@@ -1559,6 +1568,7 @@ describe("work offers wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-337)", () => {
         if (functionName === "authority") return "0x1000000000000000000000000000000000000003";
         if (functionName === "hasRole") return [true, 0];
         if (functionName === "extensionModules") return args?.[1] === KEY ? chain.registered ?? ZERO : ZERO;
+        if (functionName === "callAllowed" && args?.[0] === ROUTER) return args?.[1] === WITHDRAW && Boolean(chain.collects);
         if (functionName === "callAllowed") return args?.[0] === OFFERS && args?.[1] === PUBLISH && Boolean(chain.allowed);
         if (functionName === "arbitrator") return address === OFFERS ? chain.arbitrator ?? ZERO : ZERO;
         if (functionName === "lastDeploymentByCaller") {
@@ -1588,6 +1598,9 @@ describe("work offers wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-337)", () => {
     return {
       addresses,
       access: calls.find((call) => call.functionName === "bootstrapAccessAndRuntime"),
+      collection: calls
+        .filter((call) => call.address === ADAPTER && call.args?.includes(ROUTER))
+        .map((call) => [call.functionName, ...call.args]),
       writes: calls
         .filter((call) => call.args?.includes(OFFERS) || call.address === OFFERS)
         .map((call) => [call.address, call.functionName, ...call.args])
@@ -1599,6 +1612,11 @@ describe("work offers wiring in CONFIGURE_ACCESS_PERMISSIONS (SHI-337)", () => {
       [REGISTRY, "setExtensionModule", 1n, KEY, OFFERS],
       [ADAPTER, "setCallAllowed", OFFERS, PUBLISH, true]
     ]);
+  });
+
+  it("SHI-352: lets the Safe collect its sales revenue, once, without making the router a destination", async () => {
+    expect((await configure({})).collection).toEqual([["setCallAllowed", ROUTER, WITHDRAW, true]]);
+    expect((await configure({ collects: true })).collection).toEqual([]);
   });
 
   it("resumes an interrupted run sending only what the chain does not show yet", async () => {

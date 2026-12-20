@@ -107,6 +107,16 @@ describe("verification parity", () => {
       ]);
     });
 
+    it("SHI-352: fails when the treasury cannot collect its sales revenue, and says so", () => {
+      const collection = (treasuryCanCollect: boolean) =>
+        evaluateVerificationSnapshot({ ...base, commerce: { treasuryCanCollect } } as never).find((c) => c.key === "REVENUE_ROUTER_TREASURY_COLLECTION");
+      expect(collection(true)).toMatchObject({ passed: true });
+      expect(collection(false)).toMatchObject({
+        passed: false,
+        failureReason: "TreasuryAdapter lets the treasury collect its sales revenue: not wired"
+      });
+    });
+
     it("SHI-348: adds the jury checks with their reasons, and says when only the known accounts were read", () => {
       const jury = (juryRandomness: object) =>
         evaluateVerificationSnapshot({ ...base, juryRandomness } as never).filter((c) => c.key.startsWith("JURY_"));
@@ -520,7 +530,7 @@ describe("commerce wiring checks", () => {
     marketplaceActive: true,
     revenueTreasurySet: true
   };
-  const keys = ["MARKETPLACE_PAYMENT_TOKEN_SET", "REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED", "COMMERCE_DISPUTE_RECEIVER_SET"];
+  const keys = ["MARKETPLACE_PAYMENT_TOKEN_SET", "REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED", "REVENUE_ROUTER_TREASURY_COLLECTION", "COMMERCE_DISPUTE_RECEIVER_SET"];
   const commerceOf = (checks: ReturnType<typeof evaluateVerificationSnapshot>) =>
     checks.filter((c) => [...keys, "COMMERCE_ARBITRATOR_SET"].includes(c.key));
 
@@ -528,7 +538,7 @@ describe("commerce wiring checks", () => {
     const checks = commerceOf(
       evaluateVerificationSnapshot({
         ...snapshot,
-        commerce: { paymentTokenSet: false, paymentTokenRoutable: false, disputeReceiverSet: false }
+        commerce: { paymentTokenSet: false, paymentTokenRoutable: false, treasuryCanCollect: false, disputeReceiverSet: false }
       })
     );
     expect(checks.map((c) => c.key)).toEqual(keys);
@@ -536,7 +546,7 @@ describe("commerce wiring checks", () => {
   });
 
   it("checks the arbitrator only when one was configured", () => {
-    const commerce = { paymentTokenSet: true, paymentTokenRoutable: true, disputeReceiverSet: true };
+    const commerce = { paymentTokenSet: true, paymentTokenRoutable: true, treasuryCanCollect: true, disputeReceiverSet: true };
     expect(commerceOf(evaluateVerificationSnapshot({ ...snapshot, commerce })).map((c) => c.key)).toEqual(keys);
     expect(
       commerceOf(evaluateVerificationSnapshot({ ...snapshot, commerce: { ...commerce, arbitratorSet: false } })).at(-1)

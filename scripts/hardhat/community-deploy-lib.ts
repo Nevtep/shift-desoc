@@ -1372,6 +1372,7 @@ export async function wireCommunityRoles(
   }
   await wireInvestorContracts(addresses, signer, txOverrides, config.investmentArbitrator);
   await wireMembershipInvites(communityId, addresses, signer, txOverrides, grantRole);
+  await wireTreasuryCollection(addresses, signer, txOverrides);
   await wireWorkOffers(communityId, addresses, signer, txOverrides, config.workOffersArbitrator);
   await wireJuryRandomness(addresses, signer, txOverrides, grantRole, config);
 
@@ -1569,6 +1570,32 @@ async function verifyRequestHub(communityId: number, addresses: CommunityStackAd
     (await hub.communityRegistry()).toLowerCase() !== addresses.communityRegistry.toLowerCase()
   ) {
     throw new Error("RequestHub belongs to another community or registry");
+  }
+}
+
+async function treasuryCollectionCall(addresses: CommunityStackAddresses, signer?: any) {
+  const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter, signer);
+  const router = await ethers.getContractAt("RevenueRouter", addresses.revenueRouter);
+  return { adapter, selector: router.interface.getFunction("withdrawTreasury")!.selector };
+}
+
+/**
+ * SHI-352: the treasury's part of every sale waits in the RevenueRouter until the Safe withdraws it, and the Safe only
+ * sends calls registered in the adapter. The router is not made an allowed destination: tokens sent to it are lost.
+ * Needs the AccessManager ADMIN_ROLE, so it runs before any handoff. Not sent again once the chain shows it.
+ */
+async function wireTreasuryCollection(addresses: CommunityStackAddresses, signer: any, txOverrides: TxOverrides): Promise<void> {
+  const { adapter, selector } = await treasuryCollectionCall(addresses, signer);
+  if (!(await adapter.callAllowed(addresses.revenueRouter, selector))) {
+    await (await adapter.setCallAllowed(addresses.revenueRouter, selector, true, txOverrides)).wait();
+  }
+}
+
+/** SHI-352: what `wireTreasuryCollection` leaves in place, read from the chain. */
+async function verifyTreasuryCollection(addresses: CommunityStackAddresses): Promise<void> {
+  const { adapter, selector } = await treasuryCollectionCall(addresses);
+  if (!(await adapter.callAllowed(addresses.revenueRouter, selector))) {
+    throw new Error("The treasury cannot collect its sales revenue: TreasuryAdapter does not allow RevenueRouter.withdrawTreasury");
   }
 }
 
@@ -2233,6 +2260,7 @@ async function verifyCommunityWiring(
   await verifyInvestorWiring(addresses, accessManager, investmentArbitrator);
   await verifyRequestHub(communityId, addresses, allowMissingModules);
   await verifyMembershipInvitesWiring(communityId, addresses, allowMissingModules);
+  await verifyTreasuryCollection(addresses);
   await verifyWorkOffersWiring(communityId, addresses, workOffersArbitrator, allowMissingModules);
   await verifyJuryRandomnessWiring(addresses, juryVrf, allowMissingModules);
   await assertAccessWiring(addresses, allowMissingModules);

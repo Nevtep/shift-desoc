@@ -29,7 +29,7 @@ import {
   JURY_RANDOMNESS_ABI,
 } from "./compiled-abis";
 import { MEMBERSHIP_INVITES_KEY, WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
-import { WORK_OFFERS_PUBLISH_SELECTOR } from "./work-offers";
+import { WITHDRAW_TREASURY_SELECTOR, WORK_OFFERS_PUBLISH_SELECTOR } from "./treasury-calls";
 import { assertSafeFlowChainAllowed, loadSafeConstants } from "./safe-treasury";
 import {
   type SafeStepDeps,
@@ -2951,6 +2951,26 @@ async function executeConfigureAccessPermissions(
   if (!routable) {
     await executeRestrictedWrite({ address: router, abi: REVENUE_ROUTER_ABI, functionName: "setSupportedToken", args: [orderToken, true] });
   }
+  // SHI-352: the treasury's part of every sale waits in the router until the Safe withdraws it, and the Safe only sends
+  // registered calls. The router is not made an allowed destination: tokens sent straight to it are lost.
+  const adapter = requireAddressArg(treasuryAdapter, "run.treasuryAdapter");
+  const allowTreasuryCall = async (target: `0x${string}`, selector: `0x${string}`) => {
+    const allowed = await publicClient.readContract({
+      address: adapter,
+      abi: TREASURY_ADAPTER_ABI,
+      functionName: "callAllowed",
+      args: [target, selector]
+    });
+    if (!allowed) {
+      await executeRestrictedWrite({
+        address: adapter,
+        abi: TREASURY_ADAPTER_ABI,
+        functionName: "setCallAllowed",
+        args: [target, selector, true]
+      });
+    }
+  };
+  await allowTreasuryCall(router, WITHDRAW_TREASURY_SELECTOR);
   const isHousingProvider = await publicClient.readContract({
     address: storeCatalog,
     abi: STORE_CATALOG_ABI,
@@ -3032,21 +3052,7 @@ async function executeConfigureAccessPermissions(
       args: [BigInt(communityId), WORK_OFFERS_KEY, workOffers]
     });
   }
-  const adapter = requireAddressArg(treasuryAdapter, "run.treasuryAdapter");
-  const treasuryCanPublish = await publicClient.readContract({
-    address: adapter,
-    abi: TREASURY_ADAPTER_ABI,
-    functionName: "callAllowed",
-    args: [workOffers, WORK_OFFERS_PUBLISH_SELECTOR]
-  });
-  if (!treasuryCanPublish) {
-    await executeRestrictedWrite({
-      address: adapter,
-      abi: TREASURY_ADAPTER_ABI,
-      functionName: "setCallAllowed",
-      args: [workOffers, WORK_OFFERS_PUBLISH_SELECTOR, true]
-    });
-  }
+  await allowTreasuryCall(workOffers, WORK_OFFERS_PUBLISH_SELECTOR);
   // Optional, like the other arbitrators: without one, no offer can be published until it is set.
   const workOffersArbitrator = (context.config.workOffersArbitrator ?? "").trim();
   if (workOffersArbitrator && !sameAddress(await readAddress(workOffers, WORK_OFFERS_ABI, "arbitrator"), workOffersArbitrator)) {
@@ -3428,18 +3434,23 @@ async function assertCommunityWiringComplete(
   })) as readonly unknown[];
   const revenuePolicySet = revenuePolicy.some((value) => BigInt(value as bigint | number) !== 0n);
 
-  // SHI-337: after the handoff only a vote could register the module or allow the treasury call.
+  // SHI-337, SHI-352: after the handoff only a vote could register the module or allow a treasury call.
+  const treasuryCallAllowed = (target: `0x${string}`, selector: `0x${string}`) =>
+    publicClient.readContract({
+      address: requireAddressArg(runAddresses.treasuryAdapter, "run.treasuryAdapter"),
+      abi: TREASURY_ADAPTER_ABI,
+      functionName: "callAllowed",
+      args: [target, selector],
+    });
+  const treasuryCanCollect = await treasuryCallAllowed(
+    requireAddressArg(runAddresses.revenueRouter, "run.revenueRouter"),
+    WITHDRAW_TREASURY_SELECTOR,
+  );
   const workOffers = runAddresses.workOffers;
   const registeredWorkOffers = await readExtensionModule(publicClient, sharedInfra.communityRegistry, id, WORK_OFFERS_KEY);
   const workOffersRegistered = Boolean(workOffers) && registeredWorkOffers?.toLowerCase() === workOffers?.toLowerCase();
   const treasuryCanPublish =
-    workOffersRegistered &&
-    (await publicClient.readContract({
-      address: requireAddressArg(runAddresses.treasuryAdapter, "run.treasuryAdapter"),
-      abi: TREASURY_ADAPTER_ABI,
-      functionName: "callAllowed",
-      args: [workOffers, WORK_OFFERS_PUBLISH_SELECTOR],
-    }));
+    workOffersRegistered && (await treasuryCallAllowed(workOffers as `0x${string}`, WORK_OFFERS_PUBLISH_SELECTOR));
 
   // SHI-348: the same facts VERIFY shows. Without them no work can be submitted, or a stranger could pick a jury.
   const jury = await readJuryRandomnessProblems(publicClient, {
@@ -3461,6 +3472,7 @@ async function assertCommunityWiringComplete(
     ...(missingModules.length > 0 ? [`modules not registered (${missingModules.join(", ")})`] : []),
     ...(mismatchedModules.length > 0 ? [`modules registered at a different address (${mismatchedModules.join(", ")})`] : []),
     ...(revenuePolicySet ? [] : ["revenue policy not set"]),
+    ...(treasuryCanCollect ? [] : ["treasury not allowed to collect its sales revenue"]),
     ...(workOffersRegistered ? [] : ["work offers module not registered"]),
     ...(workOffersRegistered && !treasuryCanPublish ? ["treasury not allowed to publish work offers"] : []),
     ...(juryProblems.length > 0 ? [`jury draw: ${juryProblems.join(", ")}`] : []),

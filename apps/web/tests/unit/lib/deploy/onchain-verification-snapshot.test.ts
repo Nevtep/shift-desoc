@@ -179,7 +179,7 @@ describe("readVerificationSnapshot commerce wiring", () => {
   const TOKEN = addr(0x21);
   const DISPUTES = addr(0x22);
   const ARBITRATOR = addr(0x23);
-  const modules = { ...FULL_MODULES, commerceDisputes: DISPUTES, storeCatalog: addr(0x24), housingManager: addr(0x25) };
+  const modules = { ...FULL_MODULES, commerceDisputes: DISPUTES, storeCatalog: addr(0x24), housingManager: addr(0x25), treasuryAdapter: addr(0x26) };
 
   beforeEach(() => {
     vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);
@@ -195,6 +195,10 @@ describe("readVerificationSnapshot commerce wiring", () => {
       if (call.functionName === "usdc") return TOKEN;
       if (call.functionName === "stockProviders") return wired;
       if (call.functionName === "supportedTokens") return wired && call.args[0] === TOKEN;
+      if (call.functionName === "callAllowed") {
+        return wired && call.address === modules.treasuryAdapter && call.args[0] === modules.revenueRouter
+          && call.args[1] === toFunctionSelector("withdrawTreasury(address,uint256,address)");
+      }
       if (call.functionName === "disputeReceiver") return wired ? modules.marketplace : ZERO;
       if (call.functionName === "arbitrator") return wired ? ARBITRATOR : ZERO;
       return fallback(call);
@@ -207,6 +211,7 @@ describe("readVerificationSnapshot commerce wiring", () => {
     expect(snapshot.commerce).toEqual({
       paymentTokenSet: true,
       paymentTokenRoutable: wired,
+      treasuryCanCollect: wired,
       housingStockProvider: wired,
       disputeReceiverSet: wired,
       arbitratorSet: wired

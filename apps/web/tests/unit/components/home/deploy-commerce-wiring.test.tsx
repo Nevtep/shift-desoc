@@ -53,7 +53,8 @@ describe("commerce wiring in the deploy wizard (SHI-295)", () => {
       <DeployStepList steps={configureRunning()} authorityMode="admin_managed" hasArbitrator />
     );
     expect(screen.getByText("CommerceDisputes.setArbitrator")).toBeInTheDocument();
-    expect(screen.getByText("TreasuryAdapter.setCallAllowed")).toBeInTheDocument();
+    // collecting the sales revenue, and publishing a work offer
+    expect(screen.getAllByText("TreasuryAdapter.setCallAllowed")).toHaveLength(2);
     expect(screen.queryByText("WorkOffers.setArbitrator")).not.toBeInTheDocument();
     unmountCommerce();
 

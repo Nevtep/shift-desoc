@@ -31,6 +31,7 @@ const wizardPrereqs = {
     },
     plannedLabels: {
       supportPaymentTokenRevenue: "Aceptar USDC en ingresos",
+      allowTreasuryCollection: "Permitir que la tesorería cobre las ventas",
       setHousingStockProvider: "Conectar la vivienda a la tienda",
       setDisputeReceiver: "Conectar disputas con el Marketplace",
       setArbitrator: "Configurar el árbitro de comercio",
@@ -47,6 +48,7 @@ const wizardPrereqs = {
     },
     plannedPurpose: {
       supportPaymentTokenRevenue: "Permite que las compras pagadas en USDC se repartan por el RevenueRouter.",
+      allowTreasuryCollection: "El Safe puede retirar del router la parte de las ventas que le toca a la tesorería.",
       setHousingStockProvider: "La vivienda descuenta y devuelve stock a través de la tienda de la comunidad.",
       setDisputeReceiver: "Las resoluciones y cancelaciones de disputas llegan al Marketplace.",
       setArbitrator: "Permite abrir disputas de órdenes con el árbitro que indicaste.",
@@ -91,6 +93,7 @@ const wizardPrereqs = {
     },
     plannedLabels: {
       supportPaymentTokenRevenue: "Accept USDC as revenue",
+      allowTreasuryCollection: "Let the treasury collect its sales",
       setHousingStockProvider: "Connect housing to the store",
       setDisputeReceiver: "Connect disputes to the Marketplace",
       setArbitrator: "Set the commerce arbitrator",
@@ -107,6 +110,7 @@ const wizardPrereqs = {
     },
     plannedPurpose: {
       supportPaymentTokenRevenue: "Lets purchases paid in USDC be routed through the RevenueRouter.",
+      allowTreasuryCollection: "The Safe can withdraw the treasury's part of the sales from the router.",
       setHousingStockProvider: "Housing takes and returns stock through the community store.",
       setDisputeReceiver: "Dispute rulings and cancellations reach the Marketplace.",
       setArbitrator: "Lets order disputes be opened with the arbitrator you gave.",
