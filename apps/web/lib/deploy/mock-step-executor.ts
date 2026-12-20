@@ -101,7 +101,7 @@ export async function mockReadVerificationSnapshot(
     },
     marketplaceActive: true,
     revenueTreasurySet: true,
-    commerce: { paymentTokenSet: true, paymentTokenRoutable: true, housingStockProvider: true, disputeReceiverSet: true },
+    commerce: { paymentTokenSet: true, paymentTokenRoutable: true, treasuryCanCollect: true, housingStockProvider: true, disputeReceiverSet: true },
     workOffers: { registered: true, treasuryCallAllowed: true },
     juryRandomness: { provider: [], network: [], roles: [] },
     otherAuthority: { problems: [] },

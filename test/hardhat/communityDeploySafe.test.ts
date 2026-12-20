@@ -10,6 +10,8 @@ import {
   verifyCommunityDeployment,
   wireCommunityRoles,
 } from "../../scripts/hardhat/community-deploy-lib";
+import { createSafeWrapReader } from "../../apps/web/lib/treasury/chain-readers";
+import { buildRouterWithdrawAction } from "../../apps/web/lib/treasury/spend-builder";
 import { SafeInfra, buildSetupData, completeSafeHandoff, execAsOwner, installTreasuryGuard, predictSafeAddress, provisionTreasurySafe, treasurySaltNonce } from "../../scripts/hardhat/safe-provisioning";
 
 const { ethers } = hre;
@@ -303,6 +305,87 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
     it("governance-managed: the Safe, now owned by the Timelock, publishes the same way", async function () {
       await publishFromSafe("governance-managed", FOUNDER_TOKENS);
     });
+  });
+
+  describe("the treasury collects its sales revenue right after the deploy (SHI-352)", function () {
+    /** A sale through the store, then the withdrawal the Manager builds, sent by the Safe through its real guard. */
+    async function sellAndCollect(mode: string, initialMembershipTokens: bigint) {
+      const [deployerSigner, buyer] = await ethers.getSigners();
+      const currency = await deployStableToken(deployerSigner);
+      const { communityId, addresses, config, deployer } = await deploy({
+        initialMembershipTokens,
+        treasuryStableToken: currency,
+        supportedTokens: [currency],
+      });
+      expect(await wireCommunityRoles(communityId, addresses, config)).to.equal(mode);
+      expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal(mode);
+
+      let authority: any = deployerSigner;
+      if (mode === "governance-managed") {
+        await hre.network.provider.send("hardhat_setBalance", [addresses.timelock, "0xde0b6b3a7640000"]);
+        await hre.network.provider.send("hardhat_impersonateAccount", [addresses.timelock]);
+        authority = await ethers.getSigner(addresses.timelock);
+      }
+      const price = 250n;
+      const erc20 = new ethers.Contract(
+        currency,
+        ["function transfer(address,uint256) returns (bool)", "function approve(address,uint256) returns (bool)", "function balanceOf(address) view returns (uint256)"],
+        deployerSigner,
+      );
+      const catalog = await ethers.getContractAt("StoreCatalog", addresses.storeCatalog, authority);
+      const store = await ethers.getContractAt("Marketplace", addresses.marketplace, buyer);
+      const router = await ethers.getContractAt("RevenueRouter", addresses.revenueRouter);
+      const service = {
+        stockType: 0, provider: ethers.ZeroAddress, productId: 0, basePrice: price, stock: 1, projectId: 0,
+        currency: ethers.ZeroAddress, deliveryRole: ethers.ZeroHash, metadataURI: "ipfs://offer",
+      };
+      await (await catalog.createOffer(service, 0)).wait();
+      await (await erc20.transfer(buyer.address, price)).wait();
+      await (await (erc20.connect(buyer) as any).approve(addresses.marketplace, price)).wait();
+      await (await store.purchase(1, "0x", price)).wait();
+      await (await (store.connect(authority) as any).markOrderDelivered(1, 0)).wait();
+      await hre.network.provider.send("evm_increaseTime", [31 * 86_400]);
+      await (await store.settleOrder(1)).wait();
+      const owed = await router.treasuryAccrual(currency);
+      expect(owed).to.equal(price);
+
+      const safe = addresses.treasurySafe!;
+      const signerAddress = await authority.getAddress();
+      const action = await buildRouterWithdrawAction(createSafeWrapReader({ safe: safe as any, timelock: signerAddress }), {
+        router: addresses.revenueRouter as any,
+        token: currency as any,
+        amount: owed,
+        safe: safe as any,
+      });
+      const collect = () => authority.sendTransaction({ to: action.target, data: action.data });
+      return { addresses, adapter: await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter), router, erc20, currency, owed, safe, authority, action, collect };
+    }
+
+    for (const [mode, tokens] of [["admin-managed", 0n], ["governance-managed", FOUNDER_TOKENS]] as const) {
+      it(`${mode}: the Safe collects a sale, only for itself, and still cannot send tokens to the router`, async function () {
+        const t = await sellAndCollect(mode, tokens);
+        const refused = async (to: string, data: string) =>
+          execAsOwner({ signer: t.authority, safe: t.safe, to, data }).then(() => "executed", (error: unknown) => String(error));
+        const reason = (text: string) => new RegExp(`PolicyRejected\\(\\\\?"${ethers.encodeBytes32String(text)}`);
+
+        await (await t.collect()).wait();
+        expect(await t.erc20.balanceOf(t.safe)).to.equal(t.owed);
+        expect(await t.router.treasuryAccrual(t.currency)).to.equal(0n);
+
+        // Only the Safe itself can be paid
+        const toDeployer = t.router.interface.encodeFunctionData("withdrawTreasury", [t.currency, t.owed, await t.authority.getAddress()]);
+        expect(await refused(t.addresses.revenueRouter, toDeployer)).to.match(reason("ROUTER_TO_NOT_SAFE"));
+
+        // The adapter builds the same call the Manager built
+        const [target, value, data] = await t.adapter.buildRouterTreasuryWithdrawTx(t.addresses.revenueRouter, t.currency, t.owed);
+        expect([target, value, data]).to.deep.equal([t.action.inner!.to, 0n, t.action.inner!.data]);
+
+        // Tokens sent straight to the router could not be recovered
+        const toRouter = t.erc20.interface.encodeFunctionData("transfer", [t.addresses.revenueRouter, t.owed]);
+        expect(await refused(t.currency, toRouter)).to.match(reason("DEST_NOT_ALLOWED"));
+        expect(await t.erc20.balanceOf(t.safe)).to.equal(t.owed);
+      });
+    }
   });
 
   it("VERIFY fails when the recorded guard is not the installed one", async function () {

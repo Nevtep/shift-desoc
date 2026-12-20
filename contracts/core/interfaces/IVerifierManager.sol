@@ -21,7 +21,7 @@ interface IVerifierManager {
     function drawJury(uint256 selectionId, uint256 seed) external returns (address[] memory selectedJurors);
 
     /// @notice Handle fraud detection by initiating governance ban process
-    /// @param engagementId Engagement ID where fraud was detected
+    /// @param engagementId Selection id of the jury where fraud was detected
     /// @param offenders Array of juror addresses that voted incorrectly
     /// @param evidenceCID IPFS hash with fraud evidence
     function reportFraud(

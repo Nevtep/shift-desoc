@@ -99,8 +99,6 @@ contract Engagements is IJuryAssigner, AccessManaged, ReentrancyGuard {
     ///      collide with engagement ids
     uint256 internal constant APPEAL_SELECTION_BASE = 1 << 128;
 
-    /// @notice Events for engagement lifecycle
-    /// @notice The membership token reward could not be minted (holdings cap); the engagement still resolves
     error InvalidCommunityId();
     error EmptyEvidence();
     error ActionNotActive();
@@ -137,6 +135,7 @@ contract Engagements is IJuryAssigner, AccessManaged, ReentrancyGuard {
     error AlreadyFinalized();
     error NoPendingReport();
 
+    /// @notice The membership token reward could not be minted (holdings cap); the engagement still resolves
     event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
 
     event VerificationFinalized(uint256 indexed engagementId, Types.EngagementStatus finalStatus);

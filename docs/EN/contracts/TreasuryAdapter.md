@@ -29,7 +29,7 @@ Every setter emits `PolicyUpdated(communityId, kind, target, value)`; `setCallAl
 
 ### Hardening of `setCallAllowed`
 
-Forbidden targets: the zero address, the Safe, the guard, the adapter, the AccessManager, the Timelock, the ParamController, the CommunityRegistry, the Governor and the guard's handoff helper. Forbidden selectors on this path: `transfer`, `transferFrom`, `approve`, `increaseAllowance` (they have dedicated shapes). An allowed token cannot be registered as a call target for any selector: it moves only through the `transfer` and `approve` shapes. Every registered target is trusted with the funds it can pull from the Safe.
+Forbidden targets: the zero address, the Safe, the guard, the adapter, the AccessManager, the Timelock, the ParamController, the CommunityRegistry, the Governor and the guard's handoff helper. Forbidden selectors on this path: `transfer`, `transferFrom`, `approve`, `increaseAllowance` (they have dedicated shapes). An allowed token cannot be registered as a call target for any selector: it moves only through the `transfer` and `approve` shapes. The order does not matter: if a token is allowed after one of its calls was registered, `isSafeTxAllowed` refuses that call (`CALL_NOT_ALLOWED`) for as long as the token stays allowed; `callAllowed` still returns `true`, because it only reads the registration. Every registered target is trusted with the funds it can pull from the Safe.
 
 ## `isSafeTxAllowed(to, value, data, operation) -> (ok, reason)`
 
@@ -38,11 +38,15 @@ Allows exactly:
 1. `ERC20.transfer(recipient, amount)` on an allowed token to an allowed destination (cap checked only when `capBps > 0`);
 2. `ERC20.approve(spender, amount)` on an allowed token, spender = vault adapter or registered target (cap checked only when `capBps > 0`);
 3. `RevenueRouter.withdrawTreasury(token, amount, to)` registered through `setCallAllowed`, only with `to == Safe`;
-4. any other `(target, selector)` registered through `setCallAllowed` (value 0, Call).
+4. any other `(target, selector)` registered through `setCallAllowed` whose target is not an allowed token (value 0, Call).
 
 Everything else is rejected with a reason: `TREASURY_NOT_SET`, `VALUE_NOT_ZERO`, `OP_NOT_CALL`, `BAD_CALLDATA`, `TOKEN_NOT_ALLOWED`, `DEST_NOT_ALLOWED`, `ADAPTER_NOT_ALLOWED`, `AMOUNT_EXCEEDS_CAP`, `CALL_NOT_ALLOWED`, `ROUTER_TO_NOT_SAFE`. The Manager uses this view to simulate the exact decision the guard will take.
 
 `isSafeTxAllowed` is the static policy only; the pause of the adapter does not change its answer (the guard has its own pause).
+
+### Collecting the sales revenue
+
+The deploy registers `RevenueRouter.withdrawTreasury` as an allowed call, so the Safe can collect its part of the sales from the first day, with no extra setting. The router is **not** an allowed destination, and it should not be one: tokens sent straight to the router are lost, and `withdrawTreasury` does not need it. Collecting works for any currency the router owes to the treasury, also one that is not an allowed token yet; the Safe cannot spend that currency until it is allowed.
 
 ### Funding a work offer
 
@@ -52,7 +56,7 @@ The deploy registers `WorkOffers.publish` as an allowed call. The Safe funds an 
 
 - `buildSafeExecTx(to, value, data)`: `(safe, 0, execTransaction calldata)` with the pre-validated signature of the Timelock (`bytes32(owner) | 0 | 0x01`, zero gas parameters). No signature round: the Timelock is the single owner, threshold 1.
 - `buildSafeExecTxFor(owner, to, value, data)`: same for an explicit owner (admin-managed phase).
-- `buildRouterTreasuryWithdrawTx(router, token, amount)`: calldata for `RevenueRouter.withdrawTreasury(token, amount, safe)`; the receiver is fixed to the Safe, the router must be an allowed destination.
+- `buildRouterTreasuryWithdrawTx(router, token, amount)`: calldata for `RevenueRouter.withdrawTreasury(token, amount, safe)`; the receiver is fixed to the Safe. It gives the same answer as `isSafeTxAllowed`: the call must be registered with `setCallAllowed`, and the router does not have to be an allowed destination.
 - Payload builders that validate against `validateSpend`: `buildERC20TransferTx`, `buildVaultDepositTx`, and `buildVaultWithdrawTx`.
 
 Builders revert with `TxValidationFailed(reason)`; a destination that is allowed in the same proposal is not yet allowed when the Manager builds the payload, so "allow destination + pay" proposals encode the Safe call directly (the guard reads the allowlist at execution time).

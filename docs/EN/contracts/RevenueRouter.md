@@ -82,7 +82,7 @@ Pulls `amount` from the caller (the Marketplace) with `transferFrom`, reverts on
 | `claimInvestment(tokenId, token, to)` | owner of the INVESTMENT SBT | `investedAmount x (cohortIndex - indexPaid) / 1e18` |
 | `withdrawTreasury(token, amount, to)` | only the address set by `setCommunityTreasury` (the community Safe) | up to `treasuryAccrual(token)` |
 
-`withdrawTreasury` is capped by the treasury accrual, which is separate from worker and investor entitlements, so it cannot take funds owed to workers or investors. Route the call through the Safe: `TreasuryAdapter.buildRouterTreasuryWithdrawTx` fixes `to` to the Safe and the guard rejects any other receiver (`ROUTER_TO_NOT_SAFE`). It emits `TreasuryWithdrawn` only.
+`withdrawTreasury` is capped by the treasury accrual, which is separate from worker and investor entitlements, so it cannot take funds owed to workers or investors. Route the call through the Safe: `TreasuryAdapter.buildRouterTreasuryWithdrawTx` fixes `to` to the Safe, the deploy registers the call in the adapter, and the guard rejects any other receiver (`ROUTER_TO_NOT_SAFE`). It emits `TreasuryWithdrawn` only.
 
 Views: `getClaimablePosition`, `getClaimableInvestment`, `treasuryAccrual`, `activePositionPoints`, `positionsIndex`, `supportedTokens`, `communityTreasuries`.
 

@@ -273,6 +273,29 @@ contract TreasuryAdapterSafeTest is Test {
         assertEq(reason, bytes32("CALL_NOT_ALLOWED"));
     }
 
+    /// @notice SHI-352: an allowed token only moves through transfer and approve, whatever was set first.
+    function testRegisteredCallIsRefusedOnceItsTargetIsAnAllowedToken() public {
+        bytes4 sel = ITokenLike.redeem.selector;
+        bytes memory data = abi.encodeCall(ITokenLike.redeem, (3 ether));
+        bytes memory expected = abi.encodeWithSelector(Errors.InvalidInput.selector, "token calls not allowed");
+
+        // token first: the call cannot be registered
+        vm.expectRevert(expected);
+        adapter.setCallAllowed(address(token), sel, true);
+
+        // call first: it stops working when the target becomes a token, and works again when it stops being one
+        adapter.setCallAllowed(communityToken, sel, true);
+        adapter.setTokenAllowed(communityToken, true);
+        (bool ok, bytes32 reason) = adapter.isSafeTxAllowed(communityToken, 0, data, SafeOperation.Call);
+        assertFalse(ok);
+        assertEq(reason, adapter.REASON_CALL_NOT_ALLOWED());
+        (ok,) = adapter.isSafeTxAllowed(communityToken, 0, _transfer(dest, 1), SafeOperation.Call);
+        assertTrue(ok);
+        adapter.setTokenAllowed(communityToken, false);
+        (ok,) = adapter.isSafeTxAllowed(communityToken, 0, data, SafeOperation.Call);
+        assertTrue(ok);
+    }
+
     function testForbiddenTargetStaysBlockedEvenIfRegisteredBeforeRewire() public {
         // register while safe is something else, then rewire the registry so target == safe: static check blocks it
         address later = address(0x1A7E4);

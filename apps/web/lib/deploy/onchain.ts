@@ -9,7 +9,7 @@ import credentialManagerArtifact from "../../abis/CredentialManager.json" assert
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
 import { ACCESS_MANAGED_AUTHORITY_ABI, COHORT_REGISTRY_ABI, COMMERCE_DISPUTES_ABI, ENGAGEMENTS_ABI, INVESTMENT_COHORT_MANAGER_ABI, COMMUNITY_REGISTRY_ABI, STORE_CATALOG_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI, WORK_OFFERS_ABI } from "./compiled-abis";
 import { MEMBERSHIP_INVITES_KEY, WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
-import { WORK_OFFERS_PUBLISH_SELECTOR } from "./work-offers";
+import { WITHDRAW_TREASURY_SELECTOR, WORK_OFFERS_PUBLISH_SELECTOR } from "./treasury-calls";
 import { describeBindingProblems, readCommunityBindings, withRegistryModules } from "./community-binding";
 import { readAccessWiringProblems } from "./access-wiring";
 import { readOtherAuthorityHolders } from "./authority-holders";
@@ -600,6 +600,17 @@ export async function readVerificationSnapshot(
   const disputesResolver = await roleHeld(ROLES.COMMERCE_DISPUTES_RESOLVER_ROLE, commerceDisputes);
   const storeCheckout = await roleHeld(ROLES.STORE_CHECKOUT_CALLER_ROLE, marketplace);
   const sanctionsRole = await roleHeld(ROLES.REVENUE_ROUTER_SANCTIONS_ROLE, positionSanctions);
+  const readTreasuryAdapter = (functionName: string, args: readonly unknown[]) => () =>
+    publicClient.readContract({
+      address: (nonZero(modules.treasuryAdapter) ?? nonZero(deploymentAddresses?.treasuryAdapter) ?? ZERO_ADDRESS) as `0x${string}`,
+      abi: TREASURY_ADAPTER_ABI,
+      functionName,
+      args
+    });
+  // The guard refuses every call to an allowed token, also a registered one.
+  const treasuryCallAllowed = async (target: string, selector: `0x${string}`) =>
+    (await holds(readTreasuryAdapter("callAllowed", [target, selector]), true)) &&
+    (await holds(readTreasuryAdapter("tokenAllowed", [target]), false));
   const commerce: NonNullable<VerificationSnapshot["commerce"]> = {
     paymentTokenSet: await holds(
       () => publicClient.readContract({ address: marketplace, abi: marketplaceAbi, functionName: "usdc" }),
@@ -615,6 +626,8 @@ export async function readVerificationSnapshot(
         }),
       true
     ),
+    // SHI-352: without it the treasury's part of the sales stays in the router until a vote allows the call.
+    treasuryCanCollect: await treasuryCallAllowed(revenueRouter, WITHDRAW_TREASURY_SELECTOR),
     housingStockProvider: await holds(
       () =>
         publicClient.readContract({
@@ -673,21 +686,10 @@ export async function readVerificationSnapshot(
   let workOffers: VerificationSnapshot["workOffers"];
   if (deployedWorkOffers || registeredWorkOffers !== undefined) {
     const offers = deployedWorkOffers ?? registeredWorkOffers ?? ZERO_ADDRESS;
-    const adapter =
-      nonZero(modules.treasuryAdapter) ?? nonZero(deploymentAddresses?.treasuryAdapter) ?? (ZERO_ADDRESS as `0x${string}`);
     const arbitrator = expectations?.workOffersArbitrator;
     workOffers = {
       registered: registeredWorkOffers?.toLowerCase() === offers.toLowerCase(),
-      treasuryCallAllowed: await holds(
-        () =>
-          publicClient.readContract({
-            address: adapter,
-            abi: TREASURY_ADAPTER_ABI,
-            functionName: "callAllowed",
-            args: [offers, WORK_OFFERS_PUBLISH_SELECTOR]
-          }),
-        true
-      ),
+      treasuryCallAllowed: await treasuryCallAllowed(offers, WORK_OFFERS_PUBLISH_SELECTOR),
       ...(arbitrator
         ? {
             arbitratorSet: await holds(

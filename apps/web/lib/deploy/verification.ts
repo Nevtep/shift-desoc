@@ -39,6 +39,7 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   REVENUE_ROUTER_TREASURY_SET: "RevenueRouter treasury is configured",
   MARKETPLACE_PAYMENT_TOKEN_SET: "Marketplace payment token is USDC",
   REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED: "RevenueRouter accepts USDC (purchases can be routed)",
+  REVENUE_ROUTER_TREASURY_COLLECTION: "TreasuryAdapter lets the treasury collect its sales revenue",
   COMMERCE_DISPUTE_RECEIVER_SET: "CommerceDisputes receiver is the Marketplace",
   COMMERCE_ARBITRATOR_SET: "CommerceDisputes arbitrator is the configured one",
   INVESTOR_REGISTRY_ROUTER: "CohortRegistry revenue router is the community RevenueRouter",
@@ -411,6 +412,7 @@ export function evaluateVerificationSnapshot(
       ? ([
           ["MARKETPLACE_PAYMENT_TOKEN_SET", commerce.paymentTokenSet],
           ["REVENUE_ROUTER_PAYMENT_TOKEN_SUPPORTED", commerce.paymentTokenRoutable],
+          ["REVENUE_ROUTER_TREASURY_COLLECTION", commerce.treasuryCanCollect],
           ["COMMERCE_HOUSING_STOCK_PROVIDER", commerce.housingStockProvider],
           ["COMMERCE_DISPUTE_RECEIVER_SET", commerce.disputeReceiverSet],
           ["COMMERCE_ARBITRATOR_SET", commerce.arbitratorSet]

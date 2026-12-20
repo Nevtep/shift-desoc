@@ -29,7 +29,7 @@ La tesorería de la comunidad es un **Safe v1.5.0 (SafeL2)**. El Timelock de la 
 
 1. **Administrado (staging).** Safe creado con el deployer como único dueño; guard instalado **primero el module guard y después el de transacciones** (la primera instalación no está protegida porque el slot está vacío); `setGuard` en el adapter; tokens, destinos y llamadas registradas configurados.
 2. **Gobernanza.** El traspaso con el helper deja dueños `[Timelock]`, umbral 1. El gasto pasa por una propuesta: el Timelock llama `execTransaction` con firma pre-validada (`TreasuryAdapter.buildSafeExecTx`).
-3. **Ingresos.** El Safe cobra su parte de las ventas con `RevenueRouter.withdrawTreasury`. La comunidad registra esa llamada una vez, con `TreasuryAdapter.setCallAllowed`; el despliegue no lo hace. Recibe cada moneda tal como se pagó, y no hay nada que canjear.
+3. **Ingresos.** El Safe cobra su parte de las ventas con `RevenueRouter.withdrawTreasury`. El despliegue ya registra esa llamada en el `TreasuryAdapter`, así que funciona antes y después del traspaso sin ninguna configuración adicional. Recibe cada moneda tal como se pagó, y no hay nada que canjear.
 
 ## Cómo llega el dinero al Safe
 

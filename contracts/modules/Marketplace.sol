@@ -261,10 +261,10 @@ contract Marketplace is IDisputeReceiver, ReentrancyGuard, SBTPermissioned, Paus
     // ============ Purchase & Escrow ============
 
     /**
-     * @notice Buy one unit of an offer, paid in USDC
+     * @notice Buy one unit of an offer, paid in the offer's currency (USDC unless it names another accepted one)
      * @param offerId The offer to purchase
      * @param params Provider-specific parameters (e.g. dates for housing)
-     * @param maxPrice Refuse to pay more than this
+     * @param maxPrice Refuse to pay more than this, in that currency
      * @return orderId The created order ID
      */
     function purchase(uint256 offerId, bytes calldata params, uint256 maxPrice)

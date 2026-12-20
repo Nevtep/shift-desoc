@@ -388,6 +388,47 @@ describe("Community deploy freeze wiring", function () {
     });
   });
 
+  describe("the treasury may collect its sales revenue (SHI-352)", function () {
+    it("registers only that call, sends nothing on a second run, and VERIFY and the handoff refuse to go on without it", async function () {
+      const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: FOUNDER_TOKENS });
+      const adminManaged = { ...config, handoffToGovernance: false };
+      await wireCommunityRoles(communityId, addresses, adminManaged);
+      const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
+      const router = await ethers.getContractAt("RevenueRouter", addresses.revenueRouter);
+      const withdraw = router.interface.getFunction("withdrawTreasury")!.selector;
+      const policies = async (from: number) =>
+        (await adapter.queryFilter(adapter.filters.PolicyUpdated(), from)).filter((event: any) => event.args.target === addresses.revenueRouter);
+      expect(await adapter.callAllowed(addresses.revenueRouter, withdraw)).to.equal(true);
+      expect(await adapter.destinationAllowed(addresses.revenueRouter), "tokens sent to the router are lost").to.equal(false);
+      expect(await policies(0)).to.have.length(1);
+
+      const from = (await ethers.provider.getBlockNumber()) + 1;
+      await wireCommunityRoles(communityId, addresses, adminManaged);
+      expect(await policies(from)).to.have.length(0);
+      expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("admin-managed");
+
+      // Registered, but the guard refuses calls to an allowed token
+      await (await adapter.setTokenAllowed(addresses.revenueRouter, true)).wait();
+      await expectVerifyError(communityId, addresses, deployer, /treasury cannot collect its sales revenue: .* is an allowed token/);
+      await (await adapter.setTokenAllowed(addresses.revenueRouter, false)).wait();
+      expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("admin-managed");
+
+      await (await adapter.setCallAllowed(addresses.revenueRouter, withdraw, false)).wait();
+      const missing = /treasury cannot collect its sales revenue: TreasuryAdapter does not allow RevenueRouter\.withdrawTreasury/;
+      await expectVerifyError(communityId, addresses, deployer, missing);
+      let error: unknown;
+      try {
+        await handoffCommunityToGovernance(addresses, communityId);
+      } catch (e) {
+        error = e;
+      }
+      expect(String(error)).to.match(missing);
+      const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+      expect((await accessManager.hasRole(0n, deployer))[0], "the deployer can still fix it").to.equal(true);
+      expect((await accessManager.hasRole(0n, addresses.timelock))[0]).to.equal(false);
+    });
+  });
+
   describe("everything VERIFY requires is checked before the handoff (SHI-337)", function () {
     async function wired() {
       const stack = await deploy({ initialMembershipTokens: FOUNDER_TOKENS });

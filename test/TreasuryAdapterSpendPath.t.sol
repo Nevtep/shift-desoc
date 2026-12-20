@@ -6,6 +6,7 @@ import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManage
 import {TreasuryAdapter} from "contracts/modules/TreasuryAdapter.sol";
 import {CommunityRegistry} from "contracts/modules/CommunityRegistry.sol";
 import {ParamController} from "contracts/modules/ParamController.sol";
+import {SafeOperation} from "contracts/interfaces/ISafeGuards.sol";
 
 interface IRedeemLike {
     function redeem(uint256 tokenAmount) external returns (uint256);
@@ -32,7 +33,7 @@ contract TreasuryAdapterSpendPathTest is Test {
         registry.setModuleAddress(id, keccak256("treasuryVault"), vault);
         adapter = new TreasuryAdapter(address(manager), address(registry), id);
         adapter.setTokenAllowed(asset, true);
-        adapter.setDestinationAllowed(router, true);
+        adapter.setCallAllowed(router, IRouterWithdrawLike.withdrawTreasury.selector, true);
     }
 
 
@@ -41,7 +42,7 @@ contract TreasuryAdapterSpendPathTest is Test {
         uint256 id2 = registry.registerCommunity("c2", "d", "ipfs://y", 0);
         a = new TreasuryAdapter(address(new AccessManager(address(this))), address(registry), id2);
         a.setTokenAllowed(asset, true);
-        a.setDestinationAllowed(router, true);
+        a.setCallAllowed(router, IRouterWithdrawLike.withdrawTreasury.selector, true);
     }
 
     function testRouterWithdrawBuilderFixesDestinationToVault() public view {
@@ -51,14 +52,37 @@ contract TreasuryAdapterSpendPathTest is Test {
         assertEq(data, abi.encodeCall(IRouterWithdrawLike.withdrawTreasury, (asset, 7 ether, vault)));
     }
 
-    function testRouterWithdrawBuilderRevertsOnUnknownRouter() public {
-        vm.expectRevert(abi.encodeWithSelector(TreasuryAdapter.TxValidationFailed.selector, adapter.REASON_DEST_NOT_ALLOWED()));
-        adapter.buildRouterTreasuryWithdrawTx(address(0xBAD), asset, 1 ether);
+    /// @dev The builder and `isSafeTxAllowed`, which the guard obeys, give the same answer and the same reason.
+    function _assertSameAnswer(address target, address token, bytes32 expected) internal {
+        bytes memory data = abi.encodeCall(IRouterWithdrawLike.withdrawTreasury, (token, 1 ether, vault));
+        (bool ok, bytes32 reason) = adapter.isSafeTxAllowed(target, 0, data, SafeOperation.Call);
+        assertEq(reason, expected);
+        if (!ok) vm.expectRevert(abi.encodeWithSelector(TreasuryAdapter.TxValidationFailed.selector, expected));
+        (,, bytes memory built) = adapter.buildRouterTreasuryWithdrawTx(target, token, 1 ether);
+        if (ok) assertEq(built, data);
     }
 
-    function testRouterWithdrawBuilderRevertsOnUnknownToken() public {
-        vm.expectRevert(abi.encodeWithSelector(TreasuryAdapter.TxValidationFailed.selector, adapter.REASON_TOKEN_NOT_ALLOWED()));
-        adapter.buildRouterTreasuryWithdrawTx(router, address(0xDEAD), 1 ether);
+    /// @notice SHI-352: what allows the withdrawal is the registered call; an allowed destination is not enough.
+    function testRouterWithdrawBuilderRequiresTheRegisteredCall() public {
+        address other = address(0xBAD);
+        _assertSameAnswer(other, asset, adapter.REASON_CALL_NOT_ALLOWED());
+        adapter.setDestinationAllowed(other, true);
+        _assertSameAnswer(other, asset, adapter.REASON_CALL_NOT_ALLOWED());
+
+        assertFalse(adapter.destinationAllowed(router));
+        _assertSameAnswer(router, asset, adapter.REASON_OK());
+        adapter.setCallAllowed(router, IRouterWithdrawLike.withdrawTreasury.selector, false);
+        _assertSameAnswer(router, asset, adapter.REASON_CALL_NOT_ALLOWED());
+    }
+
+    /// @notice SHI-352: collecting brings money into the Safe, so it does not need the token to be spendable yet.
+    function testRouterWithdrawBuilderAgreesWithTheGuardOnATokenNotAllowed() public {
+        _assertSameAnswer(router, address(0xDEAD), adapter.REASON_OK());
+    }
+
+    function testRouterWithdrawBuilderRefusesARouterThatIsAnAllowedToken() public {
+        adapter.setTokenAllowed(router, true);
+        _assertSameAnswer(router, asset, adapter.REASON_CALL_NOT_ALLOWED());
     }
 
     function testRouterWithdrawBuilderRevertsWhenTreasuryNotSet() public {

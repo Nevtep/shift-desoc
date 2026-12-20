@@ -21,6 +21,7 @@ export type PlannedTransactionId =
   | "setHousingParamController"
   | "setHousingTreasury"
   | "supportPaymentTokenRevenue"
+  | "allowTreasuryCollection"
   | "setHousingStockProvider"
   | "setDisputeReceiver"
   | "setArbitrator"
@@ -66,6 +67,8 @@ const PLAN_COHORT_PARAMS: PlannedTransaction = { id: "setCohortParamController",
 const PLAN_HOUSING_PARAMS: PlannedTransaction = { id: "setHousingParamController", contract: "HousingManager", functionName: "setParamController" };
 const PLAN_HOUSING_TREASURY: PlannedTransaction = { id: "setHousingTreasury", contract: "HousingManager", functionName: "setCommunityTreasury" };
 const PLAN_ROUTER_TOKEN: PlannedTransaction = { id: "supportPaymentTokenRevenue", contract: "RevenueRouter", functionName: "setSupportedToken" };
+// SHI-352: the treasury's part of the sales waits in the router until the Safe collects it.
+const PLAN_ALLOW_TREASURY_COLLECTION: PlannedTransaction = { id: "allowTreasuryCollection", contract: "TreasuryAdapter", functionName: "setCallAllowed" };
 const PLAN_STOCK_PROVIDER: PlannedTransaction = { id: "setHousingStockProvider", contract: "StoreCatalog", functionName: "setStockProvider" };
 const PLAN_DISPUTE_RECEIVER: PlannedTransaction = { id: "setDisputeReceiver", contract: "CommerceDisputes", functionName: "setDisputeReceiver" };
 const PLAN_ARBITRATOR: PlannedTransaction = { id: "setArbitrator", contract: "CommerceDisputes", functionName: "setArbitrator" };
@@ -134,6 +137,7 @@ export function getPlannedTransactions(
       PLAN_HOUSING_PARAMS,
       PLAN_HOUSING_TREASURY,
       PLAN_ROUTER_TOKEN,
+      PLAN_ALLOW_TREASURY_COLLECTION,
       PLAN_STOCK_PROVIDER,
       PLAN_DISPUTE_RECEIVER,
       ...(options?.arbitrator ? [PLAN_ARBITRATOR] : []),

@@ -117,7 +117,8 @@ contract TreasuryAdapter is AccessManaged, Pausable {
     }
 
     /// @notice Register (or clear) an exact `(target, selector)` call the Safe may execute (value 0, Call).
-    /// @dev Every allowlisted target is trusted with whatever funds it can pull from the Safe.
+    /// @dev Every allowlisted target is trusted with whatever funds it can pull from the Safe. A registered call is
+    ///      refused while its target is an allowed token, also when the token is allowed afterwards (SHI-352).
     function setCallAllowed(address target, bytes4 selector, bool allowed) external restricted {
         if (target == address(0)) revert Errors.ZeroAddress();
         if (allowed) {
@@ -182,9 +183,10 @@ contract TreasuryAdapter is AccessManaged, Pausable {
     }
 
     /// @notice Static policy for a Safe transaction, read by TreasuryPolicyGuard and by the Manager simulation.
-    /// @dev capBps == 0 means "per-tx limit off" here (validateSpend keeps CAP_NOT_SET). Allows exactly:
+    /// @dev capBps == 0 means "per-tx limit off". Allows exactly:
     ///      ERC20 transfer to an allowed destination, ERC20 approve to an allowed target,
-    ///      RevenueRouter.withdrawTreasury to the Safe, and calls registered by setCallAllowed.
+    ///      and calls registered by setCallAllowed on a target that is not an allowed token;
+    ///      a registered RevenueRouter.withdrawTreasury can only pay the Safe.
     function isSafeTxAllowed(address to, uint256 value, bytes calldata data, SafeOperation operation)
         public
         view
@@ -200,7 +202,9 @@ contract TreasuryAdapter is AccessManaged, Pausable {
         bytes4 sel = bytes4(data[:4]);
         if (sel == IERC20.transfer.selector) return _checkTransfer(to, data);
         if (sel == IERC20.approve.selector) return _checkApprove(to, data);
-        if (_isForbiddenTarget(to, modules) || !_callAllowed[to][sel]) return (false, REASON_CALL_NOT_ALLOWED);
+        if (_tokenAllowed[to] || _isForbiddenTarget(to, modules) || !_callAllowed[to][sel]) {
+            return (false, REASON_CALL_NOT_ALLOWED);
+        }
         if (sel == WITHDRAW_TREASURY) {
             if (data.length != 100) return (false, REASON_BAD_CALLDATA);
             uint256 receiver = uint256(bytes32(data[68:100]));
@@ -226,18 +230,18 @@ contract TreasuryAdapter is AccessManaged, Pausable {
     }
 
     /// @notice Calldata for `RevenueRouter.withdrawTreasury(token, amount, vault)`; `to` is fixed to the Safe.
+    /// @dev Gives the answer of `isSafeTxAllowed`: the call must be registered with setCallAllowed. The router does not
+    ///      have to be an allowed destination, and should not be one: tokens sent straight to it are lost.
     function buildRouterTreasuryWithdrawTx(address router, address token, uint256 amount)
         external
         view
         returns (address target, uint256 value, bytes memory data)
     {
-        address vault = _getTreasuryVault();
-        if (vault == address(0)) revert TxValidationFailed(REASON_TREASURY_NOT_SET);
-        if (!_tokenAllowed[token]) revert TxValidationFailed(REASON_TOKEN_NOT_ALLOWED);
-        if (!_destinationAllowed[router]) revert TxValidationFailed(REASON_DEST_NOT_ALLOWED);
         target = router;
         value = 0;
-        data = abi.encodeCall(IRouterWithdrawLike.withdrawTreasury, (token, amount, vault));
+        data = abi.encodeCall(IRouterWithdrawLike.withdrawTreasury, (token, amount, _getTreasuryVault()));
+        (bool ok, bytes32 reason) = this.isSafeTxAllowed(target, value, data, SafeOperation.Call);
+        if (!ok) revert TxValidationFailed(reason);
     }
 
     /// @notice Safe `execTransaction` payload for the Timelock (sole owner, threshold 1, pre-validated signature)
