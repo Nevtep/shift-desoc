@@ -1,7 +1,7 @@
 import { isAddress, parseAbiItem, type PublicClient } from "viem";
 
 import { SHIFT_ACCESS_MANAGER_ABI } from "../deploy/compiled-abis";
-import { readLogsInChunks, recentBlocks } from "../deploy/recent-logs";
+import { readLogsInChunks, recentBlocks, type ChainEventsError } from "../deploy/recent-logs";
 
 /**
  * SHI-305: AccessManager delayed operations. `schedule(target, data, when)` stores `getSchedule(hashOperation(caller, target, data))`;
@@ -77,6 +77,8 @@ export type PendingOperationsResult = {
   operations: PendingOperation[];
   /** An older log range could not be read (or the window did not reach block 0): older operations may be missing. */
   truncated: boolean;
+  /** The node did not serve a part of the window. */
+  readError?: ChainEventsError;
   expiration: bigint;
 };
 
@@ -102,7 +104,7 @@ async function scanEvents(publicClient: PublicClient, accessManager: Address) {
     }
   }
   // Events of older blocks were not read, so an older scheduled operation may be hidden.
-  return { scheduled, closed, truncated: Boolean(error) || range.fromBlock > 0n };
+  return { scheduled, closed, truncated: Boolean(error) || range.fromBlock > 0n, readError: error };
 }
 
 /**
@@ -142,7 +144,7 @@ const nowOf = (input: { nowSeconds?: bigint }) => input.nowSeconds ?? BigInt(Mat
 export async function loadPendingOperations(publicClient: PublicClient, input: ScanOptions): Promise<PendingOperationsResult> {
   const scan = await scanEvents(publicClient, input.accessManager);
   const { operations, expiration } = await reconcile(publicClient, input.accessManager, scan, nowOf(input));
-  return { operations, truncated: scan.truncated, expiration };
+  return { operations, truncated: scan.truncated, readError: scan.readError, expiration };
 }
 
 /** Manual lookup of one operation by (caller, target, data), reconciled with its events like the list (expired ones included). */
@@ -170,5 +172,7 @@ export async function lookupOperation(
   const scan = await scanEvents(publicClient, input.accessManager);
   const { operations, expiration } = await reconcile(publicClient, input.accessManager, scan, nowOf(input));
   const operation = operations.find((o) => o.operationId.toLowerCase() === operationId.toLowerCase());
+  // "Not scheduled" would be a guess without all the events
+  if (!operation && scan.readError) throw scan.readError;
   return operation ? { operation, expiration, truncated: scan.truncated } : null;
 }

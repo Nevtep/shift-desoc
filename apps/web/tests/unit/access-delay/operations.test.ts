@@ -150,6 +150,22 @@ describe("loadPendingOperations", () => {
       expect(c.getLogs).toHaveBeenCalledTimes(1);
     });
 
+    it.each([2_000n, 1_000n, 500n, 200n])("reads the same with a node that serves %s blocks per request", async (maxRange) => {
+      const c = client(one, live, { secondsPerBlock: 12, maxRange, scheduledAt: 2_970_000n });
+      const result = await load(c);
+      expect(result.operations).toHaveLength(1);
+      expect(result.readError).toBeUndefined();
+      expect(c.net.peak).toBeLessThanOrEqual(10);
+    });
+
+    it("does not send thousands of requests to a node with a small limit, and says why", async () => {
+      const c = client(one, live, { secondsPerBlock: 0.2, maxRange: 200n });
+      const result = await load(c);
+      expect(c.getLogs.mock.calls.length).toBeLessThan(10);
+      expect(result.truncated).toBe(true);
+      expect(String(result.readError)).toMatch(/range too large/);
+    });
+
     it("says the list may be incomplete when the window does not reach block 0", async () => {
       expect((await load(client(one, live, { secondsPerBlock: 2 }))).truncated).toBe(true);
     });
@@ -187,6 +203,16 @@ describe("lookupOperation (manual lookup)", () => {
     const found = await lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n });
     expect(found?.operation).toMatchObject({ operationId: "0xid", schedule: 2_000_300n, caller: ME, target: A(9), data: "0x01" });
     expect(classifyOperation({ schedule: found!.operation.schedule, now: 2_000_000n, expiration: found!.expiration, caller: ME, wallet: ME }).status).toBe("waiting");
+  });
+  it("does not say that an operation is not scheduled when the events could not be read", async () => {
+    const c = {
+      getBlock: async () => ({ number: 100n, timestamp: 100n }),
+      getLogs: async () => {
+        throw new Error("logs unavailable");
+      },
+      readContract: async ({ functionName }: { functionName: string }) => (functionName === "hashOperation" ? "0xid" : functionName === "expiration" ? 604_800n : 0n),
+    };
+    await expect(lookupOperation(c as never, { accessManager: A(1), caller: ME, target: A(9), data: "0x01", nowSeconds: 2_000_000n })).rejects.toThrow("logs unavailable");
   });
   it("returns null when nothing is scheduled or it was executed", async () => {
     const c = {

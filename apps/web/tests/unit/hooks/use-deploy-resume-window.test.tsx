@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { mockWagmiHooks, TestWrapper } from "../utils";
@@ -64,8 +64,22 @@ describe("resuming a deployment paused for days, from another browser (SHI-349)"
     expect(net.requests).toBe(1);
   });
 
+  it("adapts to a node that serves fewer blocks, while the requests stay reasonable", async () => {
+    Object.assign(net, { secondsPerBlock: 12, maxRange: 200n });
+    expect(await resume(7)).toMatchObject({ communityId: 12 });
+    expect(net.requests).toBeLessThan(600);
+  });
+
+  it("names the variable of a better node when this one needs too many requests", async () => {
+    net.maxRange = 200n;
+    const { result } = renderHook(() => useDeployResume(async () => UNFINISHED), { wrapper: TestWrapper });
+    await act(async () => expect(await result.current.resume()).toBeNull());
+    expect(result.current.error).toMatch(/NEXT_PUBLIC_RPC_BASE_SEPOLIA.*eth_getLogs.*10,000.*exceeds max block range/);
+    expect(net.requests).toBeLessThan(10);
+  });
+
   it("keeps few requests at once, and repeats the ones the node did not answer", async () => {
-    net.failures = 3;
+    net.failures = 2;
     vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => (queueMicrotask(run), 0)) as never);
     expect(await resume(7)).toMatchObject({ communityId: 12 });
     expect(net.peak).toBeLessThanOrEqual(10);

@@ -105,20 +105,20 @@ describe("useMyDeployedCommunities discovery deadline", () => {
 
     const { result } = renderHook(() => useMyDeployedCommunities(), { wrapper: TestWrapper });
 
+    // It repeats the request before it gives up
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(100);
+      await vi.advanceTimersByTimeAsync(2_000);
     });
     expect(result.current.isLoading).toBe(false);
     expect(result.current.communityIds).toEqual([7]);
   });
 
   it("keeps a slow but healthy scan running past the deadline and applies its result without restarting", async () => {
-    // 3 sequential chunks x 4 s = 12 s: longer than the 9 s UI deadline, yet every request succeeds.
-    let call = 0;
-    clientState.getLogs.mockImplementation(() => {
-      call += 1;
-      const logs = call === 1 ? [{ args: { communityId: 42n } }] : [];
-      return new Promise((resolve) => setTimeout(() => resolve(logs), 4_000));
+    // The refused whole range, then 2 turns of 5 s (the first chunk, and the other two together): longer than the 9 s UI deadline.
+    clientState.getLogs.mockImplementation(({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
+      if (toBlock - fromBlock >= 10_000n) return Promise.reject(new Error("range too large"));
+      const logs = toBlock === 1_000_000n ? [{ args: { communityId: 42n } }] : [];
+      return new Promise((resolve) => setTimeout(() => resolve(logs), 5_000));
     });
 
     const { result } = renderHook(() => useMyDeployedCommunities(), { wrapper: TestWrapper });
@@ -137,12 +137,36 @@ describe("useMyDeployedCommunities discovery deadline", () => {
     expect([...result.current.communityIds].sort((a, b) => a - b)).toEqual([7, 42]);
     expect(result.current.isLoading).toBe(false);
     expect(clientState.getLatestBlock.mock.calls.length).toBe(1);
-    expect(clientState.getLogs.mock.calls.length).toBe(3);
+    expect(clientState.getLogs.mock.calls.length).toBe(4);
+  });
+
+  it("names the variable of a better node when this one cannot serve the window, and forgets it once the indexer answers", async () => {
+    clientState.network.secondsPerBlock = 0.2;
+    clientState.getLogs.mockImplementation(async ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
+      if (toBlock - fromBlock >= 200n) throw new Error("eth_getLogs is limited to a 200 range");
+      return [];
+    });
+    const { result } = renderHook(() => useMyDeployedCommunities(), { wrapper: TestWrapper });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(result.current.communityIds).toEqual([7]);
+    expect(result.current.readError).toMatch(/NEXT_PUBLIC_RPC_BASE_SEPOLIA.*limited to a 200 range/);
+    expect(clientState.getLogs.mock.calls.length).toBeLessThan(10);
+
+    graphqlState.request.mockResolvedValue({ communities: { nodes: [], pageInfo: { endCursor: null, hasNextPage: false } } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DISCOVERY_RETRY_DELAYS_MS[0] + 100);
+    });
+    expect(result.current.readError).toBeNull();
   });
 
   it("stops walking the remaining chunks when the hook unmounts mid-scan", async () => {
     clientState.getLogs.mockImplementation(
-      () => new Promise((resolve) => setTimeout(() => resolve([]), 3_000))
+      ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) =>
+        toBlock - fromBlock >= 10_000n
+          ? Promise.reject(new Error("range too large"))
+          : new Promise((resolve) => setTimeout(() => resolve([]), 3_000))
     );
 
     const { unmount } = renderHook(() => useMyDeployedCommunities(), { wrapper: TestWrapper });
@@ -155,7 +179,7 @@ describe("useMyDeployedCommunities discovery deadline", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(120_000);
     });
-    // At most the request already in flight at unmount time; no further sequential chunks.
+    // At most the request already in flight at unmount time; no further chunks.
     expect(clientState.getLogs.mock.calls.length).toBeLessThanOrEqual(callsAtUnmount + 1);
   });
 
@@ -209,15 +233,15 @@ describe("useMyDeployedCommunities discovery deadline", () => {
     });
 
     it("rescans when the browser comes back online", async () => {
-      clientState.getLogs.mockRejectedValueOnce(new Error("Failed to fetch"));
-      clientState.getLogs.mockResolvedValue([{ args: { communityId: 42n } }]);
+      clientState.getLogs.mockRejectedValue(new Error("Failed to fetch"));
 
       const { result } = renderHook(() => useMyDeployedCommunities(), { wrapper: TestWrapper });
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(100);
+        await vi.advanceTimersByTimeAsync(2_000);
       });
       expect(result.current.communityIds).toEqual([7]);
 
+      clientState.getLogs.mockResolvedValue([{ args: { communityId: 42n } }]);
       await act(async () => {
         window.dispatchEvent(new Event("online"));
         await vi.advanceTimersByTimeAsync(100);
@@ -311,7 +335,13 @@ describe("useMyDeployedCommunities discovery deadline", () => {
       { secondsPerBlock: 0.2, blocks: 216_000n }
     ])("falls back to an RPC scan of the last 12 hours when a block takes $secondsPerBlock s", async ({ secondsPerBlock, blocks }) => {
       clientState.network.secondsPerBlock = secondsPerBlock;
-      clientState.getLogs.mockResolvedValue([{ args: { communityId: 42n } }]);
+      // What the node answered: the range of a refused request is asked again in parts
+      const served: Array<{ fromBlock: bigint; toBlock: bigint }> = [];
+      clientState.getLogs.mockImplementation(async (range: { fromBlock: bigint; toBlock: bigint }) => {
+        if (range.toBlock - range.fromBlock >= 10_000n) throw new Error("range too large");
+        served.push(range);
+        return [{ args: { communityId: 42n } }];
+      });
 
       const { result } = renderHook(() => useMyDeployedCommunities(), { wrapper: TestWrapper });
       await act(async () => {
@@ -319,12 +349,11 @@ describe("useMyDeployedCommunities discovery deadline", () => {
       });
 
       expect([...result.current.communityIds].sort((a, b) => a - b)).toEqual([7, 42]);
-      const ranges = clientState.getLogs.mock.calls.map(([args]) => args as { fromBlock: bigint; toBlock: bigint });
-      const scanned = 1_000_000n - ranges[0].fromBlock;
+      const scanned = 1_000_000n - served.at(-1)!.fromBlock;
       expect(scanned).toBeGreaterThanOrEqual(blocks);
       expect(scanned).toBeLessThanOrEqual((blocks * 12n) / 10n);
-      expect(ranges.at(-1)?.toBlock).toBe(1_000_000n);
-      expect(ranges.every(({ fromBlock, toBlock }) => toBlock - fromBlock < 10_000n)).toBe(true);
+      expect(served[0].toBlock).toBe(1_000_000n);
+      expect(served.reduce((sum, { fromBlock, toBlock }) => sum + toBlock - fromBlock + 1n, 0n)).toBe(scanned + 1n);
     });
 
     it("ends loading within the deadline when the indexer hangs and the RPC fallback is slow", async () => {
@@ -351,7 +380,7 @@ describe("useMyDeployedCommunities discovery deadline", () => {
 
       const { result } = renderHook(() => useMyDeployedCommunities(), { wrapper: TestWrapper });
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(100);
+        await vi.advanceTimersByTimeAsync(2_000);
       });
       expect(result.current.communityIds).toEqual([7]);
 

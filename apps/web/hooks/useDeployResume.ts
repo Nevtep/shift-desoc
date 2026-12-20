@@ -7,6 +7,7 @@ import { getContractAddress } from "../lib/contracts";
 import { deployDebugLog } from "../lib/deploy/debug-log";
 import { verificationExpectations } from "../lib/deploy/initialization";
 import { readLogsInChunks, recentBlocks } from "../lib/deploy/recent-logs";
+import { describeChainEventsFailure } from "../lib/i18n-chain-events";
 import { findResumeCandidate, listSessions, saveSession } from "../lib/deploy/session-store";
 import type { DeploymentWizardSession, VerificationSnapshot } from "../lib/deploy/types";
 import type { CommunityDeploymentConfig } from "../lib/deploy/config";
@@ -68,10 +69,11 @@ async function inferCommunityIdsFromChain(params: {
   if (typeof targetCommunityId === "number") return [targetCommunityId];
   if (!publicClient.raw) return [];
 
+  const address = getContractAddress("communityRegistry", chainId);
   const { logs: recoveredLogs, error } = await readLogsInChunks(
     (fromBlock, toBlock) =>
       publicClient.getLogs<{ args?: { communityId?: bigint } }>({
-        address: getContractAddress("communityRegistry", chainId),
+        address,
         event: COMMUNITY_REGISTERED_EVENT,
         args: { creator: deployerAddress },
         fromBlock,
@@ -242,17 +244,24 @@ export function useDeployResume(
       });
 
       if (!session) {
-        const recoveredIds = recoverCommunityId
-          ? normalizeRecoveredIds(
-              await recoverCommunityId(address, chainId, target?.communityId),
-              target?.communityId
-            )
-          : await inferCommunityIdsFromChain({
-              publicClient,
-              deployerAddress: address,
-              chainId,
-              targetCommunityId: target?.communityId
-            });
+        let recoveredIds: number[];
+        try {
+          recoveredIds = recoverCommunityId
+            ? normalizeRecoveredIds(
+                await recoverCommunityId(address, chainId, target?.communityId),
+                target?.communityId
+              )
+            : await inferCommunityIdsFromChain({
+                publicClient,
+                deployerAddress: address,
+                chainId,
+                targetCommunityId: target?.communityId
+              });
+        } catch (error) {
+          log("Resume aborted: the chain could not be searched", { error });
+          setError(describeChainEventsFailure(error, chainId));
+          return null;
+        }
 
         log("Recovered candidate community IDs from chain", {
           recoveredIds

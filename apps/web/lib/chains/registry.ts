@@ -15,6 +15,8 @@ export type ChainInfo = {
   /** True for production networks where real value moves. */
   isProduction: boolean;
   explorerBaseUrl: string;
+  /** Variable with the RPC address the browser uses. */
+  rpcVariable: string;
   nativeSymbol: string;
   usdc?: StableTokenOption;
   /** Short name in Safe{Wallet}; null when it does not serve the network. */
@@ -35,6 +37,7 @@ export const CHAINS: Readonly<Record<number, ChainInfo>> = Object.fromEntries(
       name: network.name,
       isProduction: network.isProduction,
       explorerBaseUrl: network.explorer,
+      rpcVariable: `NEXT_PUBLIC_${network.rpcEnv}`,
       nativeSymbol: network.nativeCurrency.symbol,
       ...(network.usdc ? { usdc: { label: `USDC (${network.name})`, address: network.usdc } } : {}),
       safePrefix: network.safePrefix,

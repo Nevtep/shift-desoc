@@ -18,6 +18,7 @@ describe("describeDeployError", () => {
     ["replacement transaction underpriced", "nonce"],
     ['The current chain of the wallet (id: 1) does not match the target chain for the transaction (id: 84532)', "chainMismatch"],
     [new CommunityIdMismatchError("WorkOffers belongs to community 5").message, "communityIdTaken"],
+    ["The node of Base Sepolia did not serve the events of this search. Set NEXT_PUBLIC_RPC_BASE_SEPOLIA to a node that accepts eth_getLogs over 10,000 blocks. Answer of the node: query exceeds max range", "chainEvents"],
     ["something unexpected " + BYTECODE, "generic"],
   ])("maps %#", (raw, key) => {
     expect(describeDeployError(raw).key).toBe(key);

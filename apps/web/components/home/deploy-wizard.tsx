@@ -79,7 +79,7 @@ export function DeployWizard({ options }: Props) {
     clearAndStartOver
   } = useDeployWizard({ ...options, designMode: designMode || options?.designMode });
   const { resume, error: resumeError } = useDeployResume();
-  const { hasCommunities, isLoading: isLoadingMyCommunities, refetch: refetchMyCommunities } = useMyDeployedCommunities();
+  const { hasCommunities, isLoading: isLoadingMyCommunities, readError: communitiesReadError, refetch: refetchMyCommunities } = useMyDeployedCommunities();
   const [config, setConfig] = useState<CommunityDeploymentConfig>(() => createDefaultDeploymentConfig());
   const [isResuming, setIsResuming] = useState(false);
   const [resumeBlocked, setResumeBlocked] = useState(false);
@@ -281,6 +281,7 @@ export function DeployWizard({ options }: Props) {
               ? t.hasCommunities
               : t.noCommunities}
         </p>
+        {communitiesReadError ? <p role="status" className="max-w-xl break-words text-sm text-muted-foreground">{communitiesReadError}</p> : null}
         <p className="max-w-xl text-sm font-medium text-primary">{t.connectedHint}</p>
         <button
           type="button"
