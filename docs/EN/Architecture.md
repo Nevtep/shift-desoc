@@ -784,7 +784,7 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 #### Base Network Advantages
 
 - **Low Transaction Costs**: $0.01 vs $20-100 on Ethereum mainnet
-- **Fast Confirmations**: 2-second block times vs 15-second Ethereum blocks
+- **Fast Confirmations**: a block every 0.2 seconds, against 12 seconds on Ethereum
 - **EVM Compatibility**: Full Ethereum tooling and developer experience
 - **Coinbase Integration**: Native fiat on-ramps and enterprise partnerships
 

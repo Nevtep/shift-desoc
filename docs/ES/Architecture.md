@@ -926,7 +926,7 @@ function reportFraud(...) external;            // emite FraudReported; sin penal
 **Optimización Base L2**
 
 - Costos de transacción: <$0.01 por operación
-- Confirmación de bloque: ~2 segundos
+- Un bloque cada 0,2 segundos
 - Compatibilidad EVM: Soporte completo de herramientas Ethereum
 - Confiabilidad del sequencer: Infraestructura Coinbase
 

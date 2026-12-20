@@ -1787,7 +1787,7 @@ describe("SHI-348: jury randomness in the wizard", () => {
       expect(call.args.at(-1)).toEqual({
         creationCode: expect.stringMatching(/^0x[0-9a-f]{100,}$/),
         wrapper: juryVrf.networks["84532"].wrapper,
-        confirmations: 30
+        confirmations: 100
       });
     });
 

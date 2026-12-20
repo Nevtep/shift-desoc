@@ -43,7 +43,7 @@ function client(o: Chain = {}) {
       if (functionName === "juryRandomness") return o.provider ?? PROVIDER;
       if (functionName === "authority") return o.authority ?? MANAGER;
       if (functionName === "wrapper") return o.wrapper ?? WRAPPER;
-      if (functionName === "confirmations") return o.confirmations ?? 30;
+      if (functionName === "confirmations") return o.confirmations ?? 100;
       if (functionName === "getTargetFunctionRole") return roles[args?.[1] as string] ?? 0n;
       if (functionName === "getAccess") {
         const [since, delay] = access[`${args?.[0]}:${args?.[1]}`] ?? [0, 0];
@@ -79,7 +79,7 @@ describe("jury randomness settings (SHI-348)", () => {
       expect(network.confirmations).toBeGreaterThan(0);
       expect(network.confirmations).toBeLessThanOrEqual(200);
     }
-    expect(juryVrfNetwork(84532)).toMatchObject({ wrapper: WRAPPER, confirmations: 30 });
+    expect(juryVrfNetwork(84532)).toMatchObject({ wrapper: WRAPPER, confirmations: 100 });
     expect(juryVrfNetwork(31337)).toBeUndefined();
   });
 
@@ -113,7 +113,7 @@ describe("readJuryRandomnessProblems (SHI-348)", () => {
 
   it.each([
     ["another wrapper", { wrapper: STRANGER }, /wrapper .*0004/],
-    ["other confirmations", { confirmations: 3 }, /3 confirmations.*30/],
+    ["other confirmations", { confirmations: 3 }, /3 confirmations.*100/],
     ["a wrapper without code", { code: "0x" }, /no contract code/],
   ])("network: reports %s", async (_name, chain, message) => {
     expect((await read(chain)).network.join("; ")).toMatch(message);
