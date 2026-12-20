@@ -6,7 +6,6 @@ import { accessRoleId, roleWiringPlan } from "./access-matrix";
 import { runsCompiledCode } from "./compiled-code";
 import {
   MODULE_ROLE_HOLDERS,
-  accountsEverGranted,
   assertAccessWiring,
   assertGovernorInTimelock,
   assertHoldsRole,
@@ -15,9 +14,11 @@ import {
   dropTimelockRoles,
   findExtraPowers,
   grantWithoutDelay,
+  readGrants,
   timelockRolesToDrop,
   wireGovernorInTimelock,
 } from "./access-verification";
+import type { RoleGrants } from "../../apps/web/lib/deploy/role-history";
 import {
   DEPLOY_NETWORKS,
   TxOverrides,
@@ -1709,6 +1710,7 @@ async function verifyJuryRandomnessWiring(
   addresses: CommunityStackAddresses,
   overrides: JuryVrfOverrides,
   allowMissing: boolean,
+  grants: RoleGrants,
 ): Promise<void> {
   if (allowMissing && (!addresses.juryRandomness || addresses.juryRandomness === ethers.ZeroAddress)) {
     // Only an Engagements that predates the provider may go without it: otherwise the record is incomplete.
@@ -1732,15 +1734,11 @@ async function verifyJuryRandomnessWiring(
     { role: Roles.JURY_RANDOMNESS_CALLER_ROLE, name: "JURY_RANDOMNESS_CALLER_ROLE", holder: addresses.engagements, who: "Engagements" },
     { role: Roles.ENGAGEMENTS_JURY_ASSIGNER_ROLE, name: "ENGAGEMENTS_JURY_ASSIGNER_ROLE", holder: addresses.juryRandomness, who: "JuryRandomness" },
   ];
-  const history = await accountsEverGranted(accessManager, expected.map((e) => e.role), deploymentStartBlock(addresses));
-  if (!history) {
-    console.warn("The RPC does not serve the role history: only the known accounts were checked for the jury roles.");
-  }
   const signer = (await ethers.getSigners())[0]?.address;
   const known = recordedAccounts(addresses);
   for (const { role, name, holder, who } of expected) {
     await assertHoldsRole(accessManager, role, name, holder, who);
-    for (const account of new Set([...known, ...(signer ? [signer] : []), ...(history ?? [])])) {
+    for (const account of new Set([...known, ...(signer ? [signer] : []), ...grants.accounts(role)])) {
       // A grant that is not active yet counts too: it would become active after the handoff
       if (!same(account, holder) && (await accessManager.getAccess(role, account))[0] !== 0n) {
         const revoke = `cast send ${addresses.accessManager} "revokeRole(uint64,address)" ${role} ${account}`;
@@ -1991,18 +1989,16 @@ export async function assertReadyForHandoff(
   if (!deployerIsAdmin && !timelockIsAdmin) {
     throw new Error("Handoff requires the signer to hold AccessManager ADMIN_ROLE");
   }
-  await verifyCommunityWiring(communityId, addresses, deployer, expected, true);
+  const grants = await verifyCommunityWiring(communityId, addresses, deployer, expected, true);
   // Once the deployer gave everything up there is nothing left to protect: the run finishes, and VERIFY names the wallet.
   if (deployerIsAdmin) {
-    const { found: extra, unread } = await findExtraPowers(addresses, {
-      startBlock: deploymentStartBlock(addresses), known: recordedAccounts(addresses), apart: deployer,
-    });
+    const extra = await findExtraPowers(addresses, { grants, known: recordedAccounts(addresses), apart: deployer });
     if (extra.length > 0) {
       throw new Error(`Refusing governance handoff: another wallet would keep the powers of the timelock. ${extra.join("; ")}`);
     }
-    if (unread && !(expected.allowUnreadRoleHistory ?? allowUnreadRoleHistoryFromEnv())) {
+    if (grants.gap && !(expected.allowUnreadRoleHistory ?? allowUnreadRoleHistoryFromEnv())) {
       throw new Error(
-        "Refusing governance handoff: the RPC does not serve the role history, so another wallet could keep the powers of the timelock unseen. " +
+        `Refusing governance handoff: the RPC does not serve the role history (${grants.gap}), so another wallet could keep the powers of the timelock unseen. ` +
           "Try again or use another RPC. If you checked every RoleGranted event of the AccessManager and the Timelock yourself, set ALLOW_UNREAD_ROLE_HISTORY=true.",
       );
     }
@@ -2105,14 +2101,17 @@ export async function handoffCommunityToGovernance(
   }
 }
 
-/** The part of VERIFY that does not depend on who governs. `handoffPending` accepts a Safe already given to the timelock. */
+/**
+ * The part of VERIFY that does not depend on who governs. `handoffPending` accepts a Safe already given to the timelock.
+ * Returns the role history it read, for the checks that do depend on it.
+ */
 async function verifyCommunityWiring(
   communityId: number,
   addresses: CommunityStackAddresses,
   deployerAddress: string | undefined,
   expected: CommunityExpectations,
   handoffPending: boolean,
-): Promise<void> {
+): Promise<RoleGrants> {
   const {
     treasuryGuardians,
     commerceArbitrator = process.env.COMMERCE_ARBITRATOR || undefined,
@@ -2264,7 +2263,8 @@ async function verifyCommunityWiring(
   await verifyMembershipInvitesWiring(communityId, addresses, allowMissingModules);
   await verifyTreasuryCollection(addresses);
   await verifyWorkOffersWiring(communityId, addresses, workOffersArbitrator, allowMissingModules);
-  await verifyJuryRandomnessWiring(addresses, juryVrf, allowMissingModules);
+  const grants = await readGrants(addresses, deploymentStartBlock(addresses));
+  await verifyJuryRandomnessWiring(addresses, juryVrf, allowMissingModules, grants);
   await assertAccessWiring(addresses, allowMissingModules);
   await assertGovernorInTimelock(addresses);
 
@@ -2278,6 +2278,7 @@ async function verifyCommunityWiring(
   if (!(await credentialManager.isMember(deployer))) {
     throw new Error("Deployer wallet does not hold the community-member SBT");
   }
+  return grants;
 }
 
 /**
@@ -2298,7 +2299,7 @@ export async function verifyCommunityDeployment(
   juryVrf: JuryVrfOverrides = juryVrfOverridesFromEnv(),
 ): Promise<AuthorityMode> {
   assertStrictStagingMode(networkName());
-  await verifyCommunityWiring(
+  const grants = await verifyCommunityWiring(
     communityId,
     addresses,
     deployerAddress,
@@ -2328,8 +2329,8 @@ export async function verifyCommunityDeployment(
         "again: it finishes what is left.",
     );
   }
-  const { found: extraPowers } = await findExtraPowers(addresses, {
-    startBlock: deploymentStartBlock(addresses), known: [...recordedAccounts(addresses), deployer], apart: deployerIsAdmin ? deployer : undefined,
+  const extraPowers = await findExtraPowers(addresses, {
+    grants, known: [...recordedAccounts(addresses), deployer], apart: deployerIsAdmin ? deployer : undefined,
   });
   if (extraPowers.length > 0 && !deployerIsAdmin && timelockIsAdmin) {
     throw new Error(

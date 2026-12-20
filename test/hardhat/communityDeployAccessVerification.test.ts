@@ -11,6 +11,7 @@ import {
   verifyCommunityDeployment,
   wireCommunityRoles,
 } from "../../scripts/hardhat/community-deploy-lib";
+import { readGrants } from "../../scripts/hardhat/access-verification";
 import { deployStableToken } from "../../scripts/hardhat/local-stable-token";
 import { deployMockVrfWrapper } from "../../scripts/hardhat/local-vrf-wrapper";
 import { Roles } from "../../scripts/roles";
@@ -241,6 +242,100 @@ describe("VERIFY and handoff read the whole access wiring (SHI-348)", function (
       warnings = [];
       expect(await x.verify()).to.equal("governance-managed");
       expect(warnings.join("\n")).to.match(/only the known accounts were checked for ADMIN_ROLE and the timelock roles/);
+    });
+  });
+
+  describe("with a node that limits the range of a query (SHI-349)", function () {
+    const stranger = ethers.Wallet.createRandom().address;
+    const realLog = console.log;
+    let ranges: Array<[number, number]>;
+    let most: number;
+    let lines: string[];
+    let deployed: number;
+    beforeEach(async () => void (deployed = await ethers.provider.getBlockNumber()));
+
+    /** Serves `limit` blocks per query of events. `fails` can refuse a served one. */
+    function limitTo(limit: number, fails: (from: number, to: number) => Error | undefined = () => undefined) {
+      [ranges, most, lines] = [[], 0, []];
+      let running = 0;
+      rpc.send = async function (method: string, params?: any[]) {
+        // Hardhat answers "no code" for the blocks that hardhat_mine skipped
+        if (method === "eth_getCode" && Number(params![1]) > deployed) return realSend.call(rpc, method, [params![0], "latest"]);
+        if (method !== "eth_getLogs") return realSend.call(rpc, method, params);
+        const head = await ethers.provider.getBlockNumber();
+        const [from, to] = [params![0].fromBlock, params![0].toBlock].map((block) => (block === "latest" ? head : Number(block)));
+        if (to - from >= limit) throw Object.assign(new Error(`eth_getLogs is limited to a ${limit} range`), { code: -32614 });
+        const failed = fails(from, to);
+        if (failed) throw failed;
+        most = Math.max(most, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        running -= 1;
+        ranges.push([from, to]);
+        return realSend.call(rpc, method, params);
+      };
+      console.log = (...args: unknown[]) => void lines.push(args.join(" "));
+    }
+    afterEach(() => void (console.log = realLog));
+    const mine = (blocks: number) => realSend.call(rpc, "hardhat_mine", [ethers.toQuantity(blocks)]);
+
+    for (const limit of [10_000, 500, 200]) {
+      it(`covers every block from the deployment with ${limit} blocks per query, and finds a wallet at the border of a part`, async function () {
+        await mine(30_000);
+        await (await x.manager.grantRole(0n, stranger, 0)).wait();
+        const granted = await ethers.provider.getBlockNumber();
+        await mine(limit - 1); // the grant is the first or the last block of a part
+        const head = await ethers.provider.getBlockNumber();
+        limitTo(limit);
+        expect(await failure(x.handoff())).to.match(new RegExp(`${stranger} holds ADMIN_ROLE`));
+        ranges.sort(([a], [b]) => a - b);
+        expect(ranges.at(-1)![1]).to.equal(head);
+        for (let i = 1; i < ranges.length; i += 1) expect(ranges[i][0]).to.equal(ranges[i - 1][1] + 1);
+        expect(ranges.some(([from, to]) => from === granted || to === granted)).to.equal(true);
+        // It starts before the AccessManager existed
+        expect(await ethers.provider.getCode(x.addresses.accessManager, ranges[0][0])).to.equal("0x");
+        expect(most).to.be.within(limit === 10_000 ? 1 : 2, 8);
+      });
+    }
+
+    it("starts at the block of the record, unless the AccessManager already existed there", async function () {
+      const [creation] = await x.manager.queryFilter(x.manager.filters.RoleGranted(0n));
+      await mine(5_000);
+      const start = async (startBlock: number | undefined) => {
+        limitTo(500);
+        const { gap } = await readGrants(x.addresses, startBlock);
+        expect(gap).to.equal(undefined);
+        return Math.min(...ranges.map(([from]) => from));
+      };
+      const before = creation.blockNumber - 1;
+      expect(await start(before)).to.equal(before);
+      // Records written before SHI-349 have the block where the deploy ended
+      expect(await start(await ethers.provider.getBlockNumber())).to.be.lessThan(creation.blockNumber);
+      expect(await start(undefined)).to.be.lessThan(creation.blockNumber);
+    });
+
+    it("hands over when the whole history was read", async function () {
+      await mine(5_000);
+      limitTo(500);
+      await x.handoff();
+      console.log = realLog;
+      expect(await x.verify()).to.equal("governance-managed");
+    });
+
+    it("never hands over when one part could not be read, and says why", async function () {
+      await mine(5_000);
+      const head = await ethers.provider.getBlockNumber();
+      limitTo(500, (from) => (from < head - 4_000 ? Object.assign(new Error("pruned history unavailable for this range"), { code: -32000 }) : undefined));
+      expect(await failure(x.handoff())).to.match(/Refusing governance handoff.*role history.*refused even the shortest query.*another RPC/);
+      expect(await ethers.provider.getBlockNumber()).to.equal(head);
+    });
+
+    it("shows the progress of a long read, and advises another RPC when it needs more than 10 minutes", async function () {
+      await mine(5_000_000);
+      const head = await ethers.provider.getBlockNumber();
+      // Stops after the advice: 25,000 queries would take too long here
+      limitTo(200, (from) => (from < head - 4_000 ? new Error("method not available") : undefined));
+      expect(await failure(x.handoff())).to.match(/Refusing governance handoff/);
+      expect(lines.join("\n")).to.match(/Reading who was granted each role: 0 %, about \d\d min left.*only 200 blocks per query.*use an RPC that serves a larger range/);
     });
   });
 

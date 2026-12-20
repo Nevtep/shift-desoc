@@ -7,7 +7,6 @@ import { ethers } from "ethers";
 import hre from "hardhat";
 import list from "../../config/networks.json";
 import { assertStrictStagingMode } from "../../scripts/hardhat/community-deploy-lib";
-import { accountsEverGranted } from "../../scripts/hardhat/access-verification";
 import { assertBaseFeeUnderCap, feeCaps, highestTxOverrides, networkByChainId, networkByKey, rpcDelayMs, txOverridesFromEnv } from "../../scripts/hardhat/network-settings";
 import { loadSafeConstants } from "../../scripts/hardhat/safe-provisioning";
 
@@ -210,50 +209,6 @@ describe("networks (SHI-349)", function () {
       expect(highestTxOverrides("base_sepolia", { MAX_FEE_PER_GAS_GWEI: "0.05" }).maxFeePerGas).to.equal(gwei("0.05"));
       expect(() => highestTxOverrides("base_sepolia", { MAX_FEE_PER_GAS_GWEI: "5" })).to.throw(/Refusing high gas config/);
       expect(highestTxOverrides("hardhat", {})).to.deep.equal({});
-    });
-  });
-
-  describe("role history", function () {
-    const CHUNK = 9_000;
-    const contractWith = (grants: Record<number, string>, limit: number) => {
-      const ranges: Array<[number, number | string]> = [];
-      let running = 0;
-      const stats = { most: 0, ranges };
-      return {
-        stats,
-        filters: { RoleGranted: () => "filter" },
-        queryFilter: async (_: unknown, from: number, to: number | string) => {
-          ranges.push([from, to]);
-          stats.most = Math.max(stats.most, ++running);
-          await new Promise((resolve) => setTimeout(resolve, 1));
-          running -= 1;
-          if (to === "latest" ? limit < Infinity : Number(to) - from >= limit) throw new Error("range too wide");
-          const last = to === "latest" ? Infinity : Number(to);
-          return Object.entries(grants).filter(([block]) => Number(block) >= from && Number(block) <= last).map(([, account]) => ({ args: { account } }));
-        },
-      };
-    };
-
-    it("asks once when the node allows it, else in parallel pieces", async function () {
-      const open = contractWith({ 5: "early", 20_000: "a" }, Infinity);
-      expect(await accountsEverGranted(open, [1n], 15_000)).to.deep.equal(["a"]);
-      expect(open.stats.ranges).to.deep.equal([[15_000 - CHUNK, "latest"]]);
-
-      const latest = await hre.ethers.provider.getBlockNumber();
-      await hre.network.provider.send("hardhat_mine", [ethers.toQuantity(300_000)]);
-      const limited = contractWith({ [latest + 10]: "a", [latest + 299_990]: "b" }, CHUNK);
-      expect(await accountsEverGranted(limited, [1n], latest)).to.have.members(["a", "b"]);
-      expect(limited.stats.most).to.be.within(2, 10);
-
-      let failures = 2;
-      const shaky = contractWith({ [latest + 10]: "a" }, CHUNK);
-      const query = shaky.queryFilter;
-      shaky.queryFilter = async (...args) => {
-        if (args[2] !== "latest" && failures-- > 0) throw new Error("429");
-        return query(...args);
-      };
-      expect(await accountsEverGranted(shaky, [1n], latest)).to.deep.equal(["a"]);
-      expect(await accountsEverGranted(contractWith({}, 0), [1n], latest)).to.equal(undefined);
     });
   });
 });
