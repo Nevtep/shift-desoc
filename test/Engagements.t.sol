@@ -171,6 +171,7 @@ contract EngagementsTest is JuryDraws {
     event JurorsNonParticipation(uint256 indexed engagementId, address[] jurors);
     event AppealResolved(uint256 indexed appealId, Types.EngagementStatus status);
     event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
+    event MembershipTokenMinted(address indexed recipient, uint256 amount, address indexed minter, string reason);
     event VerificationFinalized(uint256 indexed engagementId, Types.EngagementStatus finalStatus);
     event FraudReportOutcome(uint256 indexed engagementId, uint256 indexed communityId, address[] offenders, bool success, string evidenceCID);
     event VerificationActionSet(uint256 indexed oldActionId, uint256 indexed newActionId);
@@ -1295,6 +1296,11 @@ contract EngagementsTest is JuryDraws {
         membershipToken.mint(to, amount, "seed");
     }
 
+    function _expectMinted(address to, uint256 amount, string memory reason) internal {
+        vm.expectEmit(address(membershipToken));
+        emit MembershipTokenMinted(to, amount, address(engagements), reason);
+    }
+
     function _assertApproved(uint256 id) internal view {
         (,,, Types.EngagementStatus status,,,,,, bool resolved) = engagements.getEngagement(id);
         assertEq(uint8(status), uint8(Types.EngagementStatus.Approved));
@@ -1315,7 +1321,6 @@ contract EngagementsTest is JuryDraws {
 
         assertEq(membershipToken.balanceOf(worker1), 10 ether);
         assertEq(membershipToken.getVotes(worker1), 10 ether);
-        assertEq(engagements.mintedMembershipReward(id), 10 ether);
         assertEq(membershipToken.holderCount(), 1, "a rewarded worker counts as a member");
     }
 
@@ -1325,12 +1330,39 @@ contract EngagementsTest is JuryDraws {
         engagements.setVerificationAction(actionId);
         (uint256 id, address[] memory jurors) = _approvedByFirstPanel();
 
+        _expectMinted(jurors[0], 10 ether, "Verification credit - Engagement #1");
         vm.prank(jurors[0]);
         engagements.claimVerificationCredit(id);
 
         assertEq(membershipToken.balanceOf(jurors[0]), 10 ether);
         assertEq(membershipToken.getVotes(jurors[0]), 10 ether);
-        assertEq(engagements.mintedMembershipReward(id), 100 ether, "only the worker's reward");
+        assertEq(membershipToken.balanceOf(worker1), 100 ether, "the worker keeps only its own reward");
+    }
+
+    /// @dev The event of the token is the only record of what each engagement gave
+    function testTheMintEventSaysWhatEachEngagementGave() public {
+        uint256 actionId = _actionRewarding(10);
+        (uint256 first, address[] memory jurors) = _almostApproved(worker1, actionId);
+        assertEq(first, 1);
+        _expectMinted(worker1, 10 ether, "ValuableAction #3 completion - Engagement #1");
+        vm.prank(jurors[1]);
+        engagements.verify(first, true);
+
+        uint256 second;
+        (second, jurors) = _almostApproved(worker2, actionId);
+        assertEq(second, 2);
+        _expectMinted(worker2, 10 ether, "ValuableAction #3 completion - Engagement #2");
+        vm.prank(jurors[1]);
+        engagements.verify(second, true);
+
+        assertEq(membershipToken.balanceOf(worker1), 10 ether);
+        assertEq(membershipToken.balanceOf(worker2), 10 ether);
+    }
+
+    function testTheStoredRewardIsGone() public {
+        (uint256 id,) = _approved(worker1, _actionRewarding(10));
+        (bool ok,) = address(engagements).staticcall(abi.encodeWithSignature("mintedMembershipReward(uint256)", id));
+        assertFalse(ok);
     }
 
     function testAPositionAndAnActionOfTenTokensGiveEqualVotes() public {
@@ -1393,7 +1425,7 @@ contract EngagementsTest is JuryDraws {
 
         _assertApproved(id);
         assertEq(membershipToken.balanceOf(worker1), 10 ether);
-        assertEq(engagements.mintedMembershipReward(id), 0);
+        assertEq(membershipToken.totalSupply(), 40 ether, "nothing was minted");
     }
 
     function testTheLargestRewardNeverBlocksAnApprovalOrACredit() public {

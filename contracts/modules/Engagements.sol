@@ -84,8 +84,6 @@ contract Engagements is IJuryAssigner, AccessManaged, ReentrancyGuard {
     mapping(address => uint32) public incorrectVoteCount;
     /// @dev The registry sets rewards in whole tokens and the MembershipToken has 18 decimals (SHI-356)
     uint256 internal constant WHOLE_TOKEN = 1 ether;
-    /// @notice Membership reward actually minted for an approved engagement, with 18 decimals (0 when skipped over cap)
-    mapping(uint256 => uint256) public mintedMembershipReward;
     /// @notice Verification credits claimed per juror per epoch (SHI-297 S9)
     mapping(address => mapping(uint256 => uint256)) public verificationCreditsInEpoch;
     uint256 public constant VERIFICATION_EPOCH = 30 days;
@@ -655,7 +653,7 @@ contract Engagements is IJuryAssigner, AccessManaged, ReentrancyGuard {
         }
         
         // Mint MembershipTokens for governance participation
-        mintedMembershipReward[engagementId] = _mintReward(
+        _mintReward(
             engagementId,
             engagement.participant,
             valuableAction.membershipTokenReward,
@@ -699,16 +697,11 @@ contract Engagements is IJuryAssigner, AccessManaged, ReentrancyGuard {
     /// @dev Mints the reward of an action. The holdings cap or the maximum supply can refuse it; that never blocks
     ///      the approval or the credit (SHI-285 S15)
     /// @param reward Whole tokens, as the action sets it
-    /// @return amount Minted, with 18 decimals (0 when refused)
-    function _mintReward(uint256 engagementId, address to, uint32 reward, string memory reason)
-        internal
-        returns (uint256 amount)
-    {
-        if (membershipToken == address(0) || reward == 0) return 0;
-        amount = reward * WHOLE_TOKEN;
+    function _mintReward(uint256 engagementId, address to, uint32 reward, string memory reason) internal {
+        if (membershipToken == address(0) || reward == 0) return;
+        uint256 amount = reward * WHOLE_TOKEN;
         try MembershipTokenERC20Votes(membershipToken).mint(to, amount, reason) {} catch {
             emit MembershipRewardSkipped(engagementId, to, amount);
-            return 0;
         }
     }
 
