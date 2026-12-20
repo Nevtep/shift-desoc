@@ -39,5 +39,7 @@ Checks: `pnpm forge:test`, `pnpm hh:test`, `node scripts/copy-web-deploy-artifac
 - L3 RED: the deploy dry run failed against the previous scripts (`expected 7200n to equal 86400n`); the wizard test expected the Governor's values; the proposal page had no dates.
 - L4 `Engagements` in the deploy bundle changes only in its metadata hash: it imports the membership token.
 - L5 Full checks: `forge test` 1388 passed, 1 skipped (needs a Base Sepolia fork); `pnpm hh:test` 54 passed; web 2026 passed; indexer 196 passed; `check:events` and the bundle check pass; `tsc` keeps its 23 known errors; the coverage patch applies. The coverage gate was not run here.
+- L6 (2026-12-20): `pnpm cov:gate` passed (97.96% of lines, 98.05% of branches). The independent verifier passed every spec with no blocker: 1395 Foundry tests with its own, exact boundaries, votes moved within one second, elections and resumed deploys.
+- L7 (2026-12-20): fixed from its notes: labels that still said blocks, and a proposal shown as active before its vote opens. RED: 3 web tests. Left as they are: the dates do not name the time zone, and `scripts/legacy`.
 
 Risk: item 3 and governance (the clock of the voting token and the Governor, read by other contracts and tools). Needs independent verification.
