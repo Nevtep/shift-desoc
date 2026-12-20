@@ -1,3 +1,4 @@
+import { listProblems } from "./access-wiring";
 import type {
   AuthorityMode,
   VerificationCheckResult,
@@ -52,18 +53,19 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   WORK_OFFERS_ARBITRATOR_SET: "WorkOffers arbitrator is the configured one",
   JURY_PROVIDER_SET: "Engagements draws its juries with the community's JuryRandomness",
   JURY_VRF_NETWORK: "JuryRandomness uses the Chainlink VRF settings of this network",
-  JURY_ROLES: "Only Engagements asks for jury numbers and only JuryRandomness assigns juries",
+  JURY_ROLES: "Only Engagements asks for and draws juries, and only JuryRandomness assigns them",
   ADMIN_APPROVER_ROLE: "Admin wallet holds the credential approver role (16)",
   AUTHORITY_DEPLOYER_ADMIN: "Deployer wallet ADMIN_ROLE",
   AUTHORITY_TIMELOCK_ADMIN: "Timelock ADMIN_ROLE",
   AUTHORITY_BOOTSTRAP_ADMIN: "Bootstrap coordinator ADMIN_ROLE",
   AUTHORITY_DEPLOYER_MINTER: "Deployer wallet does not hold MEMBERSHIP_TOKEN_MINTER_ROLE",
-  ACCESS_SELECTOR_BINDINGS: "AccessManager selector bindings match the access matrix",
+  ACCESS_SELECTOR_BINDINGS: "Every restricted function, role admin and open module matches the access matrix",
   AUTHORITY_DEPLOYER_APPROVER: "Deployer wallet does not hold the credential approver role (16)",
   TIMELOCK_GOVERNOR_PROPOSER: "Governor holds Timelock PROPOSER_ROLE",
   TIMELOCK_GOVERNOR_EXECUTOR: "Governor holds Timelock EXECUTOR_ROLE",
   TIMELOCK_GOVERNOR_CANCELLER: "Governor holds Timelock CANCELLER_ROLE",
   TIMELOCK_DEPLOYER_ADMIN: "Deployer does not hold Timelock DEFAULT_ADMIN_ROLE",
+  TIMELOCK_DEPLOYER_ROLES: "Deployer cannot propose, execute or cancel in the Timelock",
   MEMBER_CREDENTIAL_TYPE_DEFINED: "CredentialManager has the community-member credential type",
   MEMBER_DEPLOYER_IS_MEMBER: "Deployer wallet holds the community-member SBT",
   FOUNDER_VOTING_POWER: "MembershipToken has minted governance power (total supply > 0)"
@@ -87,6 +89,14 @@ function timelockRoleCheck(
     passed,
     failureReason: passed ? undefined : shouldHold ? `${label}: role is missing` : `${label}: role is still held`
   };
+}
+
+/** SHI-348: read together with the Governor's roles. In governance mode those must be there, so unread roles already fail. */
+function deployerTimelockRolesCheck(held: readonly string[]): VerificationCheckResult {
+  const key = "TIMELOCK_DEPLOYER_ROLES" as const;
+  const label = CHECK_LABELS[key];
+  const passed = held.length === 0;
+  return { key, label, polarity: "negative", passed, failureReason: passed ? undefined : `${label}: it still holds ${held.join(", ")}` };
 }
 
 function authorityCheck(
@@ -156,6 +166,7 @@ function evaluateAuthorityChecks(
       governance ? authority?.timelockAdminDelay : undefined
     ),
     authorityCheck("AUTHORITY_BOOTSTRAP_ADMIN", "Bootstrap coordinator", coordinator, false),
+    ...(authority?.timelockRoles?.deployerOtherRoles ? [deployerTimelockRolesCheck(authority.timelockRoles.deployerOtherRoles)] : []),
     // Governance-managed only: the Governor must be able to queue/execute/cancel, and no EOA keeps timelock admin.
     ...(governance
       ? [
@@ -404,6 +415,17 @@ export function evaluateVerificationSnapshot(
         failureReason: problems.length === 0 ? undefined : `${CHECK_LABELS[key]}: ${problems.join("; ")}`
       }))
     : [];
+  const access = snapshot.accessWiring;
+  const accessChecks: VerificationCheckResult[] = access
+    ? [
+        {
+          key: "ACCESS_SELECTOR_BINDINGS",
+          label: CHECK_LABELS.ACCESS_SELECTOR_BINDINGS,
+          passed: access.length === 0,
+          failureReason: access.length === 0 ? undefined : `${CHECK_LABELS.ACCESS_SELECTOR_BINDINGS}: ${listProblems(access)}`
+        }
+      ]
+    : [];
   const unreadable = new Set(snapshot.unreadable ?? []);
   const roleExtras: VerificationCheckResult[] =
     snapshot.roles.vaIssuerEngagements === undefined
@@ -542,7 +564,7 @@ export function evaluateVerificationSnapshot(
                 : "Role 16 of the admin wallet was not read from the chain"
           }
         ];
-  const all = [...checks, ...commerceChecks, ...juryChecks, ...approverChecks, ...roleExtras, ...treasuryChecks, ...registryChecks];
+  const all = [...checks, ...commerceChecks, ...juryChecks, ...accessChecks, ...approverChecks, ...roleExtras, ...treasuryChecks, ...registryChecks];
   return authorityMode ? [...all, ...evaluateAuthorityChecks(snapshot, authorityMode)] : all;
 }
 

@@ -255,7 +255,6 @@ const EXPECTED_SIGNATURES: Record<string, string> = {
   "COMMERCE_DISPUTES_ABI.setDisputeReceiver": "setDisputeReceiver(address)",
   "REVENUE_ROUTER_ABI.setSupportedToken": "setSupportedToken(address,bool)",
   "REVENUE_ROUTER_ABI.supportedTokens": "supportedTokens(address)",
-  "SHIFT_TIMELOCK_ABI.DEFAULT_ADMIN_ROLE": "DEFAULT_ADMIN_ROLE()",
   "SHIFT_TIMELOCK_ABI.grantRole": "grantRole(bytes32,address)",
   "SHIFT_TIMELOCK_ABI.hasRole": "hasRole(bytes32,address)",
   "SHIFT_TIMELOCK_ABI.renounceRole": "renounceRole(bytes32,address)",

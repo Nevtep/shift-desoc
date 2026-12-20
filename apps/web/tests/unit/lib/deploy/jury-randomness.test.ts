@@ -27,7 +27,7 @@ type Chain = {
 };
 
 function client(o: Chain = {}) {
-  const access = o.access ?? { [`23:${ENGAGEMENTS}`]: [5, 0], [`24:${PROVIDER}`]: [5, 0] };
+  const access = { [`15:${ENGAGEMENTS}`]: [5, 0], ...(o.access ?? { [`23:${ENGAGEMENTS}`]: [5, 0], [`24:${PROVIDER}`]: [5, 0] }) } as Record<string, [number, number]>;
   const roles = o.selectorRoles ?? {
     [toFunctionSelector("request(uint256,uint256)")]: 23n,
     [toFunctionSelector("assignJury(uint256,uint256)")]: 24n,
@@ -126,6 +126,7 @@ describe("readJuryRandomnessProblems (SHI-348)", () => {
   it.each([
     ["Engagements without role 23", { access: { [`24:${PROVIDER}`]: [5, 0] } }, /Engagements .*JURY_RANDOMNESS_CALLER_ROLE/],
     ["JuryRandomness without role 24", { access: { [`23:${ENGAGEMENTS}`]: [5, 0] } }, /JuryRandomness .*ENGAGEMENTS_JURY_ASSIGNER_ROLE/],
+    ["Engagements without role 15", { access: { [`15:${ENGAGEMENTS}`]: [0, 0], [`23:${ENGAGEMENTS}`]: [5, 0], [`24:${PROVIDER}`]: [5, 0] } }, /Engagements .*VERIFIER_MANAGER_CALLER_ROLE/],
     ["a delayed grant", { access: { [`23:${ENGAGEMENTS}`]: [5, 60], [`24:${PROVIDER}`]: [5, 0] } }, /delay/],
     ["request open to another role", { selectorRoles: { [toFunctionSelector("assignJury(uint256,uint256)")]: 24n } }, /request is not bound/],
     ["assignJury open to another role", { selectorRoles: { [toFunctionSelector("request(uint256,uint256)")]: 23n } }, /assignJury is not bound/],

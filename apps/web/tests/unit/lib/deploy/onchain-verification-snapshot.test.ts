@@ -312,6 +312,56 @@ describe("readVerificationSnapshot jury randomness (SHI-348)", () => {
   });
 });
 
+describe("SHI-348: readVerificationSnapshot access wiring", () => {
+  const PROVIDER = addr(0x61);
+  const MANAGER_OF_JURIES = addr(0x63);
+  const DEPLOYER = addr(0x42);
+  const PROPOSER = `0x${"11".repeat(32)}`;
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function read(override: (call: any) => unknown = () => undefined) {
+    const modules = { ...FULL_MODULES, verifierManager: MANAGER_OF_JURIES };
+    const base = client(modules);
+    const fallback = base.readContract.getMockImplementation()!;
+    const wired = wiredJury({ ...modules, engagements: FULL_MODULES.engagementsManager, juryRandomness: PROVIDER } as never);
+    base.readContract.mockImplementation(async (call: any) => {
+      if (call.functionName === "PROPOSER_ROLE") return PROPOSER;
+      if (call.functionName.endsWith("_ROLE")) return `0x${"00".repeat(32)}`;
+      return override(call) ?? wired(call.functionName, call.args) ?? fallback(call);
+    });
+    base.getBlockNumber = async () => 10n;
+    base.getContractEvents = async () => [];
+    base.getBytecode = async () => "0x1234";
+    return readVerificationSnapshot(base, 84532, 1, undefined, { deployer: DEPLOYER, timelock: addr(0x43), governor: addr(0x44) });
+  }
+
+  it("reads the functions of the registered modules and of the provider Engagements uses", async () => {
+    expect((await read()).accessWiring).toEqual([]);
+    for (const [target, signature, message] of [
+      [MANAGER_OF_JURIES, "drawJury(uint256,uint256)", /verifierManager\.drawJury/],
+      [PROVIDER, "request(uint256,uint256)", /juryRandomness\.request/],
+      [FULL_MODULES.engagementsManager, "assignJury(uint256,uint256)", /engagements\.assignJury/]
+    ] as const) {
+      const snapshot = await read((call) =>
+        call.functionName === "getTargetFunctionRole" && call.args[0] === target && call.args[1] === toFunctionSelector(signature) ? 0n : undefined
+      );
+      expect(snapshot.accessWiring?.join()).toMatch(message);
+    }
+  });
+
+  it("names the timelock roles of the deployer that the design does not give it", async () => {
+    const holders = (held: boolean) => (call: any) =>
+      call.functionName === "hasRole" && call.address === addr(0x43) ? call.args[0] === PROPOSER && (held || call.args[1] !== DEPLOYER) : undefined;
+    expect((await read(holders(true))).authority?.timelockRoles?.deployerOtherRoles).toEqual(["PROPOSER_ROLE"]);
+    expect((await read(holders(false))).authority?.timelockRoles?.deployerOtherRoles).toEqual([]);
+  });
+});
+
 describe("readVerificationSnapshot admin approver role (SHI-327)", () => {
   beforeEach(() => {
     vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);

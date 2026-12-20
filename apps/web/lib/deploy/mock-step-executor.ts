@@ -118,6 +118,7 @@ export function mockAuthorityHolders(mode: AuthorityMode): AuthorityAdminHolders
         timelock: true,
         bootstrapCoordinator: false,
         timelockRoles: {
+          deployerOtherRoles: [],
           governorProposer: true,
           governorExecutor: true,
           governorCanceller: true,

@@ -209,6 +209,28 @@ describe("verification parity", () => {
       expect(run(undefined).find((c) => c.key === "AUTHORITY_DEPLOYER_ADMIN")?.passed).toBe(true);
     });
 
+    it("SHI-348: in both modes, the deployer may not propose, execute or cancel in the timelock", () => {
+      for (const mode of ["admin_managed", "governance_managed"] as const) {
+        const governance = mode === "governance_managed";
+        const run = (deployerOtherRoles: string[]) =>
+          evaluateVerificationSnapshot(
+            { ...base, authority: { deployer: !governance, timelock: governance, bootstrapCoordinator: false, timelockRoles: { ...governorReady, deployerTimelockAdmin: !governance, deployerOtherRoles } } } as never,
+            mode
+          ).find((c) => c.key === "TIMELOCK_DEPLOYER_ROLES");
+        expect(run([])?.passed, mode).toBe(true);
+        expect(run(["PROPOSER_ROLE"]), mode).toMatchObject({ passed: false, failureReason: expect.stringContaining("PROPOSER_ROLE") });
+      }
+    });
+
+    it("SHI-348: a problem in the access wiring fails one check that names it", () => {
+      const check = (accessWiring: string[]) =>
+        evaluateVerificationSnapshot({ ...base, accessWiring } as never).find((c) => c.key === "ACCESS_SELECTOR_BINDINGS");
+      expect(check([])?.passed).toBe(true);
+      const failed = check(["a", "b", "c", "d", "e", "f", "g"]);
+      expect(failed?.passed).toBe(false);
+      expect(failed?.failureReason).toContain("a; b; c; d; e (+2 more)");
+    });
+
     it("SHI-179: admin_managed does not require timelock roles", () => {
       const checks = evaluateVerificationSnapshot(
         { ...base, authority: { deployer: true, timelock: false, bootstrapCoordinator: false } },

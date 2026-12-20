@@ -1,5 +1,6 @@
 import { toFunctionSelector } from "viem";
 
+import { accessMatrixRows, accessRoleId } from "../../../../lib/deploy/access-matrix";
 import juryVrf from "../../../../lib/deploy/jury-vrf.json";
 
 /**
@@ -16,21 +17,30 @@ export function boundTo(communityId: bigint, registry = "0x100000000000000000000
   };
 }
 
-const JURY_ROLE_BY_SELECTOR: Record<string, bigint> = {
-  [toFunctionSelector("request(uint256,uint256)")]: 23n,
-  [toFunctionSelector("assignJury(uint256,uint256)")]: 24n,
-};
+/** Hashed once: a test chain asks for every row of the matrix. */
+const MATRIX = accessMatrixRows().map((row) => ({
+  target: row.targetKey,
+  selector: toFunctionSelector(row.signature),
+  role: row.role === "ADMIN" ? 0n : accessRoleId(row.role),
+}));
 
-/** SHI-348: what a community wired with JuryRandomness answers on Base Sepolia. Undefined for any other read. */
+/**
+ * SHI-348: what the AccessManager and the jury modules of a wired community answer on Base Sepolia. Undefined for any
+ * other read.
+ */
 export function wiredJury(run: { engagements: string; juryRandomness: string }) {
+  const addresses = run as Record<string, unknown>;
   return (functionName: string, args?: readonly unknown[]): unknown => {
     if (functionName === "juryRandomness") return run.juryRandomness;
     if (functionName === "wrapper") return juryVrf.networks["84532"].wrapper;
     if (functionName === "confirmations") return juryVrf.networks["84532"].confirmations;
-    const selectorRole = functionName === "getTargetFunctionRole" ? JURY_ROLE_BY_SELECTOR[args?.[1] as string] : undefined;
-    if (selectorRole !== undefined) return selectorRole;
-    if (functionName === "getAccess" && (args?.[0] === 23n || args?.[0] === 24n)) {
-      return [args[1] === (args[0] === 23n ? run.engagements : run.juryRandomness) ? 1 : 0, 0, 0, 0];
+    if (functionName === "getTargetFunctionRole") {
+      return MATRIX.find((row) => row.selector === args![1] && addresses[row.target] === args![0])?.role ?? 0n;
+    }
+    if (functionName === "isTargetClosed") return false;
+    if (functionName === "getRoleAdmin") return 0n;
+    if (functionName === "getAccess" && [15n, 23n, 24n].includes(args?.[0] as bigint)) {
+      return [args![1] === (args![0] === 24n ? run.juryRandomness : run.engagements) ? 1 : 0, 0, 0, 0];
     }
     return undefined;
   };

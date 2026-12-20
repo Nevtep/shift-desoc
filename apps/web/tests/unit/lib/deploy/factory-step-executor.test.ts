@@ -864,6 +864,20 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
     delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
 
+  it("SHI-348 governance_managed: the deployer also drops a timelock role the design never gives it", async () => {
+    const { executor, writeContractAsync } = setup(
+      { [DEPLOYER]: true, [COORDINATOR]: false, [TIMELOCK]: false },
+      { [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: true, [`PROPOSER_ROLE:${DEPLOYER}`]: true }
+    );
+    await executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext());
+    const renounced = writeContractAsync.mock.calls.filter(([c]) => c.functionName === "renounceRole").map(([c]) => c.args);
+    expect(renounced).toEqual([
+      [TIMELOCK_ROLE_IDS.PROPOSER_ROLE, DEPLOYER],
+      [TIMELOCK_ROLE_IDS.DEFAULT_ADMIN_ROLE, DEPLOYER]
+    ]);
+    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
+  });
+
   it("SHI-179 governance_managed: resume skips timelock grants that already hold and never duplicates them", async () => {
     const GOVERNOR = String(makeSession().deploymentAddresses?.governor).toLowerCase();
     const { executor, writeContractAsync } = setup(
@@ -1712,6 +1726,22 @@ describe("SHI-348: jury randomness in the wizard", () => {
       const session = makeSession();
       session.deploymentConfig = { authorityMode: mode };
       await expect(c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext())).rejects.toThrow(/wiring is incomplete \(.*jury/);
+      expect(c.sent()).toEqual([]);
+    });
+
+    const unbound = (signature: string) => (name: string, args: readonly unknown[]) =>
+      name === "getTargetFunctionRole" && args[1] === toFunctionSelector(signature) ? 0n : undefined;
+    it.each([
+      ["freezeJury is unbound", unbound("freezeJury(uint256,uint256,address[])"), /verifierManager\.freezeJury/],
+      ["drawJury is unbound", unbound("drawJury(uint256,uint256)"), /verifierManager\.drawJury/],
+      ["Engagements lost role 15", (name: string, args: readonly unknown[]) => (name === "getAccess" && args[0] === 15n ? [0, 0, 0, 0] : undefined), /Engagements does not hold VERIFIER_MANAGER_CALLER_ROLE/],
+      ["VerifierManager is closed", (name: string, args: readonly unknown[]) => (name === "isTargetClosed" && args[0] === makeSession().deploymentAddresses.verifierManager ? true : undefined), /verifierManager is closed/],
+      ["another role administers role 24", (name: string, args: readonly unknown[]) => (name === "getRoleAdmin" && args[0] === 24n ? 77n : undefined), /role 24 .*administered by role 77/],
+    ])("refuses to finalize when %s, and sends nothing", async (_name, read, message) => {
+      const c = chain(read, 77n);
+      const session = makeSession();
+      session.deploymentConfig = { authorityMode: mode };
+      await expect(c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext())).rejects.toThrow(message);
       expect(c.sent()).toEqual([]);
     });
   });

@@ -47,6 +47,7 @@ import {
   requireCommunityOfThisRun,
 } from "./community-binding";
 import { readJuryRandomnessProblems, requireJuryVrfNetwork } from "./jury-randomness";
+import { listProblems, readAccessWiringProblems } from "./access-wiring";
 import { resolveRevenuePolicy, type CommunityDeploymentConfig } from "./config";
 import type {
   DeploymentRunAddresses,
@@ -3155,18 +3156,21 @@ async function executeGovernanceManagedFinalization(
       }, connectedAddress, consumeNonce(), context.onTxConfirmed);
     }
   }
-  const timelockAdminRole = (await publicClient.readContract({
-    address: timelock,
-    abi: SHIFT_TIMELOCK_ABI,
-    functionName: "DEFAULT_ADMIN_ROLE"
-  })) as `0x${string}`;
-  if (await readTimelockRole(publicClient, timelock, timelockAdminRole, handoffFrom)) {
-    await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
+  // The design only gives the deployer the last one; any other it was given is dropped too.
+  for (const roleGetter of ["PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE", "DEFAULT_ADMIN_ROLE"] as const) {
+    const roleId = (await publicClient.readContract({
       address: timelock,
       abi: SHIFT_TIMELOCK_ABI,
-      functionName: "renounceRole",
-      args: [timelockAdminRole, handoffFrom]
-    }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+      functionName: roleGetter
+    })) as `0x${string}`;
+    if (await readTimelockRole(publicClient, timelock, roleId, handoffFrom)) {
+      await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
+        address: timelock,
+        abi: SHIFT_TIMELOCK_ABI,
+        functionName: "renounceRole",
+        args: [roleId, handoffFrom]
+      }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+    }
   }
 
   // SHI-245/SHI-286: the Safe and the registry admin move to the timelock while the deployer still holds both. Both
@@ -3448,6 +3452,10 @@ async function assertCommunityWiringComplete(
     ),
   });
   const juryProblems = [...jury.provider, ...jury.network, ...jury.roles];
+  const accessProblems = await readAccessWiringProblems(publicClient, {
+    accessManager: requireAddressArg(runAddresses.accessManager, "run.accessManager"),
+    targets: runAddresses,
+  });
 
   const gaps = [
     ...(missingModules.length > 0 ? [`modules not registered (${missingModules.join(", ")})`] : []),
@@ -3456,6 +3464,7 @@ async function assertCommunityWiringComplete(
     ...(workOffersRegistered ? [] : ["work offers module not registered"]),
     ...(workOffersRegistered && !treasuryCanPublish ? ["treasury not allowed to publish work offers"] : []),
     ...(juryProblems.length > 0 ? [`jury draw: ${juryProblems.join(", ")}`] : []),
+    ...(accessProblems.length > 0 ? [`access: ${listProblems(accessProblems)}`] : []),
   ];
   if (gaps.length > 0) {
     throw new Error(

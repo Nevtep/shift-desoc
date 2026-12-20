@@ -27,7 +27,7 @@ export type JuryRandomnessProblems = {
   provider: string[];
   /** The Chainlink wrapper and the confirmations, against the settings of the chain. */
   network: string[];
-  /** Roles 23 and 24: their functions and exactly one holder each. */
+  /** Roles 15, 23 and 24: exactly one holder each, and the functions of the last two. */
   roles: string[];
   /** False when the RPC did not serve every grant, so only the known accounts were checked for the roles. */
   fullHistory: boolean;
@@ -126,10 +126,12 @@ export async function readJuryRandomnessProblems(
 
   const readAccess = (functionName: string, args: readonly unknown[]) =>
     client.readContract({ address: o.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName, args });
-  const grants = [
+  const grants: Array<{ name: string; holder: Address; who: string; target?: Address; signature?: string }> = [
+    // Engagements freezes and draws the jury in VerifierManager; its functions are read with the rest of the matrix
+    { name: "VERIFIER_MANAGER_CALLER_ROLE", holder: o.engagements, who: "Engagements" },
     { name: "JURY_RANDOMNESS_CALLER_ROLE", holder: o.engagements, who: "Engagements", target: jury, signature: "request(uint256,uint256)" },
     { name: "ENGAGEMENTS_JURY_ASSIGNER_ROLE", holder: jury, who: "JuryRandomness", target: o.engagements, signature: "assignJury(uint256,uint256)" },
-  ] as const;
+  ];
   const history = await accountsEverGranted(client, o.accessManager, grants.map((grant) => accessRoleId(grant.name)));
   problems.fullHistory = history.full;
   const accounts = new Set(
@@ -140,7 +142,7 @@ export async function readJuryRandomnessProblems(
   for (const { name, holder, who, target, signature } of grants) {
     const role = accessRoleId(name);
     await check(problems.roles, name, async () => {
-      if ((await readAccess("getTargetFunctionRole", [target, toFunctionSelector(signature)])) !== role) {
+      if (target && signature && (await readAccess("getTargetFunctionRole", [target, toFunctionSelector(signature)])) !== role) {
         problems.roles.push(`${signature.split("(")[0]} is not bound to ${name}`);
       }
       const [since, delay] = (await readAccess("getAccess", [role, holder])) as readonly [number, number];

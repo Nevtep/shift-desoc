@@ -76,6 +76,7 @@ export type VerificationCheckKey =
   | "TIMELOCK_GOVERNOR_EXECUTOR"
   | "TIMELOCK_GOVERNOR_CANCELLER"
   | "TIMELOCK_DEPLOYER_ADMIN"
+  | "TIMELOCK_DEPLOYER_ROLES"
   | "FOUNDER_VOTING_POWER";
 
 export type DeploymentRunAddresses = {
@@ -224,6 +225,8 @@ export type TimelockRoleHolders = {
   governorCanceller: boolean;
   /** The deployer must NOT keep the timelock's DEFAULT_ADMIN_ROLE after a governance handoff. */
   deployerTimelockAdmin: boolean;
+  /** SHI-348: proposer, executor or canceller roles of the deployer. The design gives it none, in either mode. */
+  deployerOtherRoles?: string[];
 };
 
 export type VerificationSnapshot = {
@@ -293,6 +296,8 @@ export type VerificationSnapshot = {
   };
   /** SHI-348: what stops the community from drawing juries, read from chain. Absent when Engagements predates the provider. */
   juryRandomness?: { provider: string[]; network: string[]; roles: string[]; fullHistory: boolean };
+  /** SHI-348: what differs from the access matrix (function roles, closed modules, admins of the roles). */
+  accessWiring?: string[];
   /** SHI-327 (R-07): does the admin wallet hold role 16? Checked in admin-managed mode only. */
   adminApprover?: { held: boolean; accessManager: string; account: string };
   /** MembershipToken totalSupply when readable (SHI-231); governance-managed needs it above zero. */
