@@ -2,8 +2,8 @@ import { contractModuleKeyAllowlists } from "../discovery/module-key-allowlists"
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 
 /**
- * `resolveOrAlert` accepts a single mapping window even when its module key is not the one the contract expects (a
- * deliberate recovery for module upgrades). The treasury projection moves money figures, so it additionally requires the
+ * `resolveOrAlert` accepts a single mapping window even when its module key is not the one the contract expects (for a
+ * key that is not of Shift, as older deployments wrote them). The treasury projection moves money figures, so it additionally requires the
  * resolved key to be one of the contract's allowlisted keys: a token that is the membership token of the community must
  * never be booked as the community token.
  */

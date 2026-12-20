@@ -7,6 +7,7 @@ import { moduleKeys } from "../discovery/module-keys";
 import { resolveCommunityFromEmitter } from "../discovery/resolve-community-from-emitter";
 import { writeUnmappedEmitterTelemetry } from "../discovery/unmapped-emitter-telemetry";
 import { findRow } from "../store/find-row";
+import { isContractRefusal } from "../rpc/contract-refusal";
 import { parseCommunityId, serialize, toDate } from "./api-utils";
 import { isCohortMajority, owedTotalOf } from "./cohorts";
 
@@ -56,7 +57,8 @@ export const recordInvestorApprovalContract = async (context: any, communityId: 
   let registry: string;
   try {
     registry = String(await context.client.readContract({ abi: approvalAbi, address: approval, functionName: "cohortRegistry" })).toLowerCase();
-  } catch {
+  } catch (error) {
+    if (!isContractRefusal(error)) throw error;
     return skip("cohortRegistry() unreadable (not an InvestorApproval)");
   }
   const owner = await resolveCommunityFromEmitter({

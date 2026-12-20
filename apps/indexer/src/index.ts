@@ -78,7 +78,7 @@ import {
   scorePanel,
   toReputation,
 } from "./verifiers/reputation";
-import { decodeAbiParameters, keccak256, parseAbiParameters, type Address, type Hex } from "viem";
+import { decodeAbiParameters, keccak256, parseAbi, parseAbiParameters, type Address, type Hex } from "viem";
 import { ponder } from "./ponder";
 import { contractModuleKeyAllowlists } from "./discovery/module-key-allowlists";
 import { applyModuleAddressUpdate } from "./discovery/mapping-windows";
@@ -91,6 +91,8 @@ import {
   toValuableActionProjectionId,
   type ValuableActionProjectionState,
 } from "./valuable-actions/projection";
+import { isContractRefusal } from "./rpc/contract-refusal";
+import { checkSameLength } from "./store/event-rows";
 import { findRow } from "./store/find-row";
 import { projectTreasurySafeRegistered } from "./economy/safe-treasury-handlers";
 
@@ -920,7 +922,7 @@ ponder.on("DraftsManager:DraftCreated", async ({ event, context }) => {
   const now = toDate(event.block.timestamp);
   const draftId = Number(event.args.draftId);
   const draftKey = buildDraftId(resolved.communityId, draftId);
-  const actionBundle = await readDraftActionBundleOrFallback({ context, event, draftId });
+  const actions = await readDraftActions(context, event);
 
   await context.db
     .insert(drafts)
@@ -930,10 +932,8 @@ ponder.on("DraftsManager:DraftCreated", async ({ event, context }) => {
       communityId: resolved.communityId,
       requestId: Number(event.args.requestId),
       status: draftStatuses[0],
-      targets: actionBundle.targets,
-      values: actionBundle.values,
-      calldatas: actionBundle.calldatas,
-      actionsHash: actionBundle.actionsHash,
+      ...actions,
+      actionsHash: event.args.actionsHash,
       latestVersionCid: event.args.versionCID,
       escalatedProposalId: null,
       createdAt: now,
@@ -943,10 +943,8 @@ ponder.on("DraftsManager:DraftCreated", async ({ event, context }) => {
       communityId: resolved.communityId,
       requestId: Number(event.args.requestId),
       status: draftStatuses[0],
-      targets: actionBundle.targets,
-      values: actionBundle.values,
-      calldatas: actionBundle.calldatas,
-      actionsHash: actionBundle.actionsHash,
+      ...actions,
+      actionsHash: event.args.actionsHash,
       latestVersionCid: event.args.versionCID,
       updatedAt: now,
     });
@@ -965,94 +963,36 @@ ponder.on("DraftsManager:DraftCreated", async ({ event, context }) => {
     .onConflictDoNothing();
 });
 
-async function readDraftActionBundleOrFallback({
-  context,
-  event,
-  draftId,
-}: {
-  context: any;
-  event: any;
-  draftId: number;
-}) {
-  const fallbackHash = String(event.args.actionsHash ?? "0x");
+const draftsAbi = parseAbi([
+  "struct ActionBundle { address[] targets; uint256[] values; bytes[] calldatas; bytes32 actionsHash; }",
+  "function getDraft(uint256 draftId) view returns (uint256 draftCommunityId, uint256 requestId, address author, address[] contributors, ActionBundle actions, string[] versionCIDs, uint8 status, uint64 createdAt, uint64 reviewStartedAt, uint64 finalizedAt, uint256 proposalId)",
+]);
 
+/**
+ * The event carries only the hash of the actions. Empty for a draft with options, whose hash covers the options, and for
+ * a contract that refuses to answer. A failure of the node is thrown, so the event is read again.
+ */
+const readDraftActions = async (context: any, event: any) => {
   try {
-    const onchainDraft = await context.client.readContract({
-      abi: event.abi,
+    const draft = await context.client.readContract({
+      abi: draftsAbi,
       address: event.log.address,
       functionName: "getDraft",
-      args: [BigInt(draftId)],
+      args: [event.args.draftId],
     });
-
-    const tuple = onchainDraft as {
-      actions?: {
-        targets?: string[];
-        values?: bigint[];
-        calldatas?: string[];
-        actionsHash?: string;
-      };
-      [index: number]: unknown;
-    };
-
-    const actionsTuple = (tuple.actions ?? tuple[4] ?? {}) as {
-      targets?: unknown;
-      values?: unknown;
-      calldatas?: unknown;
-      actionsHash?: unknown;
-      [index: number]: unknown;
-    };
-
-    const targets = Array.isArray(actionsTuple.targets)
-      ? actionsTuple.targets.map((value) => String(value))
-      : Array.isArray(actionsTuple[0])
-      ? (actionsTuple[0] as unknown[]).map((value) => String(value))
-      : [];
-
-    const valuesRaw = Array.isArray(actionsTuple.values)
-      ? actionsTuple.values
-      : Array.isArray(actionsTuple[1])
-      ? (actionsTuple[1] as unknown[])
-      : [];
-
-    const values = valuesRaw.map((value) => {
-      if (typeof value === "bigint") return value.toString();
-      if (typeof value === "number") return Math.trunc(value).toString();
-      return String(value);
-    });
-
-    const calldatas = Array.isArray(actionsTuple.calldatas)
-      ? actionsTuple.calldatas.map((value) => String(value))
-      : Array.isArray(actionsTuple[2])
-      ? (actionsTuple[2] as unknown[]).map((value) => String(value))
-      : [];
-
-    const actionsHashCandidate =
-      typeof actionsTuple.actionsHash === "string"
-        ? actionsTuple.actionsHash
-        : typeof actionsTuple[3] === "string"
-        ? String(actionsTuple[3])
-        : fallbackHash;
-
-    return {
-      targets,
-      values,
-      calldatas,
-      actionsHash: actionsHashCandidate,
-    };
+    const { targets, values, calldatas } = draft[4];
+    return { targets: [...targets], values: values.map(String), calldatas: [...calldatas] };
   } catch (error) {
-    console.warn("[indexer] failed to enrich draft action bundle from chain, using fallback", {
-      draftId,
-      error,
+    if (!isContractRefusal(error)) throw error;
+    console.error("[indexer] a draft is stored without its actions: the contract refuses getDraft", {
+      contract: event.log.address,
+      draftId: String(event.args.draftId),
+      transaction: event.transaction.hash,
+      reason: (error as Error).message,
     });
-
-    return {
-      targets: [],
-      values: [],
-      calldatas: [],
-      actionsHash: fallbackHash,
-    };
+    return { targets: [], values: [], calldatas: [] };
   }
-}
+};
 
 ponder.on("DraftsManager:VersionSnapshot", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "DraftsManager");
@@ -1195,6 +1135,7 @@ ponder.on("ShiftGovernor:ProposalCreated", async ({ event, context }) => {
   const proposalKey = buildProposalId(resolved.communityId, event.args.proposalId);
   const description = event.args.description;
   const descriptionHash = hashOfDescription(event.log.data);
+  checkSameLength("targets, values and calldatas", event.args.targets, event.args.values, event.args.calldatas);
 
   await context.db
     .insert(proposals)
@@ -1241,11 +1182,12 @@ ponder.on("ShiftGovernor:MultiChoiceOptionsCommitted", async ({ event, context }
   const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
   if (!resolved) return;
 
-  const bundles = event.args.targets.map((targets, i) => ({
-    targets: [...targets],
-    values: event.args.values[i].map((val) => val.toString()),
-    calldatas: [...event.args.calldatas[i]],
-  }));
+  const { targets: allTargets, values: allValues, calldatas: allCalldatas } = event.args;
+  checkSameLength("targets, values and calldatas of the options", allTargets, allValues, allCalldatas);
+  const bundles = allTargets.map((targets, i) => {
+    checkSameLength(`targets, values and calldatas of option ${i}`, targets, allValues[i]!, allCalldatas[i]!);
+    return { targets: [...targets], values: allValues[i]!.map(String), calldatas: [...allCalldatas[i]!] };
+  });
   await context.db
     .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
     .set({ multiChoiceBundles: bundles, multiChoiceOptionsHash: event.args.optionsHash });
@@ -1358,6 +1300,7 @@ ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
 
   const jurors = event.args.jurors as Address[];
   const powers = event.args.powers as bigint[];
+  checkSameLength("jurors and powers", jurors, powers);
   const selection = decodeSelectionId(BigInt(event.args.engagementId));
   if (!selection) {
     console.warn("[indexer][jurors] selection id out of range, skipped", { selectionId: String(event.args.engagementId) });

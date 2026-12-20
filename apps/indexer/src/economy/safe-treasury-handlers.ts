@@ -11,6 +11,7 @@ import {
   treasuryPolicyEvents,
   treasurySafe,
   treasurySafeAddresses,
+  emitterMappingActive,
   treasurySpends,
 } from "../../ponder.schema";
 import { writeUnmappedEmitterTelemetry } from "../discovery/unmapped-emitter-telemetry";
@@ -22,7 +23,6 @@ import {
   buildAdminOpId,
   buildSpendId,
   deriveLimits,
-  isNotAContractFunction,
   isPausedAt,
   normalizeWindowCap,
   reduceAdminOp,
@@ -38,6 +38,7 @@ import {
   type SafeState,
 } from "./safe-treasury";
 import { groupPolicies, type PolicyRow } from "./treasury";
+import { isContractRefusal } from "../rpc/contract-refusal";
 import { findRow } from "../store/find-row";
 import { resolveExpectedModule } from "./treasury-resolve";
 
@@ -106,12 +107,12 @@ const saveSafe = async (context: any, state: SafeState, event: any) => {
     updatedAt: toDate(BigInt(event.block.timestamp)),
   };
   await context.db.insert(treasurySafe).values({ communityId: state.communityId, ...values }).onConflictDoUpdate(values);
-  if (state.safe) {
-    await context.db
-      .insert(treasurySafeAddresses)
-      .values({ safe: state.safe.toLowerCase(), communityId: state.communityId })
-      .onConflictDoUpdate({ communityId: state.communityId });
-  }
+  if (!state.safe) return;
+  // Any community can register the Safe of another one: it stays with the first while it is registered there
+  const safe = state.safe.toLowerCase();
+  const active = await context.db.find(emitterMappingActive, { emitterAddress: safe });
+  if (active && active.communityId !== state.communityId) return;
+  await context.db.insert(treasurySafeAddresses).values({ safe, communityId: state.communityId }).onConflictDoUpdate({ communityId: state.communityId });
 };
 
 const policyEvent = async (
@@ -170,7 +171,7 @@ export async function projectTreasurySafeRegistered(context: any, event: any, in
     moduleGuard = addressFromSlot(mg);
     modules = await readEnabledModules(context, input.safe);
   } catch (error) {
-    if (!isNotAContractFunction(error)) throw error;
+    if (!isContractRefusal(error)) throw error;
     console.warn("[indexer][treasury-safe] treasuryVault does not implement the Safe getters, skipped", { communityId: input.communityId, safe: input.safe });
     return;
   }
@@ -295,7 +296,7 @@ ponder.on("TrackedToken:Transfer", async ({ event, context }) => {
   await context.db
     .insert(treasurySpends)
     .values({
-      id: buildSpendId(String(event.transaction.hash), token, amount),
+      id: buildSpendId(source.communityId, String(event.transaction.hash), token, amount),
       communityId: source.communityId,
       kind: "token_transfer",
       token,
@@ -372,7 +373,7 @@ ponder.on("TreasuryPolicyGuard:SpendExecuted", async ({ event, context }) => {
       : { kind: "limited", amount, windowSpent: BigInt(event.args.windowSpent), windowCap: cap };
   await context.db
     .insert(treasurySpends)
-    .values({ id: buildSpendId(String(event.transaction.hash), token, amount), communityId, token, ...where(event), ...values })
+    .values({ id: buildSpendId(communityId, String(event.transaction.hash), token, amount), communityId, token, ...where(event), ...values })
     .onConflictDoUpdate(values);
 });
 

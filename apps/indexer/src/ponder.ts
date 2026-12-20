@@ -1,8 +1,14 @@
 import { ponder as registry } from "@/generated";
 
+import { isContractRefusal } from "./rpc/contract-refusal";
+import { InconsistentEvent, holdRows } from "./store/event-rows";
+import { INTEGER_MAX, checkId, isQuantity, isStorableId } from "./store/ids";
+
 // Solidity accepts values that Postgres refuses, and one failed write stops the indexer for every community (SHI-350).
 // Handlers import `ponder` from here, never from `@/generated`: what they receive and what they write is already
 // storable. test/unit/ponder.test.ts checks the imports.
+//
+// An event writes all its rows or none, and one that cannot be applied is skipped with an error in the log (SHI-355).
 
 /** The same value without the null character in any text, also inside lists and structs. Postgres refuses it. */
 export const withoutNulls = <T>(value: T): T => {
@@ -12,11 +18,10 @@ export const withoutNulls = <T>(value: T): T => {
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, withoutNulls(inner)])) as T;
 };
 
-const INTEGER_MAX = 2 ** 31 - 1;
 const BIGINT_MAX = 10n ** 78n - 1n; // Ponder's bigint is numeric(78)
 const DATE_MAX = new Date("9999-12-31T23:59:59.999Z"); // Postgres does not read the text JavaScript gives for later years
 
-/** The closest value the column holds. A row with it is better than no row: later events of the same item need it. */
+/** The closest amount or date the column holds. A row with it is better than no row: later events of the item need it. */
 const withinRange = (columnType: string | undefined, value: unknown): unknown => {
   if (columnType === "PgInteger" && typeof value === "number") return Math.max(Math.min(value, INTEGER_MAX), -INTEGER_MAX - 1);
   if (columnType === "PgEvmBigint" && typeof value === "bigint") return value > BIGINT_MAX ? BIGINT_MAX : value < -BIGINT_MAX ? -BIGINT_MAX : value;
@@ -31,7 +36,9 @@ const storableDb = (db: any, eventName: string) => {
     if (typeof row === "function") return (current: unknown) => storable(table, row(current));
     return Object.fromEntries(
       Object.entries(row).map(([column, value]) => {
-        const stored = withinRange(table[column]?.columnType, value);
+        const { columnType } = table[column] ?? {};
+        if (columnType === "PgInteger" && typeof value === "number" && !isQuantity(table, column)) return [column, checkId(column, value)];
+        const stored = withinRange(columnType, value);
         if (!Object.is(stored, value)) {
           console.warn(`[indexer] ${eventName}: ${column} is out of range, stored as the closest value`, { value: String(value) });
         }
@@ -41,7 +48,11 @@ const storableDb = (db: any, eventName: string) => {
   };
   // The rest of the store (`sql`) is inherited: handlers use it with values that are already in the database
   return Object.assign(Object.create(db), {
-    find: (table: unknown, key: unknown) => db.find(table, storable(table, key)),
+    find: async (table: any, key: Record<string, unknown>) => {
+      // No row can have such a key: the handler goes on as for any unknown one
+      if (Object.entries(key).some(([column, id]) => table[column]?.columnType === "PgInteger" && !isStorableId(id as number))) return null;
+      return db.find(table, storable(table, key));
+    },
     delete: (table: unknown, key: unknown) => db.delete(table, storable(table, key)),
     update: (table: unknown, key: unknown) => {
       const update = db.update(table, storable(table, key));
@@ -62,12 +73,33 @@ const storableClient = (client: any) =>
     readContract: async (request: unknown) => withoutNulls(await client.readContract(request)),
   });
 
+/**
+ * Whether the event itself is wrong, so reading it again would fail the same way. Anything else (the node, the database,
+ * a mistake in a handler) stops the indexer, which reads the event again when it restarts.
+ */
+const isWrongEvent = (error: unknown) => error instanceof InconsistentEvent || isContractRefusal(error);
+
 export const ponder: typeof registry = Object.assign(Object.create(registry), {
   on: (name: string, handler: (input: any) => unknown) =>
-    (registry as any).on(name, ({ event, context }: any) =>
-      handler({
-        event: event && { ...event, args: withoutNulls(event.args) },
-        context: { ...context, db: storableDb(context.db, name), client: context.client && storableClient(context.client) },
-      })
-    ),
+    (registry as any).on(name, async ({ event, context }: any) => {
+      const { rows, save } = holdRows(context.db);
+      try {
+        await handler({
+          event: event && { ...event, args: withoutNulls(event.args) },
+          context: { ...context, db: storableDb(rows, name), client: context.client && storableClient(context.client) },
+        });
+      } catch (error) {
+        if (!event || !isWrongEvent(error)) throw error;
+        console.error("[indexer] event skipped: it cannot be applied", {
+          event: name,
+          contract: event.log.address,
+          transaction: event.transaction.hash,
+          logIndex: event.log.logIndex,
+          block: String(event.block.number),
+          reason: (error as Error).message,
+        });
+        return;
+      }
+      await save();
+    }),
 });
