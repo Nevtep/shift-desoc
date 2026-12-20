@@ -27,6 +27,7 @@ const params = {
       revenue: "Política de ingresos",
       cohort: "Cohortes",
       currency: "Monedas del marketplace",
+      workOffers: "Ofertas de trabajo",
       verifier: "Verificadores",
     },
     fields: {
@@ -34,6 +35,7 @@ const params = {
       workShareBps: "Parte del resto para el trabajo (%, el resto va a la tesorería)",
       maxActiveCohorts: "Máximo de cohortes activas",
       currencyObjectionWindow: "Plazo para que los inversores objeten una moneda nueva (días, 1 a 30)",
+      workOfferReviewPeriod: "Plazo para objetar el trabajo aprobado, o para que el trabajador lleve un rechazo al árbitro (días, 1 a 30; 0 deja el valor por defecto del contrato). Solo cambia las ofertas nuevas",
       maxPanelsPerEpoch: "Paneles por época",
       useVPTWeighting: "Ponderar por VPT",
       maxWeightPerVerifier: "Peso máximo por verificador",
@@ -66,6 +68,7 @@ const params = {
       revenue: "Revenue policy",
       cohort: "Cohorts",
       currency: "Marketplace currencies",
+      workOffers: "Work offers",
       verifier: "Verifiers",
     },
     fields: {
@@ -73,6 +76,7 @@ const params = {
       workShareBps: "Share of the rest for work (%, the rest goes to the treasury)",
       maxActiveCohorts: "Max active cohorts",
       currencyObjectionWindow: "Window for investors to object to a new currency (days, 1 to 30)",
+      workOfferReviewPeriod: "Time to object to approved work, or for the worker to take a rejection to the arbitrator (days, 1 to 30; 0 keeps the contract's default). Only changes new offers",
       maxPanelsPerEpoch: "Panels per epoch",
       useVPTWeighting: "Weight by VPT",
       maxWeightPerVerifier: "Max weight per verifier",
