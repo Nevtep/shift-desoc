@@ -164,5 +164,6 @@ None blocks the work. The conservative option was taken in each.
   - The block of the record counts only when the AccessManager had no code there: records written before SHI-349 have the block where the deploy ended. The reader then looks for the block itself, which needs a node that keeps old state. Without it, the handoff refuses.
   - `role-history.ts` changed in one point: its loop is exported, with a limit of minutes for the searches of the Manager. A search gives up after 40 measured parts, not for one slow answer.
   - RED: with 10,000, 500 and 200 blocks per query the handoff refused without naming the wallet, or did not start at the deployment, and nothing showed the progress (6 tests). Live: the public node of Base Sepolia refused 1,000 blocks, served 200 and kept state 5,000,000 blocks back.
+- L13 (2026-12-20): checks on the merged code. Scripts 130 passed, Manager 2808, indexer 290 unit and 135 integration, `check:events` and `check:compat` pass, 21 known type errors in `apps/web`, and the rehearsal ends governance-managed with 95,472,140 gas. Not tried: a handoff against a real network.
 
 Risk: high. Items 3 and 5: deploy flow, indexer settings and shared configuration change. Independent verifier required. Item 2 after L12: the check that stops a handoff reads the role history in another way.
