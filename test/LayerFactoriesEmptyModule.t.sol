@@ -44,16 +44,16 @@ contract LayerFactoriesEmptyModuleTest is Test {
     }
 
     function _coordination(CoordinationLayerFactory factory, bytes[] memory c) internal {
-        factory.deployLayer(1, SET, SET, SET, SET, SET, c[0], c[1], c[2]);
+        factory.deployLayer(1, SET, SET, SET, SET, SET, SET, c[0], c[1], c[2], c[3]);
     }
 
     function testCoordinationLayerRefusesAnyModuleWithoutCode() public {
         CoordinationLayerFactory factory = new CoordinationLayerFactory();
-        for (uint256 i = 0; i < 3; i++) {
+        for (uint256 i = 0; i < 4; i++) {
             _expectNoCode();
-            _coordination(factory, _codes(3, i));
+            _coordination(factory, _codes(4, i));
         }
-        _coordination(factory, _codes(3, 3));
+        _coordination(factory, _codes(4, 4));
     }
 
     function _economic(EconomicLayerFactory factory, bytes[] memory c) internal {
