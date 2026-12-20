@@ -407,6 +407,12 @@ describe("Community deploy freeze wiring", function () {
       expect(await policies(from)).to.have.length(0);
       expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("admin-managed");
 
+      // Registered, but the guard refuses calls to an allowed token
+      await (await adapter.setTokenAllowed(addresses.revenueRouter, true)).wait();
+      await expectVerifyError(communityId, addresses, deployer, /treasury cannot collect its sales revenue: .* is an allowed token/);
+      await (await adapter.setTokenAllowed(addresses.revenueRouter, false)).wait();
+      expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("admin-managed");
+
       await (await adapter.setCallAllowed(addresses.revenueRouter, withdraw, false)).wait();
       const missing = /treasury cannot collect its sales revenue: TreasuryAdapter does not allow RevenueRouter\.withdrawTreasury/;
       await expectVerifyError(communityId, addresses, deployer, missing);

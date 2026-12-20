@@ -263,6 +263,7 @@ describe("factory-step-executor strict staging guards", () => {
           return [false, 0];
         }
         if (functionName === "extensionModules") return "0x1000000000000000000000000000000000000038";
+        if (functionName === "tokenAllowed") return false;
         return true;
       }),
       simulateContract: vi.fn().mockResolvedValue({}),
@@ -318,6 +319,7 @@ describe("factory-step-executor strict staging guards", () => {
           return [false, 0];
         }
         if (functionName === "extensionModules") return "0x1000000000000000000000000000000000000038";
+        if (functionName === "tokenAllowed") return false;
         return true;
       }),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),

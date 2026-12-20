@@ -3438,13 +3438,15 @@ async function assertCommunityWiringComplete(
   const revenuePolicySet = revenuePolicy.some((value) => BigInt(value as bigint | number) !== 0n);
 
   // SHI-337, SHI-352: after the handoff only a vote could register the module or allow a treasury call.
-  const treasuryCallAllowed = (target: `0x${string}`, selector: `0x${string}`) =>
-    publicClient.readContract({
-      address: requireAddressArg(runAddresses.treasuryAdapter, "run.treasuryAdapter"),
-      abi: TREASURY_ADAPTER_ABI,
-      functionName: "callAllowed",
-      args: [target, selector],
-    });
+  // The guard refuses every call to an allowed token, also a registered one.
+  const treasuryCallAllowed = async (target: `0x${string}`, selector: `0x${string}`) => {
+    const address = requireAddressArg(runAddresses.treasuryAdapter, "run.treasuryAdapter");
+    const [registered, isToken] = await Promise.all([
+      publicClient.readContract({ address, abi: TREASURY_ADAPTER_ABI, functionName: "callAllowed", args: [target, selector] }),
+      publicClient.readContract({ address, abi: TREASURY_ADAPTER_ABI, functionName: "tokenAllowed", args: [target] }),
+    ]);
+    return registered === true && isToken === false;
+  };
   const treasuryCanCollect = await treasuryCallAllowed(
     requireAddressArg(runAddresses.revenueRouter, "run.revenueRouter"),
     WITHDRAW_TREASURY_SELECTOR,
