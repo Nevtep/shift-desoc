@@ -2,6 +2,7 @@ import { graphql, HttpResponse } from "msw";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { ContractFunctionExecutionError, ContractFunctionRevertedError } from "viem";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EngagementDetail } from "./engagement-detail";
@@ -20,16 +21,23 @@ const HASH = `0x${"ab".repeat(32)}`;
 
 const h = vi.hoisted(() => ({
   answers: {} as Record<string, unknown>,
-  modules: { current: {} as { modules: unknown; isError: boolean } },
+  modules: { current: null as null | { modules: unknown; isError: boolean } },
+  /** Used while `modules` is null */
+  realModules: (() => undefined) as (params: object) => unknown,
   simulate: vi.fn(),
   write: vi.fn(),
   receipt: vi.fn(),
 }));
 
-vi.mock("../../hooks/useCommunityModules", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../hooks/useCommunityModules")>()),
-  useCommunityModules: () => ({ ...h.modules.current, isLoading: false, isFetching: false, error: null }),
-}));
+vi.mock("../../hooks/useCommunityModules", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../hooks/useCommunityModules")>();
+  h.realModules = actual.useCommunityModules;
+  return {
+    ...actual,
+    useCommunityModules: (params: object) =>
+      h.modules.current ? { ...h.modules.current, isLoading: false, isFetching: false, error: null, refetch: () => {} } : h.realModules(params),
+  };
+});
 
 const client = {
   readContract: async ({ functionName }: { functionName: string }) => {
@@ -71,6 +79,7 @@ beforeEach(() => {
     getUint256: 0n,
     VERIFICATION_EPOCH: 2_592_000n,
     verificationCreditsInEpoch: 0n,
+    issuancePaused: false,
   };
   h.modules.current = { modules: { engagementsManager: ENGAGEMENTS }, isError: false };
   h.simulate.mockReset().mockResolvedValue({});
@@ -125,6 +134,7 @@ describe("VerificationCreditPanel (SHI-354)", () => {
     ["didNotVote", { getJurorVote: [false, false] }],
     ["votedAgainst", { getJurorVote: [true, false] }],
     ["limitReached", { verificationCreditsInEpoch: 10n }],
+    ["issuancePaused", { issuancePaused: true }],
   ] as const)("shows why the claim is not available: %s", async (reason, over) => {
     Object.assign(h.answers, over);
     show();
@@ -190,6 +200,33 @@ describe("VerificationCreditPanel (SHI-354)", () => {
     expect(screen.queryByRole("button", { name: t.claim })).not.toBeInTheDocument();
   });
 
+  it("looks for the contract again on Retry, when that was what failed", async () => {
+    localStorage.clear();
+    h.modules.current = null;
+    h.answers.getCommunityModules = new Error("RPC down");
+    show();
+    expect(await screen.findByText(t.unread)).toBeInTheDocument();
+    h.answers.getCommunityModules = { engagementsManager: ENGAGEMENTS };
+    await userEvent.click(screen.getByRole("button", { name: t.retry }));
+    await waitFor(async () => expect(await claimButton()).toBeEnabled());
+  });
+
+  it("leaves closing available while the issue of SBTs is paused", async () => {
+    h.answers.issuancePaused = true;
+    show();
+    await waitFor(async () => expect(await closeButton()).toBeEnabled());
+    expect(await claimButton()).toBeDisabled();
+  });
+
+  it("says that the contract refuses the claim, and leaves closing available", async () => {
+    const call = { abi: [], functionName: "claimVerificationCredit" };
+    h.simulate.mockRejectedValue(new ContractFunctionExecutionError(new ContractFunctionRevertedError({ ...call, message: "execution reverted" }), call));
+    show();
+    expect(await screen.findByText(t.blocked.refused)).toBeInTheDocument();
+    expect(await claimButton()).toBeDisabled();
+    expect(await closeButton()).toBeEnabled();
+  });
+
   it("stops offering the actions when a later read fails", async () => {
     show();
     await waitFor(async () => expect(await claimButton()).toBeEnabled());
@@ -201,9 +238,9 @@ describe("VerificationCreditPanel (SHI-354)", () => {
   });
 
   it("sends nothing when the contract would refuse", async () => {
-    h.simulate.mockRejectedValue(new Error("AlreadyClaimed()"));
     show();
     await waitFor(async () => expect(await claimButton()).toBeEnabled());
+    h.simulate.mockRejectedValue(new Error("AlreadyClaimed()"));
     await userEvent.click(await claimButton());
     expect(await screen.findByRole("alert")).toHaveTextContent("AlreadyClaimed");
     expect(h.write).not.toHaveBeenCalled();

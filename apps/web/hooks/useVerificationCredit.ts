@@ -21,7 +21,7 @@ export function useVerificationCredit(communityId: number, engagementId: number)
   const chainId = useChainId();
   const { status, address } = useAccount();
   const account = status === "connected" ? address : undefined;
-  const { modules, isError: modulesFailed } = useCommunityModules({ communityId, chainId, enabled: true });
+  const { modules, isError: modulesFailed, refetch: findModules } = useCommunityModules({ communityId, chainId, enabled: true });
   const engagements = modules?.engagementsManager;
   const query = useQuery({
     queryKey: ["verification-credit", chainId, engagements, communityId, engagementId, account ?? null],
@@ -37,6 +37,8 @@ export function useVerificationCredit(communityId: number, engagementId: number)
     refetchInterval: 30_000,
     retry: false,
   });
+  // Without the address of the contract there is nothing to read: look for it again, and the query follows
+  const refetch = () => (engagements ? void query.refetch() : findModules());
   const unread = modulesFailed || (modules && !engagements) || query.isError;
-  return { engagements, account, state: unread ? "unread" : (query.data ?? "loading"), refetch: () => void query.refetch() };
+  return { engagements, account, state: unread ? "unread" : (query.data ?? "loading"), refetch };
 }

@@ -1,4 +1,4 @@
-import { keccak256, stringToHex, type Abi, type Address } from "viem";
+import { ContractFunctionExecutionError, ContractFunctionRevertedError, keccak256, stringToHex, type Abi, type Address } from "viem";
 import { describe, expect, it } from "vitest";
 
 import { readVerificationState, type VerificationReadClient } from "../../../../lib/engagements/verification-credit";
@@ -35,9 +35,16 @@ const ELIGIBLE: Answers = {
   getUint256: 0n,
   VERIFICATION_EPOCH: EPOCH,
   verificationCreditsInEpoch: 0n,
+  issuancePaused: false,
 };
 
-function chain(over: Answers = {}) {
+/** The contract refuses the call, whatever the reason of the revert. */
+const revert = () => {
+  const call = { abi: [] as Abi, functionName: "claimVerificationCredit" };
+  return new ContractFunctionExecutionError(new ContractFunctionRevertedError({ ...call, message: "execution reverted" }), call);
+};
+
+function chain(over: Answers = {}, simulate: () => Promise<unknown> = async () => ({})) {
   const answers = { ...ELIGIBLE, ...over };
   const calls: { address: Address; functionName: string; args?: readonly unknown[] }[] = [];
   const client: VerificationReadClient = {
@@ -52,6 +59,10 @@ function chain(over: Answers = {}) {
       return answer;
     },
     getBlock: async () => ({ timestamp: NOW }),
+    simulateContract: async ({ address, functionName, args, account }) => {
+      calls.push({ address, functionName, args: [...(args ?? []), account] });
+      return simulate();
+    },
   };
   return { client, calls };
 }
@@ -84,9 +95,27 @@ describe("readVerificationState (SHI-354)", () => {
     ["the juror voted against an approval", { getJurorVote: [true, false] }, "votedAgainst"],
     ["the juror voted for a rejected engagement", { getEngagement: engagement(REJECTED, [ME]) }, "votedAgainst"],
     ["the default limit of 10 is reached", { verificationCreditsInEpoch: 10n }, "limitReached"],
+    ["the community paused the issue of SBTs", { issuancePaused: true }, "issuancePaused"],
     ["the limit of the community is reached", { getUint256: 2n, verificationCreditsInEpoch: 2n }, "limitReached"],
   ])("does not let claim when %s", async (_case, over, claimBlock) => {
     expect((await read(over)).claimBlock).toBe(claimBlock);
+  });
+
+  it("still lets anyone close while the issue of SBTs is paused", async () => {
+    expect(await read({ issuancePaused: true })).toMatchObject({ final: true, closed: false });
+  });
+
+  // A missing permission of Engagements or the registry, or a contract wallet that does not take SBTs
+  it("does not let claim when the contract refuses the whole call for another reason", async () => {
+    const { client, calls } = chain({}, () => Promise.reject(revert()));
+    const state = await readVerificationState(client, { engagements: ENGAGEMENTS, communityId: 1n, engagementId: 50n, account: ME });
+    expect(state).toEqual({ final: true, closed: false, reward: 10, claimBlock: "refused" });
+    expect(calls.at(-1)).toEqual({ address: ENGAGEMENTS, functionName: "claimVerificationCredit", args: [50n, ME] });
+  });
+
+  it("throws when the call cannot be tried, instead of blaming the contract", async () => {
+    const { client } = chain({}, () => Promise.reject(new Error("RPC down")));
+    await expect(readVerificationState(client, { engagements: ENGAGEMENTS, communityId: 1n, engagementId: 50n, account: ME })).rejects.toThrow("RPC down");
   });
 
   it("lets a juror claim who voted against a rejected engagement, and under the limit of the community", async () => {
@@ -128,7 +157,7 @@ describe("readVerificationState (SHI-354)", () => {
     await expect(read({ [functionName]: new Error("RPC down") })).rejects.toThrow("RPC down");
   });
 
-  it.each(["isFinal", "verificationFinalized", "verificationAction", "verificationClaimed", "getJurorVote", "getEngagement", "verificationCreditsInEpoch"])(
+  it.each(["isFinal", "verificationFinalized", "verificationAction", "verificationClaimed", "getJurorVote", "getEngagement", "verificationCreditsInEpoch", "issuancePaused"])(
     "throws when %s answers something else",
     async (functionName) => {
       await expect(read({ [functionName]: "what" })).rejects.toThrow();

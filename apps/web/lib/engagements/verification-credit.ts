@@ -1,4 +1,4 @@
-import { keccak256, stringToHex, type Abi, type Address } from "viem";
+import { BaseError, ContractFunctionRevertedError, keccak256, stringToHex, type Abi, type Address } from "viem";
 
 import engagementsArtifact from "../../abis/Engagements.json" assert { type: "json" };
 import membershipTokenArtifact from "../../abis/MembershipTokenERC20Votes.json" assert { type: "json" };
@@ -18,6 +18,7 @@ const DEFAULT_CREDITS_PER_EPOCH = 10n;
 export type VerificationReadClient = {
   readContract(args: { address: Address; abi: Abi; functionName: string; args?: readonly unknown[] }): Promise<unknown>;
   getBlock(): Promise<{ timestamp: bigint }>;
+  simulateContract(args: { address: Address; abi: Abi; functionName: string; args: readonly unknown[]; account: Address }): Promise<unknown>;
 };
 
 export type ClaimBlock =
@@ -28,7 +29,10 @@ export type ClaimBlock =
   | "notJuror"
   | "didNotVote"
   | "votedAgainst"
-  | "limitReached";
+  | "limitReached"
+  | "issuancePaused"
+  /** The contract reverts for a reason outside this list. */
+  | "refused";
 
 export type VerificationState = {
   /** The outcome can no longer change. */
@@ -77,12 +81,16 @@ export async function readVerificationState(client: VerificationReadClient, inpu
     functionName: "getValuableAction",
     args: [action],
   })) as { membershipTokenReward: number };
-  const claimBlock = final ? await readClaimBlock(client, input) : "notFinal";
+  const claimBlock = final ? await readClaimBlock(client, input, registry) : "notFinal";
   return { final, closed, reward: Number(membershipTokenReward), claimBlock };
 }
 
 /** The checks of a claim that depend on the wallet, once the outcome is final. */
-async function readClaimBlock(client: VerificationReadClient, { engagements, communityId, engagementId, account }: Input): Promise<ClaimBlock | null> {
+async function readClaimBlock(
+  client: VerificationReadClient,
+  { engagements, communityId, engagementId, account }: Input,
+  registry: Address,
+): Promise<ClaimBlock | null> {
   if (!account) return "disconnected";
   const ask = (functionName: string, ...args: unknown[]) => client.readContract({ address: engagements, abi: ENGAGEMENTS_ABI, functionName, args });
 
@@ -120,5 +128,17 @@ async function readClaimBlock(client: VerificationReadClient, { engagements, com
     client.readContract({ address: params, abi: PARAM_CONTROLLER_ABI, functionName: "getUint256", args: [communityId, MAX_PANELS_PER_EPOCH] }).then(uint),
     ask("verificationCreditsInEpoch", account, timestamp / epoch).then(uint),
   ]);
-  return used >= (limit === 0n ? DEFAULT_CREDITS_PER_EPOCH : limit) ? "limitReached" : null;
+  if (used >= (limit === 0n ? DEFAULT_CREDITS_PER_EPOCH : limit)) return "limitReached";
+
+  // The credit is an SBT that the registry issues
+  if (bool(await client.readContract({ address: registry, abi: REGISTRY_ABI, functionName: "issuancePaused" }))) return "issuancePaused";
+  // The rest of that path has no single read: the permissions of Engagements and of the registry, and a contract wallet
+  // that does not take SBTs
+  try {
+    await client.simulateContract({ address: engagements, abi: ENGAGEMENTS_ABI, functionName: "claimVerificationCredit", args: [engagementId], account });
+  } catch (error) {
+    if (error instanceof BaseError && error.walk((cause) => cause instanceof ContractFunctionRevertedError)) return "refused";
+    throw error;
+  }
+  return null;
 }

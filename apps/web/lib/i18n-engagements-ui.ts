@@ -248,7 +248,10 @@ const engagementsUi = {
         notJuror: "Solo los jurados de este engagement pueden reclamarlo.",
         didNotVote: "No votaste en este engagement, así que no hay crédito para reclamar.",
         votedAgainst: "Votaste en contra del resultado final, así que no hay crédito para reclamar.",
-        limitReached: "Llegaste al máximo de créditos por período de 30 días de esta comunidad. Podés reclamarlo en el próximo."
+        limitReached: "Llegaste al máximo de créditos por período de 30 días de esta comunidad. Podés reclamarlo en el próximo.",
+        issuancePaused: "La comunidad pausó la emisión de SBT. Vas a poder reclamar cuando la reanude.",
+        refused:
+          "El contrato no acepta este reclamo ahora. Puede faltar un permiso en la comunidad, o tu wallet puede ser un contrato que no recibe SBT. Consultá con la administración de la comunidad."
       },
       closeTitle: "Cerrar la verificación",
       closeHint:
@@ -683,7 +686,10 @@ const engagementsUi = {
         notJuror: "Only the jurors of this engagement can claim it.",
         didNotVote: "You did not vote on this engagement, so there is no credit to claim.",
         votedAgainst: "You voted against the final outcome, so there is no credit to claim.",
-        limitReached: "You reached the limit of credits per 30-day period of this community. You can claim it in the next one."
+        limitReached: "You reached the limit of credits per 30-day period of this community. You can claim it in the next one.",
+        issuancePaused: "The community paused the issue of SBTs. You can claim once it resumes.",
+        refused:
+          "The contract does not accept this claim now. The community may be missing a permission, or your wallet may be a contract that does not take SBTs. Ask the administrators of the community."
       },
       closeTitle: "Close the verification",
       closeHint:
