@@ -1348,7 +1348,13 @@ export async function wireCommunityRoles(
   await ensureCommunityMembers(addresses, [deployer, config.founderAddress], config.founderAddress);
 
   if (authorityMode === "governance-managed") {
-    await handoffCommunityToGovernance(addresses, communityId);
+    await handoffCommunityToGovernance(addresses, communityId, {
+      treasuryGuardians: resolveTreasuryGuardians(config),
+      commerceArbitrator: config.commerceArbitrator,
+      investmentArbitrator: config.investmentArbitrator,
+      workOffersArbitrator: config.workOffersArbitrator,
+      allowMissingModules: false,
+    });
   } else {
     // SHI-327 (R-07): the admin wallet approves credential applications itself while the community is Admin-managed.
     await grantRole(accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE"), deployer);
@@ -1438,6 +1444,38 @@ async function wireInvestorContracts(
   }
 }
 
+/**
+ * Opt-in for a community deployed before MembershipInvites or WorkOffers existed: the handoff may continue without them
+ * and VERIFY reports them as warnings.
+ */
+const allowMissingModulesFromEnv = () => isTruthyEnvFlag(process.env.ALLOW_MISSING_MODULES);
+
+/**
+ * True when the record has no such module and that was explicitly accepted. Never accepted while the registry lists one:
+ * then the record is incomplete and the module would go unchecked.
+ */
+async function isAcceptedAsMissing(
+  communityId: number,
+  addresses: CommunityStackAddresses,
+  module: { name: string; key: string; address: string | undefined },
+  allowMissing: boolean,
+): Promise<boolean> {
+  if (module.address) return false;
+  const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
+  const registered: string = await registry.extensionModules(communityId, module.key);
+  if (registered !== ethers.ZeroAddress) {
+    throw new Error(`Deployment record has no ${module.name}, but the registry lists ${module.name} at ${registered}: add it to the record`);
+  }
+  if (!allowMissing) {
+    throw new Error(
+      `Deployment record has no ${module.name}. If the community was deployed before that module existed, set ALLOW_MISSING_MODULES=true ` +
+        "to continue without it; after the governance handoff only a vote can add it.",
+    );
+  }
+  console.warn(`⚠️  Deployment record has no ${module.name}: accepted with ALLOW_MISSING_MODULES, not verified.`);
+  return true;
+}
+
 /** CommunityRegistry extension key of MembershipInvites. */
 const MEMBERSHIP_INVITES_KEY = ethers.id("membershipInvites");
 
@@ -1464,8 +1502,9 @@ async function wireMembershipInvites(
 }
 
 /** What `wireMembershipInvites` leaves in place, read from the chain. */
-async function verifyMembershipInvitesWiring(communityId: number, addresses: CommunityStackAddresses): Promise<void> {
-  if (!addresses.membershipInvites) throw new Error("Deployment record has no MembershipInvites");
+async function verifyMembershipInvitesWiring(communityId: number, addresses: CommunityStackAddresses, allowMissing: boolean): Promise<void> {
+  const module = { name: "MembershipInvites", key: MEMBERSHIP_INVITES_KEY, address: addresses.membershipInvites };
+  if (await isAcceptedAsMissing(communityId, addresses, module, allowMissing)) return;
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
   const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
@@ -1533,9 +1572,11 @@ async function wireWorkOffers(
 async function verifyWorkOffersWiring(
   communityId: number,
   addresses: CommunityStackAddresses,
-  arbitrator?: string,
+  arbitrator: string | undefined,
+  allowMissing: boolean,
 ): Promise<void> {
-  if (!addresses.workOffers) throw new Error("Deployment record has no WorkOffers (stack predates SHI-337)");
+  const module = { name: "WorkOffers", key: WORK_OFFERS_KEY, address: addresses.workOffers };
+  if (await isAcceptedAsMissing(communityId, addresses, module, allowMissing)) return;
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
   const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
@@ -1761,12 +1802,52 @@ async function handoffTreasurySafe(signer: any, addresses: CommunityStackAddress
   await assertSafeConfig(ethers.provider, safeAddress, expected);
 }
 
+/** What VERIFY compares with; whatever is left out comes from the environment, as in `verifyCommunityDeployment`. */
+export type CommunityExpectations = {
+  treasuryGuardians?: string[];
+  commerceArbitrator?: string;
+  investmentArbitrator?: string;
+  workOffersArbitrator?: string;
+  allowMissingModules?: boolean;
+};
+
+/**
+ * Everything VERIFY requires after the handoff, checked while the deployer can still fix it. Sends nothing. A handoff
+ * that was interrupted passes: the Safe may already belong to the timelock.
+ */
+export async function assertReadyForHandoff(
+  addresses: CommunityStackAddresses,
+  communityId: number,
+  deployer: string,
+  expected: CommunityExpectations = {},
+): Promise<void> {
+  const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+  const [deployerIsAdmin] = await accessManager.hasRole(await accessManager.ADMIN_ROLE(), deployer);
+  if (!deployerIsAdmin) {
+    throw new Error("Handoff requires the signer to hold AccessManager ADMIN_ROLE (community already handed off?)");
+  }
+  await verifyCommunityWiring(communityId, addresses, deployer, expected, true);
+
+  const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
+  const ownAdmin =
+    (await registry.communityAdmins(communityId, deployer)) || (await registry.communityAdmins(communityId, addresses.timelock));
+  if (!ownAdmin || (await registry.communityAdminCount(communityId)) !== 1n) {
+    throw new Error(
+      "Refusing governance handoff: the CommunityRegistry admin must be only the deployer (or the timelock already), so that the timelock ends as the only one",
+    );
+  }
+}
+
 /**
  * Admin-managed -> Governance-managed handoff: grants the timelock AccessManager ADMIN_ROLE, revokes the
  * signer's ADMIN_ROLE and renounces its timelock DEFAULT_ADMIN_ROLE. Refuses when the community has no
  * founder voting power (totalSupply == 0), which would leave nobody able to govern.
  */
-export async function handoffCommunityToGovernance(addresses: CommunityStackAddresses, communityId: number): Promise<void> {
+export async function handoffCommunityToGovernance(
+  addresses: CommunityStackAddresses,
+  communityId: number,
+  expected: CommunityExpectations = {},
+): Promise<void> {
   assertStrictStagingMode(networkName());
   await syncDeploymentSignerNonce();
   const signer = await getDeploymentSigner();
@@ -1778,9 +1859,9 @@ export async function handoffCommunityToGovernance(addresses: CommunityStackAddr
   const adminRole = await accessManager.ADMIN_ROLE();
   const defaultAdminRole = await timelock.DEFAULT_ADMIN_ROLE();
 
+  await assertReadyForHandoff(addresses, communityId, deployer, expected);
   // Before ADMIN is given up: nobody but governance can revoke it afterwards.
-  const [signerIsAdmin] = await accessManager.hasRole(adminRole, deployer);
-  if (signerIsAdmin) await revokeDeployerMinter(accessManager, deployer, txOverrides);
+  await revokeDeployerMinter(accessManager, deployer, txOverrides);
 
   if ((await membershipToken.totalSupply()) === 0n) {
     throw new Error(
@@ -1788,17 +1869,6 @@ export async function handoffCommunityToGovernance(addresses: CommunityStackAddr
         "Mint founder power first (INITIAL_MEMBERSHIP_TOKENS > 0), then run the handoff.",
     );
   }
-
-  const [deployerIsAdmin] = await accessManager.hasRole(adminRole, deployer);
-  if (!deployerIsAdmin) {
-    throw new Error("Handoff requires the signer to hold AccessManager ADMIN_ROLE (community already handed off?)");
-  }
-  // SHI-337: afterwards only a governance vote could complete them, so an open gap stops the handoff here.
-  // A community deployed before either module existed has none to check.
-  if (addresses.membershipInvites) await verifyMembershipInvitesWiring(communityId, addresses);
-  else console.warn("No MembershipInvites address in the deployment record: invitations were not checked before the handoff.");
-  if (addresses.workOffers) await verifyWorkOffersWiring(communityId, addresses);
-  else console.warn("No WorkOffers address in the deployment record: work offers were not checked before the handoff.");
 
   // SHI-245 S6/S7: the Safe goes to the Timelock while the deployer is still its owner and AccessManager admin.
   if (addresses.treasurySafe && addresses.treasuryGuard) {
@@ -1860,22 +1930,21 @@ export async function handoffCommunityToGovernance(addresses: CommunityStackAddr
   }
 }
 
-/**
- * Verifies module wiring and the authority lifecycle phase. Both phases are valid:
- * - admin-managed: the deployer holds AccessManager ADMIN_ROLE and the timelock does not yet.
- * - governance-managed: the timelock holds ADMIN_ROLE, the deployer holds no admin role, and founder voting power exists.
- * Any other combination (e.g. both or neither hold admin) is rejected as ambiguous.
- */
-export async function verifyCommunityDeployment(
+/** The part of VERIFY that does not depend on who governs. `handoffPending` accepts a Safe already given to the timelock. */
+async function verifyCommunityWiring(
   communityId: number,
   addresses: CommunityStackAddresses,
-  deployerAddress?: string,
-  treasuryGuardians?: string[],
-  commerceArbitrator: string | undefined = process.env.COMMERCE_ARBITRATOR || undefined,
-  investmentArbitrator: string | undefined = process.env.INVESTMENT_ARBITRATOR || undefined,
-  workOffersArbitrator: string | undefined = process.env.WORK_OFFERS_ARBITRATOR || undefined,
-): Promise<AuthorityMode> {
-  assertStrictStagingMode(networkName());
+  deployerAddress: string | undefined,
+  expected: CommunityExpectations,
+  handoffPending: boolean,
+): Promise<void> {
+  const {
+    treasuryGuardians,
+    commerceArbitrator = process.env.COMMERCE_ARBITRATOR || undefined,
+    investmentArbitrator = process.env.INVESTMENT_ARBITRATOR || undefined,
+    workOffersArbitrator = process.env.WORK_OFFERS_ARBITRATOR || undefined,
+    allowMissingModules = allowMissingModulesFromEnv(),
+  } = expected;
   const accessManager = await ethers.getContractAt("AccessManager", addresses.accessManager);
   const verifierPowerToken = await ethers.getContractAt("VerifierPowerToken1155", addresses.verifierPowerToken);
   const revenueRouter = await ethers.getContractAt("RevenueRouter", addresses.revenueRouter);
@@ -1955,7 +2024,10 @@ export async function verifyCommunityDeployment(
     const [timelockAdmin] = await accessManager.hasRole(await accessManager.ADMIN_ROLE(), addresses.timelock);
     // governance-managed: exactly [timelock], threshold 1; admin-managed: exactly the known deployer (never the live value)
     if (!timelockAdmin && !deployerAddress) throw new Error("VERIFY of an admin-managed Safe needs the deployer address");
-    const owners = timelockAdmin ? [addresses.timelock] : [deployerAddress!];
+    const liveOwners: string[] = await safeRead.getOwners();
+    const alreadyMoved =
+      handoffPending && liveOwners.length === 1 && liveOwners[0].toLowerCase() === addresses.timelock.toLowerCase();
+    const owners = timelockAdmin || alreadyMoved ? [addresses.timelock] : [deployerAddress!];
     const threshold = 1;
     await assertSafeConfig(ethers.provider, addresses.treasurySafe, {
       singleton: infra.singleton,
@@ -2018,8 +2090,8 @@ export async function verifyCommunityDeployment(
     throw new Error("CommerceDisputes arbitrator differs from COMMERCE_ARBITRATOR");
   }
   await verifyInvestorWiring(addresses, accessManager, investmentArbitrator);
-  await verifyMembershipInvitesWiring(communityId, addresses);
-  await verifyWorkOffersWiring(communityId, addresses, workOffersArbitrator);
+  await verifyMembershipInvitesWiring(communityId, addresses, allowMissingModules);
+  await verifyWorkOffersWiring(communityId, addresses, workOffersArbitrator, allowMissingModules);
 
   const deployer = deployerAddress ?? (await ethers.getSigners())[0].address;
 
@@ -2031,7 +2103,36 @@ export async function verifyCommunityDeployment(
   if (!(await credentialManager.isMember(deployer))) {
     throw new Error("Deployer wallet does not hold the community-member SBT");
   }
+}
 
+/**
+ * Verifies module wiring and the authority lifecycle phase. Both phases are valid:
+ * - admin-managed: the deployer holds AccessManager ADMIN_ROLE and the timelock does not yet.
+ * - governance-managed: the timelock holds ADMIN_ROLE, the deployer holds no admin role, and founder voting power exists.
+ * Any other combination (e.g. both or neither hold admin) is rejected as ambiguous.
+ */
+export async function verifyCommunityDeployment(
+  communityId: number,
+  addresses: CommunityStackAddresses,
+  deployerAddress?: string,
+  treasuryGuardians?: string[],
+  commerceArbitrator: string | undefined = process.env.COMMERCE_ARBITRATOR || undefined,
+  investmentArbitrator: string | undefined = process.env.INVESTMENT_ARBITRATOR || undefined,
+  workOffersArbitrator: string | undefined = process.env.WORK_OFFERS_ARBITRATOR || undefined,
+  allowMissingModules: boolean = allowMissingModulesFromEnv(),
+): Promise<AuthorityMode> {
+  assertStrictStagingMode(networkName());
+  await verifyCommunityWiring(
+    communityId,
+    addresses,
+    deployerAddress,
+    { treasuryGuardians, commerceArbitrator, investmentArbitrator, workOffersArbitrator, allowMissingModules },
+    false,
+  );
+  const deployer = deployerAddress ?? (await ethers.getSigners())[0].address;
+  const accessManager = await ethers.getContractAt("AccessManager", addresses.accessManager);
+  const communityRegistry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
+  const credentialManager = await ethers.getContractAt("CredentialManager", addresses.credentialManager);
   const adminRole = await accessManager.ADMIN_ROLE();
   const [deployerIsAdmin] = await accessManager.hasRole(adminRole, deployer);
   const [timelockIsAdmin] = await accessManager.hasRole(adminRole, addresses.timelock);
