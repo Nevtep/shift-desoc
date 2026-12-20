@@ -975,7 +975,7 @@
       "selector": "0x3f4ba83a",
       "signature": "unpause()",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 36,
+      "sourceLine": 37,
       "targetKey": "treasuryGuard",
       "targetVariable": "treasuryGuard"
     },
@@ -986,7 +986,7 @@
       "selector": "0x63ad3e40",
       "signature": "bindTimelock(address)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 36,
+      "sourceLine": 37,
       "targetKey": "treasuryGuard",
       "targetVariable": "treasuryGuard"
     },
@@ -997,7 +997,7 @@
       "selector": "0x8bebb312",
       "signature": "cancelAdminOp(bytes32)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 36,
+      "sourceLine": 37,
       "targetKey": "treasuryGuard",
       "targetVariable": "treasuryGuard"
     },
@@ -1008,7 +1008,7 @@
       "selector": "0x945aed6f",
       "signature": "announceAdminOp(bytes32)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 36,
+      "sourceLine": 37,
       "targetKey": "treasuryGuard",
       "targetVariable": "treasuryGuard"
     },
@@ -1019,7 +1019,7 @@
       "selector": "0xb1b62825",
       "signature": "setAllowedModule(address,bool)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 36,
+      "sourceLine": 37,
       "targetKey": "treasuryGuard",
       "targetVariable": "treasuryGuard"
     },
@@ -1506,6 +1506,39 @@
       "sourceLine": 7,
       "targetKey": "verifierPowerToken",
       "targetVariable": "verifierPowerToken"
+    },
+    {
+      "contractName": "WorkOffers",
+      "roleName": "ADMIN_ROLE",
+      "roleValue": "adminRole",
+      "selector": "0x0ea7c0ea",
+      "signature": "setArbitrator(address,bytes)",
+      "sourceFile": "apps/web/lib/deploy/access-matrix.json",
+      "sourceLine": 36,
+      "targetKey": "workOffers",
+      "targetVariable": "workOffers"
+    },
+    {
+      "contractName": "WorkOffers",
+      "roleName": "ADMIN_ROLE",
+      "roleValue": "adminRole",
+      "selector": "0x3f4ba83a",
+      "signature": "unpause()",
+      "sourceFile": "apps/web/lib/deploy/access-matrix.json",
+      "sourceLine": 36,
+      "targetKey": "workOffers",
+      "targetVariable": "workOffers"
+    },
+    {
+      "contractName": "WorkOffers",
+      "roleName": "ADMIN_ROLE",
+      "roleValue": "adminRole",
+      "selector": "0x8456cb59",
+      "signature": "pause()",
+      "sourceFile": "apps/web/lib/deploy/access-matrix.json",
+      "sourceLine": 36,
+      "targetKey": "workOffers",
+      "targetVariable": "workOffers"
     }
   ],
   "version": "1"

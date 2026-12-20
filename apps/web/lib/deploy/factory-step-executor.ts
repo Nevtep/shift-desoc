@@ -24,7 +24,10 @@ import {
   TREASURY_ADAPTER_ABI,
   VALUABLE_ACTION_REGISTRY_ABI,
   VERIFIER_POWER_TOKEN_ABI,
+  WORK_OFFERS_ABI,
 } from "./compiled-abis";
+import { MEMBERSHIP_INVITES_KEY, WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
+import { WORK_OFFERS_PUBLISH_SELECTOR } from "./work-offers";
 import { assertSafeFlowChainAllowed, loadSafeConstants } from "./safe-treasury";
 import {
   type SafeStepDeps,
@@ -33,6 +36,14 @@ import {
   provisionTreasurySafeStep,
   setupTreasuryGuardStep,
 } from "./safe-treasury-steps";
+import {
+  CommunityIdMismatchError,
+  assertBindings,
+  readBuiltCommunityId,
+  readCommunityBindings,
+  readCommunityIdStatus,
+  requireCommunityOfThisRun,
+} from "./community-binding";
 import { resolveRevenuePolicy, type CommunityDeploymentConfig } from "./config";
 import type {
   DeploymentRunAddresses,
@@ -141,6 +152,7 @@ const GAS_FALLBACK_BY_FUNCTION: Record<string, bigint> = {
   setTokenAllowed: 250000n,
   setCapBps: 250000n,
   setDestinationAllowed: 250000n,
+  setCallAllowed: 250000n,
   setCommunityActive: 250000n,
   setDisputeReceiver: 250000n,
   setStockProvider: 250000n,
@@ -268,11 +280,13 @@ function normalizeCoordinationDeployment(raw: unknown): {
   requestHub: `0x${string}`;
   draftsManager: `0x${string}`;
   membershipInvites: `0x${string}`;
+  workOffers: `0x${string}`;
 } {
   return {
     requestHub: pickAddress(raw, "requestHub", 0, "coordination.requestHub"),
     draftsManager: pickAddress(raw, "draftsManager", 1, "coordination.draftsManager"),
     membershipInvites: pickAddress(raw, "membershipInvites", 2, "coordination.membershipInvites"),
+    workOffers: pickAddress(raw, "workOffers", 3, "coordination.workOffers"),
   };
 }
 
@@ -490,6 +504,7 @@ function decodeCoordinationDeploymentFromReceipt(
   requestHub: `0x${string}`;
   draftsManager: `0x${string}`;
   membershipInvites: `0x${string}`;
+  workOffers: `0x${string}`;
 } | null {
   const logs = Array.isArray(receipt.logs) ? receipt.logs : [];
   for (const log of logs) {
@@ -504,11 +519,13 @@ function decodeCoordinationDeploymentFromReceipt(
         requestHub?: unknown;
         draftsManager?: unknown;
         membershipInvites?: unknown;
+        workOffers?: unknown;
       };
       return {
         requestHub: requireAddressArg(args.requestHub, "coordination.requestHub"),
         draftsManager: requireAddressArg(args.draftsManager, "coordination.draftsManager"),
         membershipInvites: requireAddressArg(args.membershipInvites, "coordination.membershipInvites"),
+        workOffers: requireAddressArg(args.workOffers, "coordination.workOffers"),
       };
     } catch {
       // Ignore unrelated logs.
@@ -996,6 +1013,7 @@ let factoryArtifactsPromise: Promise<{
     requestHub: `0x${string}`;
     draftsManager: `0x${string}`;
     membershipInvites: `0x${string}`;
+    workOffers: `0x${string}`;
     shiftAccessManager: `0x${string}`;
   };
 }> | null = null;
@@ -1035,6 +1053,7 @@ async function loadFactoryArtifacts() {
         requestHub,
         draftsManager,
         membershipInvites,
+        workOffers,
         shiftAccessManager,
       ] = await Promise.all([
         import("./bundled-contracts/GovernanceLayerFactory.json"),
@@ -1068,6 +1087,7 @@ async function loadFactoryArtifacts() {
         import("./bundled-contracts/RequestHub.json"),
         import("./bundled-contracts/DraftsManager.json"),
         import("./bundled-contracts/MembershipInvites.json"),
+        import("./bundled-contracts/WorkOffers.json"),
         import("./bundled-contracts/ShiftAccessManager.json"),
       ]);
 
@@ -1104,6 +1124,7 @@ async function loadFactoryArtifacts() {
           requestHub: requestHub.bytecode as `0x${string}`,
           draftsManager: draftsManager.bytecode as `0x${string}`,
           membershipInvites: membershipInvites.bytecode as `0x${string}`,
+          workOffers: workOffers.bytecode as `0x${string}`,
           shiftAccessManager: shiftAccessManager.bytecode as `0x${string}`,
         },
       };
@@ -1339,6 +1360,19 @@ async function executeDeployStackWithFactories(
     }
   }
 
+  // Layers kept from before the interruption are useless once their id is taken: stop before paying for the rest.
+  if (accessManagerFromPriorDeployProgress) {
+    const builtId = await readBuiltCommunityId(publicClient, runAddresses, sharedInfra.communityRegistry);
+    if (
+      builtId !== undefined &&
+      (await readCommunityIdStatus(publicClient, sharedInfra.communityRegistry, builtId)) === "taken"
+    ) {
+      throw new CommunityIdMismatchError(
+        `the layers already deployed were built for community ${builtId}, but that community was registered before they could use it`,
+      );
+    }
+  }
+
   const bootstrapCoordinator = resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator);
   if (bootstrapCoordinator) {
     const coordinatorCode = await publicClient.getBytecode({ address: bootstrapCoordinator });
@@ -1502,13 +1536,24 @@ async function executeDeployStackWithFactories(
   } else {
     if (accessManagerFromPriorDeployProgress && wasAddressTouchedInPriorTx(factories.verification)) {
       try {
-        verification = await readFactoryDeploymentWithRetry(
+        const remembered = await readFactoryDeploymentWithRetry(
           publicClient,
           factories.verification,
           artifacts.verificationAbi,
           sender,
           normalizeVerificationDeployment
         );
+        // The factory records the layer only in its second transaction. After an interruption between both it still
+        // remembers the previous community of this wallet, whose modules answer to another AccessManager.
+        const authority = await publicClient.readContract({
+          address: remembered.valuableActionRegistry,
+          abi: ACCESS_MANAGED_AUTHORITY_ABI,
+          functionName: "authority",
+        });
+        if (String(authority).toLowerCase() !== accessManager.toLowerCase()) {
+          throw new Error("The factory remembers a verification layer of another deployment.");
+        }
+        verification = remembered;
         console.log("[DeployWizard] Recovered verification layer from prior factory deployment mapping", {
           verifierPowerToken: verification.verifierPowerToken,
           verifierElection: verification.verifierElection,
@@ -1862,17 +1907,19 @@ async function executeDeployStackWithFactories(
       requestHub: `0x${string}`;
       draftsManager: `0x${string}`;
       membershipInvites: `0x${string}`;
+      workOffers: `0x${string}`;
     }
     | undefined;
 
   if (
     accessManagerFromPriorDeployProgress &&
-    hasAddresses(runAddresses, ["requestHub", "draftsManager", "membershipInvites"])
+    hasAddresses(runAddresses, ["requestHub", "draftsManager", "membershipInvites", "workOffers"])
   ) {
     coordination = {
       requestHub: requireAddressArg(runAddresses.requestHub, "run.requestHub"),
       draftsManager: requireAddressArg(runAddresses.draftsManager, "run.draftsManager"),
       membershipInvites: requireAddressArg(runAddresses.membershipInvites, "run.membershipInvites"),
+      workOffers: requireAddressArg(runAddresses.workOffers, "run.workOffers"),
     };
   } else {
     if (accessManagerFromPriorDeployProgress && wasAddressTouchedInPriorTx(factories.coordination)) {
@@ -1892,6 +1939,7 @@ async function executeDeployStackWithFactories(
           requestHub: coordination.requestHub,
           draftsManager: coordination.draftsManager,
           membershipInvites: coordination.membershipInvites,
+          workOffers: coordination.workOffers,
         });
       } catch {
         // Fall through to normal deploy path.
@@ -1910,9 +1958,11 @@ async function executeDeployStackWithFactories(
         accessManager,
         verification.credentialManager,
         sharedInfra.paramController,
+        commerce.sbtPermissions,
         artifacts.creationCodes.requestHub,
         artifacts.creationCodes.draftsManager,
         artifacts.creationCodes.membershipInvites,
+        artifacts.creationCodes.workOffers,
       ],
     }, connectedAddress, consumeNonce(), context.onTxConfirmed);
 
@@ -1935,11 +1985,13 @@ async function executeDeployStackWithFactories(
       requestHub: coordination.requestHub,
       draftsManager: coordination.draftsManager,
       membershipInvites: coordination.membershipInvites,
+      workOffers: coordination.workOffers,
     });
     console.log("[DeployWizard] Coordination layer deployed", {
       requestHub: coordination.requestHub,
       draftsManager: coordination.draftsManager,
       membershipInvites: coordination.membershipInvites,
+      workOffers: coordination.workOffers,
     });
     }
   }
@@ -1954,6 +2006,7 @@ async function executeDeployStackWithFactories(
     requestHub: coordination.requestHub,
     draftsManager: coordination.draftsManager,
     membershipInvites: coordination.membershipInvites,
+    workOffers: coordination.workOffers,
     engagements: verification.engagements,
     positionManager: verification.positionManager,
     credentialManager: verification.credentialManager,
@@ -2055,37 +2108,49 @@ async function registerAndWireCommunity(
     return null;
   };
 
-  // Resume idempotency: if bootstrapCommunity already succeeded in this step, do not submit it again.
-  // The community id comes only from this session's own CommunityRegistered receipt, never from the global
-  // `nextCommunityId`: another community may have registered since, and later steps write to the recovered id.
-  if (!session.communityId) {
-    const configureStep = session.steps.find((step) => step.key === "CONFIGURE_ACCESS_PERMISSIONS");
-    const priorHashes = configureStep?.txHashes ?? [];
-    if (priorHashes.length > 0) {
-      for (const hash of priorHashes) {
-        try {
-          const receipt = await publicClient.getTransactionReceipt({ hash });
-          const decodedCommunityId = decodeCommunityIdFromReceipt(receipt as { logs?: unknown });
-          if (decodedCommunityId && decodedCommunityId > 0) {
-            console.log("[DeployWizard] Recovered configure-step communityId from prior tx receipt", {
-              hash,
-              communityId: decodedCommunityId,
-            });
-            return { txHashes, communityId: decodedCommunityId };
-          }
-        } catch {
-          // An unavailable receipt is handled below: nothing is sent without a confirmed community id.
-        }
-      }
+  if (!runAddresses) {
+    throw new Error("DEPLOY_STACK must complete before wiring. Missing run-scoped deployment addresses.");
+  }
 
-      throw new Error(
-        "Cannot confirm which community this deployment registered: the registration receipt is unavailable or has no CommunityRegistered event. Retry once the transaction receipt can be read; nothing was sent.",
-      );
+  const treasuryVault = resolveTreasuryVault(runAddresses, context);
+  const modulePayload = buildModulePayload(runAddresses, treasuryVault);
+
+  // The modules keep the community id they were built with, so that is the only id this run may use: never the one of
+  // the session, nor whatever a new registration would get.
+  const builtId = await readBuiltCommunityId(publicClient, runAddresses, sharedInfra.communityRegistry);
+  if (builtId === undefined) {
+    throw new Error("DEPLOY_STACK must complete before wiring. Missing run-scoped deployment addresses.");
+  }
+  const requireOwnCommunity = () =>
+    requireCommunityOfThisRun(publicClient, {
+      communityRegistry: sharedInfra.communityRegistry,
+      communityId: builtId,
+      deployer: requireAddressArg(connectedAddress ?? session.deployerAddress, "deployment sender"),
+      modules: modulePayload,
+    });
+
+  // Resume idempotency: if bootstrapCommunity already succeeded in this step, do not submit it again.
+  const priorHashes = session.steps.find((step) => step.key === "CONFIGURE_ACCESS_PERMISSIONS")?.txHashes ?? [];
+  for (const hash of priorHashes) {
+    try {
+      const receipt = await publicClient.getTransactionReceipt({ hash });
+      if (decodeCommunityIdFromReceipt(receipt as { logs?: unknown }) === Number(builtId)) {
+        return { txHashes, communityId: Number(builtId) };
+      }
+    } catch {
+      // An unavailable receipt is handled below: nothing is sent without a confirmed community id.
     }
   }
 
-  if (!runAddresses) {
-    throw new Error("DEPLOY_STACK must complete before wiring. Missing run-scoped deployment addresses.");
+  if ((await readCommunityIdStatus(publicClient, sharedInfra.communityRegistry, builtId)) === "taken") {
+    // The registration may be ours with its receipt lost before the hash was saved.
+    await requireOwnCommunity();
+    return { txHashes, communityId: Number(builtId) };
+  }
+  if (priorHashes.length > 0) {
+    throw new Error(
+      "Cannot confirm which community this deployment registered: the registration receipt is unavailable or has no CommunityRegistered event. Retry once the transaction receipt can be read; nothing was sent.",
+    );
   }
 
   let nextNonce: bigint | undefined;
@@ -2096,9 +2161,6 @@ async function registerAndWireCommunity(
     nextNonce += 1n;
     return current;
   };
-
-  const treasuryVault = resolveTreasuryVault(runAddresses, context);
-  const modulePayload = buildModulePayload(runAddresses, treasuryVault);
 
   // The Governor deployed in the previous step is the source of its own voting times, in seconds (SHI-347).
   const [votingDelay, votingPeriod] = await Promise.all([
@@ -2133,12 +2195,18 @@ async function registerAndWireCommunity(
   };
 
   // Simulate first so a revert surfaces the node's real reason and nothing is sent.
-  await publicClient.simulateContract({ ...bootstrapCall, account: connectedAddress } as never);
+  const simulated = (await publicClient.simulateContract({ ...bootstrapCall, account: connectedAddress } as never)) as {
+    result?: unknown;
+  };
+  if (typeof simulated?.result === "bigint" && simulated.result !== builtId) {
+    await requireOwnCommunity();
+    return { txHashes, communityId: Number(builtId) };
+  }
 
   const bootstrapResult = await writeAndConfirm(writeContractAsync, publicClient, txHashes, bootstrapCall, connectedAddress, consumeNonce(), context.onTxConfirmed);
 
-  // The id comes only from this transaction's own CommunityRegistered event. The global `nextCommunityId` is never
-  // read: another community may have registered meanwhile and the next steps write to whatever id is returned here.
+  // The id comes only from this transaction's own CommunityRegistered event: another community may have registered
+  // between the simulation and this transaction.
   const registeredCommunityId = decodeCommunityIdFromReceipt(bootstrapResult.receipt as { logs?: unknown });
   if (!registeredCommunityId || registeredCommunityId <= 0) {
     throw new Error(
@@ -2146,7 +2214,10 @@ async function registerAndWireCommunity(
     );
   }
 
-  return { txHashes, communityId: registeredCommunityId };
+  // Race lost. Nothing else has been sent yet, so no role or money can reach modules that serve another community.
+  if (registeredCommunityId !== Number(builtId)) await requireOwnCommunity();
+
+  return { txHashes, communityId: Number(builtId) };
 }
 
 async function executeConfigureAccessPermissions(
@@ -2288,6 +2359,35 @@ async function executeConfigureAccessPermissions(
       }
     }
 
+    const needsCoordinationHydration = [nextAddresses.membershipInvites, nextAddresses.workOffers].some(
+      (value) => !isNonZeroAddress(value)
+    );
+
+    if (needsCoordinationHydration) {
+      try {
+        const coordination = await readFactoryDeploymentWithRetry(
+          publicClient,
+          factories.coordination,
+          artifacts.coordinationAbi,
+          sender,
+          normalizeCoordinationDeployment
+        );
+        const patch: Partial<DeploymentRunAddresses> = {
+          requestHub: coordination.requestHub,
+          draftsManager: coordination.draftsManager,
+          membershipInvites: coordination.membershipInvites,
+          workOffers: coordination.workOffers,
+        };
+        nextAddresses = { ...nextAddresses, ...patch };
+        context.onDeploymentAddresses?.(patch);
+        console.log("[DeployWizard] Hydrated coordination addresses for configure step", patch);
+      } catch (error) {
+        console.warn("[DeployWizard] Unable to hydrate coordination addresses for configure step", {
+          error: String(error),
+        });
+      }
+    }
+
     const needsGovernanceHydration = [
       nextAddresses.membershipToken,
       nextAddresses.governor,
@@ -2320,6 +2420,12 @@ async function executeConfigureAccessPermissions(
 
     return nextAddresses;
   })();
+  // Again after the registration, now with every recovered address and before any role or money moves.
+  assertBindings(
+    await readCommunityBindings(publicClient, hydratedRunAddresses),
+    BigInt(communityId),
+    resolveSharedInfra(context.preflight).communityRegistry,
+  );
   const positionManager = requireAddressArg(hydratedRunAddresses.positionManager, "run.positionManager");
   const verifierManager = hydratedRunAddresses.verifierManager;
   const engagements = hydratedRunAddresses.engagements;
@@ -2340,6 +2446,7 @@ async function executeConfigureAccessPermissions(
   const storeCatalog = requireAddressArg(hydratedRunAddresses.storeCatalog, "run.storeCatalog");
   const sbtPermissions = requireAddressArg(hydratedRunAddresses.sbtPermissions, "run.sbtPermissions");
   const positionSanctions = requireAddressArg(hydratedRunAddresses.positionSanctions, "run.positionSanctions");
+  const workOffers = requireAddressArg(hydratedRunAddresses.workOffers, "run.workOffers");
   const timelock = hydratedRunAddresses.timelock;
 
   const founder = connectedAddress ?? session.deployerAddress;
@@ -2490,7 +2597,8 @@ async function executeConfigureAccessPermissions(
     housingManager,
     storeCatalog,
     sbtPermissions,
-    positionSanctions
+    positionSanctions,
+    workOffers
   };
   const selectorRoleAssignments = ACCESS_MATRIX.entries.filter((entry) => matrixTargets[entry.target] || entry.target !== "treasuryGuard").map((entry) => {
     const target = matrixTargets[entry.target];
@@ -2761,7 +2869,7 @@ async function executeConfigureAccessPermissions(
     address: resolveSharedInfra(context.preflight).communityRegistry,
     abi: COMMUNITY_REGISTRY_ABI,
     functionName: "setExtensionModule",
-    args: [BigInt(communityId), keccak256(stringToBytes("membershipInvites")), membershipInvites],
+    args: [BigInt(communityId), MEMBERSHIP_INVITES_KEY, membershipInvites],
   });
 
   // Freeze wiring: policy readers and the housing treasury, set while the deployer still holds ADMIN_ROLE.
@@ -2854,6 +2962,44 @@ async function executeConfigureAccessPermissions(
       abi: INVESTMENT_COHORT_MANAGER_ABI,
       functionName: "setArbitrator",
       args: [requireAddressArg(investmentArbitrator, "investment arbitrator"), "0x"]
+    });
+  }
+
+  // SHI-337 work offers: the community finds the module in the registry and the treasury may publish offers through the
+  // Safe, both while this wallet still holds the authority. Reads first, so a resumed run only sends what is missing.
+  const { communityRegistry } = resolveSharedInfra(context.preflight);
+  const registeredWorkOffers = await readExtensionModule(publicClient, communityRegistry, communityId, WORK_OFFERS_KEY);
+  if (!registeredWorkOffers || !sameAddress(registeredWorkOffers, workOffers)) {
+    await executeRestrictedWrite({
+      address: communityRegistry,
+      abi: COMMUNITY_REGISTRY_ABI,
+      functionName: "setExtensionModule",
+      args: [BigInt(communityId), WORK_OFFERS_KEY, workOffers]
+    });
+  }
+  const adapter = requireAddressArg(treasuryAdapter, "run.treasuryAdapter");
+  const treasuryCanPublish = await publicClient.readContract({
+    address: adapter,
+    abi: TREASURY_ADAPTER_ABI,
+    functionName: "callAllowed",
+    args: [workOffers, WORK_OFFERS_PUBLISH_SELECTOR]
+  });
+  if (!treasuryCanPublish) {
+    await executeRestrictedWrite({
+      address: adapter,
+      abi: TREASURY_ADAPTER_ABI,
+      functionName: "setCallAllowed",
+      args: [workOffers, WORK_OFFERS_PUBLISH_SELECTOR, true]
+    });
+  }
+  // Optional, like the other arbitrators: without one, no offer can be published until it is set.
+  const workOffersArbitrator = (context.config.workOffersArbitrator ?? "").trim();
+  if (workOffersArbitrator && !sameAddress(await readAddress(workOffers, WORK_OFFERS_ABI, "arbitrator"), workOffersArbitrator)) {
+    await executeRestrictedWrite({
+      address: workOffers,
+      abi: WORK_OFFERS_ABI,
+      functionName: "setArbitrator",
+      args: [requireAddressArg(workOffersArbitrator, "work offers arbitrator"), "0x"]
     });
   }
 
@@ -3200,6 +3346,7 @@ async function assertCommunityWiringComplete(
   const sharedInfra = resolveSharedInfra(context.preflight);
   const id = BigInt(session.communityId);
   const expected = buildModulePayload(runAddresses, resolveTreasuryVault(runAddresses, context));
+  assertBindings(await readCommunityBindings(publicClient, runAddresses), id, sharedInfra.communityRegistry);
 
   const modules = (await publicClient.readContract({
     address: sharedInfra.communityRegistry,
@@ -3223,10 +3370,25 @@ async function assertCommunityWiringComplete(
   })) as readonly unknown[];
   const revenuePolicySet = revenuePolicy.some((value) => BigInt(value as bigint | number) !== 0n);
 
+  // SHI-337: after the handoff only a vote could register the module or allow the treasury call.
+  const workOffers = runAddresses.workOffers;
+  const registeredWorkOffers = await readExtensionModule(publicClient, sharedInfra.communityRegistry, id, WORK_OFFERS_KEY);
+  const workOffersRegistered = Boolean(workOffers) && registeredWorkOffers?.toLowerCase() === workOffers?.toLowerCase();
+  const treasuryCanPublish =
+    workOffersRegistered &&
+    (await publicClient.readContract({
+      address: requireAddressArg(runAddresses.treasuryAdapter, "run.treasuryAdapter"),
+      abi: TREASURY_ADAPTER_ABI,
+      functionName: "callAllowed",
+      args: [workOffers, WORK_OFFERS_PUBLISH_SELECTOR],
+    }));
+
   const gaps = [
     ...(missingModules.length > 0 ? [`modules not registered (${missingModules.join(", ")})`] : []),
     ...(mismatchedModules.length > 0 ? [`modules registered at a different address (${mismatchedModules.join(", ")})`] : []),
     ...(revenuePolicySet ? [] : ["revenue policy not set"]),
+    ...(workOffersRegistered ? [] : ["work offers module not registered"]),
+    ...(workOffersRegistered && !treasuryCanPublish ? ["treasury not allowed to publish work offers"] : []),
   ];
   if (gaps.length > 0) {
     throw new Error(
@@ -3253,11 +3415,18 @@ async function executeFinalizeAuthorityMode(
 
 /** Checked before anything is deployed: the arbitrator is fixed with the session, so a typo could never be resumed. */
 async function assertArbitratorIsContract(publicClient: PublicClient, context: DeployContext): Promise<void> {
-  const arbitrator = (context.config.commerceArbitrator ?? "").trim();
-  if (!arbitrator) return;
-  const code = await publicClient.getBytecode({ address: requireAddressArg(arbitrator, "commerce arbitrator") });
-  if (!code || code === "0x") {
-    throw new Error(`Commerce arbitrator ${arbitrator} has no contract code. Leave it empty or use a deployed arbitrator.`);
+  const arbitrators = [
+    ["Commerce arbitrator", context.config.commerceArbitrator],
+    ["Investment arbitrator", context.config.investmentArbitrator],
+    ["Work offers arbitrator", context.config.workOffersArbitrator],
+  ] as const;
+  for (const [label, configured] of arbitrators) {
+    const arbitrator = (configured ?? "").trim();
+    if (!arbitrator) continue;
+    const code = await publicClient.getBytecode({ address: requireAddressArg(arbitrator, label) });
+    if (!code || code === "0x") {
+      throw new Error(`${label} ${arbitrator} has no contract code. Leave it empty or use a deployed arbitrator.`);
+    }
   }
 }
 

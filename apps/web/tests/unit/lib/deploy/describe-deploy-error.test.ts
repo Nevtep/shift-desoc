@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { getI18n } from "../../../../lib/i18n";
+import { CommunityIdMismatchError } from "../../../../lib/deploy/community-binding";
 import { describeDeployError } from "../../../../lib/deploy/describe-deploy-error";
 
 const BYTECODE = `0x${"60806040".repeat(400)}`;
@@ -15,6 +17,7 @@ describe("describeDeployError", () => {
     ["nonce too low: next nonce 5, tx nonce 4", "nonce"],
     ["replacement transaction underpriced", "nonce"],
     ['The current chain of the wallet (id: 1) does not match the target chain for the transaction (id: 84532)', "chainMismatch"],
+    [new CommunityIdMismatchError("WorkOffers belongs to community 5").message, "communityIdTaken"],
     ["something unexpected " + BYTECODE, "generic"],
   ])("maps %#", (raw, key) => {
     expect(describeDeployError(raw).key).toBe(key);
@@ -32,5 +35,16 @@ describe("describeDeployError", () => {
     expect(detail).not.toMatch(/0x[0-9a-fA-F]{80,}/);
     expect(detail.length).toBeLessThanOrEqual(600);
     expect(detail).toMatch(/gas limit too high/);
+  });
+
+  it("SHI-337: tells in both languages to resume first and start over only if it repeats, without claiming that nothing ever moved", () => {
+    for (const language of ["es", "en"] as const) {
+      const { errors, startOver, resume } = getI18n(language).wizard;
+      expect(errors.communityIdTaken).toContain(startOver);
+      expect(errors.communityIdTaken.indexOf(resume)).toBeGreaterThan(-1);
+      expect(errors.communityIdTaken.indexOf(resume)).toBeLessThan(errors.communityIdTaken.indexOf(startOver));
+      expect(errors.communityIdTaken).toMatch(/este intento|this attempt/i);
+      expect(errors.communityIdTaken).not.toMatch(/antes de darles|before giving them/);
+    }
   });
 });

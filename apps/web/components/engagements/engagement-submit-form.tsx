@@ -16,9 +16,11 @@ type SubmitFormProps = {
   /** Overrides for the post-submit indexer polling (tests). */
   indexerPollIntervalMs?: number;
   indexerTimeoutMs?: number;
+  /** Work for a task whose community, action and Engagements contract are already decided (work offers). */
+  fixed?: { communityId: number; typeId: number; engagements: `0x${string}`; onSubmitted?: () => void };
 };
 
-export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }: SubmitFormProps = {}) {
+export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs, fixed }: SubmitFormProps = {}) {
   const t = getEngagementsUiI18n().submit;
   const shared = getEngagementsUiI18n().shared;
   const router = useRouter();
@@ -26,8 +28,8 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
   const { address, status } = useAccount();
   const { writeContractAsync, isPending, error } = useWriteContract();
 
-  const [typeId, setTypeId] = useState("1");
-  const [communityId, setCommunityId] = useState("1");
+  const [typeId, setTypeId] = useState(fixed ? String(fixed.typeId) : "1");
+  const [communityId, setCommunityId] = useState(fixed ? String(fixed.communityId) : "1");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [evidenceLinks, setEvidenceLinks] = useState("");
@@ -48,10 +50,9 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
     chainId,
     enabled: true
   });
-  const engagementsAddress = modules?.engagementsManager;
+  const engagementsAddress = fixed?.engagements ?? modules?.engagementsManager;
   const eligibility = useSubmitEligibility({
     engagements: engagementsAddress,
-    registry: modules?.valuableActionRegistry,
     participant: address,
     typeId: Number(typeId),
     refreshKey: submission
@@ -136,6 +137,7 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
       setDescription("");
       setEvidenceLinks("");
       router.refresh();
+      fixed?.onSubmitted?.();
     } catch (err) {
       console.error(err);
       setFormError(err instanceof Error ? err.message : t.failed);
@@ -154,26 +156,30 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs }
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">{t.communityId}</span>
-          <Input
-            required
-            value={communityId}
-            onChange={(e) => setCommunityId(e.target.value)}
-            className="rounded border border-border bg-background px-3 py-2"
-            placeholder="1"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">{t.valuableActionId}</span>
-          <Input
-            required
-            value={typeId}
-            onChange={(e) => setTypeId(e.target.value)}
-            className="rounded border border-border bg-background px-3 py-2"
-            placeholder="1"
-          />
-        </label>
+        {fixed ? null : (
+          <>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">{t.communityId}</span>
+              <Input
+                required
+                value={communityId}
+                onChange={(e) => setCommunityId(e.target.value)}
+                className="rounded border border-border bg-background px-3 py-2"
+                placeholder="1"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">{t.valuableActionId}</span>
+              <Input
+                required
+                value={typeId}
+                onChange={(e) => setTypeId(e.target.value)}
+                className="rounded border border-border bg-background px-3 py-2"
+                placeholder="1"
+              />
+            </label>
+          </>
+        )}
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-muted-foreground">{t.evidenceCids}</span>
           <Input

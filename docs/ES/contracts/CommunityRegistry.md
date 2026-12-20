@@ -57,7 +57,7 @@ La estructura ya no contiene ventanas de gobernanza, reglas de elegibilidad, rep
 
 `getCommunityModules(communityId)` devuelve la estructura `ModuleAddresses`, que replica los 26 campos de módulos de arriba. Los mismos nombres son las claves `keccak256("<nombre>")` que acepta `setModuleAddress`. La clave del token de poder de verificador es `verifierPowerToken`.
 
-Los módulos que no forman parte de la estructura fija (por ejemplo `MembershipInvites`) se registran como **módulos de extensión**: `extensionModules[communityId][key]`, escritos con `setExtensionModule` y anunciados mediante `ModuleAddressUpdated` para que los indexadores los descubran. Las claves que coinciden con los 26 nombres fijos se rechazan por estar reservadas.
+Los módulos que no forman parte de la estructura fija (`MembershipInvites` y `WorkOffers`) se registran como **módulos de extensión**: `extensionModules[communityId][key]`, escritos con `setExtensionModule` y anunciados mediante `ModuleAddressUpdated` para que los indexadores los descubran. Las claves que coinciden con los 26 nombres fijos se rechazan por estar reservadas.
 
 ### Roles y estado de admins
 
@@ -166,7 +166,7 @@ Las comunidades solo se agrupan mediante `parentCommunityId`. `setParentApproval
 
 ### Pausa
 
-El registro en sí no es pausable. Los módulos que manejan fondos se pausan individualmente con un `pause()`/`unpause()` restringido (RevenueRouter, TreasuryAdapter, Marketplace, HousingManager, CommerceDisputes, InvestmentCohortManager, CohortRegistry, CommunityToken). Pausar no mueve fondos por sí mismo.
+El registro en sí no es pausable. Los módulos que manejan fondos se pausan individualmente con un `pause()`/`unpause()` restringido (RevenueRouter, TreasuryAdapter, Marketplace, HousingManager, CommerceDisputes, InvestmentCohortManager, CohortRegistry, CommunityToken, WorkOffers). Pausar no mueve fondos por sí mismo.
 
 ## 🔗 Puntos de Integración
 

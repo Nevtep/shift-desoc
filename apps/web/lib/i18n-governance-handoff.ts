@@ -19,7 +19,7 @@ const governanceHandoff = {
       unknown: "Sin ADMIN en ninguna cuenta conocida",
     },
     preconditionsTitle: "Precondiciones",
-    status: { pass: "Cumple", fail: "No cumple", planned: "Se resuelve en este traspaso" },
+    status: { pass: "Cumple", fail: "No cumple", planned: "Se resuelve en este traspaso", warning: "Aviso sin aceptar", accepted: "Aviso aceptado" },
     preconditions: {
       walletConnected: "Wallet conectada",
       walletIsAdmin: "Tu wallet tiene ADMIN en el AccessManager",
@@ -31,8 +31,21 @@ const governanceHandoff = {
       cleanupOnly: "La autoridad ya pasó al timelock: solo falta limpiar permisos propios de tu wallet",
       founderPower: "Existe poder de voto fundador (supply del token de membresía mayor a 0)",
       founderDelegated: "El poder de voto de tu wallet está delegado (autodelegado)",
+      workOffersInterrupted:
+        "El despliegue se interrumpió antes de registrar el módulo de ofertas de trabajo. Retomá el asistente de despliegue hasta que termine y volvé a esta página",
+      workOffersUnverified: "La comunidad no tiene registrado un módulo de ofertas de trabajo, así que no se verificó",
+      "arbitratorUnset:commerce":
+        "La tienda no tiene árbitro, o no se pudo leer: sin uno, los compradores no pueden abrir reclamos",
+      "arbitratorUnset:investment":
+        "Las inversiones no tienen árbitro, o no se pudo leer: sin uno, no se pueden crear rondas con hitos",
+      "arbitratorUnset:workOffers":
+        "Las ofertas de trabajo no tienen árbitro, o no se pudo leer: sin uno, no se puede publicar ninguna oferta",
       wiring: "Cableado verificado",
     },
+    acceptNoArbitrators:
+      "Entiendo que faltan los árbitros indicados arriba. Si el despliegue se interrumpió antes de configurarlos, primero tengo que terminarlo: después del traspaso solo una votación podrá hacerlo.",
+    acceptNoWorkOffers:
+      "Entiendo que esta comunidad no tiene ofertas de trabajo verificadas. Es normal si se desplegó antes de que existieran. Si el despliegue se interrumpió, primero tengo que terminarlo: después del traspaso solo una votación podrá registrarlas.",
     mintTitle: "Poder de voto del fundador",
     mintHint:
       "El supply del token de membresía es 0: nadie podría votar. Acuñá poder fundador a tu wallet (se autodelega) antes del traspaso.",
@@ -76,6 +89,8 @@ const governanceHandoff = {
     stepFailed: "El paso falló; no se ejecutaron los siguientes:",
     verifying: "Verificando el resultado en cadena…",
     verifiedOk: "Listo: la comunidad está gobernada y todas las verificaciones pasan.",
+    verifiedOkNoWorkOffers:
+      "Listo: la comunidad está gobernada. Las demás verificaciones pasan, pero no se verificaron las ofertas de trabajo porque la comunidad no tiene ese módulo registrado.",
     verifiedFailed: "El traspaso terminó pero la verificación falló:",
     verifyError: "No se pudo verificar el resultado:",
   },
@@ -97,7 +112,7 @@ const governanceHandoff = {
       unknown: "No ADMIN holder among the known accounts",
     },
     preconditionsTitle: "Preconditions",
-    status: { pass: "Met", fail: "Not met", planned: "Resolved during this handoff" },
+    status: { pass: "Met", fail: "Not met", planned: "Resolved during this handoff", warning: "Warning not accepted", accepted: "Warning accepted" },
     preconditions: {
       walletConnected: "Wallet connected",
       walletIsAdmin: "Your wallet holds AccessManager ADMIN",
@@ -109,8 +124,19 @@ const governanceHandoff = {
       cleanupOnly: "Authority already moved to the timelock: only your wallet's own leftover roles remain to clean up",
       founderPower: "Founder voting power exists (membership token supply above 0)",
       founderDelegated: "Your wallet's voting power is delegated (self-delegated)",
+      workOffersInterrupted:
+        "The deployment was interrupted before registering the work offers module. Resume the deploy wizard until it finishes and come back to this page",
+      workOffersUnverified: "The community has no work offers module registered, so it was not verified",
+      "arbitratorUnset:commerce": "The store has no arbitrator, or it could not be read: without one, buyers cannot open claims",
+      "arbitratorUnset:investment":
+        "Investments have no arbitrator, or it could not be read: without one, rounds with milestones cannot be created",
+      "arbitratorUnset:workOffers": "Work offers have no arbitrator, or it could not be read: without one, no offer can be published",
       wiring: "Wiring verified",
     },
+    acceptNoArbitrators:
+      "I understand that the arbitrators listed above are missing. If the deployment was interrupted before setting them, I must finish it first: after the handoff only a vote can do it.",
+    acceptNoWorkOffers:
+      "I understand that this community has no verified work offers. That is normal if it was deployed before they existed. If the deployment was interrupted, I must finish it first: after the handoff only a vote can register them.",
     mintTitle: "Founder voting power",
     mintHint:
       "The membership token supply is 0: nobody could vote. Mint founder power to your wallet (it self-delegates) before the handoff.",
@@ -154,6 +180,8 @@ const governanceHandoff = {
     stepFailed: "The step failed; the following ones were not run:",
     verifying: "Verifying the result on-chain…",
     verifiedOk: "Done: the community is governance-managed and every check passes.",
+    verifiedOkNoWorkOffers:
+      "Done: the community is governance-managed. The other checks pass, but work offers were not verified because the community has no such module registered.",
     verifiedFailed: "The handoff finished but verification failed:",
     verifyError: "Could not verify the result:",
   },

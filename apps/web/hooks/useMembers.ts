@@ -1,14 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
-import { useChainId, usePublicClient } from "wagmi";
+import { usePublicClient } from "wagmi";
 import type { Abi, Address } from "viem";
 
 import credentialManagerArtifact from "../abis/CredentialManager.json" assert { type: "json" };
-import { getContractConfig } from "../lib/contracts";
-import { MEMBERSHIP_INVITES_KEY, type InviteDto, type MemberDto, type MemberStatus } from "../lib/members/members";
+import { MEMBERSHIP_INVITES_KEY } from "../lib/community-extension-modules";
+import type { InviteDto, MemberDto, MemberStatus } from "../lib/members/members";
 import { useApiQuery } from "./useApiQuery";
+import { useExtensionModule } from "./useExtensionModule";
 
 export const CREDENTIAL_MANAGER_ABI = credentialManagerArtifact.abi as Abi;
 
@@ -59,29 +59,6 @@ export function useIsMember(credentialManager: Address | undefined, account: Add
 
 /** MembershipInvites address registered in CommunityRegistry.extensionModules (zero/unregistered => undefined). */
 export function useMembershipInvitesAddress(communityId: number) {
-  const chainId = useChainId();
-  const publicClient = usePublicClient();
-  const registry = useMemo(() => {
-    try {
-      return getContractConfig("communityRegistry", chainId);
-    } catch {
-      return null;
-    }
-  }, [chainId]);
-  const query = useQuery({
-    queryKey: ["membershipInvitesAddress", chainId, communityId],
-    enabled: Boolean(publicClient && registry && valid(communityId)),
-    staleTime: 60_000,
-    retry: false,
-    queryFn: async () => {
-      const value = (await publicClient!.readContract({
-        address: registry!.address,
-        abi: registry!.abi,
-        functionName: "extensionModules",
-        args: [BigInt(communityId), MEMBERSHIP_INVITES_KEY],
-      })) as string;
-      return /^0x0{40}$/i.test(value) ? undefined : (value as Address);
-    },
-  });
-  return { address: query.data, isLoading: query.isLoading };
+  const { address, isLoading } = useExtensionModule(communityId, MEMBERSHIP_INVITES_KEY);
+  return { address, isLoading };
 }

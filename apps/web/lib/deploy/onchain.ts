@@ -7,7 +7,10 @@ import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "js
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
-import { ACCESS_MANAGED_AUTHORITY_ABI, COHORT_REGISTRY_ABI, COMMERCE_DISPUTES_ABI, INVESTMENT_COHORT_MANAGER_ABI, COMMUNITY_REGISTRY_ABI, STORE_CATALOG_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI } from "./compiled-abis";
+import { ACCESS_MANAGED_AUTHORITY_ABI, COHORT_REGISTRY_ABI, COMMERCE_DISPUTES_ABI, INVESTMENT_COHORT_MANAGER_ABI, COMMUNITY_REGISTRY_ABI, STORE_CATALOG_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI, WORK_OFFERS_ABI } from "./compiled-abis";
+import { MEMBERSHIP_INVITES_KEY, WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
+import { WORK_OFFERS_PUBLISH_SELECTOR } from "./work-offers";
+import { describeBindingProblems, readCommunityBindings, withRegistryModules } from "./community-binding";
 import { assertSafeConfig, loadSafeConstants } from "./safe-treasury";
 import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
 
@@ -154,7 +157,7 @@ export async function readVerificationSnapshot(
    * What this run must prove. `eoaTreasury` is the explicit opt-out of the Safe flow; `guardians` are the accounts that
    * must hold TREASURY_GUARDIAN_ROLE (the wizard passes the ones it granted).
    */
-  expectations?: { eoaTreasury?: boolean; /** Mid-handoff: the Safe already belongs to this account (the timelock) while the wallet still holds ADMIN. */ safeOwner?: `0x${string}`; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}`; investmentArbitrator?: `0x${string}` }
+  expectations?: { eoaTreasury?: boolean; /** Mid-handoff: the Safe already belongs to this account (the timelock) while the wallet still holds ADMIN. */ safeOwner?: `0x${string}`; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}`; investmentArbitrator?: `0x${string}`; workOffersArbitrator?: `0x${string}` }
 ): Promise<VerificationSnapshot> {
   const unreadable: NonNullable<VerificationSnapshot["unreadable"]> = [];
   const communityRegistry = getContractAddress("communityRegistry", chainId);
@@ -175,6 +178,7 @@ export async function readVerificationSnapshot(
     revenueRouter: `0x${string}`;
     marketplace: `0x${string}`;
     treasuryVault: `0x${string}`;
+    treasuryAdapter?: `0x${string}`;
     commerceDisputes?: `0x${string}`;
     storeCatalog?: `0x${string}`;
     positionSanctions?: `0x${string}`;
@@ -648,6 +652,57 @@ export async function readVerificationSnapshot(
     };
   }
 
+  // SHI-337 work offers. Skipped only when the chain says the community has no module and the run deployed none; an
+  // unreadable registry counts as "not registered".
+  const deployedWorkOffers = nonZero(deploymentAddresses?.workOffers);
+  const registeredWorkOffers = await readExtensionModule(publicClient, communityRegistry, communityId, WORK_OFFERS_KEY).catch(() => null);
+  let workOffers: VerificationSnapshot["workOffers"];
+  if (deployedWorkOffers || registeredWorkOffers !== undefined) {
+    const offers = deployedWorkOffers ?? registeredWorkOffers ?? ZERO_ADDRESS;
+    const adapter =
+      nonZero(modules.treasuryAdapter) ?? nonZero(deploymentAddresses?.treasuryAdapter) ?? (ZERO_ADDRESS as `0x${string}`);
+    const arbitrator = expectations?.workOffersArbitrator;
+    workOffers = {
+      registered: registeredWorkOffers?.toLowerCase() === offers.toLowerCase(),
+      treasuryCallAllowed: await holds(
+        () =>
+          publicClient.readContract({
+            address: adapter,
+            abi: TREASURY_ADAPTER_ABI,
+            functionName: "callAllowed",
+            args: [offers, WORK_OFFERS_PUBLISH_SELECTOR]
+          }),
+        true
+      ),
+      ...(arbitrator
+        ? {
+            arbitratorSet: await holds(
+              () => publicClient.readContract({ address: offers as `0x${string}`, abi: WORK_OFFERS_ABI, functionName: "arbitrator" }),
+              arbitrator
+            )
+          }
+        : {})
+    };
+  }
+
+  // SHI-337: every module must serve this community. One built for another id obeys whoever registered that id.
+  const registeredInvites = await readExtensionModule(publicClient, communityRegistry, communityId, MEMBERSHIP_INVITES_KEY).catch(() => null);
+  const bindingProblems = describeBindingProblems(
+    await readCommunityBindings(
+      publicClient,
+      withRegistryModules(deploymentAddresses ?? {}, {
+        ...modules,
+        ...(registeredInvites ? { membershipInvites: registeredInvites } : {}),
+        ...(registeredWorkOffers ? { workOffers: registeredWorkOffers } : {})
+      })
+    ),
+    BigInt(communityId),
+    communityRegistry
+  );
+  if (registeredInvites === null) bindingProblems.push("MembershipInvites could not be read");
+  const communityBinding: VerificationSnapshot["communityBinding"] =
+    bindingProblems.length === 0 ? { ok: true } : { ok: false, reason: bindingProblems.join(", ") };
+
   // SHI-327: role 16 of the admin wallet (fails closed when unreadable).
   let adminApprover: VerificationSnapshot["adminApprover"];
   if (authorityProbe) {
@@ -683,6 +738,7 @@ export async function readVerificationSnapshot(
 
   return {
     communityId,
+    communityBinding,
     ...(authority ? { authority } : {}),
     ...(membershipTokenSupply !== undefined ? { membershipTokenSupply } : {}),
     ...(membership ? { membership } : {}),
@@ -715,6 +771,7 @@ export async function readVerificationSnapshot(
     marketplaceActive: communityActive,
     commerce,
     ...(investors ? { investors } : {}),
+    ...(workOffers ? { workOffers } : {}),
     ...(adminApprover ? { adminApprover } : {}),
     revenueTreasurySet: treasury.toLowerCase() !== "0x0000000000000000000000000000000000000000"
   };

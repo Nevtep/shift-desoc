@@ -3,6 +3,7 @@ import {
   emitterMappingActive,
   investorApprovalContracts,
   marketplaceConfig,
+  modulePauseState,
   treasuryPauses,
   treasurySafe,
   treasurySafeAddresses,
@@ -12,6 +13,8 @@ const byCommunity = new Set<unknown>([treasurySafe, treasuryPauses, cohortConfig
 const pkOf = (table: unknown) =>
   table === emitterMappingActive
     ? "emitterAddress"
+    : table === modulePauseState
+      ? "moduleAddress"
     : table === treasurySafeAddresses
       ? "safe"
       : table === investorApprovalContracts

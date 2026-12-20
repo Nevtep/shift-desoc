@@ -266,7 +266,7 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 | **Escrow Until Close** | Investments stay in escrow until the round closes; anyone closes it once the target is reached or the deadline passed. Below the minimum the round fails and every investor withdraws everything. |
 | **Investor SBT Issuance** | The INVESTMENT SBT is minted when the investment is made; a fully refunded investment is marked ended. |
 | **Tranches and Milestones** | Tranche 0 is released at close; each met milestone releases the next one and raises the share the cohort collects. A direct investment is a round with a single tranche. |
-| **Milestone Jury** | The community submits each milestone before its due date. If a majority of the cohort objects, the objectors take it to an ERC-792 jury and pay for it. Ruling 2 rules for the investors, who withdraw what was not released; any other ruling, no ruling within 30 days, or no jury request within 30 days counts for the community. A milestone not submitted by its due date lets investors withdraw what was not released. A round with milestones cannot be created without a configured arbitrator. |
+| **Milestone Jury** | The community submits each milestone before its due date. If a majority of the cohort objects, the objectors take it to an ERC-792 jury and pay for it. Ruling 2 rules for the investors, who withdraw what was not released; any other ruling, no ruling within 90 days, or no jury request within 30 days counts for the community. A milestone not submitted by its due date lets investors withdraw what was not released. A round with milestones cannot be created without a configured arbitrator. |
 | **Proportional Share** | A cohort's share is proportional to the money its round raised, and it collects only on what was already released. |
 | **Community Cap** | `INVESTOR_SHARE_CAP_BPS` caps the total share committed to investors per sale (general cohorts plus that offer's project cohorts). Lowering it keeps existing cohorts. |
 | **Projects** | A cohort declares a `ProjectFactory` project or none; a project can have several cohorts. |
@@ -350,7 +350,7 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 | **Duplicate Prevention** | One claim per order, so one dispute at a time. |
 | **Evidence URI** | IPFS or similar reference attached to each dispute. |
 | **Store Calls** | `IDisputeReceiver.holdOrder()` freezes a claimed order and `onDisputeResolved(orderId, refundAmount)` closes it, both `restricted`. |
-| **Governance Finalization** | Only after the arbitrator had 30 days to rule. |
+| **Governance Finalization** | Only after the arbitrator had 90 days to rule. |
 
 #### Use Cases
 

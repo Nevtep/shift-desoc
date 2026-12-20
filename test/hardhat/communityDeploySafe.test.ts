@@ -5,10 +5,11 @@ import {
   CommunityDeployConfig,
   defaultCommunityDeployConfig,
   deployCommunityStack,
+  handoffCommunityToGovernance,
   verifyCommunityDeployment,
   wireCommunityRoles,
 } from "../../scripts/hardhat/community-deploy-lib";
-import { SafeInfra, buildSetupData, installTreasuryGuard, predictSafeAddress, provisionTreasurySafe, treasurySaltNonce } from "../../scripts/hardhat/safe-provisioning";
+import { SafeInfra, buildSetupData, completeSafeHandoff, execAsOwner, installTreasuryGuard, predictSafeAddress, provisionTreasurySafe, treasurySaltNonce } from "../../scripts/hardhat/safe-provisioning";
 
 const { ethers } = hre;
 const ART = "@safe-global/safe-smart-account/build/artifacts/contracts";
@@ -87,6 +88,116 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
     expect(await guard.isGovernanceState()).to.equal(true);
 
     expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("governance-managed");
+  });
+
+  it("SHI-337: a handoff interrupted after the Safe moved, or after the timelock got ADMIN, still finishes", async function () {
+    for (const adminGranted of [false, true]) {
+      const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: FOUNDER_TOKENS, handoffToGovernance: false });
+      await wireCommunityRoles(communityId, addresses, config);
+      const [signer] = await ethers.getSigners();
+      await completeSafeHandoff({
+        signer,
+        safe: addresses.treasurySafe!,
+        helper: addresses.safeHandoffHelper!,
+        timelock: addresses.timelock,
+        txOverrides: {},
+      });
+      if (adminGranted) {
+        const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+        await (await accessManager.grantRole(0n, addresses.timelock, 0)).wait();
+      }
+      await handoffCommunityToGovernance(addresses, communityId);
+      expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("governance-managed");
+    }
+  });
+
+  describe("a treasury work offer right after the deploy (SHI-337)", function () {
+    /** An active action type, defined by whoever holds the AccessManager ADMIN_ROLE. */
+    async function activeAction(addresses: any, admin: any): Promise<bigint> {
+      const actions = await ethers.getContractAt("ValuableActionRegistry", addresses.valuableActionRegistry, admin);
+      const manager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager, admin);
+      for (const fn of ["proposeValuableActionByAuthority", "activateFromGovernance"] as const) {
+        const role = await manager.getTargetFunctionRole(addresses.valuableActionRegistry, actions.interface.getFunction(fn)!.selector);
+        if (role !== 0n) await (await manager.grantRole(role, admin.address, 0)).wait();
+      }
+      const ref = ethers.id("SHI-337");
+      const action = {
+        membershipTokenReward: 1, category: 0, roleTypeId: ethers.ZeroHash, positionPoints: 0, verifierPolicy: 0,
+        metadataSchemaId: ethers.ZeroHash, jurorsMin: 1, panelSize: 1, verifyWindow: 86_400, cooldownPeriod: 1,
+        maxConcurrent: 1, proposer: admin.address, evidenceSpecCID: "ipfs://spec", titleTemplate: "Task",
+      };
+      await (await actions.proposeValuableActionByAuthority(action, ref)).wait();
+      const id = await actions.lastId();
+      await (await actions.activateFromGovernance(id, ref)).wait();
+      return id;
+    }
+
+    /** Approve and publish, both sent by the Safe through its TreasuryPolicyGuard. */
+    async function publishFromSafe(mode: string, initialMembershipTokens: bigint) {
+      const [deployerSigner] = await ethers.getSigners();
+      const currency = await deployStableToken(deployerSigner);
+      const arbitrator = await deployStableToken(deployerSigner); // any contract: the address is only stored
+      const { communityId, addresses, config, deployer } = await deploy({
+        initialMembershipTokens,
+        treasuryStableToken: currency,
+        supportedTokens: [currency],
+        workOffersArbitrator: arbitrator,
+      });
+      expect(await wireCommunityRoles(communityId, addresses, config)).to.equal(mode);
+
+      const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
+      expect(await registry.extensionModules(communityId, ethers.id("workOffers"))).to.equal(addresses.workOffers);
+      const offers = await ethers.getContractAt("WorkOffers", addresses.workOffers);
+      expect(await offers.arbitrator()).to.equal(arbitrator);
+      const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
+      expect(await adapter.callAllowed(addresses.workOffers, offers.interface.getFunction("publish")!.selector)).to.equal(true);
+      expect(
+        await verifyCommunityDeployment(communityId, addresses, deployer, undefined, undefined, undefined, arbitrator),
+      ).to.equal(mode);
+
+      let authority: any = deployerSigner;
+      if (mode === "governance-managed") {
+        await hre.network.provider.send("hardhat_setBalance", [addresses.timelock, "0xde0b6b3a7640000"]);
+        await hre.network.provider.send("hardhat_impersonateAccount", [addresses.timelock]);
+        authority = await ethers.getSigner(addresses.timelock);
+      }
+      const actionTypeId = await activeAction(addresses, authority);
+      const amount = 250n;
+      const erc20 = new ethers.Contract(
+        currency,
+        ["function transfer(address,uint256) returns (bool)", "function approve(address,uint256) returns (bool)", "function balanceOf(address) view returns (uint256)"],
+        deployerSigner,
+      );
+      const safe = addresses.treasurySafe!;
+      await (await erc20.transfer(safe, amount)).wait();
+      await execAsOwner({
+        signer: authority,
+        safe,
+        to: currency,
+        data: erc20.interface.encodeFunctionData("approve", [addresses.workOffers, amount]),
+      });
+      await execAsOwner({
+        signer: authority,
+        safe,
+        to: addresses.workOffers,
+        data: offers.interface.encodeFunctionData("publish", [actionTypeId, currency, amount, 7 * 86_400, ethers.ZeroAddress, "ipfs://task"]),
+      });
+
+      expect(await offers.lastOfferId()).to.equal(1n);
+      const offer = await offers.getOffer(1);
+      expect(offer.terms.funder).to.equal(safe);
+      expect(offer.terms.fromTreasury).to.equal(true);
+      expect(await erc20.balanceOf(addresses.workOffers)).to.equal(amount);
+      expect(await erc20.balanceOf(safe)).to.equal(0n);
+    }
+
+    it("admin-managed: the Safe publishes and the money is in escrow", async function () {
+      await publishFromSafe("admin-managed", 0n);
+    });
+
+    it("governance-managed: the Safe, now owned by the Timelock, publishes the same way", async function () {
+      await publishFromSafe("governance-managed", FOUNDER_TOKENS);
+    });
   });
 
   it("VERIFY fails when the recorded guard is not the installed one", async function () {

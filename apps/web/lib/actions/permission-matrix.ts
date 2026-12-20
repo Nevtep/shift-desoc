@@ -171,6 +171,12 @@ const TARGETS: Record<string, PermissionMatrixContractTarget> = {
     contractName: "PositionSanctions",
     abiFileName: "PositionSanctions.json"
   },
+  workOffers: {
+    targetVariable: "workOffers",
+    targetKey: "workOffers",
+    contractName: "WorkOffers",
+    abiFileName: "WorkOffers.json"
+  },
   housingManager: {
     targetVariable: "housingManager",
     targetKey: "housingManager",

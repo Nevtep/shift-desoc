@@ -31,6 +31,7 @@ export const moduleKeys = {
   STORE_CATALOG: "STORE_CATALOG",
   SBT_PERMISSIONS: "SBT_PERMISSIONS",
   POSITION_SANCTIONS: "POSITION_SANCTIONS",
+  WORK_OFFERS: "WORK_OFFERS",
 } as const;
 
 const canonicalByName: Record<string, string> = {
@@ -90,6 +91,8 @@ const canonicalByName: Record<string, string> = {
   sbtPermissions: moduleKeys.SBT_PERMISSIONS,
   POSITION_SANCTIONS: moduleKeys.POSITION_SANCTIONS,
   positionSanctions: moduleKeys.POSITION_SANCTIONS,
+  WORK_OFFERS: moduleKeys.WORK_OFFERS,
+  workOffers: moduleKeys.WORK_OFFERS,
 };
 
 const knownHexKeyMap: Record<string, string> = {
@@ -121,6 +124,7 @@ const knownHexKeyMap: Record<string, string> = {
   [keccak256(toBytes("storeCatalog")).toLowerCase()]: moduleKeys.STORE_CATALOG,
   [keccak256(toBytes("sbtPermissions")).toLowerCase()]: moduleKeys.SBT_PERMISSIONS,
   [keccak256(toBytes("positionSanctions")).toLowerCase()]: moduleKeys.POSITION_SANCTIONS,
+  [keccak256(toBytes("workOffers")).toLowerCase()]: moduleKeys.WORK_OFFERS,
 };
 
 export const normalizeModuleKey = (value: string): string => {

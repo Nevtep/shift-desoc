@@ -41,6 +41,7 @@ const EXPECTED_CONTRACTS = [
   "RequestHub",
   "DraftsManager",
   "MembershipInvites",
+  "WorkOffers",
   "ShiftAccessManager",
 ];
 

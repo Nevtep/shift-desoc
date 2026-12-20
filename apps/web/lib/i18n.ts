@@ -120,6 +120,8 @@ const dictionaries = {
         insufficientFunds: "No hay fondos suficientes para pagar el gas. Agrega fondos a tu billetera y usa Reanudar.",
         nonce: "La billetera tiene una transaccion pendiente o repetida. Espera a que se confirme y usa Reanudar.",
         chainMismatch: "Tu billetera esta en otra red. Cambia a Base Sepolia y usa Reanudar.",
+        communityIdTaken:
+          "Los contratos de este despliegue se crearon para un numero de comunidad que figura como de otra: parece que otra comunidad se registro antes con ese numero. Este intento no movio permisos ni dinero. Primero usa \"Reanudar\", por si la red respondio con datos atrasados. Solo si vuelve a decir lo mismo, usa \"Empezar de nuevo\" para desplegar todas las capas otra vez, y no envies dinero a estos contratos.",
         generic: "Ocurrio un error. Corrige el problema y usa Reanudar para continuar.",
         details: "Detalles tecnicos",
         copy: "Copiar",
@@ -192,6 +194,7 @@ const dictionaries = {
       items: {
         requests: "Solicitudes",
         drafts: "Borradores",
+        workOffers: "Ofertas de trabajo",
         proposals: "Propuestas",
         roles: "Roles",
         votingPower: "Poder de voto",
@@ -973,6 +976,8 @@ const dictionaries = {
         insufficientFunds: "Not enough funds to pay for gas. Add funds to your wallet and use Resume.",
         nonce: "Your wallet has a pending or repeated transaction. Wait for it to confirm and use Resume.",
         chainMismatch: "Your wallet is on another network. Switch to Base Sepolia and use Resume.",
+        communityIdTaken:
+          "The contracts of this deployment were built for a community number that appears to belong to another one: it seems another community registered with it first. This attempt moved no role or money. Use \"Resume\" first, in case the network answered with old data. Only if it says the same again, use \"Start over\" to deploy every layer again, and send no money to these contracts.",
         generic: "An error occurred. Fix the issue and use Resume to continue.",
         details: "Technical details",
         copy: "Copy",
@@ -1045,6 +1050,7 @@ const dictionaries = {
       items: {
         requests: "Requests",
         drafts: "Drafts",
+        workOffers: "Work offers",
         proposals: "Proposals",
         roles: "Roles",
         votingPower: "Voting power",

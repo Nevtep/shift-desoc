@@ -14,6 +14,7 @@ import {
   evaluatePreconditions,
   getHandoffPhase,
   isConfirmationValid,
+  type ArbitratorKind,
   type HandoffChainState,
   type HandoffStep,
   type HandoffStepId,
@@ -53,6 +54,8 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
   const [loading, setLoading] = useState(false);
   const [mintInput, setMintInput] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [acceptNoWorkOffers, setAcceptNoWorkOffers] = useState(false);
+  const [acceptedArbitrators, setAcceptedArbitrators] = useState<readonly ArbitratorKind[]>([]);
   const [running, setRunning] = useState(false);
   const [queue, setQueue] = useState<HandoffStep[]>([]);
   const [statuses, setStatuses] = useState<Partial<Record<HandoffStepId, StepStatus>>>({});
@@ -110,6 +113,8 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
     runToken.current += 1;
     setConfirmation("");
     setMintInput("");
+    setAcceptNoWorkOffers(false);
+    setAcceptedArbitrators([]);
     setQueue([]);
     setStatuses({});
     setTxHashes([]);
@@ -127,8 +132,9 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
   const readFailed = loadError && loadError.key === contextKey ? loadError.message : null;
 
   const mintAmount = parseMint(mintInput);
+  const unsetArbitrators = state?.unsetArbitrators ?? [];
   const needsMint = state ? state.totalSupply === 0n : false;
-  const options = { mintAmount: needsMint ? mintAmount : undefined };
+  const options = { mintAmount: needsMint ? mintAmount : undefined, acceptNoWorkOffers, acceptedArbitrators };
   const preconditions = state ? evaluatePreconditions(state, options) : null;
   const plannedSteps = state ? buildHandoffSteps(state, options) : [];
   const phase = state ? getHandoffPhase(state) : null;
@@ -154,7 +160,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
       setRunning(false);
       return;
     }
-    const freshOptions = { mintAmount: fresh.totalSupply === 0n ? mintAmount : undefined };
+    const freshOptions = { mintAmount: fresh.totalSupply === 0n ? mintAmount : undefined, acceptNoWorkOffers, acceptedArbitrators };
     if (!evaluatePreconditions(fresh, freshOptions).canStart) {
       setRunning(false);
       return;
@@ -259,6 +265,32 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
                 </li>
               ))}
             </ul>
+            {phase !== "governance_managed"
+              ? (
+                  [
+                    ["workOffersUnverified", acceptNoWorkOffers, setAcceptNoWorkOffers, t.acceptNoWorkOffers],
+                    [
+                      "arbitratorUnset:",
+                      unsetArbitrators.every((kind) => acceptedArbitrators.includes(kind)),
+                      (accepted: boolean) => setAcceptedArbitrators(accepted ? unsetArbitrators : []),
+                      t.acceptNoArbitrators,
+                    ],
+                  ] as const
+                )
+                  .filter(([id]) => preconditions?.items.some((item) => item.id.startsWith(id)))
+                  .map(([id, accepted, setAccepted, label]) => (
+                    <label key={id} className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={accepted}
+                        onChange={(e) => setAccepted(e.target.checked)}
+                        disabled={running}
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))
+              : null}
           </section>
 
           <section className="card-tight space-y-2">
@@ -315,7 +347,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
           {verification ? (
             <section className="card-tight space-y-1" role="status">
               {verification.kind === "pending" ? <p>{t.verifying}</p> : null}
-              {verification.kind === "ok" ? <p>{t.verifiedOk}</p> : null}
+              {verification.kind === "ok" ? <p>{state.workOffers?.status === "absent" ? t.verifiedOkNoWorkOffers : t.verifiedOk}</p> : null}
               {verification.kind === "failed" ? (
                 <div role="alert">
                   <p>{t.verifiedFailed}</p>

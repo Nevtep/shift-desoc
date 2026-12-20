@@ -38,6 +38,8 @@ export type HandoffAddresses = {
   safeHandoffHelper?: Address;
 };
 
+export type ArbitratorKind = "commerce" | "investment" | "workOffers";
+
 export type HandoffChainState = {
   communityId: number;
   wallet?: Address;
@@ -66,6 +68,13 @@ export type HandoffChainState = {
   formerAdmin?: Address;
   /** Authority the former admin still holds (getAccess since != 0 counts pending grants). Absent when it is the connected wallet. */
   formerAdminAccess?: { admin: boolean; timelockAdmin: boolean; minter: boolean; approver: boolean };
+  /**
+   * The WorkOffers module: `interrupted` was deployed for this community but never registered, `absent` means the chain
+   * shows none. Undefined when the registry could not be read (the wiring checks fail on that).
+   */
+  workOffers?: { status: "registered" | "interrupted"; address: Address } | { status: "absent" };
+  /** Arbitrators that are zero or could not be read, of the modules this community has. Unset is valid, but after the handoff only a vote can set one. */
+  unsetArbitrators?: readonly ArbitratorKind[];
   /** `evaluateVerificationSnapshot(snapshot, "admin_managed")`. */
   wiringChecks: VerificationCheckResult[];
 };
@@ -82,7 +91,13 @@ export function getHandoffPhase(state: Pick<HandoffChainState, "walletHasAdmin" 
 /** admin_managed checks the handoff steps flip on purpose (timelock gets ADMIN, wallet's approver role is revoked). */
 const TRANSITIONAL_CHECKS: ReadonlySet<string> = new Set(["AUTHORITY_TIMELOCK_ADMIN", "ADMIN_APPROVER_ROLE"]);
 
-export type HandoffOptions = { mintAmount?: bigint };
+export type HandoffOptions = {
+  mintAmount?: bigint;
+  /** The user accepted to hand over a community whose work offers could not be verified. */
+  acceptNoWorkOffers?: boolean;
+  /** The unset arbitrators the user accepted to hand over with: one that shows up later still warns. */
+  acceptedArbitrators?: readonly ArbitratorKind[];
+};
 
 export type PreconditionId =
   | "walletConnected"
@@ -95,9 +110,13 @@ export type PreconditionId =
   | "registryAdmins"
   | "founderPower"
   | "founderDelegated"
+  | "workOffersInterrupted"
+  | "workOffersUnverified"
+  | `arbitratorUnset:${ArbitratorKind}`
   | `wiring:${string}`;
 
-export type PreconditionStatus = "pass" | "fail" | "planned";
+/** `warning` blocks until the user accepts it; `accepted` is never a pass. */
+export type PreconditionStatus = "pass" | "fail" | "planned" | "warning" | "accepted";
 
 export type Precondition = { id: PreconditionId; status: PreconditionStatus; detail?: string };
 
@@ -205,6 +224,17 @@ export function evaluatePreconditions(state: HandoffChainState, options: Handoff
   if (holdsAfter > 0n && undelegated) items.push({ id: "founderDelegated", status: "planned" });
   else items.push({ id: "founderDelegated", status: "pass" });
 
+  // After the handoff only a vote could register the module, and the wiring checks skip a module the registry lacks.
+  if (state.workOffers?.status === "interrupted") {
+    items.push({ id: "workOffersInterrupted", status: "fail", detail: `WorkOffers ${state.workOffers.address} was deployed for this community but is not registered` });
+  } else if (state.workOffers?.status === "absent") {
+    items.push({ id: "workOffersUnverified", status: options.acceptNoWorkOffers ? "accepted" : "warning" });
+  }
+
+  for (const kind of state.unsetArbitrators ?? []) {
+    items.push({ id: `arbitratorUnset:${kind}`, status: options.acceptedArbitrators?.includes(kind) ? "accepted" : "warning" });
+  }
+
   // Mid-handoff only the checks that the handoff itself flips can no longer pass; every other invariant is still enforced
   // before any further irreversible step (the Safe ownership is validated by the reader against the timelock owner).
   for (const check of state.wiringChecks) {
@@ -213,7 +243,7 @@ export function evaluatePreconditions(state: HandoffChainState, options: Handoff
     items.push({ id: `wiring:${check.key}`, status: "fail", detail: check.failureReason ?? check.label });
   }
 
-  return { items, canStart: items.every((item) => item.status !== "fail") };
+  return { items, canStart: items.every((item) => item.status !== "fail" && item.status !== "warning") };
 }
 
 export type HandoffStepId =

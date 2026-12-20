@@ -2,10 +2,9 @@ import type { Abi, Address } from "viem";
 
 import accessManagerArtifact from "../../abis/ShiftAccessManager.json" assert { type: "json" };
 import type { CachedPublicClient } from "../../hooks/useCachedPublicClient";
-import type { CommunityModules } from "../../hooks/useCommunityModules";
 import { selectorFromSignature } from "../actions/permission-matrix";
 import { ZERO_ADDRESS } from "./constants";
-import { ACCESS_WIRING_CHECKS, moduleKeyForTarget, type AccessReadResults } from "./access-inspection";
+import { ACCESS_WIRING_CHECKS, moduleKeyForTarget, type AccessReadResults, type InspectedModules } from "./access-inspection";
 
 const ABI = accessManagerArtifact.abi as Abi;
 
@@ -42,7 +41,7 @@ async function hasContractCode(client: ReadClient, address: Address): Promise<bo
  */
 export async function readAccessResults(
   client: ReadClient,
-  modules: CommunityModules | null,
+  modules: InspectedModules | null,
   connectedWallet: Address | null = null,
   bootstrapCoordinator: Address | null = null,
   formerAdmin: Address | null = null

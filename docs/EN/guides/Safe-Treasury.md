@@ -52,6 +52,6 @@ Guard replacement, module changes and owner changes are only possible through an
 - **Timing parameters are clamped** (1 hour minimum; admin delay up to 30 days, pause up to 14 days, cooldown up to 30 days). A pause never shortens an active pause.
 - **Announcements are consumed only when the Safe call succeeds.** A failed inner call (with `safeTxGas` set) leaves the announcement usable until its grace ends.
 - **Allow-listed calls** cannot target the registry, Governor, Timelock, ParamController, adapter, guard, helper or Safe, and a community token can only be called through `redeem`.
-- **Limits accounting edge cases.** An allowance granted while limits were OFF stays usable after limits are turned on, and an `approve` is charged in full when it is made (not when it is later spent).
+- **Limits accounting edge cases.** An allowance granted while limits were OFF stays usable after limits are turned on, and an `approve` is charged in full when it is made (not when it is later spent). Funding a [work offer](../contracts/WorkOffers.md) therefore uses twice its amount of the window limit: once for the approval and once for the transfer.
 - **Single-signer assumption.** The handoff scripts assume the deployer is the only owner with threshold 1; a multi-owner admin Safe needs its own signing flow.
 - **Guardian freeze.** One guardian can freeze outflows for up to 7 of every 10 days (7 days pause, 3 days cooldown). ADMIN can unpause at any time and revoke the guardian role in the same governance proposal; use several independent guardians for liveness.

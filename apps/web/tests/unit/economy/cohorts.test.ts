@@ -3,7 +3,7 @@ import { keccak256, stringToHex } from "viem";
 
 import investmentCohortManager from "../../../abis/InvestmentCohortManager.json" assert { type: "json" };
 import {
-  ARBITRATION_TIMEOUT,
+  ARBITRATION_REQUEST_PERIOD,
   buildRoundTerms,
   canCloseRound,
   formatCohortAmount,
@@ -131,19 +131,30 @@ describe("round helpers (SHI-333)", () => {
     expect(pendingMilestone(round({ releasedTranches: 1, refundOpen: true }), ms)).toBeNull();
   });
 
-  it("S17/S18: offers each milestone action only while the contract accepts it", () => {
-    expect(milestoneActions(milestone(), 2000)).toMatchObject({ submit: true, finalize: false });
-    expect(milestoneActions(milestone(), 2001)).toMatchObject({ submit: false, finalize: true });
-    const submitted = milestone({ status: "SUBMITTED", windowEnd: "1500" });
-    expect(milestoneActions(submitted, 1500)).toMatchObject({ object: true, finalize: false });
-    expect(milestoneActions(submitted, 1501)).toMatchObject({ object: false, finalize: true });
-    const objected = milestone({ status: "OBJECTED", objectedAt: "100" });
-    expect(milestoneActions(objected, 100 + ARBITRATION_TIMEOUT)).toMatchObject({ requestArbitration: true, finalize: false });
-    expect(milestoneActions(objected, 101 + ARBITRATION_TIMEOUT)).toMatchObject({ requestArbitration: false, finalize: true });
+  it.each([["previous", 30], ["current", 90]])("SHI-337: a dispute ends after the time the round's own manager gives the jury (%s manager, %i days)", (_name, days) => {
+    const timeout = days * 86_400;
     const disputed = milestone({ status: "DISPUTED", disputedAt: "200" });
-    expect(milestoneActions(disputed, 200 + ARBITRATION_TIMEOUT).finalize).toBe(false);
-    expect(milestoneActions(disputed, 201 + ARBITRATION_TIMEOUT).finalize).toBe(true);
-    expect(milestoneActions(milestone({ status: "MET" }), 5000)).toEqual({ submit: false, object: false, requestArbitration: false, finalize: false });
+    expect(milestoneActions(disputed, 200 + timeout, timeout).finalize).toBe(false);
+    expect(milestoneActions(disputed, 201 + timeout, timeout).finalize).toBe(true);
+    // Not read yet: nothing is claimed.
+    expect(milestoneActions(disputed, 201 + timeout, null).finalize).toBe(false);
+    // Both managers give the objectors 30 days to ask for the jury.
+    const objected = milestone({ status: "OBJECTED", objectedAt: "200" });
+    expect(milestoneActions(objected, 200 + 30 * 86_400, timeout)).toMatchObject({ requestArbitration: true, finalize: false });
+    expect(milestoneActions(objected, 201 + 30 * 86_400, timeout)).toMatchObject({ requestArbitration: false, finalize: true });
+  });
+
+  it("S17/S18: offers each milestone action only while the contract accepts it", () => {
+    expect(milestoneActions(milestone(), 2000, null)).toMatchObject({ submit: true, finalize: false });
+    expect(milestoneActions(milestone(), 2001, null)).toMatchObject({ submit: false, finalize: true });
+    const submitted = milestone({ status: "SUBMITTED", windowEnd: "1500" });
+    expect(milestoneActions(submitted, 1500, null)).toMatchObject({ object: true, finalize: false });
+    expect(milestoneActions(submitted, 1501, null)).toMatchObject({ object: false, finalize: true });
+    const objected = milestone({ status: "OBJECTED", objectedAt: "100" });
+    expect(milestoneActions(objected, 100 + ARBITRATION_REQUEST_PERIOD, null)).toMatchObject({ requestArbitration: true, finalize: false });
+    expect(milestoneActions(objected, 101 + ARBITRATION_REQUEST_PERIOD, null)).toMatchObject({ requestArbitration: false, finalize: true });
+    expect(ARBITRATION_REQUEST_PERIOD).toBe(30 * 86_400);
+    expect(milestoneActions(milestone({ status: "MET" }), 5000, null)).toEqual({ submit: false, object: false, requestArbitration: false, finalize: false });
   });
 
   it("a cohort majority is more than half of what was raised", () => {

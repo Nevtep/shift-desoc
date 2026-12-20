@@ -9,7 +9,6 @@ import {
   resolveAuthorityMode,
   adminManagedHandoffInstructions,
   deploySharedInfraIfMissing,
-  loadDeploymentFile,
   readVotingTimes,
   registerAndConfigureCommunity,
   saveDeploymentFile,
@@ -20,14 +19,6 @@ const { ethers, network } = hre;
 type TxOverrides = {
   maxFeePerGas?: bigint;
   maxPriorityFeePerGas?: bigint;
-};
-
-type FactoryInfra = {
-  governanceLayerFactory: string;
-  verificationLayerFactory: string;
-  economicLayerFactory: string;
-  commerceLayerFactory: string;
-  coordinationLayerFactory: string;
 };
 
 type TxResponseLike = {
@@ -196,59 +187,6 @@ async function getCreationCode(contractName: string): Promise<string> {
   return factory.bytecode;
 }
 
-async function isDeployedContract(address: string | undefined): Promise<boolean> {
-  if (!address || address === ethers.ZeroAddress) return false;
-  const code = await readWithProgress(`getCode ${address}`, () => ethers.provider.getCode(address));
-  return code !== "0x";
-}
-
-async function ensureFactoryInfra(deployerAddress: string, txOverrides: TxOverrides): Promise<FactoryInfra> {
-  const existing = loadDeploymentFile(network.name);
-  const existingAddresses = existing?.addresses ?? {};
-
-  const reusable: Partial<FactoryInfra> = {
-    governanceLayerFactory: existingAddresses.governanceLayerFactory,
-    verificationLayerFactory: existingAddresses.verificationLayerFactory,
-    economicLayerFactory: existingAddresses.economicLayerFactory,
-    commerceLayerFactory: existingAddresses.commerceLayerFactory,
-    coordinationLayerFactory: existingAddresses.coordinationLayerFactory,
-  };
-
-  if (!(await isDeployedContract(reusable.governanceLayerFactory))) {
-    reusable.governanceLayerFactory = await (await deploy<any>("GovernanceLayerFactory", txOverrides)).getAddress();
-  }
-  if (!(await isDeployedContract(reusable.verificationLayerFactory))) {
-    reusable.verificationLayerFactory = await (await deploy<any>("VerificationLayerFactory", txOverrides)).getAddress();
-  }
-  if (!(await isDeployedContract(reusable.economicLayerFactory))) {
-    reusable.economicLayerFactory = await (await deploy<any>("EconomicLayerFactory", txOverrides)).getAddress();
-  }
-  if (!(await isDeployedContract(reusable.commerceLayerFactory))) {
-    reusable.commerceLayerFactory = await (await deploy<any>("CommerceLayerFactory", txOverrides)).getAddress();
-  }
-  if (!(await isDeployedContract(reusable.coordinationLayerFactory))) {
-    reusable.coordinationLayerFactory = await (await deploy<any>("CoordinationLayerFactory", txOverrides)).getAddress();
-  }
-
-  const resolved = reusable as FactoryInfra;
-  const startBlock = existing?.startBlock ?? await ethers.provider.getBlockNumber();
-
-  saveDeploymentFile({
-    network: network.name,
-    timestamp: new Date().toISOString(),
-    deployer: deployerAddress,
-    communityId: existing?.communityId,
-    addresses: {
-      ...existingAddresses,
-      ...resolved,
-    },
-    configuration: existing?.configuration,
-    startBlock,
-  });
-
-  return resolved;
-}
-
 async function main() {
   console.log(`[deploy] starting factory community stack deploy on network=${network.name}`);
   const startBlock = await readWithProgress("provider.getBlockNumber() before factory deploy", () => ethers.provider.getBlockNumber());
@@ -281,6 +219,7 @@ async function main() {
     investorShareCapBps: Number(process.env.INVESTOR_SHARE_CAP_BPS || base.investorShareCapBps),
     workShareBps: Number(process.env.WORK_SHARE_BPS || base.workShareBps),
     investmentArbitrator: process.env.INVESTMENT_ARBITRATOR || base.investmentArbitrator,
+    workOffersArbitrator: process.env.WORK_OFFERS_ARBITRATOR || base.workOffersArbitrator,
     vptMetadataURI: process.env.VPT_METADATA_URI || base.vptMetadataURI,
   };
 
@@ -297,12 +236,11 @@ async function main() {
   const accessManager = await deploy<any>("ShiftAccessManager", txOverrides, deployer.address);
   const accessManagerAddress = await accessManager.getAddress();
 
-  const factoryInfra = await ensureFactoryInfra(deployer.address, txOverrides);
-  const governanceFactory = await ethers.getContractAt("GovernanceLayerFactory", factoryInfra.governanceLayerFactory);
-  const verificationFactory = await ethers.getContractAt("VerificationLayerFactory", factoryInfra.verificationLayerFactory);
-  const economicFactory = await ethers.getContractAt("EconomicLayerFactory", factoryInfra.economicLayerFactory);
-  const commerceFactory = await ethers.getContractAt("CommerceLayerFactory", factoryInfra.commerceLayerFactory);
-  const coordinationFactory = await ethers.getContractAt("CoordinationLayerFactory", factoryInfra.coordinationLayerFactory);
+  const governanceFactory = await ethers.getContractAt("GovernanceLayerFactory", shared.governanceLayerFactory);
+  const verificationFactory = await ethers.getContractAt("VerificationLayerFactory", shared.verificationLayerFactory);
+  const economicFactory = await ethers.getContractAt("EconomicLayerFactory", shared.economicLayerFactory);
+  const commerceFactory = await ethers.getContractAt("CommerceLayerFactory", shared.commerceLayerFactory);
+  const coordinationFactory = await ethers.getContractAt("CoordinationLayerFactory", shared.coordinationLayerFactory);
 
   const governanceCreationCodes = [
     await getCreationCode("MembershipTokenERC20Votes"),
@@ -315,12 +253,12 @@ async function main() {
       nextCommunityId,
       config.communityName,
       accessManagerAddress,
+      shared.paramController,
       config.executionDelay,
       deployer.address,
       governanceCreationCodes[0],
       governanceCreationCodes[1],
       governanceCreationCodes[2],
-      governanceCreationCodes[3],
       txOverrides,
     )
   );
@@ -351,7 +289,8 @@ async function main() {
   ] as const;
   // The layer deploys in two transactions to stay under the EIP-7825 gas cap (SHI-150).
   // A static call in the same state yields the same CREATE addresses the real call will produce.
-  const verificationCore = await verificationFactory.deployCore.staticCall(...coreArgs);
+  // ethers returns a frozen Result: pass a plain array on to deployOperations.
+  const verificationCore = (await verificationFactory.deployCore.staticCall(...coreArgs)).toArray();
   await sendTxWithProgress("VerificationLayerFactory.deployCore", () =>
     verificationFactory.deployCore(...coreArgs, txOverrides)
   );
@@ -432,6 +371,7 @@ async function main() {
     await getCreationCode("RequestHub"),
     await getCreationCode("DraftsManager"),
     await getCreationCode("MembershipInvites"),
+    await getCreationCode("WorkOffers"),
   ];
 
   await sendTxWithProgress("CoordinationLayerFactory.deployLayer", () =>
@@ -442,15 +382,32 @@ async function main() {
       accessManagerAddress,
       verification.credentialManager,
       shared.paramController,
+      commerce.sbtPermissions,
       coordinationCreationCodes[0],
       coordinationCreationCodes[1],
       coordinationCreationCodes[2],
+      coordinationCreationCodes[3],
       txOverrides,
     )
   );
   const coordination = await readWithProgress("CoordinationLayerFactory.lastDeploymentByCaller", () => coordinationFactory.lastDeploymentByCaller(deployer.address));
 
   const moduleAddresses: CommunityModuleAddresses = {
+    accessManager: accessManagerAddress,
+    membershipToken: governance.membershipToken,
+    countingMultiChoice: governance.countingMultiChoice,
+    positionManager: verification.positionManager,
+    credentialManager: verification.credentialManager,
+    cohortRegistry: economic.cohortRegistry,
+    investmentCohortManager: economic.investmentCohortManager,
+    revenueRouter: economic.revenueRouter,
+    commerceDisputes: commerce.commerceDisputes,
+    marketplace: commerce.marketplace,
+    housingManager: commerce.housingManager,
+    storeCatalog: commerce.storeCatalog,
+    sbtPermissions: commerce.sbtPermissions,
+    positionSanctions: commerce.positionSanctions,
+    projectFactory: commerce.projectFactory,
     governor: governance.governor,
     timelock: governance.timelock,
     requestHub: coordination.requestHub,
@@ -499,14 +456,18 @@ async function main() {
     draftsManager: coordination.draftsManager,
     commerceDisputes: commerce.commerceDisputes,
     marketplace: commerce.marketplace,
+    storeCatalog: commerce.storeCatalog,
+    sbtPermissions: commerce.sbtPermissions,
+    positionSanctions: commerce.positionSanctions,
     housingManager: commerce.housingManager,
     projectFactory: commerce.projectFactory,
+    membershipInvites: coordination.membershipInvites,
+    workOffers: coordination.workOffers,
   };
 
   const currentBlock = await readWithProgress("provider.getBlockNumber() after factory deploy", () => ethers.provider.getBlockNumber());
   const deploymentAddresses = {
     ...addresses,
-    ...factoryInfra,
   };
 
   saveDeploymentFile({

@@ -393,7 +393,7 @@ export function DeployWizard({ options }: Props) {
                   }
                 />
                 <DeployStepList
-                  hasInitialization={hasInitialization(session?.deploymentConfig)} hasArbitrator={Boolean(session?.deploymentConfig?.commerceArbitrator?.trim())} hasInvestmentArbitrator={Boolean(session?.deploymentConfig?.investmentArbitrator?.trim())} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)}
+                  hasInitialization={hasInitialization(session?.deploymentConfig)} hasArbitrator={Boolean(session?.deploymentConfig?.commerceArbitrator?.trim())} hasInvestmentArbitrator={Boolean(session?.deploymentConfig?.investmentArbitrator?.trim())} hasWorkOffersArbitrator={Boolean(session?.deploymentConfig?.workOffersArbitrator?.trim())} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)}
                   steps={session?.steps ?? []}
                   authorityMode={session?.deploymentConfig?.authorityMode}
                   safeTreasury={safeTreasury}
@@ -439,7 +439,7 @@ export function DeployWizard({ options }: Props) {
                   ) : null}
                 </div>
               </div>
-              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} hasArbitrator={Boolean(session?.deploymentConfig?.commerceArbitrator?.trim())} hasInvestmentArbitrator={Boolean(session?.deploymentConfig?.investmentArbitrator?.trim())} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)} />
+              <DeployStepList steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} hasArbitrator={Boolean(session?.deploymentConfig?.commerceArbitrator?.trim())} hasInvestmentArbitrator={Boolean(session?.deploymentConfig?.investmentArbitrator?.trim())} hasWorkOffersArbitrator={Boolean(session?.deploymentConfig?.workOffersArbitrator?.trim())} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)} />
             </div>
           ) : (
             <>
@@ -501,7 +501,7 @@ export function DeployWizard({ options }: Props) {
                   setWizardExpanded(false);
                 }}
               />
-              <DeployStepList safeTreasury={safeTreasury} steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} hasArbitrator={Boolean(session?.deploymentConfig?.commerceArbitrator?.trim())} hasInvestmentArbitrator={Boolean(session?.deploymentConfig?.investmentArbitrator?.trim())} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)} />
+              <DeployStepList safeTreasury={safeTreasury} steps={session?.steps ?? []} authorityMode={session?.deploymentConfig?.authorityMode} hasInitialization={hasInitialization(session?.deploymentConfig)} hasArbitrator={Boolean(session?.deploymentConfig?.commerceArbitrator?.trim())} hasInvestmentArbitrator={Boolean(session?.deploymentConfig?.investmentArbitrator?.trim())} hasWorkOffersArbitrator={Boolean(session?.deploymentConfig?.workOffersArbitrator?.trim())} founderAdmissions={countFounderAdmissions(session?.deploymentConfig, session?.deployerAddress as `0x${string}` | undefined)} />
             </>
           )}
           {!isDeploying && !isCompleted && verificationResults.length > 0 ? (

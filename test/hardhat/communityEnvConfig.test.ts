@@ -69,6 +69,11 @@ describe("communityConfigFromEnv revenue policy (SHI-333)", () => {
     expect(config.investmentArbitrator).to.equal(B);
   });
 
+  it("reads WORK_OFFERS_ARBITRATOR, with none by default", () => {
+    expect(communityConfigFromEnv(base, {}).workOffersArbitrator).to.equal(undefined);
+    expect(communityConfigFromEnv(base, { WORK_OFFERS_ARBITRATOR: B }).workOffersArbitrator).to.equal(B);
+  });
+
   it("rejects basis points outside 0-10000 before any transaction", () => {
     expect(() => communityConfigFromEnv(base, { INVESTOR_SHARE_CAP_BPS: "10001" })).to.throw(/INVESTOR_SHARE_CAP_BPS must be a whole number/);
     expect(() => communityConfigFromEnv(base, { WORK_SHARE_BPS: "12.5" })).to.throw(/WORK_SHARE_BPS must be a whole number/);

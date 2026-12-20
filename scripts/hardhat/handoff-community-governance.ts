@@ -1,6 +1,7 @@
 import hre from "hardhat";
 import {
   CommunityStackAddresses,
+  assertReadyForHandoff,
   handoffCommunityToGovernance,
   loadDeploymentFile,
   mintFounderTokensOnce,
@@ -16,8 +17,10 @@ const { ethers } = hre;
  * Optional env:
  *   INITIAL_MEMBERSHIP_TOKENS  amount (wei) to mint to FOUNDER_ADDRESS before the handoff
  *   FOUNDER_ADDRESS            recipient of the founder mint (defaults to the deployer)
+ *   ALLOW_MISSING_MODULES      "true" for a community deployed before MembershipInvites or WorkOffers existed: the
+ *                              handoff continues without them and VERIFY reports them as warnings
  *
- * The handoff refuses to run while MembershipToken totalSupply is 0.
+ * Everything VERIFY requires is checked before the first transaction. The handoff refuses to run while MembershipToken totalSupply is 0.
  */
 async function main() {
   const [deployer] = await ethers.getSigners();
@@ -26,6 +29,8 @@ async function main() {
     throw new Error("No deployment found. Run deploy-shared-infra and deploy-community-stack first.");
   }
   const addresses = deployment.addresses as CommunityStackAddresses;
+
+  await assertReadyForHandoff(addresses, deployment.communityId, deployer.address);
 
   const amount = parseInitialMembershipTokens(process.env.INITIAL_MEMBERSHIP_TOKENS);
   if (amount > 0n) {

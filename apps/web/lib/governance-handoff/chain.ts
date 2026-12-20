@@ -3,27 +3,33 @@ import type { Abi, PublicClient } from "viem";
 import type { CommunityModules } from "../../hooks/useCommunityModules";
 import { getContractAddress } from "../contracts";
 import {
+  COMMERCE_DISPUTES_ABI,
   COMMUNITY_REGISTRY_ABI,
+  INVESTMENT_COHORT_MANAGER_ABI,
   MEMBERSHIP_TOKEN_ABI,
   SHIFT_ACCESS_MANAGER_ABI,
   SHIFT_TIMELOCK_ABI,
   TREASURY_ADAPTER_ABI,
   TREASURY_POLICY_GUARD_ABI,
+  WORK_OFFERS_ABI,
 } from "../deploy/compiled-abis";
 import { accessRoleId } from "../deploy/access-matrix";
 import { readVerificationSnapshot } from "../deploy/onchain";
 import { SAFE_ABI } from "../deploy/safe-treasury";
+import { WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
 import { completeTreasuryHandoff } from "../deploy/safe-treasury-steps";
 import type { AuthorityMode, DeploymentRunAddresses, VerificationCheckResult } from "../deploy/types";
 import { allVerificationChecksPassed, evaluateVerificationSnapshot } from "../deploy/verification";
+import coordinationLayerFactoryArtifact from "../../abis/CoordinationLayerFactory.json" assert { type: "json" };
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
 import { readSelectorBindingCheck } from "./bindings";
-import type { HandoffAddresses, HandoffChainState, HandoffStep } from "./plan";
+import type { ArbitratorKind, HandoffAddresses, HandoffChainState, HandoffStep } from "./plan";
 
 type Address = `0x${string}`;
 const ZERO: Address = "0x0000000000000000000000000000000000000000";
 const ADMIN_ROLE_ID = 0n;
 const CREDENTIAL_MANAGER_ABI = credentialManagerArtifact.abi as Abi;
+const COORDINATION_LAYER_FACTORY_ABI = coordinationLayerFactoryArtifact.abi as Abi;
 const lower = (v: string) => v.toLowerCase();
 const isZero = (v: string) => lower(v) === ZERO;
 
@@ -40,6 +46,8 @@ export type HandoffReadContext = {
   /** The community creator (original staging admin) from the indexer; null when it could not be identified (fails closed). */
   formerAdmin: Address | null;
   communityRegistry?: Address;
+  /** Defaults to the configured factory, which remembers the last layer each wallet deployed. */
+  coordinationLayerFactory?: Address;
   /** Test seam: defaults to the shared on-chain snapshot reader + `evaluateVerificationSnapshot`. */
   readWiring?: WiringReader;
 };
@@ -91,6 +99,59 @@ async function resolveAddresses(publicClient: PublicClient, ctx: HandoffReadCont
   return addresses;
 }
 
+/**
+ * SHI-337: tells apart a community whose setup stopped before registering its WorkOffers module from one deployed before
+ * the module existed. The proof is the factory's record of the wallet's last coordination layer: the same RequestHub as
+ * this community plus a WorkOffers. Without that record ("absent") the chain cannot rule out an interrupted setup, so the
+ * plan asks the user to accept it. Undefined when the registry cannot be read: the wiring checks already fail on that.
+ */
+async function readWorkOffersStatus(
+  publicClient: PublicClient,
+  ctx: HandoffReadContext,
+  communityRegistry: Address,
+): Promise<HandoffChainState["workOffers"]> {
+  let registered: Address | undefined;
+  try {
+    registered = await readExtensionModule(publicClient, communityRegistry, ctx.communityId, WORK_OFFERS_KEY);
+  } catch {
+    return undefined;
+  }
+  if (registered) return { status: "registered", address: registered };
+  const requestHub = ctx.modules.requestHub;
+  if (!requestHub || isZero(requestHub)) return { status: "absent" };
+  for (const caller of new Set([ctx.wallet, ...(ctx.formerAdmin ? [ctx.formerAdmin] : [])])) {
+    try {
+      const [deployedHub, , , workOffers] = (await publicClient.readContract({
+        address: ctx.coordinationLayerFactory ?? getContractAddress("coordinationLayerFactory", ctx.chainId),
+        abi: COORDINATION_LAYER_FACTORY_ABI,
+        functionName: "lastDeploymentByCaller",
+        args: [caller],
+      })) as readonly Address[];
+      if (lower(deployedHub) === lower(requestHub) && !isZero(workOffers)) return { status: "interrupted", address: workOffers };
+    } catch {
+      // No record to prove it: the user is asked below instead of being told it is fine.
+    }
+  }
+  return { status: "absent" };
+}
+
+/** A setup that stopped before `setArbitrator` looks the same as a community that chose none, so the user decides. */
+async function readUnsetArbitrators(publicClient: PublicClient, modules: CommunityModules, workOffers?: Address): Promise<ArbitratorKind[]> {
+  const candidates: Array<[ArbitratorKind, Address | undefined, Abi]> = [
+    ["commerce", modules.commerceDisputes, COMMERCE_DISPUTES_ABI as Abi],
+    ["investment", modules.investmentCohortManager, INVESTMENT_COHORT_MANAGER_ABI as Abi],
+    ["workOffers", workOffers, WORK_OFFERS_ABI as Abi],
+  ];
+  const unset = await Promise.all(
+    candidates.map(async ([kind, address, abi]) => {
+      if (!address || isZero(address)) return [];
+      const arbitrator = (await publicClient.readContract({ address, abi, functionName: "arbitrator" }).catch(() => ZERO)) as Address;
+      return isZero(arbitrator) ? [kind] : [];
+    }),
+  );
+  return unset.flat();
+}
+
 async function defaultReadWiring(
   publicClient: PublicClient,
   mode: AuthorityMode,
@@ -99,6 +160,10 @@ async function defaultReadWiring(
   safeOwner?: Address,
 ): Promise<VerificationCheckResult[]> {
   const m = ctx.modules;
+  // SHI-337: an extension module, so it is not in `modules`. When the registry cannot be read the snapshot below reports it.
+  const workOffers = await readExtensionModule(publicClient, addresses.communityRegistry, ctx.communityId, WORK_OFFERS_KEY).catch(
+    () => undefined,
+  );
   const run = {
     accessManager: addresses.accessManager,
     membershipToken: addresses.membershipToken,
@@ -114,6 +179,7 @@ async function defaultReadWiring(
     ...(m.credentialManager ? { credentialManager: m.credentialManager } : {}),
     ...(m.investmentCohortManager ? { investmentCohortManager: m.investmentCohortManager } : {}),
     ...(m.commerceDisputes ? { commerceDisputes: m.commerceDisputes } : {}),
+    ...(workOffers ? { workOffers } : {}),
     ...(addresses.treasurySafe
       ? { treasurySafe: addresses.treasurySafe, treasuryGuard: addresses.treasuryGuard, safeHandoffHelper: addresses.safeHandoffHelper }
       : {}),
@@ -127,7 +193,7 @@ async function defaultReadWiring(
     { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
   );
   // Selector bindings (canonical access matrix) are validated before the wallet drops its authority and again in the final proof.
-  const bindings = await readSelectorBindingCheck(publicClient, m, { timelockMustHoldAdmin: mode === "governance_managed" });
+  const bindings = await readSelectorBindingCheck(publicClient, { ...m, ...(workOffers ? { workOffers } : {}) }, { timelockMustHoldAdmin: mode === "governance_managed" });
   const checks = [...evaluateVerificationSnapshot(snapshot, mode), bindings];
   if (mode !== "governance_managed") return checks;
 
@@ -245,6 +311,12 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
   const safeOwner = safeHandedOff ? timelock : undefined;
   const readWiring: WiringReader = ctx.readWiring ?? ((mode, c) => defaultReadWiring(publicClient, mode, c, addresses, safeOwner));
   const wiringChecks = await readWiring("admin_managed", ctx);
+  const workOffers = await readWorkOffersStatus(publicClient, ctx, addresses.communityRegistry);
+  const unsetArbitrators = await readUnsetArbitrators(
+    publicClient,
+    ctx.modules,
+    workOffers?.status === "registered" ? workOffers.address : undefined,
+  );
 
   return {
     communityId: ctx.communityId,
@@ -267,6 +339,8 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
     ...(formerAdmin ? { formerAdmin } : {}),
     ...(formerAdminAccess ? { formerAdminAccess } : {}),
     ...(safeHandedOff === undefined ? {} : { safeHandedOff }),
+    ...(workOffers ? { workOffers } : {}),
+    unsetArbitrators,
     wiringChecks,
   };
 }

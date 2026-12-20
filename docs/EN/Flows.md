@@ -137,6 +137,59 @@ sequenceDiagram
 
 ---
 
+## Work Offers: Paying for One-Off Tasks
+
+The community, or a member, can offer a task with its payment. The [WorkOffers](./contracts/WorkOffers.md) contract holds the money from the moment the offer is published, and the usual engagement jury verifies the work.
+
+**Publishing**: The community treasury or a member approves the currency and calls `publish` with the action type, the amount, the time to deliver (1 to 365 days), a description and, if they want, the worker who can take it. The currency must be one the TreasuryAdapter allows, and an arbitrator must be configured.
+
+**Taking and delivering**: Any member can take an open offer, or only the chosen worker if there is one. A person holds one taken task at a time. The worker submits a normal engagement and links it with `deliver` before the deadline. They can also give the task back (`giveBack`). If they miss the deadline, anyone can open the offer again (`reopen`) and the funder can cancel it.
+
+**Review**: Once the jury's decision is final, anyone calls `startReview`. The side that lost has a review period (7 days by default, `WORK_OFFER_REVIEW_PERIOD` in ParamController) to take the work to the external arbitrator with evidence, paying the fee: the funder after an approval (`object`), the worker after a rejection (`disputeRejection`). If they do nothing, approved work is paid and rejected work can be reopened or cancelled. The funder can also accept approved work earlier (`accept`).
+
+**The arbitrator**: It pays the worker or returns the money. If it refuses to rule, or does not rule within `ARBITRATION_TIMEOUT`, the jury's decision stands. Anyone then calls `settle` to send the money.
+
+**Treasury offers**: Choosing the worker, accepting, objecting and cancelling belong to the position governance chose in SBTPermissions, or to the authority. Refunds go to the current treasury.
+
+```mermaid
+sequenceDiagram
+    participant F as Funder (treasury or member)
+    participant WO as WorkOffers
+    participant W as Worker
+    participant E as Engagements
+    participant ARB as External arbitrator
+
+    F->>WO: publish(actionTypeId, currency, amount, ...)
+    Note over WO: payment held in escrow
+    W->>WO: take(offerId)
+    W->>E: submit(typeId, evidenceCID)
+    W->>WO: deliver(offerId, engagementId)
+    Note over E: the jury decides, with its appeal
+    W->>WO: startReview(offerId) (anyone may call)
+
+    alt Approved and accepted, or the review ends
+        F->>WO: accept(offerId, positionTokenId)
+        WO->>W: payment
+    else Approved and the funder objects
+        F->>WO: object(offerId, evidenceURI, positionTokenId)
+        WO->>ARB: createDispute
+        ARB->>WO: rule(disputeId, ruling)
+        Note over WO: settle pays the worker or returns the money
+    else Rejected and the worker disputes
+        W->>WO: disputeRejection(offerId, evidenceURI)
+        WO->>ARB: createDispute
+        ARB->>WO: rule(disputeId, ruling)
+        Note over WO: settle pays the worker or returns the money
+    else Rejected and the review ends
+        F->>WO: cancel(offerId, positionTokenId)
+        WO->>F: refund
+    end
+```
+
+- References: [WorkOffers](./contracts/WorkOffers.md), [Engagements](./contracts/Engagements.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md), [ParamController](./contracts/ParamController.md).
+
+---
+
 ## Verifier Elections: Building a Trusted Review Panel
 
 Verifiers are the quality gatekeepers of a community. Unlike systems where anyone can stake tokens to become a validator, Shift requires verifiers to be elected by the community. This ensures that verification power reflects community trust, not just financial resources.
@@ -324,7 +377,7 @@ The store is the community's own: the community decides what it offers, there ar
 
 **Refunds**: a buyer cannot take money back alone once the order is delivered. Before delivery they can cancel (after the delivery period, or under the reservation rules); afterwards only a claim remains, which the community answers and which can reach the jury. With no arbitrator configured there are no claims, and the store says so before the purchase.
 
-**Claims**: The buyer claims an amount with evidence (`claimOrder(orderId, amount, evidenceURI)`) inside the claim window. This needs an external arbitrator plugged in by governance (`setArbitrator`); without one no order can be claimed and the store says so before the purchase. While claimed, the Marketplace holds the order and pays what CommerceDisputes decides. The community answers through a holder of the position governance chose in SBTPermissions (or the authority): it accepts the claim (`acceptClaim`), offers a smaller amount (`offerClaim`) or sends the claim to the jury with evidence (`sendClaimToJury`, and the community pays the arbitration). The buyer then accepts the offer (`acceptClaimOffer`) or sends it to the jury (`rejectClaimOffer`, and the buyer pays the arbitration). A community that stays silent past its deadline pays the claim; a buyer that stays silent takes the offer; anyone closes the expired claim with `closeExpiredClaim`. The deadlines are 3 days by default and are governance settings in ParamController. The jury only picks one of the two amounts (the claim, or the community's offer, zero without one) and never another; if it refuses to rule, the outcome is what silence would have been. Community jurors never judge a commerce claim, because the community is the seller. A governance escape hatch can finalize a dispute after the arbitrator had 30 days to rule, or cancel it and reopen the claim.
+**Claims**: The buyer claims an amount with evidence (`claimOrder(orderId, amount, evidenceURI)`) inside the claim window. This needs an external arbitrator plugged in by governance (`setArbitrator`); without one no order can be claimed and the store says so before the purchase. While claimed, the Marketplace holds the order and pays what CommerceDisputes decides. The community answers through a holder of the position governance chose in SBTPermissions (or the authority): it accepts the claim (`acceptClaim`), offers a smaller amount (`offerClaim`) or sends the claim to the jury with evidence (`sendClaimToJury`, and the community pays the arbitration). The buyer then accepts the offer (`acceptClaimOffer`) or sends it to the jury (`rejectClaimOffer`, and the buyer pays the arbitration). A community that stays silent past its deadline pays the claim; a buyer that stays silent takes the offer; anyone closes the expired claim with `closeExpiredClaim`. The deadlines are 3 days by default and are governance settings in ParamController. The jury only picks one of the two amounts (the claim, or the community's offer, zero without one) and never another; if it refuses to rule, the outcome is what silence would have been. Community jurors never judge a commerce claim, because the community is the seller. A governance escape hatch can finalize a dispute after the arbitrator had 90 days to rule, or cancel it and reopen the claim.
 
 ```mermaid
 sequenceDiagram

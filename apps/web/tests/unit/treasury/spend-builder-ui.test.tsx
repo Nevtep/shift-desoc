@@ -30,6 +30,7 @@ function chain(over: Partial<PreflightChain> = {}): PreflightChain {
     maxSpendPerTx: vi.fn(async () => 0n),
     windowStatus: vi.fn(async () => ({ active: false, windowStart: 0n, windowCap: 0n, windowSpent: 0n })),
     isPaused: vi.fn(async () => false),
+    balanceOf: vi.fn(async () => 1_000_000_000_000n),
     ...over,
   };
 }

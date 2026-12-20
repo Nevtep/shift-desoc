@@ -21,7 +21,7 @@ const GUARD = A(0x52);
 const HELPER = A(0x55);
 const modules = { accessManager: A(1), membershipToken: A(2), timelock: TIMELOCK, governor: A(4), credentialManager: A(6), treasuryAdapter: A(0x53), treasuryVault: SAFE };
 
-function client(o: { guard?: () => unknown; helper?: () => unknown; owners?: `0x${string}`[]; vaultCode?: boolean; ownersThrows?: boolean } = {}) {
+function client(o: { guard?: () => unknown; helper?: () => unknown; owners?: `0x${string}`[]; vaultCode?: boolean; ownersThrows?: boolean; workOffers?: `0x${string}` } = {}) {
   return {
     getBytecode: vi.fn(async () => (o.vaultCode === false ? undefined : "0x6080")),
     readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
@@ -36,6 +36,7 @@ function client(o: { guard?: () => unknown; helper?: () => unknown; owners?: `0x
         case "delegates": return WALLET;
         case "getCourse": return { exists: false, verifier: A(0) };
         case "communityAdmins": return false;
+        case "extensionModules": if (!o.workOffers) throw new Error("rpc down"); return o.workOffers;
         case "communityAdminCount": return 1n;
         default: return "0xrole";
       }
@@ -91,6 +92,84 @@ describe("Safe discovery", () => {
 
   it("blocks a contract vault that cannot be read as a Safe (never assumed EOA)", async () => {
     await expect(readHandoffState(client({ guard: () => A(0), ownersThrows: true }) as never, ctx)).rejects.toThrow(/vault|Safe/i);
+  });
+
+  it("SHI-337: verifies the registered WorkOffers module and its selector bindings", async () => {
+    const OFFERS = A(0x56);
+    const seen = () => [
+      (h.readVerificationSnapshot.mock.calls[0] as unknown[])[3] as { workOffers?: string },
+      (b.readSelectorBindingCheck.mock.calls[0] as unknown[])[1] as { workOffers?: string },
+    ].map((value) => value.workOffers);
+    await readHandoffState(client({ workOffers: OFFERS }) as never, ctx);
+    expect(seen()).toEqual([OFFERS, OFFERS]);
+
+    // unreadable or absent: the shared snapshot reader decides, nothing is invented here
+    for (const workOffers of [undefined, A(0)]) {
+      h.readVerificationSnapshot.mockClear();
+      b.readSelectorBindingCheck.mockClear();
+      await readHandoffState(client({ workOffers }) as never, ctx);
+      expect(seen()).toEqual([undefined, undefined]);
+    }
+  });
+
+  describe("SHI-337: status of the WorkOffers module", () => {
+    const HUB = A(0x61);
+    const OFFERS = A(0x56);
+    const withHub = { ...ctx, coordinationLayerFactory: A(0x70), modules: { ...modules, requestHub: HUB } as never };
+    /** `last`: what the factory deployed last for each caller. */
+    const status = async (last: Record<string, readonly string[]>, o: Parameters<typeof client>[0] = { workOffers: A(0) }, context: object = withHub) => {
+      const base = client(o);
+      const c = {
+        ...base,
+        readContract: vi.fn(async (call: { functionName: string; args?: string[] }) => {
+          if (call.functionName !== "lastDeploymentByCaller") return base.readContract(call);
+          const value = last[call.args![0]];
+          if (!value) throw new Error("rpc down");
+          return value;
+        }),
+      };
+      return (await readHandoffState(c as never, context as never)).workOffers;
+    };
+
+    it("is registered, or left undecided when the registry cannot be read", async () => {
+      expect(await status({}, { workOffers: OFFERS })).toEqual({ status: "registered", address: OFFERS });
+      expect(await status({}, {})).toBeUndefined();
+    });
+
+    it("is interrupted when the factory deployed one together with this community's RequestHub, for the wallet or the creator", async () => {
+      expect(await status({ [WALLET]: [HUB, A(0x62), A(0x63), OFFERS] })).toEqual({ status: "interrupted", address: OFFERS });
+      const other = { ...withHub, formerAdmin: CREATOR_ADDR };
+      expect(await status({ [CREATOR_ADDR]: [HUB.toUpperCase().replace("0X", "0x"), A(0x62), A(0x63), OFFERS] }, undefined, other)).toEqual({ status: "interrupted", address: OFFERS });
+    });
+
+    it("is absent when the factory does not prove it: another community, an old layer, or an unreadable factory", async () => {
+      expect(await status({ [WALLET]: [A(0x64), A(0x62), A(0x63), OFFERS] })).toEqual({ status: "absent" });
+      expect(await status({ [WALLET]: [HUB, A(0x62), A(0x63), A(0)] })).toEqual({ status: "absent" });
+      expect(await status({})).toEqual({ status: "absent" });
+      expect(await status({ [WALLET]: [A(0), A(0), A(0), OFFERS] }, undefined, { ...withHub, modules })).toEqual({ status: "absent" });
+    });
+  });
+
+  it("SHI-337: lists the arbitrators that are unset or unreadable, of the modules the community has", async () => {
+    const OFFERS = A(0x56);
+    const DISPUTES = A(0x57);
+    const COHORTS = A(0x58);
+    const unset = async (answers: Record<string, string>, workOffers = OFFERS, present: object = { commerceDisputes: DISPUTES, investmentCohortManager: COHORTS }) => {
+      const base = client({ workOffers });
+      const c = {
+        ...base,
+        readContract: vi.fn(async (call: { functionName: string; address: string }) => {
+          if (call.functionName !== "arbitrator") return base.readContract(call);
+          if (!answers[call.address]) throw new Error("rpc down");
+          return answers[call.address];
+        }),
+      };
+      return (await readHandoffState(c as never, { ...ctx, coordinationLayerFactory: A(0x70), modules: { ...modules, ...present } as never })).unsetArbitrators;
+    };
+    expect(await unset({ [DISPUTES]: A(9), [COHORTS]: A(9), [OFFERS]: A(9) })).toEqual([]);
+    expect(await unset({ [DISPUTES]: A(0), [COHORTS]: A(0), [OFFERS]: A(0) })).toEqual(["commerce", "investment", "workOffers"]);
+    expect(await unset({ [DISPUTES]: A(9), [COHORTS]: A(9) })).toEqual(["workOffers"]);
+    expect(await unset({}, A(0), {})).toEqual([]);
   });
 
   it("asks the shared reader to probe the minter role and the registry admin facts", async () => {

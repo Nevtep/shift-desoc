@@ -58,7 +58,7 @@ Events: `TokensMinted`, `TokensRedeemed`, `TreasuryUpdated`, `MaxSupplyUpdated`,
 
 `pause()` stops **`mint`, `redeem` and `mintTo` only**. Transfers (`transfer`, `transferFrom`) stay enabled on purpose: a transfer freeze would also freeze the RevenueRouter payouts that workers and investors claim in this token. Previous versions of this doc said that pause halts all operations and transfers; that is not what the contract does.
 
-Pausing the token does not pause the other fund-handling modules; each has its own switch (RevenueRouter, TreasuryAdapter, Marketplace, HousingManager, CommerceDisputes, InvestmentCohortManager, CohortRegistry). `pause()`/`unpause()` are `restricted`: with no explicit role mapping they fall back to the AccessManager default `ADMIN_ROLE` (the deployer in Admin-managed mode, the community Timelock in Governance-managed mode).
+Pausing the token does not pause the other fund-handling modules; each has its own switch (RevenueRouter, TreasuryAdapter, Marketplace, HousingManager, CommerceDisputes, InvestmentCohortManager, CohortRegistry, WorkOffers). `pause()`/`unpause()` are `restricted`: with no explicit role mapping they fall back to the AccessManager default `ADMIN_ROLE` (the deployer in Admin-managed mode, the community Timelock in Governance-managed mode).
 
 ## Integration Points
 

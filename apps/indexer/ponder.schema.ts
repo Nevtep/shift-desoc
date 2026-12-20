@@ -27,11 +27,12 @@ export const communityAdmins = schema.table("community_admins", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
-/** Pause state of every pausable fund module (SHI-284), per community and module key. */
+/**
+ * Pause state of every pausable fund module (SHI-284), by the contract that emitted it: a replacement starts with its
+ * own. Which contracts a community uses now is in `emitter_mapping_active`.
+ */
 export const modulePauseState = schema.table("module_pause_state", (t) => ({
-  id: t.text().primaryKey(), // communityId:moduleKey
-  communityId: t.integer().notNull(),
-  moduleKey: t.text().notNull(),
+  moduleAddress: t.text().primaryKey(),
   paused: t.boolean().notNull(),
   by: t.text().notNull(),
   updatedAtBlock: t.bigint().notNull(),
@@ -425,7 +426,7 @@ export const roundMilestones = schema.table("round_milestones", (t) => ({
   windowEnd: t.bigint(),
   objectedWeight: t.bigint().notNull(),
   objectors: t.integer().notNull(),
-  /** Unix time the cohort majority objected; the jury must be requested within ARBITRATION_TIMEOUT. */
+  /** Unix time the cohort majority objected; the jury must be requested within ARBITRATION_REQUEST_PERIOD. */
   objectedAt: t.bigint(),
   /** Unix time it went to the jury; the jury must rule within ARBITRATION_TIMEOUT. */
   disputedAt: t.bigint(),
@@ -1116,6 +1117,96 @@ export const delegateVotes = schema.table("delegate_votes", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
+/**
+ * WorkOffers offers (SHI-337), one row per offer of each module the community ever registered. `status` mirrors the
+ * contract enum: OPEN | TAKEN | DELIVERED | REVIEW | REJECTED | DISPUTED | RULED_WORKER | RULED_FUNDER | PAID | REFUNDED.
+ * It is what the events say: a deadline that passed does not change it. `*Period` are seconds; `deadline`, `reviewEnds`
+ * and `disputedAt` are unix seconds.
+ */
+export const workOffers = schema.table("work_offers", (t) => ({
+  id: t.text().primaryKey(), // moduleAddress:offerId
+  communityId: t.integer().notNull(),
+  moduleAddress: t.text().notNull(),
+  offerId: t.bigint().notNull(),
+  status: t.text().notNull(),
+  // Terms, fixed when published
+  funder: t.text().notNull(),
+  fromTreasury: t.boolean().notNull(),
+  actionTypeId: t.bigint().notNull(),
+  currency: t.text().notNull(),
+  amount: t.bigint().notNull(),
+  deliveryPeriod: t.bigint().notNull(),
+  reviewPeriod: t.bigint().notNull(),
+  engagementsAddress: t.text().notNull(),
+  arbitrator: t.text().notNull(),
+  arbitratorExtraData: t.text().notNull(),
+  descriptionUri: t.text().notNull(),
+  /** The only one who can take it; null = any member. */
+  chosenWorker: t.text(),
+  // Current taking; cleared when the offer opens again
+  worker: t.text(),
+  deadline: t.bigint(),
+  /** Only an engagement above this id can be delivered; null when it could not be read. */
+  engagementsBefore: t.bigint(),
+  engagementId: t.bigint(),
+  juryApproved: t.boolean(),
+  /** Until when the side that lost (the funder if approved, the worker if rejected) can go to the arbitrator. */
+  reviewEnds: t.bigint(),
+  disputeId: t.bigint(), // at the arbitrator
+  disputedBy: t.text(),
+  disputedAt: t.bigint(),
+  /** Raw ERC-792 answer: 1 worker, 2 funder, anything else leaves the jury's decision. */
+  ruling: t.bigint(),
+  ruledForWorker: t.boolean(),
+  closedHow: t.text(), // ACCEPTED | SILENCE | RULING | ARBITRATOR_SILENT | CANCELLED
+  closedBy: t.text(),
+  paidTo: t.text(),
+  paidAmount: t.bigint(),
+  closedTxHash: t.text(),
+  closedAt: t.timestamp({ withTimezone: true }),
+  /** JSON array of { account, reason: GAVE_BACK | MISSED_DEADLINE | REJECTED, at }. */
+  cannotTakeAgain: t.text().notNull(),
+  publishedTxHash: t.text().notNull(),
+  publishedAtBlock: t.bigint().notNull(),
+  publishedAt: t.timestamp({ withTimezone: true }).notNull(),
+  updatedAtBlock: t.bigint().notNull(),
+  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Append-only history of work offers. `status` is the offer's after the event; `worker`, who it was about. */
+export const workOfferEvents = schema.table("work_offer_events", (t) => ({
+  id: t.text().primaryKey(), // txHash:logIndex
+  offerKey: t.text().notNull(), // work_offers.id
+  communityId: t.integer().notNull(),
+  moduleAddress: t.text().notNull(),
+  offerId: t.bigint().notNull(),
+  /** published | worker_chosen | taken | given_back | reopened | delivered | review_started | disputed | evidence | ruled | closed */
+  kind: t.text().notNull(),
+  status: t.text().notNull(),
+  by: t.text().notNull(),
+  worker: t.text(),
+  deadline: t.bigint(), // taken: to deliver; review_started: to go to the arbitrator
+  engagementId: t.bigint(),
+  approved: t.boolean(),
+  disputeId: t.bigint(),
+  ruling: t.bigint(),
+  forWorker: t.boolean(),
+  closedHow: t.text(),
+  paidTo: t.text(),
+  amount: t.bigint(),
+  uri: t.text(), // published: description; evidence: evidence
+  txHash: t.text().notNull(),
+  blockNumber: t.bigint().notNull(),
+  logIndex: t.integer().notNull(),
+  at: t.timestamp({ withTimezone: true }).notNull(),
+}));
+
+/** Arbitrator dispute -> offer, so `Ruling` can find its offer without a scan. */
+export const workOfferDisputes = schema.table("work_offer_disputes", (t) => ({
+  id: t.text().primaryKey(), // moduleAddress:arbitrator:disputeId
+  offerId: t.bigint().notNull(),
+}));
+
 export const schemaTables = {
   communities,
   requests,
@@ -1170,6 +1261,9 @@ export const schemaTables = {
   emitterMappingWindows,
   emitterMappingActive,
   unmappedEmitterAlerts,
+  workOffers,
+  workOfferEvents,
+  workOfferDisputes,
 };
 
 export default schemaTables;

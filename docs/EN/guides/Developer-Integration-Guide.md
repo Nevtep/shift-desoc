@@ -34,6 +34,7 @@ All community routes are scoped by `:communityId` (the on-chain community id).
 | Cohorts and investors | `GET /communities/:communityId/cohorts`, `.../cohorts/:cohortId`, `.../investments?investor=`, `.../investor-approvals?kind=&target=` |
 | Revenue and treasury | `GET /communities/:communityId/revenue`, `.../treasury`, `.../treasury/activity`, `.../treasury/policy`, `.../token`, `.../module-pause` |
 | Commerce | `GET /communities/:communityId/marketplace/offers`, `.../marketplace/orders`, `.../marketplace/currencies`, `.../housing`, `.../projects`, `.../disputes`, `.../disputes/:disputeId/evidence` |
+| Work offers | `GET /communities/:communityId/work-offers`, `.../work-offers/:moduleAddress/:offerId` |
 
 Notes on specific responses:
 

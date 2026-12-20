@@ -39,7 +39,7 @@ struct DisputeRecord {
 }
 ```
 
-Otro estado: `disputeReceiver` (el Marketplace), `arbitrator` y `arbitratorExtraData`, `disputeTemplateId` / `disputeTemplateUri`, `activeDisputeFor[type][relatedId]` (una disputa abierta por recurso), `ARBITRATION_TIMEOUT = 30 days`.
+Otro estado: `disputeReceiver` (el Marketplace), `arbitrator` y `arbitratorExtraData`, `disputeTemplateId` / `disputeTemplateUri`, `activeDisputeFor[type][relatedId]` (una disputa abierta por recurso), `ARBITRATION_TIMEOUT = 90 days`.
 
 Hoy solo el Marketplace abre disputas (tiene el rol de llamador); `HousingManager` no es receptor de disputas. Una reserva de housing se disputa mediante su orden del Marketplace.
 
@@ -74,7 +74,7 @@ Cada resolución deja la disputa en `RESOLVED`, emite `DisputeResolved` y llama 
 
 ### Salidas de emergencia de gobernanza (restringidas)
 
-- `finalizeDispute(disputeId, outcome)`: solo después de `ARBITRATION_TIMEOUT` (30 días desde la creación) para no adelantarse al árbitro (`ArbitrationInProgress` antes). `outcome` no puede ser `NONE`.
+- `finalizeDispute(disputeId, outcome)`: solo después de `ARBITRATION_TIMEOUT` (90 días desde la creación) para no adelantarse al árbitro (`ArbitrationInProgress` antes). `outcome` no puede ser `NONE`.
 - `cancelDispute(disputeId)`: cancela una disputa abierta y llama a `onDisputeCancelled`; el Marketplace devuelve la orden a `FULFILLED` con una ventana de disputa nueva.
 
 ### Evidencia (ERC-1497)
@@ -86,7 +86,7 @@ Cada resolución deja la disputa en `RESOLVED`, emite `DisputeResolved` y llama 
 ### Configuración y fondeo (restringidas)
 
 - `setDisputeReceiver(receiver)`: debe ser el Marketplace.
-- `setArbitrator(arbitrator, extraData)`: `address(0)` desactiva el gancho. Las disputas ya abiertas conservan el árbitro con el que se crearon. `extraData` es propio del árbitro.
+- `setArbitrator(arbitrator, extraData)`: `address(0)` desactiva el gancho. Las disputas ya abiertas conservan el árbitro con el que se crearon. `extraData` es propio del árbitro. El límite es una red de seguridad para un árbitro que nunca responde; la duración normal depende de la corte elegida en `extraData`, por lo que conviene elegir una con períodos cortos. Con Kleros, algunas cortes resuelven en cerca de una semana, y la general puede tardar varias semanas con apelaciones.
 - `arbitrationCost()`: vista, costo nativo en el árbitro actual (revierte `NoArbitrator` si no hay).
 - `fundArbitration()` y la función `receive` recargan el saldo nativo que paga la tarifa de arbitraje cuando la política de la oferta dice `COMMUNITY` o `SPLIT`. `withdrawNative(to, amount)` (restringida) retira saldo que no se necesita.
 

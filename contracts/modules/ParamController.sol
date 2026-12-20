@@ -90,6 +90,9 @@ contract ParamController {
     /// @notice Seconds each side has to answer a claim (0 or unset = the Marketplace default)
     bytes32 public constant STORE_CLAIM_ANSWER_PERIOD = keccak256("STORE_CLAIM_ANSWER_PERIOD");
 
+    /// @notice Seconds the side that lost the jury of a work offer has to go to the arbitrator (0 = the WorkOffers default)
+    bytes32 public constant WORK_OFFER_REVIEW_PERIOD = keccak256("WORK_OFFER_REVIEW_PERIOD");
+
     /// @notice Events
     event FeeScheduled(uint256 indexed communityId, FeePeriod p);
     event UintParamSet(uint256 indexed communityId, bytes32 indexed key, uint256 value);
@@ -189,6 +192,11 @@ contract ParamController {
         } else if (key == STORE_DELIVERY_PERIOD) {
             if (value != 0 && (value < 1 days || value > 90 days)) {
                 revert Errors.InvalidInput("Delivery period out of range");
+            }
+        } else if (key == WORK_OFFER_REVIEW_PERIOD) {
+            // the upper bound keeps the worker's payment from waiting forever
+            if (value != 0 && (value < 1 days || value > 30 days)) {
+                revert Errors.InvalidInput("Review period out of range");
             }
         }
         uintParams[communityId][key] = value;

@@ -212,6 +212,8 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
         value?: bigint;
         /** View function whose result is the native value to send, read right before the call. */
         valueFrom?: string;
+        /** Arguments of `valueFrom`. */
+        valueFromArgs?: readonly unknown[];
       } = {}
     ): Promise<WriteSurfaceExecution> => {
       const t = getWriteSurfaceI18n();
@@ -225,7 +227,7 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
         const value =
           options.value ??
           (options.valueFrom
-            ? ((await client.readContract({ address: target as Address, abi, functionName: options.valueFrom })) as bigint)
+            ? ((await client.readContract({ address: target as Address, abi, functionName: options.valueFrom, args: options.valueFromArgs })) as bigint)
             : undefined);
         const request = { address: target as Address, abi, functionName, args, ...(value === undefined ? {} : { value }) };
         const simulation = (await client.simulateContract({ ...request, account: account.address } as never)) as

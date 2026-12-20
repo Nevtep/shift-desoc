@@ -40,13 +40,23 @@ Estos cuatro módulos se despliegan por comunidad. Quién puede llamar a qué, t
 
 Pausar un módulo que maneja fondos es `ADMIN` en ambos modos. `Marketplace`, `CommerceDisputes` y `HousingManager` se pueden pausar; `ProjectFactory` no (no maneja fondos).
 
+## Ofertas de trabajo
+
+Se despliega por comunidad con la capa de coordinación. La columna `ADMIN` se toma de `access-matrix.json`; el resto, del contrato:
+
+| Módulo | `ADMIN` | Posición o credencial en SBTPermissions, o la autoridad | Abierto a cualquier wallet o parte |
+| --- | --- | --- | --- |
+| `WorkOffers` | `setArbitrator`, `pause`, `unpause` | `chooseWorker`, `accept`, `object`, `submitEvidence`, `cancel`, solo para ofertas de la tesorería; en la oferta de un miembro, solo ese miembro | `publish` (tesorería o miembro), `take` (miembro o trabajador elegido), `giveBack`, `deliver`, `disputeRejection` y `submitEvidence` (el trabajador), `startReview`, `settle`, `reopen` (cualquiera), `rule` (solo el árbitro de la oferta) |
+
+`WorkOffers` se puede pausar, y su pausa solo detiene `publish` y `take`. No tiene ningún rol en otros módulos. Ver [WorkOffers](../contracts/WorkOffers.md).
+
 ## Módulos de inversores
 
 Se despliegan por comunidad con la capa económica. Tomado de `access-matrix.json`:
 
 | Módulo | `ADMIN` | Rol dedicado | Abierto a cualquier wallet o parte |
 | --- | --- | --- | --- |
-| `InvestmentCohortManager` | `createRound`, `submitMilestone`, `setArbitrator`, `pause`, `unpause` | ninguno | `invest`, `closeRound` (alcanzado el monto objetivo o vencido el plazo), `withdraw`, `objectMilestone` (inversores), `requestArbitration` (cualquiera que pague el costo, dentro de los 30 días de la objeción), `finalizeMilestone`, `rule` (solo el árbitro) |
+| `InvestmentCohortManager` | `createRound`, `submitMilestone`, `setArbitrator`, `pause`, `unpause` | ninguno | `invest`, `closeRound` (alcanzado el monto objetivo o vencido el plazo), `withdraw`, `objectMilestone` (inversores), `requestArbitration` (cualquiera que pague el costo, dentro de `ARBITRATION_REQUEST_PERIOD`, 30 días, desde la objeción), `finalizeMilestone`, `rule` (solo el árbitro) |
 | `CohortRegistry` | `setInvestorApproval` (una vez), `setRevenueRouter` y `setCohortManager` (después de la primera vez, solo con `InvestorApproval.isApproved`), `setParamController`, `pause`, `unpause` | `COHORT_INVESTMENT_RECORDER_ROLE` (2) para `createCohort`, `addInvestment`, `closeRound`, `failRound`, `release`, `stopReleases`, en manos del InvestmentCohortManager; `COHORT_REVENUE_ROUTER_ROLE` (1) para `markRecovered`, en manos del RevenueRouter. Ambos verifican además la dirección exacta configurada | solo vistas |
 | `InvestorApproval` | ninguno | `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) para `openObjection`, en manos del Marketplace | `approve` y `object` (inversores de una cohorte a la que se le debe) |
 | `Marketplace` (monedas) | `setInvestorApproval` (una vez), `setRevenueRouter` (después de la primera vez, solo con `InvestorApproval.isApproved`), `proposeCurrency`, `removeCurrency` | ninguno | `acceptCurrency` (tras la ventana de objeción, salvo que los inversores la hayan bloqueado) |

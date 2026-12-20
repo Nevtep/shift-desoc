@@ -117,6 +117,68 @@ describe("HandoffPanel", () => {
     expect(ids.filter((id) => id === "mintFounder")).toHaveLength(1);
   });
 
+  it("SHI-337: asks to accept that work offers are not verified, and never reports them as verified", async () => {
+    h.readHandoffState.mockResolvedValue(chainState({ workOffers: { status: "absent" } }));
+    h.runHandoffStep.mockResolvedValue(["0xh"]);
+    h.verifyGovernanceHandoff.mockResolvedValue({ passed: true, failed: [] });
+    render(<HandoffPanel communityId={7} />);
+    await screen.findByTestId("handoff-phase");
+    typeConfirmation("MOVE TO GOVERNANCE");
+    expect((startButton() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: /ofertas de trabajo|work offers/i }));
+    expect((startButton() as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(startButton());
+    await screen.findByText(/no se verificaron las ofertas de trabajo|work offers were not verified/i);
+    expect(h.runHandoffStep).toHaveBeenCalled();
+    expect(screen.queryByText(/todas las verificaciones pasan|every check passes/)).toBeNull();
+  });
+
+  it("SHI-337: offers nothing to accept when the setup was interrupted before registering work offers", async () => {
+    h.readHandoffState.mockResolvedValue(chainState({ workOffers: { status: "interrupted", address: A(0x56) } }));
+    render(<HandoffPanel communityId={7} />);
+    await screen.findByTestId("handoff-phase");
+    typeConfirmation("MOVE TO GOVERNANCE");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect((startButton() as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("SHI-337: names each unset arbitrator and starts only after accepting it", async () => {
+    h.readHandoffState.mockResolvedValue(chainState({ unsetArbitrators: ["commerce", "workOffers"] }));
+    render(<HandoffPanel communityId={7} />);
+    await screen.findByTestId("handoff-phase");
+    typeConfirmation("MOVE TO GOVERNANCE");
+    const warnings = screen.getAllByTestId("precondition").filter((li) => li.getAttribute("data-status") === "warning");
+    expect(warnings.map((li) => li.textContent)).toEqual([expect.stringMatching(/tienda|store/i), expect.stringMatching(/ofertas de trabajo|work offers/i)]);
+    expect((startButton() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: /árbitro|arbitrator/i }));
+    expect((startButton() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("SHI-337: an arbitrator found unset later needs a new acceptance, on reload and in the final check", async () => {
+    const arbitrators = (...unsetArbitrators: Array<"commerce" | "investment" | "workOffers">) => chainState({ unsetArbitrators });
+    h.readHandoffState.mockResolvedValue(arbitrators("commerce"));
+    render(<HandoffPanel communityId={7} />);
+    await screen.findByTestId("handoff-phase");
+    typeConfirmation("MOVE TO GOVERNANCE");
+    const box = () => screen.getByRole("checkbox", { name: /árbitro|arbitrator/i }) as HTMLInputElement;
+    fireEvent.click(box());
+    expect(box().checked).toBe(true);
+
+    h.readHandoffState.mockResolvedValue(arbitrators("commerce", "workOffers"));
+    fireEvent.click(screen.getByRole("button", { name: /Volver a leer|Read again/ }));
+    await waitFor(() => expect(box().checked).toBe(false));
+    expect((startButton() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(box());
+    expect((startButton() as HTMLButtonElement).disabled).toBe(false);
+
+    // The read right before sending finds one more.
+    h.readHandoffState.mockResolvedValue(arbitrators("commerce", "workOffers", "investment"));
+    fireEvent.click(startButton());
+    await waitFor(() => expect(box().checked).toBe(false));
+    await waitFor(() => expect((startButton() as HTMLButtonElement).disabled).toBe(true));
+    expect(h.runHandoffStep).not.toHaveBeenCalled();
+  });
+
   it("stops sending when the panel unmounts mid-run (old run token invalidated)", async () => {
     h.readHandoffState.mockResolvedValue(chainState());
     let release!: () => void;

@@ -53,6 +53,20 @@ describe("param groups", () => {
     expect(() => buildSetterArgs(currency, 7, { currencyObjectionWindow: 31 })).toThrow("currencyObjectionWindow");
   });
 
+  it("SHI-337: the review period of work offers is read and written by its key, in days; 0 leaves the contract's default", () => {
+    const offers = PARAM_GROUPS.find((g) => g.id === "workOffers")!;
+    const key = keccak256(stringToHex("WORK_OFFER_REVIEW_PERIOD"));
+    expect(offers.getter).toBe("getUint256");
+    expect(offers.getterArgs).toEqual([key]);
+    expect(offers.setter).toBe("setUint256");
+    expect(mapGroupResult(offers, 432000n)).toEqual({ workOfferReviewPeriod: "5" });
+    expect(mapGroupResult(offers, 0n)).toEqual({ workOfferReviewPeriod: "0" });
+    expect(buildSetterArgs(offers, 7, { workOfferReviewPeriod: 5 })).toEqual([7n, key, 432000n]);
+    expect(buildSetterArgs(offers, 7, { workOfferReviewPeriod: 0 })).toEqual([7n, key, 0n]);
+    expect(() => buildSetterArgs(offers, 7, { workOfferReviewPeriod: 31 })).toThrow("workOfferReviewPeriod");
+    expect(() => buildSetterArgs(offers, 7, { workOfferReviewPeriod: undefined })).toThrow("workOfferReviewPeriod");
+  });
+
   it("does not offer the unconsumed verifier panel params but passes their current values through (SHI-300)", () => {
     const ver = PARAM_GROUPS.find((g) => g.id === "verifier")!;
     expect(ver.fields.map((f) => f.name)).toEqual(["maxPanelsPerEpoch", "useVPTWeighting", "maxWeightPerVerifier", "cooldownAfterFraud"]);

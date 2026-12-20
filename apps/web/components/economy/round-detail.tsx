@@ -46,6 +46,7 @@ export function RoundDetail({ communityId, cohortId }: { communityId: number; co
     args: [BigInt(cohortId)],
     query: { enabled: Boolean(icm && detail?.round?.arbitrator) },
   }).data as bigint | undefined;
+  const arbitrationTimeout = useReadContract({ address: icm, abi: ICM_ABI, functionName: "ARBITRATION_TIMEOUT", query: { enabled: Boolean(icm) } }).data as bigint | undefined;
 
   if (isLoading) return <p>{common.loading}</p>;
   if (isError) return <p role="alert">{common.indexerError}</p>;
@@ -58,7 +59,7 @@ export function RoundDetail({ communityId, cohortId }: { communityId: number; co
   const mine = address ? investors.find((i) => i.investor.toLowerCase() === address.toLowerCase()) : undefined;
   const withdrawable = mine ? withdrawableAmount(cohort, round, mine) : null;
   const pending = pendingMilestone(round, milestones);
-  const actions = pending ? milestoneActions(pending, now) : null;
+  const actions = pending ? milestoneActions(pending, now, arbitrationTimeout === undefined ? null : Number(arbitrationTimeout)) : null;
   const refresh = () => void refetch();
   const action = { communityId, target: icm, abi: ICM_ABI, args: [BigInt(cohortId)], onDone: refresh };
   const formLabels = {

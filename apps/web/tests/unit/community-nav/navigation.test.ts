@@ -93,6 +93,18 @@ describe("community navigation model", () => {
     expect(item(nav, "valuableActions")).toMatchObject({ status: "available", href: "/community/7/valuable-actions" });
   });
 
+  it("SHI-337: work offers is a module outside the fixed list, with its own gate", () => {
+    const offers = (extension?: { address?: string; isLoading?: boolean; isError?: boolean }) =>
+      item(buildCommunityNavigation(7, { requestHub: A }, extension ? { workOffers: { isLoading: false, isError: false, ...extension } } : undefined), "workOffers");
+    const href = "/communities/7/coordination/work-offers";
+    expect(offers({ address: A })).toMatchObject({ section: "coordination", status: "available", href });
+    expect(offers({})).toMatchObject({ status: "unavailable", href: null });
+    expect(offers({ isLoading: true })).toMatchObject({ status: "loading", href: null });
+    // a failed read is not a missing module: the page itself says what happened
+    expect(offers({ isError: true })).toMatchObject({ status: "available", href });
+    expect(offers()).toMatchObject({ status: "loading", href: null });
+  });
+
   it("marks a section as having something to show only when some item is not unavailable", () => {
     const nav = buildCommunityNavigation(7, { requestHub: A });
     const coordination = nav.find((s) => s.key === "coordination")!;

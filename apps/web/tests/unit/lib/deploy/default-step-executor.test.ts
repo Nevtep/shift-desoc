@@ -5,6 +5,7 @@ import { encodeAbiParameters, encodeEventTopics } from "viem";
 import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
+import { boundTo } from "./community-binding-fixture";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
 function expectedModules(): Record<string, string> {
@@ -88,6 +89,7 @@ function makeSession() {
       requestHub: "0x1000000000000000000000000000000000000006",
       draftsManager: "0x1000000000000000000000000000000000000007",
       membershipInvites: "0x1000000000000000000000000000000000000031",
+      workOffers: "0x1000000000000000000000000000000000000038",
       engagements: "0x1000000000000000000000000000000000000008",
       positionManager: "0x1000000000000000000000000000000000000018",
       credentialManager: "0x1000000000000000000000000000000000000028",
@@ -179,20 +181,17 @@ describe("factory-step-executor strict staging guards", () => {
   });
 
   it("uses run-scoped addresses for CONFIGURE_ACCESS_PERMISSIONS without static lookup", async () => {
-    let nextCommunityId = 1n;
-
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),
       readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+        const bound = boundTo(1n)(functionName);
+        if (bound !== undefined) return bound;
         switch (functionName) {
-          case "nextCommunityId": {
-            const value = nextCommunityId;
-            nextCommunityId += 1n;
-            return value;
-          }
           case "ADMIN_ROLE":
             return 0n;
+          case "extensionModules":
+            return "0x0000000000000000000000000000000000000000";
           case "hasRole":
             return [true, 0];
           case "communityInitialized":
@@ -242,6 +241,8 @@ describe("factory-step-executor strict staging guards", () => {
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
+        const bound = boundTo(77n)(functionName);
+        if (bound !== undefined) return bound;
         const wired = wiringReads(functionName);
         if (wired !== undefined) return wired;
         // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
@@ -255,6 +256,7 @@ describe("factory-step-executor strict staging guards", () => {
           if (account.toLowerCase() === "0x1000000000000000000000000000000000000005") return [true, 0];
           return [false, 0];
         }
+        if (functionName === "extensionModules") return "0x1000000000000000000000000000000000000038";
         return true;
       }),
       simulateContract: vi.fn().mockResolvedValue({}),
@@ -285,6 +287,8 @@ describe("factory-step-executor strict staging guards", () => {
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(5n),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
+        const bound = boundTo(77n)(functionName);
+        if (bound !== undefined) return bound;
         const wired = wiringReads(functionName);
         if (wired !== undefined) return wired;
         // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
@@ -309,6 +313,7 @@ describe("factory-step-executor strict staging guards", () => {
           }
           return [false, 0];
         }
+        if (functionName === "extensionModules") return "0x1000000000000000000000000000000000000038";
         return true;
       }),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),

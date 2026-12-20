@@ -50,6 +50,7 @@ Fondos necesarios por paso (todo lo que no figura necesita solo ETH):
 | 2.4.3, 2.5.2, 2.5.3 | B | USDC (con `purchaseWithBacking`) o tokens de la comunidad que ya tenga (con `purchase`). Cada orden necesita sus propios fondos; un reembolso devuelve tokens de la comunidad |
 | 2.5.4 | B | USDC o tokens de la comunidad para noches por precio de la unidad: las reservas de housing son órdenes del Marketplace |
 | 2.5.3 | detalle de oferta/orden | Segunda orden. Sin árbitro: comprobá que la tienda avise antes de comprar y no ofrezca reclamo. Con un árbitro de prueba: seguí los pasos de reclamo del checklist de redeploy §6b | sin árbitro no se puede reclamar ninguna orden |
+| 2.6 | A, B | USDC: A paga cada oferta (1 USDC cada una) y el Safe paga la oferta de la tesorería. ETH para el costo del arbitraje, si el árbitro de prueba lo tiene |
 
 Cómo conseguir los fondos:
 
@@ -66,7 +67,8 @@ Cableado del lado de los contratos que debe cumplirse después del redeploy (con
 3. `HousingManager`: `communityTreasury` está definido (la comunidad es dueña de todas las unidades) y el Marketplace tiene el rol de llamador de housing (rol 14).
 4. `VerifierManager.selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` puede ser llamado por Engagements (rol de llamador 15), y `VerifierElection.createElection` tiene el mismo rol que `setVerifierSet`.
 5. Tesorería: el guard (`TreasuryPolicyGuard`) está instalado en el Safe, `TreasuryAdapter.guard()` está definido, el token de la comunidad y USDC son tokens permitidos, `CommunityToken.redeem` es una llamada registrada, y el Safe puede llamar a `RevenueRouter.withdrawTreasury`.
-6. El rol 16 (`CREDENTIAL_MANAGER_APPROVER_ROLE`) lo tiene la wallet A antes del paso 2.3.9 (ver 2.1.5b).
+6. `WorkOffers`: está registrado como módulo de extensión `workOffers` del CommunityRegistry, y `TreasuryAdapter.callAllowed` es true para su `publish`. El árbitro es opcional: sin uno, `publish` revierte con `NoArbitrator`.
+7. El rol 16 (`CREDENTIAL_MANAGER_APPROVER_ROLE`) lo tiene la wallet A antes del paso 2.3.9 (ver 2.1.5b).
 
 ### 0.2 Cablear una comunidad desplegada antes de este arreglo
 
@@ -99,7 +101,7 @@ Comunidad administrada por admin: firmar con la wallet admin (`--account <nombre
 
 Comunidad gobernada: ninguna wallet puede enviar esto; pon las mismas llamadas (destinos y calldata con `cast calldata`) en una propuesta de gobernanza.
 
-Corre esta sección antes de cualquier traspaso a gobernanza: `handoff-community-governance.ts` traspasa primero y verifica después, así que un faltante requeriría entonces una propuesta de gobernanza.
+Corre esta sección antes de cualquier traspaso a gobernanza: `handoff-community-governance.ts` se detiene antes de su primera transacción si falta algo que VERIFY exige. Después del traspaso, corregir un faltante requiere una propuesta de gobernanza.
 
 ## 1. Chequeos por script (correr primero, todos deben pasar)
 
@@ -146,11 +148,13 @@ INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat
 npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_sepolia   # informa "governance-managed"
 ```
 
-Traspasar más tarde una comunidad administrada por admin (acuña primero el poder del fundador; se niega mientras `totalSupply` sea 0). Este script es la transición admin → gobernanza; un botón del Manager para esto es `[Planned]` ([SHI-304](https://linear.app/phantom-cortex/issue/SHI-304)):
+Traspasar más tarde una comunidad administrada por admin (acuña primero el poder del fundador; se niega mientras `totalSupply` sea 0). Este script es la transición admin → gobernanza:
 
 ```bash
 INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/handoff-community-governance.ts --network base_sepolia
 ```
+
+Para una comunidad desplegada antes de que existieran MembershipInvites o WorkOffers, agrega `ALLOW_MISSING_MODULES=true`. VERIFY informa entonces los módulos faltantes como advertencias, y cada VERIFY posterior de esa comunidad necesita la misma variable.
 
 El Manager tiene la misma transición en `/communities/<id>/governance/handoff` ("Mover a gobernanza": precondiciones, confirmación escrita `MOVE TO GOVERNANCE`, una transacción de wallet por paso y verificación final en modo gobernada). Las operaciones demoradas del AccessManager (programar, ejecutar, cancelar) están en `/communities/<id>/governance/delayed-operations`.
 
@@ -227,8 +231,46 @@ El Marketplace es el storefront propio de la comunidad: las ofertas las crea el 
 | 2.5.3 | detalle de oferta/orden | Segunda orden. Sin árbitro: comprobá que la tienda avise antes de comprar y no ofrezca reclamo. Con un árbitro de prueba: seguí los pasos de reclamo del checklist de redeploy §6b | sin árbitro no se puede reclamar ninguna orden |
 | 2.5.4 | `/communities/[communityId]/commerce/housing/admin`, `/housing/reservations` | La gobernanza o el admin crea una unidad con `createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)` (dueña: la comunidad; los anfitriones no pueden crear unidades), luego una oferta HOUSING (`kind` HOUSING, `productContract` = HousingManager, `productId` = id de la unidad). B reserva por el Marketplace con params `abi.encode(checkInTime, checkOutTime)`; check-in y check-out; liquidar tras la ventana | `UnitCreated`, `OrderCreated`, `ReservationCreated`, `CheckedIn`, `CheckedOut`, liquidación por el router; se muestra la vista previa de la política de reembolso. Housing no mueve stablecoin directamente y no existe el stake en una unidad. Los formularios de housing del Manager usan el modelo storefront |
 | 2.5.5 | página de la reserva | El huésped cancela antes del check-in bajo la política de la unidad (`HousingManager.cancelReservation`) | `ReservationCancelled` y el reembolso en tokens de la comunidad. La cancelación on-chain es SHI-226; el panel de housing del Manager tiene un botón de cancelar |
-| 2.5.6 | `cast` o Manager | Pausar y reanudar un módulo que maneja fondos (Marketplace, CommerceDisputes, HousingManager, CommunityToken, RevenueRouter, InvestmentCohortManager, CohortRegistry o TreasuryAdapter) con `pause()` / `unpause()` desde el admin (una propuesta en modo gobernada) | Mientras está pausado, las compras, la liquidación, el mint y el rescate revierten; al reanudar se restablecen. El interruptor del contrato es SHI-284; el Manager expone la pausa solo en algunos paneles de módulos (por ejemplo el del token de la comunidad); usar `cast` para los demás. El Safe de la tesorería se pausa por su guard, no por este interruptor ([Runbook de emergencia de tesorería](Treasury-Emergency-Runbook.md)) |
+| 2.5.6 | `cast` o Manager | Pausar y reanudar un módulo que maneja fondos (Marketplace, CommerceDisputes, HousingManager, CommunityToken, RevenueRouter, InvestmentCohortManager, CohortRegistry, TreasuryAdapter o WorkOffers) con `pause()` / `unpause()` desde el admin (una propuesta en modo gobernada) | Mientras está pausado, las compras, la liquidación, el mint y el rescate revierten; al reanudar se restablecen. El interruptor del contrato es SHI-284; el Manager expone la pausa solo en algunos paneles de módulos (por ejemplo el del token de la comunidad); usar `cast` para los demás. El Safe de la tesorería se pausa por su guard, no por este interruptor ([Runbook de emergencia de tesorería](Treasury-Emergency-Runbook.md)) |
 | 2.5.7 | token de membresía | Tope de votos: con al menos 4 tenedores (el umbral de bootstrap, por defecto) intentar acuñar o transferir de modo que un tenedor supere el 33.33% del supply | el mint o la transferencia revierte con `HoldingCapExceeded`; el poder de voto delegado no tiene tope. Por debajo del umbral de miembros el tope no aplica. Acuñar con `MembershipTokenERC20Votes.mint` (rol minter) y transferir con una transferencia ERC-20 normal |
+
+### 2.6 Ofertas de trabajo
+
+Estos pasos usan `cast`, así que no dependen de las pantallas del Manager. Necesitan una comunidad con tres verificadores (2.3.2) y, para dictar fallos, un árbitro controlado por quien prueba.
+
+**Preparación de la prueba**
+
+- `MockArbitrator` (`test/mocks/MockArbitrator.sol`) es un contrato de prueba: cualquiera puede dictar su fallo con `giveRuling(disputeId, ruling)`. Se usa solo en una red de prueba. Se despliega con `forge create`.
+- Crear y activar una ValuableAction con panel de 1, 1 aprobación necesaria, una ventana de verificación corta y un tiempo de espera corto. Con tres verificadores quedan jurados para la apelación, así que un rechazo puede ser definitivo el mismo día. Sin apelación tarda 7 días.
+- A publica como miembro, así que A necesita la credencial de miembro (2.2.1). A y B usan montos pequeños, por ejemplo 1 USDC.
+
+```bash
+OFFERS=$(jq -r .addresses.workOffers deployments/base_sepolia.json)
+ENG=$(jq -r .addresses.engagements deployments/base_sepolia.json)
+cast send $OFFERS "setArbitrator(address,bytes)" <árbitro de prueba> 0x --rpc-url $RPC --account <A>   # administrada por admin; si no, una propuesta
+cast send <USDC> "approve(address,uint256)" $OFFERS 1000000 --rpc-url $RPC --account <A>
+cast send $OFFERS "publish(uint256,address,uint256,uint32,address,string)" <actionTypeId> <USDC> 1000000 86400 0x0000000000000000000000000000000000000000 "ipfs://<tarea>" --rpc-url $RPC --account <A>
+cast call $OFFERS "lastOfferId()(uint256)" --rpc-url $RPC
+```
+
+| Paso | Quién | Acción | Aprobado |
+|---|---|---|---|
+| 2.6.1 | A | Sin árbitro configurado, intentar `publish`; después fijar el árbitro | la primera llamada revierte con `NoArbitrator`; `ArbitratorUpdated` |
+| 2.6.2 | A | Aprobar 1 USDC y llamar a `publish` con un plazo de entrega de 1 día. Después intentar `take` desde A | `OfferPublished`; A tiene 1 USDC menos y el contrato 1 más; el `take` revierte con `OwnOffer` |
+| 2.6.3 | B | `take(offerId)` | `OfferTaken`; `taskOf(B)` es la oferta |
+| 2.6.4 | B | `Engagements.submit(actionTypeId, evidenceCID)`, después `deliver(offerId, engagementId)` | `OfferDelivered`; `taskOf(B)` es `0` |
+| 2.6.5 | cualquiera, jurados, A | `Engagements.selectJurors(engagementId)`, el jurado aprueba con `verify(engagementId, true)`, `startReview(offerId)`, A llama a `accept(offerId, 0)` | `ReviewStarted` con `approved` en true; `OfferClosed`; B recibe 1 USDC y el SBT WORK |
+| 2.6.6 | A, B | **Devolución de la tarea.** Publicar otra vez, B la toma y llama a `giveBack`, B intenta tomarla de nuevo, A llama a `chooseWorker(offerId, B, 0)`, B la toma | el segundo `take` revierte con `CannotTakeAgain`; después de ser elegido pasa |
+| 2.6.7 | B, jurados | **Rechazo.** Pasado el tiempo de espera, B envía y entrega; el jurado rechaza. B llama a `submitAppeal(engagementId, reason)`; cualquiera llama a `selectAppealJurors(appealId)`; el jurado de apelación rechaza con `voteAppeal(appealId, false)`; `startReview(offerId)` | antes de que el rechazo sea definitivo `startReview` revierte con `NotFinal`; después, `ReviewStarted` con `approved` en false |
+| 2.6.8 | A | Intentar `cancel(offerId, 0)` y `reopen(offerId)` durante la revisión | ambas revierten con `TooEarly`: el dinero espera al trabajador |
+| 2.6.9 | B, árbitro de prueba | **Recurso del trabajador.** Leer `arbitrationCost(offerId)`; B llama a `disputeRejection(offerId, evidenceURI)` con ese valor; `giveRuling(disputeId, 1)`; cualquiera llama a `settle(offerId)` | `OfferDisputed`, `OfferRuled` a favor del trabajador, `OfferClosed`; B recibe 1 USDC; el compromiso sigue rechazado, sin SBT |
+| 2.6.10 | A, árbitro de prueba | **Objeción.** Repetir 2.6.2 a 2.6.4, aprobar el trabajo e iniciar la revisión. A llama a `object(offerId, evidenceURI, 0)` con el costo; `giveRuling(disputeId, 2)`; `settle(offerId)` | A recupera 1 USDC |
+| 2.6.11 | A o la gobernanza | **Oferta de la tesorería.** Desde el Safe, `approve` de la moneda para WorkOffers y después `publish`. La autoridad llama a `cancel(offerId, 0)` | las dos transacciones del Safe pasan el guard; `fromTreasury` es true; el dinero vuelve al Safe |
+| 2.6.12 | A o la gobernanza | `pause()`, intentar `publish` y `take`, liquidar o cancelar una oferta existente, `unpause()` | las dos primeras revierten con `EnforcedPause`; la oferta igual se cierra |
+
+Al terminar, cerrar las ofertas de prueba y volver a fijar el árbitro real, o la dirección cero para impedir ofertas nuevas. Las ofertas publicadas con el árbitro de prueba lo conservan.
+
+No se cubren aquí por el tiempo que llevan: el fin del período de revisión (7 días por defecto, y al menos 1 día con `WORK_OFFER_REVIEW_PERIOD`) y un árbitro que nunca falla. `forge test --match-contract WorkOffers` cubre ambos.
 
 ## 3. Chequeos transversales
 
@@ -254,7 +296,7 @@ El Marketplace es el storefront propio de la comunidad: las ofertas las crea el 
 * Los puntos WORK no se muestran: `ValuableActionSBT.mintEngagement` acuña con cero puntos y el registro no tiene campo de puntos WORK (SHI-279).
 * Las pantallas de comercio e inversores del Manager siguen el modelo storefront; aún no hay pantallas del Manager para rondas, hitos, objeciones, aprobaciones de inversores ni monedas (usar `cast`).
 * Todavía no hay superficie del Manager para: la pausa de todos los módulos que manejan fondos, las rondas, los hitos y las monedas, el botón de traspaso admin → gobernanza ([SHI-304](https://linear.app/phantom-cortex/issue/SHI-304)), la vía de propuesta para escrituras de metadatos y parámetros ([SHI-301](https://linear.app/phantom-cortex/issue/SHI-301)).
-* No hay pantalla del Manager para `setDisputeReceiver` ni para ninguno de los `setArbitrator` (disputas comerciales, hitos de inversión) después del despliegue (usar `cast` o una propuesta).
+* No hay pantalla del Manager para `setDisputeReceiver` ni para ninguno de los `setArbitrator` (disputas comerciales, hitos de inversión, ofertas de trabajo) después del despliegue (usar `cast` o una propuesta).
 * La ejecución real en Base Sepolia de este runbook la corre un operador: necesita wallets de prueba fondeadas y gasta gas, por lo que no forma parte del CI.
 
 ## 6. Veredicto

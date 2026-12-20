@@ -1,7 +1,6 @@
 import type { Address, PublicClient } from "viem";
 
-import type { CommunityModules } from "../../hooks/useCommunityModules";
-import { evaluateAccessInspection } from "../community-overview/access-inspection";
+import { evaluateAccessInspection, type InspectedModules } from "../community-overview/access-inspection";
 import { readAccessResults } from "../community-overview/access-reads";
 import type { VerificationCheckResult } from "../deploy/types";
 
@@ -15,7 +14,7 @@ import type { VerificationCheckResult } from "../deploy/types";
  */
 export async function readSelectorBindingCheck(
   publicClient: PublicClient,
-  modules: CommunityModules,
+  modules: InspectedModules,
   options: { timelockMustHoldAdmin: boolean },
 ): Promise<VerificationCheckResult> {
   const key = "ACCESS_SELECTOR_BINDINGS" as const;

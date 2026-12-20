@@ -13,6 +13,8 @@ import {
   type PreparedAction
 } from "../drafts/draft-create-form";
 import { useProjectFactoryAuthority } from "../../hooks/useProjectFactoryAuthority";
+import { WORK_OFFERS_KEY } from "../../lib/community-extension-modules";
+import { useExtensionModule } from "../../hooks/useExtensionModule";
 import { useTreasuryCustody } from "../../hooks/useTreasuryCustody";
 import { useCommunityModules, COMMUNITY_MODULE_ABIS } from "../../hooks/useCommunityModules";
 import {
@@ -82,7 +84,8 @@ export function DirectProposalCreateContainer({
   const treasurySafe = modules?.treasuryVault;
   const custody = useTreasuryCustody({ safe: treasurySafe, adapter: modules?.treasuryAdapter });
   const treasuryPolicyGuard = custody.data?.policyGuard && custody.data.policyGuard !== zeroAddress ? custody.data.policyGuard : null;
-  const moduleAddressMap = useMemo(() => buildModuleAddressMap(modules, { treasuryPolicyGuard }), [modules, treasuryPolicyGuard]);
+  const { address: workOffers } = useExtensionModule(communityId, WORK_OFFERS_KEY);
+  const moduleAddressMap = useMemo(() => buildModuleAddressMap(modules, { treasuryPolicyGuard, workOffers }), [modules, treasuryPolicyGuard, workOffers]);
 
   const projectFactory = useProjectFactoryAuthority({
     factory: moduleAddressMap.projectFactory,

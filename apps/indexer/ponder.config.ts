@@ -144,6 +144,7 @@ export default createConfig({
     StoreCatalog: makeFactoryContract("StoreCatalog.json"),
     SBTPermissions: makeFactoryContract("SBTPermissions.json"),
     PositionSanctions: makeFactoryContract("PositionSanctions.json"),
+    WorkOffers: makeFactoryContract("WorkOffers.json"),
     MembershipInvites: makeFactoryContract("MembershipInvites.json"),
     ShiftAccessManager: makeFactoryContract("ShiftAccessManager.json"),
     ParamController: makeFactoryContract("ParamController.json"),

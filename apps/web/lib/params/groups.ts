@@ -5,14 +5,17 @@ import type { FormFieldSpec } from "../admin/module-call";
 /** `percent`: stored in basis points, shown and edited as a percentage. `days`: stored in seconds, edited in days. */
 export type ParamUnit = "seconds" | "count" | "bool" | "percent" | "days";
 
-export type ParamField = FormFieldSpec & { unit: ParamUnit };
+/** `zeroIsDefault`: 0 is a valid value, and leaves the default of the contract that reads it. */
+export type ParamField = FormFieldSpec & { unit: ParamUnit; zeroIsDefault?: boolean };
 
 export type ParamGroup = {
-  id: "governance" | "eligibility" | "revenue" | "cohort" | "currency" | "verifier";
+  id: "governance" | "eligibility" | "revenue" | "cohort" | "currency" | "verifier" | "workOffers";
   getter: string;
   /** Getter arguments after `communityId` (e.g. the key of `getUint256`). */
   getterArgs?: readonly unknown[];
   setter: string;
+  /** Setter arguments between `communityId` and the fields (e.g. the key of `setUint256`). */
+  setterArgs?: readonly unknown[];
   fields: ParamField[];
   /** Positional setter arguments nothing consumes: never offered, the current on-chain value is passed back. */
   preserved?: { name: string; index: number }[];
@@ -23,6 +26,8 @@ const f = (name: string, kind: FormFieldSpec["kind"], unit: ParamUnit): ParamFie
 const DAY = 86_400n;
 /** CURRENCY_OBJECTION_WINDOW bounds enforced by ParamController.setCurrencyObjectionWindow. */
 const WINDOW_DAYS = { min: 1, max: 30 } as const;
+/** WorkOffers.sol: the review period new offers are published with. ParamController checks the same 1 to 30 days. */
+const WORK_OFFER_REVIEW_PERIOD = keccak256(stringToHex("WORK_OFFER_REVIEW_PERIOD"));
 
 /** ParamController group getters/setters. Group setters enforce the contract invariants; raw key setters are not exposed. */
 export const PARAM_GROUPS: ParamGroup[] = [
@@ -44,6 +49,14 @@ export const PARAM_GROUPS: ParamGroup[] = [
     getterArgs: [keccak256(stringToHex("CURRENCY_OBJECTION_WINDOW"))],
     setter: "setCurrencyObjectionWindow",
     fields: [f("currencyObjectionWindow", "number", "days")],
+  },
+  {
+    id: "workOffers",
+    getter: "getUint256",
+    getterArgs: [WORK_OFFER_REVIEW_PERIOD],
+    setter: "setUint256",
+    setterArgs: [WORK_OFFER_REVIEW_PERIOD],
+    fields: [{ ...f("workOfferReviewPeriod", "number", "days"), zeroIsDefault: true }],
   },
   {
     id: "verifier",
@@ -96,6 +109,7 @@ function toArgument(field: ParamField, value: unknown): unknown {
   if (field.unit === "percent") return percentToBps(field.name, value);
   if (field.unit === "days") {
     const days = Number(value);
+    if (field.zeroIsDefault && days === 0 && String(value).trim() !== "") return 0n;
     if (!Number.isInteger(days) || days < WINDOW_DAYS.min || days > WINDOW_DAYS.max) {
       throw new Error(`${field.name}: expected ${WINDOW_DAYS.min} to ${WINDOW_DAYS.max} days`);
     }
@@ -129,6 +143,7 @@ export function buildSetterArgs(
   const preserved = new Set((group.preserved ?? []).map((p) => p.name));
   return [
     BigInt(communityId),
+    ...(group.setterArgs ?? []),
     ...tupleNames(group).map((name) => {
       if (!preserved.has(name)) return toArgument(group.fields.find((field) => field.name === name)!, values[name]);
       if (!/^\d+$/.test(current[name] ?? "")) throw new Error(`Current value of ${name} is unknown`);

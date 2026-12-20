@@ -13,8 +13,8 @@ export type PreflightChain = {
   windowStatus(token: Address): Promise<WindowStatusRaw>;
   /** `TreasuryPolicyGuard.isPaused()`. */
   isPaused(): Promise<boolean>;
-  /** Safe balance of the token. Needed to project the per-tx cap and the cap of a new window after earlier spends. */
-  balanceOf?(token: Address): Promise<bigint>;
+  /** Safe balance of the token: what it can pay, and the base of the per-tx cap and of the cap of a new window. */
+  balanceOf(token: Address): Promise<bigint>;
   /** Window cap policy the guard applies when it baselines a window: the absolute cap (wins when > 0) and the bps of the balance. */
   windowPolicy?(token: Address): Promise<{ abs: bigint; bps: bigint }>;
 };
@@ -23,10 +23,16 @@ export type PreflightRow = {
   /** What the Safe will execute. */
   inner: { to: Address; data: Hex };
   /** The token outflow this row causes (absent for allowlist rows and inflow-only rows). */
-  spend?: { token: Address; amount: bigint; recipient?: Address };
+  spend?: {
+    token: Address;
+    amount: bigint;
+    recipient?: Address;
+    /** An approval: the guard counts it in the window, but the balance does not change. */
+    staysInSafe?: boolean;
+  };
 };
 
-export type RowCode = "OK" | "PAUSED" | "WINDOW_EXCEEDED" | "UNAVAILABLE" | (string & {});
+export type RowCode = "OK" | "PAUSED" | "WINDOW_EXCEEDED" | "INSUFFICIENT_BALANCE" | "UNAVAILABLE" | (string & {});
 
 export type RowResult = {
   ok: boolean;
@@ -53,6 +59,7 @@ export async function preflightRows(
 ): Promise<PreflightResult> {
   const pending = new Set((opts.pendingDestinations ?? []).map((a) => a.toLowerCase()));
   const totals: Record<string, bigint> = {};
+  const moved: Record<string, bigint> = {};
   const baselines: Record<string, bigint> = {};
   const results: RowResult[] = [];
 
@@ -73,7 +80,7 @@ export async function preflightRows(
       continue;
     }
     try {
-      results.push(await evaluateRow(chain, row, totals, baselines, pending, opts));
+      results.push(await evaluateRow(chain, row, totals, moved, baselines, pending, opts));
     } catch {
       results.push({ ok: false, code: "UNAVAILABLE", perTx: null, window: null, pendingSimulated: false });
     }
@@ -86,6 +93,7 @@ async function evaluateRow(
   chain: PreflightChain,
   row: PreflightRow,
   totals: Record<string, bigint>,
+  moved: Record<string, bigint>,
   baselines: Record<string, bigint>,
   pending: Set<string>,
   opts: { now: number; windowSeconds?: number | null }
@@ -105,13 +113,13 @@ async function evaluateRow(
 
   const key = spend.token.toLowerCase();
   const before = totals[key] ?? 0n;
+  const left = moved[key] ?? 0n;
   // The guard evaluates each Safe action against the balance before it executes, so earlier outflows shrink later caps.
   let balance: bigint | null = null;
   const projectedBalance = async (): Promise<bigint> => {
     if (balance !== null) return balance;
-    if (!chain.balanceOf) throw new Error("balance unavailable");
     const current = await chain.balanceOf(spend.token);
-    balance = current > before ? current - before : 0n;
+    balance = current > left ? current - left : 0n;
     return balance;
   };
 
@@ -119,7 +127,7 @@ async function evaluateRow(
   const bps = await chain.capBps(spend.token);
   let perTx: PerTxState = derivePerTxState(bps, null);
   if (bps > 0) {
-    const max = before === 0n ? await chain.maxSpendPerTx(spend.token) : (BigInt(bps) * (await projectedBalance())) / 10_000n;
+    const max = left === 0n ? await chain.maxSpendPerTx(spend.token) : (BigInt(bps) * (await projectedBalance())) / 10_000n;
     perTx = derivePerTxState(bps, max);
     if (code === "OK" && spend.amount > max) code = "AMOUNT_EXCEEDS_CAP";
   }
@@ -127,6 +135,7 @@ async function evaluateRow(
   // Window: only when active.
   const raw = await chain.windowStatus(spend.token);
   totals[key] = before + spend.amount;
+  if (!spend.staysInSafe) moved[key] = left + spend.amount;
   let window = deriveWindowState(raw, opts.windowSeconds ?? null, opts.now);
   if (window.kind === "active") {
     let cap: bigint | null = null;
@@ -147,5 +156,7 @@ async function evaluateRow(
     if (code === "OK" && before + spend.amount > cap) code = "WINDOW_EXCEEDED";
     window = { ...window, remaining: cap > before ? cap - before : 0n };
   }
+  // With the limits off nothing above looks at the balance, but a transfer of more than the Safe holds fails.
+  if (code === "OK" && !spend.staysInSafe && spend.amount > (await projectedBalance())) code = "INSUFFICIENT_BALANCE";
   return { ok: code === "OK", code, perTx, window, pendingSimulated };
 }

@@ -123,7 +123,7 @@ Outsiders can enter in one transaction through the Marketplace (`purchaseWithBac
 ### Safety Features
 
 - **Reserve invariant**: `USDC.balanceOf(contract) >= totalSupply()` at all times; it is covered by a Foundry invariant test (`CommunityTokenInvariant.t.sol`).
-- **Pause**: governance (or the admin in Admin-managed mode) can pause mint/redeem/authority issuance. Fund-handling modules (RevenueRouter, Marketplace, HousingManager, CohortRegistry, InvestmentCohortManager, CommerceDisputes) have their own pause switch.
+- **Pause**: governance (or the admin in Admin-managed mode) can pause mint/redeem/authority issuance. Fund-handling modules (RevenueRouter, Marketplace, HousingManager, CohortRegistry, InvestmentCohortManager, CommerceDisputes, WorkOffers) have their own pause switch.
 - **No reward minting**: `mintTo` requires a matching deposit, so the reserve is never diluted.
 
 ---

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { keccak256, stringToBytes, toFunctionSelector } from "viem";
+
+import { getContractAddress } from "../../../../lib/contracts";
 import { readVerificationSnapshot } from "../../../../lib/deploy/onchain";
 
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -115,6 +118,62 @@ describe("readVerificationSnapshot registry module checks", () => {
   });
 });
 
+describe("SHI-337: readVerificationSnapshot community of every module", () => {
+  const OFFERS = addr(0x51);
+  const INVITES = addr(0x52);
+  const OTHER_REGISTRY = addr(0x53);
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** `ids` and `registries` override what one module answers; null fails the read. */
+  async function bindingOf(o: { ids?: Record<string, bigint | null>; registries?: Record<string, string>; invites?: string | null } = {}) {
+    const base = client({ ...FULL_MODULES, treasuryAdapter: addr(0x1a) });
+    const publicClient = {
+      readContract: vi.fn(async (call: any) => {
+        if (call.functionName === "extensionModules") {
+          if (call.args[1] === keccak256(stringToBytes("workOffers"))) return OFFERS;
+          if (o.invites === null) throw new Error("rpc down");
+          return o.invites ?? INVITES;
+        }
+        if (call.functionName === "communityId") {
+          const id = o.ids?.[call.address];
+          if (id === null) throw new Error("rpc down");
+          return id ?? 10n;
+        }
+        if (call.functionName === "boundCommunityId") return 0n;
+        if (call.functionName === "communityRegistry") return o.registries?.[call.address] ?? getContractAddress("communityRegistry", 84532);
+        return base.readContract(call);
+      })
+    } as any;
+    return (await readVerificationSnapshot(publicClient, 84532, 10, { treasuryGuard: addr(0x1b) } as any)).communityBinding;
+  }
+
+  it("passes when every module serves the registered community", async () => {
+    expect(await bindingOf()).toEqual({ ok: true });
+    expect(await bindingOf({ invites: ZERO })).toEqual({ ok: true });
+  });
+
+  it.each([
+    ["Engagements", FULL_MODULES.engagementsManager],
+    ["TreasuryAdapter", addr(0x1a)],
+    ["TreasuryPolicyGuard", addr(0x1b)],
+    ["InvestmentCohortManager", FULL_MODULES.investmentCohortManager],
+    ["WorkOffers", OFFERS],
+    ["MembershipInvites", INVITES]
+  ])("fails when %s serves another community", async (name, address) => {
+    expect(await bindingOf({ ids: { [address]: 9n } })).toEqual({ ok: false, reason: `${name} belongs to community 9` });
+  });
+
+  it("fails when a module uses another registry, and when a module or its registration cannot be read", async () => {
+    expect((await bindingOf({ registries: { [OFFERS]: OTHER_REGISTRY } }))?.reason).toMatch(/WorkOffers uses registry/);
+    expect((await bindingOf({ ids: { [OFFERS]: null } }))?.reason).toMatch(/WorkOffers could not be read/);
+    expect((await bindingOf({ invites: null }))?.reason).toMatch(/MembershipInvites could not be read/);
+  });
+});
 
 describe("readVerificationSnapshot commerce wiring", () => {
   const TOKEN = addr(0x21);
@@ -152,6 +211,63 @@ describe("readVerificationSnapshot commerce wiring", () => {
       disputeReceiverSet: wired,
       arbitratorSet: wired
     });
+  });
+});
+
+describe("readVerificationSnapshot work offers (SHI-337)", () => {
+  const OFFERS = addr(0x51);
+  const ADAPTER = addr(0x52);
+  const ARBITRATOR = addr(0x53);
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function reader(chain: { registered: string | Error; allowed?: boolean; arbitrator?: string }) {
+    const base = client({ ...FULL_MODULES, treasuryAdapter: ADAPTER });
+    const fallback = base.readContract.getMockImplementation()!;
+    base.readContract.mockImplementation(async (call: any) => {
+      if (call.functionName === "extensionModules") {
+        if (chain.registered instanceof Error) throw chain.registered;
+        return call.args[1] === keccak256(stringToBytes("workOffers")) ? chain.registered : ZERO;
+      }
+      if (call.functionName === "callAllowed") {
+        return call.address === ADAPTER && call.args[0] === OFFERS
+          && call.args[1] === toFunctionSelector("publish(uint256,address,uint256,uint32,address,string)") && Boolean(chain.allowed);
+      }
+      if (call.functionName === "arbitrator" && call.address === OFFERS) return chain.arbitrator ?? ZERO;
+      return fallback(call);
+    });
+    return base;
+  }
+  const read = (chain: Parameters<typeof reader>[0], run?: object, expectations?: object) =>
+    readVerificationSnapshot(reader(chain), 84532, 1, run as any, undefined, expectations as any).then((s) => s.workOffers);
+
+  it("reads the registration, the treasury call and the configured arbitrator from chain", async () => {
+    const wired = { registered: OFFERS, allowed: true, arbitrator: ARBITRATOR };
+    expect(await read(wired, { workOffers: OFFERS }, { workOffersArbitrator: ARBITRATOR })).toEqual({
+      registered: true,
+      treasuryCallAllowed: true,
+      arbitratorSet: true
+    });
+    expect(await read(wired, { workOffers: OFFERS })).toEqual({ registered: true, treasuryCallAllowed: true });
+    expect(await read({ registered: ZERO }, { workOffers: OFFERS }, { workOffersArbitrator: ARBITRATOR })).toEqual({
+      registered: false,
+      treasuryCallAllowed: false,
+      arbitratorSet: false
+    });
+  });
+
+  it("fails when another address is registered, and when the registry cannot be read", async () => {
+    expect((await read({ registered: addr(0x99), allowed: true }, { workOffers: OFFERS }))?.registered).toBe(false);
+    expect((await read({ registered: new Error("rpc down") }))?.registered).toBe(false);
+  });
+
+  it("uses the registered module when the run does not know it, and checks nothing for a community without one", async () => {
+    expect(await read({ registered: OFFERS, allowed: true })).toEqual({ registered: true, treasuryCallAllowed: true });
+    expect(await read({ registered: ZERO })).toBeUndefined();
   });
 });
 
