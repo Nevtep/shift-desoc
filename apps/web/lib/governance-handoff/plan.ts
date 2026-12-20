@@ -38,6 +38,8 @@ export type HandoffAddresses = {
   safeHandoffHelper?: Address;
 };
 
+export type ArbitratorKind = "commerce" | "investment" | "workOffers";
+
 export type HandoffChainState = {
   communityId: number;
   wallet?: Address;
@@ -71,6 +73,8 @@ export type HandoffChainState = {
    * shows none. Undefined when the registry could not be read (the wiring checks fail on that).
    */
   workOffers?: { status: "registered" | "interrupted"; address: Address } | { status: "absent" };
+  /** Arbitrators that are zero or could not be read, of the modules this community has. Unset is valid, but after the handoff only a vote can set one. */
+  unsetArbitrators?: readonly ArbitratorKind[];
   /** `evaluateVerificationSnapshot(snapshot, "admin_managed")`. */
   wiringChecks: VerificationCheckResult[];
 };
@@ -91,6 +95,8 @@ export type HandoffOptions = {
   mintAmount?: bigint;
   /** The user accepted to hand over a community whose work offers could not be verified. */
   acceptNoWorkOffers?: boolean;
+  /** The user accepted to hand over with the arbitrators the preconditions list as unset. */
+  acceptNoArbitrators?: boolean;
 };
 
 export type PreconditionId =
@@ -106,6 +112,7 @@ export type PreconditionId =
   | "founderDelegated"
   | "workOffersInterrupted"
   | "workOffersUnverified"
+  | `arbitratorUnset:${ArbitratorKind}`
   | `wiring:${string}`;
 
 /** `warning` blocks until the user accepts it; `accepted` is never a pass. */
@@ -222,6 +229,10 @@ export function evaluatePreconditions(state: HandoffChainState, options: Handoff
     items.push({ id: "workOffersInterrupted", status: "fail", detail: `WorkOffers ${state.workOffers.address} was deployed for this community but is not registered` });
   } else if (state.workOffers?.status === "absent") {
     items.push({ id: "workOffersUnverified", status: options.acceptNoWorkOffers ? "accepted" : "warning" });
+  }
+
+  for (const kind of state.unsetArbitrators ?? []) {
+    items.push({ id: `arbitratorUnset:${kind}`, status: options.acceptNoArbitrators ? "accepted" : "warning" });
   }
 
   // Mid-handoff only the checks that the handoff itself flips can no longer pass; every other invariant is still enforced

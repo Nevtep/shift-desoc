@@ -392,3 +392,20 @@ describe("SHI-337: a community without a registered WorkOffers module", () => {
     expect(buildHandoffSteps(absent, { acceptNoWorkOffers: true }).length).toBeGreaterThan(0);
   });
 });
+
+describe("SHI-337: arbitrators that are not set", () => {
+  const items = (s: HandoffChainState, options = {}) => evaluatePreconditions(s, options).items.filter((i) => i.id.startsWith("arbitratorUnset:"));
+
+  it("adds nothing when every arbitrator is set", () => {
+    expect(items(state({ unsetArbitrators: [] }))).toEqual([]);
+  });
+
+  it.each([{}, { timelockHasAdmin: true }])("warns about each one and waits until it is accepted", (phase) => {
+    const s = state({ unsetArbitrators: ["commerce", "investment", "workOffers"], ...phase });
+    const all = (status: string) => ["commerce", "investment", "workOffers"].map((kind) => ({ id: `arbitratorUnset:${kind}`, status }));
+    expect(items(s)).toEqual(all("warning"));
+    expect(buildHandoffSteps(s, { acceptNoWorkOffers: true })).toEqual([]);
+    expect(items(s, { acceptNoArbitrators: true })).toEqual(all("accepted"));
+    expect(buildHandoffSteps(s, { acceptNoArbitrators: true }).length).toBeGreaterThan(0);
+  });
+});

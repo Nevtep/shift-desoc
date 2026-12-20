@@ -1700,7 +1700,7 @@ describe("SHI-337: the modules and the registered community must have the same i
     value.steps = [{ key: step, status: "failed", expectedTxCount: 1, confirmedTxCount: txHashes.length, txHashes }];
     return value;
   }
-  let waits: ReturnType<typeof vi.spyOn>;
+  let waits: { mockRestore: () => void };
   const configure = (chain: ReturnType<typeof setup>, value = session("CONFIGURE_ACCESS_PERMISSIONS")) =>
     chain.executor("CONFIGURE_ACCESS_PERMISSIONS", value, makeContext());
 

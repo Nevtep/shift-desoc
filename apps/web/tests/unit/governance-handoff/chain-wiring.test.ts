@@ -150,6 +150,28 @@ describe("Safe discovery", () => {
     });
   });
 
+  it("SHI-337: lists the arbitrators that are unset or unreadable, of the modules the community has", async () => {
+    const OFFERS = A(0x56);
+    const DISPUTES = A(0x57);
+    const COHORTS = A(0x58);
+    const unset = async (answers: Record<string, string>, workOffers = OFFERS, present: object = { commerceDisputes: DISPUTES, investmentCohortManager: COHORTS }) => {
+      const base = client({ workOffers });
+      const c = {
+        ...base,
+        readContract: vi.fn(async (call: { functionName: string; address: string }) => {
+          if (call.functionName !== "arbitrator") return base.readContract(call);
+          if (!answers[call.address]) throw new Error("rpc down");
+          return answers[call.address];
+        }),
+      };
+      return (await readHandoffState(c as never, { ...ctx, coordinationLayerFactory: A(0x70), modules: { ...modules, ...present } as never })).unsetArbitrators;
+    };
+    expect(await unset({ [DISPUTES]: A(9), [COHORTS]: A(9), [OFFERS]: A(9) })).toEqual([]);
+    expect(await unset({ [DISPUTES]: A(0), [COHORTS]: A(0), [OFFERS]: A(0) })).toEqual(["commerce", "investment", "workOffers"]);
+    expect(await unset({ [DISPUTES]: A(9), [COHORTS]: A(9) })).toEqual(["workOffers"]);
+    expect(await unset({}, A(0), {})).toEqual([]);
+  });
+
   it("asks the shared reader to probe the minter role and the registry admin facts", async () => {
     await readHandoffState(client() as never, ctx);
     expect((h.readVerificationSnapshot.mock.calls[0] as unknown[])[4]).toMatchObject({ checkMinter: true, checkApprover: true });

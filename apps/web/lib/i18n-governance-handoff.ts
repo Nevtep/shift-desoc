@@ -19,7 +19,7 @@ const governanceHandoff = {
       unknown: "Sin ADMIN en ninguna cuenta conocida",
     },
     preconditionsTitle: "Precondiciones",
-    status: { pass: "Cumple", fail: "No cumple", planned: "Se resuelve en este traspaso", warning: "Sin verificar", accepted: "Sin verificar (aceptado)" },
+    status: { pass: "Cumple", fail: "No cumple", planned: "Se resuelve en este traspaso", warning: "Aviso sin aceptar", accepted: "Aviso aceptado" },
     preconditions: {
       walletConnected: "Wallet conectada",
       walletIsAdmin: "Tu wallet tiene ADMIN en el AccessManager",
@@ -34,8 +34,16 @@ const governanceHandoff = {
       workOffersInterrupted:
         "El despliegue se interrumpió antes de registrar el módulo de ofertas de trabajo. Retomá el asistente de despliegue hasta que termine y volvé a esta página",
       workOffersUnverified: "La comunidad no tiene registrado un módulo de ofertas de trabajo, así que no se verificó",
+      "arbitratorUnset:commerce":
+        "La tienda no tiene árbitro, o no se pudo leer: sin uno, los compradores no pueden abrir reclamos",
+      "arbitratorUnset:investment":
+        "Las inversiones no tienen árbitro, o no se pudo leer: sin uno, no se pueden crear rondas con hitos",
+      "arbitratorUnset:workOffers":
+        "Las ofertas de trabajo no tienen árbitro, o no se pudo leer: sin uno, no se puede publicar ninguna oferta",
       wiring: "Cableado verificado",
     },
+    acceptNoArbitrators:
+      "Entiendo que faltan los árbitros indicados arriba. Si el despliegue se interrumpió antes de configurarlos, primero tengo que terminarlo: después del traspaso solo una votación podrá hacerlo.",
     acceptNoWorkOffers:
       "Entiendo que esta comunidad no tiene ofertas de trabajo verificadas. Es normal si se desplegó antes de que existieran. Si el despliegue se interrumpió, primero tengo que terminarlo: después del traspaso solo una votación podrá registrarlas.",
     mintTitle: "Poder de voto del fundador",
@@ -104,7 +112,7 @@ const governanceHandoff = {
       unknown: "No ADMIN holder among the known accounts",
     },
     preconditionsTitle: "Preconditions",
-    status: { pass: "Met", fail: "Not met", planned: "Resolved during this handoff", warning: "Not verified", accepted: "Not verified (accepted)" },
+    status: { pass: "Met", fail: "Not met", planned: "Resolved during this handoff", warning: "Warning not accepted", accepted: "Warning accepted" },
     preconditions: {
       walletConnected: "Wallet connected",
       walletIsAdmin: "Your wallet holds AccessManager ADMIN",
@@ -119,8 +127,14 @@ const governanceHandoff = {
       workOffersInterrupted:
         "The deployment was interrupted before registering the work offers module. Resume the deploy wizard until it finishes and come back to this page",
       workOffersUnverified: "The community has no work offers module registered, so it was not verified",
+      "arbitratorUnset:commerce": "The store has no arbitrator, or it could not be read: without one, buyers cannot open claims",
+      "arbitratorUnset:investment":
+        "Investments have no arbitrator, or it could not be read: without one, rounds with milestones cannot be created",
+      "arbitratorUnset:workOffers": "Work offers have no arbitrator, or it could not be read: without one, no offer can be published",
       wiring: "Wiring verified",
     },
+    acceptNoArbitrators:
+      "I understand that the arbitrators listed above are missing. If the deployment was interrupted before setting them, I must finish it first: after the handoff only a vote can do it.",
     acceptNoWorkOffers:
       "I understand that this community has no verified work offers. That is normal if it was deployed before they existed. If the deployment was interrupted, I must finish it first: after the handoff only a vote can register them.",
     mintTitle: "Founder voting power",
