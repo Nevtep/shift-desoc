@@ -69,7 +69,7 @@ MembershipToken implementa la delegación de ERC20Votes:
 
 - **Auto-delegación en la primera recepción**: la primera vez que una dirección recibe tokens se delega automáticamente a sí misma, de modo que el poder de voto queda activo sin una transacción adicional. Un titular puede después delegar en otra persona y re-delegar libremente (la delegación es revocable).
 - **Operaciones sin gas**: `permit` de EIP-2612.
-- **Instantáneas históricas**: el peso del voto se lee en el bloque de instantánea de la propuesta (`getPastVotes`), por lo que mover tokens después de que una propuesta inicia no cambia su resultado.
+- **Instantáneas históricas**: el peso del voto se lee en la instantánea de la propuesta, un momento en segundos y no un bloque (`getPastVotes`), por lo que mover tokens después de que una propuesta inicia no cambia su resultado.
 
 ### Integración con la Gobernanza
 

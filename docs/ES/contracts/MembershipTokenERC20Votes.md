@@ -73,6 +73,7 @@ function delegateBySig(...) public                     // delegación sin gas
 - Un tenedor que nunca delegó se **auto-delega automáticamente en la primera recepción distinta de cero** (SHI-203), de modo que un miembro recién acuñado puede votar y proponer de inmediato y cuenta en el siguiente snapshot de propuesta.
 - Una transferencia de valor cero es inerte, y un `delegate(address(0))` deliberado (quitar la delegación) se respeta: el tenedor no se vuelve a delegar después (SHI-285).
 - Los snapshots históricos (`getPastVotes`, `getPastTotalSupply`) son los checkpoints estándar de ERC20Votes que usa el Governor.
+- Los checkpoints se registran por segundo, no por bloque (SHI-347): `clock()` devuelve `block.timestamp` y `CLOCK_MODE()` devuelve `mode=timestamp`. El poder de un segundo solo se puede leer cuando ese segundo terminó (antes revierte con `ERC5805FutureLookup`), y después ya no cambia.
 
 ### Quema de emergencia
 

@@ -41,7 +41,7 @@ Other modules also read their own keys through the generic `getUint256` / `getBo
 
 ### Governance windows are not Governor settings
 
-`DEBATE_WINDOW`, `VOTE_WINDOW` and `EXECUTION_DELAY` are stored and returned by `getGovernanceParams`, but **nothing enforces them**. `ShiftGovernor` does not read ParamController: its voting delay, voting period, proposal threshold and quorum are OpenZeppelin `GovernorSettings`/`Quorum` values changed through the Governor's own setters by a passed proposal (see [ShiftGovernor](./ShiftGovernor.md)), and the only execution delay is the community timelock's `getMinDelay()`.
+`DEBATE_WINDOW`, `VOTE_WINDOW` and `EXECUTION_DELAY` are stored and returned by `getGovernanceParams`, but **nothing enforces them**. `ShiftGovernor` does not read ParamController: its voting delay, voting period, proposal threshold and quorum are OpenZeppelin `GovernorSettings`/`Quorum` values changed through the Governor's own setters by a passed proposal (see [ShiftGovernor](./ShiftGovernor.md)), and the only execution delay is the community timelock's `getMinDelay()`. All three are in seconds. At deployment, `DEBATE_WINDOW` and `VOTE_WINDOW` are copied from the Governor (86400 and 432000), so the community overview shows the real values; a later change in the Governor does not update them.
 
 ### Removed fields
 

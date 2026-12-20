@@ -69,7 +69,7 @@ MembershipToken implements ERC20Votes delegation:
 
 - **Self-delegation on first receipt**: the first time an address receives tokens it is automatically delegated to itself, so voting power is active without an extra transaction. A holder can later delegate to someone else and re-delegate freely (delegation is revocable).
 - **Gasless operations**: EIP-2612 `permit`.
-- **Historical snapshots**: vote weight is read at the proposal snapshot block (`getPastVotes`), so moving tokens after a proposal starts does not change its result.
+- **Historical snapshots**: vote weight is read at the proposal snapshot, a moment in seconds and not a block (`getPastVotes`), so moving tokens after a proposal starts does not change its result.
 
 ### Governance Integration
 
