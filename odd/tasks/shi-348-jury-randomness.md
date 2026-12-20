@@ -68,9 +68,9 @@ Other providers, subscriptions, changes to voting, quorum or verifier credits.
 
 - [x] T1 (S1-S17) contracts and Foundry tests. High risk: its own commit. Route: delegated.
 - [ ] T2 (S18) deploy, wizard, roles, ABIs, bundles. After SHI-337 T2, which touches the same files.
-- [ ] T3 (S19) indexer.
-- [ ] T4 (S20, S21) Manager.
-- [ ] T5 (S22) docs.
+- [x] T3 (S19) indexer. Commits 3581ab0f, d48280ef, 86f1651b.
+- [x] T4 (S20, S21) Manager. Commits b314d8bf, 5672ba59, 1b52f7cc.
+- [x] T5 (S22) docs. Commits 852ce4e5, f98cbbde. The deploy sections are checked again after T2.
 - [ ] T6 full suites, coverage gate, independent verifier, separate audit, PR.
 
 ## Log
@@ -80,5 +80,6 @@ Other providers, subscriptions, changes to voting, quorum or verifier credits.
 - L3 (2026-12-20): explained to the owner that whoever submits pays in ETH, in the same transaction, and gets the excess back.
 - L4 (2026-12-20): T1 done in `f42f5c64`. Full `forge test` 1486 passed, 0 failed, 2 skipped; coverage gate passed; the fork test against the Base Sepolia Wrapper passed. Independent verifier: no blockers, S1-S17 hold, also against Chainlink's own Wrapper source. From its notes: S11b and S13b added.
 - L5 (2026-12-20): for T5, document: the authority can leave a known jury unassigned by replacing `VerifierManager` or a role (trust in governance); a new `Engagements` needs a new `VerifierManager`, because ids restart at 1; the gas of the first submission after a roster change (0.61M with 10 verifiers, 2.15M with 100, 13.7M with 767); a network that reprices gas can make callbacks fail, and then `finishAssignment` is needed; the largest rosters for each panel.
+- L6 (2026-12-20): T3 done: 252 unit and 133 integration tests, `check:events`, `check:compat`. T4 done: web 2341 passed; the 2 failures belong to T2 (JuryRandomness missing from the access matrix, old draw selectors in it). The Manager sends twice the quoted price and caps the gas price at twice the quoted one; the contract returns the rest. The component tests were written after the components and checked by breaking the code in five places. Seen in a local browser with simulated data only.
 
 Risk: high. Items 2, 3 and 4: roles, public functions and events change, and an external service answers in another transaction. Independent verifier required.
