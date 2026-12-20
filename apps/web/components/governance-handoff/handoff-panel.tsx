@@ -53,6 +53,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
   const [loading, setLoading] = useState(false);
   const [mintInput, setMintInput] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [acceptNoWorkOffers, setAcceptNoWorkOffers] = useState(false);
   const [running, setRunning] = useState(false);
   const [queue, setQueue] = useState<HandoffStep[]>([]);
   const [statuses, setStatuses] = useState<Partial<Record<HandoffStepId, StepStatus>>>({});
@@ -110,6 +111,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
     runToken.current += 1;
     setConfirmation("");
     setMintInput("");
+    setAcceptNoWorkOffers(false);
     setQueue([]);
     setStatuses({});
     setTxHashes([]);
@@ -128,7 +130,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
 
   const mintAmount = parseMint(mintInput);
   const needsMint = state ? state.totalSupply === 0n : false;
-  const options = { mintAmount: needsMint ? mintAmount : undefined };
+  const options = { mintAmount: needsMint ? mintAmount : undefined, acceptNoWorkOffers };
   const preconditions = state ? evaluatePreconditions(state, options) : null;
   const plannedSteps = state ? buildHandoffSteps(state, options) : [];
   const phase = state ? getHandoffPhase(state) : null;
@@ -154,7 +156,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
       setRunning(false);
       return;
     }
-    const freshOptions = { mintAmount: fresh.totalSupply === 0n ? mintAmount : undefined };
+    const freshOptions = { mintAmount: fresh.totalSupply === 0n ? mintAmount : undefined, acceptNoWorkOffers };
     if (!evaluatePreconditions(fresh, freshOptions).canStart) {
       setRunning(false);
       return;
@@ -259,6 +261,18 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
                 </li>
               ))}
             </ul>
+            {phase !== "governance_managed" && preconditions?.items.some((item) => item.id === "workOffersUnverified") ? (
+              <label className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={acceptNoWorkOffers}
+                  onChange={(e) => setAcceptNoWorkOffers(e.target.checked)}
+                  disabled={running}
+                />
+                <span>{t.acceptNoWorkOffers}</span>
+              </label>
+            ) : null}
           </section>
 
           <section className="card-tight space-y-2">
@@ -315,7 +329,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
           {verification ? (
             <section className="card-tight space-y-1" role="status">
               {verification.kind === "pending" ? <p>{t.verifying}</p> : null}
-              {verification.kind === "ok" ? <p>{t.verifiedOk}</p> : null}
+              {verification.kind === "ok" ? <p>{state.workOffers?.status === "absent" ? t.verifiedOkNoWorkOffers : t.verifiedOk}</p> : null}
               {verification.kind === "failed" ? (
                 <div role="alert">
                   <p>{t.verifiedFailed}</p>

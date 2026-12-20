@@ -112,6 +112,44 @@ describe("Safe discovery", () => {
     }
   });
 
+  describe("SHI-337: status of the WorkOffers module", () => {
+    const HUB = A(0x61);
+    const OFFERS = A(0x56);
+    const withHub = { ...ctx, coordinationLayerFactory: A(0x70), modules: { ...modules, requestHub: HUB } as never };
+    /** `last`: what the factory deployed last for each caller. */
+    const status = async (last: Record<string, readonly string[]>, o: Parameters<typeof client>[0] = { workOffers: A(0) }, context: object = withHub) => {
+      const base = client(o);
+      const c = {
+        ...base,
+        readContract: vi.fn(async (call: { functionName: string; args?: string[] }) => {
+          if (call.functionName !== "lastDeploymentByCaller") return base.readContract(call);
+          const value = last[call.args![0]];
+          if (!value) throw new Error("rpc down");
+          return value;
+        }),
+      };
+      return (await readHandoffState(c as never, context as never)).workOffers;
+    };
+
+    it("is registered, or left undecided when the registry cannot be read", async () => {
+      expect(await status({}, { workOffers: OFFERS })).toEqual({ status: "registered", address: OFFERS });
+      expect(await status({}, {})).toBeUndefined();
+    });
+
+    it("is interrupted when the factory deployed one together with this community's RequestHub, for the wallet or the creator", async () => {
+      expect(await status({ [WALLET]: [HUB, A(0x62), A(0x63), OFFERS] })).toEqual({ status: "interrupted", address: OFFERS });
+      const other = { ...withHub, formerAdmin: CREATOR_ADDR };
+      expect(await status({ [CREATOR_ADDR]: [HUB.toUpperCase().replace("0X", "0x"), A(0x62), A(0x63), OFFERS] }, undefined, other)).toEqual({ status: "interrupted", address: OFFERS });
+    });
+
+    it("is absent when the factory does not prove it: another community, an old layer, or an unreadable factory", async () => {
+      expect(await status({ [WALLET]: [A(0x64), A(0x62), A(0x63), OFFERS] })).toEqual({ status: "absent" });
+      expect(await status({ [WALLET]: [HUB, A(0x62), A(0x63), A(0)] })).toEqual({ status: "absent" });
+      expect(await status({})).toEqual({ status: "absent" });
+      expect(await status({ [WALLET]: [A(0), A(0), A(0), OFFERS] }, undefined, { ...withHub, modules })).toEqual({ status: "absent" });
+    });
+  });
+
   it("asks the shared reader to probe the minter role and the registry admin facts", async () => {
     await readHandoffState(client() as never, ctx);
     expect((h.readVerificationSnapshot.mock.calls[0] as unknown[])[4]).toMatchObject({ checkMinter: true, checkApprover: true });

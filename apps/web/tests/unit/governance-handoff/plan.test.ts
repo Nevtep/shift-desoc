@@ -364,3 +364,31 @@ describe("former admin (original creator) authority (Copilot final)", () => {
     expect(ids(buildHandoffSteps(s, {}))).toEqual(["revokeFormerTimelockAdmin", "renounceTimelockAdmin"]);
   });
 });
+
+describe("SHI-337: a community without a registered WorkOffers module", () => {
+  const item = (s: HandoffChainState, options = {}) => evaluatePreconditions(s, options).items.find((i) => i.id.startsWith("workOffers"));
+
+  it("adds nothing when the module is registered or its registration could not be read (the wiring check decides)", () => {
+    expect(item(state({ workOffers: { status: "registered", address: A(0x56) } }))).toBeUndefined();
+    expect(item(state())).toBeUndefined();
+  });
+
+  it("refuses, with no way to accept it, when the setup was interrupted before registering it", () => {
+    const interrupted = state({ workOffers: { status: "interrupted", address: A(0x56) } });
+    for (const options of [{}, { acceptNoWorkOffers: true }]) {
+      expect(item(interrupted, options)).toMatchObject({ id: "workOffersInterrupted", status: "fail", detail: expect.stringContaining(A(0x56)) });
+      expect(buildHandoffSteps(interrupted, options)).toEqual([]);
+    }
+  });
+
+  it.each([{}, { timelockHasAdmin: true }])("warns and waits for an explicit confirmation when it was never deployed, as far as the chain shows", (phase) => {
+    const absent = state({ workOffers: { status: "absent" }, ...phase });
+    expect(item(absent)).toMatchObject({ id: "workOffersUnverified", status: "warning" });
+    expect(evaluatePreconditions(absent, {}).canStart).toBe(false);
+    expect(buildHandoffSteps(absent, {})).toEqual([]);
+    // accepted, still never shown as verified
+    expect(item(absent, { acceptNoWorkOffers: true })).toMatchObject({ status: "accepted" });
+    expect(evaluatePreconditions(absent, { acceptNoWorkOffers: true }).canStart).toBe(true);
+    expect(buildHandoffSteps(absent, { acceptNoWorkOffers: true }).length).toBeGreaterThan(0);
+  });
+});
