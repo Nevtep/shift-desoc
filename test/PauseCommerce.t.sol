@@ -131,7 +131,7 @@ contract PauseCommerceTest is StorefrontFixture {
 
         vm.expectRevert(Pausable.EnforcedPause.selector);
         arb.giveRuling(1, 1); // arbitrator ruling reaches the paused Marketplace
-        vm.warp(block.timestamp + 31 days);
+        vm.warp(block.timestamp + disputes.ARBITRATION_TIMEOUT());
         uint256 disputeId = disputes.getClaim(orderId).disputeId;
         vm.expectRevert(Pausable.EnforcedPause.selector);
         disputes.finalizeDispute(disputeId, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
@@ -157,7 +157,7 @@ contract PauseCommerceTest is StorefrontFixture {
         arb.giveRuling(1, 1);
 
         disputes.unpause();
-        vm.warp(block.timestamp + 31 days);
+        vm.warp(block.timestamp + disputes.ARBITRATION_TIMEOUT());
         disputes.finalizeDispute(disputeId, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
         assertEq(uint8(marketplace.getOrder(orderId).status), uint8(Marketplace.OrderStatus.REFUNDED));
     }
