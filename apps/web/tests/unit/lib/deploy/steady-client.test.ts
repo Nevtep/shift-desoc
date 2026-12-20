@@ -67,6 +67,35 @@ describe("steadyClient (SHI-348)", () => {
     expect(unansweredReads(client)).toBe(200);
   });
 
+  it("gives up in less than a minute when the node never answers, although a short failure is repeated", async () => {
+    const client = wrap({ readContract: vi.fn(() => new Promise<never>(() => undefined)) });
+    const started = Date.now();
+    let finished = 0;
+    const all = Promise.allSettled(Array.from({ length: 50 }, (_, n) => client.readContract(call(n)))).then(() => (finished = Date.now()));
+    await vi.runAllTimersAsync();
+    await all;
+    expect(finished - started).toBeGreaterThan(20_000);
+    expect(finished - started).toBeLessThan(60_000);
+    expect(unansweredReads(client)).toBe(50);
+  });
+
+  it("goes back to several reads at a time after the node recovers", async () => {
+    let now = 0;
+    let most = 0;
+    let calls = 0;
+    const readContract = vi.fn(async () => {
+      if (++calls <= 8) throw limited();
+      if (calls > 150) most = Math.max(most, now + 1);
+      now++;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      now--;
+      return 1;
+    });
+    const client = wrap({ readContract });
+    await settle(Promise.all(Array.from({ length: 400 }, (_, n) => client.readContract(call(n)))));
+    expect(most).toBeGreaterThan(4);
+  });
+
   it("is the same client when it is wrapped twice", () => {
     const client = wrap({ readContract: vi.fn() });
     expect(steadyClient(client)).toBe(client);

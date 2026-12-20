@@ -117,6 +117,9 @@ describe("preconditions", () => {
   it("skips admin-managed wiring checks mid-handoff (they cannot pass) but still needs ADMIN", () => {
     const failing = [{ key: "AUTHORITY_TIMELOCK_ADMIN" as const, label: "x", passed: false, failureReason: "Timelock still holds" }];
     const result = evaluatePreconditions(state({ timelockHasAdmin: true, wiringChecks: failing }), {});
+    // SHI-348: the warning of a check that passed is shown too
+    const warned = evaluatePreconditions(state({ wiringChecks: [{ key: "AUTHORITY_OTHER_HOLDERS", label: "x", passed: true, warning: "Only the known accounts" }] }), {});
+    expect(warned.items).toContainEqual({ id: "wiring:AUTHORITY_OTHER_HOLDERS", status: "pass", detail: "Only the known accounts" });
     expect(result.items.some((i) => i.id.startsWith("wiring:"))).toBe(false);
     expect(result.canStart).toBe(true);
   });

@@ -155,6 +155,8 @@ INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat
 
 Para una comunidad desplegada antes de que existieran MembershipInvites, WorkOffers o JuryRandomness, o antes de que su RequestHub tuviera `communityId()`, se agrega `ALLOW_MISSING_MODULES=true`. VERIFY los informa entonces como advertencias, y cada VERIFY posterior de esa comunidad necesita la misma variable.
 
+El traspaso se detiene si el RPC no entrega el historial de roles otorgados. Hay que usar otro RPC. `ALLOW_UNREAD_ROLE_HISTORY=true` lo acepta, solo después de comprobar a mano que ninguna otra wallet recibió `ADMIN_ROLE` ni un rol del Timelock.
+
 `verify-community-deployment.ts` acepta ambas fases y rechaza estados ambiguos (que el deployer y el timelock tengan admin a la vez o ninguno, o una comunidad gobernada con supply cero).
 
 Una comunidad administrada por admin sin tokens de membresía iniciales tiene **poder de voto cero** y nunca podrá pasar a gobernanza hasta que un fundador reciba tokens. El wizard advierte ese caso en los pasos de fundadores y de revisión, y mantiene "Crear comunidad" deshabilitado hasta que se reconoce la advertencia. Los scripts solo imprimen las instrucciones de traspaso, así que verificar a mano después de un despliegue por script (2.2.2).

@@ -103,8 +103,8 @@ export async function mockReadVerificationSnapshot(
     revenueTreasurySet: true,
     commerce: { paymentTokenSet: true, paymentTokenRoutable: true, treasuryCanCollect: true, housingStockProvider: true, disputeReceiverSet: true },
     workOffers: { registered: true, treasuryCallAllowed: true },
-    juryRandomness: { provider: [], network: [], roles: [], fullHistory: true },
-    otherAuthority: { problems: [], fullHistory: true },
+    juryRandomness: { provider: [], network: [], roles: [] },
+    otherAuthority: { problems: [] },
     adminApprover: { held: true, accessManager: "0x0000000000000000000000000000000000000000", account: "0x0000000000000000000000000000000000000000" },
     membershipTokenSupply: 10n ** 18n
   };

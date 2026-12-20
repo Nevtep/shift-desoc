@@ -271,7 +271,7 @@ export function useDeployResume(
                   undefined,
                   undefined,
                   // No session here, so no Safe address is known: a recovered community is verified strictly (a Safe is expected).
-                  verificationExpectations(undefined, address)
+                  { ...verificationExpectations(undefined, address), quickHistory: true }
                 )
               : null;
 

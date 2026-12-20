@@ -1,7 +1,7 @@
 import type { Address, PublicClient } from "viem";
 
 import { SHIFT_ACCESS_MANAGER_ABI, SHIFT_TIMELOCK_ABI } from "./compiled-abis";
-import { accountsEverGranted } from "./role-history";
+import type { RoleGrants } from "./role-history";
 import { readMany, readProblem, steadyClient } from "./steady-client";
 
 const ADMIN_ROLE_ID = 0n;
@@ -10,8 +10,8 @@ const same = (a: unknown, b: unknown) => String(a).toLowerCase() === String(b).t
 export type AuthorityPower = "ADMIN_ROLE" | "DEFAULT_ADMIN_ROLE" | "PROPOSER_ROLE" | "CANCELLER_ROLE";
 export type OtherAuthorityHolders = {
   problems: string[];
-  /** False when the node did not serve every grant, so only the known accounts were checked. */
-  fullHistory: boolean;
+  /** Why some grants could not be read, so only these and the known accounts were checked. */
+  historyGap?: string;
 };
 
 /**
@@ -25,6 +25,7 @@ export async function readOtherAuthorityHolders(
     accessManager: Address;
     timelock: Address;
     governor: Address;
+    grants: RoleGrants;
     /** Accounts whose powers another check or step covers. Without `powers`, all of them. */
     apart: ReadonlyArray<{ account?: string; powers?: readonly AuthorityPower[] }>;
     /** Accounts to check when the node does not serve every grant. */
@@ -40,7 +41,7 @@ export async function readOtherAuthorityHolders(
   const unreadRole = ids.findIndex((id) => id.status === "rejected");
   if (unreadRole >= 0) {
     const problem = readProblem(`${names[unreadRole]} of the timelock`, (ids[unreadRole] as PromiseRejectedResult).reason);
-    return { problems: [problem], fullHistory: false };
+    return { problems: [problem] };
   }
   const powers = [
     { name: "ADMIN_ROLE" as AuthorityPower, id: ADMIN_ROLE_ID as bigint | string, holder: o.timelock },
@@ -51,13 +52,8 @@ export async function readOtherAuthorityHolders(
     })),
   ];
 
-  const history = [
-    await accountsEverGranted(client, { address: o.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, args: { roleId: [ADMIN_ROLE_ID] } }),
-    await accountsEverGranted(client, { address: o.timelock, abi: SHIFT_TIMELOCK_ABI, args: { role: powers.slice(1).map(({ id }) => id) } }),
-  ];
-  const fullHistory = history.every(({ full }) => full);
   const accounts = new Map(
-    [...history.flatMap((found) => found.accounts), ...(fullHistory ? [] : o.known)]
+    [...powers.flatMap(({ id }) => o.grants.accounts(id)), ...(o.grants.gap ? o.known : [])]
       .filter((account): account is string => /^0x[a-fA-F0-9]{40}$/.test(account ?? "") && !/^0x0{40}$/.test(account!))
       .map((account) => [account.toLowerCase(), account]),
   );
@@ -82,5 +78,5 @@ export async function readOtherAuthorityHolders(
     const revoke = name === "ADMIN_ROLE" ? `${o.accessManager} "revokeRole(uint64,address)"` : `${o.timelock} "revokeRole(bytes32,address)"`;
     return holds ? [`${account} holds ${name}. Revoke it with: cast send ${revoke} ${id} ${account}`] : [];
   });
-  return { problems, fullHistory };
+  return { problems, ...(o.grants.gap ? { historyGap: o.grants.gap } : {}) };
 }
