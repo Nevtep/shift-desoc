@@ -67,7 +67,7 @@ Other providers, subscriptions, changes to voting, quorum or verifier credits.
 ## Tasks
 
 - [x] T1 (S1-S17) contracts and Foundry tests. High risk: its own commit. Route: delegated.
-- [ ] T2 (S18) deploy, wizard, roles, ABIs, bundles. After SHI-337 T2, which touches the same files.
+- [x] T2 (S18) deploy, wizard, roles, ABIs, bundles. Commits 9336c2d9 to ea48d560, merged with the handoff checks of SHI-337.
 - [x] T3 (S19) indexer. Commits 3581ab0f, d48280ef, 86f1651b.
 - [x] T4 (S20, S21) Manager. Commits b314d8bf, 5672ba59, 1b52f7cc.
 - [x] T5 (S22) docs. Commits 852ce4e5, f98cbbde. The deploy sections are checked again after T2.
@@ -81,5 +81,6 @@ Other providers, subscriptions, changes to voting, quorum or verifier credits.
 - L4 (2026-12-20): T1 done in `f42f5c64`. Full `forge test` 1486 passed, 0 failed, 2 skipped; coverage gate passed; the fork test against the Base Sepolia Wrapper passed. Independent verifier: no blockers, S1-S17 hold, also against Chainlink's own Wrapper source. From its notes: S11b and S13b added.
 - L5 (2026-12-20): for T5, document: the authority can leave a known jury unassigned by replacing `VerifierManager` or a role (trust in governance); a new `Engagements` needs a new `VerifierManager`, because ids restart at 1; the gas of the first submission after a roster change (0.61M with 10 verifiers, 2.15M with 100, 13.7M with 767); a network that reprices gas can make callbacks fail, and then `finishAssignment` is needed; the largest rosters for each panel.
 - L6 (2026-12-20): T3 done: 252 unit and 133 integration tests, `check:events`, `check:compat`. T4 done: web 2341 passed; the 2 failures belong to T2 (JuryRandomness missing from the access matrix, old draw selectors in it). The Manager sends twice the quoted price and caps the gas price at twice the quoted one; the contract returns the rest. The component tests were written after the components and checked by breaking the code in five places. Seen in a local browser with simulated data only.
+- L7 (2026-12-20): T2 done. Wrapper and confirmations live in `apps/web/lib/deploy/jury-vrf.json`, read by scripts and wizard: 30 confirmations on Base, 100 on Arbitrum. A network without a Wrapper stops the deploy before anything is sent. The provider has no community id, so its AccessManager proves which community it belongs to. After merging with SHI-337, the checks before the handoff also cover the provider, and `ALLOW_MISSING_MODULES` accepts a record without it only when Engagements predates it. On the merged code: `hh:test` 74, rehearsal 95,319,578 gas, indexer 252, web 2484 plus the one failing test fixed afterwards, 36 bundles. Highest wizard transaction: 13,242,556 gas.
 
 Risk: high. Items 2, 3 and 4: roles, public functions and events change, and an external service answers in another transaction. Independent verifier required.
