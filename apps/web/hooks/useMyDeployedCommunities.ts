@@ -11,6 +11,7 @@ import {
   type CommunitiesByCreatorQueryResult
 } from "../lib/graphql/queries";
 import { listSessions } from "../lib/deploy/session-store";
+import { LOG_CHUNK_BLOCKS, recentBlocks } from "../lib/deploy/recent-logs";
 import {
   readPersistentCache,
   writePersistentCache
@@ -23,11 +24,10 @@ const COMMUNITY_REGISTERED_EVENT = parseAbiItem(
 
 // The indexer is the primary source; the RPC scan is only the fallback for when it is unreachable, so its
 // window stays small.
-const LOOKBACK_BLOCKS = 20_000n;
+const LOOKBACK_SECONDS = 12 * 3_600;
 const INDEXER_PAGE_SIZE = 100;
 // Safety bound on pagination: a wallet never creates anywhere near this many communities.
 const INDEXER_MAX_PAGES = 10;
-const CHUNK_SIZE_BLOCKS = 10_000n;
 const MIN_CHUNK_SIZE_BLOCKS = 250n;
 const DISCOVERY_CACHE_TTL_MS = 45_000;
 // Discovery is a convenience hint, never a precondition for creating a community. Whatever the RPC does,
@@ -96,7 +96,7 @@ async function getLogsChunkedByCreator(
   let cursor = fromBlock;
   while (cursor <= toBlock) {
     if (control.cancelled) throw new DiscoveryCancelledError();
-    const end = cursor + CHUNK_SIZE_BLOCKS - 1n > toBlock ? toBlock : cursor + CHUNK_SIZE_BLOCKS - 1n;
+    const end = cursor + LOG_CHUNK_BLOCKS - 1n > toBlock ? toBlock : cursor + LOG_CHUNK_BLOCKS - 1n;
     await fetchRangeAdaptive(cursor, end);
 
     cursor = end + 1n;
@@ -159,8 +159,7 @@ async function fetchCommunityIdsByCreator(
     return { ids: cachedIds, viaFallback: true };
   }
 
-  const toBlock = await publicClient.getBlockNumber(5_000);
-  const fromBlock = toBlock > LOOKBACK_BLOCKS ? toBlock - LOOKBACK_BLOCKS : 0n;
+  const { fromBlock, toBlock } = await recentBlocks(publicClient.raw, LOOKBACK_SECONDS);
 
   const logs = await getLogsChunkedByCreator(publicClient, chainId, deployerAddress, fromBlock, toBlock, control);
 
