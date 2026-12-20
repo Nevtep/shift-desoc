@@ -1,4 +1,4 @@
-import { listProblems } from "./access-wiring";
+import { describeProblems, splitUnread } from "./steady-client";
 import type {
   AuthorityMode,
   VerificationCheckResult,
@@ -59,7 +59,9 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   AUTHORITY_TIMELOCK_ADMIN: "Timelock ADMIN_ROLE",
   AUTHORITY_BOOTSTRAP_ADMIN: "Bootstrap coordinator ADMIN_ROLE",
   AUTHORITY_DEPLOYER_MINTER: "Deployer wallet does not hold MEMBERSHIP_TOKEN_MINTER_ROLE",
-  ACCESS_SELECTOR_BINDINGS: "Every restricted function, role admin and open module matches the access matrix",
+  ACCESS_SELECTOR_BINDINGS: "Every restricted function, role holder, role admin and open module matches the access matrix",
+  AUTHORITY_OTHER_HOLDERS: "No other wallet holds ADMIN_ROLE or the admin, proposer or canceller role of the Timelock",
+  CHAIN_READS: "The network node answered every read",
   AUTHORITY_DEPLOYER_APPROVER: "Deployer wallet does not hold the credential approver role (16)",
   TIMELOCK_GOVERNOR_PROPOSER: "Governor holds Timelock PROPOSER_ROLE",
   TIMELOCK_GOVERNOR_EXECUTOR: "Governor holds Timelock EXECUTOR_ROLE",
@@ -148,9 +150,37 @@ function founderPowerCheck(supply: bigint | undefined): VerificationCheckResult 
   };
 }
 
+/**
+ * SHI-348: after the handoff nobody else may act for the timelock, so it must hold before it too. While admin-managed
+ * the admin may have granted it on purpose: the label only warns.
+ */
+function otherHoldersCheck(snapshot: VerificationSnapshot, strict: boolean): VerificationCheckResult[] {
+  const other = snapshot.otherAuthority;
+  if (!other) return [];
+  const key = "AUTHORITY_OTHER_HOLDERS" as const;
+  const { wrong, unread } = splitUnread(other.problems);
+  const passed = unread.length === 0 && (!strict || wrong.length === 0);
+  const label = [
+    CHECK_LABELS[key],
+    ...(other.fullHistory ? [] : [" (the network node did not serve every grant: only the known accounts were checked)"]),
+    ...(passed && wrong.length > 0 ? [`. Warning, the governance handoff refuses until this is revoked: ${wrong.join("; ")}`] : [])
+  ].join("");
+  const afterHandoff = snapshot.authority?.timelock ? ". Now it takes a governance proposal, or that wallet gives the role up with renounceRole" : "";
+  return [
+    {
+      key,
+      label,
+      polarity: "negative",
+      passed,
+      failureReason: passed ? undefined : `${describeProblems(CHECK_LABELS[key], other.problems)}${wrong.length > 0 ? afterHandoff : ""}`
+    }
+  ];
+}
+
 function evaluateAuthorityChecks(
   snapshot: VerificationSnapshot,
-  mode: AuthorityMode
+  mode: AuthorityMode,
+  beforeHandoff: boolean
 ): VerificationCheckResult[] {
   const authority = snapshot.authority;
   const governance = mode === "governance_managed";
@@ -166,6 +196,7 @@ function evaluateAuthorityChecks(
       governance ? authority?.timelockAdminDelay : undefined
     ),
     authorityCheck("AUTHORITY_BOOTSTRAP_ADMIN", "Bootstrap coordinator", coordinator, false),
+    ...otherHoldersCheck(snapshot, governance || beforeHandoff),
     ...(authority?.timelockRoles?.deployerOtherRoles ? [deployerTimelockRolesCheck(authority.timelockRoles.deployerOtherRoles)] : []),
     // Governance-managed only: the Governor must be able to queue/execute/cancel, and no EOA keeps timelock admin.
     ...(governance
@@ -205,7 +236,9 @@ function evaluateAuthorityChecks(
 
 export function evaluateVerificationSnapshot(
   snapshot: VerificationSnapshot,
-  authorityMode?: AuthorityMode
+  authorityMode?: AuthorityMode,
+  /** The result decides if a governance handoff may start. */
+  options: { beforeHandoff?: boolean } = {}
 ): VerificationCheckResult[] {
   // Mirror the check set and semantics defined in verify-community-deployment.ts.
   const baseChecks: VerificationCheckResult[] = [
@@ -412,7 +445,7 @@ export function evaluateVerificationSnapshot(
             ? `${CHECK_LABELS[key]} (the network node did not serve every grant: only the known accounts were checked)`
             : CHECK_LABELS[key],
         passed: problems.length === 0,
-        failureReason: problems.length === 0 ? undefined : `${CHECK_LABELS[key]}: ${problems.join("; ")}`
+        failureReason: problems.length === 0 ? undefined : describeProblems(CHECK_LABELS[key], problems)
       }))
     : [];
   const access = snapshot.accessWiring;
@@ -422,7 +455,7 @@ export function evaluateVerificationSnapshot(
           key: "ACCESS_SELECTOR_BINDINGS",
           label: CHECK_LABELS.ACCESS_SELECTOR_BINDINGS,
           passed: access.length === 0,
-          failureReason: access.length === 0 ? undefined : `${CHECK_LABELS.ACCESS_SELECTOR_BINDINGS}: ${listProblems(access)}`
+          failureReason: access.length === 0 ? undefined : describeProblems(CHECK_LABELS.ACCESS_SELECTOR_BINDINGS, access)
         }
       ]
     : [];
@@ -564,8 +597,20 @@ export function evaluateVerificationSnapshot(
                 : "Role 16 of the admin wallet was not read from the chain"
           }
         ];
-  const all = [...checks, ...commerceChecks, ...juryChecks, ...accessChecks, ...approverChecks, ...roleExtras, ...treasuryChecks, ...registryChecks];
-  return authorityMode ? [...all, ...evaluateAuthorityChecks(snapshot, authorityMode)] : all;
+  const unanswered = snapshot.unansweredReads ?? 0;
+  const readChecks: VerificationCheckResult[] =
+    unanswered === 0
+      ? []
+      : [
+          {
+            key: "CHAIN_READS",
+            label: CHECK_LABELS.CHAIN_READS,
+            passed: false,
+            failureReason: `The network node did not answer ${unanswered} reads, so other checks may fail without a wrong setting. Try again in a minute`
+          }
+        ];
+  const all = [...readChecks, ...checks, ...commerceChecks, ...juryChecks, ...accessChecks, ...approverChecks, ...roleExtras, ...treasuryChecks, ...registryChecks];
+  return authorityMode ? [...all, ...evaluateAuthorityChecks(snapshot, authorityMode, options.beforeHandoff ?? false)] : all;
 }
 
 export function allVerificationChecksPassed(results: VerificationCheckResult[]): boolean {

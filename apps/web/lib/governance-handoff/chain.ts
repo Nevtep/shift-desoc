@@ -182,10 +182,14 @@ async function defaultReadWiring(
     ctx.chainId,
     ctx.communityId,
     run,
-    { deployer: ctx.wallet, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true, checkApprover: true, checkAdminGrant: true },
+    {
+      deployer: ctx.wallet, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true, checkApprover: true, checkAdminGrant: true,
+      ...(ctx.formerAdmin ? { formerAdmin: ctx.formerAdmin } : {}),
+    },
     { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
   );
-  const checks = evaluateVerificationSnapshot(snapshot, mode);
+  // SHI-348: in admin mode the result decides if the handoff may start, so it is as strict as after it.
+  const checks = evaluateVerificationSnapshot(snapshot, mode, { beforeHandoff: true });
   if (mode !== "governance_managed") return checks;
 
   // Final proof also covers the ORIGINAL admin (creator), who may differ from the connected wallet: it must keep no authority.

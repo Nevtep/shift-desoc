@@ -26,48 +26,8 @@ function throwProblems(title: string, problems: string[]): void {
   throw new Error(`${title}: ${problems.slice(0, 5).join("; ")}${more}`);
 }
 
-type Holder = { role: string; holder: keyof CommunityStackAddresses; who: string };
-const holders = (role: string, ...accounts: Array<[keyof CommunityStackAddresses, string]>): Holder[] =>
-  accounts.map(([holder, who]) => ({ role, holder, who }));
-
-/**
- * The module that holds each role of the matrix. Not here: the optional modules (roles 16, 23 and 24), the treasury
- * guardians and role 12, which no module holds.
- */
-export const MODULE_ROLE_HOLDERS: Holder[] = [
-  ...holders("VERIFIER_MANAGER_CALLER_ROLE", ["engagements", "Engagements"]),
-  ...holders("VPT_ELECTION_POWER_ROLE", ["verifierElection", "VerifierElection"]),
-  ...holders("COHORT_REVENUE_ROUTER_ROLE", ["revenueRouter", "RevenueRouter"]),
-  ...holders("COHORT_INVESTMENT_RECORDER_ROLE", ["investmentCohortManager", "InvestmentCohortManager"]),
-  ...holders("REVENUE_ROUTER_POSITION_MANAGER_ROLE", ["positionManager", "PositionManager"]),
-  ...holders("REVENUE_ROUTER_DISTRIBUTOR_ROLE", ["marketplace", "Marketplace"]),
-  ...holders("MEMBERSHIP_TOKEN_MINTER_ROLE", ["engagements", "Engagements"], ["positionManager", "PositionManager"]),
-  ...holders(
-    "VALUABLE_ACTION_SBT_MANAGER_ROLE",
-    ["valuableActionRegistry", "ValuableActionRegistry"],
-    ["positionManager", "PositionManager"],
-    ["investmentCohortManager", "InvestmentCohortManager"],
-    ["credentialManager", "CredentialManager"],
-  ),
-  // SHI-284: verified engagements mint their SBT through ValuableActionRegistry.issueVerifiedEngagement
-  ...holders(
-    "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
-    ["engagements", "Engagements"],
-    ["positionManager", "PositionManager"],
-    ["investmentCohortManager", "InvestmentCohortManager"],
-    ["credentialManager", "CredentialManager"],
-  ),
-  ...holders("VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE", ["timelock", "Timelock"]),
-  // The disputes module holds an order and closes it; the Marketplace is its only entry point for both
-  ...holders("COMMERCE_DISPUTES_HOLDER_ROLE", ["commerceDisputes", "CommerceDisputes"]),
-  ...holders("COMMERCE_DISPUTES_RESOLVER_ROLE", ["commerceDisputes", "CommerceDisputes"]),
-  // The checkout takes and restores store units; sanctions suspend positions in the router
-  ...holders("STORE_CHECKOUT_CALLER_ROLE", ["marketplace", "Marketplace"]),
-  ...holders("REVENUE_ROUTER_SANCTIONS_ROLE", ["positionSanctions", "PositionSanctions"]),
-  ...holders("HOUSING_MARKETPLACE_CALLER_ROLE", ["marketplace", "Marketplace"]),
-  // SHI-333: the Marketplace opens the investor objection window when it proposes a new currency
-  ...holders("INVESTOR_APPROVAL_OBJECTION_ROLE", ["marketplace", "Marketplace"]),
-];
+/** The module that holds each role of the matrix; the same list the Manager checks. */
+export const MODULE_ROLE_HOLDERS = matrix.moduleRoleHolders as Array<{ role: string; holder: keyof CommunityStackAddresses; who: string }>;
 
 /**
  * Grants a role to a module that must use it at once. Lowering an execution delay only takes effect days later, so a
@@ -101,6 +61,35 @@ export async function assertHoldsRole(accessManager: any, role: bigint, name: st
   if (problem) throw new Error(problem);
 }
 
+/** A wallet with delegated code (EIP-7702) is still a wallet. */
+async function isContract(address: string): Promise<boolean> {
+  const code = (await ethers.provider.getCode(address)).toLowerCase();
+  return code !== "0x" && !code.startsWith("0xef0100");
+}
+
+/**
+ * A treasury that is a contract must be in the record with its guard: without them the handoff would leave the Safe with
+ * the deployer. A treasury that is a wallet (legacy flow) has nothing to hand over.
+ */
+export async function assertTreasuryRecorded(communityId: number, addresses: CommunityStackAddresses): Promise<void> {
+  const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
+  const treasury: string = (await registry.getCommunityModules(communityId)).treasuryVault;
+  if (treasury === ethers.ZeroAddress || !(await isContract(treasury))) return;
+  if (!isSet(addresses.treasurySafe) || !same(addresses.treasurySafe, treasury)) {
+    throw new Error(
+      `The treasury of the community is the contract ${treasury}, but the deployment record has ` +
+        `${addresses.treasurySafe || "no treasury Safe"}. Set treasurySafe in the record to ${treasury} and run this again.`,
+    );
+  }
+  if (!isSet(addresses.treasuryGuard)) {
+    const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
+    throw new Error(
+      `The deployment record has no treasuryGuard for the treasury Safe ${treasury}. Add it and run this again: ` +
+        `the TreasuryAdapter uses the guard ${await adapter.guard()}.`,
+    );
+  }
+}
+
 /** Registry names that differ from the ones of the deployment record. */
 const RECORD_KEY: Record<string, string> = { engagementsManager: "engagements" };
 /** The scripts record this one but never registered it. */
@@ -113,7 +102,7 @@ export async function assertRecordMatchesRegistry(communityId: number, addresses
   const record = addresses as unknown as Record<string, string | undefined>;
   const problems = await collectProblems(
     Object.entries(modules)
-      .filter(([name]) => name !== "treasuryVault") // a wallet in the legacy flow; the Safe has its own checks
+      .filter(([name]) => name !== "treasuryVault") // assertTreasuryRecorded
       .map(([name, registered]) => async () => {
         const key = RECORD_KEY[name] ?? name;
         const recorded = record[key];
@@ -125,6 +114,7 @@ export async function assertRecordMatchesRegistry(communityId: number, addresses
       }),
   );
   throwProblems("CommunityRegistry module wiring mismatch", problems);
+  await assertTreasuryRecorded(communityId, addresses);
 }
 
 /**
@@ -221,4 +211,89 @@ export async function dropTimelockRoles(
   if (names.includes("DEFAULT_ADMIN_ROLE")) await assertGovernorInTimelock(addresses);
   const timelock: any = await ethers.getContractAt("ShiftTimelockController", addresses.timelock, signer);
   for (const name of names) await (await timelock.renounceRole(await timelock[name](), deployer, txOverrides)).wait();
+}
+
+const ROLE_HISTORY_CHUNK_BLOCKS = 9_000;
+
+/** Every account that was ever granted one of `roles`. Undefined when the RPC does not serve the history. */
+export async function accountsEverGranted(
+  contract: any,
+  roles: Array<bigint | string>,
+  startBlock: number | undefined,
+): Promise<string[] | undefined> {
+  const granted = async (from: number, to: number | string): Promise<string[]> =>
+    (await contract.queryFilter(contract.filters.RoleGranted(roles), from, to)).map((event: any) => event.args.account);
+  // The record is written when the deploy ends, so the search starts one chunk before it
+  const first = Math.max(0, (startBlock ?? 0) - ROLE_HISTORY_CHUNK_BLOCKS);
+  try {
+    return [...new Set(await granted(first, "latest"))];
+  } catch {
+    // Many nodes limit the range of one query
+  }
+  const accounts = new Set<string>();
+  try {
+    const latest = await ethers.provider.getBlockNumber();
+    for (let start = first; start <= latest; start += ROLE_HISTORY_CHUNK_BLOCKS) {
+      for (const account of await granted(start, Math.min(start + ROLE_HISTORY_CHUNK_BLOCKS - 1, latest))) accounts.add(account);
+    }
+  } catch {
+    return undefined;
+  }
+  return [...accounts];
+}
+
+/**
+ * The wallets that could still act for the timelock or change who does: ADMIN_ROLE of the AccessManager (held only by
+ * the timelock), and DEFAULT_ADMIN_ROLE, PROPOSER_ROLE and CANCELLER_ROLE of the timelock (held by itself and by the
+ * Governor). `apart` is the deployer while it may still hold them. Each entry says how to revoke it.
+ */
+export async function findExtraPowers(
+  addresses: CommunityStackAddresses,
+  options: { startBlock?: number; known: string[]; apart?: string },
+): Promise<string[]> {
+  const manager: any = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+  const timelock: any = await ethers.getContractAt("ShiftTimelockController", addresses.timelock);
+  const adminRole: bigint = await manager.ADMIN_ROLE();
+  const powers = [
+    {
+      name: "ADMIN_ROLE",
+      holder: addresses.timelock,
+      // A grant that is not active yet counts too
+      holds: async (account: string) => (await manager.getAccess(adminRole, account))[0] !== 0n,
+      revoke: (account: string) => `${addresses.accessManager} "revokeRole(uint64,address)" ${adminRole} ${account}`,
+    },
+  ];
+  const timelockRoles: string[] = [];
+  for (const [name, holder] of [
+    ["DEFAULT_ADMIN_ROLE", addresses.timelock],
+    ["PROPOSER_ROLE", addresses.governor],
+    ["CANCELLER_ROLE", addresses.governor],
+  ] as const) {
+    const role: string = await timelock[name]();
+    timelockRoles.push(role);
+    powers.push({
+      name,
+      holder,
+      holds: (account) => timelock.hasRole(role, account),
+      revoke: (account) => `${addresses.timelock} "revokeRole(bytes32,address)" ${role} ${account}`,
+    });
+  }
+
+  const history = await Promise.all([
+    accountsEverGranted(manager, [adminRole], options.startBlock),
+    accountsEverGranted(timelock, timelockRoles, options.startBlock),
+  ]);
+  if (history.includes(undefined)) {
+    console.warn("The RPC does not serve the role history: only the known accounts were checked for ADMIN_ROLE and the timelock roles.");
+  }
+  const accounts = new Map([...options.known, ...history.flatMap((found) => found ?? [])].map((account) => [account.toLowerCase(), account]));
+  return collectProblems(
+    [...accounts.values()].flatMap((account) =>
+      powers
+        .filter(({ holder }) => !same(account, holder) && !(options.apart && same(account, options.apart)))
+        .map(({ name, holds, revoke }) => async () =>
+          (await holds(account)) ? `${account} holds ${name}. Revoke it with: cast send ${revoke(account)}` : undefined,
+        ),
+    ),
+  );
 }

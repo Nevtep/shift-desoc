@@ -253,8 +253,8 @@ describe("factory-step-executor strict staging guards", () => {
         if (wired !== undefined) return wired;
         // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
         if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
-          if (functionName === "hasRole") return String(args?.[1]).toLowerCase() !== "0xabc1230000000000000000000000000000000000";
-          return `0x${"11".repeat(32)}`;
+          if (functionName === "hasRole") return args?.[0] !== "DEFAULT_ADMIN_ROLE" && args?.[1] === makeSession().deploymentAddresses.governor;
+          return functionName; // the id of each role
         }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "hasRole") {
@@ -286,10 +286,10 @@ describe("factory-step-executor strict staging guards", () => {
   it("revokes bootstrap coordinator admin during FINALIZE_AUTHORITY_MODE when configured", async () => {
     process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = "0x2000000000000000000000000000000000000002";
 
-    let timelockHasRoleChecks = 0;
-    let deployerHasRoleChecks = 0;
-    let coordinatorHasRoleChecks = 0;
 
+    /** Was this call sent for this account? */
+    const sent = (name: string, account: string) =>
+      writeContractAsync.mock.calls.some(([call]: any[]) => call.functionName === name && String(call.args[1]).toLowerCase() === account);
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(5n),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
@@ -299,23 +299,20 @@ describe("factory-step-executor strict staging guards", () => {
         if (wired !== undefined) return wired;
         // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
         if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
-          if (functionName === "hasRole") return String(args?.[1]).toLowerCase() !== "0xabc1230000000000000000000000000000000000";
-          return `0x${"11".repeat(32)}`;
+          if (functionName === "hasRole") return args?.[0] !== "DEFAULT_ADMIN_ROLE" && args?.[1] === makeSession().deploymentAddresses.governor;
+          return functionName; // the id of each role
         }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "hasRole") {
           const account = String(args?.[1] ?? "").toLowerCase();
           if (account === "0x1000000000000000000000000000000000000005") {
-            timelockHasRoleChecks += 1;
-            return [timelockHasRoleChecks > 1, 0]; // false before grant, true after
+            return [args?.[0] !== 0n || sent("grantRole", account), 0]; // false before grant, true after
           }
           if (account === "0xabc1230000000000000000000000000000000000") {
-            deployerHasRoleChecks += 1;
-            return [deployerHasRoleChecks === 1, 0]; // true before revoke, false after
+            return [!sent("revokeRole", account), 0]; // true before revoke, false after
           }
           if (account === "0x2000000000000000000000000000000000000002") {
-            coordinatorHasRoleChecks += 1;
-            return [coordinatorHasRoleChecks === 1, 0]; // true before revoke, false after
+            return [!sent("revokeRole", account), 0]; // true before revoke, false after
           }
           return [false, 0];
         }

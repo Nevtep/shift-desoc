@@ -168,6 +168,74 @@ describe("VERIFY and handoff read the whole access wiring (SHI-348)", function (
     await refused(/Governor is missing CANCELLER_ROLE on the timelock/);
   });
 
+  describe("another wallet with the powers of the timelock", function () {
+    const stranger = ethers.Wallet.createRandom().address;
+    const timelockRoles = ["DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "CANCELLER_ROLE"] as const;
+    const realWarn = console.warn;
+    let warnings: string[] = [];
+    beforeEach(() => {
+      warnings = [];
+      console.warn = (...args: unknown[]) => void warnings.push(args.join(" "));
+    });
+    afterEach(() => void (console.warn = realWarn));
+
+    async function handoffRefused(match: RegExp) {
+      const block = await ethers.provider.getBlockNumber();
+      expect(await failure(x.handoff())).to.match(match);
+      expect(await ethers.provider.getBlockNumber()).to.equal(block);
+      warnings = [];
+      expect(await x.verify()).to.equal("admin-managed");
+      expect(warnings.join("\n")).to.match(match);
+    }
+
+    it("refuses the handoff, and only warns while admin-managed", async function () {
+      // Also one that acts with an execution delay
+      for (const delayed of [false, true]) {
+        await (await x.manager.grantRole(0n, stranger, delayed ? 50 : 0)).wait();
+        await handoffRefused(new RegExp(`${stranger} holds ADMIN_ROLE.*revokeRole\\(uint64,address\\)" 0 ${stranger}`));
+        await (await x.manager.revokeRole(0n, stranger)).wait();
+      }
+      for (const name of timelockRoles) {
+        const role = await x.timelock[name]();
+        await (await x.timelock.grantRole(role, stranger)).wait();
+        await handoffRefused(new RegExp(`${stranger} holds ${name}.*revokeRole\\(bytes32,address\\)" ${role} ${stranger}`));
+        await (await x.timelock.revokeRole(role, stranger)).wait();
+      }
+      await x.handoff();
+      expect(await x.verify()).to.equal("governance-managed");
+    });
+
+    it("fails VERIFY of a governance-managed community, and names the wallet", async function () {
+      await x.handoff();
+      const timelock = await ethers.getImpersonatedSigner(x.addresses.timelock);
+      await rpc.send("hardhat_setBalance", [x.addresses.timelock, "0xde0b6b3a7640000"]);
+      await (await x.manager.connect(timelock).grantRole(0n, stranger, 0)).wait();
+      expect(await failure(x.verify())).to.match(new RegExp(`${stranger} holds ADMIN_ROLE.*governance proposal`));
+      await (await x.manager.connect(timelock).revokeRole(0n, stranger)).wait();
+      for (const name of timelockRoles) {
+        const role = await x.timelock[name]();
+        await (await x.timelock.connect(timelock).grantRole(role, stranger)).wait();
+        expect(await failure(x.verify())).to.match(new RegExp(`${stranger} holds ${name}`));
+        await (await x.timelock.connect(timelock).revokeRole(role, stranger)).wait();
+      }
+      expect(await x.verify()).to.equal("governance-managed");
+    });
+
+    it("without the role history, warns and still checks the known accounts", async function () {
+      rpc.send = async function (method: string, params?: any[]) {
+        if (method === "eth_getLogs") throw new Error("range too large");
+        return realSend.call(rpc, method, params);
+      };
+      await (await x.manager.grantRole(0n, x.addresses.marketplace, 0)).wait();
+      await handoffRefused(new RegExp(`${x.addresses.marketplace} holds ADMIN_ROLE`));
+      await (await x.manager.revokeRole(0n, x.addresses.marketplace)).wait();
+      await x.handoff();
+      warnings = [];
+      expect(await x.verify()).to.equal("governance-managed");
+      expect(warnings.join("\n")).to.match(/only the known accounts were checked for ADMIN_ROLE and the timelock roles/);
+    });
+  });
+
   it("finishes a handoff that stopped at any transaction, with the wiring or with the handoff command", async function () {
     const roles = [ethers.ZeroHash, await x.timelock.PROPOSER_ROLE(), await x.timelock.EXECUTOR_ROLE(), await x.timelock.CANCELLER_ROLE()];
     const deployerRoles = async () => {

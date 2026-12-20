@@ -223,17 +223,20 @@ VM=$(jq -r .addresses.verifierManager $D)
 
 `verify-community-deployment.ts` stops at the first problem and names it. It checks:
 
-- **Record:** every module that CommunityRegistry lists is the one in the record and has code, except the treasury vault.
+- **Record:** every module that CommunityRegistry lists is the one in the record and has code. When the treasury is a contract, the record must name it as `treasurySafe` together with its `treasuryGuard`; `ALLOW_MISSING_MODULES` does not skip this. A treasury that is a wallet is not checked.
 - **Functions:** every row of the access matrix has its role in the AccessManager, no contract of the record is closed, and only `ADMIN_ROLE` manages each role.
-- **Roles:** each module holds its roles with no delay, including the minter role (`11`) and the role `15` of Engagements. The roles 15, 23 and 24 have no other holder. If the RPC does not serve the role history, VERIFY warns and checks only the known accounts.
+- **Roles:** each module holds its roles with no delay, including the minter role (`11`) and the role `15` of Engagements. The roles 15, 23 and 24 have no other holder. If the RPC does not serve the role history, VERIFY warns and checks only the known accounts. The same applies to the next point.
+- **Other wallets with power:** nobody else holds `ADMIN_ROLE`, or the admin, proposer or canceller role of the Timelock. The message names the wallet and the command that revokes the role. VERIFY fails in a governance-managed community and only warns in an admin-managed one.
 - **Timelock:** the Governor holds its three roles. The deployer holds only `DEFAULT_ADMIN_ROLE` in an admin-managed community, and none in a governance-managed one.
 - **Wiring:** the community of the RequestHub, investors, work offers, jury draws (provider, Wrapper and confirmations), the arbitrators you set, the code hashes of the guard and the helper, and the member-course verifier.
+
+The handoff (step 3.3 or `handoff-community-governance.ts`) checks the same points before its first transaction, and refuses to start if another wallet holds one of those powers. The deploy wizard and the "Move to governance" page of the Manager check them too. If the network node does not answer, they say so and ask you to try again; they never continue with something they could not read.
 
 It does not check these points, so run their `cast` commands yourself:
 
 - The pause switches and the `HousingManager` treasury.
 - Whether an address outside the expected guardians holds the guardian role. This includes the deployer row when it expects `false`.
-- Extra holders of the other roles, and functions outside the matrix that were given a role.
+- Extra holders of the remaining roles, and functions outside the matrix that were given a role.
 
 The other commands are an independent read of the chain for the run log. For a governance-managed community, this one also reads the matrix without the scripts (expected `"ok": true`):
 
@@ -291,7 +294,7 @@ All four scripts are safe to stop after any transaction; none of them rolls back
 | 3.2 before the guard is installed | New contracts without a registered community | Re-run 3.2. It creates a new `AccessManager` and community; the deterministic Safe for that community id is reused only if it has no guard. |
 | 3.2 after the guard is installed on the Safe | The next run refuses: `Treasury Safe ... already has guard ... installed by an interrupted earlier run` | The guard belongs to the unfinished stack. Resume that stack from its record instead of redeploying, or announce and execute `setGuard`/`setModuleGuard` on the Safe through that guard before retrying. Do not try to bypass the check: the Safe is bound to that guard. This path is not rehearsed. |
 | 3.3 before the deployer's ADMIN is revoked | Community registered, some roles or handoff steps missing | Re-run 3.3 with the same environment. Role grants skip roles already held, and each handoff step (Safe, member-course verifier, registry admin, ADMIN grant) checks its own state first. |
-| 3.3 after the timelock received ADMIN | VERIFY reports an ambiguous authority state, or that the deployer holds a role on the timelock | Re-run 3.3 with the same environment, or `handoff-community-governance.ts`. Either one finishes what is left, also when the deployer already gave up its ADMIN. Then re-run VERIFY. |
+| 3.3 after the timelock received ADMIN | VERIFY reports an ambiguous authority state, that the deployer holds a role on the timelock, or that it still owns the treasury Safe | Re-run 3.3 with the same environment, or `handoff-community-governance.ts`. Either one finishes what is left, also when the deployer already gave up its ADMIN. If the Safe was left behind because the record did not name it, add `treasurySafe` and `treasuryGuard` to the record first. If only governance can do a missing step, the message names the contract and the call for the proposal. Then re-run VERIFY. |
 | 3.4 VERIFY fails | The message names the invariant | Fix the named gap, then re-run VERIFY. `handoff-community-governance.ts` finishes an admin-managed community that must be handed off; `fix-admin-handoff.ts` only moves AccessManager ADMIN (it does not move the Safe or the registry admin), so prefer re-running 3.3. Never edit the deployment record by hand to make VERIFY pass. |
 | Nonce or stuck transaction | Later transactions queue behind it | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` replaces the pending nonce with a zero-value self-transfer. On `base_sepolia` it defaults to 0.05 / 0.01 gwei and refuses values above 0.1 / 0.02; on other networks the defaults are 20 / 5 gwei. |
 

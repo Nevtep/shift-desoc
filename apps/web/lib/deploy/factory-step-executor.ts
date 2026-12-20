@@ -47,7 +47,9 @@ import {
   requireCommunityOfThisRun,
 } from "./community-binding";
 import { readJuryRandomnessProblems, requireJuryVrfNetwork } from "./jury-randomness";
-import { listProblems, readAccessWiringProblems } from "./access-wiring";
+import { readAccessWiringProblems } from "./access-wiring";
+import { readOtherAuthorityHolders } from "./authority-holders";
+import { isNodeFailure, listProblems, splitUnread, steadyClient } from "./steady-client";
 import { resolveRevenuePolicy, type CommunityDeploymentConfig } from "./config";
 import type {
   DeploymentRunAddresses,
@@ -3399,7 +3401,7 @@ async function assertCommunityWiringComplete(
   context: DeployContext,
 ): Promise<void> {
   if (!session.communityId) return;
-  const { publicClient } = params;
+  const publicClient = steadyClient(params.publicClient);
   const runAddresses = requireRunScopedAddresses(session);
   const sharedInfra = resolveSharedInfra(context.preflight);
   const id = BigInt(session.communityId);
@@ -3442,20 +3444,24 @@ async function assertCommunityWiringComplete(
     }));
 
   // SHI-348: the same facts VERIFY shows. Without them no work can be submitted, or a stranger could pick a jury.
+  const known = [...Object.values(runAddresses), session.deployerAddress, params.connectedAddress].filter(
+    (value): value is `0x${string}` => typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value),
+  );
   const jury = await readJuryRandomnessProblems(publicClient, {
     chainId: context.chainId,
     accessManager: requireAddressArg(runAddresses.accessManager, "run.accessManager"),
     engagements: requireAddressArg(runAddresses.engagements, "run.engagements"),
     juryRandomness: runAddresses.juryRandomness,
-    known: [...Object.values(runAddresses), session.deployerAddress, params.connectedAddress].filter(
-      (value): value is `0x${string}` => typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value),
-    ),
+    known,
   });
-  const juryProblems = [...jury.provider, ...jury.network, ...jury.roles];
-  const accessProblems = await readAccessWiringProblems(publicClient, {
-    accessManager: requireAddressArg(runAddresses.accessManager, "run.accessManager"),
-    targets: runAddresses,
-  });
+  const juryProblems = splitUnread([...jury.provider, ...jury.network, ...jury.roles]);
+  const accessProblems = splitUnread(
+    await readAccessWiringProblems(publicClient, {
+      accessManager: requireAddressArg(runAddresses.accessManager, "run.accessManager"),
+      targets: runAddresses,
+    }),
+  );
+  const others = splitUnread(await readHoldersThatBlockTheHandoff(publicClient, params, session, known));
 
   const gaps = [
     ...(missingModules.length > 0 ? [`modules not registered (${missingModules.join(", ")})`] : []),
@@ -3463,14 +3469,52 @@ async function assertCommunityWiringComplete(
     ...(revenuePolicySet ? [] : ["revenue policy not set"]),
     ...(workOffersRegistered ? [] : ["work offers module not registered"]),
     ...(workOffersRegistered && !treasuryCanPublish ? ["treasury not allowed to publish work offers"] : []),
-    ...(juryProblems.length > 0 ? [`jury draw: ${juryProblems.join(", ")}`] : []),
-    ...(accessProblems.length > 0 ? [`access: ${listProblems(accessProblems)}`] : []),
+    ...(juryProblems.wrong.length > 0 ? [`jury draw: ${juryProblems.wrong.join(", ")}`] : []),
+    ...(accessProblems.wrong.length > 0 ? [`access: ${listProblems(accessProblems.wrong)}`] : []),
   ];
-  if (gaps.length > 0) {
-    throw new Error(
-      `Cannot finalize authority: community ${session.communityId} wiring is incomplete (${gaps.join("; ")}). No role was revoked.`,
-    );
-  }
+  const unread = [...juryProblems.unread, ...accessProblems.unread, ...others.unread];
+  const reasons = [
+    ...(gaps.length > 0 ? [`community ${session.communityId} wiring is incomplete (${gaps.join("; ")})`] : []),
+    ...(others.wrong.length > 0 ? [`another wallet would keep the powers of the timelock (${others.wrong.join("; ")})`] : []),
+    ...(unread.length > 0 ? [`the network node did not answer, so this could not be checked: ${listProblems(unread)}. Try again`] : []),
+  ];
+  if (reasons.length > 0) throw new Error(`Cannot finalize authority: ${reasons.join(". Also, ")}. No role was revoked.`);
+}
+
+/**
+ * Governance mode only. Once the deployer and the coordinator gave ADMIN_ROLE up there is nothing left to protect: the
+ * step finishes, and VERIFY names the wallet.
+ */
+async function readHoldersThatBlockTheHandoff(
+  publicClient: PublicClient,
+  params: FinalizeParams,
+  session: DeploymentWizardSession,
+  known: readonly string[],
+): Promise<string[]> {
+  if (session.deploymentConfig?.authorityMode !== "governance_managed") return [];
+  const run = requireRunScopedAddresses(session);
+  const deployer = params.connectedAddress ?? session.deployerAddress;
+  const coordinator = resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator);
+  const admins = await Promise.all(
+    [deployer, coordinator].filter(Boolean).map(
+      async (account) =>
+        ((await publicClient.readContract({
+          address: run.accessManager,
+          abi: SHIFT_ACCESS_MANAGER_ABI,
+          functionName: "hasRole",
+          args: [0n, account],
+        })) as readonly [boolean, number])[0],
+    ),
+  );
+  if (!admins.includes(true)) return [];
+  const { problems } = await readOtherAuthorityHolders(publicClient, {
+    accessManager: run.accessManager,
+    timelock: run.timelock,
+    governor: run.governor,
+    known,
+    apart: [{ account: deployer }, { account: coordinator, powers: ["ADMIN_ROLE"] }], // this step takes them away
+  });
+  return problems;
 }
 
 async function executeFinalizeAuthorityMode(
@@ -3483,7 +3527,12 @@ async function executeFinalizeAuthorityMode(
   if (mode !== "admin_managed" && mode !== "governance_managed") {
     throw new Error("Cannot finalize authority without a selected authority mode.");
   }
-  await assertCommunityWiringComplete(params, session, context);
+  try {
+    await assertCommunityWiringComplete(params, session, context);
+  } catch (error) {
+    if (!isNodeFailure(error)) throw error;
+    throw new Error("Cannot finalize authority: the network node did not answer. Try again in a minute. No role was revoked.", { cause: error });
+  }
   return mode === "admin_managed"
     ? executeAdminManagedFinalization(params, session, context)
     : executeGovernanceManagedFinalization(params, session, context);
