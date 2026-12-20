@@ -63,10 +63,11 @@
 - [RevenueRouter.md](./contracts/RevenueRouter.md) — Contabilidad de ingresos basada en reclamos (primero las cohortes de inversión, luego posiciones y tesorería)
 - [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Política estática de gasto y constructor de payloads listos para Safe para la tesorería Safe
 
-#### Capa 5: Módulos Comunitarios (3 contratos)
+#### Capa 5: Módulos Comunitarios (4 contratos)
 - [Marketplace.md](./contracts/Marketplace.md) — Tienda de la comunidad (ofertas creadas por gobernanza o admin, sin vendedores ni comisiones)
 - [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Reclamos y gancho opcional de árbitro externo ERC-792
 - [HousingManager.md](./contracts/HousingManager.md) — Coordinación de co-vivienda
+- [WorkOffers.md](./contracts/WorkOffers.md) — Trabajo puntual pagado desde una custodia
 
 ### Guías
 
@@ -93,6 +94,7 @@
 2. [Engagements.md](./contracts/Engagements.md) — Flujo de verificación de compromisos
 3. [VerifierManager.md](./contracts/VerifierManager.md) — Selección de jurados
 4. [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — Emisión de SBT (5 tipos)
+5. [WorkOffers.md](./contracts/WorkOffers.md) — Pago de trabajo puntual
 
 ### Gestionando Certificaciones y Posiciones
 1. [CredentialManager.md](./contracts/CredentialManager.md) — Flujo de certificaciones
@@ -114,15 +116,15 @@
 - Documentación EN/ES (Arquitectura, Capas, Tokenomics, páginas por contrato)
 - Preparación para mainnet: en progreso; sin despliegue en mainnet aún
 
-### Suite de Contratos (29 contratos)
+### Suite de Contratos (33 contratos)
 
 | Capa | Contratos |
 |------|-----------|
-| **Infraestructura core** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager |
+| **Infraestructura core** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager, SBTPermissions |
 | **Gobernanza** | ShiftGovernor (multi-opción nativa), MembershipTokenERC20Votes, TimelockController |
 | **Verificación y reputación** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
-| **Económica** | CommunityToken, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
-| **Comercio y coordinación** | RequestHub, DraftsManager, Marketplace, CommerceDisputes, HousingManager, ProjectFactory |
+| **Económica** | PositionSanctions, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
+| **Comercio y coordinación** | RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers |
 
 ### Tipos de SBT (vía ValuableActionSBT)
 

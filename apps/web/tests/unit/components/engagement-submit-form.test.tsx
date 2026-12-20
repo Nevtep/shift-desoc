@@ -175,4 +175,12 @@ describe("EngagementSubmitForm", () => {
       );
     });
   });
+
+  it("SHI-337: for a work offer the community, the action and the contract are already decided", async () => {
+    mockWagmiHooks({ connected: true });
+    renderWithProviders(<EngagementSubmitForm fixed={{ communityId: 7, typeId: 3, engagements: "0x0000000000000000000000000000000000000009" }} />);
+    expect(screen.queryByLabelText(/Community ID/i)).toBeNull();
+    expect(screen.queryByLabelText(/Valuable Action ID/i)).toBeNull();
+    expect(screen.getByLabelText(/Title/i)).toBeInTheDocument();
+  });
 });

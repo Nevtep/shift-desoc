@@ -60,7 +60,7 @@ function makeSession() {
     deploymentAddresses: Object.fromEntries(
       [
         "communityRegistry", "paramController", "accessManager", "membershipToken", "governor", "timelock",
-        "requestHub", "draftsManager", "membershipInvites", "engagements", "valuableActionRegistry", "verifierPowerToken",
+        "requestHub", "draftsManager", "membershipInvites", "workOffers", "engagements", "valuableActionRegistry", "verifierPowerToken",
         "verifierElection", "verifierManager", "valuableActionSBT", "positionManager", "credentialManager",
         "cohortRegistry", "investmentCohortManager", "treasuryAdapter", "revenueRouter",
         "commerceDisputes", "marketplace", "housingManager", "storeCatalog", "sbtPermissions", "positionSanctions",
@@ -122,6 +122,7 @@ function makeClient(simulateContract: (args: any) => Promise<unknown>) {
     readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
       if (functionName === "nextCommunityId") return nextId++;
       if (functionName === "ADMIN_ROLE") return 0n;
+      if (functionName === "extensionModules") return "0x0000000000000000000000000000000000000000";
       if (functionName === "authority") return "0x0000000000000000000000000000000000001002";
       if (functionName === "hasRole") return [true, 0];
       if (functionName === "votingDelay") return 86_401n;
@@ -161,8 +162,8 @@ describe("registry wiring step uses the compiled CommunityRegistry/ParamControll
     const { writes } = await runStep3(async () => ({}));
 
     const registryWrites = writes.filter((w) => w.address.toLowerCase() === "0x00000000000000000000000000000000000000a1");
-    // SHI-210: the only other registry write is the extension-module registration of MembershipInvites.
-    expect(registryWrites.map((w) => w.functionName)).toEqual(["bootstrapCommunity", "setExtensionModule"]);
+    // The only other registry writes register the extension modules: MembershipInvites (SHI-210) and WorkOffers (SHI-337).
+    expect(registryWrites.map((w) => w.functionName)).toEqual(["bootstrapCommunity", "setExtensionModule", "setExtensionModule"]);
     expect(writes.some((w) => w.functionName === "setRevenuePolicy")).toBe(false);
 
     const data = encodeFunctionData({
@@ -233,6 +234,9 @@ const EXPECTED_SIGNATURES: Record<string, string> = {
   "COHORT_REGISTRY_ABI.setCohortManager": "setCohortManager(address)",
   "MARKETPLACE_ABI.setInvestorApproval": "setInvestorApproval(address)",
   "INVESTMENT_COHORT_MANAGER_ABI.setArbitrator": "setArbitrator(address,bytes)",
+  "WORK_OFFERS_ABI.setArbitrator": "setArbitrator(address,bytes)",
+  "TREASURY_ADAPTER_ABI.callAllowed": "callAllowed(address,bytes4)",
+  "TREASURY_ADAPTER_ABI.setCallAllowed": "setCallAllowed(address,bytes4,bool)",
   "COMMUNITY_REGISTRY_ABI.communityAdmins": "communityAdmins(uint256,address)",
   "COMMUNITY_REGISTRY_ABI.transferCommunityAdmin": "transferCommunityAdmin(uint256,address)",
   "HOUSING_MANAGER_ABI.setCommunityTreasury": "setCommunityTreasury(address)",

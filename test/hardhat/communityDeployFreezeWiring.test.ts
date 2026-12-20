@@ -219,6 +219,111 @@ describe("Community deploy freeze wiring", function () {
     expect(String(error)).to.match(/InvestmentCohortManager arbitrator differs from INVESTMENT_ARBITRATOR/);
   });
 
+  describe("work offers (SHI-337)", function () {
+    const KEY = ethers.id("workOffers");
+    const publishSelector = async () => (await ethers.getContractFactory("WorkOffers")).interface.getFunction("publish")!.selector;
+
+    it("registers the module and lets the treasury publish; without an arbitrator the deploy ends and says so", async function () {
+      const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: 0n });
+      const offers = await ethers.getContractAt("WorkOffers", addresses.workOffers);
+      expect(Number(await offers.communityId())).to.equal(communityId);
+      expect(await offers.communityRegistry()).to.equal(addresses.communityRegistry);
+      expect(await offers.permissions()).to.equal(addresses.sbtPermissions);
+      expect(await offers.authority()).to.equal(addresses.accessManager);
+
+      const lines: string[] = [];
+      const log = console.log;
+      console.log = (...args: unknown[]) => void lines.push(args.join(" "));
+      try {
+        await wireCommunityRoles(communityId, addresses, config);
+      } finally {
+        console.log = log;
+      }
+      expect(lines.join("\n")).to.match(/No work offer can be published yet.*WORK_OFFERS_ARBITRATOR/);
+
+      const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
+      expect(await registry.extensionModules(communityId, KEY)).to.equal(addresses.workOffers);
+      const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
+      expect(await adapter.callAllowed(addresses.workOffers, await publishSelector())).to.equal(true);
+      expect(await offers.arbitrator()).to.equal(ethers.ZeroAddress);
+      expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("admin-managed");
+
+      // Only the authority sets the arbitrator and pauses
+      const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+      for (const fn of ["setArbitrator", "pause", "unpause"]) {
+        const selector = offers.interface.getFunction(fn as "pause")!.selector;
+        expect(await accessManager.getTargetFunctionRole(addresses.workOffers, selector), fn).to.equal(0n);
+      }
+    });
+
+    it("sends nothing that the chain already shows when the wiring runs again", async function () {
+      const arbitrator = await deployStableToken((await ethers.getSigners())[0]);
+      const { communityId, addresses, config } = await deploy({ initialMembershipTokens: 0n, workOffersArbitrator: arbitrator });
+      await wireCommunityRoles(communityId, addresses, config);
+      const from = (await ethers.provider.getBlockNumber()) + 1;
+      await wireCommunityRoles(communityId, addresses, config);
+
+      const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
+      const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
+      const offers = await ethers.getContractAt("WorkOffers", addresses.workOffers);
+      expect(await registry.queryFilter(registry.filters.ModuleAddressUpdated(), from)).to.have.length(0);
+      expect(await offers.queryFilter(offers.filters.ArbitratorUpdated(), from)).to.have.length(0);
+      const policies = await adapter.queryFilter(adapter.filters.PolicyUpdated(), from);
+      expect(policies.filter((event: any) => event.args.target === addresses.workOffers)).to.have.length(0);
+    });
+
+    it("sets the optional arbitrator, refuses a wallet, and VERIFY compares it with WORK_OFFERS_ARBITRATOR", async function () {
+      const arbitrator = await deployStableToken((await ethers.getSigners())[0]); // any contract: the address is only stored
+      const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: 0n });
+      let refused: unknown;
+      try {
+        await wireCommunityRoles(communityId, addresses, { ...config, workOffersArbitrator: deployer });
+      } catch (e) {
+        refused = e;
+      }
+      expect(String(refused)).to.match(/Work offers arbitrator 0x[0-9a-fA-F]{40} has no contract code/);
+
+      await wireCommunityRoles(communityId, addresses, { ...config, workOffersArbitrator: arbitrator });
+      const offers = await ethers.getContractAt("WorkOffers", addresses.workOffers);
+      expect(await offers.arbitrator()).to.equal(arbitrator);
+      const verify = (expected: string) =>
+        verifyCommunityDeployment(communityId, addresses, deployer, undefined, undefined, undefined, expected);
+      await verify(arbitrator);
+      let error: unknown;
+      try {
+        await verify(deployer);
+      } catch (e) {
+        error = e;
+      }
+      expect(String(error)).to.match(/WorkOffers arbitrator differs from WORK_OFFERS_ARBITRATOR/);
+    });
+
+    it("VERIFY catches each gap, and the handoff refuses to start while one is open", async function () {
+      const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: FOUNDER_TOKENS });
+      await wireCommunityRoles(communityId, addresses, { ...config, handoffToGovernance: false });
+      const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
+      const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
+
+      await expectVerifyError(communityId, { ...addresses, workOffers: undefined }, deployer, /no WorkOffers/);
+      await (await registry.setExtensionModule(communityId, KEY, addresses.marketplace)).wait();
+      await expectVerifyError(communityId, addresses, deployer, /WorkOffers is not registered/);
+      await (await registry.setExtensionModule(communityId, KEY, addresses.workOffers)).wait();
+
+      await (await adapter.setCallAllowed(addresses.workOffers, await publishSelector(), false)).wait();
+      await expectVerifyError(communityId, addresses, deployer, /treasury cannot publish work offers/);
+      let error: unknown;
+      try {
+        await handoffCommunityToGovernance(addresses, communityId);
+      } catch (e) {
+        error = e;
+      }
+      expect(String(error)).to.match(/treasury cannot publish work offers/);
+      const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+      expect((await accessManager.hasRole(0n, deployer))[0], "the deployer can still fix it").to.equal(true);
+      expect((await accessManager.hasRole(0n, addresses.timelock))[0]).to.equal(false);
+    });
+  });
+
   // SHI-327 R-07: the admin wallet keeps CREDENTIAL_MANAGER_APPROVER_ROLE while the community is Admin-managed.
   const APPROVER_ROLE = 16n;
 

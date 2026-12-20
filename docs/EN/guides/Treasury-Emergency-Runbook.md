@@ -56,6 +56,7 @@ Each module has its own `pause()`/`unpause()`, `restricted` (ADMIN by default: t
 | `CommerceDisputes` | `finalizeDispute`, `cancelDispute`, the arbitrator `rule` callback | `openDispute` |
 | `InvestmentCohortManager` | `createRound`, `invest`, `closeRound`, `withdraw`, `submitMilestone`, `finalizeMilestone` | `objectMilestone`, `requestArbitration`, the arbitrator `rule` callback |
 | `CohortRegistry` | `createCohort`, `addInvestment`, `markRecovered` | round close, release and refund bookkeeping |
+| `WorkOffers` | `publish`, `take` | everything else: deliveries, reviews, disputes, the arbitrator `rule` callback, settlements and refunds |
 | `TreasuryAdapter` | `validateSpend` returns `PAUSED` and the payload builders revert | `isSafeTxAllowed`; it does **not** stop a Safe transaction built earlier |
 
 A purchase that needs a paused router reverts as a whole. A long pause can leave orders unsettled or dispute windows elapsed; no window is extended. To stop the Safe itself use the guard pause (scenarios a and e). To replace a module, deploy a new one and repoint its address in the community registry; state does not migrate and roles must be granted again.

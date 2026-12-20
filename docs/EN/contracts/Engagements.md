@@ -251,6 +251,7 @@ There is no performance-update callback. Whether selection is weighted is decide
 - **CredentialManager**: Handles CREDENTIAL subtype engagements (course completions)
 - **PositionManager**: Handles ROLE subtype (minted when positions close successfully)
 - **InvestmentCohortManager**: Handles Investment SBT issuance (separate from work verification)
+- **[WorkOffers](WorkOffers.md)**: Pays one-off work from escrow when the engagement delivered for an offer is finally approved. It reads `getEngagement`, `isFinal` and `lastEngagementId`; Engagements does not know about offers. When Engagements is replaced, the old contract must keep its roles until the work already taken is decided
 
 ## 📈 Economic Model
 

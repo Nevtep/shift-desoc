@@ -97,7 +97,9 @@ describe("planned transactions for steps 3 and 4", () => {
       "CohortRegistry.setInvestorApproval",
       "CohortRegistry.setRevenueRouter",
       "CohortRegistry.setCohortManager",
-      "Marketplace.setInvestorApproval"
+      "Marketplace.setInvestorApproval",
+      "CommunityRegistry.setExtensionModule",
+      "TreasuryAdapter.setCallAllowed"
     ]);
   });
 
@@ -119,20 +121,35 @@ describe("planned transactions for steps 3 and 4", () => {
       "CohortRegistry.setInvestorApproval",
       "CohortRegistry.setRevenueRouter",
       "CohortRegistry.setCohortManager",
-      "Marketplace.setInvestorApproval"
+      "Marketplace.setInvestorApproval",
+      "CommunityRegistry.setExtensionModule",
+      "TreasuryAdapter.setCallAllowed"
     ]);
     expect(getPlannedTransactions("PROVISION_TREASURY_SAFE", undefined, { eoaTreasury: true })).toEqual([]);
     expect(getPlannedTransactions("PROVISION_TREASURY_SAFE").map((tx) => tx.functionName)).toEqual(["createProxyWithNonce"]);
   });
 
-  it("SHI-333: plans the investment arbitrator last, only when one is configured", () => {
+  it("SHI-333: plans the investment arbitrator right after the investor wiring, only when one is configured", () => {
     const plan = (investmentArbitrator?: boolean) =>
       getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { eoaTreasury: true, investmentArbitrator }).map(
         (tx) => `${tx.contract}.${tx.functionName}`,
       );
-    expect(plan(true).at(-1)).toBe("InvestmentCohortManager.setArbitrator");
+    expect(plan(true).at(plan(true).indexOf("Marketplace.setInvestorApproval") + 1)).toBe("InvestmentCohortManager.setArbitrator");
     expect(plan(true)).toHaveLength(plan(false).length + 1);
     expect(plan(false)).not.toContain("InvestmentCohortManager.setArbitrator");
+  });
+
+  it("SHI-337: plans the work offers arbitrator last, only when one is configured", () => {
+    const plan = (workOffersArbitrator?: boolean) =>
+      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { eoaTreasury: true, workOffersArbitrator }).map(
+        (tx) => `${tx.contract}.${tx.functionName}`,
+      );
+    expect(plan(true).slice(-3)).toEqual([
+      "CommunityRegistry.setExtensionModule",
+      "TreasuryAdapter.setCallAllowed",
+      "WorkOffers.setArbitrator"
+    ]);
+    expect(plan(false)).not.toContain("WorkOffers.setArbitrator");
   });
 
   it("SHI-236: plans one extra bootstrapMembership per additional founder, right after the first", () => {
@@ -154,7 +171,9 @@ describe("planned transactions for steps 3 and 4", () => {
       "setInvestorApproval",
       "setRevenueRouter",
       "setCohortManager",
-      "setInvestorApproval"
+      "setInvestorApproval",
+      "setExtensionModule",
+      "setCallAllowed"
     ]);
   });
 

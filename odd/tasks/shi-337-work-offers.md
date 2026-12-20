@@ -35,7 +35,10 @@ Marks: **[owner]** decided by the owner; **[design]** chosen while writing this 
 
 - S11 [owner] "The worker submits a normal engagement with evidence and the usual jury verifies it." The worker then links it with `deliver`, before the deadline.
 - S12 [owner] "An engagement can be used for one offer only. It must belong to whoever took the task, match the offer's action type and have been submitted after the task was taken." Submitted after means an engagement id above `lastEngagementId` at the moment of taking.
-- S13 When the engagement is finally rejected (`isFinal`), anyone can reopen the offer.
+- S13 [owner] When the engagement is finally rejected (`isFinal`), the worker can take it to the external arbitrator, paying the fee.
+  - Anyone starts that period once the rejection is final. It lasts as long as the review period fixed in the offer, and needs evidence, like an objection.
+  - If the worker does nothing, then anyone can reopen the offer and the funder can cancel it. Not before.
+  - A rejection because the jury never voted counts as a rejection: the worker has the same recourse.
 
 ### Review and payment
 
@@ -44,15 +47,15 @@ Marks: **[owner]** decided by the owner; **[design]** chosen while writing this 
   - After it, anyone can settle and the worker is paid. The funder can accept earlier.
 - S15 [owner] "The external arbitrator decides: the worker is paid or the money goes back."
   - Objecting needs evidence and opens the dispute in the same transaction. Whoever objects pays the arbitration fee; any excess is returned. [design, announced to the owner]
-  - Ruling 2 returns the money. Any other ruling pays the worker, whose work the jury already approved.
-  - If the arbitrator has not ruled after 30 days, anyone can close the dispute and the worker is paid.
-- S16 [owner] "The funder alone can never keep both the work and the money."
+  - Ruling 1 pays the worker and ruling 2 returns the money.
+  - [design] Without a decision the jury's result stands. A refusal to rule, a ruling after 30 days or no ruling after 30 days pays the worker if the jury approved, and returns the money if it rejected.
+- S16 [owner] "The funder alone can never keep both the work and the money." S13 covers the case where the funder is a juror and no appeal panel can be drawn.
 - S17 [design] The ruling only records the outcome. `settle` moves the money, so a token that refuses a transfer cannot block the arbitrator.
 
 ### Cancel and manage
 
-- S18 The funder can cancel, and gets the full amount back, while the offer is open, or when it was taken and the deadline passed without delivery. Never while a worker is in time, or after delivery, unless the engagement was finally rejected.
-- S19 [design] For offers paid by the treasury, choosing the worker, cancelling, accepting and objecting are open to a position with permission (`SBTPermissions`), or to the community authority, as in store claims. A governance vote takes longer than the review period, so without a position nobody could object in time. For a member's offer only that member can do it.
+- S18 The funder can cancel, and gets the full amount back, while the offer is open, or when it was taken and the deadline passed without delivery. Never while a worker is in time, or after delivery, unless the engagement was finally rejected and the worker's period to go to the arbitrator ended.
+- S19 [design] For offers paid by the treasury, choosing the worker, cancelling, accepting and objecting are open to a position with permission (`SBTPermissions`), or to the community authority, as in store claims. A governance vote takes longer than the review period, so without a position nobody could object in time. For a member's offer only that member can do it. Nobody can choose themselves as the worker of a treasury offer they manage: they could renew their own deadline forever.
 - S20 Refunds of treasury offers go to the community's current treasury; refunds of members' offers go to the member.
 
 ### Safety
@@ -78,15 +81,17 @@ Several winners, partial payments, tips, applications on-chain, an on-chain link
 
 ## Accepted limits
 
-- A funder who is also a verifier can be drawn for the jury. They cannot block the payment alone: the appeal panel never includes an original juror.
+- A funder who is also a verifier can be drawn for the jury. With few verifiers there may be no appeal panel, so S13 gives the worker the external arbitrator.
+- A worker paid by a ruling after a rejection gets the money only: the engagement stays rejected, without SBT or membership reward.
+- A contract wallet that cannot receive ERC-721 tokens can never be approved, because approval mints the SBT.
 - If the token refuses the recipient, that offer waits and can be retried. Other offers are not affected.
 - If governance deactivates the action type after someone took the task, they cannot submit and the offer reopens unpaid.
 - Nothing notifies the contract when a jury resolves, so someone has to send the review, settle and reopen transactions. All three are open to anyone.
 
 ## Tasks
 
-- [x] T1 (S1, S4-S23) contract, interface, ParamController bounds and Foundry tests. High risk: its own commit. Route: delegated (long parent session). Commit 04e21ee9.
-- [ ] T2 (S2, S3, S7) layer factory, deploy scripts, wizard, roles, access matrix, allowlists, ABIs, bundles, verification. Route: delegated after T1.
+- [x] T1 (S1, S4-S23) contract, interface, ParamController bounds and Foundry tests. High risk: its own commit. Route: delegated (long parent session). Commits 04e21ee9 and e65f1ec4.
+- [x] T2 (S2, S3, S7) layer factory, deploy scripts, wizard, roles, access matrix, allowlists, ABIs, bundles, verification. Route: delegated after T1. Commits 88c01e68, f2802a80, e16bbb1b, e9ae3d57.
 - [ ] T3 (S24) indexer. Route: delegated after T2.
 - [ ] T4 (S25-S27) Manager. Route: delegated, in parallel with T3 once the API shape is fixed.
 - [ ] T5 (S28) docs EN/ES.
@@ -102,5 +107,9 @@ Several winners, partial payments, tips, applications on-chain, an on-chain link
 - L2 (2026-12-19): told the owner that S6 and the fee rule of S15 follow the store and investment rounds unless they say otherwise.
 - L3 (2026-12-19): mapped the precedents. Money and arbitrator follow `InvestmentCohortManager`; permissions follow `CommerceDisputes`; registration follows `MembershipInvites`.
 - L4 (2026-12-20): T1 done. RED: 70 of 73 tests failed against a stub. GREEN: 68 WorkOffers, 2 ParamController and 3 guard tests; full `forge test` 1452 passed, 0 failed, 1 skipped. Deployed size 15,594 bytes. S10 corrected after the implementer showed that the first wording could hold the money forever.
+- L5 (2026-12-20): the independent verifier failed S16. With 3 approvals of 3 and five verifiers, a funder drawn as juror rejected alone, no appeal panel could be drawn, and the funder kept the work and the money. It also found that a worker holding the treasury position could renew their own deadline.
+- L6 (2026-12-20, owner): asked whether the worker should be able to take a final rejection to the external arbitrator, paying its cost, in the same period as an objection, the owner answered: "Sí, agregalo". S13, S15, S16, S18 and S19 rewritten; T1 reopened.
+- L7 (2026-12-20): recourse of S13 done. RED: 31 new tests failed. GREEN: full `forge test` 1470 passed, 0 failed, 1 skipped. Deployed size 16,221 bytes. Two people who manage treasury offers could still choose each other and renew a deadline; ending their positions stops it.
+- L8 (2026-12-20): T2 done. The module is deployed by CoordinationLayerFactory: 9,463,254 gas, against 13,242,544 already used by Commerce. After merging the recourse: `pnpm hh:test` 61, web 2034, indexer 196, `check:events`, 35 artifacts checked, `tsc` with its 23 known errors.
 
 Risk: high. Items 1, 2 and 3: escrowed money, roles and a new public contract. Independent verifier required.

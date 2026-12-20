@@ -178,4 +178,20 @@ describe("preflightRows", () => {
     const result = await preflightRows(c, [row(ALICE, 10n)], { now: NOW, windowSeconds: 3600 });
     expect(result.rows[0]).toMatchObject({ ok: false, code: "UNAVAILABLE" });
   });
+
+  it("SHI-337: an approval uses the window like a payment, but the money is still there for the next call", async () => {
+    const c = chain({
+      balanceOf: vi.fn(async () => 1000n),
+      capBps: vi.fn(async () => 5000),
+      maxSpendPerTx: vi.fn(async () => 500n),
+      windowStatus: vi.fn(async () => ({ active: true, windowStart: BigInt(NOW - 10), windowCap: 900n, windowSpent: 0n })),
+    });
+    const approve: PreflightRow = { inner: { to: USDC, data: "0x095ea7b3" }, spend: { token: USDC, amount: 450n, staysInSafe: true } };
+    const publish: PreflightRow = { inner: { to: ALICE, data: "0x12345678" }, spend: { token: USDC, amount: 450n } };
+    const fits = await preflightRows(c, [approve, publish], { now: NOW, windowSeconds: 100 });
+    expect(fits.rows.map((r) => r.code)).toEqual(["OK", "OK"]);
+    const more = (row: PreflightRow): PreflightRow => ({ ...row, spend: { ...row.spend!, amount: 451n } });
+    const over = await preflightRows(c, [more(approve), more(publish)], { now: NOW, windowSeconds: 100 });
+    expect(over.rows.map((r) => r.code)).toEqual(["OK", "WINDOW_EXCEEDED"]);
+  });
 });

@@ -66,6 +66,8 @@ export type CommunityStackAddresses = SharedInfra & {
   sbtPermissions: string;
   positionSanctions: string;
   projectFactory: string;
+  /** SHI-337: one-off work paid from escrow; an extension module of the CommunityRegistry. */
+  workOffers: string;
 };
 
 export type DeploymentJson = {
@@ -90,6 +92,8 @@ export type CommunityDeployConfig = {
   commerceArbitrator?: string;
   /** SHI-333: optional ERC-792 arbitrator for investment milestone disputes. Unset = none (rounds with milestones cannot be created). */
   investmentArbitrator?: string;
+  /** SHI-337: optional ERC-792 arbitrator for work offers. Unset = none (no offer can be published until one is set). */
+  workOffersArbitrator?: string;
   /**
    * SHI-246: accounts granted TREASURY_GUARDIAN_ROLE (may pause treasury outflows, nothing else).
    * `undefined` = default to the founder; an empty list is valid (no guardian).
@@ -1054,6 +1058,13 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     nextCommunityId,
   );
   const projectFactory = await deploy<any>("ProjectFactory", accessManagerAddress, nextCommunityId);
+  const workOffers = await deploy<any>(
+    "WorkOffers",
+    accessManagerAddress,
+    nextCommunityId,
+    await sbtPermissions.getAddress(),
+    shared.communityRegistry,
+  );
 
   const moduleAddresses: CommunityModuleAddresses = {
     accessManager: accessManagerAddress,
@@ -1138,6 +1149,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     sbtPermissions: await sbtPermissions.getAddress(),
     positionSanctions: await positionSanctions.getAddress(),
     projectFactory: await projectFactory.getAddress(),
+    workOffers: await workOffers.getAddress(),
   };
 
   const currentBlock = await ethers.provider.getBlockNumber();
@@ -1313,6 +1325,7 @@ export async function wireCommunityRoles(
     await (await commerceDisputes.setArbitrator(config.commerceArbitrator, "0x", txOverrides)).wait();
   }
   await wireInvestorContracts(addresses, signer, txOverrides, config.investmentArbitrator);
+  await wireWorkOffers(communityId, addresses, signer, txOverrides, config.workOffersArbitrator);
 
   // Founder power is minted BEFORE any handoff so governance never takes over a community with zero votes.
   if (config.initialMembershipTokens > 0n) {
@@ -1412,6 +1425,76 @@ async function wireInvestorContracts(
     if (!same(await manager.arbitrator(), investmentArbitrator)) {
       await (await manager.setArbitrator(investmentArbitrator, "0x", txOverrides)).wait();
     }
+  }
+}
+
+/** CommunityRegistry extension key of WorkOffers. */
+const WORK_OFFERS_KEY = ethers.id("workOffers");
+
+/**
+ * SHI-337: the community finds the module under its extension key and the treasury may publish offers through its
+ * adapter. Needs the registry admin and the AccessManager ADMIN_ROLE, so it runs before any handoff. Safe to re-run:
+ * every value is read first and only a differing one is sent.
+ */
+async function wireWorkOffers(
+  communityId: number,
+  addresses: CommunityStackAddresses,
+  signer: any,
+  txOverrides: TxOverrides,
+  arbitrator: string | undefined,
+): Promise<void> {
+  if (!addresses.workOffers) {
+    throw new Error("WorkOffers is not deployed for this community (stack predates SHI-337): redeploy the community.");
+  }
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry, signer);
+  const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter, signer);
+  const offers = await ethers.getContractAt("WorkOffers", addresses.workOffers, signer);
+  if (!same(await registry.extensionModules(communityId, WORK_OFFERS_KEY), addresses.workOffers)) {
+    await (await registry.setExtensionModule(communityId, WORK_OFFERS_KEY, addresses.workOffers, txOverrides)).wait();
+  }
+  const publish = offers.interface.getFunction("publish")!.selector;
+  if (!(await adapter.callAllowed(addresses.workOffers, publish))) {
+    await (await adapter.setCallAllowed(addresses.workOffers, publish, true, txOverrides)).wait();
+  }
+  if (arbitrator) {
+    if ((await ethers.provider.getCode(arbitrator)) === "0x") {
+      throw new Error(`Work offers arbitrator ${arbitrator} has no contract code`);
+    }
+    if (!same(await offers.arbitrator(), arbitrator)) {
+      await (await offers.setArbitrator(arbitrator, "0x", txOverrides)).wait();
+    }
+  }
+  if ((await offers.arbitrator()) === ethers.ZeroAddress) {
+    console.log(
+      "ℹ️  No work offer can be published yet: WorkOffers has no arbitrator. Set WORK_OFFERS_ARBITRATOR before the " +
+        "deploy, or call WorkOffers.setArbitrator later from the community authority.",
+    );
+  }
+}
+
+/** SHI-337: what `wireWorkOffers` leaves in place, read from the chain. */
+async function verifyWorkOffersWiring(
+  communityId: number,
+  addresses: CommunityStackAddresses,
+  arbitrator?: string,
+): Promise<void> {
+  if (!addresses.workOffers) throw new Error("Deployment record has no WorkOffers (stack predates SHI-337)");
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
+  const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
+  const offers = await ethers.getContractAt("WorkOffers", addresses.workOffers);
+  if (!same(await registry.extensionModules(communityId, WORK_OFFERS_KEY), addresses.workOffers)) {
+    throw new Error("WorkOffers is not registered as the community's workOffers extension module");
+  }
+  if (!same(await offers.communityRegistry(), addresses.communityRegistry) || Number(await offers.communityId()) !== communityId) {
+    throw new Error("WorkOffers belongs to another community or registry");
+  }
+  if (!(await adapter.callAllowed(addresses.workOffers, offers.interface.getFunction("publish")!.selector))) {
+    throw new Error("The treasury cannot publish work offers: TreasuryAdapter does not allow WorkOffers.publish");
+  }
+  if (arbitrator && !same(await offers.arbitrator(), arbitrator)) {
+    throw new Error("WorkOffers arbitrator differs from WORK_OFFERS_ARBITRATOR");
   }
 }
 
@@ -1654,6 +1737,10 @@ export async function handoffCommunityToGovernance(addresses: CommunityStackAddr
   if (!deployerIsAdmin) {
     throw new Error("Handoff requires the signer to hold AccessManager ADMIN_ROLE (community already handed off?)");
   }
+  // SHI-337: afterwards only a governance vote could complete it, so an open gap stops the handoff here.
+  // A community deployed before SHI-337 has no module to check.
+  if (addresses.workOffers) await verifyWorkOffersWiring(communityId, addresses);
+  else console.warn("No WorkOffers address in the deployment record: work offers were not checked before the handoff.");
 
   // SHI-245 S6/S7: the Safe goes to the Timelock while the deployer is still its owner and AccessManager admin.
   if (addresses.treasurySafe && addresses.treasuryGuard) {
@@ -1728,6 +1815,7 @@ export async function verifyCommunityDeployment(
   treasuryGuardians?: string[],
   commerceArbitrator: string | undefined = process.env.COMMERCE_ARBITRATOR || undefined,
   investmentArbitrator: string | undefined = process.env.INVESTMENT_ARBITRATOR || undefined,
+  workOffersArbitrator: string | undefined = process.env.WORK_OFFERS_ARBITRATOR || undefined,
 ): Promise<AuthorityMode> {
   assertStrictStagingMode(networkName());
   const accessManager = await ethers.getContractAt("AccessManager", addresses.accessManager);
@@ -1872,6 +1960,7 @@ export async function verifyCommunityDeployment(
     throw new Error("CommerceDisputes arbitrator differs from COMMERCE_ARBITRATOR");
   }
   await verifyInvestorWiring(addresses, accessManager, investmentArbitrator);
+  await verifyWorkOffersWiring(communityId, addresses, workOffersArbitrator);
 
   const deployer = deployerAddress ?? (await ethers.getSigners())[0].address;
 

@@ -104,6 +104,21 @@ describe("useWriteSurface", () => {
     expect(write).toHaveBeenCalledWith(expect.objectContaining({ value: 7n }));
   });
 
+  it("SHI-337: reads the value to send with its own arguments (the fee of one offer)", async () => {
+    net.walletCanCall = [true, 0];
+    simulate.mockResolvedValue(undefined);
+    write.mockResolvedValue("0xhash");
+    waitReceipt.mockResolvedValue({ status: "success" });
+    readContract.mockImplementationOnce(async () => 11n as never);
+    const { result } = surfaceOf({ unrestricted: true });
+    await waitFor(() => expect(result.current.surface.kind).toBe("direct"));
+    await act(async () => {
+      await result.current.execute([], { valueFrom: "arbitrationCost", valueFromArgs: [4n] });
+    });
+    expect(readContract).toHaveBeenCalledWith(expect.objectContaining({ address: TOKEN, functionName: "arbitrationCost", args: [4n] }));
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({ value: 11n }));
+  });
+
   it("reports distinct phases: simulating, then awaiting the signature (before the wallet is asked), then confirming", async () => {
     net.walletCanCall = [true, 0];
     simulate.mockResolvedValue({ request: { functionName: "setCommunityActive" } });

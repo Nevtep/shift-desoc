@@ -44,6 +44,10 @@ Everything else is rejected with a reason: `TREASURY_NOT_SET`, `VALUE_NOT_ZERO`,
 
 The community token is an allowed token and `CommunityToken.redeem(uint256)` is a registered call, so the Safe can redeem community tokens for USDC. `isSafeTxAllowed` is the static policy only; the pause of the adapter does not change its answer (the guard has its own pause).
 
+### Funding a work offer
+
+The deploy registers `WorkOffers.publish` as an allowed call. The Safe funds an offer with two transactions: `approve(workOffers, amount)` on an allowed token, then `publish`. With a window limit on, the guard counts the approval and the transfer, so the offer uses **twice its amount** of the limit. The per-transaction cap checks each transaction on its own. Refunds return to the Safe and do not give back any of the limit. See [WorkOffers](WorkOffers.md).
+
 ## Builders (all `view`)
 
 - `buildSafeExecTx(to, value, data)`: `(safe, 0, execTransaction calldata)` with the pre-validated signature of the Timelock (`bytes32(owner) | 0 | 0x01`, zero gas parameters). No signature round: the Timelock is the single owner, threshold 1.

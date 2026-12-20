@@ -23,7 +23,8 @@ ICommunityRegistry      public immutable communityRegistry;   // fuente de la te
 IERC20                  public immutable investmentToken;     // la moneda de inversión
 
 uint256 public constant MAX_TRANCHES = 8;
-uint64  public constant ARBITRATION_TIMEOUT = 30 days;
+uint64  public constant ARBITRATION_REQUEST_PERIOD = 30 days; // para solicitar el jurado, desde la objeción
+uint64  public constant ARBITRATION_TIMEOUT = 90 days;        // para que el jurado falle, desde la solicitud
 uint256 public constant RULING_FOR_INVESTORS = 2;
 
 address public arbitrator;        // jurado para las rondas que se creen desde ahora
@@ -61,7 +62,7 @@ El `termsHash` de la cohorte es `keccak256(abi.encode(terms, arbitrator, arbitra
 | `withdraw(cohortId)` | Cada inversor, una vez | Ronda fracasada: toda la inversión, y el SBT de inversión queda marcado como terminado. Reembolso abierto: su parte de lo no liberado; un reembolso parcial mantiene el SBT cobrando sobre la parte liberada. |
 | `submitMilestone(cohortId, evidenceHash)` | ADMIN | La comunidad presenta el siguiente hito antes de su fecha límite y abre la ventana de objeción. |
 | `objectMilestone(cohortId)` | Inversores de la cohorte, dentro de la ventana | Peso = lo que invirtió. Una mayoría de lo recaudado por la ronda pasa el hito a OBJECTED. |
-| `requestArbitration(cohortId)` | Cualquiera, con pago, dentro de `ARBITRATION_TIMEOUT` desde la objeción | Abre una disputa ERC-792 con dos opciones. Quien llama paga `arbitrationCost`; el excedente se devuelve. |
+| `requestArbitration(cohortId)` | Cualquiera, con pago, dentro de `ARBITRATION_REQUEST_PERIOD` desde la objeción | Abre una disputa ERC-792 con dos opciones. Quien llama paga `arbitrationCost`; el excedente se devuelve. |
 | `rule(disputeId, ruling)` | El árbitro de la ronda | El fallo `2` favorece a los inversores; cualquier otro fallo cuenta a favor de la comunidad. |
 | `finalizeMilestone(cohortId)` | Cualquiera | Resuelve un hito cuyo tiempo se agotó (abajo). |
 | `pause()` / `unpause()` | ADMIN | Interruptor de emergencia. |
@@ -75,9 +76,9 @@ Eventos: `ArbitratorUpdated`, `RoundCreated`, `Invested`, `TrancheReleased`, `Mi
 | Situación | Resultado |
 | --- | --- |
 | Presentado, sin objeción mayoritaria al cerrar la ventana | **Cumplido**: se libera el siguiente tramo. |
-| Objetado, nadie solicita el jurado dentro de los 30 días desde la objeción | **Cumplido**: la carga de la prueba es de quienes objetan. |
+| Objetado, nadie solicita el jurado dentro de los 30 días desde la objeción (`ARBITRATION_REQUEST_PERIOD`) | **Cumplido**: la carga de la prueba es de quienes objetan. |
 | En el jurado, fallo 1 o cualquier fallo distinto de 2 | **Cumplido**. |
-| En el jurado, sin fallo dentro de los 30 días desde la solicitud | **Cumplido**. Un fallo que llega después no lo cambia, aunque nadie haya llamado todavía a `finalizeMilestone`. |
+| En el jurado, sin fallo dentro de los 90 días desde la solicitud (`ARBITRATION_TIMEOUT`) | **Cumplido**. Un fallo que llega después no lo cambia, aunque nadie haya llamado todavía a `finalizeMilestone`. |
 | En el jurado, fallo 2 | **No cumplido**: se abren los reembolsos; cada inversor retira su parte de lo no liberado. |
 | No presentado a su fecha límite | **Atrasado**: se abren los reembolsos, sin permiso de nadie. |
 
@@ -86,6 +87,8 @@ Un hito presentado a tiempo sigue el camino normal aunque su fecha límite venza
 ### El jurado
 
 Las disputas de inversión usan la misma interfaz ERC-792 (`IArbitratorV2`) y el mismo tipo de dirección de árbitro configurable que CommerceDisputes. Al jurado se le hace una pregunta con dos respuestas: liberar los fondos a la comunidad (1) o fallar a favor de los inversores (2). Los costos de arbitraje y de apelación los paga quien los solicita.
+
+`setArbitrator(arbitrator, extraData)` elige el jurado. El límite para fallar es una red de seguridad para un árbitro que nunca responde; la duración normal depende de la corte elegida en `extraData`, por lo que conviene elegir una con períodos cortos. Con Kleros, algunas cortes resuelven en cerca de una semana, y la general puede tardar varias semanas con apelaciones.
 
 > **Estado del árbitro:** Kleros Court V2 es el jurado previsto, pero todavía no tiene un gateway publicado en Base ni en Base Sepolia. Hasta que esté disponible, la dirección del árbitro contiene el contrato que configure la comunidad (`INVESTMENT_ARBITRATOR` en el despliegue, `setArbitrator` después), y ese contrato debe presentarse a los inversores como **un árbitro que no es un jurado externo**.
 

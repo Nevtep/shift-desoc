@@ -20,21 +20,42 @@ const pairsOf = (condition: any): Array<[string, unknown]> => {
 const same = (a: unknown, b: unknown) =>
   typeof a === "string" && typeof b === "string" ? a.toLowerCase() === b.toLowerCase() : a === b;
 
-/** Read client for API routes over the rows of `createFakeDb`: select().from().where(); ordering is ignored. */
+/** Column and direction of a drizzle `desc(column)` / `asc(column)` / plain column. */
+const orderOf = (term: any): { column: string; descending: boolean } | null => {
+  if (typeof term?.name === "string") return { column: term.name, descending: false };
+  const chunks: any[] = term?.queryChunks ?? [];
+  const column = chunks.find((chunk) => chunk && typeof chunk.name === "string" && "table" in chunk)?.name;
+  const descending = chunks.some((chunk) => Array.isArray(chunk?.value) && chunk.value.join("").trim() === "desc");
+  return column ? { column, descending } : null;
+};
+
+/** Read client for API routes over the rows of `createFakeDb`: select().from().where().orderBy().limit().offset(). */
 const readClient = (db: any) => ({
   select: () => ({
     from: (table: unknown) => {
       let rows: any[] = db.__rows(table);
+      let max = Infinity;
+      let skip = 0;
       const query: any = {
         where(condition: unknown) {
           const pairs = pairsOf(condition);
           rows = rows.filter((row) => pairs.every(([column, value]) => same(row[column], value)));
           return query;
         },
-        orderBy: () => query,
-        limit: (n: number) => ((rows = rows.slice(0, n)), query),
-        offset: (n: number) => ((rows = rows.slice(n)), query),
-        then: (resolve: any, reject: any) => Promise.resolve(rows).then(resolve, reject),
+        orderBy(...terms: unknown[]) {
+          const orders = terms.map(orderOf).filter((order) => order !== null);
+          rows = [...rows].sort((a, b) => {
+            for (const { column, descending } of orders) {
+              if (a[column] === b[column]) continue;
+              return a[column] < b[column] === descending ? 1 : -1;
+            }
+            return 0;
+          });
+          return query;
+        },
+        limit: (n: number) => ((max = n), query),
+        offset: (n: number) => ((skip = n), query),
+        then: (resolve: any, reject: any) => Promise.resolve(rows.slice(skip, skip + max)).then(resolve, reject),
       };
       return query;
     },

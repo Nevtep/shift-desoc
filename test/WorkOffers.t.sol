@@ -8,6 +8,7 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 import {WorkOffers} from "contracts/modules/WorkOffers.sol";
 import {Engagements} from "contracts/modules/Engagements.sol";
 import {SBTPermissions} from "contracts/modules/SBTPermissions.sol";
+import {VerifierElection} from "contracts/modules/VerifierElection.sol";
 import {TreasuryPolicyGuard} from "contracts/modules/TreasuryPolicyGuard.sol";
 import {ValuableActionRegistry} from "contracts/modules/ValuableActionRegistry.sol";
 import {IArbitrableV2} from "contracts/modules/interfaces/IArbitrableV2.sol";
@@ -60,9 +61,25 @@ contract WorkOffersTest is WorkOffersStack {
         offers.object(id, "ipfs://bad", 0);
     }
 
-    function _expireRejected(uint256 engagementId) internal {
-        _judge(engagementId, false);
+    /// @dev The jury rejects, nobody appeals and the worker's period to go to the arbitrator starts
+    function _reject(uint256 id) internal {
+        _judge(_offer(id).engagementId, false);
         _later(7 days + 1);
+        offers.startReview(id);
+    }
+
+    function _rejected(address publisher) internal returns (uint256 id) {
+        id = _publish(publisher, usdc, address(0));
+        _take(worker, id);
+        _deliver(worker, id);
+        _reject(id);
+    }
+
+    /// @dev The worker's dispute over a rejection
+    function _recourse(address publisher) internal returns (uint256 id) {
+        id = _rejected(publisher);
+        vm.prank(worker);
+        offers.disputeRejection(id, "ipfs://good");
     }
 
     // ============ S4 to S7: publish ============
@@ -237,12 +254,13 @@ contract WorkOffersTest is WorkOffersStack {
         vm.expectRevert(abi.encodeWithSelector(WorkOffers.HoldsTask.selector, first));
         _take(worker, second);
 
-        uint256 engagementId = _deliver(worker, first);
+        _deliver(worker, first);
         assertEq(offers.taskOf(worker), 0);
         _take(worker, second); // while the jury still decides the first
 
         // the end of the first must not free the place held by the second
-        _expireRejected(engagementId);
+        _reject(first);
+        _later(7 days + 1);
         offers.reopen(first);
         assertEq(offers.taskOf(worker), second);
     }
@@ -394,7 +412,8 @@ contract WorkOffersTest is WorkOffersStack {
         vm.expectRevert(abi.encodeWithSelector(WorkOffers.EngagementMismatch.selector, engagementId));
         offers.deliver(second, engagementId);
 
-        _expireRejected(engagementId);
+        _reject(first);
+        _later(7 days + 1);
         offers.reopen(first);
         vm.prank(worker);
         offers.giveBack(second);
@@ -428,36 +447,46 @@ contract WorkOffersTest is WorkOffersStack {
         offers.reopen(id);
     }
 
-    function testReopenWaitsForTheFinalRejection() public {
+    function testReopenWaitsForTheFinalRejectionAndTheWorkersPeriod() public {
         (uint256 id, uint256 engagementId) = _delivered();
-        bytes memory notRejected = abi.encodeWithSelector(WorkOffers.NotFinallyRejected.selector, engagementId);
-        vm.expectRevert(notRejected); // the jury has not decided
-        offers.reopen(id);
+        bytes memory notFinal = abi.encodeWithSelector(WorkOffers.NotFinal.selector, engagementId);
+        vm.expectRevert(notFinal); // the jury has not decided
+        offers.startReview(id);
         _judge(engagementId, false);
-        vm.expectRevert(notRejected); // the worker can appeal
-        offers.reopen(id);
+        vm.expectRevert(notFinal); // the worker can appeal
+        offers.startReview(id);
         _later(7 days + 1);
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.DELIVERED)); // the worker's period has not started
+        offers.reopen(id);
+        offers.startReview(id);
+        _later(7 days);
+        vm.expectRevert(abi.encodeWithSelector(WorkOffers.TooEarly.selector, vm.getBlockTimestamp()));
+        offers.reopen(id);
+        _later(1);
         offers.reopen(id);
 
         WorkOffers.Offer memory o = _offer(id);
         assertEq(uint8(o.status), uint8(WorkOffers.Status.OPEN));
         assertEq(o.engagementId, 0);
         assertEq(o.worker, address(0));
+        assertEq(o.reviewEnds, 0);
         vm.expectRevert(abi.encodeWithSelector(WorkOffers.CannotTakeAgain.selector, worker));
         _take(worker, id);
     }
 
-    /// @dev Neither reopening nor cancelling gets ahead of an appeal, and the appeal that wins is paid
+    /// @dev Nothing gets ahead of an appeal, and the appeal that wins is paid
     function testASuccessfulAppealIsPaid() public {
         (uint256 id, uint256 engagementId) = _delivered();
         _judge(engagementId, false);
         vm.prank(worker);
         uint256 appealId = engagements.submitAppeal(engagementId, "ipfs://appeal");
         _later(30 days);
-        vm.expectRevert(abi.encodeWithSelector(WorkOffers.NotFinallyRejected.selector, engagementId));
+        vm.expectRevert(abi.encodeWithSelector(WorkOffers.NotFinal.selector, engagementId));
+        offers.startReview(id);
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.DELIVERED));
         offers.reopen(id);
         vm.prank(funder);
-        vm.expectRevert(abi.encodeWithSelector(WorkOffers.NotFinallyRejected.selector, engagementId));
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.DELIVERED));
         offers.cancel(id, 0);
 
         _answerAppealJury(appealId);
@@ -466,9 +495,8 @@ contract WorkOffersTest is WorkOffersStack {
             vm.prank(jurors[i]);
             engagements.voteAppeal(appealId, true);
         }
-        vm.expectRevert(abi.encodeWithSelector(WorkOffers.NotFinallyRejected.selector, engagementId));
-        offers.reopen(id);
         offers.startReview(id);
+        assertEq(uint8(_status(id)), uint8(WorkOffers.Status.REVIEW));
         _later(7 days + 1);
         offers.settle(id);
         assertEq(usdc.balanceOf(worker), AMOUNT);
@@ -483,6 +511,8 @@ contract WorkOffersTest is WorkOffersStack {
         uint256 appealId = engagements.submitAppeal(engagementId, "ipfs://appeal");
         _later(7 days + 1);
         engagements.resolveExpiredAppeal(appealId);
+        offers.startReview(id);
+        _later(7 days + 1);
         offers.reopen(id);
         vm.prank(funder);
         offers.cancel(id, 0);
@@ -493,26 +523,19 @@ contract WorkOffersTest is WorkOffersStack {
 
     function testAnyoneStartsTheReviewOnceApproved() public {
         (uint256 id, uint256 engagementId) = _delivered();
-        bytes memory notApproved = abi.encodeWithSelector(WorkOffers.NotFinallyApproved.selector, engagementId);
-        vm.expectRevert(notApproved);
+        vm.expectRevert(abi.encodeWithSelector(WorkOffers.NotFinal.selector, engagementId));
         offers.startReview(id);
         _judge(engagementId, true);
 
         uint64 ends = uint64(vm.getBlockTimestamp()) + 7 days;
         vm.expectEmit(address(offers));
-        emit WorkOffers.ReviewStarted(id, outsider, ends);
+        emit WorkOffers.ReviewStarted(id, outsider, true, ends);
         vm.prank(outsider);
         offers.startReview(id);
         assertEq(_offer(id).reviewEnds, ends);
+        assertTrue(_offer(id).approved);
 
         vm.expectRevert(_invalidStatus(WorkOffers.Status.REVIEW));
-        offers.startReview(id);
-    }
-
-    function testARejectionDoesNotStartTheReview() public {
-        (uint256 id, uint256 engagementId) = _delivered();
-        _expireRejected(engagementId);
-        vm.expectRevert(abi.encodeWithSelector(WorkOffers.NotFinallyApproved.selector, engagementId));
         offers.startReview(id);
     }
 
@@ -547,6 +570,259 @@ contract WorkOffersTest is WorkOffersStack {
         vm.prank(funder);
         vm.expectRevert(_invalidStatus(WorkOffers.Status.PAID));
         offers.accept(id, 0);
+    }
+
+    // ============ S13: the worker takes a rejection to the arbitrator ============
+
+    function testAnyoneStartsTheWorkersPeriodOnceRejected() public {
+        (uint256 id, uint256 engagementId) = _delivered();
+        _judge(engagementId, false);
+        _later(7 days + 1);
+        uint64 ends = uint64(vm.getBlockTimestamp()) + 7 days;
+        vm.expectEmit(address(offers));
+        emit WorkOffers.ReviewStarted(id, outsider, false, ends);
+        vm.prank(outsider);
+        offers.startReview(id);
+        WorkOffers.Offer memory o = _offer(id);
+        assertEq(uint8(o.status), uint8(WorkOffers.Status.REJECTED));
+        assertEq(o.reviewEnds, ends);
+        assertFalse(o.approved);
+    }
+
+    function testTheWorkersPeriodIsTheOneFixedInTheOffer() public {
+        params.setUint256(COMMUNITY_ID, REVIEW_PERIOD, 3 days);
+        (uint256 id,) = _delivered();
+        params.setUint256(COMMUNITY_ID, REVIEW_PERIOD, 30 days);
+        _reject(id);
+        assertEq(_offer(id).reviewEnds, vm.getBlockTimestamp() + 3 days);
+    }
+
+    function testTheWorkerDisputesARejectionAndPaysForIt() public {
+        arbitrator.setCost(1 ether);
+        vm.deal(worker, 10 ether);
+        uint256 id = _rejected(funder);
+        _later(7 days); // the last second counts
+
+        vm.startPrank(worker);
+        vm.expectRevert(WorkOffers.MissingURI.selector);
+        offers.disputeRejection{value: 1 ether}(id, "");
+        vm.expectRevert(abi.encodeWithSelector(WorkOffers.FeeUnderpaid.selector, 1 ether, 1 ether - 1));
+        offers.disputeRejection{value: 1 ether - 1}(id, "ipfs://good");
+
+        IArbitratorV2 arb = IArbitratorV2(address(arbitrator));
+        vm.expectEmit(address(offers));
+        emit WorkOffers.OfferDisputed(id, 1, worker);
+        vm.expectEmit(address(offers));
+        emit IArbitrableV2.DisputeRequest(arb, 1, id, 0, "ipfs://task");
+        vm.expectEmit(address(offers));
+        emit IEvidence.Evidence(arb, id, worker, "ipfs://good");
+        offers.disputeRejection{value: 3 ether}(id, "ipfs://good");
+        assertEq(worker.balance, 9 ether); // the excess came back
+        assertEq(uint8(_status(id)), uint8(WorkOffers.Status.DISPUTED));
+
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.DISPUTED));
+        offers.disputeRejection{value: 1 ether}(id, "ipfs://good");
+        vm.stopPrank();
+
+        vm.prank(funder); // the other side answers
+        offers.submitEvidence(id, "ipfs://bad", 0);
+    }
+
+    function testNobodyDisputesARejectionLate() public {
+        uint256 id = _rejected(funder);
+        _later(7 days + 1);
+        vm.prank(worker);
+        vm.expectRevert(WorkOffers.DeadlinePassed.selector);
+        offers.disputeRejection(id, "ipfs://good");
+    }
+
+    function testOnlyTheWorkerDisputesARejection() public {
+        uint256 id = _rejected(treasury);
+        address[5] memory others = [funder, worker2, coordinator, treasury, address(this)];
+        for (uint256 i; i < 5; ++i) {
+            vm.prank(others[i]);
+            vm.expectRevert(abi.encodeWithSelector(WorkOffers.NotWorker.selector, others[i]));
+            offers.disputeRejection(id, "ipfs://good");
+        }
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.REJECTED)); // an objection is for approved work
+        offers.object(id, "ipfs://bad", 0);
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.REJECTED));
+        offers.accept(id, 0);
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.REJECTED));
+        offers.settle(id);
+    }
+
+    function testTheWorkersRecourseIsOnlyForRejectedWork() public {
+        (uint256 id, uint256 engagementId) = _delivered();
+        vm.startPrank(worker);
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.DELIVERED));
+        offers.disputeRejection(id, "ipfs://good");
+        vm.stopPrank();
+        _judge(engagementId, true);
+        offers.startReview(id);
+        vm.prank(worker);
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.REVIEW));
+        offers.disputeRejection(id, "ipfs://good");
+    }
+
+    /// @dev S15: after a rejection only ruling 1 pays the worker. Refusing to rule leaves what the jury decided
+    function testEachRulingAfterARejection() public {
+        uint256[4] memory rulings = [uint256(1), 0, 2, 3];
+        for (uint256 i; i < 4; ++i) {
+            uint256 funderBefore = usdc.balanceOf(funder);
+            uint256 workerBefore = usdc.balanceOf(worker);
+            uint256 id = _recourse(funder);
+            bool paid = rulings[i] == 1;
+            vm.expectEmit(address(offers));
+            emit WorkOffers.OfferRuled(id, i + 1, paid);
+            arbitrator.giveRuling(i + 1, rulings[i]);
+            offers.settle(id);
+            assertEq(uint8(_status(id)), uint8(paid ? WorkOffers.Status.PAID : WorkOffers.Status.REFUNDED));
+            assertEq(usdc.balanceOf(worker), workerBefore + (paid ? AMOUNT : 0));
+            assertEq(usdc.balanceOf(funder), funderBefore - (paid ? AMOUNT : 0));
+        }
+    }
+
+    function testTheMoneyOfATreasuryOfferGoesBackWhenTheRejectionStands() public {
+        uint256 before = usdc.balanceOf(treasury);
+        uint256 id = _recourse(treasury);
+        arbitrator.giveRuling(1, 2);
+        offers.settle(id);
+        assertEq(usdc.balanceOf(treasury), before);
+    }
+
+    function testASilentArbitratorLeavesTheRejection() public {
+        uint256 before = usdc.balanceOf(funder);
+        uint256 id = _recourse(funder);
+        _later(30 days);
+        vm.expectRevert(abi.encodeWithSelector(WorkOffers.TooEarly.selector, vm.getBlockTimestamp()));
+        offers.settle(id);
+        _later(1);
+        vm.expectEmit(address(offers));
+        emit WorkOffers.OfferClosed(id, WorkOffers.Closing.ARBITRATOR_SILENT, funder, AMOUNT, address(this));
+        offers.settle(id);
+        assertEq(usdc.balanceOf(funder), before);
+        assertEq(usdc.balanceOf(worker), 0);
+    }
+
+    function testALateRulingLeavesTheRejection() public {
+        uint256 id = _recourse(funder);
+        _later(30 days + 1);
+        arbitrator.giveRuling(1, 1);
+        assertEq(uint8(_status(id)), uint8(WorkOffers.Status.RULED_FUNDER));
+    }
+
+    function testARulingForTheWorkerInTheLastSecondCounts() public {
+        uint256 id = _recourse(funder);
+        _later(30 days);
+        arbitrator.giveRuling(1, 1);
+        assertEq(uint8(_status(id)), uint8(WorkOffers.Status.RULED_WORKER));
+    }
+
+    function testADisputedRejectionCannotBeReopenedOrCancelled() public {
+        uint256 id = _recourse(funder);
+        _later(365 days);
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.DISPUTED));
+        offers.reopen(id);
+        vm.prank(funder);
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.DISPUTED));
+        offers.cancel(id, 0);
+    }
+
+    /// @dev A jury that never voted rejects without judging the work: the arbitrator is the worker's only judge
+    function testWorkTheJuryNeverVotedOnHasTheSameRecourse() public {
+        (uint256 id, uint256 engagementId) = _delivered();
+        _draw(engagementId);
+        _later(VERIFY_WINDOW + 1);
+        engagements.resolveExpired(engagementId);
+        _later(7 days + 1);
+        offers.startReview(id);
+        vm.prank(worker);
+        offers.disputeRejection(id, "ipfs://good");
+        arbitrator.giveRuling(1, 1);
+        offers.settle(id);
+        assertEq(usdc.balanceOf(worker), AMOUNT);
+    }
+
+    // ============ S16: the funder alone never keeps the work and the money ============
+
+    function _setJury(address[] memory who, uint32 jurorsMin, uint32 panelSize) internal {
+        uint256[] memory weights = new uint256[](who.length);
+        for (uint256 i; i < who.length; ++i) weights[i] = 100;
+        VerifierElection(address(verifierManager.verifierElection())).setVerifierSet(who, weights, "reason");
+        Types.ValuableAction memory a = actions.getValuableAction(actionId);
+        (a.jurorsMin, a.panelSize) = (jurorsMin, panelSize);
+        actions.update(actionId, a);
+    }
+
+    /// @dev The funder rejected and no appeal panel can be drawn. They get nothing before the worker had the
+    ///      chance to go to the arbitrator, who pays the work
+    function _assertTheFunderAloneDoesNotWin(uint256 id, uint256 engagementId) internal {
+        vm.prank(worker);
+        uint256 appealId = engagements.submitAppeal(engagementId, "ipfs://unfair");
+        vm.roll(vm.getBlockNumber() + 3);
+        vm.expectRevert();
+        engagements.selectAppealJurors(appealId);
+        _later(7 days + 1);
+        engagements.resolveExpiredAppeal(appealId);
+
+        vm.prank(funder);
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.DELIVERED));
+        offers.cancel(id, 0);
+        offers.startReview(id);
+        uint256 ends = _offer(id).reviewEnds;
+        vm.prank(funder);
+        vm.expectRevert(abi.encodeWithSelector(WorkOffers.TooEarly.selector, ends));
+        offers.cancel(id, 0);
+
+        uint256 before = usdc.balanceOf(worker);
+        vm.prank(worker);
+        offers.disputeRejection(id, "ipfs://good");
+        arbitrator.giveRuling(_offer(id).disputeId, 1);
+        offers.settle(id);
+        assertEq(usdc.balanceOf(worker), before + AMOUNT);
+    }
+
+    function testAFunderWhoIsTheOnlyJurorDoesNotKeepTheMoney() public {
+        address[] memory jury = new address[](2);
+        (jury[0], jury[1]) = (funder, worker); // the worker cannot judge themselves
+        _setJury(jury, 1, 1);
+        (uint256 id, uint256 engagementId) = _delivered();
+        _draw(engagementId);
+        assertEq(engagements.getEngagementJurors(engagementId)[0], funder);
+        vm.prank(funder);
+        engagements.verify(engagementId, false);
+        _assertTheFunderAloneDoesNotWin(id, engagementId);
+    }
+
+    /// @dev Three approvals of three, five verifiers: one vote rejects and only two are left for the appeal
+    function testAFunderWhoVetoesAUnanimousPanelDoesNotKeepTheMoney() public {
+        address[] memory jury = new address[](5);
+        jury[0] = funder;
+        for (uint160 i = 1; i < 5; ++i) jury[i] = address(0x90000 + i);
+        _setJury(jury, 3, 3);
+        for (uint256 round; round < 40; ++round) {
+            (uint256 id, uint256 engagementId) = _delivered();
+            _draw(engagementId);
+            address[] memory panel = engagements.getEngagementJurors(engagementId);
+            bool drawn;
+            for (uint256 i; i < 3; ++i) {
+                if (panel[i] == funder) {
+                    drawn = true;
+                    continue;
+                }
+                vm.prank(panel[i]);
+                engagements.verify(engagementId, true);
+            }
+            if (drawn) {
+                vm.prank(funder);
+                engagements.verify(engagementId, false);
+                _assertTheFunderAloneDoesNotWin(id, engagementId);
+                return;
+            }
+            _later(2); // until chance seats the funder
+        }
+        fail("the funder was never drawn");
     }
 
     // ============ S15 to S17: objection and ruling ============
@@ -620,7 +896,7 @@ contract WorkOffersTest is WorkOffersStack {
         assertEq(uint8(_status(id)), uint8(WorkOffers.Status.REFUNDED));
     }
 
-    function testAnyOtherRulingPaysTheWorker() public {
+    function testAnyOtherRulingPaysTheApprovedWorker() public {
         uint256[3] memory rulings = [uint256(0), 1, 3];
         for (uint256 i; i < 3; ++i) {
             uint256 id = _disputed();
@@ -759,12 +1035,17 @@ contract WorkOffersTest is WorkOffersStack {
         assertEq(offers.taskOf(worker), 0);
     }
 
-    function testDeliveredWorkIsCancelledOnlyWhenFinallyRejected() public {
-        (uint256 id, uint256 engagementId) = _delivered();
+    function testDeliveredWorkIsCancelledOnlyAfterTheWorkersPeriod() public {
+        (uint256 id,) = _delivered();
         vm.prank(funder);
-        vm.expectRevert(abi.encodeWithSelector(WorkOffers.NotFinallyRejected.selector, engagementId));
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.DELIVERED));
         offers.cancel(id, 0);
-        _expireRejected(engagementId);
+        _reject(id);
+        _later(7 days);
+        vm.prank(funder);
+        vm.expectRevert(abi.encodeWithSelector(WorkOffers.TooEarly.selector, vm.getBlockTimestamp()));
+        offers.cancel(id, 0);
+        _later(1);
         vm.prank(funder);
         offers.cancel(id, 0);
         assertEq(usdc.balanceOf(address(offers)), 0);
@@ -776,12 +1057,14 @@ contract WorkOffersTest is WorkOffersStack {
         _judge(engagementId, true);
         _later(365 days);
         vm.prank(funder);
-        vm.expectRevert(abi.encodeWithSelector(WorkOffers.NotFinallyRejected.selector, engagementId));
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.DELIVERED));
         offers.cancel(id, 0);
         offers.startReview(id);
         vm.prank(funder);
         vm.expectRevert(_invalidStatus(WorkOffers.Status.REVIEW));
         offers.cancel(id, 0);
+        vm.expectRevert(_invalidStatus(WorkOffers.Status.REVIEW));
+        offers.reopen(id);
     }
 
     function testTreasuryRefundsGoToTheCurrentTreasury() public {
@@ -895,6 +1178,37 @@ contract WorkOffersTest is WorkOffersStack {
         vm.stopPrank();
     }
 
+    /// @dev They could give back, choose themselves and take in one transaction, and renew the deadline forever
+    function testNobodyChoosesThemselvesForATreasuryOffer() public {
+        uint256 id = _publish(treasury, usdc, address(0));
+        _take(coordinator, _publishChosen(coordinator)); // chosen by someone else, it is fine
+        vm.prank(coordinator);
+        vm.expectRevert(WorkOffers.OwnTask.selector);
+        offers.chooseWorker(id, coordinator, positionId);
+        vm.expectRevert(WorkOffers.OwnTask.selector); // nor does the authority
+        offers.chooseWorker(id, address(this), 0);
+        vm.expectRevert(WorkOffers.OwnOffer.selector);
+        offers.chooseWorker(id, treasury, 0);
+    }
+
+    function testAWorkerWithThePositionCannotRenewTheirDeadline() public {
+        uint256 id = _publishChosen(coordinator);
+        vm.startPrank(coordinator);
+        offers.take(id);
+        offers.giveBack(id);
+        vm.expectRevert(WorkOffers.OwnTask.selector);
+        offers.chooseWorker(id, coordinator, positionId);
+        vm.expectRevert(abi.encodeWithSelector(WorkOffers.CannotTakeAgain.selector, coordinator));
+        offers.take(id);
+        vm.stopPrank();
+        offers.cancel(id, 0); // the community has its way out
+    }
+
+    function _publishChosen(address chosen) internal returns (uint256 id) {
+        id = _publish(treasury, usdc, address(0));
+        offers.chooseWorker(id, chosen, 0); // the authority
+    }
+
     // ============ S21 to S23: safety ============
 
     function testPauseStopsOnlyPublishingAndTaking() public {
@@ -903,6 +1217,7 @@ contract WorkOffersTest is WorkOffersStack {
         _take(worker2, given);
         uint256 expired = _publish(funder, usdc, outsider);
         _take(outsider, expired);
+        uint256 refused = _rejected(funder);
         uint256 id = _taken();
         offers.pause();
 
@@ -919,8 +1234,12 @@ contract WorkOffersTest is WorkOffersStack {
         offers.chooseWorker(open, worker2, 0);
         offers.object(id, "ipfs://bad", 0);
         vm.stopPrank();
+        vm.prank(worker);
+        offers.disputeRejection(refused, "ipfs://good");
         arbitrator.giveRuling(1, 2);
+        arbitrator.giveRuling(2, 1);
         offers.settle(id);
+        offers.settle(refused);
         _later(DELIVERY + 1);
         offers.reopen(expired);
         vm.startPrank(funder);
@@ -978,13 +1297,14 @@ contract WorkOffersTest is WorkOffersStack {
         assertEq(evil.balanceOf(address(offers)), AMOUNT);
 
         // every other way to move money is closed during a payment too
-        bytes[4] memory calls = [
+        bytes[5] memory calls = [
             abi.encodeCall(offers.cancel, (other, 0)),
             abi.encodeCall(offers.accept, (other, 0)),
             abi.encodeCall(offers.object, (other, "x", 0)),
+            abi.encodeCall(offers.disputeRejection, (other, "x")),
             abi.encodeCall(offers.publish, (actionId, address(evil), 1, DELIVERY, address(0), "x"))
         ];
-        for (uint256 i; i < 4; ++i) {
+        for (uint256 i; i < 5; ++i) {
             evil.arm(address(offers), calls[i]);
             _publish(funder, evil, address(0));
             assertEq(evil.result(), abi.encodeWithSelector(ReentrancyGuard.ReentrancyGuardReentrantCall.selector));
@@ -1036,7 +1356,7 @@ contract WorkOffersInvariantTest is WorkOffersStack {
         tokens = [usdc, dai, PlainToken(fee), PlainToken(blocking), PlainToken(evil)];
         workers = [worker, worker2, outsider];
 
-        bytes4[] memory s = new bytes4[](12);
+        bytes4[] memory s = new bytes4[](13);
         s[0] = this.doPublish.selector;
         s[1] = this.doTake.selector;
         s[2] = this.doGiveBack.selector;
@@ -1049,6 +1369,7 @@ contract WorkOffersInvariantTest is WorkOffersStack {
         s[9] = this.doSettle.selector;
         s[10] = this.doWait.selector;
         s[11] = this.doDisturb.selector;
+        s[12] = this.doRecourse.selector;
         targetSelector(FuzzSelector({addr: address(this), selectors: s}));
         targetContract(address(this));
     }
@@ -1132,6 +1453,11 @@ contract WorkOffersInvariantTest is WorkOffersStack {
 
     function doReopen(uint256 offer) external {
         _try(outsider, abi.encodeCall(offers.reopen, (_pick(offer))));
+    }
+
+    function doRecourse(uint256 offer) external {
+        uint256 id = _pickIn(offer, WorkOffers.Status.REJECTED);
+        if (id != 0) _try(_offer(id).worker, abi.encodeCall(offers.disputeRejection, (id, "ipfs://good")));
     }
 
     function doReview(uint256 offer) external {
@@ -1231,15 +1557,11 @@ contract WorkOffersInvariantTest is WorkOffersStack {
                     _later(8 days);
                 }
             }
-            (,,, Types.EngagementStatus s,,,,,,) = engagements.getEngagement(o.engagementId);
-            if (s == Types.EngagementStatus.Approved) {
-                offers.startReview(id);
-                _later(40 days);
-                offers.settle(id);
-                return;
-            }
+            offers.startReview(id);
+            _later(40 days);
+            o = _offer(id);
         }
-        if (uint8(o.status) <= uint8(WorkOffers.Status.DELIVERED)) {
+        if (uint8(o.status) < uint8(WorkOffers.Status.DELIVERED) || o.status == WorkOffers.Status.REJECTED) {
             if (!o.terms.fromTreasury) vm.prank(funder);
             offers.cancel(id, 0);
         } else {
@@ -1263,7 +1585,281 @@ contract WorkOffersInvariantTest is WorkOffersStack {
         this.doPublish(1, 500, false, 0);
         this.doManage(1, 1, 0);
         assertEq(uint8(_status(2)), uint8(WorkOffers.Status.REFUNDED));
+        _later(2); // the action's cooldown
+        this.doPublish(1, 500, false, 0);
+        this.doTake(2, 0);
+        this.doDeliver(0, 1);
+        this.doJudge(2, 5); // rejected, not appealed
+        _later(8 days);
+        this.doReview(2);
+        assertEq(uint8(_status(3)), uint8(WorkOffers.Status.REJECTED));
+        this.doRecourse(2);
+        this.doRule(2, 1);
+        this.doSettle(10);
+        assertEq(uint8(_status(3)), uint8(WorkOffers.Status.PAID));
         afterInvariant();
+    }
+}
+
+/// @dev A second walk that follows who received each payment and why. Appeals are heard, and the treasury and the
+///      arbitrator are replaced while offers are open
+contract WorkOffersPayoutsWalkTest is WorkOffersStack {
+    address internal constant SECOND_TREASURY = address(0x7EA);
+    address[3] internal workers;
+    mapping(uint256 => uint256) internal closedTimes;
+    mapping(WorkOffers.Status => uint256) internal reached;
+    uint256 internal appealsWon;
+    uint256 internal paidAfterRejection;
+    uint256 internal refundedByTheArbitrator;
+
+    function setUp() public {
+        _deploy();
+        workers = [worker, worker2, outsider];
+        vm.startPrank(SECOND_TREASURY);
+        usdc.approve(address(offers), type(uint256).max);
+        dai.approve(address(offers), type(uint256).max);
+        vm.stopPrank();
+    }
+
+    function _held(address who) internal view returns (uint256) {
+        return usdc.balanceOf(who) + dai.balanceOf(who);
+    }
+
+    /// @dev Makes a call and checks that exactly the right accounts received exactly the offers it closed
+    function _call(address who, bytes memory data) internal {
+        uint256 n = offers.lastOfferId();
+        WorkOffers.Status[] memory old = new WorkOffers.Status[](n + 1);
+        for (uint256 i = 1; i <= n; ++i) old[i] = _status(i);
+        address[5] memory accounts = [workers[0], workers[1], workers[2], funder, _modules().treasuryVault];
+        uint256[5] memory expected;
+        for (uint256 k; k < 5; ++k) expected[k] = _held(accounts[k]);
+
+        vm.prank(who);
+        (bool ok,) = address(offers).call(data);
+        if (!ok || bytes4(data) == offers.publish.selector) return;
+        for (uint256 i = 1; i <= n; ++i) {
+            WorkOffers.Offer memory o = _offer(i);
+            if (o.status == old[i]) continue;
+            ++reached[o.status];
+            assertLt(uint8(old[i]), uint8(WorkOffers.Status.PAID), "a closed offer moved");
+            address to;
+            if (o.status == WorkOffers.Status.PAID) {
+                to = o.worker;
+                _checkPayment(o, old[i]);
+            } else if (o.status == WorkOffers.Status.REFUNDED) {
+                to = o.terms.fromTreasury ? accounts[4] : funder;
+                _checkRefund(o, old[i]);
+            } else {
+                continue;
+            }
+            ++closedTimes[i];
+            for (uint256 k; k < 5; ++k) if (accounts[k] == to) expected[k] += o.terms.amount;
+        }
+        for (uint256 k; k < 5; ++k) assertEq(_held(accounts[k]), expected[k]);
+    }
+
+    function _outcome(WorkOffers.Offer memory o) internal view returns (Types.EngagementStatus s) {
+        uint256 typeId;
+        address participant;
+        (typeId, participant,, s,,,,,,) = engagements.getEngagement(o.engagementId);
+        assertEq(typeId, o.terms.actionTypeId);
+        assertEq(participant, o.worker);
+        assertTrue(engagements.isFinal(o.engagementId));
+    }
+
+    function _checkPayment(WorkOffers.Offer memory o, WorkOffers.Status old) internal {
+        if (_outcome(o) == Types.EngagementStatus.Approved) return;
+        assertTrue(old == WorkOffers.Status.RULED_WORKER, "rejected work paid without a ruling");
+        ++paidAfterRejection;
+    }
+
+    function _checkRefund(WorkOffers.Offer memory o, WorkOffers.Status old) internal {
+        if (o.engagementId == 0) return;
+        if (old == WorkOffers.Status.RULED_FUNDER) {
+            ++refundedByTheArbitrator;
+            return;
+        }
+        assertTrue(_outcome(o) == Types.EngagementStatus.Rejected, "approved work refunded without a ruling");
+        assertTrue(old == WorkOffers.Status.REJECTED || old == WorkOffers.Status.DISPUTED);
+    }
+
+    function _judgeSome(uint256 e, uint256 r) internal {
+        (, address participant,, Types.EngagementStatus s,,,,,,) = engagements.getEngagement(e);
+        if (s == Types.EngagementStatus.Pending) {
+            if (r % 4 == 0) {
+                _later(VERIFY_WINDOW + 1);
+                engagements.resolveExpired(e);
+            } else {
+                _draw(e);
+                if (engagements.getEngagementJurors(e).length == 0) _draw(e); // too late for its block: armed again
+                address[] memory jurors = engagements.getEngagementJurors(e);
+                for (uint256 i; i < 2; ++i) {
+                    vm.prank(jurors[i]);
+                    engagements.verify(e, r % 4 != 2);
+                }
+            }
+        } else if (!engagements.isFinal(e)) {
+            uint256 appealId = engagements.appealOf(e);
+            if (appealId == 0) {
+                vm.prank(participant);
+                engagements.submitAppeal(e, "ipfs://appeal");
+            } else if (r % 3 == 0) {
+                _later(7 days + 1);
+                engagements.resolveExpiredAppeal(appealId);
+            } else {
+                vm.roll(vm.getBlockNumber() + 400);
+                engagements.selectAppealJurors(appealId); // too late for its block: armed again
+                vm.roll(vm.getBlockNumber() + 3);
+                engagements.selectAppealJurors(appealId);
+                (,,,,,, address[] memory jurors,,,) = engagements.getAppeal(appealId);
+                for (uint256 i; i < 2; ++i) {
+                    vm.prank(jurors[i]);
+                    engagements.voteAppeal(appealId, r % 3 == 1);
+                }
+                if (r % 3 == 1) ++appealsWon;
+            }
+        }
+    }
+
+    function _step(uint256 r) internal {
+        uint256 n = offers.lastOfferId();
+        uint256 action = n == 0 ? 0 : r % 18;
+        r >>= 8;
+        if (action < 2) {
+            _publishSome(r);
+        } else if (action < 5) {
+            _call(workers[r % 3], abi.encodeCall(offers.take, (1 + (r >> 16) % n)));
+        } else if (action == 5) {
+            _call(workers[r % 3], abi.encodeCall(offers.giveBack, (1 + (r >> 16) % n)));
+        } else if (action < 8) {
+            _deliverSome(workers[r % 3], r >> 3);
+        } else if (action < 13) {
+            for (uint256 i = 1; i <= n; ++i) _advance(i, action, r >> i);
+        } else if (action < 15) {
+            _manageSome(1 + (r >> 16) % n, r);
+        } else if (action == 15) {
+            for (uint256 i = 1; i <= n; ++i) _disputeSome(i, r >> i);
+        } else if (action == 16) {
+            for (uint256 i = 1; i <= n; ++i) _call(outsider, abi.encodeCall(offers.settle, (i)));
+        } else {
+            _disturb(r);
+        }
+    }
+
+    function _publishSome(uint256 r) internal {
+        address by = r % 2 == 0 ? _modules().treasuryVault : funder;
+        address chosen = (r >> 4) % 3 == 0 ? workers[(r >> 8) % 3] : address(0);
+        uint256 action = (r >> 9) % 5 == 0 ? otherActionId : actionId;
+        address currency = (r >> 12) % 2 == 0 ? address(usdc) : address(dai);
+        _call(by, abi.encodeCall(offers.publish, (action, currency, 1 + r % 1e9, DELIVERY, chosen, "ipfs://t")));
+    }
+
+    function _deliverSome(address who, uint256 r) internal {
+        uint256 id = offers.taskOf(who);
+        uint256 last = engagements.lastEngagementId();
+        if (r % 4 == 0 && last != 0) {
+            _call(who, abi.encodeCall(offers.deliver, (id, 1 + (r >> 2) % last))); // any engagement
+            return;
+        }
+        if (id == 0) return;
+        uint256 typeId = _offer(id).terms.actionTypeId;
+        vm.prank(who);
+        try engagements.submit(typeId, "ipfs://work") returns (uint256 e) {
+            _call(who, abi.encodeCall(offers.deliver, (id, e)));
+        } catch {}
+    }
+
+    function _advance(uint256 id, uint256 action, uint256 r) internal {
+        if (action == 11) {
+            if (r % 4 == 0) _call(outsider, abi.encodeCall(offers.reopen, (id)));
+        } else if (action == 12) {
+            _call(outsider, abi.encodeCall(offers.startReview, (id)));
+        } else if (_status(id) == WorkOffers.Status.DELIVERED && r % 2 == 0) {
+            _judgeSome(_offer(id).engagementId, r >> 1);
+        }
+    }
+
+    function _manageSome(uint256 id, uint256 r) internal {
+        address[5] memory callers = [funder, coordinator, address(this), _modules().treasuryVault, outsider];
+        uint256 token = (r >> 40) % 2 == 0 ? 0 : positionId;
+        bytes memory data;
+        if (r % 4 < 2) data = abi.encodeCall(offers.cancel, (id, token));
+        else if (r % 4 == 2) data = abi.encodeCall(offers.accept, (id, token));
+        else data = abi.encodeCall(offers.chooseWorker, (id, r % 5 == 0 ? address(0) : workers[(r >> 8) % 3], token));
+        _call(callers[(r >> 32) % 5], data);
+    }
+
+    /// @dev Either side goes to the arbitrator; a later step rules
+    function _disputeSome(uint256 id, uint256 r) internal {
+        WorkOffers.Offer memory o = _offer(id);
+        if (o.status == WorkOffers.Status.DISPUTED) {
+            if (r % 3 != 0) _call(o.terms.arbitrator, abi.encodeCall(offers.rule, (o.disputeId, (r >> 1) % 4)));
+        } else if (r % 2 == 0) {
+            _call(o.terms.fromTreasury ? coordinator : funder, abi.encodeCall(offers.object, (id, "e", positionId)));
+            _call(o.worker, abi.encodeCall(offers.disputeRejection, (id, "e")));
+        }
+    }
+
+    function _disturb(uint256 r) internal {
+        if (r % 5 == 0) {
+            _later(1 + (r >> 8) % 40 days);
+        } else if (r % 5 == 1) {
+            _later((r >> 8) % 3 days);
+        } else if (r % 5 == 2) {
+            offers.setArbitrator(address(new MockArbitrator()), "");
+        } else if (r % 5 == 3) {
+            offers.paused() ? offers.unpause() : offers.pause();
+        } else {
+            ICommunityRegistry.ModuleAddresses memory m = _modules();
+            m.treasuryVault = m.treasuryVault == treasury ? SECOND_TREASURY : treasury;
+            registry.setCommunityModules(COMMUNITY_ID, m);
+        }
+    }
+
+    function _walk(uint256 seed) internal {
+        for (uint256 i; i < 150; ++i) _step(uint256(keccak256(abi.encode(seed, i))));
+        uint256 owedUsdc;
+        uint256 owedDai;
+        for (uint256 i = 1; i <= offers.lastOfferId(); ++i) {
+            WorkOffers.Offer memory o = _offer(i);
+            bool closed = uint8(o.status) >= uint8(WorkOffers.Status.PAID);
+            assertEq(closedTimes[i], closed ? 1 : 0);
+            if (closed) continue;
+            if (o.terms.currency == address(usdc)) owedUsdc += o.terms.amount;
+            else owedDai += o.terms.amount;
+        }
+        assertEq(usdc.balanceOf(address(offers)), owedUsdc);
+        assertEq(dai.balanceOf(address(offers)), owedDai);
+    }
+
+    /// forge-config: default.fuzz.runs = 100
+    function testFuzz_EveryPaymentHasItsReason(uint256 seed) public {
+        _walk(seed);
+    }
+
+    /// @return seen One bit per status reached, and three more for the endings that need an appeal or the arbitrator
+    function walkAndReport(uint256 seed) external returns (uint256 seen) {
+        _walk(seed);
+        for (uint8 s; s <= uint8(type(WorkOffers.Status).max); ++s) {
+            if (reached[WorkOffers.Status(s)] != 0) seen |= 1 << s;
+        }
+        if (appealsWon != 0) seen |= 1 << 16;
+        if (paidAfterRejection != 0) seen |= 1 << 17;
+        if (refundedByTheArbitrator != 0) seen |= 1 << 18;
+    }
+
+    /// @dev Walks with fixed seeds, each from the start, until together they have seen every status and ending
+    function testTheWalkSeesEveryStatus() public {
+        vm.pauseGasMetering(); // several walks do not fit in one test
+        uint256 all = (7 << 16) | (1 << (uint256(type(WorkOffers.Status).max) + 1)) - 2; // every status but NONE
+        uint256 seen;
+        uint256 start = vm.snapshotState();
+        for (uint256 seed; seed < 100; ++seed) {
+            seen |= this.walkAndReport(seed);
+            if (seen == all) return;
+            vm.revertToState(start);
+        }
+        assertEq(seen, all, "a status or an ending was never reached");
     }
 }
 

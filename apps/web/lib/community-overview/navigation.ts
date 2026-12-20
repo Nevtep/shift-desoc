@@ -24,11 +24,17 @@ export type CommunityNavSectionKey = (typeof COMMUNITY_NAV_SECTION_ORDER)[number
 
 export type CommunityNavItemStatus = "available" | "unavailable" | "loading";
 
+/** An extension module as `useExtensionModule` reports it: a failed read is not a missing module. */
+export type ExtensionModuleState = { address?: string; isLoading: boolean; isError: boolean };
+export type CommunityExtensions = { workOffers: ExtensionModuleState };
+
 type NavItemDefinition = {
   key: string;
   section: CommunityNavSectionKey;
   /** Module addresses (all required) that the community must have for this item to make sense. */
   requires: Array<keyof CommunityModules>;
+  /** A module the registry keeps outside that list (`useExtensionModule`), also required. */
+  extension?: keyof CommunityExtensions;
   path: (communityId: number | string) => string;
 };
 
@@ -37,6 +43,7 @@ const scoped = (suffix: string) => (communityId: number | string) => `${communit
 export const COMMUNITY_NAV_ITEMS: NavItemDefinition[] = [
   { key: "requests", section: "coordination", requires: ["requestHub"], path: scoped("/coordination/requests") },
   { key: "drafts", section: "coordination", requires: ["draftsManager"], path: scoped("/coordination/drafts") },
+  { key: "workOffers", section: "coordination", requires: [], extension: "workOffers", path: scoped("/coordination/work-offers") },
 
   { key: "proposals", section: "governance", requires: ["governor"], path: scoped("/governance/proposals") },
   { key: "roles", section: "governance", requires: ["accessManager"], path: scoped("/governance/roles") },
@@ -88,23 +95,31 @@ export function hasModule(modules: CommunityModules | null | undefined, key: key
 function resolveItem(
   definition: NavItemDefinition,
   communityId: number | string,
-  modules: CommunityModules | null | undefined
+  modules: CommunityModules | null | undefined,
+  extensions: CommunityExtensions | undefined
 ): CommunityNavItem {
   const base = { key: definition.key, section: definition.section };
   if (!modules) return { ...base, status: "loading", href: null };
   if (!definition.requires.every((moduleKey) => hasModule(modules, moduleKey))) {
     return { ...base, status: "unavailable", href: null };
   }
+  if (definition.extension) {
+    const extension = extensions?.[definition.extension];
+    if (!extension || extension.isLoading) return { ...base, status: "loading", href: null };
+    // When the read failed the link stays: the page says what happened and reads again
+    if (!extension.address && !extension.isError) return { ...base, status: "unavailable", href: null };
+  }
   return { ...base, status: "available", href: definition.path(communityId) };
 }
 
 export function buildCommunityNavigation(
   communityId: number | string,
-  modules: CommunityModules | null | undefined
+  modules: CommunityModules | null | undefined,
+  extensions?: CommunityExtensions
 ): CommunityNavSection[] {
   return COMMUNITY_NAV_SECTION_ORDER.map((section) => {
     const items = COMMUNITY_NAV_ITEMS.filter((item) => item.section === section).map((item) =>
-      resolveItem(item, communityId, modules)
+      resolveItem(item, communityId, modules, extensions)
     );
     return { key: section, items, visible: items.some((item) => item.status !== "unavailable") };
   });

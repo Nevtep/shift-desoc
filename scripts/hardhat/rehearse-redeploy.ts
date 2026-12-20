@@ -45,6 +45,7 @@ const PAUSABLE_MODULES = [
   "revenueRouter",
   "treasuryAdapter",
   "storeCatalog",
+  "workOffers",
   "treasuryGuard",
 ];
 
@@ -258,6 +259,13 @@ async function assertInvariants(
   );
   const disputes = await ethers.getContractAt("CommerceDisputes", a.commerceDisputes);
   check("CommerceDisputes receiver == Marketplace", eq(await disputes.disputeReceiver(), a.marketplace));
+  // SHI-337 work offers: found by its extension key, and the treasury may publish through its adapter.
+  const offers = await ethers.getContractAt("WorkOffers", a.workOffers);
+  check("WorkOffers registered as an extension module", eq(await registry.extensionModules(communityId, ethers.id("workOffers")), a.workOffers));
+  check(
+    "TreasuryAdapter allows WorkOffers.publish",
+    (await adapter.callAllowed(a.workOffers, offers.interface.getFunction("publish")!.selector)) === true,
+  );
   const guard = await ethers.getContractAt("TreasuryPolicyGuard", a.treasuryGuard!);
   check("guard bound to the Timelock", eq(await guard.timelock(), a.timelock));
 

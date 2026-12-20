@@ -16,6 +16,7 @@ export type AllowlistTargetId =
   | "storeCatalog"
   | "sbtPermissions"
   | "positionSanctions"
+  | "workOffers"
   | "housingManager"
   | "paramController"
   | "draftsManager"

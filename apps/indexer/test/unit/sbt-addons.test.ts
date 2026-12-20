@@ -47,8 +47,8 @@ describe("SBT add-ons (SHI-329)", () => {
     const res = await get("/communities/:communityId/addon-failures", db, { communityId: "1" });
     expect(res.status).toBe(200);
     expect(res.body.items).toEqual([
-      expect.objectContaining({ addon: ADDON.toLowerCase(), tokenId: "7", notice: "issued" }),
       expect.objectContaining({ addon: ADDON.toLowerCase(), tokenId: "9", notice: "ended", failedAt: "2023-11-14T22:21:40.000Z" }),
+      expect.objectContaining({ addon: ADDON.toLowerCase(), tokenId: "7", notice: "issued" }),
     ]);
     const page = await get("/communities/:communityId/addon-failures", db, { communityId: "1" }, { limit: "1" });
     expect(page.body.items).toHaveLength(1);

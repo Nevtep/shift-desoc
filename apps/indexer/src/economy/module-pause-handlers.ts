@@ -14,7 +14,8 @@ type PausableContract =
   | "Marketplace"
   | "HousingManager"
   | "CommerceDisputes"
-  | "StoreCatalog";
+  | "StoreCatalog"
+  | "WorkOffers";
 
 const record = async (contract: PausableContract, paused: boolean, event: any, context: any) => {
   const resolved = await resolveOrAlert(context, event, contract);
@@ -43,6 +44,8 @@ ponder.on("CommerceDisputes:Paused", ({ event, context }) => record("CommerceDis
 ponder.on("CommerceDisputes:Unpaused", ({ event, context }) => record("CommerceDisputes", false, event, context));
 ponder.on("StoreCatalog:Paused", ({ event, context }) => record("StoreCatalog", true, event, context));
 ponder.on("StoreCatalog:Unpaused", ({ event, context }) => record("StoreCatalog", false, event, context));
+ponder.on("WorkOffers:Paused", ({ event, context }) => record("WorkOffers", true, event, context));
+ponder.on("WorkOffers:Unpaused", ({ event, context }) => record("WorkOffers", false, event, context));
 
 ponder.get("/communities/:communityId/module-pause", async (c) => {
   const communityId = parseCommunityId(c.req.param("communityId"));

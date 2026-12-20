@@ -8,6 +8,7 @@ contract CoordinationLayerFactory {
         address requestHub;
         address draftsManager;
         address membershipInvites;
+        address workOffers;
     }
 
     mapping(address => Deployment) public lastDeploymentByCaller;
@@ -17,7 +18,8 @@ contract CoordinationLayerFactory {
         uint256 indexed communityId,
         address requestHub,
         address draftsManager,
-        address membershipInvites
+        address membershipInvites,
+        address workOffers
     );
 
     function deployLayer(
@@ -27,9 +29,11 @@ contract CoordinationLayerFactory {
         address accessManager,
         address credentialManager,
         address paramController,
+        address sbtPermissions,
         bytes calldata requestHubCreationCode,
         bytes calldata draftsManagerCreationCode,
-        bytes calldata membershipInvitesCreationCode
+        bytes calldata membershipInvitesCreationCode,
+        bytes calldata workOffersCreationCode
     ) external returns (Deployment memory deployment) {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (communityRegistry == address(0)) revert Errors.ZeroAddress();
@@ -37,6 +41,7 @@ contract CoordinationLayerFactory {
         if (accessManager == address(0)) revert Errors.ZeroAddress();
         if (credentialManager == address(0)) revert Errors.ZeroAddress();
         if (paramController == address(0)) revert Errors.ZeroAddress();
+        if (sbtPermissions == address(0)) revert Errors.ZeroAddress();
 
         deployment.requestHub = _deployWithArgs(
             requestHubCreationCode,
@@ -53,6 +58,11 @@ contract CoordinationLayerFactory {
             abi.encode(credentialManager, paramController, communityId)
         );
 
+        deployment.workOffers = _deployWithArgs(
+            workOffersCreationCode,
+            abi.encode(accessManager, communityId, sbtPermissions, communityRegistry)
+        );
+
         lastDeploymentByCaller[msg.sender] = deployment;
 
         emit CoordinationLayerDeployed(
@@ -60,7 +70,8 @@ contract CoordinationLayerFactory {
             communityId,
             deployment.requestHub,
             deployment.draftsManager,
-            deployment.membershipInvites
+            deployment.membershipInvites,
+            deployment.workOffers
         );
     }
 

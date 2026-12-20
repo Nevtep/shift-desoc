@@ -251,6 +251,7 @@ No existe un callback de actualización de desempeño. Que la selección sea pon
 - **CredentialManager**: Gestiona los compromisos del subtipo CREDENTIAL (finalización de cursos)
 - **PositionManager**: Gestiona el subtipo ROLE (se acuña cuando las posiciones se cierran con éxito)
 - **InvestmentCohortManager**: Gestiona la emisión de SBT de inversión (separada de la verificación de trabajo)
+- **[WorkOffers](WorkOffers.md)**: Paga trabajo puntual desde una custodia cuando el compromiso entregado para una oferta se aprueba definitivamente. Lee `getEngagement`, `isFinal` y `lastEngagementId`; Engagements no conoce las ofertas. Cuando se reemplaza Engagements, el contrato anterior debe conservar sus roles hasta que se decida el trabajo ya tomado
 
 ## 📈 Modelo económico
 

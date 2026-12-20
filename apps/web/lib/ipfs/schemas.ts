@@ -8,7 +8,7 @@ export const AttachmentSchema = z.object({
 });
 
 export const BaseDocumentSchema = z.object({
-  type: z.enum(["request", "draftVersion", "claimEvidence", "comment", "governanceProposal"]),
+  type: z.enum(["request", "draftVersion", "claimEvidence", "comment", "governanceProposal", "workOffer", "workOfferEvidence"]),
   version: z.string().min(1),
   createdAt: z.string().optional(),
   createdBy: z.string().optional()
@@ -85,12 +85,27 @@ export const CommentDocumentSchema = BaseDocumentSchema.extend({
   bodyMarkdown: z.string().min(1)
 });
 
+/** What has to be done in a work offer (SHI-337); its URI is `descriptionURI` on chain. */
+export const WorkOfferDocumentSchema = BaseDocumentSchema.extend({
+  type: z.literal("workOffer"),
+  title: z.string().min(1),
+  bodyMarkdown: z.string().min(1)
+});
+
+/** Evidence for the arbitrator of a work offer. */
+export const WorkOfferEvidenceDocumentSchema = BaseDocumentSchema.extend({
+  type: z.literal("workOfferEvidence"),
+  bodyMarkdown: z.string().min(1)
+});
+
 export const DocumentSchema = z.discriminatedUnion("type", [
   RequestDocumentSchema,
   DraftVersionDocumentSchema,
   ClaimEvidenceDocumentSchema,
   CommentDocumentSchema,
-  GovernanceProposalDocumentSchema
+  GovernanceProposalDocumentSchema,
+  WorkOfferDocumentSchema,
+  WorkOfferEvidenceDocumentSchema
 ]);
 
 export type Attachment = z.infer<typeof AttachmentSchema>;

@@ -80,6 +80,23 @@ const REQUIRED: Record<string, string[]> = {
   ValuableActionSBT: ["AddonAdded", "AddonRemoved", "AddonCallFailed"],
   PositionManager: ["PositionAppointed", "PositionRejected", "PositionWithdrawn"],
   Engagements: ["FraudReportOutcome", "VerificationCreditClaimed", "VerificationActionSet", "VerificationFinalized", "MembershipRewardSkipped"],
+  // SHI-337: `Dispute`, `MetaEvidence` and `DisputeRequest` add nothing to `OfferDisputed`, and `arbitrator()` is readable
+  WorkOffers: [
+    "OfferPublished",
+    "WorkerChosen",
+    "OfferTaken",
+    "OfferGivenBack",
+    "OfferDelivered",
+    "OfferReopened",
+    "ReviewStarted",
+    "OfferDisputed",
+    "Evidence",
+    "Ruling",
+    "OfferRuled",
+    "OfferClosed",
+    "Paused",
+    "Unpaused",
+  ],
   // Safe treasury
   TreasuryAdapter: ["PolicyUpdated", "GuardSet", "Paused", "Unpaused"],
   TreasuryPolicyGuard: ["SpendExecuted", "TreasuryPaused", "TreasuryUnpaused", "AdminOpAnnounced", "AdminOpCancelled", "AdminOpExecuted", "AllowedModuleSet", "TimelockBound"],

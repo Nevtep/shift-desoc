@@ -45,6 +45,7 @@ export function communityConfigFromEnv(base: CommunityDeployConfig, env: Env = p
     supportedTokens: supported.length ? supported : base.supportedTokens,
     commerceArbitrator: env.COMMERCE_ARBITRATOR || base.commerceArbitrator,
     investmentArbitrator: env.INVESTMENT_ARBITRATOR || base.investmentArbitrator,
+    workOffersArbitrator: env.WORK_OFFERS_ARBITRATOR || base.workOffersArbitrator,
     initialMembershipTokens: parseInitialMembershipTokens(env.INITIAL_MEMBERSHIP_TOKENS),
     handoffToGovernance: parseHandoffFlag(env.HANDOFF_TO_GOVERNANCE),
     vptMetadataURI: env.VPT_METADATA_URI || base.vptMetadataURI,

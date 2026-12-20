@@ -34,6 +34,7 @@ Todas las rutas de comunidad se delimitan con `:communityId` (el identificador d
 | Cohortes e inversores | `GET /communities/:communityId/cohorts`, `.../cohorts/:cohortId`, `.../investments?investor=`, `.../investor-approvals?kind=&target=` |
 | Ingresos y tesorería | `GET /communities/:communityId/revenue`, `.../treasury`, `.../treasury/activity`, `.../treasury/policy`, `.../token`, `.../module-pause` |
 | Comercio | `GET /communities/:communityId/marketplace/offers`, `.../marketplace/orders`, `.../marketplace/currencies`, `.../housing`, `.../projects`, `.../disputes`, `.../disputes/:disputeId/evidence` |
+| Ofertas de trabajo | `GET /communities/:communityId/work-offers`, `.../work-offers/:moduleAddress/:offerId` |
 
 Notas sobre respuestas concretas:
 

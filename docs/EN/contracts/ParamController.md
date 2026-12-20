@@ -36,6 +36,7 @@ Parameter keys are `keccak256("KEY_NAME")` constants declared on the contract. R
 | Cohorts | `MAX_INVESTOR_COHORTS_ACTIVE` |
 | Verifiers | `VERIFIER_PANEL_SIZE` (stored, **unconsumed**: panel size comes from each action's `panelSize`), `VERIFIER_MIN` (stored, **unconsumed**: quorum comes from the action's `jurorsMin`), `MAX_PANELS_PER_EPOCH` (per-epoch credit cap, read by `Engagements`), `USE_VPT_WEIGHTING` and `MAX_WEIGHT_PER_VERIFIER` (read by `VerifierManager`), `COOLDOWN_AFTER_FRAUD` (stored, **unconsumed**) |
 | Valuable actions | `VALUABLE_ACTION_PENDING_CAP`, `VALUABLE_ACTION_PENDING_EXPIRY` (0 or unset falls back to the registry defaults) |
+| Work offers | `WORK_OFFER_REVIEW_PERIOD` (seconds to go to the arbitrator after the jury's final decision; 0 or unset means 7 days) |
 
 Other modules also read their own keys through the generic `getUint256` / `getBool` getters (for example the housing cancellation window, verifier-election limits and treasury-guard settings); those keys are defined by the consuming module.
 
@@ -89,7 +90,7 @@ Events: `UintParamSet`, `BoolParamSet`, `AddressArrayParamSet`, `FeeScheduled`, 
 | `setCohortParams(communityId, maxActiveCohorts)` | `getCohortParams` | max cohorts > 0 |
 | `scheduleFeeChange(communityId, FeePeriod)` | `currentFeeBps(communityId)` | `start < end`; `bps <= 10000`; the schedule is stored only: no contract reads `currentFeeBps` (withdraw fees use `FEE_ON_WITHDRAW`) |
 
-`setUint256` applies the same holdings-cap bounds to `MAX_VOTING_SHARE_BPS` and `CAP_MIN_MEMBERS` (value `0` resets to the token's fail-safe default). Only parameters that a module actually consumes are range-validated; the governance windows are not.
+`setUint256` applies the same holdings-cap bounds to `MAX_VOTING_SHARE_BPS` and `CAP_MIN_MEMBERS` (value `0` resets to the token's fail-safe default). It also keeps `WORK_OFFER_REVIEW_PERIOD` between 1 and 30 days (value `0` resets to the WorkOffers default). Only parameters that a module actually consumes are range-validated; the governance windows are not.
 
 ### Holdings cap policy (SHI-285)
 
@@ -126,6 +127,7 @@ Consumers read through `getUint256`/`getBool` or the typed getters:
 - `VerifierManager`: `USE_VPT_WEIGHTING` and `MAX_WEIGHT_PER_VERIFIER`; `Engagements`: `MAX_PANELS_PER_EPOCH`; `VerifierElection`: the `ELECTION_*` keys. `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN` and `COOLDOWN_AFTER_FRAUD` are stored but no contract reads them.
 - `ValuableActionRegistry`: pending cap and expiry.
 - `CommunityToken`: `FEE_ON_WITHDRAW`.
+- `WorkOffers`: `WORK_OFFER_REVIEW_PERIOD`, read when an offer is published. See [WorkOffers](./WorkOffers.md).
 - `HousingManager`, `TreasuryPolicyGuard`, `MembershipInvites`: their module-specific keys.
 
 ## 🎛️ Configuration Examples

@@ -17,6 +17,8 @@ export type CommunityDeploymentConfig = {
   commerceArbitrator?: string;
   /** Optional ERC-792 arbitrator for investment milestone disputes (SHI-333). Empty = none: rounds with milestones cannot be created. */
   investmentArbitrator?: string;
+  /** Optional ERC-792 arbitrator for work offers (SHI-337). Empty = none: no offer can be published until one is set. */
+  workOffersArbitrator?: string;
   /** SHI-333: maximum share of each sale committed to investors (bps, 0-10000). Default 5000 (50%). */
   investorShareCapBps?: number;
   /** SHI-333: part of what investors do not take that goes to work positions (bps, 0-10000); the treasury takes the rest. Default 5000. */
@@ -96,6 +98,7 @@ export function createDefaultDeploymentConfig(connectedAddress?: `0x${string}`):
     supportedTokensCsv: "",
     commerceArbitrator: "",
     investmentArbitrator: "",
+    workOffersArbitrator: "",
     investorShareCapBps: DEFAULT_INVESTOR_SHARE_CAP_BPS,
     workShareBps: DEFAULT_WORK_SHARE_BPS,
     authorityMode: "",
@@ -185,6 +188,10 @@ export function validateDeploymentConfig(config: CommunityDeploymentConfig): Dep
   const investmentArbitrator = (config.investmentArbitrator ?? "").trim();
   if (investmentArbitrator && (!isAddress(investmentArbitrator) || /^0x0{40}$/.test(investmentArbitrator))) {
     errors.push("Investment arbitrator must be a valid 0x contract address, or left empty.");
+  }
+  const workOffersArbitrator = (config.workOffersArbitrator ?? "").trim();
+  if (workOffersArbitrator && (!isAddress(workOffersArbitrator) || /^0x0{40}$/.test(workOffersArbitrator))) {
+    errors.push("Work offers arbitrator must be a valid 0x contract address, or left empty.");
   }
 
   const policy = resolveRevenuePolicy(config);

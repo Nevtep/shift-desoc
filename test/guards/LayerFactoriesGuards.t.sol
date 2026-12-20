@@ -61,20 +61,20 @@ contract LayerFactoriesGuardsTest is Test {
     // --- coordination ---
 
     function _coordination(uint256 communityId, address[] memory a, bytes memory code) internal {
-        coordination.deployLayer(communityId, a[0], a[1], a[2], a[3], a[4], code, code, code);
+        coordination.deployLayer(communityId, a[0], a[1], a[2], a[3], a[4], a[5], code, code, code, code);
     }
 
     function testCoordinationLayerNeedsEveryInput() public {
-        _coordination(1, _all(5), DEPLOYS);
+        _coordination(1, _all(6), DEPLOYS);
 
         _expectInvalid("communityId required");
-        _coordination(0, _all(5), DEPLOYS);
-        for (uint256 i = 0; i < 5; i++) {
+        _coordination(0, _all(6), DEPLOYS);
+        for (uint256 i = 0; i < 6; i++) {
             vm.expectRevert(Errors.ZeroAddress.selector);
-            _coordination(1, _addresses(5, i), DEPLOYS);
+            _coordination(1, _addresses(6, i), DEPLOYS);
         }
         _expectInvalid("create failed");
-        _coordination(1, _all(5), FAILS);
+        _coordination(1, _all(6), FAILS);
     }
 
     // --- economic ---

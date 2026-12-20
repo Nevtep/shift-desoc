@@ -23,7 +23,8 @@ ICommunityRegistry      public immutable communityRegistry;   // source of the t
 IERC20                  public immutable investmentToken;     // the investment currency
 
 uint256 public constant MAX_TRANCHES = 8;
-uint64  public constant ARBITRATION_TIMEOUT = 30 days;
+uint64  public constant ARBITRATION_REQUEST_PERIOD = 30 days; // to request the jury, from the objection
+uint64  public constant ARBITRATION_TIMEOUT = 90 days;        // for the jury to rule, from the request
 uint256 public constant RULING_FOR_INVESTORS = 2;
 
 address public arbitrator;        // jury for rounds created from now on
@@ -61,7 +62,7 @@ The cohort's `termsHash` is `keccak256(abi.encode(terms, arbitrator, arbitratorE
 | `withdraw(cohortId)` | Each investor, once | Failed round: the whole investment, and the investment SBT is marked ended. Refund open: the investor's part of what was not released; a partial refund keeps the SBT collecting on the released part. |
 | `submitMilestone(cohortId, evidenceHash)` | ADMIN | The community submits the next milestone before its due date and opens the objection window. |
 | `objectMilestone(cohortId)` | Investors of the cohort, within the window | Weight = what the investor put in. A majority of what the round raised moves the milestone to OBJECTED. |
-| `requestArbitration(cohortId)` | Anyone, payable, within `ARBITRATION_TIMEOUT` of the objection | Opens an ERC-792 dispute with two choices. The caller pays `arbitrationCost`; any excess is returned. |
+| `requestArbitration(cohortId)` | Anyone, payable, within `ARBITRATION_REQUEST_PERIOD` of the objection | Opens an ERC-792 dispute with two choices. The caller pays `arbitrationCost`; any excess is returned. |
 | `rule(disputeId, ruling)` | The round's arbitrator | Ruling `2` rules for the investors; any other ruling counts for the community. |
 | `finalizeMilestone(cohortId)` | Anyone | Settles a milestone whose time ran out (below). |
 | `pause()` / `unpause()` | ADMIN | Circuit breaker. |
@@ -75,9 +76,9 @@ Events: `ArbitratorUpdated`, `RoundCreated`, `Invested`, `TrancheReleased`, `Mil
 | Situation | Outcome |
 | --- | --- |
 | Submitted, no majority objection when the window ends | **Met**: the next tranche is released. |
-| Objected, nobody requests the jury within 30 days of the objection | **Met**: the burden of proof is on the objectors. |
+| Objected, nobody requests the jury within 30 days of the objection (`ARBITRATION_REQUEST_PERIOD`) | **Met**: the burden of proof is on the objectors. |
 | At the jury, ruling 1 or any ruling other than 2 | **Met**. |
-| At the jury, no ruling within 30 days of the request | **Met**. A ruling that arrives later cannot change it, even if nobody called `finalizeMilestone` yet. |
+| At the jury, no ruling within 90 days of the request (`ARBITRATION_TIMEOUT`) | **Met**. A ruling that arrives later cannot change it, even if nobody called `finalizeMilestone` yet. |
 | At the jury, ruling 2 | **Not met**: refunds open; every investor withdraws their part of what was not released. |
 | Not submitted by its due date | **Late**: refunds open, with no one's permission. |
 
@@ -86,6 +87,8 @@ A milestone submitted on time follows the normal path even if its due date passe
 ### The jury
 
 Investment disputes use the same ERC-792 interface (`IArbitratorV2`) and the same kind of configurable arbitrator address as CommerceDisputes. The jury is asked one question with two answers: release the funds to the community (1) or rule for the investors (2). Arbitration fees and appeals are paid by whoever requests them.
+
+`setArbitrator(arbitrator, extraData)` chooses the jury. The limit to rule is a safety net for an arbitrator that never answers; the normal duration depends on the court chosen in `extraData`, so choose one with short periods. With Kleros, some courts resolve in about a week, and the general one can take several weeks with appeals.
 
 > **Arbitrator status:** Kleros Court V2 is the target jury, but it has no published gateway on Base or Base Sepolia yet. Until it is live, the arbitrator address holds whatever contract the community configures (`INVESTMENT_ARBITRATOR` at deploy, `setArbitrator` later), and that contract must be described to investors as **not being an external jury**.
 

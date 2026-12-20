@@ -27,11 +27,12 @@
       "safeTransferFrom"
     ],
     "verifierElection": [],
-    "verifierPowerToken": []
+    "verifierPowerToken": [],
+    "workOffers": []
   },
-  "profileHash": "a7e9a5efc78a4aa7678eb1bbde1d621dbcc83ad12aaa0c371b925874e6801f4b",
+  "profileHash": "7a6d953ecf09247dda80f136df28ab7f43be611f74d1481b35196461ec640d5d",
   "profileId": "base-sepolia-v1",
-  "signatureCount": 103,
+  "signatureCount": 106,
   "skippedTargets": [],
-  "targetCount": 20
+  "targetCount": 21
 }

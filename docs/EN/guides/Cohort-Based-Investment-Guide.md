@@ -29,7 +29,7 @@ Each milestone has a due date set when the round is created.
 1. The community submits the milestone (`submitMilestone`) before its due date. This opens the objection window declared in the terms.
 2. With no majority objection when the window ends, the milestone is **met**: anyone calls `finalizeMilestone` and the next tranche is released.
 3. Investors object with `objectMilestone`, weighted by what they invested. When a **majority of the cohort** objects, the burden of proof moves to the objectors: they take it to the **jury** with `requestArbitration` and pay the arbitration fee. If nobody does within 30 days of the objection, the milestone is met.
-4. The jury answers one question with two choices: release the funds to the community (ruling 1) or rule for the investors (ruling 2). **Ruling 2** opens refunds; any other ruling, or no ruling within 30 days of the request, counts for the community and releases the tranche.
+4. The jury answers one question with two choices: release the funds to the community (ruling 1) or rule for the investors (ruling 2). **Ruling 2** opens refunds; any other ruling, or no ruling within 90 days of the request, counts for the community and releases the tranche.
 5. A milestone **not submitted by its due date** lets every investor withdraw what was not released, with no one's permission.
 
 A milestone submitted on time follows this path even if its due date passes while it is under objection or at the jury. Investors cannot leave by objecting alone, and the community cannot keep money for a milestone judged not met. When refunds open, each investor withdraws their part of what was not released; the cohort keeps collecting on what was released, with its share and target reduced to that amount.

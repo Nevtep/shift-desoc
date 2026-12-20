@@ -14,6 +14,7 @@ import housingManagerArtifact from "../../abis/HousingManager.json" assert { typ
 import investmentCohortManagerArtifact from "../../abis/InvestmentCohortManager.json" assert { type: "json" };
 import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "json" };
 import positionSanctionsArtifact from "../../abis/PositionSanctions.json" assert { type: "json" };
+import workOffersArtifact from "../../abis/WorkOffers.json" assert { type: "json" };
 import sbtPermissionsArtifact from "../../abis/SBTPermissions.json" assert { type: "json" };
 import storeCatalogArtifact from "../../abis/StoreCatalog.json" assert { type: "json" };
 import membershipTokenArtifact from "../../abis/MembershipTokenERC20Votes.json" assert { type: "json" };
@@ -134,6 +135,12 @@ const TARGET_DEFINITIONS: Record<ActionTargetId, ActionTargetDefinition> = {
     label: "PositionSanctions",
     description: "Suspension of earning positions and the governance lift",
     abi: positionSanctionsArtifact.abi as Abi
+  },
+  workOffers: {
+    id: "workOffers",
+    label: "WorkOffers",
+    description: "One-off work paid from escrow: its arbitrator and pause",
+    abi: workOffersArtifact.abi as Abi
   },
   membershipToken: {
     id: "membershipToken",

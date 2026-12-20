@@ -56,6 +56,7 @@ Cada módulo tiene su propio `pause()`/`unpause()`, `restricted` (ADMIN por defe
 | `CommerceDisputes` | `finalizeDispute`, `cancelDispute`, el callback `rule` del árbitro | `openDispute` |
 | `InvestmentCohortManager` | `createRound`, `invest`, `closeRound`, `withdraw`, `submitMilestone`, `finalizeMilestone` | `objectMilestone`, `requestArbitration`, el callback `rule` del árbitro |
 | `CohortRegistry` | `createCohort`, `addInvestment`, `markRecovered` | el registro de cierres, liberaciones y reembolsos de rondas |
+| `WorkOffers` | `publish`, `take` | todo lo demás: entregas, revisiones, disputas, el callback `rule` del árbitro, liquidaciones y devoluciones |
 | `TreasuryAdapter` | `validateSpend` devuelve `PAUSED` y los constructores de payload revierten | `isSafeTxAllowed`; **no** detiene una transacción del Safe construida antes |
 
 Una compra que necesita un router pausado revierte completa. Una pausa larga puede dejar órdenes sin liquidar o ventanas de disputa vencidas; no se extiende ninguna ventana. Para detener el Safe en sí, usa la pausa del guard (escenarios a y e). Para reemplazar un módulo, despliega uno nuevo y repunta su dirección en el registro de la comunidad; el estado no migra y los roles deben otorgarse de nuevo.

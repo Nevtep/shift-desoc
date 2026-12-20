@@ -91,6 +91,22 @@ describe("verification parity", () => {
       expect(evaluateVerificationSnapshot(base)).toHaveLength(16);
     });
 
+    it("SHI-337: adds the work offers checks only for a community with the module, and the arbitrator only when configured", () => {
+      const offers = (workOffers: object) =>
+        evaluateVerificationSnapshot({ ...base, workOffers } as never)
+          .filter((c) => c.key.startsWith("WORK_OFFERS_"))
+          .map((c) => [c.key, c.passed]);
+      expect(offers({ registered: true, treasuryCallAllowed: false })).toEqual([
+        ["WORK_OFFERS_REGISTERED", true],
+        ["WORK_OFFERS_TREASURY_CALL", false]
+      ]);
+      expect(offers({ registered: false, treasuryCallAllowed: true, arbitratorSet: false })).toEqual([
+        ["WORK_OFFERS_REGISTERED", false],
+        ["WORK_OFFERS_TREASURY_CALL", true],
+        ["WORK_OFFERS_ARBITRATOR_SET", false]
+      ]);
+    });
+
     it("admin_managed passes when deployer holds ADMIN and timelock/coordinator do not", () => {
       const checks = evaluateVerificationSnapshot(
         { ...base, authority: { deployer: true, timelock: false, bootstrapCoordinator: false } },

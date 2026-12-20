@@ -29,6 +29,9 @@ export type PlannedTransactionId =
   | "setCohortManager"
   | "setMarketplaceInvestorApproval"
   | "setInvestmentArbitrator"
+  | "registerWorkOffers"
+  | "allowTreasuryWorkOffers"
+  | "setWorkOffersArbitrator"
   | "keepCredentialApprover"
   | "handoffTreasurySafe"
   | "transferRegistryAdmin"
@@ -71,6 +74,10 @@ const PLAN_COHORT_ROUTER: PlannedTransaction = { id: "setCohortRevenueRouter", c
 const PLAN_COHORT_MANAGER: PlannedTransaction = { id: "setCohortManager", contract: "CohortRegistry", functionName: "setCohortManager" };
 const PLAN_MARKETPLACE_APPROVAL: PlannedTransaction = { id: "setMarketplaceInvestorApproval", contract: "Marketplace", functionName: "setInvestorApproval" };
 const PLAN_INVESTMENT_ARBITRATOR: PlannedTransaction = { id: "setInvestmentArbitrator", contract: "InvestmentCohortManager", functionName: "setArbitrator" };
+// SHI-337: the registry lists WorkOffers and the treasury may publish offers.
+const PLAN_REGISTER_WORK_OFFERS: PlannedTransaction = { id: "registerWorkOffers", contract: "CommunityRegistry", functionName: "setExtensionModule" };
+const PLAN_ALLOW_TREASURY_OFFERS: PlannedTransaction = { id: "allowTreasuryWorkOffers", contract: "TreasuryAdapter", functionName: "setCallAllowed" };
+const PLAN_WORK_OFFERS_ARBITRATOR: PlannedTransaction = { id: "setWorkOffersArbitrator", contract: "WorkOffers", functionName: "setArbitrator" };
 const PLAN_KEEP_APPROVER: PlannedTransaction = { id: "keepCredentialApprover", contract: "AccessManager", functionName: "grantRole" };
 const PLAN_HANDOFF_SAFE: PlannedTransaction = { id: "handoffTreasurySafe", contract: "Safe", functionName: "execTransaction" };
 const PLAN_TRANSFER_REGISTRY_ADMIN: PlannedTransaction = { id: "transferRegistryAdmin", contract: "CommunityRegistry", functionName: "transferCommunityAdmin" };
@@ -100,6 +107,7 @@ export function getPlannedTransactions(
     eoaTreasury?: boolean;
     arbitrator?: boolean;
     investmentArbitrator?: boolean;
+    workOffersArbitrator?: boolean;
   }
 ): PlannedTransaction[] {
   const safeFlow = !options?.eoaTreasury;
@@ -130,7 +138,10 @@ export function getPlannedTransactions(
       PLAN_COHORT_ROUTER,
       PLAN_COHORT_MANAGER,
       PLAN_MARKETPLACE_APPROVAL,
-      ...(options?.investmentArbitrator ? [PLAN_INVESTMENT_ARBITRATOR] : [])
+      ...(options?.investmentArbitrator ? [PLAN_INVESTMENT_ARBITRATOR] : []),
+      PLAN_REGISTER_WORK_OFFERS,
+      PLAN_ALLOW_TREASURY_OFFERS,
+      ...(options?.workOffersArbitrator ? [PLAN_WORK_OFFERS_ARBITRATOR] : [])
     ];
   }
   if (key === "FINALIZE_AUTHORITY_MODE") {

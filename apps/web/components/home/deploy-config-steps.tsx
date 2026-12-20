@@ -177,13 +177,16 @@ export function DeployConfigSteps({
   const arbitrator = (value.commerceArbitrator ?? "").trim();
   const arbitratorInvalid = Boolean(arbitrator) && (!/^0x[a-fA-F0-9]{40}$/.test(arbitrator) || /^0x0{40}$/.test(arbitrator));
   const investmentArbitrator = (value.investmentArbitrator ?? "").trim();
+  const workOffersArbitrator = (value.workOffersArbitrator ?? "").trim();
+  const workOffersArbitratorInvalid =
+    Boolean(workOffersArbitrator) && (!/^0x[a-fA-F0-9]{40}$/.test(workOffersArbitrator) || /^0x0{40}$/.test(workOffersArbitrator));
   const investmentArbitratorInvalid =
     Boolean(investmentArbitrator) && (!/^0x[a-fA-F0-9]{40}$/.test(investmentArbitrator) || /^0x0{40}$/.test(investmentArbitrator));
   const canGoNext = (() => {
     if (stepIndex === 0) return value.communityName.trim().length > 0;
     if (stepIndex === 1) return value.communityDescription.trim().length > 0;
     if (stepIndex === 2) return value.treasuryStableToken.trim().length > 0 && isValidRevenuePolicy(value);
-    if (stepIndex === 3) return Boolean(value.authorityMode) && !arbitratorInvalid && !investmentArbitratorInvalid;
+    if (stepIndex === 3) return Boolean(value.authorityMode) && !arbitratorInvalid && !investmentArbitratorInvalid && !workOffersArbitratorInvalid;
     if (stepIndex === 4) return founderErrors.length === 0;
     return false;
   })();
@@ -388,6 +391,20 @@ export function DeployConfigSteps({
             </label>
             <p className="text-xs text-muted-foreground">{prereqs.investmentArbitratorHelp}</p>
             {investmentArbitratorInvalid ? <p className="text-xs text-destructive">{prereqs.arbitratorInvalid}</p> : null}
+            <label className="block space-y-2">
+              <span className="text-sm font-medium">{prereqs.workOffersArbitratorLabel}</span>
+              <input
+                id="work-offers-arbitrator"
+                type="text"
+                className="w-full rounded-xl border border-border bg-background px-4 py-3 font-mono text-xs focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
+                value={value.workOffersArbitrator ?? ""}
+                onChange={(e) => updateField(value, onChange, "workOffersArbitrator", e.target.value)}
+                placeholder="0x…"
+                aria-label={prereqs.workOffersArbitratorLabel}
+              />
+            </label>
+            <p className="text-xs text-muted-foreground">{prereqs.workOffersArbitratorHelp}</p>
+            {workOffersArbitratorInvalid ? <p className="text-xs text-destructive">{prereqs.arbitratorInvalid}</p> : null}
           </div>
         )}
 
