@@ -1,0 +1,80 @@
+# SHI-348 Draw juries automatically with Chainlink VRF
+
+Linear: SHI-348 (Improvement, Shift Protocol). Branch `imp/SHI-348/jury-randomness`, cut from SHI-337, merged after SHI-347 and SHI-337. Tests: `forge test`, `pnpm hh:test`, `pnpm --filter @shift/web test:unit`, `pnpm --filter @shift/indexer run test:unit`.
+Objective: the jury appears by itself after submitting work or appealing, from randomness nobody can predict or repeat, without a service run by Shift.
+
+Marks: **[owner]** decided by the owner; **[design]** chosen here to make it work.
+
+## Specs
+
+### Request
+
+- S1 [owner] Submitting work and opening an appeal request the random number in the same transaction. No person and no Shift service sends a second one.
+- S2 [owner] Chainlink VRF v2.5, direct funding, paid in the network's native currency by whoever submits the work or the appeal. Nobody needs LINK.
+- S3 The contract asks the price, pays exactly that and returns the rest in the same transaction. An underpaid request reverts with the required amount.
+- S4 With too few eligible verifiers for the panel the request reverts, so nobody pays for a draw that cannot succeed.
+- S5 Each engagement and each appeal gets one request, ever. Nobody can obtain a second number, not even when the answer never arrives.
+
+### What is frozen
+
+- S6 What decides the result is fixed when requesting: eligible verifiers, their weights, exclusions, panel size, approvals required and whether the draw is weighted. Later changes to the roster, bans, parameters or the action type do not change that jury.
+- S7 [design] `VerifierManager` keeps each distinct list of eligible verifiers once, and requests point to it. Only the first request after a roster change pays to store it.
+- S8 The participant is never in their own jury and the original jurors are never in the appeal jury.
+
+### Answer
+
+- S9 [design] The provider lives in its own small contract, `JuryRandomness`, behind an interface. Another provider is another contract, with no change in `Engagements`. Wrapper address and confirmations are constructor settings, so no contract names a network.
+- S10 Only the Wrapper can deliver a number to `JuryRandomness`. Only `JuryRandomness` can assign a jury in `Engagements`, and only `Engagements` can ask `JuryRandomness` for a number: both through AccessManager roles.
+- S11 The number is stored before anything else. If assigning the jury fails, anyone can finish it later with that same number.
+- S12 Answers are matched by request, whatever their order. A repeated answer changes nothing. An answer for work or an appeal that was already closed is ignored.
+- S13 The time to vote starts when the jury is assigned, as today.
+- S14 [design] The gas of the callback is computed for each request from the number of candidates and the panel size, with a margin measured in tests. The coordinator allows 2,500,000 at most: a request that needs more reverts before paying, and the largest roster that fits is tested and documented.
+
+### When nothing arrives
+
+- S15 The exits that exist stay as they are: `resolveExpired` closes work without a jury as rejected after its window, and the participant can appeal; `resolveExpiredAppeal` closes an appeal without a jury after 7 days.
+- S16 [design] The authority can point `Engagements` to another `JuryRandomness`. Requests already made keep the one they used and can still be answered while it holds its role.
+
+### Removed
+
+- S17 The block hash draw goes away completely: `JUROR_SEED_DELAY`, `BLOCKHASH_WINDOW`, `jurySeedBlock`, `Appeal.seedBlock`, `selectJurors` and `selectAppealJurors` in `Engagements`, their errors and `JurySeedCommitted`.
+
+### Deploy, indexer, Manager, docs
+
+- S18 Scripts and wizard deploy and wire `JuryRandomness` for every new community and verify it. The Wrapper address comes from the network's settings. A network without one stops the deploy with a clear message.
+- S19 The indexer projects the request and the assigned jury, and serves them.
+- S20 The Manager shows the price before signing, sends a small margin and says that the excess comes back; then shows "drawing the jury" until it is assigned. The manual draw button becomes a recovery action, shown only when a number arrived and the assignment failed.
+- S21 With too few verifiers the Manager says so before signing, and for an appeal until when it can still be filed.
+- S22 Docs in English and Spanish, including the variables for each network.
+
+## Facts checked on 2026-12-20
+
+| Network | Wrapper (`VRFV2PlusWrapper 1.0.0`) |
+| --- | --- |
+| Base | `0xb0407dbe851f8318bd31404A49e658143C982F23` |
+| Base Sepolia | `0x7a1BaC17Ccc5b313516C5E16fb24f7659aA5ebed` |
+| Arbitrum One | `0x14632CD5c12eC5875D41350B55e825c54406BaaB` |
+| Arbitrum Sepolia | `0x29576aB8152A09b9DC634804e4aDE73dA1f3a3CC` |
+
+Addresses from Chainlink's supported networks page, confirmed by calling each contract. All four are enabled, accept 0 confirmations and allow 2,500,000 gas. Price for a 1,000,000 gas callback at the gas price of that moment: 0.000011 ETH on Base, 0.000036 ETH on Arbitrum One. The price depends on `tx.gasprice`, so a quote outside a transaction must use `estimateRequestPriceNative` with the gas price.
+
+## Non-goals
+
+Other providers, subscriptions, changes to voting, quorum or verifier credits.
+
+## Tasks
+
+- [ ] T1 (S1-S17) contracts and Foundry tests. High risk: its own commit. Route: delegated.
+- [ ] T2 (S18) deploy, wizard, roles, ABIs, bundles. After SHI-337 T2, which touches the same files.
+- [ ] T3 (S19) indexer.
+- [ ] T4 (S20, S21) Manager.
+- [ ] T5 (S22) docs.
+- [ ] T6 full suites, coverage gate, independent verifier, separate audit, PR.
+
+## Log
+
+- L1 (2026-12-19, owner): "la verdad me parece mejor ir de una a un proveedor de azar externo, no crear otro servicio propio que tenga que mantener Shift."
+- L2 (2026-12-20, owner): "yo creo que habría que desarrollar esos 2 issues antes de desplegar nada. Me deja tranquilo saber que Chainlink está también en Arbitrum".
+- L3 (2026-12-20): explained to the owner that whoever submits pays in ETH, in the same transaction, and gets the excess back.
+
+Risk: high. Items 2, 3 and 4: roles, public functions and events change, and an external service answers in another transaction. Independent verifier required.
