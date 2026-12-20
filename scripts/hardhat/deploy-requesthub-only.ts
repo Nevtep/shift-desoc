@@ -15,13 +15,18 @@ async function main() {
     throw new Error("Missing communityRegistry address in deployment file");
   }
 
-  console.log(`Deploying RequestHub to network ${network.name} with CommunityRegistry ${communityRegistry}`);
+  const communityId = deployments.communityId;
+  if (!communityId) {
+    throw new Error("Missing communityId in deployment file");
+  }
+
+  console.log(`Deploying RequestHub of community ${communityId} to network ${network.name} with CommunityRegistry ${communityRegistry}`);
 
   const [deployer] = await ethers.getSigners();
   console.log(`Deployer: ${deployer.address}`);
 
   const RequestHub = await ethers.getContractFactory("RequestHub");
-  const requestHub = await RequestHub.deploy(communityRegistry);
+  const requestHub = await RequestHub.deploy(communityRegistry, communityId);
   await requestHub.waitForDeployment();
 
   const requestHubAddress = await requestHub.getAddress();
@@ -39,6 +44,7 @@ async function main() {
 
   fs.writeFileSync(deploymentsPath, JSON.stringify(deployments, null, 2));
   console.log(`Updated ${deploymentsPath}`);
+  console.log("The hub takes requests once a community admin lists it: CommunityRegistry.setModuleAddress(communityId, keccak256(\"requestHub\"), hub).");
 }
 
 main().catch((err) => {

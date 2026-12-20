@@ -46,13 +46,14 @@ struct Comment {
 
 ```solidity
 mapping(uint256 => Request) public requests;              // Todas las solicitudes por ID
-uint256[] internal localRequests;                         // IDs de solicitudes de la comunidad vinculada
+uint256[] internal localRequests;                         // IDs de solicitudes de la comunidad de este hub
 uint256 public nextRequestId = 1;                         // IDs autoincrementales
-uint256 public boundCommunityId;                          // Definido por la primera solicitud
-bool public communityBound;
+uint256 public immutable communityId;                     // Comunidad de este hub, fijada en el constructor
 ```
 
-Cada despliegue de RequestHub atiende a una comunidad: el primer `createRequest` vincula el hub a ese id de comunidad y las solicitudes posteriores para otra comunidad revierten con `Community mismatch`.
+Cada RequestHub atiende a una comunidad, el `communityId` de su constructor, y nadie puede cambiarla. `createRequest` para otra comunidad revierte con `Community mismatch`.
+
+El hub se despliega antes de registrar su comunidad, con el id que `CommunityRegistry` asignará a continuación. Permanece cerrado hasta que ese contrato lo indica como `requestHub` de esa comunidad: antes del registro una solicitud revierte con `Community does not exist`, y después del registro y antes de esa indicación con `RequestHub not registered for community`. Un hub reemplazado en `CommunityRegistry` no acepta solicitudes nuevas; sus discusiones existentes se pueden seguir comentando y moderando.
 
 **Almacenamiento de Comentarios:**
 
@@ -73,18 +74,18 @@ mapping(address => uint256) public userLastPostTime;  // usuario → marca de ti
 
 ### Gestión de Solicitudes
 
-#### `createRequest(communityId, title, cid, tags) → requestId`
+#### `createRequest(_communityId, title, cid, tags) → requestId`
 
 Crea una nueva discusión comunitaria con validación y límite de frecuencia:
 
 ```solidity
 function createRequest(
-    uint256 communityId,
+    uint256 _communityId,
     string calldata title,
     string calldata cid,
     string[] calldata tags
 ) external returns (uint256 requestId) {
-    _bindOrRequireCommunity(communityId); // Vincula el hub a la primera comunidad (modo de comunidad única)
+    _requireOwnCommunity(_communityId);   // Solo la comunidad de este hub, cuando CommunityRegistry ya lo indica
     // El contador diario se reinicia cuando la última publicación del usuario es de un día anterior
     _requireNotRateLimited(msg.sender);   // Protección anti-spam
 
@@ -163,7 +164,7 @@ function postComment(
 #### Moderación Basada en Roles
 
 ```solidity
-function _requireModerator(uint256 communityId, address user) internal view {
+function _requireModerator(address user) internal view {
     if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
         !communityRegistry.communityAdmins(communityId, user)) {
         revert Errors.NotAuthorized(user);
@@ -209,7 +210,7 @@ Los límites son por usuario, no por comunidad: un RequestHub atiende a una sola
 
 ### Integración de Control de Acceso
 
-- **Validación de Comunidad:** el primer `createRequest` comprueba que la comunidad exista en `CommunityRegistry` y vincula el hub a ella. No hay una compuerta de credencial de miembro ni de titular de tokens para publicar: cualquier dirección puede crear solicitudes y comentarios, limitada solo por los límites de frecuencia descritos abajo
+- **Validación de Comunidad:** cada `createRequest` debe nombrar la comunidad de este hub, y `CommunityRegistry` debe indicar este hub como su `requestHub`. No hay una compuerta de credencial de miembro ni de titular de tokens para publicar: cualquier dirección puede crear solicitudes y comentarios, limitada solo por los límites de frecuencia descritos abajo
 - **Moderación Basada en Roles:** Los roles de moderador y admin los define la gobernanza de la comunidad
 
 ### Límite de Frecuencia y Prevención de Spam
@@ -235,11 +236,10 @@ if (parentCommentId != 0) {
     }
 }
 
-// Validación de comunidad (la primera solicitud vincula el hub; las siguientes deben coincidir)
-try communityRegistry.getCommunity(communityId) returns (CommunityRegistry.Community memory) {
-    // La comunidad existe
-} catch {
-    revert Errors.InvalidInput("Community does not exist");
+// Validación de comunidad (getCommunityModules revierte con "Community does not exist" antes del registro)
+if (_communityId != communityId) revert Errors.InvalidInput("Community mismatch");
+if (communityRegistry.getCommunityModules(_communityId).requestHub != address(this)) {
+    revert Errors.InvalidInput("RequestHub not registered for community");
 }
 ```
 
@@ -258,7 +258,7 @@ try communityRegistry.getCommunity(communityId) returns (CommunityRegistry.Commu
 CommunityRegistry public immutable communityRegistry;
 
 // Comprobación de roles para moderación
-function _requireModerator(uint256 communityId, address user) internal view {
+function _requireModerator(address user) internal view {
     if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
         !communityRegistry.communityAdmins(communityId, user)) {
         revert Errors.NotAuthorized(user);
@@ -288,8 +288,10 @@ event CommentModerated(uint256 indexed requestId, uint256 indexed commentId, add
 ### Configuración de Despliegue
 
 ```solidity
-// Desplegar con CommunityRegistry
-RequestHub requestHub = new RequestHub(address(communityRegistry));
+// Desplegar con el id que CommunityRegistry asignará a continuación
+RequestHub requestHub = new RequestHub(address(communityRegistry), communityId);
+// El hub se abre cuando un admin de la comunidad lo indica (bootstrapCommunity lo hace en la misma transacción que registra la comunidad)
+communityRegistry.setModuleAddress(communityId, keccak256("requestHub"), address(requestHub));
 ```
 
 ### Parámetros del Límite de Frecuencia
@@ -320,7 +322,7 @@ requestHub.moderateComment(inappropriateCommentId, true);     // Ocultar comenta
 ```solidity
 // Filtrado eficiente por etiquetas para descubrir contenido
 function getRequestsByTag(uint256 communityId, string calldata tag) external view returns (uint256[] memory)
-function getRequestsByTag(string calldata tag) external view returns (uint256[] memory)  // comunidad vinculada
+function getRequestsByTag(string calldata tag) external view returns (uint256[] memory)  // la comunidad de este hub
 // Filtra on-chain (consume mucho gas; se recomienda indexar off-chain). Devuelve los IDs de solicitudes que coinciden.
 ```
 

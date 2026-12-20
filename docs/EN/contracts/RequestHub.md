@@ -46,13 +46,14 @@ struct Comment {
 
 ```solidity
 mapping(uint256 => Request) public requests;              // All requests by ID
-uint256[] internal localRequests;                         // Request IDs of the single bound community
+uint256[] internal localRequests;                         // Request IDs of this hub's community
 uint256 public nextRequestId = 1;                         // Auto-incrementing IDs
-uint256 public boundCommunityId;                          // Set by the first request
-bool public communityBound;
+uint256 public immutable communityId;                     // Community of this hub, set in the constructor
 ```
 
-Each RequestHub deployment serves one community: the first `createRequest` binds the hub to that community id and later requests for another community revert with `Community mismatch`.
+Each RequestHub serves one community, the `communityId` of its constructor, and nobody can change it. `createRequest` for another community reverts with `Community mismatch`.
+
+The hub is deployed before its community is registered, with the id the registry will assign next. It stays closed until `CommunityRegistry` lists it as the `requestHub` of that community: before the registration a request reverts with `Community does not exist`, and between the registration and the listing with `RequestHub not registered for community`. A hub that was replaced in the registry takes no new requests; its existing discussions can still be commented on and moderated.
 
 **Comment Storage:**
 
@@ -73,18 +74,18 @@ mapping(address => uint256) public userLastPostTime;  // user → timestamp of l
 
 ### Request Management
 
-#### `createRequest(communityId, title, cid, tags) → requestId`
+#### `createRequest(_communityId, title, cid, tags) → requestId`
 
 Creates new community discussion with validation and rate limiting:
 
 ```solidity
 function createRequest(
-    uint256 communityId,
+    uint256 _communityId,
     string calldata title,
     string calldata cid,
     string[] calldata tags
 ) external returns (uint256 requestId) {
-    _bindOrRequireCommunity(communityId); // Binds hub to first community in single-community mode
+    _requireOwnCommunity(_communityId);   // Only this hub's community, once the registry lists this hub
     // The daily counter resets when the user's last post is from a previous day
     _requireNotRateLimited(msg.sender);   // Anti-spam protection
 
@@ -163,7 +164,7 @@ function postComment(
 #### Role-Based Moderation
 
 ```solidity
-function _requireModerator(uint256 communityId, address user) internal view {
+function _requireModerator(address user) internal view {
     if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
         !communityRegistry.communityAdmins(communityId, user)) {
         revert Errors.NotAuthorized(user);
@@ -209,7 +210,7 @@ The limits are per user, not per community: a RequestHub serves a single communi
 
 ### Access Control Integration
 
-- **Community Validation:** the first `createRequest` checks that the community exists in `CommunityRegistry` and binds the hub to it. There is no member-credential or token-holder gate on posting: any address can create requests and comments, limited only by the rate limits below
+- **Community Validation:** every `createRequest` must name this hub's community, and `CommunityRegistry` must list this hub as its `requestHub`. There is no member-credential or token-holder gate on posting: any address can create requests and comments, limited only by the rate limits below
 - **Role-Based Moderation:** Moderator and admin roles defined by community governance
 
 ### Rate Limiting & Spam Prevention
@@ -235,11 +236,10 @@ if (parentCommentId != 0) {
     }
 }
 
-// Community validation (first request binds the hub; later requests must match)
-try communityRegistry.getCommunity(communityId) returns (CommunityRegistry.Community memory) {
-    // Community exists
-} catch {
-    revert Errors.InvalidInput("Community does not exist");
+// Community validation (getCommunityModules reverts with "Community does not exist" before the registration)
+if (_communityId != communityId) revert Errors.InvalidInput("Community mismatch");
+if (communityRegistry.getCommunityModules(_communityId).requestHub != address(this)) {
+    revert Errors.InvalidInput("RequestHub not registered for community");
 }
 ```
 
@@ -258,7 +258,7 @@ try communityRegistry.getCommunity(communityId) returns (CommunityRegistry.Commu
 CommunityRegistry public immutable communityRegistry;
 
 // Role checking for moderation
-function _requireModerator(uint256 communityId, address user) internal view {
+function _requireModerator(address user) internal view {
     if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
         !communityRegistry.communityAdmins(communityId, user)) {
         revert Errors.NotAuthorized(user);
@@ -288,8 +288,10 @@ event CommentModerated(uint256 indexed requestId, uint256 indexed commentId, add
 ### Deployment Configuration
 
 ```solidity
-// Deploy with CommunityRegistry
-RequestHub requestHub = new RequestHub(address(communityRegistry));
+// Deploy with the id the registry will assign next
+RequestHub requestHub = new RequestHub(address(communityRegistry), communityId);
+// The hub opens when a community admin lists it (bootstrapCommunity does it in the transaction that registers the community)
+communityRegistry.setModuleAddress(communityId, keccak256("requestHub"), address(requestHub));
 ```
 
 ### Rate Limiting Parameters
@@ -320,7 +322,7 @@ requestHub.moderateComment(inappropriateCommentId, true);     // Hide comment
 ```solidity
 // Efficient tag-based filtering for content discovery
 function getRequestsByTag(uint256 communityId, string calldata tag) external view returns (uint256[] memory)
-function getRequestsByTag(string calldata tag) external view returns (uint256[] memory)  // bound community
+function getRequestsByTag(string calldata tag) external view returns (uint256[] memory)  // this hub's community
 // Filters on-chain (gas-intensive, off-chain indexing recommended). Returns matching request IDs.
 ```
 

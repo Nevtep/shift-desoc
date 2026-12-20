@@ -60,6 +60,12 @@ contract CoordinationLayerFactoryTest is Test {
         assertLt(used, 12_500_000);
     }
 
+    function testDeploysRequestHubBoundToTheCommunity() public {
+        RequestHub hub = RequestHub(_deploy().requestHub);
+        assertEq(hub.communityId(), 7, "community id");
+        assertEq(address(hub.communityRegistry()), REGISTRY, "registry");
+    }
+
     function testDeploysMembershipInvitesBoundToTheCommunity() public {
         CoordinationLayerFactory.Deployment memory d = _deploy();
 

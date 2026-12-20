@@ -16,12 +16,18 @@ contract RequestHubGuardsTest is Test {
         CommunityRegistry registry = new CommunityRegistry(address(params));
         params.setCommunityRegistry(address(registry));
         communityId = registry.registerCommunity("c", "d", "ipfs://x", 0);
-        hub = new RequestHub(address(registry));
+        hub = new RequestHub(address(registry), communityId);
+        registry.setModuleAddress(communityId, keccak256("requestHub"), address(hub));
     }
 
     function testConstructorRejectsAMissingRegistry() public {
         vm.expectRevert(Errors.ZeroAddress.selector);
-        new RequestHub(address(0));
+        new RequestHub(address(0), 1);
+    }
+
+    function testConstructorRejectsAMissingCommunity() public {
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Invalid communityId"));
+        new RequestHub(address(1), 0);
     }
 
     function testUnknownCommentsCannotBeModerated() public {

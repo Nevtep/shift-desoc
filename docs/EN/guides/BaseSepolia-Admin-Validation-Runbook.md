@@ -153,7 +153,7 @@ Hand off an Admin-managed community later (mints founder power first; refuses wh
 INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/handoff-community-governance.ts --network base_sepolia
 ```
 
-For a community deployed before MembershipInvites, WorkOffers or JuryRandomness existed, add `ALLOW_MISSING_MODULES=true`. VERIFY then reports the missing modules as warnings, and every later VERIFY of that community needs the same variable.
+For a community deployed before MembershipInvites, WorkOffers or JuryRandomness existed, or before its RequestHub had `communityId()`, add `ALLOW_MISSING_MODULES=true`. VERIFY then reports them as warnings, and every later VERIFY of that community needs the same variable.
 
 The handoff stops if the RPC does not serve the history of role grants. Use another RPC. `ALLOW_UNREAD_ROLE_HISTORY=true` accepts it, only after you check by hand that no other wallet was granted `ADMIN_ROLE` or a role of the Timelock.
 

@@ -92,10 +92,10 @@ struct Community {
 
 ### RequestHub
 
-Foro de discusión on-chain donde los miembros de la comunidad publican necesidades/ideas y colaboran en soluciones.
+Foro de discusión on-chain donde los miembros de la comunidad publican necesidades/ideas y colaboran en soluciones. Cada hub atiende a la comunidad fijada en su constructor, y solo acepta solicitudes mientras CommunityRegistry lo indica para esa comunidad.
 
 **Funciones Clave**:
-- `createRequest(title, cid, tags)` → requestId
+- `createRequest(communityId, title, cid, tags)` → requestId
 - `postComment(requestId, parentId, cid)` → commentId
 - `setRequestStatus(requestId, status)` — Controlado por moderadores
 

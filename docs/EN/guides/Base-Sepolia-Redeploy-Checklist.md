@@ -208,6 +208,7 @@ VM=$(jq -r .addresses.verifierManager $D)
 | Investor wiring (SHI-333) | `CohortRegistry.revenueRouter()`, `cohortManager()`, `investorApproval()`; `Marketplace.revenueRouter()`, `investorApproval()` | the community RevenueRouter, InvestmentCohortManager and InvestorApproval; the Marketplace router equal to the registry's |
 | Marketplace objection role | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 22 <marketplace> --rpc-url $RPC` | `true, 0` |
 | Investment arbitrator | `InvestmentCohortManager.arbitrator()` | `INVESTMENT_ARBITRATOR`, or zero when unset |
+| Request hub of this community | `cast call <requestHub> "communityId()(uint256)" --rpc-url $RPC` | `$CID` |
 | Work offers registered | `cast call $REG "extensionModules(uint256,bytes32)(address)" $CID $(cast keccak workOffers) --rpc-url $RPC` | the recorded `workOffers` |
 | Treasury can publish offers | `TreasuryAdapter.callAllowed(<workOffers>, <publish selector>)`; the selector is `cast sig "publish(uint256,address,uint256,uint32,address,string)"` | `true` |
 | Work offers arbitrator | `WorkOffers.arbitrator()` | `WORK_OFFERS_ARBITRATOR`, or zero when unset |
@@ -227,7 +228,7 @@ VM=$(jq -r .addresses.verifierManager $D)
 - **Roles:** each module holds its roles with no delay, including the minter role (`11`) and the role `15` of Engagements. The roles 15, 23 and 24 have no other holder. If the RPC does not serve the role history, VERIFY warns and checks only the known accounts. The same applies to the next point.
 - **Other wallets with power:** nobody else holds `ADMIN_ROLE`, or the admin, proposer or canceller role of the Timelock. The message names the wallet and the command that revokes the role. VERIFY fails in a governance-managed community and only warns in an admin-managed one.
 - **Timelock:** the Governor holds its three roles. The deployer holds only `DEFAULT_ADMIN_ROLE` in an admin-managed community, and none in a governance-managed one.
-- **Wiring:** investors, work offers, jury draws (provider, Wrapper and confirmations), the arbitrators you set, the code hashes of the guard and the helper, and the member-course verifier.
+- **Wiring:** the community of the RequestHub, investors, work offers, jury draws (provider, Wrapper and confirmations), the arbitrators you set, the code hashes of the guard and the helper, and the member-course verifier.
 
 The handoff (step 3.3 or `handoff-community-governance.ts`) checks the same points before its first transaction, and refuses to start if another wallet holds one of those powers. The deploy wizard and the "Move to governance" page of the Manager check them too. If the network node does not answer, they say so and ask you to try again; they never continue with something they could not read.
 

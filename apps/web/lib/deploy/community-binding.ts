@@ -1,11 +1,8 @@
-import type { Abi, PublicClient } from "viem";
+import type { PublicClient } from "viem";
 
-import requestHubArtifact from "../../abis/RequestHub.json" assert { type: "json" };
 import { COMMUNITY_REGISTRY_ABI, WORK_OFFERS_ABI } from "./compiled-abis";
 
 type Address = `0x${string}`;
-
-const REQUEST_HUB_ABI = requestHubArtifact.abi as Abi;
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
@@ -16,39 +13,38 @@ const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
  * when it differs.
  */
 export const COMMUNITY_BOUND_MODULES = [
-  { key: "membershipToken", name: "MembershipTokenERC20Votes", idGetter: "communityId", storesRegistry: false },
-  { key: "verifierPowerToken", name: "VerifierPowerToken1155", idGetter: "communityId", storesRegistry: false },
-  { key: "verifierElection", name: "VerifierElection", idGetter: "communityId", storesRegistry: true },
-  { key: "verifierManager", name: "VerifierManager", idGetter: "communityId", storesRegistry: false },
-  { key: "valuableActionRegistry", name: "ValuableActionRegistry", idGetter: "communityId", storesRegistry: true },
-  { key: "valuableActionSBT", name: "ValuableActionSBT", idGetter: "communityId", storesRegistry: false },
-  { key: "engagements", registryKey: "engagementsManager", name: "Engagements", idGetter: "communityId", storesRegistry: false },
-  { key: "positionManager", name: "PositionManager", idGetter: "communityId", storesRegistry: false },
-  { key: "credentialManager", name: "CredentialManager", idGetter: "communityId", storesRegistry: false },
-  { key: "cohortRegistry", name: "CohortRegistry", idGetter: "communityId", storesRegistry: false },
-  { key: "investmentCohortManager", name: "InvestmentCohortManager", idGetter: "communityId", storesRegistry: true },
-  { key: "revenueRouter", name: "RevenueRouter", idGetter: "communityId", storesRegistry: false },
-  { key: "treasuryAdapter", name: "TreasuryAdapter", idGetter: "communityId", storesRegistry: true },
-  { key: "treasuryGuard", name: "TreasuryPolicyGuard", idGetter: "communityId", storesRegistry: false },
-  { key: "commerceDisputes", name: "CommerceDisputes", idGetter: "communityId", storesRegistry: false },
-  { key: "marketplace", name: "Marketplace", idGetter: "communityId", storesRegistry: false },
-  { key: "housingManager", name: "HousingManager", idGetter: "communityId", storesRegistry: false },
-  { key: "projectFactory", name: "ProjectFactory", idGetter: "communityId", storesRegistry: false },
-  { key: "storeCatalog", name: "StoreCatalog", idGetter: "communityId", storesRegistry: false },
-  { key: "sbtPermissions", name: "SBTPermissions", idGetter: "communityId", storesRegistry: false },
-  { key: "positionSanctions", name: "PositionSanctions", idGetter: "communityId", storesRegistry: false },
-  // The hub takes its id from the first request, so zero means "not bound yet" and says nothing about the run.
-  { key: "requestHub", name: "RequestHub", idGetter: "boundCommunityId", storesRegistry: true },
-  { key: "draftsManager", name: "DraftsManager", idGetter: "communityId", storesRegistry: true },
-  { key: "membershipInvites", name: "MembershipInvites", idGetter: "communityId", storesRegistry: false },
-  { key: "workOffers", name: "WorkOffers", idGetter: "communityId", storesRegistry: true },
+  { key: "membershipToken", name: "MembershipTokenERC20Votes", storesRegistry: false },
+  { key: "verifierPowerToken", name: "VerifierPowerToken1155", storesRegistry: false },
+  { key: "verifierElection", name: "VerifierElection", storesRegistry: true },
+  { key: "verifierManager", name: "VerifierManager", storesRegistry: false },
+  { key: "valuableActionRegistry", name: "ValuableActionRegistry", storesRegistry: true },
+  { key: "valuableActionSBT", name: "ValuableActionSBT", storesRegistry: false },
+  { key: "engagements", registryKey: "engagementsManager", name: "Engagements", storesRegistry: false },
+  { key: "positionManager", name: "PositionManager", storesRegistry: false },
+  { key: "credentialManager", name: "CredentialManager", storesRegistry: false },
+  { key: "cohortRegistry", name: "CohortRegistry", storesRegistry: false },
+  { key: "investmentCohortManager", name: "InvestmentCohortManager", storesRegistry: true },
+  { key: "revenueRouter", name: "RevenueRouter", storesRegistry: false },
+  { key: "treasuryAdapter", name: "TreasuryAdapter", storesRegistry: true },
+  { key: "treasuryGuard", name: "TreasuryPolicyGuard", storesRegistry: false },
+  { key: "commerceDisputes", name: "CommerceDisputes", storesRegistry: false },
+  { key: "marketplace", name: "Marketplace", storesRegistry: false },
+  { key: "housingManager", name: "HousingManager", storesRegistry: false },
+  { key: "projectFactory", name: "ProjectFactory", storesRegistry: false },
+  { key: "storeCatalog", name: "StoreCatalog", storesRegistry: false },
+  { key: "sbtPermissions", name: "SBTPermissions", storesRegistry: false },
+  { key: "positionSanctions", name: "PositionSanctions", storesRegistry: false },
+  { key: "requestHub", name: "RequestHub", storesRegistry: true },
+  { key: "draftsManager", name: "DraftsManager", storesRegistry: true },
+  { key: "membershipInvites", name: "MembershipInvites", storesRegistry: false },
+  { key: "workOffers", name: "WorkOffers", storesRegistry: true },
 ] as const;
 
 export type CommunityBoundKey = (typeof COMMUNITY_BOUND_MODULES)[number]["key"];
 export type CommunityBoundAddresses = Partial<Record<CommunityBoundKey, Address>>;
 
-/** `null` is a value that could not be read. `communityId` is absent for a hub nobody has used yet. */
-export type CommunityBinding = { name: string; communityId?: bigint | null; registry?: string | null };
+/** `null` is a value that could not be read. */
+export type CommunityBinding = { name: string; communityId: bigint | null; registry?: string | null };
 
 const isSet = (value: unknown): value is Address =>
   typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value) && value.toLowerCase() !== ZERO_ADDRESS;
@@ -60,21 +56,17 @@ export async function readCommunityBindings(
 ): Promise<CommunityBinding[]> {
   // The getters have the same signature in every module, so one compiled ABI serves them all.
   const read = (address: Address, functionName: string): Promise<unknown> =>
-    client
-      .readContract({ address, abi: functionName === "boundCommunityId" ? REQUEST_HUB_ABI : WORK_OFFERS_ABI, functionName })
-      .catch(() => null);
+    client.readContract({ address, abi: WORK_OFFERS_ABI, functionName }).catch(() => null);
   return Promise.all(
     COMMUNITY_BOUND_MODULES.filter((module) => isSet(addresses[module.key])).map(async (module) => {
       const address = addresses[module.key] as Address;
       const [id, registry] = await Promise.all([
-        read(address, module.idGetter),
+        read(address, "communityId"),
         module.storesRegistry ? read(address, "communityRegistry") : undefined,
       ]);
-      const communityId = typeof id === "bigint" ? id : null;
-      const unused = module.idGetter === "boundCommunityId" && communityId === 0n;
       return {
         name: module.name,
-        ...(unused ? {} : { communityId }),
+        communityId: typeof id === "bigint" ? id : null,
         ...(module.storesRegistry ? { registry: typeof registry === "string" ? registry : null } : {}),
       };
     }),

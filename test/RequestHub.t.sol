@@ -58,8 +58,6 @@ contract RequestHubTest is Test {
         communityRegistry = new CommunityRegistry(address(paramController));
         paramController.setCommunityRegistry(address(communityRegistry));
 
-        requestHub = new RequestHub(address(communityRegistry));
-        
         // Create test community
         communityId = communityRegistry.registerCommunity(
             "Test Community",
@@ -75,6 +73,9 @@ contract RequestHubTest is Test {
             0
         );
 
+
+        requestHub = new RequestHub(address(communityRegistry), communityId);
+        communityRegistry.setModuleAddress(communityId, keccak256("requestHub"), address(requestHub));
 
         // Grant moderator role
         communityRegistry.grantCommunityRole(communityId, moderator, communityRegistry.MODERATOR_ROLE());
@@ -117,14 +118,18 @@ contract RequestHubTest is Test {
     function testCreateRequestInvalidCommunity() public {
         vm.startPrank(user1);
         
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Community mismatch"));
         requestHub.createRequest(999, TITLE, CID, tags);
         
         vm.stopPrank();
     }
 
-    function testCreateRequestDifferentCommunityRevertsAfterBinding() public {
+    function testCreateRequestForAnotherCommunityReverts() public {
         vm.startPrank(user1);
+
+        // Before the first request of the hub
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Community mismatch"));
+        requestHub.createRequest(secondaryCommunityId, "Wrong community request", CID, tags);
 
         requestHub.createRequest(communityId, TITLE, CID, tags);
         vm.warp(block.timestamp + 61);
@@ -483,5 +488,97 @@ contract RequestHubTest is Test {
     function testGetNonexistentComment() public {
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Comment does not exist"));
         requestHub.getComment(999);
+    }
+}
+
+/// @dev SHI-351: the hub is deployed with the id the registry will assign next, like every module of a community. The
+///      registration comes later, and the registry lists the hub in the same transaction (wizard) or a later one (scripts).
+contract RequestHubDeploymentTest is Test {
+    bytes32 internal constant HUB_KEY = keccak256("requestHub");
+
+    CommunityRegistry internal registry;
+    RequestHub internal hub;
+    address internal deployer = makeAddr("deployer");
+    address internal stranger = makeAddr("stranger");
+    uint256 internal otherId;
+    uint256 internal ownId;
+    string[] internal tags;
+
+    function setUp() public {
+        ParamController params = new ParamController(address(this));
+        registry = new CommunityRegistry(address(params));
+        params.setCommunityRegistry(address(registry));
+        vm.prank(stranger);
+        otherId = registry.registerCommunity("Other", "", "ipfs://other", 0);
+        ownId = registry.nextCommunityId();
+        hub = new RequestHub(address(registry), ownId);
+    }
+
+    function _register(address creator) internal returns (uint256 id) {
+        vm.prank(creator);
+        id = registry.registerCommunity("New", "", "ipfs://new", 0);
+    }
+
+    function _list(address creator, uint256 id, address requestHub) internal {
+        vm.prank(creator);
+        registry.setModuleAddress(id, HUB_KEY, requestHub);
+    }
+
+    function _expectRefused(uint256 id, string memory reason) internal {
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, reason));
+        hub.createRequest(id, "title", "cid", tags);
+    }
+
+    function testAStrangerCannotUseOrMoveTheHubWhileItIsDeployed() public {
+        // Deployed, not registered
+        assertEq(hub.communityId(), ownId);
+        _expectRefused(otherId, "Community mismatch");
+        _expectRefused(ownId, "Community does not exist");
+
+        // Registered, not listed yet
+        assertEq(_register(deployer), ownId);
+        _expectRefused(otherId, "Community mismatch");
+        _expectRefused(ownId, "RequestHub not registered for community");
+
+        // A stranger who lists it in a community of their own gains nothing
+        _list(stranger, otherId, address(hub));
+        _expectRefused(otherId, "Community mismatch");
+        _expectRefused(ownId, "RequestHub not registered for community");
+        assertEq(hub.nextRequestId(), 1, "nothing was created");
+
+        // Listed by its community: it opens
+        _list(deployer, ownId, address(hub));
+        vm.prank(stranger);
+        assertEq(hub.createRequest(ownId, "title", "cid", tags), 1);
+        assertEq(hub.communityId(), ownId);
+        _expectRefused(otherId, "Community mismatch");
+    }
+
+    /// @dev Anyone can register the id first. The deploy stops then: the hub keeps its id and never serves the community
+    ///      the deployer gets.
+    function testTakingTheIdDoesNotChangeTheCommunityOfTheHub() public {
+        assertEq(_register(stranger), ownId);
+        uint256 deployedId = _register(deployer);
+        _list(deployer, deployedId, address(hub));
+
+        assertEq(hub.communityId(), ownId);
+        _expectRefused(deployedId, "Community mismatch");
+        _expectRefused(ownId, "RequestHub not registered for community");
+    }
+
+    function testAReplacedHubTakesNoNewRequestsButKeepsItsDiscussions() public {
+        _register(deployer);
+        _list(deployer, ownId, address(hub));
+        vm.prank(deployer);
+        uint256 requestId = hub.createRequest(ownId, "title", "cid", tags);
+
+        _list(deployer, ownId, address(new RequestHub(address(registry), ownId)));
+
+        _expectRefused(ownId, "RequestHub not registered for community");
+        vm.prank(stranger);
+        assertEq(hub.postComment(requestId, 0, "comment"), 1);
+        vm.prank(deployer);
+        hub.setRequestStatus(requestId, RequestHub.Status.ARCHIVED);
     }
 }
