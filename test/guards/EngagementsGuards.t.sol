@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test, Vm} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {Engagements} from "contracts/modules/Engagements.sol";
 import {ValuableActionRegistry} from "contracts/modules/ValuableActionRegistry.sol";
@@ -9,6 +9,7 @@ import {ValuableActionSBT} from "contracts/modules/ValuableActionSBT.sol";
 import {ICommunityRegistry} from "contracts/modules/interfaces/ICommunityRegistry.sol";
 import {Types} from "contracts/libs/Types.sol";
 import {Errors} from "contracts/libs/Errors.sol";
+import {JuryDraws} from "test/mocks/JuryDraws.sol";
 import {MockCommunityRegistry} from "test/mocks/MockCommunityRegistry.sol";
 
 /// @dev VerifierManager stand-in: hands out the panel the test chose
@@ -24,15 +25,11 @@ contract PanelStub {
         failReports = value;
     }
 
-    function selectJurors(uint256, uint256, uint256, bool, address) external view returns (address[] memory) {
-        return _panel;
+    function freezeJury(uint256, uint256, address[] calldata) external view returns (uint256) {
+        return _panel.length;
     }
 
-    function selectJurorsExcluding(uint256, uint256, uint256, bool, address[] calldata)
-        external
-        view
-        returns (address[] memory)
-    {
+    function drawJury(uint256, uint256) external view returns (address[] memory) {
         return _panel;
     }
 
@@ -66,7 +63,7 @@ contract RewardTokenStub {
 
 /// @notice Failure paths of Engagements over the real action registry and SBT. This contract is the
 ///         AccessManager admin
-contract EngagementsGuardsTest is Test {
+contract EngagementsGuardsTest is JuryDraws {
     uint256 internal constant COMMUNITY_ID = 1;
     uint32 internal constant REWARD = 100;
 
@@ -104,6 +101,7 @@ contract EngagementsGuardsTest is Test {
         am.grantRole(am.ADMIN_ROLE(), address(engagements), 0);
         am.grantRole(am.ADMIN_ROLE(), address(actions), 0);
         actions.setValuableActionSBT(address(sbt));
+        _wireJuryRandomness(am, engagements);
 
         work = _activeAction(Types.ActionCategory.ENGAGEMENT_ONE_SHOT, "work");
         _setPanel(juror1, juror2, juror3);
@@ -156,9 +154,8 @@ contract EngagementsGuardsTest is Test {
         assertEq(logs.length, 1);
         assertEq(logs[0].topics[0], Engagements.EngagementResolved.selector);
 
-        vm.roll(vm.getBlockNumber() + 3);
-        vm.expectRevert(Engagements.EngagementNotPending.selector);
-        engagements.selectJurors(id);
+        _answerJury(id);
+        assertEq(engagements.getEngagementJurors(id).length, 0);
     }
 
     function testAPanelSmallerThanTheQuorumIsRefused() public {
@@ -166,9 +163,9 @@ contract EngagementsGuardsTest is Test {
         address[] memory tooFew = new address[](1);
         tooFew[0] = juror1;
         panel.setPanel(tooFew);
-        vm.roll(vm.getBlockNumber() + 3);
+        vm.prank(address(randomness));
         vm.expectRevert(Engagements.InsufficientJurors.selector);
-        engagements.selectJurors(id);
+        engagements.assignJury(id, 1);
         assertEq(engagements.getEngagementJurors(id).length, 0);
     }
 
@@ -218,25 +215,9 @@ contract EngagementsGuardsTest is Test {
         address[] memory tooFew = new address[](1);
         tooFew[0] = juror1;
         panel.setPanel(tooFew);
-        vm.roll(vm.getBlockNumber() + 3);
+        vm.prank(address(randomness));
         vm.expectRevert(Engagements.InsufficientJurors.selector);
-        engagements.selectAppealJurors(appealId);
-    }
-
-    function testAppealDrawIsRearmedWhenItsSeedBlockIsTooOld() public {
-        uint256 appealId = _appealed();
-        // Seed block is 2 blocks ahead; its hash is gone 257 blocks after that.
-        vm.roll(vm.getBlockNumber() + 2 + 257);
-        engagements.selectAppealJurors(appealId);
-
-        // Nobody was drawn: the appeal waits for a new seed block.
-        vm.expectRevert(Engagements.SeedBlockNotReached.selector);
-        engagements.selectAppealJurors(appealId);
-
-        vm.roll(vm.getBlockNumber() + 3);
-        engagements.selectAppealJurors(appealId);
-        vm.prank(juror1);
-        engagements.voteAppeal(appealId, true);
+        engagements.assignJury(APPEAL_SELECTION_BASE + appealId, 1);
     }
 
     function testAppealWithoutAPanelCannotExpireWithinTheWindow() public {
@@ -248,13 +229,15 @@ contract EngagementsGuardsTest is Test {
 
     function testResolvedAppealDrawsNoNewPanel() public {
         uint256 appealId = _appealed();
-        vm.roll(vm.getBlockNumber() + 3);
-        engagements.selectAppealJurors(appealId);
+        _answerAppealJury(appealId);
         vm.warp(vm.getBlockTimestamp() + 1 days + 1);
         engagements.resolveExpiredAppeal(appealId);
 
-        vm.expectRevert(Engagements.AppealAlreadyResolved.selector);
-        engagements.selectAppealJurors(appealId);
+        _setPanel(worker, juror2, juror3);
+        vm.prank(address(randomness));
+        engagements.assignJury(APPEAL_SELECTION_BASE + appealId, 1);
+        (,,,,,, address[] memory jurors,,,) = engagements.getAppeal(appealId);
+        assertEq(jurors[0], juror1);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -354,8 +337,7 @@ contract EngagementsGuardsTest is Test {
     }
 
     function _draw(uint256 id) internal {
-        vm.roll(vm.getBlockNumber() + 3);
-        engagements.selectJurors(id);
+        _answerJury(id);
     }
 
     function _vote(address juror, uint256 id, bool approve) internal {
@@ -395,8 +377,6 @@ contract EngagementsGuardsTest is Test {
     function _expectUnknownEngagement(uint256 id) internal {
         bytes memory notFound = abi.encodeWithSelector(Errors.EngagementNotFound.selector, id);
         vm.expectRevert(notFound);
-        engagements.selectJurors(id);
-        vm.expectRevert(notFound);
         engagements.resolveExpired(id);
         vm.expectRevert(notFound);
         engagements.submitAppeal(id, "reason");
@@ -409,8 +389,6 @@ contract EngagementsGuardsTest is Test {
     }
 
     function _expectUnknownAppeal(uint256 id) internal {
-        vm.expectRevert(Engagements.AppealNotFound.selector);
-        engagements.selectAppealJurors(id);
         vm.expectRevert(Engagements.AppealNotFound.selector);
         engagements.voteAppeal(id, true);
         vm.expectRevert(Engagements.AppealNotFound.selector);

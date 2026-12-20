@@ -3,16 +3,20 @@ pragma solidity ^0.8.24;
 
 import {AccessManaged} from "@openzeppelin/contracts/access/manager/AccessManaged.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Types} from "contracts/libs/Types.sol";
 import {Errors} from "contracts/libs/Errors.sol";
 import {IVerifierManager} from "contracts/core/interfaces/IVerifierManager.sol";
 import {MembershipTokenERC20Votes} from "../tokens/MembershipTokenERC20Votes.sol";
 import {ValuableActionRegistry} from "./ValuableActionRegistry.sol";
+import {IJuryRandomness, IJuryAssigner} from "./interfaces/IJuryRandomness.sol";
 
 /// @title Engagements
 /// @notice Handles one-shot engagement submissions and M-of-N verification with juror panels
-/// @dev Integrates with ValuableActionRegistry for verification parameters and VerifierManager for juror selection
-contract Engagements is AccessManaged {
+/// @dev Integrates with ValuableActionRegistry for verification parameters and VerifierManager for juror selection.
+///      Submitting work or an appeal freezes everything that decides its jury and requests a random number, paid by
+///      the sender in the network's native currency; the answer assigns the jury (SHI-348).
+contract Engagements is IJuryAssigner, AccessManaged, ReentrancyGuard {
     /// @notice Extended engagement structure with verification tracking
     struct Engagement {
         uint256 typeId;              // Action type ID
@@ -27,7 +31,7 @@ contract Engagements is AccessManaged {
         uint32 approvalsCount;      // Number of approvals received
         uint32 rejectionsCount;     // Number of rejections received
         bool resolved;              // Whether engagement has been resolved
-        uint32 approvalsRequired;   // Quorum this panel was drawn with; later action updates do not change it
+        uint32 approvalsRequired;   // Quorum of the jury, fixed on submission; later action updates do not change it
     }
 
     /// @notice Appeal tracking for rejected engagements
@@ -43,9 +47,9 @@ contract Engagements is AccessManaged {
         uint32 rejectionsCount;    // Appeal rejections
         bool resolved;             // Appeal resolved
         mapping(address => bool) hasVoted; // Whether an appeal juror has voted
-        uint64 seedBlock;          // Block whose hash seeds the appeal panel draw
+        uint32 verifyWindow;       // Time to vote, fixed on submission
         uint64 deadline;           // Appeal voting deadline (set when the panel is drawn)
-        uint32 approvalsRequired;  // Quorum this panel was drawn with; later action updates do not change it
+        uint32 approvalsRequired;  // Quorum of the jury, fixed on submission; later action updates do not change it
     }
 
     /// @notice Core contracts
@@ -53,6 +57,7 @@ contract Engagements is AccessManaged {
     address public verifierManager;
     address public valuableActionSBT;
     address public membershipToken;
+    IJuryRandomness public juryRandomness;
     uint256 public immutable communityId;
 
     /// @notice State variables
@@ -64,7 +69,6 @@ contract Engagements is AccessManaged {
     mapping(uint256 => Appeal) public appeals;
     mapping(address => mapping(uint256 => uint64)) public participantCooldowns; // participant => typeId => nextAllowedTime
     mapping(address => mapping(uint256 => uint256)) public activeEngagementCounts; // participant => typeId => active pending count
-    mapping(uint256 => uint64) public jurySeedBlock; // engagementId => block whose hash seeds the jury draw
     mapping(uint256 => uint256) public engagementSbtId; // engagementId => minted engagement SBT (0 when none)
     mapping(address => uint32) public nonParticipationCount; // juror => expired engagements where they never voted
     mapping(uint256 => uint64) public resolvedAt; // engagementId => timestamp of the first resolution
@@ -95,11 +99,6 @@ contract Engagements is AccessManaged {
     ///      collide with engagement ids
     uint256 internal constant APPEAL_SELECTION_BASE = 1 << 128;
 
-    /// @notice Blocks between submission and the block whose hash seeds the jury draw
-    uint64 public constant JUROR_SEED_DELAY = 2;
-    /// @notice Number of recent blocks for which blockhash() is available
-    uint64 public constant BLOCKHASH_WINDOW = 256;
-
     /// @notice Events for engagement lifecycle
     /// @notice The membership token reward could not be minted (holdings cap); the engagement still resolves
     error InvalidCommunityId();
@@ -109,9 +108,11 @@ contract Engagements is AccessManaged {
     error CooldownActive();
     error TooManyConcurrent();
     error VerifierManagerUnavailable();
+    error JuryRandomnessUnavailable();
+    error InsufficientPayment(uint256 required);
+    error RefundFailed();
     error EngagementNotPending();
     error JurorsAlreadyAssigned();
-    error SeedBlockNotReached();
     error InsufficientJurors();
     error EngagementAlreadyResolved();
     error VerificationDeadlinePassed();
@@ -143,7 +144,17 @@ contract Engagements is AccessManaged {
     event VerificationCreditClaimed(uint256 indexed engagementId, address indexed juror, uint256 indexed actionId, uint256 sbtTokenId);
 
     event EngagementSubmitted(uint256 indexed engagementId, uint256 indexed typeId, address indexed participant, string evidenceCID);
-    event JurySeedCommitted(uint256 indexed engagementId, uint64 seedBlock);
+    /// @param appealId Appeal the jury is for (0 for the first jury of the engagement)
+    /// @param requestId Id of the request in `randomness`
+    /// @param price Paid by the sender, in the network's native currency
+    event JuryRequested(
+        uint256 indexed engagementId,
+        uint256 indexed appealId,
+        uint256 indexed requestId,
+        address randomness,
+        uint256 price
+    );
+    event JuryRandomnessSet(address indexed oldRandomness, address indexed newRandomness);
     event JurorsAssigned(uint256 indexed engagementId, address[] jurors);
     event JurorsNonParticipation(uint256 indexed engagementId, address[] jurors);
     event EngagementVerified(uint256 indexed engagementId, address indexed verifier, bool approve);
@@ -208,10 +219,16 @@ contract Engagements is AccessManaged {
     }
 
     /// @notice Submit a one-shot engagement for verification
+    /// @dev Pays the random number of its jury: send at least `juryPrice` and the rest comes back in this transaction
     /// @param typeId Action type ID from registry
     /// @param evidenceCID IPFS hash of work evidence
     /// @return engagementId The created engagement ID
-    function submit(uint256 typeId, string calldata evidenceCID) external returns (uint256 engagementId) {
+    function submit(uint256 typeId, string calldata evidenceCID)
+        external
+        payable
+        nonReentrant
+        returns (uint256 engagementId)
+    {
         if (bytes(evidenceCID).length == 0) revert EmptyEvidence();
         
         // Check action type exists and is active
@@ -244,63 +261,103 @@ contract Engagements is AccessManaged {
         engagement.status = Types.EngagementStatus.Pending;
         engagement.createdAt = uint64(block.timestamp);
         
-        // Set verification deadline from ValuableActionRegistry
+        // Until the jury is assigned, the window bounds the wait for it
         engagement.verifyDeadline = uint64(block.timestamp + action.verifyWindow);
-
-        // Juror selection is deferred (SHI-190): commit to a future block whose hash seeds the draw.
-        if (verifierManager == address(0) || verifierManager.code.length == 0) {
-            revert VerifierManagerUnavailable();
-        }
-        uint64 seedBlock = uint64(block.number) + JUROR_SEED_DELAY;
-        jurySeedBlock[engagementId] = seedBlock;
-        emit JurySeedCommitted(engagementId, seedBlock);
+        engagement.approvalsRequired = action.jurorsMin;
 
         // Track pending engagements
         activeEngagementCounts[msg.sender][typeId] = currentConcurrent + 1;
 
         emit EngagementSubmitted(engagementId, typeId, msg.sender, evidenceCID);
+
+        address[] memory excluded = new address[](1);
+        excluded[0] = msg.sender; // The participant can never sit on their own panel
+        _requestJury(engagementId, 0, action.panelSize, excluded);
     }
 
-    /// @notice Draw the jury for a pending engagement once its committed seed block has been mined
-    /// @dev Permissionless. The seed is `blockhash(jurySeedBlock)`, a block that did not exist when the
-    ///      participant submitted, so neither the participant nor the caller can steer or retry the draw.
-    ///      If the seed block's hash is no longer available (> 256 blocks old) the commitment is re-armed.
-    /// @param engagementId Engagement waiting for jurors
-    function selectJurors(uint256 engagementId) external {
-        if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.EngagementNotFound(engagementId);
+    /// @dev Freezes the draw, requests its number at the exact price and returns the rest. It goes last: every effect
+    ///      of the submission is already written when the sender receives the change.
+    function _requestJury(uint256 engagementId, uint256 appealId, uint256 panelSize, address[] memory excluded)
+        internal
+    {
+        if (verifierManager == address(0) || verifierManager.code.length == 0) {
+            revert VerifierManagerUnavailable();
+        }
+        IJuryRandomness randomness = _juryRandomness();
+        uint256 selectionId = appealId == 0 ? engagementId : APPEAL_SELECTION_BASE + appealId;
+        uint256 candidates = IVerifierManager(verifierManager).freezeJury(selectionId, panelSize, excluded);
 
-        Engagement storage engagement = engagements[engagementId];
-        if (engagement.status != Types.EngagementStatus.Pending) revert EngagementNotPending();
-        if (engagement.jurors.length != 0) revert JurorsAlreadyAssigned();
+        uint256 callbackGas = juryCallbackGas(candidates, panelSize);
+        uint256 price = randomness.price(callbackGas);
+        if (msg.value < price) revert InsufficientPayment(price);
+        uint256 requestId = randomness.request{value: price}(selectionId, callbackGas);
+        emit JuryRequested(engagementId, appealId, requestId, address(randomness), price);
 
-        uint64 seedBlock = jurySeedBlock[engagementId];
-        if (block.number <= seedBlock) revert SeedBlockNotReached();
+        if (msg.value > price) {
+            (bool ok,) = msg.sender.call{value: msg.value - price}("");
+            if (!ok) revert RefundFailed();
+        }
+    }
 
-        if (block.number - seedBlock > BLOCKHASH_WINDOW) {
-            uint64 newSeedBlock = uint64(block.number) + JUROR_SEED_DELAY;
-            jurySeedBlock[engagementId] = newSeedBlock;
-            emit JurySeedCommitted(engagementId, newSeedBlock);
+    function _juryRandomness() internal view returns (IJuryRandomness randomness) {
+        randomness = juryRandomness;
+        if (address(randomness) == address(0)) revert JuryRandomnessUnavailable();
+    }
+
+    /// @notice Gas the answer needs to assign a jury of `panelSize` drawn from `candidates` verifiers
+    /// @dev The worst case measured with every slot cold, plus 10% (test/JuryCallbackGas.t.sol). With the 2,400,000
+    ///      JuryRandomness accepts, panels of up to 7 can be drawn from the 767 verifiers VerifierManager stores;
+    ///      panels of 9 from 664, of 15 from 319 and of 20 from 164. No panel above 27 fits.
+    function juryCallbackGas(uint256 candidates, uint256 panelSize) public pure returns (uint256) {
+        return 230_000 + 690 * candidates + 74_000 * panelSize + 175 * candidates * panelSize;
+    }
+
+    /// @notice What submitting work of this type, or appealing it, costs now at a given gas price
+    /// @dev In the network's native currency. A transaction sent later can cost more: send a margin, it comes back
+    function juryPrice(uint256 typeId, uint256 gasPrice) external view returns (uint256) {
+        uint256 candidates = IVerifierManager(verifierManager).getEligibleVerifierCount();
+        uint256 panelSize = actionRegistry.getValuableAction(typeId).panelSize;
+        return _juryRandomness().quote(juryCallbackGas(candidates, panelSize), gasPrice);
+    }
+
+    /// @notice Assign the jury of an engagement or an appeal with its random number (JuryRandomness only)
+    /// @dev Does nothing when the work or the appeal was closed before the answer
+    /// @param selectionId Engagement id, or APPEAL_SELECTION_BASE + appealId
+    function assignJury(uint256 selectionId, uint256 number) external restricted {
+        if (selectionId > APPEAL_SELECTION_BASE) {
+            _assignAppealJury(selectionId, number);
             return;
         }
+        Engagement storage engagement = engagements[selectionId];
+        if (engagement.resolved) return;
+        if (engagement.jurors.length != 0) revert JurorsAlreadyAssigned();
 
-        Types.ValuableAction memory action = actionRegistry.getValuableAction(engagement.typeId);
-        address[] memory selectedJurors = IVerifierManager(verifierManager).selectJurors(
-            engagementId,
-            action.panelSize,
-            uint256(keccak256(abi.encode(blockhash(seedBlock), engagementId, communityId))),
-            false, // Use community configuration for weighting
-            engagement.participant // The participant can never sit on their own panel
-        );
+        address[] memory selected = _drawJury(selectionId, number, engagement.approvalsRequired);
+        engagement.jurors = selected;
+        // The verification window starts when the jury exists, not while it was waiting for its number
+        uint64 window = engagement.verifyDeadline - engagement.createdAt;
+        engagement.verifyDeadline = uint64(block.timestamp) + window;
+        emit JurorsAssigned(selectionId, selected);
+    }
 
-        if (selectedJurors.length < action.jurorsMin) {
-            revert InsufficientJurors();
-        }
+    function _assignAppealJury(uint256 selectionId, uint256 number) internal {
+        uint256 appealId = selectionId - APPEAL_SELECTION_BASE;
+        Appeal storage appeal = appeals[appealId];
+        if (appeal.resolved) return;
+        if (appeal.jurors.length != 0) revert JurorsAlreadyAssigned();
 
-        engagement.jurors = selectedJurors;
-        engagement.approvalsRequired = action.jurorsMin;
-        // The verification window starts when the jury exists, not while it was waiting for its seed.
-        engagement.verifyDeadline = uint64(block.timestamp + action.verifyWindow);
-        emit JurorsAssigned(engagementId, selectedJurors);
+        address[] memory selected = _drawJury(selectionId, number, appeal.approvalsRequired);
+        appeal.jurors = selected;
+        appeal.deadline = uint64(block.timestamp) + appeal.verifyWindow;
+        emit AppealJurorsAssigned(appealId, appeal.engagementId, selected);
+    }
+
+    function _drawJury(uint256 selectionId, uint256 number, uint256 approvalsRequired)
+        internal
+        returns (address[] memory selected)
+    {
+        selected = IVerifierManager(verifierManager).drawJury(selectionId, number);
+        if (selected.length < approvalsRequired) revert InsufficientJurors();
     }
 
     /// @notice Submit verification vote as assigned juror
@@ -326,7 +383,7 @@ contract Engagements is AccessManaged {
 
         emit EngagementVerified(engagementId, msg.sender, approve);
 
-        // Check if we have enough votes to resolve with the quorum this panel was drawn with
+        // Check if we have enough votes to resolve with the quorum of this panel
         uint32 requiredApprovals = engagement.approvalsRequired;
         uint32 requiredRejections = uint32(engagement.jurors.length) - requiredApprovals + 1;
 
@@ -352,12 +409,17 @@ contract Engagements is AccessManaged {
     }
 
     /// @notice Submit appeal for a rejected engagement (participant only, once, within APPEAL_WINDOW)
-    /// @dev The appeal panel is drawn later by `selectAppealJurors`, seeded by a future block hash like the
-    ///      original jury (SHI-190). The panel excludes the participant and every original juror.
+    /// @dev Pays the random number of its jury, like `submit`. The panel excludes the participant and every original
+    ///      juror. Panel size, quorum and time to vote come from the action type now.
     /// @param engagementId Original engagement ID
     /// @param reason Reason for appeal
     /// @return appealId Created appeal ID
-    function submitAppeal(uint256 engagementId, string calldata reason) external returns (uint256 appealId) {
+    function submitAppeal(uint256 engagementId, string calldata reason)
+        external
+        payable
+        nonReentrant
+        returns (uint256 appealId)
+    {
         if (engagementId == 0 || engagementId > lastEngagementId) revert Errors.EngagementNotFound(engagementId);
         
         Engagement storage engagement = engagements[engagementId];
@@ -375,45 +437,17 @@ contract Engagements is AccessManaged {
         appeal.appealReason = reason;
         appeal.createdAt = uint64(block.timestamp);
         appeal.status = Types.EngagementStatus.Pending;
-        appeal.seedBlock = uint64(block.number) + JUROR_SEED_DELAY;
+        Types.ValuableAction memory action = actionRegistry.getValuableAction(engagement.typeId);
+        appeal.verifyWindow = action.verifyWindow;
+        appeal.approvalsRequired = action.jurorsMin;
 
         emit AppealSubmitted(appealId, engagementId, msg.sender, reason);
-    }
 
-    /// @notice Draw the appeal panel once the committed seed block has been mined (permissionless)
-    /// @dev Same re-arm behaviour as `selectJurors`. Panel size and quorum come from the action type.
-    function selectAppealJurors(uint256 appealId) external {
-        if (appealId == 0 || appealId > lastAppealId) revert AppealNotFound();
-        Appeal storage appeal = appeals[appealId];
-        if (appeal.resolved) revert AppealAlreadyResolved();
-        if (appeal.jurors.length != 0) revert JurorsAlreadyAssigned();
-        if (block.number <= appeal.seedBlock) revert SeedBlockNotReached();
-
-        if (block.number - appeal.seedBlock > BLOCKHASH_WINDOW) {
-            appeal.seedBlock = uint64(block.number) + JUROR_SEED_DELAY;
-            return;
-        }
-
-        Engagement storage engagement = engagements[appeal.engagementId];
-        Types.ValuableAction memory action = actionRegistry.getValuableAction(engagement.typeId);
-
-        address[] memory excluded = new address[](engagement.jurors.length + 1);
-        for (uint256 i = 0; i < engagement.jurors.length; i++) excluded[i] = engagement.jurors[i];
-        excluded[engagement.jurors.length] = engagement.participant;
-
-        address[] memory selected = IVerifierManager(verifierManager).selectJurorsExcluding(
-            APPEAL_SELECTION_BASE + appealId,
-            action.panelSize,
-            uint256(keccak256(abi.encode(blockhash(appeal.seedBlock), appealId, communityId))),
-            false,
-            excluded
-        );
-        if (selected.length < action.jurorsMin) revert InsufficientJurors();
-
-        appeal.jurors = selected;
-        appeal.approvalsRequired = action.jurorsMin;
-        appeal.deadline = uint64(block.timestamp + action.verifyWindow);
-        emit AppealJurorsAssigned(appealId, appeal.engagementId, selected);
+        uint256 jurorCount = engagement.jurors.length;
+        address[] memory excluded = new address[](jurorCount + 1);
+        for (uint256 i = 0; i < jurorCount; i++) excluded[i] = engagement.jurors[i];
+        excluded[jurorCount] = msg.sender;
+        _requestJury(engagementId, appealId, action.panelSize, excluded);
     }
 
     /// @notice Vote on an appeal as an assigned appeal juror
@@ -744,16 +778,23 @@ contract Engagements is AccessManaged {
     }
 
     /// @dev True when the first panel or the appeal panel rejected by reaching the rejection quorum.
-    ///      A panel never drawn has no jurors, votes or quorum, so it never counts as a rejection.
+    ///      A panel never drawn has no jurors, so it never counts as a rejection.
     function _rejectedByQuorum(uint256 engagementId) internal view returns (bool) {
         Engagement storage engagement = engagements[engagementId];
-        if (engagement.rejectionsCount >= uint32(engagement.jurors.length) - engagement.approvalsRequired + 1) {
+        if (_hasRejectionQuorum(engagement.jurors.length, engagement.approvalsRequired, engagement.rejectionsCount)) {
             return true;
         }
-        uint256 appealId = appealOf[engagementId];
-        if (appealId == 0) return false;
-        Appeal storage appeal = appeals[appealId];
-        return appeal.rejectionsCount >= uint32(appeal.jurors.length) - appeal.approvalsRequired + 1;
+        // Without an appeal this reads the empty appeal 0
+        Appeal storage appeal = appeals[appealOf[engagementId]];
+        return _hasRejectionQuorum(appeal.jurors.length, appeal.approvalsRequired, appeal.rejectionsCount);
+    }
+
+    function _hasRejectionQuorum(uint256 jurorCount, uint256 approvalsRequired, uint256 rejections)
+        internal
+        pure
+        returns (bool)
+    {
+        return jurorCount != 0 && rejections >= jurorCount - approvalsRequired + 1;
     }
 
     /// @notice Retry a reportFraud call that failed during finalizeVerification (permissionless, no recount)
@@ -863,7 +904,9 @@ contract Engagements is AccessManaged {
     }
 
     /// @notice Update contract addresses (governance only)
-    /// @dev actionRegistry and communityId are immutable and cannot be updated
+    /// @dev actionRegistry and communityId are immutable and cannot be updated. Each jury is frozen in the
+    ///      VerifierManager of its request: after a replacement, the juries still waiting for their number cannot be
+    ///      drawn until the previous one is set again (then JuryRandomness.finishAssignment assigns them)
     /// @param _verifierManager New VerifierManager address
     /// @param _valuableActionSBT New ValuableActionSBT address
     function updateContracts(
@@ -872,6 +915,14 @@ contract Engagements is AccessManaged {
     ) external restricted {
         if (_verifierManager != address(0)) verifierManager = _verifierManager;
         if (_valuableActionSBT != address(0)) valuableActionSBT = _valuableActionSBT;
+    }
+
+    /// @notice Choose who provides the random numbers from now on (governance only)
+    /// @dev Requests already made finish in the one they used, while it holds its role to assign juries
+    function setJuryRandomness(address newRandomness) external restricted {
+        if (newRandomness == address(0)) revert Errors.ZeroAddress();
+        emit JuryRandomnessSet(address(juryRandomness), newRandomness);
+        juryRandomness = IJuryRandomness(newRandomness);
     }
 
     /// @dev Count active engagements for a participant for a specific action type

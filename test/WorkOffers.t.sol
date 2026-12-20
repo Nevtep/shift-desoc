@@ -460,8 +460,7 @@ contract WorkOffersTest is WorkOffersStack {
         vm.expectRevert(abi.encodeWithSelector(WorkOffers.NotFinallyRejected.selector, engagementId));
         offers.cancel(id, 0);
 
-        vm.roll(vm.getBlockNumber() + 3);
-        engagements.selectAppealJurors(appealId);
+        _answerAppealJury(appealId);
         (,,,,,, address[] memory jurors,,,) = engagements.getAppeal(appealId);
         for (uint256 i; i < 2; ++i) {
             vm.prank(jurors[i]);
