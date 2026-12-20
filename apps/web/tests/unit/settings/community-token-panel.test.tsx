@@ -205,7 +205,7 @@ describe("CommunityTokenPanel before the installation (SHI-330)", () => {
     expect(add.buildArgs({})).toEqual([TOKEN]);
   });
 
-  it.each(["code", "origin", "authority", "name"] as const)("refuses a token with a wrong %s", (problem) => {
+  it.each(["missing", "code", "origin", "authority", "name"] as const)("refuses a token with a wrong %s", (problem) => {
     state.check = { data: { problems: [problem], token: { address: TOKEN, name: "Harvest", symbol: "HRV", supply: 0n } } };
     render(<CommunityTokenPanel communityId={1} />);
     fill(t.address, TOKEN);

@@ -40,6 +40,20 @@ describe("community token hooks (SHI-330)", () => {
     expect(result.current.data).toBeUndefined();
   });
 
+  it("checks a new address again until the node has its code, and shows it as checking meanwhile", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    chain.code = undefined;
+    const result = render(() => useTokenCheck(TOKEN, { sbt: SBT, accessManager: AM }));
+    await waitFor(() => expect(chain.asked.length).toBe(1));
+    expect(result.current.isFetching).toBe(true);
+    expect(result.current.data).toBeUndefined();
+    chain.code = "0x6000";
+    await vi.advanceTimersByTimeAsync(5000);
+    await waitFor(() => expect(result.current.data).toEqual({ problems: ["code"], token: null }));
+    expect(chain.asked.length).toBe(2);
+    vi.useRealTimers();
+  });
+
   it("checks only a given address", async () => {
     const community = { sbt: SBT, accessManager: AM } as const;
     const result = render(() => useTokenCheck(TOKEN, community));

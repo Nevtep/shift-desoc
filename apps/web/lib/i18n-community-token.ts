@@ -24,6 +24,7 @@ const communityToken = {
     checkFailed: "No se pudo revisar el token en la red, así que no se puede instalar. Vuelva a intentarlo.",
     checkPassed: "Es el token original de esta comunidad: se comprobó cómo se creó, su código y sus permisos",
     problems: {
+      missing: "Todavía no hay un contrato en esa dirección. Si se acaba de crear, vuelva a escribir la dirección en unos segundos.",
       code: "El código de esa dirección no es el del token de esta comunidad.",
       origin: "El código es el del token, pero se creó de otra forma: podría tener un saldo oculto. No lo instale.",
       authority: "El token no responde a los permisos de esta comunidad.",
@@ -78,6 +79,7 @@ const communityToken = {
     checkFailed: "The token could not be checked on the network, so it cannot be installed. Try again.",
     checkPassed: "This is the original token of this community: how it was created, its code and its authority were checked",
     problems: {
+      missing: "There is no contract at that address yet. If it was just created, type the address again in a few seconds.",
       code: "The code at that address is not the token of this community.",
       origin: "The code is the one of the token, but it was created in another way: it could have a hidden balance. Do not install it.",
       authority: "The token does not answer to the permissions of this community.",

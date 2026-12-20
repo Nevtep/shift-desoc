@@ -108,7 +108,6 @@ describe("checkCommunityToken", () => {
   });
 
   it.each([
-    ["no code", ""],
     ["the token of another community", codeFor(OTHER_SBT)],
     ["a token without an SBT", bundle.deployedBytecode],
     ["one changed byte", codeFor(SBT).replace(/^0x60../, "0x60ff")],
@@ -118,6 +117,27 @@ describe("checkCommunityToken", () => {
     const c = client({ [ORIGINAL]: token(GOOD, code) });
     expect(await checkCommunityToken(c, ORIGINAL, community)).toEqual({ problems: ["code"], token: null });
     expect(c.readContract).not.toHaveBeenCalled();
+  });
+
+  it("waits for a contract that is not on the node yet, and then checks it", async () => {
+    const c = client({ [ORIGINAL]: token() });
+    const codes = ["0x", undefined, codeFor(SBT)];
+    c.getBytecode = vi.fn(async () => codes.shift() as `0x${string}` | undefined);
+    expect(await checkCommunityToken(c, ORIGINAL, community, { tries: 3, delayMs: 0 })).toMatchObject({ problems: [] });
+    expect(c.getBytecode).toHaveBeenCalledTimes(3);
+  });
+
+  it("says that there is no contract after the last try, without asking it anything", async () => {
+    const c = client({ [ORIGINAL]: token(GOOD, "0x") });
+    expect(await checkCommunityToken(c, ORIGINAL, community, { tries: 3, delayMs: 0 })).toEqual({ problems: ["missing"], token: null });
+    expect(c.getBytecode).toHaveBeenCalledTimes(3);
+    expect(c.readContract).not.toHaveBeenCalled();
+  });
+
+  it("does not wait when the code is there but different", async () => {
+    const c = client({ [ORIGINAL]: token(GOOD, codeFor(OTHER_SBT)) });
+    expect((await checkCommunityToken(c, ORIGINAL, community, { tries: 3, delayMs: 0 })).problems).toEqual(["code"]);
+    expect(c.getBytecode).toHaveBeenCalledTimes(1);
   });
 
   it("reports another authority and an empty name or symbol", async () => {

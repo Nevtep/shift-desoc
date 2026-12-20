@@ -44,10 +44,23 @@ export async function tokenDeployment(sbt: Address, name: string, symbol: string
 }
 
 /** The SBT contract is the only immutable: the compiler leaves 32 zero bytes after a PUSH32 (7f) in its place. */
-async function runsTokenCode(client: TokenReadClient, address: Address, sbt: Address): Promise<boolean> {
+const isTokenCode = async (code: Hex | undefined, sbt: Address) => {
   const { deployedBytecode } = await loadTokenBundle();
-  const expected = deployedBytecode.replaceAll(`7f${"0".repeat(64)}`, `7f${pad(sbt).slice(2)}`).toLowerCase();
-  return (await client.getBytecode({ address }))?.toLowerCase() === expected;
+  return code?.toLowerCase() === deployedBytecode.replaceAll(`7f${"0".repeat(64)}`, `7f${pad(sbt).slice(2)}`).toLowerCase();
+};
+
+const runsTokenCode = async (client: TokenReadClient, address: Address, sbt: Address) => isTokenCode(await client.getBytecode({ address }), sbt);
+
+/** How long to wait for a contract that a node one block behind does not have yet. */
+export type CodeWait = { tries: number; delayMs: number };
+
+/** The code at `address`, read again while it is empty. Code that is there is returned at once, whatever it is. */
+async function readCode(client: TokenReadClient, address: Address, wait: CodeWait): Promise<Hex | undefined> {
+  for (let i = 1; ; i++) {
+    const code = await client.getBytecode({ address });
+    if ((code && code !== "0x") || i >= wait.tries) return code;
+    await new Promise((resolve) => setTimeout(resolve, wait.delayMs));
+  }
 }
 
 export type TokenInfo = { address: Address; name: string; symbol: string; supply: bigint };
@@ -70,20 +83,24 @@ export async function findCommunityTokens(client: TokenReadClient, sbt: Address)
   return addons.filter((_, i) => found[i]);
 }
 
-export type TokenProblem = "code" | "origin" | "authority" | "name";
+export type TokenProblem = "missing" | "code" | "origin" | "authority" | "name";
 export type TokenCheck = { problems: TokenProblem[]; token: TokenInfo | null };
 
 /**
  * What must be true before a token is installed. The code alone is not enough: another constructor can leave the same code
- * with a hidden balance. A failed read throws, so it never counts as a passed check.
+ * with a hidden balance. A failed read throws, so it never counts as a passed check. An address without code is read again
+ * as `wait` says, because a token created a moment ago may not be on the node yet.
  */
 export async function checkCommunityToken(
   client: TokenReadClient,
   address: Address,
-  community: { sbt: Address; accessManager: Address }
+  community: { sbt: Address; accessManager: Address },
+  wait: CodeWait = { tries: 1, delayMs: 0 }
 ): Promise<TokenCheck> {
+  const code = await readCode(client, address, wait);
+  if (!code || code === "0x") return { problems: ["missing"], token: null };
   // With other code, its answers prove nothing
-  if (!(await runsTokenCode(client, address, community.sbt))) return { problems: ["code"], token: null };
+  if (!(await isTokenCode(code, community.sbt))) return { problems: ["code"], token: null };
   const [authority, token] = await Promise.all([
     client.readContract({ address, abi: COMMUNITY_TOKEN_ABI, functionName: "authority" }),
     readTokenInfo(client, address),

@@ -56,7 +56,7 @@ function AddedAddon({ address, community }: { address: Address; community: Commu
       ) : isError || !check ? (
         <p role="alert">{t.proposalUnknown}</p>
       ) : problems.length > 0 ? (
-        <p role="alert">{problems.includes("code") ? t.proposalOther : problems.map((problem) => t.problems[problem]).join(" ")}</p>
+        <p role="alert">{problems.includes("code") || problems.includes("missing") ? t.proposalOther : problems.map((problem) => t.problems[problem]).join(" ")}</p>
       ) : (
         <>
           <p>

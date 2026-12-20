@@ -39,6 +39,7 @@ describe("ProposalAddonActions (SHI-330)", () => {
 
   it.each([
     ["another contract", { data: { problems: ["code"], token: null } }, t.proposalOther],
+    ["an address without a contract", { data: { problems: ["missing"], token: null } }, t.proposalOther],
     ["a token created in another way", { data: { problems: ["origin"], token } }, t.problems.origin],
     ["a failed read", { data: undefined, isError: true }, t.proposalUnknown],
   ])("warns the voter about %s", (_name, check, text) => {
