@@ -26,8 +26,10 @@ Marks: **[owner]** decided by the owner; **[design]** chosen here to make it wor
 - S9 [design] The provider lives in its own small contract, `JuryRandomness`, behind an interface. Another provider is another contract, with no change in `Engagements`. Wrapper address and confirmations are constructor settings, so no contract names a network.
 - S10 Only the Wrapper can deliver a number to `JuryRandomness`. Only `JuryRandomness` can assign a jury in `Engagements`, and only `Engagements` can ask `JuryRandomness` for a number: both through AccessManager roles.
 - S11 The number is stored before anything else. If assigning the jury fails, anyone can finish it later with that same number.
+- S11b [design] A request id that was already used is refused, so no answer can replace the number of another jury.
 - S12 Answers are matched by request, whatever their order. A repeated answer changes nothing. An answer for work or an appeal that was already closed is ignored.
 - S13 The time to vote starts when the jury is assigned, as today.
+- S13b [design] An action type gives its jury at least 1 hour to vote. The same time limits how long work waits for its jury, so a participant who sees a late number can discard that jury only after the oracle was an hour late, and pays for the appeal.
 - S14 [design] The gas of the callback is computed for each request from the number of candidates and the panel size, with a margin measured in tests. The coordinator allows 2,500,000 at most: a request that needs more reverts before paying, and the largest roster that fits is tested and documented.
 
 ### When nothing arrives
@@ -64,7 +66,7 @@ Other providers, subscriptions, changes to voting, quorum or verifier credits.
 
 ## Tasks
 
-- [ ] T1 (S1-S17) contracts and Foundry tests. High risk: its own commit. Route: delegated.
+- [x] T1 (S1-S17) contracts and Foundry tests. High risk: its own commit. Route: delegated.
 - [ ] T2 (S18) deploy, wizard, roles, ABIs, bundles. After SHI-337 T2, which touches the same files.
 - [ ] T3 (S19) indexer.
 - [ ] T4 (S20, S21) Manager.
@@ -76,5 +78,7 @@ Other providers, subscriptions, changes to voting, quorum or verifier credits.
 - L1 (2026-12-19, owner): "la verdad me parece mejor ir de una a un proveedor de azar externo, no crear otro servicio propio que tenga que mantener Shift."
 - L2 (2026-12-20, owner): "yo creo que habría que desarrollar esos 2 issues antes de desplegar nada. Me deja tranquilo saber que Chainlink está también en Arbitrum".
 - L3 (2026-12-20): explained to the owner that whoever submits pays in ETH, in the same transaction, and gets the excess back.
+- L4 (2026-12-20): T1 done in `f42f5c64`. Full `forge test` 1486 passed, 0 failed, 2 skipped; coverage gate passed; the fork test against the Base Sepolia Wrapper passed. Independent verifier: no blockers, S1-S17 hold, also against Chainlink's own Wrapper source. From its notes: S11b and S13b added.
+- L5 (2026-12-20): for T5, document: the authority can leave a known jury unassigned by replacing `VerifierManager` or a role (trust in governance); a new `Engagements` needs a new `VerifierManager`, because ids restart at 1; the gas of the first submission after a roster change (0.61M with 10 verifiers, 2.15M with 100, 13.7M with 767); a network that reprices gas can make callbacks fail, and then `finishAssignment` is needed; the largest rosters for each panel.
 
 Risk: high. Items 2, 3 and 4: roles, public functions and events change, and an external service answers in another transaction. Independent verifier required.

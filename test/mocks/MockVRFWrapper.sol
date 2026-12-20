@@ -39,6 +39,11 @@ contract MockVRFWrapper is IVRFV2PlusWrapper {
         l1CostWei = value;
     }
 
+    /// @dev The next request gets the id after this one
+    function setLastRequestId(uint256 value) external {
+        lastRequestId = value;
+    }
+
     function setDisabled(bool value) external {
         disabled = value;
     }

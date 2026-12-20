@@ -509,6 +509,20 @@ contract JuryRandomnessTest is JuryStack {
         _expectNumber(3, JuryRandomness.Status.NONE, 0);
     }
 
+    /// @dev A provider that repeats an id would overwrite the number of another jury
+    function testARepeatedRequestIdIsRefused() public {
+        uint256 id = _submit();
+        _answerWithoutAssigning(1);
+        vrf.setLastRequestId(0);
+        uint256 price = _price();
+        vm.prank(worker);
+        vm.expectRevert(abi.encodeWithSelector(JuryRandomness.RequestIdUsed.selector, 1));
+        engagements.submit{value: price}(actionId, "ipfs://work");
+        _expectNumber(1, JuryRandomness.Status.ANSWERED, NUMBER);
+        randomness.finishAssignment(1);
+        assertEq(_jurors(id).length, 3);
+    }
+
     function testAnAnswerForClosedWorkIsIgnored() public {
         uint256 id = _submit();
         uint256 deadline = _deadline(id);

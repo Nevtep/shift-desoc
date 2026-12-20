@@ -41,6 +41,7 @@ contract JuryRandomness is IJuryRandomness, IVRFWrapperConsumer, AccessManaged {
 
     error CallbackGasTooHigh(uint256 needed, uint256 max);
     error NothingToFinish(uint256 requestId);
+    error RequestIdUsed(uint256 requestId);
 
     event NumberReceived(uint256 indexed requestId, uint256 indexed selectionId, uint256 number);
     /// @notice The number is stored but the jury was not assigned: anyone can call `finishAssignment`
@@ -79,6 +80,7 @@ contract JuryRandomness is IJuryRandomness, IVRFWrapperConsumer, AccessManaged {
             NUM_WORDS,
             abi.encodeWithSelector(bytes4(keccak256("VRF ExtraArgsV1")), true) // native payment
         );
+        if (requests[requestId].status != Status.NONE) revert RequestIdUsed(requestId);
         requests[requestId] = Request(msg.sender, Status.REQUESTED, selectionId, 0);
     }
 

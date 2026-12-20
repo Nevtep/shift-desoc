@@ -498,11 +498,13 @@ contract ValuableActionRegistryTest is Test {
         vm.stopPrank();
     }
     
-    function testValidationVerifyWindowZero() public {
-        sampleAction.verifyWindow = 0;
+    function testValidationVerifyWindowUnderOneHour() public {
+        sampleAction.verifyWindow = 1 hours - 1;
         
         vm.startPrank(governance);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Verify window cannot be zero"));
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Verify window under 1 hour"));
+        registry.proposeValuableActionByAuthority(sampleAction, PROPOSAL_REF_1);
+        sampleAction.verifyWindow = 1 hours;
         registry.proposeValuableActionByAuthority(sampleAction, PROPOSAL_REF_1);
         vm.stopPrank();
     }
