@@ -1,3 +1,5 @@
+import { InconsistentEvent } from "../store/event-rows";
+
 export type ValuableActionStatus = "pending" | "active" | "inactive" | "cancelled" | "rejected";
 
 export type ValuableActionProjectionState = {
@@ -81,7 +83,7 @@ export function reduceValuableActionLifecycle(
 ): ValuableActionProjectionState {
   if (event.kind === "created" || !current) {
     if (event.kind !== "created") {
-      throw new Error("lifecycle out of order: non-create event without create");
+      throw new InconsistentEvent("lifecycle out of order: non-create event without create");
     }
 
     return {

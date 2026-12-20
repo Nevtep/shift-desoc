@@ -224,8 +224,8 @@ describe("limits are optional and OFF by default (owner decision D4)", () => {
     expect(MODULE_GUARD_STORAGE_SLOT).toBe(keccak256(toBytes("module_manager.module_guard.address")));
   });
 
-  it("builds a spend id per tx and token", () => {
-    expect(buildSpendId("0xAB", "0xTok", 5n)).toBe("0xab:0xtok:5");
+  it("builds a spend id per community, tx and token", () => {
+    expect(buildSpendId(1, "0xAB", "0xTok", 5n)).toBe("1:0xab:0xtok:5");
   });
 });
 

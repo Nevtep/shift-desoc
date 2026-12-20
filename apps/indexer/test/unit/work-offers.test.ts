@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { decodeFunctionResult, encodeFunctionResult, getAddress, keccak256, toBytes, ContractFunctionRevertedError, type Abi } from "viem";
+import { decodeFunctionResult, encodeFunctionResult, getAddress, keccak256, toBytes, type Abi } from "viem";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { emitterMappingActive, unmappedEmitterAlerts, workOfferEvents, workOffers } from "../../ponder.schema";
@@ -8,6 +8,7 @@ import { contractModuleKeyAllowlists } from "../../src/discovery/module-key-allo
 import { normalizeModuleKey } from "../../src/discovery/module-keys";
 import { createFakeDb, fakeEvent } from "../support/fake-indexing-db";
 import { emit } from "../support/ponder-stub";
+import { refusal } from "../support/refusal";
 import { get } from "../support/route-client";
 
 import "../../src/economy/module-pause-handlers";
@@ -319,7 +320,7 @@ describe("the on-chain read of a taking", () => {
 
   test("a contract that refuses to answer does not stop the indexer; a failing node does, so Ponder retries", async () => {
     await publish(1n);
-    readContract.mockRejectedValueOnce(new ContractFunctionRevertedError({ abi, functionName: "getOffer" }));
+    readContract.mockRejectedValueOnce(refusal("getOffer"));
     await send("OfferTaken", { offerId: 1n, worker: BEN, deadline: 5n });
     expect(row()).toMatchObject({ status: "TAKEN", engagementsBefore: null });
     await publish(2n);
@@ -371,7 +372,7 @@ describe("communities and replaced modules", () => {
     await publish(2n);
     expect(row(2n).communityId).toBe(1);
     // The first to register it decides when the contract does not answer
-    readContract.mockRejectedValueOnce(new ContractFunctionRevertedError({ abi, functionName: "communityId" }));
+    readContract.mockRejectedValueOnce(refusal("communityId"));
     await publish(3n);
     expect(row(3n).communityId).toBe(1);
   });

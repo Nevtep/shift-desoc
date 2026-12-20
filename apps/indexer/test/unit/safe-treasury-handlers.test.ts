@@ -15,6 +15,7 @@ import {
 import { clearInvestmentTokenCache } from "../../src/economy/investment-token";
 import { GUARD_STORAGE_SLOT, MODULE_GUARD_STORAGE_SLOT, deriveLimits } from "../../src/economy/safe-treasury";
 import { emit, registry } from "../support/ponder-stub";
+import { refusal } from "../support/refusal";
 import { createFakeDb, fakeEvent } from "../support/fake-indexing-db";
 
 import "../../src/economy/safe-treasury-handlers";
@@ -278,8 +279,7 @@ describe("Safe custody", () => {
 
   test("a contract that reverts getOwners (not a Safe) is not recorded", async () => {
     db = createFakeDb();
-    const revert = Object.assign(new Error("reverted"), { name: "ContractFunctionExecutionError", cause: { name: "ContractFunctionRevertedError" } });
-    client.readContract.mockRejectedValue(revert);
+    client.readContract.mockRejectedValue(refusal("getOwners"));
     await projectTreasurySafeRegistered(context(), registered(), { communityId: 1, safe: SAFE });
     expect(db.__rows(treasurySafe)).toHaveLength(0);
   });
