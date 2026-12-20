@@ -5,7 +5,7 @@ import { encodeAbiParameters, encodeEventTopics } from "viem";
 import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
-import { boundTo, wiredJury, grantLogs } from "./community-binding-fixture";
+import { boundTo, wiredJury, grantLogs, withoutWaiting } from "./community-binding-fixture";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
 function expectedModules(): Record<string, string> {
@@ -277,7 +277,7 @@ describe("factory-step-executor strict staging guards", () => {
       connectedAddress: "0xabc1230000000000000000000000000000000000"
     });
 
-    const result = await executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext());
+    const result = await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext()));
 
     expect(result.txHashes ?? []).toHaveLength(0);
     expect(writeContractAsync).not.toHaveBeenCalled();
@@ -338,7 +338,7 @@ describe("factory-step-executor strict staging guards", () => {
       connectedAddress: "0xabc1230000000000000000000000000000000000"
     });
 
-    const result = await executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext());
+    const result = await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext()));
 
     expect(result.txHashes ?? []).toHaveLength(3);
     expect(writeContractAsync).toHaveBeenCalledTimes(3);

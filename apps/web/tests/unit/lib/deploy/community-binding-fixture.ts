@@ -1,4 +1,5 @@
 import { toFunctionSelector } from "viem";
+import { vi } from "vitest";
 
 import { MODULE_ROLE_HOLDERS, accessMatrixRows, accessRoleId } from "../../../../lib/deploy/access-matrix";
 import { juryVrfNetwork } from "../../../../lib/deploy/jury-randomness";
@@ -64,3 +65,17 @@ export const BROKEN_PAIRS = PAIRS.flatMap((pair) => [
   { ...pair, how: "is missing", answer: [false, 0], message: `${pair.who} does not hold ${pair.name}` },
   { ...pair, how: "has an execution delay", answer: [true, 60], message: `${pair.who} holds ${pair.name} with an execution delay of 60 seconds` },
 ]);
+
+/** Runs a step that waits some seconds to confirm what it changed, without the wait. */
+export async function withoutWaiting<T>(run: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers();
+  try {
+    let settled = false;
+    const done = run().finally(() => (settled = true));
+    done.catch(() => undefined); // it is thrown below
+    while (!settled) await vi.advanceTimersByTimeAsync(1_000);
+    return await done;
+  } finally {
+    vi.useRealTimers();
+  }
+}

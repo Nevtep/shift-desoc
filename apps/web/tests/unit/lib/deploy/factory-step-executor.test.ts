@@ -6,7 +6,7 @@ import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
 import { COMMUNITY_BOUND_MODULES } from "../../../../lib/deploy/community-binding";
 import { getPlannedTransactions } from "../../../../lib/deploy/wizard-machine";
-import { BROKEN_PAIRS, boundTo, wiredJury, grantLogs } from "./community-binding-fixture";
+import { BROKEN_PAIRS, boundTo, wiredJury, grantLogs, withoutWaiting } from "./community-binding-fixture";
 import { CHAINS } from "../../../../lib/chains/registry";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
@@ -619,7 +619,7 @@ describe("factory-step-executor strict staging guards", () => {
       connectedAddress: "0xabc1230000000000000000000000000000000000"
     });
 
-    const result = await executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext());
+    const result = await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext()));
 
     expect(result.txHashes ?? []).toHaveLength(0);
     expect(writeContractAsync).not.toHaveBeenCalled();
@@ -681,7 +681,7 @@ describe("factory-step-executor strict staging guards", () => {
       connectedAddress: "0xabc1230000000000000000000000000000000000"
     });
 
-    const result = await executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext());
+    const result = await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext()));
 
     expect(result.txHashes ?? []).toHaveLength(3);
     expect(writeContractAsync).toHaveBeenCalledTimes(3);
@@ -840,7 +840,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
       { [DEPLOYER]: true, [COORDINATOR]: true, [TIMELOCK]: false },
       { [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: true }
     );
-    const result = await executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext());
+    const result = await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext()));
     expect(result.txHashes ?? []).toHaveLength(8);
     const calls = writeContractAsync.mock.calls.map(([c]) => [
       c.functionName,
@@ -872,7 +872,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
       { [DEPLOYER]: true, [COORDINATOR]: false, [TIMELOCK]: false },
       { [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: true, [`PROPOSER_ROLE:${DEPLOYER}`]: true }
     );
-    await executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext());
+    await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext()));
     const renounced = writeContractAsync.mock.calls.filter(([c]) => c.functionName === "renounceRole").map(([c]) => c.args);
     expect(renounced).toEqual([
       [TIMELOCK_ROLE_IDS.PROPOSER_ROLE, DEPLOYER],
@@ -893,7 +893,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
         REGISTRY_ADMIN: true
       }
     );
-    await executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext());
+    await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext()));
     const calls = writeContractAsync.mock.calls.map(([c]) => [c.functionName, String(c.address).toLowerCase()]);
     expect(calls).toEqual([
       ["grantRole", TIMELOCK],
@@ -908,7 +908,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
         { [DEPLOYER]: true, [COORDINATOR]: true, [TIMELOCK]: false },
         { [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: true }
       );
-      await executor("FINALIZE_AUTHORITY_MODE", sessionFor(mode), makeContext());
+      await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", sessionFor(mode), makeContext()));
       const sent = writeContractAsync.mock.calls.map(([c]) => c.functionName);
       expect(sent).toEqual(getPlannedTransactions("FINALIZE_AUTHORITY_MODE", mode, { eoaTreasury: true }).map((tx) => tx.functionName));
     }
@@ -1858,12 +1858,12 @@ describe("SHI-348: jury randomness in the wizard", () => {
     });
 
     it("finishes a governance mode that already gave ADMIN_ROLE up, also without the history", async () => {
-      const { done } = finalize(
+      const run = () => finalize(
         (name, args, address) => (name === "hasRole" && address === MANAGER && args[0] === 0n ? [args[1] === TIMELOCK, 0] : correctReads(name, args, address)),
         "governance_managed",
         refusal,
-      );
-      const error: Error | undefined = await done.then(() => undefined, (reason) => reason);
+      ).done;
+      const error: Error | undefined = await withoutWaiting(run).then(() => undefined, (reason) => reason);
       expect(error?.message ?? "").not.toMatch(/could not be read|did not answer/);
     });
 
@@ -1892,14 +1892,8 @@ describe("SHI-348: jury randomness in the wizard", () => {
       });
       const session = makeSession();
       session.deploymentConfig = { authorityMode: "governance_managed" };
-      vi.useFakeTimers(); // the step waits some seconds to confirm that the role is gone
-      try {
-        const done = c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext()).then(() => undefined, (reason: Error) => reason);
-        await vi.runAllTimersAsync();
-        return { message: (await done)?.message, held, sent: c.sent().map((call: any) => call.functionName) };
-      } finally {
-        vi.useRealTimers();
-      }
+      const error = await withoutWaiting(() => c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext())).then(() => undefined, (reason: Error) => reason);
+      return { message: error?.message, held, sent: c.sent().map((call: any) => call.functionName) };
     };
     const renounces = (role: string) => (call: any) => call.functionName === "renounceRole" && call.args[0] === ROLE_IDS[role];
 
