@@ -192,6 +192,7 @@ const dictionaries = {
       items: {
         requests: "Solicitudes",
         drafts: "Borradores",
+        workOffers: "Ofertas de trabajo",
         proposals: "Propuestas",
         roles: "Roles",
         votingPower: "Poder de voto",
@@ -1045,6 +1046,7 @@ const dictionaries = {
       items: {
         requests: "Requests",
         drafts: "Drafts",
+        workOffers: "Work offers",
         proposals: "Proposals",
         roles: "Roles",
         votingPower: "Voting power",

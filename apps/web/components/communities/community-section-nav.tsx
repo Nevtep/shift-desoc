@@ -7,6 +7,8 @@ import { useMemo } from "react";
 import { useChainId } from "wagmi";
 
 import { useCommunityModules } from "../../hooks/useCommunityModules";
+import { useExtensionModule } from "../../hooks/useExtensionModule";
+import { WORK_OFFERS_KEY } from "../../lib/community-extension-modules";
 import { getI18n } from "../../lib/i18n";
 import {
   buildCommunityNavigation,
@@ -89,7 +91,11 @@ export function CommunitySectionNav({ communityId }: { communityId: number }) {
   const chainId = useChainId();
   const pathname = usePathname();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
-  const sections = useMemo(() => buildCommunityNavigation(communityId, modules), [communityId, modules]);
+  const { address, isLoading, isError } = useExtensionModule(communityId, WORK_OFFERS_KEY);
+  const sections = useMemo(
+    () => buildCommunityNavigation(communityId, modules, { workOffers: { address, isLoading, isError } }),
+    [communityId, modules, address, isLoading, isError]
+  );
   return (
     <>
       <CommunitySectionNavView communityId={communityId} sections={sections} currentPath={pathname ?? undefined} />
