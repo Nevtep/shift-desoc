@@ -100,8 +100,9 @@ function NewToken({ community, onInstalled }: { community: Community; onInstalle
         const request = { account: account!, to: CREATE2_DEPLOYER, data: created.data };
         // Simulate first, as every other write
         await client!.estimateGas(request);
-        await client!.waitForTransactionReceipt({ hash: await sendTransactionAsync(request) });
-        if (!(await hasCode(client!, created.address))) throw new Error(t.deployReverted);
+        const receipt = await client!.waitForTransactionReceipt({ hash: await sendTransactionAsync(request) });
+        // The deployer reverts when it creates nothing. Reading the code now could reach a node that is one block behind
+        if (receipt.status !== "success") throw new Error(t.deployReverted);
       }
       rememberDeployedToken(chainId, community.communityId, created.address);
       setToken(created.address);

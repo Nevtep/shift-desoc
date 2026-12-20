@@ -181,7 +181,7 @@ describe("CommunityTokenPanel before the installation (SHI-330)", () => {
 
   it.each([
     ["the simulation fails", () => (state.client!.estimateGas = vi.fn(async () => Promise.reject(new Error("no funds")))), "no funds", 0],
-    ["nothing was created", () => (state.send = vi.fn(async () => HASH)), t.deployReverted, 1],
+    ["the transaction reverts", () => (state.client!.waitForTransactionReceipt = vi.fn(async () => ({ status: "reverted" }))), t.deployReverted, 1],
   ])("keeps no address when %s", async (_name, arrange, text, sent) => {
     arrange();
     render(<CommunityTokenPanel communityId={1} />);
