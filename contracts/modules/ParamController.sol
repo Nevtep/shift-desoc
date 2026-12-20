@@ -90,7 +90,7 @@ contract ParamController {
     /// @notice Seconds each side has to answer a claim (0 or unset = the Marketplace default)
     bytes32 public constant STORE_CLAIM_ANSWER_PERIOD = keccak256("STORE_CLAIM_ANSWER_PERIOD");
 
-    /// @notice Seconds the funder of a work offer has to object to approved work (0 or unset = the WorkOffers default)
+    /// @notice Seconds the side that lost the jury of a work offer has to go to the arbitrator (0 = the WorkOffers default)
     bytes32 public constant WORK_OFFER_REVIEW_PERIOD = keccak256("WORK_OFFER_REVIEW_PERIOD");
 
     /// @notice Events

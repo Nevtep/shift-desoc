@@ -21,16 +21,18 @@ import {ValuableActionSBT} from "./ValuableActionSBT.sol";
 ///      the share of sales the cohort collects. A direct investment is a round with a single tranche.
 ///      Milestones: the community submits; with no majority objection within the window it is met. A majority of
 ///      the cohort can object; the burden of proof is then on the objectors, who take it to an ERC-792 jury and pay
-///      for it. Ruling 2 rules for the investors; any other ruling, no request within ARBITRATION_TIMEOUT of the
-///      objection, or no ruling within ARBITRATION_TIMEOUT of the request counts for the community. A milestone not
+///      for it. Ruling 2 rules for the investors; any other ruling, no request within ARBITRATION_REQUEST_PERIOD
+///      of the objection, or no ruling within ARBITRATION_TIMEOUT of the request counts for the community. A milestone not
 ///      submitted by its due date, or ruled for the investors, lets every investor withdraw what was not released.
 contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable, IArbitrableV2 {
     using SafeERC20 for IERC20;
 
     uint256 internal constant BPS = 10_000;
     uint256 public constant MAX_TRANCHES = 8;
-    /// @notice How long the objectors have to request the jury, and the jury to rule
-    uint64 public constant ARBITRATION_TIMEOUT = 30 days;
+    /// @notice How long the objectors have to request the jury
+    uint64 public constant ARBITRATION_REQUEST_PERIOD = 30 days;
+    /// @notice How long the jury has to rule, from the request
+    uint64 public constant ARBITRATION_TIMEOUT = 90 days;
     uint256 public constant RULING_FOR_INVESTORS = 2;
 
     enum MilestoneStatus {
@@ -300,7 +302,7 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable, IA
         uint256 k = _nextMilestone(r);
         Milestone storage m = _milestones[cohortId][k];
         if (m.status != MilestoneStatus.OBJECTED) revert InvalidMilestoneStatus(m.status);
-        if (block.timestamp > m.since + ARBITRATION_TIMEOUT) revert Errors.InvalidInput("Too late to request");
+        if (block.timestamp > m.since + ARBITRATION_REQUEST_PERIOD) revert Errors.InvalidInput("Too late to request");
         uint256 cost = arbitrationCost(cohortId);
         if (msg.value < cost) revert Errors.InsufficientBalance(msg.sender, cost, msg.value);
 
@@ -343,8 +345,8 @@ contract InvestmentCohortManager is AccessManaged, ReentrancyGuard, Pausable, IA
             _resolve(cohortId, r, k, MilestoneStatus.LATE);
         } else if (
             (s == MilestoneStatus.SUBMITTED && block.timestamp > m.windowEnd)
-                || ((s == MilestoneStatus.OBJECTED || s == MilestoneStatus.DISPUTED)
-                    && block.timestamp > m.since + ARBITRATION_TIMEOUT)
+                || (s == MilestoneStatus.OBJECTED && block.timestamp > m.since + ARBITRATION_REQUEST_PERIOD)
+                || (s == MilestoneStatus.DISPUTED && block.timestamp > m.since + ARBITRATION_TIMEOUT)
         ) {
             _resolve(cohortId, r, k, MilestoneStatus.MET);
         } else {

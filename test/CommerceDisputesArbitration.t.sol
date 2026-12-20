@@ -302,7 +302,11 @@ contract CommerceDisputesArbitrationTest is StorefrontFixture {
         vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.ArbitrationInProgress.selector, id));
         disputes.finalizeDispute(id, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
 
-        vm.warp(block.timestamp + disputes.ARBITRATION_TIMEOUT());
+        uint256 opened = vm.getBlockTimestamp();
+        vm.warp(opened + 90 days - 1);
+        vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.ArbitrationInProgress.selector, id));
+        disputes.finalizeDispute(id, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
+        vm.warp(opened + 90 days);
         disputes.finalizeDispute(id, CommerceDisputes.DisputeOutcome.REFUND_BUYER);
         assertEq(receiver.refundOf(1), 100e18);
         vm.expectRevert(abi.encodeWithSelector(CommerceDisputes.DisputeNotOpen.selector, id));

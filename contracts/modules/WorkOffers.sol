@@ -94,7 +94,7 @@ contract WorkOffers is SBTPermissioned, ReentrancyGuard, Pausable, IArbitrableV2
     }
 
     /// @notice How long the arbitrator has to rule
-    uint64 public constant ARBITRATION_TIMEOUT = 30 days;
+    uint64 public constant ARBITRATION_TIMEOUT = 90 days;
     uint256 internal constant RULING_FOR_WORKER = 1;
     uint256 internal constant RULING_FOR_FUNDER = 2;
     /// @dev ParamController key (0 = default); it bounds the value to 30 days

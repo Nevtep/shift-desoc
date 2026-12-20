@@ -103,7 +103,7 @@ contract CommerceDisputes is SBTPermissioned, ReentrancyGuard, IArbitrableV2, IE
     uint256 public immutable communityId;
 
     /// @notice Governance may only finalize a dispute after the arbitrator had this long to rule
-    uint64 public constant ARBITRATION_TIMEOUT = 30 days;
+    uint64 public constant ARBITRATION_TIMEOUT = 90 days;
 
     /// @dev ParamController key: seconds each side has to answer a claim or an offer (0 = default)
     bytes32 internal constant STORE_CLAIM_ANSWER_PERIOD = keccak256("STORE_CLAIM_ANSWER_PERIOD");

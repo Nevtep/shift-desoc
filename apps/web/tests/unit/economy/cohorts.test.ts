@@ -3,6 +3,7 @@ import { keccak256, stringToHex } from "viem";
 
 import investmentCohortManager from "../../../abis/InvestmentCohortManager.json" assert { type: "json" };
 import {
+  ARBITRATION_REQUEST_PERIOD,
   ARBITRATION_TIMEOUT,
   buildRoundTerms,
   canCloseRound,
@@ -138,8 +139,9 @@ describe("round helpers (SHI-333)", () => {
     expect(milestoneActions(submitted, 1500)).toMatchObject({ object: true, finalize: false });
     expect(milestoneActions(submitted, 1501)).toMatchObject({ object: false, finalize: true });
     const objected = milestone({ status: "OBJECTED", objectedAt: "100" });
-    expect(milestoneActions(objected, 100 + ARBITRATION_TIMEOUT)).toMatchObject({ requestArbitration: true, finalize: false });
-    expect(milestoneActions(objected, 101 + ARBITRATION_TIMEOUT)).toMatchObject({ requestArbitration: false, finalize: true });
+    expect(milestoneActions(objected, 100 + ARBITRATION_REQUEST_PERIOD)).toMatchObject({ requestArbitration: true, finalize: false });
+    expect(milestoneActions(objected, 101 + ARBITRATION_REQUEST_PERIOD)).toMatchObject({ requestArbitration: false, finalize: true });
+    expect([ARBITRATION_REQUEST_PERIOD, ARBITRATION_TIMEOUT]).toEqual([30 * 86_400, 90 * 86_400]);
     const disputed = milestone({ status: "DISPUTED", disputedAt: "200" });
     expect(milestoneActions(disputed, 200 + ARBITRATION_TIMEOUT).finalize).toBe(false);
     expect(milestoneActions(disputed, 201 + ARBITRATION_TIMEOUT).finalize).toBe(true);
