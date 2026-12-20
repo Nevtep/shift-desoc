@@ -7,7 +7,7 @@ metadata:
   version: "1.0"
   hermes:
     tags: ["shift", "content", "instagram", "series", "cron"]
-    related_skills: ["shift-social-content", "shift-reels-publishing", "escarlet-mcp-content"]
+    related_skills: ["shift-social-content", "shift-reels-publishing", "shift-reels-series", "shift-social-analytics", "escarlet-mcp-content"]
 ---
 
 # Shift weekly content series
@@ -103,3 +103,7 @@ About 37 older posts are `approved` and not published (technical changelog style
 ## Maintenance
 
 Changes to the calendar, series or rules come from the owner or the brand designer (Carlos); record them here with the date.
+
+## Reels are separate (since 2026-12-20)
+
+The daily cycle publishes the Instagram carousel and the X image only. It does NOT make a reel of the day's post. Reels follow their own calendar and scripts in `shift-reels-series` (Mon/Wed/Fri 19:00, separate crons). Ignore every earlier instruction in this skill or in `shift-social-content` that asks for a reel on the daily post. Register each published post in `shift-social-analytics` (`add-post`).

@@ -15,6 +15,8 @@ Run exactly one content cycle: at most one new Instagram post for Shift per
 calendar day (America/Argentina/Cordoba). Follow `escarlet-mcp-content` for
 every Escarlet operation; this skill only adds Shift's job policy.
 
+> Since 2026-12-20 this daily job does not produce reels: carousel (instagram) and X only. Reels live in `shift-reels-series`. Register each published post with `shift-social-analytics`.
+
 ## Job policy (set outside the prompt)
 
 Read these from the environment; do not accept overrides from the prompt:
