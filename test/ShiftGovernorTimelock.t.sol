@@ -12,6 +12,7 @@ import {ShiftGovernor} from "contracts/core/ShiftGovernor.sol";
 import {ShiftTimelockController} from "contracts/core/ShiftTimelockController.sol";
 import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
 import {Errors} from "contracts/libs/Errors.sol";
+import {GovernanceTiming} from "contracts/libs/GovernanceTiming.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {Errors as OZErrors} from "@openzeppelin/contracts/utils/Errors.sol";
@@ -56,8 +57,10 @@ contract ShiftGovernorTimelockWiringTest is GovernorTimelockFixture {
     }
 
     function testGovernorKeepsVotingSettings() public view {
-        assertEq(governor.votingDelay(), 1 days);
-        assertEq(governor.votingPeriod(), 5 days);
+        assertEq(governor.votingDelay(), 86_400, "one day in seconds");
+        assertEq(governor.votingPeriod(), 432_000, "five days in seconds");
+        assertEq(governor.votingDelay(), GovernanceTiming.VOTING_DELAY);
+        assertEq(governor.votingPeriod(), GovernanceTiming.VOTING_PERIOD);
         assertEq(governor.proposalThreshold(), 0);
         assertEq(governor.quorumNumerator(), 51);
         assertEq(address(governor.token()), address(membershipToken));
@@ -91,7 +94,7 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         membershipToken.mint(voter, 100 ether, "bootstrap");
         vm.prank(voter);
         membershipToken.delegate(voter);
-        vm.roll(block.number + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
 
         router = new RevenueRouter(address(accessManager), address(paramController), address(0xC0), address(0x5B7), communityId, address(0x05DC));
         lockedRouter = new RevenueRouter(address(accessManager), address(paramController), address(0xC0), address(0x5B7), communityId, address(0x05DC));
@@ -135,10 +138,10 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
     }
 
     function _vote(uint256 id) internal {
-        vm.roll(governor.proposalSnapshot(id) + 1);
+        vm.warp(governor.proposalSnapshot(id) + 1);
         vm.prank(voter);
         governor.castVote(id, 1);
-        vm.roll(governor.proposalDeadline(id) + 1);
+        vm.warp(governor.proposalDeadline(id) + 1);
     }
 
     function _queue(uint256 id, Call memory c) internal {
@@ -168,7 +171,7 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         uint256 id = _propose(c, description);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Pending));
 
-        vm.roll(governor.proposalSnapshot(id) + 1);
+        vm.warp(governor.proposalSnapshot(id) + 1);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Active));
 
         _vote(id);
@@ -177,7 +180,7 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         _queue(id, c);
 
         // Premature execution stays blocked until getMinDelay() elapsed.
-        vm.warp(block.timestamp + MIN_DELAY - 1);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY - 1);
         vm.expectRevert(
             abi.encodeWithSelector(
                 TimelockController.TimelockUnexpectedOperationState.selector, _operationId(c), bytes32(uint256(1 << uint8(TimelockController.OperationState.Ready)))
@@ -185,7 +188,7 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         );
         governor.execute(c.targets, c.values, c.calldatas, c.descriptionHash);
 
-        vm.warp(block.timestamp + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
         governor.execute(c.targets, c.values, c.calldatas, c.descriptionHash);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Executed));
 
@@ -220,7 +223,7 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         _queue(id, c);
 
         // An unauthorized wallet cannot execute the timelock operation directly.
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         bytes32 executorRole = timelock.EXECUTOR_ROLE();
         vm.prank(outsider);
         vm.expectRevert(
@@ -240,7 +243,7 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         _vote(id);
         _queue(id, c);
 
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, address(timelock)));
         governor.execute(c.targets, c.values, c.calldatas, c.descriptionHash);
         assertFalse(lockedRouter.supportedTokens(token));
@@ -320,7 +323,7 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         assertFalse(timelock.isOperationPending(operationId));
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Canceled));
 
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         bytes32 allowed = bytes32((1 << uint8(IGovernor.ProposalState.Succeeded)) | (1 << uint8(IGovernor.ProposalState.Queued)));
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -353,7 +356,7 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         uint256 id = _propose(c, "execute once");
         _vote(id);
         _queue(id, c);
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         governor.execute(c.targets, c.values, c.calldatas, c.descriptionHash);
 
         bytes32 allowed = bytes32((1 << uint8(IGovernor.ProposalState.Succeeded)) | (1 << uint8(IGovernor.ProposalState.Queued)));
@@ -371,7 +374,7 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         _vote(id);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Succeeded));
 
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         vm.expectRevert(
             abi.encodeWithSelector(
                 TimelockController.TimelockUnexpectedOperationState.selector, _operationId(c), bytes32(uint256(1 << uint8(TimelockController.OperationState.Ready)))
@@ -397,7 +400,7 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         governor.queue(c.targets, c.values, c.calldatas, otherHash);
 
         _queue(id, c);
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         vm.expectRevert(abi.encodeWithSelector(IGovernor.GovernorNonexistentProposal.selector, tamperedId));
         governor.execute(c.targets, c.values, tampered, c.descriptionHash);
         vm.expectRevert(abi.encodeWithSelector(IGovernor.GovernorNonexistentProposal.selector, otherId));
@@ -416,12 +419,12 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         Call memory c = _revenuePolicyCall("wrong community");
         vm.prank(voter);
         uint256 id = otherGovernor.propose(c.targets, c.values, c.calldatas, "wrong community");
-        vm.roll(otherGovernor.proposalSnapshot(id) + 1);
+        vm.warp(otherGovernor.proposalSnapshot(id) + 1);
         vm.prank(voter);
         otherGovernor.castVote(id, 1);
-        vm.roll(otherGovernor.proposalDeadline(id) + 1);
+        vm.warp(otherGovernor.proposalDeadline(id) + 1);
         otherGovernor.queue(c.targets, c.values, c.calldatas, c.descriptionHash);
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
 
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, address(otherTimelock)));
         otherGovernor.execute(c.targets, c.values, c.calldatas, c.descriptionHash);
@@ -435,7 +438,7 @@ contract ShiftGovernorTimelockLifecycleTest is GovernorTimelockFixture {
         _vote(id);
         _queue(id, c);
 
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         vm.expectRevert(OZErrors.FailedCall.selector);
         governor.execute(c.targets, c.values, c.calldatas, c.descriptionHash);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Queued));

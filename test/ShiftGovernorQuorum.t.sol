@@ -17,7 +17,7 @@ contract ShiftGovernorQuorumTest is GovernorTimelockFixture {
         membershipToken.mint(a, 30 ether, "a");
         membershipToken.mint(b, 21 ether, "b");
         membershipToken.mint(c, 49 ether, "c");
-        vm.roll(block.number + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
         timelock.grantRole(timelock.PROPOSER_ROLE(), address(governor));
         timelock.grantRole(timelock.EXECUTOR_ROLE(), address(governor));
         timelock.grantRole(timelock.CANCELLER_ROLE(), address(governor));
@@ -36,16 +36,16 @@ contract ShiftGovernorQuorumTest is GovernorTimelockFixture {
     }
 
     function _active(uint256 id) internal {
-        vm.roll(governor.proposalSnapshot(id) + 1);
+        vm.warp(governor.proposalSnapshot(id) + 1);
     }
 
     function _end(uint256 id) internal {
-        vm.roll(governor.proposalDeadline(id) + 1);
+        vm.warp(governor.proposalDeadline(id) + 1);
     }
 
     function testQuorumIs51PercentOfTotalSupply() public view {
         assertEq(governor.quorumNumerator(), 51);
-        assertEq(governor.quorum(block.number - 1), 51 ether);
+        assertEq(governor.quorum(vm.getBlockTimestamp() - 1), 51 ether);
     }
 
     function testFortyPercentParticipationIsDefeatedWithZeroAgainst() public {
@@ -88,7 +88,7 @@ contract ShiftGovernorQuorumTest is GovernorTimelockFixture {
     function testUndelegatedSupplyStaysInTheDenominator() public {
         vm.prank(c);
         membershipToken.delegate(address(0));
-        vm.roll(block.number + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
         (uint256 id,,,) = _propose(a);
         _active(id);
         vm.prank(a);
@@ -112,7 +112,7 @@ contract ShiftGovernorQuorumTest is GovernorTimelockFixture {
         membershipToken.delegate(c);
         vm.prank(b);
         membershipToken.delegate(c);
-        vm.roll(block.number + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
         assertEq(membershipToken.getVotes(c), 100 ether, "no clamp on delegated power");
         (uint256 id,,,) = _propose(c);
         _active(id);
@@ -140,7 +140,7 @@ contract ShiftGovernorQuorumTest is GovernorTimelockFixture {
         governor.castVote(id, 1);
         _end(id);
         governor.queue(t, v, d, keccak256("migrate"));
-        vm.warp(block.timestamp + MIN_DELAY + 1);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY + 1);
         governor.execute(t, v, d, keccak256("migrate"));
         assertEq(governor.quorumNumerator(), 60);
         // earlier snapshot keeps its 51%

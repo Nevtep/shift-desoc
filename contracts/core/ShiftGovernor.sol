@@ -12,6 +12,7 @@ import {GovernorTimelockControl} from "@openzeppelin/contracts/governance/extens
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {IGovernor} from "@openzeppelin/contracts/governance/IGovernor.sol";
 import {Errors} from "contracts/libs/Errors.sol";
+import {GovernanceTiming} from "contracts/libs/GovernanceTiming.sol";
 
 /// @title ShiftGovernor
 /// @notice Governance contract with multi-choice voting support for Shift DeSoc platform
@@ -78,7 +79,8 @@ contract ShiftGovernor is
     ///        Its `getMinDelay()` is the only execution delay; the Governor keeps no delay of its own.
     constructor(address token, TimelockController communityTimelock)
         Governor("ShiftGovernor")
-        GovernorSettings(1 days, 5 days, 0)  // 1 day voting delay, 5 days voting period, 0 proposal threshold
+        // Seconds, because the membership token's clock counts seconds. Proposal threshold: 0.
+        GovernorSettings(GovernanceTiming.VOTING_DELAY, GovernanceTiming.VOTING_PERIOD, 0)
         GovernorVotes(IVotes(_nonZero(token)))
         Quorum(51)  // 51% of total voting supply, by participation (For + Abstain); SHI-285
         GovernorTimelockControl(TimelockController(payable(_nonZero(address(communityTimelock)))))
@@ -266,8 +268,8 @@ contract ShiftGovernor is
     }
 
     // Required overrides for OpenZeppelin 5.x
-    function quorum(uint256 blockNumber) public view override(Governor, Quorum) returns (uint256) {
-        return super.quorum(blockNumber);
+    function quorum(uint256 timepoint) public view override(Governor, Quorum) returns (uint256) {
+        return super.quorum(timepoint);
     }
     
     function state(uint256 proposalId)
