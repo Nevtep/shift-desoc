@@ -86,6 +86,14 @@ Checked at `9422d96d`.
 - S39 [coordinator 5] The page shows the warnings of its final verification, and then does not say that every check passes.
 - S40 [coordinator 6] A busy node on the creation receipt is named as such.
 
+### A deploy that stopped (L17)
+
+- S41 [coordinator, blocker] After a stop at any transaction of the stack, the same command run again deploys a community that VERIFY accepts in both modes. A Safe with a guard is never reused or changed. The wizard follows the same rule.
+- S42 [coordinator, fees 1] Once something was sent, a base fee above the limit makes the script wait, with a message and a time limit. Then it says how many transactions were sent and that the same command continues.
+- S43 [coordinator, fees 2] A send that the node refuses for its fee is tried again with the new base fee, never twice for the same step.
+- S44 [coordinator, fees 3, 4] A transaction that is not mined is named, with what to do. `bump-nonce.ts` works up to the limits of the network.
+- S45 [coordinator, fees 5] The message about a jury role asks for a proposal when the deployer cannot revoke it.
+
 ## Non-goals
 
 - Choosing the final network, or deploying on Arbitrum.
@@ -106,6 +114,7 @@ Checked at `9422d96d`.
 - [x] T9 (S27, S31 `708d4f13`; S28 `28f948cd`, `e2bdb011`; S29 `382b4f0b`; S30 `12e577bf`; S31 `f60c280f`) last fixes after the second verification.
 - [x] T10 (merge `9bca9a7c`; S32 `fa2aba8f`, `828ff08c`; S33 `89b355c2`; S34 `426338e5`; S35 `16c785d7`) last round.
 - [x] T11 (S36 `03c26454`, `e9be9a6b`; S40 `d5bb4754`; S37-S39 `14cf3eec`; merge `b4338881`) after the verification of `f5316dd1`.
+- [x] T12 (S41 `a3ad475c`; S45 `c7e20195`; S42-S44 `2af46098`; guides `e967ed11`; merge `dea00648`) a deploy that stopped.
 
 ## Checks
 
@@ -254,5 +263,32 @@ None blocks the work. The conservative option was taken in each.
   - The merge had no conflicts. No mock of this branch needed a change.
   - RED: the receipts showed tips of 1 gwei, and transactions at 1.005 gwei without a fee history (2 tests); FINALIZE moved the registry admin with the new holder in place, and finished after the interrupted handoff (2); `cast send` where the wallet could not run it (2); no warnings from the final check (1); the old text about the receipt (1). The test of the panel and the read before the Safe were written with the code; both fail when their change is taken out.
   - Checks after the merge: scripts 138 passed, Manager 2825, indexer 293 unit and 135 integration, `check:events` and `check:compat` pass, 21 known type errors in `apps/web`, and the rehearsal ends governance-managed with 95,472,140 gas. The receipts come from a local chain with the id of Base Sepolia behind a node that suggests 1 gwei. Not tried: a fork with anvil, or a real network.
+- L17 (2026-12-20): request of the coordinator, verbatim: "The verifier found one blocker at b1fbb68c on imp/SHI-349/any-evm-network. The branch head is now b34a2573: I added a commit with the redeploy gas figures and a test for work offers; continue from it.
+
+  **Blocker.** If deploy-community-stack.ts stops between the installation of the guard on the Safe and registerCommunity, no rerun can continue: "Treasury Safe ... already has guard ... installed by an interrupted earlier run. Resume that run from its deployment record". That record does not exist, because it is written at the end. SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1 does not help: the new registry starts at community 1 and gives the same Safe. Reproduced on a fork of Base Sepolia with a stop at nonces 3555, 3556, 3560 and 3564, by raising the base fee above the limit; any cut (network, closed terminal) does the same. [path of the reproduction]
+
+  Find the smallest safe solution so that a plain rerun finishes after a stop at ANY transaction of the stack. First look at why the check exists and who else computes the address of the Safe (wizard, factory-deploy, VERIFY, indexer). For example: the rerun recognizes a Safe that only the deployer owns and that an unfinished run of its own left guarded, and uses another salt for a new one; or the order changes so that no window exists. Never reuse or trust a Safe or guard that could belong to someone else, and do not weaken the checks of the guard. Check the same window in factory-deploy and the wizard. No contract changes: if you think one is needed, stop and tell me.
+
+  Test: stop before and after every transaction of the stack, rerun, and VERIFY passes in both modes. Update section 8 of the checklist, EN and ES.
+
+  **Fees in the middle of a deploy.**
+  1. When the base fee rises above the limit after the first transaction, wait for it to come down with a message and a time limit before stopping, and say how many transactions were already sent and that a rerun continues.
+  2. If the fee rises between the check and the send, read it again and retry instead of showing "max fee per gas less than block base fee". Never send the same step twice.
+  3. A transaction that is not mined: say after a while that it is waiting, and what to do.
+  4. bump-nonce.ts: its default must not be called the limit of the network, and it must work up to the real limit.
+  5. The jury role message in the scripts after the handoff still suggests a cast send that the deployer cannot run.
+
+  SHI-352 is merged in ia/develop: merge origin/ia/develop at the end. Same method, limits and checks, log entry, brief report."
+  - The check existed because the guard belongs to another stack, and only an announced operation through that guard can replace it. That is still true, so the Safe is left alone. Only the scripts and the wizard compute the address; VERIFY, the Manager and the indexer read it from the record or the registry.
+  - Another salt, and not another order: on Base Sepolia the deployer of `deployments/base_sepolia.json` already has a guarded Safe at the address of community 1 (`0x5EA8E55471368b28250e877E969b80045D73c5Bf`, read on 2026-12-20). The planned redeploy starts a new registry, so it would have stopped there without any interruption. A new order would not solve that.
+  - The wizard installs its guard after it registers, so it had no window of its own. But it took a guarded Safe of another registry as good, and failed after the whole stack was paid. `factory-deploy.ts` uses no Safe.
+  - After a stop past `registerCommunity`, the rerun registers the next id. The incomplete community stays in the registry.
+  - The wait is 15 minutes, with a read every 5 seconds. A transaction that is not mined is named every minute. Before the first transaction nothing waits, as before.
+  - A retry keeps its nonce, and only follows an error that says that the node refused the fee. Estimates go without fees, because they failed for the same reason.
+  - RED: going back from the last of the 75 transactions, the rerun failed at the stop after 44, the last one before the registration; a guarded Safe was reused (1 test of the scripts, 2 of the wizard); 9 tests of the fees; `cast send` after the handoff (1). "Sent once when the answer proves nothing" passed before too: it pins what must not change.
+  - Stops: one state after each transaction, from before the first one to the last one. A stop before a transaction leaves the same state as a stop after the previous one.
+  - Fork of Base Sepolia with the process killed after 24, 28 and 66 transactions of the stack: each rerun finished and VERIFY passed as admin-managed. Then a new registry with the same key, with a base fee of 0.2 gwei for 25 seconds in the middle: it waited, finished and VERIFY passed.
+  - Not changed: the wizard's VERIFY still gives a `cast send` for a jury role after the handoff; the request names the scripts.
+  - Checks after the merge of `ia/develop` (no conflicts, no changes): scripts 149 passed, Manager 2827, indexer 293 unit and 135 integration, `check:events` and `check:compat` pass, 21 known type errors in `apps/web`, and the rehearsal ends governance-managed with 95,472,140 gas.
 
 Risk: high. Items 3 and 5: deploy flow, indexer settings and shared configuration change. Independent verifier required. Item 2 after L12: the check that stops a handoff reads the role history in another way.
