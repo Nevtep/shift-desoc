@@ -19,7 +19,7 @@ El ValuableActionRegistry actúa como un **sistema democrático de definición d
 
 ```solidity
 struct ValuableAction {
-    uint32 membershipTokenReward;   // Monto de MembershipToken acuñado al completar (debe ser > 0)
+    uint32 membershipTokenReward;   // MembershipTokens enteros acuñados al completar (debe ser > 0)
     ActionCategory category;        // ENGAGEMENT_ONE_SHOT, POSITION_ASSIGNMENT, INVESTMENT, CREDENTIAL
     bytes32 roleTypeId;             // tipo de rol/posición por defecto (POSITION_ASSIGNMENT)
     uint32 positionPoints;          // puntos por defecto para asignaciones de posición
@@ -166,7 +166,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Recompensas
 
-Cada compromiso aprobado acuña el `membershipTokenReward` de la acción (peso de gobernanza) y un registro soulbound tipado. Una acción nunca paga dinero. Pagar dinero a las personas por roles continuos se hace mediante POSITIONS en PositionManager y el RevenueRouter.
+Cada compromiso aprobado acuña el `membershipTokenReward` de la acción en tokens enteros (peso de gobernanza: `10` da 10 tokens y 10 votos) y un registro soulbound tipado. Una acción nunca paga dinero. Pagar dinero a las personas por roles continuos se hace mediante POSITIONS en PositionManager y el RevenueRouter.
 
 ### Incentivos para verificadores
 

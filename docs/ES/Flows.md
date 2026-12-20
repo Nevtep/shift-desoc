@@ -126,7 +126,7 @@ sequenceDiagram
     end
 
     alt Aprobado (M aprobaciones)
-        E->>MT: mint(worker, membershipTokenReward, reason)
+        E->>MT: mint(worker, membershipTokenReward * 1e18, reason)
         E->>VAR: issueVerifiedEngagement(worker, subtype, typeId, metadata)
         VAR->>SBT: mint WORK SBT
     else Rechazado o expirado (resolveExpired)

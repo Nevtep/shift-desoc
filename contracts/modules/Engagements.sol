@@ -82,7 +82,9 @@ contract Engagements is IJuryAssigner, AccessManaged, ReentrancyGuard {
     mapping(uint256 => bool) public verificationFinalized;
     /// @notice juror => engagements where they voted against the final outcome (signal for governance, no automatic sanction)
     mapping(address => uint32) public incorrectVoteCount;
-    /// @notice Membership reward actually minted for an approved engagement (0 when skipped over cap)
+    /// @dev The registry sets rewards in whole tokens and the MembershipToken has 18 decimals (SHI-356)
+    uint256 internal constant WHOLE_TOKEN = 1 ether;
+    /// @notice Membership reward actually minted for an approved engagement, with 18 decimals (0 when skipped over cap)
     mapping(uint256 => uint256) public mintedMembershipReward;
     /// @notice Verification credits claimed per juror per epoch (SHI-297 S9)
     mapping(address => mapping(uint256 => uint256)) public verificationCreditsInEpoch;
@@ -136,6 +138,7 @@ contract Engagements is IJuryAssigner, AccessManaged, ReentrancyGuard {
     error NoPendingReport();
 
     /// @notice The membership token reward could not be minted (holdings cap); the engagement still resolves
+    /// @param amount What would have been minted, with 18 decimals
     event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
 
     event VerificationFinalized(uint256 indexed engagementId, Types.EngagementStatus finalStatus);
@@ -552,15 +555,12 @@ contract Engagements is IJuryAssigner, AccessManaged, ReentrancyGuard {
         }
 
         Types.ValuableAction memory action = actionRegistry.getValuableAction(actionId);
-        if (membershipToken != address(0) && action.membershipTokenReward > 0) {
-            try MembershipTokenERC20Votes(membershipToken).mint(
-                msg.sender,
-                action.membershipTokenReward,
-                string(abi.encodePacked("Verification credit - Engagement #", _uint2str(engagementId)))
-            ) {} catch {
-                emit MembershipRewardSkipped(engagementId, msg.sender, action.membershipTokenReward);
-            }
-        }
+        _mintReward(
+            engagementId,
+            msg.sender,
+            action.membershipTokenReward,
+            string(abi.encodePacked("Verification credit - Engagement #", _uint2str(engagementId)))
+        );
 
         uint256 sbtTokenId;
         if (valuableActionSBT != address(0)) {
@@ -655,25 +655,17 @@ contract Engagements is IJuryAssigner, AccessManaged, ReentrancyGuard {
         }
         
         // Mint MembershipTokens for governance participation
-        if (membershipToken != address(0) && valuableAction.membershipTokenReward > 0) {
-            string memory reason = string(abi.encodePacked(
+        mintedMembershipReward[engagementId] = _mintReward(
+            engagementId,
+            engagement.participant,
+            valuableAction.membershipTokenReward,
+            string(abi.encodePacked(
                 "ValuableAction #", 
                 _uint2str(engagement.typeId), 
                 " completion - Engagement #", 
                 _uint2str(engagementId)
-            ));
-            
-            // The holdings cap can reject the mint; never brick resolution because of it (SHI-285 S15).
-            try MembershipTokenERC20Votes(membershipToken).mint(
-                engagement.participant,
-                valuableAction.membershipTokenReward,
-                reason
-            ) {
-                mintedMembershipReward[engagementId] = valuableAction.membershipTokenReward;
-            } catch {
-                emit MembershipRewardSkipped(engagementId, engagement.participant, valuableAction.membershipTokenReward);
-            }
-        }
+            ))
+        );
         
         // Mint typed engagement SBT
         if (valuableActionSBT != address(0)) {
@@ -702,6 +694,22 @@ contract Engagements is IJuryAssigner, AccessManaged, ReentrancyGuard {
         }
         
         emit CooldownUpdated(engagement.participant, engagement.typeId, participantCooldowns[engagement.participant][engagement.typeId]);
+    }
+
+    /// @dev Mints the reward of an action. The holdings cap or the maximum supply can refuse it; that never blocks
+    ///      the approval or the credit (SHI-285 S15)
+    /// @param reward Whole tokens, as the action sets it
+    /// @return amount Minted, with 18 decimals (0 when refused)
+    function _mintReward(uint256 engagementId, address to, uint32 reward, string memory reason)
+        internal
+        returns (uint256 amount)
+    {
+        if (membershipToken == address(0) || reward == 0) return 0;
+        amount = reward * WHOLE_TOKEN;
+        try MembershipTokenERC20Votes(membershipToken).mint(to, amount, reason) {} catch {
+            emit MembershipRewardSkipped(engagementId, to, amount);
+            return 0;
+        }
     }
 
     /// @dev Jurors who never voted by the deadline are recorded (count + event) for governance review.

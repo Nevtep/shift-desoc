@@ -155,8 +155,8 @@ if (engagement.approvalsCount >= requiredApprovals) {
    }
 
    // Recompensa de MembershipToken (peso de gobernanza). El rechazo por tope de tenencia nunca bloquea la resolución:
-   // en su lugar emite MembershipRewardSkipped.
-   try MembershipTokenERC20Votes(membershipToken).mint(participant, membershipTokenReward, reason) {} catch {}
+   // en su lugar emite MembershipRewardSkipped. La acción define tokens enteros; la acuñación usa los 18 decimales del token.
+   mintedMembershipReward[engagementId] = _mintReward(engagementId, participant, membershipTokenReward, reason);
 
    // SBT tipado a través del registro (el tipo se deriva de la categoría de la acción)
    engagementSbtId[engagementId] = actionRegistry.issueVerifiedEngagement(participant, subtype, bytes32(typeId), metadata);
@@ -269,7 +269,7 @@ assignJury(selectionId, number)
 
 ### Incentivos para participantes
 
-- **MembershipTokens**: peso de gobernanza proveniente del `membershipTokenReward` de la acción
+- **MembershipTokens**: peso de gobernanza proveniente del `membershipTokenReward` de la acción, en tokens enteros: `10` acuña `10e18` unidades, que son 10 votos. `mintedMembershipReward` y el monto de `MembershipRewardSkipped` están en unidades con 18 decimales
 - **SBT tipado**: registro soulbound del compromiso (tipo `CREDENTIAL` para una acción de categoría CREDENTIAL y `WORK` para cualquier otra categoría; Engagements nunca acuña tokens `ROLE`)
 - **Gestión del enfriamiento**: equilibra calidad frente a cantidad por tipo de acción
 

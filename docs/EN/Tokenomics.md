@@ -41,7 +41,7 @@ The protocol never sells MembershipTokens: there is no purchase function, no sal
 The normal path is:
 1. A worker submits an Engagement for a ValuableAction.
 2. Jurors drawn from the verifier roster approve it (M-of-N).
-3. The Engagements contract mints the action's `membershipTokenReward` to the worker (and the typed WORK SBT).
+3. The Engagements contract mints the action's `membershipTokenReward`, set in whole tokens, to the worker (and the typed WORK SBT).
 4. If the holdings cap would be exceeded, the mint is skipped, the engagement still resolves and `MembershipRewardSkipped` is emitted.
 
 A juror whose vote matches the final outcome can also claim a verification credit (`claimVerificationCredit`), which grants the WORK SBT and the membership reward of the community's designated verification action. Founder tokens are minted once at community bootstrap (`BootstrapCoordinator`). The Investment SBT does **not** mint MembershipTokens.

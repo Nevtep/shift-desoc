@@ -41,7 +41,7 @@ El protocolo nunca vende MembershipTokens: no existe función de compra, contrat
 El camino normal es:
 1. Un trabajador envía un Engagement para una ValuableAction.
 2. Jurados sorteados del roster de verificadores lo aprueban (M-de-N).
-3. El contrato Engagements acuña al trabajador el `membershipTokenReward` de la acción (y el SBT WORK tipado).
+3. El contrato Engagements acuña al trabajador el `membershipTokenReward` de la acción, definido en tokens enteros (y el SBT WORK tipado).
 4. Si se excediera el tope de tenencia, el mint se omite, el engagement igualmente se resuelve y se emite `MembershipRewardSkipped`.
 
 Un jurado cuyo voto coincide con el resultado final también puede reclamar un crédito de verificación (`claimVerificationCredit`), que otorga el SBT WORK y la recompensa de membresía de la acción de verificación designada de la comunidad. Los tokens de fundadores se acuñan una sola vez en el bootstrap de la comunidad (`BootstrapCoordinator`). El SBT de inversión **no** acuña MembershipTokens.

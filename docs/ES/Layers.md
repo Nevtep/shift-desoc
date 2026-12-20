@@ -260,7 +260,7 @@ function closePositionToken(tokenId, outcome)
 ```solidity
 // contracts/libs/Types.sol (resumido)
 struct ValuableAction {
-    uint32 membershipTokenReward;   // Tokens de gobernanza acuñados al completar (debe ser > 0)
+    uint32 membershipTokenReward;   // Tokens de gobernanza enteros acuñados al completar (debe ser > 0)
     ActionCategory category;        // Categoría de alto nivel
     bytes32 roleTypeId;             // Tipo de posición por defecto (POSITION_ASSIGNMENT)
     uint32 positionPoints;          // Puntos por defecto para asignaciones de posición

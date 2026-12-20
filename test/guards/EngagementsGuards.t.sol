@@ -256,7 +256,7 @@ contract EngagementsGuardsTest is JuryDraws {
         token.setFailing(true);
 
         vm.expectEmit(address(engagements));
-        emit Engagements.MembershipRewardSkipped(id, juror2, REWARD);
+        emit Engagements.MembershipRewardSkipped(id, juror2, uint256(REWARD) * 1 ether);
         vm.prank(juror2);
         engagements.claimVerificationCredit(id);
 

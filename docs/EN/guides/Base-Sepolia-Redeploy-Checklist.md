@@ -288,16 +288,16 @@ Gas units from the local rehearsal (execution gas; the Safe contracts are canoni
 | Phase | Script | Transactions | Gas |
 | --- | --- | ---: | ---: |
 | Shared infra | `deploy-shared-infra.ts` | 9 | 13,618,241 |
-| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 66 | 73,447,508 |
+| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 66 | 73,410,218 |
 | Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 111 | 8,406,391 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **186** | **95,472,140** |
+| **Total** | | **186** | **95,434,850** |
 
-A second community on the same shared infra costs steps 3.2 and 3.3 only: about 81.9M gas (about 81.5M if the helper is reused).
+A second community on the same shared infra costs steps 3.2 and 3.3 only: about 81.8M gas (about 81.4M if the helper is reused).
 
-Largest deployments: CommunityRegistry 5.79M, ShiftGovernor 4.82M, Engagements 4.26M, InvestmentCohortManager 3.95M, DraftsManager 3.56M, ValuableActionRegistry 3.52M, VerifierElection 3.47M, TreasuryPolicyGuard 3.31M, HousingManager 3.21M, WorkOffers 3.17M. Safe provisioning is cheap: proxy creation 0.25M, guard installation 0.18M, handoff 0.27M.
+Largest deployments: CommunityRegistry 5.79M, ShiftGovernor 4.82M, Engagements 4.22M, InvestmentCohortManager 3.95M, DraftsManager 3.56M, ValuableActionRegistry 3.52M, VerifierElection 3.47M, TreasuryPolicyGuard 3.31M, HousingManager 3.21M, WorkOffers 3.17M. Safe provisioning is cheap: proxy creation 0.25M, guard installation 0.18M, handoff 0.27M.
 
-Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 95.5M gas is about 0.0095 ETH; at 0.01 gwei about 0.001 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
+Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 95.4M gas is about 0.0095 ETH; at 0.01 gwei about 0.001 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
 
 These limits apply to the scripts. In the deploy wizard and the "Move to governance" page your wallet chooses the fees: before you confirm, check that the priority fee is not far above 0.02 gwei, and lower it in the wallet if it is.
 

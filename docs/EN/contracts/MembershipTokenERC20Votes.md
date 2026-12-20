@@ -46,6 +46,7 @@ function batchMint(address[] calldata recipients, uint256[] calldata amounts, st
 - Reverts on a zero recipient, a zero amount, or if the total would exceed `MAX_SUPPLY` (100M tokens).
 - Emits `MembershipTokenMinted(recipient, amount, minter, reason)`.
 - There is no initial supply and no purchase path. Tokens enter circulation through the minter role: Engagements mints the membership reward when work is approved, and the deploy wizard's founder bootstrap mints the initial allocation.
+- **Units**: the token has 18 decimals, and one token is one vote. `mint`, `batchMint`, `INITIAL_MEMBERSHIP_TOKENS` and the `membershipGrant` of a position take units (`10e18` is 10 tokens). The `membershipTokenReward` of an action takes whole tokens (`10`), and Engagements converts it.
 - `batchMint` checks the holdings cap once after the whole batch, so the order of recipients does not matter.
 - When the cap rejects a reward mint, the Engagements module does not revert the approval: it skips the token reward and emits `MembershipRewardSkipped`, so work resolution is never blocked by the cap.
 
